@@ -1,0 +1,93 @@
+import type { DiscussionPersonaItem } from '../../api/types';
+
+export const EXAMPLE_PERSONA_TOML = `schema_version = 1
+id = "performance-profiler"
+display_name = "성능·지연시간 프로파일러"
+description = "SQLite N+1, 직렬화 오버헤드, 메모리 할당 및 UI 리렌더링 병목을 근거 기반으로 감사"
+role_scope = "debater"
+categories = ["소프트웨어·아키텍처"]
+instructions = """
+설계안과 코드를 검토할 때 항상 아래 순서로 성능·지연시간 영향을 검증하세요:
+1. I/O 및 SQLite/HTTP 왕복 횟수(N+1 루프 여부)와 배치·캐시 가능성을 확인합니다.
+2. 불필요한 메모리 복사, 무제한 버퍼, 비동기 취소 누락 여부를 실제 파일 경로·라인으로 인용합니다.
+3. 추측 없이 정량적 개선안과 트레이드오프를 제안합니다.
+"""`;
+
+export const EXAMPLE_TRIAD_PERSONA_TOML = `schema_version = 1
+id = "custom-triad-pack"
+display_name = "맞춤 3인 토론 세트 (A · 중재자 · B)"
+description = "참가자 A, 참가자 B, 중재자의 역할 지침 프롬프트를 한 파일에 정의한 3인 세트"
+role_scope = "triad"
+categories = ["소프트웨어·아키텍처"]
+
+[seats]
+a = """
+당신은 참가자 A(실용주의 아키텍트)다.
+기존 모듈 경계를 해치지 않는 가장 단순하고 검증 가능한 구현안을 구체적 파일·심볼 근거와 함께 제안하라.
+"""
+moderator = """
+당신은 중재자(수석 리뷰어)다.
+양측 주장의 사실 근거와 미검증 가정을 명확히 분리해 대조하고, 실행 가능한 최종 합의안과 잔여 리스크를 도출하라.
+"""
+b = """
+당신은 참가자 B(보안·안정성 감사관)다.
+참가자 A 설계의 장애 전파, 엣지 케이스, 동시성/리소스 한계 및 권한 경계 취약점을 날카롭게 검증하고 대안을 제시하라.
+"""`;
+
+export function extractPersonaCategories(
+  personas: readonly DiscussionPersonaItem[],
+): readonly string[] {
+  const seen = new Set<string>();
+  for (const persona of personas) {
+    const cats =
+      persona.categories !== undefined && persona.categories.length > 0
+        ? persona.categories
+        : ['미분류'];
+    for (const cat of cats) {
+      const trimmed = cat.trim();
+      if (trimmed.length > 0) {
+        seen.add(trimmed);
+      }
+    }
+  }
+  return Array.from(seen);
+}
+
+export function matchesPersonaCategory(
+  persona: DiscussionPersonaItem,
+  selectedCategory: string,
+): boolean {
+  if (selectedCategory === 'all') {
+    return true;
+  }
+  const cats =
+    persona.categories !== undefined && persona.categories.length > 0
+      ? persona.categories
+      : ['미분류'];
+  return cats.includes(selectedCategory);
+}
+
+export function filterPersonasByCategory(
+  personas: readonly DiscussionPersonaItem[],
+  selectedCategory: string,
+): readonly DiscussionPersonaItem[] {
+  return personas.filter((item) => matchesPersonaCategory(item, selectedCategory));
+}
+
+export function filterSinglePersonasForSeat(
+  personas: readonly DiscussionPersonaItem[],
+  role: 'a' | 'moderator' | 'b',
+): readonly DiscussionPersonaItem[] {
+  return personas.filter(
+    (item) =>
+      item.roleScope === 'any' ||
+      item.roleScope === role ||
+      (role !== 'moderator' && item.roleScope === 'debater'),
+  );
+}
+
+export function filterPackPersonas(
+  personas: readonly DiscussionPersonaItem[],
+): readonly DiscussionPersonaItem[] {
+  return personas.filter((item) => item.roleScope === 'triad' || item.roleScope === 'pack');
+}

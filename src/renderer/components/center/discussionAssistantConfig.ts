@@ -1,0 +1,196 @@
+import type {
+  DiscussionHarnessRole,
+  DiscussionModelsSpec,
+  DiscussionSeatAssistantSpec,
+} from '../../api/types';
+import {
+  DEFAULT_DISCUSSION_ASSISTANT_MODEL,
+  DISCUSSION_ASSISTANT_MODELS,
+  clampBenchmarkModelEffect,
+  isAllowedDiscussionAssistantModel,
+  resolveDefaultDiscussionAssistantModel,
+  type BenchmarkModelSpec,
+} from '../../config/modelCatalog';
+
+export type DiscussionDebaterRole = 'a' | 'b';
+
+export type DiscussionAssistantCount = 0 | 1 | 2 | 3;
+
+export const DISCUSSION_ASSISTANT_COUNTS: readonly DiscussionAssistantCount[] = [0, 1, 2, 3];
+
+export interface DiscussionSeatAssistantConfig {
+  readonly count: DiscussionAssistantCount;
+  readonly model: BenchmarkModelSpec;
+  readonly effect: string;
+}
+
+export type DiscussionAssistantsMap = Readonly<
+  Record<DiscussionDebaterRole, DiscussionSeatAssistantConfig>
+>;
+
+export function clampDiscussionAssistantCount(
+  rawCount: number | null | undefined,
+): DiscussionAssistantCount {
+  if (rawCount === undefined || rawCount === null || !Number.isFinite(rawCount) || rawCount <= 0) {
+    return 0;
+  }
+  const rounded = Math.trunc(rawCount);
+  if (rounded === 1) {
+    return 1;
+  }
+  if (rounded === 2) {
+    return 2;
+  }
+  return 3;
+}
+
+export function createDefaultDiscussionAssistants(
+  availabilityMap?: ReadonlyMap<string, { readonly usable: boolean }>,
+): DiscussionAssistantsMap {
+  const defaultModel = resolveDefaultDiscussionAssistantModel(availabilityMap);
+  return {
+    a: { count: 0, model: defaultModel, effect: defaultModel.defaultEffect },
+    b: { count: 0, model: defaultModel, effect: defaultModel.defaultEffect },
+  };
+}
+
+function findAllowedAssistantModel(rawId: string): BenchmarkModelSpec | null {
+  if (!isAllowedDiscussionAssistantModel(rawId)) {
+    return null;
+  }
+  const lower = rawId.trim().replace(/^\/+/, '').split(':')[0]?.trim().toLowerCase() ?? '';
+  return (
+    DISCUSSION_ASSISTANT_MODELS.find(
+      (model) => model.id === lower || lower.startsWith(`${model.id}-`),
+    ) ?? null
+  );
+}
+
+export function resolveSeatAssistantFromWire(
+  assistantCount: number | undefined,
+  assistant: DiscussionSeatAssistantSpec | null | undefined,
+): DiscussionSeatAssistantConfig {
+  const count = clampDiscussionAssistantCount(assistantCount);
+  if (assistant === undefined || assistant === null) {
+    return {
+      count: 0,
+      model: DEFAULT_DISCUSSION_ASSISTANT_MODEL,
+      effect: DEFAULT_DISCUSSION_ASSISTANT_MODEL.defaultEffect,
+    };
+  }
+  const matched =
+    findAllowedAssistantModel(assistant.modelId) ??
+    findAllowedAssistantModel(assistant.id) ??
+    DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+  return {
+    count,
+    model: matched,
+    effect: clampBenchmarkModelEffect(matched, assistant.effect),
+  };
+}
+
+export function sessionAssistantsToRecord(
+  models: DiscussionModelsSpec,
+): DiscussionAssistantsMap {
+  return {
+    a: resolveSeatAssistantFromWire(models.a.assistantCount, models.a.assistant),
+    b: resolveSeatAssistantFromWire(models.b.assistantCount, models.b.assistant),
+  };
+}
+
+/**
+ * Serializes per-seat assistant wire fields.
+ * Enforces the Moderator solo invariant (`assistantCount: 0, assistant: null`) unconditionally.
+ */
+export function toWireSeatAssistantFields(
+  role: DiscussionHarnessRole,
+  config: DiscussionSeatAssistantConfig | undefined,
+): {
+  readonly assistantCount: DiscussionAssistantCount;
+  readonly assistant: DiscussionSeatAssistantSpec | null;
+} {
+  if (role === 'moderator' || config === undefined || config.count === 0) {
+    return { assistantCount: 0, assistant: null };
+  }
+  const safeModel =
+    findAllowedAssistantModel(config.model.id) ?? DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+  return {
+    assistantCount: clampDiscussionAssistantCount(config.count),
+    assistant: {
+      id: safeModel.id,
+      label: safeModel.displayName,
+      provider: safeModel.provider,
+      modelId: safeModel.id,
+      effect: clampBenchmarkModelEffect(safeModel, config.effect),
+    },
+  };
+}
+
+export function formatSeatAssistantBadge(
+  config: DiscussionSeatAssistantConfig | undefined,
+): string | null {
+  if (config === undefined || config.count === 0) {
+    return null;
+  }
+  return `조수 ${String(config.count)}명 · ${config.model.displayName}`;
+}
+
+const BACKSTAGE_ASSISTANT_LABEL_RE = /^(\[조수\s*#\d+[^\]]*\])\s*(.*)$/;
+
+export function isBackstageAssistantEventLabel(label: string): boolean {
+  return BACKSTAGE_ASSISTANT_LABEL_RE.test(label.trim());
+}
+
+export function parseBackstageAssistantLabel(
+  label: string,
+): { readonly prefix: string; readonly rest: string } | null {
+  const match = BACKSTAGE_ASSISTANT_LABEL_RE.exec(label.trim());
+  if (match === null) {
+    return null;
+  }
+  const prefix = match[1];
+  if (prefix === undefined) {
+    return null;
+  }
+  return { prefix, rest: (match[2] ?? '').trim() };
+}
+
+export function updateSeatAssistantCount(
+  prev: DiscussionAssistantsMap,
+  role: DiscussionDebaterRole,
+  count: DiscussionAssistantCount,
+): DiscussionAssistantsMap {
+  return { ...prev, [role]: { ...prev[role], count } };
+}
+
+export function updateSeatAssistantModel(
+  prev: DiscussionAssistantsMap,
+  role: DiscussionDebaterRole,
+  model: BenchmarkModelSpec,
+): DiscussionAssistantsMap {
+  return { ...prev, [role]: { ...prev[role], model, effect: model.defaultEffect } };
+}
+
+export function updateSeatAssistantEffect(
+  prev: DiscussionAssistantsMap,
+  role: DiscussionDebaterRole,
+  effect: string,
+): DiscussionAssistantsMap {
+  const current = prev[role];
+  return {
+    ...prev,
+    [role]: { ...current, effect: clampBenchmarkModelEffect(current.model, effect) },
+  };
+}
+
+export function resolveAssistantsOrDefault(
+  assistants: DiscussionAssistantsMap | undefined,
+): DiscussionAssistantsMap {
+  return assistants ?? createDefaultDiscussionAssistants();
+}
+
+export function spreadOptionalAssistants(
+  assistants: DiscussionAssistantsMap | undefined,
+): { readonly assistants?: DiscussionAssistantsMap } {
+  return assistants !== undefined ? { assistants } : {};
+}
