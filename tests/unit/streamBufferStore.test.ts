@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import {
+  parseAssignmentId,
+  parseDagRevision,
+  parseGoalId,
+  parseNodeId,
+  parseSnapshotId,
+  parseWorkspaceId,
+} from '../../src/shared/ids';
+import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
+
+const WS_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
+const GOAL_ID = parseGoalId('22222222-2222-4222-8222-222222222222');
+const NODE_A = parseNodeId('33333333-3333-4333-8333-333333333333');
+const NODE_B = parseNodeId('33333333-3333-4333-8333-333333333334');
+const ASSIGNMENT_ID = parseAssignmentId('44444444-4444-4444-8444-444444444444');
+const SNAP_A = parseSnapshotId('55555555-5555-4555-8555-555555555555');
+const SNAP_B = parseSnapshotId('55555555-5555-4555-8555-555555555556');
+
+function flushMicrotasks(): Promise<void> {
+  return Promise.resolve().then(() => Promise.resolve());
+}
+
+describe('StreamBufferStore', () => {
+  it('renders completed outputs immediately without re-opening or re-typing', () => {
+    const store = new StreamBufferStore();
+    let fetchCalled = false;
+
+    const client = new GatewayClient({
+      fetchImpl: () => {
+        fetchCalled = true;
+        return Promise.resolve(new Response('', { status: 200 }));
+      },
+    });
+
+    store.seedCompletedBuffer({
+      snapshotId: SNAP_A,
+      workspaceId: WS_ID,
+      nodeId: NODE_A,
+      text: 'Complete node output\n',
+      status: 'EXITED',
+      exitCode: 0,
+    });
+
+    const dispose = store.openStream({
+      client,
+      workspaceId: WS_ID,
+      snapshotId: SNAP_A,
+      nodeId: NODE_A,
+      filter: {
+        goalId: GOAL_ID,
+        dagRevision: parseDagRevision(2),
+        nodeId: NODE_A,
+        assignmentId: ASSIGNMENT_ID,
+        attempt: 0,
+      },
+    });
+
+    const entry = store.getBufferForNode(NODE_A);
+    expect(entry?.text).toBe('Complete node output\n');
+    expect(entry?.isComplete).toBe(true);
+    expect(entry?.streamPhase).toBe('completed');
+    expect(fetchCalled).toBe(false);
+    dispose();
+  });
+
+  it('catches up to 0..offset immediately, appends UTF-8 byte-accurate deltas, and resumes with fromOffset on node switch', async () => {
+    const store = new StreamBufferStore();
+    const encoder = new TextEncoder();
+    const requestedFromOffsets: string[] = [];
+    const abortedSignals: boolean[] = [];
+
+    const streamControllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+
+    const client = new GatewayClient({
+      fetchImpl: (input, init) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url);
+        requestedFromOffsets.push(url.searchParams.get('fromOffset') ?? 'none');
+
+        if (init?.signal !== undefined && init.signal !== null) {
+          init.signal.addEventListener('abort', () => {
+            abortedSignals.push(true);
+          });
+        }
+
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamControllers.push(controller);
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+        );
+      },
+    });
+
+    const filterA = {
+      goalId: GOAL_ID,
+      dagRevision: parseDagRevision(3),
+      nodeId: NODE_A,
+      assignmentId: ASSIGNMENT_ID,
+      attempt: 0,
+    };
+
+    // 1. Open active node A from offset 0
+    const disposeFirst = store.openStream({
+      client,
+      workspaceId: WS_ID,
+      snapshotId: SNAP_A,
+      nodeId: NODE_A,
+      filter: filterA,
+    });
+
+    await flushMicrotasks();
+    expect(requestedFromOffsets).toEqual(['0']);
+    const controllerOne = streamControllers[0];
+    if (controllerOne === undefined) {
+      throw new Error('Expected first stream controller');
+    }
+
+    // Server emits UTF-8 prefix "안녕" (6 UTF-8 bytes) + delta "!" (total 7 bytes)
+    controllerOne.enqueue(
+      encoder.encode(
+        `event: snapshot_prefix\ndata: ${JSON.stringify({
+          snapshotId: SNAP_A,
+          workspaceId: WS_ID,
+          offset: 6,
+          text: '안녕',
+          status: 'SPAWNED',
+        })}\n\n`,
+      ),
+    );
+    controllerOne.enqueue(
+      encoder.encode(
+        `event: delta\ndata: ${JSON.stringify({
+          snapshotId: SNAP_A,
+          offset: 7,
+          chunk: '!',
+        })}\n\n`,
+      ),
+    );
+
+    for (let i = 0; i < 6; i += 1) {
+      await flushMicrotasks();
+    }
+
+    expect(store.getBuffer(SNAP_A)?.text).toBe('안녕!');
+    expect(store.getBuffer(SNAP_A)?.offset).toBe(7);
+    store.applyFrame(SNAP_A, {
+      type: 'delta',
+      payload: { snapshotId: SNAP_A, offset: 7, chunk: '!' },
+    });
+    expect(store.getBuffer(SNAP_A)?.text).toBe('안녕!');
+    expect(() => store.applyFrame(SNAP_A, {
+      type: 'delta',
+      payload: { snapshotId: SNAP_A, offset: 12, chunk: '?' },
+    })).toThrow('skipped or overlapped bytes');
+    expect(() => store.applyFrame(SNAP_A, {
+      type: 'completed',
+      payload: { snapshotId: SNAP_A, totalBytes: 12, status: 'EXITED', exitCode: 0 },
+    })).toThrow('before all bytes were received');
+    expect(store.getBuffer(SNAP_A)?.offset).toBe(7);
+    expect(store.getBuffer(SNAP_A)?.isComplete).toBe(false);
+
+    // 2. User switches to node B -> abort active stream A cleanly without losing buffered 0..7
+    disposeFirst();
+    expect(abortedSignals).toEqual([true]);
+    expect(store.getBuffer(SNAP_A)?.streamPhase).toBe('aborted');
+    expect(store.getBuffer(SNAP_A)?.text).toBe('안녕!');
+
+    store.seedCompletedBuffer({
+      snapshotId: SNAP_B,
+      workspaceId: WS_ID,
+      nodeId: NODE_B,
+      text: 'Node B finished',
+      exitCode: 0,
+    });
+    expect(store.getBufferForNode(NODE_B)?.text).toBe('Node B finished');
+
+    // 3. User switches back to node A -> resumes with ?fromOffset=7 without restarting from 0!
+    const disposeSecond = store.openStream({
+      client,
+      workspaceId: WS_ID,
+      snapshotId: SNAP_A,
+      nodeId: NODE_A,
+      filter: filterA,
+    });
+
+    await flushMicrotasks();
+    expect(requestedFromOffsets).toEqual(['0', '7']);
+    const controllerTwo = streamControllers[1];
+    if (controllerTwo === undefined) {
+      throw new Error('Expected second stream controller');
+    }
+
+    // Server delivers catch-up slice from offset 7..13 (" world") + live delta "!" (14) + completed
+    controllerTwo.enqueue(
+      encoder.encode(
+        `event: snapshot_prefix\ndata: ${JSON.stringify({
+          snapshotId: SNAP_A,
+          workspaceId: WS_ID,
+          offset: 13,
+          text: ' world',
+          status: 'SPAWNED',
+        })}\n\n`,
+      ),
+    );
+    controllerTwo.enqueue(
+      encoder.encode(
+        `event: delta\ndata: ${JSON.stringify({
+          snapshotId: SNAP_A,
+          offset: 14,
+          chunk: '!',
+        })}\n\n`,
+      ),
+    );
+    controllerTwo.enqueue(
+      encoder.encode(
+        `event: completed\ndata: ${JSON.stringify({
+          snapshotId: SNAP_A,
+          totalBytes: 14,
+          status: 'EXITED',
+          exitCode: 0,
+        })}\n\n`,
+      ),
+    );
+    controllerTwo.close();
+
+    for (let i = 0; i < 8; i += 1) {
+      await flushMicrotasks();
+    }
+
+    const finalEntry = store.getBufferForNode(NODE_A);
+    expect(finalEntry?.text).toBe('안녕! world!');
+    expect(finalEntry?.offset).toBe(14);
+    expect(finalEntry?.isComplete).toBe(true);
+    expect(finalEntry?.exitCode).toBe(0);
+    expect(finalEntry?.streamPhase).toBe('completed');
+
+    disposeSecond();
+  });
+});

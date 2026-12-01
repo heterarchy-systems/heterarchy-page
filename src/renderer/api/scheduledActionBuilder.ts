@@ -1,0 +1,248 @@
+import { createRequestId } from '../../shared/ids';
+import { BENCHMARK_MODELS } from '../config/modelCatalog';
+import type {
+  ComposerAgentSlotSpec,
+  ComposerApprovalMode,
+  ComposerSwarmAuthority,
+} from './runComposerSwarm';
+import type {
+  ConsoleChatApprovalMode,
+  ConsoleChatRequest,
+  CreateDiscussionSessionRequest,
+  ForgeWorkspaceScope,
+  ScheduledAction,
+  ScheduledComposerAgentSlotSpec,
+  ScheduledExecutionKind,
+} from './types';
+
+export const SCHEDULE_DISCUSSION_MODEL_IDS = [
+  'gpt-6.2-sol',
+  'gpt-6.2-astra',
+  'gpt-6.1-terra',
+] as const;
+export const SCHEDULE_DISCUSSION_MAX_ROUNDS = 3;
+
+export type ScheduledCadence = 'every_30_minutes' | 'hourly' | 'daily' | 'weekly';
+
+export function buildScheduledCronExpression(
+  cadence: ScheduledCadence,
+  localTime: string,
+  weekday: number,
+): string {
+  if (cadence === 'every_30_minutes') return '*/30 * * * *';
+  if (cadence === 'hourly') return '0 * * * *';
+  const match = /^(\d{2}):(\d{2})$/.exec(localTime);
+  if (match === null) throw new Error('실행 시각을 확인하세요.');
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour > 23 || minute > 59) throw new Error('실행 시각을 확인하세요.');
+  if (cadence === 'daily') return `${String(minute)} ${String(hour)} * * *`;
+  if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
+    throw new Error('요일을 확인하세요.');
+  }
+  return `${String(minute)} ${String(hour)} * * ${String(weekday)}`;
+}
+
+export interface ScheduledActionBuildInput {
+  readonly kind: ScheduledExecutionKind;
+  readonly prompt: string;
+  readonly workspaceId: string | null;
+  readonly workspaceName: string;
+  readonly workspacePath: string | null;
+  readonly workspaceScope: ForgeWorkspaceScope | null;
+  readonly modelId: string;
+  readonly provider: 'codex' | 'agy';
+  readonly effect: string;
+  readonly fastMode: boolean;
+  readonly chatApprovalMode: ConsoleChatApprovalMode;
+  readonly swarmApprovalMode: ComposerApprovalMode;
+  readonly swarmCount: number;
+  readonly swarmSlots: readonly ComposerAgentSlotSpec[];
+  readonly swarmAuthority?: ComposerSwarmAuthority | null | undefined;
+  readonly excludedModelIds: readonly string[];
+  readonly stagedDagWaves?: boolean | undefined;
+  readonly discussionMaxRounds?: number | undefined;
+  readonly discussionEnableWebSearch?: boolean | undefined;
+}
+
+export interface ScheduledModelSelection {
+  readonly modelId: string;
+  readonly provider: string;
+  readonly effect: string;
+  readonly fastMode: boolean;
+}
+
+function normalizeScheduledWorkspaceName(workspaceName: string): string {
+  const cleaned = workspaceName.trim();
+  return cleaned.length > 0 ? cleaned : 'Personal';
+}
+
+function resolveDiscussionSeat(modelId: string) {
+  const model = BENCHMARK_MODELS.find((entry) => entry.id === modelId);
+  if (model === undefined) {
+    throw new Error(`토론 모델 카탈로그에서 ${modelId}를 찾을 수 없습니다.`);
+  }
+  return model;
+}
+
+function buildDiscussionRequest(input: ScheduledActionBuildInput): CreateDiscussionSessionRequest {
+  const models = {
+    a: resolveDiscussionSeat(SCHEDULE_DISCUSSION_MODEL_IDS[0]),
+    moderator: resolveDiscussionSeat(SCHEDULE_DISCUSSION_MODEL_IDS[1]),
+    b: resolveDiscussionSeat(SCHEDULE_DISCUSSION_MODEL_IDS[2]),
+  };
+  const seat = (model: (typeof models)['a']) => ({
+    id: model.id,
+    label: model.displayName,
+    provider: model.provider,
+    modelId: model.id,
+    effect: model.defaultEffect,
+    assistantCount: 0,
+    assistant: null,
+  });
+  const requestedRounds = input.discussionMaxRounds ?? SCHEDULE_DISCUSSION_MAX_ROUNDS;
+  const maxRounds = Math.max(2, Math.min(6, Math.trunc(requestedRounds)));
+  return {
+    requestId: createRequestId(),
+    goal: input.prompt,
+    presetId: 'inquiry',
+    maxRounds,
+    models: {
+      a: seat(models.a),
+      moderator: seat(models.moderator),
+      b: seat(models.b),
+    },
+    enableWebSearch: input.discussionEnableWebSearch === true,
+    attachedSkills: [],
+    workspaceId: input.workspaceId,
+    workspaceName: normalizeScheduledWorkspaceName(input.workspaceName),
+    workspacePath: input.workspacePath,
+  };
+}
+
+function serializeSlot(slot: ComposerAgentSlotSpec): ScheduledComposerAgentSlotSpec {
+  return {
+    slotIndex: slot.slotIndex,
+    rosterName: slot.rosterName,
+    role: slot.role,
+    provider: slot.provider,
+    modelId: slot.modelId,
+    effect: slot.effect,
+    selectionMode: slot.selectionMode ?? null,
+    selectionReason: slot.selectionReason ?? null,
+    writeFiles: slot.writeFiles === undefined ? null : [...slot.writeFiles],
+    objective: slot.objective ?? null,
+    allowSubagents: slot.allowSubagents ?? null,
+  };
+}
+
+function defaultCoordinatorSlot(input: ScheduledActionBuildInput): ScheduledComposerAgentSlotSpec {
+  return {
+    slotIndex: 0,
+    rosterName: 'coordinator',
+    role: 'COORDINATOR',
+    provider: input.provider,
+    modelId: input.modelId,
+    effect: input.effect,
+    selectionMode: 'manual',
+    selectionReason: 'Scheduled execution uses the saved model selection.',
+    writeFiles: null,
+    objective: input.prompt,
+    allowSubagents: true,
+  };
+}
+
+function buildChatRequest(input: ScheduledActionBuildInput): ConsoleChatRequest {
+  return {
+    threadId: `thread-${createRequestId()}`,
+    workspaceId: input.workspaceId,
+    workspaceName: normalizeScheduledWorkspaceName(input.workspaceName),
+    workspacePath: input.workspacePath,
+    message: input.prompt,
+    modelId: input.modelId,
+    provider: input.provider,
+    effect: input.effect,
+    fastMode: input.fastMode,
+    enableWebSearch: false,
+    attachedSkills: [],
+    approval_mode: input.chatApprovalMode,
+  };
+}
+
+const CANONICAL_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NIL_UUID = '00000000-0000-0000-0000-000000000000';
+
+export function isNonNilScheduledUuid(value: string): boolean {
+  const cleaned = value.trim().toLowerCase();
+  return CANONICAL_UUID_PATTERN.test(cleaned) && cleaned !== NIL_UUID;
+}
+
+function resolveOptionalSwarmAuthority(
+  authority: ComposerSwarmAuthority | null | undefined,
+): {
+  readonly writer_lease_id: string;
+  readonly expected_lease_revision: number;
+  readonly participant_id: string;
+} | null {
+  if (authority === null || authority === undefined) {
+    return null;
+  }
+  const writerLeaseId = authority.writerLeaseId.trim().toLowerCase();
+  const revisionRaw = authority.expectedLeaseRevision.trim();
+  const participantId = authority.participantId.trim().toLowerCase();
+  if (writerLeaseId.length === 0 && revisionRaw.length === 0 && participantId.length === 0) {
+    return null;
+  }
+  if (
+    !isNonNilScheduledUuid(writerLeaseId) ||
+    revisionRaw.length === 0 ||
+    !isNonNilScheduledUuid(participantId)
+  ) {
+    throw new Error('고정 Writer Lease를 지정할 때는 유효한 UUID와 revision을 모두 입력해야 합니다.');
+  }
+  const expectedLeaseRevision = Number(revisionRaw);
+  if (!Number.isSafeInteger(expectedLeaseRevision) || expectedLeaseRevision < 1) {
+    throw new Error('Swarm 예약에는 양의 정수 Writer Lease revision이 필요합니다.');
+  }
+  return {
+    writer_lease_id: writerLeaseId,
+    expected_lease_revision: expectedLeaseRevision,
+    participant_id: participantId,
+  };
+}
+
+export function buildScheduledAction(input: ScheduledActionBuildInput): ScheduledAction {
+  if (input.kind === 'chat') {
+    return { kind: input.kind, request: buildChatRequest(input) };
+  }
+  if (input.kind === 'discussion') {
+    return { kind: input.kind, request: buildDiscussionRequest(input) };
+  }
+  if (input.workspaceScope === null) {
+    throw new Error('Swarm 예약에는 등록된 Heterarchy 워크스페이스가 필요합니다.');
+  }
+  const authority = resolveOptionalSwarmAuthority(input.swarmAuthority);
+  const agentSlots = input.swarmSlots.length > 0
+    ? input.swarmSlots.map(serializeSlot)
+    : [defaultCoordinatorSlot(input)];
+  return {
+    kind: input.kind,
+    request: {
+      scope: input.workspaceScope,
+      authority,
+      mode: { kind: 'STANDALONE', hybridTarget: null },
+      count: input.swarmCount,
+      provider: input.provider,
+      model_id: input.modelId,
+      effect: input.effect,
+      prompt: input.prompt,
+      approval_mode: input.swarmApprovalMode,
+      agent_slots: agentSlots,
+      excluded_model_ids: [...input.excludedModelIds],
+      workspace_host_path: input.workspacePath,
+      staged_dag_waves: input.stagedDagWaves === true,
+      autonomous_coordinator: input.swarmSlots.length === 0,
+    },
+  };
+}

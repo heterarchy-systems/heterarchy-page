@@ -1,0 +1,600 @@
+import { describe, expect, it } from 'vitest';
+import {
+  parseActivityId,
+  parseAssignmentId,
+  parseDagRevision,
+  parseGoalId,
+  parseLocationId,
+  parseLocationRevision,
+  parseNodeId,
+  parseSettlementId,
+  parseSnapshotId,
+  parseSwarmRunId,
+  parseWorkspaceId,
+  parseWorkspaceRevision,
+} from '../../src/shared/ids';
+import {
+  GatewayClient,
+  type GatewayHttpError,
+  GatewayOfflineError,
+  resolveBrowserGatewayClientOptions,
+  resolveDesktopGatewayClientSwap,
+} from '../../src/renderer/api/gatewayClient';
+import { readSseFrames } from '../../src/renderer/api/sseParser';
+
+const WS_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
+const GOAL_ID = parseGoalId('22222222-2222-4222-8222-222222222222');
+const NODE_ID = parseNodeId('33333333-3333-4333-8333-333333333333');
+const ASSIGNMENT_ID = parseAssignmentId('44444444-4444-4444-8444-444444444444');
+const SNAPSHOT_ID = parseSnapshotId('55555555-5555-4555-8555-555555555555');
+
+it('releases a fetch body that rejects before the snapshot abort listener runs', async () => {
+  const abort = new AbortController();
+  const error = new DOMException('Response aborted', 'AbortError');
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      abort.signal.addEventListener('abort', () => controller.error(error), { once: true });
+    },
+  });
+  const next = readSseFrames(body, abort.signal).next();
+  abort.abort();
+  await expect(next).rejects.toBe(error);
+  expect(body.locked).toBe(false);
+});
+
+describe('GatewayClient route contracts and error classification', () => {
+  it('routes packaged file:// desktop builds through Main gatewayProxyUrl while preserving displayUrl', () => {
+    const swapped = resolveDesktopGatewayClientSwap(
+      false,
+      {
+        gatewayUrl: 'http://127.0.0.1:7979',
+        gatewayProxyUrl: 'http://127.0.0.1:54321/__heterarchy_gateway/',
+      },
+      {
+        baseUrl: 'https://gateway.example.com',
+        displayUrl: 'https://gateway.example.com',
+      },
+    );
+    expect(swapped).toEqual({
+      baseUrl: 'http://127.0.0.1:54321/__heterarchy_gateway',
+      displayUrl: 'http://127.0.0.1:7979',
+    });
+    expect(
+      resolveDesktopGatewayClientSwap(
+        false,
+        {
+          gatewayUrl: 'http://127.0.0.1:7979',
+          gatewayProxyUrl: 'http://127.0.0.1:54321/__heterarchy_gateway',
+        },
+        {
+          baseUrl: 'http://127.0.0.1:54321/__heterarchy_gateway',
+          displayUrl: 'http://127.0.0.1:7979',
+        },
+      ),
+    ).toBeNull();
+  });
+
+  it('calls /forges/dags/current and /mixed/workspace-skills with exact headers and query params', async () => {
+    const capturedRequests: { url: string; method: string; headers: Headers; body: string | null }[] =
+      [];
+
+    const fakeFetch: typeof fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      const body = typeof init?.body === 'string' ? init.body : null;
+      capturedRequests.push({ url, method: init?.method ?? 'GET', headers, body });
+
+      if (url.endsWith('/forges/dags/current')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              forge_api: 1,
+              request_id: '66666666-6666-4666-8666-666666666666',
+              ok: true,
+              result: { found: false },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+
+      if (url.includes('/mixed/workspace-skills')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: WS_ID,
+              skills: [
+                {
+                  name: 'impeccable',
+                  description: 'UI craft',
+                  scope: 'global',
+                  relativeId: 'impeccable/SKILL.md',
+                },
+              ],
+              truncated: false,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+
+      return Promise.resolve(new Response('not found', { status: 404 }));
+    };
+
+    const client = new GatewayClient({
+      baseUrl: 'https://gateway.example.com/',
+      fetchImpl: fakeFetch,
+      getAuth: () => ({ forgeToken: 'forge-tok', orchestrationToken: 'orch-tok' }),
+    });
+
+    const dag = await client.readCurrentDag(
+      {
+        workspace_id: WS_ID,
+        workspace_revision: parseWorkspaceRevision(1),
+        locator: {
+          location_id: parseLocationId('77777777-7777-4777-8777-777777777777'),
+          expected_revision: parseLocationRevision(1),
+          relative_root: 'repo',
+        },
+      },
+      GOAL_ID,
+    );
+    expect(dag).toEqual({ found: false });
+
+    const skills = await client.fetchWorkspaceSkills(WS_ID);
+    expect(skills.skills).toHaveLength(1);
+
+    const globalSkills = await client.fetchWorkspaceSkills();
+    expect(globalSkills.skills).toHaveLength(1);
+
+    expect(capturedRequests[0]?.url).toBe('https://gateway.example.com/forges/dags/current');
+    expect(capturedRequests[0]?.headers.get('authorization')).toBe('Bearer forge-tok');
+
+    expect(capturedRequests[1]?.url).toBe(
+      `https://gateway.example.com/mixed/workspace-skills?workspaceId=${WS_ID}`,
+    );
+    expect(capturedRequests[1]?.headers.get('x-forge-authorization')).toBe('Bearer forge-tok');
+
+    expect(capturedRequests[2]?.url).toBe('https://gateway.example.com/mixed/workspace-skills');
+    expect(capturedRequests[2]?.headers.get('x-forge-authorization')).toBeNull();
+  });
+
+  it('sends canonical 5 attempt-key params + fromOffset on execution-snapshots output-stream', async () => {
+    let requestedUrl = '';
+    const encoder = new TextEncoder();
+
+    const fakeFetch: typeof fetch = (input) => {
+      requestedUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: snapshot_prefix\ndata: ${JSON.stringify({
+                snapshotId: SNAPSHOT_ID,
+                workspaceId: WS_ID,
+                offset: 3,
+                text: 'abc',
+                status: 'SPAWNED',
+              })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: completed\ndata: ${JSON.stringify({
+                snapshotId: SNAPSHOT_ID,
+                totalBytes: 3,
+                status: 'EXITED',
+                exitCode: 0,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return Promise.resolve(
+        new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      );
+    };
+
+    const client = new GatewayClient({ fetchImpl: fakeFetch });
+    const frames = [];
+    for await (const frame of client.streamSnapshotOutput(WS_ID, SNAPSHOT_ID, {
+      goalId: GOAL_ID,
+      dagRevision: parseDagRevision(4),
+      nodeId: NODE_ID,
+      assignmentId: ASSIGNMENT_ID,
+      attempt: 0,
+      fromOffset: 2,
+    })) {
+      frames.push(frame);
+    }
+
+    const parsed = new URL(requestedUrl);
+    expect(parsed.pathname).toBe(
+      `/orchestrations/workspaces/${WS_ID}/execution-snapshots/${SNAPSHOT_ID}/output-stream`,
+    );
+    expect(parsed.searchParams.get('goalId')).toBe(GOAL_ID);
+    expect(parsed.searchParams.get('dagRevision')).toBe('4');
+    expect(parsed.searchParams.get('nodeId')).toBe(NODE_ID);
+    expect(parsed.searchParams.get('assignmentId')).toBe(ASSIGNMENT_ID);
+    expect(parsed.searchParams.get('attempt')).toBe('0');
+    expect(parsed.searchParams.get('fromOffset')).toBe('2');
+    expect(frames.map((f) => f.type)).toEqual(['snapshot_prefix', 'completed']);
+  });
+
+  it('classifies connection failures as GatewayOfflineError and HTTP 404/409 as GatewayHttpError without swallowing AbortError', async () => {
+    const offlineClient = new GatewayClient({
+      fetchImpl: () => Promise.reject(new TypeError('fetch failed')),
+    });
+    await expect(offlineClient.healthz()).rejects.toBeInstanceOf(GatewayOfflineError);
+
+    const httpErrorClient = new GatewayClient({
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ code: 'SNAPSHOT_NOT_FOUND', message: 'Missing snapshot', retryable: false }),
+            { status: 404 },
+          ),
+        ),
+    });
+    await expect(httpErrorClient.listProfiles()).rejects.toMatchObject({
+      status: 404,
+      code: 'SNAPSHOT_NOT_FOUND',
+    } satisfies Partial<GatewayHttpError>);
+
+    const mixedFailureClient = new GatewayClient({
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              backend: 'forge',
+              kind: 'forge_source',
+              status_code: 404,
+              response: {
+                forge_api: 1,
+                request_id: '66666666-6666-4666-8666-666666666666',
+                ok: false,
+                error: {
+                  code: 'WORKSPACE_NOT_FOUND',
+                  message: 'Workspace missing in Forge',
+                  category: 'not_found',
+                  retryable: false,
+                  recovery_action: 'refresh',
+                  recovery_hint: 'Reload workspaces',
+                  readback: null,
+                },
+              },
+            }),
+            { status: 404 },
+          ),
+        ),
+    });
+    await expect(mixedFailureClient.fetchWorkspaceSkills(WS_ID)).rejects.toMatchObject({
+      status: 404,
+      code: 'WORKSPACE_NOT_FOUND',
+      message: 'Workspace missing in Forge',
+    } satisfies Partial<GatewayHttpError>);
+
+    const mixedFailuresEnvelopeClient = new GatewayClient({
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              failures: [
+                {
+                  backend: 'forge',
+                  kind: 'forge_source',
+                  status_code: 409,
+                  response: {
+                    forge_api: 1,
+                    request_id: '0c72939b-ff6a-4cf9-b733-9a0016277312',
+                    ok: false,
+                    error: {
+                      code: 'FORGE_UNAVAILABLE',
+                      message: 'the Location is unavailable',
+                      category: 'workspace_state',
+                      retryable: false,
+                      recovery_action: 'inspect_workspace',
+                      recovery_hint: '',
+                      readback: null,
+                    },
+                  },
+                },
+              ],
+            }),
+            { status: 409 },
+          ),
+        ),
+    });
+    await expect(mixedFailuresEnvelopeClient.fetchWorkspaceSkills(WS_ID)).rejects.toMatchObject({
+      status: 409,
+      code: 'FORGE_UNAVAILABLE',
+      message: 'the Location is unavailable',
+    } satisfies Partial<GatewayHttpError>);
+
+    const controller = new AbortController();
+    controller.abort();
+    const abortClient = new GatewayClient({
+      fetchImpl: (_input, init) => {
+        if (init?.signal?.aborted) {
+          return Promise.reject(new DOMException('Aborted', 'AbortError'));
+        }
+        return Promise.resolve(new Response('{}'));
+      },
+    });
+    await expect(abortClient.healthz(controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
+  it('calls mixed governance-overview, mixed swarm overview, forge dag settle, and workspace events SSE', async () => {
+    const seenUrls: string[] = [];
+    const seenHeaders: Headers[] = [];
+    const encoder = new TextEncoder();
+
+    const fakeFetch: typeof fetch = (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      seenUrls.push(url);
+      seenHeaders.push(new Headers(init?.headers));
+
+      if (url.includes('/forges/dags/settle')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              forge_api: 1,
+              request_id: '66666666-6666-4666-8666-666666666666',
+              ok: true,
+              result: {
+                settlement_id: '88888888-8888-4888-8888-888888888888',
+                goal_id: GOAL_ID,
+                dag_revision: 4,
+                state: 'applied',
+                settled_at_ms: 1700000500,
+                terminal_sink_node_ids: [NODE_ID],
+                baseline_commit_oid: 'a'.repeat(40),
+                candidate_commit_oid: 'b'.repeat(40),
+                baseline_tree_blake3: 'c'.repeat(64),
+                settled_tree_blake3: 'd'.repeat(64),
+                settled_file_count: 2,
+                upserted_paths: ['src/a.ts'],
+                deleted_paths: [],
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+
+      if (url.includes('/mixed/workspaces/') && url.includes('/dags/governance-overview')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: WS_ID,
+              goalId: GOAL_ID,
+              forgeRequestId: '66666666-6666-4666-8666-666666666666',
+              forge: {
+                forge_api: 1,
+                request_id: '66666666-6666-4666-8666-666666666666',
+                ok: true,
+                result: { found: false },
+              },
+              governance: {
+                workspaceId: WS_ID,
+                goalId: GOAL_ID,
+                dagRevision: 4,
+                migrationId: '99999999-9999-4999-8999-999999999999',
+                sourceSequence: 11,
+                settlementId: '88888888-8888-4888-8888-888888888888',
+                coordinatorAgentId: 'agent-1',
+                coordinatorParticipantId: null,
+                workspaceLeadershipRevision: 2,
+                acceptedWorkCreditCount: 1,
+                evaluatedAssignmentCount: 1,
+                startedMissionPlanId: null,
+                startedMissionPlanRevision: null,
+                settledAtMs: 1700000600,
+                recallVoterFulfillmentEligible: true,
+              },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+
+      if (url.includes('/orchestrations/workspaces/') && url.endsWith('/events')) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `event: state_changed\nid: 2:9\ndata: ${JSON.stringify({
+                  epoch: 2,
+                  sequence: 9,
+                  kind: 'swarm_run_changed',
+                  resourceId: NODE_ID,
+                  resourceRevision: 3,
+                  workspaceId: WS_ID,
+                  occurredAtMs: 1700000700,
+                })}\n\n`,
+              ),
+            );
+            controller.close();
+          },
+        });
+        return Promise.resolve(new Response(stream, { status: 200 }));
+      }
+
+      return Promise.resolve(new Response('{}', { status: 404 }));
+    };
+
+    const client = new GatewayClient({
+      fetchImpl: fakeFetch,
+      getAuth: () => ({ forgeToken: 'f1', orchestrationToken: 'o1' }),
+    });
+
+    const locId = parseLocationId('77777777-7777-4777-8777-777777777777');
+    const settled = await client.settleDag({
+      scope: {
+        workspace_id: WS_ID,
+        workspace_revision: parseWorkspaceRevision(1),
+        locator: {
+          location_id: locId,
+          expected_revision: parseLocationRevision(1),
+          relative_root: 'repo',
+        },
+      },
+      activity_id: parseActivityId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+      actor: {
+        session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        principal: { kind: 'trusted_stdio', token_id: null, grant_id: null },
+        workspace_id: WS_ID,
+      },
+      goal_id: GOAL_ID,
+      expected_goal_revision: 1,
+      expected_dag_revision: parseDagRevision(4),
+      settlement_id: parseSettlementId('88888888-8888-4888-8888-888888888888'),
+      observed_at_ms: 1700000400,
+    });
+    expect(settled.state).toBe('applied');
+    expect(settled.settled_file_count).toBe(2);
+
+    const gov = await client.fetchDagGovernanceOverview(
+      WS_ID,
+      {
+        workspace_id: WS_ID,
+        workspace_revision: parseWorkspaceRevision(1),
+        locator: {
+          location_id: locId,
+          expected_revision: parseLocationRevision(1),
+          relative_root: 'repo',
+        },
+      },
+      GOAL_ID,
+      4,
+    );
+    expect(gov.governance.sourceSequence).toBe(11);
+    expect(seenHeaders[1]?.get('x-forge-authorization')).toBe('Bearer f1');
+    expect(seenHeaders[1]?.get('x-orchestration-authorization')).toBe('Bearer o1');
+
+    const events = [];
+    for await (const ev of client.streamWorkspaceEvents(WS_ID, { lastEventId: '2:8' })) {
+      events.push(ev);
+    }
+    expect(events).toHaveLength(1);
+    expect(seenUrls[2]).toBe(`http://127.0.0.1:7979/orchestrations/workspaces/${WS_ID}/events`);
+    expect(seenHeaders[2]?.get('last-event-id')).toBe('2:8');
+  });
+
+  it('routes Vite loopback dev runtime through /__heterarchy_gateway and summarizes HTML 502 cleanly', async () => {
+    const devOpts = resolveBrowserGatewayClientOptions(
+      'https://gateway.example.com',
+      {
+        protocol: 'http:',
+        hostname: 'localhost',
+        origin: 'http://localhost:5173',
+      },
+      false,
+    );
+    expect(devOpts.baseUrl).toBe('http://localhost:5173/__heterarchy_gateway');
+    expect(devOpts.displayUrl).toBe('https://gateway.example.com');
+
+    const packagedOpts = resolveBrowserGatewayClientOptions(
+      'https://gateway.example.com',
+      {
+        protocol: 'file:',
+        hostname: '',
+        origin: 'file://',
+      },
+      false,
+    );
+    expect(packagedOpts.baseUrl).toBe('https://gateway.example.com');
+    expect(packagedOpts.displayUrl).toBe('https://gateway.example.com');
+
+    const html502Client = new GatewayClient({
+      ...devOpts,
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response('<!DOCTYPE html><html><body>502 Bad Gateway</body></html>', {
+            status: 502,
+            headers: { 'Content-Type': 'text/html' },
+          }),
+        ),
+    });
+
+    await expect(html502Client.healthz()).rejects.toMatchObject({
+      status: 502,
+      code: 'HTTP_502',
+      message: 'Upstream gateway returned HTTP 502',
+      retryable: true,
+    } satisfies Partial<GatewayHttpError>);
+  });
+
+  it('uses the same-origin dev proxy for a local Gateway override', () => {
+    const gatewayUrl = 'http://127.0.0.1:7979';
+    expect(
+      resolveBrowserGatewayClientOptions(
+        gatewayUrl,
+        { protocol: 'http:', hostname: 'localhost', origin: 'http://localhost:5173' },
+        false,
+      ),
+    ).toEqual({
+      baseUrl: 'http://localhost:5173/__heterarchy_gateway',
+      displayUrl: gatewayUrl,
+    });
+  });
+
+  it('uses an AxiosInstance for REST calls and aborts Swarm runs via POST /swarms/{id}/abort', async () => {
+    const swarmRunId = parseSwarmRunId('99999999-9999-4999-8999-999999999999');
+    let capturedUrl = '';
+    let capturedMethod = '';
+
+    const client = new GatewayClient({
+      baseUrl: 'https://gateway.example.com',
+      fetchImpl: (input, init) => {
+        capturedUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        capturedMethod = init?.method ?? 'GET';
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              swarmRunId,
+              workspaceId: WS_ID,
+              title: 'Swarm Run to Abort',
+              mode: { kind: 'STANDALONE', hybridTarget: null },
+              state: 'ABORTED',
+              maxMembers: 8,
+              maxSpawnDepth: 3,
+              maxTotalTurns: 16,
+              totalTurnsUsed: 2,
+              requiredVerifierQuorum: 1,
+              allowWorkerAllMention: false,
+              baselineCommitOid: 'a'.repeat(40),
+              baselineTreeBlake3Hex: 'b'.repeat(64),
+              convergedCommitOid: null,
+              convergedTreeBlake3Hex: null,
+              convergedDiffDigestHex: null,
+              stallNudgeCount: 0,
+              settlementRequestId: null,
+              revision: 2,
+              createdAtMs: 1700000000000,
+              updatedAtMs: 1700000010000,
+              replayed: false,
+            }),
+            { status: 200 },
+          ),
+        );
+      },
+    });
+
+    expect(typeof client.axiosInstance.request).toBe('function');
+    expect(client.axiosInstance.defaults.baseURL).toBe('https://gateway.example.com');
+
+    const abortedRun = await client.abortSwarmRun(WS_ID, swarmRunId);
+    expect(capturedMethod).toBe('POST');
+    expect(capturedUrl).toBe(
+      `https://gateway.example.com/orchestrations/workspaces/${WS_ID}/swarms/${swarmRunId}/abort`,
+    );
+    expect(abortedRun.state).toBe('ABORTED');
+  });
+});
