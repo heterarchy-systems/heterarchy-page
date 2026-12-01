@@ -724,6 +724,7 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
       />,
     );
 
+    await user.click(screen.getByTestId('advanced-moderator-prompts-summary'));
     expect(screen.getByTestId('moderator-system-prompt-manager')).toBeTruthy();
     // Rejects colliding with built-in prompt ID 'inquiry' without calling onUpsertPrompt
     await user.click(screen.getByTestId('moderator-prompt-new-btn'));
@@ -760,7 +761,7 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     });
 
     // Category filter filters persona library items
-    await user.click(screen.getByTestId('persona-category-tab-경제·거시'));
+    await user.selectOptions(screen.getByTestId('persona-category-select'), '경제·거시');
     expect(screen.getByTestId('discussion-persona-item-macro-economist')).toBeTruthy();
     expect(screen.queryByTestId('discussion-persona-item-geo-strategist')).toBeNull();
   });

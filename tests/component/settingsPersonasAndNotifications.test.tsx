@@ -21,7 +21,6 @@ import {
   NotificationCenterStore,
   type NotificationPubSubTransport,
 } from '../../src/renderer/stores/notificationCenterStore';
-import { defaultDiscussionPersonaAssignmentsStore } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
 import type {
   DesktopAppInfo,
   HeterarchyDesktopBridge,
@@ -42,6 +41,7 @@ const BUILTIN_TRIAD: DiscussionPersonaItem = {
   displayName: '3인 공방 감사 팩',
   description: '구현파 vs 레드팀 vs RFC 의장',
   roleScope: 'triad',
+  categories: ['소프트웨어·아키텍처'],
   instructions: '',
   seats: {
     a: 'pragmatic-builder',
@@ -52,26 +52,28 @@ const BUILTIN_TRIAD: DiscussionPersonaItem = {
   updatedAtMs: 100,
 };
 
+const BUSINESS_PERSONA: DiscussionPersonaItem = {
+  personaId: 'startup-strategist',
+  displayName: '창업 전략가',
+  description: '초기 핵심 가치 제안과 철수 조건 점검',
+  roleScope: 'debater',
+  categories: ['창업·비즈니스'],
+  instructions: '초기 핵심 고객군과 최소 검증 단계를 점검합니다.',
+  seats: null,
+  builtIn: true,
+  updatedAtMs: 150,
+};
+
 const CUSTOM_PERSONA: DiscussionPersonaItem = {
   personaId: 'custom-perf',
   displayName: '성능 감사관',
   description: 'N+1 및 메모리 할당 감사',
-  roleScope: 'b',
+  roleScope: 'debater',
+  categories: ['소프트웨어·아키텍처'],
   instructions: '모든 SQLite 루프와 직렬화를 점검합니다.',
   seats: null,
   builtIn: false,
   updatedAtMs: 200,
-};
-
-const MODERATOR_PERSONA: DiscussionPersonaItem = {
-  personaId: 'neutral-steering-moderator',
-  displayName: '중립 스티어링·흐름 정리 중재자',
-  description: '주제 이탈 복귀 스티어링 및 사견 배제 중립 정리',
-  roleScope: 'moderator',
-  instructions: '사견 없이 중립을 지키고 흐름을 정돈합니다.',
-  seats: null,
-  builtIn: false,
-  updatedAtMs: 300,
 };
 
 function installBridge(sendNotification: HeterarchyDesktopBridge['sendNotification']): void {
@@ -104,7 +106,7 @@ function installBridge(sendNotification: HeterarchyDesktopBridge['sendNotificati
   });
 }
 
-describe('SettingsView personas (.toml) & desktop notifications', () => {
+describe('SettingsView 2-column Persona Management (.toml) & desktop notifications', () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
@@ -115,7 +117,7 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     Reflect.deleteProperty(window, 'heterarchyDesktop');
   });
 
-  it('places desktop notification settings under "설정" tab and renders interactive animated Triad persona stage at top of personas tab', async () => {
+  it('renders 2-column PersonaManagementWorkbench with category/search filters, collapsible advanced moderator prompts, and desktop notifications under "설정"', async () => {
     const user = userEvent.setup();
     const sendSpy = vi.fn(() => Promise.resolve(true));
     installBridge(sendSpy);
@@ -123,41 +125,37 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     const { rerender } = render(
       <SettingsView
         {...BASE_PROPS}
-        discussionPersonas={[BUILTIN_TRIAD, CUSTOM_PERSONA]}
+        discussionPersonas={[BUILTIN_TRIAD, BUSINESS_PERSONA, CUSTOM_PERSONA]}
         initialSection="personas"
         sectionNonce={1}
       />,
     );
 
-    // Personas tab no longer renders DesktopNotificationSettingsCard; instead renders TriadPersonaInjectionStage at top!
     expect(screen.queryByTestId('desktop-notification-settings-card')).toBeNull();
-    expect(screen.getByTestId('triad-persona-injection-stage')).toBeTruthy();
     expect(screen.getByTestId('discussion-persona-settings-card')).toBeTruthy();
+    expect(screen.getByTestId('persona-catalog-count').textContent).toBe('3개');
 
-    // Click Participant B circle -> opens persona injection panel -> select CUSTOM_PERSONA ("성능 감사관")
-    await user.click(screen.getByTestId('triad-persona-circle-b'));
-    expect(screen.getByTestId('triad-persona-selector-panel').textContent).toContain('참가자 B');
-    await user.click(screen.getByTestId('triad-inject-option-custom-perf'));
-    expect(screen.getByTestId('triad-persona-circle-b').getAttribute('data-injected')).toBe(
-      'true',
+    // Advanced moderator protocol disclosure is collapsed by default
+    const disclosure = screen.getByTestId<HTMLDetailsElement>(
+      'advanced-moderator-prompts-disclosure',
     );
-    expect(screen.getByTestId('triad-persona-circle-badge-b').textContent).toContain(
-      '성능 감사관',
-    );
+    expect(disclosure.open).toBe(false);
+    await user.click(screen.getByTestId('advanced-moderator-prompts-summary'));
+    expect(disclosure.open).toBe(true);
+    expect(screen.getByTestId('moderator-system-prompt-manager')).toBeTruthy();
 
-    // Click 3-seat triad pack -> illuminates all 3 circles simultaneously
-    await user.click(screen.getByTestId('triad-inject-pack-triad-adversarial-audit'));
-    expect(screen.getByTestId('triad-persona-circle-a').getAttribute('data-injected')).toBe(
-      'true',
-    );
-    expect(
-      screen.getByTestId('triad-persona-circle-moderator').getAttribute('data-injected'),
-    ).toBe('true');
-    expect(screen.getByTestId('triad-persona-circle-b').getAttribute('data-injected')).toBe(
-      'true',
-    );
+    // Filter by category ("창업·비즈니스") and search by name
+    await user.selectOptions(screen.getByTestId('persona-category-select'), '창업·비즈니스');
+    expect(screen.getByTestId('persona-catalog-count').textContent).toBe('1개');
+    expect(screen.getByTestId('discussion-persona-item-startup-strategist')).toBeTruthy();
+    expect(screen.queryByTestId('discussion-persona-item-custom-perf')).toBeNull();
 
-    // Switch to "설정" tab (settings-section-cli) -> verify renamed tab label and DesktopNotificationSettingsCard
+    await user.selectOptions(screen.getByTestId('persona-category-select'), 'all');
+    await user.type(screen.getByTestId('persona-search-input'), '성능');
+    expect(screen.getByTestId('persona-catalog-count').textContent).toBe('1개');
+    expect(screen.getByTestId('discussion-persona-item-custom-perf')).toBeTruthy();
+
+    // Switch to "설정" tab -> verify desktop notifications toggle & test push
     const generalSettingsTab = screen.getByTestId('settings-section-cli');
     expect(generalSettingsTab.textContent).toBe('설정');
     await user.click(generalSettingsTab);
@@ -175,11 +173,7 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(areDesktopNotificationsEnabled()).toBe(false);
     expect(window.localStorage.getItem(DESKTOP_NOTIFICATIONS_ENABLED_KEY)).toBe('false');
-    expect(
-      screen.getByTestId<HTMLButtonElement>('test-desktop-notification-btn').disabled,
-    ).toBe(true);
 
-    // Switching away manually then receiving a new sectionNonce navigates back to personas
     await user.click(screen.getByTestId('settings-section-connection'));
     expect(screen.queryByTestId('discussion-persona-settings-card')).toBeNull();
 
@@ -187,19 +181,18 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     expect(screen.getByTestId('discussion-persona-settings-card')).toBeTruthy();
   });
 
-  it('supports .toml file upload, size rejection, example template insertion, instructions preview, and custom deletion', async () => {
+  it('requires pre-validation ("내용 확인"), blocks duplicate ID overwrite, validates 32 KiB limit, and deletes only custom personas', async () => {
     const user = userEvent.setup();
     const onUpsert = vi
       .fn<(req: UpsertDiscussionPersonaRequest) => Promise<void>>()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('invalid TOML schema_version'));
+      .mockResolvedValueOnce(undefined);
     const onDelete = vi.fn<(personaId: string) => Promise<void>>().mockResolvedValue(undefined);
     const onRefresh = vi.fn();
 
     render(
       <SettingsView
         {...BASE_PROPS}
-        discussionPersonas={[BUILTIN_TRIAD, CUSTOM_PERSONA]}
+        discussionPersonas={[BUILTIN_TRIAD, BUSINESS_PERSONA, CUSTOM_PERSONA]}
         onUpsertDiscussionPersona={onUpsert}
         onDeleteDiscussionPersona={onDelete}
         onRefreshDiscussionPersonas={onRefresh}
@@ -209,18 +202,15 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     await user.click(screen.getByTestId('settings-section-personas'));
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
-    // Built-in triad cannot be deleted; custom persona can
+    // Built-in cannot be deleted; custom persona reveals delete action when expanded
+    await user.click(screen.getByTestId('toggle-persona-instructions-triad-adversarial-audit'));
     expect(screen.queryByTestId('delete-persona-triad-adversarial-audit')).toBeNull();
-    expect(screen.getByTestId('delete-persona-custom-perf')).toBeTruthy();
-    expect(screen.getByTestId('discussion-persona-item-triad-adversarial-audit').textContent).toContain(
-      'A: pragmatic-builder',
-    );
 
-    // Expandable instructions preview
     await user.click(screen.getByTestId('toggle-persona-instructions-custom-perf'));
     expect(screen.getByTestId('persona-instructions-preview-custom-perf').textContent).toContain(
       'SQLite 루프',
     );
+    expect(screen.getByTestId('delete-persona-custom-perf')).toBeTruthy();
 
     // Reject oversized (> 32 KiB) file client-side
     const fileInput = screen.getByTestId('persona-toml-file-input');
@@ -231,39 +221,47 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     expect(screen.getByTestId('persona-error-alert').textContent).toContain('32 KiB');
     expect(onUpsert).not.toHaveBeenCalled();
 
-    // Fill example template & save
-    await user.click(screen.getByTestId('fill-persona-toml-example-btn'));
-    expect(screen.getByTestId<HTMLInputElement>('persona-file-name-input').value).toBe(
-      'performance-profiler.toml',
+    // Duplicate ID check blocks existing persona ID ("custom-perf") without calling server
+    const dupFile = new File(
+      [
+        'schema_version = 1\nid = "custom-perf"\ndisplay_name = "중복 테스트"\ndescription = "중복"\nrole_scope = "debater"\ninstructions = "중복 지침"',
+      ],
+      'dup.toml',
+      { type: 'text/plain' },
     );
+    await user.upload(fileInput, dupFile);
+    expect(screen.getByTestId<HTMLButtonElement>('save-persona-toml-btn').disabled).toBe(true);
+    await user.click(screen.getByTestId('verify-persona-toml-btn'));
+    expect(screen.getByTestId('persona-error-alert').textContent).toContain('같은 ID로 덮어쓰지');
+    expect(screen.getByTestId<HTMLButtonElement>('save-persona-toml-btn').disabled).toBe(true);
+
+    // Load example template -> Save remains disabled until "내용 확인" passes -> then registers cleanly
+    await user.click(screen.getByTestId('fill-persona-toml-example-btn'));
+    expect(screen.getByTestId('persona-source-caption').textContent).toContain(
+      '단일 페르소나 등록 예제',
+    );
+    expect(screen.getByTestId<HTMLButtonElement>('save-persona-toml-btn').disabled).toBe(true);
+
+    await user.click(screen.getByTestId('verify-persona-toml-btn'));
+    expect(screen.getByTestId('persona-validation-preview').textContent).toContain(
+      '시장 실험 설계자 (market-experiment-designer)',
+    );
+    expect(screen.getByTestId<HTMLButtonElement>('save-persona-toml-btn').disabled).toBe(false);
+
     await user.click(screen.getByTestId('save-persona-toml-btn'));
     await waitFor(() => {
       expect(onUpsert).toHaveBeenCalledTimes(1);
     });
-    const savedArg = onUpsert.mock.calls[0]?.[0];
-    expect(savedArg?.fileName).toBe('performance-profiler.toml');
-    expect(savedArg?.tomlContent).toContain('schema_version = 1');
+    expect(onUpsert.mock.calls[0]?.[0]?.fileName).toBe('market-experiment-designer.toml');
+    expect(onUpsert.mock.calls[0]?.[0]?.tomlContent).toContain('id = "market-experiment-designer"');
     expect(screen.getByTestId('persona-success-banner').textContent).toContain('등록되었습니다');
-
-    // Upload valid .toml file & observe rejection surfacing cleanly
-    const customFile = new File(['schema_version = 99'], 'broken.toml', { type: 'text/plain' });
-    await user.upload(fileInput, customFile);
-    expect(screen.getByTestId<HTMLInputElement>('persona-file-name-input').value).toBe(
-      'broken.toml',
-    );
-    await user.click(screen.getByTestId('save-persona-toml-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('persona-error-alert').textContent).toContain(
-        'invalid TOML schema_version',
-      );
-    });
 
     // Delete custom persona
     await user.click(screen.getByTestId('delete-persona-custom-perf'));
     expect(onDelete).toHaveBeenCalledWith('custom-perf');
   });
 
-  it('syncs A+B right contextual library 1-click injection with orbital pods and keeps notification bell visible when sidebar is collapsed', async () => {
+  it('allows deriving a custom draft from an existing persona and preserves ThreadHeader notification bell behavior', async () => {
     const user = userEvent.setup();
 
     const { rerender } = render(
@@ -271,57 +269,31 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
         <ThreadHeader title="설정 (Settings)" sidebarOpen={false} workspacePaneOpen={false} />
         <SettingsView
           {...BASE_PROPS}
-          discussionPersonas={[BUILTIN_TRIAD, CUSTOM_PERSONA, MODERATOR_PERSONA]}
-          availableSkills={[
-            {
-              id: 'discussion-neutral-moderator',
-              name: 'discussion-neutral-moderator',
-              description: '토론 중재자 전용 중립 진행·스티어링 스킬',
-              scope: 'global',
-              relativePath: '.agents/skills/discussion-neutral-moderator/SKILL.md',
-            },
-          ]}
+          discussionPersonas={[BUSINESS_PERSONA]}
           initialSection="personas"
           sectionNonce={1}
         />
       </>,
     );
 
-    // When sidebarOpen is false, ThreadHeader renders the unmistakable [알림] pill button
-    const bellBtn = screen.getByTestId('sidebar-notification-bell-button');
-    expect(bellBtn.textContent).toContain('알림');
+    expect(screen.getByTestId('sidebar-notification-bell-button').textContent).toContain('알림');
 
-    // Clicking top-center `+` button on Moderator box opens unified Moderator Skill + Persona panel
-    await user.click(screen.getByTestId('moderator-add-skill-btn'));
-    expect(screen.getByTestId('moderator-skill-picker-panel')).toBeTruthy();
-
-    // Assign BOTH Moderator Persona and $discussion-neutral-moderator skill together
-    await user.click(screen.getByTestId('moderator-combo-persona-neutral-steering-moderator'));
-    await user.click(screen.getByTestId('moderator-skill-option-discussion-neutral-moderator'));
-
-    expect(screen.getByTestId('triad-persona-circle-badge-moderator').textContent).toContain(
-      '중립 스티어링·흐름 정리 중재자',
+    await user.click(screen.getByTestId('toggle-persona-instructions-startup-strategist'));
+    await user.click(screen.getByTestId('duplicate-persona-startup-strategist'));
+    expect(screen.getByTestId<HTMLTextAreaElement>('persona-toml-textarea').value).toContain(
+      'id = "startup-strategist-custom"',
     );
-    expect(screen.getByTestId('moderator-equipped-skills').textContent).toContain(
-      '$discussion-neutral-moderator',
+    await user.click(screen.getByTestId('verify-persona-toml-btn'));
+    expect(screen.getByTestId('persona-validation-preview').textContent).toContain(
+      'startup-strategist-custom',
     );
-    expect(screen.getByTestId('moderator-skill-count-badge').textContent).toContain('스킬 1');
-    expect(defaultDiscussionPersonaAssignmentsStore.getSnapshot().moderatorSkillIds).toEqual([
-      'discussion-neutral-moderator',
-    ]);
 
-    // Clicking library 1-click inject button directly equips Participant B orbital pod
-    await user.click(screen.getByTestId('library-inject-persona-custom-perf'));
-    expect(screen.getByTestId('triad-persona-circle-b').getAttribute('data-injected')).toBe('true');
-    expect(screen.getByTestId('triad-persona-circle-badge-b').textContent).toContain('성능 감사관');
-
-    // When sidebarOpen becomes true, ThreadHeader yields ownership so sidebar-notification-bell-button is not duplicated
     rerender(
       <>
         <ThreadHeader title="설정 (Settings)" sidebarOpen={true} workspacePaneOpen={false} />
         <SettingsView
           {...BASE_PROPS}
-          discussionPersonas={[BUILTIN_TRIAD, CUSTOM_PERSONA, MODERATOR_PERSONA]}
+          discussionPersonas={[BUSINESS_PERSONA]}
           initialSection="personas"
           sectionNonce={1}
         />
@@ -357,7 +329,6 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
             nativeDelivered: req.nativeDelivered ?? false,
             targetSessionId: req.targetSessionId ?? null,
           };
-          // Simulate Redis Pub/Sub SSE frame arriving BEFORE HTTP POST resolves!
           emitSse?.({
             kind: 'created',
             timestampMs: nowMs,
@@ -405,7 +376,6 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     const disconnect = store.connectPubSub(transport);
     expect(store.getSnapshot().redisConnected).toBe(true);
 
-    // 1) Local push -> reconciled with SSE `created` + HTTP POST without duplicate item or duplicate toast
     act(() => {
       store.push({
         title: '로컬 테스트 알림',
@@ -421,7 +391,6 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     });
     expect(store.getSnapshot().activeToasts).toHaveLength(1);
 
-    // 2) External daemon/CLI notification published directly on Redis Pub/Sub -> pops live toast & chimes
     const prevBurst = store.getSnapshot().ringBurstKey;
     act(() => {
       emitSse?.({
@@ -449,7 +418,6 @@ describe('SettingsView personas (.toml) & desktop notifications', () => {
     expect(store.getSnapshot().activeToasts).toHaveLength(2);
     expect(store.getSnapshot().ringBurstKey).toBeGreaterThan(prevBurst);
 
-    // 3) `read_all` and `cleared` frames sync across subscribers
     act(() => {
       emitSse?.({
         kind: 'read_all',

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import {
   areDesktopNotificationsEnabled,
@@ -26,7 +26,6 @@ import type {
 import {
   BellIcon,
   ChevronDownIcon,
-  PlusIcon,
   RefreshIcon,
   SearchIcon,
   SettingsIcon,
@@ -35,9 +34,8 @@ import { CliConnectionCard } from './CliConnectionCard';
 import { DaemonStatusSummary } from './DaemonStatusSummary';
 import { ModuleRestartSettings } from './ModuleRestartSettings';
 import { ModeratorSystemPromptManager } from './ModeratorSystemPromptManager';
+import { PersonaManagementWorkbench } from './PersonaManagementWorkbench';
 import { RuntimeEnvironmentSettingsCard } from './RuntimeEnvironmentSettingsCard';
-import { EXAMPLE_PERSONA_TOML, EXAMPLE_TRIAD_PERSONA_TOML } from './personaCategoryHelpers';
-import { TriadPersonaInjectionStage } from './TriadPersonaInjectionStage';
 import { useNotificationCenter } from '../../stores/notificationCenterStore';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import { CliUsagePanel } from '../common/CliUsagePanel';
@@ -926,9 +924,7 @@ function OAuthMcpStatusCard({ status, error, onRefresh }: OAuthMcpCardProps): Re
   );
 }
 
-// --- Desktop notifications & .toml discussion persona management ---
-
-const MAX_PERSONA_TOML_BYTES = 32 * 1024;
+// --- Desktop notifications ---
 
 function DesktopNotificationSettingsCard(): ReactElement {
   const { redisConnected, pubsubChannel, unreadCount } = useNotificationCenter();
@@ -1062,280 +1058,6 @@ function DesktopNotificationSettingsCard(): ReactElement {
   );
 }
 
-interface DiscussionPersonaAuthoringSectionProps {
-  readonly personas: readonly DiscussionPersonaItem[] | undefined;
-  readonly availableSkills: readonly WorkspaceSkillView[] | undefined;
-  readonly onUpsert: ((request: UpsertDiscussionPersonaRequest) => Promise<void>) | undefined;
-  readonly onDelete: ((personaId: string) => Promise<void>) | undefined;
-  readonly onRefresh: (() => void) | undefined;
-}
-
-function DiscussionPersonaWorkbenchSection({
-  personas,
-  availableSkills,
-  onUpsert,
-  onDelete,
-  onRefresh,
-}: DiscussionPersonaAuthoringSectionProps): ReactElement {
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [fileName, setFileName] = useState('');
-  const [tomlContent, setTomlContent] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const file = event.target.files?.[0];
-    if (file === undefined) {
-      return;
-    }
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    if (file.size > MAX_PERSONA_TOML_BYTES) {
-      setErrorMessage('TOML 파일 크기는 32 KiB를 초과할 수 없습니다.');
-      if (fileInputRef.current !== null) {
-        fileInputRef.current.value = '';
-      }
-      return;
-    }
-    try {
-      const content =
-        typeof file.text === 'function' ? await file.text() : await new Response(file).text();
-      setFileName(file.name);
-      setTomlContent(content);
-      setEditorOpen(true);
-    } catch (error: unknown) {
-      setErrorMessage(
-        error instanceof Error ? error.message : '선택한 .toml 파일을 읽지 못했습니다.',
-      );
-    } finally {
-      if (fileInputRef.current !== null) {
-        fileInputRef.current.value = '';
-      }
-    }
-  };
-
-  const handleFillExample = (): void => {
-    setFileName('performance-profiler.toml');
-    setTomlContent(EXAMPLE_PERSONA_TOML);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setEditorOpen(true);
-  };
-
-  const handleFillTriadExample = (): void => {
-    setFileName('custom-triad-pack.toml');
-    setTomlContent(EXAMPLE_TRIAD_PERSONA_TOML);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setEditorOpen(true);
-  };
-
-  const handleSave = async (): Promise<void> => {
-    if (onUpsert === undefined) {
-      return;
-    }
-    const trimmedToml = tomlContent.trim();
-    if (trimmedToml.length === 0) {
-      setErrorMessage('등록할 .toml 페르소나 내용을 입력하거나 파일을 첨부하세요.');
-      return;
-    }
-    setBusy(true);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    try {
-      const trimmedFileName = fileName.trim();
-      await onUpsert({
-        fileName: trimmedFileName.length > 0 ? trimmedFileName : null,
-        tomlContent: trimmedToml,
-      });
-      setTomlContent('');
-      setFileName('');
-      setEditorOpen(false);
-      setSuccessMessage('토론 페르소나가 등록되었습니다.');
-    } catch (error: unknown) {
-      setErrorMessage(
-        error instanceof Error ? error.message : '페르소나 .toml 등록에 실패했습니다.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLibraryFeedback = (kind: 'success' | 'error', message: string): void => {
-    if (kind === 'success') {
-      setErrorMessage(null);
-      setSuccessMessage(message);
-    } else {
-      setSuccessMessage(null);
-      setErrorMessage(message);
-    }
-  };
-
-  return (
-    <TriadPersonaInjectionStage
-      personas={personas}
-      availableSkills={availableSkills}
-      onDeletePersona={onDelete}
-      onRefreshPersonas={onRefresh}
-      onNotifyFeedback={handleLibraryFeedback}
-      bottomSlot={
-        <div data-testid="discussion-persona-settings-card" className="w-full bg-[var(--sidebar)]/65">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-xs font-semibold text-[var(--foreground)]">
-                새 페르소나 등록 (.toml)
-              </h3>
-              <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                schema_version = 1 · max 32 KiB
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <label
-                htmlFor="persona-toml-file-input"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary)]"
-              >
-                <span>.toml 파일 첨부</span>
-                <input
-                  ref={fileInputRef}
-                  id="persona-toml-file-input"
-                  data-testid="persona-toml-file-input"
-                  type="file"
-                  accept=".toml,text/plain"
-                  disabled={busy}
-                  onChange={(event) => {
-                    void handleFileChange(event);
-                  }}
-                  className="sr-only"
-                />
-              </label>
-              <button
-                type="button"
-                data-testid="fill-persona-toml-example-btn"
-                disabled={busy}
-                onClick={handleFillExample}
-                className={SECONDARY_BUTTON_CLASS}
-              >
-                <span>단일 페르소나 템플릿</span>
-              </button>
-              <button
-                type="button"
-                data-testid="fill-triad-persona-toml-example-btn"
-                disabled={busy}
-                onClick={handleFillTriadExample}
-                className={SECONDARY_BUTTON_CLASS}
-              >
-                <span>3인 세트(A·중재·B) 템플릿</span>
-              </button>
-              <button
-                type="button"
-                data-testid="toggle-persona-toml-editor-btn"
-                aria-expanded={editorOpen}
-                onClick={() => {
-                  setEditorOpen((prev) => !prev);
-                }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary)]"
-              >
-                <PlusIcon className="size-3.5 shrink-0" />
-                <span>{editorOpen ? '편집창 접기' : '직접 작성'}</span>
-                <ChevronDownIcon
-                  className={`size-3 shrink-0 transition-transform duration-150 ${
-                    editorOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
-
-          {errorMessage !== null || successMessage !== null ? (
-            <div className="space-y-2 border-t border-[var(--card-border)] bg-[var(--card)] px-4 py-3">
-              {errorMessage !== null ? (
-                <div
-                  role="alert"
-                  data-testid="persona-error-alert"
-                  className="rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] px-4 py-2.5 text-xs text-[var(--error)]"
-                >
-                  {errorMessage}
-                </div>
-              ) : null}
-
-              {successMessage !== null ? (
-                <div
-                  aria-live="polite"
-                  data-testid="persona-success-banner"
-                  className="rounded-xl border border-[var(--success)]/30 bg-[var(--success-soft)] px-4 py-2 text-xs text-[var(--success)]"
-                >
-                  {successMessage}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {editorOpen ? (
-            <div className="space-y-3 border-t border-[var(--card-border)] bg-[var(--card)] p-4">
-              <FieldLabel label="파일 이름 (선택, .toml)">
-                <input
-                  type="text"
-                  data-testid="persona-file-name-input"
-                  aria-label="페르소나 파일 이름"
-                  value={fileName}
-                  disabled={busy}
-                  placeholder="예: performance-profiler.toml"
-                  onChange={(event) => {
-                    setFileName(event.target.value);
-                  }}
-                  className={INPUT_CLASS}
-                />
-              </FieldLabel>
-
-              <FieldLabel label="TOML 정의 본문">
-                <textarea
-                  data-testid="persona-toml-textarea"
-                  aria-label="페르소나 TOML 내용"
-                  rows={7}
-                  value={tomlContent}
-                  disabled={busy}
-                  placeholder={'schema_version = 1\nid = "custom-auditor"\ndisplay_name = "맞춤 감사관"\ndescription = "역할 요약"\nrole_scope = "any"\ninstructions = "..."'}
-                  onChange={(event) => {
-                    setTomlContent(event.target.value);
-                  }}
-                  className="codex-scroll w-full rounded-xl border border-[var(--border)] bg-[var(--background)] p-3 font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none disabled:opacity-60"
-                />
-              </FieldLabel>
-
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setEditorOpen(false);
-                  }}
-                  className={SECONDARY_BUTTON_CLASS}
-                >
-                  <span>닫기</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="save-persona-toml-btn"
-                  disabled={busy || tomlContent.trim().length === 0 || onUpsert === undefined}
-                  onClick={() => {
-                    void handleSave();
-                  }}
-                  className={PRIMARY_BUTTON_CLASS}
-                >
-                  <span>{busy ? '등록 중...' : '페르소나 등록 (.toml 저장)'}</span>
-                </button>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      }
-    />
-  );
-}
-
 /** Codex-style Settings & Daemon Logs inspector for Forge, Orchestration, and Gateway. */
 export function SettingsView({
   quotaUsage,
@@ -1369,7 +1091,6 @@ export function SettingsView({
   initialSection,
   sectionNonce,
   discussionPersonas,
-  availableSkills,
   onUpsertDiscussionPersona,
   onDeleteDiscussionPersona,
   onRefreshDiscussionPersonas,
@@ -1684,19 +1405,32 @@ export function SettingsView({
 
         {section === 'personas' ? (
           <div className="space-y-6">
-            <ModeratorSystemPromptManager
-              prompts={moderatorSystemPrompts}
-              onUpsert={onUpsertModeratorSystemPrompt}
-              onDelete={onDeleteModeratorSystemPrompt}
-              onRefresh={onRefreshModeratorSystemPrompts}
-            />
-            <DiscussionPersonaWorkbenchSection
+            <PersonaManagementWorkbench
               personas={discussionPersonas}
-              availableSkills={availableSkills}
               onUpsert={onUpsertDiscussionPersona}
               onDelete={onDeleteDiscussionPersona}
               onRefresh={onRefreshDiscussionPersonas}
             />
+            <details
+              data-testid="advanced-moderator-prompts-disclosure"
+              className="group rounded-2xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden"
+            >
+              <summary
+                data-testid="advanced-moderator-prompts-summary"
+                className="flex cursor-pointer list-none items-center justify-between gap-2 bg-[var(--sidebar)]/65 px-5 py-3 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden"
+              >
+                <span>고급 설정 · 중재자 전용 진행 규약 관리</span>
+                <ChevronDownIcon className="size-3.5 shrink-0 transition-transform duration-150 group-open:rotate-180" />
+              </summary>
+              <div className="border-t border-[var(--card-border)] p-4">
+                <ModeratorSystemPromptManager
+                  prompts={moderatorSystemPrompts}
+                  onUpsert={onUpsertModeratorSystemPrompt}
+                  onDelete={onDeleteModeratorSystemPrompt}
+                  onRefresh={onRefreshModeratorSystemPrompts}
+                />
+              </div>
+            </details>
           </div>
         ) : null}
       </div>

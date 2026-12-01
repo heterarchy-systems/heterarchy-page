@@ -1,4 +1,24 @@
-import type { DiscussionPersonaItem } from '../../api/types';
+import type { DiscussionPersonaItem, DiscussionPersonaRoleScope } from '../../api/types';
+
+export interface PersonaTomlExamplePreset {
+  readonly id: string;
+  readonly label: string;
+  readonly caption: string;
+  readonly fileName: string;
+  readonly toml: string;
+}
+
+export const MARKET_EXPERIMENT_EXAMPLE_TOML = `schema_version = 1
+id = "market-experiment-designer"
+display_name = "시장 실험 설계자"
+description = "사업 가설을 작은 실험과 판단 기준으로 바꿉니다."
+role_scope = "debater"
+categories = ["창업·비즈니스"]
+instructions = """
+주장에 포함된 가설과 아직 확인하지 못한 사실을 구분합니다.
+가설마다 대상 고객, 실험 방법, 관측 지표를 제시합니다.
+계속·수정·중단 판단의 조건과 남은 불확실성을 밝힙니다.
+"""`;
 
 export const EXAMPLE_PERSONA_TOML = `schema_version = 1
 id = "performance-profiler"
@@ -34,6 +54,79 @@ b = """
 참가자 A 설계의 장애 전파, 엣지 케이스, 동시성/리소스 한계 및 권한 경계 취약점을 날카롭게 검증하고 대안을 제시하라.
 """`;
 
+export const PERSONA_TOML_EXAMPLES: readonly PersonaTomlExamplePreset[] = [
+  {
+    id: 'market-experiment-designer',
+    label: '창업·비즈니스 예제',
+    caption: '단일 페르소나 등록 예제 (창업·비즈니스)',
+    fileName: 'market-experiment-designer.toml',
+    toml: MARKET_EXPERIMENT_EXAMPLE_TOML,
+  },
+  {
+    id: 'performance-profiler',
+    label: '소프트웨어 예제',
+    caption: '단일 페르소나 등록 예제 (소프트웨어·아키텍처)',
+    fileName: 'performance-profiler.toml',
+    toml: EXAMPLE_PERSONA_TOML,
+  },
+  {
+    id: 'custom-triad-pack',
+    label: '3인 세트 예제',
+    caption: '3인 세트(A·중재자·B) 등록 예제',
+    fileName: 'custom-triad-pack.toml',
+    toml: EXAMPLE_TRIAD_PERSONA_TOML,
+  },
+];
+
+const ROLE_SCOPE_LABELS: Readonly<Record<DiscussionPersonaRoleScope, string>> = {
+  any: '공통',
+  debater: '토론자',
+  moderator: '중재자',
+  a: '참가자 A',
+  b: '참가자 B',
+  triad: '3인 세트',
+  pack: '다자 팩',
+};
+
+export function formatPersonaRoleScopeLabel(scope: DiscussionPersonaRoleScope): string {
+  return ROLE_SCOPE_LABELS[scope];
+}
+
+export function primaryPersonaCategory(persona: DiscussionPersonaItem): string {
+  const first = persona.categories?.find((cat) => cat.trim().length > 0)?.trim();
+  if (first !== undefined) {
+    return first;
+  }
+  return persona.builtIn ? '소프트웨어·아키텍처' : '미분류';
+}
+
+export function formatPersonaSubtitle(persona: DiscussionPersonaItem): string {
+  const category = primaryPersonaCategory(persona);
+  const roleLabel = formatPersonaRoleScopeLabel(persona.roleScope);
+  const originLabel = persona.builtIn ? '기본 라이브러리' : '사용자 등록';
+  return `${category} · ${roleLabel} · ${originLabel}`;
+}
+
+export function buildDerivedPersonaToml(persona: DiscussionPersonaItem): {
+  readonly fileName: string;
+  readonly toml: string;
+} {
+  const nextId = `${persona.personaId}-custom`.slice(0, 64);
+  const category = primaryPersonaCategory(persona).replaceAll('"', '\\"');
+  const escapedName = `${persona.displayName} (맞춤)`.replaceAll('"', '\\"');
+  const escapedDesc = persona.description.replaceAll('"', '\\"');
+  if (persona.seats !== null) {
+    return {
+      fileName: `${nextId}.toml`,
+      toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ["${category}"]\n\n[seats]\na = """\n${persona.seats.a}\n"""\nmoderator = """\n${persona.seats.moderator}\n"""\nb = """\n${persona.seats.b}\n"""`,
+    };
+  }
+  return {
+    fileName: `${nextId}.toml`,
+    toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ["${category}"]\ninstructions = """\n${persona.instructions}\n"""`,
+  };
+}
+
 export function extractPersonaCategories(
   personas: readonly DiscussionPersonaItem[],
 ): readonly string[] {
@@ -42,7 +135,7 @@ export function extractPersonaCategories(
     const cats =
       persona.categories !== undefined && persona.categories.length > 0
         ? persona.categories
-        : ['미분류'];
+        : [primaryPersonaCategory(persona)];
     for (const cat of cats) {
       const trimmed = cat.trim();
       if (trimmed.length > 0) {
@@ -63,7 +156,7 @@ export function matchesPersonaCategory(
   const cats =
     persona.categories !== undefined && persona.categories.length > 0
       ? persona.categories
-      : ['미분류'];
+      : [primaryPersonaCategory(persona)];
   return cats.includes(selectedCategory);
 }
 
