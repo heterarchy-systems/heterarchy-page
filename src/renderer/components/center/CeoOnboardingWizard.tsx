@@ -1,0 +1,1915 @@
+import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  BENCHMARK_MODELS,
+  DEFAULT_BENCHMARK_MODEL,
+  formatNativeEffectTitle,
+  type BenchmarkModelSpec,
+  type ModelProviderFamilyTab,
+} from '../../config/modelCatalog';
+import { enforceSingleCoordinatorRole, resolveSlotRosterName } from '../../config/slotRosterRules';
+import {
+  TW_BTN_CANCEL_PILL,
+  TW_BTN_DANGER_CONFIRM_PILL,
+  TW_BTN_PRIMARY,
+  TW_BTN_SECONDARY,
+  TW_CARD,
+  TW_INPUT,
+  TW_MODAL_BACKDROP,
+  TW_MODAL_GROUP_LIST,
+  TW_MODAL_SURFACE,
+  TW_SUB_CARD,
+} from '../../styles/twTokens';
+import {
+  AntigravityBadgeIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  AutoSparkIcon,
+  CheckIcon,
+  CodexBadgeIcon,
+  FolderClosedIcon,
+  FolderOpenIcon,
+  GitBranchIcon,
+  PlayIcon,
+  PlusIcon,
+  ShieldIcon,
+  SwarmNodesIcon,
+} from '../icons/MonolineIcons';
+import type { ComposerSlotSelectionMode } from '../../api/types';
+import {
+  findDuplicateProject,
+  inferProjectDisplayName,
+} from '../sidebar/projectUniqueness';
+import { ExcludedModelsPicker } from './ExcludedModelsPicker';
+import { recommendModelForSlotRole } from './orchestrationPromptBuilders';
+
+export type CeoSlotRole = 'COORDINATOR' | 'LEADER_CANDIDATE' | 'WORKER' | 'VERIFIER';
+
+export type CeoPermissionLevel = 'read-only' | 'workspace-write' | 'full-access';
+
+export type CeoMissionExecutionMode = 'dag' | 'swarm';
+
+export interface CeoAgentSlotConfig {
+  readonly slotIndex: number;
+  readonly rosterName: string;
+  readonly displayName: string;
+  readonly role: CeoSlotRole;
+  readonly provider: ModelProviderFamilyTab;
+  readonly modelId: string;
+  readonly effect: string;
+  readonly objective: string;
+  readonly selectionMode?: ComposerSlotSelectionMode | undefined;
+  readonly selectionReason?: string | undefined;
+}
+
+export interface CeoWorkspaceOption {
+  readonly workspaceId: string;
+  readonly displayName: string;
+  readonly locator: string;
+  readonly isLocalDraft?: boolean | undefined;
+}
+
+export interface CeoMissionLaunchPayload {
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly teamName: string;
+  readonly missionPrompt: string;
+  readonly orchestratorName: string;
+  readonly orchestratorModelId: string;
+  readonly orchestratorProvider: ModelProviderFamilyTab;
+  readonly orchestratorEffect: string;
+  readonly agentCount: number;
+  readonly agentSlots: readonly CeoAgentSlotConfig[];
+  readonly excludedModelIds: readonly string[];
+  readonly executionMode: CeoMissionExecutionMode;
+  readonly permissionLevel: CeoPermissionLevel;
+  readonly triggerLeaderElection: boolean;
+}
+
+export interface CeoOnboardingWizardProps {
+  readonly workspaceId: string | null;
+  readonly workspaceName: string;
+  readonly workspaces?: readonly CeoWorkspaceOption[] | undefined;
+  readonly initialStep?: 1 | 2 | 3 | 4 | undefined;
+  readonly excludedModelIds: readonly string[];
+  readonly permissionLevel: CeoPermissionLevel;
+  readonly executionMode?: CeoMissionExecutionMode | undefined;
+  readonly nativePickerAvailable?: boolean | undefined;
+  readonly onChangeExcludedModelIds: (nextExcludedIds: readonly string[]) => void;
+  readonly onChangePermissionLevel: (nextLevel: CeoPermissionLevel) => void;
+  readonly onSelectWorkspace?: ((workspaceId: string) => void) | undefined;
+  readonly onPickDirectory?: (() => Promise<string | null>) | undefined;
+  readonly onCreateProject?:
+    | ((input: { readonly displayName: string; readonly hostPath: string }) => Promise<void>)
+    | undefined;
+  readonly onCompleteOnboarding: (payload: CeoMissionLaunchPayload) => Promise<void> | void;
+  readonly onSkipToDashboard?: (() => void) | undefined;
+}
+
+const AGENT_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+
+const SLOT_ROLE_OPTIONS: readonly { readonly value: CeoSlotRole; readonly label: string }[] = [
+  { value: 'WORKER', label: 'Worker (실행 워커)' },
+  { value: 'VERIFIER', label: 'Verifier (독립 검증)' },
+  { value: 'LEADER_CANDIDATE', label: 'Leader (팀 리더 후보)' },
+  { value: 'COORDINATOR', label: 'Coordinator (서브 조율)' },
+];
+
+const MISSION_TEMPLATES: readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly prompt: string;
+}[] = [
+  {
+    id: 'audit',
+    label: '아키텍처 & 계약 감사',
+    prompt: '모듈 간 공개 API 계약과 타입 경계를 감사하고 회귀 위험 지점을 리포트로 정리해줘.',
+  },
+  {
+    id: 'feature',
+    label: '병렬 기능 구현 & 검증',
+    prompt: '파일 충돌 없는 격리 슬라이스로 핵심 기능을 병렬 구현하고 독립 검증 게이트를 통과시켜줘.',
+  },
+  {
+    id: 'bugfix',
+    label: '버그 원인 추적 & 패치',
+    prompt: '실패 원인을 재현 테스트로 격리한 뒤 최소 범위 패치를 적용하고 전체 검증을 완료해줘.',
+  },
+];
+
+const STEP_META: readonly {
+  readonly step: 1 | 2 | 3 | 4 | 5;
+  readonly code: string;
+  readonly title: string;
+}[] = [
+  { step: 1, code: '01', title: '워크스페이스 설정' },
+  { step: 2, code: '02', title: '총괄 오케스트레이터' },
+  { step: 3, code: '03', title: '에이전트 & 제외 설정' },
+  { step: 4, code: '04', title: '미션 & 권한 위임' },
+  { step: 5, code: '05', title: 'CEO 작전 상황실' },
+];
+
+function inferFolderBasename(hostPath: string): string {
+  const normalized = hostPath.trim().replace(/\/+$/, '');
+  if (normalized.length === 0) {
+    return '';
+  }
+  const last = normalized.split('/').at(-1);
+  return last !== undefined && last.length > 0 ? last : 'workspace';
+}
+
+function pickAllowedModels(excludedIds: readonly string[]): readonly BenchmarkModelSpec[] {
+  const excludedSet = new Set(excludedIds.map((id) => id.toLowerCase()));
+  const allowed = BENCHMARK_MODELS.filter((m) => !excludedSet.has(m.id.toLowerCase()));
+  return allowed.length > 0 ? allowed : [DEFAULT_BENCHMARK_MODEL];
+}
+
+function clampEffectForModel(model: BenchmarkModelSpec, desiredEffect: string): string {
+  return model.effects.includes(desiredEffect) ? desiredEffect : model.defaultEffect;
+}
+
+function computeVerifierQuorumForCount(totalAgents: number): number {
+  if (totalAgents <= 1) {
+    return 1;
+  }
+  const authors = Math.max(1, totalAgents - 1);
+  return Math.max(1, Math.ceil(authors / 4));
+}
+
+function defaultRoleForSlot(index: number, totalCount: number): CeoSlotRole {
+  if (totalCount === 1) {
+    return 'WORKER';
+  }
+  if (index === 0) {
+    return 'LEADER_CANDIDATE';
+  }
+  const verifierCount = computeVerifierQuorumForCount(totalCount);
+  if (index >= totalCount - verifierCount) {
+    return 'VERIFIER';
+  }
+  return 'WORKER';
+}
+
+function defaultObjectiveForRole(role: CeoSlotRole, index: number): string {
+  switch (role) {
+    case 'COORDINATOR':
+    case 'LEADER_CANDIDATE':
+      return '미션 목표를 하위 단계로 분해하고 파일 범위와 검증 기준을 조율합니다.';
+    case 'VERIFIER':
+      return '산출물의 계약 정합성, 파일 충돌 여부, 테스트 통과 증거를 독립 검증합니다.';
+    case 'WORKER':
+      return `할당된 슬라이스 #${String(index + 1)} 구현 및 단위 검증을 완수합니다.`;
+  }
+}
+
+function buildCeoAgentSlots(
+  count: number,
+  excludedModelIds: readonly string[],
+  existingSlots: readonly CeoAgentSlotConfig[] = [],
+  preferredModelId?: string,
+): readonly CeoAgentSlotConfig[] {
+  const safeCount = Math.max(1, Math.min(12, Math.round(count)));
+  const allowedModels = pickAllowedModels(excludedModelIds);
+  const fallbackModel =
+    (preferredModelId !== undefined
+      ? allowedModels.find((m) => m.id === preferredModelId)
+      : undefined) ??
+    allowedModels.find((m) => m.id === 'gpt-6-luna') ??
+    allowedModels[0] ??
+    DEFAULT_BENCHMARK_MODEL;
+  const verifierModel =
+    allowedModels.find((m) => m.id === 'gpt-6.2-sol' || m.id === 'gemini-4-hydrogen') ??
+    fallbackModel;
+
+  const allExistingAuto =
+    existingSlots.length > 0 && existingSlots.every((slot) => slot.selectionMode === 'auto');
+  const usedModelIds: string[] = [];
+  const usedProvidersByRole: Record<CeoSlotRole, ModelProviderFamilyTab[]> = {
+    COORDINATOR: [],
+    LEADER_CANDIDATE: [],
+    WORKER: [],
+    VERIFIER: [],
+  };
+  const roleOrdinals: Record<CeoSlotRole, number> = {
+    COORDINATOR: 0,
+    LEADER_CANDIDATE: 0,
+    WORKER: 0,
+    VERIFIER: 0,
+  };
+
+  const usedRosterNames = new Set<string>();
+  const built: CeoAgentSlotConfig[] = [];
+  for (let index = 0; index < safeCount; index += 1) {
+    const existing = existingSlots[index];
+    const rawRole = existing?.role ?? defaultRoleForSlot(index, safeCount);
+    const role: CeoSlotRole = enforceSingleCoordinatorRole(rawRole, roleOrdinals.COORDINATOR > 0);
+    const roleOrdinal = roleOrdinals[role] + 1;
+    roleOrdinals[role] = roleOrdinal;
+    const shouldAutoMatch =
+      existing !== undefined ? existing.selectionMode === 'auto' : allExistingAuto;
+    const rosterName = resolveSlotRosterName({
+      existingRosterName: existing?.rosterName,
+      role,
+      roleOrdinal,
+      slotIndex: index + 1,
+      usedNames: usedRosterNames,
+    });
+
+    if (shouldAutoMatch) {
+      const recommendation = recommendModelForSlotRole(role, {
+        excludedModelIds,
+        roleOrdinal,
+        usedModelIds,
+        usedProvidersForRole: usedProvidersByRole[role],
+      });
+      usedModelIds.push(recommendation.model.id);
+      usedProvidersByRole[role].push(recommendation.model.provider);
+      built.push({
+        slotIndex: index,
+        rosterName,
+        displayName: `${recommendation.model.displayName} (${rosterName})`,
+        role,
+        provider: recommendation.model.provider,
+        modelId: recommendation.model.id,
+        effect: recommendation.effect,
+        objective: existing?.objective ?? defaultObjectiveForRole(role, index),
+        selectionMode: 'auto',
+        selectionReason: recommendation.reason,
+      });
+      continue;
+    }
+
+    const defaultForRole = role === 'VERIFIER' ? verifierModel : fallbackModel;
+    const matchedAllowed =
+      existing !== undefined
+        ? allowedModels.find((m) => m.id === existing.modelId)
+        : undefined;
+    const chosenModel = matchedAllowed ?? defaultForRole;
+    const effect = clampEffectForModel(
+      chosenModel,
+      existing?.effect ?? chosenModel.defaultEffect,
+    );
+    usedModelIds.push(chosenModel.id);
+    usedProvidersByRole[role].push(chosenModel.provider);
+
+    built.push({
+      slotIndex: index,
+      rosterName,
+      displayName: `${chosenModel.displayName} (${rosterName})`,
+      role,
+      provider: chosenModel.provider,
+      modelId: chosenModel.id,
+      effect,
+      objective: existing?.objective ?? defaultObjectiveForRole(role, index),
+      selectionMode: 'manual',
+    });
+  }
+
+  return built;
+}
+
+function WarningTriangleSvg({ className = 'w-4 h-4' }: { readonly className?: string }): ReactElement {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      className={className}
+      stroke="currentColor"
+      strokeWidth="1.55"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8.68 3.35 2.38 14.5a1.5 1.5 0 0 0 1.31 2.25h12.62a1.5 1.5 0 0 0 1.31-2.25L11.32 3.35a1.5 1.5 0 0 0-2.64 0Z" />
+      <path d="M10 7.75v3.75" />
+      <circle cx="10" cy="14" r="0.65" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function FolderAccessSvg({ className = 'w-6 h-6' }: { readonly className?: string }): ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M3 6.75A2.25 2.25 0 0 1 5.25 4.5h4.1c.6 0 1.17.24 1.59.66l1.34 1.34h6.47A2.25 2.25 0 0 1 21 8.75v8.5a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 17.25v-10.5Z"
+        fill="#3b9eff"
+      />
+      <path
+        d="M3 9.25h18v8a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 17.25v-8Z"
+        fill="#5fb2ff"
+      />
+    </svg>
+  );
+}
+
+function TerminalAccessSvg({ className = 'w-6 h-6' }: { readonly className?: string }): ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="4.5" fill="#3a3a3c" />
+      <path
+        d="M7.5 9.5 10.5 12l-3 2.5M12.25 14.5h4.25"
+        stroke="#ffffff"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function InternetAccessSvg({ className = 'w-6 h-6' }: { readonly className?: string }): ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r="8.5"
+        fill="#38bdf8"
+        fillOpacity="0.18"
+        stroke="#38bdf8"
+        strokeWidth="1.65"
+      />
+      <ellipse cx="12" cy="12" rx="3.8" ry="8.5" stroke="#38bdf8" strokeWidth="1.5" />
+      <path d="M4 9.25h16M4 14.75h16" stroke="#38bdf8" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function isSlotRole(value: string): value is CeoSlotRole {
+  return (
+    value === 'COORDINATOR' ||
+    value === 'LEADER_CANDIDATE' ||
+    value === 'WORKER' ||
+    value === 'VERIFIER'
+  );
+}
+
+/**
+ * 5-Step Progressive Onboarding Flow with directional motion transitions.
+ * Guides the CEO from Workspace Setup -> Orchestrator & Effect -> 1..12 Agent Slots & Excluded Models -> Mission & Access -> CEO Operations Dashboard.
+ */
+export function CeoOnboardingWizard({
+  workspaceId,
+  workspaceName,
+  workspaces = [],
+  initialStep,
+  excludedModelIds,
+  permissionLevel,
+  executionMode: initialExecutionMode = 'swarm',
+  nativePickerAvailable = true,
+  onChangeExcludedModelIds,
+  onChangePermissionLevel,
+  onSelectWorkspace,
+  onPickDirectory,
+  onCreateProject,
+  onCompleteOnboarding,
+  onSkipToDashboard,
+}: CeoOnboardingWizardProps): ReactElement {
+  const resolvedInitialStep: 1 | 2 | 3 | 4 =
+    initialStep ?? (workspaceId !== null && workspaceId.trim().length > 0 ? 1 : 1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(resolvedInitialStep);
+  const [direction, setDirection] = useState<1 | -1>(1);
+
+  // Step 1 state: workspace selection / local folder registration
+  const [localWorkspaceId, setLocalWorkspaceId] = useState<string | null>(workspaceId);
+  const [localWorkspaceName, setLocalWorkspaceName] = useState<string>(
+    workspaceName.trim().length > 0 ? workspaceName.trim() : 'heterarchy-workspace',
+  );
+  const [newFolderName, setNewFolderName] = useState('');
+  const [newFolderPath, setNewFolderPath] = useState('');
+  const [isRegisteringFolder, setIsRegisteringFolder] = useState(false);
+  const [folderError, setFolderError] = useState<string | null>(null);
+
+  // Step 2 state: Workspace Orchestrator & capability-validated native effect
+  const allowedModels = useMemo(
+    () => pickAllowedModels(excludedModelIds),
+    [excludedModelIds],
+  );
+  const [orchProviderTab, setOrchProviderTab] = useState<ModelProviderFamilyTab>('codex');
+  const [orchestratorModelId, setOrchestratorModelId] = useState<string>(() => {
+    const preferred =
+      allowedModels.find((m) => m.id === 'gpt-6.2-astra') ??
+      allowedModels[0] ??
+      DEFAULT_BENCHMARK_MODEL;
+    return preferred.id;
+  });
+  const activeOrchestratorModel = useMemo(
+    () =>
+      allowedModels.find((m) => m.id === orchestratorModelId) ??
+      allowedModels[0] ??
+      DEFAULT_BENCHMARK_MODEL,
+    [allowedModels, orchestratorModelId],
+  );
+  const [rawOrchestratorEffect, setRawOrchestratorEffect] = useState<string>(
+    activeOrchestratorModel.defaultEffect,
+  );
+  const orchestratorEffect = clampEffectForModel(activeOrchestratorModel, rawOrchestratorEffect);
+  const [customOrchestratorName, setCustomOrchestratorName] = useState<string>('');
+
+  // Step 3 state: Agent Count (1..12), Per-Slot preferences, and Excluded Model auto-reassignment notice
+  const [agentCount, setAgentCount] = useState<number>(3);
+  const [rawSlots, setRawSlots] = useState<readonly CeoAgentSlotConfig[]>(() =>
+    buildCeoAgentSlots(3, excludedModelIds),
+  );
+  const [batchModelId, setBatchModelId] = useState<string>(
+    allowedModels[0]?.id ?? DEFAULT_BENCHMARK_MODEL.id,
+  );
+  const [exclusionNotice, setExclusionNotice] = useState<string | null>(null);
+
+  const agentSlots = useMemo(
+    () => buildCeoAgentSlots(agentCount, excludedModelIds, rawSlots),
+    [agentCount, excludedModelIds, rawSlots],
+  );
+
+  // Step 4 state: Mission Prompt, Team Name, Execution Mode (DAG / Swarm), Permission Level & Full Access Modal
+  const [teamName, setTeamName] = useState<string>('');
+  const [missionPrompt, setMissionPrompt] = useState<string>('');
+  const [executionMode, setExecutionMode] = useState<CeoMissionExecutionMode>(initialExecutionMode);
+  const [modeBurstKey, setModeBurstKey] = useState<number>(0);
+  const [triggerLeaderElection, setTriggerLeaderElection] = useState<boolean>(true);
+  const [fullAccessConfirmed, setFullAccessConfirmed] = useState<boolean>(
+    permissionLevel === 'full-access',
+  );
+  const [pendingFullAccessModal, setPendingFullAccessModal] = useState<boolean>(false);
+  const [isLaunching, setIsLaunching] = useState<boolean>(false);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+
+  const effectiveWorkspaceId =
+    workspaceId ??
+    localWorkspaceId ??
+    workspaces[0]?.workspaceId ??
+    null;
+  const effectiveWorkspaceName =
+    (workspaceName.trim().length > 0 ? workspaceName.trim() : null) ??
+    workspaces.find((w) => w.workspaceId === effectiveWorkspaceId)?.displayName ??
+    localWorkspaceName;
+
+  const availableWorkspaceList: readonly CeoWorkspaceOption[] = useMemo(() => {
+    if (workspaces.length > 0) {
+      return workspaces;
+    }
+    if (effectiveWorkspaceId !== null) {
+      return [
+        {
+          workspaceId: effectiveWorkspaceId,
+          displayName: effectiveWorkspaceName,
+          locator: `/workspace/${effectiveWorkspaceName}`,
+        },
+      ];
+    }
+    return [];
+  }, [effectiveWorkspaceId, effectiveWorkspaceName, workspaces]);
+
+  const duplicateWorkspaceMatch = useMemo(
+    () =>
+      findDuplicateProject(availableWorkspaceList, {
+        displayName: newFolderName,
+        hostPath: newFolderPath,
+      }),
+    [availableWorkspaceList, newFolderName, newFolderPath],
+  );
+
+  const navigateToStep = (nextStep: 1 | 2 | 3 | 4): void => {
+    setDirection(nextStep >= step ? 1 : -1);
+    setStep(nextStep);
+  };
+
+  const handlePickLocalDirectory = async (): Promise<void> => {
+    setFolderError(null);
+    if (onPickDirectory === undefined) {
+      return;
+    }
+    try {
+      const picked = await onPickDirectory();
+      if (picked !== null && picked.trim().length > 0) {
+        setNewFolderPath(picked.trim());
+        if (newFolderName.trim().length === 0) {
+          setNewFolderName(inferProjectDisplayName(picked) || inferFolderBasename(picked));
+        }
+      }
+    } catch (error: unknown) {
+      setFolderError(error instanceof Error ? error.message : '폴더 선택에 실패했습니다.');
+    }
+  };
+
+  const handleRegisterLocalFolder = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    const trimmedPath = newFolderPath.trim();
+    if (trimmedPath.length === 0) {
+      setFolderError('연결할 로컬 폴더 경로를 선택하거나 입력해주세요.');
+      return;
+    }
+    if (duplicateWorkspaceMatch !== null) {
+      setFolderError(duplicateWorkspaceMatch.message);
+      return;
+    }
+    const resolvedName =
+      newFolderName.trim().length > 0
+        ? newFolderName.trim()
+        : inferProjectDisplayName(trimmedPath) || inferFolderBasename(trimmedPath);
+    setIsRegisteringFolder(true);
+    setFolderError(null);
+    try {
+      if (onCreateProject !== undefined) {
+        await onCreateProject({ displayName: resolvedName, hostPath: trimmedPath });
+      }
+      const syntheticId = `ws-${resolvedName.toLowerCase().replace(/[^a-z0-9-_]/g, '-')}`;
+      setLocalWorkspaceId(workspaceId ?? syntheticId);
+      setLocalWorkspaceName(resolvedName);
+      setNewFolderName('');
+      setNewFolderPath('');
+    } catch (error: unknown) {
+      setFolderError(error instanceof Error ? error.message : '워크스페이스 등록에 실패했습니다.');
+    } finally {
+      setIsRegisteringFolder(false);
+    }
+  };
+
+  const handleToggleExcludedModel = (model: BenchmarkModelSpec): void => {
+    const isCurrentlyExcluded = excludedModelIds.some(
+      (id) => id.toLowerCase() === model.id.toLowerCase(),
+    );
+    if (isCurrentlyExcluded) {
+      const next = excludedModelIds.filter((id) => id.toLowerCase() !== model.id.toLowerCase());
+      onChangeExcludedModelIds(next);
+      setExclusionNotice(null);
+      return;
+    }
+    if (excludedModelIds.length >= BENCHMARK_MODELS.length - 1) {
+      setExclusionNotice('최소 1개 이상의 에이전트 모델은 허용 상태여야 합니다.');
+      return;
+    }
+    const nextExcluded = [...excludedModelIds, model.id];
+    onChangeExcludedModelIds(nextExcluded);
+    const nextAllowed = pickAllowedModels(nextExcluded);
+    const fallback = nextAllowed[0] ?? DEFAULT_BENCHMARK_MODEL;
+    const affectedSlots = agentSlots.filter((s) => s.modelId === model.id).length;
+    if (orchestratorModelId === model.id) {
+      setOrchestratorModelId(fallback.id);
+      setRawOrchestratorEffect(fallback.defaultEffect);
+    }
+    setRawSlots((prev) => buildCeoAgentSlots(agentCount, nextExcluded, prev, fallback.id));
+    if (affectedSlots > 0 || orchestratorModelId === model.id) {
+      setExclusionNotice(
+        `${model.displayName} 모델이 제외되어 할당된 슬롯이 ${fallback.displayName}(으)로 자동 재배정되었습니다.`,
+      );
+    } else {
+      setExclusionNotice(
+        `${model.displayName} 모델이 초기 배정 및 런타임 자율 충원 대상에서 차단되었습니다.`,
+      );
+    }
+  };
+
+  const handleChangeAgentCount = (nextCount: number): void => {
+    const clamped = Math.max(1, Math.min(12, nextCount));
+    setAgentCount(clamped);
+    setRawSlots((prev) => buildCeoAgentSlots(clamped, excludedModelIds, prev));
+  };
+
+  const allSlotsAuto =
+    agentSlots.length > 0 && agentSlots.every((slot) => slot.selectionMode === 'auto');
+
+  const handleToggleAutoAssignAllSlots = (): void => {
+    if (allSlotsAuto) {
+      setRawSlots((prev) => {
+        const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+        return current.map((slot) => ({
+          ...slot,
+          selectionMode: 'manual',
+          selectionReason: undefined,
+        }));
+      });
+      return;
+    }
+    setRawSlots((prev) => {
+      const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+      const markedAuto = current.map((slot) => ({
+        ...slot,
+        selectionMode: 'auto' as const,
+      }));
+      return buildCeoAgentSlots(agentCount, excludedModelIds, markedAuto);
+    });
+  };
+
+  const handleToggleSlotAutoMode = (slotIndex: number): void => {
+    setRawSlots((prev) => {
+      const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+      const toggled = current.map((slot, idx) => {
+        if (idx !== slotIndex) {
+          return slot;
+        }
+        if (slot.selectionMode === 'auto') {
+          return {
+            ...slot,
+            selectionMode: 'manual' as const,
+            selectionReason: undefined,
+          };
+        }
+        return {
+          ...slot,
+          selectionMode: 'auto' as const,
+        };
+      });
+      return buildCeoAgentSlots(agentCount, excludedModelIds, toggled);
+    });
+  };
+
+  const handleUpdateSlot = (
+    slotIndex: number,
+    patch: Partial<Pick<CeoAgentSlotConfig, 'rosterName' | 'role' | 'modelId' | 'effect'>>,
+  ): void => {
+    setRawSlots((prev) => {
+      const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+      const isManualModelOverride = patch.modelId !== undefined || patch.effect !== undefined;
+      const updated = current.map((slot, idx) => {
+        if (idx !== slotIndex) {
+          return slot;
+        }
+        const nextModel =
+          patch.modelId !== undefined
+            ? (allowedModels.find((m) => m.id === patch.modelId) ??
+              allowedModels[0] ??
+              DEFAULT_BENCHMARK_MODEL)
+            : (allowedModels.find((m) => m.id === slot.modelId) ??
+              allowedModels[0] ??
+              DEFAULT_BENCHMARK_MODEL);
+        const nextEffect = clampEffectForModel(
+          nextModel,
+          patch.effect ?? (patch.modelId !== undefined ? nextModel.defaultEffect : slot.effect),
+        );
+        const nextRole = patch.role ?? slot.role;
+        const nextRosterName = patch.rosterName ?? slot.rosterName;
+        return {
+          ...slot,
+          rosterName: nextRosterName,
+          displayName: `${nextModel.displayName} (${nextRosterName})`,
+          role: nextRole,
+          provider: nextModel.provider,
+          modelId: nextModel.id,
+          effect: nextEffect,
+          selectionMode: isManualModelOverride ? ('manual' as const) : slot.selectionMode,
+          selectionReason: isManualModelOverride ? undefined : slot.selectionReason,
+        };
+      });
+      return buildCeoAgentSlots(agentCount, excludedModelIds, updated);
+    });
+  };
+
+  const handleApplyBatchModelToWorkers = (): void => {
+    const targetModel =
+      allowedModels.find((m) => m.id === batchModelId) ??
+      allowedModels[0] ??
+      DEFAULT_BENCHMARK_MODEL;
+    setRawSlots((prev) => {
+      const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+      return current.map((slot) => ({
+        ...slot,
+        provider: targetModel.provider,
+        modelId: targetModel.id,
+        effect: targetModel.defaultEffect,
+        displayName: `${targetModel.displayName} (${slot.rosterName})`,
+        selectionMode: 'manual',
+        selectionReason: undefined,
+      }));
+    });
+  };
+
+  const handleSelectPermission = (targetLevel: CeoPermissionLevel): void => {
+    if (targetLevel === 'full-access' && !fullAccessConfirmed) {
+      setPendingFullAccessModal(true);
+      return;
+    }
+    onChangePermissionLevel(targetLevel);
+  };
+
+  const handleConfirmFullAccess = (): void => {
+    setPendingFullAccessModal(false);
+    setFullAccessConfirmed(true);
+    onChangePermissionLevel('full-access');
+  };
+
+  const handleLaunchMission = async (): Promise<void> => {
+    const resolvedWsId = effectiveWorkspaceId ?? 'workspace-default';
+    const resolvedTeamName =
+      teamName.trim().length > 0 ? teamName.trim() : `${effectiveWorkspaceName} Operations Team`;
+    const resolvedOrchName =
+      customOrchestratorName.trim().length > 0
+        ? customOrchestratorName.trim()
+        : `${activeOrchestratorModel.displayName} Orchestrator`;
+    const resolvedMission =
+      missionPrompt.trim().length > 0
+        ? missionPrompt.trim()
+        : `${effectiveWorkspaceName} 자율 멀티에이전트 작전 수행`;
+
+    setIsLaunching(true);
+    setLaunchError(null);
+    try {
+      await onCompleteOnboarding({
+        workspaceId: resolvedWsId,
+        workspaceName: effectiveWorkspaceName,
+        teamName: resolvedTeamName,
+        missionPrompt: resolvedMission,
+        orchestratorName: resolvedOrchName,
+        orchestratorModelId: activeOrchestratorModel.id,
+        orchestratorProvider: activeOrchestratorModel.provider,
+        orchestratorEffect,
+        agentCount,
+        agentSlots,
+        excludedModelIds,
+        executionMode,
+        permissionLevel,
+        triggerLeaderElection,
+      });
+    } catch (error: unknown) {
+      setLaunchError(error instanceof Error ? error.message : '팀 결성 및 미션 출격에 실패했습니다.');
+    } finally {
+      setIsLaunching(false);
+    }
+  };
+
+  const progressPct = Math.round((step / 4) * 100);
+  const providerOrchestratorModels = allowedModels.filter((m) => m.provider === orchProviderTab);
+  const verifierQuorum = computeVerifierQuorumForCount(agentCount);
+
+  return (
+    <section
+      aria-label="CEO 5-Step Progressive Onboarding Wizard"
+      data-testid="ceo-onboarding-wizard"
+      className={`${TW_CARD} p-6 space-y-5`}
+    >
+      {/* Top Stepper Bar */}
+      <div
+        data-testid="ceo-onboarding-stepper"
+        className="rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full bg-[var(--foreground)] text-[var(--background)] font-mono text-[11px] font-semibold">
+              CEO TEAM ONBOARDING
+            </span>
+            <span className="text-xs font-medium text-[var(--muted-foreground)]">
+              단계별 워크스페이스 · 오케스트레이터 · 에이전트 로스터 구성
+            </span>
+          </div>
+          {onSkipToDashboard !== undefined ? (
+            <button
+              type="button"
+              data-testid="onboarding-skip-to-dashboard"
+              onClick={onSkipToDashboard}
+              className={TW_BTN_SECONDARY}
+            >
+              <span>CEO 작전 상황실로 바로 이동</span>
+              <ArrowRightIcon className="w-3.5 h-3.5" />
+            </button>
+          ) : null}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {STEP_META.map((item) => {
+            const isCompleted = item.step < step;
+            const isCurrent = item.step === step;
+            const isClickable = item.step <= 4 && item.step !== step;
+            return (
+              <button
+                key={item.step}
+                type="button"
+                disabled={!isClickable}
+                data-testid={`onboarding-step-pill-${String(item.step)}`}
+                onClick={() => {
+                  if (item.step !== 5) {
+                    navigateToStep(item.step);
+                  }
+                }}
+                className={
+                  isCurrent
+                    ? 'flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-left transition-colors duration-150'
+                    : isCompleted
+                      ? 'flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--secondary)] text-left cursor-pointer transition-colors duration-150'
+                      : 'flex items-center gap-2 px-3 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--card)]/60 text-[var(--muted-foreground)] text-left opacity-75'
+                }
+              >
+                <span
+                  className={
+                    isCurrent
+                      ? 'w-5 h-5 rounded-full bg-[var(--background)] text-[var(--foreground)] font-mono text-[11px] font-bold flex items-center justify-center shrink-0'
+                      : isCompleted
+                        ? 'w-5 h-5 rounded-full bg-[var(--success-soft)] text-[var(--success)] font-mono text-[11px] font-bold flex items-center justify-center shrink-0'
+                        : 'w-5 h-5 rounded-full bg-[var(--secondary)] text-[var(--muted-foreground)] font-mono text-[11px] font-medium flex items-center justify-center shrink-0'
+                  }
+                >
+                  {isCompleted ? <CheckIcon className="w-3 h-3" /> : item.code}
+                </span>
+                <span className="text-xs font-semibold truncate">{item.title}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          role="progressbar"
+          data-testid="onboarding-progress-bar"
+          aria-label="온보딩 진행률"
+          aria-valuemin={1}
+          aria-valuemax={5}
+          aria-valuenow={step}
+          className="h-1.5 w-full rounded-full bg-[var(--secondary)] overflow-hidden"
+        >
+          <div
+            className="h-full rounded-full bg-[var(--foreground)] transition-all duration-300"
+            style={{ width: `${String(progressPct)}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Animated Step Stage */}
+      <AnimatePresence initial={false}>
+        {step === 1 ? (
+          <motion.div
+            key="onboarding-step-1"
+            data-testid="onboarding-step-1"
+            initial={{ opacity: 0, x: direction * 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: direction * -16 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-4"
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">
+                워크스페이스를 설정해주세요
+              </h3>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                에이전트 팀이 작전을 수행할 등록된 워크스페이스를 선택하거나 이 컴퓨터의 로컬 프로젝트 폴더를 연결합니다.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Left: Existing Workspaces */}
+              <div className={`${TW_SUB_CARD} p-4 space-y-3`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--foreground)]">
+                    등록된 워크스페이스 선택
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
+                    {availableWorkspaceList.length}개 가용
+                  </span>
+                </div>
+
+                {availableWorkspaceList.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] p-4 text-xs text-[var(--muted-foreground)]">
+                    아직 등록된 워크스페이스가 없습니다. 우측에서 로컬 폴더를 연결해주세요.
+                  </div>
+                ) : (
+                  <ul className="space-y-2 max-h-56 overflow-y-auto codex-scroll">
+                    {availableWorkspaceList.map((ws) => {
+                      const isSelected = ws.workspaceId === effectiveWorkspaceId;
+                      return (
+                        <li key={ws.workspaceId}>
+                          <button
+                            type="button"
+                            data-testid={`onboarding-select-workspace-${ws.workspaceId}`}
+                            onClick={() => {
+                              setLocalWorkspaceId(ws.workspaceId);
+                              setLocalWorkspaceName(ws.displayName);
+                              onSelectWorkspace?.(ws.workspaceId);
+                            }}
+                            className={
+                              isSelected
+                                ? 'w-full text-left p-3 rounded-xl border-2 border-[var(--foreground)] bg-[var(--card)] flex items-center justify-between gap-2 transition-colors duration-150'
+                                : 'w-full text-left p-3 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] flex items-center justify-between gap-2 transition-colors duration-150'
+                            }
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {isSelected ? (
+                                <FolderOpenIcon className="w-4 h-4 text-[var(--foreground)] shrink-0" />
+                              ) : (
+                                <FolderClosedIcon className="w-4 h-4 text-[var(--muted-foreground)] shrink-0" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-[var(--foreground)] truncate">
+                                  {`${ws.displayName} · ${ws.workspaceId}`}
+                                </div>
+                                <div className="font-mono text-[11px] text-[var(--muted-foreground)] truncate">
+                                  {ws.locator}
+                                </div>
+                              </div>
+                            </div>
+                            {isSelected ? (
+                              <span className="px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[var(--success)] font-mono text-[11px] font-semibold shrink-0">
+                                선택됨
+                              </span>
+                            ) : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              {/* Right: Register Local Folder */}
+              <form
+                onSubmit={(event) => void handleRegisterLocalFolder(event)}
+                className={`${TW_SUB_CARD} p-4 space-y-3`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--foreground)]">
+                    이 컴퓨터의 새 로컬 폴더 연결
+                  </span>
+                  {nativePickerAvailable && onPickDirectory !== undefined ? (
+                    <button
+                      type="button"
+                      data-testid="onboarding-pick-folder-btn"
+                      onClick={() => void handlePickLocalDirectory()}
+                      className={TW_BTN_SECONDARY}
+                    >
+                      <FolderClosedIcon className="w-3.5 h-3.5" />
+                      <span>폴더 선택</span>
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="onboarding-new-ws-path"
+                    className="text-[11px] font-medium text-[var(--muted-foreground)]"
+                  >
+                    로컬 폴더 경로
+                  </label>
+                  <input
+                    id="onboarding-new-ws-path"
+                    type="text"
+                    aria-label="로컬 폴더 경로"
+                    value={newFolderPath}
+                    onChange={(event) => {
+                      const nextPath = event.target.value;
+                      setNewFolderPath(nextPath);
+                      if (newFolderName.trim().length === 0) {
+                        setNewFolderName(inferFolderBasename(nextPath));
+                      }
+                    }}
+                    placeholder="/Users/username/Documents/my-project"
+                    className={`${TW_INPUT} font-mono`}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="onboarding-new-ws-name"
+                    className="text-[11px] font-medium text-[var(--muted-foreground)]"
+                  >
+                    새 워크스페이스 이름
+                  </label>
+                  <input
+                    id="onboarding-new-ws-name"
+                    type="text"
+                    aria-label="새 워크스페이스 이름"
+                    value={newFolderName}
+                    onChange={(event) => {
+                      setNewFolderName(event.target.value);
+                    }}
+                    placeholder="예: heterarchy-core"
+                    className={TW_INPUT}
+                  />
+                </div>
+
+                {duplicateWorkspaceMatch !== null ? (
+                  <div
+                    role="alert"
+                    data-testid="onboarding-duplicate-workspace-error"
+                    className="px-3 py-2 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)] space-y-2"
+                  >
+                    <div>{duplicateWorkspaceMatch.message}</div>
+                    <button
+                      type="button"
+                      data-testid="onboarding-select-duplicate-workspace-btn"
+                      onClick={() => {
+                        setLocalWorkspaceId(duplicateWorkspaceMatch.existing.workspaceId);
+                        setLocalWorkspaceName(duplicateWorkspaceMatch.existing.displayName);
+                        onSelectWorkspace?.(duplicateWorkspaceMatch.existing.workspaceId);
+                        setNewFolderName('');
+                        setNewFolderPath('');
+                        setFolderError(null);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--error)]/40 bg-[var(--card)] hover:bg-[var(--secondary)] text-[11px] font-semibold text-[var(--foreground)] transition-colors duration-150"
+                    >
+                      <span>기존 워크스페이스 선택 ({duplicateWorkspaceMatch.existing.displayName})</span>
+                    </button>
+                  </div>
+                ) : folderError !== null ? (
+                  <div
+                    role="alert"
+                    className="px-3 py-2 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]"
+                  >
+                    {folderError}
+                  </div>
+                ) : null}
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    data-testid="onboarding-register-workspace-btn"
+                    disabled={
+                      isRegisteringFolder ||
+                      newFolderPath.trim().length === 0 ||
+                      duplicateWorkspaceMatch !== null
+                    }
+                    className={TW_BTN_SECONDARY}
+                  >
+                    <PlusIcon className="w-3.5 h-3.5" />
+                    <span>{isRegisteringFolder ? '연결 중...' : '워크스페이스 등록 및 연결'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--card-border)]">
+              <div className="text-xs text-[var(--muted-foreground)]">
+                현재 선택된 워크스페이스:{' '}
+                <strong className="font-mono text-[var(--foreground)]">
+                  {effectiveWorkspaceId !== null ? effectiveWorkspaceName : '미선택'}
+                </strong>
+              </div>
+              <button
+                type="button"
+                data-testid="onboarding-next-step-1"
+                disabled={effectiveWorkspaceId === null}
+                onClick={() => {
+                  navigateToStep(2);
+                }}
+                className={TW_BTN_PRIMARY}
+              >
+                <span>다음: 오케스트레이터 설정</span>
+                <ArrowRightIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        ) : null}
+
+        {step === 2 ? (
+          <motion.div
+            key="onboarding-step-2"
+            data-testid="onboarding-step-2"
+            initial={{ opacity: 0, x: direction * 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: direction * -16 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">
+                  워크스페이스 총괄 오케스트레이터를 선택해주세요
+                </h3>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  Workspace Orchestrator는 팀 비소속으로 미션을 분해하고 최종 정산(dag.settle) 권한을 단독 보유합니다.
+                </p>
+              </div>
+
+              <div
+                role="group"
+                aria-label="오케스트레이터 모델 공급자"
+                className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)]"
+              >
+                {(
+                  [
+                    { id: 'codex', label: 'Codex (OpenAI)' },
+                    { id: 'agy', label: 'Antigravity (AGY)' },
+                  ] as const
+                ).map((tab) => {
+                  const active = orchProviderTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      data-testid={`onboarding-orch-provider-${tab.id}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        setOrchProviderTab(tab.id);
+                      }}
+                      className={
+                        active
+                          ? 'px-3 py-1 rounded-lg bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold transition-colors duration-150'
+                          : 'px-3 py-1 rounded-lg text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150'
+                      }
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {providerOrchestratorModels.map((model) => {
+                const isSelected = model.id === activeOrchestratorModel.id;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    data-testid={`onboarding-orch-model-${model.id}`}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setOrchestratorModelId(model.id);
+                      setRawOrchestratorEffect(
+                        clampEffectForModel(model, rawOrchestratorEffect),
+                      );
+                    }}
+                    className={
+                      isSelected
+                        ? 'text-left p-3.5 rounded-xl border-2 border-[var(--foreground)] bg-[var(--card)] space-y-1.5 transition-colors duration-150'
+                        : 'text-left p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] space-y-1.5 transition-colors duration-150'
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+                        {model.provider === 'codex' ? (
+                          <CodexBadgeIcon className="w-3.5 h-3.5" />
+                        ) : (
+                          <AntigravityBadgeIcon className="w-3.5 h-3.5" />
+                        )}
+                        <span>{model.displayName}</span>
+                      </span>
+                      {isSelected ? <CheckIcon className="w-3.5 h-3.5 text-[var(--foreground)]" /> : null}
+                    </div>
+                    <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
+                      {model.id} · 기본 {formatNativeEffectTitle(model.defaultEffect)}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={`${TW_SUB_CARD} p-4 grid grid-cols-1 md:grid-cols-2 gap-4 items-center`}>
+              <div className="space-y-1.5" data-testid="onboarding-orch-effect-selector">
+                <div className="text-xs font-semibold text-[var(--foreground)]">
+                  추론 강도 (Native Reasoning Effect — 모델 지원 범위 자동 검증)
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeOrchestratorModel.effects.map((eff) => {
+                    const active = eff === orchestratorEffect;
+                    return (
+                      <button
+                        key={eff}
+                        type="button"
+                        data-testid={`onboarding-orch-effect-${eff}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          setRawOrchestratorEffect(eff);
+                        }}
+                        className={
+                          active
+                            ? 'px-3 py-1 rounded-lg bg-[var(--foreground)] text-[var(--background)] font-mono text-xs font-semibold transition-colors duration-150'
+                            : 'px-3 py-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)] transition-colors duration-150'
+                        }
+                      >
+                        {formatNativeEffectTitle(eff)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="onboarding-orch-display-name"
+                  className="text-xs font-medium text-[var(--foreground)]"
+                >
+                  오케스트레이터 표시 이름
+                </label>
+                <input
+                  id="onboarding-orch-display-name"
+                  type="text"
+                  aria-label="오케스트레이터 표시 이름"
+                  value={customOrchestratorName}
+                  onChange={(event) => {
+                    setCustomOrchestratorName(event.target.value);
+                  }}
+                  placeholder={`${activeOrchestratorModel.displayName} Orchestrator`}
+                  className={TW_INPUT}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--card-border)]">
+              <button
+                type="button"
+                data-testid="onboarding-prev-step-2"
+                onClick={() => {
+                  navigateToStep(1);
+                }}
+                className={TW_BTN_SECONDARY}
+              >
+                <ArrowLeftIcon className="w-3.5 h-3.5" />
+                <span>이전 단계</span>
+              </button>
+              <button
+                type="button"
+                data-testid="onboarding-next-step-2"
+                onClick={() => {
+                  navigateToStep(3);
+                }}
+                className={TW_BTN_PRIMARY}
+              >
+                <span>다음: 에이전트 규모 및 제외 설정</span>
+                <ArrowRightIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        ) : null}
+
+        {step === 3 ? (
+          <motion.div
+            key="onboarding-step-3"
+            data-testid="onboarding-step-3"
+            initial={{ opacity: 0, x: direction * 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: direction * -16 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-4"
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">
+                투입할 에이전트 수(1~12명)와 제외할 모델을 설정해주세요
+              </h3>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                미션에 투입할 에이전트 정원(최대 12명)과 슬롯별 역할·모델을 지정합니다. 제외된 모델은 런타임 자동 충원에서도 엄격히 차단됩니다.
+              </p>
+            </div>
+
+            {/* Excluded Agents / Models Matrix */}
+            <div
+              data-testid="excluded-models-matrix"
+              className={`${TW_SUB_CARD} p-4 space-y-2.5`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldIcon className="w-4 h-4 text-[var(--foreground)]" />
+                  <span className="text-xs font-semibold text-[var(--foreground)]">
+                    제외할 Agent 모델 설정 (초기 배정 &amp; 런타임 자율 충원 차단)
+                  </span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--card)] border border-[var(--card-border)] font-mono text-[11px] font-semibold text-[var(--foreground)]">
+                  차단됨 {excludedModelIds.length}개 · 가용 {allowedModels.length}개
+                </span>
+              </div>
+
+              <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                클릭하여 제외(차단)로 전환된 모델은 슬롯 선택 목록에서 즉시 제거되며, 실행 중 오케스트레이터의 동적 에이전트 충원(swarm add) 및 쿼터 폴백(model-switch)에서도 배제됩니다.
+              </p>
+
+              {exclusionNotice !== null ? (
+                <div
+                  role="status"
+                  data-testid="excluded-model-notice"
+                  className="px-3 py-1.5 rounded-xl bg-[var(--warning-soft)] text-[var(--warning)] text-xs font-medium"
+                >
+                  {exclusionNotice}
+                </div>
+              ) : null}
+
+              <div className="pt-1">
+                <ExcludedModelsPicker
+                  excludedModelIds={excludedModelIds}
+                  onToggleModel={handleToggleExcludedModel}
+                  chipTestIdPrefix="exclude-model-chip-"
+                  groupTestIdPrefix="onboarding-excluded-models-group"
+                  variant="detailed"
+                  surfaceTone="card"
+                />
+              </div>
+            </div>
+
+            {/* Agent Count Selector (1..12) */}
+            <div
+              data-testid="onboarding-agent-count-selector"
+              className={`${TW_SUB_CARD} p-4 space-y-3`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-[var(--foreground)]">
+                    투입 에이전트 수 선택 (1 ~ 12명 상한)
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
+                    현재 {agentCount}명 선택됨 · 필수 독립 검증자(Verifier Quorum) {verifierQuorum}명 자동 배정
+                    {agentCount > 8 ? ' · 팀 정원 상한(8명) 준수를 위해 2개 유닛으로 자동 분할 결성' : ''}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="onboarding-auto-select-slots-btn"
+                    aria-pressed={allSlotsAuto}
+                    onClick={handleToggleAutoAssignAllSlots}
+                    className={
+                      allSlotsAuto
+                        ? 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold transition-colors duration-150'
+                        : TW_BTN_SECONDARY
+                    }
+                  >
+                    <AutoSparkIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{allSlotsAuto ? '역할·특성 자동 선택 켜짐' : '역할·특성 자동 선택'}</span>
+                  </button>
+                  <select
+                    aria-label="전체 워커 일괄 모델 선택"
+                    value={batchModelId}
+                    onChange={(event) => {
+                      setBatchModelId(event.target.value);
+                    }}
+                    className="px-2.5 py-1 rounded-xl border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--foreground)]"
+                  >
+                    {allowedModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.displayName} · {m.strengthLabel} ({m.provider.toUpperCase()})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="onboarding-apply-all-model-btn"
+                    onClick={handleApplyBatchModelToWorkers}
+                    className={TW_BTN_SECONDARY}
+                  >
+                    <span>전체 슬롯 일괄 적용</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {AGENT_COUNT_OPTIONS.map((count) => {
+                  const active = agentCount === count;
+                  return (
+                    <button
+                      key={count}
+                      type="button"
+                      data-testid={`onboarding-agent-count-${String(count)}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        handleChangeAgentCount(count);
+                      }}
+                      className={
+                        active
+                          ? 'px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] font-mono text-xs font-bold tabular-nums transition-colors duration-150'
+                          : 'px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-mono text-xs font-medium text-[var(--foreground)] tabular-nums transition-colors duration-150'
+                      }
+                    >
+                      {count}명
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Per-Slot Configuration Table */}
+              <ul
+                data-testid="onboarding-agent-slots-list"
+                className="space-y-2 max-h-64 overflow-y-auto codex-scroll pt-1"
+              >
+                {agentSlots.map((slot, index) => {
+                  const slotModel =
+                    allowedModels.find((m) => m.id === slot.modelId) ??
+                    allowedModels[0] ??
+                    DEFAULT_BENCHMARK_MODEL;
+                  const isSlotAuto = slot.selectionMode === 'auto';
+                  return (
+                    <li
+                      key={slot.slotIndex}
+                      data-testid={`onboarding-agent-slot-row-${String(index)}`}
+                      className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 flex flex-wrap items-center gap-2"
+                    >
+                      <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] font-mono text-[11px] font-semibold text-[var(--foreground)] tabular-nums">
+                        #{String(index + 1).padStart(2, '0')}
+                      </span>
+
+                      <button
+                        type="button"
+                        data-testid={`onboarding-slot-auto-toggle-${String(index)}`}
+                        aria-pressed={isSlotAuto}
+                        aria-label={`슬롯 ${String(index + 1)} 자동 선택`}
+                        onClick={() => {
+                          handleToggleSlotAutoMode(index);
+                        }}
+                        className={
+                          isSlotAuto
+                            ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] font-mono text-[11px] font-semibold transition-colors duration-150'
+                            : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-mono text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150'
+                        }
+                      >
+                        <AutoSparkIcon className="w-3 h-3 shrink-0" />
+                        <span>{isSlotAuto ? '자동' : '수동'}</span>
+                      </button>
+
+                      <input
+                        type="text"
+                        aria-label={`슬롯 ${String(index + 1)} 핸들`}
+                        data-testid={`onboarding-slot-handle-${String(index)}`}
+                        value={slot.rosterName}
+                        onChange={(event) => {
+                          handleUpdateSlot(index, { rosterName: event.target.value });
+                        }}
+                        className="w-32 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-xs text-[var(--foreground)]"
+                      />
+
+                      <select
+                        aria-label={`슬롯 ${String(index + 1)} 역할`}
+                        data-testid={`onboarding-slot-role-${String(index)}`}
+                        value={slot.role}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          if (isSlotRole(val)) {
+                            handleUpdateSlot(index, { role: val });
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]"
+                      >
+                        {SLOT_ROLE_OPTIONS.map((roleOpt) => (
+                          <option key={roleOpt.value} value={roleOpt.value}>
+                            {roleOpt.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        aria-label={`슬롯 ${String(index + 1)} 모델`}
+                        data-testid={`onboarding-slot-model-${String(index)}`}
+                        value={slotModel.id}
+                        onChange={(event) => {
+                          handleUpdateSlot(index, { modelId: event.target.value });
+                        }}
+                        className="flex-1 min-w-40 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-xs text-[var(--foreground)]"
+                      >
+                        {allowedModels.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.displayName} · {m.strengthLabel} ({m.provider.toUpperCase()})
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        aria-label={`슬롯 ${String(index + 1)} 추론 강도`}
+                        data-testid={`onboarding-slot-effect-${String(index)}`}
+                        value={slot.effect}
+                        onChange={(event) => {
+                          handleUpdateSlot(index, { effect: event.target.value });
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-xs text-[var(--foreground)]"
+                      >
+                        {slotModel.effects.map((eff) => (
+                          <option key={eff} value={eff}>
+                            {formatNativeEffectTitle(eff)}
+                          </option>
+                        ))}
+                      </select>
+
+                      {isSlotAuto && slot.selectionReason !== undefined ? (
+                        <span
+                          data-testid={`onboarding-slot-auto-reason-${String(index)}`}
+                          className="w-full text-[11px] text-[var(--muted-foreground)] font-mono pl-1"
+                        >
+                          자동 추천: {slot.selectionReason}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--card-border)]">
+              <button
+                type="button"
+                data-testid="onboarding-prev-step-3"
+                onClick={() => {
+                  navigateToStep(2);
+                }}
+                className={TW_BTN_SECONDARY}
+              >
+                <ArrowLeftIcon className="w-3.5 h-3.5" />
+                <span>이전 단계</span>
+              </button>
+              <button
+                type="button"
+                data-testid="onboarding-next-step-3"
+                onClick={() => {
+                  navigateToStep(4);
+                }}
+                className={TW_BTN_PRIMARY}
+              >
+                <span>다음: 미션 지시 및 권한 설정</span>
+                <ArrowRightIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </motion.div>
+        ) : null}
+
+        {step === 4 ? (
+          <motion.div
+            key="onboarding-step-4"
+            data-testid="onboarding-step-4"
+            initial={{ opacity: 0, x: direction * 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: direction * -16 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-4"
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">
+                어떤 일을 시킬까요?
+              </h3>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                팀이 달성할 미션 프롬프트와 실행 방식(DAG 파이프라인 vs Swarm 보드), 그리고 접근 권한을 최종 지시합니다.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="onboarding-team-name-input"
+                  className="text-xs font-medium text-[var(--foreground)]"
+                >
+                  조직 팀 이름
+                </label>
+                <input
+                  id="onboarding-team-name-input"
+                  data-testid="onboarding-team-name-input"
+                  type="text"
+                  aria-label="조직 팀 이름"
+                  value={teamName}
+                  onChange={(event) => {
+                    setTeamName(event.target.value);
+                  }}
+                  placeholder={`${effectiveWorkspaceName} Operations Team`}
+                  className={TW_INPUT}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-xs font-medium text-[var(--foreground)]">
+                  빠른 미션 템플릿
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {MISSION_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      data-testid={`onboarding-mission-template-${tpl.id}`}
+                      onClick={() => {
+                        setMissionPrompt(tpl.prompt);
+                      }}
+                      className={TW_BTN_SECONDARY}
+                    >
+                      <span>{tpl.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="onboarding-mission-prompt"
+                className="text-xs font-medium text-[var(--foreground)]"
+              >
+                미션 프롬프트 (Mission Objective)
+              </label>
+              <textarea
+                id="onboarding-mission-prompt"
+                data-testid="onboarding-mission-prompt"
+                aria-label="미션 프롬프트"
+                rows={3}
+                value={missionPrompt}
+                onChange={(event) => {
+                  setMissionPrompt(event.target.value);
+                }}
+                placeholder="예: 게이트웨이와 프론트엔드의 OAuth/Swarm 정산 계약을 검증하고 회귀 테스트를 보강해줘."
+                className={`${TW_INPUT} resize-none text-sm`}
+              />
+            </div>
+
+            {/* Execution Mode Selector */}
+            <div
+              data-testid="onboarding-execution-mode-selector"
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+            >
+              <button
+                type="button"
+                data-testid="onboarding-mode-dag"
+                aria-pressed={executionMode === 'dag'}
+                onClick={() => {
+                  setExecutionMode('dag');
+                  setModeBurstKey((prev) => prev + 1);
+                }}
+                className={
+                  executionMode === 'dag'
+                    ? 'dag-mode-wave-surface text-left p-3.5 rounded-2xl border-2 border-[var(--link)] bg-[var(--card)] space-y-1.5 transition-colors duration-150'
+                    : 'text-left p-3.5 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] space-y-1.5 transition-colors duration-150'
+                }
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+                    <GitBranchIcon
+                      className="w-4 h-4 text-[var(--link)]"
+                      active={executionMode === 'dag'}
+                      burstKey={executionMode === 'dag' ? modeBurstKey : 0}
+                    />
+                    <span>DAG 파이프라인 모드 (Topological Waves)</span>
+                  </span>
+                  {executionMode === 'dag' ? <CheckIcon className="w-4 h-4 text-[var(--link)]" /> : null}
+                </div>
+                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                  WAW/RAW/WAR 파일 충돌 검증과 선행 의존성 그래프(Stage 1 → Stage 2 → Stage 3)에 따라 순차·병렬 실행합니다.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                data-testid="onboarding-mode-swarm"
+                aria-pressed={executionMode === 'swarm'}
+                onClick={() => {
+                  setExecutionMode('swarm');
+                  setModeBurstKey((prev) => prev + 1);
+                }}
+                className={
+                  executionMode === 'swarm'
+                    ? 'swarm-mode-mesh-surface text-left p-3.5 rounded-2xl border-2 border-[var(--success)] bg-[var(--card)] space-y-1.5 transition-colors duration-150'
+                    : 'text-left p-3.5 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] space-y-1.5 transition-colors duration-150'
+                }
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+                    <SwarmNodesIcon
+                      className="w-4 h-4 text-[var(--success)]"
+                      active={executionMode === 'swarm'}
+                      burstKey={executionMode === 'swarm' ? modeBurstKey : 0}
+                    />
+                    <span>Swarm 자율 협업 모드 (Shared Board #seq)</span>
+                  </span>
+                  {executionMode === 'swarm' ? <CheckIcon className="w-4 h-4 text-[var(--success)]" /> : null}
+                </div>
+                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                  공유 메시지 보드(#seq)와 @mention 도어벨, 독립 Verifier 정족수 게이트로 자율 협업합니다.
+                </p>
+              </button>
+            </div>
+
+            {/* Permission Level Selector (Codex & Antigravity Unified Purple Shield for Full Access) */}
+            <div className="space-y-2" data-testid="onboarding-permission-selector">
+              <div className="text-xs font-semibold text-[var(--foreground)]">
+                실행 권한 수준 (Codex 및 Antigravity CLI 공통 적용)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  data-testid="onboarding-permission-read-only"
+                  aria-pressed={permissionLevel === 'read-only'}
+                  onClick={() => {
+                    handleSelectPermission('read-only');
+                  }}
+                  className={
+                    permissionLevel === 'read-only'
+                      ? 'text-left p-3 rounded-xl border-2 border-[var(--foreground)] bg-[var(--card)] space-y-1 transition-colors duration-150'
+                      : 'text-left p-3 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] space-y-1 transition-colors duration-150'
+                  }
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+                    <ShieldIcon className="w-3.5 h-3.5 text-[var(--muted-foreground)]" />
+                    <span>Read-only</span>
+                  </div>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">
+                    코드 읽기 및 감사 전용 · 파일 수정 차단
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="onboarding-permission-workspace-write"
+                  aria-pressed={permissionLevel === 'workspace-write'}
+                  onClick={() => {
+                    handleSelectPermission('workspace-write');
+                  }}
+                  className={
+                    permissionLevel === 'workspace-write'
+                      ? 'text-left p-3 rounded-xl border-2 border-[var(--foreground)] bg-[var(--card)] space-y-1 transition-colors duration-150'
+                      : 'text-left p-3 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] space-y-1 transition-colors duration-150'
+                  }
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+                    <ShieldIcon className="w-3.5 h-3.5 text-[var(--link)]" />
+                    <span>Workspace write</span>
+                  </div>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">
+                    워크스페이스/Worktree 내 파일 편집 및 검증 허용
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="onboarding-permission-full-access"
+                  aria-pressed={permissionLevel === 'full-access'}
+                  onClick={() => {
+                    handleSelectPermission('full-access');
+                  }}
+                  className={
+                    permissionLevel === 'full-access'
+                      ? 'text-left p-3 rounded-xl border-2 border-[#7c3aed] bg-[#7c3aed]/10 space-y-1 transition-colors duration-150'
+                      : 'text-left p-3 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] space-y-1 transition-colors duration-150'
+                  }
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7c3aed]">
+                    <ShieldIcon className="w-3.5 h-3.5 text-[#7c3aed]" />
+                    <span>Full access</span>
+                  </div>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">
+                    파일·터미널·외부 네트워크 전체 위임 (Codex &amp; AGY 동일 적용)
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-[var(--foreground)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={triggerLeaderElection}
+                onChange={(event) => {
+                  setTriggerLeaderElection(event.target.checked);
+                }}
+              />
+              <span>팀 결성 시 5분 SLA 리더 선출 자동 시작 (3명 이상 시 활성화)</span>
+            </label>
+
+            {launchError !== null ? (
+              <div
+                role="alert"
+                className="px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]"
+              >
+                {launchError}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--card-border)]">
+              <button
+                type="button"
+                data-testid="onboarding-prev-step-4"
+                onClick={() => {
+                  navigateToStep(3);
+                }}
+                className={TW_BTN_SECONDARY}
+              >
+                <ArrowLeftIcon className="w-3.5 h-3.5" />
+                <span>이전 단계</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="onboarding-launch-mission-btn"
+                disabled={isLaunching}
+                onClick={() => {
+                  void handleLaunchMission();
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold hover:opacity-90 disabled:opacity-45 transition-opacity duration-150"
+              >
+                <PlayIcon className="w-3.5 h-3.5" />
+                <span>
+                  {isLaunching
+                    ? 'CEO 작전 상황실 출격 중...'
+                    : '팀 결성 및 CEO 작전 상황실 출격'}
+                </span>
+              </button>
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
+      {/* Unified Codex/AGY Full Access Confirmation Modal */}
+      {pendingFullAccessModal ? (
+        <div
+          data-testid="onboarding-full-access-modal-backdrop"
+          className={TW_MODAL_BACKDROP}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="onboarding-full-access-title"
+            data-testid="onboarding-full-access-modal"
+            className={TW_MODAL_SURFACE}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <WarningTriangleSvg className="w-5 h-5 shrink-0 text-[var(--foreground)]" />
+                <h3
+                  id="onboarding-full-access-title"
+                  className="text-base font-bold tracking-tight text-[var(--foreground)]"
+                >
+                  전체 액세스를 켤까요?
+                </h3>
+              </div>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#7c3aed]/12 font-mono text-[11px] font-semibold text-[#7c3aed]">
+                <ShieldIcon className="w-3 h-3 text-[#7c3aed]" />
+                <span>Full access · Codex &amp; AGY</span>
+              </span>
+            </div>
+
+            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+              Codex 및 Antigravity 에이전트는 사용자의 추가 승인 없이 이 컴퓨터 어디서나 명령을 실행하고 인터넷을 사용하며 파일을 만들고 편집할 수 있습니다.
+            </p>
+
+            <div className={TW_MODAL_GROUP_LIST}>
+              <div className="flex items-start gap-3 py-2.5">
+                <FolderAccessSvg className="w-6 h-6 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-bold text-[var(--foreground)]">파일 및 폴더</div>
+                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">
+                    이 컴퓨터의 모든 위치에서 파일을 읽고, 작성하고, 수정하거나 삭제합니다
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 py-2.5">
+                <TerminalAccessSvg className="w-6 h-6 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-bold text-[var(--foreground)]">터미널 명령어</div>
+                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">
+                    명령을 실행하고, 소프트웨어를 설치하고, 시스템 설정을 변경합니다
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 py-2.5">
+                <InternetAccessSvg className="w-6 h-6 shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-bold text-[var(--foreground)]">
+                    인터넷 및 연결된 앱
+                  </div>
+                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">
+                    웹사이트에 액세스하고, 데이터를 보내고, 활성화된 플러그인을 사용합니다
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="onboarding-full-access-cancel-btn"
+                onClick={() => {
+                  setPendingFullAccessModal(false);
+                }}
+                className={TW_BTN_CANCEL_PILL}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                data-testid="onboarding-full-access-confirm-btn"
+                onClick={handleConfirmFullAccess}
+                className={TW_BTN_DANGER_CONFIRM_PILL}
+              >
+                <WarningTriangleSvg className="w-3.5 h-3.5 shrink-0" />
+                <span>확인</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}

@@ -1,0 +1,379 @@
+import type { SnapshotId } from '../../../shared/ids';
+
+export type WorkspaceTabId = 'dag' | 'swarm' | 'changes';
+
+export type SwarmSubTabId = 'board' | 'members' | 'graph';
+
+export type ApprovalMode = 'approve_for_me' | 'ask_for_approval' | 'full_access';
+
+export type SkillScope = 'workspace' | 'global' | 'plugin';
+
+export interface ThreadSummary {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly goalId: string | null;
+  readonly swarmRunId: string | null;
+  readonly kind?: 'chat' | 'discussion' | 'execution' | undefined;
+  readonly executionMode?: 'dag' | 'swarm' | undefined;
+  readonly status?: 'running' | 'completed' | 'partial' | 'unavailable' | undefined;
+  readonly title: string;
+  readonly relativeAge: string;
+  readonly unread: boolean;
+  readonly branchName: string;
+  readonly favorite?: boolean | undefined;
+  readonly parentThreadId?: string | undefined;
+  readonly branchLabel?: string | undefined;
+  readonly forkedFromTurnSeq?: number | undefined;
+}
+
+export interface ProjectWorkspaceView {
+  readonly workspaceId: string;
+  readonly locationId: string | null;
+  readonly displayName: string;
+  readonly locator: string;
+  readonly workspaceRevision: number;
+  readonly locationRevision: number;
+  readonly isLocalDraft?: boolean | undefined;
+  readonly threads: readonly ThreadSummary[];
+}
+
+export interface WorkspaceSkillView {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly scope: SkillScope;
+  readonly relativePath: string;
+}
+
+export interface ComposerSlashAction {
+  readonly id: string;
+  readonly command: string;
+  readonly label: string;
+  readonly description: string;
+}
+
+export interface AgentProfileView {
+  readonly profileId: string;
+  readonly stableName: string;
+  readonly displayName: string;
+  readonly providerFamily: string;
+  readonly cliEngine?: 'codex' | 'agy' | undefined;
+  readonly preferredModel: string | null;
+  readonly preferredReasoning: string | null;
+  readonly lifecycleState: string;
+  readonly baseCapabilities: readonly string[];
+  readonly revision: number;
+}
+
+export type ThreadMicroAction =
+  | {
+      readonly id: string;
+      readonly kind: 'thought';
+      readonly label: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'skill';
+      readonly skillId: string;
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'explored';
+      readonly fileCount: number;
+    }
+  | {
+      readonly id: string;
+      readonly kind: 'edited';
+      readonly filePath: string;
+      readonly addedLines: number;
+      readonly deletedLines: number;
+    };
+
+export interface StreamDisplayState {
+  readonly streamKey: string;
+  readonly snapshotId: string | null;
+  readonly text: string;
+  readonly offset: number;
+  readonly isCompleted: boolean;
+  readonly isStreaming: boolean;
+  readonly statusLabel: string;
+  readonly errorMessage: string | null;
+}
+
+export interface ThreadInlineProgress {
+  readonly completedSteps: number;
+  readonly totalSteps: number;
+  readonly activeWorkers: number;
+  readonly activeVerifiers: number;
+  readonly swarmState: string | null;
+}
+
+export interface ChatOrchestrationAgentView {
+  readonly agentId: string;
+  readonly handle: string;
+  readonly roleBadge: string;
+  readonly stageLabel: string;
+  readonly objective: string;
+  readonly status: 'DONE' | 'ACTIVE' | 'WAITING' | 'FAILED' | 'UNKNOWN';
+  readonly modelLabel?: string | undefined;
+  readonly snapshotId?: SnapshotId | undefined;
+  readonly output?: string | undefined;
+  readonly detail?: string | undefined;
+}
+
+export interface CliChatEventView {
+readonly sequence: number;
+readonly label: string;
+readonly status: string | null;
+}
+
+export interface ChatOrchestrationBoardPreviewItem {
+  readonly sequence: number;
+  readonly author: string;
+  readonly target: string;
+  readonly text: string;
+}
+
+export interface ChatOrchestrationCardView {
+readonly kind?: 'native_run' | undefined;
+  readonly mode: 'dag' | 'swarm';
+  readonly runId: string;
+  readonly goalId?: string | undefined;
+  readonly title: string;
+  readonly agentCount: number;
+  readonly topologySummary: string;
+  readonly modelLabel: string;
+  readonly effectLabel: string;
+  readonly state: 'ACTIVE' | 'COMPLETED' | 'ABORTED' | 'FAILED' | 'UNKNOWN';
+  readonly agents: readonly ChatOrchestrationAgentView[];
+  readonly boardPreview?: readonly ChatOrchestrationBoardPreviewItem[] | undefined;
+}
+
+export type ChatOrchestrationCard = ChatOrchestrationCardView;
+
+export interface ChatTurnMessageView {
+  readonly id: string;
+  readonly role: 'user' | 'assistant';
+  readonly content: string;
+  readonly modelLabel?: string | undefined;
+  readonly effectLabel?: string | undefined;
+  readonly fastMode?: boolean | undefined;
+  readonly attachedSkillIds?: readonly string[] | undefined;
+  readonly latencyMs?: number | undefined;
+  readonly createdAtMs?: number | undefined;
+  readonly executionModeBadge?: string | undefined;
+readonly speakerLabel?: string | undefined;
+  readonly executionStatus?: 'completed' | 'unavailable' | 'failed' | 'unknown' | undefined;
+  readonly executionStatusLabel?: string | undefined;
+readonly executionErrorCode?: string | undefined;
+readonly reasoningSummary?: string | undefined;
+readonly executionEvents?: readonly CliChatEventView[] | undefined;
+readonly orchestrationCard?: ChatOrchestrationCard | undefined;
+}
+
+export interface ChatLiveStatusView {
+  readonly actionLabel: string;
+  readonly detail: string | null;
+  readonly textPreview: string | null;
+}
+
+export interface ActiveThreadView {
+  readonly threadId: string;
+  readonly title: string;
+  readonly promptText: string;
+  readonly attachedSkillIds: readonly string[];
+  readonly assistantIntro: string;
+  readonly microActions: readonly ThreadMicroAction[];
+  readonly stream: StreamDisplayState;
+  readonly inlineProgress: ThreadInlineProgress | null;
+  /** Multi-turn conversational chat messages (present only for normal chat threads). */
+  readonly messages?: readonly ChatTurnMessageView[] | undefined;
+  /** True while awaiting the assistant reply for the latest user message. */
+  readonly awaitingReply?: boolean | undefined;
+  /** Thread-scoped live chat progress while awaiting an assistant reply. */
+  readonly liveChatStatus?: ChatLiveStatusView | null | undefined;
+}
+
+export type DagNodeLifecycleValue =
+  | 'pending'
+  | 'active'
+  | 'blocked'
+  | 'completed'
+  | 'failed'
+  | 'skipped'
+  | 'cancelled';
+
+export type DagNodeStatusValue =
+  | 'pending'
+  | 'ready'
+  | 'active'
+  | 'blocked'
+  | 'completed'
+  | 'failed'
+  | 'skipped'
+  | 'cancelled';
+
+export interface DagNodeView {
+  readonly nodeId: string;
+  readonly ordinal: number;
+  readonly title: string;
+  readonly objective: string;
+  readonly acceptance: readonly string[];
+  readonly lifecycle: DagNodeLifecycleValue;
+  readonly lifecycleReason: string | null;
+  readonly status: DagNodeStatusValue;
+  readonly waitingOn: readonly string[];
+  readonly revision: number;
+  readonly evidenceCount: number;
+  readonly snapshotId: string | null;
+}
+
+export interface DagEdgeView {
+  readonly upstream: string;
+  readonly downstream: string;
+}
+
+export type DagLineageKindValue = 'split' | 'replace' | 'merge';
+
+export interface DagLineageView {
+  readonly priorNodeId: string;
+  readonly successorNodeId: string;
+  readonly kind: DagLineageKindValue;
+}
+
+export type DagStateView =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'missing'; readonly goalId: string }
+  | {
+      readonly kind: 'found';
+      readonly goalId: string;
+      readonly dagRevision: number;
+      readonly headRevision: number;
+      readonly nodes: readonly DagNodeView[];
+      readonly edges: readonly DagEdgeView[];
+      readonly lineage: readonly DagLineageView[];
+    };
+
+export interface DagRunHistoryItem {
+  readonly dagRunId: string;
+  readonly goalId: string;
+  readonly title: string;
+  readonly dagRevision: number;
+  readonly state: 'ACTIVE' | 'COMPLETED' | 'ABORTED';
+  readonly updatedAtLabel: string;
+  /** Epoch milliseconds when this DAG run was submitted / started. */
+  readonly timestampMs?: number | undefined;
+  /** Epoch milliseconds when this DAG run completed or was shut down. */
+  readonly endedAtMs?: number | undefined;
+  readonly favorite?: boolean | undefined;
+  readonly nodes: readonly DagNodeView[];
+  readonly edges: readonly DagEdgeView[];
+  readonly lineage: readonly DagLineageView[];
+}
+
+export type SwarmRunStateValue =
+  | 'ACTIVE'
+  | 'CONVERGING'
+  | 'CANDIDATE_READY'
+  | 'SETTLED'
+  | 'ABORTED';
+
+export type SwarmMemberStateValue =
+  | 'WAITING'
+  | 'WAKE_QUEUED'
+  | 'WORKING'
+  | 'SUSPENDED_QUOTA'
+  | 'STOPPED'
+  | 'KILLED';
+
+export type SwarmRoleKindValue = 'COORDINATOR' | 'WORKER' | 'HELPER' | 'VERIFIER' | 'MONITOR';
+
+export type SwarmWorkspaceModeValue = 'INHERIT' | 'SHARE' | 'BRANCH';
+
+export interface SwarmMemberView {
+  readonly memberId: string;
+  readonly rosterName: string;
+  readonly roleKind: SwarmRoleKindValue;
+  readonly workspaceMode: SwarmWorkspaceModeValue;
+  readonly worktreePath: string | null;
+  readonly memberState: SwarmMemberStateValue;
+  readonly profileId: string;
+  readonly cliEngine?: 'codex' | 'agy' | undefined;
+  readonly preferredModel?: string | null | undefined;
+  readonly preferredReasoning?: string | null | undefined;
+  readonly modelLabel: string;
+  readonly committedSeenSeq: number;
+  readonly inflightTargetSeq: number;
+  readonly activeSnapshotId: string | null;
+  readonly latestSnapshotId?: string | null | undefined;
+  readonly snapshotFilter?: Omit<ExecutionSnapshotFilterParams, 'fromOffset'>;
+  readonly turnsUsed: number;
+}
+
+export interface SwarmBoardMessageView {
+  readonly messageId: string;
+  readonly sequence: number;
+  readonly authorRosterName: string;
+  readonly recipients: readonly string[];
+  readonly mentionsAll: boolean;
+  readonly body: string;
+  readonly submittedAtMs: number;
+}
+
+export interface SwarmVerdictView {
+  readonly verdictId: string;
+  readonly verifierMemberId: string;
+  readonly outcome: 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES';
+  readonly rationale: string;
+  readonly reviewedDiffDigestHex: string;
+}
+
+export interface SwarmRunView {
+  readonly excludedModelIds?: readonly string[] | undefined;
+  readonly maxMembers?: number | undefined;
+  readonly maxSpawnDepth?: number | undefined;
+  readonly swarmRunId: string;
+  readonly workspaceId: string;
+  readonly title: string;
+  readonly state: SwarmRunStateValue;
+  readonly requiredVerifierQuorum: number;
+  readonly totalTurnsUsed: number;
+  readonly maxTotalTurns: number;
+  readonly committedSeenWatermark: number;
+  readonly members: readonly SwarmMemberView[];
+  readonly messages: readonly SwarmBoardMessageView[];
+  readonly verdicts: readonly SwarmVerdictView[];
+  readonly convergedCommitOid: string | null;
+  readonly convergedTreeBlake3Hex: string | null;
+  readonly convergedDiffDigestHex: string | null;
+  readonly settlementId: string | null;
+  readonly settledFileCount: number | null;
+  readonly outboxSequence: number | null;
+  /** Epoch milliseconds when this swarm run was submitted / started. */
+  readonly timestampMs?: number | undefined;
+  /** Epoch milliseconds when this swarm run settled or was shut down. */
+  readonly endedAtMs?: number | undefined;
+  readonly favorite?: boolean | undefined;
+}
+
+export interface CodeDiffLine {
+  readonly kind: 'context' | 'added' | 'removed' | 'hunk';
+  readonly text: string;
+}
+
+export interface CodeDiffFileView {
+  readonly filePath: string;
+  readonly changeKind: 'modified' | 'added' | 'deleted';
+  readonly addedLines: number;
+  readonly deletedLines: number;
+  readonly lines: readonly CodeDiffLine[];
+}
+
+export interface TechnicalFooterMeta {
+  readonly forgeDagRevision: number | null;
+  readonly governanceRevision: number | null;
+  readonly sseEpoch: number | null;
+  readonly sseSequence: number | null;
+}
+import type { ExecutionSnapshotFilterParams } from '../../api/types';
+

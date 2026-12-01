@@ -1,0 +1,979 @@
+import type { ReactElement } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  FloatingComposer,
+  type ComposerSelection,
+  type FloatingComposerProps,
+} from '../../src/renderer/components/center/FloatingComposer';
+import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
+import { SwarmStudioCanvasView } from '../../src/renderer/components/center/SwarmStudioCanvasView';
+import {
+  EXECUTION_AGENT_COUNT_OPTIONS,
+  autoAssignAgentSlots,
+  buildDefaultAgentSlots,
+  buildHeterarchyDagHarnessPrompt,
+  computeRequiredVerifierQuorum,
+  recommendModelForSlotRole,
+  validateDagFileHazards,
+} from '../../src/renderer/components/center/orchestrationPromptBuilders';
+import {
+  BENCHMARK_MODELS,
+  DEFAULT_BENCHMARK_MODEL,
+  parseModelCatalogYaml,
+} from '../../src/renderer/config/modelCatalog';
+
+function renderComposer(overrides: Partial<FloatingComposerProps> = {}): ReactElement {
+  return (
+    <div>
+      <button type="button" data-testid="outside-target">
+        outside
+      </button>
+      <FloatingComposer
+        draftText=""
+        activeWorkspaceName="heterarchy-page"
+        branchName="main"
+        worktreeIsolated
+        approvalMode="approve_for_me"
+        equippedSkillIds={[]}
+        skills={[]}
+        profiles={[]}
+        selectedProfileId={null}
+        isSubmitting={false}
+        mutationsLocked={false}
+        onChangeDraftText={() => undefined}
+        onToggleWorktree={() => undefined}
+        onCycleApprovalMode={() => undefined}
+        onSelectProfile={() => undefined}
+        onAttachSkill={() => undefined}
+        onRemoveSkill={() => undefined}
+        onRunSlashAction={() => undefined}
+        onSubmitPrompt={() => Promise.resolve()}
+        {...overrides}
+      />
+    </div>
+  );
+}
+
+describe('FloatingComposer model, effect and Fast Mode controls', () => {
+  beforeEach(() => {
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+      class StubResizeObserver {
+        public observe(): void {}
+        public unobserve(): void {}
+        public disconnect(): void {}
+      }
+      Object.defineProperty(globalThis, 'ResizeObserver', {
+        value: StubResizeObserver,
+        configurable: true,
+        writable: true,
+      });
+    }
+    if (typeof Element.prototype.scrollIntoView !== 'function') {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', {
+        value: () => undefined,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('toggles Fast Mode uncontrolled and reports each change', async () => {
+    const user = userEvent.setup();
+    const onToggleFastMode = vi.fn();
+    render(renderComposer({ onToggleFastMode }));
+
+    const pill = screen.getByTestId('fast-mode-toggle');
+    expect(pill.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('electric-diagonal-strike')).not.toBeNull();
+    expect(screen.getByTestId('electric-diagonal-branch')).not.toBeNull();
+    expect(screen.getByTestId('electric-impact-flash')).not.toBeNull();
+
+    await user.click(pill);
+    expect(pill.getAttribute('aria-pressed')).toBe('true');
+    expect(pill.querySelector('svg')?.getAttribute('data-burst')).toBe('true');
+    expect(pill.querySelector('svg')?.getAttribute('data-active')).toBe('true');
+    expect(onToggleFastMode).toHaveBeenLastCalledWith(true);
+
+    await user.click(pill);
+    expect(pill.getAttribute('aria-pressed')).toBe('false');
+    expect(onToggleFastMode).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the pill and the popover header bolt in sync', async () => {
+    const user = userEvent.setup();
+    render(renderComposer());
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    const headerBolt = screen.getByTestId('fast-mode-toggle-popover');
+    await user.click(headerBolt);
+
+    expect(headerBolt.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('fast-mode-toggle').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('respects the controlled fastMode prop', async () => {
+    const user = userEvent.setup();
+    const onToggleFastMode = vi.fn();
+    render(renderComposer({ fastMode: false, onToggleFastMode }));
+
+    const pill = screen.getByTestId('fast-mode-toggle');
+    await user.click(pill);
+    expect(onToggleFastMode).toHaveBeenCalledWith(true);
+    expect(pill.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('reports the selection on mount and on every change', async () => {
+    const user = userEvent.setup();
+    const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
+    render(renderComposer({ onSelectionChange }));
+
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'gpt-6.2-astra',
+      provider: 'codex',
+      effect: 'high',
+      fastMode: false,
+    });
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    await user.click(screen.getByLabelText('이펙트 low 선택'));
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'gpt-6.2-astra',
+      provider: 'codex',
+      effect: 'low',
+      fastMode: false,
+    });
+
+    await user.click(screen.getByTestId('fast-mode-toggle'));
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'gpt-6.2-astra',
+      provider: 'codex',
+      effect: 'low',
+      fastMode: true,
+    });
+
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'AGY' }));
+    await user.click(screen.getByRole('button', { name: 'Claude Opus 5.5' }));
+    // Antigravity (AGY) models do not have Fast Mode, so fastMode is reported as false and toggle buttons are hidden
+    expect(screen.queryByTestId('fast-mode-toggle')).toBeNull();
+    expect(screen.queryByTestId('fast-mode-toggle-popover')).toBeNull();
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'claude-opus-5-5',
+      provider: 'agy',
+      effect: 'high',
+      fastMode: false,
+    });
+  });
+
+  it('loads Codex and AGY model catalog declaratively from models.yaml and validates custom YAML catalogs', () => {
+    expect(DEFAULT_BENCHMARK_MODEL.id).toBe('gpt-6.2-astra');
+    expect(BENCHMARK_MODELS).toHaveLength(12);
+    expect(BENCHMARK_MODELS.filter((m) => m.provider === 'codex').map((m) => m.id)).toEqual([
+      'gpt-6.2-sol',
+      'gpt-6.2-astra',
+      'gpt-6.1-terra',
+      'gpt-6.1-sol',
+      'gpt-6-astra',
+      'gpt-6-luna',
+    ]);
+    expect(BENCHMARK_MODELS.filter((m) => m.provider === 'agy').map((m) => m.id)).toEqual([
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+      'gemini-4-argon',
+    ]);
+
+    // GPT-6 Luna maxes out at 'max' without 'ultra'
+    const luna = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-luna');
+    expect(luna?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(luna?.effects).not.toContain('ultra');
+
+    // Gemini 4 Hydrogen and Gemini 4 Neon support up to 'extra' (no 'ultra' or 'xhigh')
+    const hydrogen = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-hydrogen');
+    const neon = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-neon');
+    expect(hydrogen?.provider).toBe('agy');
+    expect(hydrogen?.supportsFastMode).toBe(false);
+    expect(hydrogen?.effects).toEqual(['low', 'medium', 'high', 'extra']);
+    expect(neon?.provider).toBe('agy');
+    expect(neon?.supportsFastMode).toBe(false);
+    expect(neon?.effects).toEqual(['low', 'medium', 'high', 'extra']);
+
+    // Claude models in AGY max out at 'high' and 4.6 models are removed
+    const opus55 = BENCHMARK_MODELS.find((m) => m.id === 'claude-opus-5-5');
+    const sonnet55 = BENCHMARK_MODELS.find((m) => m.id === 'claude-sonnet-5-5');
+    expect(opus55?.effects).toEqual(['low', 'medium', 'high']);
+    expect(sonnet55?.effects).toEqual(['low', 'medium', 'high']);
+    expect(BENCHMARK_MODELS.some((m) => m.id === 'claude-4.6-opus')).toBe(false);
+    expect(BENCHMARK_MODELS.some((m) => m.id === 'claude-4.6-sonnet-medium')).toBe(false);
+
+    const customCatalog = parseModelCatalogYaml(`
+defaultModelId: custom-agy-1
+effectTitles:
+  turbo: Turbo
+models:
+  - id: custom-agy-1
+    provider: agy
+    displayName: Custom AGY 1
+    effects: [low, turbo]
+    defaultEffect: turbo
+`);
+    expect(customCatalog.defaultModelId).toBe('custom-agy-1');
+    expect(customCatalog.defaultModel.displayName).toBe('Custom AGY 1');
+    expect(customCatalog.defaultModel.supportsFastMode).toBe(false);
+    expect(customCatalog.effectTitles['turbo']).toBe('Turbo');
+
+    expect(() =>
+      parseModelCatalogYaml(`
+models:
+  - id: broken-model
+    provider: codex
+    displayName: Broken
+    effects: [low]
+    defaultEffect: nonexistent
+`),
+    ).toThrow(/defaultEffect/);
+  });
+
+  it('lists the AGY models (including Gemini 4 Neon, without Claude 4.6) and activates Extra quantum resonance animation on Hydrogen & Neon', async () => {
+    const user = userEvent.setup();
+    render(renderComposer());
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'AGY' }));
+
+    const list = screen.getByTestId('model-picker-list-view');
+    for (const name of [
+      'Claude Opus 5.5',
+      'Claude Sonnet 5.5',
+      'Gemini 4 Hydrogen',
+      'Gemini 4 Neon',
+      'Gemini 4 Carbon',
+      'Gemini 4 Argon',
+    ]) {
+      expect(list.textContent).toContain(name);
+    }
+    expect(list.textContent).not.toContain('Gemini 3.8 Flash');
+    expect(list.textContent).not.toContain('Claude 4.6 Opus');
+    expect(list.textContent).not.toContain('Claude 4.6 Medium');
+
+    // Select Gemini 4 Neon -> defaults to Extra High with quantum resonance animation and no Fast Mode button
+    await user.click(screen.getByRole('button', { name: 'Gemini 4 Neon' }));
+    expect(screen.queryByTestId('fast-mode-toggle')).toBeNull();
+    expect(screen.queryByTestId('fast-mode-toggle-popover')).toBeNull();
+    expect(screen.getByTestId('current-effect-label').textContent).toContain('Extra High');
+    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-extra')).toBe('true');
+    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-extra')).toBe('true');
+    expect(screen.getByTestId('extra-quantum-wave-animation')).not.toBeNull();
+    expect(screen.getByTestId('extra-active-status-banner').textContent).toContain(
+      'EXTRA HIGH 심층 추론 가동 중',
+    );
+  });
+
+  it('glides a single effect slider thumb when another effect is chosen', async () => {
+    const user = userEvent.setup();
+    render(renderComposer());
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    expect(screen.getAllByTestId('effect-slider-thumb')).toHaveLength(1);
+    const thumb = screen.getByTestId('effect-slider-thumb');
+    const leftBefore = thumb.style.left;
+    expect(leftBefore.length).toBeGreaterThan(0);
+
+    await user.click(screen.getByLabelText('이펙트 low 선택'));
+    expect(screen.getAllByTestId('effect-slider-thumb')).toHaveLength(1);
+    const leftAfterStep = screen.getByTestId('effect-slider-thumb').style.left;
+    expect(leftAfterStep).not.toBe(leftBefore);
+
+    await user.click(screen.getByRole('button', { name: 'xhigh' }));
+    expect(screen.getByTestId('effect-slider-thumb').style.left).not.toBe(leftAfterStep);
+    expect(screen.getByTestId('current-effect-label').textContent).toBe('xhigh');
+  });
+
+  it('closes the model popover on outside pointerdown but not inside', async () => {
+    const user = userEvent.setup();
+    render(renderComposer());
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    expect(screen.queryByTestId('model-effect-popover')).not.toBeNull();
+
+    fireEvent.pointerDown(screen.getByTestId('effect-slider-view'));
+    expect(screen.queryByTestId('model-effect-popover')).not.toBeNull();
+
+    fireEvent.pointerDown(screen.getByTestId('outside-target'));
+    expect(screen.queryByTestId('model-effect-popover')).toBeNull();
+  });
+
+  it('closes the model popover with Escape', async () => {
+    const user = userEvent.setup();
+    render(renderComposer());
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    expect(screen.queryByTestId('model-effect-popover')).not.toBeNull();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('model-effect-popover')).toBeNull();
+  });
+
+  it('closes the manual skills popover on outside pointerdown and Escape', async () => {
+    const user = userEvent.setup();
+    render(renderComposer());
+
+    const toggle = screen.getByLabelText('Open skills and actions');
+    await user.click(toggle);
+    expect(screen.queryByTestId('unified-skill-popover')).not.toBeNull();
+
+    fireEvent.pointerDown(screen.getByTestId('outside-target'));
+    expect(screen.queryByTestId('unified-skill-popover')).toBeNull();
+
+    await user.click(toggle);
+    expect(screen.queryByTestId('unified-skill-popover')).not.toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('unified-skill-popover')).toBeNull();
+  });
+
+  it('widens model-effect-popover, prevents slider thumb right-edge clipping at ultra, and wraps ultra banner cleanly', async () => {
+    const user = userEvent.setup();
+    render(renderComposer());
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    const popover = screen.getByTestId('model-effect-popover');
+    expect(popover.className).toContain('w-88');
+    expect(popover.className).toContain('max-w-[92vw]');
+    expect(popover.className).not.toContain('w-72');
+    expect(popover.className).not.toContain('w-80');
+
+    // Approve ultra to inspect rightmost step geometry and banner classes
+    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    await user.click(screen.getByTestId('ultra-access-approve-btn'));
+
+    const thumb = screen.getByTestId('effect-slider-thumb');
+    const fill = screen.getByTestId('effect-slider-fill');
+    expect(thumb.style.width).toBe('28px');
+    expect(thumb.style.left).toContain('18px');
+    expect(thumb.style.left).toContain('100% - 36px');
+    expect(thumb.style.left).toBe('calc(18px + 1 * (100% - 36px))');
+    expect(fill.style.width).toBe('calc(36px + 1 * (100% - 36px))');
+
+    const banner = screen.getByTestId('ultra-active-status-banner');
+    expect(banner.className).not.toContain('whitespace-nowrap');
+    expect(banner.className).toContain('flex-wrap');
+    expect(banner.className).toContain('overflow-hidden');
+    expect(banner.textContent).toContain('ULTRA 과추론 가동 중');
+    expect(banner.textContent).not.toContain('하이스피드');
+    expect(banner.textContent).toContain('Full Access 위임됨');
+  });
+
+  it('requires full-access delegation approval ONLY once via Codex "전체 액세스를 켤까요?" modal for GPT Ultra effect and renders fast speed animation only when Fast Mode is on', async () => {
+    const user = userEvent.setup();
+    const onDelegateFullAccess = vi.fn();
+    const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
+    render(renderComposer({ onDelegateFullAccess, onSelectionChange }));
+
+    // Verify DAG + Swarm mode button is removed (strict Swarm vs DAG separation)
+    const modeBar = screen.getByTestId('composer-execution-mode-bar');
+    expect(modeBar.textContent).toContain('일반 대화');
+    expect(modeBar.textContent).toContain('DAG 모드');
+    expect(modeBar.textContent).toContain('Swarm 모드');
+    expect(modeBar.textContent).not.toContain('DAG + Swarm');
+    expect(screen.queryByTestId('execution-agent-count-selector')).toBeNull();
+
+    // Switching to DAG mode reveals the bounded CLI role-turn selector.
+    await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
+    expect(screen.getByTestId('execution-agent-count-selector')).not.toBeNull();
+    expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
+      'Forge DAG 노드 · 에이전트 3명',
+    );
+    await user.click(screen.getByTestId('agent-count-option-5'));
+    expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
+      'Forge DAG 노드 · 에이전트 5명',
+    );
+
+    // Switching to Swarm mode shows its independent max-agent budget.
+    await user.click(screen.getByRole('button', { name: 'Swarm 모드' }));
+    expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
+      '최대 4명 · 자율 편성',
+    );
+    await user.click(screen.getByTestId('agent-count-option-6'));
+    expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
+      '최대 6명 · 자율 편성',
+    );
+    await user.click(screen.getByRole('button', { name: '일반 대화' }));
+    expect(screen.queryByTestId('execution-agent-count-selector')).toBeNull();
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    expect(screen.getByTestId('current-effect-label').textContent).toBe('High');
+
+    // Fast Mode speed animation appears inside the slider fill bar when Fast Mode is toggled ON
+    expect(screen.queryByTestId('fast-mode-speed-animation')).toBeNull();
+    await user.click(screen.getByTestId('fast-mode-toggle-popover'));
+    expect(screen.getByTestId('fast-mode-speed-animation')).not.toBeNull();
+    await user.click(screen.getByTestId('fast-mode-toggle-popover'));
+    expect(screen.queryByTestId('fast-mode-speed-animation')).toBeNull();
+
+    // 1st Click Ultra -> opens Codex-benchmarked "전체 액세스를 켤까요?" modal without changing effect yet
+    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    const modal = screen.getByTestId('ultra-access-warning');
+    expect(modal.textContent).toContain('전체 액세스를 켤까요?');
+    expect(modal.textContent).toContain('파일 및 폴더');
+    expect(modal.textContent).toContain('터미널 명령어');
+    expect(modal.textContent).toContain('인터넷 및 연결된 앱');
+    expect(modal.textContent).toContain('프롬프트 인젝션 같은 위험이 따릅니다');
+    expect(screen.getByTestId('current-effect-label').textContent).toBe('High');
+    expect(onDelegateFullAccess).not.toHaveBeenCalled();
+
+    // Click 취소 (Cancel) -> closes warning and stays on High
+    await user.click(screen.getByTestId('ultra-access-reject-btn'));
+    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+    expect(screen.getByTestId('current-effect-label').textContent).toBe('High');
+
+    // Click Ultra chip -> opens modal again -> Click 확인 (Confirm)
+    await user.click(screen.getByRole('button', { name: 'ultra' }));
+    expect(screen.getByTestId('ultra-access-warning')).not.toBeNull();
+    await user.click(screen.getByTestId('ultra-access-approve-btn'));
+
+    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+    expect(onDelegateFullAccess).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('current-effect-label').textContent).toContain('Ultra');
+    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-ultra')).toBe('true');
+    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-ultra')).toBe('true');
+    expect(screen.getByTestId('ultra-active-status-banner').textContent).toContain(
+      'ULTRA 과추론 가동 중',
+    );
+    expect(screen.getByTestId('ultra-active-status-banner').textContent).not.toContain('하이스피드');
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'gpt-6.2-astra',
+      provider: 'codex',
+      effect: 'ultra',
+      fastMode: false,
+    });
+
+    // Switch back to High and then select Ultra again -> switches IMMEDIATELY with zero second warning modal
+    await user.click(screen.getByLabelText('이펙트 high 선택'));
+    expect(screen.getByTestId('current-effect-label').textContent).toBe('High');
+    expect(screen.queryByTestId('ultra-active-status-banner')).toBeNull();
+
+    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+    expect(screen.getByTestId('current-effect-label').textContent).toContain('Ultra');
+    expect(screen.getByTestId('ultra-active-status-banner').textContent).toContain(
+      'ULTRA 과추론 가동 중',
+    );
+    expect(onDelegateFullAccess).toHaveBeenCalledTimes(1);
+
+    // Switching to another GPT model and selecting Ultra also requires no repeat confirmation
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'GPT-6.2 Sol' }));
+    expect(screen.getByTestId('current-effect-label').textContent).toBe('xhigh');
+
+    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+    expect(screen.getByTestId('current-effect-label').textContent).toContain('Ultra');
+    expect(onDelegateFullAccess).toHaveBeenCalledTimes(1);
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'gpt-6.2-sol',
+      provider: 'codex',
+      effect: 'ultra',
+      fastMode: false,
+    });
+  });
+
+  it('resets Fast Mode automatically when switching to another model or clicking the reset button', async () => {
+    const user = userEvent.setup();
+    const onToggleFastMode = vi.fn();
+    const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
+    render(renderComposer({ onToggleFastMode, onSelectionChange }));
+
+    // 1. Turn on Fast Mode on GPT-6.2 Astra
+    const pill = screen.getByTestId('fast-mode-toggle');
+    await user.click(pill);
+    expect(pill.getAttribute('aria-pressed')).toBe('true');
+    expect(onToggleFastMode).toHaveBeenLastCalledWith(true);
+
+    // 2. Switch to another model (GPT-6.2 Sol) -> Fast Mode resets to false
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'GPT-6.2 Sol' }));
+
+    expect(screen.getByTestId('fast-mode-toggle').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('fast-mode-toggle-popover').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByTestId('fast-mode-speed-animation')).toBeNull();
+    expect(onToggleFastMode).toHaveBeenLastCalledWith(false);
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'gpt-6.2-sol',
+      provider: 'codex',
+      effect: 'xhigh',
+      fastMode: false,
+    });
+
+    // 3. Turn on Fast Mode and change effect to low, then click reset button -> both effect and Fast Mode reset
+    await user.click(screen.getByTestId('fast-mode-toggle-popover'));
+    await user.click(screen.getByLabelText('이펙트 low 선택'));
+    expect(screen.getByTestId('fast-mode-toggle').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('current-effect-label').textContent).toBe('Low');
+
+    await user.click(screen.getByTestId('reset-model-effect-button'));
+    expect(screen.getByTestId('current-effect-label').textContent).toBe('xhigh');
+    expect(screen.getByTestId('fast-mode-toggle').getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('fast-mode-toggle-popover').getAttribute('aria-pressed')).toBe('false');
+    expect(onToggleFastMode).toHaveBeenLastCalledWith(false);
+  });
+
+  it('unifies the Full access purple shield and one-time confirmation modal across both Codex and Antigravity without requiring Ultra mode', async () => {
+    const user = userEvent.setup();
+    const onDelegateFullAccess = vi.fn();
+    const onCycleApprovalMode = vi.fn();
+
+    // 1. Start on an Antigravity model (Claude Sonnet 5.5, effect: high — Ultra is OFF) with ask_for_approval
+    const { rerender } = render(
+      renderComposer({
+        approvalMode: 'ask_for_approval',
+        onCycleApprovalMode,
+        onDelegateFullAccess,
+      }),
+    );
+
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'AGY' }));
+    await user.click(screen.getByRole('button', { name: 'Claude Sonnet 5.5' }));
+
+    const shieldBtn = screen.getByTestId('approval-mode-button');
+    expect(shieldBtn.getAttribute('data-full-access')).toBe('false');
+    expect(shieldBtn.getAttribute('data-ultra')).toBe('false');
+
+    // 2. Clicking the shield button from ask_for_approval opens the one-time "전체 액세스를 켤까요?" confirmation modal even for AGY
+    await user.click(shieldBtn);
+    const modal = screen.getByTestId('ultra-access-warning');
+    expect(modal.textContent).toContain('전체 액세스를 켤까요?');
+    expect(modal.textContent).toContain('Full access (AGY)');
+    expect(onDelegateFullAccess).not.toHaveBeenCalled();
+
+    // 3. Approving the modal delegates Full access and lights up the unified purple shield with Ultra still OFF
+    await user.click(screen.getByTestId('ultra-access-approve-btn'));
+    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+    expect(onDelegateFullAccess).toHaveBeenCalledTimes(1);
+
+    rerender(
+      renderComposer({
+        approvalMode: 'full_access',
+        onCycleApprovalMode,
+        onDelegateFullAccess,
+      }),
+    );
+    const activeShield = screen.getByTestId('approval-mode-button');
+    expect(activeShield.getAttribute('data-full-access')).toBe('true');
+    expect(activeShield.getAttribute('data-ultra')).toBe('false');
+    expect(activeShield.className).toContain('bg-[var(--full-access-purple-soft)]');
+    expect(activeShield.className).toContain('text-[var(--full-access-purple)]');
+    expect(activeShield.textContent).toContain('Full access');
+  });
+
+  it('replaces raw Forge Lease/DAG UUID & BLAKE3 fieldsets with 1..12 Per-Agent Slot Configurator, Codex/AGY separated excluded model filter, and Heterarchy DAG / Swarm harness badges', async () => {
+    const user = userEvent.setup();
+    const onChangeExcludedModelIds = vi.fn();
+    const onChangeAgentSlots = vi.fn();
+
+    const { container } = render(
+      renderComposer({
+        executionMode: 'dag',
+        dagAgentCount: 4,
+        onChangeExcludedModelIds,
+        onChangeAgentSlots,
+      }),
+    );
+
+    // Raw Forge Lease / DAG Node UUID & BLAKE3 inputs are completely removed
+    expect(container.textContent).not.toContain('읽기 전용 Forge 실행 권한');
+    expect(container.textContent).not.toContain('Forge Writer Lease ID');
+    expect(container.textContent).not.toContain('Workspace 참여자 ID');
+    expect(container.textContent).not.toContain('실행 중인 Forge DAG 노드');
+    expect(container.textContent).not.toContain('쓰기 매니페스트 BLAKE3');
+    expect(container.textContent).not.toContain('oh-my-hermes');
+    expect(container.textContent).not.toContain('Antigravity Swarm');
+
+    // 1..12 agent count options are rendered
+    expect(EXECUTION_AGENT_COUNT_OPTIONS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(screen.getByTestId('agent-count-option-1')).not.toBeNull();
+    expect(screen.getByTestId('agent-count-option-12')).not.toBeNull();
+
+    // Heterarchy DAG hazard badge and 4 slot rows are rendered
+    expect(screen.getByTestId('composer-dag-hazard-badge').textContent).toContain(
+      'Heterarchy DAG · WAW/RAW/WAR 무충돌',
+    );
+    expect(screen.getByTestId('composer-agent-slot-1')).not.toBeNull();
+    expect(screen.getByTestId('composer-agent-slot-4')).not.toBeNull();
+
+    // Change Slot #2 model to Gemini 4 Hydrogen -> capability-validated effects clamp to Hydrogen's effects
+    const slot2ModelSelect = screen.getByTestId<HTMLSelectElement>('composer-slot-model-2');
+    await user.selectOptions(slot2ModelSelect, 'gemini-4-hydrogen');
+    const slot2EffectSelect = screen.getByTestId<HTMLSelectElement>('composer-slot-effect-2');
+    const slot2Effects = Array.from(slot2EffectSelect.options).map((o) => o.value);
+    expect(slot2Effects).toEqual(['low', 'medium', 'high', 'extra']);
+
+    // Open Excluded Models panel -> Codex and AGY lists are separated cleanly
+    await user.click(screen.getByTestId('composer-excluded-models-toggle'));
+    const codexGroup = screen.getByTestId('composer-excluded-models-group-codex');
+    const agyGroup = screen.getByTestId('composer-excluded-models-group-agy');
+    expect(codexGroup.textContent).toContain('Codex');
+    expect(codexGroup.textContent).toContain('GPT-6.2 Astra');
+    expect(codexGroup.textContent).not.toContain('Gemini 4 Hydrogen');
+    expect(agyGroup.textContent).toContain('AGY');
+    expect(agyGroup.textContent).toContain('Gemini 4 Hydrogen');
+    expect(agyGroup.textContent).not.toContain('GPT-6.2 Astra');
+
+    // Exclude GPT-6.2 Astra -> Slot #1 auto-reassigns to an allowed model
+    await user.click(screen.getByTestId('composer-exclude-model-gpt-6.2-astra'));
+    expect(onChangeExcludedModelIds).toHaveBeenLastCalledWith(['gpt-6.2-astra']);
+    expect(screen.getByTestId<HTMLSelectElement>('composer-slot-model-1').value).not.toBe(
+      'gpt-6.2-astra',
+    );
+  });
+
+  it('validates Heterarchy DAG WAW/RAW/WAR/Cycle hazards, computes Swarm verifier quorum, and embeds excluded models into DAG and Swarm harness prompts', () => {
+    const slots = buildDefaultAgentSlots(6, 'gpt-6.2-astra', 'ultra', ['gpt-6.2-astra']);
+    expect(slots).toHaveLength(6);
+    // Excluded model 'gpt-6.2-astra' is skipped across all 6 slots
+    expect(slots.every((s) => s.modelId !== 'gpt-6.2-astra')).toBe(true);
+    expect(slots[0]?.role).toBe('COORDINATOR');
+    const workers = slots.filter((s) => s.role === 'WORKER');
+    const verifiers = slots.filter((s) => s.role === 'VERIFIER');
+    expect(verifiers.length).toBeGreaterThanOrEqual(computeRequiredVerifierQuorum(workers.length));
+
+    // Clean ordered + disjoint DAG passes hazard checks
+    const cleanDag = validateDagFileHazards([
+      { id: 'n1', dependencies: [], readFiles: ['src/a.ts'], writeFiles: ['src/out1.ts'] },
+      { id: 'n2', dependencies: [], readFiles: ['src/b.ts'], writeFiles: ['src/out2.ts'] },
+      { id: 'n3', dependencies: ['n1', 'n2'], readFiles: ['src/out1.ts', 'src/out2.ts'], writeFiles: ['src/final.ts'] },
+    ]);
+    expect(cleanDag.valid).toBe(true);
+    expect(cleanDag.waves).toEqual([['n1', 'n2'], ['n3']]);
+
+    // Unordered WAW + RAW + cycle are caught
+    const hazardousDag = validateDagFileHazards([
+      { id: 'a', dependencies: [], readFiles: [], writeFiles: ['src/shared.ts'] },
+      { id: 'b', dependencies: [], readFiles: ['src/shared.ts'], writeFiles: ['src/shared.ts'] },
+    ]);
+    expect(hazardousDag.valid).toBe(false);
+    expect(hazardousDag.hazards.map((h) => h.kind)).toContain('WAW');
+    expect(hazardousDag.hazards.map((h) => h.kind)).toContain('RAW');
+
+    const cycleDag = validateDagFileHazards([
+      { id: 'c1', dependencies: ['c2'], readFiles: [], writeFiles: ['src/c1.ts'] },
+      { id: 'c2', dependencies: ['c1'], readFiles: [], writeFiles: ['src/c2.ts'] },
+    ]);
+    expect(cycleDag.valid).toBe(false);
+    expect(cycleDag.hazards.map((h) => h.kind)).toContain('CYCLE');
+
+    const dagPrompt = buildHeterarchyDagHarnessPrompt({
+      goalPrompt: 'Refactor consensus pipeline',
+      slots,
+      excludedModelIds: ['gpt-6.2-astra', 'claude-sonnet-5-5'],
+    });
+    expect(dagPrompt).toContain('[HETERARCHY DAG HARNESS CONTRACT]');
+    expect(dagPrompt).not.toContain('OH-MY-HERMES');
+    expect(dagPrompt).toContain('NodeState::Stopped');
+    expect(dagPrompt).toContain('NodeState::Verified');
+    expect(dagPrompt).toContain('system_facts');
+    expect(dagPrompt).toContain('EXCLUDED_MODELS (HARD MECHANICAL BLOCK): gpt-6.2-astra, claude-sonnet-5-5');
+  });
+
+  it('keeps Studio empty states free of duplicate setup cards and aligns DAG stage dots, unified node zoom, vertical resize, and wide layout', async () => {
+    const user = userEvent.setup();
+
+    const { container: emptyDagContainer } = render(
+      <DagStudioCanvasView
+        dagState={{ kind: 'none' }}
+        dagHistory={[]}
+        activeDagRunId={null}
+        selectedNodeId={null}
+        stream={null}
+        onSelectDagRun={() => undefined}
+        onSelectNode={() => undefined}
+        onBackToConversation={() => undefined}
+      />,
+    );
+
+    expect(screen.queryByTestId('dag-studio-agent-config-bar')).toBeNull();
+    expect(emptyDagContainer.querySelector('.max-w-6xl')).toBeNull();
+    expect(emptyDagContainer.querySelector('.max-w-none')).not.toBeNull();
+
+    cleanup();
+
+    const { container: emptySwarmContainer } = render(
+      <SwarmStudioCanvasView
+        swarm={null}
+        swarmHistory={[]}
+        profiles={[]}
+        mutationsLocked={false}
+        selectedMemberName={null}
+        memberStream={null}
+        onSelectSwarmRun={() => undefined}
+        onSelectMember={() => undefined}
+        onSwitchMemberModel={() => Promise.resolve()}
+        onPostBoardMessage={() => Promise.resolve()}
+        onBackToConversation={() => undefined}
+      />,
+    );
+
+    expect(screen.getByTestId('swarm-studio-empty-state').textContent).toContain(
+      '활성 Swarm 실행이 없습니다',
+    );
+    expect(screen.queryByTestId('swarm-studio-agent-config-bar')).toBeNull();
+    expect(screen.queryByTestId('swarm-studio-coordinator-card')).toBeNull();
+    expect(emptySwarmContainer.textContent).not.toContain('Coordinator 모델을 선택해주세요');
+    expect(emptySwarmContainer.querySelector('.max-w-6xl')).toBeNull();
+    expect(emptySwarmContainer.querySelector('.max-w-none')).not.toBeNull();
+
+    cleanup();
+
+    // Render 3-Stage DAG pipeline and verify exact column-centered dot alignment, unified node+SVG zoom, and vertical resize
+    render(
+      <DagStudioCanvasView
+        dagState={{
+          kind: 'found',
+          goalId: 'goal-align-1',
+          dagRevision: 1,
+          headRevision: 1,
+          nodes: [
+            {
+              nodeId: 'stage-1-coord',
+              ordinal: 1,
+              title: '@coordinator · 설계·조율',
+              objective: 'Decompose task waves',
+              acceptance: ['모델: gemini-4-carbon'],
+              lifecycle: 'failed',
+              lifecycleReason: null,
+              status: 'failed',
+              waitingOn: [],
+              revision: 1,
+              evidenceCount: 0,
+              snapshotId: null,
+            },
+            {
+              nodeId: 'stage-2-worker',
+              ordinal: 2,
+              title: '@worker-1 · 구현',
+              objective: 'Implement slice',
+              acceptance: ['모델: gemini-4-hydrogen'],
+              lifecycle: 'failed',
+              lifecycleReason: null,
+              status: 'failed',
+              waitingOn: ['stage-1-coord'],
+              revision: 1,
+              evidenceCount: 0,
+              snapshotId: null,
+            },
+            {
+              nodeId: 'stage-3-verifier',
+              ordinal: 3,
+              title: '@verifier-1 · 검증',
+              objective: 'Verify gates',
+              acceptance: ['모델: gpt-6.2-sol'],
+              lifecycle: 'failed',
+              lifecycleReason: null,
+              status: 'failed',
+              waitingOn: ['stage-2-worker'],
+              revision: 1,
+              evidenceCount: 0,
+              snapshotId: null,
+            },
+          ],
+          edges: [
+            { upstream: 'stage-1-coord', downstream: 'stage-2-worker' },
+            { upstream: 'stage-2-worker', downstream: 'stage-3-verifier' },
+          ],
+          lineage: [],
+        }}
+        dagHistory={[]}
+        activeDagRunId={null}
+        selectedNodeId="stage-1-coord"
+        stream={null}
+        onSelectDagRun={() => undefined}
+        onSelectNode={() => undefined}
+        onBackToConversation={() => undefined}
+      />,
+    );
+
+    // 3 columns of 280px with 88px Bezier connectors => centers at 140, 508, 876; total width 1016; centered inside viewport on entry
+    const centerTrack = screen.getByTestId('dag-zoom-center-track');
+    expect(centerTrack.className).toContain('min-w-full');
+    expect(centerTrack.className).toContain('min-h-full');
+    expect(screen.getByTestId('dag-zoom-stage-sizer').className).toContain('m-auto');
+    expect(screen.getByTestId('dag-ribbon-dot-0').getAttribute('cx')).toBe('140');
+    expect(screen.getByTestId('dag-ribbon-dot-1').getAttribute('cx')).toBe('508');
+    expect(screen.getByTestId('dag-ribbon-dot-2').getAttribute('cx')).toBe('876');
+    expect(screen.getByTestId('dag-studio-svg').getAttribute('viewBox')).toBe('0 0 1016 136');
+
+    // Zoom scales the unified stage container (nodes + SVG together), not just the bottom bar
+    const stageEl = screen.getByTestId('dag-canvas-stage');
+    expect(stageEl.style.transform).toContain('scale(1)');
+    await user.click(screen.getByTestId('dag-zoom-in-button'));
+    expect(stageEl.getAttribute('data-zoom-percent')).toBe('115');
+    expect(stageEl.style.transform).toContain('scale(1.15)');
+    expect(stageEl.contains(screen.getByTestId('dag-studio-node-stage-1-coord'))).toBe(true);
+    expect(stageEl.contains(screen.getByTestId('dag-studio-svg'))).toBe(true);
+
+    // Vertical resize: quick expand toggle + drag handle + keyboard resize
+    const viewport = screen.getByTestId('dag-zoom-viewport');
+    expect(viewport.getAttribute('data-canvas-height')).toBe('276');
+    await user.click(screen.getByTestId('dag-canvas-expand-toggle'));
+    expect(viewport.getAttribute('data-canvas-height')).toBe('440');
+
+    const handle = screen.getByTestId('dag-canvas-resize-handle');
+    fireEvent.mouseDown(handle, { button: 0, clientY: 300 });
+    fireEvent.mouseMove(window, { clientY: 410 });
+    fireEvent.mouseUp(window);
+    expect(viewport.getAttribute('data-canvas-height')).toBe('550');
+
+    fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(viewport.getAttribute('data-canvas-height')).toBe('522');
+  });
+
+it('shows the execution-flow example only in DAG mode and replays it on reentry', async () => {
+  const user = userEvent.setup();
+  const previewName = 'DAG 실행 흐름 예시';
+  render(renderComposer());
+
+  expect(screen.queryByRole('figure', { name: previewName })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
+  const preview = screen.getByRole('figure', { name: previewName });
+  expect(preview.textContent).toContain('병렬 작업');
+
+  await user.click(screen.getByTestId('agent-count-option-4'));
+  expect(screen.getByRole('figure', { name: previewName })).toBe(preview);
+
+  await user.click(screen.getByRole('button', { name: 'Swarm 모드' }));
+  expect(screen.queryByRole('figure', { name: previewName })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
+  expect(screen.getByRole('figure', { name: previewName })).not.toBe(preview);
+});
+
+it('auto-selects role-matched models in DAG and presents Swarm collaborator rally + Coordinator-only ModelEffectPicker (no Fast Mode) on Swarm mode click', async () => {
+    const user = userEvent.setup();
+    render(renderComposer());
+
+    // Click DAG mode -> activates DAG topological wave surface & burst animation
+    await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
+    const dagBar = screen.getByTestId('composer-agent-slots-bar');
+    expect(dagBar.getAttribute('data-mode-motion')).toBe('dag');
+    expect(dagBar.className).toContain('dag-mode-wave-surface');
+    expect(dagBar.querySelector('.dag-flow-icon')?.getAttribute('data-burst')).toBe('true');
+
+    // Select 4 agents (1 Coordinator, 2 Workers, 1 Verifier) and toggle Coordinator-only auto-select
+    await user.click(screen.getByTestId('agent-count-option-4'));
+    await user.click(screen.getByTestId('composer-slots-auto-select-btn'));
+    // In DAG mode auto-select, renders ONLY the sleek Coordinator ModelEffectPicker card without #02..#04 signature rows
+    const dagCoordCard = screen.getByTestId('composer-dag-coordinator-card');
+    expect(dagCoordCard.textContent).toContain('Coordinator 모델을 선택해주세요');
+    expect(dagCoordCard.textContent).toContain('최대 4명 범위에서');
+    expect(screen.getByTestId('dag-coordinator-model-effect-trigger').textContent).toContain(
+      'GPT-6.2 Astra · High',
+    );
+    expect(screen.queryByTestId('composer-agent-slot-1')).toBeNull();
+    expect(screen.queryByTestId('composer-agent-slot-2')).toBeNull();
+    expect(screen.queryByTestId('composer-agent-slot-3')).toBeNull();
+    expect(screen.queryByTestId('composer-agent-slot-4')).toBeNull();
+    expect(screen.queryByTestId('model-effect-trigger')).toBeNull();
+
+    // Coordinator ModelEffectPicker updates Coordinator model/effect while keeping DAG auto mode active
+    await user.click(screen.getByTestId('dag-coordinator-model-effect-trigger'));
+    await user.click(screen.getByTestId('dag-coordinator-open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'AGY' }));
+    await user.click(screen.getByRole('button', { name: /Gemini 4 Carbon/ }));
+    await user.click(screen.getByRole('button', { name: '이펙트 medium 선택' }));
+    expect(screen.getByTestId('dag-coordinator-model-effect-trigger').textContent).toContain(
+      'Gemini 4 Carbon · Medium',
+    );
+    await user.click(screen.getByTestId('dag-coordinator-model-effect-trigger'));
+    expect(screen.queryByTestId('composer-agent-slot-2')).toBeNull();
+
+    // One-click "개별 슬롯 직접 지정" switches back to manual per-slot controls
+    await user.click(screen.getByTestId('composer-slots-auto-select-btn'));
+    expect(screen.queryByTestId('composer-dag-coordinator-card')).toBeNull();
+    expect(screen.getByTestId<HTMLSelectElement>('composer-slot-model-1').value).toBe('gemini-4-carbon');
+    expect(screen.getByTestId<HTMLSelectElement>('composer-slot-model-2').value).toBe('gpt-6-luna');
+    await user.selectOptions(screen.getByTestId<HTMLSelectElement>('composer-slot-model-2'), 'gemini-4-carbon');
+    expect(screen.getByTestId('composer-slot-auto-toggle-2').getAttribute('aria-pressed')).toBe('false');
+
+    // Click Swarm mode -> dyes the composer boxes emerald-green + panoramic 6-agent Swarm collaboration stage + Coordinator-only Model & Effect Picker (no Fast Mode)
+    await user.click(screen.getByRole('button', { name: 'Swarm 모드' }));
+    const swarmBar = screen.getByTestId('composer-agent-slots-bar');
+    expect(swarmBar.getAttribute('data-mode-motion')).toBe('swarm');
+    expect(swarmBar.closest('form')?.getAttribute('data-swarm')).toBe('true');
+    expect(screen.getByTestId('swarm-collaboration-stage').className).toContain(
+      'swarm-emerald-stage-card',
+    );
+    expect(swarmBar.querySelectorAll('[data-swarm-runner]').length).toBe(6);
+    expect(screen.getByTestId('composer-swarm-coordinator-card').textContent).toContain(
+      'Coordinator 모델을 선택해주세요',
+    );
+    expect(screen.queryByTestId('composer-agent-slot-1')).toBeNull();
+    expect(screen.queryByTestId('fast-mode-toggle')).toBeNull();
+    expect(screen.queryByTestId('swarm-coordinator-fast-mode-toggle')).toBeNull();
+
+    // Reused enlarged ModelEffectPicker works for Coordinator model + effect selection (Fast Mode hidden inside popover)
+    await user.click(screen.getByTestId('swarm-coordinator-model-effect-trigger'));
+    expect(screen.getByTestId('swarm-coordinator-model-effect-popover')).not.toBeNull();
+    expect(screen.queryByTestId('swarm-coordinator-fast-mode-toggle-popover')).toBeNull();
+    await user.click(screen.getByTestId('swarm-coordinator-open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'AGY' }));
+    await user.click(screen.getByRole('button', { name: /Gemini 4 Hydrogen/ }));
+    await user.click(screen.getByRole('button', { name: 'Extra High' }));
+    expect(screen.getByTestId('swarm-coordinator-model-effect-trigger').textContent).toContain(
+      'Gemini 4 Hydrogen · Extra High',
+    );
+
+    // Direct helper verification: autoAssignAgentSlots respects excluded models
+    const autoAssigned = autoAssignAgentSlots(
+      buildDefaultAgentSlots(4, 'gpt-6.2-astra', 'high'),
+      ['gpt-6.2-sol', 'gpt-6.2-astra'],
+    );
+    expect(autoAssigned.every((s) => s.selectionMode === 'auto')).toBe(true);
+    expect(autoAssigned.every((s) => s.modelId !== 'gpt-6.2-sol' && s.modelId !== 'gpt-6.2-astra')).toBe(
+      true,
+    );
+    const coordRec = recommendModelForSlotRole('COORDINATOR', {
+      excludedModelIds: ['gpt-6.2-astra'],
+    });
+    expect(coordRec.model.id).not.toBe('gpt-6.2-astra');
+  });
+
+  it('derives controlled composer state directly from rerendered props', () => {
+    const { rerender } = render(
+      renderComposer({
+        executionMode: 'dag',
+        dagAgentCount: 2,
+      }),
+    );
+
+    expect(screen.getByTestId('composer-agent-slot-2')).not.toBeNull();
+    expect(screen.queryByTestId('composer-agent-slot-3')).toBeNull();
+
+    rerender(
+      renderComposer({
+        executionMode: 'swarm',
+        swarmAgentCount: 5,
+      }),
+    );
+
+    expect(screen.getByTestId('swarm-rally-budget-pill').textContent).toContain('최대 5명 자율 편성');
+    expect(screen.queryByTestId('composer-agent-slot-5')).toBeNull();
+
+    rerender(
+      renderComposer({
+        executionMode: 'dag',
+        dagAgentCount: 4,
+      }),
+    );
+    expect(screen.getByTestId('composer-agent-slot-4')).not.toBeNull();
+  });
+});
