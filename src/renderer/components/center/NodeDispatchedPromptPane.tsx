@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { CheckIcon, CopyIcon, TerminalIcon } from '../icons/MonolineIcons';
 import type {
@@ -14,26 +15,26 @@ const LEADING_CHUNK_TAG_RE = /^\[실행 계획 컨텍스트\s+(\d+\/\d+)\]\r?\n+
 const INLINE_CHUNK_TAG_RE = /(?:^|\r?\n)\[실행 계획 컨텍스트\s+\d+\/\d+\]\r?\n/g;
 
 function deliveryPhasePresentation(phase: NodePromptDeliveryPhase): {
-  readonly label: string;
+  readonly labelKey: 'dag.prompt.phaseExecuting' | 'dag.prompt.phaseDelivered' | 'dag.prompt.phaseQueued';
   readonly badgeClass: string;
   readonly showLiveDot: boolean;
 } {
   switch (phase) {
     case 'executing':
       return {
-        label: '현재 실행 중인 입력 프롬프트',
+        labelKey: 'dag.prompt.phaseExecuting',
         badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]',
         showLiveDot: true,
       };
     case 'delivered':
       return {
-        label: '전달 완료된 실행 프롬프트',
+        labelKey: 'dag.prompt.phaseDelivered',
         badgeClass: 'bg-[var(--secondary)] text-[var(--foreground)]',
         showLiveDot: false,
       };
     case 'queued':
       return {
-        label: '실행 대기 프롬프트',
+        labelKey: 'dag.prompt.phaseQueued',
         badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]',
         showLiveDot: false,
       };
@@ -57,7 +58,7 @@ function parseWakeupCardMarkdown(rawBody: string): {
     const label = chunkMatch[1] ?? null;
     const rest = withoutLeadingMention.slice(chunkMatch[0].length).trim();
     return {
-      chunkLabel: label !== null ? `컨텍스트 ${label}` : null,
+      chunkLabel: label,
       markdownText: rest.length > 0 ? rest : withoutLeadingMention,
     };
   }
@@ -72,6 +73,7 @@ function PromptWakeupMessageCard({
 }: {
   readonly item: NodePromptMessageItem;
 }): ReactElement {
+  const { t } = useTranslation();
   const parsed = parseWakeupCardMarkdown(item.body);
   return (
     <article
@@ -98,13 +100,13 @@ function PromptWakeupMessageCard({
           </span>
           {parsed.chunkLabel !== null ? (
             <span className="rounded-lg bg-[var(--sidebar)] px-1.5 py-0.5 text-[var(--muted-foreground)] tabular-nums">
-              {parsed.chunkLabel}
+              {t('dag.prompt.chunkLabel', { label: parsed.chunkLabel })}
             </span>
           ) : null}
         </div>
         {item.isDirectMention ? (
           <span className="rounded-full bg-[var(--link-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--link)]">
-            직접 호출
+            {t('dag.prompt.directMention')}
           </span>
         ) : null}
       </div>
@@ -126,6 +128,7 @@ function PromptToolbar({
   readonly onChangeViewMode: (next: PromptViewMode) => void;
   readonly onCopy: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const phaseBadge = deliveryPhasePresentation(prompt.deliveryPhase);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)]/70 bg-[var(--sidebar)]/40 px-3.5 py-2.5">
@@ -137,7 +140,7 @@ function PromptToolbar({
           {phaseBadge.showLiveDot ? (
             <span className="size-1.5 rounded-full bg-[var(--link)] animate-pulse" aria-hidden="true" />
           ) : null}
-          <span>{phaseBadge.label}</span>
+          <span>{t(phaseBadge.labelKey)}</span>
         </span>
         <span className="font-semibold text-[var(--foreground)]">{prompt.rosterLabel}</span>
         <span className="text-[var(--muted-foreground)]">· {prompt.roleLabel}</span>
@@ -157,7 +160,7 @@ function PromptToolbar({
       <div className="flex items-center gap-1.5">
         <div
           role="group"
-          aria-label="프롬프트 표시 형식"
+          aria-label={t('dag.prompt.formatAria')}
           className="inline-flex items-center rounded-full bg-[var(--secondary)] p-0.5 text-[11px]"
         >
           <button
@@ -173,7 +176,7 @@ function PromptToolbar({
                 : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
             }`}
           >
-            마크다운
+            {t('dag.prompt.markdown')}
           </button>
           <button
             type="button"
@@ -189,7 +192,7 @@ function PromptToolbar({
             }`}
           >
             <TerminalIcon className="size-3 shrink-0" />
-            <span>CLI 원문</span>
+            <span>{t('dag.prompt.rawCli')}</span>
           </button>
         </div>
 
@@ -204,7 +207,7 @@ function PromptToolbar({
           ) : (
             <CopyIcon className="size-3 text-[var(--muted-foreground)]" />
           )}
-          <span>{copied ? '복사됨' : '복사'}</span>
+          <span>{t(copied ? 'dag.prompt.copied' : 'dag.prompt.copy')}</span>
         </button>
       </div>
     </div>
@@ -216,6 +219,7 @@ export function NodeDispatchedPromptPane({
 }: {
   readonly prompt: NodeDispatchedPromptView;
 }): ReactElement {
+  const { t } = useTranslation();
   const [viewMode, setViewMode] = useState<PromptViewMode>('structured');
   const [copied, setCopied] = useState(false);
 
@@ -248,9 +252,9 @@ export function NodeDispatchedPromptPane({
 
       {viewMode === 'raw' ? (
         <section className="rounded-2xl border border-[var(--border)]/70 bg-[var(--sidebar)]/55 p-4 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--muted-foreground)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
             <span className="font-semibold text-[var(--foreground)]">
-              CLI 프로세스 전달 프롬프트 원문 (Wakeup Envelope)
+              {t('dag.prompt.rawTitle')}
             </span>
             <span>{policySummary}</span>
           </div>
@@ -264,9 +268,9 @@ export function NodeDispatchedPromptPane({
       ) : (
         <div className="space-y-4">
           <section className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] px-4 py-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/50 pb-2 font-mono text-[11px] text-[var(--muted-foreground)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/50 pb-2 text-[11px] text-[var(--muted-foreground)]">
               <span className="font-semibold text-[var(--foreground)]">
-                노드 전담 지시문 (Assigned Brief)
+                {t('dag.prompt.briefTitle')}
               </span>
               <span>{policySummary}</span>
             </div>
@@ -277,11 +281,11 @@ export function NodeDispatchedPromptPane({
 
           {prompt.wakeupMessages.length > 0 ? (
             <section className="space-y-2.5">
-              <div className="flex items-center justify-between font-mono text-[11px] text-[var(--muted-foreground)] px-0.5">
+              <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)] px-0.5">
                 <span className="font-semibold text-[var(--foreground)]">
-                  보드 Wakeup 전달 메시지 ({String(prompt.wakeupMessages.length)}건)
+                  {t('dag.prompt.wakeupTitle', { count: prompt.wakeupMessages.length })}
                 </span>
-                {prompt.seqWindowLabel !== null ? <span>{prompt.seqWindowLabel}</span> : null}
+                {prompt.seqWindowLabel !== null ? <span className="font-mono">{prompt.seqWindowLabel}</span> : null}
               </div>
               <div className="space-y-2.5">
                 {prompt.wakeupMessages.map((item) => (

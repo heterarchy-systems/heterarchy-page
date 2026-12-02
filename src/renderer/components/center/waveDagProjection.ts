@@ -264,21 +264,32 @@ export function extractPromptFromDagBoardMessages(
 function inferCliEngineForModel(
   modelId: string,
   profile: AgentProfileView | undefined,
-): 'codex' | 'agy' {
-  if (profile?.cliEngine === 'codex' || profile?.cliEngine === 'agy') {
+): 'codex' | 'agy' | 'claude' {
+  if (
+    profile?.cliEngine === 'codex' ||
+    profile?.cliEngine === 'agy' ||
+    profile?.cliEngine === 'claude'
+  ) {
     return profile.cliEngine;
   }
   const benchmark = BENCHMARK_MODELS.find((entry) => entry.id === modelId);
-  if (benchmark?.provider === 'codex' || benchmark?.provider === 'agy') {
+  if (
+    benchmark?.provider === 'codex' ||
+    benchmark?.provider === 'agy' ||
+    benchmark?.provider === 'claude'
+  ) {
     return benchmark.provider;
   }
   const lower = modelId.toLowerCase();
   if (
+    lower.startsWith('agy/') ||
     lower.startsWith('gemini-') ||
-    lower.startsWith('claude-') ||
     profile?.providerFamily.toLowerCase() === 'agy'
   ) {
     return 'agy';
+  }
+  if (lower.startsWith('claude-')) {
+    return 'claude';
   }
   return 'codex';
 }

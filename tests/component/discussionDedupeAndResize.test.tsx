@@ -13,14 +13,7 @@ import type {
   DiscussionHarnessTemplate,
   DiscussionSessionResponse,
 } from '../../src/renderer/api/types';
-import {
-  ARENA_DEFAULT_WIDTH,
-  ARENA_MAX_WIDTH,
-  ARENA_MIN_WIDTH,
-  ARENA_WIDTH_MODE_STORAGE_KEY,
-  ARENA_WIDTH_STORAGE_KEY,
-  DiscussionArenaView,
-} from '../../src/renderer/components/center/DiscussionArenaView';
+import { DiscussionArenaView } from '../../src/renderer/components/center/DiscussionArenaView';
 import { harnessStepsToStepSpecs } from '../../src/renderer/components/center/runDiscussion';
 import {
   ProjectSidebar,
@@ -221,7 +214,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
     );
     await user.click(within(room).getByRole('button', { name: '토론 시작' }));
 
-    const sidebar = screen.getByRole('complementary', { name: 'Projects and recent threads' });
+    const sidebar = screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' });
 
     // While POST /discussions is still in-flight, no temporary requestId ghost row is published.
     await waitFor(() => {
@@ -246,7 +239,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]?.textContent).toContain('진행 중');
     });
-    expect(within(sidebar).getByText('No recent threads')).toBeTruthy();
+    expect(within(sidebar).queryByTestId('sidebar-other-threads')).toBeNull();
     expect(getDiscussionSpy).not.toHaveBeenCalled();
   });
 
@@ -273,7 +266,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
     await user.click(within(room).getByRole('button', { name: '토론 시작' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('Upstream creation failed');
-    const sidebar = screen.getByRole('complementary', { name: 'Projects and recent threads' });
+    const sidebar = screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' });
     expect(
       within(sidebar).queryAllByRole('button', { name: /실패 시 유령 항목 금지/ }),
     ).toHaveLength(0);
@@ -334,7 +327,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
       );
 
     const firstRender = renderSidebar();
-    const sidebar = screen.getByRole('complementary', { name: 'Projects and recent threads' });
+    const sidebar = screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' });
     expect(sidebar.style.width).toBe(`${String(SIDEBAR_DEFAULT_WIDTH)}px`);
 
     // projectThread appears only once (under Projects), never duplicated in Recents.
@@ -375,235 +368,51 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
     window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, '360');
     renderSidebar();
     expect(
-      screen.getByRole('complementary', { name: 'Projects and recent threads' }).style.width,
+      screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' }).style.width,
     ).toBe('360px');
   });
 
-  it('renders Participant A, Moderator, and Participant B cleanly and supports Arena width resize and toggle', async () => {
+  it('renders editorial Live Feed (phase stepper, participant cards, focused issue, collapsible prior round, excerpts) and opens inline Full-Turn Reader while keeping header and right sidebar live', async () => {
     const user = userEvent.setup();
     const modelA = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-carbon') ?? DEFAULT_BENCHMARK_MODEL;
     const modelMod = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL;
     const modelB = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-astra') ?? DEFAULT_BENCHMARK_MODEL;
 
-    render(
-      <DiscussionArenaView
-        goal="참가자 A, 중재자, 참가자 B 레이아웃 및 너비 조절 테스트"
-        activeWorkspaceName="herterarchy"
-        attachedSkillIds={[]}
-        models={{ a: modelA, moderator: modelMod, b: modelB }}
-        effects={{ a: 'high', moderator: 'extra', b: 'high' }}
-        running={true}
-        steps={harnessStepsToStepSpecs(makeHarness())}
-        activeStep={{
-          stepIndex: 0,
-          totalSteps: 6,
-          round: 1,
-          role: 'a',
-          shortLabel: 'A 초안',
-          title: '참가자 A 초안',
-          modelId: modelA.id,
-          modelDisplayName: modelA.displayName,
-          effect: 'high',
-        }}
-        liveEvents={[]}
-        turns={[]}
-        conclusion={undefined}
-        result={null}
-        unavailableMessage={null}
-        requestId="req-arena-1"
-        totalElapsedLabel="00:05"
-        activeStepElapsedLabel="00:05"
-        queuedInterventionCount={0}
-        copyMessage=""
-        canRun={true}
-        onBackToSetup={() => undefined}
-        onStopDiscussion={() => undefined}
-        onRestartDiscussion={() => undefined}
-        onSubmitIntervention={() => undefined}
-      />,
-    );
-
-    const wingA = screen.getByTestId('discussion-wing-a');
-    const mod = screen.getByTestId('discussion-arena-moderator-rostrum');
-    const wingB = screen.getByTestId('discussion-wing-b');
-    expect(wingA.textContent).toContain(modelA.displayName);
-    expect(mod.textContent).toContain('중재자');
-    expect(wingB.textContent).toContain(modelB.displayName);
-    expect(wingA.className).not.toContain('shrink-0');
-    expect(wingB.className).not.toContain('shrink-0');
-
-    const content = screen.getByTestId('discussion-arena-content');
-    expect(content.getAttribute('data-width-mode')).toBe('standard');
-    expect(content.style.maxWidth).toBe(`${String(ARENA_DEFAULT_WIDTH)}px`);
-
-    // Toggle to Full-Width and back
-    const widthToggle = screen.getByTestId('discussion-arena-width-toggle');
-    await user.click(widthToggle);
-    expect(content.getAttribute('data-width-mode')).toBe('full');
-    expect(content.style.maxWidth).toBe('100%');
-    expect(window.localStorage.getItem(ARENA_WIDTH_MODE_STORAGE_KEY)).toBe('full');
-
-    await user.click(widthToggle);
-    expect(content.getAttribute('data-width-mode')).toBe('standard');
-    expect(content.style.maxWidth).toBe(`${String(ARENA_DEFAULT_WIDTH)}px`);
-
-    // Drag right handle to widen & clamp
-    const rightHandle = screen.getByTestId('discussion-arena-resize-right');
-    fireEvent.pointerDown(rightHandle, { clientX: 500, button: 0, pointerType: 'mouse' });
-    fireEvent.pointerMove(window, { clientX: 620 });
-    fireEvent.pointerUp(window);
-    expect(content.style.maxWidth).toBe('1200px');
-    expect(window.localStorage.getItem(ARENA_WIDTH_STORAGE_KEY)).toBe('1200');
-
-    // Clamp to ARENA_MIN_WIDTH on inward drag
-    fireEvent.pointerDown(rightHandle, { clientX: 620, button: 0, pointerType: 'mouse' });
-    fireEvent.pointerMove(window, { clientX: 100 });
-    fireEvent.pointerUp(window);
-    expect(content.style.maxWidth).toBe(`${String(ARENA_MIN_WIDTH)}px`);
-
-    // Clamp to ARENA_MAX_WIDTH on outward left-handle drag
-    const leftHandle = screen.getByTestId('discussion-arena-resize-left');
-    fireEvent.pointerDown(leftHandle, { clientX: 500, button: 0, pointerType: 'mouse' });
-    fireEvent.pointerMove(window, { clientX: -500 });
-    fireEvent.pointerUp(window);
-    expect(content.style.maxWidth).toBe(`${String(ARENA_MAX_WIDTH)}px`);
-
-    // Double-click resets to ARENA_DEFAULT_WIDTH
-    fireEvent.doubleClick(rightHandle);
-    expect(content.style.maxWidth).toBe(`${String(ARENA_DEFAULT_WIDTH)}px`);
-  });
-
-  it('animates Arena width smoothly via WAAPI on toggle and cancels cleanly on drag', async () => {
-    const user = userEvent.setup();
-    const modelA = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-carbon') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelMod = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelB = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-astra') ?? DEFAULT_BENCHMARK_MODEL;
+    const longTurnText = [
+      '## 매출 계산과 수익성 판단을 구분해야 합니다',
+      '',
+      '> 유료 고객 50곳이면 월 150만원 매출',
+      '',
+      '월 3만원에 고객 50곳을 확보하면 월 150만원의 매출이 발생한다는 계산에는 동의합니다. 다만 저는 지금의 출시 제안에서 두 가지 판단이 한꺼번에 이루어지고 있다고 봅니다. 하나는 고객에게 충분히 중요한 문제가 있다는 판단이고, 다른 하나는 그 문제를 해결하면서 지속 가능한 수익을 남길 수 있다는 판단입니다. 현재 제시된 인터뷰와 매출 계산만으로는 두 번째 판단까지 확인했다고 보기 어렵습니다. 초기 설정과 고객 지원 시간, 결제 수수료, 고객 획득 비용까지 함께 측정해야 합니다.',
+      '',
+      '| 항목 | 판단 상태 |',
+      '|---|---|',
+      '| 월 3만원 x 50곳 | 월 150만원 매출 계산 맞음 |',
+      '| 유료 고객 50곳 확보 | 계약·결제 근거 없음 |',
+    ].join('\n');
 
     render(
       <DiscussionArenaView
-        goal="표준 너비 / 전체 너비 전환 애니메이션 테스트"
-        activeWorkspaceName="herterarchy"
-        attachedSkillIds={[]}
-        models={{ a: modelA, moderator: modelMod, b: modelB }}
-        effects={{ a: 'high', moderator: 'high', b: 'high' }}
-        running={false}
-        steps={harnessStepsToStepSpecs(makeHarness())}
-        activeStep={null}
-        liveEvents={[]}
-        turns={[]}
-        conclusion={undefined}
-        result={null}
-        unavailableMessage={null}
-        requestId="req-arena-anim"
-        totalElapsedLabel="00:00"
-        activeStepElapsedLabel="00:00"
-        queuedInterventionCount={0}
-        copyMessage=""
-        canRun={true}
-        onBackToSetup={() => undefined}
-        onStopDiscussion={() => undefined}
-        onRestartDiscussion={() => undefined}
-        onSubmitIntervention={() => undefined}
-      />,
-    );
-
-    const content = screen.getByTestId('discussion-arena-content');
-    let readCount = 0;
-    vi.spyOn(content, 'getBoundingClientRect').mockImplementation(() => {
-      readCount += 1;
-      const width = content.getAttribute('data-width-mode') === 'full' ? 1360 : ARENA_DEFAULT_WIDTH;
-      return {
-        width,
-        height: 720,
-        top: 0,
-        left: 0,
-        right: width,
-        bottom: 720,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      };
-    });
-
-    const cancelSpies: Array<ReturnType<typeof vi.fn>> = [];
-    const recordedCalls: Array<{
-      readonly keyframes: Keyframe[] | PropertyIndexedKeyframes | null;
-      readonly options: number | KeyframeAnimationOptions | undefined;
-    }> = [];
-
-    Object.defineProperty(content, 'animate', {
-      configurable: true,
-      writable: true,
-      value: (
-        keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
-        options?: number | KeyframeAnimationOptions,
-      ) => {
-        const cancel = vi.fn();
-        cancelSpies.push(cancel);
-        recordedCalls.push({ keyframes, options });
-        return {
-          cancel,
-          onfinish: null,
-          oncancel: null,
-        } as unknown as Animation;
-      },
-    });
-
-    const toggleBtn = screen.getByTestId('discussion-arena-width-toggle');
-    await user.click(toggleBtn);
-
-    expect(readCount).toBeGreaterThanOrEqual(2);
-    expect(recordedCalls).toHaveLength(1);
-    expect(recordedCalls[0]?.keyframes).toEqual([
-      { maxWidth: '960.0px' },
-      { maxWidth: '1360.0px' },
-    ]);
-    expect(recordedCalls[0]?.options).toEqual({
-      duration: 340,
-      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-    });
-
-    // Clicking back interrupts the in-flight animation and animates 1360px -> 960px over 280ms
-    await user.click(toggleBtn);
-    expect(cancelSpies[0]).toHaveBeenCalledTimes(1);
-    expect(recordedCalls).toHaveLength(2);
-    expect(recordedCalls[1]?.keyframes).toEqual([
-      { maxWidth: '1360.0px' },
-      { maxWidth: '960.0px' },
-    ]);
-    expect(recordedCalls[1]?.options).toEqual({
-      duration: 280,
-      easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-    });
-
-    // Grabbing the resize handle cancels any running width animation immediately
-    const rightHandle = screen.getByTestId('discussion-arena-resize-right');
-    fireEvent.pointerDown(rightHandle, { clientX: 500, button: 0, pointerType: 'mouse' });
-    fireEvent.pointerUp(window);
-    expect(cancelSpies[1]).toHaveBeenCalledTimes(1);
-  });
-
-  it('places Participant A left, Participant B right, and Moderator centered between divider rules', () => {
-    const modelA = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-carbon') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelMod = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelB = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-astra') ?? DEFAULT_BENCHMARK_MODEL;
-
-    render(
-      <DiscussionArenaView
-        goal="3레인 대화형 토론 레이아웃 검증"
-        activeWorkspaceName="herterarchy"
+        sessionId="disc-editorial-1"
+        sessionTitle="소상공인 예약 서비스, 지금 출시할까?"
+        sessionStatus="running"
+        goal="소상공인 예약 서비스, 지금 출시할까?"
+        maxRounds={4}
+        activeWorkspaceName="예제 · 가상 토론"
         attachedSkillIds={[]}
         models={{ a: modelA, moderator: modelMod, b: modelB }}
         effects={{ a: 'high', moderator: 'high', b: 'high' }}
         running={true}
         steps={harnessStepsToStepSpecs(makeHarness())}
         activeStep={{
-          stepIndex: 3,
+          stepIndex: 4,
           totalSteps: 6,
           round: 2,
           role: 'b',
-          shortLabel: 'B 반론',
-          title: '참가자 B 2라운드 반론',
+          participantId: 'seat-2',
+          participantDisplayName: '창업 전략가',
+          shortLabel: '교차 응답',
+          title: '고객 검증가의 Q2에 응답하는 차례',
           modelId: modelB.id,
           modelDisplayName: modelB.displayName,
           effect: 'high',
@@ -611,34 +420,157 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
         liveEvents={[]}
         turns={[
           {
+            turnSeq: 1,
             role: 'a',
+            participantId: 'seat-1',
             model: modelA.id,
             effect: 'high',
-            text: '참가자 A 1라운드 주장 본문입니다.',
-            jobId: 'turn-a-1',
+            text: '1라운드 초기 입장: 고객 불편은 명확하지만 비용 구조 검증이 필요합니다.',
+            jobId: 'turn-r1-1',
             stepIndex: 0,
+            createdAtMs: 1_795_000_000_000,
           },
           {
-            role: 'b',
-            model: modelB.id,
+            turnSeq: 2,
+            role: 'a',
+            participantId: 'seat-1',
+            model: modelA.id,
             effect: 'high',
-            text: '참가자 B 1라운드 반론 본문입니다.',
-            jobId: 'turn-b-1',
-            stepIndex: 1,
-          },
-          {
-            role: 'moderator',
-            model: modelMod.id,
-            effect: 'high',
-            text: '중재자 1라운드 교차 쟁점 정리입니다.',
-            jobId: 'turn-mod-1',
-            stepIndex: 2,
+            text: longTurnText,
+            jobId: 'turn-r2-1',
+            stepIndex: 3,
+            createdAtMs: 1_795_000_480_000,
           },
         ]}
+        multiparty={{
+          currentPhase: 'phase_3_cross_review',
+          spec: {
+            specRevision: 1,
+            legacyTriadUpgraded: false,
+            protocolId: 'inquiry',
+            moderatorSystemPrompt: null,
+            participants: [
+              {
+                participantId: 'moderator',
+                displayName: '중재자',
+                role: 'moderator',
+                provider: 'codex',
+                modelId: modelMod.id,
+                effect: 'high',
+                modelHistory: [],
+                personaId: null,
+                personaSnapshot: null,
+                moderatorSystemPromptId: 'inquiry',
+                moderatorSystemPromptSnapshot: null,
+                attachedSkills: [],
+                referenceScope: null,
+                assistantCount: 0,
+                assistant: null,
+              },
+              {
+                participantId: 'seat-1',
+                displayName: '사업 재무 분석가',
+                role: 'debater',
+                provider: 'agy',
+                modelId: modelA.id,
+                effect: 'high',
+                modelHistory: [],
+                personaId: null,
+                personaSnapshot: null,
+                moderatorSystemPromptId: null,
+                moderatorSystemPromptSnapshot: null,
+                attachedSkills: [],
+                referenceScope: null,
+                assistantCount: 0,
+                assistant: null,
+              },
+              {
+                participantId: 'seat-2',
+                displayName: '창업 전략가',
+                role: 'debater',
+                provider: 'codex',
+                modelId: modelB.id,
+                effect: 'high',
+                modelHistory: [],
+                personaId: null,
+                personaSnapshot: null,
+                moderatorSystemPromptId: null,
+                moderatorSystemPromptSnapshot: null,
+                attachedSkills: [],
+                referenceScope: null,
+                assistantCount: 0,
+                assistant: null,
+              },
+            ],
+            referenceScope: null,
+            maxConcurrency: 2,
+            frozenAtMs: 1_795_000_000_000,
+            specSha256: 'sha-editorial',
+          },
+          issues: [
+            {
+              issueId: 'iss-1',
+              title: '이 가격으로 수익이 나는가?',
+              category: 'missing_evidence',
+              description: '초기 설정 및 지원 비용 검증',
+              status: 'active',
+              priority: 1,
+              sourceTurnSeqs: [2],
+              deferredReason: null,
+              currentDraftRevision: null,
+            },
+            {
+              issueId: 'iss-2',
+              title: '월 3만원을 지불할 고객이 확인되었는가?',
+              category: 'fact_conflict',
+              description: '지불 의향 검증',
+              status: 'active',
+              priority: 2,
+              sourceTurnSeqs: [2],
+              deferredReason: null,
+              currentDraftRevision: null,
+            },
+          ],
+          stepAttributions: [
+            {
+              stepIndex: 4,
+              stepId: 's4',
+              participantId: 'seat-2',
+              phaseId: 'phase-3',
+              phaseKind: 'phase_3_cross_review',
+              required: true,
+              parallelGroup: null,
+              baselineId: null,
+              assignedIssueIds: ['iss-2'],
+            },
+          ],
+          phasePlans: [
+            {
+              planId: 'plan-r2',
+              phaseId: 'phase-3',
+              cycleIndex: 1,
+              baselineId: 'base-1',
+              issues: [],
+              deferredIssues: [],
+              assignments: [
+                {
+                  issueId: 'iss-2',
+                  sourceClaimId: null,
+                  sourceTurnSeq: 2,
+                  participantId: 'seat-2',
+                  required: true,
+                  question: '월 3만원을 제시하고 지불 의향을 확인했나요?',
+                  parallelizable: false,
+                  maxResponseChars: null,
+                },
+              ],
+            },
+          ],
+        }}
         conclusion={undefined}
         result={null}
         unavailableMessage={null}
-        requestId="req-lanes"
+        requestId="req-editorial"
         totalElapsedLabel="02:10"
         activeStepElapsedLabel="00:15"
         queuedInterventionCount={0}
@@ -651,23 +583,143 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
       />,
     );
 
-    const turnA = screen.getByTestId('discussion-turn-a');
-    const turnB = screen.getByTestId('discussion-turn-b');
-    const turnMod = screen.getByTestId('discussion-moderator-drop-card');
-    const activeTurn = screen.getByTestId('discussion-active-turn-card');
+    // 1. Persistent header: phase stepper + participant status cards + focused issue banner
+    expect(screen.getByTestId('discussion-phase-stepper').textContent).toContain('교차 질문');
+    expect(screen.getByTestId('discussion-wing-a').textContent).toContain('사업 재무 분석가');
+    expect(screen.getByTestId('discussion-wing-b').textContent).toContain('답변 작성 중');
+    expect(screen.getByTestId('discussion-focused-issue-banner').textContent).toContain(
+      '지금 다루는 쟁점 · 02',
+    );
+    expect(screen.getByTestId('discussion-focused-issue-banner').textContent).toContain(
+      '월 3만원을 지불할 고객이 확인되었는가?',
+    );
 
-    expect(turnA.getAttribute('data-lane')).toBe('left');
-    expect(turnA.className).toContain('justify-start');
-    expect(turnA.firstElementChild?.className).toContain('mr-auto');
+    // 2. Prior round 1 is collapsed by default and toggles open cleanly
+    const priorToggle = screen.getByTestId('discussion-prior-round-toggle-1');
+    expect(priorToggle.textContent).toContain('1라운드 · 앞선 입장 보기');
+    expect(priorToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(/1라운드 초기 입장/)).toBeNull();
+    await user.click(priorToggle);
+    expect(priorToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText(/1라운드 초기 입장/)).toBeTruthy();
 
-    expect(turnB.getAttribute('data-lane')).toBe('right');
-    expect(turnB.className).toContain('justify-end');
-    expect(turnB.firstElementChild?.className).toContain('ml-auto');
+    // 3. Long round 2 turn shows concise excerpt preview + right panel summary sections
+    const round2Card = screen.getByTestId('discussion-read-full-turn-2').closest('li');
+    expect(round2Card?.textContent).toContain('원문 앞부분 · 전체');
+    expect(screen.queryByRole('table')).toBeNull();
 
-    expect(turnMod.getAttribute('data-lane')).toBe('center');
-    expect(turnMod.innerHTML).toContain('mx-auto');
+    const sidebar = screen.getByTestId('discussion-live-sidebar');
+    expect(within(sidebar).getByTestId('discussion-live-round-turns').textContent).toContain(
+      '사업 재무 분석가',
+    );
+    expect(within(sidebar).getByTestId('discussion-sidebar-active-speaker').textContent).toContain(
+      '창업 전략가 답변 작성 중',
+    );
+    expect(within(sidebar).getByTestId('discussion-live-issues-section').textContent).toContain(
+      '이 가격으로 수익이 나는가?',
+    );
+    expect(within(sidebar).getByTestId('discussion-live-questions-section').textContent).toContain(
+      '월 3만원을 제시하고 지불 의향을 확인했나요?',
+    );
 
-    expect(activeTurn.getAttribute('data-lane')).toBe('right');
-    expect(activeTurn.firstElementChild?.className).toContain('ml-auto');
+    // 4. Clicking '원문 읽기' opens Inline Full-Turn Reader ONLY in left column, highlights turn in right sidebar, and returns on '← 전체 발언 흐름' / Escape
+    await user.click(screen.getByTestId('discussion-read-full-turn-2'));
+    const reader = screen.getByTestId('discussion-full-turn-reader');
+    expect(reader.textContent).toContain('2라운드 · 발언 원문');
+    expect(screen.getByTestId('discussion-reader-title').textContent).toContain(
+      '매출 계산과 수익성 판단을 구분해야 합니다',
+    );
+    expect(within(reader).getByRole('table').textContent).toContain('계약·결제 근거 없음');
+    // Persistent header & right sidebar stay visible, with turn 2 highlighted in '이번 라운드 발언'
+    expect(screen.getByTestId('discussion-phase-stepper')).toBeTruthy();
+    expect(
+      within(sidebar).getByTestId('discussion-sidebar-turn-2').getAttribute('data-reading'),
+    ).toBe('true');
+
+    // Return to Feed via '전체 발언 흐름' button
+    await user.click(screen.getByTestId('discussion-back-to-feed'));
+    expect(screen.queryByTestId('discussion-full-turn-reader')).toBeNull();
+    expect(screen.getByTestId('discussion-focused-issue-banner')).toBeTruthy();
+
+    // Open reader from right panel '원문 보기' on pending question, then exit via Escape
+    await user.click(within(sidebar).getByTestId('discussion-question-open-source-plan-r2-seat-2-0'));
+    expect(screen.getByTestId('discussion-full-turn-reader')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('discussion-full-turn-reader')).toBeNull();
+  });
+
+  it('renders a concise h1 with a collapsed full-goal toggle for a 1000+ char goal and an actionable error card', async () => {
+    const user = userEvent.setup();
+    const modelA =
+      BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-carbon') ?? DEFAULT_BENCHMARK_MODEL;
+    const modelMod =
+      BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL;
+    const modelB =
+      BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-astra') ?? DEFAULT_BENCHMARK_MODEL;
+
+    const longBackground = '세부 시장 조사 배경 및 운영 제약 조건 설명입니다. '.repeat(45);
+    const longGoal = `## 배경 브리프\n${longBackground}\n토론 주제: **월 3만원 구독 SaaS 가격 정책이 초기 수익성을 만족하는가?**\n추가 검토 사항: ${longBackground}`;
+    expect(longGoal.length).toBeGreaterThan(1000);
+
+    const onRestartSpy = vi.fn();
+    const onBackToSetupSpy = vi.fn();
+
+    render(
+      <DiscussionArenaView
+        sessionId={null}
+        sessionTitle={undefined}
+        sessionStatus="unavailable"
+        goal={longGoal}
+        maxRounds={3}
+        activeWorkspaceName="heterarchy-page"
+        attachedSkillIds={[]}
+        models={{ a: modelA, moderator: modelMod, b: modelB }}
+        effects={{ a: 'high', moderator: 'xhigh', b: 'high' }}
+        running={false}
+        steps={[]}
+        activeStep={null}
+        liveEvents={[]}
+        turns={[]}
+        conclusion={undefined}
+        result={null}
+        unavailableMessage="Gateway returned 500: Input should be 'phase_1_opening' [type=literal_error]"
+        requestId="req-long-goal-err"
+        totalElapsedLabel="00:03"
+        activeStepElapsedLabel="00:00"
+        queuedInterventionCount={0}
+        copyMessage=""
+        canRun={true}
+        onBackToSetup={onBackToSetupSpy}
+        onStopDiscussion={() => undefined}
+        onRestartDiscussion={onRestartSpy}
+        onSubmitIntervention={() => undefined}
+      />,
+    );
+
+    // 1. The <h1> carries only the clause after '토론 주제:' and never dumps the 1000+ char goal.
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.textContent).toContain('월 3만원 구독 SaaS 가격 정책이 초기 수익성을 만족하는가?');
+    expect(heading.textContent).not.toContain('배경 브리프');
+    expect(heading.textContent).not.toContain('세부 시장 조사');
+
+    // 2. Full topic brief is collapsed by default behind '주제 원문 보기' and expands cleanly on click.
+    const toggleBtn = screen.getByTestId('discussion-toggle-full-goal');
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(toggleBtn.textContent).toContain('주제 원문 보기');
+    expect(screen.queryByTestId('discussion-full-goal-panel')).toBeNull();
+
+    await user.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    const goalPanel = screen.getByTestId('discussion-full-goal-panel');
+    expect(goalPanel.textContent).toContain('배경 브리프');
+    expect(goalPanel.textContent).toContain('추가 검토 사항');
+
+    // 3. The error card renders the readable diagnostic and working recovery actions.
+    const errorCard = screen.getByTestId('discussion-unavailable-error-card');
+    expect(errorCard.textContent).toContain('phase_1_opening');
+    await user.click(screen.getByTestId('discussion-error-restart-button'));
+    expect(onRestartSpy).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByTestId('discussion-error-back-to-setup-button'));
+    expect(onBackToSetupSpy).toHaveBeenCalledTimes(1);
   });
 });

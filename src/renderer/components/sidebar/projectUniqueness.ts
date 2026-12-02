@@ -1,3 +1,5 @@
+import { i18n } from '../../i18n';
+
 export interface ExistingProjectSummary {
   readonly workspaceId: string;
   readonly displayName: string;
@@ -84,7 +86,7 @@ export function findDuplicateProject(
         return {
           kind: 'path',
           existing,
-          message: `이미 등록된 경로의 프로젝트입니다 ("${existing.displayName}"). 중복 생성할 수 없으며 기존 프로젝트를 선택해 사용하세요.`,
+          message: i18n.t('projects.duplicatePath', { name: existing.displayName }),
         };
       }
     }
@@ -96,7 +98,7 @@ export function findDuplicateProject(
         return {
           kind: 'name',
           existing,
-          message: `이미 같은 이름의 프로젝트("${existing.displayName}")가 존재합니다. 다른 이름을 입력하거나 기존 프로젝트를 선택하세요.`,
+          message: i18n.t('projects.duplicateName', { name: existing.displayName }),
         };
       }
     }

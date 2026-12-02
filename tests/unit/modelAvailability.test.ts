@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { decodeCliQuotasResponse } from '../../src/renderer/api/decoders';
 import type { CliQuotasResponse, CliSettingsResponse } from '../../src/renderer/api/types';
 import {
   buildModelAvailabilityMap,
@@ -7,6 +8,7 @@ import {
 } from '../../src/renderer/config/modelAvailability';
 import {
   BENCHMARK_MODELS,
+  DISCUSSION_ASSISTANT_MODELS,
   canonicalizeBenchmarkModelId,
   findBenchmarkModelByIdOrName,
   isRetiredBenchmarkModelId,
@@ -18,7 +20,7 @@ import { resolveAllowedBenchmarkModel } from '../../src/renderer/components/cent
 import { sessionToRequest } from '../../src/renderer/components/center/runDiscussion';
 
 describe('modelAvailability', () => {
-  it('classifies Codex low quota, Gemini available quota, and Claude exhausted quota from live Gateway telemetry', () => {
+  it('classifies Codex low, Antigravity partial exhaustion, and native Claude Code Fable bucket isolation', () => {
     const quotas: CliQuotasResponse = {
       codexState: 'available',
       primary: { usedPercent: 89, durationMinutes: 10_080, resetsAtSec: 1_795_668_966 },
@@ -32,14 +34,25 @@ describe('modelAvailability', () => {
           { group: 'claude_gpt_oss', durationMinutes: 10_080, remainingFraction: 0, resetsAtSec: 1_795_595_809 },
         ],
       },
+      claude: {
+        state: 'available',
+        windows: [
+          { bucket: 'all_models', durationMinutes: 300, usedPercent: 2, resetsAtSec: 1_795_275_085 },
+          { bucket: 'all_models', durationMinutes: 10_080, usedPercent: 7, resetsAtSec: 1_795_861_885 },
+          { bucket: 'fable', durationMinutes: 10_080, usedPercent: 100, resetsAtSec: 1_795_861_885 },
+        ],
+      },
       observedAtMs: 1_795_265_448_653,
     };
 
-    const map = buildModelAvailabilityMap(BENCHMARK_MODELS, quotas, null);
+    const map = buildModelAvailabilityMap(BENCHMARK_MODELS, quotas, null, 'ko');
     const codex = map.get('gpt-6.2-sol');
     const gemini = map.get('gemini-4-hydrogen');
-    const claude = map.get('claude-opus-5-5');
-    const sonnet = map.get('claude-sonnet-5-5');
+    const agyOpus = map.get('agy/claude-opus-5-5');
+    const agySonnet = map.get('agy/claude-sonnet-5-5');
+    const nativeFable = map.get('claude-fable-5-2');
+    const nativeOpus = map.get('claude-opus-5-5');
+    const nativeSonnet = map.get('claude-sonnet-5-5');
     const argon = map.get('gemini-4-argon');
 
     expect(codex?.status).toBe('low');
@@ -50,24 +63,135 @@ describe('modelAvailability', () => {
     expect(gemini?.usable).toBe(true);
     expect(gemini?.badgeLabel).toBe('잔여 85%');
 
-    expect(claude?.status).toBe('exhausted');
-    expect(claude?.usable).toBe(false);
-    expect(claude?.badgeLabel).toBe('한도 소진');
-    expect(claude?.resetLabel).not.toBeNull();
-    expect(sonnet?.status).toBe('exhausted');
-    expect(sonnet?.group).toBe('claude');
+    expect(agyOpus?.status).toBe('exhausted');
+    expect(agyOpus?.usable).toBe(false);
+    expect(agyOpus?.group).toBe('agy_claude');
+    expect(agyOpus?.badgeLabel).toBe('한도 소진');
+    expect(agyOpus?.resetLabel).not.toBeNull();
+    expect(agySonnet?.status).toBe('exhausted');
+    expect(agySonnet?.group).toBe('agy_claude');
+
+    expect(nativeFable?.status).toBe('exhausted');
+    expect(nativeFable?.usable).toBe(false);
+    expect(nativeFable?.group).toBe('claude');
+    expect(nativeOpus?.status).toBe('available');
+    expect(nativeOpus?.usable).toBe(true);
+    expect(nativeOpus?.badgeLabel).toBe('잔여 93%');
+    expect(nativeSonnet?.status).toBe('available');
+    expect(nativeSonnet?.group).toBe('claude');
     expect(argon?.status).toBe('available');
     expect(argon?.group).toBe('gemini');
 
-    const summaries = buildQuotaGroupSummaries(quotas, null);
-    expect(summaries.map((item) => [item.group, item.usable, item.badgeLabel])).toEqual([
-      ['codex', true, '잔여 11%'],
-      ['gemini', true, '잔여 85%'],
-      ['claude', false, '한도 소진'],
+    const summaries = buildQuotaGroupSummaries(quotas, null, 'ko');
+    expect(summaries.map((item) => [item.group, item.label, item.usable, item.status, item.badgeLabel])).toEqual([
+      ['codex', 'Codex', true, 'low', '잔여 11%'],
+      ['antigravity', 'Antigravity', true, 'low', '잔여 85% (Claude 소진)'],
+      ['claude', 'Claude', true, 'low', '잔여 93% (Fable 소진)'],
     ]);
 
     const replacement = pickReplacementUsableModel(BENCHMARK_MODELS, map, new Set(['gpt-6.2-sol']));
-    expect(replacement?.id.startsWith('gemini-')).toBe(true);
+    expect(replacement?.id).toBe('claude-opus-5-5');
+  });
+
+  it('unifies Antigravity summary, summarizes Claude Code quotas, decodes claude wire payloads, and normalizes epoch-0 reset timestamps to null', () => {
+    const healthyQuotas: CliQuotasResponse = {
+      codexState: 'available',
+      primary: { usedPercent: 37, durationMinutes: 300, resetsAtSec: 0 },
+      secondary: null,
+      antigravity: {
+        state: 'available',
+        windows: [
+          { group: 'gemini', durationMinutes: 300, remainingFraction: 0.917, resetsAtSec: 1_795_275_085 },
+          { group: 'claude_gpt_oss', durationMinutes: 300, remainingFraction: 1, resetsAtSec: 0 },
+        ],
+      },
+      claude: {
+        state: 'available',
+        windows: [
+          { bucket: 'all_models', durationMinutes: 300, usedPercent: 2, resetsAtSec: 1_795_275_085 },
+          { bucket: 'all_models', durationMinutes: 10_080, usedPercent: 7, resetsAtSec: 1_795_861_885 },
+          { bucket: 'fable', durationMinutes: 10_080, usedPercent: 14, resetsAtSec: 0 },
+        ],
+      },
+      observedAtMs: 1_795_265_448_653,
+    };
+
+    const map = buildModelAvailabilityMap(BENCHMARK_MODELS, healthyQuotas, null, 'ko');
+    expect(map.get('gpt-6.2-sol')?.resetsAtSec).toBeNull();
+    expect(map.get('gpt-6.2-sol')?.resetLabel).toBeNull();
+    expect(map.get('agy/claude-opus-5-5')?.resetsAtSec).toBeNull();
+    expect(map.get('agy/claude-opus-5-5')?.resetLabel).toBeNull();
+    expect(map.get('claude-fable-5-2')?.resetsAtSec).toBeNull();
+    expect(map.get('claude-fable-5-2')?.resetLabel).toBeNull();
+    expect(map.get('claude-fable-5-2')?.badgeLabel).toBe('잔여 86%');
+
+    const summaries = buildQuotaGroupSummaries(healthyQuotas, null, 'ko');
+    expect(summaries.map((item) => [item.group, item.label, item.usable, item.status, item.badgeLabel])).toEqual([
+      ['codex', 'Codex', true, 'available', '잔여 63%'],
+      ['antigravity', 'Antigravity', true, 'available', '잔여 91.7%'],
+      ['claude', 'Claude', true, 'available', '잔여 86%'],
+    ]);
+    expect(summaries[0]?.resetLabel).toBeNull();
+    expect(summaries[2]?.resetLabel).toBeNull();
+
+    const allExhaustedQuotas: CliQuotasResponse = {
+      codexState: 'available',
+      primary: { usedPercent: 20, durationMinutes: 300, resetsAtSec: 1_795_275_085 },
+      secondary: null,
+      antigravity: {
+        state: 'available',
+        windows: [
+          { group: 'gemini', durationMinutes: 300, remainingFraction: 0, resetsAtSec: 0 },
+          { group: 'claude_gpt_oss', durationMinutes: 10_080, remainingFraction: 0, resetsAtSec: 1_795_595_809 },
+        ],
+      },
+      claude: {
+        state: 'available',
+        windows: [
+          { bucket: 'all_models', durationMinutes: 300, usedPercent: 100, resetsAtSec: 1_795_595_809 },
+        ],
+      },
+      observedAtMs: 1_795_265_448_653,
+    };
+    const exhaustedSummaries = buildQuotaGroupSummaries(allExhaustedQuotas, null, 'ko');
+    expect(exhaustedSummaries[1]?.usable).toBe(false);
+    expect(exhaustedSummaries[1]?.status).toBe('exhausted');
+    expect(exhaustedSummaries[1]?.badgeLabel).toBe('한도 소진');
+    expect(exhaustedSummaries[1]?.resetLabel).not.toBeNull();
+    // Labels follow the explicit locale (the memo key in callers), not the ambient i18n language.
+    const englishSummaries = buildQuotaGroupSummaries(allExhaustedQuotas, null, 'en');
+    expect(englishSummaries[0]?.badgeLabel).toBe('80% left');
+    expect(englishSummaries[1]?.resetLabel).toMatch(/^Resets /);
+    expect(exhaustedSummaries[2]?.usable).toBe(false);
+    expect(exhaustedSummaries[2]?.status).toBe('exhausted');
+    expect(exhaustedSummaries[2]?.badgeLabel).toBe('한도 소진');
+
+    // Decoder accepts explicit null, omitted claude (roll-forward), and strict claude windows
+    const decodedNull = decodeCliQuotasResponse({
+      codex_state: 'unavailable',
+      primary: null,
+      secondary: null,
+      antigravity: null,
+      claude: null,
+      observed_at_ms: 1_795_265_448_653,
+    });
+    expect(decodedNull.claude).toBeNull();
+
+    const decodedPresent = decodeCliQuotasResponse({
+      codex_state: 'unavailable',
+      primary: null,
+      secondary: null,
+      claude: {
+        state: 'available',
+        windows: [
+          { bucket: 'all_models', duration_minutes: 300, used_percent: 2, resets_at_sec: 1_796_155_740 },
+          { bucket: 'fable', duration_minutes: 10_080, used_percent: 14, resets_at_sec: null },
+        ],
+      },
+      observed_at_ms: 1_795_265_448_653,
+    });
+    expect(decodedPresent.claude?.windows).toHaveLength(2);
+    expect(decodedPresent.claude?.windows[1]?.bucket).toBe('fable');
   });
 
   it('marks models unavailable when the underlying CLI executable is invalid or logged out', () => {
@@ -102,30 +226,52 @@ describe('modelAvailability', () => {
           jsonStreamMode: 'agy --output-format stream-json',
           notes: [],
         },
+        {
+          tool: 'claude',
+          displayName: 'Claude Code CLI (claude)',
+          configuredPath: null,
+          effectivePath: null,
+          source: 'not_found',
+          detectedCandidates: [],
+          executableValid: false,
+          version: null,
+          loginState: 'unknown',
+          loginDetail: 'Missing',
+          jsonStreamMode: 'claude -p --output-format stream-json --verbose',
+          notes: [],
+        },
       ],
     };
 
-    const map = buildModelAvailabilityMap(BENCHMARK_MODELS, null, cliSettings);
+    const map = buildModelAvailabilityMap(BENCHMARK_MODELS, null, cliSettings, 'ko');
     expect(map.get('gpt-6.2-astra')?.usable).toBe(false);
     expect(map.get('gpt-6.2-astra')?.badgeLabel).toBe('로그인 필요');
     expect(map.get('gemini-4-neon')?.usable).toBe(false);
     expect(map.get('gemini-4-neon')?.badgeLabel).toBe('CLI 미연결');
+    expect(map.get('claude-fable-5-2')?.usable).toBe(false);
+    expect(map.get('claude-fable-5-2')?.badgeLabel).toBe('CLI 미연결');
     expect(pickReplacementUsableModel(BENCHMARK_MODELS, map, new Set())).toBeNull();
   });
 
-  it('canonicalizes legacy AGY model IDs and enforces no baked effort suffix on multi-effect AGY catalog entries', () => {
+  it('canonicalizes legacy AGY & Claude Code model IDs and enforces no baked effort suffix on multi-effect entries', () => {
     expect(canonicalizeBenchmarkModelId('claude-opus-5-5-low')).toBe('claude-opus-5-5');
     expect(canonicalizeBenchmarkModelId('claude-opus-5-5-medium')).toBe('claude-opus-5-5');
     expect(canonicalizeBenchmarkModelId('claude-opus-5-5-high')).toBe('claude-opus-5-5');
+    expect(canonicalizeBenchmarkModelId('claude-opus-5-5', 'agy')).toBe('agy/claude-opus-5-5');
+    expect(canonicalizeBenchmarkModelId('claude-opus-5-5-high', 'agy')).toBe('agy/claude-opus-5-5');
+    expect(canonicalizeBenchmarkModelId('claude/claude-fable-5-2')).toBe('claude-fable-5-2');
     expect(canonicalizeBenchmarkModelId('claude-sonnet-5-5-low')).toBe('claude-sonnet-5-5');
     expect(canonicalizeBenchmarkModelId('claude-sonnet-5-5-medium')).toBe('claude-sonnet-5-5');
     expect(canonicalizeBenchmarkModelId('claude-sonnet-5-5-high')).toBe('claude-sonnet-5-5');
     expect(canonicalizeBenchmarkModelId('gpt-6.2-astra')).toBe('gpt-6.2-astra');
+    expect(findBenchmarkModelByIdOrName('claude-opus-5-5', 'agy')?.id).toBe('agy/claude-opus-5-5');
+    expect(findBenchmarkModelByIdOrName('claude-opus-5-5')?.provider).toBe('claude');
 
-    // Active 12-model catalog (6 Codex + 6 AGY) excludes retired models while keeping 6.1/6.2 Sol
-    expect(BENCHMARK_MODELS).toHaveLength(12);
+    // Active 16-model catalog (6 Codex + 6 AGY + 4 Claude Code)
+    expect(BENCHMARK_MODELS).toHaveLength(16);
     const codexIds = BENCHMARK_MODELS.filter((m) => m.provider === 'codex').map((m) => m.id);
     const agyIds = BENCHMARK_MODELS.filter((m) => m.provider === 'agy').map((m) => m.id);
+    const claudeIds = BENCHMARK_MODELS.filter((m) => m.provider === 'claude').map((m) => m.id);
     expect(codexIds).toEqual([
       'gpt-6.2-sol',
       'gpt-6.2-astra',
@@ -135,14 +281,28 @@ describe('modelAvailability', () => {
       'gpt-6-luna',
     ]);
     expect(agyIds).toEqual([
-      'claude-opus-5-5',
-      'claude-sonnet-5-5',
+      'agy/claude-opus-5-5',
+      'agy/claude-sonnet-5-5',
       'gemini-4-hydrogen',
       'gemini-4-neon',
       'gemini-4-carbon',
       'gemini-4-argon',
     ]);
-    for (const model of BENCHMARK_MODELS.filter((m) => m.provider === 'agy')) {
+    expect(claudeIds).toEqual([
+      'claude-fable-5-2',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
+    ]);
+    expect(DISCUSSION_ASSISTANT_MODELS.map((m) => m.id)).toEqual([
+      'gpt-6.1-terra',
+      'gpt-6-luna',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
+    ]);
+    for (const model of BENCHMARK_MODELS.filter((m) => m.provider === 'agy' || m.provider === 'claude')) {
       expect(model.id).not.toMatch(/-(?:low|medium|high|xhigh|max|extra)$/i);
     }
 

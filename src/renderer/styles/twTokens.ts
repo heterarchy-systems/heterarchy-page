@@ -44,3 +44,10 @@ export const TW_BTN_SECONDARY =
 /** Standard form input control (`rounded-xl`). */
 export const TW_INPUT =
   'w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none';
+
+/** Compact 36px form control (Control radius `rounded-xl`) that lines up with seat model pickers inside cards. */
+export const TW_INPUT_COMPACT =
+  'h-9 w-full px-3 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--link)] focus:outline-none disabled:opacity-60';
+
+/** Small field caption shown above a form control. */
+export const TW_FIELD_LABEL = 'block text-[11px] font-medium text-[var(--muted-foreground)]';

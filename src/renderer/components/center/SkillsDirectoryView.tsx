@@ -1,5 +1,7 @@
 import { useState, type ReactElement, type SubmitEvent } from 'react';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
+import { Trans, useTranslation } from 'react-i18next';
+import { SkillDirectoryRow } from './SkillDirectoryRow';
 import type {
   ClientSkillItem,
   McpConnectionsResponse,
@@ -43,21 +45,27 @@ export interface SkillsDirectoryViewProps {
 
 type ScopeFilter = 'codex' | 'antigravity' | 'packages' | 'plugin';
 
-const SCOPE_TABS: readonly { readonly id: ScopeFilter; readonly label: string }[] = [
-  { id: 'codex', label: 'Codex Skills' },
-  { id: 'antigravity', label: 'Antigravity Skills' },
-  { id: 'packages', label: 'Skill Packages' },
-  { id: 'plugin', label: 'Plugin (MCP)' },
-];
+const CORE_SKILL_PACKAGE_NAME = '$code_core_skills';
+const OAUTH_AUTHORIZATION_SERVER_PATH = '/.well-known/oauth-authorization-server';
 
-const AUTH_OPTIONS: readonly {
-  readonly value: 'OAuth' | 'Bearer' | 'None';
-  readonly label: string;
-}[] = [
-  { value: 'OAuth', label: 'OAuth' },
-  { value: 'Bearer', label: 'Bearer Token' },
-  { value: 'None', label: '없음 (None)' },
-];
+const SCOPE_TABS = [
+  { id: 'codex', labelKey: 'pages.skillsTabCodex' },
+  { id: 'antigravity', labelKey: 'pages.skillsTabAntigravity' },
+  { id: 'packages', labelKey: 'pages.skillsTabPackages' },
+  { id: 'plugin', labelKey: 'pages.skillsTabPlugin' },
+] as const satisfies readonly { readonly id: ScopeFilter; readonly labelKey: string }[];
+
+const AUTH_OPTIONS = [
+  { value: 'OAuth', labelKey: 'admin.skills.authOAuth' },
+  { value: 'Bearer', labelKey: 'admin.skills.authBearer' },
+  { value: 'None', labelKey: 'admin.skills.authNone' },
+] as const satisfies readonly { readonly value: 'OAuth' | 'Bearer' | 'None'; readonly labelKey: string }[];
+
+const MCP_TARGETS = [
+  { id: 'both', labelKey: 'admin.skills.targetBoth' },
+  { id: 'codex', labelKey: 'admin.skills.targetCodex' },
+  { id: 'antigravity', labelKey: 'admin.skills.targetAntigravity' },
+] as const;
 
 /** Codex-style Skills (Codex & Antigravity accordions), SQLite-persisted Skill Packages, and MCP lists. */
 export function SkillsDirectoryView({
@@ -78,6 +86,7 @@ export function SkillsDirectoryView({
   onUpsertMcpConnection,
   onRefreshSkills,
 }: SkillsDirectoryViewProps): ReactElement {
+  const { t } = useTranslation();
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('codex');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -309,18 +318,19 @@ export function SkillsDirectoryView({
 
   return (
     <section
-      aria-label="Skills and plugins directory"
+      aria-label={t('pages.skillsAria')}
       className="flex-1 overflow-y-auto codex-scroll px-8 py-6"
     >
       <div className="w-full space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4 pb-3 border-b border-[var(--card-border)]">
           <div className="space-y-1">
-            <h2 className="text-base font-semibold text-[var(--foreground)]">
-              Skills, Packages &amp; MCP Plugins
-            </h2>
+            <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.skillsTitle')}</h2>
             <p className="text-xs text-[var(--muted-foreground)]">
-              여러 스킬을 묶은 <code className="font-mono text-[var(--foreground)]">$code_core_skills</code>{' '}
-              패키지를 관리하고, Codex · Antigravity의 스킬 및 MCP 목록을 확인합니다.
+              <Trans
+                i18nKey="admin.skills.pageDescription"
+                values={{ name: CORE_SKILL_PACKAGE_NAME }}
+                components={{ code: <code className="font-mono text-[var(--foreground)]" /> }}
+              />
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -330,7 +340,7 @@ export function SkillsDirectoryView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
             >
               <PackageBoxIcon className="w-3.5 h-3.5" />
-              <span>스킬 패키지 만들기</span>
+              <span>{t('admin.skills.createPackage')}</span>
             </button>
             <button
               type="button"
@@ -340,7 +350,7 @@ export function SkillsDirectoryView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 transition-opacity duration-150"
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              <span>사용자 지정 MCP 추가</span>
+              <span>{t('admin.skills.addCustomMcp')}</span>
             </button>
             <button
               type="button"
@@ -348,7 +358,7 @@ export function SkillsDirectoryView({
               disabled={isLoading || !gatewayOnline}
               className="px-3 py-1.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150"
             >
-              {isLoading ? 'Syncing...' : 'Refresh'}
+              {isLoading ? t('common.syncing') : t('common.refresh')}
             </button>
           </div>
         </div>
@@ -370,7 +380,7 @@ export function SkillsDirectoryView({
                       : 'px-3 py-1 rounded-xl text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium transition-colors duration-150'
                   }
                 >
-                  {tab.label}
+                  {t(tab.labelKey)}
                 </button>
               );
             })}
@@ -384,8 +394,8 @@ export function SkillsDirectoryView({
               onChange={(event) => {
                 setSearchQuery(event.target.value);
               }}
-              placeholder="Search skills, $packages, or MCP..."
-              aria-label="Search skills"
+              placeholder={t('pages.skillsSearch')}
+              aria-label={t('pages.skillsSearchAria')}
               className="w-full bg-transparent text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
             />
           </div>
@@ -411,9 +421,7 @@ export function SkillsDirectoryView({
                   <div className="w-8 h-8 rounded-xl bg-[var(--secondary)] flex items-center justify-center text-[var(--foreground)] shrink-0">
                     <CodexBadgeIcon className="w-4 h-4" />
                   </div>
-                  <span className="text-sm font-semibold text-[var(--foreground)]">
-                    Codex MCP Connection List
-                  </span>
+                  <span className="text-sm font-semibold text-[var(--foreground)]">{t('admin.skills.codexMcpList')}</span>
                   <span className="px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">
                     {codexServers.length}
                   </span>
@@ -431,17 +439,15 @@ export function SkillsDirectoryView({
 
               {codexAccordionOpen ? (
                 <div className="border-t border-[var(--card-border)] bg-[var(--background)]">
-                  <div className="px-4 py-2 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--muted-foreground)]">
-                    <span>가져온 설정 경로 (Source Path)</span>
-                    <span className="text-[var(--foreground)] break-all">
+                  <div className="px-4 py-2 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+                    <span>{t('admin.skills.sourcePath')}</span>
+                    <span className="font-mono text-[var(--foreground)] break-all">
                       {mcpConnections?.codexConfigPath ?? '~/.codex/config.toml'}
                     </span>
                   </div>
 
                   {codexServers.length === 0 ? (
-                    <div className="p-5 text-center text-xs text-[var(--muted-foreground)]">
-                      등록된 Codex MCP 서버가 없습니다.
-                    </div>
+                    <div className="p-5 text-center text-xs text-[var(--muted-foreground)]">{t('admin.skills.noCodexServers')}</div>
                   ) : (
                     <div className="divide-y divide-[var(--card-border)]">
                       {codexServers.map((srv) => (
@@ -501,9 +507,7 @@ export function SkillsDirectoryView({
                   <div className="w-8 h-8 rounded-xl bg-[var(--secondary)] flex items-center justify-center text-[var(--foreground)] shrink-0">
                     <AntigravityBadgeIcon className="w-4 h-4" />
                   </div>
-                  <span className="text-sm font-semibold text-[var(--foreground)]">
-                    Antigravity MCP Connection List
-                  </span>
+                  <span className="text-sm font-semibold text-[var(--foreground)]">{t('admin.skills.antigravityMcpList')}</span>
                   <span className="px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">
                     {antigravityServers.length}
                   </span>
@@ -521,18 +525,16 @@ export function SkillsDirectoryView({
 
               {antigravityAccordionOpen ? (
                 <div className="border-t border-[var(--card-border)] bg-[var(--background)]">
-                  <div className="px-4 py-2 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--muted-foreground)]">
-                    <span>가져온 설정 경로 (Source Path)</span>
-                    <span className="text-[var(--foreground)] break-all">
+                  <div className="px-4 py-2 bg-[var(--sidebar)] border-b border-[var(--card-border)] flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+                    <span>{t('admin.skills.sourcePath')}</span>
+                    <span className="font-mono text-[var(--foreground)] break-all">
                       {mcpConnections?.antigravityConfigPath ??
                         '~/.gemini/antigravity/mcp_config.json'}
                     </span>
                   </div>
 
                   {antigravityServers.length === 0 ? (
-                    <div className="p-5 text-center text-xs text-[var(--muted-foreground)]">
-                      등록된 Antigravity MCP 서버가 없습니다.
-                    </div>
+                    <div className="p-5 text-center text-xs text-[var(--muted-foreground)]">{t('admin.skills.noAntigravityServers')}</div>
                   ) : (
                     <div className="divide-y divide-[var(--card-border)]">
                       {antigravityServers.map((srv) => (
@@ -583,23 +585,24 @@ export function SkillsDirectoryView({
             <div className="flex items-center gap-2">
               <PackageBoxIcon className="w-4 h-4 text-[var(--foreground)]" />
               <h3 className="text-xs font-semibold text-[var(--foreground)]">
-                스킬 패키지 묶음 (Skill Packages · 예:{' '}
-                <code className="font-mono">$code_core_skills</code>)
+                <Trans
+                  i18nKey="admin.skills.packagesHeading"
+                  values={{ name: CORE_SKILL_PACKAGE_NAME }}
+                  components={{ code: <code className="font-mono" /> }}
+                />
               </h3>
             </div>
 
             {effectivePackages.length === 0 ? (
               <div className="p-5 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] text-center space-y-2">
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  등록된 스킬 패키지가 없습니다. 새 패키지를 만들어 여러 스킬을 묶어보세요.
-                </p>
+                <p className="text-xs text-[var(--muted-foreground)]">{t('admin.skills.noPackages')}</p>
                 <button
                   type="button"
                   onClick={handleOpenNewPackageModal}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium"
                 >
                   <PlusIcon className="w-3.5 h-3.5" />
-                  <span>스킬 패키지 만들기</span>
+                  <span>{t('admin.skills.createPackage')}</span>
                 </button>
               </div>
             ) : (
@@ -619,9 +622,7 @@ export function SkillsDirectoryView({
                           <span className="font-mono text-xs font-semibold text-[var(--foreground)] px-2 py-0.5 rounded-lg bg-[var(--secondary)]">
                             ${pkg.packageId}
                           </span>
-                          <span className="text-xs font-medium text-[var(--muted-foreground)]">
-                            {pkg.skillIds.length}개 스킬 묶음
-                          </span>
+                          <span className="text-xs font-medium text-[var(--muted-foreground)]">{t('admin.skills.bundledCount', { n: pkg.skillIds.length })}</span>
                         </div>
                         <div className="text-xs font-semibold text-[var(--foreground)]">
                           {pkg.displayName}
@@ -642,8 +643,8 @@ export function SkillsDirectoryView({
                                   onClick={() => {
                                     void handleRemoveSkillFromPackage(pkg, sid);
                                   }}
-                                  title={`${pkg.packageId} 패키지에서 $${sid} 제거`}
-                                  aria-label={`${pkg.packageId}에서 ${sid} 제거`}
+                                  title={t('admin.skills.removeSkillTitle', { pkg: pkg.packageId, skill: sid })}
+                                  aria-label={t('admin.skills.removeSkillAria', { pkg: pkg.packageId, skill: sid })}
                                   className="p-0.5 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--error)] transition-colors duration-150"
                                 >
                                   <CloseIcon className="w-2.5 h-2.5" />
@@ -669,12 +670,12 @@ export function SkillsDirectoryView({
                           {allActive ? (
                             <>
                               <CheckIcon className="w-3.5 h-3.5" />
-                              <span>프롬프트에 ${pkg.packageId} 적용됨</span>
+                              <span>{t('admin.skills.packageApplied', { pkg: pkg.packageId })}</span>
                             </>
                           ) : (
                             <>
                               <PlusIcon className="w-3.5 h-3.5" />
-                              <span>${pkg.packageId} 묶음 스킬 사용</span>
+                              <span>{t('admin.skills.usePackage', { pkg: pkg.packageId })}</span>
                             </>
                           )}
                         </button>
@@ -685,10 +686,10 @@ export function SkillsDirectoryView({
                             onClick={() => {
                               handleOpenEditPackageModal(pkg);
                             }}
-                            aria-label={`${pkg.packageId} 스킬 편집`}
+                            aria-label={t('admin.skills.editAria', { pkg: pkg.packageId })}
                             className="px-2.5 py-1 rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] text-xs text-[var(--foreground)] transition-colors duration-150"
                           >
-                            편집
+                            {t('admin.skills.edit')}
                           </button>
                           {onDeleteSkillPackage !== undefined ? (
                             <button
@@ -696,10 +697,10 @@ export function SkillsDirectoryView({
                               onClick={() => {
                                 void onDeleteSkillPackage(pkg.packageId);
                               }}
-                              aria-label={`${pkg.packageId} 패키지 삭제`}
+                              aria-label={t('admin.skills.deleteAria', { pkg: pkg.packageId })}
                               className="px-2.5 py-1 rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--error-soft)] text-xs text-[var(--muted-foreground)] hover:text-[var(--error)] transition-colors duration-150"
                             >
-                              삭제
+                              {t('admin.skills.delete')}
                             </button>
                           ) : null}
                         </div>
@@ -713,8 +714,8 @@ export function SkillsDirectoryView({
         ) : null}
 
         {truncated ? (
-          <div className="px-3.5 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] text-xs text-[var(--muted-foreground)] font-mono">
-            Skill catalog truncated at gateway bounded scan limit.
+          <div className="px-3.5 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] text-xs text-[var(--muted-foreground)]">
+            {t('admin.skills.truncated')}
           </div>
         ) : null}
 
@@ -747,9 +748,7 @@ export function SkillsDirectoryView({
                     <div className="w-8 h-8 rounded-xl bg-[var(--secondary)] flex items-center justify-center text-[var(--foreground)] shrink-0">
                       <CodexBadgeIcon className="w-4 h-4" />
                     </div>
-                    <span className="text-sm font-semibold text-[var(--foreground)]">
-                      Codex Skills List
-                    </span>
+                    <span className="text-sm font-semibold text-[var(--foreground)]">{t('admin.skills.codexSkillsList')}</span>
                     <span className="px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">
                       {filteredCodexSkills.length}
                     </span>
@@ -770,34 +769,12 @@ export function SkillsDirectoryView({
 
                     {filteredCodexSkills.length === 0 ? (
                       <div className="p-5 text-center text-xs text-[var(--muted-foreground)]">
-                        {gatewayOnline
-                          ? '검색 조건에 맞는 Codex 스킬이 없습니다.'
-                          : `Gateway at ${gatewayUrl} is offline.`}
+                        {gatewayOnline ? t('admin.skills.noCodexMatches') : t('admin.skills.gatewayOffline', { url: gatewayUrl })}
                       </div>
                     ) : (
                       <div className="divide-y divide-[var(--card-border)]">
                         {filteredCodexSkills.map((skill) => (
-                          <div
-                            key={`codex-skill-${skill.id}`}
-                            className="px-4 py-3 flex flex-col gap-1 hover:bg-[var(--sidebar)]/50 transition-colors duration-150"
-                          >
-                            <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-mono text-xs font-semibold text-[var(--foreground)]">
-                                  ${skill.id}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-[10px] uppercase text-[var(--muted-foreground)]">
-                                  codex
-                                </span>
-                              </div>
-                              <span className="font-mono text-[11px] text-[var(--muted-foreground)] break-all">
-                                {skill.sourcePath}
-                              </span>
-                            </div>
-                            <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                              {skill.description.length > 0 ? skill.description : skill.name}
-                            </p>
-                          </div>
+                          <SkillDirectoryRow key={`codex-skill-${skill.id}`} id={skill.id} name={skill.name} description={skill.description} sourcePath={skill.sourcePath} />
                         ))}
                       </div>
                     )}
@@ -823,9 +800,7 @@ export function SkillsDirectoryView({
                     <div className="w-8 h-8 rounded-xl bg-[var(--secondary)] flex items-center justify-center text-[var(--foreground)] shrink-0">
                       <AntigravityBadgeIcon className="w-4 h-4" />
                     </div>
-                    <span className="text-sm font-semibold text-[var(--foreground)]">
-                      Antigravity Skills List
-                    </span>
+                    <span className="text-sm font-semibold text-[var(--foreground)]">{t('admin.skills.antigravitySkillsList')}</span>
                     <span className="px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">
                       {filteredAntigravitySkills.length}
                     </span>
@@ -846,34 +821,12 @@ export function SkillsDirectoryView({
 
                     {filteredAntigravitySkills.length === 0 ? (
                       <div className="p-5 text-center text-xs text-[var(--muted-foreground)]">
-                        {gatewayOnline
-                          ? '검색 조건에 맞는 Antigravity 스킬이 없습니다.'
-                          : `Gateway at ${gatewayUrl} is offline.`}
+                        {gatewayOnline ? t('admin.skills.noAntigravityMatches') : t('admin.skills.gatewayOffline', { url: gatewayUrl })}
                       </div>
                     ) : (
                       <div className="divide-y divide-[var(--card-border)]">
                         {filteredAntigravitySkills.map((skill) => (
-                          <div
-                            key={`agy-skill-${skill.id}`}
-                            className="px-4 py-3 flex flex-col gap-1 hover:bg-[var(--sidebar)]/50 transition-colors duration-150"
-                          >
-                            <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-mono text-xs font-semibold text-[var(--foreground)]">
-                                  ${skill.id}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-[10px] uppercase text-[var(--muted-foreground)]">
-                                  antigravity
-                                </span>
-                              </div>
-                              <span className="font-mono text-[11px] text-[var(--muted-foreground)] break-all">
-                                {skill.sourcePath}
-                              </span>
-                            </div>
-                            <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                              {skill.description.length > 0 ? skill.description : skill.name}
-                            </p>
-                          </div>
+                          <SkillDirectoryRow key={`agy-skill-${skill.id}`} id={skill.id} name={skill.name} description={skill.description} sourcePath={skill.sourcePath} />
                         ))}
                       </div>
                     )}
@@ -908,15 +861,15 @@ export function SkillsDirectoryView({
                 className="text-sm font-semibold text-[var(--foreground)]"
               >
                 {editingPackageMode
-                  ? `스킬 패키지 묶음 편집 ($${pkgIdInput})`
-                  : '스킬 패키지 묶음 만들기 (예: $code_core_skills)'}
+                  ? t('admin.skills.editPackageTitle', { pkg: pkgIdInput })
+                  : t('admin.skills.createPackageTitle')}
               </h3>
               <button
                 type="button"
                 onClick={() => {
                   setCreatePackageOpen(false);
                 }}
-                aria-label="Close skill package modal"
+                aria-label={t('admin.skills.closePackageModal')}
                 className="p-1 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)]"
               >
                 <CloseIcon className="w-4 h-4" />
@@ -925,9 +878,7 @@ export function SkillsDirectoryView({
 
             <form onSubmit={(event) => void handleCreatePackageSubmit(event)} className="space-y-3.5">
               <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--foreground)]">
-                  패키지 호출 명령어 ($ 뒤 이름)
-                </label>
+                <label className="text-xs font-medium text-[var(--foreground)]">{t('admin.skills.commandLabel')}</label>
                 <input
                   type="text"
                   value={pkgIdInput}
@@ -935,13 +886,13 @@ export function SkillsDirectoryView({
                     setPkgIdInput(event.target.value);
                   }}
                   placeholder="code_core_skills"
-                  aria-label="패키지 호출 명령어"
+                  aria-label={t('admin.skills.commandAria')}
                   className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] font-mono text-xs text-[var(--foreground)]"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--foreground)]">패키지 제목</label>
+                <label className="text-xs font-medium text-[var(--foreground)]">{t('admin.skills.packageTitle')}</label>
                 <input
                   type="text"
                   value={pkgNameInput}
@@ -949,29 +900,27 @@ export function SkillsDirectoryView({
                     setPkgNameInput(event.target.value);
                   }}
                   placeholder="Core Code & Architecture Pack"
-                  aria-label="패키지 제목"
+                  aria-label={t('admin.skills.packageTitle')}
                   className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--foreground)]">설명</label>
+                <label className="text-xs font-medium text-[var(--foreground)]">{t('admin.skills.description')}</label>
                 <input
                   type="text"
                   value={pkgDescInput}
                   onChange={(event) => {
                     setPkgDescInput(event.target.value);
                   }}
-                  placeholder="이 묶음 스킬이 함께 수행하는 역할"
-                  aria-label="패키지 설명"
+                  placeholder={t('admin.skills.descriptionPlaceholder')}
+                  aria-label={t('admin.skills.descriptionAria')}
                   className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <div className="text-xs font-medium text-[var(--foreground)]">
-                  묶을 스킬 선택 (Codex · Antigravity 통합 · {pkgSelectedSkills.length}개 선택됨)
-                </div>
+                <div className="text-xs font-medium text-[var(--foreground)]">{t('admin.skills.chooseSkills', { n: pkgSelectedSkills.length })}</div>
                 <div className="max-h-44 overflow-y-auto codex-scroll p-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] flex flex-wrap gap-1.5">
                   {allSelectableSkills.map((sk) => {
                     const selected = pkgSelectedSkills.includes(sk.id);
@@ -1008,7 +957,7 @@ export function SkillsDirectoryView({
                   }}
                   className="px-3.5 py-1.5 rounded-full text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
                 >
-                  취소
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -1019,7 +968,7 @@ export function SkillsDirectoryView({
                   }
                   className="px-4 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-45"
                 >
-                  {isSavingPackage ? '저장 중...' : '스킬 패키지 저장'}
+                  {isSavingPackage ? t('admin.skills.saving') : t('admin.skills.savePackage')}
                 </button>
               </div>
             </form>
@@ -1046,11 +995,8 @@ export function SkillsDirectoryView({
             className="w-full max-w-lg rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto codex-scroll"
           >
             <div className="flex items-center justify-between">
-              <h3
-                id="custom-mcp-modal-title"
-                className="text-base font-semibold text-[var(--foreground)]"
-              >
-                사용자 지정 MCP 서버 추가
+              <h3 id="custom-mcp-modal-title" className="text-base font-semibold text-[var(--foreground)]">
+                {t('admin.skills.addMcpTitle')}
               </h3>
               <button
                 type="button"
@@ -1058,7 +1004,7 @@ export function SkillsDirectoryView({
                   setCustomMcpModalOpen(false);
                   setMcpAuthMenuOpen(false);
                 }}
-                aria-label="Close custom MCP modal"
+                aria-label={t('admin.skills.closeMcpModal')}
                 className="p-1 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)]"
               >
                 <CloseIcon className="w-4 h-4" />
@@ -1066,45 +1012,41 @@ export function SkillsDirectoryView({
             </div>
 
             <div className="flex items-center gap-3 text-xs">
-              <span className="px-3 py-1 rounded-full bg-[var(--secondary)] font-medium text-[var(--foreground)]">
-                아이콘 선택
-              </span>
-              <span className="text-[var(--muted-foreground)]">PNG(선택 사항), 최대 10KB</span>
+              <span className="px-3 py-1 rounded-full bg-[var(--secondary)] font-medium text-[var(--foreground)]">{t('admin.skills.chooseIcon')}</span>
+              <span className="text-[var(--muted-foreground)]">{t('admin.skills.iconHint')}</span>
             </div>
 
             <form onSubmit={(event) => void handleCustomMcpSubmit(event)} className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[var(--foreground)]">이름</label>
+                <label className="text-xs font-semibold text-[var(--foreground)]">{t('admin.skills.name')}</label>
                 <input
                   type="text"
                   value={mcpName}
                   onChange={(event) => {
                     setMcpName(event.target.value);
                   }}
-                  placeholder="사용자 지정 도구"
-                  aria-label="MCP 이름"
+                  placeholder={t('admin.skills.namePlaceholder')}
+                  aria-label={t('admin.skills.nameAria')}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--foreground)]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[var(--foreground)]">
-                  설명(선택 사항)
-                </label>
+                <label className="text-xs font-semibold text-[var(--foreground)]">{t('admin.skills.descriptionOptional')}</label>
                 <input
                   type="text"
                   value={mcpDescription}
                   onChange={(event) => {
                     setMcpDescription(event.target.value);
                   }}
-                  placeholder="앱의 기능을 간단히 설명하세요"
-                  aria-label="MCP 설명"
+                  placeholder={t('admin.skills.mcpDescriptionPlaceholder')}
+                  aria-label={t('admin.skills.mcpDescriptionAria')}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--foreground)]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-[var(--foreground)]">연결</div>
+                <div className="text-xs font-semibold text-[var(--foreground)]">{t('admin.skills.connection')}</div>
                 <div className="flex items-center gap-4 text-xs pb-1">
                   <button
                     type="button"
@@ -1117,7 +1059,7 @@ export function SkillsDirectoryView({
                         : 'text-[var(--muted-foreground)] pb-0.5'
                     }
                   >
-                    서버 URL
+                    {t('admin.skills.serverUrl')}
                   </button>
                   <button
                     type="button"
@@ -1130,7 +1072,7 @@ export function SkillsDirectoryView({
                         : 'text-[var(--muted-foreground)] pb-0.5'
                     }
                   >
-                    STDIO 명령어
+                    {t('admin.skills.stdioCommand')}
                   </button>
                 </div>
                 <input
@@ -1144,21 +1086,15 @@ export function SkillsDirectoryView({
                       ? 'npx -y @modelcontextprotocol/server'
                       : 'https://example.com/mcp'
                   }
-                  aria-label="MCP 엔드포인트"
+                  aria-label={t('admin.skills.endpointAria')}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--foreground)]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-[var(--foreground)]">연결 대상</div>
+                <div className="text-xs font-semibold text-[var(--foreground)]">{t('admin.skills.target')}</div>
                 <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'both', label: '모두 연결 (Codex + AGY)' },
-                      { id: 'codex', label: 'Codex만 연결' },
-                      { id: 'antigravity', label: 'Antigravity만 연결' },
-                    ] as const
-                  ).map((opt) => (
+                  {MCP_TARGETS.map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
@@ -1171,24 +1107,24 @@ export function SkillsDirectoryView({
                           : 'px-2.5 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                       }
                     >
-                      {opt.label}
+                      {t(opt.labelKey)}
                     </button>
                   ))}
                 </div>
               </div>
 
               <div className="space-y-1.5 relative">
-                <div className="text-xs font-semibold text-[var(--foreground)]">인증</div>
+                <div className="text-xs font-semibold text-[var(--foreground)]">{t('admin.skills.auth')}</div>
                 <button
                   type="button"
-                  aria-label="MCP 인증 방식"
+                  aria-label={t('admin.skills.authAria')}
                   aria-expanded={mcpAuthMenuOpen}
                   onClick={() => {
                     setMcpAuthMenuOpen((prev) => !prev);
                   }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:border-[var(--foreground)] flex items-center justify-between text-xs text-[var(--foreground)] transition-colors duration-150"
                 >
-                  <span>{selectedAuthOption?.label ?? 'OAuth'}</span>
+                  <span>{t(selectedAuthOption.labelKey)}</span>
                   <ChevronDownIcon
                     className={
                       mcpAuthMenuOpen
@@ -1201,7 +1137,7 @@ export function SkillsDirectoryView({
                 {mcpAuthMenuOpen ? (
                   <div
                     role="listbox"
-                    aria-label="인증 방식 목록"
+                    aria-label={t('admin.skills.authListAria')}
                     className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-[var(--shadow-floating)] space-y-0.5"
                   >
                     {AUTH_OPTIONS.map((opt) => {
@@ -1222,7 +1158,7 @@ export function SkillsDirectoryView({
                               : 'w-full px-3 py-2 rounded-xl hover:bg-[var(--secondary)] text-xs text-[var(--foreground)] flex items-center justify-between'
                           }
                         >
-                          <span>{opt.label}</span>
+                          <span>{t(opt.labelKey)}</span>
                           {active ? <CheckIcon className="w-3.5 h-3.5 text-[var(--foreground)]" /> : null}
                         </button>
                       );
@@ -1239,23 +1175,25 @@ export function SkillsDirectoryView({
                 className="w-full text-left p-3.5 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] flex items-center justify-between gap-3"
               >
                 <div className="space-y-0.5 text-xs">
-                  <div className="font-medium text-[var(--muted-foreground)]">고급 OAuth 설정</div>
-                  <div className="text-[11px] text-[var(--placeholder)] leading-relaxed">
-                    자동으로 감지된 OAuth 설정을 확인하거나 직접 입력한 다음, 클라이언트 설정 방식을 선택하고 기본 권한 범위를 설정하세요
-                  </div>
+                  <div className="font-medium text-[var(--muted-foreground)]">{t('admin.skills.oauthAdvanced')}</div>
+                  <div className="text-[11px] text-[var(--placeholder)] leading-relaxed">{t('admin.skills.oauthAdvancedHint')}</div>
                 </div>
                 <ChevronRightIcon className="w-4 h-4 text-[var(--muted-foreground)] shrink-0" />
               </button>
 
               {mcpOauthAdvancedOpen ? (
-                <div className="p-3 rounded-xl border border-[var(--card-border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] font-mono">
-                  OAuth Discovery: /.well-known/oauth-authorization-server (auto-detect enabled)
+                <div className="p-3 rounded-xl border border-[var(--card-border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)]">
+                  <Trans
+                    i18nKey="admin.skills.oauthDiscovery"
+                    values={{ path: OAUTH_AUTHORIZATION_SERVER_PATH }}
+                    components={{ code: <code className="font-mono" /> }}
+                  />
                 </div>
               ) : null}
 
               <div className="px-3.5 py-2.5 rounded-xl border border-[var(--warning)]/35 bg-[var(--warning-soft)] flex items-center gap-2 text-xs text-[var(--warning)]">
                 <AlertIcon className="w-4 h-4 shrink-0" />
-                <span>사용자 지정 MCP 서버에는 위험이 따릅니다.</span>
+                <span>{t('admin.skills.riskWarning')}</span>
               </div>
 
               <label className="p-3.5 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] flex items-start gap-3 cursor-pointer">
@@ -1268,12 +1206,8 @@ export function SkillsDirectoryView({
                   className="mt-1 accent-[var(--foreground)]"
                 />
                 <div className="space-y-1 text-xs">
-                  <div className="font-semibold text-[var(--foreground)]">
-                    이해했으며 계속 진행하겠습니다
-                  </div>
-                  <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">
-                    신뢰할 수 있는 MCP 서버에만 연결하세요. 신뢰할 수 없는 서버는 앱 사용 중 공유되는 정보에 접근하거나 의도하지 않은 방식으로 도구를 사용하게 할 수 있습니다.
-                  </p>
+                  <div className="font-semibold text-[var(--foreground)]">{t('admin.skills.riskAccept')}</div>
+                  <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">{t('admin.skills.riskHint')}</p>
                 </div>
               </label>
 
@@ -1286,7 +1220,7 @@ export function SkillsDirectoryView({
                   }}
                   className="px-3.5 py-2 rounded-xl text-xs font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
                 >
-                  취소
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -1298,7 +1232,7 @@ export function SkillsDirectoryView({
                   }
                   className="px-4 py-2 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold disabled:opacity-40"
                 >
-                  {isSavingMcp ? '생성 중...' : '플러그인으로 생성'}
+                  {isSavingMcp ? t('admin.skills.creating') : t('admin.skills.createPlugin')}
                 </button>
               </div>
             </form>

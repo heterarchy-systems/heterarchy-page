@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertIcon, ScheduledIcon, StopSquareIcon } from '../icons/MonolineIcons';
 
 export interface DiscussionStopControlsProps {
@@ -15,14 +16,15 @@ export function DiscussionStopControls({
   stopBusy = false,
   onStopDiscussion,
 }: DiscussionStopControlsProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <>
       <span
         data-testid="discussion-elapsed-badge"
-        className="inline-flex items-center gap-1 font-mono text-xs font-medium text-[var(--muted-foreground)] tabular-nums"
+        className="inline-flex items-center gap-1 text-xs text-[var(--muted-foreground)] tabular-nums"
       >
         <ScheduledIcon className="size-3.5 text-[var(--muted-foreground)]" />
-        <span>전체 {totalElapsedLabel}</span>
+        <span>{t('discussionRoom.stop.elapsedTotal', { elapsed: totalElapsedLabel })}</span>
       </span>
 
       <button
@@ -31,14 +33,14 @@ export function DiscussionStopControls({
         disabled={stopBusy}
         aria-busy={stopBusy}
         onClick={onStopDiscussion}
-        className={`inline-flex items-center gap-1.5 rounded-full bg-[var(--danger-pill-bg)] px-3 py-1 text-xs font-semibold text-[var(--danger-pill-fg)] transition-colors duration-150 ${
+        className={`inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-xs font-medium text-[var(--foreground)] transition-colors duration-150 ${
           stopBusy
-            ? 'cursor-not-allowed opacity-70'
-            : 'cursor-pointer hover:bg-[var(--danger-pill-bg-hover)]'
+            ? 'cursor-not-allowed opacity-60'
+            : 'cursor-pointer hover:border-[var(--error)]/40 hover:bg-[var(--error-soft)] hover:text-[var(--error)]'
         }`}
       >
-        <StopSquareIcon className="size-3.5" />
-        <span>{stopBusy ? '중지 중...' : '토론 중지'}</span>
+        <StopSquareIcon className="size-3.5 text-[var(--error)]" />
+        <span>{t(stopBusy ? 'discussionRoom.stop.stopping' : 'discussionRoom.stop.stop')}</span>
       </button>
     </>
   );

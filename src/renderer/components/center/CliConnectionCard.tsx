@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   CliLoginState,
   CliPathSource,
@@ -16,20 +17,20 @@ export interface CliConnectionCardProps {
   readonly onSavePath?: ((tool: CliToolKey, path: string | null) => void | Promise<void>) | undefined;
 }
 
-const SOURCE_LABELS: Readonly<Record<CliPathSource, string>> = {
-  configured: '직접 등록',
-  path: 'PATH 자동 감지',
-  login_shell: '로그인 셸 자동 감지',
-  known_dir: '알려진 설치 위치 자동 감지',
-  configured_invalid: '등록 경로 오류',
-  not_found: '찾지 못함',
-};
+const SOURCE_LABEL_KEYS = {
+  configured: 'admin.cliConnection.source.configured',
+  path: 'admin.cliConnection.source.path',
+  login_shell: 'admin.cliConnection.source.loginShell',
+  known_dir: 'admin.cliConnection.source.knownDir',
+  configured_invalid: 'admin.cliConnection.source.configuredInvalid',
+  not_found: 'admin.cliConnection.source.notFound',
+} as const satisfies Readonly<Record<CliPathSource, string>>;
 
-const LOGIN_LABELS: Readonly<Record<CliLoginState, string>> = {
-  logged_in: '로그인됨',
-  logged_out: '로그인 필요',
-  unknown: '로그인 상태 미확인',
-};
+const LOGIN_LABEL_KEYS = {
+  logged_in: 'admin.cliConnection.login.loggedIn',
+  logged_out: 'admin.cliConnection.login.loggedOut',
+  unknown: 'admin.cliConnection.login.unknown',
+} as const satisfies Readonly<Record<CliLoginState, string>>;
 
 function loginBadgeClass(state: CliLoginState): string {
   switch (state) {
@@ -51,6 +52,7 @@ function CliToolRow({
   readonly busy: boolean;
   readonly onSavePath: CliConnectionCardProps['onSavePath'];
 }): ReactElement {
+  const { t } = useTranslation();
   const [draftPath, setDraftPath] = useState(status.configuredPath ?? '');
   const found = status.executableValid;
   const trimmed = draftPath.trim();
@@ -75,7 +77,7 @@ function CliToolRow({
             data-testid={`cli-source-${status.tool}`}
             className="px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-[11px] text-[var(--muted-foreground)]"
           >
-            {SOURCE_LABELS[status.source]}
+            {t(SOURCE_LABEL_KEYS[status.source])}
           </span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -85,19 +87,19 @@ function CliToolRow({
             </span>
           ) : null}
           <span data-testid={`cli-login-${status.tool}`} className={loginBadgeClass(status.loginState)}>
-            {LOGIN_LABELS[status.loginState]}
+            {t(LOGIN_LABEL_KEYS[status.loginState])}
           </span>
         </div>
       </div>
 
-      <div className="space-y-1 text-[11px] font-mono text-[var(--muted-foreground)]">
+      <div className="space-y-1 text-[11px] text-[var(--muted-foreground)]">
         <div className="break-all">
-          사용 경로:{' '}
-          <span className="text-[var(--foreground)]">{status.effectivePath ?? '없음'}</span>
+          {t('admin.cliConnection.pathInUse')}{' '}
+          <span className="font-mono text-[var(--foreground)]">{status.effectivePath ?? t('admin.cliConnection.none')}</span>
         </div>
         <div className="break-words">{status.loginDetail}</div>
         <div className="break-words">
-          JSON 이벤트 모드: <span className="text-[var(--foreground)]">{status.jsonStreamMode}</span>
+          {t('admin.cliConnection.jsonMode')} <span className="font-mono text-[var(--foreground)]">{status.jsonStreamMode}</span>
         </div>
       </div>
 
@@ -106,7 +108,7 @@ function CliToolRow({
           htmlFor={`cli-path-input-${status.tool}`}
           className="block text-[11px] font-semibold text-[var(--muted-foreground)]"
         >
-          실행 파일 경로 직접 등록 (절대 경로)
+          {t('admin.cliConnection.pathLabel')}
         </label>
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -117,7 +119,13 @@ function CliToolRow({
             onChange={(event) => {
               setDraftPath(event.target.value);
             }}
-            placeholder={status.tool === 'codex' ? '/opt/homebrew/bin/codex' : '/path/to/agy'}
+            placeholder={
+              status.tool === 'codex'
+                ? '/opt/homebrew/bin/codex'
+                : status.tool === 'claude'
+                  ? '/Users/imhaneul/.local/bin/claude'
+                  : '/path/to/agy'
+            }
             className="flex-1 min-w-48 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
           />
           <button
@@ -129,7 +137,7 @@ function CliToolRow({
             }}
             className="px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-50 hover:opacity-90 transition-opacity duration-150"
           >
-            경로 등록
+            {t('admin.cliConnection.savePath')}
           </button>
           <button
             type="button"
@@ -141,7 +149,7 @@ function CliToolRow({
             }}
             className="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-50 transition-colors duration-150"
           >
-            등록 해제 (자동 감지로 복귀)
+            {t('admin.cliConnection.clearPath')}
           </button>
         </div>
       </div>
@@ -149,7 +157,7 @@ function CliToolRow({
       {status.detectedCandidates.length > 0 ? (
         <div className="space-y-1.5">
           <div className="text-[11px] font-semibold text-[var(--muted-foreground)]">
-            자동 감지된 후보 (클릭하면 입력란에 채워집니다)
+            {t('admin.cliConnection.candidates')}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {status.detectedCandidates.map((candidate, index) => (
@@ -169,7 +177,7 @@ function CliToolRow({
         </div>
       ) : (
         <div className="text-[11px] text-[var(--muted-foreground)]">
-          PATH, 로그인 셸, 알려진 설치 위치에서 실행 파일을 찾지 못했습니다. 경로를 직접 등록하세요.
+          {t('admin.cliConnection.noCandidates')}
         </div>
       )}
 
@@ -184,7 +192,7 @@ function CliToolRow({
   );
 }
 
-/** CLI connection card: auto-detects and registers the Codex and Antigravity executables. */
+/** CLI connection card: auto-detects and registers the Codex, Antigravity, and Claude Code executables. */
 export function CliConnectionCard({
   settings,
   busy,
@@ -192,6 +200,7 @@ export function CliConnectionCard({
   onRefresh,
   onSavePath,
 }: CliConnectionCardProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <div
       data-testid="cli-connection-card"
@@ -200,10 +209,10 @@ export function CliConnectionCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-[var(--foreground)]">
-            CLI 연결 (Codex · Antigravity)
+            {t('admin.cliConnection.title')}
           </h3>
           <p className="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-            실행 파일을 자동으로 찾고, 필요하면 경로를 직접 등록합니다.
+            {t('admin.cliConnection.subtitle')}
           </p>
         </div>
         <button
@@ -216,7 +225,7 @@ export function CliConnectionCard({
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-50 transition-colors duration-150"
         >
           <RefreshIcon className="w-3.5 h-3.5" />
-          <span>{busy ? '감지 중...' : '다시 감지'}</span>
+          <span>{busy ? t('admin.cliConnection.detecting') : t('admin.cliConnection.detectAgain')}</span>
         </button>
       </div>
 
@@ -231,7 +240,7 @@ export function CliConnectionCard({
 
       {settings === null || settings === undefined ? (
         <div className="p-6 text-center text-xs text-[var(--muted-foreground)]">
-          {busy ? 'CLI 상태를 감지하는 중...' : 'CLI 상태를 아직 불러오지 못했습니다.'}
+          {busy ? t('admin.cliConnection.loadingStatus') : t('admin.cliConnection.notLoaded')}
         </div>
       ) : (
         <div className="space-y-3">

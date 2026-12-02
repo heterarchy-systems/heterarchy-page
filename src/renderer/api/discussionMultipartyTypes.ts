@@ -35,6 +35,39 @@ export interface DiscussionTriadPersonaSeats {
   readonly a: string;
   readonly moderator: string;
   readonly b: string;
+  readonly extraDebaters?: readonly string[] | undefined;
+}
+
+export type DiscussionPackSeatKey =
+  | 'moderator'
+  | 'a'
+  | 'b'
+  | 'extra_0'
+  | 'extra_1'
+  | 'extra_2'
+  | 'extra_3'
+  | 'extra_4'
+  | 'extra_5';
+
+export interface DiscussionPackDefaults {
+  readonly moderatorPromptId?: string | null | undefined;
+  readonly maxRounds?: number | null | undefined;
+  readonly enableWebSearch?: boolean | null | undefined;
+}
+
+export interface DiscussionPackSeatConfig {
+  readonly seat: DiscussionPackSeatKey;
+  readonly personaId?: string | null | undefined;
+  readonly profileId?: string | null | undefined;
+  readonly provider?: DiscussionSeatProvider | null | undefined;
+  readonly modelId?: string | null | undefined;
+  readonly effect?: string | null | undefined;
+  readonly attachedSkills?: readonly string[] | undefined;
+  readonly assistantCount?: number | null | undefined;
+  readonly assistantProvider?: DiscussionSeatProvider | null | undefined;
+  readonly assistantModelId?: string | null | undefined;
+  readonly assistantEffect?: string | null | undefined;
+  readonly assistantSkills?: readonly string[] | undefined;
 }
 
 export interface DiscussionPersonaItem {
@@ -45,6 +78,12 @@ export interface DiscussionPersonaItem {
   readonly categories?: readonly string[] | undefined;
   readonly instructions: string;
   readonly seats: DiscussionTriadPersonaSeats | null;
+  readonly defaultProfile?: string | null | undefined;
+  readonly defaultProvider?: DiscussionSeatProvider | null | undefined;
+  readonly defaultModel?: string | null | undefined;
+  readonly defaultEffect?: string | null | undefined;
+  readonly packDefaults?: DiscussionPackDefaults | null | undefined;
+  readonly seatConfigs?: readonly DiscussionPackSeatConfig[] | undefined;
   readonly builtIn: boolean;
   readonly updatedAtMs: number;
 }
@@ -56,6 +95,7 @@ export interface DiscussionPersonaListResponse {
 export interface UpsertDiscussionPersonaRequest {
   readonly fileName?: string | null | undefined;
   readonly tomlContent: string;
+  readonly overwrite?: boolean | undefined;
 }
 
 export interface DiscussionPersonaDeleteResponse {
@@ -158,6 +198,7 @@ export interface DiscussionParticipantAssistant {
   readonly provider: DiscussionSeatProvider;
   readonly modelId: string;
   readonly effect: string;
+  readonly attachedSkills?: readonly string[] | undefined;
 }
 
 export interface DiscussionParticipantSpec {

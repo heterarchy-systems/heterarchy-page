@@ -12,7 +12,11 @@ import {
   hasOwnField,
   requireField,
 } from '../../shared/decode';
+import type { DiscussionSeatProvider } from './discussionAssistantTypes';
 import type {
+  DiscussionPackDefaults,
+  DiscussionPackSeatConfig,
+  DiscussionPackSeatKey,
   DiscussionPersonaDeleteResponse,
   DiscussionPersonaItem,
   DiscussionPersonaListResponse,
@@ -32,6 +36,36 @@ const PERSONA_ROLE_SCOPES = [
   'debater',
   'pack',
 ] as const satisfies readonly DiscussionPersonaRoleScope[];
+
+const PERSONA_DEFAULT_PROVIDERS = [
+  'codex',
+  'agy',
+  'claude',
+] as const satisfies readonly DiscussionSeatProvider[];
+
+const PACK_SEAT_KEYS = [
+  'moderator',
+  'a',
+  'b',
+  'extra_0',
+  'extra_1',
+  'extra_2',
+  'extra_3',
+  'extra_4',
+  'extra_5',
+] as const satisfies readonly DiscussionPackSeatKey[];
+
+const MAX_PACK_SEAT_CONFIGS = 9;
+const MAX_PACK_SEAT_SKILLS = 16;
+
+function decodeOptionalTrimmedString(value: unknown, path: string): string | null {
+  const raw = expectString(value, path).trim();
+  return raw.length > 0 ? raw : null;
+}
+
+function decodeDefaultProvider(value: unknown, path: string): DiscussionSeatProvider {
+  return expectEnum(value, path, PERSONA_DEFAULT_PROVIDERS);
+}
 
 function readNullable<T>(
   record: Record<string, unknown>,
@@ -53,13 +87,69 @@ function decodeStringList(value: unknown, path: string): readonly string[] {
   return decodeArray(expectArray(value, path), path, expectString);
 }
 
+const MAX_PACK_EXTRA_DEBATERS = 6;
+
 function decodeTriadPersonaSeats(value: unknown, path: string): DiscussionTriadPersonaSeats {
   const rec = expectRecord(value, path);
+  const rawExtra = readNullable(rec, 'extraDebaters', path, decodeStringList);
+  const extraDebaters =
+    rawExtra !== null
+      ? rawExtra
+          .map((entry) => entry.trim())
+          .filter((entry) => entry.length > 0)
+          .slice(0, MAX_PACK_EXTRA_DEBATERS)
+      : [];
   return {
     a: expectNonEmptyString(requireField(rec, 'a', path), `${path}.a`),
     moderator: expectNonEmptyString(requireField(rec, 'moderator', path), `${path}.moderator`),
     b: expectNonEmptyString(requireField(rec, 'b', path), `${path}.b`),
+    ...(extraDebaters.length > 0 ? { extraDebaters } : {}),
   };
+}
+
+function decodeTrimmedSkillList(value: unknown, path: string): readonly string[] {
+  return decodeArray(expectArray(value, path), path, expectString)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .slice(0, MAX_PACK_SEAT_SKILLS);
+}
+
+function decodePackDefaults(value: unknown, path: string): DiscussionPackDefaults {
+  const rec = expectRecord(value, path);
+  return {
+    moderatorPromptId: readNullable(rec, 'moderatorPromptId', path, decodeOptionalTrimmedString),
+    maxRounds: readNullable(rec, 'maxRounds', path, (inner, innerPath) =>
+      expectInteger(inner, innerPath, { min: 2, max: 6 }),
+    ),
+    enableWebSearch: readNullable(rec, 'enableWebSearch', path, expectBoolean),
+  };
+}
+
+function decodePackSeatConfig(value: unknown, path: string): DiscussionPackSeatConfig {
+  const rec = expectRecord(value, path);
+  return {
+    seat: expectEnum(requireField(rec, 'seat', path), `${path}.seat`, PACK_SEAT_KEYS),
+    personaId: readNullable(rec, 'personaId', path, decodeOptionalTrimmedString),
+    profileId: readNullable(rec, 'profileId', path, decodeOptionalTrimmedString),
+    provider: readNullable(rec, 'provider', path, decodeDefaultProvider),
+    modelId: readNullable(rec, 'modelId', path, decodeOptionalTrimmedString),
+    effect: readNullable(rec, 'effect', path, decodeOptionalTrimmedString),
+    attachedSkills: readNullable(rec, 'attachedSkills', path, decodeTrimmedSkillList) ?? [],
+    assistantCount: readNullable(rec, 'assistantCount', path, (inner, innerPath) =>
+      expectInteger(inner, innerPath, { min: 0, max: 3 }),
+    ),
+    assistantProvider: readNullable(rec, 'assistantProvider', path, decodeDefaultProvider),
+    assistantModelId: readNullable(rec, 'assistantModelId', path, decodeOptionalTrimmedString),
+    assistantEffect: readNullable(rec, 'assistantEffect', path, decodeOptionalTrimmedString),
+    assistantSkills: readNullable(rec, 'assistantSkills', path, decodeTrimmedSkillList) ?? [],
+  };
+}
+
+function decodePackSeatConfigList(value: unknown, path: string): readonly DiscussionPackSeatConfig[] {
+  return decodeArray(expectArray(value, path), path, decodePackSeatConfig).slice(
+    0,
+    MAX_PACK_SEAT_CONFIGS,
+  );
 }
 
 export function decodeDiscussionPersonaItem(
@@ -85,6 +175,12 @@ export function decodeDiscussionPersonaItem(
     categories,
     instructions: readNullable(rec, 'instructions', path, expectString) ?? '',
     seats: readNullable(rec, 'seats', path, decodeTriadPersonaSeats),
+    defaultProfile: readNullable(rec, 'defaultProfile', path, decodeOptionalTrimmedString),
+    defaultProvider: readNullable(rec, 'defaultProvider', path, decodeDefaultProvider),
+    defaultModel: readNullable(rec, 'defaultModel', path, decodeOptionalTrimmedString),
+    defaultEffect: readNullable(rec, 'defaultEffect', path, decodeOptionalTrimmedString),
+    packDefaults: readNullable(rec, 'packDefaults', path, decodePackDefaults),
+    seatConfigs: readNullable(rec, 'seatConfigs', path, decodePackSeatConfigList) ?? [],
     builtIn: expectBoolean(requireField(rec, 'builtIn', path), `${path}.builtIn`),
     updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
       min: 0,

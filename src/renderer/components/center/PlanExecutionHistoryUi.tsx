@@ -1,6 +1,9 @@
 import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertIcon, ChevronDownIcon, PlayIcon } from '../icons/MonolineIcons';
 import {
+  PLAN_EXECUTION_BADGE_KEYS,
+  planExecutionModeLabel,
   resolvePlanHistoryEntryBadge,
   type PlanExecutionLifecycleState,
   type PlanExecutionStatusIndex,
@@ -54,6 +57,7 @@ export function PlanHistoryStrip({
   disabled,
   onSelectHistoryPlan,
 }: PlanHistoryStripProps): ReactElement | null {
+  const { t } = useTranslation();
   const [historyExpanded, setHistoryExpanded] = useState(false);
 
   if (planHistory.length === 0) {
@@ -68,8 +72,8 @@ export function PlanHistoryStrip({
       className="space-y-2 border-b border-[var(--border)]/50 pb-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono text-[11px] font-semibold text-[var(--muted-foreground)] tabular-nums">
-          계획 히스토리 {String(planHistory.length)}건
+        <span className="text-[11px] font-semibold text-[var(--muted-foreground)] tabular-nums">
+          {t('dag.planHistory.count', { count: planHistory.length })}
         </span>
         {planHistory.length > 2 ? (
           <button
@@ -79,7 +83,11 @@ export function PlanHistoryStrip({
             }}
             className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
           >
-            <span>{historyExpanded ? '접기' : `전체 ${String(planHistory.length)}건 보기`}</span>
+            <span>
+              {historyExpanded
+                ? t('dag.planHistory.collapse')
+                : t('dag.planHistory.showAll', { count: planHistory.length })}
+            </span>
             <ChevronDownIcon
               className={`size-3 shrink-0 transition-transform duration-150 ${
                 historyExpanded ? 'rotate-180' : ''
@@ -133,7 +141,11 @@ export function PlanHistoryStrip({
                           className="size-1.5 shrink-0 rounded-full bg-[var(--link)] animate-pulse"
                         />
                       ) : null}
-                      <span>{statusBadge.badgeLabel}</span>
+                      <span>
+                        {t(PLAN_EXECUTION_BADGE_KEYS[statusBadge.state], {
+                          mode: planExecutionModeLabel(statusBadge.executionMode),
+                        })}
+                      </span>
                     </span>
                   ) : null}
                 </div>
@@ -141,8 +153,8 @@ export function PlanHistoryStrip({
 
               <div className="shrink-0">
                 {isCurrentPlan ? (
-                  <span className="rounded-full bg-[var(--secondary)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--foreground)]">
-                    현재 계획
+                  <span className="rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--foreground)]">
+                    {t('dag.planHistory.currentPlan')}
                   </span>
                 ) : onSelectHistoryPlan !== undefined ? (
                   <button
@@ -155,7 +167,7 @@ export function PlanHistoryStrip({
                     className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--link)] transition-colors duration-150 hover:bg-[var(--link-soft)] disabled:opacity-45"
                   >
                     <PlayIcon className="size-3 shrink-0" />
-                    <span>이 계획 불러와 다시 개발 시작</span>
+                    <span>{t('dag.planHistory.loadAndRestart')}</span>
                   </button>
                 ) : null}
               </div>
@@ -180,18 +192,19 @@ export function PlanRerunConfirmDialog({
   onCancel,
   onConfirm,
 }: PlanRerunConfirmDialogProps): ReactElement | null {
+  const { t } = useTranslation();
   if (guard === null) {
     return null;
   }
 
   const isRunning = guard.kind === 'running';
-  const title = isRunning
-    ? '현재 진행 중인 실행이 있습니다. 다시 시작할까요?'
-    : '이미 실행한 기록이 있습니다. 다시 실행할까요?';
-  const description = isRunning
-    ? '현재 실행이 진행 중입니다. 다시 시작하면 지금까지 진행한 작업과 실행 기록이 모두 사라집니다.'
-    : '이전에 실행했던 기록이 있습니다. 다시 실행하면 지금까지 한 실행 기록이 모두 사라집니다.';
-  const confirmLabel = isRunning ? '중단하고 다시 실행' : '기록 지우고 다시 실행';
+  const title = t(isRunning ? 'dag.planHistory.rerunRunningTitle' : 'dag.planHistory.rerunPastTitle');
+  const description = t(
+    isRunning ? 'dag.planHistory.rerunRunningBody' : 'dag.planHistory.rerunPastBody',
+  );
+  const confirmLabel = t(
+    isRunning ? 'dag.planHistory.rerunRunningConfirm' : 'dag.planHistory.rerunPastConfirm',
+  );
 
   return (
     <div
@@ -242,7 +255,7 @@ export function PlanRerunConfirmDialog({
             onClick={onCancel}
             className="cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
           >
-            취소
+            {t('common.cancel')}
           </button>
           <button
             type="button"
@@ -251,7 +264,7 @@ export function PlanRerunConfirmDialog({
             onClick={onConfirm}
             className="cursor-pointer rounded-full bg-[var(--danger-pill-bg)] px-4 py-1.5 text-xs font-semibold text-[var(--danger-pill-fg)] transition-colors duration-150 hover:bg-[var(--danger-pill-bg-hover)] disabled:opacity-45"
           >
-            {busy ? '초기화 후 시작 중...' : confirmLabel}
+            {busy ? t('dag.planHistory.rerunBusy') : confirmLabel}
           </button>
         </div>
       </div>

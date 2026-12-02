@@ -111,19 +111,19 @@ describe('SwarmTopologyGraph Studio radial constellation interactions', () => {
     );
 
     // Accessible graph, orbital guide, hub badge, and controls preserved
-    expect(screen.getByRole('img', { name: 'Swarm mention graph' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Swarm 멘션 그래프' })).toBeTruthy();
     expect(screen.getByTestId('swarm-orbit-guide')).toBeTruthy();
-    expect(screen.getByTestId('swarm-hub-shared-board-badge').textContent).toContain('#main Shared Board');
+    expect(screen.getByTestId('swarm-hub-shared-board-badge').textContent).toContain('#main 공유 보드');
     expect(screen.getByTestId('swarm-topology-node-coordinator').getAttribute('data-node-hub')).toBe('true');
     expect(screen.getByTestId('swarm-topology-node-worker-1').getAttribute('data-node-hub')).toBe('false');
     expect(
       screen.getByTestId('swarm-topology-edge-worker-1-verifier-1').getAttribute('data-route-kind'),
     ).toBe('peer_to_peer');
 
-    const scrubber = screen.getByLabelText('Replay scrubber');
-    expect(screen.getByLabelText('Step to start')).toBeTruthy();
-    expect(screen.getByLabelText('Hide inactive')).toBeTruthy();
-    expect(screen.getByLabelText('Expand @all')).toBeTruthy();
+    const scrubber = screen.getByLabelText('재생 위치 조절');
+    expect(screen.getByLabelText('처음으로 이동')).toBeTruthy();
+    expect(screen.getByLabelText('비활성 숨기기')).toBeTruthy();
+    expect(screen.getByLabelText('@all 펼치기')).toBeTruthy();
 
     // Rich card telemetry renders model labels, turns, and running outline on WORKING node
     expect(screen.getAllByText('claude-opus-5-5 · high').length).toBeGreaterThanOrEqual(2);

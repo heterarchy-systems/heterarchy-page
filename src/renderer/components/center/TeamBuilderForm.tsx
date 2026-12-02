@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CreateGovernanceTeamRequest, GovernanceMemberSpec } from '../../api/types';
 import { CloseIcon, PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView } from '../types/uiModels';
@@ -15,11 +16,11 @@ export interface TeamBuilderFormProps {
 
 type MemberRole = 'WORKER' | 'VERIFIER' | 'LEADER_CANDIDATE';
 
-const MEMBER_ROLES: readonly { readonly value: MemberRole; readonly label: string }[] = [
-  { value: 'WORKER', label: 'Worker (실행)' },
-  { value: 'VERIFIER', label: 'Verifier (검증)' },
-  { value: 'LEADER_CANDIDATE', label: 'Leader Candidate (리더 후보)' },
-];
+const MEMBER_ROLES = [
+  { value: 'WORKER', labelKey: 'organization.teamBuilder.roleWorker' },
+  { value: 'VERIFIER', labelKey: 'organization.teamBuilder.roleVerifier' },
+  { value: 'LEADER_CANDIDATE', labelKey: 'organization.teamBuilder.roleLeaderCandidate' },
+] as const satisfies readonly { readonly value: MemberRole; readonly labelKey: string }[];
 
 interface MemberDraft {
   readonly role: MemberRole;
@@ -53,9 +54,10 @@ export function TeamBuilderForm({
   profiles,
   onSubmit,
   onCancel,
-  submitLabel = '팀 결성',
+  submitLabel,
   excludedModelIds = [],
 }: TeamBuilderFormProps): ReactElement {
+  const { t } = useTranslation();
   const excludedSet = useMemo(() => new Set(excludedModelIds), [excludedModelIds]);
   const activeProfiles = useMemo(
     () =>
@@ -156,14 +158,14 @@ export function TeamBuilderForm({
 
   return (
     <form
-      aria-label="Team Builder"
+      aria-label={t('organization.teamBuilder.aria')}
       onSubmit={(event) => void handleSubmit(event)}
       className="space-y-4"
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
           <label htmlFor="team-builder-name" className="text-xs font-medium text-[var(--foreground)]">
-            팀 이름
+            {t('organization.teamBuilder.name')}
           </label>
           <input
             id="team-builder-name"
@@ -172,13 +174,13 @@ export function TeamBuilderForm({
             onChange={(event) => {
               setName(event.target.value);
             }}
-            placeholder="예: 아키텍처 검증 팀"
+            placeholder={t('organization.teamBuilder.namePlaceholder')}
             className={INPUT_CLASS}
           />
         </div>
         <div className="space-y-1">
           <label htmlFor="team-builder-threshold" className="text-xs font-medium text-[var(--foreground)]">
-            자동 결성 임계값 N
+            {t('organization.teamBuilder.threshold')}
           </label>
           <input
             id="team-builder-threshold"
@@ -195,7 +197,7 @@ export function TeamBuilderForm({
 
       <div className="space-y-1">
         <label htmlFor="team-builder-mission" className="text-xs font-medium text-[var(--foreground)]">
-          팀 미션
+          {t('organization.teamBuilder.mission')}
         </label>
         <textarea
           id="team-builder-mission"
@@ -204,7 +206,7 @@ export function TeamBuilderForm({
           onChange={(event) => {
             setMission(event.target.value);
           }}
-          placeholder="팀이 수행할 목표와 책임 범위"
+          placeholder={t('organization.teamBuilder.missionPlaceholder')}
           className={`${INPUT_CLASS} resize-none`}
         />
       </div>
@@ -212,7 +214,7 @@ export function TeamBuilderForm({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
           <label htmlFor="team-builder-orchestrator" className="text-xs font-medium text-[var(--foreground)]">
-            오케스트레이션 에이전트 (총괄 조율)
+            {t('organization.teamBuilder.orchestrator')}
           </label>
           <select
             id="team-builder-orchestrator"
@@ -222,7 +224,7 @@ export function TeamBuilderForm({
             }}
             className={INPUT_CLASS}
           >
-            <option value="">선택하세요</option>
+            <option value="">{t('organization.teamBuilder.choose')}</option>
             {activeProfiles.map((profile) => (
               <option key={profile.profileId} value={profile.profileId}>
                 {profile.displayName}
@@ -232,7 +234,7 @@ export function TeamBuilderForm({
         </div>
         <div className="space-y-1">
           <label htmlFor="team-builder-leader-hint" className="text-xs font-medium text-[var(--foreground)]">
-            리더 힌트 (선출 후보 우선 지정)
+            {t('organization.teamBuilder.leaderHint')}
           </label>
           <select
             id="team-builder-leader-hint"
@@ -242,7 +244,7 @@ export function TeamBuilderForm({
             }}
             className={INPUT_CLASS}
           >
-            <option value="">지정 안 함</option>
+            <option value="">{t('organization.teamBuilder.noLeaderHint')}</option>
             {selectedProfiles.map((profile) => (
               <option key={profile.profileId} value={profile.profileId}>
                 {profile.displayName}
@@ -254,11 +256,11 @@ export function TeamBuilderForm({
 
       <fieldset className="space-y-2">
         <legend className="text-xs font-medium text-[var(--foreground)]">
-          Workers &amp; Verifiers 선택 ({selected.size}명)
+          {t('organization.teamBuilder.members', { n: selected.size })}
         </legend>
         {activeProfiles.length === 0 ? (
           <p className="text-xs text-[var(--muted-foreground)] rounded-xl border border-dashed border-[var(--border)] px-3 py-3">
-            활성 에이전트 프로필이 없습니다. 먼저 에이전트를 추가하세요.
+            {t('organization.teamBuilder.noProfiles')}
           </p>
         ) : (
           <ul className="space-y-1.5">
@@ -274,8 +276,9 @@ export function TeamBuilderForm({
                     <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
                       <input
                         type="checkbox"
+                        className="accent-[var(--foreground)]"
                         checked={isChecked}
-                        aria-label={`멤버 선택 ${profile.displayName}`}
+                        aria-label={t('organization.teamBuilder.selectMember', { name: profile.displayName })}
                         onChange={() => {
                           toggleMember(profile.profileId);
                         }}
@@ -284,13 +287,13 @@ export function TeamBuilderForm({
                         {profile.displayName}
                       </span>
                       <span className="font-mono text-[11px] text-[var(--muted-foreground)] truncate">
-                        {profile.preferredModel ?? 'default model'}
+                        {profile.preferredModel ?? t('organization.teamBuilder.defaultModel')}
                       </span>
                     </label>
                     {draft !== undefined ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <select
-                          aria-label={`${profile.displayName} 역할`}
+                          aria-label={t('organization.teamBuilder.roleAria', { name: profile.displayName })}
                           value={draft.role}
                           onChange={(event) => {
                             const value = event.target.value;
@@ -302,16 +305,16 @@ export function TeamBuilderForm({
                         >
                           {MEMBER_ROLES.map((role) => (
                             <option key={role.value} value={role.value}>
-                              {role.label}
+                              {t(role.labelKey)}
                             </option>
                           ))}
                         </select>
                         <label className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
-                          근속(분)
+                          {t('organization.teamBuilder.tenure')}
                           <input
                             type="number"
                             min={0}
-                            aria-label={`${profile.displayName} 근속(분)`}
+                            aria-label={t('organization.teamBuilder.tenureAria', { name: profile.displayName })}
                             value={draft.tenureMinutes}
                             onChange={(event) => {
                               patchMember(profile.profileId, { tenureMinutes: event.target.value });
@@ -320,12 +323,12 @@ export function TeamBuilderForm({
                           />
                         </label>
                         <label className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
-                          성과(%)
+                          {t('organization.teamBuilder.performance')}
                           <input
                             type="number"
                             min={0}
                             max={100}
-                            aria-label={`${profile.displayName} 성과(%)`}
+                            aria-label={t('organization.teamBuilder.performanceAria', { name: profile.displayName })}
                             value={draft.performancePct}
                             onChange={(event) => {
                               patchMember(profile.profileId, { performancePct: event.target.value });
@@ -346,12 +349,13 @@ export function TeamBuilderForm({
       <label className="flex items-center gap-2 text-xs text-[var(--foreground)] cursor-pointer">
         <input
           type="checkbox"
+          className="accent-[var(--foreground)]"
           checked={triggerLeaderElection}
           onChange={(event) => {
             setTriggerLeaderElection(event.target.checked);
           }}
         />
-        <span>결성 즉시 5분 리더 선출 시작 (triggerLeaderElection)</span>
+        <span>{t('organization.teamBuilder.triggerElection')}</span>
       </label>
 
       {submitError !== null ? (
@@ -371,7 +375,7 @@ export function TeamBuilderForm({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)]"
           >
             <CloseIcon className="w-3.5 h-3.5" />
-            <span>취소</span>
+            <span>{t('common.cancel')}</span>
           </button>
         ) : null}
         <button
@@ -380,7 +384,7 @@ export function TeamBuilderForm({
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45 transition-opacity duration-150"
         >
           <PlusIcon className="w-3.5 h-3.5" />
-          <span>{isSubmitting ? '결성 중...' : submitLabel}</span>
+          <span>{isSubmitting ? t('organization.teamBuilder.submitting') : (submitLabel ?? t('organization.teamBuilder.submit'))}</span>
         </button>
       </div>
     </form>

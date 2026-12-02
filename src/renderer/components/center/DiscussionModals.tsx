@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type {
   DiscussionAdrDraftResponse,
@@ -54,6 +55,7 @@ function ForkModalForm({
   onClose,
   onConfirm,
 }: Omit<DiscussionForkModalProps, 'open'>): ReactElement {
+  const { t } = useTranslation();
   const titleId = useId();
   const branchInputId = useId();
   const steeringInputId = useId();
@@ -91,16 +93,16 @@ function ForkModalForm({
           </span>
           <div>
             <h3 id={titleId} className="text-base font-bold tracking-tight text-[var(--foreground)]">
-              토론 브런치 분기 (Fork)
+              {t('discussionOutcome.modals.forkTitle')}
             </h3>
             <p className="text-xs text-[var(--muted-foreground)]">
-              턴 #{String(upToTurnSeq)} 지점까지 복제하여 새 분기 토론방을 생성합니다.
+              {t('discussionOutcome.modals.forkSubtitle', { seq: upToTurnSeq })}
             </p>
           </div>
         </div>
         <button
           type="button"
-          aria-label="분기 모달 닫기"
+          aria-label={t('discussionOutcome.modals.forkCloseAria')}
           disabled={busy}
           onClick={onClose}
           className="rounded-full p-1 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
@@ -129,14 +131,14 @@ function ForkModalForm({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <label htmlFor={branchInputId} className="text-xs font-semibold text-[var(--foreground)]">
-              브런치 이름
+              {t('discussionOutcome.modals.branchName')}
             </label>
             <span
               data-testid="discussion-fork-preview-badge"
               className="inline-flex items-center gap-1 rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]"
             >
               <GitBranchForkIcon className="size-3 shrink-0" />
-              <span>Branch {trimmedLabel.length > 0 ? trimmedLabel : '...'}</span>
+              <span>{t('discussionOutcome.branchLabel', { label: trimmedLabel.length > 0 ? trimmedLabel : '...' })}</span>
             </span>
           </div>
           <input
@@ -149,7 +151,7 @@ function ForkModalForm({
             onChange={(event) => {
               setBranchLabel(event.target.value);
             }}
-            placeholder="예: 캐시 전략 대안"
+            placeholder={t('discussionOutcome.modals.branchPlaceholder')}
             className={TW_INPUT}
           />
         </div>
@@ -157,10 +159,10 @@ function ForkModalForm({
         {availablePhases !== undefined && availablePhases.length > 0 ? (
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[var(--foreground)]">
-              단계 기준 슬라이싱 (선택 · 비선형 Fork)
+              {t('discussionOutcome.modals.phaseLabel')}
             </label>
             <select
-              aria-label="분기 단계 기준 선택"
+              aria-label={t('discussionOutcome.modals.phaseAria')}
               data-testid="discussion-fork-phase-select"
               disabled={busy}
               value={selectedPhaseId}
@@ -169,7 +171,7 @@ function ForkModalForm({
               }}
               className={TW_INPUT}
             >
-              <option value="">턴 #{String(upToTurnSeq)} 기준 사용</option>
+              <option value="">{t('discussionOutcome.modals.phaseDefault', { seq: upToTurnSeq })}</option>
               {availablePhases.map((phaseId) => (
                 <option key={phaseId} value={phaseId}>
                   {phaseId}
@@ -182,10 +184,10 @@ function ForkModalForm({
         {moderatorPrompts !== undefined && moderatorPrompts.length > 0 ? (
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[var(--foreground)]">
-              중재자 진행 규약 변경 (선택)
+              {t('discussionOutcome.modals.moderatorLabel')}
             </label>
             <select
-              aria-label="분기 중재자 규약 선택"
+              aria-label={t('discussionOutcome.modals.moderatorAria')}
               data-testid="discussion-fork-moderator-prompt-select"
               disabled={busy}
               value={selectedModeratorPromptId}
@@ -195,7 +197,7 @@ function ForkModalForm({
               className={TW_INPUT}
             >
               <option value="">
-                현재 규약 유지
+                {t('discussionOutcome.modals.moderatorKeep')}
                 {currentModeratorPromptId !== null && currentModeratorPromptId !== undefined
                   ? ` (${currentModeratorPromptId})`
                   : ''}
@@ -214,7 +216,7 @@ function ForkModalForm({
             htmlFor={steeringInputId}
             className="block text-xs font-semibold text-[var(--foreground)]"
           >
-            초기 스티어링 방향 (선택)
+            {t('discussionOutcome.modals.steeringLabel')}
           </label>
           <textarea
             id={steeringInputId}
@@ -224,7 +226,7 @@ function ForkModalForm({
             onChange={(event) => {
               setSteeringPrompt(event.target.value);
             }}
-            placeholder="입력하면 새 분기 토론방에서 해당 방향으로 즉시 다음 라운드를 시작합니다."
+            placeholder={t('discussionOutcome.modals.steeringPlaceholder')}
             className={`${TW_INPUT} resize-y leading-relaxed`}
           />
         </div>
@@ -241,7 +243,7 @@ function ForkModalForm({
 
         <div className="flex items-center justify-end gap-2 pt-1">
           <button type="button" disabled={busy} onClick={onClose} className={TW_BTN_CANCEL_PILL}>
-            취소
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
@@ -250,7 +252,7 @@ function ForkModalForm({
             className={`${TW_BTN_PRIMARY} px-4 py-2`}
           >
             <GitBranchForkIcon className="size-3.5" />
-            <span>{busy ? '분기 생성 중...' : '분기 토론방 생성'}</span>
+            <span>{t(busy ? 'discussionOutcome.modals.forkCreating' : 'discussionOutcome.modals.forkConfirm')}</span>
           </button>
         </div>
       </form>
@@ -319,6 +321,7 @@ function AdrApprovalForm({
   readonly onClose: () => void;
   readonly onApprove: DiscussionAdrApprovalModalProps['onApprove'];
 }): ReactElement {
+  const { t } = useTranslation();
   const titleId = useId();
   const adrTitleInputId = useId();
   const adrPathInputId = useId();
@@ -366,16 +369,16 @@ function AdrApprovalForm({
           </span>
           <div>
             <h3 id={titleId} className="text-base font-bold tracking-tight text-[var(--foreground)]">
-              Alexandria(Obsidian) 저장 승인
+              {t('discussionOutcome.modals.adrTitle')}
             </h3>
-            <p className="font-mono text-[11px] text-[var(--muted-foreground)]">
-              작성 중재자 · {draft.moderatorModel}
+            <p className="text-[11px] text-[var(--muted-foreground)]">
+              {t('discussionOutcome.modals.adrAuthor')} · <span className="font-mono">{draft.moderatorModel}</span>
             </p>
           </div>
         </div>
         <button
           type="button"
-          aria-label="ADR 승인 모달 닫기"
+          aria-label={t('discussionOutcome.modals.adrCloseAria')}
           disabled={busy}
           onClick={onClose}
           className="rounded-full p-1 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
@@ -405,16 +408,14 @@ function AdrApprovalForm({
           className="flex items-start gap-2 rounded-2xl border border-[var(--debate-butter-border)] bg-[var(--debate-butter-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--debate-butter-ink)]"
         >
           <ShieldIcon className="mt-0.5 size-4 shrink-0 text-[var(--debate-butter-accent)]" />
-          <span>
-            중재자가 작성한 아키텍처 결정 노트(ADR) 초안입니다. 내용을 검토·수정한 뒤 저장을 승인해 주세요.
-          </span>
+          <span>{t('discussionOutcome.modals.adrBanner')}</span>
         </div>
 
         <div className="codex-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <label htmlFor={adrTitleInputId} className="text-xs font-semibold text-[var(--foreground)]">
-                제목
+                {t('discussionOutcome.modals.adrTitleLabel')}
               </label>
               <input
                 id={adrTitleInputId}
@@ -431,7 +432,7 @@ function AdrApprovalForm({
 
             <div className="space-y-1">
               <label htmlFor={adrPathInputId} className="text-xs font-semibold text-[var(--foreground)]">
-                저장 경로 (Vault path)
+                {t('discussionOutcome.modals.adrPathLabel')}
               </label>
               <input
                 id={adrPathInputId}
@@ -449,7 +450,7 @@ function AdrApprovalForm({
 
           <div className="space-y-1">
             <label htmlFor={adrTagsInputId} className="text-xs font-semibold text-[var(--foreground)]">
-              태그 (쉼표 구분)
+              {t('discussionOutcome.modals.adrTagsLabel')}
             </label>
             <input
               id={adrTagsInputId}
@@ -479,11 +480,11 @@ function AdrApprovalForm({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor={adrBodyInputId} className="text-xs font-semibold text-[var(--foreground)]">
-                ADR 마크다운 본문
+                {t('discussionOutcome.modals.adrBodyLabel')}
               </label>
               <div
                 role="group"
-                aria-label="ADR 본문 보기 전환"
+                aria-label={t('discussionOutcome.modals.adrViewToggleAria')}
                 className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)]/80 p-0.5"
               >
                 <button
@@ -499,7 +500,7 @@ function AdrApprovalForm({
                       : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                   }`}
                 >
-                  <span>미리보기</span>
+                  <span>{t('discussionOutcome.modals.adrPreview')}</span>
                 </button>
                 <button
                   type="button"
@@ -515,7 +516,7 @@ function AdrApprovalForm({
                   }`}
                 >
                   <EditPencilIcon className="size-3 shrink-0" />
-                  <span>편집</span>
+                  <span>{t('discussionOutcome.modals.adrEdit')}</span>
                 </button>
               </div>
             </div>
@@ -554,7 +555,7 @@ function AdrApprovalForm({
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--card-border)] pt-3">
           <button type="button" disabled={busy} onClick={onClose} className={TW_BTN_CANCEL_PILL}>
-            취소
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
@@ -563,7 +564,7 @@ function AdrApprovalForm({
             className={`${TW_BTN_PRIMARY} px-4 py-2`}
           >
             <CheckIcon className="size-3.5" />
-            <span>{busy ? 'Alexandria 저장 중...' : '승인 및 Alexandria 저장'}</span>
+            <span>{t(busy ? 'discussionOutcome.modals.adrSaving' : 'discussionOutcome.modals.adrApprove')}</span>
           </button>
         </div>
       </form>
@@ -614,6 +615,7 @@ export function DiscussionSourcePreviewDrawer({
   highlightEndLine,
   onClose,
 }: DiscussionSourcePreviewDrawerProps): ReactElement {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion() === true;
   const titleId = useId();
 
@@ -662,11 +664,11 @@ export function DiscussionSourcePreviewDrawer({
                     id={titleId}
                     className="truncate text-sm font-bold tracking-tight text-[var(--foreground)]"
                   >
-                    인용 파일 코드 미리보기
+                    {t('discussionOutcome.modals.previewTitle')}
                   </h3>
                   {snippet !== null ? (
-                    <span className="shrink-0 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                      #L{String(snippet.startLine)}-L{String(snippet.endLine)} / {String(snippet.totalLines)}줄
+                    <span className="shrink-0 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                      {t('discussionOutcome.modals.previewRange', { start: snippet.startLine, end: snippet.endLine, total: snippet.totalLines })}
                     </span>
                   ) : null}
                 </div>
@@ -677,7 +679,7 @@ export function DiscussionSourcePreviewDrawer({
 
               <button
                 type="button"
-                aria-label="코드 미리보기 닫기"
+                aria-label={t('discussionOutcome.modals.previewCloseAria')}
                 onClick={onClose}
                 className="rounded-full p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
               >
@@ -688,7 +690,7 @@ export function DiscussionSourcePreviewDrawer({
             <div className="codex-scroll min-h-0 flex-1 overflow-y-auto p-4">
               {loading ? (
                 <div className="py-10 text-center text-xs text-[var(--muted-foreground)]">
-                  소스 코드를 불러오는 중입니다...
+                  {t('discussionOutcome.modals.previewLoading')}
                 </div>
               ) : errorMessage !== null ? (
                 <div
@@ -700,7 +702,7 @@ export function DiscussionSourcePreviewDrawer({
                 </div>
               ) : snippet === null || snippet.lines.length === 0 ? (
                 <div className="py-10 text-center text-xs text-[var(--muted-foreground)]">
-                  표시할 소스 코드 줄이 없습니다.
+                  {t('discussionOutcome.modals.previewEmpty')}
                 </div>
               ) : (
                 <div className="overflow-x-auto rounded-2xl border border-[var(--card-border)] bg-[var(--background)]">

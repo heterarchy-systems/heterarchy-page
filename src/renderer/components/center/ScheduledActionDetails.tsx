@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   SCHEDULE_DISCUSSION_MAX_ROUNDS,
   SCHEDULE_DISCUSSION_MODEL_IDS,
@@ -25,13 +26,14 @@ export interface ScheduledActionDetailsProps {
 }
 
 function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactElement {
+  const { t } = useTranslation();
   const stagedDag = props.stagedDagWaves;
   const writeAccess = props.swarmWriteAccess;
   return (
     <div className="space-y-3 p-3.5 rounded-2xl bg-[var(--secondary)]/55 border border-[var(--card-border)]">
       <div className="space-y-1.5">
-        <span className="block text-xs font-medium text-[var(--foreground)]">오케스트레이션 방식</span>
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="오케스트레이션 방식">
+        <span className="block text-xs font-medium text-[var(--foreground)]">{t('admin.scheduledDetails.orchestrationMode')}</span>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('admin.scheduledDetails.orchestrationMode')}>
           <button
             type="button"
             aria-pressed={!stagedDag}
@@ -43,7 +45,7 @@ function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactE
             }`}
           >
             <SwarmNodesIcon className="w-3.5 h-3.5" />
-            <span>자율 Swarm 협업</span>
+            <span>{t('admin.scheduledDetails.autonomousSwarm')}</span>
           </button>
           <button
             type="button"
@@ -56,14 +58,14 @@ function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactE
             }`}
           >
             <GitBranchIcon className="w-3.5 h-3.5" />
-            <span>단계형 DAG (3-Wave)</span>
+            <span>{t('admin.scheduledDetails.stagedDag')}</span>
           </button>
         </div>
       </div>
 
       <div className="space-y-1.5">
-        <span className="block text-xs font-medium text-[var(--foreground)]">워크스페이스 권한 정책</span>
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="워크스페이스 권한 정책">
+        <span className="block text-xs font-medium text-[var(--foreground)]">{t('admin.scheduledDetails.accessPolicy')}</span>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('admin.scheduledDetails.accessPolicy')}>
           <button
             type="button"
             aria-pressed={!writeAccess}
@@ -74,7 +76,7 @@ function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactE
                 : 'bg-[var(--background)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]'
             }`}
           >
-            읽기 전용 분석 (Lease 불필요)
+            {t('admin.scheduledDetails.readOnly')}
           </button>
           <button
             type="button"
@@ -86,33 +88,30 @@ function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactE
                 : 'bg-[var(--background)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]'
             }`}
           >
-            단기 쓰기 Lease 자동 발급·반납
+            {t('admin.scheduledDetails.writeLease')}
           </button>
         </div>
         <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-          {writeAccess
-            ? '실행 시점에 단독 쓰기 잠금과 단기 Lease를 자동 발급하고 완료 즉시 반납합니다. 다른 세션이 점유 중이면 안전하게 차단됩니다.'
-            : '수동 Lease UUID 입력 없이 백엔드 데몬이 안전하게 읽기 전용으로 실행합니다.'}
+          {writeAccess ? t('admin.scheduledDetails.writeLeaseHint') : t('admin.scheduledDetails.readOnlyHint')}
         </p>
       </div>
 
       {!props.workspaceScopeReady ? (
-        <p role="alert" className="text-xs text-[var(--error)]">
-          등록된 Heterarchy 워크스페이스를 선택해야 Swarm을 예약할 수 있습니다.
-        </p>
+        <p role="alert" className="text-xs text-[var(--error)]">{t('admin.scheduledDetails.workspaceRequired')}</p>
       ) : null}
     </div>
   );
 }
 
 function DiscussionScheduleSection(props: ScheduledActionDetailsProps): ReactElement {
+  const { t } = useTranslation();
   const rounds = props.discussionMaxRounds || SCHEDULE_DISCUSSION_MAX_ROUNDS;
   const webSearch = props.discussionEnableWebSearch;
   return (
     <div className="space-y-2.5 p-3.5 rounded-2xl bg-[var(--secondary)]/55 border border-[var(--card-border)]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5" role="group" aria-label="최대 라운드">
-          <span className="text-xs font-medium text-[var(--foreground)] mr-1">라운드</span>
+        <div className="flex items-center gap-1.5" role="group" aria-label={t('admin.scheduledDetails.maxRounds')}>
+          <span className="text-xs font-medium text-[var(--foreground)] mr-1">{t('admin.scheduledDetails.rounds')}</span>
           {ROUND_OPTIONS.map((option) => (
             <button
               key={option}
@@ -139,27 +138,28 @@ function DiscussionScheduleSection(props: ScheduledActionDetailsProps): ReactEle
               : 'bg-[var(--background)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]'
           }`}
         >
-          {webSearch ? '웹 검색 허용' : '웹 검색 끔'}
+          {webSearch ? t('admin.scheduledDetails.webSearchOn') : t('admin.scheduledDetails.webSearchOff')}
         </button>
       </div>
       <p className="text-xs text-[var(--muted-foreground)] tabular-nums">
-        사용 모델: {SCHEDULE_DISCUSSION_MODEL_IDS.join(' · ')} · {String(rounds)}라운드 · 웹 검색 {webSearch ? '켜짐' : '끔'}
+        {t(webSearch ? 'admin.scheduledDetails.summaryWebOn' : 'admin.scheduledDetails.summaryWebOff', { models: SCHEDULE_DISCUSSION_MODEL_IDS.join(' · '), rounds })}
       </p>
     </div>
   );
 }
 
 export function ScheduledActionDetails(props: ScheduledActionDetailsProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <>
       <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-        스킬 패키지
+        {t('admin.scheduledDetails.skillPackage')}
         <select
           value={props.skillPackageId}
           onChange={(event) => props.onSkillPackageChange(event.target.value)}
           className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
         >
-          <option value="">선택 안 함</option>
+          <option value="">{t('admin.scheduledDetails.noPackage')}</option>
           {props.skillPackages.map((item) => (
             <option key={item.packageId} value={item.packageId}>
               ${item.packageId} · {item.displayName}

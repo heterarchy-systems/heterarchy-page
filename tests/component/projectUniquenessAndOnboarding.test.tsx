@@ -331,8 +331,8 @@ describe('Project Duplicate Prevention & Role-Characteristic Auto Slots', () => 
     expect(screen.queryByTestId('project-bulk-toolbar')).toBeNull();
 
     // Filter to dag-ab and use 전체 선택 -> only visible matching rows are deleted
-    await user.click(screen.getByLabelText('Filter projects and chats'));
-    await user.type(screen.getByLabelText('Filter projects'), 'dag-ab');
+    await user.click(screen.getByLabelText('프로젝트와 채팅 검색'));
+    await user.type(screen.getByLabelText('프로젝트 검색'), 'dag-ab');
     await user.click(screen.getByTestId('toggle-project-select-mode'));
     await user.click(screen.getByTestId('select-all-projects-checkbox'));
     expect(screen.getByTestId('bulk-delete-projects-btn').textContent).toBe('삭제 (3)');
@@ -415,7 +415,7 @@ describe('Project Duplicate Prevention & Role-Characteristic Auto Slots', () => 
     );
 
     const rendersBeforeTyping = sidebarRenders;
-    const input = screen.getByLabelText<HTMLInputElement>('Prompt composer');
+    const input = screen.getByLabelText<HTMLInputElement>('프롬프트 입력');
     await user.type(input, 'isolated keystroke check');
     expect(input.value).toBe('isolated keystroke check');
     expect(sidebarRenders).toBe(rendersBeforeTyping);

@@ -1,4 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   AlertIcon,
   CheckIcon,
@@ -36,12 +37,16 @@ export function RunListRow({
   favorite = false,
   onOpen,
   onToggleFavorite,
-  favoriteAriaLabel = '즐겨찾기 토글',
+  favoriteAriaLabel,
   onRename,
-  renameAriaLabel = '이름 수정',
+  renameAriaLabel,
   onDelete,
-  deleteAriaLabel = '목록 항목 삭제',
+  deleteAriaLabel,
 }: RunListRowProps): ReactElement {
+  const { t } = useTranslation();
+  const favoriteLabel = favoriteAriaLabel ?? t('dag.runList.toggleFavorite');
+  const renameLabel = renameAriaLabel ?? t('dag.runList.rename');
+  const deleteLabel = deleteAriaLabel ?? t('dag.runList.deleteItem');
   const [isEditing, setIsEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(title);
 
@@ -110,7 +115,7 @@ export function RunListRow({
           <input
             type="text"
             data-testid={`${testId}-rename-input`}
-            aria-label="새 이름 입력"
+            aria-label={t('dag.runList.renameInput')}
             value={draftTitle}
             onChange={(event) => {
               setDraftTitle(event.target.value);
@@ -130,8 +135,8 @@ export function RunListRow({
           <button
             type="button"
             data-testid={`${testId}-rename-save`}
-            aria-label="이름 저장"
-            title="이름 저장"
+            aria-label={t('dag.runList.renameSave')}
+            title={t('dag.runList.renameSave')}
             onClick={commitRename}
             className="p-1 rounded-lg text-[var(--success)] hover:bg-[var(--card)] shrink-0"
           >
@@ -140,8 +145,8 @@ export function RunListRow({
           <button
             type="button"
             data-testid={`${testId}-rename-cancel`}
-            aria-label="이름 수정 취소"
-            title="이름 수정 취소"
+            aria-label={t('dag.runList.renameCancel')}
+            title={t('dag.runList.renameCancel')}
             onClick={() => {
               setDraftTitle(title);
               setIsEditing(false);
@@ -158,9 +163,9 @@ export function RunListRow({
             <button
               type="button"
               data-testid={`${testId}-favorite`}
-              aria-label={favoriteAriaLabel}
+              aria-label={favoriteLabel}
               aria-pressed={favorite}
-              title={favoriteAriaLabel}
+              title={favoriteLabel}
               onClick={onToggleFavorite}
               className={
                 favorite
@@ -175,8 +180,8 @@ export function RunListRow({
             <button
               type="button"
               data-testid={`${testId}-rename`}
-              aria-label={renameAriaLabel}
-              title={renameAriaLabel}
+              aria-label={renameLabel}
+              title={renameLabel}
               onClick={() => {
                 setDraftTitle(title);
                 setIsEditing(true);
@@ -190,8 +195,8 @@ export function RunListRow({
             <button
               type="button"
               data-testid={`${testId}-delete`}
-              aria-label={deleteAriaLabel}
-              title={deleteAriaLabel}
+              aria-label={deleteLabel}
+              title={deleteLabel}
               onClick={onDelete}
               className="p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--error-soft)] hover:text-[var(--error)] shrink-0 transition-colors duration-150"
             >

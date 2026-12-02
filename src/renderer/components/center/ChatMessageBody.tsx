@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { ArchiveBookIcon, ChevronRightIcon } from '../icons/MonolineIcons';
 
@@ -58,6 +59,7 @@ export function ChatMessageBody({
   readonly content: string;
   readonly className?: string | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const { leadText, documents } = splitEmbeddedDocumentSections(content);
   if (documents.length === 0) {
     return <MarkdownContent text={content} className={className} />;
@@ -78,8 +80,8 @@ export function ChatMessageBody({
               <ChevronRightIcon className="size-3.5 shrink-0 text-[var(--muted-foreground)] transition-transform duration-150 group-open:rotate-90" />
               <ArchiveBookIcon className="size-3.5 shrink-0 text-[var(--link)]" />
               <span className="truncate font-mono">{doc.fileName}</span>
-              <span className="ml-auto shrink-0 font-mono text-[11px] font-normal text-[var(--muted-foreground)]">
-                첨부 문서
+              <span className="ml-auto shrink-0 text-[11px] font-normal text-[var(--muted-foreground)]">
+                {t('chat.attachedDocument')}
               </span>
             </summary>
             <div className="mt-2 border-t border-[var(--card-border)] pt-2">

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -67,6 +67,66 @@ describe('StreamCatchupRenderer & DagStudioStageGraph live UX', () => {
     );
   });
 
+  it('collapses consecutive tool calls into one summary row that expands to the original rows', async () => {
+    const user = userEvent.setup();
+    const commands = ['/bin/zsh -lc "cargo test -p runtime"', '/bin/zsh -lc "rg -n hash_handoff src"', 'cargo build --locked'];
+    const structuredText = [
+      '[RESPONSE:codex] Checking the runtime first.',
+      ...commands.map((command) => `[PLAN:codex] ${command}`),
+      '[RESPONSE:codex] All checks pass.',
+    ].join('\n');
+    const props = { streamKey: 'thread-1', text: structuredText, offset: structuredText.length, statusLabel: 'DONE' };
+    const completed = render(<StreamCatchupRenderer {...props} isCompleted={true} isStreaming={false} />);
+    const view = within(completed.container);
+
+    const toggle = view.getByTestId('stream-tool-group-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('도구 3회 실행· 명령 2 · 검색 1');
+    expect(view.queryAllByText('명령 실행')).toHaveLength(0);
+    expect(view.getByText('All checks pass.')).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    for (const command of commands) {
+      expect(view.getByText(command)).toBeInTheDocument();
+    }
+    expect(view.getAllByText('명령 실행')).toHaveLength(2);
+    expect(view.getByText('코드 검색')).toBeInTheDocument();
+    completed.unmount();
+
+    // While live, a still-growing trailing group stays collapsed but keeps its latest call visible.
+    const liveText = structuredText.slice(0, structuredText.lastIndexOf('\n[RESPONSE:codex]'));
+    const live = within(
+      render(<StreamCatchupRenderer {...props} text={liveText} offset={liveText.length} isCompleted={false} isStreaming={true} />)
+        .container,
+    );
+    expect(live.getByTestId('stream-tool-group-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(live.getByText('cargo build --locked')).toBeInTheDocument();
+    expect(live.queryByText(commands[0] ?? '')).toBeNull();
+  });
+
+  it('keeps an expanded tool group open as calls are appended and keeps step bodies under the step label', async () => {
+    const user = userEvent.setup();
+    const lines = ['[RESPONSE:agy] agent_response', 'Inspecting the scheduler module', '[PLAN:agy] exec_command: rg foo', '[PLAN:agy] read_file: src/a.ts'];
+    const props = { streamKey: 'thread-2', isCompleted: true, isStreaming: false, statusLabel: 'DONE' };
+    const firstText = lines.join('\n');
+    const rendered = render(<StreamCatchupRenderer {...props} text={firstText} offset={firstText.length} />);
+    const view = within(rendered.container);
+
+    const flowText = view.getByTestId('stream-catchup-flow').textContent;
+    expect(flowText).toContain('도구 호출 및 코드베이스 탐색 진행 중');
+    expect(flowText).toContain('Inspecting the scheduler module');
+    expect(view.getByTestId('stream-tool-group-toggle')).toHaveTextContent('검색 1');
+
+    await user.click(view.getByTestId('stream-tool-group-toggle'));
+    const grownText = [...lines, '[PLAN:agy] run_command: cargo test'].join('\n');
+    rendered.rerender(<StreamCatchupRenderer {...props} text={grownText} offset={grownText.length} />);
+
+    expect(view.getByTestId('stream-tool-group-toggle')).toHaveAttribute('aria-expanded', 'true');
+    expect(view.getByText('cargo test')).toBeInTheDocument();
+    rendered.unmount();
+  });
+
   it('renders traveling solid-line animations on RUNNING DAG node cards and active stage rails, and stops them when paused', () => {
     const coordinatorNode: DagNodeView = {
       nodeId: 'n1',
@@ -101,15 +161,15 @@ describe('StreamCatchupRenderer & DagStudioStageGraph live UX', () => {
       node.nodeId === 'n1'
         ? {
             status: 'running',
-            label: '실행 중 (RUNNING)',
-            shortLabel: 'RUNNING',
+            label: '실행 중',
+            shortLabel: '실행 중',
             badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]',
             dotClass: 'bg-[var(--link)]',
             accentVar: 'var(--link)',
           }
         : {
             status: 'pending',
-            label: '선행 대기 (PENDING)',
+            label: '선행 대기',
             shortLabel: '대기',
             badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
             dotClass: 'bg-[var(--border)]',

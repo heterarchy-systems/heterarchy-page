@@ -387,7 +387,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
 
     const launchBtn = within(resumedExecStage).getByTestId('discussion-handoff-launch-button');
     expect(launchBtn.textContent).toContain('개발 시작');
-    expect(within(resumedExecStage).getByRole('button', { name: 'Send prompt' })).toBe(launchBtn);
+    expect(within(resumedExecStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' })).toBe(launchBtn);
     await user.click(launchBtn);
 
     await waitFor(() => {
@@ -655,7 +655,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
 
     // 2) In DAG mode, expanding slots and setting #01 @coordinator to Gemini 4 Carbon syncs Coordinator across DAG -> Swarm switch
     await user.click(within(execStage).getByTestId('discussion-handoff-slots-toggle'));
-    const slot1Select = within(execStage).getByLabelText<HTMLSelectElement>('Slot 1 model');
+    const slot1Select = within(execStage).getByLabelText<HTMLSelectElement>('Slot 1 모델');
     await user.selectOptions(slot1Select, 'gemini-4-carbon');
     expect(
       within(coordStrip).getByTestId('handoff-dag-coordinator-model-effect-trigger').textContent,

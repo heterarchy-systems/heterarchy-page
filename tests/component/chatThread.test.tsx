@@ -245,13 +245,13 @@ describe('App normal chat multi-turn', () => {
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: chatFetch });
     render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
 
-    const composer = screen.getByLabelText('Prompt composer');
+    const composer = screen.getByLabelText('프롬프트 입력');
     await user.type(composer, '안녕');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(await screen.findByText('reply-1')).not.toBeNull();
 
-    await user.type(screen.getByLabelText('Prompt composer'), '두번째 질문');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.type(screen.getByLabelText('프롬프트 입력'), '두번째 질문');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(await screen.findByText('reply-2')).not.toBeNull();
 
     const conversation = screen.getByTestId('chat-conversation');
@@ -274,8 +274,8 @@ describe('App normal chat multi-turn', () => {
     render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
     await user.click(screen.getByRole('button', { name: mode + ' 모드' }));
     await user.click(screen.getByTestId('agent-count-option-3'));
-    await user.type(screen.getByLabelText('Prompt composer'), '실행할 목표');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.type(screen.getByLabelText('프롬프트 입력'), '실행할 목표');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(await screen.findByText('Gateway에 등록된 워크스페이스를 선택하세요.')).not.toBeNull();
     expect(screen.getByTestId('chat-user-mode-badge').textContent).toContain('OFFLINE / NOT DISPATCHED');
     expect(screen.queryByTestId('chat-orchestration-card')).toBeNull();
@@ -303,18 +303,18 @@ describe('App normal chat multi-turn', () => {
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: fetchWithDelete });
     render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
 
-    await user.type(screen.getByLabelText('Prompt composer'), '삭제 테스트 대화');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.type(screen.getByLabelText('프롬프트 입력'), '삭제 테스트 대화');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(await screen.findByText('Actual CLI response 1')).not.toBeNull();
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     expect(within(sidebar).getByText('삭제 테스트 대화')).not.toBeNull();
 
     const deleteBtn = within(sidebar).getByRole('button', { name: '대화방 삭제' });
     await user.click(deleteBtn);
 
     expect(within(sidebar).queryByText('삭제 테스트 대화')).toBeNull();
-    expect(screen.getByText('What should we build?')).not.toBeNull();
+    expect(screen.getByText('무엇을 만들어 볼까요?')).not.toBeNull();
     expect(deletedUrls).toHaveLength(1);
     expect(deletedUrls[0]).toContain('/diagnostics/console/chat/thread-');
   });
@@ -336,11 +336,11 @@ describe('App normal chat multi-turn', () => {
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: fetchWithMeta });
     render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
 
-    await user.type(screen.getByLabelText('Prompt composer'), '초기 대화 제목');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.type(screen.getByLabelText('프롬프트 입력'), '초기 대화 제목');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(await screen.findByText('Actual CLI response 1')).not.toBeNull();
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     const favBtn = within(sidebar).getByRole('button', { name: '대화방 즐겨찾기' });
     expect(favBtn.getAttribute('aria-pressed')).toBe('false');
     await user.click(favBtn);

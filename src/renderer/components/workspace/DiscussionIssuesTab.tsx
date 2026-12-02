@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   DiscussionIssue,
   DiscussionPhasePlan,
@@ -18,6 +19,7 @@ export function CompactionCopyButton({
   readonly text: string;
   readonly testId: string;
 }): ReactElement {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
 
@@ -54,7 +56,7 @@ export function CompactionCopyButton({
     <button
       type="button"
       data-testid={testId}
-      aria-label={copied ? '압축 요약 복사됨' : '압축 요약 복사'}
+      aria-label={t(copied ? 'discussionOutcome.issues.copiedSummaryAria' : 'discussionOutcome.issues.copySummaryAria')}
       onClick={handleCopy}
       className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ${
         copied
@@ -67,7 +69,7 @@ export function CompactionCopyButton({
       ) : (
         <CopyIcon className="size-3 shrink-0" />
       )}
-      <span>{copied ? '복사됨' : '복사'}</span>
+      <span>{t(copied ? 'discussionOutcome.issues.copied' : 'discussionOutcome.issues.copy')}</span>
     </button>
   );
 }
@@ -122,6 +124,7 @@ function IssueCard({
   readonly responders: readonly string[];
   readonly onScrollToTurnSeq: (turnSeq: number) => void;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div
       data-testid={`discussion-issue-card-${issue.issueId}`}
@@ -153,7 +156,7 @@ function IssueCard({
 
       {issue.sourceTurnSeqs.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1 text-[11px]">
-          <span className="text-[var(--muted-foreground)]">연결 발언:</span>
+          <span className="text-[var(--muted-foreground)]">{t('discussionOutcome.issues.linkedTurns')}</span>
           {issue.sourceTurnSeqs.map((seq) => (
             <button
               key={seq}
@@ -171,7 +174,7 @@ function IssueCard({
 
       {responders.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
-          <span>배정 응답자:</span>
+          <span>{t('discussionOutcome.issues.assignedResponders')}</span>
           {responders.map((pid) => (
             <span
               key={pid}
@@ -189,18 +192,18 @@ function IssueCard({
           className="space-y-1 rounded-xl border border-[var(--link)]/30 bg-[var(--link-soft)]/30 p-2.5"
         >
           <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="font-semibold text-[var(--foreground)]">잠정 결론안 (3.5단계)</span>
+            <span className="font-semibold text-[var(--foreground)]">{t('discussionOutcome.issues.draftTitle')}</span>
             <span className="font-mono text-[var(--link)]">rev {String(draft.revision)}</span>
           </div>
           <p className="text-xs leading-relaxed text-[var(--foreground)]">{draft.statement}</p>
           {draft.conditions.length > 0 ? (
             <div className="text-[11px] text-[var(--muted-foreground)]">
-              조건: {draft.conditions.join(' · ')}
+              {t('discussionOutcome.issues.conditions', { items: draft.conditions.join(' · ') })}
             </div>
           ) : null}
           {draft.unresolvedPoints.length > 0 ? (
             <div className="text-[11px] text-[var(--warning)]">
-              미해소: {draft.unresolvedPoints.join(' · ')}
+              {t('discussionOutcome.issues.unresolved', { items: draft.unresolvedPoints.join(' · ') })}
             </div>
           ) : null}
         </div>
@@ -208,7 +211,7 @@ function IssueCard({
 
       {issue.deferredReason !== null ? (
         <div className="text-[11px] text-[var(--muted-foreground)]">
-          보류 사유: {issue.deferredReason}
+          {t('discussionOutcome.issues.deferredReason', { reason: issue.deferredReason })}
         </div>
       ) : null}
     </div>
@@ -226,6 +229,7 @@ export function DiscussionRightPaneTabBar({
   readonly compactionsCount: number;
   readonly onSelectTab: (tab: 'issues' | 'compaction' | 'artifacts') => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const tabClass = (active: boolean): string =>
     active
       ? 'px-2.5 py-1 rounded-lg bg-[var(--secondary)] text-[var(--foreground)] text-xs font-medium transition-colors duration-150 cursor-pointer'
@@ -234,7 +238,7 @@ export function DiscussionRightPaneTabBar({
     <div
       className="flex items-center gap-1 min-w-0 flex-wrap"
       role="tablist"
-      aria-label="Discussion workspace tabs"
+      aria-label={t('discussionOutcome.issues.tabsAria')}
     >
       <button
         type="button"
@@ -246,7 +250,7 @@ export function DiscussionRightPaneTabBar({
         }}
         className={tabClass(activeTab === 'issues')}
       >
-        <span>쟁점 · 결론안</span>
+        <span>{t('discussionOutcome.issues.tabIssues')}</span>
         {issuesCount > 0 ? (
           <span className="font-mono text-[11px] text-[var(--muted-foreground)] ml-1 tabular-nums">
             {String(issuesCount)}
@@ -264,7 +268,7 @@ export function DiscussionRightPaneTabBar({
         }}
         className={tabClass(activeTab === 'compaction')}
       >
-        <span>Compaction</span>
+        <span>{t('discussionOutcome.issues.tabCompaction')}</span>
         {compactionsCount > 0 ? (
           <span className="font-mono text-[11px] text-[var(--muted-foreground)] ml-1 tabular-nums">
             {String(compactionsCount)}
@@ -282,7 +286,7 @@ export function DiscussionRightPaneTabBar({
         }}
         className={tabClass(activeTab === 'artifacts')}
       >
-        <span>산출물 · 출처</span>
+        <span>{t('discussionOutcome.issues.tabArtifacts')}</span>
       </button>
     </div>
   );
@@ -294,13 +298,14 @@ export function DiscussionIssuesTab({
   resolutionDrafts,
   onScrollToTurnSeq,
 }: DiscussionIssuesTabProps): ReactElement {
+  const { t } = useTranslation();
   if (issues.length === 0 && resolutionDrafts.length === 0) {
     return (
       <div
         data-testid="discussion-issues-tab-panel"
         className="flex-1 p-5 text-center text-xs text-[var(--muted-foreground)]"
       >
-        아직 정리된 다자 쟁점이나 잠정 결론안(3.5단계)이 없습니다. 2단계 쟁점 정리 이후 표시됩니다.
+        {t('discussionOutcome.issues.empty')}
       </div>
     );
   }
@@ -320,9 +325,9 @@ export function DiscussionIssuesTab({
     >
       <div className="space-y-2.5">
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--foreground)]">
-          <span>활성 쟁점 (기본 최대 {String(MAX_FRONT_ACTIVE_ISSUES)}개)</span>
-          <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-            {String(activeFront.length)}건
+          <span>{t('discussionOutcome.issues.activeHeading', { max: MAX_FRONT_ACTIVE_ISSUES })}</span>
+          <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+            {t('discussionOutcome.issues.itemCount', { count: activeFront.length })}
           </span>
         </div>
         {activeFront.map((issue) => (
@@ -339,9 +344,9 @@ export function DiscussionIssuesTab({
       {overflowAndBacklog.length > 0 ? (
         <div data-testid="discussion-backlog-issues-section" className="space-y-2.5">
           <div className="flex items-center justify-between text-xs font-semibold text-[var(--muted-foreground)]">
-            <span>대기 쟁점 (Backlog)</span>
-            <span className="font-mono text-[11px] tabular-nums">
-              {String(overflowAndBacklog.length)}건
+            <span>{t('discussionOutcome.issues.backlogHeading')}</span>
+            <span className="text-[11px] tabular-nums">
+              {t('discussionOutcome.issues.itemCount', { count: overflowAndBacklog.length })}
             </span>
           </div>
           {overflowAndBacklog.map((issue) => (

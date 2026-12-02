@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import type { ExecutionModelMode } from '../../config/executionModelMode';
 import { AntigravityBadgeIcon, ClaudeBadgeIcon, CodexBadgeIcon, ProfilesIcon } from '../icons/MonolineIcons';
 
@@ -116,6 +117,7 @@ export function SwarmCollaborationStage({
   compact = false,
   rightAction,
 }: SwarmCollaborationStageProps): ReactElement {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion() === true;
   const { title, Icon } = MODE_VISUALS[mode];
   if (compact) {
@@ -130,9 +132,9 @@ export function SwarmCollaborationStage({
         <span className="swarm-emerald-wordmark text-sm font-extrabold tracking-tight">{title}</span>
         <span
           data-testid="swarm-rally-budget-pill"
-          className="px-2 py-0.5 rounded-lg bg-[var(--card)]/85 text-[var(--swarm-ink)] font-mono text-[11px] font-semibold tabular-nums"
+          className="px-2 py-0.5 rounded-lg bg-[var(--card)]/85 text-[var(--swarm-ink)] text-[11px] font-semibold tabular-nums"
         >
-          최대 {maxAgents}명 자율 편성
+          {t('swarm.stage.budgetCompact', { max: maxAgents })}
         </span>
       </div>
     );
@@ -151,9 +153,9 @@ export function SwarmCollaborationStage({
           <span className="w-2 h-2 rounded-full bg-[var(--swarm-accent)] shrink-0" />
           <span
             data-testid="swarm-rally-budget-pill"
-            className="font-mono text-[11px] font-semibold text-[var(--swarm-ink)] tabular-nums truncate"
+            className="text-[11px] font-semibold text-[var(--swarm-ink)] tabular-nums truncate"
           >
-            최대 {maxAgents}명 자율 편성 · 실시간 협업 메시
+            {t('swarm.stage.budgetFull', { max: maxAgents })}
           </span>
         </div>
         {rightAction !== undefined ? <div className="shrink-0">{rightAction}</div> : null}
@@ -325,7 +327,7 @@ export function SwarmCollaborationStage({
             {title}
           </span>
           <span className="text-[11px] font-medium text-[var(--swarm-ink)] leading-tight">
-            에이전트 협업 가동 준비
+            {t('swarm.stage.ready')}
           </span>
         </motion.div>
       </div>

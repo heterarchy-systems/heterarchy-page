@@ -70,12 +70,12 @@ const KNOWN_PRESCRIPTION_PATTERNS: readonly PrescriptionPattern[] = [
   {
     family: 'claude',
     role: 'coordinator',
-    regex: /\bclaude-opus-5-5(?:-[a-z]+)?(?:\/[a-z]+)?\b/gi,
+    regex: /\b(?:agy\/)?claude-(?:fable-5-2|opus-5-5)(?:-[a-z]+)?(?:\/[a-z]+)?\b/gi,
   },
   {
     family: 'claude',
     role: 'worker',
-    regex: /\bclaude-sonnet-5-5(?:-[a-z]+)?(?:\/[a-z]+)?\b/gi,
+    regex: /\b(?:agy\/)?claude-(?:sonnet|haiku)-5-5(?:-[a-z]+)?(?:\/[a-z]+)?\b/gi,
   },
 ];
 
@@ -88,7 +88,14 @@ function isFamilyExcluded(
   const probes: Readonly<Record<'gpt' | 'gemini' | 'claude', readonly string[]>> = {
     gpt: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6-luna'],
     gemini: ['gemini-4-argon', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon'],
-    claude: ['claude-opus-5-5', 'claude-sonnet-5-5'],
+    claude: [
+      'claude-fable-5-2',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
+      'agy/claude-opus-5-5',
+      'agy/claude-sonnet-5-5',
+    ],
   };
   return probes[family].every((probe) => isExcludedBenchmarkModelId(probe, excludedModelIds));
 }

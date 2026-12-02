@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import {
   DISCUSSION_ASSISTANT_MODELS,
@@ -35,13 +36,6 @@ export interface DiscussionSeatAssistantControlProps {
     | undefined;
 }
 
-const COUNT_LABELS: Readonly<Record<DiscussionAssistantCount, string>> = {
-  0: '0명(없음)',
-  1: '1명',
-  2: '2명',
-  3: '3명',
-};
-
 function AssistantModelEffectSection({
   role,
   seatLabel,
@@ -63,6 +57,7 @@ function AssistantModelEffectSection({
     | ((role: DiscussionDebaterRole, effect: string) => void)
     | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div
       data-testid={`discussion-seat-assistant-panel-${role}`}
@@ -71,7 +66,7 @@ function AssistantModelEffectSection({
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold text-[var(--debate-ink)]">
-            조수 모델 (교차 프로바이더 허용)
+            {t('discussionArena.assistant.modelHeading')}
           </span>
           <span className="font-mono text-[11px] text-[var(--debate-muted)]">
             {config.model.provider === 'codex' ? 'Codex' : 'AGY'}
@@ -80,7 +75,7 @@ function AssistantModelEffectSection({
 
         <div
           role="group"
-          aria-label={`${seatLabel} 조수 모델 선택`}
+          aria-label={t('discussionArena.assistant.modelGroupAria', { seat: seatLabel })}
           data-testid={`discussion-seat-assistant-model-list-${role}`}
           className="grid grid-cols-2 gap-1"
         >
@@ -121,10 +116,12 @@ function AssistantModelEffectSection({
       </div>
 
       <div className="space-y-1">
-        <span className="text-[11px] font-medium text-[var(--debate-muted)]">조수 추론 강도</span>
+        <span className="text-[11px] font-medium text-[var(--debate-muted)]">
+          {t('discussionArena.assistant.effectHeading')}
+        </span>
         <div
           role="group"
-          aria-label={`${seatLabel} 조수 추론 강도`}
+          aria-label={t('discussionArena.assistant.effectGroupAria', { seat: seatLabel })}
           data-testid={`discussion-seat-assistant-effect-${role}`}
           className="flex flex-wrap items-center gap-1 p-1 rounded-xl border border-[var(--debate-border)] bg-[var(--card)]/90"
         >
@@ -171,6 +168,7 @@ export function DiscussionSeatAssistantControl({
   onChangeModel,
   onChangeEffect,
 }: DiscussionSeatAssistantControlProps): ReactElement {
+  const { t } = useTranslation();
   if (role === 'moderator') {
     return (
       <div
@@ -178,20 +176,20 @@ export function DiscussionSeatAssistantControl({
         className="flex items-center gap-1.5 rounded-xl border border-[var(--debate-border)]/75 bg-[var(--card)]/55 px-2.5 py-1.5 text-[11px] font-medium text-[var(--debate-muted)]"
       >
         <ProfilesIcon className="size-3.5 shrink-0 text-[var(--debate-muted)]" />
-        <span>단독 중재 고정 · 조수 없음</span>
+        <span>{t('discussionArena.assistant.moderatorLocked')}</span>
       </div>
     );
   }
 
   const config = assistants?.[role];
   const count = config?.count ?? 0;
-  const badgeText = formatSeatAssistantBadge(config);
+  const badgeText = formatSeatAssistantBadge(config, t);
 
   return (
     <div className="space-y-1.5 border-t border-[var(--debate-border)]/65 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span className="text-[11px] font-semibold text-[var(--debate-ink)]">
-          탐색 조수 (발언권 없음)
+          {t('discussionArena.assistant.scoutHeading')}
         </span>
         {badgeText !== null && (running || concluded) ? (
           <span
@@ -205,7 +203,7 @@ export function DiscussionSeatAssistantControl({
 
       <div
         role="group"
-        aria-label={`${seatLabel} 탐색 조수 인원`}
+        aria-label={t('discussionArena.assistant.countGroupAria', { seat: seatLabel })}
         data-testid={`discussion-seat-assistant-count-${role}`}
         className="flex items-center gap-1 rounded-xl border border-[var(--debate-border)] bg-[var(--card)]/85 p-1"
       >
@@ -227,7 +225,9 @@ export function DiscussionSeatAssistantControl({
                   : 'font-medium text-[var(--debate-muted)] hover:bg-[var(--secondary)] hover:text-[var(--debate-ink)]'
               }`}
             >
-              {COUNT_LABELS[option]}
+              {option === 0
+                ? t('discussionArena.assistant.countNone')
+                : t('discussionArena.assistant.countN', { count: option })}
             </button>
           );
         })}
@@ -258,14 +258,15 @@ export function DiscussionArenaAssistantBadge({
   readonly role: DiscussionDebaterRole;
   readonly assistants?: DiscussionAssistantsMap | undefined;
 }): ReactElement | null {
-  const badge = formatSeatAssistantBadge(assistants?.[role]);
+  const { t } = useTranslation();
+  const badge = formatSeatAssistantBadge(assistants?.[role], t);
   if (badge === null) {
     return null;
   }
   return (
     <div
       data-testid={`discussion-arena-assistant-badge-${role}`}
-      className="mt-0.5 inline-flex max-w-full items-center gap-1 truncate rounded-lg border border-[var(--debate-lavender-border)] bg-[var(--debate-lavender-bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--debate-lavender-ink)]"
+      className="flex max-w-full items-center gap-1 truncate text-[11px] text-[var(--debate-lavender-accent)]"
     >
       <span className="truncate">{badge}</span>
     </div>
@@ -287,23 +288,23 @@ export function DiscussionActivityTraceItem({
   return (
     <li
       data-testid={backstage !== null ? 'discussion-backstage-assistant-activity' : undefined}
-      className="flex min-w-0 items-center gap-2 text-xs text-[var(--debate-muted)]"
+      className="flex min-w-0 items-center gap-2 text-xs text-[var(--muted-foreground)]"
     >
       {icon}
       {backstage !== null ? (
         <>
-          <span className="shrink-0 px-1.5 py-0.5 rounded-lg border border-[var(--debate-lavender-border)] bg-[var(--debate-lavender-bg)] font-mono text-[11px] font-semibold text-[var(--debate-lavender-ink)]">
+          <span className="shrink-0 rounded-lg bg-[var(--debate-lavender-bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--debate-lavender-accent)]">
             {backstage.prefix}
           </span>
           {backstage.rest.length > 0 ? (
-            <span className="shrink-0 font-medium text-[var(--debate-ink)]">{backstage.rest}</span>
+            <span className="shrink-0 text-[var(--foreground)]">{backstage.rest}</span>
           ) : null}
         </>
       ) : (
-        <span className="shrink-0 font-medium text-[var(--debate-ink)]">{activity.label}</span>
+        <span className="shrink-0 text-[var(--foreground)]">{activity.label}</span>
       )}
       {activity.detail !== null ? (
-        <span className="min-w-0 truncate font-mono text-[11px] text-[var(--muted-foreground)]">
+        <span className="min-w-0 truncate text-[var(--muted-foreground)]">
           {activity.detail}
         </span>
       ) : null}

@@ -1,5 +1,6 @@
 import { createRequestId } from '../../shared/ids';
 import { BENCHMARK_MODELS } from '../config/modelCatalog';
+import { i18n } from '../i18n';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
@@ -32,13 +33,13 @@ export function buildScheduledCronExpression(
   if (cadence === 'every_30_minutes') return '*/30 * * * *';
   if (cadence === 'hourly') return '0 * * * *';
   const match = /^(\d{2}):(\d{2})$/.exec(localTime);
-  if (match === null) throw new Error('실행 시각을 확인하세요.');
+  if (match === null) throw new Error(i18n.t('admin.scheduleErrors.checkTime'));
   const hour = Number(match[1]);
   const minute = Number(match[2]);
-  if (hour > 23 || minute > 59) throw new Error('실행 시각을 확인하세요.');
+  if (hour > 23 || minute > 59) throw new Error(i18n.t('admin.scheduleErrors.checkTime'));
   if (cadence === 'daily') return `${String(minute)} ${String(hour)} * * *`;
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
-    throw new Error('요일을 확인하세요.');
+    throw new Error(i18n.t('admin.scheduleErrors.checkWeekday'));
   }
   return `${String(minute)} ${String(hour)} * * ${String(weekday)}`;
 }
@@ -51,7 +52,7 @@ export interface ScheduledActionBuildInput {
   readonly workspacePath: string | null;
   readonly workspaceScope: ForgeWorkspaceScope | null;
   readonly modelId: string;
-  readonly provider: 'codex' | 'agy';
+  readonly provider: 'codex' | 'agy' | 'claude';
   readonly effect: string;
   readonly fastMode: boolean;
   readonly chatApprovalMode: ConsoleChatApprovalMode;
@@ -80,7 +81,7 @@ function normalizeScheduledWorkspaceName(workspaceName: string): string {
 function resolveDiscussionSeat(modelId: string) {
   const model = BENCHMARK_MODELS.find((entry) => entry.id === modelId);
   if (model === undefined) {
-    throw new Error(`토론 모델 카탈로그에서 ${modelId}를 찾을 수 없습니다.`);
+    throw new Error(i18n.t('admin.scheduleErrors.discussionModelMissing', { modelId }));
   }
   return model;
 }
@@ -199,11 +200,11 @@ function resolveOptionalSwarmAuthority(
     revisionRaw.length === 0 ||
     !isNonNilScheduledUuid(participantId)
   ) {
-    throw new Error('고정 Writer Lease를 지정할 때는 유효한 UUID와 revision을 모두 입력해야 합니다.');
+    throw new Error(i18n.t('admin.scheduleErrors.leaseIncomplete'));
   }
   const expectedLeaseRevision = Number(revisionRaw);
   if (!Number.isSafeInteger(expectedLeaseRevision) || expectedLeaseRevision < 1) {
-    throw new Error('Swarm 예약에는 양의 정수 Writer Lease revision이 필요합니다.');
+    throw new Error(i18n.t('admin.scheduleErrors.leaseRevision'));
   }
   return {
     writer_lease_id: writerLeaseId,
@@ -220,7 +221,7 @@ export function buildScheduledAction(input: ScheduledActionBuildInput): Schedule
     return { kind: input.kind, request: buildDiscussionRequest(input) };
   }
   if (input.workspaceScope === null) {
-    throw new Error('Swarm 예약에는 등록된 Heterarchy 워크스페이스가 필요합니다.');
+    throw new Error(i18n.t('admin.scheduleErrors.workspaceRequired'));
   }
   const authority = resolveOptionalSwarmAuthority(input.swarmAuthority);
   const agentSlots = input.swarmSlots.length > 0

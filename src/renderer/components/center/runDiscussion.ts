@@ -64,6 +64,7 @@ import {
   migrateRetiredBenchmarkModelId,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
+import { i18n } from '../../i18n';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import {
   createDefaultDiscussionAssistants,
@@ -205,6 +206,8 @@ export interface DiscussionTurn {
   readonly activityLog?: readonly DiscussionReasoningEntry[] | undefined;
   readonly eventCount?: number | undefined;
   readonly isModeratorSteering?: boolean | undefined;
+  readonly roundIndex?: number | undefined;
+  readonly createdAtMs?: number | undefined;
 }
 
 export interface DiscussionResult {
@@ -409,9 +412,14 @@ export function createDiscussionRoomClient(client: GatewayClient): DiscussionRoo
 }
 
 function resolveSeatModel(seat: DiscussionSeatSpec): BenchmarkModelSpec {
-  const canonicalModelId = migrateRetiredBenchmarkModelId(seat.modelId);
-  const canonicalSeatId = migrateRetiredBenchmarkModelId(seat.id);
+  const canonicalModelId = migrateRetiredBenchmarkModelId(seat.modelId, seat.provider);
+  const canonicalSeatId = migrateRetiredBenchmarkModelId(seat.id, seat.provider);
   const matched =
+    BENCHMARK_MODELS.find(
+      (item) =>
+        item.provider === seat.provider &&
+        (item.id === canonicalModelId || item.id === canonicalSeatId),
+    ) ??
     BENCHMARK_MODELS.find((item) => item.id === canonicalModelId || item.id === canonicalSeatId) ??
     null;
   if (matched !== null) {
@@ -773,6 +781,8 @@ export function sessionToTurns(
       ...(seatEffect !== undefined ? { effect: seatEffect } : {}),
       text: resolveTurnDisplayText(turn.text, attribution?.proseText),
       jobId: turn.jobId,
+      ...(turn.roundIndex >= 1 ? { roundIndex: turn.roundIndex } : {}),
+      ...(turn.createdAtMs > 0 ? { createdAtMs: turn.createdAtMs } : {}),
       ...buildTurnOptionalTelemetry(turn, resolvedStepIndex, resolvedPhaseTitle, activities),
     };
   });
@@ -805,6 +815,7 @@ export function sessionToResult(
 export const DISCUSSION_PROMPT_BUDGET_CHARS = 160_000;
 export const DISCUSSION_PROMPT_BUDGET_BYTES = 200 * 1024;
 
+/** Used only to estimate prompt size; never rendered, so it stays out of the UI dictionaries. */
 const COMPACTION_ROLE_LABEL: Readonly<Record<DiscussionRole, string>> = {
   a: '참가자 A',
   moderator: '중재자',
@@ -827,7 +838,7 @@ function summarizeCompactionExcerpt(rawText: string, maxChars = 140): string {
     .replace(/\s+/g, ' ')
     .trim();
   if (cleaned.length === 0) {
-    return '발언 요약 대기 중';
+    return i18n.t('discussionRoom.compaction.excerptPending');
   }
   if (cleaned.length <= maxChars) {
     return cleaned;
@@ -962,13 +973,11 @@ function buildRoundSummaryMarkdown(
 ): string {
   const bullets = roundTurns.map((turn, idx) => {
     const seq = turn.turnSeq ?? startOffset + idx + 1;
-    const roleLabel =
-      turn.role === 'moderator' && turn.isModeratorSteering === true
-        ? '중재자 스티어링'
-        : COMPACTION_ROLE_LABEL[turn.role];
+    const roleKey = turn.role === 'moderator' && turn.isModeratorSteering === true ? 'moderatorSteering' : turn.role;
+    const roleLabel = i18n.t(`discussionRoom.role.${roleKey}`);
     return `- **#${String(seq)} ${roleLabel}** (${turn.model}): ${summarizeCompactionExcerpt(turn.text)}`;
   });
-  return ['### 라운드 핵심 요약', ...bullets].join('\n');
+  return [`### ${i18n.t('discussionRoom.compaction.roundSummaryHeading')}`, ...bullets].join('\n');
 }
 
 /**
@@ -1021,6 +1030,7 @@ export function deriveClientFallbackCompactions(
     const upToTurnSeq = lastTurn?.turnSeq ?? turns.length;
     const metrics = measurePromptCompactionMetrics(goal, turns);
     const firstTrailing = trailingTurns[0];
+    const roundInProgress = i18n.t('discussionRoom.compaction.roundInProgress', { round: String(roundIndex) });
     items.push({
       compactionId: `client-auto-r${String(roundIndex)}-t${String(upToTurnSeq)}`,
       roundIndex,
@@ -1028,8 +1038,8 @@ export function deriveClientFallbackCompactions(
       source: 'auto',
       headline:
         firstTrailing !== undefined
-          ? `Round ${String(roundIndex)} 진행 중 · ${summarizeCompactionExcerpt(firstTrailing.text, 52)}`
-          : `Round ${String(roundIndex)} 진행 중`,
+          ? `${roundInProgress} · ${summarizeCompactionExcerpt(firstTrailing.text, 52)}`
+          : roundInProgress,
       summaryMarkdown: buildRoundSummaryMarkdown(trailingTurns, roundStartIdx),
       promptChars: metrics.promptChars,
       promptBytes: metrics.promptBytes,

@@ -319,7 +319,7 @@ describe('Round 18 Multimodal Image Support (Magic-Byte Validation, Paste, Uploa
     const client = new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl });
     render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
 
-    const textarea = screen.getByLabelText('Prompt composer');
+    const textarea = screen.getByLabelText('프롬프트 입력');
 
     // Plain text paste must NOT call preventDefault
     const plainPaste = dispatchClipboardPaste(textarea, []);
@@ -340,7 +340,7 @@ describe('Round 18 Multimodal Image Support (Magic-Byte Validation, Paste, Uploa
     expect(screen.queryByTestId('image-lightbox-modal')).toBeNull();
 
     // Submit with empty textarea -> uploads media, embeds ![screenshot-1.png](http://127.0.0.1:7979/...), forwards image_paths
-    const sendButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Send prompt' });
+    const sendButton = screen.getByRole<HTMLButtonElement>('button', { name: '보내기' });
     expect(sendButton.disabled).toBe(false);
     await user.click(sendButton);
 
@@ -456,10 +456,7 @@ describe('Round 18 Multimodal Image Support (Magic-Byte Validation, Paste, Uploa
       `/Users/tester/.heterarchy/runtime/media/${'1'.padStart(32, 'a')}.png`,
     ]);
 
-    // Open mid-run intervention composer, attach a JPEG image, and submit
-    const fab = await screen.findByTestId('discussion-intervention-fab');
-    await user.click(fab);
-
+    // Attach a JPEG image in docked mid-run intervention box and submit
     const interventionInput = await screen.findByLabelText('직접 중재 입력');
     dispatchClipboardPaste(interventionInput, [makeImageFile(JPEG_BYTES, 'trace.jpg', 'image/jpeg')]);
     await waitFor(() => {

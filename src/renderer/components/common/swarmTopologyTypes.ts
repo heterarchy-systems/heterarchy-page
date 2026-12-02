@@ -2,6 +2,7 @@ import type {
   SwarmBoardMessageView,
   SwarmMemberView,
 } from '../types/uiModels';
+import type { SwarmDisplayState } from './swarmStateLabels';
 
 export type SwarmNodeRoleGroup = 'COORDINATOR' | 'WORKER' | 'HELPER' | 'VERIFIER' | 'MONITOR';
 
@@ -36,7 +37,7 @@ export interface SwarmTopologyNode {
   readonly height: number;
   readonly roleKind: SwarmMemberView['roleKind'];
   readonly roleBadgeLabel: string;
-  readonly stateLabel: SwarmMemberView['memberState'] | 'STANDBY' | 'COMPLETED';
+  readonly stateLabel: SwarmDisplayState;
   readonly isWorking: boolean;
   readonly isActiveParticipant: boolean;
   readonly isFocus: boolean;

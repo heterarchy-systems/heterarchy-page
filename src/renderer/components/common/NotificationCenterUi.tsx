@@ -7,6 +7,8 @@ import {
   type ReactElement,
 } from 'react';
 import { createPortal } from 'react-dom';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertIcon,
@@ -27,18 +29,18 @@ import {
   type NotificationCenterStore,
 } from '../../stores/notificationCenterStore';
 
-function formatNotificationRelativeTime(createdAtMs: number, nowMs: number): string {
+function formatNotificationRelativeTime(createdAtMs: number, nowMs: number, t: TFunction): string {
   const diffSec = Math.max(0, Math.floor((nowMs - createdAtMs) / 1000));
   if (diffSec < 45) {
-    return '방금 전';
+    return t('notifications.justNow');
   }
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) {
-    return `${String(diffMin)}분 전`;
+    return t('notifications.minutesAgo', { count: diffMin });
   }
   const diffHours = Math.floor(diffMin / 60);
   if (diffHours < 24) {
-    return `${String(diffHours)}시간 전`;
+    return t('notifications.hoursAgo', { count: diffHours });
   }
   const d = new Date(createdAtMs);
   const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -49,33 +51,33 @@ function formatNotificationRelativeTime(createdAtMs: number, nowMs: number): str
 }
 
 function categoryMeta(category: AppNotificationCategory): {
-  readonly label: string;
+  readonly labelKey: `notifications.category.${AppNotificationCategory}`;
   readonly badgeClass: string;
 } {
   switch (category) {
     case 'discussion':
       return {
-        label: '토론',
+        labelKey: 'notifications.category.discussion',
         badgeClass: 'bg-[var(--debate-sage-soft)] text-[var(--debate-sage-ink)]',
       };
     case 'adr':
       return {
-        label: 'ADR',
+        labelKey: 'notifications.category.adr',
         badgeClass: 'bg-[var(--debate-butter-soft)] text-[var(--debate-butter-ink)]',
       };
     case 'plan':
       return {
-        label: '계획',
+        labelKey: 'notifications.category.plan',
         badgeClass: 'bg-[var(--debate-lavender-soft)] text-[var(--debate-lavender-ink)]',
       };
     case 'test':
       return {
-        label: '테스트',
+        labelKey: 'notifications.category.test',
         badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]',
       };
     case 'system':
       return {
-        label: '시스템',
+        labelKey: 'notifications.category.system',
         badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
       };
   }
@@ -126,6 +128,7 @@ export function SidebarNotificationBell({
   store = defaultNotificationCenterStore,
   onSelectSession,
 }: SidebarNotificationBellProps): ReactElement {
+  const { t } = useTranslation();
   const { items, unreadCount, ringBurstKey, redisConnected, pubsubChannel } =
     useNotificationCenter(store);
   const [open, setOpen] = useState(false);
@@ -225,16 +228,14 @@ export function SidebarNotificationBell({
         type="button"
         data-testid="sidebar-notification-bell-button"
         aria-label={
-          unreadCount > 0
-            ? `알림 히스토리 열기 (읽지 않은 알림 ${String(unreadCount)}개)`
-            : '알림 히스토리 열기'
+          unreadCount > 0 ? t('notifications.openUnread', { count: unreadCount }) : t('notifications.open')
         }
         aria-expanded={open}
         aria-haspopup="dialog"
         title={
           unreadCount > 0
-            ? `알림 히스토리 · 읽지 않음 ${String(unreadCount)}건 (${redisConnected ? 'Redis Pub/Sub 연결됨' : '로컬 백업'})`
-            : `알림 히스토리 (${redisConnected ? 'Redis Pub/Sub 연결됨' : '로컬 백업'})`
+            ? t('notifications.titleUnread', { count: unreadCount, backend: t(redisConnected ? 'notifications.redisConnected' : 'notifications.localBackup') })
+            : t('notifications.title', { backend: t(redisConnected ? 'notifications.redisConnected' : 'notifications.localBackup') })
         }
         onClick={togglePopover}
         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 cursor-pointer ${
@@ -252,7 +253,7 @@ export function SidebarNotificationBell({
         >
           <BellIcon className="size-3.5 shrink-0" />
         </span>
-        <span>알림</span>
+        <span>{t('notifications.bell')}</span>
         {redisConnected ? (
           <span
             data-testid="sidebar-notification-redis-dot"
@@ -275,7 +276,7 @@ export function SidebarNotificationBell({
             <div
               ref={popoverRef}
               role="dialog"
-              aria-label="알림 히스토리"
+              aria-label={t('notifications.history')}
               data-testid="sidebar-notification-popover"
               style={{ top: `${String(anchorPos.top)}px`, left: `${String(anchorPos.left)}px` }}
               className="fixed z-50 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-[var(--card-border)] bg-[var(--card)] shadow-[var(--shadow-floating)]"
@@ -285,7 +286,7 @@ export function SidebarNotificationBell({
                 <div className="flex items-center gap-1.5 min-w-0">
                   <BellIcon className="size-3.5 shrink-0 text-[var(--foreground)]" />
                   <span className="text-xs font-semibold text-[var(--foreground)]">
-                    알림 히스토리
+                    {t('notifications.history')}
                   </span>
                   <span className="rounded-full bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--muted-foreground)] tabular-nums">
                     {String(items.length)}
@@ -302,15 +303,15 @@ export function SidebarNotificationBell({
                       }}
                       className="cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-medium text-[var(--link)] transition-colors duration-150 hover:bg-[var(--link-soft)]"
                     >
-                      모두 읽음
+                      {t('notifications.markAllRead')}
                     </button>
                   ) : null}
                   {items.length > 0 ? (
                     <button
                       type="button"
                       data-testid="notification-clear-all-btn"
-                      aria-label="알림 히스토리 전체 비우기"
-                      title="전체 비우기"
+                      aria-label={t('notifications.clearAllAria')}
+                      title={t('notifications.clearAll')}
                       onClick={() => {
                         store.clearAll();
                       }}
@@ -321,7 +322,7 @@ export function SidebarNotificationBell({
                   ) : null}
                   <button
                     type="button"
-                    aria-label="알림 히스토리 닫기"
+                    aria-label={t('notifications.close')}
                     onClick={() => {
                       setOpen(false);
                     }}
@@ -349,7 +350,7 @@ export function SidebarNotificationBell({
                           : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                       }`}
                     >
-                      전체 ({String(items.length)})
+                      {t('notifications.filterAll', { count: items.length })}
                     </button>
                     <button
                       type="button"
@@ -364,14 +365,14 @@ export function SidebarNotificationBell({
                           : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                       }`}
                     >
-                      안 읽음 ({String(unreadCount)})
+                      {t('notifications.filterUnread', { count: unreadCount })}
                     </button>
                   </div>
                   <span
                     data-testid="notification-retention-label"
-                    className="shrink-0 font-mono text-[11px] text-[var(--muted-foreground)]"
+                    className="shrink-0 text-[11px] text-[var(--muted-foreground)]"
                   >
-                    최대 3일 보관
+                    {t('notifications.retention')}
                   </span>
                 </div>
 
@@ -389,7 +390,7 @@ export function SidebarNotificationBell({
                         redisConnected ? 'bg-[var(--success)]' : 'bg-[var(--muted-foreground)]'
                       }`}
                     />
-                    <span>{redisConnected ? 'Redis Pub/Sub · 실시간' : '로컬 백업 모드'}</span>
+                    <span>{t(redisConnected ? 'notifications.redisLive' : 'notifications.localBackupMode')}</span>
                   </span>
                   <span className="truncate font-mono text-[var(--muted-foreground)]">
                     EX 259200s
@@ -406,12 +407,10 @@ export function SidebarNotificationBell({
                   >
                     <BellIcon className="size-5 text-[var(--muted-foreground)] opacity-60" />
                     <p className="text-xs font-medium text-[var(--foreground)]">
-                      {filterMode === 'unread'
-                        ? '읽지 않은 알림이 없어요.'
-                        : '아직 도착한 알림이 없어요.'}
+                      {t(filterMode === 'unread' ? 'notifications.emptyUnread' : 'notifications.empty')}
                     </p>
                     <p className="text-[11px] text-[var(--muted-foreground)]">
-                      토론 완료·중단, 계획/ADR 초안, 테스트 알림이 Redis Pub/Sub 및 3일 히스토리에 기록됩니다.
+                      {t('notifications.emptyHint')}
                     </p>
                   </div>
                 ) : (
@@ -442,17 +441,17 @@ export function SidebarNotificationBell({
                             <div className="flex flex-wrap items-center gap-1.5">
                               {!item.read ? (
                                 <span
-                                  aria-label="읽지 않음"
+                                  aria-label={t('notifications.unread')}
                                   className="size-1.5 shrink-0 rounded-full bg-[var(--link)]"
                                 />
                               ) : null}
                               <span
                                 className={`rounded-lg px-1.5 py-0.5 text-[11px] font-semibold leading-none ${cat.badgeClass}`}
                               >
-                                {cat.label}
+                                {t(cat.labelKey)}
                               </span>
                               <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                                {formatNotificationRelativeTime(item.createdAtMs, nowMs)}
+                                {formatNotificationRelativeTime(item.createdAtMs, nowMs, t)}
                               </span>
                             </div>
                             <div className="truncate text-xs font-semibold text-[var(--foreground)]">
@@ -467,8 +466,8 @@ export function SidebarNotificationBell({
                         <button
                           type="button"
                           data-testid={`notification-delete-btn-${item.id}`}
-                          aria-label="알림 삭제"
-                          title="알림 삭제"
+                          aria-label={t('notifications.delete')}
+                          title={t('notifications.delete')}
                           onClick={() => {
                             store.removeItem(item.id);
                           }}
@@ -502,6 +501,7 @@ export function NotificationToastViewport({
   store = defaultNotificationCenterStore,
   onSelectSession,
 }: NotificationToastViewportProps): ReactElement | null {
+  const { t } = useTranslation();
   const { activeToasts } = useNotificationCenter(store);
   const reduceMotion = useReducedMotion() === true;
 
@@ -512,7 +512,7 @@ export function NotificationToastViewport({
   return (
     <div
       role="region"
-      aria-label="실시간 알림"
+      aria-label={t('notifications.live')}
       aria-live="polite"
       data-testid="in-app-notification-viewport"
       className="pointer-events-none fixed top-12 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
@@ -555,10 +555,10 @@ export function NotificationToastViewport({
                     <span
                       className={`rounded-lg px-1.5 py-0.5 text-[11px] font-semibold leading-none ${cat.badgeClass}`}
                     >
-                      {cat.label}
+                      {t(cat.labelKey)}
                     </span>
-                    <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                      방금 전
+                    <span className="text-[11px] text-[var(--muted-foreground)]">
+                      {t('notifications.justNow')}
                     </span>
                   </div>
                   <div className="truncate text-xs font-semibold text-[var(--foreground)]">
@@ -573,7 +573,7 @@ export function NotificationToastViewport({
               <button
                 type="button"
                 data-testid="dismiss-notification-toast-btn"
-                aria-label="알림 배너 닫기"
+                aria-label={t('notifications.dismissToast')}
                 onClick={() => {
                   store.dismissToast(toast.id);
                 }}

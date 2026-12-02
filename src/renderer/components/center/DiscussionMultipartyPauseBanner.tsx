@@ -1,4 +1,5 @@
 import { useState, type ReactElement, type Ref } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   DiscussionBudgetState,
   DiscussionParticipantFailure,
@@ -29,12 +30,6 @@ import {
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import type { DiscussionParticipantRole } from './runDiscussion';
 
-const RECOVERY_ROLE_LABEL: Readonly<Record<DiscussionParticipantRole, string>> = {
-  a: '참가자 A',
-  moderator: '중재자',
-  b: '참가자 B',
-};
-
 export function DiscussionResumeRecoveryBar({
   sectionRef,
   initialModels,
@@ -55,6 +50,7 @@ export function DiscussionResumeRecoveryBar({
     effects: Readonly<Record<DiscussionParticipantRole, string>>,
   ) => Promise<void>;
 }): ReactElement {
+  const { t } = useTranslation();
   const [draftModels, setDraftModels] =
     useState<Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>>(initialModels);
   const [draftEffects, setDraftEffects] =
@@ -90,7 +86,7 @@ export function DiscussionResumeRecoveryBar({
   return (
     <section
       ref={sectionRef}
-      aria-label="중단 지점 이어하기 및 좌석 모델 교체"
+      aria-label={t('discussionRoom.recovery.ariaLabel')}
       data-testid="discussion-resume-recovery-bar"
       className="w-full space-y-3 rounded-2xl border border-[var(--debate-butter-border)] bg-[var(--debate-butter-bg)]/70 p-4 text-left"
     >
@@ -99,15 +95,15 @@ export function DiscussionResumeRecoveryBar({
           <div className="flex flex-wrap items-center gap-2">
             <AlertIcon className="size-4 shrink-0 text-[var(--debate-butter-accent)]" />
             <h3 className="text-sm font-bold tracking-tight text-[var(--debate-butter-ink)]">
-              중단 지점 이어하기 · 좌석 모델 교체
+              {t('discussionRoom.recovery.title')}
             </h3>
           </div>
           <p className="text-xs text-[var(--debate-butter-muted)]">
             {quotaExhaustedRole !== null
-              ? `${RECOVERY_ROLE_LABEL[quotaExhaustedRole]} 모델의 사용 한도가 소진되어 일시 정지되었습니다. 좌석 모델을 교체한 뒤 이어하기를 눌러주세요.`
-              : hasBlockedSeat
-                ? '현재 좌석에 사용 불가 모델이 포함되어 있습니다. 좌석 모델을 교체한 뒤 이어하기를 눌러주세요.'
-                : '완료된 발언을 유지한 채 좌석 모델을 교체하거나 현재 설정으로 중단 지점부터 이어갈 수 있습니다.'}
+              ? t('discussionRoom.recovery.quotaExhausted', {
+                  role: t(`discussionRoom.role.${quotaExhaustedRole}`),
+                })
+              : t(hasBlockedSeat ? 'discussionRoom.recovery.blockedSeat' : 'discussionRoom.recovery.idle')}
           </p>
         </div>
 
@@ -120,7 +116,7 @@ export function DiscussionResumeRecoveryBar({
             className={`${TW_BTN_SECONDARY} shrink-0`}
           >
             <RefreshIcon className="size-3.5" />
-            <span>가용 모델 자동 교체</span>
+            <span>{t('discussionRoom.recovery.autoSwap')}</span>
           </button>
         ) : null}
       </div>
@@ -130,6 +126,7 @@ export function DiscussionResumeRecoveryBar({
           const isExhausted = quotaExhaustedRole === role;
           const seatModel = draftModels[role];
           const seatEffect = clampModelEffect(seatModel, draftEffects[role]);
+          const roleLabel = t(`discussionRoom.role.${role}`);
           return (
             <div
               key={role}
@@ -139,18 +136,16 @@ export function DiscussionResumeRecoveryBar({
               }`}
             >
               <div className="flex items-center justify-between gap-1.5">
-                <span className="text-xs font-semibold text-[var(--foreground)]">
-                  {RECOVERY_ROLE_LABEL[role]}
-                </span>
+                <span className="text-xs font-semibold text-[var(--foreground)]">{roleLabel}</span>
                 {isExhausted ? (
                   <span className="rounded-full bg-[var(--error-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--error)]">
-                    한도 소진
+                    {t('discussionRoom.recovery.limitReached')}
                   </span>
                 ) : null}
               </div>
 
               <DiscussionModelPicker
-                label={`${RECOVERY_ROLE_LABEL[role]} 재개`}
+                label={t('discussionRoom.recovery.pickerLabel', { role: roleLabel })}
                 model={seatModel}
                 disabled={busy}
                 availabilityMap={availabilityMap}
@@ -161,7 +156,7 @@ export function DiscussionResumeRecoveryBar({
               />
 
               <select
-                aria-label={`${RECOVERY_ROLE_LABEL[role]} 재개 Effect`}
+                aria-label={t('discussionRoom.recovery.effectLabel', { role: roleLabel })}
                 disabled={busy}
                 value={seatEffect}
                 onChange={(event) => {
@@ -194,7 +189,7 @@ export function DiscussionResumeRecoveryBar({
           }}
           className={`${TW_BTN_PRIMARY} px-4 py-1.5`}
         >
-          <span>{busy ? '이어서 실행 중...' : '모델 적용 후 이어하기'}</span>
+          <span>{t(busy ? 'discussionRoom.recovery.resuming' : 'discussionRoom.recovery.submit')}</span>
           <ArrowRightIcon className="size-3.5" />
         </button>
       </div>
@@ -223,6 +218,7 @@ function IncompatibleResumeForkCard({
   readonly busy: boolean;
   readonly onForkWithCurrentPromptBundle?: (() => Promise<void>) | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const notice = formatIncompatibleResumeNotice(errorInfo.code);
   const showDetail =
     errorInfo.message.trim().length > 0 &&
@@ -240,7 +236,7 @@ function IncompatibleResumeForkCard({
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <h3 className="text-sm font-semibold text-[var(--foreground)]">
-                저장된 프롬프트 스냅샷을 그대로 재개할 수 없습니다
+                {t('discussionRoom.pause.incompatibleTitle')}
               </h3>
               <span className="rounded-lg bg-[var(--error-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--error)]">
                 {errorInfo.code}
@@ -268,11 +264,7 @@ function IncompatibleResumeForkCard({
             className={`${TW_BTN_PRIMARY} px-3.5 py-1.5`}
           >
             <GitBranchForkIcon className="size-3.5" />
-            <span>
-              {busy
-                ? '현재 프롬프트 번들로 분기 생성 중...'
-                : '현재 프롬프트 번들로 새 분기 이어가기'}
-            </span>
+            <span>{t(busy ? 'discussionRoom.pause.forking' : 'discussionRoom.pause.fork')}</span>
           </button>
         </div>
       ) : null}
@@ -317,6 +309,7 @@ function ParticipantFailuresList({
   readonly swapDrafts: Readonly<Record<string, string>>;
   readonly onChangeSwapDraft: (participantId: string, modelId: string) => void;
 }): ReactElement | null {
+  const { t } = useTranslation();
   if (participantFailures.length === 0) {
     return null;
   }
@@ -340,7 +333,7 @@ function ParticipantFailuresList({
                 </span>
                 {failure.quotaExhausted ? (
                   <span className="rounded-lg bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] text-[var(--warning)]">
-                    할당량 소진
+                    {t('discussionRoom.pause.quotaExhausted')}
                   </span>
                 ) : null}
               </div>
@@ -348,7 +341,7 @@ function ParticipantFailuresList({
             </div>
 
             <select
-              aria-label={`${failure.participantId} 교체 모델 선택`}
+              aria-label={t('discussionRoom.pause.swapSelectLabel', { id: failure.participantId })}
               data-testid={`discussion-failure-swap-select-${failure.participantId}`}
               value={swapDrafts[failure.participantId] ?? ''}
               onChange={(event) => {
@@ -356,7 +349,7 @@ function ParticipantFailuresList({
               }}
               className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs text-[var(--foreground)]"
             >
-              <option value="">교체 모델 선택...</option>
+              <option value="">{t('discussionRoom.pause.swapPlaceholder')}</option>
               {BENCHMARK_MODELS.map((model) => (
                 <option key={model.id} value={model.id}>
                   {model.displayName}
@@ -383,15 +376,18 @@ function BudgetWaitingControls({
   readonly onChangeExtraBudget: (value: number) => void;
   readonly onApproveExtraBudget: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2">
       <span className="text-xs font-medium text-[var(--foreground)]">
-        추가 호출 예산 (필요 범위: {String(budget.requiredExtraCallsMin ?? 1)}~
-        {String(budget.requiredExtraCallsMax ?? 12)}회)
+        {t('discussionRoom.pause.extraBudgetRange', {
+          min: String(budget.requiredExtraCallsMin ?? 1),
+          max: String(budget.requiredExtraCallsMax ?? 12),
+        })}
       </span>
       <input
         type="number"
-        aria-label="추가 호출 예산"
+        aria-label={t('discussionRoom.pause.extraBudgetLabel')}
         data-testid="discussion-extra-budget-input"
         min={1}
         max={128}
@@ -412,7 +408,7 @@ function BudgetWaitingControls({
         className={`${TW_BTN_PRIMARY} px-3 py-1`}
       >
         <PlayIcon className="size-3.5" />
-        <span>예산 추가 후 재개</span>
+        <span>{t('discussionRoom.pause.approveBudget')}</span>
       </button>
     </div>
   );
@@ -443,6 +439,7 @@ function PauseResolutionActionsRow({
   readonly hasPreparedSwaps: boolean;
   readonly onTriggerAction: (action: DiscussionPauseResolutionAction) => void;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">
       <button
@@ -455,7 +452,7 @@ function PauseResolutionActionsRow({
         className={TW_BTN_SECONDARY}
       >
         <RefreshIcon className="size-3.5" />
-        <span>재시도</span>
+        <span>{t('discussionRoom.pause.retry')}</span>
       </button>
 
       {hasParticipantFailures ? (
@@ -469,7 +466,7 @@ function PauseResolutionActionsRow({
           className={`${TW_BTN_PRIMARY} px-3 py-1.5`}
         >
           <PlayIcon className="size-3.5" />
-          <span>모델 교체 후 재개</span>
+          <span>{t('discussionRoom.pause.swapResume')}</span>
         </button>
       ) : null}
 
@@ -482,7 +479,7 @@ function PauseResolutionActionsRow({
         }}
         className={TW_BTN_SECONDARY}
       >
-        <span>검토 의무 보류 후 진행</span>
+        <span>{t('discussionRoom.pause.defer')}</span>
       </button>
 
       <button
@@ -494,7 +491,7 @@ function PauseResolutionActionsRow({
         }}
         className={TW_BTN_SECONDARY}
       >
-        <span>부분 결과 종료</span>
+        <span>{t('discussionRoom.pause.finishPartial')}</span>
       </button>
     </div>
   );
@@ -511,6 +508,7 @@ export function DiscussionMultipartyPauseBanner({
   forkBusy = false,
   onForkWithCurrentPromptBundle,
 }: DiscussionMultipartyPauseBannerProps): ReactElement | null {
+  const { t } = useTranslation();
   const [swapDrafts, setSwapDrafts] = useState<Readonly<Record<string, string>>>({});
   const [extraBudget, setExtraBudget] = useState<number>(() =>
     Math.max(1, budget?.requiredExtraCallsMin ?? 4),
@@ -547,7 +545,7 @@ export function DiscussionMultipartyPauseBanner({
   return (
     <section
       role="region"
-      aria-label="일시정지 복구 및 응답 필요"
+      aria-label={t('discussionRoom.pause.regionLabel')}
       data-testid="discussion-multiparty-pause-banner"
       className="w-full space-y-3 rounded-2xl border border-[var(--warning)]/40 bg-[var(--warning-soft)]/50 px-5 py-4 text-xs text-[var(--foreground)]"
     >
@@ -563,7 +561,7 @@ export function DiscussionMultipartyPauseBanner({
           <AlertIcon className="mt-0.5 size-4 shrink-0 text-[var(--warning)]" />
           <div className="space-y-0.5">
             <h3 className="text-sm font-semibold text-[var(--foreground)]">
-              {isBudgetWaiting ? '예산 대기 — 추가 호출 승인 필요' : '일시정지 — 응답 필요'}
+              {t(isBudgetWaiting ? 'discussionRoom.pause.budgetWaitingTitle' : 'discussionRoom.pause.pausedTitle')}
             </h3>
             {pauseReason != null ? (
               <p className="text-xs text-[var(--muted-foreground)]">{pauseReason}</p>

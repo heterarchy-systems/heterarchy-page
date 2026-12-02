@@ -517,6 +517,13 @@ describe('Discussion v2 decoders & GatewayClient boundaries', () => {
     const upserted = await client.upsertDiscussionPersona({ tomlContent: 'id = "x"' });
     expect(decodeDiscussionPersonaItem(upserted).personaId).toBe('triad-audit');
 
+    const overwritten = await client.upsertDiscussionPersona({
+      fileName: 'pack-custom.toml',
+      tomlContent: 'id = "pack-custom"',
+      overwrite: true,
+    });
+    expect(decodeDiscussionPersonaItem(overwritten).personaId).toBe('triad-audit');
+
     const deleted = await client.deleteDiscussionPersona('custom p');
     expect(deleted.deleted).toBe(true);
 
@@ -596,6 +603,7 @@ describe('Discussion v2 decoders & GatewayClient boundaries', () => {
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       'GET https://gw.test/diagnostics/console/discussion/personas',
       'POST https://gw.test/diagnostics/console/discussion/personas',
+      'POST https://gw.test/diagnostics/console/discussion/personas',
       'DELETE https://gw.test/diagnostics/console/discussion/personas/custom%20p',
       'POST https://gw.test/diagnostics/console/discussions',
       'PATCH https://gw.test/diagnostics/console/discussions/disc-branch-2',
@@ -609,14 +617,19 @@ describe('Discussion v2 decoders & GatewayClient boundaries', () => {
       'POST https://gw.test/diagnostics/console/discussions/disc-branch-2/compactions',
       'POST https://gw.test/diagnostics/console/discussions/disc-branch-2/compactions',
     ]);
-    expect(calls[12]?.body).toEqual({ focusNote: '보안 경계 집중' });
-    expect(calls[13]?.body).toEqual({ focusNote: null });
-    expect(calls[1]?.body).toEqual({ fileName: null, tomlContent: 'id = "x"' });
-    expect(calls[3]?.body).toMatchObject({
+    expect(calls[13]?.body).toEqual({ focusNote: '보안 경계 집중' });
+    expect(calls[14]?.body).toEqual({ focusNote: null });
+    expect(calls[1]?.body).toEqual({ fileName: null, tomlContent: 'id = "x"', overwrite: false });
+    expect(calls[2]?.body).toEqual({
+      fileName: 'pack-custom.toml',
+      tomlContent: 'id = "pack-custom"',
+      overwrite: true,
+    });
+    expect(calls[4]?.body).toMatchObject({
       personas: { a: 'pragmatic-builder', moderator: null, b: null, triadPersonaId: null },
     });
-    expect(calls[4]?.body).toMatchObject({ title: null, favorite: null });
-    expect(calls[6]?.body).toEqual({
+    expect(calls[5]?.body).toMatchObject({ title: null, favorite: null });
+    expect(calls[7]?.body).toEqual({
       upToTurnSeq: 2,
       branchLabel: '캐시 전략 대안',
       steeringPrompt: 'Redis 대신 SQLite WAL로 비교',

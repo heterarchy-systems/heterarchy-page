@@ -998,6 +998,7 @@ return decodeScheduledOccurrence(raw);
     const wireBody = {
       fileName: request.fileName ?? null,
       tomlContent: request.tomlContent,
+      overwrite: request.overwrite === true,
     };
     const raw = await this.requestJson(
       'POST',

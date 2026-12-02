@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import { FullAccessConfirmModal } from '../common/FullAccessConfirmModal';
 import type { DiscussionPlanHandoffResponse, SkillPackageItem } from '../../api/types';
 import {
@@ -192,12 +193,12 @@ const DEFAULT_SELECTION: ComposerSelection = {
 
 const COMPACT_AGENT_COUNTS = [2, 3, 4, 5, 6, 7, 8] as const;
 
-const MODEL_MODE_PILLS: readonly { readonly value: ExecutionModelMode; readonly label: string }[] = [
-  { value: 'mixed', label: '모두 포함' },
-  { value: 'gpt', label: 'GPT 전용' },
-  { value: 'gemini', label: 'Gemini 전용' },
-  { value: 'claude', label: 'Claude 전용' },
-];
+const MODEL_MODE_PILLS = [
+  { value: 'mixed', labelKey: 'discussionOutcome.handoff.modelModeMixed' },
+  { value: 'gpt', labelKey: 'discussionOutcome.handoff.modelModeGpt' },
+  { value: 'gemini', labelKey: 'discussionOutcome.handoff.modelModeGemini' },
+  { value: 'claude', labelKey: 'discussionOutcome.handoff.modelModeClaude' },
+] as const satisfies readonly { readonly value: ExecutionModelMode; readonly labelKey: string }[];
 
 const FAMILY_ICON_MAP: Readonly<Record<ExecutionModelFamily, typeof CodexBadgeIcon>> = {
   gpt: CodexBadgeIcon,
@@ -231,6 +232,7 @@ function HandoffPanelBody({
   onLaunchPlannedExecution,
   onDismiss,
 }: DiscussionHandoffPanelProps): ReactElement {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion() === true;
   const execModePillId = useId();
   const draftKey = `${sessionId}:${activePlanId ?? planDraft.planId ?? ''}:${String(planDraft.generatedAtMs)}`;
@@ -870,7 +872,7 @@ function HandoffPanelBody({
       setLaunchError(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '구현 실행을 시작하지 못했어요.',
+          : t('discussionOutcome.handoff.launchFailed'),
       );
     } finally {
       setLaunching(false);
@@ -921,7 +923,7 @@ function HandoffPanelBody({
     promptChars: 0,
     liveEvents: [],
     latestActionKind: 'thinking',
-    latestActionLabel: '계획 재생성 준비 중',
+    latestActionLabel: t('discussionOutcome.handoff.regenPreparing'),
     latestDetail: null,
     latestReasoning: null,
     latestDraftPreview: null,
@@ -935,7 +937,7 @@ function HandoffPanelBody({
 
   return (
     <section
-      aria-label="구현 계획 및 실행 전환"
+      aria-label={t('discussionOutcome.handoff.aria')}
       data-testid="discussion-handoff-panel"
       data-stage={stage}
       className="w-full space-y-4 border-t border-[var(--border)]/60 pt-5"
@@ -947,12 +949,10 @@ function HandoffPanelBody({
             <div className="flex flex-wrap items-center gap-2">
               <PlanCheckIcon className="size-4 shrink-0 text-[var(--foreground)]" />
               <h3 className="text-sm font-bold tracking-tight text-[var(--foreground)]">
-                {stage === 'planning_review'
-                  ? '구현 계획 검토 및 승인'
-                  : '개발 실행 설정 · DAG / Swarm'}
+                {t(stage === 'planning_review' ? 'discussionOutcome.handoff.reviewTitle' : 'discussionOutcome.handoff.setupTitle')}
               </h3>
-              <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--foreground)]">
-                {planDraft.recommendedMode === 'dag' ? 'DAG 권장' : 'Swarm 권장'}
+              <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px] font-medium text-[var(--foreground)]">
+                {t(planDraft.recommendedMode === 'dag' ? 'discussionOutcome.handoff.recommendedDag' : 'discussionOutcome.handoff.recommendedSwarm')}
               </span>
               <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
                 {planDraft.moderatorModel}
@@ -981,15 +981,14 @@ function HandoffPanelBody({
                 />
                 <AutoSparkIcon className="size-3 shrink-0 text-[var(--debate-lavender-accent)]" />
                 <span className="tabular-nums">
-                  중재자 수립 과정 보기 · {traceDurationSeconds}s · 작업{' '}
-                  {String(planningTrace.liveEvents.length)}건
+                  {t('discussionOutcome.handoff.traceToggle', { seconds: traceDurationSeconds, count: planningTrace.liveEvents.length })}
                 </span>
               </button>
             ) : null}
 
             <button
               type="button"
-              aria-label="구현 계획 패널 닫기"
+              aria-label={t('discussionOutcome.handoff.closeAria')}
               disabled={launching || regenerating}
               onClick={onDismiss}
               className="cursor-pointer rounded-full p-1.5 text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
@@ -1023,10 +1022,10 @@ function HandoffPanelBody({
               <span className="font-semibold text-[var(--foreground)]">
                 {planningTrace.moderatorModel} · {formatNativeEffectTitle(planningTrace.effect)}
               </span>
-              <span className="font-mono tabular-nums">
-                소요 {traceDurationSeconds}s · 인용 경로 {String(planningTrace.citedPathsCount)}건
+              <span className="tabular-nums">
+                {t('discussionOutcome.handoff.traceStats', { seconds: traceDurationSeconds, count: planningTrace.citedPathsCount })}
                 {planningTrace.promptChars > 0
-                  ? ` · ${planningTrace.promptChars.toLocaleString()}자`
+                  ? t('discussionOutcome.handoff.traceChars', { chars: planningTrace.promptChars.toLocaleString() })
                   : ''}
               </span>
             </div>
@@ -1035,7 +1034,7 @@ function HandoffPanelBody({
             planningTrace.reasoningSummary.trim().length > 0 ? (
               <div className="space-y-1">
                 <span className="block text-[11px] font-semibold text-[var(--muted-foreground)]">
-                  중재자 추론 요약
+                  {t('discussionOutcome.handoff.reasoningSummary')}
                 </span>
                 <p className="codex-scroll max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--foreground)]">
                   {planningTrace.reasoningSummary}
@@ -1046,7 +1045,7 @@ function HandoffPanelBody({
             {planningTrace.liveEvents.length > 0 ? (
               <div className="space-y-1.5 border-t border-[var(--border)]/40 pt-2.5">
                 <span className="block text-[11px] font-semibold text-[var(--muted-foreground)]">
-                  탐색 · 도구 작업 로그 ({String(planningTrace.liveEvents.length)}건)
+                  {t('discussionOutcome.handoff.toolLog', { count: planningTrace.liveEvents.length })}
                 </span>
                 <ul className="codex-scroll max-h-44 space-y-1.5 overflow-y-auto pr-1">
                   {planningTrace.liveEvents.map((ev, idx) => (
@@ -1085,7 +1084,7 @@ function HandoffPanelBody({
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg py-0.5 text-[11px] font-semibold text-[var(--muted-foreground)] transition-colors duration-150 hover:text-[var(--foreground)]"
                 >
                   <FolderClosedIcon className="size-3.5 shrink-0 text-[var(--debate-sage-accent)]" />
-                  <span>참조 인용 경로 ({String(planningTrace.citedPaths.length)}건)</span>
+                  <span>{t('discussionOutcome.handoff.citedPathsCount', { count: planningTrace.citedPaths.length })}</span>
                   <ChevronDownIcon
                     className={`size-3 shrink-0 transition-transform duration-150 ${
                       traceCitedPathsOpen ? 'rotate-180' : ''
@@ -1147,16 +1146,16 @@ function HandoffPanelBody({
                     htmlFor="discussion-handoff-plan-prompt"
                     className="text-xs font-semibold text-[var(--foreground)]"
                   >
-                    검토 및 편집 가능한 구현 계획 프롬프트
+                    {t('discussionOutcome.handoff.planPromptLabel')}
                   </label>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                      {String(editedPrompt.trim().length)}자
+                    <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                      {t('discussionOutcome.handoff.charCount', { count: editedPrompt.trim().length })}
                     </span>
                     <div
                       role="group"
-                      aria-label="구현 계획 보기 전환"
+                      aria-label={t('discussionOutcome.handoff.planViewToggleAria')}
                       className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)]/80 p-0.5"
                     >
                       <button
@@ -1173,7 +1172,7 @@ function HandoffPanelBody({
                             : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                         }`}
                       >
-                        <span>미리보기</span>
+                        <span>{t('discussionOutcome.modals.adrPreview')}</span>
                       </button>
                       <button
                         type="button"
@@ -1190,7 +1189,7 @@ function HandoffPanelBody({
                         }`}
                       >
                         <EditPencilIcon className="size-3 shrink-0" />
-                        <span>직접 편집</span>
+                        <span>{t('discussionOutcome.handoff.editDirect')}</span>
                       </button>
                     </div>
                   </div>
@@ -1232,11 +1231,11 @@ function HandoffPanelBody({
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg py-0.5 text-[11px] font-semibold text-[var(--muted-foreground)] transition-colors duration-150 hover:text-[var(--foreground)]"
                   >
                     <FolderClosedIcon className="size-3.5 shrink-0 text-[var(--debate-sage-accent)]" />
-                    <span>참조 인용 경로</span>
-                    <span className="rounded-full bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--foreground)] tabular-nums">
-                      {String(resolvedCitedPaths.length)}건
+                    <span>{t('discussionOutcome.handoff.citedPaths')}</span>
+                    <span className="rounded-full bg-[var(--secondary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--foreground)] tabular-nums">
+                      {t('discussionOutcome.issues.itemCount', { count: resolvedCitedPaths.length })}
                     </span>
-                    <span className="font-mono text-[10px]">{citedPathsOpen ? '접기' : '펼치기'}</span>
+                    <span className="text-[10px]">{t(citedPathsOpen ? 'discussionOutcome.compaction.collapse' : 'discussionOutcome.compaction.expand')}</span>
                     <ChevronDownIcon
                       className={`size-3 shrink-0 transition-transform duration-150 ${
                         citedPathsOpen ? 'rotate-180' : ''
@@ -1288,8 +1287,8 @@ function HandoffPanelBody({
                       setAdditionalInstructions(next);
                       emitSnapshot({ additionalInstructions: next });
                     }}
-                    placeholder="추가 지시사항 입력 후 다시 생성 가능 (선택)"
-                    aria-label="계획 재생성 추가 지시"
+                    placeholder={t('discussionOutcome.handoff.extraPlaceholder')}
+                    aria-label={t('discussionOutcome.handoff.extraAria')}
                     className="min-w-0 max-w-sm flex-1 border-0 border-b border-[var(--border)]/70 bg-transparent px-0 py-1.5 text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--link)] focus:outline-none"
                   />
                   <button
@@ -1307,7 +1306,7 @@ function HandoffPanelBody({
                         regenerating ? 'size-3.5 animate-spin motion-reduce:animate-none' : 'size-3.5'
                       }
                     />
-                    <span>{regenerating ? '계획 재생성 중...' : '다시 생성'}</span>
+                    <span>{t(regenerating ? 'discussionOutcome.handoff.regenerating' : 'discussionOutcome.handoff.regenerate')}</span>
                   </button>
                 </div>
 
@@ -1320,7 +1319,7 @@ function HandoffPanelBody({
                   }}
                   className={`${TW_BTN_PRIMARY} cursor-pointer px-4 py-2`}
                 >
-                  <span>이 계획으로 실행 설정</span>
+                  <span>{t('discussionOutcome.handoff.approvePlan')}</span>
                   <ArrowRightIcon className="size-3.5 shrink-0" />
                 </button>
               </div>
@@ -1340,13 +1339,13 @@ function HandoffPanelBody({
                 {/* Segmented Mode Toggle: DAG vs Swarm */}
                 <div
                   role="group"
-                  aria-label="실행 모드 선택"
+                  aria-label={t('discussionOutcome.handoff.execModeAria')}
                   className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--secondary)]/80 p-0.5"
                 >
                   {(
                     [
-                      { id: 'dag', label: 'DAG 모드' },
-                      { id: 'swarm', label: 'Swarm 모드' },
+                      { id: 'dag', labelKey: 'discussionOutcome.handoff.execModeDag' },
+                      { id: 'swarm', labelKey: 'discussionOutcome.handoff.execModeSwarm' },
                     ] as const
                   ).map((modeOpt) => {
                     const isSelected = executionMode === modeOpt.id;
@@ -1386,7 +1385,7 @@ function HandoffPanelBody({
                             active={isSelected}
                           />
                         )}
-                        <span className="relative z-10">{modeOpt.label}</span>
+                        <span className="relative z-10">{t(modeOpt.labelKey)}</span>
                       </button>
                     );
                   })}
@@ -1395,7 +1394,7 @@ function HandoffPanelBody({
                 {/* Model Mode Pills */}
                 <div
                   role="group"
-                  aria-label="실행 모델 풀"
+                  aria-label={t('discussionOutcome.handoff.modelPoolAria')}
                   className="inline-flex flex-wrap items-center gap-1"
                 >
                   {MODEL_MODE_PILLS.map((pill) => {
@@ -1424,7 +1423,7 @@ function HandoffPanelBody({
                             return <Icon key={family} className="size-3 shrink-0" />;
                           })}
                         </span>
-                        <span>{pill.label}</span>
+                        <span>{t(pill.labelKey)}</span>
                       </button>
                     );
                   })}
@@ -1433,7 +1432,7 @@ function HandoffPanelBody({
                 {/* Agent Count Pills (2..8인) */}
                 <div
                   role="group"
-                  aria-label="에이전트 인원 선택"
+                  aria-label={t('discussionOutcome.handoff.agentCountAria')}
                   className="inline-flex flex-wrap items-center gap-1"
                 >
                   {COMPACT_AGENT_COUNTS.map((count) => {
@@ -1454,7 +1453,7 @@ function HandoffPanelBody({
                             : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
                         }`}
                       >
-                        {String(count)}인
+                        {t('discussionOutcome.handoff.agentCount', { count })}
                       </button>
                     );
                   })}
@@ -1473,7 +1472,7 @@ function HandoffPanelBody({
                     }}
                     className="accent-[var(--foreground)]"
                   />
-                  <span>Worktree 격리</span>
+                  <span>{t('discussionOutcome.handoff.worktreeIsolation')}</span>
                 </label>
 
                 {/* DAG-only Collapsible Slot Detail Settings Toggle */}
@@ -1489,7 +1488,7 @@ function HandoffPanelBody({
                     }}
                     className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                   >
-                    <span>슬롯 세부 설정</span>
+                    <span>{t('discussionOutcome.handoff.slotSettings')}</span>
                     <span className="font-mono tabular-nums">({String(reconciledSlots.length)})</span>
                     <ChevronDownIcon
                       className={`size-3 shrink-0 transition-transform duration-150 ${
@@ -1531,8 +1530,8 @@ function HandoffPanelBody({
               />
               <FullAccessConfirmModal
                 open={pendingFullAccessConfirm}
-                badgeLabel="Full access · Codex & AGY"
-                providerLabel="Codex / Antigravity (AGY)"
+                badgeLabel={t('fullAccess.badge', { provider: 'Codex · AGY · Claude' })}
+                providerLabel="Codex / Antigravity / Claude Code"
                 testIdPrefix="handoff-full-access"
                 titleId="handoff-full-access-modal-title"
                 onCancel={() => {
@@ -1576,7 +1575,7 @@ function HandoffPanelBody({
 
               {allowedBenchmarkModels.length === 0 ? (
                 <p role="status" className="text-xs text-[var(--error)]">
-                  선택한 모델 풀에서 허용된 모델이 없습니다. 모델 풀 또는 제외 설정을 변경해 주세요.
+                  {t('discussionOutcome.handoff.noAllowedModels')}
                 </p>
               ) : null}
 
@@ -1587,16 +1586,16 @@ function HandoffPanelBody({
                     htmlFor="discussion-handoff-exec-prompt"
                     className="text-xs font-semibold text-[var(--foreground)]"
                   >
-                    실행 프롬프트
+                    {t('discussionOutcome.handoff.execPromptLabel')}
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                    <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
                       {activeWorkspaceName ?? DEFAULT_BENCHMARK_MODEL.provider} ·{' '}
-                      {executionMode === 'dag' ? 'DAG' : 'Swarm'} · {String(activeAgentCount)}인
+                      {executionMode === 'dag' ? 'DAG' : 'Swarm'} · {t('discussionOutcome.handoff.agentCount', { count: activeAgentCount })}
                     </span>
                     <div
                       role="group"
-                      aria-label="실행 프롬프트 보기 전환"
+                      aria-label={t('discussionOutcome.handoff.execPromptViewToggleAria')}
                       className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)]/80 p-0.5"
                     >
                       <button
@@ -1612,7 +1611,7 @@ function HandoffPanelBody({
                             : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                         }`}
                       >
-                        <span>미리보기</span>
+                        <span>{t('discussionOutcome.modals.adrPreview')}</span>
                       </button>
                       <button
                         type="button"
@@ -1628,7 +1627,7 @@ function HandoffPanelBody({
                         }`}
                       >
                         <EditPencilIcon className="size-3 shrink-0" />
-                        <span>프롬프트 직접 편집</span>
+                        <span>{t('discussionOutcome.handoff.editPromptDirect')}</span>
                       </button>
                     </div>
                   </div>
@@ -1644,7 +1643,7 @@ function HandoffPanelBody({
                 ) : (
                   <textarea
                     id="discussion-handoff-exec-prompt"
-                    aria-label="실행 프롬프트"
+                    aria-label={t('discussionOutcome.handoff.execPromptLabel')}
                     data-testid="discussion-handoff-exec-textarea"
                     rows={6}
                     disabled={launching}
@@ -1670,13 +1669,13 @@ function HandoffPanelBody({
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
                 >
                   <ArrowLeftIcon className="size-3.5 shrink-0" />
-                  <span>계획 수정</span>
+                  <span>{t('discussionOutcome.handoff.backToPlan')}</span>
                 </button>
 
                 <button
                   type="button"
                   data-testid="discussion-handoff-launch-button"
-                  aria-label="Send prompt"
+                  aria-label={t('discussionOutcome.handoff.sendAria')}
                   disabled={!canLaunch}
                   onClick={() => {
                     void handleSubmitExecution();
@@ -1684,7 +1683,7 @@ function HandoffPanelBody({
                   className={`${TW_BTN_PRIMARY} cursor-pointer px-4 py-2`}
                 >
                   <PlayIcon className="size-3.5 shrink-0" />
-                  <span>{launching ? '개발 시작 중...' : '개발 시작'}</span>
+                  <span>{t(launching ? 'discussionOutcome.handoff.launching' : 'discussionOutcome.handoff.launch')}</span>
                 </button>
               </div>
             </motion.div>

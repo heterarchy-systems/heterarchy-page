@@ -31,6 +31,7 @@ const APP_NAME = 'Heterarchy';
 const BUNDLE_ID = 'systems.heterarchy.desktop';
 const ICON_FILE = 'heterarchy.icns';
 const INSTALL_TARGET = '/Applications/Heterarchy.app';
+const INSTALLED_EXECUTABLE = join(INSTALL_TARGET, 'Contents', 'MacOS', APP_NAME);
 const LSREGISTER_BIN =
   '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister';
 
@@ -255,6 +256,86 @@ function migrateDevUserDataIfNeeded() {
   }
 }
 
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function listRunningInstalledAppPids() {
+  let rawPids;
+  try {
+    rawPids = execFileSync('/usr/bin/pgrep', ['-f', INSTALLED_EXECUTABLE], {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return [];
+  }
+  const candidates = rawPids
+    .split(/\s+/)
+    .map((token) => Number.parseInt(token, 10))
+    .filter((pid) => Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && pid !== process.ppid);
+  const matched = [];
+  for (const pid of candidates) {
+    try {
+      const cmd = execFileSync('/bin/ps', ['-o', 'command=', '-p', String(pid)], {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+      if (cmd === INSTALLED_EXECUTABLE || cmd.startsWith(`${INSTALLED_EXECUTABLE} `)) {
+        matched.push(pid);
+      }
+    } catch {
+      // Process already exited.
+    }
+  }
+  return matched;
+}
+
+function waitForInstalledAppExit(timeoutMs, intervalMs = 150) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (listRunningInstalledAppPids().length === 0) {
+      return true;
+    }
+    sleepSync(intervalMs);
+  }
+  return listRunningInstalledAppPids().length === 0;
+}
+
+function stopRunningInstalledApp() {
+  const initialPids = listRunningInstalledAppPids();
+  if (initialPids.length === 0) {
+    return false;
+  }
+  console.log(
+    `Stopping running ${APP_NAME}.app (PID ${initialPids.join(', ')}) before replacing bundle...`,
+  );
+  try {
+    execFileSync('/usr/bin/osascript', ['-e', `tell application id "${BUNDLE_ID}" to quit`], {
+      stdio: 'ignore',
+    });
+  } catch {
+    // Fall back to SIGTERM below if AppleScript quit fails.
+  }
+  if (waitForInstalledAppExit(1500)) {
+    return true;
+  }
+  for (const pid of listRunningInstalledAppPids()) {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {
+      // Process already exited.
+    }
+  }
+  if (!waitForInstalledAppExit(2500)) {
+    const remaining = listRunningInstalledAppPids();
+    console.warn(
+      `Warning: ${APP_NAME}.app still running (PID ${remaining.join(', ')}) after graceful stop timeout.`,
+    );
+  }
+  return true;
+}
+
 function main() {
   if (process.platform !== 'darwin') {
     throw new Error('package-macos-app.mjs only supports macOS (darwin)');
@@ -262,6 +343,8 @@ function main() {
   const args = new Set(process.argv.slice(2));
   const skipBuild = args.has('--skip-build');
   const shouldInstall = args.has('--install');
+  const shouldRelaunch = args.has('--relaunch');
+  const noRelaunch = args.has('--no-relaunch');
 
   const pkgJson = JSON.parse(readFileSync(join(PROJECT_ROOT, 'package.json'), 'utf-8'));
   const version = typeof pkgJson.version === 'string' ? pkgJson.version : '0.1.0';
@@ -356,12 +439,17 @@ function main() {
       run('/usr/bin/ditto', ['--norsrc', '--noextattr', stagedAppPath, tmpInstall]);
       execFileSync('/usr/bin/xattr', ['-cr', tmpInstall], { stdio: 'pipe' });
       run('/usr/bin/codesign', ['--verify', '--deep', '--strict', tmpInstall]);
+      const wasRunning = !noRelaunch ? stopRunningInstalledApp() : false;
       rmSync(INSTALL_TARGET, { recursive: true, force: true });
       renameSync(tmpInstall, INSTALL_TARGET);
       if (existsSync(LSREGISTER_BIN)) {
         execFileSync(LSREGISTER_BIN, ['-f', INSTALL_TARGET], { stdio: 'pipe' });
       }
       console.log(`Installed native macOS app: ${INSTALL_TARGET}`);
+      if (!noRelaunch && (wasRunning || shouldRelaunch)) {
+        console.log(`6. Launching refreshed ${INSTALL_TARGET}...`);
+        run('/usr/bin/open', ['-a', INSTALL_TARGET]);
+      }
     }
   } finally {
     rmSync(buildScratch, { recursive: true, force: true });

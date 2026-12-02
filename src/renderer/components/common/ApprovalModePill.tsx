@@ -1,5 +1,6 @@
 import { useId, useState, type ReactElement } from 'react';
-import { formatApprovalModeLabel } from '../../api/approvalModeStorage';
+import { useTranslation } from 'react-i18next';
+import { APPROVAL_MODE_LABEL_KEYS } from '../../api/approvalModeStorage';
 import { ShieldIcon } from '../icons/MonolineIcons';
 import type { ApprovalMode } from '../types/uiModels';
 import { FullAccessConfirmModal } from './FullAccessConfirmModal';
@@ -23,10 +24,11 @@ export function ApprovalModePill({
   disabled = false,
   testId = 'studio-approval-mode-button',
   modalTestIdPrefix = 'studio-full-access',
-  badgeLabel = 'Full access · Codex & AGY',
-  providerLabel = 'Codex / Antigravity (AGY)',
+  badgeLabel,
+  providerLabel = 'Codex / Antigravity / Claude Code',
   onChangeApprovalMode,
 }: ApprovalModePillProps): ReactElement | null {
+  const { t } = useTranslation();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const titleId = useId();
 
@@ -35,7 +37,7 @@ export function ApprovalModePill({
   }
 
   const isFullAccess = approvalMode === 'full_access';
-  const label = formatApprovalModeLabel(approvalMode);
+  const label = t(APPROVAL_MODE_LABEL_KEYS[approvalMode]);
 
   const handleClick = (): void => {
     if (isFullAccess) {
@@ -56,8 +58,8 @@ export function ApprovalModePill({
         data-testid={testId}
         data-approval-mode={approvalMode}
         data-full-access={isFullAccess ? 'true' : 'false'}
-        aria-label={`Approval mode: ${label}`}
-        title={`실행 권한: ${label} (클릭하여 변경)`}
+        aria-label={t('approval.modeAria', { label })}
+        title={t('approval.pillTitle', { label })}
         disabled={disabled}
         onClick={handleClick}
         className={
@@ -80,7 +82,7 @@ export function ApprovalModePill({
 
       <FullAccessConfirmModal
         open={confirmOpen}
-        badgeLabel={badgeLabel}
+        badgeLabel={badgeLabel ?? t('fullAccess.badgeAllProviders')}
         providerLabel={providerLabel}
         testIdPrefix={modalTestIdPrefix}
         titleId={titleId}

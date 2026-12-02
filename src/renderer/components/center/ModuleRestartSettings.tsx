@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import { i18n } from '../../i18n';
 import { LOCAL_MODULE_LABELS, type LocalModuleId, type LocalModuleRestartResult, type LocalModuleStatus } from '../../../shared/localModules';
 import { fetchLocalModules, restartLocalModule } from '../../api/localModuleControl';
 import { RefreshIcon } from '../icons/MonolineIcons';
 
 function messageFor(error: unknown): string {
-  return error instanceof Error ? error.message : '모듈 상태를 확인하지 못했습니다.';
+  return error instanceof Error ? error.message : i18n.t('admin.moduleRestart.statusFailed');
 }
 
 export function ModuleRestartSettings(): ReactElement {
+  const { t } = useTranslation();
   const [modules, setModules] = useState<readonly LocalModuleStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<LocalModuleId | null>(null);
@@ -59,15 +62,15 @@ export function ModuleRestartSettings(): ReactElement {
   }
 
   return (
-    <section aria-label="모듈 재기동" className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4">
+    <section aria-label={t('admin.moduleRestart.title')} className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-[var(--foreground)]">모듈 재기동</h3>
-          <p className="mt-1 text-xs text-[var(--muted-foreground)]">이 Mac에서 실행 중인 모듈을 개별로 재기동합니다.</p>
+          <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.moduleRestart.title')}</h3>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('admin.moduleRestart.subtitle')}</p>
         </div>
         <button type="button" onClick={() => { setLoading(true); void refresh(); }} disabled={loading || pending !== null}
           className="rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs hover:bg-[var(--secondary)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2">
-          {loading ? '확인 중…' : '상태 새로고침'}
+          {loading ? t('admin.moduleRestart.checking') : t('admin.moduleRestart.refresh')}
         </button>
       </div>
       <div className="mt-3 divide-y divide-[var(--card-border)]">
@@ -76,16 +79,16 @@ export function ModuleRestartSettings(): ReactElement {
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs">
                 <span className="font-semibold text-[var(--foreground)]">{LOCAL_MODULE_LABELS[module.module]}</span>
-                <span className="text-[var(--muted-foreground)]">{module.restarting ? '재기동 중' : module.healthy ? '연결됨' : '확인 필요'}</span>
+                <span className="text-[var(--muted-foreground)]">{t(module.restarting ? 'admin.moduleRestart.restarting' : module.healthy ? 'admin.moduleRestart.connected' : 'admin.moduleRestart.needsAttention')}</span>
               </div>
               {module.reason.length > 0 ? <p className="mt-1 text-xs text-[var(--muted-foreground)]">{module.reason}</p> : null}
             </div>
-            <button type="button" aria-label={`${LOCAL_MODULE_LABELS[module.module]} 재기동`}
+            <button type="button" aria-label={t('admin.moduleRestart.restartAria', { module: LOCAL_MODULE_LABELS[module.module] })}
               disabled={!module.available || pending !== null || restarting || loading}
               onClick={() => { void restart(module.module); }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs hover:bg-[var(--secondary)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2">
               <RefreshIcon className="h-3.5 w-3.5" />
-              {pending === module.module || module.restarting ? '재기동 중…' : '재기동'}
+              {pending === module.module || module.restarting ? t('admin.moduleRestart.restartingButton') : t('admin.moduleRestart.restart')}
             </button>
           </div>
         ))}

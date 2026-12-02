@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import type {
   DiscussionInterventionKind,
   DiscussionPremiseOverrideMode,
@@ -29,6 +30,7 @@ export function DiscussionInterventionModeControl({
   onChangeKind,
   onChangePremiseOverrideMode,
 }: DiscussionInterventionModeControlProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <div
       data-testid="discussion-intervention-mode-control"
@@ -48,7 +50,7 @@ export function DiscussionInterventionModeControl({
               : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
           }`}
         >
-          일반 질문·자료 추가
+          {t('discussionRoom.intervention.kindGeneral')}
         </button>
         <button
           type="button"
@@ -63,7 +65,7 @@ export function DiscussionInterventionModeControl({
               : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
           }`}
         >
-          핵심 전제 변경
+          {t('discussionRoom.intervention.kindPremise')}
         </button>
       </div>
 
@@ -85,7 +87,7 @@ export function DiscussionInterventionModeControl({
                 : 'border-[var(--card-border)] text-[var(--muted-foreground)]'
             }`}
           >
-            현재 단계 완료 후 재평가
+            {t('discussionRoom.intervention.premiseAfterPhase')}
           </button>
           <button
             type="button"
@@ -100,12 +102,12 @@ export function DiscussionInterventionModeControl({
                 : 'border-[var(--card-border)] text-[var(--muted-foreground)]'
             }`}
           >
-            즉시 전제 교체 재시작
+            {t('discussionRoom.intervention.premiseRestart')}
           </button>
         </div>
       ) : (
         <div className="text-[11px] text-[var(--muted-foreground)]">
-          예상 적용 경계: 다음 확정 단계 경계 (동일 단계 기준점 보존)
+          {t('discussionRoom.intervention.generalBoundary')}
         </div>
       )}
     </div>
@@ -138,6 +140,7 @@ export function DiscussionInterventionFloatingComposer({
   onUploadMedia,
   onSubmitIntervention,
 }: DiscussionInterventionFloatingComposerProps): ReactElement {
+  const { t } = useTranslation();
   const [interventionText, setInterventionText] = useState('');
   const [interventionKind, setInterventionKind] = useState<DiscussionInterventionKind>('general');
   const [premiseOverrideMode, setPremiseOverrideMode] =
@@ -179,8 +182,8 @@ export function DiscussionInterventionFloatingComposer({
       } catch (error: unknown) {
         imageAttachments.setError(
           error instanceof Error && error.message.trim().length > 0
-            ? `이미지 업로드에 실패했습니다: ${error.message}`
-            : '이미지 업로드에 실패했습니다. 다시 시도해 주세요.',
+            ? t('discussionRoom.errors.imageUploadFailedWithReason', { message: error.message })
+            : t('discussionRoom.errors.imageUploadFailed'),
         );
         return;
       } finally {
@@ -246,7 +249,7 @@ export function DiscussionInterventionFloatingComposer({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <DiscussionIcon className="size-3.5 shrink-0 text-[var(--debate-butter-accent)]" />
                   <span className="text-xs font-semibold text-[var(--debate-ink)]">
-                    중재자에게 방향 전달
+                    {t('discussionRoom.intervention.title')}
                   </span>
                   <span className="truncate font-mono text-[11px] text-[var(--debate-muted)]">
                     {moderatorDisplayName}
@@ -258,14 +261,14 @@ export function DiscussionInterventionFloatingComposer({
                   className="text-[11px] leading-relaxed text-[var(--debate-muted)]"
                 >
                   {queuedInterventionCount > 0
-                    ? `대기 중인 개입 ${String(queuedInterventionCount)}건이 중재자 스티어링으로 반영됩니다.`
-                    : '개입 내용을 중재자에게 보내 참가자들의 논의를 스티어링합니다.'}
+                    ? t('discussionRoom.intervention.queued', { count: queuedInterventionCount })
+                    : t('discussionRoom.intervention.idleHint')}
                 </p>
               </div>
 
               <button
                 type="button"
-                aria-label="중재 입력창 닫기"
+                aria-label={t('discussionRoom.intervention.close')}
                 onClick={() => {
                   onChangeOpen(false);
                 }}
@@ -297,7 +300,7 @@ export function DiscussionInterventionFloatingComposer({
 
             <textarea
               ref={inputRef}
-              aria-label="직접 중재 입력"
+              aria-label={t('discussionRoom.intervention.inputLabel')}
               rows={3}
               value={interventionText}
               onKeyDown={handleKeyDown}
@@ -305,11 +308,11 @@ export function DiscussionInterventionFloatingComposer({
               onChange={(event) => {
                 setInterventionText(event.target.value);
               }}
-              placeholder={
+              placeholder={t(
                 running
-                  ? '중재자에게 전달할 스티어링 방향이나 질문을 입력하세요 (⌘V 이미지 첨부 가능)'
-                  : '중재자가 참가자들에게 지시할 다음 논의 방향을 입력하세요 (⌘V 이미지 첨부 가능)'
-              }
+                  ? 'discussionRoom.intervention.placeholderRunning'
+                  : 'discussionRoom.intervention.placeholderIdle',
+              )}
               className="w-full resize-none rounded-2xl border border-[var(--debate-border)]/80 bg-[var(--card)]/90 px-3 py-2 text-sm leading-relaxed text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--debate-border-active)] focus:outline-none"
             />
 
@@ -324,10 +327,9 @@ export function DiscussionInterventionFloatingComposer({
                 >
                   <ImageIcon className="size-3 text-[var(--debate-muted)]" />
                   <span>
-                    이미지
                     {imageAttachments.items.length > 0
-                      ? ` (${String(imageAttachments.items.length)})`
-                      : ''}
+                      ? t('discussionRoom.composer.imagesWithCount', { count: imageAttachments.items.length })
+                      : t('discussionRoom.composer.images')}
                   </span>
                 </button>
                 <span className="text-[11px] text-[var(--debate-muted)]">⌘/Ctrl + Enter</span>
@@ -341,7 +343,7 @@ export function DiscussionInterventionFloatingComposer({
                 }
                 className={`${TW_BTN_PRIMARY} px-3.5 py-1.5`}
               >
-                <span>{running ? '중재자에게 전달' : '개입 후 이어가기'}</span>
+                <span>{t(running ? 'discussionRoom.intervention.sendRunning' : 'discussionRoom.intervention.sendIdle')}</span>
                 <ArrowRightIcon className="size-3.5" />
               </button>
             </div>
@@ -352,9 +354,9 @@ export function DiscussionInterventionFloatingComposer({
       <button
         type="button"
         data-testid="discussion-intervention-fab"
-        aria-label={open ? '중재 입력창 닫기' : '중재자에게 개입하기'}
+        aria-label={t(open ? 'discussionRoom.intervention.close' : 'discussionRoom.intervention.open')}
         aria-expanded={open}
-        title={open ? '중재 입력창 닫기' : '중재자에게 개입하기'}
+        title={t(open ? 'discussionRoom.intervention.close' : 'discussionRoom.intervention.open')}
         onClick={() => {
           onChangeOpen(!open);
         }}

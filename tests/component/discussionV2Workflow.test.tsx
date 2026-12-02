@@ -422,11 +422,12 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       />,
     );
 
+    await user.click(await screen.findByTestId('discussion-packs-tab'));
     const triadBar = await screen.findByTestId('discussion-triad-persona-bar');
     await user.click(within(triadBar).getByTestId('discussion-triad-persona-sec-vs-perf'));
 
     // Per-seat persona dropdowns inside DiscussionTriadStage cards are intentionally omitted
-    // because seat personas are managed in Settings; quick settings link in triad bar still navigates.
+    // because seat personas are managed in Settings; quick settings link in top nav still navigates.
     expect(screen.queryByTestId('discussion-seat-persona-a')).toBeNull();
     expect(screen.queryByTestId('discussion-seat-persona-moderator')).toBeNull();
     expect(screen.queryByTestId('discussion-seat-persona-b')).toBeNull();
@@ -435,9 +436,10 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     expect(openSettingsSpy).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByTestId('discussion-preset-blind-parallel-opening'));
-    expect(screen.getByTestId('discussion-max-rounds-4').getAttribute('aria-pressed')).toBe('true');
+    const maxRoundsSelect = screen.getByTestId<HTMLSelectElement>('discussion-max-rounds-select');
+    expect(maxRoundsSelect.value).toBe('4');
 
-    await user.click(screen.getByTestId('discussion-max-rounds-5'));
+    await user.selectOptions(maxRoundsSelect, '5');
     const webSearchBtn = screen.getByTestId('discussion-web-search-toggle');
     expect(webSearchBtn.getAttribute('data-active')).toBe('true');
     expect(webSearchBtn.getAttribute('data-burst')).toBe('false');
@@ -1030,7 +1032,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     await user.click(within(execStage).getByTestId('discussion-handoff-exec-mode-edit'));
     const composerBox = within(execStage).getByRole<HTMLTextAreaElement>('textbox');
     expect(composerBox.value).toContain('3. 통합 테스트 검증');
-    await user.click(within(execStage).getByRole('button', { name: 'Send prompt' }));
+    await user.click(within(execStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
 
     await waitFor(() => {
       expect(launchSpy).toHaveBeenCalledTimes(1);
@@ -1164,12 +1166,12 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     const appPlanStage = await within(room).findByTestId('discussion-handoff-planning-stage');
     await user.click(within(appPlanStage).getByTestId('discussion-handoff-approve-plan-button'));
     const appExecStage = await within(room).findByTestId('discussion-handoff-execution-stage');
-    await user.click(within(appExecStage).getByRole('button', { name: 'Send prompt' }));
+    await user.click(within(appExecStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
 
     await waitFor(() => {
       expect(screen.getByTestId('discussion-stage-container').hidden).toBe(true);
     });
-    expect(screen.getByRole('tab', { name: 'Swarm · Live', selected: true })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Swarm 실시간', selected: true })).toBeTruthy();
   });
 
   it('displays live in-app toast on test notification even without OS banner support, persists history next to Heterarchy, and deep-links to discussion sessions', async () => {

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { TerminalIcon } from '../icons/MonolineIcons';
 import { NodeDispatchedPromptPane } from './NodeDispatchedPromptPane';
 import type { NodeDispatchedPromptView } from './nodeDispatchedPrompt';
@@ -37,14 +38,15 @@ function SubagentTabCountBadge({
   readonly activeCount: number;
   readonly totalCount: number;
 }): ReactElement | null {
+  const { t } = useTranslation();
   if (activeCount > 0) {
     return (
       <span
         data-testid="stream-tab-subagents-live-badge"
-        className="inline-flex items-center gap-1 rounded-full bg-[var(--link-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--link)] tabular-nums"
+        className="inline-flex items-center gap-1 rounded-full bg-[var(--link-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--link)] tabular-nums"
       >
         <span className="size-1.5 rounded-full bg-[var(--link)]" aria-hidden="true" />
-        <span>{String(activeCount)}개 활동 중</span>
+        <span>{t('swarm.stream.activeCount', { active: activeCount })}</span>
       </span>
     );
   }
@@ -186,6 +188,7 @@ function AgentStreamWithSubagentsPaneInner({
   toggleDisabled,
   onToggleAllowSubagents,
 }: AgentStreamWithSubagentsPaneProps): ReactElement {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<AgentStreamPaneTab>('main');
   const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(null);
   const parsed = useMemo(() => parseSubagentStream(text), [text]);
@@ -202,7 +205,7 @@ function AgentStreamWithSubagentsPaneInner({
       >
         <div
           role="tablist"
-          aria-label="에이전트 작업 스트림 보기"
+          aria-label={t('swarm.stream.tabsAria')}
           className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[var(--secondary)]/80 p-0.5"
         >
           <button
@@ -215,7 +218,7 @@ function AgentStreamWithSubagentsPaneInner({
             }}
             className={tabButtonClass(effectiveTab === 'main')}
           >
-            <span>메인 작업</span>
+            <span>{t('swarm.stream.tabMain')}</span>
           </button>
 
           {dispatchedPrompt !== null && dispatchedPrompt !== undefined ? (
@@ -230,7 +233,7 @@ function AgentStreamWithSubagentsPaneInner({
               className={tabButtonClass(effectiveTab === 'prompt')}
             >
               <TerminalIcon className="size-3.5 shrink-0" />
-              <span>전달 프롬프트</span>
+              <span>{t('swarm.stream.tabPrompt')}</span>
               <PromptTabBadge prompt={dispatchedPrompt} />
             </button>
           ) : null}
@@ -246,7 +249,7 @@ function AgentStreamWithSubagentsPaneInner({
             className={tabButtonClass(effectiveTab === 'subagents')}
           >
             <SubagentBranchIcon className="size-3.5 shrink-0" />
-            <span>서브에이전트</span>
+            <span>{t('swarm.stream.tabSubagents')}</span>
             <SubagentTabCountBadge
               activeCount={parsed.activeSubagentCount}
               totalCount={parsed.subagents.length}

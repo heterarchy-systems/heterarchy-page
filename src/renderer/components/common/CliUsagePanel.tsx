@@ -1,6 +1,11 @@
 import { useEffect, useState, type ReactElement } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { currentLocale, type AppLocale } from '../../i18n';
 import type {
   AntigravityQuotaWindow,
+  ClaudeQuotaBucket,
+  ClaudeQuotaWindow,
   CliQuotaState,
   CliQuotasResponse,
   CodexQuotaWindow,
@@ -30,105 +35,166 @@ interface UsageWindow {
 }
 
 interface UsageGroup {
-  readonly id: 'codex' | 'gemini' | 'claude';
+  readonly id: 'codex' | 'antigravity' | 'claude';
   readonly label: string;
   readonly Icon: typeof CodexBadgeIcon;
   readonly status: string | null;
   readonly windows: readonly UsageWindow[];
 }
 
-const RESET_TIME = new Intl.DateTimeFormat('ko-KR', {
+const INTL_LOCALES: Readonly<Record<AppLocale, string>> = { ko: 'ko-KR', en: 'en-US' };
+const RESET_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   month: 'long',
   day: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23',
-});
-const CHECKED_TIME = new Intl.DateTimeFormat('ko-KR', {
-  month: 'numeric',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const PERCENT = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
+};
+const CHECKED_TIME_OPTIONS: Intl.DateTimeFormatOptions = { ...RESET_TIME_OPTIONS, month: 'numeric' };
 
-function windowLabel(minutes: number | null, fallback: string): string {
-  if (minutes === null) return fallback;
-  if (minutes % 1440 === 0) return String(minutes / 1440) + '일';
-  if (minutes % 60 === 0) return String(minutes / 60) + '시간';
-  return String(minutes) + '분';
+function formatResetTime(ms: number): string {
+  return new Intl.DateTimeFormat(INTL_LOCALES[currentLocale()], RESET_TIME_OPTIONS).format(ms);
 }
 
-function quotaStatus(state: CliQuotaState, emptyLabel: string): string | null {
+function formatPercent(value: number): string {
+  return new Intl.NumberFormat(INTL_LOCALES[currentLocale()], { maximumFractionDigits: 1 }).format(value);
+}
+
+function windowLabel(minutes: number | null, fallback: string, t: TFunction): string {
+  if (minutes === null) return fallback;
+  if (minutes % 1440 === 0) return t('admin.cliUsage.windowDays', { n: minutes / 1440 });
+  if (minutes % 60 === 0) return t('admin.cliUsage.windowHours', { n: minutes / 60 });
+  return t('admin.cliUsage.windowMinutes', { n: minutes });
+}
+
+function quotaStatus(state: CliQuotaState, t: TFunction): string | null {
   switch (state) {
     case 'available':
-      return emptyLabel;
+      return t('admin.cliUsage.notReported');
     case 'not_configured':
-      return 'CLI 미연결';
+      return t('admin.cliUsage.notConnected');
     case 'unavailable':
-      return '조회 불가';
+      return t('admin.cliUsage.unavailable');
   }
 }
 
-function codexWindow(window: CodexQuotaWindow, id: string, fallback: string): UsageWindow {
+function normalizeResetSec(resetsAtSec: number | null): number | null {
+  return resetsAtSec !== null && resetsAtSec > 0 ? resetsAtSec : null;
+}
+
+function codexWindow(window: CodexQuotaWindow, id: string, fallback: string, t: TFunction): UsageWindow {
   return {
     id,
-    label: windowLabel(window.durationMinutes, fallback),
+    label: windowLabel(window.durationMinutes, fallback, t),
     remaining: 100 - window.usedPercent,
-    resetsAtSec: window.resetsAtSec,
+    resetsAtSec: normalizeResetSec(window.resetsAtSec),
     disabled: false,
   };
 }
 
-function antigravityWindow(window: AntigravityQuotaWindow): UsageWindow {
+function antigravityWindow(window: AntigravityQuotaWindow, t: TFunction): UsageWindow {
+  const bucketPrefix = window.group === 'claude_gpt_oss' ? 'Claude' : 'Gemini';
   return {
     id: window.group + ':' + String(window.durationMinutes),
-    label: windowLabel(window.durationMinutes, '한도'),
+    label: `${bucketPrefix} ${windowLabel(window.durationMinutes, t('admin.cliUsage.limit'), t)}`,
     remaining: window.remainingFraction === null ? null : window.remainingFraction * 100,
-    resetsAtSec: window.remainingFraction === null ? null : window.resetsAtSec,
+    resetsAtSec: window.remainingFraction === null ? null : normalizeResetSec(window.resetsAtSec),
     disabled: window.remainingFraction === null,
   };
 }
 
-function buildUsageGroups(data: CliQuotasResponse | null): readonly UsageGroup[] {
+function sortAntigravityBucket(
+  windows: readonly AntigravityQuotaWindow[],
+  group: 'gemini' | 'claude_gpt_oss',
+): readonly AntigravityQuotaWindow[] {
+  return windows
+    .filter((window) => window.group === group)
+    .sort((left, right) => left.durationMinutes - right.durationMinutes);
+}
+
+const CLAUDE_BUCKET_ORDER: Readonly<Record<ClaudeQuotaBucket, number>> = {
+  all_models: 0,
+  fable: 1,
+  sonnet: 2,
+  opus: 3,
+};
+
+const CLAUDE_BUCKET_LABEL: Readonly<Record<Exclude<ClaudeQuotaBucket, 'all_models'>, string>> = {
+  fable: 'Fable',
+  sonnet: 'Sonnet',
+  opus: 'Opus',
+};
+
+function claudeBucketLabel(bucket: ClaudeQuotaBucket, t: TFunction): string {
+  return bucket === 'all_models' ? t('admin.cliUsage.allModels') : CLAUDE_BUCKET_LABEL[bucket];
+}
+
+function claudeWindow(window: ClaudeQuotaWindow, t: TFunction): UsageWindow {
+  const durationText = windowLabel(window.durationMinutes, t('admin.cliUsage.limit'), t);
+  const label =
+    window.bucket === 'all_models' && window.durationMinutes < 1440
+      ? durationText
+      : `${durationText} (${claudeBucketLabel(window.bucket, t)})`;
+  return {
+    id: `claude:${window.bucket}:${String(window.durationMinutes)}`,
+    label,
+    remaining: Math.max(0, Math.min(100, 100 - window.usedPercent)),
+    resetsAtSec: normalizeResetSec(window.resetsAtSec),
+    disabled: false,
+  };
+}
+
+function sortClaudeWindows(windows: readonly ClaudeQuotaWindow[]): readonly ClaudeQuotaWindow[] {
+  return [...windows].sort((left, right) => {
+    const orderDiff = CLAUDE_BUCKET_ORDER[left.bucket] - CLAUDE_BUCKET_ORDER[right.bucket];
+    return orderDiff !== 0 ? orderDiff : left.durationMinutes - right.durationMinutes;
+  });
+}
+
+function buildUsageGroups(data: CliQuotasResponse | null, t: TFunction): readonly UsageGroup[] {
   const codexWindows = data === null
     ? []
     : [
-        ...(data.primary === null ? [] : [codexWindow(data.primary, 'primary', '기본')]),
-        ...(data.secondary === null ? [] : [codexWindow(data.secondary, 'secondary', '추가')]),
+        ...(data.primary === null ? [] : [codexWindow(data.primary, 'primary', t('admin.cliUsage.primary'), t)]),
+        ...(data.secondary === null ? [] : [codexWindow(data.secondary, 'secondary', t('admin.cliUsage.secondary'), t)]),
       ];
   const antigravity = data?.antigravity;
   const antigravityStatus = antigravity === null || antigravity === undefined
-    ? '잔여율 미제공'
-    : quotaStatus(antigravity.state, '잔여율 미제공');
+    ? t('admin.cliUsage.notReported')
+    : quotaStatus(antigravity.state, t);
   const antigravityWindows = antigravity?.windows ?? [];
+  const unifiedAntigravityWindows = [
+    ...sortAntigravityBucket(antigravityWindows, 'gemini'),
+    ...sortAntigravityBucket(antigravityWindows, 'claude_gpt_oss'),
+  ].map((window) => antigravityWindow(window, t));
+
+  const claude = data?.claude;
+  const claudeStatus = claude === null || claude === undefined
+    ? t('admin.cliUsage.notReported')
+    : quotaStatus(claude.state, t);
+  const claudeWindows = sortClaudeWindows(claude?.windows ?? []).map((window) => claudeWindow(window, t));
 
   return [
     {
       id: 'codex',
       label: 'Codex',
       Icon: CodexBadgeIcon,
-      status: data === null ? null : quotaStatus(data.codexState, '잔여율 미제공'),
+      status: data === null ? null : quotaStatus(data.codexState, t),
       windows: codexWindows,
     },
     {
-      id: 'gemini',
-      label: 'Gemini',
+      id: 'antigravity',
+      label: 'Antigravity',
       Icon: AntigravityBadgeIcon,
       status: data === null ? null : antigravityStatus,
-      windows: antigravityWindows
-        .filter((window) => window.group === 'gemini')
-        .map(antigravityWindow),
+      windows: unifiedAntigravityWindows,
     },
     {
       id: 'claude',
-      label: 'Claude·GPT-OSS',
+      label: 'Claude Code',
       Icon: ClaudeBadgeIcon,
-      status: data === null ? null : antigravityStatus,
-      windows: antigravityWindows
-        .filter((window) => window.group === 'claude_gpt_oss')
-        .map(antigravityWindow),
+      status: data === null ? null : claudeStatus,
+      windows: claudeWindows,
     },
   ];
 }
@@ -144,36 +210,37 @@ function mostRestrictive(windows: readonly UsageWindow[]): UsageWindow | null {
   return result;
 }
 
-function remainingLabel(remaining: number): string {
-  if (remaining === 0) return '소진 · 0%';
-  if (remaining > 0 && remaining < 0.1) return '잔여 <0.1%';
-  return '잔여 ' + PERCENT.format(remaining) + '%';
+function remainingLabel(remaining: number, t: TFunction): string {
+  if (remaining === 0) return t('admin.cliUsage.exhausted');
+  if (remaining > 0 && remaining < 0.1) return t('admin.cliUsage.remainingTiny');
+  return t('admin.cliUsage.remaining', { percent: formatPercent(remaining) });
 }
 
-function exactResetLabel(resetsAtSec: number | null): string | null {
-  if (resetsAtSec === null) return null;
-  return RESET_TIME.format(resetsAtSec * 1000) + ' 갱신';
+function exactResetLabel(resetsAtSec: number | null, t: TFunction): string | null {
+  if (resetsAtSec === null || resetsAtSec <= 0) return null;
+  return t('admin.cliUsage.resetAt', { time: formatResetTime(resetsAtSec * 1000) });
 }
 
-function summaryResetLabel(resetsAtSec: number | null, nowMs: number): string | null {
-  if (resetsAtSec === null) return null;
+function summaryResetLabel(resetsAtSec: number | null, nowMs: number, t: TFunction): string | null {
+  if (resetsAtSec === null || resetsAtSec <= 0) return null;
   const remainingMinutes = Math.ceil((resetsAtSec * 1000 - nowMs) / 60_000);
-  if (remainingMinutes <= 0) return '갱신 시각 지남';
+  if (remainingMinutes <= 0) return t('admin.cliUsage.resetPassed');
   if (remainingMinutes <= 60) {
-    return String(remainingMinutes) + '분 후 갱신';
+    return t('admin.cliUsage.resetInMinutes', { n: remainingMinutes });
   }
   if (remainingMinutes <= 36 * 60) {
-    return String(Math.ceil(remainingMinutes / 60)) + '시간 후 갱신';
+    return t('admin.cliUsage.resetInHours', { n: Math.ceil(remainingMinutes / 60) });
   }
-  return exactResetLabel(resetsAtSec);
+  return exactResetLabel(resetsAtSec, t);
 }
 
-function checkedLabel(observedAtMs: number, nowMs: number): string {
+function checkedLabel(observedAtMs: number, nowMs: number, t: TFunction): string {
   const ageMinutes = Math.max(0, Math.floor((nowMs - observedAtMs) / 60_000));
-  if (ageMinutes < 1) return '방금 확인';
-  if (ageMinutes < 60) return String(ageMinutes) + '분 전 확인';
-  if (ageMinutes < 24 * 60) return String(Math.floor(ageMinutes / 60)) + '시간 전 확인';
-  return CHECKED_TIME.format(observedAtMs) + ' 확인';
+  if (ageMinutes < 1) return t('admin.cliUsage.checkedJustNow');
+  if (ageMinutes < 60) return t('admin.cliUsage.checkedMinutesAgo', { n: ageMinutes });
+  if (ageMinutes < 24 * 60) return t('admin.cliUsage.checkedHoursAgo', { n: Math.floor(ageMinutes / 60) });
+  const time = new Intl.DateTimeFormat(INTL_LOCALES[currentLocale()], CHECKED_TIME_OPTIONS).format(observedAtMs);
+  return t('admin.cliUsage.checkedAt', { time });
 }
 
 function barClass(remaining: number): string {
@@ -191,10 +258,11 @@ function UsageBar({
   readonly remaining: number;
   readonly compact: boolean;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div
       role="progressbar"
-      aria-label={label + ' 잔여 사용량'}
+      aria-label={t('admin.cliUsage.remainingAria', { label })}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={remaining}
@@ -223,27 +291,28 @@ function WindowRow({
   readonly groupLabel: string;
   readonly window: UsageWindow;
 }): ReactElement {
+  const { t } = useTranslation();
   const resetsAtSec = window.resetsAtSec;
   return (
     <div className="space-y-1.5 py-1.5" data-testid={'cli-usage-window-' + window.id}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 text-[var(--muted-foreground)]">
           <span>{window.label}</span>
-          {resetsAtSec === null ? null : (
+          {resetsAtSec === null || resetsAtSec <= 0 ? null : (
             <time
               dateTime={new Date(resetsAtSec * 1000).toISOString()}
               className="mt-0.5 block text-[11px] tabular-nums"
             >
-              {exactResetLabel(resetsAtSec)}
+              {exactResetLabel(resetsAtSec, t)}
             </time>
           )}
         </div>
         <span className="shrink-0 font-medium tabular-nums">
           {window.disabled
-            ? '적용 안 됨'
+            ? t('admin.cliUsage.notApplied')
             : window.remaining === null
-              ? '잔여율 미제공'
-              : remainingLabel(window.remaining)}
+              ? t('admin.cliUsage.notReported')
+              : remainingLabel(window.remaining, t)}
         </span>
       </div>
       {window.remaining === null ? null : (
@@ -262,17 +331,18 @@ function UsageGroupView({
   readonly detailed: boolean;
   readonly nowMs: number;
 }): ReactElement {
+  const { t } = useTranslation();
   const representative = mostRestrictive(group.windows);
   const remaining = representative?.remaining ?? null;
   const allDisabled = group.windows.length > 0 && group.windows.every((window) => window.disabled);
   const status = representative === null
     ? allDisabled
-      ? '적용 안 됨'
-      : group.status ?? '잔여율 미제공'
+      ? t('admin.cliUsage.notApplied')
+      : group.status ?? t('admin.cliUsage.notReported')
     : null;
   const reset = representative === null
     ? null
-    : summaryResetLabel(representative.resetsAtSec, nowMs);
+    : summaryResetLabel(representative.resetsAtSec, nowMs, t);
   const summary = (
     <div className="space-y-2" data-testid={'cli-usage-summary-' + group.id}>
       <div className="flex items-start justify-between gap-3">
@@ -289,7 +359,7 @@ function UsageGroupView({
           </div>
         </div>
         <span className="shrink-0 font-semibold tabular-nums">
-          {remaining === null ? status : remainingLabel(remaining)}
+          {remaining === null ? status : remainingLabel(remaining, t)}
         </span>
       </div>
       {remaining === null ? null : (
@@ -301,7 +371,7 @@ function UsageGroupView({
   if (detailed) {
     return (
       <section
-        aria-label={group.label + ' 사용량'}
+        aria-label={t('admin.cliUsage.groupAria', { label: group.label })}
         className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-3"
       >
         <h3 className="flex items-center gap-2 font-semibold">
@@ -324,7 +394,7 @@ function UsageGroupView({
   if (group.windows.length === 0) {
     return (
       <section
-        aria-label={group.label + ' 사용량'}
+        aria-label={t('admin.cliUsage.groupAria', { label: group.label })}
         className="rounded-xl px-1 py-2"
         data-testid={'cli-usage-group-' + group.id}
       >
@@ -355,6 +425,7 @@ export function CliUsagePanel({
   onRefresh,
   detailed = false,
 }: CliUsagePanelProps): ReactElement {
+  const { t } = useTranslation();
   const observedAtMs = data?.observedAtMs ?? null;
   const [nowMs, setNowMs] = useState(Date.now);
   useEffect(() => {
@@ -367,25 +438,25 @@ export function CliUsagePanel({
     };
   }, [observedAtMs]);
   const effectiveNowMs = data === null ? nowMs : Math.max(nowMs, data.observedAtMs);
-  const groups = buildUsageGroups(data);
-  const checked = data === null ? null : checkedLabel(data.observedAtMs, effectiveNowMs);
+  const groups = buildUsageGroups(data, t);
+  const checked = data === null ? null : checkedLabel(data.observedAtMs, effectiveNowMs, t);
 
   return (
     <section
-      aria-label="CLI 사용량"
+      aria-label={t('admin.cliUsage.title')}
       data-testid="cli-usage-panel"
       className={detailed ? 'space-y-3' : 'space-y-1'}
     >
       <header className="flex items-center justify-between gap-3">
         <div>
-          <h2 className={detailed ? 'text-sm font-semibold' : 'text-xs font-semibold'}>CLI 사용량</h2>
+          <h2 className={detailed ? 'text-sm font-semibold' : 'text-xs font-semibold'}>{t('admin.cliUsage.title')}</h2>
           <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
-            {busy && data === null ? '사용량 확인 중…' : checked ?? '아직 확인하지 않음'}
+            {busy && data === null ? t('admin.cliUsage.checking') : checked ?? t('admin.cliUsage.notChecked')}
           </p>
         </div>
         <button
           type="button"
-          aria-label="사용량 새로고침"
+          aria-label={t('admin.cliUsage.refreshAria')}
           onClick={onRefresh}
           disabled={busy}
           className="flex size-7 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-[var(--link)] disabled:opacity-45"
@@ -403,7 +474,7 @@ export function CliUsagePanel({
       {data === null && (busy || error !== null) ? null : (
         <div
           role="status"
-          aria-label="CLI 할당량 상태"
+          aria-label={t('admin.cliUsage.statusAria')}
           className={
             detailed
               ? 'grid gap-3 md:grid-cols-3'

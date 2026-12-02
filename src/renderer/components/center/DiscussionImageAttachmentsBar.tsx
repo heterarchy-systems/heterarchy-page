@@ -1,4 +1,5 @@
 import { useState, type ChangeEvent, type ReactElement, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ALLOWED_IMAGE_ACCEPT,
   formatImageByteSize,
@@ -35,6 +36,7 @@ export function DiscussionImageAttachmentsBar({
   onRemoveItem,
   onDismissError,
 }: DiscussionImageAttachmentsBarProps): ReactElement {
+  const { t } = useTranslation();
   const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
 
   return (
@@ -46,7 +48,7 @@ export function DiscussionImageAttachmentsBar({
         multiple
         disabled={disabled}
         data-testid={fileInputTestId}
-        aria-label="토론 이미지 파일 첨부"
+        aria-label={t('discussionRoom.images.fileInputLabel')}
         onChange={onFileInputChange}
         className="hidden"
       />
@@ -57,7 +59,7 @@ export function DiscussionImageAttachmentsBar({
           className="mb-2 flex items-center gap-1.5 rounded-xl border border-dashed border-[var(--link)] bg-[var(--link-soft)] px-2.5 py-1.5 text-xs font-medium text-[var(--link)]"
         >
           <ImageIcon className="size-3.5 shrink-0" />
-          <span>여기에 이미지(.png, .jpg, .webp, .gif)를 놓아 첨부하세요</span>
+          <span>{t('discussionRoom.images.dropHint')}</span>
         </div>
       ) : null}
 
@@ -73,7 +75,7 @@ export function DiscussionImageAttachmentsBar({
           </div>
           <button
             type="button"
-            aria-label="이미지 오류 닫기"
+            aria-label={t('discussionRoom.images.dismissError')}
             onClick={onDismissError}
             className="shrink-0 rounded p-0.5 hover:bg-[var(--error)]/10"
           >
@@ -92,7 +94,7 @@ export function DiscussionImageAttachmentsBar({
             >
               <button
                 type="button"
-                aria-label={`${img.name} 확대 보기`}
+                aria-label={t('discussionRoom.images.zoom', { name: img.name })}
                 onClick={() => {
                   setLightboxImage({ src: img.previewUrl, alt: img.name });
                 }}
@@ -115,7 +117,7 @@ export function DiscussionImageAttachmentsBar({
               <button
                 type="button"
                 disabled={disabled}
-                aria-label={`Remove image ${img.name}`}
+                aria-label={t('discussionRoom.images.remove', { name: img.name })}
                 onClick={() => {
                   onRemoveItem(img.id);
                 }}

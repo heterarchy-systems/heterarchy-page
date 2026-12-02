@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   ModeratorSystemPromptItem,
   UpsertModeratorSystemPromptRequest,
@@ -33,6 +34,7 @@ export function ModeratorSystemPromptManager({
   onDelete,
   onRefresh,
 }: ModeratorSystemPromptManagerProps): ReactElement {
+  const { t } = useTranslation();
   const assignments = useDiscussionPersonaAssignments(defaultDiscussionPersonaAssignmentsStore);
   const selectedPromptId = assignments.moderatorSystemPromptId ?? 'inquiry';
   const catalog =
@@ -78,7 +80,7 @@ export function ModeratorSystemPromptManager({
     const trimmedName = displayName.trim();
     const trimmedInstructions = instructions.trim();
     if (trimmedName.length === 0 || trimmedInstructions.length === 0) {
-      setErrorMessage('규약 이름과 진행 지침 본문을 모두 입력해 주세요.');
+      setErrorMessage(t('discussionSetup.moderatorPrompts.nameAndBodyRequired'));
       return;
     }
     const reservedBuiltInIds = new Set([
@@ -86,9 +88,7 @@ export function ModeratorSystemPromptManager({
       ...catalog.filter((item) => item.builtIn).map((item) => item.promptId),
     ]);
     if (trimmedPromptId.length > 0 && reservedBuiltInIds.has(trimmedPromptId)) {
-      setErrorMessage(
-        `내장 중재 규약 ID "${trimmedPromptId}"는 덮어쓸 수 없습니다. 다른 커스텀 ID를 입력하거나 복제를 사용해 주세요.`,
-      );
+      setErrorMessage(t('discussionSetup.moderatorPrompts.builtInReserved', { id: trimmedPromptId }));
       return;
     }
     setBusy(true);
@@ -102,13 +102,13 @@ export function ModeratorSystemPromptManager({
         protocolKind: protocolKind.trim().length > 0 ? protocolKind.trim() : 'custom',
         instructions: trimmedInstructions,
       });
-      setSuccessMessage(`중재자 진행 규약 "${trimmedName}"을 저장했습니다.`);
+      setSuccessMessage(t('discussionSetup.moderatorPrompts.saved', { name: trimmedName }));
       setEditorOpen(false);
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '중재자 진행 규약을 저장하지 못했습니다.',
+          : t('discussionSetup.moderatorPrompts.saveFailed'),
       );
     } finally {
       setBusy(false);
@@ -127,12 +127,12 @@ export function ModeratorSystemPromptManager({
       if (selectedPromptId === targetId) {
         defaultDiscussionPersonaAssignmentsStore.setModeratorSystemPrompt('inquiry');
       }
-      setSuccessMessage(`커스텀 중재 규약 "${targetId}"을 삭제했습니다.`);
+      setSuccessMessage(t('discussionSetup.moderatorPrompts.deleted', { id: targetId }));
     } catch (error: unknown) {
       setErrorMessage(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '커스텀 중재 규약을 삭제하지 못했습니다.',
+          : t('discussionSetup.moderatorPrompts.deleteFailed'),
       );
     } finally {
       setBusy(false);
@@ -149,11 +149,11 @@ export function ModeratorSystemPromptManager({
           <div className="flex items-center gap-2">
             <ShieldIcon className="size-4 text-[var(--link)]" />
             <h3 className="text-sm font-semibold text-[var(--foreground)]">
-              중재자 시스템 프롬프트 (진행 규약 · 중재자 전용)
+              {t('discussionSetup.moderatorPrompts.title')}
             </h3>
           </div>
           <p className="text-[11px] text-[var(--muted-foreground)]">
-            진행 규약은 중재자 좌석에만 결합되며, 엔진의 말미 정형 JSON 검증 래퍼는 독립 보호됩니다.
+            {t('discussionSetup.moderatorPrompts.subtitle')}
           </p>
         </div>
 
@@ -163,10 +163,10 @@ export function ModeratorSystemPromptManager({
               type="button"
               onClick={onRefresh}
               className={TW_BTN_SECONDARY}
-              aria-label="중재 규약 목록 새로고침"
+              aria-label={t('discussionSetup.moderatorPrompts.refreshAria')}
             >
               <RefreshIcon className="size-3.5" />
-              <span>새로고침</span>
+              <span>{t('common.refresh')}</span>
             </button>
           ) : null}
           {onUpsert !== undefined ? (
@@ -177,7 +177,7 @@ export function ModeratorSystemPromptManager({
               className={`${TW_BTN_PRIMARY} px-3 py-1.5`}
             >
               <PlusIcon className="size-3.5" />
-              <span>새 중재 규약</span>
+              <span>{t('discussionSetup.moderatorPrompts.newProtocol')}</span>
             </button>
           ) : null}
         </div>
@@ -223,8 +223,8 @@ export function ModeratorSystemPromptManager({
                       {item.displayName}
                     </span>
                     <div className="flex items-center gap-1">
-                      <span className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
-                        {item.builtIn ? '내장' : '커스텀'} · {item.protocolKind}
+                      <span className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)]">
+                        {t(item.builtIn ? 'discussionSetup.moderatorPrompts.builtIn' : 'discussionSetup.moderatorPrompts.custom')} · <span className="font-mono">{item.protocolKind}</span>
                       </span>
                       <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
                         {item.sha256.slice(0, 8)}
@@ -249,7 +249,7 @@ export function ModeratorSystemPromptManager({
                         : 'border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--secondary)]'
                     }`}
                   >
-                    {active ? '기본 규약 적용 중' : '기본 규약으로 적용'}
+                    {t(active ? 'discussionSetup.moderatorPrompts.applied' : 'discussionSetup.moderatorPrompts.applyDefault')}
                   </button>
 
                   <div className="flex items-center gap-1">
@@ -263,7 +263,7 @@ export function ModeratorSystemPromptManager({
                         className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                       >
                         <CopyIcon className="size-3" />
-                        <span>복제</span>
+                        <span>{t('discussionSetup.moderatorPrompts.duplicate')}</span>
                       </button>
                     ) : null}
                     {!item.builtIn && onUpsert !== undefined ? (
@@ -276,7 +276,7 @@ export function ModeratorSystemPromptManager({
                         className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                       >
                         <EditPencilIcon className="size-3" />
-                        <span>편집</span>
+                        <span>{t('discussionSetup.moderatorPrompts.edit')}</span>
                       </button>
                     ) : null}
                     {!item.builtIn && onDelete !== undefined ? (
@@ -290,7 +290,7 @@ export function ModeratorSystemPromptManager({
                         className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[var(--error)] hover:bg-[var(--error-soft)] disabled:opacity-45"
                       >
                         <TrashIcon className="size-3" />
-                        <span>삭제</span>
+                        <span>{t('discussionSetup.shared.delete')}</span>
                       </button>
                     ) : null}
                   </div>
@@ -311,7 +311,7 @@ export function ModeratorSystemPromptManager({
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-                <span>규약 ID (슬러그, 선택)</span>
+                <span>{t('discussionSetup.moderatorPrompts.idLabel')}</span>
                 <input
                   type="text"
                   data-testid="moderator-prompt-input-id"
@@ -319,12 +319,12 @@ export function ModeratorSystemPromptManager({
                   onChange={(event) => {
                     setPromptId(event.target.value);
                   }}
-                  placeholder="예: investment-committee"
+                  placeholder={t('discussionSetup.moderatorPrompts.idPlaceholder')}
                   className={`${TW_INPUT} font-mono`}
                 />
               </label>
               <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-                <span>규약 표시 이름</span>
+                <span>{t('discussionSetup.moderatorPrompts.nameLabel')}</span>
                 <input
                   type="text"
                   required
@@ -333,12 +333,12 @@ export function ModeratorSystemPromptManager({
                   onChange={(event) => {
                     setDisplayName(event.target.value);
                   }}
-                  placeholder="예: 투자심의위원회 규약"
+                  placeholder={t('discussionSetup.moderatorPrompts.namePlaceholder')}
                   className={TW_INPUT}
                 />
               </label>
               <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-                <span>규약 분류</span>
+                <span>{t('discussionSetup.moderatorPrompts.kindLabel')}</span>
                 <input
                   type="text"
                   value={protocolKind}
@@ -352,7 +352,7 @@ export function ModeratorSystemPromptManager({
             </div>
 
             <label className="block space-y-1 text-xs font-medium text-[var(--foreground)]">
-              <span>설명</span>
+              <span>{t('discussionSetup.moderatorPrompts.descriptionLabel')}</span>
               <input
                 type="text"
                 data-testid="moderator-prompt-input-description"
@@ -360,13 +360,13 @@ export function ModeratorSystemPromptManager({
                 onChange={(event) => {
                   setDescription(event.target.value);
                 }}
-                placeholder="토론 진행 절차와 수렴 기준 요약"
+                placeholder={t('discussionSetup.moderatorPrompts.descriptionPlaceholder')}
                 className={TW_INPUT}
               />
             </label>
 
             <label className="block space-y-1 text-xs font-medium text-[var(--foreground)]">
-              <span>중재자 시스템 프롬프트 지침 본문</span>
+              <span>{t('discussionSetup.moderatorPrompts.instructionsLabel')}</span>
               <textarea
                 rows={5}
                 required
@@ -375,7 +375,7 @@ export function ModeratorSystemPromptManager({
                 onChange={(event) => {
                   setInstructions(event.target.value);
                 }}
-                placeholder="쟁점 분류 기준, 반증 질문 배정 규칙, 잠정 결론안 작성 원칙을 입력하세요."
+                placeholder={t('discussionSetup.moderatorPrompts.instructionsPlaceholder')}
                 className={`${TW_INPUT} resize-y leading-relaxed`}
               />
             </label>
@@ -389,7 +389,7 @@ export function ModeratorSystemPromptManager({
                 }}
                 className={TW_BTN_SECONDARY}
               >
-                취소
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
@@ -397,7 +397,7 @@ export function ModeratorSystemPromptManager({
                 disabled={busy}
                 className={`${TW_BTN_PRIMARY} px-4 py-1.5`}
               >
-                <span>{busy ? '저장 중...' : '규약 저장'}</span>
+                <span>{t(busy ? 'discussionSetup.moderatorPrompts.saving' : 'discussionSetup.moderatorPrompts.save')}</span>
               </button>
             </div>
           </form>

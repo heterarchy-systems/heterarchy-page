@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   SwarmOrbitRing,
   SwarmTopologyBadge,
@@ -6,6 +7,7 @@ import type {
   SwarmTopologyNode,
   SwarmTopologyPoint,
 } from './swarmTopologyLayout';
+import { swarmStateLabelKey } from './swarmStateLabels';
 
 function MemberRoleIcon({ roleKind }: { readonly roleKind: SwarmTopologyNode['roleKind'] }): ReactElement {
   if (roleKind === 'COORDINATOR') {
@@ -192,6 +194,7 @@ export function SwarmAgentPodCard({
   readonly subagentEnabled: boolean;
   readonly onSelect: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const styles = resolveStateStyles(node.stateLabel);
   const surfaceClass = resolvePodSurfaceClass(node.isHub, node.isWorking, isSelected, node.isFocus);
   const providerTint = resolveProviderDotColor(node.modelLabel);
@@ -240,9 +243,9 @@ export function SwarmAgentPodCard({
           </span>
 
           <span
-            className={`inline-flex shrink-0 items-center rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold tracking-tight ${styles.badgeClass}`}
+            className={`inline-flex shrink-0 items-center rounded-lg px-1.5 py-0.5 text-[11px] font-semibold ${styles.badgeClass}`}
           >
-            {node.stateLabel}
+            {t(swarmStateLabelKey(node.stateLabel))}
           </span>
         </div>
 
@@ -258,7 +261,7 @@ export function SwarmAgentPodCard({
               data-testid="swarm-hub-shared-board-badge"
               className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--muted-foreground)]"
             >
-              #main Shared Board
+              {t('swarm.topology.sharedBoardBadge')}
             </span>
           ) : null}
         </div>
@@ -275,11 +278,11 @@ export function SwarmAgentPodCard({
           <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
             {subagentEnabled ? (
               <span className="rounded-lg bg-[var(--link-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--link)]">
-                서브 ON
+                {t('swarm.topology.subagentsOn')}
               </span>
             ) : null}
             <span className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
-              turns {node.turnsUsed}
+              {t('swarm.common.turns', { turns: node.turnsUsed })}
             </span>
           </span>
         </div>
@@ -303,6 +306,7 @@ export function SwarmTopologyEdgeLayer({
   readonly edges: readonly SwarmTopologyEdge[];
   readonly markerPrefix: string;
 }): ReactElement {
+  const { t } = useTranslation();
   const defaultMarkerId = `${markerPrefix}-arrow-default`;
   const activeMarkerId = `${markerPrefix}-arrow-active`;
   const peerMarkerId = `${markerPrefix}-arrow-peer`;
@@ -317,7 +321,7 @@ export function SwarmTopologyEdgeLayer({
       }}
       className="pointer-events-none absolute inset-0 block overflow-visible"
       role="img"
-      aria-label="Swarm mention graph"
+      aria-label={t('swarm.topology.graphAria')}
     >
       <defs>
         <marker
@@ -444,6 +448,7 @@ export function SwarmTopologyBadgeLayer({
   readonly badges: readonly SwarmTopologyBadge[];
   readonly onSelectSeq?: ((seq: number) => void) | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
       {badges.map((badge) => (
@@ -451,7 +456,7 @@ export function SwarmTopologyBadgeLayer({
           key={badge.edgeKey}
           type="button"
           data-testid={`swarm-topology-badge-${badge.from}-${badge.to}`}
-          title={`@${badge.from} -> @${badge.to} · ${String(badge.count)}건 (최근 #${String(badge.latestSeq)})`}
+          title={t('swarm.topology.badgeTitle', { from: badge.from, to: badge.to, posts: badge.count, seq: badge.latestSeq })}
           onClick={() => {
             onSelectSeq?.(badge.latestSeq);
           }}

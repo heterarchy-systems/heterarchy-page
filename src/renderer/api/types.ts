@@ -560,7 +560,7 @@ export interface ComposerAgentSlotSpec {
   readonly slotIndex: number;
   readonly rosterName: string;
   readonly role: ComposerSlotRole;
-  readonly provider: 'codex' | 'agy';
+  readonly provider: 'codex' | 'agy' | 'claude';
   readonly modelId: string;
   readonly effect: string;
   readonly selectionMode?: ComposerSlotSelectionMode | undefined;
@@ -1502,7 +1502,7 @@ export interface BrokerSettingsResponse {
   readonly lastProbeDetail: string;
 }
 
-export type CliToolKey = 'codex' | 'agy';
+export type CliToolKey = 'codex' | 'agy' | 'claude';
 
 export type CliPathSource =
   | 'configured'
@@ -1554,11 +1554,26 @@ export interface AntigravityQuotas {
   readonly windows: readonly AntigravityQuotaWindow[];
 }
 
+export type ClaudeQuotaBucket = 'all_models' | 'fable' | 'sonnet' | 'opus';
+
+export interface ClaudeQuotaWindow {
+  readonly bucket: ClaudeQuotaBucket;
+  readonly durationMinutes: number;
+  readonly usedPercent: number;
+  readonly resetsAtSec: number | null;
+}
+
+export interface ClaudeQuotas {
+  readonly state: CliQuotaState;
+  readonly windows: readonly ClaudeQuotaWindow[];
+}
+
 export interface CliQuotasResponse {
   readonly codexState: CliQuotaState;
   readonly primary: CodexQuotaWindow | null;
   readonly secondary: CodexQuotaWindow | null;
   readonly antigravity: AntigravityQuotas | null;
+  readonly claude: ClaudeQuotas | null;
   readonly observedAtMs: number;
 }
 

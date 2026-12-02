@@ -36,6 +36,7 @@ import {
   canonicalizeBenchmarkModelId,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
+import { i18n } from '../../i18n';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import {
   createDefaultDiscussionAssistants,
@@ -43,6 +44,7 @@ import {
   type DiscussionAssistantCount,
   type DiscussionSeatAssistantConfig,
 } from './discussionAssistantConfig';
+import type { enDiscussionRoom } from '../../i18n/resources/en/discussionRoom';
 
 export const MIN_DEBATER_COUNT = 2;
 export const RECOMMENDED_MAX_DEBATER_COUNT = 6;
@@ -55,6 +57,7 @@ export interface DiscussionRosterDebaterDraft {
   readonly displayName: string;
   readonly model: BenchmarkModelSpec;
   readonly effect: string;
+  readonly profileId?: string | null | undefined;
   readonly personaId: string | null;
   readonly attachedSkills: readonly string[];
   readonly assistantCount: DiscussionAssistantCount;
@@ -138,6 +141,7 @@ export function createExtraDebaterSeat(index1Based: number): DiscussionRosterDeb
     displayName: `참가자 ${String(index1Based)}`,
     model,
     effect: model.defaultEffect,
+    profileId: null,
     personaId: null,
     attachedSkills: [],
     assistantCount: 0,
@@ -158,10 +162,12 @@ export function buildUnifiedParticipantsInput(input: {
   readonly seatAModel: BenchmarkModelSpec;
   readonly seatAEffect: string;
   readonly seatAPersonaId: string | null;
+  readonly seatASkills?: readonly string[] | undefined;
   readonly seatAAssistant: DiscussionSeatAssistantConfig;
   readonly seatBModel: BenchmarkModelSpec;
   readonly seatBEffect: string;
   readonly seatBPersonaId: string | null;
+  readonly seatBSkills?: readonly string[] | undefined;
   readonly seatBAssistant: DiscussionSeatAssistantConfig;
   readonly extraDebaters: readonly DiscussionRosterDebaterDraft[];
   readonly roomReferenceScope?: DiscussionReferenceScopeInput | null | undefined;
@@ -177,7 +183,7 @@ export function buildUnifiedParticipantsInput(input: {
     effect: clampModelEffect(input.seatAModel, input.seatAEffect),
     personaId: input.seatAPersonaId,
     moderatorSystemPromptId: null,
-    attachedSkills: [],
+    attachedSkills: input.seatASkills ?? [],
     assistantCount: seatAAssistantWire.assistantCount,
     assistant: seatAAssistantWire.assistant,
   };
@@ -190,7 +196,7 @@ export function buildUnifiedParticipantsInput(input: {
     effect: clampModelEffect(input.seatBModel, input.seatBEffect),
     personaId: input.seatBPersonaId,
     moderatorSystemPromptId: null,
-    attachedSkills: [],
+    attachedSkills: input.seatBSkills ?? [],
     assistantCount: seatBAssistantWire.assistantCount,
     assistant: seatBAssistantWire.assistant,
   };
@@ -269,68 +275,68 @@ export function findParticipantInSpec(
 export function formatPhaseKindLabel(phase: DiscussionPhaseKind | null | undefined): string {
   switch (phase) {
     case 'phase_0_setup':
-      return '0단계 · 사양 동결';
+      return i18n.t('discussionRoom.phase.setup');
     case 'phase_1_opening':
-      return '1단계 · 독립 발제';
+      return i18n.t('discussionRoom.phase.opening');
     case 'phase_2_issue_structuring':
-      return '2단계 · 쟁점 정리';
+      return i18n.t('discussionRoom.phase.issueStructuring');
     case 'phase_3_cross_review':
-      return '3단계 · 교차 검토';
+      return i18n.t('discussionRoom.phase.crossReview');
     case 'phase_3_5_resolution_draft':
-      return '3.5단계 · 잠정 결론안';
+      return i18n.t('discussionRoom.phase.resolutionDraft');
     case 'phase_4_final_stance':
-      return '4단계 · 최종 입장';
+      return i18n.t('discussionRoom.phase.finalStance');
     case 'phase_5_synthesis':
-      return '5단계 · 최종 종합';
+      return i18n.t('discussionRoom.phase.synthesis');
     default:
-      return '진행 대기';
+      return i18n.t('discussionRoom.phase.waiting');
   }
 }
 
 export function formatStanceLabel(stance: DiscussionStanceKind): string {
   switch (stance) {
     case 'support':
-      return '지지';
+      return i18n.t('discussionRoom.stance.support');
     case 'conditional_support':
-      return '조건부 지지';
+      return i18n.t('discussionRoom.stance.conditionalSupport');
     case 'oppose':
-      return '반대';
+      return i18n.t('discussionRoom.stance.oppose');
     case 'abstain':
-      return '판단 보류';
+      return i18n.t('discussionRoom.stance.abstain');
     case 'no_response':
-      return '미응답';
+      return i18n.t('discussionRoom.stance.noResponse');
   }
 }
 
 export function formatConsensusGradeLabel(grade: DiscussionIssueConsensusGrade): string {
   switch (grade) {
     case 'unanimous_consensus':
-      return '전원 합의';
+      return i18n.t('discussionRoom.consensus.unanimous');
     case 'conditional_convergence':
-      return '조건부 수렴';
+      return i18n.t('discussionRoom.consensus.conditional');
     case 'remaining_disagreement':
-      return '남은 이견';
+      return i18n.t('discussionRoom.consensus.remaining');
     case 'moderator_synthesis':
-      return '중재자 종합';
+      return i18n.t('discussionRoom.consensus.moderatorSynthesis');
     case 'insufficient_evidence':
-      return '근거 부족';
+      return i18n.t('discussionRoom.consensus.insufficientEvidence');
   }
 }
 
 export function formatEvidenceStatusLabel(status: DiscussionEvidenceStatus): string {
   switch (status) {
     case 'source_verified':
-      return '출처 영수증 확인됨 (내용 진위는 별개)';
+      return i18n.t('discussionRoom.evidence.sourceVerified');
     case 'attachment_cited':
-      return '첨부 자료 인용 (내용 진위는 별개)';
+      return i18n.t('discussionRoom.evidence.attachmentCited');
     case 'claim_compared':
-      return '모델 주장 대조 (독립 출처 미검증)';
+      return i18n.t('discussionRoom.evidence.claimCompared');
     case 'numeric_checked':
-      return '계산·수치 검산 (출처 검증과 별개)';
+      return i18n.t('discussionRoom.evidence.numericChecked');
     case 'unverified':
-      return '미확인 출처 포함';
+      return i18n.t('discussionRoom.evidence.unverified');
     case 'not_applicable_value':
-      return '해당 없음(가치·창작)';
+      return i18n.t('discussionRoom.evidence.notApplicable');
   }
 }
 
@@ -339,90 +345,93 @@ export function formatMechanicalEvidenceStatusLabel(
 ): string {
   switch (status) {
     case 'local_hash_verified':
-      return '로컬 파일 해시 검증됨';
+      return i18n.t('discussionRoom.mechanical.localHashVerified');
     case 'reference_valid':
-      return '참조 형식 유효 (내용 미검증)';
+      return i18n.t('discussionRoom.mechanical.referenceValid');
     case 'unverified_claim':
-      return '미검증 주장';
+      return i18n.t('discussionRoom.mechanical.unverifiedClaim');
     case 'fetch_or_match_failed':
-      return '출처 조회·일치 실패';
+      return i18n.t('discussionRoom.mechanical.fetchFailed');
   }
 }
 
 export function formatEvidenceRelationLabel(relation: DiscussionEvidenceRelation | null): string {
   switch (relation) {
     case 'supports':
-      return '지지 (모델 판단)';
+      return i18n.t('discussionRoom.relation.supports');
     case 'contradicts':
-      return '반박 (모델 판단)';
+      return i18n.t('discussionRoom.relation.contradicts');
     case 'insufficient':
-      return '근거 불충분 (모델 판단)';
+      return i18n.t('discussionRoom.relation.insufficient');
     case null:
-      return '미평가';
+      return i18n.t('discussionRoom.relation.unrated');
   }
 }
 
 export function formatQuestionStatusLabel(status: DiscussionQuestionStatus): string {
   switch (status) {
     case 'answered':
-      return '응답 완료';
+      return i18n.t('discussionRoom.question.answered');
     case 'partial':
-      return '부분 응답';
+      return i18n.t('discussionRoom.question.partial');
     case 'unanswered':
-      return '미응답';
+      return i18n.t('discussionRoom.question.unanswered');
   }
 }
 
 export function formatAssistantRunStatusLabel(status: DiscussionAssistantRunStatus): string {
   switch (status) {
     case 'running':
-      return '조사 중';
+      return i18n.t('discussionRoom.assistantStatus.running');
     case 'completed':
-      return '조사 완료';
+      return i18n.t('discussionRoom.assistantStatus.completed');
     case 'skipped':
-      return '조사 생략';
+      return i18n.t('discussionRoom.assistantStatus.skipped');
     case 'failed':
-      return '조사 실패';
+      return i18n.t('discussionRoom.assistantStatus.failed');
     case 'cancelled':
-      return '취소됨';
+      return i18n.t('discussionRoom.assistantStatus.cancelled');
   }
 }
 
-const ASSISTANT_REASON_LABELS: Readonly<Record<string, string>> = {
-  budget_protected: '예산 보호',
-  budget_exhausted: '예산 보호',
-  closing_reserve_protected: '예산 보호',
-  insufficient_general_budget: '예산 보호',
-  optional_budget_exhausted: '예산 보호',
-  no_questions_assigned: '배정 질문 없음',
-  moderator_forbidden: '중재자 단독 고정',
-  moderator_solo_locked: '중재자 단독 고정',
-  capability_denied: '권한 제한',
-  unsupported_capability: '권한 제한',
-  scope_denied: '참조 범위 제한',
-  non_debater_owner: '중재자 제외',
-  permission_denied: '권한 제한',
-  read_only_unverified: '권한 제한',
-  sandbox_unavailable: '권한 제한',
-  workspace_scope_denied: '권한 제한',
-  forbidden_locator: '권한 제한',
-  agy_arbitrary_url_disabled: '권한 제한 (외부 URL 비활성)',
-  timeout: '시간 초과',
-  assistant_timeout: '시간 초과',
-  deadline_exceeded: '시간 초과',
-  cancelled: '사용자 중단',
-  user_stopped: '사용자 중단',
-  run_cancelled: '사용자 중단',
-  aborted: '사용자 중단',
-  backend_restarted: '백엔드 재시작',
-  stale_fence: '실행 세대 만료',
-  stale_fence_or_input_mismatch: '실행 세대 만료',
-  empty_reply: '빈 응답',
-  no_dispatch_observed: '실행 미확인',
-  cli_failed: '실행 오류',
-  cli_execution_failed: '실행 오류',
-  quota_exhausted: '할당량 소진',
-  provider_quota_exhausted: '할당량 소진',
+type AssistantReasonKey = keyof typeof enDiscussionRoom.assistantReason;
+
+/** Gateway reason codes mapped to `discussionRoom.assistantReason.*` keys. */
+const ASSISTANT_REASON_KEYS: Readonly<Record<string, AssistantReasonKey>> = {
+  budget_protected: 'budgetProtected',
+  budget_exhausted: 'budgetProtected',
+  closing_reserve_protected: 'budgetProtected',
+  insufficient_general_budget: 'budgetProtected',
+  optional_budget_exhausted: 'budgetProtected',
+  no_questions_assigned: 'noQuestions',
+  moderator_forbidden: 'moderatorSolo',
+  moderator_solo_locked: 'moderatorSolo',
+  capability_denied: 'permissionLimited',
+  unsupported_capability: 'permissionLimited',
+  scope_denied: 'scopeLimited',
+  non_debater_owner: 'moderatorExcluded',
+  permission_denied: 'permissionLimited',
+  read_only_unverified: 'permissionLimited',
+  sandbox_unavailable: 'permissionLimited',
+  workspace_scope_denied: 'permissionLimited',
+  forbidden_locator: 'permissionLimited',
+  agy_arbitrary_url_disabled: 'externalUrlDisabled',
+  timeout: 'timeout',
+  assistant_timeout: 'timeout',
+  deadline_exceeded: 'timeout',
+  cancelled: 'userStopped',
+  user_stopped: 'userStopped',
+  run_cancelled: 'userStopped',
+  aborted: 'userStopped',
+  backend_restarted: 'backendRestarted',
+  stale_fence: 'staleFence',
+  stale_fence_or_input_mismatch: 'staleFence',
+  empty_reply: 'emptyReply',
+  no_dispatch_observed: 'noDispatch',
+  cli_failed: 'executionError',
+  cli_execution_failed: 'executionError',
+  quota_exhausted: 'quotaExhausted',
+  provider_quota_exhausted: 'quotaExhausted',
 };
 
 export function formatAssistantReasonCodeLabel(reasonCode: string | null | undefined): string | null {
@@ -433,12 +442,12 @@ export function formatAssistantReasonCodeLabel(reasonCode: string | null | undef
   if (trimmed.length === 0) {
     return null;
   }
-  const direct = ASSISTANT_REASON_LABELS[trimmed];
+  const direct = ASSISTANT_REASON_KEYS[trimmed];
   if (direct !== undefined) {
-    return direct;
+    return i18n.t(`discussionRoom.assistantReason.${direct}`);
   }
   if (trimmed.startsWith('unknown_outcome_after_probe')) {
-    return '결과 미확인';
+    return i18n.t('discussionRoom.assistantReason.unknownOutcome');
   }
   return trimmed;
 }
@@ -509,7 +518,10 @@ function formatSeatAssistantBadgeText(input: {
   readonly total: number;
 }): string {
   if (input.kind === 'completed' && input.skipped > 0) {
-    return `조사 완료 ${String(input.completed)} · 생략 ${String(input.skipped)}`;
+    return i18n.t('discussionRoom.seatAssistant.completedSkipped', {
+      completed: String(input.completed),
+      skipped: String(input.skipped),
+    });
   }
   if (input.reasonLabel !== null && input.kind !== 'completed') {
     return `${input.statusLabel} · ${input.reasonLabel}`;
@@ -531,10 +543,10 @@ export function summarizeSeatAssistantStatus(
   if (seatReceipts.length === 0) {
     return {
       kind: 'waiting',
-      statusLabel: '조사 대기',
-      badgeText: `조사 대기 (0/${String(assistantCount)})`,
+      statusLabel: i18n.t('discussionRoom.assistantStatus.waiting'),
+      badgeText: i18n.t('discussionRoom.seatAssistant.waitingBadge', { total: String(assistantCount) }),
       reasonLabel: null,
-      tooltip: `탐색 조수 ${String(assistantCount)}명 설정됨 · 아직 실행된 조사 영수증이 없습니다.`,
+      tooltip: i18n.t('discussionRoom.seatAssistant.waitingTooltip', { count: assistantCount }),
       receiptCount: 0,
     };
   }
@@ -564,10 +576,10 @@ export function summarizeSeatAssistantStatus(
   });
   const modelId = scope[0]?.modelId ?? '';
   const tooltipParts = [
-    `조수 상태: ${statusLabel}`,
-    ...(reasonLabel !== null ? [`사유: ${reasonLabel}`] : []),
-    ...(modelId.length > 0 ? [`모델: ${modelId}`] : []),
-    `영수증 ${String(seatReceipts.length)}건`,
+    i18n.t('discussionRoom.seatAssistant.tooltipStatus', { status: statusLabel }),
+    ...(reasonLabel !== null ? [i18n.t('discussionRoom.reasonLine', { reason: reasonLabel })] : []),
+    ...(modelId.length > 0 ? [i18n.t('discussionRoom.seatAssistant.tooltipModel', { model: modelId })] : []),
+    i18n.t('discussionRoom.seatAssistant.tooltipReceipts', { count: seatReceipts.length }),
   ];
   return {
     kind,
@@ -582,30 +594,30 @@ export function summarizeSeatAssistantStatus(
 export function formatIssueCategoryLabel(category: DiscussionIssueCategory): string {
   switch (category) {
     case 'fact_conflict':
-      return '사실·자료 충돌';
+      return i18n.t('discussionRoom.issueCategory.factConflict');
     case 'causal_model_diff':
-      return '인과·추론 차이';
+      return i18n.t('discussionRoom.issueCategory.causalModelDiff');
     case 'assumption_scope_diff':
-      return '가정·범위 차이';
+      return i18n.t('discussionRoom.issueCategory.assumptionScopeDiff');
     case 'value_criteria_diff':
-      return '목표·가치 기준';
+      return i18n.t('discussionRoom.issueCategory.valueCriteriaDiff');
     case 'missing_evidence':
-      return '자료·검토 부족';
+      return i18n.t('discussionRoom.issueCategory.missingEvidence');
   }
 }
 
 export function formatIssueStatusLabel(status: DiscussionIssueStatus): string {
   switch (status) {
     case 'active':
-      return '활성 쟁점';
+      return i18n.t('discussionRoom.issueStatus.active');
     case 'backlog':
-      return '대기 목록';
+      return i18n.t('discussionRoom.issueStatus.backlog');
     case 'resolved':
-      return '해소됨';
+      return i18n.t('discussionRoom.issueStatus.resolved');
     case 'deferred':
-      return '보류됨';
+      return i18n.t('discussionRoom.issueStatus.deferred');
     case 'unresolved':
-      return '미해소';
+      return i18n.t('discussionRoom.issueStatus.unresolved');
   }
 }
 
@@ -630,24 +642,26 @@ function appendOutcomeReceiptsExportLines(
   const receipts = outcomeAxes.evidenceReceipts ?? [];
   if (receipts.length > 0) {
     lines.push('');
-    lines.push('### 출처 검증 영수증 (기계적 확인 vs 모델 의미 판단)');
+    lines.push(`### ${i18n.t('discussionRoom.export.evidenceReceiptsHeading')}`);
     for (const receipt of receipts) {
       const mechanical = formatMechanicalEvidenceStatusLabel(receipt.mechanicalStatus);
       const relation = formatEvidenceRelationLabel(receipt.modelRelation);
-      const reasonPart = receipt.reasonCode !== null ? ` · 사유: ${receipt.reasonCode}` : '';
-      lines.push(
-        `- \`${receipt.sourceId}\` (\`${receipt.locator}\`): 기계적 확인=${mechanical} · 모델 판단=${relation}${reasonPart}`,
-      );
+      const reasonPart =
+        receipt.reasonCode !== null ? ` · ${i18n.t('discussionRoom.reasonLine', { reason: receipt.reasonCode })}` : '';
+      const checkPart = i18n.t('discussionRoom.export.receiptLine', { mechanical, relation });
+      lines.push(`- \`${receipt.sourceId}\` (\`${receipt.locator}\`): ${checkPart}${reasonPart}`);
     }
   }
   const questions = outcomeAxes.unresolvedQuestions ?? [];
   if (questions.length > 0) {
     lines.push('');
-    lines.push('### 미해결 · 재질문 질문 기록');
+    lines.push(`### ${i18n.t('discussionRoom.export.unresolvedQuestionsHeading')}`);
     for (const item of questions) {
-      const reasonPart = item.reasonCode !== null ? ` · 사유: ${item.reasonCode}` : '';
+      const reasonPart =
+        item.reasonCode !== null ? ` · ${i18n.t('discussionRoom.reasonLine', { reason: item.reasonCode })}` : '';
+      const reask = i18n.t('discussionRoom.export.reaskCount', { count: item.reaskCount });
       lines.push(
-        `- \`${item.issueId}\` · \`${item.participantId}\` [${formatQuestionStatusLabel(item.status)}, 재질문 ${String(item.reaskCount)}회${reasonPart}]: ${item.question}`,
+        `- \`${item.issueId}\` · \`${item.participantId}\` [${formatQuestionStatusLabel(item.status)}, ${reask}${reasonPart}]: ${item.question}`,
       );
     }
   }
@@ -661,7 +675,7 @@ function appendRedactedAssistantReceiptExportLines(
     return;
   }
   lines.push('');
-  lines.push('### 탐색 조수 실행 영수증 (공개 상태 요약)');
+  lines.push(`### ${i18n.t('discussionRoom.export.assistantReceiptsHeading')}`);
   for (const receipt of assistantReceipts) {
     const statusLabel = formatAssistantRunStatusLabel(receipt.status);
     const reasonLabel = formatAssistantReasonCodeLabel(receipt.reasonCode);
@@ -685,21 +699,21 @@ export function formatMultipartyExportMetadataLines(input: {
   const lines: string[] = [];
   if (input.spec != null) {
     lines.push(
-      `- **DiscussionSpec**: rev ${String(input.spec.specRevision)} · sha256 \`${input.spec.specSha256.slice(0, 12)}\` · 규약 \`${input.spec.protocolId}\``,
+      `- **DiscussionSpec**: rev ${String(input.spec.specRevision)} · sha256 \`${input.spec.specSha256.slice(0, 12)}\` · ${i18n.t('discussionRoom.header.protocol')} \`${input.spec.protocolId}\``,
     );
     if (input.spec.moderatorSystemPrompt !== null) {
       lines.push(
-        `- **중재자 시스템 프롬프트**: ${input.spec.moderatorSystemPrompt.displayName} (\`${input.spec.moderatorSystemPrompt.sha256.slice(0, 12)}\`)`,
+        `- **${i18n.t('discussionRoom.export.moderatorPrompt')}**: ${input.spec.moderatorSystemPrompt.displayName} (\`${input.spec.moderatorSystemPrompt.sha256.slice(0, 12)}\`)`,
       );
     }
     for (const seat of input.spec.participants) {
       const personaPart =
         seat.personaSnapshot !== null
-          ? ` · 페르소나 ${seat.personaSnapshot.displayName} (\`${seat.personaSnapshot.sha256.slice(0, 12)}\`)`
+          ? ` · ${i18n.t('discussionRoom.export.persona')} ${seat.personaSnapshot.displayName} (\`${seat.personaSnapshot.sha256.slice(0, 12)}\`)`
           : '';
       const historyPart =
         seat.modelHistory.length > 1
-          ? ` · 교체 이력 ${String(seat.modelHistory.length)}회`
+          ? ` · ${i18n.t('discussionRoom.export.modelHistory', { count: seat.modelHistory.length })}`
           : '';
       lines.push(
         `- **${seat.displayName} (\`${seat.participantId}\`)**: ${seat.modelId} (${seat.effect})${personaPart}${historyPart}`,
@@ -708,29 +722,35 @@ export function formatMultipartyExportMetadataLines(input: {
   }
   if (input.currentBaseline != null) {
     lines.push(
-      `- **입력 기준점 (InputBaseline)**: \`${input.currentBaseline.baselineId}\` · ${
-        input.currentBaseline.isolatedCwd ? '격리 빈 작업 디렉터리 (isolated cwd)' : '연결 프로젝트 읽기 전용'
-      }`,
+      `- **${i18n.t('discussionRoom.export.inputBaseline')}**: \`${input.currentBaseline.baselineId}\` · ${i18n.t(
+        input.currentBaseline.isolatedCwd
+          ? 'discussionRoom.export.isolatedCwd'
+          : 'discussionRoom.export.readOnlyProject',
+      )}`,
     );
   }
   if (input.outcomeAxes != null) {
     lines.push('');
-    lines.push('## 4축 결과 상태');
+    lines.push(`## ${i18n.t('discussionRoom.export.outcomeHeading')}`);
     lines.push('');
-    lines.push(`- **종료 사유**: ${input.outcomeAxes.terminationAxis}`);
+    lines.push(`- **${i18n.t('discussionRoom.export.terminationReason')}**: ${input.outcomeAxes.terminationAxis}`);
     lines.push(
-      `- **참여 완전성**: ${
-        input.outcomeAxes.participationCompleteness.complete ? '필수 응답 완료' : '일부 누락'
-      } (${String(input.outcomeAxes.participationCompleteness.requiredCompleted)}/${String(input.outcomeAxes.participationCompleteness.requiredTotal)})`,
+      `- **${i18n.t('discussionRoom.export.participation')}**: ${i18n.t(
+        input.outcomeAxes.participationCompleteness.complete
+          ? 'discussionRoom.export.participationComplete'
+          : 'discussionRoom.export.participationPartial',
+      )} (${String(input.outcomeAxes.participationCompleteness.requiredCompleted)}/${String(input.outcomeAxes.participationCompleteness.requiredTotal)})`,
     );
-    lines.push(`- **근거 상태**: ${formatEvidenceStatusLabel(input.outcomeAxes.evidenceStatus)}`);
+    lines.push(`- **${i18n.t('discussionRoom.export.evidenceStatus')}**: ${formatEvidenceStatusLabel(input.outcomeAxes.evidenceStatus)}`);
     for (const miss of input.outcomeAxes.participationCompleteness.missing) {
-      lines.push(`  - 누락: \`${miss.participantId}\` (${miss.phaseId}) — ${miss.reason}`);
+      lines.push(`  - ${i18n.t('discussionRoom.export.missing')}: \`${miss.participantId}\` (${miss.phaseId}) — ${miss.reason}`);
     }
     for (const issue of input.outcomeAxes.issueOutcomes) {
-      const modifiedBadge = issue.modifiedFromDraft ? ' [5단계 문안 변경]' : '';
+      const modifiedBadge = issue.modifiedFromDraft
+        ? ` [${i18n.t('discussionRoom.export.modifiedFromDraft')}]`
+        : '';
       lines.push(
-        `- **쟁점 \`${issue.issueId}\` (rev ${String(issue.draftRevision)})**: ${formatConsensusGradeLabel(issue.grade)}${modifiedBadge} — ${issue.summary}`,
+        `- **${i18n.t('discussionRoom.export.issue')} \`${issue.issueId}\` (rev ${String(issue.draftRevision)})**: ${formatConsensusGradeLabel(issue.grade)}${modifiedBadge} — ${issue.summary}`,
       );
       for (const stance of issue.stances) {
         const note = stance.conditionOrReason !== null ? ` (${stance.conditionOrReason})` : '';
@@ -742,7 +762,7 @@ export function formatMultipartyExportMetadataLines(input: {
   appendRedactedAssistantReceiptExportLines(lines, input.assistantReceipts);
   if (input.participantFailures !== undefined && input.participantFailures.length > 0) {
     lines.push('');
-    lines.push('### 실행 실패·미응답 좌석 기록');
+    lines.push(`### ${i18n.t('discussionRoom.export.failuresHeading')}`);
     for (const failure of input.participantFailures) {
       lines.push(`- \`${failure.participantId}\` (${failure.reasonCode}): ${failure.message}`);
     }
@@ -839,9 +859,9 @@ export function formatInterventionKindLabel(
 ): string | null {
   switch (kind) {
     case 'premise_override':
-      return '핵심 전제 변경';
+      return i18n.t('discussionRoom.intervention.kindPremise');
     case 'general':
-      return '일반 개입';
+      return i18n.t('discussionRoom.interventionReceipt.general');
     default:
       return null;
   }
@@ -860,11 +880,11 @@ export function formatInterventionBoundaryLabel(
   switch (trimmed) {
     case 'after_current_phase':
     case 'next_phase_boundary':
-      return '다음 단계 경계 적용';
+      return i18n.t('discussionRoom.interventionReceipt.nextPhaseBoundary');
     case 'restart_phase_immediately':
-      return '즉시 단계 재시작';
+      return i18n.t('discussionRoom.interventionReceipt.restartPhase');
     case 'next_epoch':
-      return '다음 에포크 적용';
+      return i18n.t('discussionRoom.interventionReceipt.nextEpoch');
     default:
       return trimmed;
   }
@@ -873,7 +893,9 @@ export function formatInterventionBoundaryLabel(
 export function formatInterventionReceiptStatusLine(
   receipt: DiscussionInterventionReceipt,
 ): string {
-  const parts: string[] = [`Epoch #${String(receipt.assignedEpoch)}`];
+  const parts: string[] = [
+    i18n.t('discussionRoom.interventionReceipt.epoch', { epoch: String(receipt.assignedEpoch) }),
+  ];
   const kindLabel = formatInterventionKindLabel(receipt.kind);
   if (kindLabel !== null) {
     parts.push(kindLabel);
@@ -881,11 +903,15 @@ export function formatInterventionReceiptStatusLine(
   const lifecycleLabel = formatInterventionLifecycleLabel(receipt.lifecycle);
   parts.push(
     lifecycleLabel ??
-      (receipt.disposition === 'current_epoch' ? '현재 에포크 반영' : '다음 에포크 시작'),
+      i18n.t(
+        receipt.disposition === 'current_epoch'
+          ? 'discussionRoom.interventionReceipt.currentEpoch'
+          : 'discussionRoom.interventionReceipt.nextEpochStart',
+      ),
   );
   const boundaryLabel = formatInterventionBoundaryLabel(receipt.expectedBoundary);
   if (boundaryLabel !== null) {
-    parts.push(`경계: ${boundaryLabel}`);
+    parts.push(i18n.t('discussionRoom.interventionReceipt.boundary', { label: boundaryLabel }));
   }
   return parts.join(' · ');
 }
@@ -921,7 +947,7 @@ export function resolveTurnDebaterLabel(turn: {
   if (turn.participantId !== undefined && turn.participantId.trim().length > 0) {
     return turn.participantId;
   }
-  return turn.role === 'a' ? '참가자 A' : '참가자 B';
+  return i18n.t(turn.role === 'a' ? 'discussionRoom.role.a' : 'discussionRoom.role.b');
 }
 
 export function formatInterventionLifecycleLabel(
@@ -929,11 +955,11 @@ export function formatInterventionLifecycleLabel(
 ): string | null {
   switch (lifecycle) {
     case 'accepted':
-      return '접수됨';
+      return i18n.t('discussionRoom.interventionReceipt.accepted');
     case 'applied':
-      return '적용됨';
+      return i18n.t('discussionRoom.interventionReceipt.applied');
     case 'reviewed':
-      return '검토 완료';
+      return i18n.t('discussionRoom.interventionReceipt.reviewed');
     default:
       return null;
   }

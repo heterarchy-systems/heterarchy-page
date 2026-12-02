@@ -23,7 +23,7 @@ import type {
   ProfileProviderFamily,
 } from './profileTypes';
 
-const CLI_ENGINES: readonly CliEngine[] = ['codex', 'agy'];
+const CLI_ENGINES: readonly CliEngine[] = ['codex', 'agy', 'claude'];
 const PROFILE_LIFECYCLES: readonly ProfileLifecycleState[] = ['active', 'disabled', 'retired'];
 const PROFILE_PROVIDERS: readonly ProfileProviderFamily[] = ['unbound', 'chatgpt'];
 const PROFILE_ORIGINS: readonly ProfileCreationOrigin[] = [

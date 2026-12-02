@@ -7,6 +7,7 @@ import {
   type DragEvent,
   type RefObject,
 } from 'react';
+import { i18n } from '../../i18n';
 import type {
   AllowedImageMediaType,
   ConsoleMediaUploadedItem,
@@ -234,37 +235,31 @@ async function validateSingleImageFile(
   currentTotalBytes: number,
   existingNames: ReadonlySet<string>,
 ): Promise<{ readonly item?: AttachedImageItem; readonly error?: string }> {
-  const label = file.name.trim().length > 0 ? file.name : '클립보드 이미지';
+  const label = file.name.trim().length > 0 ? file.name : i18n.t('attachments.clipboardImage');
   if (isSvgFile(file)) {
-    return {
-      error: `SVG 이미지는 보안상 첨부할 수 없습니다 (${label}). PNG, JPEG, WebP, GIF만 지원합니다.`,
-    };
+    return { error: i18n.t('attachments.svgBlocked', { name: label }) };
   }
   if (currentCount >= MAX_ATTACHED_IMAGES) {
-    return {
-      error: `이미지는 한 번에 최대 ${String(MAX_ATTACHED_IMAGES)}장까지 첨부할 수 있어요.`,
-    };
+    return { error: i18n.t('attachments.tooManyImages', { max: MAX_ATTACHED_IMAGES }) };
   }
   let bytes: Uint8Array;
   try {
     bytes = await readFileBytesCompat(file);
   } catch {
-    return { error: `이미지 파일을 읽지 못했습니다 (${label}).` };
+    return { error: i18n.t('attachments.imageReadFailed', { name: label }) };
   }
   if (bytes.byteLength === 0) {
-    return { error: `빈 이미지 파일은 첨부할 수 없습니다 (${label}).` };
+    return { error: i18n.t('attachments.emptyImage', { name: label }) };
   }
   if (bytes.byteLength > MAX_SINGLE_IMAGE_BYTES) {
-    return { error: `이미지 크기는 장당 최대 10 MB까지 첨부할 수 있어요 (${label}).` };
+    return { error: i18n.t('attachments.imageTooLarge', { name: label }) };
   }
   if (currentTotalBytes + bytes.byteLength > MAX_TOTAL_IMAGE_BYTES) {
-    return { error: `첨부 이미지 합계는 최대 20 MB까지 가능해요 (${label}).` };
+    return { error: i18n.t('attachments.imagesTooLarge', { name: label }) };
   }
   const detectedType = detectImageMagicMediaType(bytes);
   if (detectedType === null) {
-    return {
-      error: `유효한 PNG, JPEG, WebP, GIF 이미지가 아닙니다 (${label}). 파일 형식을 확인해 주세요.`,
-    };
+    return { error: i18n.t('attachments.invalidImage', { name: label }) };
   }
   const name = normalizeImageFileName(file.name, detectedType, existingNames);
   const dataBase64 = bytesToBase64(bytes);

@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { SidebarNotificationBell } from '../common/NotificationCenterUi';
 import {
   FolderClosedIcon,
@@ -12,16 +13,12 @@ export interface ThreadHeaderProps {
   readonly workspacePaneOpen: boolean;
   readonly dagStudioOpen?: boolean | undefined;
   readonly swarmStudioOpen?: boolean | undefined;
-  readonly fontScalePercent?: number | undefined;
   readonly workspaceToggleLabel?: string | undefined;
   readonly workspaceBadgeCount?: number | undefined;
   readonly onToggleSidebar?: (() => void) | undefined;
   readonly onSelectNotificationSession?:
     | ((sessionId: string, targetTurnSeq?: number) => void)
     | undefined;
-  readonly onDecreaseFontScale?: (() => void) | undefined;
-  readonly onResetFontScale?: (() => void) | undefined;
-  readonly onIncreaseFontScale?: (() => void) | undefined;
   readonly onToggleDagStudio?: (() => void) | undefined;
   readonly onToggleSwarmStudio?: (() => void) | undefined;
   readonly onToggleWorkspacePane?: (() => void) | undefined;
@@ -34,18 +31,15 @@ export function ThreadHeader({
   workspacePaneOpen,
   dagStudioOpen = false,
   swarmStudioOpen = false,
-  fontScalePercent = 100,
   workspaceToggleLabel,
   workspaceBadgeCount,
   onToggleSidebar,
   onSelectNotificationSession,
-  onDecreaseFontScale,
-  onResetFontScale,
-  onIncreaseFontScale,
   onToggleDagStudio,
   onToggleSwarmStudio,
   onToggleWorkspacePane,
 }: ThreadHeaderProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--card-border)] px-4 app-drag-region">
       <div className="flex min-w-0 items-center gap-2.5 app-no-drag">
@@ -54,8 +48,8 @@ export function ThreadHeader({
             type="button"
             onClick={onToggleSidebar}
             aria-expanded={sidebarOpen}
-            aria-label={sidebarOpen ? '목록 숨기기' : '목록 보기'}
-            title={sidebarOpen ? '목록 숨기기' : '목록 보기'}
+            aria-label={sidebarOpen ? t('header.hideList') : t('header.showList')}
+            title={sidebarOpen ? t('header.hideList') : t('header.showList')}
             data-testid="header-toggle-sidebar"
             className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--secondary)] text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary-hover)]"
           >
@@ -66,44 +60,10 @@ export function ThreadHeader({
         <h2 className="font-medium text-sm text-[var(--foreground)] truncate">{title}</h2>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0 app-no-drag">
+      <div className="flex items-center gap-1 shrink-0 app-no-drag">
         {!sidebarOpen ? (
           <SidebarNotificationBell onSelectSession={onSelectNotificationSession} />
         ) : null}
-
-        <div
-          role="group"
-          aria-label="글자 크기 조절"
-          className="inline-flex items-center rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] p-0.5 text-xs font-mono"
-        >
-          <button
-            type="button"
-            onClick={onDecreaseFontScale}
-            aria-label="Decrease font size"
-            title="글자 작게 (A-)"
-            className="px-2 py-0.5 rounded-md text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] transition-colors duration-150"
-          >
-            A-
-          </button>
-          <button
-            type="button"
-            onClick={onResetFontScale}
-            aria-label="Reset font size"
-            title="기본 글자 크기"
-            className="px-1.5 py-0.5 text-[11px] text-[var(--foreground)] tabular-nums hover:bg-[var(--card)] rounded-md transition-colors duration-150"
-          >
-            {fontScalePercent}%
-          </button>
-          <button
-            type="button"
-            onClick={onIncreaseFontScale}
-            aria-label="Increase font size"
-            title="글자 크게 (A+)"
-            className="px-2 py-0.5 rounded-md text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] transition-colors duration-150"
-          >
-            A+
-          </button>
-        </div>
 
         {onToggleDagStudio !== undefined ? (
           <button
@@ -113,11 +73,11 @@ export function ThreadHeader({
             data-testid="header-toggle-dag-studio"
             className={
               dagStudioOpen
-                ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--foreground)] text-[var(--background)] font-semibold text-xs transition-colors duration-150'
-                : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--card-border)] hover:bg-[var(--secondary)] text-[var(--foreground)] font-medium text-xs transition-colors duration-150'
+                ? 'inline-flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150'
+                : 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
             }
           >
-            <span>{dagStudioOpen ? '대화 스레드 보기' : 'DAG 전용 화면'}</span>
+            <span>{dagStudioOpen ? t('header.backToThread') : t('header.dagStudio')}</span>
           </button>
         ) : null}
 
@@ -129,11 +89,11 @@ export function ThreadHeader({
             data-testid="header-toggle-swarm-studio"
             className={
               swarmStudioOpen
-                ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--foreground)] text-[var(--background)] font-semibold text-xs transition-colors duration-150'
-                : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--card-border)] hover:bg-[var(--secondary)] text-[var(--foreground)] font-medium text-xs transition-colors duration-150'
+                ? 'inline-flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150'
+                : 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
             }
           >
-            <span>{swarmStudioOpen ? '대화 스레드 보기' : 'Swarm 전용 화면'}</span>
+            <span>{swarmStudioOpen ? t('header.backToThread') : t('header.swarmStudio')}</span>
           </button>
         ) : null}
 
@@ -145,16 +105,16 @@ export function ThreadHeader({
             aria-pressed={workspacePaneOpen}
             className={
               workspacePaneOpen
-                ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)] font-medium text-xs transition-colors duration-150'
-                : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--card-border)] hover:bg-[var(--secondary)] text-[var(--foreground)] font-medium text-xs transition-colors duration-150'
+                ? 'inline-flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150'
+                : 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
             }
           >
-            <WorkspaceToggleIcon className="w-3.5 h-3.5 text-[var(--muted-foreground)]" />
-            <span>{workspaceToggleLabel ?? 'Workspace 탭'}</span>
+            <WorkspaceToggleIcon className="size-3.5" />
+            <span>{workspaceToggleLabel ?? t('header.workspace')}</span>
             {workspaceBadgeCount !== undefined && workspaceBadgeCount > 0 ? (
               <span
                 data-testid="header-workspace-badge-count"
-                className="rounded-full bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--foreground)] tabular-nums"
+                className="rounded-full bg-[var(--link-soft)] px-1.5 text-[11px] font-medium text-[var(--link)] tabular-nums"
               >
                 {String(workspaceBadgeCount)}
               </span>

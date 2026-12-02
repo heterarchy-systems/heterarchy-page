@@ -1,4 +1,5 @@
 import type { DiscussionSessionResponse } from '../../api/types';
+import { i18n } from '../../i18n';
 import type { DiscussionRoomClient } from './runDiscussion';
 
 /**
@@ -6,10 +7,6 @@ import type { DiscussionRoomClient } from './runDiscussion';
  * is treated as a stale multi-day timestamp carried over from an earlier discussion epoch.
  */
 export const STALE_STARTED_AT_THRESHOLD_MS = 86_400_000;
-
-const DEFAULT_STOP_ERROR_MESSAGE = '토론 중지 요청에 실패했어요.';
-const STILL_RUNNING_STOP_ERROR_MESSAGE =
-  '서버에서 토론이 아직 중지되지 않았습니다. 잠시 후 다시 시도해 주세요.';
 
 function isValidTimestamp(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -35,7 +32,7 @@ function formatStopErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message.trim();
   }
-  return DEFAULT_STOP_ERROR_MESSAGE;
+  return i18n.t('discussionRoom.stop.requestFailed');
 }
 
 async function tryFetchAuthoritativeSession(
@@ -99,7 +96,7 @@ export async function executeDiscussionStop(params: ExecuteDiscussionStopParams)
       params.onApplySnapshot(refreshed);
       return;
     }
-    params.onErrorChange(STILL_RUNNING_STOP_ERROR_MESSAGE);
+    params.onErrorChange(i18n.t('discussionRoom.stop.stillRunning'));
   } catch (error: unknown) {
     if (!params.isActiveSession(params.sessionId)) {
       return;

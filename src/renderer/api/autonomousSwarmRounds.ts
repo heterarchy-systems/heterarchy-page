@@ -13,6 +13,7 @@ import {
   readCleanSwarmTurnResponse,
 } from './autonomousSwarmLoop';
 import type { GatewayClient } from './gatewayClient';
+import { i18n } from '../i18n';
 import type { RosterIdentitySlot } from './swarmRosterIdentity';
 import type { ApprovedVerifierVerdictInput } from './swarmSettlement';
 import type {
@@ -314,7 +315,7 @@ export async function runCollaborativePeerLoop(
         state.driver.observer.onOutcome(
           verifier,
           'FAILED',
-          '선행 Worker 실행 실패로 검증이 중단되었습니다.',
+          i18n.t('swarm.run.upstreamWorkerFailed'),
         );
       }
       await state.driver.client

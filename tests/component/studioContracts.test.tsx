@@ -192,10 +192,10 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
 
     const nodeA = screen.getByTestId(`dag-studio-node-${NODE_A_ID}`);
     expect(nodeA.getAttribute('data-node-status')).toBe('unknown');
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('검증 미확인 (UNKNOWN)');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('검증 미확인');
     expect(screen.getByTestId('dag-selected-node-verdict').textContent).not.toContain('DONE');
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).not.toContain('VERIFIED');
-    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('UNKNOWN');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).not.toContain('검증 완료');
+    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('상태 미확인');
   });
 
   it('distinguishes Stopped (unverified) from Verified on nodes and keeps Settled strictly at DAG level', () => {
@@ -223,8 +223,8 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
 
     expect(screen.getByTestId(`dag-studio-node-${NODE_A_ID}`).getAttribute('data-node-status')).toBe('stopped');
     expect(screen.getByTestId(`dag-studio-node-${NODE_B_ID}`).getAttribute('data-node-status')).toBe('pending');
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('STOPPED');
-    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('PENDING');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('프로세스 종료 · 미검증');
+    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('원본 미반영');
 
     // Stage 2: Both A and B Verified, BEFORE dag.settle -> nodes Verified, DAG canonical STILL Pending
     const verifiedBeforeSettle = makeDagProgress({
@@ -250,10 +250,10 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
 
     expect(screen.getByTestId(`dag-studio-node-${NODE_A_ID}`).getAttribute('data-node-status')).toBe('verified');
     expect(screen.getByTestId(`dag-studio-node-${NODE_B_ID}`).getAttribute('data-node-status')).toBe('verified');
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('VERIFIED');
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).not.toContain('SETTLED');
-    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('PENDING');
-    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).not.toContain('SETTLED');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('검증 완료');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).not.toContain('원본 반영 완료');
+    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('원본 미반영');
+    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).not.toContain('원본 반영 완료');
 
     // Stage 3: After dag.settle applied -> nodes remain Verified (never Settled), DAG badge becomes SETTLED
     const settledProgress = makeDagProgress({
@@ -279,9 +279,9 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
 
     expect(screen.getByTestId(`dag-studio-node-${NODE_A_ID}`).getAttribute('data-node-status')).toBe('verified');
     expect(screen.getByTestId(`dag-studio-node-${NODE_B_ID}`).getAttribute('data-node-status')).toBe('verified');
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('VERIFIED');
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).not.toContain('SETTLED');
-    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('SETTLED');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('검증 완료');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).not.toContain('원본 반영 완료');
+    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('원본 반영 완료');
 
     // Remount / refresh preserves identical server-backed state
     unmount();
@@ -298,8 +298,8 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
         onBackToConversation={vi.fn()}
       />,
     );
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('VERIFIED');
-    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('SETTLED');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('검증 완료');
+    expect(screen.getByTestId('dag-canonical-settlement-badge').textContent).toContain('원본 반영 완료');
   });
 
   it('fails closed to UNKNOWN when node revision in dagProgress does not match dagState', () => {
@@ -325,7 +325,7 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
     );
 
     expect(screen.getByTestId(`dag-studio-node-${NODE_A_ID}`).getAttribute('data-node-status')).toBe('unknown');
-    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('UNKNOWN');
+    expect(screen.getByTestId('dag-selected-node-verdict').textContent).toContain('검증 미확인');
   });
 });
 
@@ -343,7 +343,7 @@ describe('Swarm Studio server-confirmed Shutdown contract', () => {
     );
 
     const activeRun = activeSwarmWithWorkingMembers('ACTIVE', 'WORKING');
-    const { rerender, container } = render(
+    const { rerender } = render(
       <SwarmStudioCanvasView
         swarm={activeRun}
         swarmHistory={[activeRun]}
@@ -362,7 +362,7 @@ describe('Swarm Studio server-confirmed Shutdown contract', () => {
 
     // Switch embedded SwarmLiveTab to Members to observe memberState directly
     await user.click(screen.getByRole('button', { name: /Members/i }));
-    expect(container.textContent).toContain('WORKING');
+    expect(screen.getByTestId('swarm-roster-member-worker-1').textContent).toContain('작업 중');
 
     const shutdownButton = screen.getByTestId('swarm-shutdown-button');
     await user.click(shutdownButton);
@@ -371,8 +371,10 @@ describe('Swarm Studio server-confirmed Shutdown contract', () => {
     expect(screen.getByTestId('swarm-shutdown-pending-badge').textContent).toContain('종료 요청 중');
     expect(screen.queryByTestId('swarm-shutdown-status-badge')).toBeNull();
     expect(shutdownButton.hasAttribute('disabled')).toBe(true);
-    expect(container.textContent).toContain('WORKING');
-    expect(container.textContent).not.toContain('STOPPED');
+    expect(screen.getByTestId('swarm-roster-member-worker-1').textContent).toContain('작업 중');
+    for (const row of screen.getAllByTestId(/^swarm-roster-member-/)) {
+      expect(row.textContent).not.toContain('중지');
+    }
 
     // Duplicate click while in-flight is ignored
     await user.click(shutdownButton);
@@ -402,7 +404,7 @@ describe('Swarm Studio server-confirmed Shutdown contract', () => {
       expect(screen.queryByTestId('swarm-shutdown-pending-badge')).toBeNull();
     });
     expect(screen.getByTestId('swarm-shutdown-status-badge').textContent).toContain('SHUTDOWN 완료');
-    expect(container.textContent).toContain('STOPPED');
+    expect(screen.getByTestId('swarm-roster-member-worker-1').textContent).toContain('중지');
   });
 
   it('recovers to real ACTIVE server state with error banner when shutdown request fails', async () => {
@@ -416,7 +418,7 @@ describe('Swarm Studio server-confirmed Shutdown contract', () => {
     );
 
     const activeRun = activeSwarmWithWorkingMembers('ACTIVE', 'WORKING');
-    const { container } = render(
+    render(
       <SwarmStudioCanvasView
         swarm={activeRun}
         swarmHistory={[activeRun]}
@@ -442,8 +444,44 @@ describe('Swarm Studio server-confirmed Shutdown contract', () => {
     expect(screen.queryByTestId('swarm-shutdown-pending-badge')).toBeNull();
     expect(screen.queryByTestId('swarm-shutdown-status-badge')).toBeNull();
     expect(screen.getByTestId('swarm-shutdown-button').hasAttribute('disabled')).toBe(false);
-    expect(container.textContent).toContain('WORKING');
-    expect(container.textContent).not.toContain('STOPPED');
+    expect(screen.getByTestId('swarm-roster-member-worker-1').textContent).toContain('작업 중');
+    for (const row of screen.getAllByTestId(/^swarm-roster-member-/)) {
+      expect(row.textContent).not.toContain('중지');
+    }
+  });
+
+  it('keeps finished-member status perceivable without repeating a visible pill on a completed run', () => {
+    const settledRun = activeSwarmWithWorkingMembers('SETTLED', 'SUSPENDED_QUOTA');
+    render(
+      <SwarmStudioCanvasView
+        swarm={settledRun}
+        swarmHistory={[settledRun]}
+        profiles={[]}
+        mutationsLocked={false}
+        selectedMemberName={null}
+        memberStream={null}
+        onSelectSwarmRun={vi.fn()}
+        onSelectMember={vi.fn()}
+        onSwitchMemberModel={vi.fn()}
+        onPostBoardMessage={vi.fn()}
+        onShutdownSwarmRun={vi.fn()}
+        onBackToConversation={vi.fn()}
+      />,
+    );
+
+    // Idle WAITING member of a settled run: state stays in the accessible name, the visible pill is dropped.
+    const finishedRow = screen.getByTestId('swarm-roster-member-verifier-1');
+    expect(within(finishedRow).getByText('완료').classList.contains('sr-only')).toBe(true);
+    // Abnormal states keep their visible pill.
+    const quotaRow = screen.getByTestId('swarm-roster-member-worker-1');
+    expect(within(quotaRow).getByText('한도 대기').classList.contains('sr-only')).toBe(false);
+    expect(screen.getByTestId('swarm-flow-completed-banner').textContent).not.toMatch(/COMPLETED/);
+    // A quota-suspended member is held, not done: it sits under the waiting group and is not counted as finished.
+    const waitingGroup = screen.getByText('대기 · 토큰 소모 없음').closest('div.space-y-1\\.5');
+    expect(waitingGroup).not.toBeNull();
+    expect(waitingGroup?.contains(quotaRow)).toBe(true);
+    expect(waitingGroup?.contains(finishedRow)).toBe(false);
+    expect(screen.getByText('전체 플로우 완료 · 에이전트 1/2')).toBeTruthy();
   });
 });
 
@@ -934,7 +972,7 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
       within(studio).getByTestId(`dag-studio-node-${NODE_B_ID}`).getAttribute('data-node-status'),
     ).toBe('pending');
     expect(within(studio).getByTestId('dag-canonical-settlement-badge').textContent).toContain(
-      'PENDING',
+      '원본 미반영',
     );
 
     // Transition server state to Verified + Settled and simulate page reload (unmount + remount)
@@ -947,7 +985,7 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
 
     await waitFor(() => {
       expect(within(reloaded).getByTestId('dag-canonical-settlement-badge').textContent).toContain(
-        'SETTLED',
+        '원본 반영 완료',
       );
     });
     expect(

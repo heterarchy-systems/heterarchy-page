@@ -141,9 +141,9 @@ describe('Round 17 Markdown rendering, .md composer attachments, and hermetic �
       />,
     );
 
-    const composer = screen.getByLabelText('Prompt composer');
+    const composer = screen.getByLabelText('프롬프트 입력');
     await user.type(composer, '이거 검토좀 해줘');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.click(screen.getByRole('button', { name: '보내기' }));
 
     // While awaiting reply, thinking indicator is visible and ZERO stale DAG/EXITED buffer bleeds in!
     const thinking = await screen.findByTestId('chat-thinking');
@@ -362,11 +362,11 @@ describe('Round 17 Markdown rendering, .md composer attachments, and hermetic �
     );
 
     // Initially submit is disabled with empty draft and no attachments
-    const sendButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Send prompt' });
+    const sendButton = screen.getByRole<HTMLButtonElement>('button', { name: '보내기' });
     expect(sendButton.disabled).toBe(true);
 
     // `+` popover exposes the image + `.md` document attachment action
-    await user.click(screen.getByRole('button', { name: 'Open skills and actions' }));
+    await user.click(screen.getByRole('button', { name: '스킬과 액션 열기' }));
     expect(screen.getByText('이미지·마크다운·문서 첨부 (.png, .jpg, .md, .txt)')).toBeTruthy();
     await user.keyboard('{Escape}');
 

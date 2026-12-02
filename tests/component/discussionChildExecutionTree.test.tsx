@@ -903,7 +903,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
     });
@@ -921,7 +921,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
     const planStage = await within(room).findByTestId('discussion-handoff-planning-stage');
     await user.click(within(planStage).getByTestId('discussion-handoff-approve-plan-button'));
     const execStage = await within(room).findByTestId('discussion-handoff-execution-stage');
-    await user.click(within(execStage).getByRole('button', { name: 'Send prompt' }));
+    await user.click(within(execStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
 
     // Opens DagStudioCanvasView directly
     expect(await screen.findByTestId('dag-studio-canvas-view')).toBeTruthy();
@@ -1163,7 +1163,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     const parentRow = await within(sidebar).findByTestId(`sidebar-project-thread-${DISCUSSION_ID}`);
     const dagChildRow = await within(sidebar).findByTestId(
       `sidebar-project-thread-exec-${RUN_ID}`,
@@ -1348,7 +1348,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
     });
@@ -1362,7 +1362,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
     const planStage = await within(room).findByTestId('discussion-handoff-planning-stage');
     await user.click(within(planStage).getByTestId('discussion-handoff-approve-plan-button'));
     const execStage = await within(room).findByTestId('discussion-handoff-execution-stage');
-    await user.click(within(execStage).getByRole('button', { name: 'Send prompt' }));
+    await user.click(within(execStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
 
     expect(await screen.findByText('Forge daemon unreachable')).toBeTruthy();
     expect(screen.queryByTestId('dag-studio-canvas-view')).toBeNull();

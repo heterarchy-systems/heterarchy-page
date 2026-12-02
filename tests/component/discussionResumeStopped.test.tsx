@@ -440,9 +440,10 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
     await user.click(screen.getByTestId('discussion-toggle-model-swap-button'));
     expect(screen.queryByTestId('discussion-resume-recovery-bar')).toBeNull();
 
-    // Steering button opens the moderator intervention popover.
+    // Steering button focuses the docked '토론에 개입하기' box.
     await user.click(screen.getByTestId('discussion-stopped-steer-button'));
-    expect(screen.getByTestId('discussion-intervention-popover')).toBeTruthy();
+    expect(screen.getByTestId('discussion-intervention-box')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText('직접 중재 입력'));
 
     // One-click quick resume sends current models and re-attaches live SSE stream.
     await user.click(quickResumeBtn);
@@ -855,7 +856,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     const discussionRow = await within(sidebar).findByTestId(
       `sidebar-project-thread-${sessionId}`,
     );

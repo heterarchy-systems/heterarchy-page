@@ -33,11 +33,13 @@
     "@xyflow/react": "^13.0.2",
     "axios": "^1.21.1",
     "cmdk": "^1.1.1",
+    "i18next": "27.1.5",
     "katex": "^0.19.1",
     "lucide-react": "^1.75.0",
     "motion": "^14.14.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-i18next": "18.0.1",
     "shiki": "^4.6.0",
     "yaml": "^2.9.1"
   },

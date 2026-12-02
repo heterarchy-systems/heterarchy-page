@@ -9,6 +9,7 @@ import {
   type SubmitEvent,
 } from 'react';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
+import { useTranslation } from 'react-i18next';
 import type {
   CliEngine,
   CreateGovernanceTeamRequest,
@@ -18,6 +19,7 @@ import type {
 } from '../../api/types';
 import {
   AntigravityBadgeIcon,
+  ClaudeBadgeIcon,
   CheckIcon,
   CloseIcon,
   CodexBadgeIcon,
@@ -69,15 +71,28 @@ interface ResolvedExecutionSummary {
 
 const FIELD_CLASS = TW_INPUT;
 
+function CliEngineIcon({ cliEngine }: { readonly cliEngine: CliEngine }): ReactElement {
+  if (cliEngine === 'agy') {
+    return <AntigravityBadgeIcon className="w-3.5 h-3.5 text-[var(--link)]" />;
+  }
+  if (cliEngine === 'claude') {
+    return <ClaudeBadgeIcon className="w-3.5 h-3.5 text-[var(--foreground)]" />;
+  }
+  return <CodexBadgeIcon className="w-3.5 h-3.5 text-[var(--foreground)]" />;
+}
+
 function inferCliEngine(profile: AgentProfileView): CliEngine {
   const lowerModel = (profile.preferredModel ?? '').toLowerCase();
-  if (lowerModel.startsWith('claude') || lowerModel.startsWith('gemini') || lowerModel.includes('agy')) {
+  if (lowerModel.startsWith('agy/') || lowerModel.startsWith('gemini') || lowerModel.includes('agy')) {
     return 'agy';
+  }
+  if (lowerModel.startsWith('claude')) {
+    return 'claude';
   }
   return 'codex';
 }
 
-function resolveExecutionSummary(profile: AgentProfileViewItem): ResolvedExecutionSummary {
+function resolveExecutionSummary(profile: AgentProfileViewItem, defaultModelLabel: string): ResolvedExecutionSummary {
   const pref = profile.executionPreference ?? null;
   if (pref !== null) {
     return {
@@ -92,7 +107,7 @@ function resolveExecutionSummary(profile: AgentProfileViewItem): ResolvedExecuti
   return {
     cliEngine: inferCliEngine(profile),
     isExplicitPreference: false,
-    preferredModel: profile.preferredModel ?? 'default model',
+    preferredModel: profile.preferredModel ?? defaultModelLabel,
     preferredReasoning: profile.preferredReasoning ?? 'default',
     capabilities: profile.baseCapabilities,
     rolePromptDigestHex: null,
@@ -117,6 +132,7 @@ function AddProfileModal({
   readonly onSubmit: (req: CreateProfileRequest) => void | Promise<void>;
   readonly onClose: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const [displayName, setDisplayName] = useState('');
   const [stableName, setStableName] = useState('');
   const [stableNameEdited, setStableNameEdited] = useState(false);
@@ -135,7 +151,7 @@ function AddProfileModal({
     }
     const trimmedPreferred = preferredModel.trim();
     if (trimmedPreferred.length > 0 && isRetiredBenchmarkModelId(trimmedPreferred)) {
-      setSubmitError(`퇴역된 모델(${trimmedPreferred})은 새 프로필에 지정할 수 없습니다.`);
+      setSubmitError(t('admin.profiles.retiredModel', { model: trimmedPreferred }));
       return;
     }
     setIsSubmitting(true);
@@ -164,15 +180,15 @@ function AddProfileModal({
       <form
         role="dialog"
         aria-modal="true"
-        aria-label="에이전트 추가"
+        aria-label={t('admin.profiles.addAgent')}
         onSubmit={(event) => void handleSubmit(event)}
         className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[var(--shadow-floating)] space-y-4"
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[var(--foreground)]">에이전트 추가</h3>
+          <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.profiles.addAgent')}</h3>
           <button
             type="button"
-            aria-label="Close agent form"
+            aria-label={t('admin.profiles.closeForm')}
             onClick={onClose}
             className="p-1 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)]"
           >
@@ -181,9 +197,7 @@ function AddProfileModal({
         </div>
 
         <div className="space-y-1">
-          <label htmlFor="profile-display-name" className="text-xs font-medium text-[var(--foreground)]">
-            표시 이름 (displayName)
-          </label>
+          <label htmlFor="profile-display-name" className="text-xs font-medium text-[var(--foreground)]">{t('admin.profiles.displayName')}</label>
           <input
             id="profile-display-name"
             type="text"
@@ -194,14 +208,12 @@ function AddProfileModal({
                 setStableName(slugify(event.target.value));
               }
             }}
-            placeholder="예: Sol Verifier"
+            placeholder={t('admin.profiles.displayNamePlaceholder')}
             className={FIELD_CLASS}
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor="profile-stable-name" className="text-xs font-medium text-[var(--foreground)]">
-            고유 이름 (stableName)
-          </label>
+          <label htmlFor="profile-stable-name" className="text-xs font-medium text-[var(--foreground)]">{t('admin.profiles.stableName')}</label>
           <input
             id="profile-stable-name"
             type="text"
@@ -216,9 +228,7 @@ function AddProfileModal({
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
-            <label htmlFor="profile-model" className="text-xs font-medium text-[var(--foreground)]">
-              선호 모델
-            </label>
+            <label htmlFor="profile-model" className="text-xs font-medium text-[var(--foreground)]">{t('admin.profiles.preferredModel')}</label>
             <input
               id="profile-model"
               type="text"
@@ -226,14 +236,12 @@ function AddProfileModal({
               onChange={(event) => {
                 setPreferredModel(event.target.value);
               }}
-              placeholder="비워두면 기본 모델"
+              placeholder={t('admin.profiles.preferredModelPlaceholder')}
               className={`${FIELD_CLASS} font-mono`}
             />
           </div>
           <div className="space-y-1">
-            <label htmlFor="profile-reasoning" className="text-xs font-medium text-[var(--foreground)]">
-              추론 강도
-            </label>
+            <label htmlFor="profile-reasoning" className="text-xs font-medium text-[var(--foreground)]">{t('admin.profiles.reasoning')}</label>
             <input
               id="profile-reasoning"
               type="text"
@@ -241,15 +249,13 @@ function AddProfileModal({
               onChange={(event) => {
                 setPreferredReasoning(event.target.value);
               }}
-              placeholder="예: high"
+              placeholder={t('admin.profiles.reasoningPlaceholder')}
               className={`${FIELD_CLASS} font-mono`}
             />
           </div>
         </div>
         <div className="space-y-1">
-          <label htmlFor="profile-capabilities" className="text-xs font-medium text-[var(--foreground)]">
-            기본 역량 (쉼표 구분)
-          </label>
+          <label htmlFor="profile-capabilities" className="text-xs font-medium text-[var(--foreground)]">{t('admin.profiles.capabilities')}</label>
           <input
             id="profile-capabilities"
             type="text"
@@ -277,14 +283,14 @@ function AddProfileModal({
             onClick={onClose}
             className="px-3 py-1.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)]"
           >
-            취소
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
             disabled={!canSubmit}
             className="px-3.5 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
           >
-            {isSubmitting ? '추가 중...' : '에이전트 등록'}
+            {isSubmitting ? t('admin.profiles.adding') : t('admin.profiles.register')}
           </button>
         </div>
       </form>
@@ -310,6 +316,7 @@ export function AgentProfilesView({
   onCreateTeam,
   onDeleteTeam,
 }: AgentProfilesViewProps): ReactElement {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<ProfilesTab>('profiles');
   const [addOpen, setAddOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -464,7 +471,7 @@ export function AgentProfilesView({
 
   return (
     <section
-      aria-label="Agent profiles"
+      aria-label={t('pages.profilesAria')}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (event.key === 'Escape' && selectMode && !isBulkRetiring) {
           event.preventDefault();
@@ -476,9 +483,9 @@ export function AgentProfilesView({
       <div className="w-full space-y-5">
         <div className="flex items-start justify-between gap-4 pb-3 border-b border-[var(--card-border)]">
           <div className="space-y-1">
-            <h2 className="text-base font-semibold text-[var(--foreground)]">Agent Profiles</h2>
+            <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.profilesTitle')}</h2>
             <p className="text-xs text-[var(--muted-foreground)]">
-              Orchestration-managed execution profiles bound to Astra, Luna, and Sol lanes.
+              {t('pages.profilesSubtitle')}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -494,7 +501,7 @@ export function AgentProfilesView({
                     : 'px-3 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] transition-colors duration-150'
                 }
               >
-                {selectMode ? '선택 완료' : '다중 선택'}
+                {selectMode ? t('pages.profilesSelectDone') : t('pages.profilesSelectMode')}
               </button>
             ) : null}
             {onCreateProfile !== undefined ? (
@@ -505,7 +512,7 @@ export function AgentProfilesView({
                 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 transition-opacity duration-150"
               >
-                <span>+ 에이전트 추가</span>
+                <span>{t('pages.profilesAddAgent')}</span>
               </button>
             ) : null}
             <button
@@ -514,16 +521,16 @@ export function AgentProfilesView({
               disabled={isLoading || !gatewayOnline}
               className="px-3 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150"
             >
-              {isLoading ? 'Loading...' : 'Refresh'}
+              {isLoading ? t('common.loading') : t('common.refresh')}
             </button>
           </div>
         </div>
 
-        <div role="tablist" aria-label="Profile tabs" className="flex items-center gap-1 border-b border-[var(--card-border)]">
+        <div role="tablist" aria-label={t('admin.profiles.tabsAria')} className="flex items-center gap-1 border-b border-[var(--card-border)]">
           {(
             [
-              { id: 'profiles', label: 'Agent Profiles (에이전트 목록)' },
-              { id: 'teams', label: 'Teams (팀 구성 및 관리)' },
+              { id: 'profiles', label: t('pages.profilesTabAgents') },
+              { id: 'teams', label: t('pages.profilesTabTeams') },
             ] as const
           ).map((item) => (
             <button
@@ -561,7 +568,7 @@ export function AgentProfilesView({
                 }}
                 className="px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--error)]/35 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:opacity-45"
               >
-                {isRecoveringOwner ? '소유권 복구 중...' : 'Broker 소유권 즉시 복구'}
+                {isRecoveringOwner ? t('admin.profiles.recoveringOwner') : t('admin.profiles.recoverOwner')}
               </button>
             ) : null}
           </div>
@@ -582,7 +589,7 @@ export function AgentProfilesView({
                 }}
                 className="px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--error)]/35 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:opacity-45"
               >
-                {isRecoveringOwner ? '소유권 복구 중...' : 'Broker 소유권 즉시 복구'}
+                {isRecoveringOwner ? t('admin.profiles.recoveringOwner') : t('admin.profiles.recoverOwner')}
               </button>
             ) : null}
           </div>
@@ -611,9 +618,9 @@ export function AgentProfilesView({
               >
                 {allVisibleSelected ? <CheckIcon className="w-2.5 h-2.5" /> : null}
               </span>
-              <span>전체 선택</span>
+              <span>{t('common.selectAll')}</span>
               <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                ({String(effectiveSelectedIds.length)}개 선택됨)
+                {t('admin.profiles.selectedCount', { n: effectiveSelectedIds.length })}
               </span>
             </button>
             <div className="flex items-center gap-2">
@@ -624,7 +631,7 @@ export function AgentProfilesView({
                 disabled={isBulkRetiring}
                 className="px-3 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-45"
               >
-                취소
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -635,9 +642,7 @@ export function AgentProfilesView({
                 }}
                 className="px-3 py-1 rounded-full bg-[var(--danger-pill-bg)] text-[var(--danger-pill-fg)] hover:bg-[var(--danger-pill-bg-hover)] text-xs font-medium disabled:opacity-45 transition-colors duration-150"
               >
-                {isBulkRetiring
-                  ? '삭제 중...'
-                  : `선택 삭제 (${String(effectiveSelectedIds.length)})`}
+                {isBulkRetiring ? t('admin.profiles.deleting') : t('admin.profiles.deleteSelected', { n: effectiveSelectedIds.length })}
               </button>
             </div>
           </div>
@@ -650,12 +655,12 @@ export function AgentProfilesView({
                 <ProfilesIcon className="w-4 h-4" />
               </div>
               <div className="text-sm font-medium text-[var(--foreground)]">
-                {isLoading ? 'Loading profiles...' : 'No profiles returned by Orchestration'}
+                {isLoading ? t('pages.profilesLoading') : t('pages.profilesEmpty')}
               </div>
               <p className="text-xs text-[var(--muted-foreground)]">
                 {gatewayOnline
-                  ? 'Register an Agent Profile in Orchestration to select its model and reasoning defaults.'
-                  : `Gateway at ${gatewayUrl} is offline. Connect to inspect registered Agent Profiles.`}
+                  ? t('pages.profilesEmptyHint')
+                  : t('admin.profiles.gatewayOffline', { url: gatewayUrl })}
               </p>
             </div>
           ) : (
@@ -663,7 +668,7 @@ export function AgentProfilesView({
               {visibleProfiles.map((profile, index) => {
                 const isSelected = selectedProfileId === profile.profileId;
                 const isChecked = selectedIds.has(profile.profileId);
-                const summary = resolveExecutionSummary(profile);
+                const summary = resolveExecutionSummary(profile, t('admin.profiles.defaultModel'));
                 return (
                   <div
                     key={profile.profileId}
@@ -726,11 +731,7 @@ export function AgentProfilesView({
                       >
                         <span className="flex flex-wrap items-center justify-between gap-1.5">
                           <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--foreground)]">
-                            {summary.cliEngine === 'agy' ? (
-                              <AntigravityBadgeIcon className="w-3.5 h-3.5 text-[var(--link)]" />
-                            ) : (
-                              <CodexBadgeIcon className="w-3.5 h-3.5 text-[var(--foreground)]" />
-                            )}
+                            <CliEngineIcon cliEngine={summary.cliEngine} />
                             <span>{`CLI: ${summary.cliEngine}`}</span>
                           </span>
                           <span
@@ -740,19 +741,19 @@ export function AgentProfilesView({
                                 : 'px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[11px] font-medium text-[var(--muted-foreground)]'
                             }
                           >
-                            {summary.isExplicitPreference ? 'ExecutionPreference' : 'Default Fallback'}
+                            {summary.isExplicitPreference ? 'ExecutionPreference' : t('admin.profiles.defaultFallback')}
                           </span>
                         </span>
 
                         <span className="grid grid-cols-2 gap-2 text-[11px]">
                           <span className="min-w-0">
-                            <span className="block text-[var(--muted-foreground)]">Model</span>
+                            <span className="block text-[var(--muted-foreground)]">{t('admin.profiles.model')}</span>
                             <span className="block font-mono font-medium text-[var(--foreground)] truncate">
                               {summary.preferredModel}
                             </span>
                           </span>
                           <span className="min-w-0">
-                            <span className="block text-[var(--muted-foreground)]">Reasoning</span>
+                            <span className="block text-[var(--muted-foreground)]">{t('admin.profiles.reasoningShort')}</span>
                             <span className="block font-mono font-medium text-[var(--foreground)] truncate">
                               {summary.preferredReasoning}
                             </span>
@@ -770,9 +771,7 @@ export function AgentProfilesView({
                               </span>
                             ))
                           ) : (
-                            <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                              Capabilities: none
-                            </span>
+                            <span className="font-mono text-[11px] text-[var(--muted-foreground)]">{t('admin.profiles.noCapabilities')}</span>
                           )}
                           {summary.rolePromptDigestHex !== null ? (
                             <span className="ml-auto font-mono text-[11px] text-[var(--muted-foreground)]">
@@ -786,13 +785,13 @@ export function AgentProfilesView({
                       <div className="flex justify-end">
                         <button
                           type="button"
-                          aria-label={`삭제 ${profile.displayName}`}
+                          aria-label={t('admin.profiles.deleteAria', { name: profile.displayName })}
                           onClick={() => {
                             void guarded(() => onRetireProfile(profile.profileId, profile.revision));
                           }}
                           className="px-2.5 py-1 rounded-full border border-[var(--card-border)] text-xs font-medium text-[var(--error)] hover:bg-[var(--error-soft)] transition-colors duration-150"
                         >
-                          삭제
+                          {t('admin.profiles.delete')}
                         </button>
                       </div>
                     ) : null}
@@ -805,10 +804,8 @@ export function AgentProfilesView({
           <div className="space-y-5">
             {governance === null || governance.teams.length === 0 ? (
               <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-6 text-center space-y-1">
-                <div className="text-sm font-medium text-[var(--foreground)]">결성된 팀이 없습니다</div>
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  아래 팀 구성 폼으로 오케스트레이션 에이전트와 워커로 이뤄진 팀을 만들 수 있습니다.
-                </p>
+                <div className="text-sm font-medium text-[var(--foreground)]">{t('admin.profiles.noTeams')}</div>
+                <p className="text-xs text-[var(--muted-foreground)]">{t('admin.profiles.noTeamsHint')}</p>
               </div>
             ) : (
               <ul className="space-y-3">
@@ -825,21 +822,20 @@ export function AgentProfilesView({
                         {team.mission.length > 0 ? (
                           <p className="text-xs text-[var(--muted-foreground)]">{team.mission}</p>
                         ) : null}
-                        <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                          조율 {team.orchestrationAgentName} · 리더 {team.leaderAgentName ?? '선출 대기'} · 멤버{' '}
-                          {team.members.length}명
+                        <div className="text-[11px] text-[var(--muted-foreground)]">
+                          {t('admin.profiles.teamSummary', { orchestrator: team.orchestrationAgentName, leader: team.leaderAgentName ?? t('admin.profiles.leaderPending'), members: team.members.length })}
                         </div>
                       </div>
                       {onDeleteTeam !== undefined ? (
                         <button
                           type="button"
-                          aria-label={`팀 삭제 ${team.name}`}
+                          aria-label={t('admin.profiles.deleteTeamAria', { name: team.name })}
                           onClick={() => {
                             void guarded(() => onDeleteTeam(team.teamId));
                           }}
                           className="px-2.5 py-1 rounded-full border border-[var(--card-border)] text-xs font-medium text-[var(--error)] hover:bg-[var(--error-soft)] transition-colors duration-150 shrink-0"
                         >
-                          팀 삭제
+                          {t('admin.profiles.deleteTeam')}
                         </button>
                       ) : null}
                     </div>
@@ -860,10 +856,10 @@ export function AgentProfilesView({
 
             {onCreateTeam !== undefined ? (
               <section
-                aria-label="팀 구성 · Team Builder"
+                aria-label={t('admin.profiles.teamBuilder')}
                 className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4"
               >
-                <h3 className="text-sm font-semibold text-[var(--foreground)]">팀 구성 · Team Builder</h3>
+                <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.profiles.teamBuilder')}</h3>
                 <TeamBuilderForm profiles={profiles} onSubmit={onCreateTeam} />
               </section>
             ) : null}

@@ -1,7 +1,7 @@
 import { parse as parseYaml } from 'yaml';
 import rawModelsYaml from './models.yaml?raw';
 
-export type ModelProviderFamilyTab = 'codex' | 'agy';
+export type ModelProviderFamilyTab = 'codex' | 'agy' | 'claude';
 
 export type ModelAffinityRole = 'COORDINATOR' | 'LEADER_CANDIDATE' | 'WORKER' | 'VERIFIER';
 
@@ -66,11 +66,20 @@ const LEGACY_AGY_MODEL_ALIASES: Readonly<Record<string, string>> = {
   'claude-sonnet-5-5-high': 'claude-sonnet-5-5',
 };
 
+const AGY_CLAUDE_BASE_MAP: Readonly<Record<string, string>> = {
+  'claude-opus-5-5': 'agy/claude-opus-5-5',
+  'claude-sonnet-5-5': 'agy/claude-sonnet-5-5',
+};
+
 const BAKED_EFFORT_SUFFIX_RE = /-(?:low|medium|high|xhigh|max|extra)$/i;
 
-const CANONICAL_AGY_BASE_IDS: ReadonlySet<string> = new Set([
+const CANONICAL_MULTI_EFFECT_BASE_IDS: ReadonlySet<string> = new Set([
+  'agy/claude-opus-5-5',
+  'agy/claude-sonnet-5-5',
+  'claude-fable-5-2',
   'claude-opus-5-5',
   'claude-sonnet-5-5',
+  'claude-haiku-5-5',
   'gemini-4-neon',
   'gemini-4-hydrogen',
   'gemini-4-carbon',
@@ -101,24 +110,38 @@ export function isRetiredBenchmarkModelId(rawId: string): boolean {
 }
 
 /**
- * Normalizes legacy persisted AGY model IDs (e.g. `claude-opus-5-5-high`, `claude-sonnet-5-5-high`)
- * to their canonical base `models.yaml` IDs so `--model` never conflicts with `--effort`.
+ * Normalizes legacy persisted AGY / Claude Code model IDs (e.g. `claude-opus-5-5-high`,
+ * `claude/claude-opus-5-5`) to their canonical base `models.yaml` IDs so `--model` never
+ * conflicts with `--effort`. When `providerHint === 'agy'`, legacy `claude-opus-5-5` /
+ * `claude-sonnet-5-5` resolve to the `agy/` 3P namespace.
  */
-export function canonicalizeBenchmarkModelId(rawId: string): string {
+export function canonicalizeBenchmarkModelId(
+  rawId: string,
+  providerHint?: ModelProviderFamilyTab,
+): string {
   const trimmed = rawId.trim();
   if (trimmed.length === 0) {
     return trimmed;
   }
-  const lower = trimmed.toLowerCase();
-  const aliased = LEGACY_AGY_MODEL_ALIASES[lower];
-  if (aliased !== undefined) {
-    return aliased;
+  const lowerWithoutClaudePrefix = trimmed.toLowerCase().replace(/^claude\//, '');
+  let canonical = LEGACY_AGY_MODEL_ALIASES[lowerWithoutClaudePrefix];
+  if (canonical === undefined) {
+    const stripped = lowerWithoutClaudePrefix.replace(BAKED_EFFORT_SUFFIX_RE, '');
+    if (stripped !== lowerWithoutClaudePrefix && CANONICAL_MULTI_EFFECT_BASE_IDS.has(stripped)) {
+      canonical = stripped;
+    } else if (CANONICAL_MULTI_EFFECT_BASE_IDS.has(lowerWithoutClaudePrefix)) {
+      canonical = lowerWithoutClaudePrefix;
+    } else {
+      canonical = trimmed.replace(/^claude\//i, '');
+    }
   }
-  const stripped = lower.replace(BAKED_EFFORT_SUFFIX_RE, '');
-  if (stripped !== lower && CANONICAL_AGY_BASE_IDS.has(stripped)) {
-    return stripped;
+  if (providerHint === 'agy') {
+    const agyMapped = AGY_CLAUDE_BASE_MAP[canonical.toLowerCase()];
+    if (agyMapped !== undefined) {
+      return agyMapped;
+    }
   }
-  return trimmed;
+  return canonical;
 }
 
 /**
@@ -127,7 +150,10 @@ export function canonicalizeBenchmarkModelId(rawId: string): string {
  * - `gpt-5.6-terra` -> `gpt-6.1-terra`
  * - `gemini-3.8-flash*` / `gemini-3-8-flash*` -> `gemini-4-argon`
  */
-export function migrateRetiredBenchmarkModelId(rawId: string): string {
+export function migrateRetiredBenchmarkModelId(
+  rawId: string,
+  providerHint?: ModelProviderFamilyTab,
+): string {
   const trimmed = rawId.trim();
   if (trimmed.length === 0) {
     return trimmed;
@@ -141,10 +167,10 @@ export function migrateRetiredBenchmarkModelId(rawId: string): string {
   if (RETIRED_GEMINI_38_FLASH_RE.test(trimmed)) {
     return 'gemini-4-argon';
   }
-  return canonicalizeBenchmarkModelId(trimmed);
+  return canonicalizeBenchmarkModelId(trimmed, providerHint);
 }
 
-function assertValidAgyCatalogModelId(
+function assertValidCatalogModelId(
   id: string,
   provider: ModelProviderFamilyTab,
   effects: readonly string[],
@@ -152,9 +178,13 @@ function assertValidAgyCatalogModelId(
   if (isRetiredBenchmarkModelId(id)) {
     throw new Error(`Retired model id "${id}" cannot be registered in models.yaml`);
   }
-  if (provider === 'agy' && effects.length > 1 && BAKED_EFFORT_SUFFIX_RE.test(id)) {
+  if (
+    (provider === 'agy' || provider === 'claude') &&
+    effects.length > 1 &&
+    BAKED_EFFORT_SUFFIX_RE.test(id)
+  ) {
     throw new Error(
-      `Invalid AGY model id "${id}": model id must not bake an effort suffix when multiple effects are configured`,
+      `Invalid ${provider.toUpperCase()} model id "${id}": model id must not bake an effort suffix when multiple effects are configured`,
     );
   }
 }
@@ -164,7 +194,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 }
 
 function isProviderFamily(value: unknown): value is ModelProviderFamilyTab {
-  return value === 'codex' || value === 'agy';
+  return value === 'codex' || value === 'agy' || value === 'claude';
 }
 
 function decodeAffinityScore(raw: unknown, fallback: number): number {
@@ -228,7 +258,7 @@ function decodeModelEntry(entry: unknown, index: number): BenchmarkModelSpec {
     throw new Error(`Invalid model id at index ${String(index)}`);
   }
   if (!isProviderFamily(provider)) {
-    throw new Error(`Invalid provider for model "${id}": expected "codex" or "agy"`);
+    throw new Error(`Invalid provider for model "${id}": expected "codex", "agy", or "claude"`);
   }
   if (typeof displayName !== 'string' || displayName.trim().length === 0) {
     throw new Error(`Invalid displayName for model "${id}"`);
@@ -248,7 +278,7 @@ function decodeModelEntry(entry: unknown, index: number): BenchmarkModelSpec {
       `Invalid defaultEffect "${String(defaultEffect)}" for model "${id}": must be included in effects`,
     );
   }
-  assertValidAgyCatalogModelId(id, provider, effects);
+  assertValidCatalogModelId(id, provider, effects);
   const supportsFastMode =
     typeof rawSupportsFastMode === 'boolean' ? rawSupportsFastMode : provider === 'codex';
   const strengthLabel =
@@ -323,7 +353,7 @@ export const BENCHMARK_MODELS: readonly BenchmarkModelSpec[] = MODEL_CATALOG.mod
 export const DEFAULT_BENCHMARK_MODEL: BenchmarkModelSpec = MODEL_CATALOG.defaultModel;
 
 /**
- * Exact 4-model allowlist for silent backstage Discussion assistants (`조수`),
+ * Exact allowlist for silent backstage Discussion assistants (`조수`),
  * usable cross-provider regardless of the owning debater's seat provider.
  */
 export const DISCUSSION_ASSISTANT_MODEL_IDS = [
@@ -331,6 +361,8 @@ export const DISCUSSION_ASSISTANT_MODEL_IDS = [
   'gpt-6-luna',
   'gemini-4-hydrogen',
   'gemini-4-neon',
+  'claude-sonnet-5-5',
+  'claude-haiku-5-5',
 ] as const;
 
 export type DiscussionAssistantModelId = (typeof DISCUSSION_ASSISTANT_MODEL_IDS)[number];
@@ -360,9 +392,9 @@ function normalizeAssistantBaseId(rawId: string): string {
 }
 
 /**
- * Returns `true` strictly when `rawId` belongs to the 4-model Discussion backstage assistant pool
- * (`gpt-6.1-terra`, `gpt-6-luna`, `gemini-4-hydrogen`, `gemini-4-neon`) and matches `provider`
- * when supplied.
+ * Returns `true` strictly when `rawId` belongs to the 6-model Discussion backstage assistant pool
+ * (`gpt-6.1-terra`, `gpt-6-luna`, `gemini-4-hydrogen`, `gemini-4-neon`, `claude-sonnet-5-5`,
+ * `claude-haiku-5-5`) and matches `provider` when supplied.
  */
 export function isAllowedDiscussionAssistantModel(
   rawId: string,
@@ -381,7 +413,7 @@ export function isAllowedDiscussionAssistantModel(
 
 /**
  * Picks the default Discussion backstage assistant model (`gpt-6.1-terra`), falling back to the
- * first usable model in the 4-model pool when `gpt-6.1-terra` is unavailable.
+ * first usable model in the 6-model pool when `gpt-6.1-terra` is unavailable.
  */
 export function resolveDefaultDiscussionAssistantModel(
   availabilityMap?: ReadonlyMap<string, { readonly usable: boolean }>,
@@ -402,8 +434,19 @@ export function formatNativeEffectTitle(effect: string): string {
   return MODEL_CATALOG.effectTitles[effect] ?? effect;
 }
 
-export function findBenchmarkModelByIdOrName(rawId: string): BenchmarkModelSpec | undefined {
-  const canonicalId = canonicalizeBenchmarkModelId(rawId);
+export function findBenchmarkModelByIdOrName(
+  rawId: string,
+  providerHint?: ModelProviderFamilyTab,
+): BenchmarkModelSpec | undefined {
+  const canonicalId = canonicalizeBenchmarkModelId(rawId, providerHint);
+  if (providerHint !== undefined) {
+    const providerMatch = BENCHMARK_MODELS.find(
+      (item) => item.provider === providerHint && (item.id === canonicalId || item.displayName === rawId),
+    );
+    if (providerMatch !== undefined) {
+      return providerMatch;
+    }
+  }
   return BENCHMARK_MODELS.find((item) => item.id === canonicalId || item.displayName === rawId);
 }
 
@@ -412,9 +455,12 @@ export function findBenchmarkModelByIdOrName(rawId: string): BenchmarkModelSpec 
  * migrating retired models (`gpt-5.6-sol`/`gpt-6-sol` -> `gpt-6.1-sol`,
  * `gpt-5.6-terra` -> `gpt-6.1-terra`, `gemini-3.8-flash*` -> `gemini-4-argon`).
  */
-export function resolveMigratedBenchmarkModel(rawId: string): BenchmarkModelSpec | undefined {
-  const migratedId = migrateRetiredBenchmarkModelId(rawId);
-  return findBenchmarkModelByIdOrName(migratedId);
+export function resolveMigratedBenchmarkModel(
+  rawId: string,
+  providerHint?: ModelProviderFamilyTab,
+): BenchmarkModelSpec | undefined {
+  const migratedId = migrateRetiredBenchmarkModelId(rawId, providerHint);
+  return findBenchmarkModelByIdOrName(migratedId, providerHint);
 }
 
 export function clampBenchmarkModelEffect(
@@ -439,6 +485,7 @@ export function isExcludedBenchmarkModelId(
   if (candidate.length === 0) {
     return true;
   }
+  const candidateWithoutProvider = candidate.replace(/^(?:agy|claude)\//, '');
   return excludedModelIds.some((raw) => {
     const excluded = canonicalizeBenchmarkModelId(raw).trim().toLowerCase();
     if (excluded.length === 0) {
@@ -447,11 +494,13 @@ export function isExcludedBenchmarkModelId(
     if (excluded === '*') {
       return true;
     }
+    const isFamilyToken = excluded === 'gpt' || excluded === 'gemini' || excluded === 'claude';
     return (
       candidate === excluded ||
       candidate.startsWith(`${excluded}-`) ||
       candidate.startsWith(`${excluded}:`) ||
-      candidate.startsWith(`${excluded}.`)
+      candidate.startsWith(`${excluded}.`) ||
+      (isFamilyToken && candidateWithoutProvider.startsWith(`${excluded}-`))
     );
   });
 }

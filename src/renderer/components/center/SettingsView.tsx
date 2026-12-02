@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import {
   areDesktopNotificationsEnabled,
@@ -19,6 +21,7 @@ import type {
   DiscussionPersonaItem,
   ModeratorSystemPromptItem,
   OAuthMcpStatusResponse,
+  SkillPackageItem,
   UpdateConsoleRuntimeSettingsRequest,
   UpsertDiscussionPersonaRequest,
   UpsertModeratorSystemPromptRequest,
@@ -32,6 +35,8 @@ import {
 } from '../icons/MonolineIcons';
 import { CliConnectionCard } from './CliConnectionCard';
 import { DaemonStatusSummary } from './DaemonStatusSummary';
+import { LanguageSettingsCard } from './LanguageSettingsCard';
+import { FontScaleSettingsCard } from './FontScaleSettingsCard';
 import { ModuleRestartSettings } from './ModuleRestartSettings';
 import { ModeratorSystemPromptManager } from './ModeratorSystemPromptManager';
 import { PersonaManagementWorkbench } from './PersonaManagementWorkbench';
@@ -40,7 +45,7 @@ import { useNotificationCenter } from '../../stores/notificationCenterStore';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import { CliUsagePanel } from '../common/CliUsagePanel';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
-import type { WorkspaceSkillView } from '../types/uiModels';
+import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 
 export type SettingsSectionId = 'connection' | 'logs' | 'cli' | 'personas';
 
@@ -79,8 +84,10 @@ export interface SettingsViewProps {
     | undefined;
   readonly initialSection?: SettingsSectionId | undefined;
   readonly sectionNonce?: number | undefined;
+  readonly profiles?: readonly AgentProfileView[] | undefined;
   readonly discussionPersonas?: readonly DiscussionPersonaItem[] | undefined;
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
+  readonly skillPackages?: readonly SkillPackageItem[] | undefined;
   readonly onUpsertDiscussionPersona?:
     | ((request: UpsertDiscussionPersonaRequest) => Promise<void>)
     | undefined;
@@ -94,12 +101,12 @@ export interface SettingsViewProps {
   readonly onRefreshModeratorSystemPrompts?: (() => void) | undefined;
 }
 
-const SETTINGS_SECTIONS: readonly { readonly id: SettingsSectionId; readonly label: string }[] = [
-  { id: 'connection', label: 'Broker 연결' },
-  { id: 'logs', label: '모듈 로그' },
-  { id: 'cli', label: '설정' },
-  { id: 'personas', label: '토론 페르소나 (.toml)' },
-];
+const SETTINGS_SECTIONS = [
+  { id: 'connection', labelKey: 'settings.sectionConnection' },
+  { id: 'logs', labelKey: 'settings.sectionLogs' },
+  { id: 'cli', labelKey: 'settings.sectionGeneral' },
+  { id: 'personas', labelKey: 'settings.sectionPersonas' },
+] as const satisfies readonly { readonly id: SettingsSectionId; readonly labelKey: string }[];
 
 const BROKER_LOG_LINE_LIMIT = 40;
 
@@ -120,14 +127,14 @@ function collectBrokerLogLines(daemonLogs: DaemonLogsResponse | null): readonly 
 
 type LogTabId = 'all' | 'gateway' | 'forge' | 'orchestration' | 'runner' | 'traces';
 
-const LOG_TABS: readonly { readonly id: LogTabId; readonly label: string }[] = [
-  { id: 'all', label: '전체 로그 (All)' },
-  { id: 'gateway', label: 'Gateway (7979)' },
-  { id: 'forge', label: 'Forge (8797)' },
-  { id: 'orchestration', label: 'Orchestration (8798)' },
-  { id: 'runner', label: 'Runner (8800)' },
-  { id: 'traces', label: 'HTTP Traces' },
-];
+const LOG_TABS = [
+  { id: 'all', labelKey: 'admin.settings.logTabs.all' },
+  { id: 'gateway', labelKey: 'admin.settings.logTabs.gateway' },
+  { id: 'forge', labelKey: 'admin.settings.logTabs.forge' },
+  { id: 'orchestration', labelKey: 'admin.settings.logTabs.orchestration' },
+  { id: 'runner', labelKey: 'admin.settings.logTabs.runner' },
+  { id: 'traces', labelKey: 'admin.settings.logTabs.traces' },
+] as const satisfies readonly { readonly id: LogTabId; readonly labelKey: string }[];
 
 function servicePortLabel(service: string): string {
   switch (service) {
@@ -174,6 +181,7 @@ function formatByteSize(bytes: number): string {
 function renderServiceLogCard(
   snapshot: DaemonLogFileSnapshot,
   query: string,
+  t: TFunction,
 ): ReactElement {
   const filteredLines =
     query.length === 0
@@ -203,10 +211,10 @@ function renderServiceLogCard(
             {servicePortLabel(snapshot.service)}
           </span>
         </div>
-        <div className="flex items-center gap-2 text-[11px] font-mono text-[var(--muted-foreground)] shrink-0">
-          <span>{formatByteSize(snapshot.sizeBytes)}</span>
+        <div className="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)] shrink-0">
+          <span className="font-mono tabular-nums">{formatByteSize(snapshot.sizeBytes)}</span>
           <span>·</span>
-          <span>{filteredLines.length} lines</span>
+          <span>{t('admin.settings.lineCount', { n: filteredLines.length })}</span>
         </div>
       </div>
 
@@ -216,9 +224,9 @@ function renderServiceLogCard(
 
       <pre className="p-4 max-h-96 overflow-y-auto codex-scroll font-mono text-[11px] leading-relaxed text-[var(--foreground)] bg-[var(--background)] whitespace-pre-wrap break-words">
         {!snapshot.available
-          ? 'Log file not available yet.'
+          ? t('admin.settings.logFileMissing')
           : filteredLines.length === 0
-            ? 'No matching log lines.'
+            ? t('admin.settings.noMatchingLines')
             : filteredLines.join('\n')}
       </pre>
     </div>
@@ -244,10 +252,10 @@ interface BrokerFormState {
   readonly tlsEnabled: boolean;
 }
 
-const MODE_OPTIONS: readonly { readonly id: BrokerMode; readonly label: string }[] = [
-  { id: 'single', label: 'Single Node (127.0.0.1:8811 / 9811)' },
-  { id: 'cluster', label: '3-Node Raft Cluster (8811..8813 / 9811..9813)' },
-];
+const MODE_OPTIONS = [
+  { id: 'single', labelKey: 'admin.settings.modeSingle' },
+  { id: 'cluster', labelKey: 'admin.settings.modeCluster' },
+] as const satisfies readonly { readonly id: BrokerMode; readonly labelKey: string }[];
 
 function presetForMode(mode: BrokerMode, previous: BrokerFormState | null): BrokerFormState {
   const tlsEnabled = previous?.tlsEnabled ?? false;
@@ -294,11 +302,13 @@ function formFromBroker(broker: BrokerSettingsResponse | null | undefined): Brok
 function buildBrokerRequest(
   form: BrokerFormState,
   broker: BrokerSettingsResponse | null | undefined,
-): { readonly request: BrokerSettingsRequest } | { readonly error: string } {
+):
+  | { readonly request: BrokerSettingsRequest }
+  | { readonly error: 'admin.settings.addressesRequired' | 'admin.settings.clusterAddressesRequired' } {
   const brokerAddress = form.brokerAddress.trim();
   const operationsAddress = form.operationsAddress.trim();
   if (brokerAddress.length === 0 || operationsAddress.length === 0) {
-    return { error: 'Broker address와 Operations address를 입력하세요.' };
+    return { error: 'admin.settings.addressesRequired' };
   }
   const quorumSize = form.mode === 'cluster' ? 2 : 1;
   const fencingEpoch =
@@ -321,7 +331,7 @@ function buildBrokerRequest(
       (node) => node.brokerAddress.length === 0 || node.operationsAddress.length === 0,
     )
   ) {
-    return { error: '모든 클러스터 노드의 주소를 입력하세요.' };
+    return { error: 'admin.settings.clusterAddressesRequired' };
   }
   return {
     request: {
@@ -336,11 +346,22 @@ function buildBrokerRequest(
   };
 }
 
-function formatProbeTime(probedAtMs: number): string {
+type NotifyFeedbackKey =
+  | 'admin.settings.notifyOff'
+  | 'admin.settings.notifySent'
+  | 'admin.settings.notifyRecorded';
+
+/** Probe timestamp in mono; the "not probed" sentence stays in the sans UI font. */
+function ProbeTime({ probedAtMs }: { readonly probedAtMs: number }): ReactElement {
+  const { t } = useTranslation();
   if (!Number.isFinite(probedAtMs) || probedAtMs <= 0) {
-    return '아직 프로브되지 않음';
+    return <span>{t('admin.settings.notProbed')}</span>;
   }
-  return `${new Date(probedAtMs).toISOString().replace('T', ' ').slice(0, 19)} UTC`;
+  return (
+    <span className="font-mono tabular-nums">
+      {`${new Date(probedAtMs).toISOString().replace('T', ' ').slice(0, 19)} UTC`}
+    </span>
+  );
 }
 
 const INPUT_CLASS =
@@ -443,6 +464,7 @@ function BrokerSettingsCard({
   onRecoverOwner,
   onSave,
 }: BrokerSettingsCardProps): ReactElement {
+  const { t } = useTranslation();
   const [form, setForm] = useState<BrokerFormState>(() => formFromBroker(broker));
   const [syncedBroker, setSyncedBroker] = useState(broker);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -501,7 +523,7 @@ function BrokerSettingsCard({
   const handleSave = (): void => {
     const built = buildBrokerRequest(form, broker);
     if ('error' in built) {
-      setValidationError(built.error);
+      setValidationError(t(built.error));
       return;
     }
     setValidationError(null);
@@ -518,9 +540,7 @@ function BrokerSettingsCard({
       className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden"
     >
       <div className="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--sidebar)] flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-[var(--foreground)]">
-          Heterarchy Broker 연결 설정 (Consensus &amp; Epoch Fencing)
-        </h3>
+        <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.settings.brokerTitle')}</h3>
         {broker !== null && broker !== undefined ? (
           <div className="flex flex-wrap items-center gap-2">
             <span
@@ -531,14 +551,14 @@ function BrokerSettingsCard({
             </span>
             <StatusBadge
               ok={broker.healthy}
-              label={broker.healthy ? 'healthy' : 'unhealthy'}
+              label={broker.healthy ? t('admin.settings.healthy') : t('admin.settings.unhealthy')}
               testId="broker-overall-health"
             />
             <span
               data-testid="broker-probed-at"
-              className="text-[11px] font-mono text-[var(--muted-foreground)]"
+              className="text-[11px] text-[var(--muted-foreground)]"
             >
-              last probed: {formatProbeTime(broker.probedAtMs)}
+              {t('admin.settings.lastProbed')} <ProbeTime probedAtMs={broker.probedAtMs} />
             </span>
           </div>
         ) : null}
@@ -548,7 +568,7 @@ function BrokerSettingsCard({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
             role="radiogroup"
-            aria-label="Broker mode"
+            aria-label={t('admin.settings.brokerMode')}
             className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)]"
           >
             {MODE_OPTIONS.map((option) => {
@@ -569,7 +589,7 @@ function BrokerSettingsCard({
                       : 'px-3 py-1 rounded-lg text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150'
                   }
                 >
-                  {option.label}
+                  {t(option.labelKey)}
                 </button>
               );
             })}
@@ -605,26 +625,24 @@ function BrokerSettingsCard({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FieldLabel label={isCluster ? 'Broker address (primary, node-1)' : 'Broker address'}>
+          <FieldLabel label={isCluster ? t('admin.settings.brokerAddressPrimary') : t('admin.settings.brokerAddress')}>
             <input
               type="text"
               value={form.brokerAddress}
               disabled={busy}
-              aria-label="Broker address"
+              aria-label={t('admin.settings.brokerAddress')}
               onChange={(event) => {
                 updatePrimary({ brokerAddress: event.target.value });
               }}
               className={INPUT_CLASS}
             />
           </FieldLabel>
-          <FieldLabel
-            label={isCluster ? 'Operations address (primary, node-1)' : 'Operations address'}
-          >
+          <FieldLabel label={isCluster ? t('admin.settings.operationsAddressPrimary') : t('admin.settings.operationsAddress')}>
             <input
               type="text"
               value={form.operationsAddress}
               disabled={busy}
-              aria-label="Operations address"
+              aria-label={t('admin.settings.operationsAddress')}
               onChange={(event) => {
                 updatePrimary({ operationsAddress: event.target.value });
               }}
@@ -650,7 +668,7 @@ function BrokerSettingsCard({
                   type="text"
                   value={node.brokerAddress}
                   disabled={busy}
-                  aria-label={`${node.nodeId} broker address`}
+                  aria-label={t('admin.settings.nodeBrokerAddress', { node: node.nodeId })}
                   onChange={(event) => {
                     updateNode(index, { brokerAddress: event.target.value });
                   }}
@@ -660,7 +678,7 @@ function BrokerSettingsCard({
                   type="text"
                   value={node.operationsAddress}
                   disabled={busy}
-                  aria-label={`${node.nodeId} operations address`}
+                  aria-label={t('admin.settings.nodeOperationsAddress', { node: node.nodeId })}
                   onChange={(event) => {
                     updateNode(index, { operationsAddress: event.target.value });
                   }}
@@ -696,7 +714,7 @@ function BrokerSettingsCard({
             className={SECONDARY_BUTTON_CLASS}
           >
             <RefreshIcon className="w-3.5 h-3.5" />
-            <span>연결 테스트 (Probe)</span>
+            <span>{t('admin.settings.probe')}</span>
           </button>
           {onRecoverOwner !== undefined ? (
             <button
@@ -709,7 +727,7 @@ function BrokerSettingsCard({
               className={SECONDARY_BUTTON_CLASS}
             >
               <RefreshIcon className="w-3.5 h-3.5" />
-              <span>소유권 재동기화 (Owner 복구)</span>
+              <span>{t('admin.settings.recoverOwner')}</span>
             </button>
           ) : null}
           <button
@@ -718,12 +736,10 @@ function BrokerSettingsCard({
             disabled={busy || onSave === undefined}
             className={PRIMARY_BUTTON_CLASS}
           >
-            <span>설정 저장</span>
+            <span>{t('admin.settings.save')}</span>
           </button>
           {busy ? (
-            <span role="status" className="text-[11px] font-mono text-[var(--muted-foreground)]">
-              Broker 요청 처리 중...
-            </span>
+            <span role="status" className="text-[11px] text-[var(--muted-foreground)]">{t('admin.settings.brokerBusy')}</span>
           ) : null}
         </div>
 
@@ -733,17 +749,13 @@ function BrokerSettingsCard({
             className="rounded-xl border border-[var(--card-border)] divide-y divide-[var(--card-border)]"
           >
             {broker.nodes.length === 0 ? (
-              <div className="p-4 text-xs text-center text-[var(--muted-foreground)]">
-                프로브된 노드가 없습니다.
-              </div>
+              <div className="p-4 text-xs text-center text-[var(--muted-foreground)]">{t('admin.settings.noProbedNodes')}</div>
             ) : (
               broker.nodes.map((node) => <BrokerNodeStatusRow key={node.nodeId} node={node} />)
             )}
           </div>
         ) : (
-          <div className="text-[11px] text-[var(--muted-foreground)]">
-            아직 Broker 설정을 불러오지 않았습니다. 연결 테스트로 노드 상태를 확인하세요.
-          </div>
+          <div className="text-[11px] text-[var(--muted-foreground)]">{t('admin.settings.brokerNotLoaded')}</div>
         )}
       </div>
     </div>
@@ -781,20 +793,19 @@ interface OAuthMcpCardProps {
 }
 
 function OAuthMcpStatusCard({ status, error, onRefresh }: OAuthMcpCardProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <div
       data-testid="oauth-mcp-card"
       className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden"
     >
       <div className="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--sidebar)] flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-[var(--foreground)]">
-          OAuth 2.0 Protected Resource &amp; Remote MCP 엔드포인트 상태
-        </h3>
+        <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.settings.oauthTitle')}</h3>
         <div className="flex items-center gap-2">
           {status !== null && status !== undefined ? (
             <StatusBadge
               ok={status.oauthEnabled}
-              label={status.oauthEnabled ? 'OAuth enabled' : 'OAuth disabled'}
+              label={status.oauthEnabled ? t('admin.settings.oauthEnabled') : t('admin.settings.oauthDisabled')}
               testId="oauth-enabled-badge"
             />
           ) : null}
@@ -807,7 +818,7 @@ function OAuthMcpStatusCard({ status, error, onRefresh }: OAuthMcpCardProps): Re
             className={SECONDARY_BUTTON_CLASS}
           >
             <RefreshIcon className="w-3.5 h-3.5" />
-            <span>상태 새로고침</span>
+            <span>{t('admin.settings.refreshStatus')}</span>
           </button>
         </div>
       </div>
@@ -827,7 +838,7 @@ function OAuthMcpStatusCard({ status, error, onRefresh }: OAuthMcpCardProps): Re
             data-testid="oauth-mcp-empty"
             className="p-6 text-xs text-center text-[var(--muted-foreground)]"
           >
-            OAuth / MCP 상태를 아직 불러오지 않았습니다. 상태 새로고침을 눌러 조회하세요.
+            {t('admin.settings.oauthNotLoaded')}
           </div>
         ) : (
           <>
@@ -836,7 +847,7 @@ function OAuthMcpStatusCard({ status, error, onRefresh }: OAuthMcpCardProps): Re
                 data-testid="oauth-domain-unregistered-notice"
                 className="px-4 py-2.5 rounded-xl border border-[var(--warning)]/30 bg-[var(--warning)]/10 text-xs text-[var(--foreground)] leading-relaxed"
               >
-                공개 HTTPS 도메인이 등록되지 않아 원격 OAuth MCP가 비활성 상태입니다. 위 도메인 설정에서 사용할 도메인을 저장하면 MCP 엔드포인트에 즉시 일괄 적용됩니다.
+                {t('admin.settings.oauthDomainMissing')}
               </div>
             ) : null}
             <div className="space-y-2">
@@ -857,34 +868,22 @@ function OAuthMcpStatusCard({ status, error, onRefresh }: OAuthMcpCardProps): Re
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-[var(--card-border)] bg-[var(--background)] p-3">
-                <div className="text-[11px] text-[var(--muted-foreground)]">
-                  Registered clients
-                </div>
-                <div
-                  data-testid="oauth-registered-clients"
-                  className="text-sm font-semibold font-mono text-[var(--foreground)]"
-                >
-                  {String(status.registeredClientsCount)}
-                </div>
+            <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-xs">
+              <div className="flex items-baseline gap-2">
+                <dt className="text-[var(--muted-foreground)]">{t('admin.settings.registeredClients')}</dt>
+                <dd data-testid="oauth-registered-clients" className="font-semibold text-[var(--foreground)] tabular-nums">{String(status.registeredClientsCount)}</dd>
               </div>
-              <div className="rounded-xl border border-[var(--card-border)] bg-[var(--background)] p-3">
-                <div className="text-[11px] text-[var(--muted-foreground)]">Active tokens</div>
-                <div
-                  data-testid="oauth-active-tokens"
-                  className="text-sm font-semibold font-mono text-[var(--foreground)]"
-                >
-                  {String(status.activeTokensCount)}
-                </div>
+              <div className="flex items-baseline gap-2">
+                <dt className="text-[var(--muted-foreground)]">{t('admin.settings.activeTokens')}</dt>
+                <dd data-testid="oauth-active-tokens" className="font-semibold text-[var(--foreground)] tabular-nums">{String(status.activeTokensCount)}</dd>
               </div>
-            </div>
+            </dl>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] text-[var(--muted-foreground)]">Supported scopes</div>
+              <div className="text-[11px] text-[var(--muted-foreground)]">{t('admin.settings.supportedScopes')}</div>
               <div data-testid="oauth-scopes" className="flex flex-wrap gap-1.5">
                 {status.supportedScopes.length === 0 ? (
-                  <span className="text-xs text-[var(--muted-foreground)]">없음</span>
+                  <span className="text-xs text-[var(--muted-foreground)]">{t('admin.settings.none')}</span>
                 ) : (
                   status.supportedScopes.map((scope) => (
                     <span
@@ -900,17 +899,14 @@ function OAuthMcpStatusCard({ status, error, onRefresh }: OAuthMcpCardProps): Re
 
             <div className="space-y-1.5">
               <div className="text-[11px] text-[var(--muted-foreground)]">
-                Registered MCP tools ({String(status.mcpTools.length)})
+                {t('admin.settings.registeredTools', { n: status.mcpTools.length })}
               </div>
               {status.mcpTools.length === 0 ? (
-                <div className="text-xs text-[var(--muted-foreground)]">등록된 MCP 도구가 없습니다.</div>
+                <div className="text-xs text-[var(--muted-foreground)]">{t('admin.settings.noTools')}</div>
               ) : (
-                <ul
-                  data-testid="oauth-mcp-tools"
-                  className="rounded-xl border border-[var(--card-border)] divide-y divide-[var(--card-border)]"
-                >
+                <ul data-testid="oauth-mcp-tools" className="flex flex-wrap gap-1.5">
                   {status.mcpTools.map((tool) => (
-                    <li key={tool} className="px-3 py-1.5 text-xs font-mono text-[var(--foreground)]">
+                    <li key={tool} className="rounded-lg border border-[var(--card-border)] px-2 py-1 text-[11px] font-mono text-[var(--foreground)]">
                       {tool}
                     </li>
                   ))}
@@ -927,10 +923,12 @@ function OAuthMcpStatusCard({ status, error, onRefresh }: OAuthMcpCardProps): Re
 // --- Desktop notifications ---
 
 function DesktopNotificationSettingsCard(): ReactElement {
+  const { t } = useTranslation();
   const { redisConnected, pubsubChannel, unreadCount } = useNotificationCenter();
   const [enabled, setEnabled] = useState<boolean>(() => areDesktopNotificationsEnabled());
   const [testing, setTesting] = useState(false);
-  const [testFeedback, setTestFeedback] = useState<string | null>(null);
+  // Keep the key, not the translated text, so the message follows a later locale switch.
+  const [testFeedback, setTestFeedback] = useState<NotifyFeedbackKey | null>(null);
 
   const handleToggle = (): void => {
     const next = !enabled;
@@ -944,16 +942,12 @@ function DesktopNotificationSettingsCard(): ReactElement {
     setTestFeedback(null);
     try {
       const sent = await triggerDesktopNotification(
-        'Heterarchy 데스크톱 알림 테스트',
-        '토론 완료 및 중단 시 Redis Pub/Sub(최대 3일 보관)과 인앱 배너·상단 [알림] 히스토리에 실시간 기록됩니다.',
+        t('admin.settings.testNotifyTitle'),
+        t('admin.settings.testNotifyBody'),
         { category: 'test', tone: 'info' },
       );
       setTestFeedback(
-        !enabled
-          ? '알림이 꺼져 있어 전송하지 않았습니다.'
-          : sent
-            ? '테스트 알림을 전송했습니다. 우측 상단 인앱 배너 및 화면 상단 [알림] 버튼(Redis Pub/Sub · 최대 3일 보관)에서도 바로 확인할 수 있습니다.'
-            : '우측 상단 인앱 배너 표시 및 Redis Pub/Sub · 상단 [알림] 히스토리 기록을 완료했습니다. (macOS 시스템 배너는 집중 모드 또는 시스템 알림 권한에 따라 생략될 수 있습니다.)',
+        !enabled ? 'admin.settings.notifyOff' : sent ? 'admin.settings.notifySent' : 'admin.settings.notifyRecorded',
       );
     } finally {
       setTesting(false);
@@ -968,11 +962,11 @@ function DesktopNotificationSettingsCard(): ReactElement {
       <div className="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--sidebar)] flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <BellIcon className="w-4 h-4 text-[var(--foreground)]" />
-          <h3 className="text-sm font-semibold text-[var(--foreground)]">데스크톱 알림 설정</h3>
+          <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.settings.notifyTitle')}</h3>
           <span
             data-testid="desktop-notification-pubsub-badge"
             title={pubsubChannel}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-medium ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
               redisConnected
                 ? 'bg-[var(--success-soft)] text-[var(--success)]'
                 : 'border border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)]'
@@ -985,14 +979,12 @@ function DesktopNotificationSettingsCard(): ReactElement {
               }`}
             />
             <span>
-              {redisConnected
-                ? 'Redis Pub/Sub · 연결됨 (최대 3일 TTL)'
-                : '로컬 백업 모드 (최대 3일 보관)'}
+              {redisConnected ? t('admin.settings.redisConnected') : t('admin.settings.localBackup')}
             </span>
           </span>
           {unreadCount > 0 ? (
-            <span className="rounded-full bg-[var(--link-soft)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--link)] tabular-nums">
-              안 읽음 {String(unreadCount)}건
+            <span className="rounded-full bg-[var(--link-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--link)] tabular-nums">
+              {t('admin.settings.unread', { n: unreadCount })}
             </span>
           ) : null}
         </div>
@@ -1006,25 +998,21 @@ function DesktopNotificationSettingsCard(): ReactElement {
           className={SECONDARY_BUTTON_CLASS}
         >
           <BellIcon className="w-3.5 h-3.5" />
-          <span>{testing ? '전송 중...' : '테스트 알림 보내기'}</span>
+          <span>{testing ? t('admin.settings.sending') : t('admin.settings.sendTest')}</span>
         </button>
       </div>
 
       <div className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <div className="text-xs font-medium text-[var(--foreground)]">
-              토론 완료·중단 시 네이티브 알림 및 Redis Pub/Sub 브로드캐스트
-            </div>
-            <p className="text-[11px] text-[var(--muted-foreground)]">
-              토론 결론 도출, 할당량 소진 중단, 계획/ADR 초안 완료를 macOS 알림과 Redis Pub/Sub(`EX 259200s`, 최대 3일 보관)으로 전송하며, 좌측 `Heterarchy` 옆 또는 상단 헤더의 `[알림]` 버튼에서 언제든 열람할 수 있습니다.
-            </p>
+            <div className="text-xs font-medium text-[var(--foreground)]">{t('admin.settings.notifyToggleTitle')}</div>
+            <p className="text-[11px] text-[var(--muted-foreground)]">{t('admin.settings.notifyToggleHint')}</p>
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={enabled}
-            aria-label="토론 완료·중단 시 네이티브 알림 표시"
+            aria-label={t('admin.settings.notifyToggleAria')}
             data-testid="desktop-notifications-toggle"
             onClick={handleToggle}
             className={
@@ -1050,7 +1038,7 @@ function DesktopNotificationSettingsCard(): ReactElement {
             data-testid="desktop-notification-feedback"
             className="px-3 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] text-[11px] text-[var(--foreground)]"
           >
-            {testFeedback}
+            {t(testFeedback)}
           </div>
         ) : null}
       </div>
@@ -1090,7 +1078,10 @@ export function SettingsView({
   onSaveCliPath,
   initialSection,
   sectionNonce,
+  profiles = [],
   discussionPersonas,
+  availableSkills,
+  skillPackages,
   onUpsertDiscussionPersona,
   onDeleteDiscussionPersona,
   onRefreshDiscussionPersonas,
@@ -1099,6 +1090,7 @@ export function SettingsView({
   onDeleteModeratorSystemPrompt,
   onRefreshModeratorSystemPrompts,
 }: SettingsViewProps): ReactElement {
+  const { t } = useTranslation();
   const [section, setSection] = useState<SettingsSectionId>(initialSection ?? 'connection');
   const [syncedNav, setSyncedNav] = useState<{
     readonly initialSection: SettingsSectionId | undefined;
@@ -1146,7 +1138,7 @@ export function SettingsView({
 
   return (
     <section
-      aria-label="Settings and daemon logs"
+      aria-label={t('settings.aria')}
       className="flex-1 overflow-y-auto codex-scroll px-8 py-7"
     >
       <div className="w-full space-y-6">
@@ -1157,10 +1149,10 @@ export function SettingsView({
             </div>
             <div>
               <h2 className="text-base font-semibold text-[var(--foreground)]">
-                설정 (Settings)
+                {t('settings.title')}
               </h2>
               <p className="text-xs text-[var(--muted-foreground)] mt-0.5">
-                Broker 연결 · 모듈 로그 · 설정 · 토론 페르소나(.toml)를 구분해서 관리합니다
+                {t('settings.subtitle')}
               </p>
             </div>
           </div>
@@ -1172,7 +1164,7 @@ export function SettingsView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
             >
               <RefreshIcon className="w-3.5 h-3.5" />
-              <span>연결 확인</span>
+              <span>{t('settings.checkConnection')}</span>
             </button>
             <button
               type="button"
@@ -1181,14 +1173,14 @@ export function SettingsView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-50 hover:opacity-90 transition-opacity duration-150"
             >
               <RefreshIcon className="w-3.5 h-3.5" />
-              <span>{isLoadingLogs ? '로그 불러오는 중...' : '로그 새로고침'}</span>
+              <span>{isLoadingLogs ? t('settings.loadingLogs') : t('settings.refreshLogs')}</span>
             </button>
           </div>
         </div>
 
         <div
           role="tablist"
-          aria-label="Settings sections"
+          aria-label={t('settings.sectionsAria')}
           className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)]"
         >
           {SETTINGS_SECTIONS.map((item) => {
@@ -1211,7 +1203,7 @@ export function SettingsView({
                     : 'px-4 py-1.5 rounded-lg text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150'
                 }
               >
-                {item.label}
+                {t(item.labelKey)}
               </button>
             );
           })}
@@ -1219,15 +1211,6 @@ export function SettingsView({
 
         {section === 'connection' ? (
           <div className="space-y-6">
-        <RuntimeEnvironmentSettingsCard
-          settings={runtimeSettings}
-          busy={runtimeSettingsBusy}
-          error={runtimeSettingsError}
-          onRefresh={onRefreshRuntimeSettings}
-          onSave={onSaveRuntimeSettings}
-          onPickDirectory={onPickDirectory}
-        />
-
         <OAuthMcpStatusCard
           status={oauthMcpStatus}
           error={oauthMcpError}
@@ -1246,14 +1229,12 @@ export function SettingsView({
           data-testid="broker-log-card"
           className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden"
         >
-          <div className="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--sidebar)] flex items-center justify-between text-xs font-mono">
-            <span className="font-semibold text-[var(--foreground)]">Broker 연결 로그</span>
-            <span className="text-[var(--muted-foreground)]">
-              daemon 로그 중 broker 관련 {brokerLogLines.length}줄
-            </span>
+          <div className="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--sidebar)] flex items-center justify-between text-xs">
+            <span className="font-semibold text-[var(--foreground)]">{t('admin.settings.brokerLogTitle')}</span>
+            <span className="text-[var(--muted-foreground)]">{t('admin.settings.brokerLogCount', { n: brokerLogLines.length })}</span>
           </div>
           <pre className="p-4 max-h-96 overflow-y-auto codex-scroll font-mono text-[11px] leading-relaxed text-[var(--foreground)] bg-[var(--background)] whitespace-pre-wrap break-words">
-            {`Probe: ${broker?.lastProbeDetail !== undefined && broker.lastProbeDetail.length > 0 ? broker.lastProbeDetail : '아직 Probe 기록이 없습니다.'}`}
+            {`Probe: ${broker?.lastProbeDetail !== undefined && broker.lastProbeDetail.length > 0 ? broker.lastProbeDetail : t('admin.settings.noProbeRecord')}`}
             {brokerLogLines.length > 0 ? `\n\n${brokerLogLines.join('\n')}` : ''}
           </pre>
         </div>
@@ -1266,7 +1247,7 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
             role="tablist"
-            aria-label="Daemon log filter tabs"
+            aria-label={t('admin.settings.logFilterTabs')}
             className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)]"
           >
             {LOG_TABS.map((tab) => {
@@ -1286,7 +1267,7 @@ export function SettingsView({
                       : 'px-3 py-1 rounded-lg text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150'
                   }
                 >
-                  {tab.label}
+                  {t(tab.labelKey)}
                 </button>
               );
             })}
@@ -1300,8 +1281,8 @@ export function SettingsView({
               onChange={(event) => {
                 setSearchQuery(event.target.value);
               }}
-              placeholder="로그 라인 필터링..."
-              aria-label="Filter daemon logs"
+              placeholder={t('admin.settings.logFilterPlaceholder')}
+              aria-label={t('admin.settings.logFilterAria')}
               className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
             />
           </div>
@@ -1318,16 +1299,12 @@ export function SettingsView({
 
         {selectedTab === 'traces' ? (
           <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--sidebar)] flex items-center justify-between text-xs font-mono">
-              <span className="font-semibold text-[var(--foreground)]">
-                Recent BFF Request Traces (Gateway -&gt; Forge / Orchestration / Runner)
-              </span>
-              <span className="text-[var(--muted-foreground)]">{recentTraces.length} traces</span>
+            <div className="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--sidebar)] flex items-center justify-between text-xs">
+              <span className="font-semibold text-[var(--foreground)]">{t('admin.settings.tracesTitle')}</span>
+              <span className="text-[var(--muted-foreground)]">{t('admin.settings.traceCount', { n: recentTraces.length })}</span>
             </div>
             {recentTraces.length === 0 ? (
-              <div className="p-6 text-xs text-[var(--muted-foreground)] text-center">
-                No BFF request traces recorded yet.
-              </div>
+              <div className="p-6 text-xs text-[var(--muted-foreground)] text-center">{t('admin.settings.noTraces')}</div>
             ) : (
               <div className="divide-y divide-[var(--card-border)] max-h-96 overflow-y-auto codex-scroll">
                 {recentTraces.map((trace) => (
@@ -1359,12 +1336,12 @@ export function SettingsView({
         ) : visibleServices.length === 0 ? (
           <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-8 text-center text-xs text-[var(--muted-foreground)]">
             {isLoadingLogs
-              ? 'Loading daemon logs from Gateway...'
-              : 'No daemon logs returned yet. Click "로그 새로고침" to fetch forge, orchestration, runner, and gateway logs.'}
+              ? t('admin.settings.loadingLogs')
+              : t('admin.settings.noLogs', { action: t('settings.refreshLogs') })}
           </div>
         ) : (
           <div className="space-y-4">
-            {visibleServices.map((snapshot) => renderServiceLogCard(snapshot, normalizedQuery))}
+            {visibleServices.map((snapshot) => renderServiceLogCard(snapshot, normalizedQuery, t))}
           </div>
         )}
           </div>
@@ -1372,6 +1349,8 @@ export function SettingsView({
 
         {section === 'cli' ? (
           <div className="space-y-4">
+            <LanguageSettingsCard />
+            <FontScaleSettingsCard />
             <RuntimeEnvironmentSettingsCard
               settings={runtimeSettings}
               busy={runtimeSettingsBusy}
@@ -1407,6 +1386,10 @@ export function SettingsView({
           <div className="space-y-6">
             <PersonaManagementWorkbench
               personas={discussionPersonas}
+              profiles={profiles}
+              availableSkills={availableSkills}
+              skillPackages={skillPackages}
+              moderatorPrompts={moderatorSystemPrompts}
               onUpsert={onUpsertDiscussionPersona}
               onDelete={onDeleteDiscussionPersona}
               onRefresh={onRefreshDiscussionPersonas}
@@ -1419,7 +1402,7 @@ export function SettingsView({
                 data-testid="advanced-moderator-prompts-summary"
                 className="flex cursor-pointer list-none items-center justify-between gap-2 bg-[var(--sidebar)]/65 px-5 py-3 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden"
               >
-                <span>고급 설정 · 중재자 전용 진행 규약 관리</span>
+                <span>{t('admin.settings.advancedModerator')}</span>
                 <ChevronDownIcon className="size-3.5 shrink-0 transition-transform duration-150 group-open:rotate-180" />
               </summary>
               <div className="border-t border-[var(--card-border)] p-4">

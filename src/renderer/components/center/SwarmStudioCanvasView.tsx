@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement, type SubmitEvent } from 'react';
 import { motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { ExecutionModelModeControl } from './ExecutionModelModePicker';
 import { executionModelExclusions } from '../../config/executionModelMode';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY } from '../../styles/twTokens';
@@ -25,9 +27,11 @@ import { AgentStreamWithSubagentsPane } from './AgentStreamWithSubagentsPane';
 import { SwarmTopologyGraph } from '../common/SwarmTopologyGraph';
 import { FlowCompletionBanner } from '../common/FlowCompletionBanner';
 import {
-  extractCleanSwarmBoardSummary,
   resolveSwarmMemberDisplayState,
-} from './executionFlowCompletion';
+  swarmMemberStateLabelKey,
+  swarmRunStateLabelKey,
+} from '../common/swarmStateLabels';
+import { extractCleanSwarmBoardSummary } from './executionFlowCompletion';
 import { resolveStreamStatusLabel, resolveSwarmMemberAllowSubagents } from './dagNodeSubagentSlots';
 import {
   mapMemberRoleToSubagentRole,
@@ -120,26 +124,19 @@ function formatTimeMs(ms: number): string {
   return `${hours}:${minutes}`;
 }
 
-function roleDisplayLabel(roleKind: SwarmMemberView['roleKind']): string {
-  switch (roleKind) {
-    case 'COORDINATOR':
-      return 'Coordinator';
-    case 'VERIFIER':
-      return 'Verifier';
-    case 'HELPER':
-      return 'Helper';
-    case 'MONITOR':
-      return 'Monitor';
-    case 'WORKER':
-      return 'Worker';
-  }
-}
+const ROLE_LABEL_KEYS = {
+  COORDINATOR: 'swarm.roles.coordinator',
+  VERIFIER: 'swarm.roles.verifier',
+  HELPER: 'swarm.roles.helper',
+  MONITOR: 'swarm.roles.monitor',
+  WORKER: 'swarm.roles.worker',
+} as const satisfies Record<SwarmMemberView['roleKind'], string>;
 
 function memberStateDotClass(
   state: SwarmMemberView['memberState'],
   isRunCompleted = false,
 ): string {
-  if (isRunCompleted && state === 'WAITING') {
+  if (resolveSwarmMemberDisplayState(state, isRunCompleted) === 'COMPLETED') {
     return 'bg-[var(--success)]';
   }
   switch (state) {
@@ -161,7 +158,7 @@ function memberStatePillClass(
   state: SwarmMemberView['memberState'],
   isRunCompleted = false,
 ): string {
-  if (isRunCompleted && state === 'WAITING') {
+  if (resolveSwarmMemberDisplayState(state, isRunCompleted) === 'COMPLETED') {
     return 'bg-[var(--success-soft)] text-[var(--success)]';
   }
   switch (state) {
@@ -178,24 +175,46 @@ function memberStatePillClass(
   }
 }
 
+/** Roster rows hide the pill for members that simply finished a completed run; the group header carries that state. */
+function rosterStatePillClass(state: SwarmMemberView['memberState'], isRunCompleted: boolean): string {
+  if (resolveSwarmMemberDisplayState(state, isRunCompleted) === 'COMPLETED') {
+    return 'sr-only';
+  }
+  return `rounded-lg px-1.5 py-0.5 text-[11px] font-semibold ${memberStatePillClass(state, isRunCompleted)}`;
+}
+
+/**
+ * Splits idle members into those that finished a completed run and those still held (e.g. `SUSPENDED_QUOTA`),
+ * so quota-suspended members are never grouped or counted as done.
+ */
+function partitionIdleMembers(
+  idleMembers: readonly SwarmMemberView[],
+  isRunCompleted: boolean,
+): { readonly done: readonly SwarmMemberView[]; readonly held: readonly SwarmMemberView[] } {
+  const isDone = (m: SwarmMemberView): boolean =>
+    resolveSwarmMemberDisplayState(m.memberState, isRunCompleted) === 'COMPLETED';
+  return { done: idleMembers.filter(isDone), held: idleMembers.filter((m) => !isDone(m)) };
+}
+
 function formatSwarmMemberHeaderStatus(
+  t: TFunction,
   memberStream: StreamDisplayState | null,
   isRunAborted: boolean,
   isRunCompleted: boolean,
   memberState: SwarmMemberView['memberState'],
 ): string {
-  const displayState = resolveSwarmMemberDisplayState(memberState, isRunCompleted);
   if (memberStream === null) {
-    return displayState;
+    return t(swarmMemberStateLabelKey(memberState, isRunCompleted));
   }
+  const offset = memberStream.offset;
   if (isRunAborted) {
-    return `SHUTDOWN · 0..${String(memberStream.offset)}B`;
+    return t('swarm.studio.streamStatus', { state: t('swarm.state.aborted'), offset });
   }
   if (isRunCompleted || memberStream.isCompleted) {
-    return `COMPLETED · 0..${String(memberStream.offset)}B`;
+    return t('swarm.studio.streamStatus', { state: t('swarm.state.completed'), offset });
   }
   if (memberStream.isStreaming) {
-    return `LIVE · 0..${String(memberStream.offset)}B`;
+    return t('swarm.studio.streamStatus', { state: t('swarm.topology.live'), offset });
   }
   return memberStream.statusLabel;
 }
@@ -219,10 +238,11 @@ function SwarmMemberStreamSurface({
   readonly isRunCompleted: boolean;
   readonly isPaused: boolean;
 }): ReactElement {
+  const { t } = useTranslation();
   if (activeMember === null) {
     return (
-      <div className="min-h-[24rem] flex items-center justify-center rounded-2xl bg-[var(--sidebar)]/40 px-5 py-10 text-xs text-[var(--muted-foreground)] font-mono">
-        왼쪽 로스터에서 에이전트를 선택하면 실시간 작업 스트림이 표시됩니다.
+      <div className="min-h-[24rem] flex items-center justify-center rounded-2xl bg-[var(--sidebar)]/40 px-5 py-10 text-xs text-[var(--muted-foreground)]">
+        {t('swarm.studio.selectMemberHint')}
       </div>
     );
   }
@@ -234,14 +254,14 @@ function SwarmMemberStreamSurface({
     approvalMode,
     agentSlots,
   });
-  const displayState = resolveSwarmMemberDisplayState(activeMember.memberState, isRunCompleted);
   const paneInput = normalizeStreamForPane({
     stream: memberStream,
     fallbackKey: `pending-member-${activeMember.memberId}`,
-    fallbackStatusLabel: displayState,
-    emptyPlaceholderText: isRunCompleted
-      ? `@${activeMember.rosterName} 에이전트 작업이 완료되었습니다. 공유 보드 또는 상단 완료 요약에서 결과를 확인하세요.`
-      : `@${activeMember.rosterName} 에이전트의 실시간 출력 스트림을 대기 중입니다.`,
+    fallbackStatusLabel: t(swarmMemberStateLabelKey(activeMember.memberState, isRunCompleted)),
+    emptyPlaceholderText: t(
+      isRunCompleted ? 'swarm.studio.memberCompletedPlaceholder' : 'swarm.studio.memberWaitingPlaceholder',
+      { name: activeMember.rosterName },
+    ),
     isRunAborted,
     isPaused,
   });
@@ -253,19 +273,20 @@ function SwarmMemberStreamSurface({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${memberStateDotClass(activeMember.memberState, isRunCompleted)}`}
             aria-hidden="true"
           />
-          <span className="font-semibold text-[var(--foreground)]">@{activeMember.rosterName}</span>
+          <span className="font-mono font-semibold text-[var(--foreground)]">@{activeMember.rosterName}</span>
           <span className="text-[var(--muted-foreground)]">
-            · {roleDisplayLabel(activeMember.roleKind)} · {activeMember.modelLabel}
+            · {t(ROLE_LABEL_KEYS[activeMember.roleKind])} · {activeMember.modelLabel}
           </span>
         </div>
         <span className={badgeToneClass}>
           {formatSwarmMemberHeaderStatus(
+            t,
             memberStream,
             isRunAborted,
             isRunCompleted,
@@ -328,6 +349,7 @@ export function SwarmStudioCanvasView({
   onChangeApprovalMode,
   onBackToConversation,
 }: SwarmStudioCanvasViewProps): ReactElement {
+  const { t } = useTranslation();
   const [focusedSelection, setFocusedSelection] = useState<SwarmFocusedSelection | null>(null);
   const focusMember = (memberId: string): void =>
     setFocusedSelection({ memberId, syncedSelectedName: selectedMemberName, syncedRunId: swarm?.swarmRunId ?? null });
@@ -428,10 +450,7 @@ export function SwarmStudioCanvasView({
       inFlightShutdownIdsRef.current.delete(targetRunId);
       setShutdownPhaseByRunId((prev) => ({
         ...prev,
-        [targetRunId]: {
-          kind: 'error',
-          message: 'Swarm 종료 핸들러가 연결되어 있지 않습니다.',
-        },
+        [targetRunId]: { kind: 'error', message: t('swarm.studio.shutdownHandlerMissing') },
       }));
       return;
     }
@@ -462,7 +481,7 @@ export function SwarmStudioCanvasView({
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : 'Swarm 종료 요청이 실패했습니다. 서버 상태를 재확인해 주세요.';
+          : t('swarm.studio.shutdownFailed');
       setShutdownPhaseByRunId((prev) => ({
         ...prev,
         [targetRunId]: { kind: 'error', message },
@@ -516,6 +535,7 @@ export function SwarmStudioCanvasView({
     serverSwarm?.members.filter(
       (m) => m.memberState === 'WAITING' || m.memberState === 'SUSPENDED_QUOTA',
     ) ?? [];
+  const idleGroups = partitionIdleMembers(waitingMembers, isRunCompleted);
   const endedMembers =
     serverSwarm?.members.filter(
       (m) => m.memberState === 'STOPPED' || m.memberState === 'KILLED',
@@ -552,7 +572,7 @@ export function SwarmStudioCanvasView({
     return (
       <div className="space-y-1.5">
         <div className="flex items-center justify-between px-1">
-          <span className="font-mono text-[11px] font-semibold tracking-wide text-[var(--muted-foreground)]">
+          <span className="text-[11px] font-semibold text-[var(--muted-foreground)]">
             {heading}
           </span>
           <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
@@ -563,7 +583,7 @@ export function SwarmStudioCanvasView({
         <div className="space-y-1">
           {members.map((member) => {
             const isSelected = activeMember?.memberId === member.memberId;
-            const displayState = resolveSwarmMemberDisplayState(member.memberState, isRunCompleted);
+            const stateLabel = t(swarmMemberStateLabelKey(member.memberState, isRunCompleted));
             const canSwitch =
               !mutationsLocked &&
               !isRunCompleted &&
@@ -593,6 +613,7 @@ export function SwarmStudioCanvasView({
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span
                         className={`w-2 h-2 rounded-full shrink-0 ${memberStateDotClass(member.memberState, isRunCompleted)}`}
+                        title={stateLabel}
                         aria-hidden="true"
                       />
                       <span className="truncate font-mono text-xs font-semibold text-[var(--foreground)]">
@@ -600,7 +621,7 @@ export function SwarmStudioCanvasView({
                       </span>
                     </span>
                     <span className="rounded-lg bg-[var(--background)]/80 px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] shrink-0">
-                      {roleDisplayLabel(member.roleKind)}
+                      {t(ROLE_LABEL_KEYS[member.roleKind])}
                     </span>
                   </div>
 
@@ -608,18 +629,14 @@ export function SwarmStudioCanvasView({
                     <span className="truncate">{member.modelLabel}</span>
                     <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
                       <span>{member.workspaceMode}</span>
-                      <span>seen #{member.committedSeenSeq}</span>
+                      <span>{t('swarm.common.seenSeq', { seq: member.committedSeenSeq })}</span>
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pl-3.5">
-                    <span
-                      className={`rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${memberStatePillClass(member.memberState, isRunCompleted)}`}
-                    >
-                      {displayState}
-                    </span>
-                    <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                      turns {member.turnsUsed}
+                    <span className={rosterStatePillClass(member.memberState, isRunCompleted)}>{stateLabel}</span>
+                    <span className="ml-auto font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                      {t('swarm.common.turns', { turns: member.turnsUsed })}
                     </span>
                   </div>
                 </button>
@@ -627,7 +644,7 @@ export function SwarmStudioCanvasView({
                 {canSwitch ? (
                   <div className="mt-2 pl-3.5">
                     <select
-                      aria-label={`Switch model for @${member.rosterName}`}
+                      aria-label={t('swarm.common.switchModelAria', { name: `@${member.rosterName}` })}
                       value={member.profileId}
                       disabled={switchingMemberId === member.memberId}
                       onChange={(event) => {
@@ -654,8 +671,8 @@ export function SwarmStudioCanvasView({
   const renderGraphSurface = (): ReactElement => {
     if (serverSwarm === null) {
       return (
-        <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] px-5 py-10 text-center font-mono text-xs text-[var(--muted-foreground)]">
-          아직 협업 토폴로지에 표시할 공유 보드 메시지가 없습니다.
+        <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] px-5 py-10 text-center text-xs text-[var(--muted-foreground)]">
+          {t('swarm.topology.emptyStudio')}
         </div>
       );
     }
@@ -680,7 +697,7 @@ export function SwarmStudioCanvasView({
 
   return (
     <section
-      aria-label="Dedicated Swarm Studio Canvas"
+      aria-label={t('swarm.studio.canvasAria')}
       data-testid="swarm-studio-canvas-view"
       className="flex-1 flex flex-col min-h-0 overflow-y-auto codex-scroll px-6 lg:px-8 pt-5 pb-3 bg-[var(--background)]"
     >
@@ -696,12 +713,12 @@ export function SwarmStudioCanvasView({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                aria-label="일반 대화 화면으로 돌아가기"
+                aria-label={t('swarm.studio.backAria')}
                 onClick={onBackToConversation}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] whitespace-nowrap shrink-0"
               >
                 <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>돌아가기</span>
+                <span>{t('swarm.studio.back')}</span>
               </button>
 
               <span className="h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
@@ -712,7 +729,7 @@ export function SwarmStudioCanvasView({
 
               {runStatusBadge !== null ? (
                 <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap shrink-0 ${runStatusBadge.cls}`}
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${runStatusBadge.cls}`}
                 >
                   {runStatusBadge.label}
                 </span>
@@ -720,11 +737,11 @@ export function SwarmStudioCanvasView({
             </div>
 
             {serverSwarm !== null ? (
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[var(--muted-foreground)] tabular-nums">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)] tabular-nums">
                 <span>
                   {isRunCompleted
-                    ? `전체 플로우 완료 · ${String(waitingMembers.length)}/${String(serverSwarm.members.length)} COMPLETED`
-                    : `작업 중 ${String(workingMembers.length)} · 대기 ${String(waitingMembers.length)} (0-token idle)`}
+                    ? t('swarm.studio.flowCompletedSummary', { done: idleGroups.done.length, total: serverSwarm.members.length })
+                    : t('swarm.studio.workingSummary', { working: workingMembers.length, waiting: waitingMembers.length })}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span
@@ -733,15 +750,18 @@ export function SwarmStudioCanvasView({
                 >
                   <ClockElapsedIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>
-                    {isShutdownRequesting
-                      ? `종료 요청 중 · 경과 ${elapsedFormatted}`
-                      : isPaused
-                        ? `일시 중단됨 · 경과 ${elapsedFormatted}`
-                        : isRunActive
-                          ? `실행 중 · 경과 ${elapsedFormatted}`
-                          : isRunAborted
-                            ? `강제 종료됨 · 경과 ${elapsedFormatted}`
-                            : `정산 완료 · 총 소요 ${elapsedFormatted}`}
+                    {t(
+                      isShutdownRequesting
+                        ? 'swarm.studio.elapsedShutdown'
+                        : isPaused
+                          ? 'swarm.studio.elapsedPaused'
+                          : isRunActive
+                            ? 'swarm.studio.elapsedRunning'
+                            : isRunAborted
+                              ? 'swarm.studio.elapsedAborted'
+                              : 'swarm.studio.elapsedSettled',
+                      { elapsed: elapsedFormatted },
+                    )}
                   </span>
                 </span>
               </div>
@@ -776,7 +796,7 @@ export function SwarmStudioCanvasView({
               <AlertIcon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{shutdownErrorMessage}</span>
             </div>
-            <span className="font-mono text-[11px] shrink-0">서버 상태 기준 복구됨</span>
+            <span className="text-[11px] shrink-0">{t('swarm.studio.recoveredFromServer')}</span>
           </div>
         ) : null}
 
@@ -785,12 +805,9 @@ export function SwarmStudioCanvasView({
           <div data-testid="swarm-studio-empty-state" className="space-y-6 py-6">
             <div className="rounded-2xl bg-[var(--sidebar)]/50 px-6 py-10 text-center space-y-2.5">
               <SwarmNodesIcon className="w-4 h-4 mx-auto text-[var(--muted-foreground)]" />
-              <div className="text-sm font-semibold text-[var(--foreground)]">
-                활성 Swarm 실행이 없습니다
-              </div>
+              <div className="text-sm font-semibold text-[var(--foreground)]">{t('swarm.studio.emptyTitle')}</div>
               <p className="text-xs text-[var(--muted-foreground)] max-w-lg mx-auto leading-relaxed">
-                대화 화면의 입력창이나 토론실 구현 계획에서 Swarm 모드로 작업을 시작하면 자율 편성
-                에이전트 로스터, 실시간 작업 스트림, 공유 보드(#seq)가 이곳에 표시됩니다.
+                {t('swarm.studio.emptyBody')}
               </p>
               <div className="pt-1">
                 <button
@@ -799,15 +816,15 @@ export function SwarmStudioCanvasView({
                   className={`${TW_BTN_SECONDARY} cursor-pointer`}
                 >
                   <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>대화 스레드로 이동</span>
+                  <span>{t('swarm.studio.goToThread')}</span>
                 </button>
               </div>
             </div>
 
             {swarmHistory.length > 0 ? (
               <div className="space-y-2">
-                <div className="font-mono text-[11px] font-semibold text-[var(--muted-foreground)] px-1">
-                  최근 Swarm 실행 기록 ({swarmHistory.length})
+                <div className="text-[11px] font-semibold text-[var(--muted-foreground)] px-1">
+                  {t('swarm.studio.historyHeading', { runs: swarmHistory.length })}
                 </div>
                 <div className="divide-y divide-[var(--border)]/60">
                   {swarmHistory.map((item) => (
@@ -822,8 +839,8 @@ export function SwarmStudioCanvasView({
                       <span className="truncate font-medium text-[var(--foreground)]">
                         {item.title}
                       </span>
-                      <span className="font-mono text-[11px] text-[var(--muted-foreground)] shrink-0 tabular-nums">
-                        {isSwarmRunCompletedState(item.state) ? 'COMPLETED' : item.state} · 에이전트 {item.members.length} · 보드 #{item.messages.length}
+                      <span className="text-[11px] text-[var(--muted-foreground)] shrink-0 tabular-nums">
+                        {t('swarm.studio.historyMeta', { state: t(swarmRunStateLabelKey(item.state)), agents: item.members.length, posts: item.messages.length })}
                       </span>
                     </button>
                   ))}
@@ -838,43 +855,39 @@ export function SwarmStudioCanvasView({
               <FlowCompletionBanner
                 testId="swarm-flow-completed-banner"
                 mode="swarm"
-                metricsLabel={`에이전트 ${String(waitingMembers.length)}/${String(serverSwarm.members.length)} COMPLETED · 턴 ${String(serverSwarm.totalTurnsUsed)}/${String(serverSwarm.maxTotalTurns)} · 총 소요 ${elapsedFormatted}`}
+                metricsLabel={t('swarm.studio.completionMetrics', { done: idleGroups.done.length, total: serverSwarm.members.length, turns: serverSwarm.totalTurnsUsed, maxTurns: serverSwarm.maxTotalTurns, elapsed: elapsedFormatted })}
                 deliverableAuthor={completedBoardSummary?.author}
                 deliverableSeq={completedBoardSummary?.sequence}
                 deliverableSummary={completedBoardSummary?.summaryText}
                 onInspectDeliverable={() => {
                   setSurfaceTab('board');
                 }}
-                inspectButtonLabel="공유 보드 전체 보기"
+                inspectButtonLabel={t('swarm.studio.inspectBoard')}
                 onOpenConversation={onBackToConversation}
               />
             ) : null}
           <div className="grid flex-1 min-h-0 grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] gap-6 items-stretch">
             {/* Left Pane: Frameless Roster & Live State Groups */}
             <aside
-              aria-label="Swarm Roster Overview"
+              aria-label={t('swarm.studio.rosterAria')}
               className="space-y-4 lg:border-r lg:border-[var(--border)]/60 lg:pr-5"
             >
               <div className="flex items-center justify-between px-1">
                 <span className="text-xs font-semibold text-[var(--foreground)]">
-                  에이전트 로스터 ({serverSwarm.members.length})
+                  {t('swarm.studio.rosterHeading', { members: serverSwarm.members.length })}
                 </span>
-                <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                  턴 {serverSwarm.totalTurnsUsed}/{serverSwarm.maxTotalTurns}
+                <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                  {t('swarm.studio.turnBudget', { used: serverSwarm.totalTurnsUsed, max: serverSwarm.maxTotalTurns })}
                 </span>
               </div>
 
-              {renderRosterGroup('ACTIVE / WORKING', workingMembers)}
-              {renderRosterGroup(
-                isRunCompleted ? 'COMPLETED' : 'WAITING · 0-token idle',
-                waitingMembers,
-              )}
-              {renderRosterGroup('종료된 에이전트', endedMembers)}
+              {renderRosterGroup(t('swarm.studio.groupWorking'), workingMembers)}
+              {renderRosterGroup(t('swarm.state.completed'), idleGroups.done)}
+              {renderRosterGroup(t('swarm.studio.groupWaiting'), idleGroups.held)}
+              {renderRosterGroup(t('swarm.studio.endedAgents'), endedMembers)}
 
               {serverSwarm.members.length === 0 ? (
-                <div className="px-2 py-6 text-xs text-[var(--muted-foreground)] font-mono">
-                  아직 배정된 에이전트가 없습니다.
-                </div>
+                <div className="px-2 py-6 text-xs text-[var(--muted-foreground)]">{t('swarm.studio.noMembers')}</div>
               ) : null}
             </aside>
 
@@ -882,15 +895,15 @@ export function SwarmStudioCanvasView({
             <div className="flex flex-col min-w-0 min-h-0 gap-4">
               <div
                 role="group"
-                aria-label="Swarm 작업 화면 전환"
+                aria-label={t('swarm.studio.surfaceSwitchAria')}
                 className="flex flex-wrap items-center gap-1 border-b border-[var(--border)]/70 pb-2.5"
               >
                 {(
                   [
-                    { id: 'stream', label: '실시간 작업 스트림' },
-                    { id: 'board', label: `공유 보드 · Board (${String(serverSwarm.messages.length)})` },
-                    { id: 'members', label: `로스터 · Members (${String(serverSwarm.members.length)})` },
-                    { id: 'graph', label: '협업 토폴로지 · Graph' },
+                    { id: 'stream', label: t('swarm.studio.tabStream') },
+                    { id: 'board', label: t('swarm.studio.tabBoard', { posts: serverSwarm.messages.length }) },
+                    { id: 'members', label: t('swarm.studio.tabMembers', { members: serverSwarm.members.length }) },
+                    { id: 'graph', label: t('swarm.studio.tabGraph') },
                   ] as const
                 ).map((tab) => {
                   const isActive = surfaceTab === tab.id;
@@ -942,8 +955,8 @@ export function SwarmStudioCanvasView({
                         onChange={(event) => {
                           setBoardSearch(event.target.value);
                         }}
-                        placeholder="메시지, @멘션, #seq 검색"
-                        aria-label="Search swarm board"
+                        placeholder={t('swarm.studio.boardSearchPlaceholder')}
+                        aria-label={t('swarm.board.searchAria')}
                         className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] pl-8 pr-3 py-1.5 text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
                       />
                     </div>
@@ -957,13 +970,13 @@ export function SwarmStudioCanvasView({
                         }}
                         className="accent-[var(--foreground)]"
                       />
-                      <span>미확인만 보기</span>
+                      <span>{t('swarm.studio.unreadOnly')}</span>
                     </label>
                   </div>
 
                   {filteredPosts.length === 0 ? (
-                    <div className="rounded-2xl bg-[var(--sidebar)]/40 px-5 py-10 text-center text-xs text-[var(--muted-foreground)] font-mono">
-                      표시할 공유 보드 메시지가 없습니다.
+                    <div className="rounded-2xl bg-[var(--sidebar)]/40 px-5 py-10 text-center text-xs text-[var(--muted-foreground)]">
+                      {t('swarm.studio.boardEmpty')}
                     </div>
                   ) : (
                     <div
@@ -978,7 +991,7 @@ export function SwarmStudioCanvasView({
                           ? '@all'
                           : msg.recipients.length > 0
                             ? msg.recipients.map((r) => `@${r}`).join(', ')
-                            : 'board';
+                            : t('swarm.board.recipientBoard');
 
                         return (
                           <article
@@ -999,7 +1012,7 @@ export function SwarmStudioCanvasView({
                                 <span className="text-[var(--link)]">{recipientSummary}</span>
                                 {isUnread ? (
                                   <span className="rounded-full bg-[var(--link-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--link)]">
-                                    NEW
+                                    {t('swarm.board.newBadge')}
                                   </span>
                                 ) : null}
                               </div>
@@ -1032,8 +1045,8 @@ export function SwarmStudioCanvasView({
                               >
                                 <span>
                                   {isExpanded
-                                    ? '접기'
-                                    : `전체 지시문 펼치기 (${msg.body.length.toLocaleString()}자)`}
+                                    ? t('swarm.common.collapse')
+                                    : t('swarm.studio.expandFull', { chars: msg.body.length.toLocaleString() })}
                                 </span>
                                 <ChevronDownIcon
                                   className={`w-3 h-3 shrink-0 transition-transform duration-150 ${
@@ -1057,9 +1070,7 @@ export function SwarmStudioCanvasView({
                   >
                     {serverSwarm.members.length > 0 ? (
                       <div className="flex flex-wrap items-center gap-1">
-                        <span className="text-[11px] font-mono text-[var(--muted-foreground)] pr-1">
-                          멘션:
-                        </span>
+                        <span className="text-[11px] text-[var(--muted-foreground)] pr-1">{t('swarm.studio.mentionLabel')}</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -1097,8 +1108,8 @@ export function SwarmStudioCanvasView({
                         onChange={(event) => {
                           setDraftMessage(event.target.value);
                         }}
-                        placeholder="@coordinator 또는 @worker에게 보드 메시지 전송..."
-                        aria-label="Post board message"
+                        placeholder={t('swarm.studio.boardComposerPlaceholder')}
+                        aria-label={t('swarm.studio.boardComposerAria')}
                         className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none disabled:opacity-50"
                       />
                       <button
@@ -1106,7 +1117,7 @@ export function SwarmStudioCanvasView({
                         disabled={mutationsLocked || isPosting || draftMessage.trim().length === 0}
                         className={`${TW_BTN_PRIMARY} cursor-pointer px-4 py-2`}
                       >
-                        <span>{isPosting ? '전송 중...' : '게시'}</span>
+                        <span>{isPosting ? t('swarm.studio.posting') : t('swarm.board.post')}</span>
                       </button>
                     </div>
                   </form>
@@ -1118,10 +1129,7 @@ export function SwarmStudioCanvasView({
                 <div className="space-y-4">
                   <div className="divide-y divide-[var(--border)]/60">
                     {serverSwarm.members.map((member) => {
-                      const displayState = resolveSwarmMemberDisplayState(
-                        member.memberState,
-                        isRunCompleted,
-                      );
+                      const stateLabel = t(swarmMemberStateLabelKey(member.memberState, isRunCompleted));
                       const canSwitch =
                         !mutationsLocked &&
                         !isRunCompleted &&
@@ -1143,24 +1151,23 @@ export function SwarmStudioCanvasView({
                                 @{member.rosterName}
                               </span>
                               <span className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
-                                {roleDisplayLabel(member.roleKind)}
+                                {t(ROLE_LABEL_KEYS[member.roleKind])}
                               </span>
                               <span
-                                className={`rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold ${memberStatePillClass(member.memberState, isRunCompleted)}`}
+                                className={`rounded-lg px-1.5 py-0.5 text-[11px] font-semibold ${memberStatePillClass(member.memberState, isRunCompleted)}`}
                               >
-                                {displayState}
+                                {stateLabel}
                               </span>
                             </div>
                             <div className="pl-4 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                              {member.modelLabel} · {member.workspaceMode} · seen #
-                              {member.committedSeenSeq} · turns {member.turnsUsed}
+                              {t('swarm.studio.memberDetailMeta', { model: member.modelLabel, mode: member.workspaceMode, seq: member.committedSeenSeq, turns: member.turnsUsed })}
                             </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
                             {canSwitch ? (
                               <select
-                                aria-label={`Detail switch model for @${member.rosterName}`}
+                                aria-label={t('swarm.studio.detailSwitchModelAria', { name: member.rosterName })}
                                 value={member.profileId}
                                 disabled={switchingMemberId === member.memberId}
                                 onChange={(event) => {
@@ -1184,7 +1191,7 @@ export function SwarmStudioCanvasView({
                               }}
                               className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--link)] hover:bg-[var(--link-soft)]"
                             >
-                              스트림 보기
+                              {t('swarm.studio.viewStream')}
                             </button>
                           </div>
                         </div>
@@ -1194,8 +1201,8 @@ export function SwarmStudioCanvasView({
 
                   {serverSwarm.verdicts.length > 0 ? (
                     <div className="border-t border-[var(--border)]/60 pt-3 space-y-2">
-                      <div className="font-mono text-[11px] font-semibold text-[var(--muted-foreground)]">
-                        검증 판정 ({serverSwarm.verdicts.length})
+                      <div className="text-[11px] font-semibold text-[var(--muted-foreground)]">
+                        {t('swarm.studio.verdictsHeading', { verdicts: serverSwarm.verdicts.length })}
                       </div>
                       <div className="divide-y divide-[var(--border)]/50">
                         {serverSwarm.verdicts.map((verdict) => {

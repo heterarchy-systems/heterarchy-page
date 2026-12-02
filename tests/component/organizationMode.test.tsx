@@ -346,7 +346,7 @@ describe('OrganizationModeView', () => {
 
   it('shows the policy banner with the governance threshold and three tabs', () => {
     renderView();
-    expect(screen.getByText('Active Workspace')).toBeTruthy();
+    expect(screen.getByText('활성 워크스페이스')).toBeTruthy();
     expect(screen.getByText('heterarchy-page')).toBeTruthy();
     expect(screen.getByText('4명 이상 소집 시 자동 팀 결성 (현재 기준: N = 4)')).toBeTruthy();
     expect(screen.getByText('리더 선출 SLA: 5분 (300초) 이내')).toBeTruthy();
@@ -649,7 +649,7 @@ describe('OrganizationModeView', () => {
     );
 
     const strip = screen.getByTestId('org-hard-caps-strip');
-    expect(within(strip).getByText('Workspace Orchestrator')).toBeTruthy();
+    expect(within(strip).getByText('워크스페이스 오케스트레이터')).toBeTruthy();
     expect(within(strip).getByText('Team 비소속 · dag.settle 단독 권한')).toBeTruthy();
     expect(within(strip).getByText('Astra Orchestrator')).toBeTruthy();
     expect(within(strip).getByText('2 / 4 팀 (DISABLED/RETIRED 포함 상한 4)')).toBeTruthy();
@@ -807,7 +807,7 @@ const dashboardFixture = createDashboardClient();
     await user.click(screen.getByTestId('onboarding-permission-full-access'));
     const fullAccessModal = screen.getByTestId('onboarding-full-access-modal');
     expect(within(fullAccessModal).getByText('전체 액세스를 켤까요?')).toBeTruthy();
-    expect(within(fullAccessModal).getByText(/Full access · Codex & AGY/)).toBeTruthy();
+    expect(within(fullAccessModal).getByText(/전체 액세스 · Codex & AGY/)).toBeTruthy();
     await user.click(screen.getByTestId('onboarding-full-access-confirm-btn'));
     expect(onChangePermissionLevel).toHaveBeenCalledWith('full-access');
 

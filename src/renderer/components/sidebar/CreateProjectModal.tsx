@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState, type ReactElement, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CloseIcon, FolderClosedIcon } from '../icons/MonolineIcons';
 import {
   findDuplicateProject,
@@ -30,6 +31,7 @@ function CreateProjectModalImpl({
   onSubmit,
   onClose,
 }: CreateProjectModalProps): ReactElement | null {
+  const { t } = useTranslation();
   const [displayName, setDisplayName] = useState('');
   const [isCustomName, setIsCustomName] = useState(false);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -98,7 +100,7 @@ function CreateProjectModalImpl({
         applySelectedPath(picked);
       }
     } catch (error: unknown) {
-      setPickerError(error instanceof Error ? error.message : 'Failed to open directory picker');
+      setPickerError(error instanceof Error ? error.message : t('projects.create.pickerFailed'));
     }
   };
 
@@ -129,7 +131,7 @@ function CreateProjectModalImpl({
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (effectivePath === null) {
-      setPickerError('연결할 로컬 폴더 경로를 먼저 선택하거나 입력해주세요.');
+      setPickerError(t('projects.create.pathRequired'));
       return;
     }
     if (duplicateMatch !== null) {
@@ -141,9 +143,7 @@ function CreateProjectModalImpl({
       await onSubmit({ displayName: finalName, hostPath: effectivePath });
       resetLocalFields();
     } catch (error: unknown) {
-      setPickerError(
-        error instanceof Error ? error.message : '프로젝트를 등록하지 못했습니다.',
-      );
+      setPickerError(error instanceof Error ? error.message : t('projects.create.registerFailed'));
     }
   };
 
@@ -166,17 +166,14 @@ function CreateProjectModalImpl({
         className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl space-y-4"
       >
         <div className="flex items-center justify-between">
-          <h3
-            id="create-project-modal-title"
-            className="text-sm font-semibold text-[var(--foreground)]"
-          >
-            프로젝트 만들기
+          <h3 id="create-project-modal-title" className="text-sm font-semibold text-[var(--foreground)]">
+            {t('projects.create.title')}
           </h3>
           <button
             type="button"
             onClick={handleClose}
             disabled={isSubmitting}
-            aria-label="Close modal"
+            aria-label={t('projects.create.close')}
             className="p-1 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150"
           >
             <CloseIcon className="w-4 h-4" />
@@ -196,8 +193,8 @@ function CreateProjectModalImpl({
                 setIsCustomName(event.target.value.trim().length > 0);
                 setPickerError(null);
               }}
-              placeholder="프로젝트 이름"
-              aria-label="프로젝트 이름"
+              placeholder={t('projects.create.nameLabel')}
+              aria-label={t('projects.create.nameLabel')}
               className="flex-1 px-3 py-2.5 bg-transparent text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
             />
           </div>
@@ -205,7 +202,8 @@ function CreateProjectModalImpl({
           <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs text-[var(--muted-foreground)]">
-                <strong className="text-[var(--foreground)]">이 컴퓨터</strong>의 실제 경로 선택
+                <strong className="text-[var(--foreground)]">{t('projects.create.thisComputer')}</strong>
+                {t('projects.create.pickRealPath')}
               </div>
               {nativePickerAvailable ? (
                 <button
@@ -214,12 +212,10 @@ function CreateProjectModalImpl({
                   disabled={isSubmitting}
                   className="px-3 py-1 rounded-full bg-[var(--secondary)] hover:bg-[var(--secondary-hover)] text-xs font-medium text-[var(--foreground)] shrink-0 transition-colors duration-150"
                 >
-                  {effectivePath !== null ? '폴더 변경' : '폴더 선택'}
+                  {t(effectivePath !== null ? 'projects.create.changeFolder' : 'projects.create.pickFolder')}
                 </button>
               ) : (
-                <span className="text-[11px] font-mono text-[var(--muted-foreground)]">
-                  직접 경로 입력
-                </span>
+                <span className="text-[11px] text-[var(--muted-foreground)]">{t('projects.create.manualPath')}</span>
               )}
             </div>
 
@@ -231,7 +227,7 @@ function CreateProjectModalImpl({
                 applySelectedPath(event.target.value);
               }}
               placeholder="/Users/username/project-folder"
-              aria-label="로컬 폴더 경로"
+              aria-label={t('projects.create.pathLabel')}
               className="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--foreground)]"
             />
           </div>
@@ -257,7 +253,7 @@ function CreateProjectModalImpl({
                   }}
                   className="px-3 py-1 rounded-full border border-[var(--error)]/40 bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
                 >
-                  기존 프로젝트 열기 ({duplicateMatch.existing.displayName})
+                  {t('projects.create.openExisting', { name: duplicateMatch.existing.displayName })}
                 </button>
               ) : null}
             </div>
@@ -270,14 +266,14 @@ function CreateProjectModalImpl({
               disabled={isSubmitting}
               className="px-3.5 py-1.5 rounded-full text-xs font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] transition-colors duration-150"
             >
-              취소
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={isSubmitting || effectivePath === null || duplicateMatch !== null}
               className="px-4 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-45 hover:opacity-90 transition-opacity duration-150"
             >
-              {isSubmitting ? '등록 중...' : '프로젝트 만들기'}
+              {t(isSubmitting ? 'projects.create.submitting' : 'projects.create.title')}
             </button>
           </div>
         </form>

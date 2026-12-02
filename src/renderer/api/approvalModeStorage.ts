@@ -10,16 +10,12 @@ export function isApprovalMode(value: unknown): value is ApprovalMode {
   return value === 'approve_for_me' || value === 'ask_for_approval' || value === 'full_access';
 }
 
-export function formatApprovalModeLabel(mode: ApprovalMode): string {
-  switch (mode) {
-    case 'approve_for_me':
-      return 'Approve for me';
-    case 'ask_for_approval':
-      return 'Ask for approval';
-    case 'full_access':
-      return 'Full access';
-  }
-}
+/** i18n key for each approval mode label; render with `t(APPROVAL_MODE_LABEL_KEYS[mode])`. */
+export const APPROVAL_MODE_LABEL_KEYS = {
+  approve_for_me: 'approval.approveForMe',
+  ask_for_approval: 'approval.askForApproval',
+  full_access: 'approval.fullAccess',
+} as const satisfies Record<ApprovalMode, string>;
 
 export function nextCycledApprovalMode(current: ApprovalMode): ApprovalMode {
   switch (current) {

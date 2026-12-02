@@ -96,7 +96,7 @@ describe('SettingsView broker settings', () => {
     expect(
       screen.getByText('Heterarchy Broker 연결 설정 (Consensus & Epoch Fencing)'),
     ).toBeTruthy();
-    expect(inputValue('Broker address')).toBe('127.0.0.1:8811');
+    expect(inputValue('Broker 주소')).toBe('127.0.0.1:8811');
     expect(screen.queryByLabelText('Quorum Size')).toBeNull();
     expect(screen.queryByLabelText('Fencing Epoch')).toBeNull();
     expect(screen.queryByTestId('broker-consensus-pill')).toBeNull();
@@ -106,20 +106,20 @@ describe('SettingsView broker settings', () => {
     const user = userEvent.setup();
     renderSettings({});
 
-    await user.click(screen.getByRole('radio', { name: /3-Node Raft Cluster/ }));
-    expect(inputValue('Broker address')).toBe('127.0.0.1:8811');
-    expect(inputValue('Operations address')).toBe('127.0.0.1:9811');
-    expect(inputValue('node-1 broker address')).toBe('127.0.0.1:8811');
-    expect(inputValue('node-2 broker address')).toBe('127.0.0.1:8812');
-    expect(inputValue('node-3 broker address')).toBe('127.0.0.1:8813');
-    expect(inputValue('node-1 operations address')).toBe('127.0.0.1:9811');
-    expect(inputValue('node-2 operations address')).toBe('127.0.0.1:9812');
-    expect(inputValue('node-3 operations address')).toBe('127.0.0.1:9813');
+    await user.click(screen.getByRole('radio', { name: /3노드 Raft 클러스터/ }));
+    expect(inputValue('Broker 주소')).toBe('127.0.0.1:8811');
+    expect(inputValue('Operations 주소')).toBe('127.0.0.1:9811');
+    expect(inputValue('node-1 Broker 주소')).toBe('127.0.0.1:8811');
+    expect(inputValue('node-2 Broker 주소')).toBe('127.0.0.1:8812');
+    expect(inputValue('node-3 Broker 주소')).toBe('127.0.0.1:8813');
+    expect(inputValue('node-1 Operations 주소')).toBe('127.0.0.1:9811');
+    expect(inputValue('node-2 Operations 주소')).toBe('127.0.0.1:9812');
+    expect(inputValue('node-3 Operations 주소')).toBe('127.0.0.1:9813');
 
-    await user.click(screen.getByRole('radio', { name: /Single Node/ }));
-    expect(inputValue('Broker address')).toBe('127.0.0.1:8811');
-    expect(inputValue('Operations address')).toBe('127.0.0.1:9811');
-    expect(screen.queryByLabelText('node-2 broker address')).toBeNull();
+    await user.click(screen.getByRole('radio', { name: /단일 노드/ }));
+    expect(inputValue('Broker 주소')).toBe('127.0.0.1:8811');
+    expect(inputValue('Operations 주소')).toBe('127.0.0.1:9811');
+    expect(screen.queryByLabelText('node-2 Broker 주소')).toBeNull();
   });
 
   it('invokes onProbeBroker from the probe button', async () => {
@@ -143,7 +143,7 @@ describe('SettingsView broker settings', () => {
     await user.click(tls);
     expect(tls.getAttribute('aria-checked')).toBe('true');
 
-    const broker = screen.getByLabelText('Broker address');
+    const broker = screen.getByLabelText('Broker 주소');
     await user.clear(broker);
     await user.type(broker, '10.0.0.5:8811');
 
@@ -165,11 +165,11 @@ describe('SettingsView broker settings', () => {
     const onSaveBroker = vi.fn<(request: BrokerSettingsRequest) => void>();
     renderSettings({ onSaveBroker });
 
-    await user.click(screen.getByRole('radio', { name: /3-Node Raft Cluster/ }));
-    const node1 = screen.getByLabelText('node-1 broker address');
+    await user.click(screen.getByRole('radio', { name: /3노드 Raft 클러스터/ }));
+    const node1 = screen.getByLabelText('node-1 Broker 주소');
     await user.clear(node1);
     await user.type(node1, '10.0.0.1:8811');
-    expect(inputValue('Broker address')).toBe('10.0.0.1:8811');
+    expect(inputValue('Broker 주소')).toBe('10.0.0.1:8811');
 
     await user.click(screen.getByRole('button', { name: '설정 저장' }));
     expect(onSaveBroker).toHaveBeenCalledWith({
@@ -191,7 +191,7 @@ describe('SettingsView broker settings', () => {
     const user = userEvent.setup();
     const onSaveBroker = vi.fn();
     renderSettings({ onSaveBroker });
-    const brokerInput = screen.getByLabelText('Broker address');
+    const brokerInput = screen.getByLabelText('Broker 주소');
     await user.clear(brokerInput);
     await user.click(screen.getByRole('button', { name: '설정 저장' }));
     expect(onSaveBroker).not.toHaveBeenCalled();
@@ -200,11 +200,11 @@ describe('SettingsView broker settings', () => {
 
   it('initializes the form from the broker prop, renders the read-only consensus pill, and shows node badges', () => {
     renderSettings({ broker: CLUSTER_BROKER });
-    expect(screen.getByRole('radio', { name: /3-Node Raft Cluster/ }).getAttribute('aria-checked')).toBe(
+    expect(screen.getByRole('radio', { name: /3노드 Raft 클러스터/ }).getAttribute('aria-checked')).toBe(
       'true',
     );
     expect(screen.getByTestId('broker-consensus-pill').textContent).toBe('Quorum 2/3 · Epoch #7');
-    expect(inputValue('node-3 operations address')).toBe('127.0.0.1:9813');
+    expect(inputValue('node-3 Operations 주소')).toBe('127.0.0.1:9813');
 
     expect(isOk('broker-overall-health')).toBe('false');
     expect(screen.getByTestId('broker-probed-at').textContent).toContain('2026-11-18 12:30:45 UTC');

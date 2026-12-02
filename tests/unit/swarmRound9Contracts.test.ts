@@ -595,9 +595,10 @@ describe('Round 9 Claude-only collaboration, prompt sanitizer, header split & DA
       claudeExclusions,
     );
     expect(slots[0]?.modelId).toBe('claude-opus-5-5');
+    expect(slots[0]?.provider).toBe('claude');
     expect(slots.find((s) => s.role === 'WORKER')?.modelId).toBe('claude-sonnet-5-5');
     expect(slots.find((s) => s.role === 'VERIFIER')?.modelId).toBe('claude-opus-5-5');
-    expect(slots.every((s) => s.provider === 'agy')).toBe(true);
+    expect(slots.every((s) => s.provider === 'claude' || s.modelId.startsWith('agy/claude-'))).toBe(true);
 
     const rawPrompt = [
       'Route Main(gpt-6-astra/high) with Sol/xhigh review and gpt-6-luna/max implementation.',

@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   BENCHMARK_MODELS,
   type BenchmarkModelSpec,
@@ -7,6 +8,7 @@ import {
 import {
   AntigravityBadgeIcon,
   CheckIcon,
+  ClaudeBadgeIcon,
   CloseIcon,
   CodexBadgeIcon,
 } from '../icons/MonolineIcons';
@@ -42,10 +44,15 @@ const PROVIDER_GROUPS: readonly ProviderGroupDefinition[] = [
     label: 'AGY',
     models: BENCHMARK_MODELS.filter((model) => model.provider === 'agy'),
   },
+  {
+    provider: 'claude',
+    label: 'Claude Code',
+    models: BENCHMARK_MODELS.filter((model) => model.provider === 'claude'),
+  },
 ];
 
 /**
- * Provider-separated (Codex / AGY) excluded-model selector shared across
+ * Provider-separated (Codex / AGY / Claude Code) excluded-model selector shared across
  * FloatingComposer, DAG Studio, Swarm Studio, CEO Onboarding Wizard, and CEO Operations Dashboard.
  */
 export function ExcludedModelsPicker({
@@ -58,6 +65,7 @@ export function ExcludedModelsPicker({
   variant = 'compact',
   surfaceTone = 'sidebar',
 }: ExcludedModelsPickerProps): ReactElement {
+  const { t } = useTranslation();
   const groupContainerClass =
     surfaceTone === 'card'
       ? 'rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-2.5 space-y-2'
@@ -69,7 +77,7 @@ export function ExcludedModelsPicker({
       : 'bg-[var(--card)] hover:bg-[var(--secondary)]';
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
       {PROVIDER_GROUPS.map((group) => {
         const excludedCount = group.models.filter((model) =>
           isModelExcluded(model.id, excludedModelIds),
@@ -86,6 +94,8 @@ export function ExcludedModelsPicker({
               <div className="inline-flex items-center gap-1.5 min-w-0">
                 {group.provider === 'codex' ? (
                   <CodexBadgeIcon className="w-3.5 h-3.5 text-[var(--foreground)] shrink-0" />
+                ) : group.provider === 'claude' ? (
+                  <ClaudeBadgeIcon className="w-3.5 h-3.5 text-[var(--foreground)] shrink-0" />
                 ) : (
                   <AntigravityBadgeIcon className="w-3.5 h-3.5 text-[var(--foreground)] shrink-0" />
                 )}
@@ -94,13 +104,13 @@ export function ExcludedModelsPicker({
                 </span>
               </div>
 
-              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums shrink-0">
+              <div className="inline-flex items-center gap-1.5 text-[11px] tabular-nums shrink-0">
                 <span className="text-[var(--muted-foreground)]">
-                  허용 {allowedCount}/{group.models.length}
+                  {t('discussionSetup.excludedModels.allowedCount', { allowed: String(allowedCount), total: String(group.models.length) })}
                 </span>
                 {excludedCount > 0 ? (
                   <span className="px-1.5 py-0.5 rounded-lg bg-[var(--error-soft)] text-[var(--error)] font-semibold">
-                    제외 {excludedCount}
+                    {t('discussionSetup.excludedModels.excludedCount', { excluded: String(excludedCount) })}
                   </span>
                 ) : null}
               </div>
@@ -116,7 +126,7 @@ export function ExcludedModelsPicker({
                       type="button"
                       data-testid={`${chipTestIdPrefix}${model.id}`}
                       aria-pressed={excluded}
-                      aria-label={`모델 제외 ${model.displayName}`}
+                      aria-label={t('discussionSetup.excludedModels.excludeAria', { model: model.displayName })}
                       disabled={disabled || isModelExcluded(model.id, lockedExcludedModelIds)}
                       title={`${model.displayName} · ${model.strengthLabel}`}
                       onClick={() => {
@@ -149,7 +159,7 @@ export function ExcludedModelsPicker({
                             : 'px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[var(--success)] text-[11px] font-medium shrink-0'
                         }
                       >
-                        {excluded ? '제외됨' : '허용'}
+                        {t(excluded ? 'discussionSetup.excludedModels.excluded' : 'discussionSetup.excludedModels.allowed')}
                       </span>
                     </button>
                   );
@@ -166,7 +176,7 @@ export function ExcludedModelsPicker({
                         type="button"
                         data-testid={`${chipTestIdPrefix}${model.id}`}
                         aria-pressed={excluded}
-                        aria-label={`모델 제외 ${model.displayName}`}
+                        aria-label={t('discussionSetup.excludedModels.excludeAria', { model: model.displayName })}
                         disabled={disabled || isModelExcluded(model.id, lockedExcludedModelIds)}
                         title={`${model.displayName} · ${model.strengthLabel}`}
                         onClick={() => {
@@ -193,7 +203,7 @@ export function ExcludedModelsPicker({
                       type="button"
                       data-testid={`${chipTestIdPrefix}${model.id}`}
                       aria-pressed={excluded}
-                      aria-label={`모델 제외 ${model.displayName}`}
+                      aria-label={t('discussionSetup.excludedModels.excludeAria', { model: model.displayName })}
                       disabled={disabled || isModelExcluded(model.id, lockedExcludedModelIds)}
                       title={`${model.displayName} · ${model.strengthLabel}`}
                       onClick={() => {

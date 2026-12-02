@@ -1,5 +1,6 @@
 import type { ProfileId, SwarmRunId, WorkspaceId } from '../../../shared/ids';
 import { resolveRunApprovalMode } from '../../api/approvalModeStorage';
+import { i18n } from '../../i18n';
 import type { GatewayClient } from '../../api/gatewayClient';
 import {
   pickPreferredObservableMember,
@@ -50,7 +51,7 @@ export function mapAgentProfileToView(profile: AgentProfile): AgentProfileView {
     stableName: profile.stableName,
     displayName: profile.displayName,
     providerFamily: profile.providerFamily,
-    ...(cliEngine === 'codex' || cliEngine === 'agy' ? { cliEngine } : {}),
+    ...(cliEngine === 'codex' || cliEngine === 'agy' || cliEngine === 'claude' ? { cliEngine } : {}),
     preferredModel: profile.preferredModel,
     preferredReasoning: profile.preferredReasoning,
     lifecycleState: profile.lifecycleState,
@@ -224,11 +225,8 @@ export async function loadAuthoritativeDagRetryContext(params: {
     const detail =
       error instanceof Error && error.message.trim().length > 0
         ? error.message
-        : '서버 상태 조회 실패';
-    return {
-      kind: 'error',
-      message: `기존 DAG 실행 정보를 서버(SQLite)에서 불러오지 못해 재실행을 중단했습니다 (${detail}). 기본 모델로 임의 대체하지 않습니다.`,
-    };
+        : i18n.t('swarm.authority.serverReadFailed');
+    return { kind: 'error', message: i18n.t('swarm.authority.runLoadFailed', { detail }) };
   }
 
   const resolvedProfiles = await resolveAuthoritativeProfilesForMembers({
@@ -242,8 +240,7 @@ export async function loadAuthoritativeDagRetryContext(params: {
   if (slots.length === 0 || slots.length !== inspection.members.length) {
     return {
       kind: 'error',
-      message:
-        '서버(SQLite)에 저장된 에이전트 모델·추론 강도 프로필을 모두 확인하지 못해 재실행을 중단했습니다. 기본 모델로 임의 대체하지 않습니다.',
+      message: i18n.t('swarm.authority.profilesUnresolved'),
       swarmRun: mappedSwarm,
     };
   }
@@ -315,7 +312,7 @@ export type DagRetryLaunchPlanResult =
       readonly autonomousCoordinator?: boolean | undefined;
       readonly selection: {
         readonly modelId: string;
-        readonly provider: 'codex' | 'agy';
+        readonly provider: 'codex' | 'agy' | 'claude';
         readonly effect: string;
         readonly fastMode: false;
       };
@@ -441,15 +438,14 @@ export function buildDagRetryLaunchPlan(params: {
   if (prompt === undefined) {
     return {
       kind: 'error',
-      message:
-        '기존 DAG 실행의 원본 프롬프트를 서버(SQLite) 보드에서 복구하지 못해 재실행을 중단했습니다.',
+      message: i18n.t('swarm.authority.promptUnrecoverable'),
     };
   }
   const coordSlot = params.slots[0];
   if (coordSlot === undefined) {
     return {
       kind: 'error',
-      message: '서버(SQLite)에서 코디네이터 모델 프로필을 확인하지 못해 재실행을 중단했습니다.',
+      message: i18n.t('swarm.authority.coordinatorProfileMissing'),
     };
   }
   const preferredTitle =

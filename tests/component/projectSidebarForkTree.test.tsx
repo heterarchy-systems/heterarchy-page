@@ -109,7 +109,7 @@ describe('ProjectSidebar indented discussion fork tree', () => {
       />,
     );
 
-    const sidebar = screen.getByRole('complementary', { name: 'Projects and recent threads' });
+    const sidebar = screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' });
     const projectRows = Array.from(
       sidebar.querySelectorAll('[data-testid^="sidebar-project-thread-"]'),
     );
@@ -204,8 +204,8 @@ describe('ProjectSidebar indented discussion fork tree', () => {
     expect(screen.getByTestId('sidebar-recent-thread-c-1')).toBeTruthy();
     expect(screen.getByTestId('sidebar-recent-thread-c-2')).toBeTruthy();
 
-    await user.click(screen.getByLabelText('Filter projects and chats'));
-    await user.type(screen.getByLabelText('Filter projects'), '특정키워드브런치');
+    await user.click(screen.getByLabelText('프로젝트와 채팅 검색'));
+    await user.type(screen.getByLabelText('프로젝트 검색'), '특정키워드브런치');
     expect(screen.getByTestId('sidebar-recent-thread-c-1')).toBeTruthy();
     expect(screen.queryByTestId('sidebar-recent-thread-c-2')).toBeNull();
   });

@@ -52,7 +52,7 @@ export interface ScheduledComposerAgentSlotSpec {
   readonly slotIndex: number;
   readonly rosterName: string;
   readonly role: 'COORDINATOR' | 'WORKER' | 'VERIFIER' | 'LEADER_CANDIDATE';
-  readonly provider: 'codex' | 'agy';
+  readonly provider: 'codex' | 'agy' | 'claude';
   readonly modelId: string;
   readonly effect: string;
   readonly selectionMode: 'auto' | 'manual' | null;
@@ -71,7 +71,7 @@ export interface ScheduledSwarmConfig {
   } | null;
   readonly mode: SwarmRunMode;
   readonly count: number;
-  readonly provider: 'codex' | 'agy';
+  readonly provider: 'codex' | 'agy' | 'claude';
   readonly model_id: string;
   readonly effect: string;
   readonly prompt: string;

@@ -7,6 +7,7 @@ import {
   type ComposerSelection,
   type FloatingComposerProps,
 } from '../../src/renderer/components/center/FloatingComposer';
+import { DiscussionCouncilEffectBar } from '../../src/renderer/components/center/DiscussionCouncilEffectBar';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
 import { SwarmStudioCanvasView } from '../../src/renderer/components/center/SwarmStudioCanvasView';
 import {
@@ -141,7 +142,7 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     });
 
     await user.click(screen.getByTestId('model-effect-trigger'));
-    await user.click(screen.getByLabelText('이펙트 low 선택'));
+    await user.click(screen.getByLabelText('이펙트 Low 선택'));
     expect(onSelectionChange).toHaveBeenLastCalledWith({
       modelId: 'gpt-6.2-astra',
       provider: 'codex',
@@ -159,21 +160,32 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
 
     await user.click(screen.getByTestId('open-model-picker-list'));
     await user.click(screen.getByRole('button', { name: 'AGY' }));
-    await user.click(screen.getByRole('button', { name: 'Claude Opus 5.5' }));
+    await user.click(screen.getByRole('button', { name: 'Claude Opus 5.5 (AGY)' }));
     // Antigravity (AGY) models do not have Fast Mode, so fastMode is reported as false and toggle buttons are hidden
     expect(screen.queryByTestId('fast-mode-toggle')).toBeNull();
     expect(screen.queryByTestId('fast-mode-toggle-popover')).toBeNull();
     expect(onSelectionChange).toHaveBeenLastCalledWith({
-      modelId: 'claude-opus-5-5',
+      modelId: 'agy/claude-opus-5-5',
       provider: 'agy',
+      effect: 'high',
+      fastMode: false,
+    });
+
+    // Native Claude Code tab selects native Claude Opus 5.5 under provider 'claude'
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'Claude' }));
+    await user.click(screen.getByRole('button', { name: 'Claude Opus 5.5' }));
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'claude-opus-5-5',
+      provider: 'claude',
       effect: 'high',
       fastMode: false,
     });
   });
 
-  it('loads Codex and AGY model catalog declaratively from models.yaml and validates custom YAML catalogs', () => {
+  it('loads Codex, AGY, and Claude Code model catalog declaratively from models.yaml and validates custom YAML catalogs', () => {
     expect(DEFAULT_BENCHMARK_MODEL.id).toBe('gpt-6.2-astra');
-    expect(BENCHMARK_MODELS).toHaveLength(12);
+    expect(BENCHMARK_MODELS).toHaveLength(16);
     expect(BENCHMARK_MODELS.filter((m) => m.provider === 'codex').map((m) => m.id)).toEqual([
       'gpt-6.2-sol',
       'gpt-6.2-astra',
@@ -183,12 +195,18 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
       'gpt-6-luna',
     ]);
     expect(BENCHMARK_MODELS.filter((m) => m.provider === 'agy').map((m) => m.id)).toEqual([
-      'claude-opus-5-5',
-      'claude-sonnet-5-5',
+      'agy/claude-opus-5-5',
+      'agy/claude-sonnet-5-5',
       'gemini-4-hydrogen',
       'gemini-4-neon',
       'gemini-4-carbon',
       'gemini-4-argon',
+    ]);
+    expect(BENCHMARK_MODELS.filter((m) => m.provider === 'claude').map((m) => m.id)).toEqual([
+      'claude-fable-5-2',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
     ]);
 
     // GPT-6 Luna maxes out at 'max' without 'ultra'
@@ -209,8 +227,12 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     // Claude models in AGY max out at 'high' and 4.6 models are removed
     const opus55 = BENCHMARK_MODELS.find((m) => m.id === 'claude-opus-5-5');
     const sonnet55 = BENCHMARK_MODELS.find((m) => m.id === 'claude-sonnet-5-5');
-    expect(opus55?.effects).toEqual(['low', 'medium', 'high']);
-    expect(sonnet55?.effects).toEqual(['low', 'medium', 'high']);
+    const agyOpus55 = BENCHMARK_MODELS.find((m) => m.id === 'agy/claude-opus-5-5');
+    const agySonnet55 = BENCHMARK_MODELS.find((m) => m.id === 'agy/claude-sonnet-5-5');
+    expect(opus55?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(sonnet55?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(agyOpus55?.effects).toEqual(['low', 'medium', 'high']);
+    expect(agySonnet55?.effects).toEqual(['low', 'medium', 'high']);
     expect(BENCHMARK_MODELS.some((m) => m.id === 'claude-4.6-opus')).toBe(false);
     expect(BENCHMARK_MODELS.some((m) => m.id === 'claude-4.6-sonnet-medium')).toBe(false);
 
@@ -288,7 +310,7 @@ models:
     const leftBefore = thumb.style.left;
     expect(leftBefore.length).toBeGreaterThan(0);
 
-    await user.click(screen.getByLabelText('이펙트 low 선택'));
+    await user.click(screen.getByLabelText('이펙트 Low 선택'));
     expect(screen.getAllByTestId('effect-slider-thumb')).toHaveLength(1);
     const leftAfterStep = screen.getByTestId('effect-slider-thumb').style.left;
     expect(leftAfterStep).not.toBe(leftBefore);
@@ -327,7 +349,7 @@ models:
     const user = userEvent.setup();
     render(renderComposer());
 
-    const toggle = screen.getByLabelText('Open skills and actions');
+    const toggle = screen.getByLabelText('스킬과 액션 열기');
     await user.click(toggle);
     expect(screen.queryByTestId('unified-skill-popover')).not.toBeNull();
 
@@ -352,7 +374,7 @@ models:
     expect(popover.className).not.toContain('w-80');
 
     // Approve ultra to inspect rightmost step geometry and banner classes
-    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    await user.click(screen.getByLabelText('이펙트 Ultra 선택'));
     await user.click(screen.getByTestId('ultra-access-approve-btn'));
 
     const thumb = screen.getByTestId('effect-slider-thumb');
@@ -420,7 +442,7 @@ models:
     expect(screen.queryByTestId('fast-mode-speed-animation')).toBeNull();
 
     // 1st Click Ultra -> opens Codex-benchmarked "전체 액세스를 켤까요?" modal without changing effect yet
-    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    await user.click(screen.getByLabelText('이펙트 Ultra 선택'));
     const modal = screen.getByTestId('ultra-access-warning');
     expect(modal.textContent).toContain('전체 액세스를 켤까요?');
     expect(modal.textContent).toContain('파일 및 폴더');
@@ -457,11 +479,11 @@ models:
     });
 
     // Switch back to High and then select Ultra again -> switches IMMEDIATELY with zero second warning modal
-    await user.click(screen.getByLabelText('이펙트 high 선택'));
+    await user.click(screen.getByLabelText('이펙트 High 선택'));
     expect(screen.getByTestId('current-effect-label').textContent).toBe('High');
     expect(screen.queryByTestId('ultra-active-status-banner')).toBeNull();
 
-    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    await user.click(screen.getByLabelText('이펙트 Ultra 선택'));
     expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
     expect(screen.getByTestId('current-effect-label').textContent).toContain('Ultra');
     expect(screen.getByTestId('ultra-active-status-banner').textContent).toContain(
@@ -474,7 +496,7 @@ models:
     await user.click(screen.getByRole('button', { name: 'GPT-6.2 Sol' }));
     expect(screen.getByTestId('current-effect-label').textContent).toBe('xhigh');
 
-    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    await user.click(screen.getByLabelText('이펙트 Ultra 선택'));
     expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
     expect(screen.getByTestId('current-effect-label').textContent).toContain('Ultra');
     expect(onDelegateFullAccess).toHaveBeenCalledTimes(1);
@@ -516,7 +538,7 @@ models:
 
     // 3. Turn on Fast Mode and change effect to low, then click reset button -> both effect and Fast Mode reset
     await user.click(screen.getByTestId('fast-mode-toggle-popover'));
-    await user.click(screen.getByLabelText('이펙트 low 선택'));
+    await user.click(screen.getByLabelText('이펙트 Low 선택'));
     expect(screen.getByTestId('fast-mode-toggle').getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByTestId('current-effect-label').textContent).toBe('Low');
 
@@ -544,7 +566,7 @@ models:
     await user.click(screen.getByTestId('model-effect-trigger'));
     await user.click(screen.getByTestId('open-model-picker-list'));
     await user.click(screen.getByRole('button', { name: 'AGY' }));
-    await user.click(screen.getByRole('button', { name: 'Claude Sonnet 5.5' }));
+    await user.click(screen.getByRole('button', { name: 'Claude Sonnet 5.5 (AGY)' }));
 
     const shieldBtn = screen.getByTestId('approval-mode-button');
     expect(shieldBtn.getAttribute('data-full-access')).toBe('false');
@@ -554,7 +576,7 @@ models:
     await user.click(shieldBtn);
     const modal = screen.getByTestId('ultra-access-warning');
     expect(modal.textContent).toContain('전체 액세스를 켤까요?');
-    expect(modal.textContent).toContain('Full access (AGY)');
+    expect(modal.textContent).toContain('전체 액세스 (AGY)');
     expect(onDelegateFullAccess).not.toHaveBeenCalled();
 
     // 3. Approving the modal delegates Full access and lights up the unified purple shield with Ultra still OFF
@@ -574,7 +596,7 @@ models:
     expect(activeShield.getAttribute('data-ultra')).toBe('false');
     expect(activeShield.className).toContain('bg-[var(--full-access-purple-soft)]');
     expect(activeShield.className).toContain('text-[var(--full-access-purple)]');
-    expect(activeShield.textContent).toContain('Full access');
+    expect(activeShield.textContent).toContain('전체 액세스');
   });
 
   it('replaces raw Forge Lease/DAG UUID & BLAKE3 fieldsets with 1..12 Per-Agent Slot Configurator, Codex/AGY separated excluded model filter, and Heterarchy DAG / Swarm harness badges', async () => {
@@ -889,7 +911,7 @@ it('auto-selects role-matched models in DAG and presents Swarm collaborator rall
     await user.click(screen.getByTestId('dag-coordinator-open-model-picker-list'));
     await user.click(screen.getByRole('button', { name: 'AGY' }));
     await user.click(screen.getByRole('button', { name: /Gemini 4 Carbon/ }));
-    await user.click(screen.getByRole('button', { name: '이펙트 medium 선택' }));
+    await user.click(screen.getByRole('button', { name: '이펙트 Medium 선택' }));
     expect(screen.getByTestId('dag-coordinator-model-effect-trigger').textContent).toContain(
       'Gemini 4 Carbon · Medium',
     );
@@ -975,5 +997,129 @@ it('auto-selects role-matched models in DAG and presents Swarm collaborator rall
       }),
     );
     expect(screen.getByTestId('composer-agent-slot-4')).not.toBeNull();
+  });
+
+  it('enables Claude-tinted Fast Mode on native Claude models (keeping AGY off) and applies orange Claude Max vs purple Codex Max without Full Access confirmation', async () => {
+    const user = userEvent.setup();
+    const onDelegateFullAccess = vi.fn();
+    const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
+
+    // Catalog contract: all 4 native Claude models enable Fast Mode; all 6 AGY models keep it disabled
+    for (const model of BENCHMARK_MODELS) {
+      if (model.provider === 'claude' || model.provider === 'codex') {
+        expect(model.supportsFastMode).toBe(true);
+      } else {
+        expect(model.supportsFastMode).toBe(false);
+      }
+    }
+
+    render(renderComposer({ onDelegateFullAccess, onSelectionChange }));
+
+    // 1. Select native Claude Opus 5.5 -> Fast Mode pill + popover header bolt visible with Claude provider tint
+    await user.click(screen.getByTestId('model-effect-trigger'));
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'Claude' }));
+    await user.click(screen.getByRole('button', { name: 'Claude Opus 5.5' }));
+
+    const claudeFastPill = screen.getByTestId('fast-mode-toggle');
+    const claudeFastHeader = screen.getByTestId('fast-mode-toggle-popover');
+    expect(claudeFastPill.getAttribute('data-provider')).toBe('claude');
+    expect(claudeFastHeader.getAttribute('data-provider')).toBe('claude');
+
+    // Activate Claude Fast Mode -> emits fastMode: true and renders Claude-tinted speed streak SVG
+    await user.click(claudeFastHeader);
+    expect(claudeFastPill.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('fast-mode-speed-animation').getAttribute('data-provider')).toBe(
+      'claude',
+    );
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'claude-opus-5-5',
+      provider: 'claude',
+      effect: 'high',
+      fastMode: true,
+    });
+
+    // Turn Fast Mode back off so Claude Max solar wave overlay is observable
+    await user.click(claudeFastHeader);
+    expect(screen.queryByTestId('fast-mode-speed-animation')).toBeNull();
+
+    // 2. Select 'max' on native Claude -> warm terracotta-orange Claude Max effect WITHOUT Full Access modal
+    await user.click(screen.getByLabelText('이펙트 max 선택'));
+    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+    expect(onDelegateFullAccess).not.toHaveBeenCalled();
+    expect(screen.getByTestId('model-effect-trigger').getAttribute('data-max')).toBe('claude');
+    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-max')).toBe('claude');
+    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-max')).toBe('claude');
+    expect(screen.getByTestId('effect-slider-thumb').getAttribute('data-max')).toBe('claude');
+    expect(screen.getByTestId('max-solar-wave-animation')).not.toBeNull();
+    const claudeMaxBanner = screen.getByTestId('max-active-status-banner');
+    expect(claudeMaxBanner.getAttribute('data-max')).toBe('claude');
+    expect(claudeMaxBanner.textContent).toContain('MAX 심층 추론 가동 중');
+    expect(claudeMaxBanner.textContent).toContain('Claude Max Reasoning');
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'claude-opus-5-5',
+      provider: 'claude',
+      effect: 'max',
+      fastMode: false,
+    });
+
+    // 3. Switch to Codex GPT-6 Luna and select 'max' -> Codex purple Max effect WITHOUT Full Access modal
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'Codex' }));
+    await user.click(screen.getByRole('button', { name: 'GPT-6 Luna' }));
+    expect(screen.getByTestId('fast-mode-toggle').getAttribute('data-provider')).toBe('codex');
+
+    await user.click(screen.getByLabelText('이펙트 max 선택'));
+    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+    expect(onDelegateFullAccess).not.toHaveBeenCalled();
+    expect(screen.getByTestId('model-effect-trigger').getAttribute('data-max')).toBe('codex');
+    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-max')).toBe('codex');
+    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-max')).toBe('codex');
+    expect(screen.getByTestId('effect-slider-thumb').getAttribute('data-max')).toBe('codex');
+    expect(screen.queryByTestId('max-solar-wave-animation')).toBeNull();
+    const codexMaxBanner = screen.getByTestId('max-active-status-banner');
+    expect(codexMaxBanner.getAttribute('data-max')).toBe('codex');
+    expect(codexMaxBanner.textContent).toContain('MAX 심층 추론 가동 중');
+    expect(codexMaxBanner.textContent).toContain('Codex Max Reasoning');
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'gpt-6-luna',
+      provider: 'codex',
+      effect: 'max',
+      fastMode: false,
+    });
+
+    // 4. DiscussionCouncilEffectBar renders provider-matched Claude orange vs Codex purple Max callouts
+    cleanup();
+    const { rerender } = render(
+      <DiscussionCouncilEffectBar
+        seatLabel="참가자 A"
+        effectTestIdSuffix="a"
+        effects={['low', 'medium', 'high', 'xhigh', 'max']}
+        selectedEffect="max"
+        provider="claude"
+        disabled={false}
+        effectBurstKey={1}
+        onSelectEffect={() => undefined}
+      />,
+    );
+    const claudeDiscussionCallout = screen.getByTestId('discussion-seat-max-effect-a');
+    expect(claudeDiscussionCallout.getAttribute('data-max')).toBe('claude');
+    expect(claudeDiscussionCallout.textContent).toContain('Claude Max');
+
+    rerender(
+      <DiscussionCouncilEffectBar
+        seatLabel="참가자 A"
+        effectTestIdSuffix="a"
+        effects={['low', 'medium', 'high', 'xhigh', 'max']}
+        selectedEffect="max"
+        provider="codex"
+        disabled={false}
+        effectBurstKey={2}
+        onSelectEffect={() => undefined}
+      />,
+    );
+    const codexDiscussionCallout = screen.getByTestId('discussion-seat-max-effect-a');
+    expect(codexDiscussionCallout.getAttribute('data-max')).toBe('codex');
+    expect(codexDiscussionCallout.textContent).toContain('Codex Max');
   });
 });

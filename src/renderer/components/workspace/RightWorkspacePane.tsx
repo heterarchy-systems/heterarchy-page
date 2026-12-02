@@ -6,6 +6,7 @@ import {
   type ReactElement,
 } from 'react';
 import { CloseIcon } from '../icons/MonolineIcons';
+import { useTranslation } from 'react-i18next';
 import { CodeChangesTab } from './CodeChangesTab';
 import { PlanDagTab } from './PlanDagTab';
 import { SwarmLiveTab } from './SwarmLiveTab';
@@ -103,6 +104,7 @@ function RightWorkspacePaneImpl({
   onConvergeCandidate,
   onForgeSettle,
 }: RightWorkspacePaneProps): ReactElement | null {
+  const { t } = useTranslation();
   const [paneWidth, setPaneWidth] = useState<number>(DEFAULT_PANE_WIDTH);
   const [isDragging, setIsDragging] = useState<boolean>(false);
 
@@ -146,7 +148,7 @@ function RightWorkspacePaneImpl({
 
   return (
     <aside
-      aria-label="Workspace inspector"
+      aria-label={t('workspacePane.aria')}
       data-testid="right-workspace-pane"
       style={{ width: `${String(paneWidth)}px` }}
       className="relative shrink-0 bg-[var(--background)] border-l border-[var(--card-border)] flex flex-col justify-between min-h-0 max-w-[46vw]"
@@ -155,8 +157,8 @@ function RightWorkspacePaneImpl({
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize workspace pane"
-        title="좌우로 드래그하여 패널 폭 조절"
+        aria-label={t('workspacePane.resize')}
+        title={t('workspacePane.resizeHint')}
         onMouseDown={handleResizeMouseDown}
         className="
           absolute left-0 top-0 bottom-0 w-1.5 -translate-x-1/2 z-20
@@ -167,7 +169,7 @@ function RightWorkspacePaneImpl({
 
       <div className="flex-1 flex flex-col min-h-0">
         <div className="h-11 px-3 border-b border-[var(--card-border)] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-1 min-w-0 flex-wrap" role="tablist" aria-label="Workspace tabs">
+          <div className="flex items-center gap-1 min-w-0 flex-wrap" role="tablist" aria-label={t('workspacePane.tabs')}>
             <button
               type="button"
               role="tab"
@@ -181,7 +183,7 @@ function RightWorkspacePaneImpl({
                   : 'px-2.5 py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium transition-colors duration-150'
               }
             >
-              <span>Plan / DAG</span>
+              <span>{t('workspacePane.planDag')}</span>
               {dagProgressText !== null ? (
                 <span className="font-mono text-[11px] text-[var(--muted-foreground)] ml-1 tabular-nums">
                   {dagProgressText}
@@ -202,7 +204,7 @@ function RightWorkspacePaneImpl({
                   : 'px-2.5 py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium transition-colors duration-150'
               }
             >
-              Swarm · Live
+              {t('workspacePane.swarmLive')}
             </button>
 
             <button
@@ -218,7 +220,7 @@ function RightWorkspacePaneImpl({
                   : 'px-2.5 py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium transition-colors duration-150'
               }
             >
-              Code changes
+              {t('workspacePane.codeChanges')}
             </button>
           </div>
 
@@ -228,17 +230,17 @@ function RightWorkspacePaneImpl({
               onClick={() => {
                 setPaneWidth(isWide ? DEFAULT_PANE_WIDTH : EXPANDED_PANE_WIDTH);
               }}
-              aria-label={isWide ? 'Restore workspace pane width' : 'Expand workspace pane width'}
-              title={isWide ? '기본 폭으로 줄이기' : '좌우로 넓게 확장'}
-              className="px-2 py-1 rounded-lg border border-[var(--card-border)] hover:bg-[var(--secondary)] font-mono text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150"
+              aria-label={isWide ? t('workspacePane.restoreAria') : t('workspacePane.expandAria')}
+              title={isWide ? t('workspacePane.restoreAria') : t('workspacePane.expandAria')}
+              className="px-2 py-1 rounded-lg border border-[var(--card-border)] hover:bg-[var(--secondary)] text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150"
             >
-              {isWide ? '기본 폭' : '넓게 확장'}
+              {isWide ? t('workspacePane.restore') : t('workspacePane.expand')}
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              aria-label="Collapse workspace pane"
+              aria-label={t('workspacePane.collapse')}
               className="p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] shrink-0"
             >
               <CloseIcon className="w-3.5 h-3.5" />

@@ -1,7 +1,7 @@
 # Heterarchy Console — Model & Native Effect Catalog
-# Managed via YAML so Codex and Antigravity (AGY) models, their native effect vocabularies,
-# Fast Mode support, and role-affinity traits for automatic slot matching can be updated
-# declaratively without modifying React component code.
+# Managed via YAML so Codex, Antigravity (AGY), and Claude Code models, their native effect
+# vocabularies, Fast Mode support, and role-affinity traits for automatic slot matching can be
+# updated declaratively without modifying React component code.
 
 defaultModelId: gpt-6.2-astra
 
@@ -159,18 +159,18 @@ models:
 
   # Antigravity (AGY) Models
   # - No Fast Mode in Antigravity (supportsFastMode: false)
-  # - Claude models max out at 'high'
+  # - AGY 3P Claude models use the agy/ namespace and max out at 'high'
   # - Gemini models have no 'ultra' or 'xhigh'; Hydrogen and Neon support up to 'extra'
-  - id: claude-opus-5-5
+  - id: agy/claude-opus-5-5
     provider: agy
-    displayName: Claude Opus 5.5
+    displayName: Claude Opus 5.5 (AGY)
     supportsFastMode: false
-    strengthLabel: 심층 설계·조율
+    strengthLabel: 심층 설계·조율 (AGY)
     roleAffinity:
-      COORDINATOR: 94
-      LEADER_CANDIDATE: 92
-      WORKER: 82
-      VERIFIER: 92
+      COORDINATOR: 88
+      LEADER_CANDIDATE: 88
+      WORKER: 80
+      VERIFIER: 88
     recommendedEffects:
       COORDINATOR: high
       LEADER_CANDIDATE: high
@@ -182,16 +182,16 @@ models:
       - high
     defaultEffect: high
 
-  - id: claude-sonnet-5-5
+  - id: agy/claude-sonnet-5-5
     provider: agy
-    displayName: Claude Sonnet 5.5
+    displayName: Claude Sonnet 5.5 (AGY)
     supportsFastMode: false
-    strengthLabel: 정밀 코드 구현
+    strengthLabel: 정밀 코드 구현 (AGY)
     roleAffinity:
-      COORDINATOR: 78
-      LEADER_CANDIDATE: 80
-      WORKER: 92
-      VERIFIER: 80
+      COORDINATOR: 74
+      LEADER_CANDIDATE: 76
+      WORKER: 86
+      VERIFIER: 76
     recommendedEffects:
       COORDINATOR: high
       LEADER_CANDIDATE: high
@@ -287,4 +287,97 @@ models:
       - low
       - medium
       - high
+    defaultEffect: medium
+
+  # Native Claude Code CLI Models
+  - id: claude-fable-5-2
+    provider: claude
+    displayName: Claude Fable 5.2
+    supportsFastMode: true
+    strengthLabel: 초심층 추론·난제 해결
+    roleAffinity:
+      COORDINATOR: 90
+      LEADER_CANDIDATE: 92
+      WORKER: 84
+      VERIFIER: 93
+    recommendedEffects:
+      COORDINATOR: high
+      LEADER_CANDIDATE: xhigh
+      WORKER: high
+      VERIFIER: xhigh
+    effects:
+      - low
+      - medium
+      - high
+      - xhigh
+      - max
+    defaultEffect: high
+
+  - id: claude-opus-5-5
+    provider: claude
+    displayName: Claude Opus 5.5
+    supportsFastMode: true
+    strengthLabel: 심층 설계·조율
+    roleAffinity:
+      COORDINATOR: 95
+      LEADER_CANDIDATE: 94
+      WORKER: 82
+      VERIFIER: 94
+    recommendedEffects:
+      COORDINATOR: high
+      LEADER_CANDIDATE: high
+      WORKER: high
+      VERIFIER: high
+    effects:
+      - low
+      - medium
+      - high
+      - xhigh
+      - max
+    defaultEffect: high
+
+  - id: claude-sonnet-5-5
+    provider: claude
+    displayName: Claude Sonnet 5.5
+    supportsFastMode: true
+    strengthLabel: 정밀 코드 구현
+    roleAffinity:
+      COORDINATOR: 78
+      LEADER_CANDIDATE: 80
+      WORKER: 94
+      VERIFIER: 80
+    recommendedEffects:
+      COORDINATOR: high
+      LEADER_CANDIDATE: high
+      WORKER: high
+      VERIFIER: high
+    effects:
+      - low
+      - medium
+      - high
+      - xhigh
+      - max
+    defaultEffect: high
+
+  - id: claude-haiku-5-5
+    provider: claude
+    displayName: Claude Haiku 5.5
+    supportsFastMode: true
+    strengthLabel: 고속 탐색·응답
+    roleAffinity:
+      COORDINATOR: 68
+      LEADER_CANDIDATE: 70
+      WORKER: 84
+      VERIFIER: 68
+    recommendedEffects:
+      COORDINATOR: high
+      LEADER_CANDIDATE: high
+      WORKER: medium
+      VERIFIER: high
+    effects:
+      - low
+      - medium
+      - high
+      - xhigh
+      - max
     defaultEffect: medium

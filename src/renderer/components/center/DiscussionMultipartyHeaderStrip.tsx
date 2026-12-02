@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   DiscussionAssistantReceipt,
   DiscussionBudgetState,
@@ -84,6 +85,7 @@ export function DiscussionMultipartyHeaderStrip({
   selectedPhaseFilter,
   onChangePhaseFilter,
 }: DiscussionMultipartyHeaderStripProps): ReactElement | null {
+  const { t } = useTranslation();
   if (spec == null && currentPhase == null && budget == null && assistantReceipts.length === 0) {
     return null;
   }
@@ -118,17 +120,18 @@ export function DiscussionMultipartyHeaderStrip({
           </span>
 
           {spec != null ? (
-            <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-              규약 {spec.protocolId} · spec rev {String(spec.specRevision)}
+            <span className="text-[11px] text-[var(--muted-foreground)]">
+              {t('discussionRoom.header.protocol')} <span className="font-mono">{spec.protocolId}</span>{' '}
+              {t('discussionRoom.header.specRev', { rev: String(spec.specRevision) })}
             </span>
           ) : null}
 
           {running && activeParticipantIds.length > 0 ? (
             <span
               data-testid="discussion-active-participants-badge"
-              className="rounded-full border border-[var(--debate-butter-border)] bg-[var(--debate-butter-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--debate-butter-ink)]"
+              className="rounded-full border border-[var(--debate-butter-border)] bg-[var(--debate-butter-bg)] px-2 py-0.5 text-[11px] text-[var(--debate-butter-ink)]"
             >
-              실행 중: {activeParticipantIds.join(', ')}
+              {t('discussionRoom.header.running')} <span className="font-mono">{activeParticipantIds.join(', ')}</span>
             </span>
           ) : null}
         </div>
@@ -143,15 +146,19 @@ export function DiscussionMultipartyHeaderStrip({
                   : 'border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)]'
               }`}
             >
-              일반 {String(budget.generalCallsUsed)}/{String(budget.generalPoolLimit)} · 마감 예약{' '}
-              {String(budget.closingCallsUsed)}/{String(budget.closingReserveCalls)} 잠금
+              {t('discussionRoom.header.budget', {
+                generalUsed: String(budget.generalCallsUsed),
+                generalLimit: String(budget.generalPoolLimit),
+                closingUsed: String(budget.closingCallsUsed),
+                closingLimit: String(budget.closingReserveCalls),
+              })}
             </span>
           ) : null}
 
           {currentBaseline != null ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--card-border)] bg-[var(--card)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--card-border)] bg-[var(--card)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)]">
               <FolderClosedIcon className="size-3 shrink-0" />
-              <span>{currentBaseline.isolatedCwd ? '격리 cwd' : '읽기 전용 프로젝트'}</span>
+              <span>{t(currentBaseline.isolatedCwd ? 'discussionRoom.header.isolatedCwd' : 'discussionRoom.header.readOnlyProject')}</span>
             </span>
           ) : null}
         </div>
@@ -164,7 +171,7 @@ export function DiscussionMultipartyHeaderStrip({
         >
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
-              원탁 좌석 · 필터
+              {t('discussionRoom.header.seatsFilter')}
             </span>
             <button
               type="button"
@@ -179,7 +186,7 @@ export function DiscussionMultipartyHeaderStrip({
                   : 'border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
               }`}
             >
-              전체 ({String(participants.length)})
+              {t('discussionRoom.header.allSeats', { count: participants.length })}
             </button>
             {participants.map((seat) => {
               const active = selectedParticipantFilter === seat.participantId;
@@ -231,17 +238,17 @@ export function DiscussionMultipartyHeaderStrip({
 
           {availablePhases.length > 0 ? (
             <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
-              <span>단계</span>
+              <span>{t('discussionRoom.header.phase')}</span>
               <select
-                aria-label="단계별 필터"
+                aria-label={t('discussionRoom.header.phaseFilterLabel')}
                 data-testid="discussion-filter-phase-select"
                 value={selectedPhaseFilter}
                 onChange={(event) => {
                   onChangePhaseFilter(event.target.value);
                 }}
-                className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 font-mono text-[11px] text-[var(--foreground)]"
+                className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[11px] text-[var(--foreground)]"
               >
-                <option value="all">전체 단계</option>
+                <option value="all">{t('discussionRoom.header.allPhases')}</option>
                 {availablePhases.map((phaseId) => (
                   <option key={phaseId} value={phaseId}>
                     {phaseId}

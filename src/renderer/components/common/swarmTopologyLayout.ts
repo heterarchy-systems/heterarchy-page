@@ -8,6 +8,7 @@ import {
   buildRoutedRadialEdges,
   sampleEdgeRoutePoints,
 } from './swarmTopologyRouting';
+import { resolveSwarmMemberDisplayState } from './swarmStateLabels';
 import type {
   AggregatedTopologyEdge,
   ComputeSwarmTopologyParams,
@@ -320,7 +321,7 @@ function resolveTopologyNodeStateLabel(
   if (member === null) {
     return 'STANDBY';
   }
-  return isRunCompleted && member.memberState === 'WAITING' ? 'COMPLETED' : member.memberState;
+  return resolveSwarmMemberDisplayState(member.memberState, isRunCompleted);
 }
 
 function buildRadialNode(params: {

@@ -14,6 +14,7 @@ import type {
   DesktopRuntimeSettings,
   HeterarchyDesktopBridge,
 } from '../../shared/ipc';
+import { i18n } from '../i18n';
 import {
   GatewayHttpError,
   isAbortError,
@@ -35,6 +36,11 @@ export interface UpdateConsoleRuntimeSettingsRequest {
   readonly publicDomain: string | null;
   readonly excludedBuildRoot: string | null;
 }
+
+type RuntimeDraftErrorKey = `admin.runtimeErrors.${
+  | 'domainNul' | 'domainWhitespace' | 'domainQuery' | 'domainInvalid' | 'domainHttpsOnly' | 'domainCredentials'
+  | 'domainLoopback' | 'domainPath' | 'rootNul' | 'rootAbsolute' | 'rootSlash' | 'rootSegments'}`;
+type DraftResult = { ok: true; value: string | null } | { ok: false; error: RuntimeDraftErrorKey };
 
 const REJECTED_LOOPBACK_HOSTS = new Set([
   '127.0.0.1',
@@ -104,32 +110,32 @@ export function buildUpdateRuntimeSettingsWireBody(
   };
 }
 
-function validatePublicDomainDraft(raw: string): { ok: true; value: string | null } | { ok: false; error: string } {
+function validatePublicDomainDraft(raw: string): DraftResult {
   if (raw.includes('\0')) {
-    return { ok: false, error: '공개 도메인에 NUL 문자를 포함할 수 없습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.domainNul' };
   }
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
     return { ok: true, value: null };
   }
   if (/\s/.test(trimmed)) {
-    return { ok: false, error: '공개 도메인에 공백을 포함할 수 없습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.domainWhitespace' };
   }
   const candidate = trimmed.includes('://') ? trimmed : `https://${trimmed}`;
   if (candidate.includes('?') || candidate.includes('#')) {
-    return { ok: false, error: '공개 도메인에는 쿼리 파라미터나 해시(#)를 포함할 수 없습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.domainQuery' };
   }
   let parsed: URL;
   try {
     parsed = new URL(candidate);
   } catch {
-    return { ok: false, error: '올바른 HTTPS 도메인 형식이 아닙니다. (예: https://mcp.example.com)' };
+    return { ok: false, error: 'admin.runtimeErrors.domainInvalid' };
   }
   if (parsed.protocol !== 'https:') {
-    return { ok: false, error: '공개 도메인은 https:// 프로토콜만 사용할 수 있습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.domainHttpsOnly' };
   }
   if (parsed.username.length > 0 || parsed.password.length > 0) {
-    return { ok: false, error: '공개 도메인에 계정 정보(아이디/비밀번호)를 포함할 수 없습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.domainCredentials' };
   }
   const lower = parsed.hostname.toLowerCase();
   if (
@@ -138,34 +144,32 @@ function validatePublicDomainDraft(raw: string): { ok: true; value: string | nul
     lower.endsWith('.localhost') ||
     /^127(?:\.\d{1,3}){3}$/.test(lower)
   ) {
-    return { ok: false, error: '루프백 주소(localhost, 127.0.0.1, [::1])는 공개 도메인으로 등록할 수 없습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.domainLoopback' };
   }
   if (parsed.pathname !== '/' && parsed.pathname !== '') {
-    return { ok: false, error: '공개 도메인에는 하위 경로(path)를 제외하고 도메인 루트만 입력하세요.' };
+    return { ok: false, error: 'admin.runtimeErrors.domainPath' };
   }
   return { ok: true, value: parsed.origin };
 }
 
-function validateExcludedBuildRootDraft(
-  raw: string,
-): { ok: true; value: string | null } | { ok: false; error: string } {
+function validateExcludedBuildRootDraft(raw: string): DraftResult {
   if (raw.includes('\0')) {
-    return { ok: false, error: '제외 경로에 NUL 문자를 포함할 수 없습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.rootNul' };
   }
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
     return { ok: true, value: null };
   }
   if (!trimmed.startsWith('/')) {
-    return { ok: false, error: '외장 빌드·캐시 제외 경로는 "/"로 시작하는 절대 경로여야 합니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.rootAbsolute' };
   }
   const withoutTrailing = trimmed.replace(/\/+$/, '');
   if (withoutTrailing.length === 0) {
-    return { ok: false, error: '루트 경로("/") 자체는 제외 경로로 지정할 수 없습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.rootSlash' };
   }
   const segments = withoutTrailing.slice(1).split('/');
   if (segments.some((seg) => seg.length === 0 || seg === '.' || seg === '..')) {
-    return { ok: false, error: '제외 경로에 빈 세그먼트나 ".", ".." 상대 세그먼트를 포함할 수 없습니다.' };
+    return { ok: false, error: 'admin.runtimeErrors.rootSegments' };
   }
   return { ok: true, value: `/${segments.join('/')}` };
 }
@@ -175,7 +179,7 @@ export function validateRuntimeSettingsDraft(draft: {
   readonly excludedBuildRoot: string;
 }):
   | { readonly ok: true; readonly value: UpdateConsoleRuntimeSettingsRequest }
-  | { readonly ok: false; readonly error: string } {
+  | { readonly ok: false; readonly error: RuntimeDraftErrorKey } {
   const domainRes = validatePublicDomainDraft(draft.publicDomain);
   if (!domainRes.ok) {
     return domainRes;
@@ -239,7 +243,7 @@ export async function refreshOAuthMcpStatusSafely<TStatus>(
     if (isAbortError(error, signal)) {
       return;
     }
-    onError(error instanceof Error ? error.message : 'Failed to load OAuth / MCP status');
+    onError(error instanceof Error ? error.message : i18n.t('admin.runtimeErrors.oauthLoadFailed'));
   }
 }
 
@@ -256,6 +260,25 @@ async function tryLoadDesktopFallback(
     return desktopSettingsToConsoleRuntimeSettings(local);
   } catch {
     return null;
+  }
+}
+
+function isMissingElectronIpcHandlerError(err: unknown): boolean {
+  return err instanceof Error && /No handler registered for/i.test(err.message);
+}
+
+async function invokeDesktopSaveWithGatewayFallback(
+  saveRuntimeSettings: NonNullable<HeterarchyDesktopBridge['saveRuntimeSettings']>,
+  request: UpdateConsoleRuntimeSettingsRequest,
+  hasGatewayUpdate: boolean,
+): Promise<DesktopRuntimeSettings | null> {
+  try {
+    return await saveRuntimeSettings(request);
+  } catch (err: unknown) {
+    if (isMissingElectronIpcHandlerError(err) && hasGatewayUpdate) {
+      return null;
+    }
+    throw err;
   }
 }
 
@@ -323,7 +346,7 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
         if (err instanceof GatewayHttpError && err.status === 404) {
           return;
         }
-        setError(err instanceof Error ? err.message : '런타임 환경 설정을 불러오지 못했습니다.');
+        setError(err instanceof Error ? err.message : i18n.t('admin.runtimeErrors.loadFailed'));
       }
     },
     [],
@@ -338,7 +361,14 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
       if (bridge?.saveRuntimeSettings === undefined) {
         return current.client;
       }
-      const savedDesktop = await bridge.saveRuntimeSettings(request);
+      const savedDesktop = await invokeDesktopSaveWithGatewayFallback(
+        bridge.saveRuntimeSettings,
+        request,
+        typeof current.client.updateRuntimeSettings === 'function',
+      );
+      if (savedDesktop === null) {
+        return current.client;
+      }
       setSettings(desktopSettingsToConsoleRuntimeSettings(savedDesktop));
       current.setAppInfo((prev) =>
         prev !== null ? { ...prev, gatewayUrl: savedDesktop.effectiveGatewayUrl } : prev,
@@ -377,7 +407,7 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
         await latestOptionsRef.current.onAfterSave(targetClient);
       } catch (err: unknown) {
         const message =
-          err instanceof Error ? err.message : '런타임 환경 설정 저장에 실패했습니다.';
+          err instanceof Error ? err.message : i18n.t('admin.runtimeErrors.saveFailed');
         setError(message);
         throw err instanceof Error ? err : new Error(message);
       } finally {

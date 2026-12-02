@@ -10,6 +10,8 @@ import {
   type SubmitEvent,
 } from 'react';
 import { Command } from 'cmdk';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { motion, useReducedMotion } from 'motion/react';
 import type { ComposerDagTarget, ComposerSwarmAuthority } from '../../api/runComposerSwarm';
 import { ComposerAgentSlotRow } from './ComposerAgentSlotRow';
@@ -84,7 +86,7 @@ import {
   type ComposerSlotRole,
   type DagHazardNodeInput,
 } from './orchestrationPromptBuilders';
-import { formatApprovalModeLabel } from '../../api/approvalModeStorage';
+import { APPROVAL_MODE_LABEL_KEYS } from '../../api/approvalModeStorage';
 import { FullAccessConfirmModal } from '../common/FullAccessConfirmModal';
 
 export { ElectricBoltIcon, type ElectricBoltIconProps };
@@ -147,32 +149,20 @@ export interface ComposerSelection {
   readonly fastMode: boolean;
 }
 
-const SLASH_ACTIONS: readonly ComposerSlashAction[] = [
-  {
-    id: COMPOSER_ATTACH_DOCUMENT_ACTION_ID,
-    command: 'attach',
-    label: '이미지·마크다운·문서 첨부 (.png, .jpg, .md, .txt)',
-    description: '이미지(.png, .jpg, .webp, .gif) 또는 Markdown·텍스트 문서 첨부',
-  },
-  {
-    id: 'action:plan',
-    command: 'plan',
-    label: '/plan (/dag)',
-    description: 'DAG 모드 활성화 및 전용 DAG 캔버스 화면 열기',
-  },
-  {
-    id: 'action:swarm',
-    command: 'swarm',
-    label: '/swarm',
-    description: 'Swarm 모드 활성화 및 전용 Swarm 캔버스 화면 열기',
-  },
-  {
-    id: 'action:clear',
-    command: 'clear',
-    label: '/clear',
-    description: '입력창 초안 및 첨부된 스킬 초기화',
-  },
-];
+/** Slash actions with labels resolved for the active UI language. */
+function buildSlashActions(t: TFunction): readonly ComposerSlashAction[] {
+  return [
+    {
+      id: COMPOSER_ATTACH_DOCUMENT_ACTION_ID,
+      command: 'attach',
+      label: t('composer.actions.attachLabel'),
+      description: t('composer.actions.attachDescription'),
+    },
+    { id: 'action:plan', command: 'plan', label: '/plan (/dag)', description: t('composer.actions.planDescription') },
+    { id: 'action:swarm', command: 'swarm', label: '/swarm', description: t('composer.actions.swarmDescription') },
+    { id: 'action:clear', command: 'clear', label: '/clear', description: t('composer.actions.clearDescription') },
+  ];
+}
 
 interface TriggerMatch {
   readonly prefix: '$' | '/';
@@ -285,6 +275,7 @@ function FloatingComposerImpl({
   onToggleFastMode,
   onSelectionChange,
 }: FloatingComposerProps): ReactElement {
+  const { t } = useTranslation();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const documentFileInputRef = useRef<HTMLInputElement | null>(null);
   const popoverContainerRef = useRef<HTMLDivElement | null>(null);
@@ -780,7 +771,7 @@ function FloatingComposerImpl({
     );
   });
 
-  const matchingActions = SLASH_ACTIONS.filter((action) => {
+  const matchingActions = buildSlashActions(t).filter((action) => {
     if (filterQuery.length === 0) {
       return true;
     }
@@ -971,26 +962,26 @@ function FloatingComposerImpl({
             className="absolute left-0 bottom-full mb-2 w-96 max-w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow-floating)] p-1.5 z-30"
           >
             <Command
-              label="Skills and actions"
+              label={t('composer.popoverLabel')}
               shouldFilter={false}
               value={activeValue}
               onValueChange={setSelectedValue}
             >
               <div className="px-2.5 py-1 text-[11px] font-mono text-[var(--muted-foreground)] border-b border-[var(--card-border)] flex items-center justify-between">
-                <span>$ / Unified Skills &amp; Actions</span>
+                <span>{t('composer.popoverTitle')}</span>
                 {trigger !== null ? <span>trigger: {trigger.prefix}{trigger.query}</span> : null}
               </div>
 
               <Command.List className="max-h-64 overflow-y-auto codex-scroll py-1 space-y-1">
                 {orderedOptions.length === 0 ? (
                   <Command.Empty className="px-3 py-3 text-xs text-[var(--muted-foreground)] text-center">
-                    No matching skills or commands
+                    {t('composer.noMatches')}
                   </Command.Empty>
                 ) : null}
 
                 {matchingPackages.length > 0 ? (
                   <Command.Group
-                    heading="Skill Packages (묶음 스킬)"
+                    heading={t('composer.packagesHeading')}
                     className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[var(--muted-foreground)]"
                   >
                     {matchingPackages.map((pkg) => {
@@ -1032,7 +1023,7 @@ function FloatingComposerImpl({
 
                 {matchingSkills.length > 0 ? (
                   <Command.Group
-                    heading="Skills"
+                    heading={t('composer.skillsHeading')}
                     className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[var(--muted-foreground)]"
                   >
                     {matchingSkills.map((skill) => {
@@ -1074,7 +1065,7 @@ function FloatingComposerImpl({
 
                 {matchingActions.length > 0 ? (
                   <Command.Group
-                    heading="Actions"
+                    heading={t('composer.actionsHeading')}
                     className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-mono [&_[cmdk-group-heading]]:text-[var(--muted-foreground)]"
                   >
                     {matchingActions.map((action) => {
@@ -1112,10 +1103,10 @@ function FloatingComposerImpl({
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--muted-foreground)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="font-medium text-[var(--foreground)] truncate">
-              {activeWorkspaceName ?? 'No project selected'}
+              {activeWorkspaceName ?? t('composer.noProject')}
             </span>
             <span className="font-mono">{branchName}</span>
-            <span className="hidden sm:inline">On my computer</span>
+            <span className="hidden sm:inline">{t('composer.onMyComputer')}</span>
           </div>
 
           <div
@@ -1125,9 +1116,9 @@ function FloatingComposerImpl({
             <div className="inline-flex items-center gap-0.5 p-0.5 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] shrink-0">
               {(
                 [
-                  { id: 'chat', label: '일반 대화' },
-                  { id: 'dag', label: 'DAG 모드' },
-                  { id: 'swarm', label: 'Swarm 모드' },
+                  { id: 'chat', label: t('composer.mode.chat') },
+                  { id: 'dag', label: t('composer.mode.dag') },
+                  { id: 'swarm', label: t('composer.mode.swarm') },
                 ] as const
               ).map((m) => {
                 const active = executionMode === m.id;
@@ -1206,11 +1197,11 @@ function FloatingComposerImpl({
                 <span
                   className={
                     executionMode === 'swarm'
-                    ? 'font-mono text-[11px] font-semibold text-[var(--swarm-ink)] whitespace-nowrap'
-                      : 'font-mono text-[11px] font-semibold text-[var(--muted-foreground)] whitespace-nowrap'
+                    ? 'text-[11px] font-semibold text-[var(--swarm-ink)] whitespace-nowrap'
+                      : 'text-[11px] font-semibold text-[var(--muted-foreground)] whitespace-nowrap'
                   }
                 >
-                  {executionMode === 'dag' ? 'DAG 에이전트' : '최대 에이전트'}
+                  {t(executionMode === 'dag' ? 'composer.dagAgents' : 'composer.maxAgents')}
                 </span>
                 <div className="inline-flex flex-wrap items-center gap-0.5">
                   {EXECUTION_AGENT_COUNT_OPTIONS.map((count) => {
@@ -1221,19 +1212,19 @@ function FloatingComposerImpl({
                         type="button"
                         data-testid={`agent-count-option-${String(count)}`}
                         aria-pressed={isSelectedCount}
-                        aria-label={`CLI 역할 턴 ${String(count)}개 선택`}
+                        aria-label={t('composer.agentCountAria', { count })}
                         onClick={() => {
                           handleSelectAgentCount(count);
                         }}
                         className={
                           isSelectedCount && executionMode === 'swarm'
-                          ? 'px-1.5 py-0.5 rounded-lg bg-[var(--swarm-ink)] text-[var(--primary-foreground)] font-mono text-[11px] font-bold tabular-nums transition-colors duration-150 motion-reduce:transition-none'
+                          ? 'px-1.5 py-0.5 rounded-lg bg-[var(--swarm-ink)] text-[var(--primary-foreground)] text-[11px] font-bold tabular-nums transition-colors duration-150 motion-reduce:transition-none'
                             : isSelectedCount
-                              ? 'px-1.5 py-0.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] font-mono text-[11px] font-bold tabular-nums transition-colors duration-150'
-                              : 'px-1.5 py-0.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] font-mono text-[11px] font-medium tabular-nums transition-colors duration-150'
+                              ? 'px-1.5 py-0.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold tabular-nums transition-colors duration-150'
+                              : 'px-1.5 py-0.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] text-[11px] font-medium tabular-nums transition-colors duration-150'
                         }
                       >
-                        {count}명
+                        {t('composer.agentCount', { count })}
                       </button>
                     );
                   })}
@@ -1260,7 +1251,7 @@ function FloatingComposerImpl({
                 }}
                 className="accent-[var(--foreground)]"
               />
-              <span>Worktree 격리 실행</span>
+              <span>{t('composer.worktreeIsolated')}</span>
             </label>
           </div>
         </div>
@@ -1280,9 +1271,7 @@ function FloatingComposerImpl({
           className={composerFormSurfaceClassName(documentAttachments.isDragOver)}
         >
           {modelMode !== undefined && allowedBenchmarkModels.length === 0 ? (
-            <p role="status" className="text-xs text-[var(--error)]">
-              이 모드에서 허용된 모델이 없습니다. 모델 모드 또는 제외 설정을 바꾸세요.
-            </p>
+            <p role="status" className="text-xs text-[var(--error)]">{t('composer.noAllowedModels')}</p>
           ) : null}
         {/* Swarm preview and coordinator selection */}
           {executionMode === 'swarm' ? (
@@ -1310,7 +1299,7 @@ function FloatingComposerImpl({
                         active
                         burstKey={modeBurstKey}
                       />
-                      <span>Heterarchy Swarm · #seq 보드</span>
+                      <span>{t('composer.swarmBoardBadge')}</span>
                     </span>
 
                     <button
@@ -1322,11 +1311,11 @@ function FloatingComposerImpl({
                       }}
                       className={
                         manualExclusions.length > 0
-                          ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--error)]/40 bg-[var(--error-soft)] font-mono text-[11px] font-semibold text-[var(--error)] transition-colors duration-150'
-                          : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--swarm-border)] bg-[var(--card)]/90 hover:bg-[var(--card)] font-mono text-[11px] text-[var(--foreground)] transition-colors duration-150'
+                          ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--error)]/40 bg-[var(--error-soft)] text-[11px] font-semibold text-[var(--error)] transition-colors duration-150'
+                          : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--swarm-border)] bg-[var(--card)]/90 hover:bg-[var(--card)] text-[11px] text-[var(--foreground)] transition-colors duration-150'
                       }
                     >
-                      <span>제외할 모델 ({manualExclusions.length})</span>
+                      <span>{t('composer.excludedModels', { count: manualExclusions.length })}</span>
                       <ChevronDownIcon className="w-3 h-3 shrink-0" />
                     </button>
                   </div>
@@ -1362,11 +1351,9 @@ function FloatingComposerImpl({
                   className="p-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
-                    <span>
-                      차단된 모델은 Coordinator의 자율 에이전트 충원 및 런타임 모델 전환에서 모두 배제됩니다.
-                    </span>
-                    <span className="font-mono tabular-nums shrink-0">
-                      허용 {allowedBenchmarkModels.length}/{BENCHMARK_MODELS.length}
+                    <span>{t('composer.excludedSwarmHint')}</span>
+                    <span className="tabular-nums shrink-0">
+                      {t('composer.allowedCount', { allowed: allowedBenchmarkModels.length, total: BENCHMARK_MODELS.length })}
                     </span>
                   </div>
                   <ExcludedModelsPicker
@@ -1415,13 +1402,13 @@ function FloatingComposerImpl({
                     />
                     <span>
                       {dagHazardCheck.valid
-                        ? `Heterarchy DAG · WAW/RAW/WAR 무충돌 (${String(dagHazardCheck.waves.length)} Wave)`
-                        : `Heterarchy DAG · 파일 충돌 ${String(dagHazardCheck.hazards.length)}건`}
+                        ? t('composer.dagHazardFree', { waves: dagHazardCheck.waves.length })
+                        : t('composer.dagHazardConflicts', { count: dagHazardCheck.hazards.length })}
                     </span>
                   </span>
 
-                  <span className="px-2 py-0.5 rounded-lg bg-[var(--card)] border border-[var(--card-border)] font-mono text-[11px] text-[var(--muted-foreground)]">
-                    Forge Lease/DAG 자동 연결
+                  <span className="px-2 py-0.5 rounded-lg bg-[var(--card)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
+                    {t('composer.forgeLeaseAuto')}
                   </span>
                 </div>
 
@@ -1435,11 +1422,11 @@ function FloatingComposerImpl({
                     }}
                     className={
                       manualExclusions.length > 0
-                        ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--error)]/40 bg-[var(--error-soft)] font-mono text-[11px] font-semibold text-[var(--error)] transition-colors duration-150'
-                        : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-mono text-[11px] text-[var(--foreground)] transition-colors duration-150'
+                        ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--error)]/40 bg-[var(--error-soft)] text-[11px] font-semibold text-[var(--error)] transition-colors duration-150'
+                        : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[11px] text-[var(--foreground)] transition-colors duration-150'
                     }
                   >
-                    <span>제외할 모델 ({manualExclusions.length})</span>
+                    <span>{t('composer.excludedModels', { count: manualExclusions.length })}</span>
                     <ChevronDownIcon className="w-3 h-3 shrink-0" />
                   </button>
 
@@ -1450,9 +1437,9 @@ function FloatingComposerImpl({
                     onClick={() => {
                       setSlotsPanelOpen((prev) => !prev);
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-mono text-[11px] text-[var(--foreground)] transition-colors duration-150"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-[11px] text-[var(--foreground)] transition-colors duration-150"
                   >
-                    <span>슬롯 설정 ({effectiveAgentSlots.length}명)</span>
+                    <span>{t('composer.slotSettings', { count: effectiveAgentSlots.length })}</span>
                     <ChevronDownIcon className="w-3 h-3 shrink-0" />
                   </button>
                 </div>
@@ -1467,11 +1454,9 @@ function FloatingComposerImpl({
                   className="p-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
-                    <span>
-                      클릭하여 제외할 모델을 차단합니다 (초기 배정 · 런타임 자율 충원 · 쿼터 전환 모두 차단)
-                    </span>
-                    <span className="font-mono tabular-nums shrink-0">
-                      허용 {allowedBenchmarkModels.length}/{BENCHMARK_MODELS.length}
+                    <span>{t('composer.excludedDagHint')}</span>
+                    <span className="tabular-nums shrink-0">
+                      {t('composer.allowedCount', { allowed: allowedBenchmarkModels.length, total: BENCHMARK_MODELS.length })}
                     </span>
                   </div>
                   <ExcludedModelsPicker
@@ -1493,9 +1478,7 @@ function FloatingComposerImpl({
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5 px-1">
                     <span className="text-[11px] text-[var(--muted-foreground)]">
-                      {isDagCoordinatorAutoMode
-                        ? 'Coordinator 모델만 지정하면 나머지 노드는 YAML 역할 정책에 따라 자동 배정됩니다.'
-                        : '슬롯별로 역할·모델을 직접 지정하거나 역할·특성 자동 선택을 켤 수 있습니다.'}
+                      {t(isDagCoordinatorAutoMode ? 'composer.dagAutoHint' : 'composer.dagManualHint')}
                     </span>
                     <button
                       type="button"
@@ -1510,9 +1493,7 @@ function FloatingComposerImpl({
                       }
                     >
                       <AutoSparkIcon className="w-3 h-3 shrink-0" />
-                      <span>
-                        {isDagCoordinatorAutoMode ? '개별 슬롯 직접 지정' : '역할·특성 자동 선택'}
-                      </span>
+                      <span>{t(isDagCoordinatorAutoMode ? 'composer.manualSlots' : 'composer.autoSlots')}</span>
                     </button>
                   </div>
 
@@ -1522,11 +1503,9 @@ function FloatingComposerImpl({
                       className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)]"
                     >
                       <div className="flex-1 min-w-0 space-y-0.5">
-                        <div className="text-sm font-semibold text-[var(--foreground)]">
-                          Coordinator 모델을 선택해주세요
-                        </div>
+                        <div className="text-sm font-semibold text-[var(--foreground)]">{t('composer.pickCoordinator')}</div>
                         <p className="text-[11px] text-[var(--muted-foreground)] leading-snug">
-                          최대 {effectiveAgentSlots.length}명 범위에서 작업 난이도와 역할에 맞는 모델을 자율 결정합니다.
+                          {t('composer.coordinatorAutoHint', { count: effectiveAgentSlots.length })}
                         </p>
                       </div>
 
@@ -1537,7 +1516,7 @@ function FloatingComposerImpl({
                           disabled={mutationsLocked || isSubmitting}
                           size="sm"
                           testId="dag-coordinator-subagents-toggle"
-                          ariaLabel="DAG Coordinator 서브에이전트 허용"
+                          ariaLabel={t('composer.dagCoordinatorSubagents')}
                           onToggle={() => {
                             handleToggleSlotSubagents(dagCoordinatorSlot?.slotIndex ?? 1);
                           }}
@@ -1552,7 +1531,7 @@ function FloatingComposerImpl({
                           size="lg"
                           popoverPlacement="top-right"
                           testIdPrefix="dag-coordinator-"
-                          triggerAriaLabel="DAG Coordinator 모델 및 추론 수준 선택"
+                          triggerAriaLabel={t('composer.dagCoordinatorModel')}
                           disabled={mutationsLocked || isSubmitting}
                           onSelectModel={handleSelectDagAutoCoordinatorModel}
                           onRequestEffectChange={handleSelectDagAutoCoordinatorEffect}
@@ -1602,7 +1581,7 @@ function FloatingComposerImpl({
                     onClick={() => {
                       onRemoveSkill(skillId);
                     }}
-                    aria-label={`Remove skill ${skillId}`}
+                    aria-label={t('composer.removeSkill', { skill: skillId })}
                     className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                   >
                     <CloseIcon className="w-3 h-3" />
@@ -1647,8 +1626,8 @@ function FloatingComposerImpl({
                 onClick={() => {
                   setManualOpen((prev) => !prev);
                 }}
-                title="Skills & actions"
-                aria-label="Open skills and actions"
+                title={t('composer.openSkillsTitle')}
+                aria-label={t('composer.openSkills')}
                 aria-expanded={popoverOpen}
                 className="w-7 h-7 rounded-full hover:bg-[var(--secondary)] hover:text-[var(--foreground)] flex items-center justify-center transition-colors duration-150"
               >
@@ -1659,7 +1638,7 @@ function FloatingComposerImpl({
                 type="button"
                 data-testid="approval-mode-button"
                 onClick={handleClickApprovalShield}
-                aria-label={`Approval mode: ${formatApprovalModeLabel(effectiveApprovalMode)}`}
+                aria-label={t('approval.modeAria', { label: t(APPROVAL_MODE_LABEL_KEYS[effectiveApprovalMode]) })}
                 data-full-access={isFullAccessActive ? 'true' : 'false'}
                 data-ultra={isUltraActive ? 'true' : 'false'}
                 className={
@@ -1677,7 +1656,7 @@ function FloatingComposerImpl({
                         : 'w-3.5 h-3.5 text-[var(--muted-foreground)]'
                   }
                 />
-                <span>{formatApprovalModeLabel(effectiveApprovalMode)}</span>
+                <span>{t(APPROVAL_MODE_LABEL_KEYS[effectiveApprovalMode])}</span>
               </button>
             </div>
 
@@ -1686,10 +1665,16 @@ function FloatingComposerImpl({
                 open={isPendingFullAccessWarning}
                 badgeLabel={
                   pendingFullAccessTrigger === 'ultra'
-                    ? 'Ultra 과추론 모드'
-                    : `Full access (${activeModel.provider.toUpperCase()})`
+                    ? t('fullAccess.ultraBadge')
+                    : t('fullAccess.badge', { provider: activeModel.provider.toUpperCase() })
                 }
-                providerLabel={activeModel.provider === 'agy' ? 'Antigravity (AGY)' : 'Codex'}
+                providerLabel={
+                  activeModel.provider === 'agy'
+                    ? 'Antigravity (AGY)'
+                    : activeModel.provider === 'claude'
+                      ? 'Claude Code'
+                      : 'Codex'
+                }
                 onCancel={handleRejectFullAccessModal}
                 onConfirm={handleApproveFullAccessModal}
               />
@@ -1724,7 +1709,7 @@ function FloatingComposerImpl({
               <button
                 type="submit"
                 disabled={!canSubmit}
-                aria-label="Send prompt"
+                aria-label={t('composer.send')}
                 className={
                   executionMode === 'swarm'
                       ? 'w-7 h-7 rounded-full bg-[var(--swarm-ink)] text-[var(--primary-foreground)] flex items-center justify-center disabled:opacity-35 hover:opacity-90 transition-colors duration-150 motion-reduce:transition-none'

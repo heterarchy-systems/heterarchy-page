@@ -17,6 +17,7 @@ import type {
 import { DiscussionArenaView } from '../../src/renderer/components/center/DiscussionArenaView';
 import type { DiscussionSessionSnapshot } from '../../src/renderer/components/center/DiscussionRoom';
 import { DiscussionRightPane } from '../../src/renderer/components/workspace/DiscussionRightPane';
+import { resolveDiscussionChromeState } from '../../src/renderer/components/workspace/discussionPaneHelpers';
 import { BENCHMARK_MODELS, DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
@@ -400,17 +401,20 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     ).toBe('3');
     expect(screen.queryByTestId('discussion-sources-section')).toBeNull();
     expect(screen.getByTestId('discussion-sources-sidebar-hint').textContent).toContain(
-      '우측 사이드바(산출물 · 출처)에서 열람할 수 있어요.',
+      '우측 패널(출처·기록)에서 열람할 수 있어요.',
     );
     await user.click(screen.getByTestId('discussion-open-sources-sidebar-button'));
     expect(openSourcesSidebarSpy).toHaveBeenCalledTimes(1);
 
-    const groupA = screen.getByTestId('discussion-pane-source-group-a');
-    const groupB = screen.getByTestId('discussion-pane-source-group-b');
-    const groupMod = screen.getByTestId('discussion-pane-source-group-moderator');
+    const standalonePane = screen.getByTestId('discussion-right-pane');
+    const groupA = within(standalonePane).getByTestId('discussion-pane-source-group-a');
+    const groupB = within(standalonePane).getByTestId('discussion-pane-source-group-b');
+    const groupMod = within(standalonePane).getByTestId('discussion-pane-source-group-moderator');
 
-    const toggleA = screen.getByTestId('discussion-pane-source-group-toggle-a');
-    const toggleMod = screen.getByTestId('discussion-pane-source-group-toggle-moderator');
+    const toggleA = within(standalonePane).getByTestId('discussion-pane-source-group-toggle-a');
+    const toggleMod = within(standalonePane).getByTestId(
+      'discussion-pane-source-group-toggle-moderator',
+    );
 
     expect(toggleA.getAttribute('aria-expanded')).toBe('true');
     expect(within(groupA).getByRole('list')).toBeTruthy();
@@ -666,59 +670,63 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     );
 
     // Wait for sidebar to populate Discussion sessions from Gateway.
-    const sidebar = screen.getByRole('complementary', { name: 'Projects and recent threads' });
+    const sidebar = screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' });
     const room1Row = await within(sidebar).findByTestId('sidebar-recent-thread-disc-room-1');
     const room2Row = await within(sidebar).findByTestId('sidebar-recent-thread-disc-room-2');
     const room1Btn = within(room1Row).getByRole('button', { name: /첫번째 아키텍처 토론/ });
     const room2Btn = within(room2Row).getByRole('button', { name: /두번째 보안 모델 토론/ });
 
-    // Top-right ThreadHeader displays "Compaction" toggle button in discussion mode.
-    const headerToggleBtn = screen.getByTestId('header-toggle-workspace-pane');
-    expect(headerToggleBtn.textContent).toContain('Compaction');
+    // Before selecting a live session (setup view), neither outer drawer nor top-bar Compaction button is mounted.
     expect(screen.queryByTestId('discussion-right-pane')).toBeNull();
+    expect(screen.queryByTestId('header-toggle-workspace-pane')).toBeNull();
 
-    // Select Room 1 first and verify clicking the Arena footer hint button opens the right sidebar directly on Artifacts & Sources tab.
+    // Select Room 1 -> live Arena integrates the right panel directly without mounting duplicate outer DiscussionRightPane or redundant header Compaction toggle.
     await user.click(room1Btn);
     await screen.findByTestId('discussion-arena-view');
+    expect(screen.queryByTestId('discussion-right-pane')).toBeNull();
+    expect(screen.queryByTestId('header-toggle-workspace-pane')).toBeNull();
+
+    const liveSidebar = await screen.findByTestId('discussion-live-sidebar');
     const openSourcesBtn = await screen.findByTestId('discussion-open-sources-sidebar-button');
     await user.click(openSourcesBtn);
 
-    const pane = await screen.findByTestId('discussion-right-pane');
-    expect(pane).toBeTruthy();
-    expect(within(pane).getByTestId('discussion-pane-sources-section')).toBeTruthy();
+    expect(screen.queryByTestId('discussion-right-pane')).toBeNull();
+    expect(within(liveSidebar).getByTestId('discussion-pane-sources-section')).toBeTruthy();
 
-    // Switch to Compaction tab and verify Room 1 compaction cards.
-    await user.click(within(pane).getByTestId('discussion-pane-tab-compaction'));
+    // Switch to Compaction tab inside integrated right panel and verify Room 1 compaction cards.
+    await user.click(within(liveSidebar).getByTestId('discussion-live-tab-compaction'));
     await waitFor(() => {
-      expect(within(pane).getByTestId('discussion-compaction-card-cmp-r1-1')).toBeTruthy();
-      expect(within(pane).getByTestId('discussion-compaction-card-cmp-r1-2')).toBeTruthy();
+      expect(within(liveSidebar).getByTestId('discussion-compaction-card-cmp-r1-1')).toBeTruthy();
+      expect(within(liveSidebar).getByTestId('discussion-compaction-card-cmp-r1-2')).toBeTruthy();
       expect(screen.getByTestId('discussion-turn-b').getAttribute('data-turn-seq')).toBe('2');
     });
-    expect(screen.getByTestId('header-workspace-badge-count').textContent).toBe('2');
-    expect(within(pane).getByTestId('discussion-compaction-budget-card').textContent).toContain(
+    expect(within(liveSidebar).getByTestId('discussion-live-compaction-count').textContent).toBe('2');
+    expect(within(liveSidebar).getByTestId('discussion-compaction-budget-card').textContent).toContain(
       '64,000 / 160,000자',
     );
-    expect(within(pane).getByTestId('discussion-compaction-budget-card').textContent).toContain(
+    expect(within(liveSidebar).getByTestId('discussion-compaction-budget-card').textContent).toContain(
       '#2 생략됨',
     );
 
-    // Collapse individual compaction card and jump to turnSeq in center Arena.
-    const card1Toggle = within(pane).getByTestId('discussion-compaction-toggle-cmp-r1-1');
+    // Collapse individual compaction card and jump to turnSeq -> opens Full-Turn Reader cleanly.
+    const card1Toggle = within(liveSidebar).getByTestId('discussion-compaction-toggle-cmp-r1-1');
     await user.click(card1Toggle);
     expect(card1Toggle.getAttribute('aria-expanded')).toBe('false');
     await user.click(card1Toggle);
     expect(card1Toggle.getAttribute('aria-expanded')).toBe('true');
 
-    scrollSpy.mockClear();
-    await user.click(within(pane).getByTestId('discussion-compaction-jump-cmp-r1-1'));
-    expect(scrollSpy).toHaveBeenCalled();
+    await user.click(within(liveSidebar).getByTestId('discussion-compaction-jump-cmp-r1-1'));
+    expect(screen.getByTestId('discussion-full-turn-reader').getAttribute('data-turn-seq')).toBe(
+      '2',
+    );
+    await user.click(screen.getByTestId('discussion-back-to-feed'));
 
-    // Create Moderator Compaction via right sidebar form.
+    // Create Moderator Compaction via integrated right panel form.
     await user.type(
-      within(pane).getByTestId('discussion-compaction-focus-input'),
+      within(liveSidebar).getByTestId('discussion-compaction-focus-input'),
       '잠금 경합 중심',
     );
-    await user.click(within(pane).getByTestId('discussion-compaction-create-button'));
+    await user.click(within(liveSidebar).getByTestId('discussion-compaction-create-button'));
     await waitFor(() => {
       expect(createCompactionSpy).toHaveBeenCalledTimes(1);
     });
@@ -726,37 +734,82 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     expect(createCompactionSpy.mock.calls[0]?.[1]).toEqual({
       focusNote: '잠금 경합 중심',
     });
-    expect(await within(pane).findByTestId('discussion-compaction-card-cmp-mod-new')).toBeTruthy();
-    expect(within(pane).getByTestId('discussion-compaction-card-cmp-mod-new').textContent).toContain(
-      '중재자 정밀 압축',
-    );
-    expect(screen.getByTestId('header-workspace-badge-count').textContent).toBe('3');
+    expect(
+      await within(liveSidebar).findByTestId('discussion-compaction-card-cmp-mod-new'),
+    ).toBeTruthy();
+    expect(
+      within(liveSidebar).getByTestId('discussion-compaction-card-cmp-mod-new').textContent,
+    ).toContain('중재자 정밀 압축');
+    expect(within(liveSidebar).getByTestId('discussion-live-compaction-count').textContent).toBe('3');
 
-    // Switch to Artifacts & Sources tab: verify branch link, ADR receipt, and per-role collapse toggle.
-    await user.click(within(pane).getByTestId('discussion-pane-tab-artifacts'));
-    expect(within(pane).getByTestId('discussion-pane-adr-section').textContent).toContain(
+    // Switch to Sources & Records tab: verify branch link, ADR receipt, and per-role collapse toggle.
+    await user.click(within(liveSidebar).getByTestId('discussion-live-tab-sources'));
+    expect(within(liveSidebar).getByTestId('discussion-pane-adr-section').textContent).toContain(
       'ADR/001-hybrid-cache.md',
     );
-    const paneToggleA = within(pane).getByTestId('discussion-pane-source-group-toggle-a');
+    const paneToggleA = within(liveSidebar).getByTestId('discussion-pane-source-group-toggle-a');
     expect(paneToggleA.getAttribute('aria-expanded')).toBe('true');
     await user.click(paneToggleA);
     expect(paneToggleA.getAttribute('aria-expanded')).toBe('false');
 
-    // Click child branch item in sidebar -> navigates to child branch and displays back-to-parent link.
-    await user.click(within(pane).getByTestId('discussion-pane-branch-item-disc-branch-1a'));
+    // Click child branch item -> navigates to child branch and displays back-to-parent link.
+    await user.click(within(liveSidebar).getByTestId('discussion-pane-branch-item-disc-branch-1a'));
     await waitFor(() => {
-      expect(within(pane).getByTestId('discussion-pane-parent-link')).toBeTruthy();
+      expect(within(liveSidebar).getByTestId('discussion-pane-parent-link')).toBeTruthy();
     });
 
-    // Switch to Room 2 in ProjectSidebar -> right sidebar updates to Room 2's own compactions.
-    await user.click(within(pane).getByTestId('discussion-pane-tab-compaction'));
+    // Switch to Room 2 in ProjectSidebar -> integrated right panel updates to Room 2's own compactions.
+    await user.click(within(liveSidebar).getByTestId('discussion-live-tab-compaction'));
     await user.click(room2Btn);
     await waitFor(() => {
-      expect(within(pane).getByTestId('discussion-compaction-card-cmp-r2-1')).toBeTruthy();
-      expect(within(pane).queryByTestId('discussion-compaction-card-cmp-r1-1')).toBeNull();
+      expect(within(liveSidebar).getByTestId('discussion-compaction-card-cmp-r2-1')).toBeTruthy();
+      expect(within(liveSidebar).queryByTestId('discussion-compaction-card-cmp-r1-1')).toBeNull();
     });
-    expect(screen.getByTestId('header-workspace-badge-count').textContent).toBe('1');
+    expect(within(liveSidebar).getByTestId('discussion-live-compaction-count').textContent).toBe('1');
 
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
+  });
+
+  it('suppresses outer DiscussionRightPane and top-bar Compaction toggle in all discussion views including setup/starting/error', () => {
+    const setupChrome = resolveDiscussionChromeState({
+      centerView: 'discussion',
+      hasActiveDiscussionSession: false,
+      discussionPaneOpen: true,
+      workspacePaneOpen: true,
+      activeDiscussionCompactionCount: 3,
+    });
+    expect(setupChrome).toEqual({
+      showOuterDiscussionPane: false,
+      workspacePaneOpen: false,
+      workspaceToggleLabel: undefined,
+      workspaceBadgeCount: undefined,
+      hideWorkspaceToggle: true,
+    });
+
+    const liveChrome = resolveDiscussionChromeState({
+      centerView: 'discussion',
+      hasActiveDiscussionSession: true,
+      discussionPaneOpen: true,
+      workspacePaneOpen: true,
+      activeDiscussionCompactionCount: 3,
+    });
+    expect(liveChrome.showOuterDiscussionPane).toBe(false);
+    expect(liveChrome.hideWorkspaceToggle).toBe(true);
+    expect(liveChrome.workspaceToggleLabel).toBeUndefined();
+
+    const threadChrome = resolveDiscussionChromeState({
+      centerView: 'thread',
+      hasActiveDiscussionSession: false,
+      discussionPaneOpen: true,
+      workspacePaneOpen: true,
+      activeDiscussionCompactionCount: 2,
+    });
+    expect(threadChrome).toEqual({
+      showOuterDiscussionPane: false,
+      workspacePaneOpen: true,
+      workspaceToggleLabel: undefined,
+      workspaceBadgeCount: undefined,
+      hideWorkspaceToggle: false,
+    });
   });
 });

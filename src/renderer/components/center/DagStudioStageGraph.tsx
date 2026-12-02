@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ComposerSlotRole } from '../../api/types';
 import { CheckIcon, PlayIcon } from '../icons/MonolineIcons';
 import type { DagNodeView } from '../types/uiModels';
@@ -54,18 +55,23 @@ export interface DagStudioStageGraphProps {
   readonly subagentToggleDisabled?: boolean | undefined;
 }
 
+const STAGE_ROLE_KEYS = {
+  design: 'dag.stageGraph.roleDesign',
+  build: 'dag.stageGraph.roleBuild',
+  verify: 'dag.stageGraph.roleVerify',
+} as const;
+
 function formatStageHeading(stageIdx: number, stageCount: number): {
   readonly code: string;
-  readonly roleName: string;
   readonly kind: 'design' | 'build' | 'verify';
 } {
   if (stageIdx === 0) {
-    return { code: 'STAGE 1', roleName: '설계', kind: 'design' };
+    return { code: 'STAGE 1', kind: 'design' };
   }
   if (stageIdx === stageCount - 1 && stageCount >= 2) {
-    return { code: `STAGE ${String(stageIdx + 1)}`, roleName: '검증', kind: 'verify' };
+    return { code: `STAGE ${String(stageIdx + 1)}`, kind: 'verify' };
   }
-  return { code: `STAGE ${String(stageIdx + 1)}`, roleName: '구현', kind: 'build' };
+  return { code: `STAGE ${String(stageIdx + 1)}`, kind: 'build' };
 }
 
 function StageKindIcon({ kind }: { readonly kind: 'design' | 'build' | 'verify' }): ReactElement {
@@ -191,6 +197,7 @@ function StageHeaderPill({
   readonly stage: DagStageSummary;
   readonly stageCount: number;
 }): ReactElement {
+  const { t } = useTranslation();
   const heading = formatStageHeading(stage.stageIdx, stageCount);
   const pillSurface =
     stage.status === 'verified'
@@ -225,12 +232,12 @@ function StageHeaderPill({
           <StageKindIcon kind={heading.kind} />
         </span>
         <span>
-          {heading.code} · {heading.roleName}
+          {heading.code} · {t(STAGE_ROLE_KEYS[heading.kind])}
         </span>
       </span>
 
       <span
-        className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+        className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
           stage.status === 'verified'
             ? 'bg-[var(--success-soft)] text-[var(--success)]'
             : 'bg-[var(--secondary)]/85 text-[var(--muted-foreground)]'
@@ -241,7 +248,7 @@ function StageHeaderPill({
         ) : null}
         <span>
           {stage.status === 'verified'
-            ? `COMPLETED · ${String(stage.verifiedCount)}/${String(stage.nodeCount)}`
+            ? t('dag.stageGraph.stageDone', { verified: stage.verifiedCount, total: stage.nodeCount })
             : `${String(stage.verifiedCount)}/${String(stage.nodeCount)}`}
         </span>
       </span>
@@ -368,6 +375,7 @@ function PodCardSubagentToggle({
   readonly disabled: boolean;
   readonly onToggle: ((nodeId: string) => void) | undefined;
 }): ReactElement | null {
+  const { t } = useTranslation();
   if (subagentState === undefined || onToggle === undefined) {
     return null;
   }
@@ -379,7 +387,7 @@ function PodCardSubagentToggle({
         disabled={disabled}
         size="xs"
         testId={`dag-node-subagents-toggle-${nodeId}`}
-        ariaLabel={`노드 ${nodeId} 서브에이전트 허용`}
+        ariaLabel={t('dag.stageGraph.subagentToggleAria', { nodeId })}
         onToggle={() => {
           onToggle(nodeId);
         }}
@@ -417,6 +425,7 @@ function PositionedAgentPodCard({
   readonly onRetryFromStage?: ((waveIndex: number, nodeId?: string) => void | Promise<void>) | undefined;
   readonly onToggleNodeSubagents?: ((nodeId: string) => void) | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const { node, stageIdx, x, y, width, cardHeight, showInlineRetry } = item;
   const titleParts = splitNodeTitleParts(node.title);
   const subtitle = modelSubtitle ?? node.objective;
@@ -492,7 +501,7 @@ function PositionedAgentPodCard({
             </span>
 
             <span
-              className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-tight ${verdict.badgeClass}`}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold tracking-tight ${verdict.badgeClass}`}
             >
               {verdict.status === 'verified' ? <CheckIcon className="size-2.5" /> : null}
               <span>{verdict.shortLabel}</span>
@@ -528,7 +537,7 @@ function PositionedAgentPodCard({
           className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--card)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--link)] border border-[color-mix(in_srgb,var(--link)_30%,var(--border))] shadow-2xs transition-colors duration-150 hover:bg-[var(--link-soft)]"
         >
           <PlayIcon className="w-3 h-3 shrink-0" />
-          <span>이 단계부터 재실행</span>
+          <span>{t('dag.stageGraph.rerunFromStage')}</span>
         </button>
       ) : null}
     </div>
@@ -617,6 +626,7 @@ export function DagStudioStageGraph({
   onToggleNodeSubagents,
   subagentToggleDisabled = false,
 }: DagStudioStageGraphProps): ReactElement {
+  const { t } = useTranslation();
   const isLiveActive = !isRunAborted && !isPaused;
   const verdictCache = new Map<string, DagNodeVerdictView>();
 
@@ -663,7 +673,7 @@ export function DagStudioStageGraph({
         }}
         className="pointer-events-none absolute inset-0 block overflow-visible"
         role="img"
-        aria-label="DAG stage dependency graph"
+        aria-label={t('dag.stageGraph.graphAria')}
       >
         <defs>
           <marker

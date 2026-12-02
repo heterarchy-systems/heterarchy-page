@@ -21,6 +21,6 @@ export function executionModelExclusions(
 }
 
 export function isExecutionModelModeAllowed(mode: ExecutionModelMode, modelId: string): boolean {
-  const id = modelId.trim().toLowerCase();
+  const id = modelId.trim().toLowerCase().replace(/^(?:agy|claude)\//, '');
   return EXECUTION_MODE_FAMILIES[mode].some((family) => id.startsWith(family + '-'));
 }

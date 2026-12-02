@@ -1,4 +1,7 @@
 import { memo, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import type { en } from '../../i18n/resources/en';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import { CliUsageControl } from './CliUsageControl';
@@ -39,24 +42,18 @@ export interface LeftIconRailProps {
 
 interface NavItemConfig {
   readonly id: RailDestination;
-  readonly label: string;
-  readonly ariaLabel?: string | undefined;
+  readonly labelKey: `rail.${keyof typeof en.rail}`;
   readonly icon: (props: { readonly className?: string | undefined }) => ReactElement;
 }
 
 const NAV_ITEMS: readonly NavItemConfig[] = [
-  { id: 'thread', label: 'Home', icon: HomeIcon },
-  { id: 'empty', label: 'New chat', icon: NewChatPencilIcon },
-  { id: 'discussion', label: '토론실', icon: DiscussionIcon },
-  { id: 'scheduled', label: 'Scheduled', icon: ScheduledIcon },
-  { id: 'skills', label: 'Skills & Plugins', icon: SkillsLayersIcon },
-  { id: 'profiles', label: 'Agent Profiles', icon: ProfilesIcon },
-  {
-    id: 'organization',
-    label: 'Organization & Governance',
-    ariaLabel: '조직 · 거버넌스 모드',
-    icon: OrganizationHierarchyIcon,
-  },
+  { id: 'thread', labelKey: 'rail.home', icon: HomeIcon },
+  { id: 'empty', labelKey: 'rail.newChat', icon: NewChatPencilIcon },
+  { id: 'discussion', labelKey: 'rail.discussion', icon: DiscussionIcon },
+  { id: 'scheduled', labelKey: 'rail.scheduled', icon: ScheduledIcon },
+  { id: 'skills', labelKey: 'rail.skills', icon: SkillsLayersIcon },
+  { id: 'profiles', labelKey: 'rail.profiles', icon: ProfilesIcon },
+  { id: 'organization', labelKey: 'rail.organization', icon: OrganizationHierarchyIcon },
 ];
 
 function healthDotClass(tone: GatewayHealthTone): string {
@@ -70,14 +67,14 @@ function healthDotClass(tone: GatewayHealthTone): string {
   }
 }
 
-function healthStatusLabel(tone: GatewayHealthTone, gatewayUrl: string): string {
+function healthStatusLabel(t: TFunction, tone: GatewayHealthTone, gatewayUrl: string): string {
   switch (tone) {
     case 'online':
-      return `Gateway ${gatewayUrl} connected`;
+      return t('rail.gatewayOnline', { url: gatewayUrl });
     case 'checking':
-      return `Checking Gateway ${gatewayUrl}`;
+      return t('rail.gatewayChecking', { url: gatewayUrl });
     case 'offline':
-      return `Gateway ${gatewayUrl} offline`;
+      return t('rail.gatewayOffline', { url: gatewayUrl });
   }
 }
 
@@ -92,9 +89,11 @@ function LeftIconRailImpl({
   onSelectView,
   onOpenHealthPanel,
 }: LeftIconRailProps): ReactElement {
+  const { t } = useTranslation();
+  const healthLabel = healthStatusLabel(t, gatewayHealth, gatewayUrl);
   return (
     <nav
-      aria-label="Primary navigation"
+      aria-label={t('rail.primaryNav')}
       className="w-12 shrink-0 bg-[var(--sidebar)] flex flex-col items-center justify-between select-none pb-3.5"
     >
       {/* Top 44px macOS traffic-light safe zone without any vertical right border */}
@@ -106,8 +105,8 @@ function LeftIconRailImpl({
             type="button"
             onClick={onToggleSidebar}
             disabled={onToggleSidebar === undefined}
-            title="Toggle project sidebar"
-            aria-label="Toggle project sidebar"
+            title={t('rail.toggleSidebar')}
+            aria-label={t('rail.toggleSidebar')}
             aria-expanded={sidebarOpen}
             className="w-8 h-8 rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] flex items-center justify-center transition-colors duration-150"
           >
@@ -126,8 +125,8 @@ function LeftIconRailImpl({
                 onClick={() => {
                   onSelectView(item.id);
                 }}
-                title={item.ariaLabel ?? item.label}
-                aria-label={item.ariaLabel ?? item.label}
+                title={t(item.labelKey)}
+                aria-label={t(item.labelKey)}
                 aria-current={isActive ? 'page' : undefined}
                 className={
                   isActive
@@ -148,8 +147,8 @@ function LeftIconRailImpl({
           onClick={() => {
             onSelectView('settings');
           }}
-          title="Settings & Daemon Logs"
-          aria-label="Settings"
+          title={t('rail.settingsTitle')}
+          aria-label={t('rail.settings')}
           aria-current={activeView === 'settings' ? 'page' : undefined}
           className={
             activeView === 'settings'
@@ -163,8 +162,8 @@ function LeftIconRailImpl({
         <button
           type="button"
           onClick={onOpenHealthPanel}
-          title={healthStatusLabel(gatewayHealth, gatewayUrl)}
-          aria-label={healthStatusLabel(gatewayHealth, gatewayUrl)}
+          title={healthLabel}
+          aria-label={healthLabel}
           className="relative w-8 h-8 rounded-full bg-[var(--secondary)] hover:bg-[var(--secondary-hover)] flex items-center justify-center font-mono text-[11px] font-semibold text-[var(--foreground)] transition-colors duration-150"
         >
           <span>H</span>

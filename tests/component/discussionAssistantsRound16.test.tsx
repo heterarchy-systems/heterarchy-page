@@ -168,18 +168,22 @@ describe('Round 16 Discussion backstage assistants (0..3), 4-model allowlist, an
     cleanup();
   });
 
-  it('enforces the exact 4-model assistant allowlist, provider matching, and default usable fallback', () => {
+  it('enforces the exact 6-model assistant allowlist, provider matching, and default usable fallback', () => {
     expect(DISCUSSION_ASSISTANT_MODEL_IDS).toEqual([
       'gpt-6.1-terra',
       'gpt-6-luna',
       'gemini-4-hydrogen',
       'gemini-4-neon',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
     ]);
     expect(DISCUSSION_ASSISTANT_MODELS.map((m) => m.id)).toEqual([
       'gpt-6.1-terra',
       'gpt-6-luna',
       'gemini-4-hydrogen',
       'gemini-4-neon',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
     ]);
 
     expect(isAllowedDiscussionAssistantModel('gpt-6.1-terra', 'codex')).toBe(true);
@@ -187,16 +191,21 @@ describe('Round 16 Discussion backstage assistants (0..3), 4-model allowlist, an
     expect(isAllowedDiscussionAssistantModel('gemini-4-hydrogen', 'agy')).toBe(true);
     expect(isAllowedDiscussionAssistantModel('gemini-4-neon', 'agy')).toBe(true);
     expect(isAllowedDiscussionAssistantModel('gemini-4-neon:extra', 'agy')).toBe(true);
+    expect(isAllowedDiscussionAssistantModel('claude-sonnet-5-5', 'claude')).toBe(true);
+    expect(isAllowedDiscussionAssistantModel('claude-haiku-5-5', 'claude')).toBe(true);
     expect(isAllowedDiscussionAssistantModel('gpt-6.1-terra', 'agy')).toBe(false);
     expect(isAllowedDiscussionAssistantModel('gemini-4-neon', 'codex')).toBe(false);
+    expect(isAllowedDiscussionAssistantModel('claude-sonnet-5-5', 'agy')).toBe(false);
 
     for (const disallowed of [
       'gpt-6.2-sol',
       'gpt-6.2-astra',
       'gpt-6.1-sol',
       'gpt-6-astra',
+      'claude-fable-5-2',
       'claude-opus-5-5',
-      'claude-sonnet-5-5',
+      'agy/claude-opus-5-5',
+      'agy/claude-sonnet-5-5',
       'gemini-4-carbon',
       'gemini-4-argon',
       'gpt-6-sol',
@@ -353,32 +362,34 @@ describe('Round 16 Discussion backstage assistants (0..3), 4-model allowlist, an
       />,
     );
 
-    // Moderator seat shows quiet solo-lock badge and NO assistant count picker.
+    // Moderator seat shows quiet solo-lock label and NO assistant count picker.
     const moderatorLock = await screen.findByTestId('discussion-seat-assistants-locked-moderator');
-    expect(moderatorLock.textContent).toContain('단독 중재 고정 · 조수 없음');
+    expect(moderatorLock.textContent).toContain('조수 없음');
     expect(screen.queryByTestId('discussion-seat-assistant-count-moderator')).toBeNull();
 
-    // Select 2 assistants on Participant A (default GPT-6.2 Sol seat) and choose cross-provider Gemini 4 Neon.
+    // Select 2 assistants on Participant A (expanded by default) and choose cross-provider Gemini 4 Neon.
     const countGroupA = screen.getByTestId('discussion-seat-assistant-count-a');
     await user.click(within(countGroupA).getByRole('button', { name: '2명' }));
 
-    // Asymmetric assistant setup (A expanded, B at 0) keeps debater seats top-aligned without tearing header from controls.
     expect(screen.getByTestId('discussion-seat-assistant-panel-a')).toBeTruthy();
     expect(screen.queryByTestId('discussion-seat-assistant-panel-b')).toBeNull();
-    expect(screen.getByTestId('discussion-debater-grid').className).toContain('@2xl:items-start');
     expect(screen.getByTestId('discussion-seat-b').className).not.toContain('justify-between');
 
-    const modelListA = screen.getByTestId('discussion-seat-assistant-model-list-a');
-    const modelButtons = within(modelListA).getAllByRole('button');
-    expect(modelButtons).toHaveLength(4);
-    expect(modelListA.textContent).toContain('GPT-6.1 Terra');
-    expect(modelListA.textContent).toContain('GPT-6 Luna');
-    expect(modelListA.textContent).toContain('Gemini 4 Hydrogen');
-    expect(modelListA.textContent).toContain('Gemini 4 Neon');
-    expect(modelListA.textContent).not.toContain('Claude Opus 5.5');
-    expect(modelListA.textContent).not.toContain('GPT-6.2 Sol');
+    const modelSelectA = screen.getByTestId<HTMLSelectElement>(
+      'discussion-seat-assistant-model-select-a',
+    );
+    const modelOptions = within(modelSelectA).getAllByRole('option');
+    expect(modelOptions).toHaveLength(6);
+    expect(modelSelectA.textContent).toContain('GPT-6.1 Terra');
+    expect(modelSelectA.textContent).toContain('GPT-6 Luna');
+    expect(modelSelectA.textContent).toContain('Gemini 4 Hydrogen');
+    expect(modelSelectA.textContent).toContain('Gemini 4 Neon');
+    expect(modelSelectA.textContent).toContain('Claude Sonnet 5.5');
+    expect(modelSelectA.textContent).toContain('Claude Haiku 5.5');
+    expect(modelSelectA.textContent).not.toContain('Claude Opus 5.5');
+    expect(modelSelectA.textContent).not.toContain('GPT-6.2 Sol');
 
-    await user.click(screen.getByTestId('discussion-seat-assistant-model-a-gemini-4-neon'));
+    await user.selectOptions(modelSelectA, 'gemini-4-neon');
 
     await user.type(screen.getByLabelText('공통 목표'), '교차 프로바이더 백스테이지 조수 검증');
     await user.click(screen.getByRole('button', { name: '토론 시작' }));

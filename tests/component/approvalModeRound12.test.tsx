@@ -114,16 +114,16 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
 
     // Default Approve for me -> Ask for approval -> Full access modal -> Confirm
     const shieldBtn = screen.getByTestId('approval-mode-button');
-    expect(shieldBtn.textContent).toContain('Approve for me');
+    expect(shieldBtn.textContent).toContain('자동 승인');
     await user.click(shieldBtn);
-    expect(shieldBtn.textContent).toContain('Ask for approval');
+    expect(shieldBtn.textContent).toContain('매번 승인 요청');
     await user.click(shieldBtn);
     expect(screen.getByTestId('ultra-access-warning')).toBeTruthy();
     await user.click(screen.getByTestId('ultra-access-approve-btn'));
     expect(shieldBtn.getAttribute('data-full-access')).toBe('true');
 
     // Submit Console Chat turn -> wire payload carries approval_mode: "full-access"
-    const input = screen.getByLabelText('Prompt composer');
+    const input = screen.getByLabelText('프롬프트 입력');
     await user.type(input, 'Check approval mode{Enter}');
     await waitFor(() => {
       expect(sentChatBodies).toHaveLength(1);
@@ -136,7 +136,7 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
     render(<App client={client} initialCenterView="empty" skipInitialFetch />);
     const restoredShield = screen.getByTestId('approval-mode-button');
     expect(restoredShield.getAttribute('data-full-access')).toBe('true');
-    expect(restoredShield.textContent).toContain('Full access');
+    expect(restoredShield.textContent).toContain('전체 액세스');
   });
 
   it('keeps FloatingComposer shield strictly bound to parent approvalMode even while Ultra effect is active', async () => {
@@ -171,7 +171,7 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
 
     // Turn on Ultra -> approve modal -> parent sets approvalMode='full_access'
     await user.click(screen.getByTestId('model-effect-trigger'));
-    await user.click(screen.getByLabelText('이펙트 ultra 선택'));
+    await user.click(screen.getByLabelText('이펙트 Ultra 선택'));
     await user.click(screen.getByTestId('ultra-access-approve-btn'));
     expect(onDelegateFullAccess).toHaveBeenCalledTimes(1);
 
@@ -186,7 +186,7 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
     rerender(<FloatingComposer {...makeProps('approve_for_me')} />);
     const downgradedShield = screen.getByTestId('approval-mode-button');
     expect(downgradedShield.getAttribute('data-full-access')).toBe('false');
-    expect(downgradedShield.textContent).toContain('Approve for me');
+    expect(downgradedShield.textContent).toContain('자동 승인');
   });
 
   it('gates DiscussionHandoffPanel Full access behind confirmation modal with purple warning styling and syncs external defaults', async () => {
@@ -219,19 +219,19 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
 
     const { rerender } = render(makePanel('approve_for_me'));
     const btn = screen.getByTestId('handoff-approval-mode-button');
-    expect(btn.textContent).toContain('Approve for me');
+    expect(btn.textContent).toContain('자동 승인');
     expect(btn.getAttribute('data-full-access')).toBe('false');
 
     // Approve for me -> Ask for approval -> opens Full access confirmation modal
     await user.click(btn);
-    expect(btn.textContent).toContain('Ask for approval');
+    expect(btn.textContent).toContain('매번 승인 요청');
     await user.click(btn);
     expect(screen.getByTestId('handoff-full-access-warning')).toBeTruthy();
 
     // Cancel keeps Ask for approval
     await user.click(screen.getByTestId('handoff-full-access-reject-btn'));
     expect(screen.queryByTestId('handoff-full-access-warning')).toBeNull();
-    expect(btn.textContent).toContain('Ask for approval');
+    expect(btn.textContent).toContain('매번 승인 요청');
 
     // Confirm enables purple Full access badge
     await user.click(btn);
@@ -241,9 +241,9 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
 
     // External update to defaults.approvalMode syncs live
     rerender(makePanel('ask_for_approval'));
-    expect(screen.getByTestId('handoff-approval-mode-button').textContent).toContain('Ask for approval');
+    expect(screen.getByTestId('handoff-approval-mode-button').textContent).toContain('매번 승인 요청');
     rerender(makePanel('approve_for_me'));
-    expect(screen.getByTestId('handoff-approval-mode-button').textContent).toContain('Approve for me');
+    expect(screen.getByTestId('handoff-approval-mode-button').textContent).toContain('자동 승인');
   });
 
   it('persists per-run approvalMode for DAG stage retry across reloads and gates Studio ApprovalModePill', async () => {

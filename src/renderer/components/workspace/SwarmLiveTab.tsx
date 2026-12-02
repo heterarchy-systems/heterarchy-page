@@ -1,10 +1,16 @@
 import { useEffect, useState, type ReactElement, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   isSwarmRunCompletedState,
   normalizeSwarmRunViewForDisplay,
 } from '../../api/swarmLiveSyncHelpers';
 import { ArrowRightIcon, SearchIcon } from '../icons/MonolineIcons';
 import { SwarmTopologyGraph } from '../common/SwarmTopologyGraph';
+import {
+  resolveSwarmMemberDisplayState,
+  swarmMemberStateLabelKey,
+  swarmRunStateLabelKey,
+} from '../common/swarmStateLabels';
 import type {
   AgentProfileView,
   SwarmMemberView,
@@ -56,6 +62,7 @@ export function SwarmLiveTab({
   onSwitchMemberModel,
   onPostBoardMessage,
 }: SwarmLiveTabProps): ReactElement {
+  const { t } = useTranslation();
   const [subTab, setSubTab] = useState<SwarmSubTabId>('board');
   const [boardSearch, setBoardSearch] = useState('');
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -119,7 +126,7 @@ export function SwarmLiveTab({
                 }
               : undefined
           }
-          favoriteAriaLabel={`${run.title} Swarm 즐겨찾기`}
+          favoriteAriaLabel={t('swarm.liveTab.favoriteAria', { title: run.title })}
           onRename={
             onRenameSwarmRun !== undefined
               ? (newTitle) => {
@@ -127,7 +134,7 @@ export function SwarmLiveTab({
                 }
               : undefined
           }
-          renameAriaLabel={`${run.title} Swarm 이름 수정`}
+          renameAriaLabel={t('swarm.liveTab.renameAria', { title: run.title })}
           onDelete={
             onDeleteSwarmRun !== undefined
               ? () => {
@@ -135,7 +142,7 @@ export function SwarmLiveTab({
                 }
               : undefined
           }
-          deleteAriaLabel={`${run.title} Swarm 삭제`}
+          deleteAriaLabel={t('swarm.liveTab.deleteAria', { title: run.title })}
         />
       ));
 
@@ -145,10 +152,10 @@ export function SwarmLiveTab({
         className="p-3 space-y-4 overflow-y-auto codex-scroll"
       >
         {activeSwarmRuns.length > 0 ? (
-          <RunListGroup heading="활성 (Active)">{renderRunRows(activeSwarmRuns)}</RunListGroup>
+          <RunListGroup heading={t('swarm.liveTab.activeGroup')}>{renderRunRows(activeSwarmRuns)}</RunListGroup>
         ) : null}
         {completedSwarmRuns.length > 0 ? (
-          <RunListGroup heading="완료 히스토리 (History)">
+          <RunListGroup heading={t('swarm.liveTab.historyGroup')}>
             {renderRunRows(completedSwarmRuns)}
           </RunListGroup>
         ) : null}
@@ -159,7 +166,7 @@ export function SwarmLiveTab({
   if (swarm === null) {
     return (
       <div className="p-4 text-xs text-[var(--muted-foreground)]">
-        No active Swarm run bound to this thread yet.
+        {t('swarm.liveTab.noRun')}
       </div>
     );
   }
@@ -251,7 +258,7 @@ export function SwarmLiveTab({
                 : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] pb-1'
             }
           >
-            Board <span className="font-mono tabular-nums">{displaySwarm.messages.length}</span>
+            {t('swarm.liveTab.tabBoard')} <span className="font-mono tabular-nums">{displaySwarm.messages.length}</span>
           </button>
           <button
             type="button"
@@ -264,7 +271,7 @@ export function SwarmLiveTab({
                 : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] pb-1'
             }
           >
-            Members <span className="font-mono tabular-nums">{displaySwarm.members.length}</span>
+            {t('swarm.liveTab.tabMembers')} <span className="font-mono tabular-nums">{displaySwarm.members.length}</span>
           </button>
           <button
             type="button"
@@ -277,27 +284,27 @@ export function SwarmLiveTab({
                 : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] pb-1'
             }
           >
-            Graph
+            {t('swarm.liveTab.tabGraph')}
           </button>
         </div>
 
         <div className="flex items-center gap-2">
           <span
             data-testid="swarm-live-elapsed-badge"
-            className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums"
+            className="text-[11px] text-[var(--muted-foreground)] tabular-nums"
           >
-            경과 {formatElapsedDuration(displaySwarm.timestampMs, displaySwarm.endedAtMs, nowMs)}
+            {t('swarm.liveTab.elapsed', { elapsed: formatElapsedDuration(displaySwarm.timestampMs, displaySwarm.endedAtMs, nowMs) })}
           </span>
 
           <span
             className={
               displaySwarm.state === 'ACTIVE'
-                ? 'inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--success)]'
+                ? 'inline-flex items-center gap-1.5 text-[11px] text-[var(--success)]'
                 : displaySwarm.state === 'ABORTED'
-                  ? 'inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--error)]'
+                  ? 'inline-flex items-center gap-1.5 text-[11px] text-[var(--error)]'
                   : isSwarmRunCompletedState(displaySwarm.state)
-                    ? 'inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--success)]'
-                    : 'inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--muted-foreground)]'
+                    ? 'inline-flex items-center gap-1.5 text-[11px] text-[var(--success)]'
+                    : 'inline-flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]'
             }
           >
             <span
@@ -310,7 +317,7 @@ export function SwarmLiveTab({
               }
               aria-hidden="true"
             />
-            <span>{isRunCompleted ? 'COMPLETED' : displaySwarm.state}</span>
+            <span>{t(swarmRunStateLabelKey(displaySwarm.state))}</span>
           </span>
 
           {isSwarmActive && onShutdownSwarmRun !== undefined ? (
@@ -323,9 +330,9 @@ export function SwarmLiveTab({
                   void onShutdownSwarmRun(displaySwarm.swarmRunId);
                 }
               }}
-              className="px-2 py-0.5 rounded-lg border border-[var(--error)]/40 bg-[var(--error-soft)] text-[var(--error)] font-mono text-[10px] font-semibold hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
+              className="px-2 py-0.5 rounded-lg border border-[var(--error)]/40 bg-[var(--error-soft)] text-[var(--error)] text-[11px] font-semibold hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {shutdownPending ? '종료 요청 중...' : 'Shutdown'}
+              {t(shutdownPending ? 'swarm.header.shutdownRequesting' : 'swarm.header.shutdown')}
             </button>
           ) : null}
         </div>
@@ -342,8 +349,8 @@ export function SwarmLiveTab({
                 onChange={(event) => {
                   setBoardSearch(event.target.value);
                 }}
-                placeholder="Search (@member, #seq, text...)"
-                aria-label="Search swarm board"
+                placeholder={t('swarm.liveTab.searchPlaceholder')}
+                aria-label={t('swarm.board.searchAria')}
                 className="w-full bg-transparent text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
               />
             </div>
@@ -360,14 +367,14 @@ export function SwarmLiveTab({
                   : 'px-2.5 py-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]'
               }
             >
-              New
+              {t('swarm.liveTab.newFilter')}
             </button>
           </div>
 
           <div className="space-y-2">
             {filteredPosts.length === 0 ? (
               <div className="py-4 text-center text-xs text-[var(--muted-foreground)]">
-                No matching board messages.
+                {t('swarm.liveTab.noMatches')}
               </div>
             ) : (
               filteredPosts.map((msg) => {
@@ -387,7 +394,7 @@ export function SwarmLiveTab({
                     {showNewDivider ? (
                       <div className="flex items-center gap-2 py-0.5">
                         <span className="font-mono text-[11px] font-semibold text-[var(--link)]">
-                          New
+                          {t('swarm.liveTab.newFilter')}
                         </span>
                         <div className="flex-1 border-t border-[var(--link)] opacity-40" />
                       </div>
@@ -420,7 +427,7 @@ export function SwarmLiveTab({
                             <span className="text-[var(--muted-foreground)] truncate">
                               {msg.mentionsAll
                                 ? '@all'
-                                : msg.recipients.map((r) => `@${r}`).join(' ') || 'board'}
+                                : msg.recipients.map((r) => `@${r}`).join(' ') || t('swarm.board.recipientBoard')}
                             </span>
                           </div>
                           <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums shrink-0">
@@ -446,8 +453,8 @@ export function SwarmLiveTab({
                 setDraftMessage(event.target.value);
               }}
               disabled={mutationsLocked || isPosting}
-              placeholder="Post @mention message to Swarm board..."
-              aria-label="Post message to Swarm board"
+              placeholder={t('swarm.liveTab.composerPlaceholder')}
+              aria-label={t('swarm.liveTab.composerAria')}
               className="flex-1 px-2.5 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--border)]"
             />
             <button
@@ -455,7 +462,7 @@ export function SwarmLiveTab({
               disabled={mutationsLocked || isPosting || draftMessage.trim().length === 0}
               className="px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-40"
             >
-              Post
+              {t('swarm.board.post')}
             </button>
           </form>
         </div>
@@ -476,22 +483,22 @@ export function SwarmLiveTab({
                   @{coordinator.rosterName}
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted-foreground)] font-mono text-[10px]">
-                  Coordinator
+                  {t('swarm.roles.coordinator')}
                 </span>
               </div>
               <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                {coordinator.modelLabel} · seen #{coordinator.committedSeenSeq}
+                {coordinator.modelLabel} · {t('swarm.common.seenSeq', { seq: coordinator.committedSeenSeq })}
               </span>
             </button>
           ) : null}
 
           <div className="space-y-1.5">
-            <div className="font-mono text-[11px] text-[var(--muted-foreground)] px-0.5">
-              ACTIVE {activeMembers.length}
+            <div className="text-[11px] text-[var(--muted-foreground)] px-0.5 tabular-nums">
+              {t('swarm.liveTab.activeCount', { count: activeMembers.length })}
             </div>
             {activeMembers.length === 0 ? (
               <div className="px-2 py-1.5 text-xs text-[var(--muted-foreground)]">
-                No active turns right now.
+                {t('swarm.liveTab.noActiveTurns')}
               </div>
             ) : (
               activeMembers.map((member) => (
@@ -512,8 +519,8 @@ export function SwarmLiveTab({
                       <strong className="text-[var(--foreground)]">
                         @{member.rosterName}
                       </strong>
-                      <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--link)] text-[10px]">
-                        {member.memberState}
+                      <span className="px-1.5 py-0.5 rounded-lg bg-[var(--secondary)] text-[var(--link)] text-[11px] font-sans">
+                        {t(swarmMemberStateLabelKey(member.memberState, isRunCompleted))}
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] text-[var(--muted-foreground)] text-[10px]">
                         {member.workspaceMode}
@@ -524,8 +531,7 @@ export function SwarmLiveTab({
                     </span>
                   </div>
                   <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                    seen #{member.committedSeenSeq} · target #{member.inflightTargetSeq} · turns{' '}
-                    {member.turnsUsed}
+                    {t('swarm.liveTab.memberProgress', { seen: member.committedSeenSeq, target: member.inflightTargetSeq, turns: member.turnsUsed })}
                   </div>
                 </button>
               ))
@@ -533,10 +539,8 @@ export function SwarmLiveTab({
           </div>
 
           <div className="space-y-1.5">
-            <div className="font-mono text-[11px] text-[var(--muted-foreground)] px-0.5">
-              {isRunCompleted
-                ? `COMPLETED ${String(standbyMembers.length)}`
-                : `STANDING BY ${String(standbyMembers.length)} (0-token idle)`}
+            <div className="text-[11px] text-[var(--muted-foreground)] px-0.5 tabular-nums">
+              {t(isRunCompleted ? 'swarm.liveTab.completedCount' : 'swarm.liveTab.standbyCount', { count: standbyMembers.length })}
             </div>
             {standbyMembers.map((member) => {
               const canSwitchModel =
@@ -561,27 +565,23 @@ export function SwarmLiveTab({
                         {member.workspaceMode}
                       </span>
                       {member.memberState === 'SUSPENDED_QUOTA' ? (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] text-[10px]">
-                          SUSPENDED_QUOTA
-                        </span>
-                      ) : isRunCompleted && member.memberState === 'WAITING' ? (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--success-soft)] text-[var(--success)] font-semibold text-[10px]">
-                          COMPLETED
+                        <span className="px-1.5 py-0.5 rounded-lg bg-[var(--warning-soft)] text-[var(--warning)] text-[11px] font-sans">
+                          {t('swarm.state.suspendedQuota')}
                         </span>
                       ) : (
-                        <span className="text-[11px] text-[var(--muted-foreground)]">
-                          {member.memberState}
+                        <span className={resolveSwarmMemberDisplayState(member.memberState, isRunCompleted) === 'COMPLETED' ? 'sr-only' : 'text-[11px] text-[var(--muted-foreground)] font-sans'}>
+                          {t(swarmMemberStateLabelKey(member.memberState, isRunCompleted))}
                         </span>
                       )}
                     </div>
                     <div className="font-mono text-[11px] text-[var(--muted-foreground)] truncate">
-                      seen #{member.committedSeenSeq} · 0-token idle
+                      {t('swarm.common.seenSeq', { seq: member.committedSeenSeq })}
                     </div>
                   </button>
 
                   {canSwitchModel ? (
                     <select
-                      aria-label={`Switch model for ${member.rosterName}`}
+                      aria-label={t('swarm.common.switchModelAria', { name: `@${member.rosterName}` })}
                       value={member.profileId}
                       disabled={mutationsLocked || switchingMemberId === member.memberId}
                       onChange={(event) => void handleModelChange(member.memberId, event.target.value)}

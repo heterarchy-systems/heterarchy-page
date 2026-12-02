@@ -19,6 +19,7 @@ import {
   migrateRetiredBenchmarkModelId,
 } from '../config/modelCatalog';
 import { sanitizePromptModelPrescriptions } from '../config/modelPromptSanitizer';
+import { i18n } from '../i18n';
 import { normalizeSwarmRosterEntry } from '../config/slotRosterRules';
 import {
   appendAutonomousDagCoordinatorBrief,
@@ -178,11 +179,7 @@ function splitTextByUtf8Lines(text: string, maxBytes: number): readonly string[]
 }
 
 function buildBoardLimitError(stagedDagWaves: boolean): Error {
-  return new Error(
-    stagedDagWaves
-      ? 'DAG 실행 계획 본문이 허용 한도(120KB)를 초과했습니다. 핵심 요구사항 위주로 요약해 주세요.'
-      : 'Swarm 실행 지시문이 허용 한도(120KB)를 초과했습니다. 핵심 요구사항 위주로 요약해 주세요.',
-  );
+  return new Error(i18n.t(stagedDagWaves ? 'swarm.run.boardLimitDag' : 'swarm.run.boardLimitSwarm'));
 }
 
 /**
@@ -286,7 +283,7 @@ export async function resolveComposerDagTarget(
     const nodeId = parseNodeId(rawNodeId);
     const declaredWriteManifestBlake3Hex = parseSha256Hex(rawManifestHex);
     if (/^0+$/.test(declaredWriteManifestBlake3Hex)) {
-      throw new Error('유효한 쓰기 매니페스트 다이제스트를 입력하세요.');
+      throw new Error(i18n.t('swarm.run.invalidManifestDigest'));
     }
     const dag = await client.readCurrentDag(scope, goalId, signal);
     if (
@@ -294,7 +291,7 @@ export async function resolveComposerDagTarget(
       dag.goal_id !== goalId ||
       !dag.nodes.some((node) => node.node_id === nodeId && node.lifecycle === 'active')
     ) {
-      throw new Error('현재 Forge DAG 리비전에서 실행 중인 노드를 선택하세요.');
+      throw new Error(i18n.t('swarm.run.selectActiveNode'));
     }
     return {
       kind: 'DAG_NODE_HYBRID',
@@ -439,8 +436,12 @@ const FALLBACK_MODEL_CATALOG: readonly {
   { provider: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
   { provider: 'codex', modelId: 'gpt-6.2-sol', effect: 'xhigh' },
   { provider: 'codex', modelId: 'gpt-6-luna', effect: 'max' },
-  { provider: 'agy', modelId: 'claude-opus-5-5', effect: 'high' },
-  { provider: 'agy', modelId: 'claude-sonnet-5-5', effect: 'high' },
+  { provider: 'claude', modelId: 'claude-fable-5-2', effect: 'high' },
+  { provider: 'claude', modelId: 'claude-opus-5-5', effect: 'high' },
+  { provider: 'claude', modelId: 'claude-sonnet-5-5', effect: 'high' },
+  { provider: 'claude', modelId: 'claude-haiku-5-5', effect: 'medium' },
+  { provider: 'agy', modelId: 'agy/claude-opus-5-5', effect: 'high' },
+  { provider: 'agy', modelId: 'agy/claude-sonnet-5-5', effect: 'high' },
   { provider: 'agy', modelId: 'gemini-4-argon', effect: 'high' },
   { provider: 'agy', modelId: 'gemini-4-hydrogen', effect: 'xhigh' },
   { provider: 'agy', modelId: 'gemini-4-carbon', effect: 'high' },
@@ -496,7 +497,7 @@ export function resolveSwarmExecutionPermissions(
 function requireId(value: string, label: string): string {
   const id = value.trim().toLowerCase();
   if (!UUID.test(id) || id === NIL_UUID) {
-    throw new Error(`${label} UUID를 입력하세요.`);
+    throw new Error(i18n.t('swarm.run.requireUuid', { label }));
   }
   return id;
 }
@@ -583,7 +584,7 @@ function resolveAllowedModelForSlot(
   if (anyFallback !== undefined) {
     return anyFallback;
   }
-  throw new Error(`제외된 모델(${requested.modelId})은 실행에 사용할 수 없습니다.`);
+  throw new Error(i18n.t('swarm.run.excludedModel', { model: requested.modelId }));
 }
 
 function buildResolvedRoster(params: {
@@ -600,7 +601,7 @@ function buildResolvedRoster(params: {
 
   if (agentSlots !== undefined && agentSlots.length > 0) {
     if (agentSlots.length > MAX_COMPOSER_SWARM_AGENTS) {
-      throw new Error(`최대 ${String(MAX_COMPOSER_SWARM_AGENTS)}명의 에이전트만 동시에 실행할 수 있습니다.`);
+      throw new Error(i18n.t('swarm.run.maxAgents', { max: MAX_COMPOSER_SWARM_AGENTS }));
     }
     const roleCounts: Record<AddSwarmMemberRequest['roleKind'], number> = {
       coordinator: 0,
@@ -648,13 +649,13 @@ function buildResolvedRoster(params: {
   }
 
   if (count < 1) {
-    throw new Error('실행할 에이전트가 없습니다.');
+    throw new Error(i18n.t('swarm.run.noAgents'));
   }
   if (count > MAX_COMPOSER_SWARM_AGENTS) {
-    throw new Error(`최대 ${String(MAX_COMPOSER_SWARM_AGENTS)}명의 에이전트만 동시에 실행할 수 있습니다.`);
+    throw new Error(i18n.t('swarm.run.maxAgents', { max: MAX_COMPOSER_SWARM_AGENTS }));
   }
   if (isComposerModelExcluded(modelId, excludedModelIds)) {
-    throw new Error(`제외된 모델(${modelId})은 실행에 사용할 수 없습니다.`);
+    throw new Error(i18n.t('swarm.run.excludedModel', { model: modelId }));
   }
 
   return Array.from({ length: count }, (_, index) => {
@@ -696,7 +697,7 @@ function reportTurn(
     snapshot.resolvedModel !== preference.preferredModel ||
     snapshot.resolvedReasoning !== preference.preferredReasoning
   ) {
-    throw new Error('CLI 실행 영수증에서 요청한 노드, 모델 또는 추론 강도를 확인하지 못했습니다.');
+    throw new Error(i18n.t('swarm.run.receiptMismatch'));
   }
   observer.onSnapshot(member, snapshot.snapshotId, filter);
   const supervision = receipt.supervision;
@@ -770,13 +771,13 @@ function buildAutonomousRosterAndBoard(
     priorWaveContext,
   } = params;
   if (count < 1) {
-    throw new Error('실행할 에이전트가 없습니다.');
+    throw new Error(i18n.t('swarm.run.noAgents'));
   }
   if (count > MAX_COMPOSER_SWARM_AGENTS) {
-    throw new Error(`최대 ${String(MAX_COMPOSER_SWARM_AGENTS)}명의 에이전트만 동시에 실행할 수 있습니다.`);
+    throw new Error(i18n.t('swarm.run.maxAgents', { max: MAX_COMPOSER_SWARM_AGENTS }));
   }
   if (isComposerModelExcluded(modelId, excludedModelIds)) {
-    throw new Error(`제외된 모델(${modelId})은 실행에 사용할 수 없습니다.`);
+    throw new Error(i18n.t('swarm.run.excludedModel', { model: modelId }));
   }
   const coordinatorSlot: ResolvedRosterSlot = buildAutonomousCoordinatorRosterSlot({
     provider,
@@ -918,7 +919,7 @@ export async function runComposerSwarm(params: ComposerSwarmParams): Promise<voi
       params.registeredScope === undefined ||
       !isRegisteredScopeCurrent(params.registeredScope, scope)
     ) {
-      throw new Error('Forge 워크스페이스의 현재 리비전으로 등록 범위를 갱신하세요.');
+      throw new Error(i18n.t('swarm.run.refreshScope'));
     }
     registered = params.registeredScope;
   } else if (
@@ -980,15 +981,15 @@ export async function runComposerSwarm(params: ComposerSwarmParams): Promise<voi
   if (hasExplicitLease) {
     fallbackActivityId = null;
     const writerLeaseId = requireId(authority?.writerLeaseId ?? '', 'Forge Writer Lease');
-    participantId = requireId(authority?.participantId ?? '', 'Workspace 참여자');
+    participantId = requireId(authority?.participantId ?? '', i18n.t('swarm.run.workspaceParticipant'));
     const expectedRevision = Number((authority?.expectedLeaseRevision ?? '').trim());
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
-      throw new Error('Forge Writer Lease 리비전을 입력하세요.');
+      throw new Error(i18n.t('swarm.run.leaseRevision'));
     }
     const { roster, boardChunks, maxMembers, maxSpawnDepth, maxTotalTurns } =
       buildSwarmRosterAndBoardBody();
     const baselineMember = roster[0];
-    if (baselineMember === undefined) throw new Error('실행할 에이전트가 없습니다.');
+    if (baselineMember === undefined) throw new Error(i18n.t('swarm.run.noAgents'));
     const [lease, cli] = await Promise.all([
       client.readForgeWriterLease({ scope, writerLeaseId, expectedRevision }, signal),
       client.getCliSettings(signal),
@@ -999,7 +1000,7 @@ export async function runComposerSwarm(params: ComposerSwarmParams): Promise<voi
       lease.owner_session_id === null ||
       lease.lease_until_ms <= Date.now()
     ) {
-      throw new Error('선택한 워크스페이스의 활성 Forge Writer Lease와 소유 세션이 필요합니다.');
+      throw new Error(i18n.t('swarm.run.leaseRequired'));
     }
     resolvedLease = {
       writerLeaseId,
@@ -1044,7 +1045,7 @@ export async function runComposerSwarm(params: ComposerSwarmParams): Promise<voi
   const { roster, boardChunks, maxMembers, maxSpawnDepth, maxTotalTurns } =
     buildSwarmRosterAndBoardBody();
   const baselineMember = roster[0];
-  if (baselineMember === undefined) throw new Error('실행할 에이전트가 없습니다.');
+  if (baselineMember === undefined) throw new Error(i18n.t('swarm.run.noAgents'));
 
   const [discovered, cli] = await Promise.all([
     discoverForgeLeaseIfApplicable(autonomousCoordinator, client, scope, registered.locator, signal),
@@ -1135,7 +1136,7 @@ async function executeResolvedSwarmRun(params: {
 
   const baselineMember = roster[0];
   if (baselineMember === undefined) {
-    throw new Error('실행할 에이전트가 없습니다.');
+    throw new Error(i18n.t('swarm.run.noAgents'));
   }
 
   const profileBySlotMemberId = await resolveRosterProfilesByMemberId(client, roster, signal);
@@ -1241,7 +1242,7 @@ async function executeResolvedSwarmRun(params: {
   );
   for (const member of members) {
     if (!woken.has(member.memberId)) {
-      observer.onOutcome(member, 'FAILED', '보드에서 실행 요청이 생성되지 않았습니다.');
+      observer.onOutcome(member, 'FAILED', i18n.t('swarm.run.notDispatchedFromBoard'));
     }
   }
 
@@ -1446,14 +1447,10 @@ async function executeResolvedSwarmRun(params: {
         },
         dispatchEntry: dispatchPendingMember,
         onReusedOutcome: (reusedMember) => {
-          observer.onOutcome(reusedMember, 'DONE', '이전 실행에서 검증 완료됨 (재사용)');
+          observer.onOutcome(reusedMember, 'DONE', i18n.t('swarm.run.reusedVerified'));
         },
         onSkippedOutcome: (skippedMember) => {
-          observer.onOutcome(
-            skippedMember,
-            'FAILED',
-            '선행 Wave 실행 실패로 후속 노드가 중단되었습니다.',
-          );
+          observer.onOutcome(skippedMember, 'FAILED', i18n.t('swarm.run.upstreamWaveFailed'));
         },
         onSettled: (settledRun) => {
           observer.onRun(settledRun, members);
@@ -1463,11 +1460,7 @@ async function executeResolvedSwarmRun(params: {
     } else if (resumeWaveIndex > 0) {
       for (const reusedEntry of pendingEntries) {
         pending.delete(reusedEntry.member.memberId);
-        observer.onOutcome(
-          reusedEntry.member,
-          'DONE',
-          '이전 실행에서 검증 완료됨 (재사용)',
-        );
+        observer.onOutcome(reusedEntry.member, 'DONE', i18n.t('swarm.run.reusedVerified'));
       }
     } else if (isAutonomousCoordinatorRun && pendingEntries[0] !== undefined) {
       const coordinatorEntry = pendingEntries[0];

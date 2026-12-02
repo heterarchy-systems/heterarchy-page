@@ -7,6 +7,7 @@ import {
   type DragEvent,
   type RefObject,
 } from 'react';
+import { i18n } from '../../i18n';
 import {
   ALLOWED_IMAGE_ACCEPT,
   composeMarkdownImageEmbeds,
@@ -127,18 +128,18 @@ export async function validateAndReadComposerFiles(
 
   for (const file of incomingFiles) {
     if (!isSupportedComposerDocumentFile(file)) {
-      firstError ??= `지원하지 않는 파일 형식입니다 (${file.name}). 이미지(.png, .jpg, .webp, .gif) 또는 .md, .txt, .json, .yaml, .toml 문서만 첨부할 수 있어요.`;
+      firstError ??= i18n.t('attachments.unsupportedType', { name: file.name });
       continue;
     }
     let text: string;
     try {
       text = await readFileTextCompat(file);
     } catch {
-      firstError ??= `문서 파일을 읽지 못했습니다 (${file.name}).`;
+      firstError ??= i18n.t('attachments.readFailed', { name: file.name });
       continue;
     }
     if (text.includes('\0')) {
-      firstError ??= `바이너리 파일은 첨부할 수 없습니다 (${file.name}).`;
+      firstError ??= i18n.t('attachments.binary', { name: file.name });
       continue;
     }
     const byteLength = utf8ByteCount(text);
@@ -146,7 +147,7 @@ export async function validateAndReadComposerFiles(
     const replacedBytes = existingIdx >= 0 ? (next[existingIdx]?.byteLength ?? 0) : 0;
     const candidateTotal = totalBytes - replacedBytes + byteLength;
     if (candidateTotal > MAX_COMPOSER_ATTACHMENTS_BYTES) {
-      firstError ??= `첨부 문서 합계가 160 KB를 초과했습니다 (${file.name}). 파일 크기나 개수를 줄여 주세요.`;
+      firstError ??= i18n.t('attachments.docsTooLarge', { name: file.name });
       continue;
     }
     const record: ComposerAttachedDocument = {
@@ -223,8 +224,8 @@ export async function submitComposerWithAttachments(
     } catch (error: unknown) {
       controller.setError(
         error instanceof Error && error.message.trim().length > 0
-          ? `이미지 업로드에 실패했습니다: ${error.message}`
-          : '이미지 업로드에 실패했습니다. 다시 시도해 주세요.',
+          ? i18n.t('attachments.imageUploadFailedWith', { message: error.message })
+          : i18n.t('attachments.imageUploadFailed'),
       );
       return;
     }

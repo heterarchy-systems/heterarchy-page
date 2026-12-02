@@ -8,6 +8,8 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from 'react';
 import { motion } from 'motion/react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import type { ExecutionModelModeControl } from './ExecutionModelModePicker';
 import type {
   ForgeCanonicalDagStatus,
@@ -207,7 +209,6 @@ type NodeVerdictView = DagNodeVerdictView;
 interface CanonicalSettlementVerdictView {
   readonly status: ForgeCanonicalDagStatus | 'stale';
   readonly label: string;
-  readonly shortLabel: string;
   readonly badgeClass: string;
 }
 
@@ -249,13 +250,13 @@ function resolveEffectiveNodeStatus(
   return 'running';
 }
 
-function humanNodeVerdict(status: EffectiveDagNodeStatus): NodeVerdictView {
+function humanNodeVerdict(t: TFunction, status: EffectiveDagNodeStatus): NodeVerdictView {
   switch (status) {
     case 'verified':
       return {
         status,
-        label: '검증 완료 (VERIFIED)',
-        shortLabel: 'VERIFIED',
+        label: t('dag.verdict.verified'),
+        shortLabel: t('dag.verdict.verifiedShort'),
         badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]',
         dotClass: 'bg-[var(--success)]',
         accentVar: 'var(--success)',
@@ -263,8 +264,8 @@ function humanNodeVerdict(status: EffectiveDagNodeStatus): NodeVerdictView {
     case 'stopped':
       return {
         status,
-        label: '프로세스 종료 · 미검증 (STOPPED)',
-        shortLabel: 'STOPPED',
+        label: t('dag.verdict.stopped'),
+        shortLabel: t('dag.verdict.stoppedShort'),
         badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]',
         dotClass: 'bg-[var(--warning)]',
         accentVar: 'var(--warning)',
@@ -272,8 +273,8 @@ function humanNodeVerdict(status: EffectiveDagNodeStatus): NodeVerdictView {
     case 'running':
       return {
         status,
-        label: '실행 중 (RUNNING)',
-        shortLabel: 'RUNNING',
+        label: t('dag.verdict.running'),
+        shortLabel: t('dag.verdict.runningShort'),
         badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]',
         dotClass: 'bg-[var(--link)]',
         accentVar: 'var(--link)',
@@ -281,8 +282,8 @@ function humanNodeVerdict(status: EffectiveDagNodeStatus): NodeVerdictView {
     case 'pending':
       return {
         status,
-        label: '선행 대기 (PENDING)',
-        shortLabel: '대기',
+        label: t('dag.verdict.pending'),
+        shortLabel: t('dag.verdict.pendingShort'),
         badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
         dotClass: 'bg-[var(--border)]',
         accentVar: 'var(--muted-foreground)',
@@ -290,8 +291,8 @@ function humanNodeVerdict(status: EffectiveDagNodeStatus): NodeVerdictView {
     case 'failed':
       return {
         status,
-        label: '검증 실패 / 차단 (FAILED)',
-        shortLabel: 'FAILED',
+        label: t('dag.verdict.failed'),
+        shortLabel: t('dag.verdict.failedShort'),
         badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]',
         dotClass: 'bg-[var(--error)]',
         accentVar: 'var(--error)',
@@ -299,8 +300,8 @@ function humanNodeVerdict(status: EffectiveDagNodeStatus): NodeVerdictView {
     case 'cancelled':
       return {
         status,
-        label: '강제 종료 (SHUTDOWN)',
-        shortLabel: '중지됨',
+        label: t('dag.verdict.cancelled'),
+        shortLabel: t('dag.verdict.cancelledShort'),
         badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]',
         dotClass: 'bg-[var(--error)]',
         accentVar: 'var(--error)',
@@ -308,8 +309,8 @@ function humanNodeVerdict(status: EffectiveDagNodeStatus): NodeVerdictView {
     case 'unknown':
       return {
         status,
-        label: '검증 미확인 (UNKNOWN)',
-        shortLabel: '미확인',
+        label: t('dag.verdict.unknown'),
+        shortLabel: t('dag.verdict.unknownShort'),
         badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
         dotClass: 'bg-[var(--muted-foreground)]',
         accentVar: 'var(--muted-foreground)',
@@ -318,6 +319,7 @@ function humanNodeVerdict(status: EffectiveDagNodeStatus): NodeVerdictView {
 }
 
 function canonicalSettlementVerdict(
+  t: TFunction,
   progress: ForgeDagProgressResponse | null | undefined,
   matchesCurrent: boolean,
 ): CanonicalSettlementVerdictView {
@@ -325,8 +327,7 @@ function canonicalSettlementVerdict(
     if (progress.sourceState === 'stale') {
       return {
         status: 'stale',
-        label: '갱신 필요 (STALE)',
-        shortLabel: 'STALE',
+        label: t('dag.canonical.stale'),
         badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]',
       };
     }
@@ -334,16 +335,14 @@ function canonicalSettlementVerdict(
       if (progress.canonical.status === 'settled') {
         return {
           status: 'settled',
-          label: '원본 반영 완료 (SETTLED)',
-          shortLabel: 'SETTLED',
+          label: t('dag.canonical.settled'),
           badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]',
         };
       }
       if (progress.canonical.status === 'pending') {
         return {
           status: 'pending',
-          label: '원본 미반영 (PENDING)',
-          shortLabel: 'PENDING',
+          label: t('dag.canonical.pending'),
           badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]',
         };
       }
@@ -351,8 +350,7 @@ function canonicalSettlementVerdict(
   }
   return {
     status: 'unknown',
-    label: '상태 미확인 (UNKNOWN)',
-    shortLabel: 'UNKNOWN',
+    label: t('dag.canonical.unknown'),
     badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
   };
 }
@@ -370,6 +368,7 @@ function extractNodeModelSubtitle(node: DagNodeView): string | null {
 }
 
 function resolveStreamHeaderBadge(
+  t: TFunction,
   status: EffectiveDagNodeStatus,
   isRunAborted: boolean,
   offset: number,
@@ -378,41 +377,41 @@ function resolveStreamHeaderBadge(
   if (status === 'verified') {
     return {
       className: 'text-[11px] text-[var(--success)] font-medium tabular-nums',
-      label: `검증 완료 · ${bytesSuffix}`,
+      label: t('dag.streamBadge.verified', { bytes: bytesSuffix }),
     };
   }
   if (status === 'stopped') {
     return {
       className: 'text-[11px] text-[var(--warning)] font-medium tabular-nums',
-      label: `종료 · 검증 대기 · ${bytesSuffix}`,
+      label: t('dag.streamBadge.stopped', { bytes: bytesSuffix }),
     };
   }
   if (isRunAborted || status === 'cancelled') {
     return {
       className: 'text-[11px] text-[var(--error)] font-medium tabular-nums',
-      label: `SHUTDOWN · ${bytesSuffix}`,
+      label: t('dag.streamBadge.shutdown', { bytes: bytesSuffix }),
     };
   }
   if (status === 'failed') {
     return {
       className: 'text-[11px] text-[var(--error)] font-medium tabular-nums',
-      label: `실패 · ${bytesSuffix}`,
+      label: t('dag.streamBadge.failed', { bytes: bytesSuffix }),
     };
   }
   return {
     className: 'text-[11px] text-[var(--link)] font-medium tabular-nums',
-    label: `실시간 스트림 · ${bytesSuffix}`,
+    label: t('dag.streamBadge.live', { bytes: bytesSuffix }),
   };
 }
 
-function emptyStreamPlaceholderText(status: EffectiveDagNodeStatus): string {
+function emptyStreamPlaceholderText(t: TFunction, status: EffectiveDagNodeStatus): string {
   if (status === 'running') {
-    return '실행 프로세스 연결 및 초기 CLI 출력을 수신하는 중입니다...';
+    return t('dag.emptyStream.running');
   }
   if (status === 'pending') {
-    return '선행 Stage 완료 후 실행이 시작되면 실시간 출력 스트림이 여기에 표시됩니다.';
+    return t('dag.emptyStream.pending');
   }
-  return '저장된 실시간 스트림이 없거나 세션이 종료되었습니다. 필요 시 이 단계부터 다시 실행할 수 있습니다.';
+  return t('dag.emptyStream.ended');
 }
 
 const MIN_ZOOM_PERCENT = 50;
@@ -430,14 +429,15 @@ function clampCanvasHeight(value: number): number {
 }
 
 function resolveDagStreamStatusLabel(
+  t: TFunction,
   isRunAborted: boolean,
   isPaused: boolean,
   fallback: string,
 ): string {
   if (isRunAborted) {
-    return 'SHUTDOWN · ABORTED';
+    return t('dag.streamStatus.aborted');
   }
-  return isPaused ? 'PAUSED' : fallback;
+  return isPaused ? t('dag.streamStatus.paused') : fallback;
 }
 
 function buildDagNodeSubagentsToggleHandler(params: {
@@ -486,6 +486,7 @@ function DagCompletedBannerSection({
   readonly elapsedFormatted: string;
   readonly onOpenConversation: () => void;
 }): ReactElement | null {
+  const { t } = useTranslation();
   if (!isFlowCompleted || totalNodes === 0) {
     return null;
   }
@@ -494,7 +495,12 @@ function DagCompletedBannerSection({
     <FlowCompletionBanner
       testId="dag-flow-completed-banner"
       mode="dag"
-      metricsLabel={`${String(stageCount)}단계 · ${String(verifiedNodes)}/${String(totalNodes)} 노드 COMPLETED · 총 소요 ${elapsedFormatted}`}
+      metricsLabel={t('dag.studio.completedMetrics', {
+        stages: stageCount,
+        verified: verifiedNodes,
+        total: totalNodes,
+        elapsed: elapsedFormatted,
+      })}
       deliverableAuthor={summary?.author}
       deliverableSeq={summary?.sequence}
       deliverableSummary={summary?.summaryText}
@@ -540,6 +546,7 @@ export function DagStudioCanvasView({
   onChangeApprovalMode,
   onBackToConversation,
 }: DagStudioCanvasViewProps): ReactElement {
+  const { t } = useTranslation();
   const [zoomPercent, setZoomPercent] = useState<number>(100);
   const [panByRunId, setPanByRunId] = useState<
     Readonly<Record<string, { readonly x: number; readonly y: number }>>
@@ -656,7 +663,9 @@ export function DagStudioCanvasView({
 
   const title =
     currentDagRun?.title ??
-    (dagState.kind === 'found' ? `Goal DAG #${String(dagState.dagRevision)}` : 'DAG Studio');
+    (dagState.kind === 'found'
+      ? t('dag.studio.goalTitle', { revision: dagState.dagRevision })
+      : t('dag.studio.fallbackTitle'));
 
   const isRunAborted = !isPaused && currentDagRun?.state === 'ABORTED';
   const rawShutdownPhase = shutdownPhaseByRunId[currentRunId];
@@ -704,7 +713,7 @@ export function DagStudioCanvasView({
       isRunAborted,
     );
 
-  const canonicalVerdict = canonicalSettlementVerdict(dagProgress, dagProgressMatchesCurrent);
+  const canonicalVerdict = canonicalSettlementVerdict(t, dagProgress, dagProgressMatchesCurrent);
 
   const layers = stratifyDagNodes(nodes, edges);
   const stageIndexByNodeId = new Map<string, number>();
@@ -771,7 +780,7 @@ export function DagStudioCanvasView({
         ...prev,
         [currentRunId]: {
           kind: 'error',
-          message: 'DAG 종료 핸들러가 연결되어 있지 않습니다.',
+          message: t('dag.studio.shutdownHandlerMissing'),
         },
       }));
       return;
@@ -796,7 +805,7 @@ export function DagStudioCanvasView({
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : 'DAG 종료 요청 결과를 확인하지 못했습니다.';
+          : t('dag.studio.shutdownUnconfirmed');
       setShutdownPhaseByRunId((prev) => ({
         ...prev,
         [currentRunId]: { kind: 'error', message },
@@ -942,7 +951,7 @@ export function DagStudioCanvasView({
 
   return (
     <section
-      aria-label="Dedicated DAG Studio Canvas"
+      aria-label={t('dag.studio.regionAria')}
       data-testid="dag-studio-canvas-view"
       className="flex-1 flex flex-col min-h-0 overflow-y-auto codex-scroll px-6 lg:px-8 pt-5 pb-3 bg-[var(--background)]"
     >
@@ -958,12 +967,12 @@ export function DagStudioCanvasView({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                aria-label="대화 스레드로 돌아가기"
+                aria-label={t('dag.studio.backAria')}
                 onClick={onBackToConversation}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] whitespace-nowrap shrink-0"
               >
                 <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>돌아가기</span>
+                <span>{t('dag.studio.back')}</span>
               </button>
 
               <span className="h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
@@ -974,15 +983,15 @@ export function DagStudioCanvasView({
 
               <span
                 data-testid="dag-overall-verdict-pill"
-                className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap shrink-0 ${inlineRunStatus.badgeClass}`}
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap shrink-0 ${inlineRunStatus.badgeClass}`}
               >
-                {inlineRunStatus.label}
+                {t(inlineRunStatus.labelKey)}
               </span>
 
               {nodes.length > 0 ? (
                 <span
                   data-testid="dag-canonical-settlement-badge"
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-medium whitespace-nowrap shrink-0 ${canonicalVerdict.badgeClass}`}
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap shrink-0 ${canonicalVerdict.badgeClass}`}
                 >
                   {canonicalVerdict.label}
                 </span>
@@ -990,9 +999,9 @@ export function DagStudioCanvasView({
             </div>
 
             {nodes.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[var(--muted-foreground)] tabular-nums">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)] tabular-nums">
                 <span data-testid="dag-card-verified-nodes">
-                  {verifiedNodes} / {nodes.length} 단계 완료
+                  {t('dag.studio.stagesDone', { done: verifiedNodes, total: nodes.length })}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span
@@ -1001,17 +1010,20 @@ export function DagStudioCanvasView({
                 >
                   <ClockElapsedIcon className="w-3.5 h-3.5 shrink-0" />
                   <span>
-                    {isShutdownRequesting
-                      ? `종료 요청 중 · 경과 ${elapsedFormatted}`
-                      : isPaused
-                        ? `일시 중단됨 · 경과 ${elapsedFormatted}`
-                        : isRunActive
-                          ? `실행 중 · 경과 ${elapsedFormatted}`
-                          : isRunAborted
-                            ? `강제 종료됨 · 경과 ${elapsedFormatted}`
-                            : isFlowCompleted
-                              ? `전체 완료 · 총 소요 ${elapsedFormatted}`
-                              : `경과 ${elapsedFormatted}`}
+                    {t(
+                      isShutdownRequesting
+                        ? 'dag.studio.elapsedShutdownRequesting'
+                        : isPaused
+                          ? 'dag.studio.elapsedPaused'
+                          : isRunActive
+                            ? 'dag.studio.elapsedRunning'
+                            : isRunAborted
+                              ? 'dag.studio.elapsedAborted'
+                              : isFlowCompleted
+                                ? 'dag.studio.elapsedCompleted'
+                                : 'dag.studio.elapsed',
+                      { elapsed: elapsedFormatted },
+                    )}
                   </span>
                 </span>
                 <div className="hidden sm:flex items-center gap-2 ml-1">
@@ -1044,7 +1056,7 @@ export function DagStudioCanvasView({
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
               >
                 <RefreshIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>{dagProgressLoading ? '조회 중...' : '새로고침'}</span>
+                <span>{t(dagProgressLoading ? 'dag.studio.progressLoading' : 'common.refresh')}</span>
               </button>
             ) : null}
 
@@ -1062,7 +1074,7 @@ export function DagStudioCanvasView({
                     }}
                     className={`${TW_BTN_SECONDARY} cursor-pointer`}
                   >
-                    <span>{isConverging ? 'Converging...' : '1. Converge'}</span>
+                    <span>{t(isConverging ? 'dag.studio.converging' : 'dag.studio.converge')}</span>
                   </button>
                 ) : null}
                 {onForgeSettle !== undefined ? (
@@ -1074,7 +1086,7 @@ export function DagStudioCanvasView({
                     }}
                     className={`${TW_BTN_PRIMARY} cursor-pointer`}
                   >
-                    <span>{isSettling ? 'Settling...' : '2. Forge Settle'}</span>
+                    <span>{t(isSettling ? 'dag.studio.settling' : 'dag.studio.settle')}</span>
                   </button>
                 ) : null}
               </div>
@@ -1091,9 +1103,12 @@ export function DagStudioCanvasView({
               >
                 <PlayIcon className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {isPaused || isAwaitingWaveResume
-                    ? `중단 지점(Stage ${String(retryTarget.waveIndex + 1)})부터 이어하기`
-                    : `실패 단계(Stage ${String(retryTarget.waveIndex + 1)})부터 다시 시작`}
+                  {t(
+                    isPaused || isAwaitingWaveResume
+                      ? 'dag.studio.resumeFromStage'
+                      : 'dag.studio.restartFromFailedStage',
+                    { stage: retryTarget.waveIndex + 1 },
+                  )}
                 </span>
               </button>
             ) : null}
@@ -1108,7 +1123,7 @@ export function DagStudioCanvasView({
                 className={`${TW_BTN_SECONDARY} cursor-pointer`}
               >
                 <PauseIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>일시 중단</span>
+                <span>{t('dag.studio.pause')}</span>
               </button>
             ) : null}
 
@@ -1116,10 +1131,10 @@ export function DagStudioCanvasView({
               <span
                 data-testid="dag-shutdown-pending-badge"
                 aria-live="polite"
-                className="inline-flex items-center gap-1 rounded-full bg-[var(--warning-soft)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--warning)]"
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--warning-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--warning)]"
               >
                 <StopSquareIcon className="w-3 h-3 shrink-0" />
-                <span>종료 요청 중</span>
+                <span>{t('dag.studio.shutdownRequesting')}</span>
               </span>
             ) : null}
 
@@ -1136,15 +1151,15 @@ export function DagStudioCanvasView({
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--error-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--error)] transition-opacity duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-55 whitespace-nowrap shrink-0"
               >
                 <StopSquareIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>{isShutdownRequesting ? '종료 요청 중...' : '전체 Shutdown'}</span>
+                <span>{t(isShutdownRequesting ? 'dag.studio.shutdownRequestingProgress' : 'dag.studio.shutdownAll')}</span>
               </button>
             ) : isRunAborted ? (
               <span
                 data-testid="dag-shutdown-status-badge"
-                className="inline-flex items-center gap-1 rounded-full bg-[var(--error-soft)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--error)]"
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--error-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--error)]"
               >
                 <StopSquareIcon className="w-3 h-3 shrink-0" />
-                <span>SHUTDOWN 완료</span>
+                <span>{t('dag.studio.shutdownDone')}</span>
               </span>
             ) : null}
 
@@ -1153,8 +1168,8 @@ export function DagStudioCanvasView({
               <button
                 type="button"
                 data-testid="dag-delete-run-button"
-                aria-label="DAG 실행 삭제"
-                title="DAG 실행 삭제"
+                aria-label={t('dag.studio.deleteRunAria')}
+                title={t('dag.studio.deleteRunAria')}
                 onClick={() => {
                   onDeleteDagRun(
                     currentDagRun?.dagRunId ??
@@ -1164,7 +1179,7 @@ export function DagStudioCanvasView({
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--error-soft)] hover:text-[var(--error)] whitespace-nowrap shrink-0"
               >
                 <TrashIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>삭제</span>
+                <span>{t('dag.studio.delete')}</span>
               </button>
             ) : null}
           </div>
@@ -1199,7 +1214,7 @@ export function DagStudioCanvasView({
             className="flex items-center gap-2 border-l border-[var(--warning)] pl-3 py-1 text-xs text-[var(--warning)]"
           >
             <AlertIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>DAG 검증 상태 조회 실패 (미확인 유지): {dagProgressError}</span>
+            <span>{t('dag.studio.progressError', { error: dagProgressError })}</span>
           </div>
         ) : null}
 
@@ -1218,12 +1233,9 @@ export function DagStudioCanvasView({
           <div className="py-6">
             <div className="rounded-2xl bg-[var(--sidebar)]/50 px-6 py-10 text-center space-y-2.5">
               <AlertIcon className="w-4 h-4 mx-auto text-[var(--muted-foreground)]" />
-              <div className="text-sm font-semibold text-[var(--foreground)]">
-                표시할 DAG 노드가 없습니다
-              </div>
+              <div className="text-sm font-semibold text-[var(--foreground)]">{t('dag.studio.emptyTitle')}</div>
               <p className="text-xs text-[var(--muted-foreground)] max-w-lg mx-auto leading-relaxed">
-                대화 화면의 입력창에서 DAG 모드를 선택하거나 토론실에서 계획을 승인하면 이곳에 실시간
-                단계별 파이프라인과 노드 출력 스트림이 표시됩니다.
+                {t('dag.studio.emptyBody')}
               </p>
               <div className="pt-1">
                 <button
@@ -1232,7 +1244,7 @@ export function DagStudioCanvasView({
                   className={`${TW_BTN_SECONDARY} cursor-pointer`}
                 >
                   <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>대화 스레드로 이동해 작업 지시</span>
+                  <span>{t('dag.studio.emptyAction')}</span>
                 </button>
               </div>
             </div>
@@ -1245,25 +1257,25 @@ export function DagStudioCanvasView({
               className="rounded-2xl border border-[var(--border)] bg-[var(--sidebar)]/55 px-4 pt-3 pb-1.5 space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/65 pb-2.5 px-1">
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[var(--muted-foreground)]">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
                   <span className="font-semibold text-[var(--foreground)]">
-                    파이프라인 · {layers.length}단계 ({allEdges.length} 엣지)
+                    {t('dag.studio.pipelineSummary', { stages: layers.length, edges: allEdges.length })}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-[var(--success)]" aria-hidden="true" />
-                    <span>Verified</span>
+                    <span>{t('dag.studio.legendVerified')}</span>
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-[var(--link)]" aria-hidden="true" />
-                    <span>실행 중</span>
+                    <span>{t('dag.studio.legendRunning')}</span>
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-[var(--warning)]" aria-hidden="true" />
-                    <span>Stopped</span>
+                    <span>{t('dag.studio.legendStopped')}</span>
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-[var(--error)]" aria-hidden="true" />
-                    <span>실패</span>
+                    <span>{t('dag.studio.legendFailed')}</span>
                   </span>
                 </div>
 
@@ -1273,10 +1285,10 @@ export function DagStudioCanvasView({
                     data-testid="dag-canvas-expand-toggle"
                     aria-pressed={isCanvasExpanded}
                     onClick={handleToggleCanvasExpand}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--background)]/80 px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--background)]/80 px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                   >
                     <VerticalExpandIcon className="w-3 h-3 shrink-0" />
-                    <span>{isCanvasExpanded ? '기본 높이' : '상하 확장'}</span>
+                    <span>{t(isCanvasExpanded ? 'dag.studio.canvasDefaultHeight' : 'dag.studio.canvasExpand')}</span>
                   </button>
 
                   <div
@@ -1286,7 +1298,7 @@ export function DagStudioCanvasView({
                     <button
                       type="button"
                       data-testid="dag-zoom-out-button"
-                      aria-label="DAG 캔버스 축소"
+                      aria-label={t('dag.studio.zoomOutAria')}
                       disabled={zoomPercent <= MIN_ZOOM_PERCENT}
                       onClick={handleZoomOut}
                       className="cursor-pointer rounded-full px-2 py-0.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35"
@@ -1296,7 +1308,7 @@ export function DagStudioCanvasView({
                     <button
                       type="button"
                       data-testid="dag-zoom-reset-button"
-                      aria-label="DAG 캔버스 배율 초기화"
+                      aria-label={t('dag.studio.zoomResetAria')}
                       onClick={handleZoomReset}
                       className="cursor-pointer rounded-full px-2 py-0.5 font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] tabular-nums"
                     >
@@ -1305,7 +1317,7 @@ export function DagStudioCanvasView({
                     <button
                       type="button"
                       data-testid="dag-zoom-in-button"
-                      aria-label="DAG 캔버스 확대"
+                      aria-label={t('dag.studio.zoomInAria')}
                       disabled={zoomPercent >= MAX_ZOOM_PERCENT}
                       onClick={handleZoomIn}
                       className="cursor-pointer rounded-full px-2 py-0.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35"
@@ -1358,7 +1370,7 @@ export function DagStudioCanvasView({
                         zoomPercent={zoomPercent}
                         isPaused={isPaused}
                         isRunAborted={isRunAborted}
-                        resolveVerdict={(n) => humanNodeVerdict(nodeStatusOf(n))}
+                        resolveVerdict={(n) => humanNodeVerdict(t, nodeStatusOf(n))}
                         extractModelSubtitle={extractNodeModelSubtitle}
                         resolveSubagentState={(node, stageIdx, stageCount) =>
                           resolveDagNodeSubagentInfo({
@@ -1390,12 +1402,12 @@ export function DagStudioCanvasView({
                 data-testid="dag-canvas-resize-handle"
                 role="separator"
                 aria-orientation="horizontal"
-                aria-label="DAG 시각화 영역 높이 조절"
+                aria-label={t('dag.studio.resizeAria')}
                 aria-valuenow={canvasHeightPx}
                 aria-valuemin={MIN_CANVAS_HEIGHT_PX}
                 aria-valuemax={MAX_CANVAS_HEIGHT_PX}
                 tabIndex={0}
-                title="드래그하여 DAG 시각화 영역 높이를 위아래로 조절 (더블클릭 초기화)"
+                title={t('dag.studio.resizeTitle')}
                 onMouseDown={handleResizeHandleMouseDown}
                 onKeyDown={handleResizeHandleKeyDown}
                 onDoubleClick={() => {
@@ -1429,11 +1441,13 @@ export function DagStudioCanvasView({
                 isRunAborted={isRunAborted}
                 mutationsLocked={mutationsLocked}
                 nodeStatusOf={nodeStatusOf}
-                humanNodeVerdict={humanNodeVerdict}
+                humanNodeVerdict={(status) => humanNodeVerdict(t, status)}
                 extractNodeModelSubtitle={extractNodeModelSubtitle}
-                resolveStreamHeaderBadge={resolveStreamHeaderBadge}
-                emptyStreamPlaceholderText={emptyStreamPlaceholderText}
-                resolveDagStreamStatusLabel={resolveDagStreamStatusLabel}
+                resolveStreamHeaderBadge={(status, aborted, offset) =>
+                  resolveStreamHeaderBadge(t, status, aborted, offset)
+                }
+                emptyStreamPlaceholderText={(status) => emptyStreamPlaceholderText(t, status)}
+                resolveDagStreamStatusLabel={(aborted, paused, fallback) => resolveDagStreamStatusLabel(t, aborted, paused, fallback)}
                 toggleSelectedNodeSubagents={buildDagNodeSubagentsToggleHandler({
                   onToggleNodeSubagents,
                   onChangeAgentSlots,

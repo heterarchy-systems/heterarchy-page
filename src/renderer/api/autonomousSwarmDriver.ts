@@ -11,6 +11,7 @@ import {
   resolveAvailableCliProviders,
 } from './autonomousSwarmLoop';
 import { planAutonomousRecruitment, type RecruitedSwarmMemberSpec } from './autonomousSwarmRecruit';
+import { i18n } from '../i18n';
 import {
   runCollaborativePeerLoop,
   type AutonomousRosterSlot,
@@ -72,7 +73,7 @@ export async function admitRecruitedSpecs(params: {
     driver.signal.throwIfAborted();
     const resolvedProfile = profilesByMemberId.get(slot.memberId);
     if (resolvedProfile === undefined) {
-      throw new Error(`프로필을 찾을 수 없습니다: ${slot.modelId}`);
+      throw new Error(i18n.t('swarm.run.profileNotFound', { model: slot.modelId }));
     }
     const identity = buildSlotMemberIdentity({
       slot,

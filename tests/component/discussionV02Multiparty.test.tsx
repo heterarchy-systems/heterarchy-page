@@ -540,6 +540,7 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     );
     expect(screen.getByTestId('discussion-budget-preview-bar').textContent).toContain('권장 15회');
 
+    await user.click(screen.getByTestId('discussion-seat-toggle-moderator'));
     await user.click(screen.getByTestId('discussion-moderator-prompt-comparison'));
     await user.click(screen.getByTestId('discussion-add-debater-btn'));
     expect(screen.getByTestId('discussion-debater-count').textContent).toBe('4');
@@ -551,6 +552,7 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     await user.click(screen.getByTestId('discussion-skill-picker-button'));
     await user.click(screen.getByText('$macro-checklist'));
 
+    await user.click(screen.getByTestId('discussion-seat-toggle-seat-3'));
     await user.selectOptions(
       screen.getByTestId('discussion-roster-seat-persona-seat-3'),
       'geo-strategist',
@@ -606,8 +608,8 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
       participantModelSwaps: [{ participantId: 'seat-2', modelId: 'gemini-4-neon' }],
     });
 
-    // Premise override intervention
-    await user.click(screen.getByTestId('discussion-intervention-fab'));
+    // Premise override intervention via docked '토론에 개입하기' box
+    await user.click(screen.getByTestId('discussion-intervention-mode-toggle'));
     await user.click(screen.getByTestId('discussion-intervention-kind-premise-override'));
     await user.click(screen.getByTestId('discussion-premise-mode-restart'));
     await user.type(screen.getByLabelText('직접 중재 입력'), '물가 상한 전제를 2.5%로 변경하라');

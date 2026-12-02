@@ -1,4 +1,5 @@
 import { memo, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   AlertIcon,
   CheckIcon,
@@ -13,8 +14,12 @@ export interface EmptyStarterCanvasProps {
 
 interface StarterCardDef {
   readonly id: string;
-  readonly title: string;
-  readonly prompt: string;
+  readonly titleKey: 'starter.exploreTitle' | 'starter.buildTitle' | 'starter.reviewTitle' | 'starter.fixTitle';
+  readonly promptKey:
+    | 'starter.explorePrompt'
+    | 'starter.buildPrompt'
+    | 'starter.reviewPrompt'
+    | 'starter.fixPrompt';
   readonly toneClass: string;
   readonly icon: (props: { readonly className?: string | undefined }) => ReactElement;
 }
@@ -22,29 +27,29 @@ interface StarterCardDef {
 const STARTER_CARDS: readonly StarterCardDef[] = [
   {
     id: 'explore',
-    title: 'Explore and understand codebase',
-    prompt: '프로젝트 아키텍처와 주요 계약 경계를 탐색해 요약해줘.',
+    titleKey: 'starter.exploreTitle',
+    promptKey: 'starter.explorePrompt',
     toneClass: 'text-[var(--link)]',
     icon: SearchIcon,
   },
   {
     id: 'build',
-    title: 'Build a new feature in parallel',
-    prompt: '워크트리 격리 스웜으로 새 기능을 설계하고 구현해줘.',
+    titleKey: 'starter.buildTitle',
+    promptKey: 'starter.buildPrompt',
     toneClass: 'text-[var(--foreground)]',
     icon: PlusIcon,
   },
   {
     id: 'review',
-    title: 'Review code and verify contracts',
-    prompt: '변경된 코드의 타입 안전성, 경계 검증, 회귀 위험을 리뷰해줘.',
+    titleKey: 'starter.reviewTitle',
+    promptKey: 'starter.reviewPrompt',
     toneClass: 'text-[var(--success)]',
     icon: CheckIcon,
   },
   {
     id: 'fix',
-    title: 'Fix issues and test failures',
-    prompt: '실패하는 테스트 원인을 추적하고 최소 변경으로 수정해줘.',
+    titleKey: 'starter.fixTitle',
+    promptKey: 'starter.fixPrompt',
     toneClass: 'text-[var(--warning)]',
     icon: AlertIcon,
   },
@@ -55,23 +60,24 @@ function EmptyStarterCanvasImpl({
   activeWorkspaceName,
   onPickStarterPrompt,
 }: EmptyStarterCanvasProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <section
-      aria-label="New chat starter"
+      aria-label={t('starter.aria')}
       className="flex-1 overflow-y-auto px-8 py-10 flex flex-col items-center justify-center"
     >
-      <div className="max-w-4xl w-full space-y-6">
+      <div className="max-w-4xl w-full space-y-8">
         <div className="space-y-1.5 text-center">
           <h1 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
-            What should we build?
+            {t('starter.heading')}
           </h1>
           {activeWorkspaceName !== null ? (
-            <p className="text-xs text-[var(--muted-foreground)] font-mono">
+            <p className="text-sm text-[var(--muted-foreground)]">
               {activeWorkspaceName}
             </p>
           ) : (
             <p className="text-xs text-[var(--muted-foreground)]">
-              Select a workspace project or start with a task template below.
+              {t('starter.noWorkspace')}
             </p>
           )}
         </div>
@@ -84,17 +90,17 @@ function EmptyStarterCanvasImpl({
                 key={card.id}
                 type="button"
                 onClick={() => {
-                  onPickStarterPrompt(card.prompt);
+                  onPickStarterPrompt(t(card.promptKey));
                 }}
-                className="text-left p-3.5 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] hover:bg-[var(--sidebar)]/50 space-y-2.5 transition-colors duration-150"
+                className="flex min-h-28 cursor-pointer flex-col items-start justify-start gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4 text-left transition-colors duration-150 hover:border-[var(--border)] hover:bg-[var(--sidebar)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--link)]"
               >
                 <div
-                  className={`w-7 h-7 rounded-lg bg-[var(--secondary)] flex items-center justify-center ${card.toneClass}`}
+                  className={`flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--secondary)] ${card.toneClass}`}
                 >
-                  <IconComponent className="w-4 h-4" />
+                  <IconComponent className="size-4" />
                 </div>
-                <div className="text-xs font-medium leading-snug text-[var(--foreground)]">
-                  {card.title}
+                <div className="text-sm font-medium leading-snug text-[var(--foreground)]">
+                  {t(card.titleKey)}
                 </div>
               </button>
             );

@@ -243,6 +243,23 @@ export class DiscussionPersonaAssignmentsStore {
     this.emit();
   }
 
+  public setModeratorSkills(rawSkills: readonly string[]): void {
+    this.reconcileStorageState();
+    const nextSkills = readNormalizedSkillIds(rawSkills);
+    if (
+      nextSkills.length === this.snapshot.moderatorSkillIds.length &&
+      nextSkills.every((id, idx) => this.snapshot.moderatorSkillIds[idx] === id)
+    ) {
+      return;
+    }
+    this.snapshot = {
+      ...this.snapshot,
+      moderatorSkillIds: nextSkills,
+    };
+    this.lastSerializedJson = writePersistedAssignments(this.snapshot);
+    this.emit();
+  }
+
   public setParticipantPersona(participantId: string, personaId: string | null): void {
     this.reconcileStorageState();
     const cleanedKey = participantId.trim();

@@ -1,9 +1,20 @@
+import type { TFunction } from 'i18next';
 import type { DiscussionPersonaItem, DiscussionPersonaRoleScope } from '../../api/types';
+import { i18n } from '../../i18n';
+import type { AgentProfileView } from '../types/uiModels';
+import {
+  personaItemToPackBuilderDraft,
+  serializeDiscussionPackToml,
+} from './discussionPackSerializer';
+import type { enDiscussionSetup } from '../../i18n/resources/en/discussionSetup';
+
+type ExampleKey = `discussionSetup.examples.${keyof typeof enDiscussionSetup.examples}`;
+type CategoryKey = `discussionSetup.category.${keyof typeof enDiscussionSetup.category}`;
 
 export interface PersonaTomlExamplePreset {
   readonly id: string;
-  readonly label: string;
-  readonly caption: string;
+  readonly labelKey: ExampleKey;
+  readonly captionKey: ExampleKey;
   readonly fileName: string;
   readonly toml: string;
 }
@@ -57,39 +68,44 @@ b = """
 export const PERSONA_TOML_EXAMPLES: readonly PersonaTomlExamplePreset[] = [
   {
     id: 'market-experiment-designer',
-    label: '창업·비즈니스 예제',
-    caption: '단일 페르소나 등록 예제 (창업·비즈니스)',
+    labelKey: 'discussionSetup.examples.marketLabel',
+    captionKey: 'discussionSetup.examples.marketCaption',
     fileName: 'market-experiment-designer.toml',
     toml: MARKET_EXPERIMENT_EXAMPLE_TOML,
   },
   {
     id: 'performance-profiler',
-    label: '소프트웨어 예제',
-    caption: '단일 페르소나 등록 예제 (소프트웨어·아키텍처)',
+    labelKey: 'discussionSetup.examples.softwareLabel',
+    captionKey: 'discussionSetup.examples.softwareCaption',
     fileName: 'performance-profiler.toml',
     toml: EXAMPLE_PERSONA_TOML,
   },
   {
     id: 'custom-triad-pack',
-    label: '3인 세트 예제',
-    caption: '3인 세트(A·중재자·B) 등록 예제',
+    labelKey: 'discussionSetup.examples.triadLabel',
+    captionKey: 'discussionSetup.examples.triadCaption',
     fileName: 'custom-triad-pack.toml',
     toml: EXAMPLE_TRIAD_PERSONA_TOML,
   },
 ];
 
-const ROLE_SCOPE_LABELS: Readonly<Record<DiscussionPersonaRoleScope, string>> = {
-  any: '공통',
-  debater: '토론자',
-  moderator: '중재자',
-  a: '참가자 A',
-  b: '참가자 B',
-  triad: '3인 세트',
-  pack: '다자 팩',
-};
+/** Category values stay persona data; only known built-in values get a localized display label. */
+const UNCATEGORIZED_PERSONA_CATEGORY = '미분류';
+const CATEGORY_LABEL_KEYS: ReadonlyMap<string, CategoryKey> = new Map<string, CategoryKey>([
+  ['창업·비즈니스', 'discussionSetup.category.business'],
+  ['소프트웨어·아키텍처', 'discussionSetup.category.software'],
+  ['전략·기획', 'discussionSetup.category.strategy'],
+  ['연구·분석', 'discussionSetup.category.research'],
+  [UNCATEGORIZED_PERSONA_CATEGORY, 'discussionSetup.category.uncategorized'],
+]);
 
-export function formatPersonaRoleScopeLabel(scope: DiscussionPersonaRoleScope): string {
-  return ROLE_SCOPE_LABELS[scope];
+export function formatPersonaCategoryLabel(category: string, t: TFunction): string {
+  const key = CATEGORY_LABEL_KEYS.get(category);
+  return key === undefined ? category : t(key);
+}
+
+export function formatPersonaRoleScopeLabel(scope: DiscussionPersonaRoleScope, t: TFunction): string {
+  return t(`discussionSetup.roleScope.${scope}`);
 }
 
 export function primaryPersonaCategory(persona: DiscussionPersonaItem): string {
@@ -97,33 +113,95 @@ export function primaryPersonaCategory(persona: DiscussionPersonaItem): string {
   if (first !== undefined) {
     return first;
   }
-  return persona.builtIn ? '소프트웨어·아키텍처' : '미분류';
+  return persona.builtIn ? '소프트웨어·아키텍처' : UNCATEGORIZED_PERSONA_CATEGORY;
 }
 
-export function formatPersonaSubtitle(persona: DiscussionPersonaItem): string {
-  const category = primaryPersonaCategory(persona);
-  const roleLabel = formatPersonaRoleScopeLabel(persona.roleScope);
-  const originLabel = persona.builtIn ? '기본 라이브러리' : '사용자 등록';
+export function formatPersonaSubtitle(persona: DiscussionPersonaItem, t: TFunction): string {
+  const category = formatPersonaCategoryLabel(primaryPersonaCategory(persona), t);
+  const roleLabel = formatPersonaRoleScopeLabel(persona.roleScope, t);
+  const originLabel = t(persona.builtIn ? 'discussionSetup.personaOrigin.builtIn' : 'discussionSetup.personaOrigin.user');
   return `${category} · ${roleLabel} · ${originLabel}`;
 }
 
-export function buildDerivedPersonaToml(persona: DiscussionPersonaItem): {
+function tomlQuoted(raw: string): string {
+  return `"${raw.trim().replaceAll('"', '\\"')}"`;
+}
+
+function nonBlank(value: string | null | undefined): value is string {
+  return value !== undefined && value !== null && value.trim().length > 0;
+}
+
+/** `default_profile` wins; otherwise provider/model/effect are emitted only when a model is set. */
+function personaDefaultBindingLines(persona: DiscussionPersonaItem): readonly string[] {
+  if (nonBlank(persona.defaultProfile)) {
+    return [`default_profile = ${tomlQuoted(persona.defaultProfile)}`];
+  }
+  if (!nonBlank(persona.defaultModel)) {
+    return [];
+  }
+  const lines: string[] = [];
+  if (persona.defaultProvider !== undefined && persona.defaultProvider !== null) {
+    lines.push(`default_provider = "${persona.defaultProvider}"`);
+  }
+  lines.push(`default_model = ${tomlQuoted(persona.defaultModel)}`);
+  if (nonBlank(persona.defaultEffect)) {
+    lines.push(`default_effect = ${tomlQuoted(persona.defaultEffect)}`);
+  }
+  return lines;
+}
+
+/**
+ * Builds an editable TOML copy of a persona or pack. Pass the live catalog and profiles so pack
+ * seats keep their persona defaults and profile bindings instead of falling back to placeholders.
+ */
+export function buildDerivedPersonaToml(
+  persona: DiscussionPersonaItem,
+  context: {
+    readonly catalog: readonly DiscussionPersonaItem[];
+    readonly profiles: readonly AgentProfileView[];
+  } = { catalog: [], profiles: [] },
+): {
   readonly fileName: string;
   readonly toml: string;
 } {
   const nextId = `${persona.personaId}-custom`.slice(0, 64);
   const category = primaryPersonaCategory(persona).replaceAll('"', '\\"');
-  const escapedName = `${persona.displayName} (맞춤)`.replaceAll('"', '\\"');
+  const derivedName = i18n.t('discussionSetup.catalog.derivedName', { name: persona.displayName });
+  const escapedName = derivedName.replaceAll('"', '\\"');
   const escapedDesc = persona.description.replaceAll('"', '\\"');
+  const defaultBindingLines = personaDefaultBindingLines(persona);
+  const bindingBlock = defaultBindingLines.length > 0 ? `\n${defaultBindingLines.join('\n')}` : '';
+
   if (persona.seats !== null) {
+    if (persona.packDefaults != null || (persona.seatConfigs?.length ?? 0) > 0) {
+      const clonedDraft = personaItemToPackBuilderDraft(persona, {
+        cloneAsNew: true,
+        catalog: context.catalog.some((item) => item.personaId === persona.personaId)
+          ? context.catalog
+          : [persona, ...context.catalog],
+        profiles: context.profiles,
+      });
+      return {
+        fileName: `${nextId}.toml`,
+        toml: serializeDiscussionPackToml({
+          ...clonedDraft,
+          id: nextId,
+          displayName: derivedName,
+        }),
+      };
+    }
+    const extraLines =
+      persona.seats.extraDebaters !== undefined && persona.seats.extraDebaters.length > 0
+        ? `\nextra_debaters = [${persona.seats.extraDebaters.map((id) => `"${id.replaceAll('"', '\\"')}"`).join(', ')}]`
+        : '';
     return {
       fileName: `${nextId}.toml`,
-      toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ["${category}"]\n\n[seats]\na = """\n${persona.seats.a}\n"""\nmoderator = """\n${persona.seats.moderator}\n"""\nb = """\n${persona.seats.b}\n"""`,
+      toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ["${category}"]${bindingBlock}\n\n[seats]\na = """\n${persona.seats.a}\n"""\nmoderator = """\n${persona.seats.moderator}\n"""\nb = """\n${persona.seats.b}\n"""${extraLines}`,
     };
   }
   return {
     fileName: `${nextId}.toml`,
-    toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ["${category}"]\ninstructions = """\n${persona.instructions}\n"""`,
+    toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ["${category}"]${bindingBlock}\ninstructions = """\n${persona.instructions}\n"""`,
   };
 }
 
@@ -179,8 +257,7 @@ export function filterSinglePersonasForSeat(
   );
 }
 
-export function filterPackPersonas(
-  personas: readonly DiscussionPersonaItem[],
-): readonly DiscussionPersonaItem[] {
-  return personas.filter((item) => item.roleScope === 'triad' || item.roleScope === 'pack');
+/** A pack (triad/pack scope, or any entry that carries a `[seats]` table) rather than a single persona. */
+export function isPackPersona(item: DiscussionPersonaItem): boolean {
+  return item.roleScope === 'triad' || item.roleScope === 'pack' || item.seats !== null;
 }

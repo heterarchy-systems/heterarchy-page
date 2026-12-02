@@ -1,5 +1,6 @@
 import { useId, useState, type ReactElement } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import {
   EXECUTION_MODE_FAMILIES,
   type ExecutionModelFamily,
@@ -7,12 +8,7 @@ import {
 } from '../../config/executionModelMode';
 import { AntigravityBadgeIcon, ClaudeBadgeIcon, CodexBadgeIcon, GeminiBadgeIcon } from '../icons/MonolineIcons';
 
-const OPTIONS: readonly { readonly value: ExecutionModelMode; readonly label: string }[] = [
-  { value: 'gpt', label: 'GPT 전용' },
-  { value: 'gemini', label: 'Gemini 전용' },
-  { value: 'claude', label: 'Claude 전용' },
-  { value: 'mixed', label: '혼합' },
-];
+const OPTIONS: readonly ExecutionModelMode[] = ['gpt', 'gemini', 'claude', 'mixed'];
 
 const FAMILY_ICONS: Readonly<Record<ExecutionModelFamily, typeof CodexBadgeIcon>> = {
   gpt: CodexBadgeIcon,
@@ -40,12 +36,14 @@ export function ExecutionModelModePicker({
   const isSwarm = scope === 'Swarm';
   const selectionId = useId();
   const reduceMotion = useReducedMotion();
+  const { t } = useTranslation();
 
   return (
-    <div role="group" aria-label={scope + ' 다음 실행 모델 모드'} className="flex flex-wrap items-center gap-2">
-      <span className="text-xs font-medium text-[var(--muted-foreground)]">다음 실행 모델</span>
+    <div role="group" aria-label={t('discussionSetup.executionMode.groupAria', { scope })} className="flex flex-wrap items-center gap-2">
+      <span className="text-xs font-medium text-[var(--muted-foreground)]">{t('discussionSetup.executionMode.nextRunModel')}</span>
       <div className="inline-flex flex-wrap items-center gap-0.5 p-0.5 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]">
-        {OPTIONS.map(({ value: mode, label }) => {
+        {OPTIONS.map((mode) => {
+          const label = t(`discussionSetup.executionMode.${mode}`);
           const selected = mode === value;
           const play = selected && feedback?.mode === mode;
           return (
@@ -55,7 +53,7 @@ export function ExecutionModelModePicker({
               aria-pressed={selected}
               data-swarm-theme={isSwarm ? mode : undefined}
               disabled={disabled}
-              title={mode === 'mixed' ? 'GPT, Gemini, Claude 허용' : label}
+              title={mode === 'mixed' ? t('discussionSetup.executionMode.mixedTitle') : label}
               className="execution-mode-choice relative isolate inline-flex rounded-lg px-2.5 py-1 text-xs font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--link)] disabled:opacity-50"
               onClick={() => {
                 setFeedback((previous) => ({ mode, revision: (previous?.revision ?? 0) + 1 }));

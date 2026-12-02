@@ -191,7 +191,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     expect(diversified.members.map((m) => `${m.rosterName}:${m.provider}:${m.modelId}:${m.effect}`)).toEqual([
       'worker-1:codex:gpt-6-luna:max',
       'worker-2:agy:gemini-4-carbon:high',
-      'verifier-1:codex:gpt-6.2-sol:xhigh',
+      'verifier-1:claude:claude-fable-5-2:xhigh',
     ]);
 
     // When Coordinator IS already top-ranked specialist for a role (e.g. claude-opus-5-5 for VERIFIER in Claude-only pool),
@@ -212,7 +212,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       maxMembers: 3,
       excludedModelIds: executionModelExclusions('claude', []),
       coordinatorModelId: 'claude-opus-5-5',
-      coordinatorProvider: 'agy',
+      coordinatorProvider: 'claude',
       coordinatorEffect: 'high',
     });
     expect(claudePlan.members.map((m) => `${m.role}:${m.modelId}`)).toEqual([
@@ -220,7 +220,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       'verifier:claude-opus-5-5',
     ]);
 
-    // Fallback when fence is omitted also selects diverse specialists from the 8/12 allowed pool
+    // Fallback when fence is omitted also selects diverse specialists from the allowed pool
     const fallbackPlan = planAutonomousRecruitment({
       coordinatorResponse: '1. Implement src/a.ts\n2. Implement src/b.ts\n3. Verify all contracts.',
       originalPrompt: 'Implement feature',
@@ -234,7 +234,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     expect(fallbackPlan.members.map((m) => `${m.rosterName}:${m.modelId}`)).toEqual([
       'worker-1:gpt-6-luna',
       'worker-2:gemini-4-carbon',
-      'verifier-1:gpt-6.2-sol',
+      'verifier-1:claude-fable-5-2',
     ]);
   });
 
@@ -970,10 +970,10 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     expect(autoBtn.getAttribute('aria-pressed')).toBe('true');
 
     // Slot 1 is manual Coordinator (gpt-6.2-astra), while Slots 2..4 are auto specialists (NOT cloned Astra!)
-    expect(screen.getByLabelText<HTMLSelectElement>('Slot 1 model').value).toBe('gpt-6.2-astra');
-    expect(screen.getByLabelText<HTMLSelectElement>('Slot 2 model').value).toBe('gpt-6-luna');
-    expect(screen.getByLabelText<HTMLSelectElement>('Slot 3 model').value).toBe('gemini-4-carbon');
-    expect(screen.getByLabelText<HTMLSelectElement>('Slot 4 model').value).toBe('gpt-6.2-sol');
+    expect(screen.getByLabelText<HTMLSelectElement>('Slot 1 모델').value).toBe('gpt-6.2-astra');
+    expect(screen.getByLabelText<HTMLSelectElement>('Slot 2 모델').value).toBe('gpt-6-luna');
+    expect(screen.getByLabelText<HTMLSelectElement>('Slot 3 모델').value).toBe('gemini-4-carbon');
+    expect(screen.getByLabelText<HTMLSelectElement>('Slot 4 모델').value).toBe('gpt-6.2-sol');
 
     // Expanding count 4 -> 5 keeps newly added slot in auto mode
     await user.click(screen.getByTestId('agent-count-option-5'));

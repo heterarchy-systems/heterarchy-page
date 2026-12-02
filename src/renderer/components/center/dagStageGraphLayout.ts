@@ -259,12 +259,27 @@ function buildPositionedEdges(params: {
   };
 }
 
+/** i18n key (`dag.runStatus.*`) for the overall run pill; the component renders it with `t`. */
+export type DagInlineRunStatusKey =
+  | 'dag.runStatus.aborted'
+  | 'dag.runStatus.paused'
+  | 'dag.runStatus.completed'
+  | 'dag.runStatus.failedRetryable'
+  | 'dag.runStatus.awaitingNextStage'
+  | 'dag.runStatus.running'
+  | 'dag.runStatus.idle';
+
+interface DagInlineRunStatus {
+  readonly labelKey: DagInlineRunStatusKey;
+  readonly badgeClass: string;
+}
+
 export interface DagRetryAndActivityState {
   readonly isRunActive: boolean;
   readonly isFlowCompleted: boolean;
   readonly isAwaitingWaveResume: boolean;
   readonly retryTarget: { readonly waveIndex: number; readonly nodeId?: string } | null;
-  readonly inlineRunStatus: { readonly label: string; readonly badgeClass: string };
+  readonly inlineRunStatus: DagInlineRunStatus;
 }
 
 function findFirstRetryTarget(
@@ -324,26 +339,26 @@ function resolveInlineDagRunStatus(params: {
   readonly isAwaitingWaveResume: boolean;
   readonly isRunActive: boolean;
   readonly failedNodes: number;
-}): { readonly label: string; readonly badgeClass: string } {
+}): DagInlineRunStatus {
   if (params.isRunAborted) {
-    return { label: '강제 종료됨', badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]' };
+    return { labelKey: 'dag.runStatus.aborted', badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]' };
   }
   if (params.isPaused) {
-    return { label: '일시 중단됨', badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
+    return { labelKey: 'dag.runStatus.paused', badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
   }
   if (params.isFlowCompleted) {
-    return { label: 'COMPLETED · 완료', badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]' };
+    return { labelKey: 'dag.runStatus.completed', badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]' };
   }
   if (params.failedNodes > 0 && !params.isRunActive) {
-    return { label: '실패 · 재시도 가능', badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]' };
+    return { labelKey: 'dag.runStatus.failedRetryable', badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]' };
   }
   if (params.isAwaitingWaveResume) {
-    return { label: '다음 단계 대기', badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
+    return { labelKey: 'dag.runStatus.awaitingNextStage', badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
   }
   if (params.isRunActive) {
-    return { label: '실행 중', badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]' };
+    return { labelKey: 'dag.runStatus.running', badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]' };
   }
-  return { label: '대기 중', badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]' };
+  return { labelKey: 'dag.runStatus.idle', badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]' };
 }
 
 export function resolveDagRunExecutionState(params: {

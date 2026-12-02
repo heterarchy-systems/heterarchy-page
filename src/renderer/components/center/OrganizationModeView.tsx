@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import type {
   CastElectionVoteRequest,
   CastProposalVoteRequest,
@@ -82,17 +83,17 @@ export interface OrganizationModeViewProps {
 type OrganizationTab = 'teams' | 'election' | 'proposals';
 type RunAction = (key: string, action: () => ActionResult) => Promise<void>;
 
-const TABS: readonly { readonly id: OrganizationTab; readonly label: string }[] = [
-  { id: 'teams', label: '조직 계층 및 팀 현황' },
-  { id: 'election', label: '5분 SLA 리더 선출 센터' },
-  { id: 'proposals', label: '조직 안건 투표 · Review Council' },
-];
+const TABS = [
+  { id: 'teams', labelKey: 'organization.view.tabTeams' },
+  { id: 'election', labelKey: 'organization.view.tabElection' },
+  { id: 'proposals', labelKey: 'organization.view.tabProposals' },
+] as const satisfies readonly { readonly id: OrganizationTab; readonly labelKey: string }[];
 
-const PROPOSAL_CATEGORIES: readonly { readonly value: string; readonly label: string }[] = [
-  { value: 'architecture', label: 'architecture (아키텍처)' },
-  { value: 'policy', label: 'policy (정책)' },
-  { value: 'settlement', label: 'settlement (정산)' },
-];
+const PROPOSAL_CATEGORIES = [
+  { value: 'architecture', labelKey: 'organization.proposal.categoryArchitecture' },
+  { value: 'policy', labelKey: 'organization.proposal.categoryPolicy' },
+  { value: 'settlement', labelKey: 'organization.proposal.categorySettlement' },
+] as const satisfies readonly { readonly value: string; readonly labelKey: string }[];
 
 const CLOSED_PROPOSAL_STATES: readonly string[] = [
   'resolved',
@@ -277,21 +278,22 @@ function EmptyState({
 }
 
 function MemberRow({ member, isLeader }: { readonly member: GovernanceMember; readonly isLeader: boolean }): ReactElement {
+  const { t } = useTranslation();
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-3 py-2">
       <span className="text-xs font-semibold text-[var(--foreground)]">{member.displayName}</span>
-      <span className="px-1.5 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] font-mono text-[11px] text-[var(--muted-foreground)]">
+      <span className="px-1.5 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
         {member.role}
       </span>
-      {isLeader ? <Badge tone="link">선출 리더</Badge> : null}
-      <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-        근속 {member.tenureMinutes}분 · 성과 {member.performancePct}%
+      {isLeader ? <Badge tone="link">{t('organization.member.electedLeader')}</Badge> : null}
+      <span className="text-[11px] text-[var(--muted-foreground)]">
+        {t('organization.member.tenurePerformance', { tenure: member.tenureMinutes, performance: member.performancePct })}
       </span>
       <span className="ml-auto">
         {member.voterEligible ? (
-          <Badge tone="success">투표권 보유: 60m+ / 성과 &gt;30%</Badge>
+          <Badge tone="success">{t('organization.member.canVote')}</Badge>
         ) : (
-          <Badge tone="warning">{`투표권 없음: ${member.eligibilityReason}`}</Badge>
+          <Badge tone="warning">{t('organization.member.cannotVote', { reason: member.eligibilityReason })}</Badge>
         )}
       </span>
     </li>
@@ -309,6 +311,7 @@ function HardCapsStatusStrip({
   readonly teams: readonly GovernanceTeam[];
   readonly workspaceReady: boolean;
 }): ReactElement {
+  const { t } = useTranslation();
   const teamCount = teams.length;
   const uniqueAgentCount = useMemo(() => countUniqueLogicalAgents(teams), [teams]);
   const maxTeamMembers = useMemo(
@@ -319,9 +322,7 @@ function HardCapsStatusStrip({
   const orchestratorLabel =
     orchestrators.length > 0
       ? orchestrators.join(', ')
-      : workspaceReady
-        ? '할당 대기 (첫 AssignmentOffered 연결)'
-        : '워크스페이스 미선택';
+      : t(workspaceReady ? 'organization.caps.awaitingAssignment' : 'organization.caps.noWorkspace');
 
   const teamPct = Math.min(100, Math.round((teamCount / MAX_TEAMS_CAP) * 100));
   const agentPct = Math.min(100, Math.round((uniqueAgentCount / MAX_UNIQUE_AGENTS_CAP) * 100));
@@ -329,36 +330,30 @@ function HardCapsStatusStrip({
 
   return (
     <section
-      aria-label="Workspace hard caps and orchestrator status"
+      aria-label={t('organization.caps.aria')}
       data-testid="org-hard-caps-strip"
       className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"
     >
       <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3.5 py-3 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-            Workspace Orchestrator
-          </span>
-          <Badge tone="link">단독 조율</Badge>
+          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('organization.caps.orchestrator')}</span>
+          <Badge tone="link">{t('organization.caps.soleCoordinator')}</Badge>
         </div>
         <div className="text-xs font-semibold text-[var(--foreground)] truncate">{orchestratorLabel}</div>
-        <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-          Team 비소속 · dag.settle 단독 권한
-        </div>
+        <div className="text-[11px] text-[var(--muted-foreground)]">{t('organization.caps.orchestratorScope')}</div>
       </div>
 
       <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3.5 py-3 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">Team Cap</span>
+          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('organization.caps.teamCap')}</span>
           <span className="font-mono text-xs font-semibold tabular-nums text-[var(--foreground)]">
             {`${String(teamCount)} / ${String(MAX_TEAMS_CAP)}`}
           </span>
         </div>
-        <div className="font-mono text-[11px] text-[var(--foreground)]">
-          {`${String(teamCount)} / 4 팀 (DISABLED/RETIRED 포함 상한 4)`}
-        </div>
+        <div className="text-[11px] text-[var(--foreground)]">{t('organization.caps.teamCapDetail', { n: teamCount })}</div>
         <div
           role="progressbar"
-          aria-label="Workspace Team Cap 게이지"
+          aria-label={t('organization.caps.teamCapGauge')}
           aria-valuemin={0}
           aria-valuemax={MAX_TEAMS_CAP}
           aria-valuenow={Math.min(teamCount, MAX_TEAMS_CAP)}
@@ -373,19 +368,15 @@ function HardCapsStatusStrip({
 
       <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3.5 py-3 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-            Unique Logical Agent Cap
-          </span>
+          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('organization.caps.agentCap')}</span>
           <span className="font-mono text-xs font-semibold tabular-nums text-[var(--foreground)]">
             {`${String(uniqueAgentCount)} / ${String(MAX_UNIQUE_AGENTS_CAP)}`}
           </span>
         </div>
-        <div className="font-mono text-[11px] text-[var(--foreground)]">
-          {`${String(uniqueAgentCount)} / 12 에이전트 (Orchestrator 포함 상한 12)`}
-        </div>
+        <div className="text-[11px] text-[var(--foreground)]">{t('organization.caps.agentCapDetail', { n: uniqueAgentCount })}</div>
         <div
           role="progressbar"
-          aria-label="Unique Logical Agent Cap 게이지"
+          aria-label={t('organization.caps.agentCapGauge')}
           aria-valuemin={0}
           aria-valuemax={MAX_UNIQUE_AGENTS_CAP}
           aria-valuenow={Math.min(uniqueAgentCount, MAX_UNIQUE_AGENTS_CAP)}
@@ -400,19 +391,15 @@ function HardCapsStatusStrip({
 
       <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3.5 py-3 space-y-1.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-            Per-Team Member Cap
-          </span>
-          <span className="font-mono text-xs font-semibold tabular-nums text-[var(--foreground)]">
-            {`${String(maxTeamMembers)} / ${String(MAX_TEAM_MEMBERS_CAP)}명`}
+          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('organization.caps.memberCap')}</span>
+          <span className="text-xs font-semibold tabular-nums text-[var(--foreground)]">
+            {t('organization.caps.memberCapValue', { current: maxTeamMembers, max: MAX_TEAM_MEMBERS_CAP })}
           </span>
         </div>
-        <div className="font-mono text-[11px] text-[var(--foreground)]">
-          팀별 정원 상한 &lt;= 8명 · 단일 Home Team 불변식
-        </div>
+        <div className="text-[11px] text-[var(--foreground)]">{t('organization.caps.memberCapDetail')}</div>
         <div
           role="progressbar"
-          aria-label="Per-Team Member Cap 게이지"
+          aria-label={t('organization.caps.memberCapGauge')}
           aria-valuemin={0}
           aria-valuemax={MAX_TEAM_MEMBERS_CAP}
           aria-valuenow={Math.min(maxTeamMembers, MAX_TEAM_MEMBERS_CAP)}
@@ -429,20 +416,19 @@ function HardCapsStatusStrip({
 }
 
 function Phase14GovernancePanel(): ReactElement {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
 
   return (
     <section
-      aria-label="Alexandria Phase 1-4 lifecycle and mobility governance panel"
+      aria-label={t('organization.phase14.aria')}
       data-testid="org-phase14-governance-panel"
       className={`${CARD_CLASS} p-5 space-y-3`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <ShieldIcon className="w-4 h-4 text-[var(--foreground)]" />
-          <h3 className="text-sm font-semibold text-[var(--foreground)]">
-            Alexandria Phase 1–4 거버넌스 규약 및 수명주기 기준
-          </h3>
+          <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organization.phase14.title')}</h3>
         </div>
         <button
           type="button"
@@ -454,7 +440,7 @@ function Phase14GovernancePanel(): ReactElement {
           className={SECONDARY_BUTTON_CLASS}
         >
           {expanded ? <ChevronDownIcon className="w-3.5 h-3.5" /> : <ChevronRightIcon className="w-3.5 h-3.5" />}
-          <span>{expanded ? '규약 접기' : '규약 펼치기'}</span>
+          <span>{t(expanded ? 'organization.phase14.collapse' : 'organization.phase14.expand')}</span>
         </button>
       </div>
 
@@ -465,60 +451,39 @@ function Phase14GovernancePanel(): ReactElement {
         >
           <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-semibold text-[var(--foreground)]">
-                초기 팀(LEADERLESS) 성과 부트스트랩
-              </h4>
+              <h4 className="text-xs font-semibold text-[var(--foreground)]">{t('organization.phase14.bootstrapTitle')}</h4>
               <Badge tone="neutral">Phase 1–2</Badge>
             </div>
             <ul className="space-y-1.5 text-xs text-[var(--muted-foreground)] leading-relaxed">
-              <li>초기 투표 없이 LEADERLESS 상태로 시작합니다.</li>
-              <li className="font-mono text-[11px] text-[var(--foreground)]">
-                MissionEvaluation (T0 &lt; T1 &lt;= T2) · 배정 의무 대비 독립 검증 성과율 R(a,T) 최고 적격자 자동 선임
-              </li>
-              <li>동률 시 LEADERLESS 유지 · WorkCredit 2중 증인 검증으로 성과를 누적합니다.</li>
+              <li>{t('organization.phase14.bootstrap1')}</li>
+              <li className="text-[11px] text-[var(--foreground)]">{t('organization.phase14.bootstrap2')}</li>
+              <li>{t('organization.phase14.bootstrap3')}</li>
             </ul>
           </div>
 
           <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-semibold text-[var(--foreground)]">
-                현직 리더 불신임(Recall) &amp; 승계 4단계 파이프라인
-              </h4>
+              <h4 className="text-xs font-semibold text-[var(--foreground)]">{t('organization.phase14.recallTitle')}</h4>
               <Badge tone="link">Phase 3</Badge>
             </div>
             <ol className="space-y-1.5 text-xs text-[var(--muted-foreground)] leading-relaxed">
-              <li>
-                ① 교체 발의 및 5분 찬반·기권 투표: Team ⌈2E/3⌉ · Workspace ⌈3E/4⌉ 정족수, 가결
-                Y_min = max(⌊E/2⌋ + 1, 2), 원소속 N=4 현직 리더 투표 특례, 정족수 미달 시 INVALIDATED +
-                30분 재발의 잠금
-              </li>
-              <li>② 후임 후보 토론(Statements): 교체 찬반 의결과 분리된 후보별 발언·검증 기록</li>
-              <li>③ 후임 선출: 근속 60분 이상 OR 검증 성과 &gt; 30% 자격 유권자 투표 확정</li>
-              <li>④ WorkRoster 인수인계 &amp; Broker authority.record 펜싱 (prepare → fence.record → finalize)</li>
+              <li>{t('organization.phase14.recall1')}</li>
+              <li>{t('organization.phase14.recall2')}</li>
+              <li>{t('organization.phase14.recall3')}</li>
+              <li>{t('organization.phase14.recall4')}</li>
             </ol>
           </div>
 
           <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-semibold text-[var(--foreground)]">
-                인력 증원·전배·TF 파견·자율 퇴장 규약
-              </h4>
+              <h4 className="text-xs font-semibold text-[var(--foreground)]">{t('organization.phase14.mobilityTitle')}</h4>
               <Badge tone="success">Phase 4</Badge>
             </div>
             <ul className="space-y-1.5 text-xs text-[var(--muted-foreground)] leading-relaxed">
-              <li>
-                증원: AgentProfile 유휴 우선 배정 (60분 쿨다운 · 슬롯 Hold)
-              </li>
-              <li>
-                영구 전배: Orchestrator 승인 + 원소속 Leader 동의 + 대상 Agent 수락 (단일 Home Team 전환)
-              </li>
-              <li>
-                임시 TF 파견: Leader/Orchestrator 금지 · 3회/60분 롤링 쿼터 + 60분 잠금 · 투표권 0 ·
-                기한 만료 시 DRAINING 완수 후 복귀 · 수행 팀 WorkCredit 귀속
-              </li>
-              <li>
-                자율 퇴장: 2차 확인 + 1회 자체회고 리뷰 후 LEFT (팀 영속 보존)
-              </li>
+              <li>{t('organization.phase14.mobility1')}</li>
+              <li>{t('organization.phase14.mobility2')}</li>
+              <li>{t('organization.phase14.mobility3')}</li>
+              <li>{t('organization.phase14.mobility4')}</li>
             </ul>
           </div>
         </div>
@@ -544,6 +509,7 @@ function TeamCard({
   readonly onDeleteTeam: OrganizationModeViewProps['onDeleteTeam'];
   readonly onElectionStarted: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const leaderMember = team.members.find((member) => member.agentId === team.leaderAgentId);
   const workers = team.members.filter((member) => member.agentId !== team.leaderAgentId);
   const eligibleIds = team.members.filter((member) => member.voterEligible).map((member) => member.agentId);
@@ -552,19 +518,19 @@ function TeamCard({
   const isLeaderless = team.leaderAgentId === null;
 
   return (
-    <article aria-label={`팀 ${team.name}`} className={`${CARD_CLASS} p-5 space-y-4`}>
+    <article aria-label={t('organization.team.aria', { name: team.name })} className={`${CARD_CLASS} p-5 space-y-4`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold text-[var(--foreground)] truncate">{team.name}</h3>
             <Badge>{team.status}</Badge>
             <Badge tone={team.members.length >= MAX_TEAM_MEMBERS_CAP ? 'warning' : 'neutral'}>
-              {`정원 ${String(team.members.length)} / ${String(MAX_TEAM_MEMBERS_CAP)}명`}
+              {t('organization.team.capacity', { current: team.members.length, max: MAX_TEAM_MEMBERS_CAP })}
             </Badge>
             {isLeaderless ? (
-              <Badge tone="warning">LEADERLESS · R(a,T) 성과 부트스트랩 대기</Badge>
+              <Badge tone="warning">{t('organization.team.leaderless')}</Badge>
             ) : (
-              <Badge tone="link">현직 리더 보유 · Recall 4단계</Badge>
+              <Badge tone="link">{t('organization.team.hasLeader')}</Badge>
             )}
           </div>
           {team.mission.length > 0 ? (
@@ -575,11 +541,7 @@ function TeamCard({
           <button
             type="button"
             disabled={!hasOpenElection && (eligibleIds.length === 0 || busyKey === startKey)}
-            title={
-              !hasOpenElection && eligibleIds.length === 0
-                ? '투표권 보유 멤버가 없어 선출을 시작할 수 없습니다'
-                : undefined
-            }
+            title={!hasOpenElection && eligibleIds.length === 0 ? t('organization.team.noVoters') : undefined}
             onClick={() => {
               if (hasOpenElection) {
                 onElectionStarted();
@@ -593,47 +555,43 @@ function TeamCard({
             className={PRIMARY_BUTTON_CLASS}
           >
             <PlayIcon className="w-3 h-3" />
-            <span>{hasOpenElection ? '진행 중인 5분 리더 선출 보기' : '5분 리더 선출 시작'}</span>
+            <span>{t(hasOpenElection ? 'organization.team.viewElection' : 'organization.team.startElection')}</span>
           </button>
           <button
             type="button"
             disabled={busyKey === deleteKey}
-            aria-label={`팀 삭제 ${team.name}`}
+            aria-label={t('organization.team.deleteAria', { name: team.name })}
             onClick={() => {
               void run(deleteKey, () => onDeleteTeam(team.teamId));
             }}
             className={SECONDARY_BUTTON_CLASS}
           >
             <CloseIcon className="w-3 h-3" />
-            <span>팀 삭제</span>
+            <span>{t('organization.team.delete')}</span>
           </button>
         </div>
       </header>
 
       <div className="rounded-xl bg-[var(--sidebar)] p-4">
         <div className="mx-auto max-w-md rounded-xl border border-[var(--foreground)] bg-[var(--card)] px-4 py-2.5 text-center">
-          <div className="text-[11px] text-[var(--muted-foreground)]">Orchestration Agent (총괄 조율)</div>
+          <div className="text-[11px] text-[var(--muted-foreground)]">{t('organization.team.orchestrationAgent')}</div>
           <div className="text-xs font-semibold text-[var(--foreground)]">{team.orchestrationAgentName}</div>
         </div>
         <TreeConnector />
         <div className="mx-auto max-w-md rounded-xl border border-[var(--link)]/40 bg-[var(--link-soft)] px-4 py-2.5 text-center">
-          <div className="text-[11px] text-[var(--muted-foreground)]">Elected Team Leader (선출 리더)</div>
-          <div className="text-xs font-semibold text-[var(--foreground)]">
-            {team.leaderAgentName ?? '선출 대기 중'}
-          </div>
+          <div className="text-[11px] text-[var(--muted-foreground)]">{t('organization.team.electedLeader')}</div>
+          <div className="text-xs font-semibold text-[var(--foreground)]">{team.leaderAgentName ?? t('organization.team.awaitingElection')}</div>
           {leaderMember !== undefined ? (
-            <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-              근속 {leaderMember.tenureMinutes}분 · 성과 {leaderMember.performancePct}%
+            <div className="text-[11px] text-[var(--muted-foreground)]">
+              {t('organization.member.tenurePerformance', { tenure: leaderMember.tenureMinutes, performance: leaderMember.performancePct })}
             </div>
           ) : null}
         </div>
         <TreeConnector />
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">
-            Workers &amp; Verifiers ({workers.length})
-          </div>
+          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('organization.team.workers', { n: workers.length })}</div>
           {workers.length === 0 ? (
-            <p className="text-xs text-[var(--muted-foreground)]">배정된 워커가 없습니다.</p>
+            <p className="text-xs text-[var(--muted-foreground)]">{t('organization.team.noWorkers')}</p>
           ) : (
             <ul className="space-y-1.5">
               {workers.map((member) => (
@@ -664,17 +622,15 @@ function TeamsTab({
   readonly onElectionStarted: () => void;
   readonly onOpenBuilder: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   if (governance.teams.length === 0) {
     return (
       <div className="space-y-3">
-        <EmptyState
-          title="결성된 조직 팀이 없습니다"
-          description="오케스트레이션 에이전트와 워커로 새 조직 팀을 결성하면 계층도와 리더 선출 현황이 표시됩니다."
-        />
+        <EmptyState title={t('organization.team.emptyTitle')} description={t('organization.team.emptyHint')} />
         <div className="text-center">
           <button type="button" onClick={onOpenBuilder} className={PRIMARY_BUTTON_CLASS}>
             <PlusIcon className="w-3.5 h-3.5" />
-            <span>첫 조직 팀 결성</span>
+            <span>{t('organization.team.formFirst')}</span>
           </button>
         </div>
       </div>
@@ -720,6 +676,7 @@ function ElectionTab({
   readonly onCastElectionVote: OrganizationModeViewProps['onCastElectionVote'];
   readonly onAutoSimulate: OrganizationModeViewProps['onAutoSimulate'];
 }): ReactElement {
+  const { t } = useTranslation();
   const elections = governance.elections;
   const election = useMemo((): GovernanceElection | undefined => {
     const chosen = elections.find((item) => item.electionId === selectedElectionId);
@@ -735,10 +692,7 @@ function ElectionTab({
 
   if (election === undefined) {
     return (
-      <EmptyState
-        title="진행 중인 리더 선출이 없습니다"
-        description="조직 계층 탭에서 팀의 5분 리더 선출을 시작하면 이곳에서 실시간 투표 현황을 확인할 수 있습니다."
-      />
+      <EmptyState title={t('organization.election.emptyTitle')} description={t('organization.election.emptyHint')} />
     );
   }
 
@@ -755,11 +709,13 @@ function ElectionTab({
       : 100;
   const normalizedState = election.state.toLowerCase();
   const resolved = normalizedState === 'resolved' || normalizedState === 'elected';
-  const slaLabel = votingOpen
-    ? '5분 SLA 진행 중'
-    : resolved && election.slaWithin5mMet === true
-      ? '5분 이내 선출 완료'
-      : '기한 만료 폴백';
+  const slaLabel = t(
+    votingOpen
+      ? 'organization.election.slaRunning'
+      : resolved && election.slaWithin5mMet === true
+        ? 'organization.election.slaMet'
+        : 'organization.election.slaFallback',
+  );
   const slaTone = votingOpen ? 'link' : resolved && election.slaWithin5mMet === true ? 'success' : 'warning';
   const candidateNameById = new Map(election.candidates.map((c) => [c.candidateId, c.displayName]));
   const ballotsDescending = [...election.ballots].sort((a, b) => b.castAtMs - a.castAtMs);
@@ -770,9 +726,7 @@ function ElectionTab({
     <div className="space-y-4">
       {elections.length > 1 ? (
         <div className="flex items-center gap-2">
-          <label htmlFor="election-select" className="text-xs font-medium text-[var(--foreground)]">
-            선출 회차
-          </label>
+          <label htmlFor="election-select" className="text-xs font-medium text-[var(--foreground)]">{t('organization.election.round')}</label>
           <select
             id="election-select"
             value={election.electionId}
@@ -790,23 +744,22 @@ function ElectionTab({
         </div>
       ) : null}
 
-      <section aria-label="선출 SLA 현황" className={`${CARD_CLASS} p-5 space-y-4`}>
+      <section aria-label={t('organization.election.slaAria')} className={`${CARD_CLASS} p-5 space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-semibold text-[var(--foreground)]">{election.teamName}</h3>
               <Badge tone={slaTone}>{slaLabel}</Badge>
             </div>
-            <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-              Electorate Digest {election.electorateDigestSha256.slice(0, 16)}... · 선거인단{' '}
-              {election.electorateSize}명 (동결)
+            <div className="text-[11px] text-[var(--muted-foreground)]">
+              {t('organization.election.electorate', { digest: election.electorateDigestSha256.slice(0, 16), n: election.electorateSize })}
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[11px] text-[var(--muted-foreground)]">남은 시간</div>
+            <div className="text-[11px] text-[var(--muted-foreground)]">{t('organization.election.remaining')}</div>
             <div
               role="timer"
-              aria-label="선출 남은 시간"
+              aria-label={t('organization.election.timerAria')}
               className="font-mono text-3xl font-semibold tabular-nums text-[var(--foreground)]"
             >
               {formatCountdown(open ? remainingMs : 0)}
@@ -816,14 +769,14 @@ function ElectionTab({
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
-            <span>정족수 (Quorum)</span>
+            <span>{t('organization.election.quorum')}</span>
             <span className="font-mono">
               {election.ballots.length} / {election.quorumRequired}
             </span>
           </div>
           <div
             role="progressbar"
-            aria-label="정족수 진행률"
+            aria-label={t('organization.election.quorumAria')}
             aria-valuemin={0}
             aria-valuemax={election.quorumRequired}
             aria-valuenow={Math.min(election.ballots.length, election.quorumRequired)}
@@ -834,14 +787,14 @@ function ElectionTab({
               style={{ width: `${String(quorumPct)}%` }}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3 py-2 font-mono text-[11px] text-[var(--muted-foreground)]">
-            <span>{`정족수 공식: ${quorumFormula.formulaLabel} = ${String(quorumFormula.quorum)}명`}</span>
-            <span>{`가결 하한: Y_min = max(⌊E/2⌋ + 1, 2) = ${String(quorumFormula.approvalMin)}표`}</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3 py-2 text-[11px] text-[var(--muted-foreground)]">
+            <span>{t('organization.election.quorumFormula', { formula: quorumFormula.formulaLabel, n: quorumFormula.quorum })}</span>
+            <span>{t('organization.election.approvalFloor', { n: quorumFormula.approvalMin })}</span>
             {election.electorateSize === 4 ? (
-              <span className="text-[var(--link)]">N=4 현직 리더 투표 특례 적용 가능</span>
+              <span className="text-[var(--link)]">{t('organization.election.incumbentException')}</span>
             ) : null}
             {quorumMissedOnExpiry ? (
-              <span className="text-[var(--warning)]">정족수 미달 만료: INVALIDATED + 30분 재발의 잠금</span>
+              <span className="text-[var(--warning)]">{t('organization.election.quorumMissed')}</span>
             ) : null}
           </div>
         </div>
@@ -849,7 +802,7 @@ function ElectionTab({
         {election.winnerAgentName !== null ? (
           <div className="flex items-center gap-2 rounded-xl bg-[var(--success-soft)] px-3.5 py-2.5 text-xs text-[var(--success)]">
             <CheckIcon className="w-3.5 h-3.5" />
-            <span className="font-semibold">선출 리더: {election.winnerAgentName}</span>
+            <span className="font-semibold">{t('organization.election.winner', { name: election.winnerAgentName })}</span>
           </div>
         ) : null}
 
@@ -863,12 +816,10 @@ function ElectionTab({
             className={PRIMARY_BUTTON_CLASS}
           >
             <PlayIcon className="w-3 h-3" />
-            <span>에이전트 자율 투표 실행 (Auto-Simulate Quorum)</span>
+            <span>{t('organization.election.autoSimulate')}</span>
           </button>
           <div className="flex items-center gap-2">
-            <label htmlFor="election-voter" className="text-xs font-medium text-[var(--foreground)]">
-              투표자
-            </label>
+            <label htmlFor="election-voter" className="text-xs font-medium text-[var(--foreground)]">{t('organization.election.voter')}</label>
             <select
               id="election-voter"
               value={voter?.agentId ?? ''}
@@ -878,7 +829,7 @@ function ElectionTab({
               }}
               className="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs"
             >
-              {voters.length === 0 ? <option value="">투표권 보유 멤버 없음</option> : null}
+              {voters.length === 0 ? <option value="">{t('organization.election.noVoters')}</option> : null}
               {voters.map((member) => (
                 <option key={member.agentId} value={member.agentId}>
                   {member.displayName}
@@ -888,22 +839,22 @@ function ElectionTab({
           </div>
           <input
             type="text"
-            aria-label="선출 투표 사유"
+            aria-label={t('organization.election.rationaleAria')}
             value={rationale}
             onChange={(event) => {
               setRationale(event.target.value);
             }}
-            placeholder="투표 사유 (선택)"
+            placeholder={t('organization.election.rationalePlaceholder')}
             className={`${FIELD_CLASS} sm:max-w-xs`}
           />
         </div>
       </section>
 
-      <section aria-label="후보자" className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <section aria-label={t('organization.election.candidatesAria')} className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {election.candidates.map((candidate) => (
           <article
             key={candidate.candidateId}
-            aria-label={`후보 ${candidate.displayName}`}
+            aria-label={t('organization.election.candidateAria', { name: candidate.displayName })}
             className={`${CARD_CLASS} p-4 space-y-2.5`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -917,9 +868,8 @@ function ElectionTab({
             {candidate.manifesto.length > 0 ? (
               <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{candidate.manifesto}</p>
             ) : null}
-            <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-              근속 {candidate.tenureMinutes}분 · 성과 {candidate.performancePct}% · YES {candidate.yesVotes} / NO{' '}
-              {candidate.noVotes} / ABSTAIN {candidate.abstainVotes}
+            <div className="text-[11px] text-[var(--muted-foreground)]">
+              {t('organization.election.candidateStats', { tenure: candidate.tenureMinutes, performance: candidate.performancePct, yes: candidate.yesVotes, no: candidate.noVotes, abstain: candidate.abstainVotes })}
             </div>
             <div className="flex items-center gap-1.5">
               {(['YES', 'NO', 'ABSTAIN'] as const).map((choice) => (
@@ -952,10 +902,10 @@ function ElectionTab({
         ))}
       </section>
 
-      <section aria-label="투표 감사 로그" className={`${CARD_CLASS} p-4 space-y-2`}>
-        <h4 className="text-xs font-semibold text-[var(--foreground)]">실시간 투표 감사 로그 (Ballot Audit Log)</h4>
+      <section aria-label={t('organization.election.auditAria')} className={`${CARD_CLASS} p-4 space-y-2`}>
+        <h4 className="text-xs font-semibold text-[var(--foreground)]">{t('organization.election.auditTitle')}</h4>
         {ballotsDescending.length === 0 ? (
-          <p className="text-xs text-[var(--muted-foreground)]">아직 접수된 투표가 없습니다.</p>
+          <p className="text-xs text-[var(--muted-foreground)]">{t('organization.election.noBallots')}</p>
         ) : (
           <ul className="space-y-1">
             {ballotsDescending.map((ballot) => (
@@ -993,6 +943,7 @@ function ProposalCard({
   readonly run: RunAction;
   readonly onCastProposalVote: OrganizationModeViewProps['onCastProposalVote'];
 }): ReactElement {
+  const { t } = useTranslation();
   const [voterId, setVoterId] = useState('');
   const [rationale, setRationale] = useState('');
   const voter = pickVoter(voters, voterId);
@@ -1000,7 +951,7 @@ function ProposalCard({
   const totalVotes = proposal.passCount + proposal.warnCount + proposal.blockCount;
 
   return (
-    <article aria-label={`안건 ${proposal.title}`} className={`${CARD_CLASS} p-5 space-y-3`}>
+    <article aria-label={t('organization.proposal.aria', { title: proposal.title })} className={`${CARD_CLASS} p-5 space-y-3`}>
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1 min-w-0">
           <h3 className="text-sm font-semibold text-[var(--foreground)]">{proposal.title}</h3>
@@ -1008,7 +959,7 @@ function ProposalCard({
         </div>
         <div className="flex items-center gap-1.5">
           <Badge>{proposal.category}</Badge>
-          <Badge tone={closed ? 'success' : 'link'}>{`상태: ${proposal.state}`}</Badge>
+          <Badge tone={closed ? 'success' : 'link'}>{t('organization.proposal.state', { state: proposal.state })}</Badge>
         </div>
       </header>
 
@@ -1016,14 +967,12 @@ function ProposalCard({
         <Badge tone="success">{`PASS ${String(proposal.passCount)}`}</Badge>
         <Badge tone="warning">{`WARN ${String(proposal.warnCount)}`}</Badge>
         <Badge tone="error">{`BLOCK ${String(proposal.blockCount)}`}</Badge>
-        <span>
-          정족수 {totalVotes} / {proposal.quorumRequired}
-        </span>
+        <span>{t('organization.proposal.quorum', { votes: totalVotes, required: proposal.quorumRequired })}</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <select
-          aria-label={`안건 투표자 ${proposal.title}`}
+          aria-label={t('organization.proposal.voterAria', { title: proposal.title })}
           value={voter?.agentId ?? ''}
           disabled={voters.length === 0}
           onChange={(event) => {
@@ -1031,7 +980,7 @@ function ProposalCard({
           }}
           className="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs"
         >
-          {voters.length === 0 ? <option value="">투표권 보유 멤버 없음</option> : null}
+          {voters.length === 0 ? <option value="">{t('organization.election.noVoters')}</option> : null}
           {voters.map((member) => (
             <option key={member.agentId} value={member.agentId}>
               {member.displayName}
@@ -1040,12 +989,12 @@ function ProposalCard({
         </select>
         <input
           type="text"
-          aria-label={`안건 투표 사유 ${proposal.title}`}
+          aria-label={t('organization.proposal.rationaleAria', { title: proposal.title })}
           value={rationale}
           onChange={(event) => {
             setRationale(event.target.value);
           }}
-          placeholder="투표 사유"
+          placeholder={t('organization.proposal.rationalePlaceholder')}
           className={`${FIELD_CLASS} sm:max-w-xs`}
         />
         {(['PASS', 'WARN', 'BLOCK'] as const).map((verdict) => (
@@ -1109,6 +1058,7 @@ function ProposalForm({
   const [category, setCategory] = useState('architecture');
   const [quorumRequired, setQuorumRequired] = useState('3');
   const [teamId, setTeamId] = useState('');
+  const { t } = useTranslation();
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -1129,15 +1079,13 @@ function ProposalForm({
 
   return (
     <form
-      aria-label="안건 상정"
+      aria-label={t('organization.proposal.submit')}
       onSubmit={(event) => void handleSubmit(event)}
       className={`${CARD_CLASS} border-[var(--border)] p-5 space-y-3`}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label htmlFor="proposal-title" className="text-xs font-medium text-[var(--foreground)]">
-            안건 제목
-          </label>
+          <label htmlFor="proposal-title" className="text-xs font-medium text-[var(--foreground)]">{t('organization.proposal.titleLabel')}</label>
           <input
             id="proposal-title"
             type="text"
@@ -1149,9 +1097,7 @@ function ProposalForm({
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor="proposal-team" className="text-xs font-medium text-[var(--foreground)]">
-            대상 팀
-          </label>
+          <label htmlFor="proposal-team" className="text-xs font-medium text-[var(--foreground)]">{t('organization.proposal.teamLabel')}</label>
           <select
             id="proposal-team"
             value={teamId}
@@ -1160,7 +1106,7 @@ function ProposalForm({
             }}
             className={FIELD_CLASS}
           >
-            <option value="">워크스페이스 전체</option>
+            <option value="">{t('organization.proposal.wholeWorkspace')}</option>
             {teams.map((team) => (
               <option key={team.teamId} value={team.teamId}>
                 {team.name}
@@ -1170,9 +1116,7 @@ function ProposalForm({
         </div>
       </div>
       <div className="space-y-1">
-        <label htmlFor="proposal-description" className="text-xs font-medium text-[var(--foreground)]">
-          안건 설명
-        </label>
+        <label htmlFor="proposal-description" className="text-xs font-medium text-[var(--foreground)]">{t('organization.proposal.descriptionLabel')}</label>
         <textarea
           id="proposal-description"
           rows={2}
@@ -1185,9 +1129,7 @@ function ProposalForm({
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label htmlFor="proposal-category" className="text-xs font-medium text-[var(--foreground)]">
-            분류
-          </label>
+          <label htmlFor="proposal-category" className="text-xs font-medium text-[var(--foreground)]">{t('organization.proposal.categoryLabel')}</label>
           <select
             id="proposal-category"
             value={category}
@@ -1198,15 +1140,13 @@ function ProposalForm({
           >
             {PROPOSAL_CATEGORIES.map((item) => (
               <option key={item.value} value={item.value}>
-                {item.label}
+                {t(item.labelKey)}
               </option>
             ))}
           </select>
         </div>
         <div className="space-y-1">
-          <label htmlFor="proposal-quorum" className="text-xs font-medium text-[var(--foreground)]">
-            정족수 (quorumRequired)
-          </label>
+          <label htmlFor="proposal-quorum" className="text-xs font-medium text-[var(--foreground)]">{t('organization.proposal.quorumLabel')}</label>
           <input
             id="proposal-quorum"
             type="number"
@@ -1221,10 +1161,10 @@ function ProposalForm({
       </div>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={SECONDARY_BUTTON_CLASS}>
-          <span>취소</span>
+          <span>{t('common.cancel')}</span>
         </button>
         <button type="submit" disabled={busy || title.trim().length === 0} className={PRIMARY_BUTTON_CLASS}>
-          <span>안건 상정</span>
+          <span>{t('organization.proposal.submit')}</span>
         </button>
       </div>
     </form>
@@ -1247,6 +1187,7 @@ function ProposalsTab({
   readonly onCastProposalVote: OrganizationModeViewProps['onCastProposalVote'];
 }): ReactElement {
   const [formOpen, setFormOpen] = useState(false);
+  const { t } = useTranslation();
   const allVoters = useMemo(() => uniqueEligibleVoters(governance.teams), [governance.teams]);
 
   return (
@@ -1254,7 +1195,7 @@ function ProposalsTab({
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
           <ShieldIcon className="w-3.5 h-3.5" />
-          <span>아키텍처 · 정책 · 정산 안건을 Review Council이 PASS / WARN / BLOCK 으로 판정합니다.</span>
+          <span>{t('organization.proposal.intro')}</span>
         </div>
         <button
           type="button"
@@ -1264,7 +1205,7 @@ function ProposalsTab({
           }}
           className={PRIMARY_BUTTON_CLASS}
         >
-          <span>+ 안건 상정</span>
+          <span>{t('organization.proposal.open')}</span>
         </button>
       </div>
 
@@ -1285,10 +1226,7 @@ function ProposalsTab({
       ) : null}
 
       {governance.proposals.length === 0 ? (
-        <EmptyState
-          title="상정된 안건이 없습니다"
-          description="안건을 상정하면 자격을 갖춘 에이전트가 PASS / WARN / BLOCK 으로 투표합니다."
-        />
+        <EmptyState title={t('organization.proposal.emptyTitle')} description={t('organization.proposal.emptyHint')} />
       ) : (
         governance.proposals.map((proposal) => {
           const team = governance.teams.find((item) => item.teamId === proposal.teamId);
@@ -1340,6 +1278,7 @@ export function OrganizationModeView({
   onLaunchMission,
   nativePickerAvailable = true,
 }: OrganizationModeViewProps): ReactElement {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<OrganizationTab>('teams');
   const [builderOpen, setBuilderOpen] = useState(false);
   const [selectedElectionId, setSelectedElectionId] = useState<string | null>(null);
@@ -1442,23 +1381,19 @@ export function OrganizationModeView({
   };
 
   return (
-    <section aria-label="Organization and governance" className="flex-1 overflow-y-auto codex-scroll">
+    <section aria-label={t('organization.view.aria')} className="flex-1 overflow-y-auto codex-scroll">
       <div className="w-full px-8 py-6 space-y-5">
         <header className="space-y-3 pb-4 border-b border-[var(--card-border)]">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2.5">
-                <h2 className="text-base font-semibold text-[var(--foreground)]">
-                  Organization &amp; Governance
-                </h2>
+                <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.organizationTitle')}</h2>
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--secondary)] text-xs text-[var(--muted-foreground)]">
-                  <span>Active Workspace</span>
-                  <span className="font-mono font-medium text-[var(--foreground)]">{workspaceName}</span>
+                  <span>{t('organization.view.activeWorkspace')}</span>
+                  <span className="font-medium text-[var(--foreground)]">{workspaceName}</span>
                 </span>
               </div>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                조직 계층, 5분 SLA 리더 선출, Review Council 안건 투표를 한 곳에서 운영합니다.
-              </p>
+              <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.subtitle')}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -1471,11 +1406,11 @@ export function OrganizationModeView({
                 }}
                 className={SECONDARY_BUTTON_CLASS}
               >
-                <span>{isWizardVisible ? 'CEO 작전 상황실 보기' : '5단계 팀 온보딩 위저드'}</span>
+                <span>{t(isWizardVisible ? 'organization.view.showDashboard' : 'organization.view.showWizard')}</span>
               </button>
               <button type="button" onClick={onRefresh} disabled={loading} className={SECONDARY_BUTTON_CLASS}>
                 <RefreshIcon className="w-3.5 h-3.5" />
-                <span>{loading ? '불러오는 중...' : '새로고침'}</span>
+                <span>{t(loading ? 'common.loading' : 'common.refresh')}</span>
               </button>
               <button
                 type="button"
@@ -1485,20 +1420,20 @@ export function OrganizationModeView({
                 }}
                 className={PRIMARY_BUTTON_CLASS}
               >
-                <span>+ 새 조직 팀 결성</span>
+                <span>{t('organization.view.newTeam')}</span>
               </button>
             </div>
           </div>
 
           <ul className="flex flex-wrap items-center gap-2 text-xs">
             <li className="px-3 py-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] text-[var(--foreground)]">
-              {`${String(threshold)}명 이상 소집 시 자동 팀 결성 (현재 기준: N = ${String(threshold)})`}
+              {t('organization.view.autoFormRule', { n: threshold })}
             </li>
             <li className="px-3 py-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] text-[var(--foreground)]">
-              리더 선출 SLA: 5분 (300초) 이내
+              {t('organization.view.electionSla')}
             </li>
             <li className="px-3 py-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] text-[var(--foreground)]">
-              투표권 자격: 60분 이상 근속 OR 확정 성과 &gt; 30%
+              {t('organization.view.voterRule')}
             </li>
           </ul>
         </header>
@@ -1591,7 +1526,7 @@ export function OrganizationModeView({
           </div>
         ) : null}
 
-        <div role="tablist" aria-label="Organization tabs" className="flex flex-wrap items-center gap-1 border-b border-[var(--card-border)]">
+        <div role="tablist" aria-label={t('organization.view.tabsAria')} className="flex flex-wrap items-center gap-1 border-b border-[var(--card-border)]">
           {TABS.map((item) => {
             const active = tab === item.id;
             return (
@@ -1611,7 +1546,7 @@ export function OrganizationModeView({
                     : 'px-3.5 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] border-b-2 border-transparent -mb-px transition-colors duration-150'
                 }
               >
-                {item.label}
+                {t(item.labelKey)}
               </button>
             );
           })}
@@ -1620,8 +1555,8 @@ export function OrganizationModeView({
         <div role="tabpanel" id={`org-panel-${tab}`} aria-labelledby={`org-tab-${tab}`}>
           {governance === null ? (
             <EmptyState
-              title={loading ? '거버넌스 데이터를 불러오는 중입니다' : '거버넌스 데이터가 없습니다'}
-              description="Gateway에서 조직 거버넌스 상태를 받아오면 팀 계층과 선출 현황이 표시됩니다."
+              title={t(loading ? 'organization.view.loadingGovernance' : 'organization.view.noGovernance')}
+              description={t('organization.view.noGovernanceHint')}
             />
           ) : tab === 'teams' ? (
             <TeamsTab
@@ -1668,14 +1603,14 @@ export function OrganizationModeView({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="새 조직 팀 결성"
+            aria-label={t('organization.view.builderTitle')}
             className="w-full max-w-2xl max-h-[85vh] overflow-y-auto codex-scroll rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[var(--shadow-floating)] space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[var(--foreground)]">새 조직 팀 결성</h3>
+              <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organization.view.builderTitle')}</h3>
               <button
                 type="button"
-                aria-label="Close team builder"
+                aria-label={t('organization.view.closeBuilder')}
                 onClick={() => {
                   setBuilderOpen(false);
                 }}

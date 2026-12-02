@@ -202,7 +202,7 @@
   --shadow-floating: 0 12px 32px -8px rgba(20, 20, 23, 0.12), 0 2px 6px -1px rgba(20, 20, 23, 0.05);
   --shadow-composer: 0 2px 10px -2px rgba(20, 20, 23, 0.05);
   --shadow-modal: 0 24px 60px -12px rgba(20, 20, 23, 0.22), 0 4px 16px -2px rgba(20, 20, 23, 0.08);
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter", "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -274,6 +274,8 @@ body,
   font-family: var(--font-sans);
   font-size: var(--ui-font-size, 14.25px);
   line-height: 1.48;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -346,6 +348,11 @@ body,
 :focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 2px;
+}
+
+/* Inputs that render their own single border + focus ring suppress the extra outer outline */
+.codex-single-focus-ring:focus-visible {
+  outline: none;
 }
 
 /* ---------------------------------------------------------------------------
@@ -662,6 +669,39 @@ body,
 .fast-mode-header-bolt[data-active="true"] {
   color: var(--electric-amber);
   background-color: color-mix(in srgb, var(--electric-amber) 12%, transparent);
+}
+
+/* Claude-tinted Fast Mode (warm terracotta-orange-gold lightning) */
+.electric-bolt[data-active="true"][data-provider="claude"] {
+  color: var(--claude-max-ember);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--claude-max-ember) 65%, transparent));
+}
+
+.electric-bolt[data-active="true"][data-provider="claude"] .electric-diagonal-branch,
+.electric-bolt[data-active="true"][data-provider="claude"] .electric-impact-flash,
+.electric-bolt[data-active="true"][data-provider="claude"] .electric-arc-1,
+.electric-bolt[data-active="true"][data-provider="claude"] .electric-arc-3 {
+  stroke: var(--claude-max-gold);
+}
+
+.electric-bolt[data-active="true"][data-provider="claude"] .electric-arc-2,
+.electric-bolt[data-active="true"][data-provider="claude"] .electric-arc-4 {
+  stroke: var(--claude-max-ember);
+}
+
+.fast-mode-pill[data-active="true"][data-provider="claude"] {
+  color: var(--claude-max-ember);
+  border-color: color-mix(in srgb, var(--claude-max-primary) 60%, var(--claude-max-gold));
+  background-color: color-mix(in srgb, var(--claude-max-primary) 13%, var(--card));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--claude-max-gold) 38%, transparent),
+    0 0 10px -1px color-mix(in srgb, var(--claude-max-ember) 52%, transparent),
+    0 0 14px -2px color-mix(in srgb, var(--claude-max-primary) 45%, transparent);
+}
+
+.fast-mode-header-bolt[data-active="true"][data-provider="claude"] {
+  color: var(--claude-max-ember);
+  background-color: color-mix(in srgb, var(--claude-max-primary) 16%, transparent);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1453,6 +1493,234 @@ body,
 
 .extra-quantum-wave-2 {
   animation: extra-quantum-wave-drift 1.4s linear reverse infinite;
+}
+
+/* ---------------------------------------------------------------------------
+   Provider-Aware 'Max' Effect:
+   - data-max="claude": Warm Terracotta-Orange Primary Solar Dye + Ember Corona
+   - data-max="codex":  Signature Codex Purple Hyper-Reasoning Palette
+   --------------------------------------------------------------------------- */
+:root {
+  --claude-orange: #d97757;
+  --claude-orange-vivid: #ea580c;
+  --claude-orange-soft: rgba(217, 119, 87, 0.14);
+  --claude-max-deep: #7c2d12;
+  --claude-max-terracotta: #c2410c;
+  --claude-max-primary: #d97757;
+  --claude-max-ember: #f97316;
+  --claude-max-amber: #fb923c;
+  --claude-max-gold: #fbbf24;
+}
+
+@keyframes claude-max-text-dye-wave {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes claude-max-corona-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes claude-max-wave-drift {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-60px);
+  }
+}
+
+.max-slider-track[data-max="claude"] {
+  background: linear-gradient(
+    90deg,
+    rgba(124, 45, 18, 0.14) 0%,
+    rgba(217, 119, 87, 0.24) 55%,
+    rgba(249, 115, 22, 0.28) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 119, 87, 0.48),
+    0 0 16px -2px rgba(234, 88, 12, 0.4),
+    0 0 28px -4px rgba(251, 146, 60, 0.28);
+  transition:
+    background 600ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.effect-slider-fill[data-max="claude"] {
+  background-image: linear-gradient(
+    90deg,
+    var(--claude-max-deep) 0%,
+    var(--claude-max-terracotta) 14%,
+    var(--claude-max-primary) 28%,
+    var(--claude-max-ember) 44%,
+    var(--claude-max-gold) 56%,
+    var(--claude-max-terracotta) 68%,
+    var(--foreground) 82%,
+    var(--foreground) 100%
+  );
+  background-size: 300% 100%;
+  background-position: 0% 50%;
+  animation:
+    ultra-purple-creep-fill 640ms cubic-bezier(0.22, 1, 0.36, 1) 1,
+    ultra-plasma-flow 2.4s ease-in-out 640ms infinite;
+  box-shadow:
+    0 0 12px rgba(234, 88, 12, 0.62),
+    0 0 22px rgba(251, 146, 60, 0.38);
+}
+
+.effect-slider-thumb[data-max="claude"] {
+  border-color: var(--claude-max-ember);
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #fff7ed 55%, #fed7aa 100%);
+  box-shadow:
+    0 0 0 2px rgba(217, 119, 87, 0.45),
+    0 0 14px rgba(234, 88, 12, 0.72),
+    0 0 24px rgba(251, 146, 60, 0.45);
+}
+
+.max-orange-text[data-max="claude"] {
+  background: linear-gradient(
+    90deg,
+    #9a3412 0%,
+    #c2410c 25%,
+    #d97757 50%,
+    #f97316 75%,
+    #ea580c 100%
+  );
+  background-size: 240% auto;
+  color: var(--claude-orange-vivid);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: claude-max-text-dye-wave 2.6s ease-in-out infinite;
+}
+
+.max-trigger-pill[data-max="claude"] {
+  border-color: rgba(217, 119, 87, 0.65);
+  background: linear-gradient(
+    135deg,
+    rgba(194, 65, 12, 0.12) 0%,
+    rgba(217, 119, 87, 0.18) 60%,
+    rgba(251, 146, 60, 0.14) 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(217, 119, 87, 0.3),
+    0 0 14px -2px rgba(234, 88, 12, 0.42);
+  transition:
+    border-color 600ms ease,
+    background 600ms ease,
+    box-shadow 600ms ease;
+}
+
+.claude-max-corona {
+  transform-origin: center;
+  animation: claude-max-corona-spin 4.2s linear infinite;
+}
+
+.claude-max-core {
+  transform-origin: center;
+  animation: ultra-core-pulse 920ms ease-in-out infinite;
+}
+
+.max-solar-wave-1 {
+  animation: claude-max-wave-drift 1.15s linear infinite;
+}
+
+.max-solar-wave-2 {
+  animation: claude-max-wave-drift 1.45s linear reverse infinite;
+}
+
+/* Codex 'max' (e.g. GPT-6 Luna · max) reuses Codex's signature purple palette */
+.max-slider-track[data-max="codex"] {
+  background: linear-gradient(
+    90deg,
+    rgba(91, 33, 182, 0.16) 0%,
+    rgba(139, 92, 246, 0.24) 55%,
+    rgba(217, 70, 239, 0.28) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(139, 92, 246, 0.45),
+    0 0 16px -2px rgba(139, 92, 246, 0.42),
+    0 0 28px -4px rgba(217, 70, 239, 0.28);
+  transition:
+    background 600ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.effect-slider-fill[data-max="codex"] {
+  background-image: linear-gradient(
+    90deg,
+    var(--ultra-deep) 0%,
+    var(--ultra-royal) 14%,
+    var(--ultra-violet) 28%,
+    var(--ultra-orchid) 42%,
+    var(--ultra-neon) 54%,
+    var(--ultra-royal) 66%,
+    var(--foreground) 80%,
+    var(--foreground) 100%
+  );
+  background-size: 300% 100%;
+  background-position: 0% 50%;
+  animation:
+    ultra-purple-creep-fill 640ms cubic-bezier(0.22, 1, 0.36, 1) 1,
+    ultra-plasma-flow 2.4s ease-in-out 640ms infinite;
+  box-shadow:
+    0 0 12px rgba(139, 92, 246, 0.65),
+    0 0 22px rgba(217, 70, 239, 0.4);
+}
+
+.effect-slider-thumb[data-max="codex"] {
+  border-color: var(--ultra-orchid);
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #f3e8ff 55%, #d8b4fe 100%);
+  box-shadow:
+    0 0 0 2px rgba(168, 85, 247, 0.45),
+    0 0 14px rgba(139, 92, 246, 0.75),
+    0 0 24px rgba(217, 70, 239, 0.45);
+}
+
+.ultra-purple-text[data-max="codex"] {
+  background: linear-gradient(
+    90deg,
+    #5b21b6 0%,
+    #7c3aed 25%,
+    #a855f7 50%,
+    #d946ef 75%,
+    #7c3aed 100%
+  );
+  background-size: 240% auto;
+  color: #7c3aed;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: ultra-text-dye-wave 2.6s ease-in-out infinite;
+}
+
+.max-trigger-pill[data-max="codex"] {
+  border-color: rgba(139, 92, 246, 0.6);
+  background: linear-gradient(
+    135deg,
+    rgba(109, 40, 217, 0.12) 0%,
+    rgba(168, 85, 247, 0.18) 60%,
+    rgba(217, 70, 239, 0.14) 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(139, 92, 246, 0.28),
+    0 0 14px -2px rgba(139, 92, 246, 0.45);
+  transition:
+    border-color 600ms ease,
+    background 600ms ease,
+    box-shadow 600ms ease;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2251,7 +2519,17 @@ body,
   .electric-bolt[data-active="true"] .electric-arc,
   .electric-bolt[data-burst="true"][data-active="true"] .electric-arc,
   .ultra-purple-text[data-ultra="true"],
+  .ultra-purple-text[data-max="codex"],
   .extra-neon-text[data-extra="true"],
+  .max-orange-text[data-max="claude"],
+  .effect-slider-fill[data-max="claude"],
+  .effect-slider-fill[data-max="codex"],
+  .claude-max-corona,
+  .claude-max-core,
+  .max-solar-wave-1,
+  .max-solar-wave-2,
+  .electric-bolt[data-active="true"][data-provider="claude"],
+  .fast-mode-pill[data-active="true"][data-provider="claude"],
   .dag-flow-icon[data-active="true"][data-burst="true"] .dag-flow-trunk,
   .dag-flow-icon[data-active="true"][data-burst="true"] .dag-flow-branch,
   .dag-flow-icon[data-active="true"][data-burst="true"] .dag-flow-node-1,
@@ -2305,4 +2583,99 @@ body,
     opacity: 0.85;
     stroke-dashoffset: 0;
   }
+}
+
+/*
+ * App-styled <select> pickers. Chromium's customizable select keeps every control a real
+ * <select> (keyboard, a11y and form semantics unchanged) while replacing the OS menu with a
+ * popover that matches the app's cards. Older engines fall back to the native menu.
+ */
+/* Base layer so Tailwind utilities on a <select> (cursor, gap, alignment) still win. */
+@layer base {
+  @supports (appearance: base-select) {
+    select,
+    ::picker(select) {
+      appearance: base-select;
+    }
+
+    select {
+      cursor: pointer;
+      align-items: center;
+      gap: 0.375rem;
+    }
+
+    select:disabled {
+      cursor: not-allowed;
+    }
+
+    select::picker-icon {
+      content: '';
+      flex-shrink: 0;
+      width: 0.875rem;
+      height: 0.875rem;
+      margin-inline-start: auto;
+      background-color: var(--muted-foreground);
+      mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M4 6l4 4 4-4'/></svg>")
+        center / contain no-repeat;
+      transition: rotate 150ms ease;
+    }
+
+    select:open::picker-icon {
+      rotate: 180deg;
+    }
+
+    ::picker(select) {
+      min-width: anchor-size(width);
+      max-width: min(28rem, calc(100vw - 2rem));
+      max-height: min(20rem, 60vh);
+      margin-block: 0.25rem;
+      padding: 0.5rem;
+      overflow-y: auto;
+      border: 1px solid var(--card-border);
+      /* Popover radius (rounded-3xl); options use the nested 1rem radius so their corners stay inside. */
+      border-radius: 1.5rem;
+      background-color: var(--card);
+      color: var(--foreground);
+      box-shadow: var(--shadow-floating);
+      scrollbar-width: thin;
+    }
+
+    select option {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-height: 1.875rem;
+      padding: 0.3125rem 0.75rem;
+      border-radius: 1rem;
+      color: var(--foreground);
+      cursor: pointer;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    select option:hover,
+    select option:focus-visible {
+      background-color: var(--secondary);
+    }
+
+    select option:checked {
+      font-weight: 600;
+    }
+
+    select option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      color: var(--link);
+    }
+
+    select option:disabled {
+      cursor: default;
+      opacity: 0.45;
+    }
+  }
+}
+
+/* Unlayered like the global :focus-visible ring above, so it can inset that ring inside rounded options. */
+select option:focus-visible {
+  outline-offset: -2px;
 }

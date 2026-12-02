@@ -1,4 +1,5 @@
 import { useState, type ReactElement, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
@@ -48,10 +49,10 @@ function localTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
-function actionLabel(kind: ScheduledExecutionKind, stagedDagWaves: boolean): string {
-  if (kind === 'discussion') return '토론';
-  if (kind === 'swarm') return stagedDagWaves ? 'DAG' : 'Swarm';
-  return '대화';
+function saveLabelKey(kind: ScheduledExecutionKind, stagedDagWaves: boolean) {
+  if (kind === 'discussion') return 'admin.scheduledForm.saveDiscussion' as const;
+  if (kind === 'swarm') return stagedDagWaves ? 'admin.scheduledForm.saveDag' as const : 'admin.scheduledForm.saveSwarm' as const;
+  return 'admin.scheduledForm.saveChat' as const;
 }
 
 function readActionKind(value: string): ScheduledExecutionKind {
@@ -65,6 +66,7 @@ function resolveChatApproval(mode: ApprovalMode): 'full-access' | 'workspace-wri
   return 'read-only';
 }
 
+// Persisted as the schedule's frequencyLabel, so it keeps the canonical Korean wording.
 function cadenceLabel(
   trigger: ScheduledTrigger,
   cadence: ScheduledCadence,
@@ -85,11 +87,11 @@ function buildSelectedTrigger(
   cronTime: string,
   weekday: number,
   timezone: string,
-): ScheduledTrigger | string {
+): ScheduledTrigger | 'admin.scheduledForm.runAtInPast' {
   if (triggerKind === 'once') {
     const runAtMs = new Date(runAtLocal).getTime();
     if (!Number.isFinite(runAtMs) || runAtMs <= Date.now()) {
-      return '실행 시각은 현재보다 뒤여야 합니다.';
+      return 'admin.scheduledForm.runAtInPast';
     }
     return { kind: 'once', runAtMs, timezone };
   }
@@ -101,6 +103,7 @@ function buildSelectedTrigger(
 }
 
 export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactElement {
+  const { t } = useTranslation();
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [kind, setKind] = useState<ScheduledExecutionKind>('chat');
@@ -124,7 +127,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
     const cleanedPrompt = prompt.trim();
     if (cleanedTitle.length === 0 || cleanedPrompt.length === 0) return;
     if (kind === 'swarm' && props.activeWorkspaceScope === null) {
-      setError('Swarm 예약에는 등록된 Heterarchy 워크스페이스가 필요합니다.');
+      setError(t('admin.scheduleErrors.workspaceRequired'));
       return;
     }
 
@@ -137,7 +140,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       timezone,
     );
     if (typeof triggerOrError === 'string') {
-      setError(triggerOrError);
+      setError(t(triggerOrError));
       return;
     }
 
@@ -161,7 +164,10 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         workspacePath: props.activeWorkspacePath,
         workspaceScope: props.activeWorkspaceScope,
         modelId: props.defaultSelection.modelId,
-        provider: props.defaultSelection.provider === 'agy' ? 'agy' : 'codex',
+        provider:
+          props.defaultSelection.provider === 'agy' || props.defaultSelection.provider === 'claude'
+            ? props.defaultSelection.provider
+            : 'codex',
         effect: props.defaultSelection.effect,
         fastMode: props.defaultSelection.fastMode,
         chatApprovalMode: resolveChatApproval(props.defaultChatApprovalMode),
@@ -187,7 +193,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       });
       props.onClose();
     } catch (submitError: unknown) {
-      setError(submitError instanceof Error ? submitError.message : '스케줄을 저장하지 못했습니다.');
+      setError(submitError instanceof Error ? submitError.message : t('admin.scheduledForm.saveFailed'));
     } finally {
       setIsSubmitting(false);
     }
@@ -200,11 +206,11 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       data-testid="scheduled-create-form"
     >
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-[var(--foreground)]">새 예약 만들기</h3>
+        <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.scheduledForm.title')}</h3>
         <button
           type="button"
           onClick={props.onClose}
-          aria-label="예약 양식 닫기"
+          aria-label={t('admin.scheduledForm.closeAria')}
           className="p-1 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--link)]"
         >
           <CloseIcon className="w-4 h-4" />
@@ -212,26 +218,26 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-          예약 이름
+          {t('admin.scheduledForm.nameLabel')}
           <input
             required
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             maxLength={160}
-            placeholder="예: 매일 아침 설계 토론"
+            placeholder={t('admin.scheduledForm.namePlaceholder')}
             className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
           />
         </label>
         <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-          실행 방식
+          {t('admin.scheduledForm.kindLabel')}
           <select
             value={kind}
             onChange={(event) => setKind(readActionKind(event.target.value))}
             className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
           >
-            <option value="chat">일반 대화</option>
-            <option value="discussion">모델 토론</option>
-            <option value="swarm">Swarm / DAG 작업</option>
+            <option value="chat">{t('admin.scheduledForm.kindChat')}</option>
+            <option value="discussion">{t('admin.scheduledForm.kindDiscussion')}</option>
+            <option value="swarm">{t('admin.scheduledForm.kindSwarm')}</option>
           </select>
         </label>
         <ScheduledTriggerFields
@@ -247,7 +253,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
           onWeekdayChange={setWeekday}
         />
       </div>
-      <p className="text-xs text-[var(--muted-foreground)]">예약 시간대: <span className="font-mono">{timezone}</span></p>
+      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.scheduledForm.timezone')} <span className="font-mono">{timezone}</span></p>
       <ScheduledActionDetails
         kind={kind}
         skillPackages={props.skillPackages}
@@ -264,14 +270,14 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         onDiscussionEnableWebSearchChange={setDiscussionEnableWebSearch}
       />
       <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-        {kind === 'discussion' ? '토론 주제' : kind === 'swarm' ? 'Swarm 작업 지시' : '대화 메시지'}
+        {t(kind === 'discussion' ? 'admin.scheduledForm.promptDiscussion' : kind === 'swarm' ? 'admin.scheduledForm.promptSwarm' : 'admin.scheduledForm.promptChat')}
         <textarea
           required
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           maxLength={4000}
           rows={3}
-          placeholder="예약 시 실행할 주제나 지시를 입력하세요."
+          placeholder={t('admin.scheduledForm.promptPlaceholder')}
           className="w-full resize-y px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
         />
       </label>
@@ -281,7 +287,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
           type="button"
           onClick={props.onClose}
           className="px-3.5 py-1.5 rounded-full text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
-        >취소</button>
+        >{t('common.cancel')}</button>
         <button
           type="submit"
           disabled={
@@ -291,7 +297,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
             (kind === 'swarm' && props.activeWorkspaceScope === null)
           }
           className="px-4 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-45"
-        >{isSubmitting ? '저장 중…' : `${actionLabel(kind, stagedDagWaves)} 예약 저장`}</button>
+        >{isSubmitting ? t('admin.scheduledForm.saving') : t(saveLabelKey(kind, stagedDagWaves))}</button>
       </div>
     </form>
   );

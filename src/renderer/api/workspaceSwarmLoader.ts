@@ -378,6 +378,7 @@ function buildParentedThreadSummary(params: {
     ),
     favorite: execThreadMeta?.isFavorite ?? swarmMeta?.isFavorite ?? false,
     relativeAge: formatRelativeAge(runItem.updatedAtMs),
+    updatedAtMs: runItem.updatedAtMs,
     unread: runItem.state === 'ACTIVE',
     branchName: 'main',
     parentThreadId: link.parentItemId,
@@ -417,6 +418,7 @@ function buildConversationThreadIfPresent(params: {
     title: pickCustomTitle(convMeta?.customTitle, null, primaryUnparented.runItem.title),
     favorite: convMeta?.isFavorite ?? false,
     relativeAge: formatRelativeAge(primaryUnparented.runItem.updatedAtMs),
+    updatedAtMs: primaryUnparented.runItem.updatedAtMs,
     unread: unparentedRuns.some((r) => r.runItem.state === 'ACTIVE'),
     branchName: 'main',
   };

@@ -16,6 +16,7 @@ import {
   type AutonomousTurnResult,
 } from './autonomousSwarmDriver';
 import { resolveAvailableCliProviders } from './autonomousSwarmLoop';
+import { i18n } from '../i18n';
 import {
   planAutonomousRecruitment,
   requiredVerifierQuorumForAuthors,
@@ -136,14 +137,18 @@ function resolveMemberProfileEntry(
 ): MemberProfileEntry {
   const found = profiles.find((p) => p.profileId === member.identity.profileId);
   if (found === undefined) {
-    throw new Error(`Swarm 멤버(@${member.rosterName})의 프로필을 조회하지 못했습니다.`);
+    throw new Error(i18n.t('swarm.resume.memberProfileMissing', { name: member.rosterName }));
   }
   const model = found.executionPreference?.preferredModel ?? found.preferredModel ?? 'gpt-6-luna';
   const reasoning =
     found.executionPreference?.preferredReasoning ?? found.preferredReasoning ?? 'high';
   const lower = `${model} ${found.stableName}`.toLowerCase();
   const inferredProvider: CliEngine =
-    lower.includes('gemini') || lower.includes('claude') || lower.includes('agy') ? 'agy' : 'codex';
+    lower.includes('agy/') || lower.includes('gemini') || lower.includes('agy')
+      ? 'agy'
+      : lower.includes('claude')
+        ? 'claude'
+        : 'codex';
   const provider = found.executionPreference?.cliEngine ?? inferredProvider;
   return {
     profile: found,
@@ -198,7 +203,7 @@ async function hydrateResumedMembers(
   const coordinatorWire = inspection.members.find((m) => m.roleKind === 'COORDINATOR');
   const coordinator = allMembers.find((m) => m.role === 'coordinator');
   if (coordinatorWire === undefined || coordinator === undefined) {
-    throw new Error('Swarm Coordinator 멤버를 찾을 수 없습니다.');
+    throw new Error(i18n.t('swarm.resume.coordinatorMissing'));
   }
   return { allMembers, profileByMemberId, coordinatorWire, coordinator };
 }
@@ -441,7 +446,7 @@ export async function resumeComposerSwarmRun(params: ResumeComposerSwarmParams):
   const mainChannel: SwarmChannel | undefined =
     inspection.channels.find((ch) => ch.name === 'main') ?? inspection.channels[0];
   if (mainChannel === undefined) {
-    throw new Error('Swarm #main 채널을 찾을 수 없습니다.');
+    throw new Error(i18n.t('swarm.resume.mainChannelMissing'));
   }
 
   const { allMembers, profileByMemberId, coordinatorWire, coordinator } =
@@ -570,7 +575,7 @@ export async function executeStudioSwarmResume(
 ): Promise<void> {
   const parsedRunId = tryParseSwarmRunId(options.rawSwarmRunId);
   if (parsedRunId === null || options.scope === null || options.scope === undefined) {
-    options.onError('재개할 Swarm 실행 또는 워크스페이스 범위를 확인할 수 없습니다.');
+    options.onError(i18n.t('swarm.resume.scopeMissing'));
     return;
   }
   const controller = new AbortController();
@@ -610,7 +615,7 @@ export async function executeStudioSwarmResume(
     });
   } catch (error: unknown) {
     if (!controller.signal.aborted) {
-      options.onError(error instanceof Error ? error.message : 'Swarm 재개 중 오류가 발생했습니다.');
+      options.onError(error instanceof Error ? error.message : i18n.t('swarm.resume.failed'));
     }
   } finally {
     liveSync.handleFinally(parsedRunId);

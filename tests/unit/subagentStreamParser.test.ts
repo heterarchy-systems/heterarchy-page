@@ -407,7 +407,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
               goalId,
               title: 'Live 3-Wave DAG',
               agentCount: 2,
-              topologySummary: 'Forge DAG 노드 · 에이전트 2명',
+              topologyLabelKey: 'swarm.liveSync.dagTopology',
               modelLabel: 'gemini-4-carbon',
               effectLabel: 'High',
               state: 'ACTIVE',

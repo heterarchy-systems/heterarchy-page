@@ -1,3 +1,4 @@
+import { i18n } from '../../i18n';
 export type TableAlignment = 'left' | 'center' | 'right';
 
 export interface MarkdownListItem {
@@ -68,7 +69,7 @@ export function summarizeMarkdownPreview(markdown: string, maxLength = 120): str
       return plain.length > maxLength ? `${plain.slice(0, maxLength).trimEnd()}…` : plain;
     }
   }
-  return '내용이 접혀 있습니다.';
+  return i18n.t('markdown.foldedNotice');
 }
 
 function splitPipeTableRow(line: string): string[] {

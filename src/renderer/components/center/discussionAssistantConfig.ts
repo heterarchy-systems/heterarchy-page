@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import type {
   DiscussionHarnessRole,
   DiscussionModelsSpec,
@@ -22,6 +23,53 @@ export interface DiscussionSeatAssistantConfig {
   readonly count: DiscussionAssistantCount;
   readonly model: BenchmarkModelSpec;
   readonly effect: string;
+  readonly attachedSkills?: readonly string[] | undefined;
+}
+
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Normalizes `$skill` tokens entered in per-seat or per-assistant skill textareas.
+ * Strips optional leading `$`, trims whitespace, skips invalid/overlong items, and deduplicates.
+ */
+export function normalizeDiscussionSkillList(rawSkills: readonly string[] | undefined): readonly string[] {
+  if (rawSkills === undefined || rawSkills.length === 0) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of rawSkills) {
+    const cleaned = item.trim().replace(/^\$+/, '').trim();
+    if (cleaned.length === 0 || cleaned.length > 200 || hasControlCharacter(cleaned)) {
+      continue;
+    }
+    if (!seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+export function parseDiscussionSkillInput(rawText: string): readonly string[] {
+  if (rawText.trim().length === 0) {
+    return [];
+  }
+  return normalizeDiscussionSkillList(rawText.split(/[\s,]+/));
+}
+
+export function formatDiscussionSkillInput(skills: readonly string[]): string {
+  return normalizeDiscussionSkillList(skills)
+    .map((id) => `$${id}`)
+    .join('\n');
 }
 
 export type DiscussionAssistantsMap = Readonly<
@@ -82,10 +130,12 @@ export function resolveSeatAssistantFromWire(
     findAllowedAssistantModel(assistant.modelId) ??
     findAllowedAssistantModel(assistant.id) ??
     DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+  const attachedSkills = normalizeDiscussionSkillList(assistant.attachedSkills);
   return {
     count,
     model: matched,
     effect: clampBenchmarkModelEffect(matched, assistant.effect),
+    ...(attachedSkills.length > 0 ? { attachedSkills } : {}),
   };
 }
 
@@ -114,6 +164,7 @@ export function toWireSeatAssistantFields(
   }
   const safeModel =
     findAllowedAssistantModel(config.model.id) ?? DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+  const attachedSkills = normalizeDiscussionSkillList(config.attachedSkills);
   return {
     assistantCount: clampDiscussionAssistantCount(config.count),
     assistant: {
@@ -122,20 +173,22 @@ export function toWireSeatAssistantFields(
       provider: safeModel.provider,
       modelId: safeModel.id,
       effect: clampBenchmarkModelEffect(safeModel, config.effect),
+      ...(attachedSkills.length > 0 ? { attachedSkills } : {}),
     },
   };
 }
 
 export function formatSeatAssistantBadge(
   config: DiscussionSeatAssistantConfig | undefined,
+  t: TFunction,
 ): string | null {
   if (config === undefined || config.count === 0) {
     return null;
   }
-  return `조수 ${String(config.count)}명 · ${config.model.displayName}`;
+  return t('discussionArena.assistant.badge', { count: config.count, model: config.model.displayName });
 }
 
-const BACKSTAGE_ASSISTANT_LABEL_RE = /^(\[조수\s*#\d+[^\]]*\])\s*(.*)$/;
+const BACKSTAGE_ASSISTANT_LABEL_RE = /^(\[(?:seat-\d+\s*·\s*)?조수\s*#\d+[^\]]*\])\s*(.*)$/;
 
 export function isBackstageAssistantEventLabel(label: string): boolean {
   return BACKSTAGE_ASSISTANT_LABEL_RE.test(label.trim());
@@ -180,6 +233,21 @@ export function updateSeatAssistantEffect(
   return {
     ...prev,
     [role]: { ...current, effect: clampBenchmarkModelEffect(current.model, effect) },
+  };
+}
+
+export function updateSeatAssistantSkills(
+  prev: DiscussionAssistantsMap,
+  role: DiscussionDebaterRole,
+  skills: readonly string[],
+): DiscussionAssistantsMap {
+  const normalized = normalizeDiscussionSkillList(skills);
+  return {
+    ...prev,
+    [role]: {
+      ...prev[role],
+      attachedSkills: normalized,
+    },
   };
 }
 

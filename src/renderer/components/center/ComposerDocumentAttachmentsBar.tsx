@@ -1,4 +1,5 @@
 import { useState, type ChangeEvent, type ReactElement, type RefObject } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   formatImageByteSize,
   type AttachedImageItem,
@@ -43,6 +44,7 @@ export function ComposerDocumentAttachmentsBar({
   onRemoveImage,
   onDismissError,
 }: ComposerDocumentAttachmentsBarProps): ReactElement {
+  const { t } = useTranslation();
   const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
 
   return (
@@ -54,7 +56,7 @@ export function ComposerDocumentAttachmentsBar({
         multiple
         disabled={disabled}
         data-testid="composer-document-file-input"
-        aria-label="이미지·마크다운·문서 파일 첨부"
+        aria-label={t('attachments.fileInput')}
         onChange={onFileInputChange}
         className="hidden"
       />
@@ -65,7 +67,7 @@ export function ComposerDocumentAttachmentsBar({
           className="flex items-center gap-2 rounded-xl border border-dashed border-[var(--link)] bg-[var(--link-soft)] px-3 py-1.5 text-xs font-medium text-[var(--link)]"
         >
           <ArchiveBookIcon className="size-3.5 shrink-0" />
-          <span>여기에 이미지(.png, .jpg, .webp, .gif) 또는 마크다운·문서를 놓아 첨부하세요</span>
+          <span>{t('attachments.dropHint')}</span>
         </div>
       ) : null}
 
@@ -81,7 +83,7 @@ export function ComposerDocumentAttachmentsBar({
           </div>
           <button
             type="button"
-            aria-label="첨부 오류 닫기"
+            aria-label={t('attachments.dismissError')}
             onClick={onDismissError}
             className="shrink-0 rounded p-0.5 hover:bg-[var(--error)]/10"
           >
@@ -100,7 +102,7 @@ export function ComposerDocumentAttachmentsBar({
             >
               <button
                 type="button"
-                aria-label={`${img.name} 확대 보기`}
+                aria-label={t('attachments.zoomImage', { name: img.name })}
                 onClick={() => {
                   setLightboxImage({ src: img.previewUrl, alt: img.name });
                 }}
@@ -126,7 +128,7 @@ export function ComposerDocumentAttachmentsBar({
                 onClick={() => {
                   onRemoveImage?.(img.id);
                 }}
-                aria-label={`Remove image ${img.name}`}
+                aria-label={t('attachments.removeImage', { name: img.name })}
                 className="shrink-0 rounded-full p-0.5 text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--card)] hover:text-[var(--foreground)] disabled:opacity-45"
               >
                 <CloseIcon className="size-3.5" />
@@ -155,7 +157,7 @@ export function ComposerDocumentAttachmentsBar({
                 onClick={() => {
                   onRemoveItem(doc.id);
                 }}
-                aria-label={`Remove file ${doc.name}`}
+                aria-label={t('attachments.removeFile', { name: doc.name })}
                 className="shrink-0 text-[var(--muted-foreground)] transition-colors duration-150 hover:text-[var(--foreground)] disabled:opacity-45"
               >
                 <CloseIcon className="size-3" />

@@ -133,7 +133,9 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
 
     expect(screen.queryByTestId('desktop-notification-settings-card')).toBeNull();
     expect(screen.getByTestId('discussion-persona-settings-card')).toBeTruthy();
-    expect(screen.getByTestId('persona-catalog-count').textContent).toBe('3개');
+    // Packs live in their own tab; the persona tab lists only single personas.
+    expect(screen.getByTestId('persona-catalog-count').textContent).toBe('2개');
+    expect(screen.getByTestId('persona-catalog-tab-packs-count').textContent).toBe('1');
 
     // Advanced moderator protocol disclosure is collapsed by default
     const disclosure = screen.getByTestId<HTMLDetailsElement>(
@@ -157,7 +159,7 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
 
     // Switch to "설정" tab -> verify desktop notifications toggle & test push
     const generalSettingsTab = screen.getByTestId('settings-section-cli');
-    expect(generalSettingsTab.textContent).toBe('설정');
+    expect(generalSettingsTab.textContent).toBe('일반');
     await user.click(generalSettingsTab);
 
     expect(screen.getByTestId('desktop-notification-settings-card')).toBeTruthy();
@@ -203,8 +205,10 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
     // Built-in cannot be deleted; custom persona reveals delete action when expanded
-    await user.click(screen.getByTestId('toggle-persona-instructions-triad-adversarial-audit'));
+    await user.click(screen.getByTestId('persona-catalog-tab-packs'));
+    expect(screen.getByTestId('open-pack-builder-triad-adversarial-audit')).toBeTruthy();
     expect(screen.queryByTestId('delete-persona-triad-adversarial-audit')).toBeNull();
+    await user.click(screen.getByTestId('persona-catalog-tab-personas'));
 
     await user.click(screen.getByTestId('toggle-persona-instructions-custom-perf'));
     expect(screen.getByTestId('persona-instructions-preview-custom-perf').textContent).toContain(
@@ -257,6 +261,10 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     expect(screen.getByTestId('persona-success-banner').textContent).toContain('등록되었습니다');
 
     // Delete custom persona
+    // Deletion is two-step: the first click only arms the button.
+    await user.click(screen.getByTestId('delete-persona-custom-perf'));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(screen.getByTestId('delete-persona-custom-perf').getAttribute('data-armed')).toBe('true');
     await user.click(screen.getByTestId('delete-persona-custom-perf'));
     expect(onDelete).toHaveBeenCalledWith('custom-perf');
   });

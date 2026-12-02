@@ -17,7 +17,10 @@ export interface ThreadSummary {
   readonly executionMode?: 'dag' | 'swarm' | undefined;
   readonly status?: 'running' | 'completed' | 'partial' | 'unavailable' | undefined;
   readonly title: string;
+  /** Precomputed age text; the fallback when `updatedAtMs` is absent (e.g. drafts, fixtures). */
   readonly relativeAge: string;
+  /** Last update time; when present the sidebar formats the age at render (locale + clock aware). */
+  readonly updatedAtMs?: number | undefined;
   readonly unread: boolean;
   readonly branchName: string;
   readonly favorite?: boolean | undefined;
@@ -57,7 +60,7 @@ export interface AgentProfileView {
   readonly stableName: string;
   readonly displayName: string;
   readonly providerFamily: string;
-  readonly cliEngine?: 'codex' | 'agy' | undefined;
+  readonly cliEngine?: 'codex' | 'agy' | 'claude' | undefined;
   readonly preferredModel: string | null;
   readonly preferredReasoning: string | null;
   readonly lifecycleState: string;
@@ -105,7 +108,8 @@ export interface ThreadInlineProgress {
   readonly totalSteps: number;
   readonly activeWorkers: number;
   readonly activeVerifiers: number;
-  readonly swarmState: string | null;
+  /** Live Swarm run state, or `COMPLETED` once the whole flow settled. */
+  readonly swarmState: SwarmRunStateValue | 'COMPLETED' | null;
 }
 
 export interface ChatOrchestrationAgentView {
@@ -134,6 +138,12 @@ export interface ChatOrchestrationBoardPreviewItem {
   readonly text: string;
 }
 
+export type OrchestrationTopologyLabelKey =
+  | 'swarm.liveSync.dagTopology'
+  | 'swarm.liveSync.swarmTopology'
+  | 'swarm.completion.dagTopology'
+  | 'swarm.completion.swarmTopology';
+
 export interface ChatOrchestrationCardView {
 readonly kind?: 'native_run' | undefined;
   readonly mode: 'dag' | 'swarm';
@@ -141,7 +151,8 @@ readonly kind?: 'native_run' | undefined;
   readonly goalId?: string | undefined;
   readonly title: string;
   readonly agentCount: number;
-  readonly topologySummary: string;
+  /** i18n key, translated at render so the card follows a later locale switch. */
+  readonly topologyLabelKey: OrchestrationTopologyLabelKey;
   readonly modelLabel: string;
   readonly effectLabel: string;
   readonly state: 'ACTIVE' | 'COMPLETED' | 'ABORTED' | 'FAILED' | 'UNKNOWN';
@@ -298,7 +309,7 @@ export interface SwarmMemberView {
   readonly worktreePath: string | null;
   readonly memberState: SwarmMemberStateValue;
   readonly profileId: string;
-  readonly cliEngine?: 'codex' | 'agy' | undefined;
+  readonly cliEngine?: 'codex' | 'agy' | 'claude' | undefined;
   readonly preferredModel?: string | null | undefined;
   readonly preferredReasoning?: string | null | undefined;
   readonly modelLabel: string;

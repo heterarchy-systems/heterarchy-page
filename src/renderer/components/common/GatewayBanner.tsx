@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertIcon, RefreshIcon } from '../icons/MonolineIcons';
 
 export interface GatewayBannerProps {
@@ -25,6 +26,7 @@ export function GatewayBanner({
   isResyncing,
   onTriggerResync,
 }: GatewayBannerProps): ReactElement | null {
+  const { t } = useTranslation();
   if (gatewayOfflineMessage === null && resyncBanner === null) {
     return null;
   }
@@ -43,10 +45,10 @@ export function GatewayBanner({
             />
             <div className="flex-1 min-w-0 text-xs leading-relaxed break-words">
               <span className="font-medium text-[var(--foreground)]">
-                Gateway ({gatewayUrl}) disconnected
+                {t('gateway.disconnected', { url: gatewayUrl })}
               </span>
               <span className="text-[var(--muted-foreground)] ml-1.5">
-                {gatewayOfflineMessage} — local navigation and folder selection remain available.
+                {t('gateway.offlineHint', { message: gatewayOfflineMessage })}
               </span>
             </div>
           </div>
@@ -58,7 +60,7 @@ export function GatewayBanner({
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-50 shrink-0 transition-colors duration-150"
           >
             <RefreshIcon className="w-3.5 h-3.5" />
-            <span>{isRetryingGateway ? 'Retrying...' : 'Retry'}</span>
+            <span>{isRetryingGateway ? t('common.retrying') : t('common.retry')}</span>
           </button>
         </div>
       ) : null}
@@ -71,7 +73,7 @@ export function GatewayBanner({
           <div className="flex items-center gap-2 min-w-0 text-[var(--warning)]">
             <AlertIcon className="w-4 h-4 shrink-0" />
             <div className="min-w-0 text-xs">
-              <span className="font-semibold">SSE resync_required — mutations locked</span>
+              <span className="font-semibold">{t('gateway.resyncTitle')}</span>
               <span className="ml-2 font-mono">
                 reason={resyncBanner.reason} · epoch {resyncBanner.currentEpoch} · seq{' '}
                 {resyncBanner.lastDeliveredSequence}
@@ -86,7 +88,7 @@ export function GatewayBanner({
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-50 shrink-0 hover:opacity-90 transition-opacity duration-150"
           >
             <RefreshIcon className="w-3.5 h-3.5" />
-            <span>{isResyncing ? 'Resyncing...' : 'Reload canonical state'}</span>
+            <span>{isResyncing ? t('gateway.reloading') : t('gateway.reload')}</span>
           </button>
         </div>
       ) : null}

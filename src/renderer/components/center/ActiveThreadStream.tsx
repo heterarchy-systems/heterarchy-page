@@ -1,14 +1,45 @@
 import { memo, useEffect, useRef, type ReactElement } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { ChatMessageBody } from './ChatMessageBody';
 import { StreamCatchupRenderer } from './StreamCatchupRenderer';
+import { swarmProgressStateLabelKey } from '../common/swarmStateLabels';
 import type {
   ActiveThreadView,
   ChatLiveStatusView,
+  ChatOrchestrationAgentView,
   ChatOrchestrationCardView,
   ChatTurnMessageView,
   ThreadMicroAction,
 } from '../types/uiModels';
+
+
+/** On a completed card, idle or last-active agents have finished their part of the flow. */
+function isAgentDone(status: ChatOrchestrationAgentView['status'], cardState: ChatOrchestrationCardView['state']): boolean {
+  return status === 'DONE' || (cardState === 'COMPLETED' && (status === 'WAITING' || status === 'ACTIVE'));
+}
+
+/** Label key for an agent tile; every agent status maps to a translated label, never the raw code. */
+function agentStatusLabelKey(
+  status: ChatOrchestrationAgentView['status'],
+  cardState: ChatOrchestrationCardView['state'],
+):
+  | 'chat.card.agentStatus.stopped'
+  | 'chat.card.agentStatus.completed'
+  | 'chat.card.agentStatus.done'
+  | 'chat.card.agentStatus.working'
+  | 'chat.card.agentStatus.waiting'
+  | 'chat.card.agentStatus.failed'
+  | 'chat.card.agentStatus.unknown' {
+  if (status === 'FAILED') return 'chat.card.agentStatus.failed';
+  if (status === 'UNKNOWN') return 'chat.card.agentStatus.unknown';
+  if (isAgentDone(status, cardState)) {
+    return cardState === 'COMPLETED' ? 'chat.card.agentStatus.completed' : 'chat.card.agentStatus.done';
+  }
+  if (cardState === 'ABORTED') return 'chat.card.agentStatus.stopped';
+  return status === 'ACTIVE' ? 'chat.card.agentStatus.working' : 'chat.card.agentStatus.waiting';
+}
 
 export interface ActiveThreadStreamProps {
   readonly thread: ActiveThreadView;
@@ -24,6 +55,7 @@ export interface ActiveThreadStreamProps {
 function renderMicroAction(
   action: ThreadMicroAction,
   onOpenFileDiff: (filePath: string) => void,
+  t: TFunction,
 ): ReactElement {
   switch (action.kind) {
     case 'thought':
@@ -31,15 +63,15 @@ function renderMicroAction(
     case 'skill':
       return (
         <div key={action.id}>
-          Loaded skill <span className="font-mono text-[var(--foreground)]">{action.skillId}</span>
+          {t('chat.loadedSkill')} <span className="font-mono text-[var(--foreground)]">{action.skillId}</span>
         </div>
       );
     case 'explored':
-      return <div key={action.id}>Explored {action.fileCount} files</div>;
+      return <div key={action.id}>{t('chat.exploredFiles', { count: action.fileCount })}</div>;
     case 'edited':
       return (
         <div key={action.id} className="flex items-center gap-1.5 flex-wrap">
-          <span>Edited</span>
+          <span>{t('chat.edited')}</span>
           <button
             type="button"
             onClick={() => {
@@ -90,20 +122,19 @@ function ChatOrchestrationCard({
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const isDag = card.mode === 'dag';
   const isAborted = card.state === 'ABORTED';
   const isCompletedCard = card.state === 'COMPLETED';
   const isActiveRun = card.state === 'ACTIVE';
-  const doneCount = card.agents.filter(
-    (a) => a.status === 'DONE' || (isCompletedCard && a.status === 'WAITING'),
-  ).length;
+  const doneCount = card.agents.filter((a) => isAgentDone(a.status, card.state)).length;
   const activeCount = card.agents.filter((a) => a.status === 'ACTIVE').length;
   const statusLabel = {
-    ACTIVE: `실행 중 ${String(activeCount)} · 턴 완료 ${String(doneCount)}`,
-    COMPLETED: `COMPLETED · 전체 완료 (${String(doneCount)}/${String(card.agentCount)})`,
-    ABORTED: '실행 중지됨',
-    FAILED: `턴 실패 · 완료 ${String(doneCount)} / ${String(card.agentCount)}`,
-    UNKNOWN: '실행 결과 미확인',
+    ACTIVE: t('chat.card.active', { active: activeCount, done: doneCount }),
+    COMPLETED: t('chat.card.completed', { done: doneCount, total: card.agentCount }),
+    ABORTED: t('chat.card.aborted'),
+    FAILED: t('chat.card.failed', { done: doneCount, total: card.agentCount }),
+    UNKNOWN: t('chat.card.unknown'),
   }[card.state];
 
   return (
@@ -125,8 +156,8 @@ function ChatOrchestrationCard({
           >
             {isDag ? 'FORGE DAG NODE' : 'SWARM COLLABORATION'}
           </span>
-          <span className="px-2 py-0.5 rounded-md bg-[var(--secondary)] font-mono text-[10px] font-semibold text-[var(--foreground)]">
-            {card.agentCount}명 에이전트 투입 · {card.topologySummary}
+          <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-[11px] font-semibold text-[var(--foreground)]">
+            {t('chat.card.agentsDeployed', { count: card.agentCount, topology: t(card.topologyLabelKey) })}
           </span>
         </div>
 
@@ -152,8 +183,7 @@ function ChatOrchestrationCard({
         className="grid grid-cols-1 sm:grid-cols-2 gap-2"
       >
         {card.agents.map((agent) => {
-          const isDone =
-            agent.status === 'DONE' || (isCompletedCard && agent.status === 'WAITING');
+          const isDone = isAgentDone(agent.status, card.state);
           const isActive = agent.status === 'ACTIVE' && !isAborted && !isCompletedCard;
           return (
             <div
@@ -176,21 +206,13 @@ function ChatOrchestrationCard({
                 <span
                   className={
                     isDone
-                      ? 'font-mono text-[10px] font-bold text-[var(--success)] shrink-0'
+                      ? 'text-[11px] font-semibold text-[var(--success)] shrink-0'
                       : isActive
-                        ? 'font-mono text-[10px] font-bold text-[var(--link)] shrink-0'
-                        : 'font-mono text-[10px] text-[var(--muted-foreground)] shrink-0'
+                        ? 'text-[11px] font-semibold text-[var(--link)] shrink-0'
+                        : 'text-[11px] text-[var(--muted-foreground)] shrink-0'
                   }
                 >
-                  {isAborted && !isDone
-                    ? 'STOPPED'
-                    : isDone
-                      ? isCompletedCard
-                        ? 'COMPLETED'
-                        : 'DONE'
-                      : isActive
-                        ? 'WORKING'
-                        : agent.status}
+                  {t(agentStatusLabelKey(agent.status, card.state))}
                 </span>
               </div>
               <div className="text-[11px] text-[var(--muted-foreground)] leading-snug line-clamp-2">
@@ -221,11 +243,11 @@ function ChatOrchestrationCard({
           data-testid="chat-orchestration-board-preview"
           className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3 py-2.5 space-y-1.5"
         >
-          <div className="flex items-center justify-between text-[10px] font-mono text-[var(--muted-foreground)]">
+          <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
             <span className="font-semibold text-[var(--foreground)]">
-              Swarm 공유 메시지 보드 (실시간 브리프 · 에이전트 교신)
+              {t('chat.card.boardTitle')}
             </span>
-            <span>{card.boardPreview.length}건 교신</span>
+            <span>{t('chat.card.boardCount', { count: card.boardPreview.length })}</span>
           </div>
           <div className="space-y-1">
             {card.boardPreview.map((post) => (
@@ -260,7 +282,7 @@ function ChatOrchestrationCard({
               }}
               className="px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold hover:opacity-90 transition-opacity duration-150"
             >
-              전용 DAG 캔버스 화면으로 열기 -&gt;
+              {t('chat.card.openDagStudio')}
             </button>
           ) : (
             <button
@@ -275,7 +297,7 @@ function ChatOrchestrationCard({
               }}
               className="px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold hover:opacity-90 transition-opacity duration-150"
             >
-              전용 Swarm 스튜디오 화면으로 열기 -&gt;
+              {t('chat.card.openSwarmStudio')}
             </button>
           )}
 
@@ -291,7 +313,7 @@ function ChatOrchestrationCard({
             }}
             className="px-2.5 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
           >
-            우측 {isDag ? 'Plan / DAG' : 'Swarm · Live'} 목록 보기
+            {t('chat.card.openRightPane', { tab: isDag ? 'Plan / DAG' : 'Swarm · Live' })}
           </button>
         </div>
 
@@ -308,7 +330,7 @@ function ChatOrchestrationCard({
             }}
             className="px-2.5 py-1.5 rounded-xl border border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)] text-xs font-semibold hover:opacity-90 transition-opacity duration-150"
           >
-            {isDag ? 'Hybrid 런 중지' : 'Swarm 런 중지'}
+            {t(isDag ? 'chat.card.stopHybrid' : 'chat.card.stopSwarm')}
           </button>
         ) : null}
       </div>
@@ -333,6 +355,7 @@ function ChatBubble({
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const attached = message.attachedSkillIds ?? [];
   if (message.role === 'user') {
     return (
@@ -391,13 +414,13 @@ function ChatBubble({
       <MarkdownContent text={message.content} />
 {message.reasoningSummary !== undefined && message.reasoningSummary.length > 0 ? (
 <details data-testid="cli-reasoning-summary" className="text-xs text-[var(--muted-foreground)]">
-  <summary className="cursor-pointer font-medium">CLI reasoning summary</summary>
+  <summary className="cursor-pointer font-medium">{t('chat.reasoningSummary')}</summary>
   <p className="mt-1 whitespace-pre-wrap leading-relaxed">{message.reasoningSummary}</p>
 </details>
 ) : null}
 {message.executionEvents !== undefined && message.executionEvents.length > 0 ? (
 <details data-testid="cli-event-summary" className="text-xs text-[var(--muted-foreground)]">
-  <summary className="cursor-pointer font-medium">CLI events · {String(message.executionEvents.length)}</summary>
+  <summary className="cursor-pointer font-medium">{t('chat.cliEvents', { count: message.executionEvents.length })}</summary>
   <ol className="mt-1 space-y-0.5 font-mono">
     {message.executionEvents.map((event) => (
       <li key={event.sequence}>
@@ -430,6 +453,7 @@ function ThinkingIndicator({
 }: {
   readonly liveStatus?: ChatLiveStatusView | null | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div role="status" aria-live="polite" data-testid="chat-thinking" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--muted-foreground)]">
@@ -438,7 +462,7 @@ function ThinkingIndicator({
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--link)] animate-pulse [animation-delay:150ms]" />
           <span className="w-1.5 h-1.5 rounded-full bg-[var(--link)] animate-pulse [animation-delay:300ms]" />
         </span>
-        <span>답변 생성 중...</span>
+        <span>{t('chat.generating')}</span>
         {liveStatus !== undefined && liveStatus !== null && liveStatus.actionLabel.length > 0 ? (
           <span className="font-mono text-xs text-[var(--foreground)]/80">
             · {liveStatus.actionLabel}
@@ -466,17 +490,18 @@ function InlineThreadProgressFooter({
   readonly onOpenDagTab: () => void;
   readonly onOpenSwarmTab: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const isFlowDone =
     progress.swarmState === 'COMPLETED' ||
     progress.swarmState === 'SETTLED' ||
     progress.swarmState === 'CANDIDATE_READY';
   const titleText = isFlowDone
-    ? `FLOW COMPLETED · ${String(progress.completedSteps)}/${String(progress.totalSteps)}`
-    : `Goal DAG · Step ${String(progress.completedSteps)} of ${String(progress.totalSteps)}`;
+    ? t('chat.progress.allDone', { done: progress.completedSteps, total: progress.totalSteps })
+    : t('chat.progress.step', { done: progress.completedSteps, total: progress.totalSteps });
   const detailText =
     progress.swarmState !== null
-      ? `Swarm ${progress.swarmState} · workers ${String(progress.activeWorkers)} · verifiers ${String(progress.activeVerifiers)}`
-      : 'DAG inspection available';
+      ? t('chat.progress.swarm', { state: t(swarmProgressStateLabelKey(progress.swarmState)), workers: progress.activeWorkers, verifiers: progress.activeVerifiers })
+      : t('chat.progress.dagAvailable');
 
   return (
     <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
@@ -495,7 +520,7 @@ function InlineThreadProgressFooter({
           onClick={onOpenDagTab}
           className="text-[var(--link)] hover:underline font-medium"
         >
-          DAG 보기
+          {t('chat.progress.viewDag')}
         </button>
         <span className="text-[var(--muted-foreground)]" aria-hidden="true">
           /
@@ -505,7 +530,7 @@ function InlineThreadProgressFooter({
           onClick={onOpenSwarmTab}
           className="text-[var(--link)] hover:underline font-medium"
         >
-          Swarm 보기
+          {t('chat.progress.viewSwarm')}
         </button>
       </div>
     </div>
@@ -523,6 +548,7 @@ function ActiveThreadStreamImpl({
   onShutdownDagRun,
   onShutdownSwarmRun,
 }: ActiveThreadStreamProps): ReactElement {
+  const { t } = useTranslation();
   const scrollRef = useRef<HTMLElement | null>(null);
   const chatMessages = thread.messages;
   const isConversational = chatMessages !== undefined && chatMessages.length > 0;
@@ -542,7 +568,7 @@ function ActiveThreadStreamImpl({
   return (
     <section
       ref={scrollRef}
-      aria-label="Active thread stream"
+      aria-label={t('chat.streamAria')}
       className="flex-1 overflow-y-auto codex-scroll px-8 py-6"
     >
       <div className="w-full max-w-6xl 2xl:max-w-7xl mx-auto space-y-5">
@@ -580,7 +606,7 @@ function ActiveThreadStreamImpl({
 
           {thread.microActions.length > 0 ? (
             <div className="space-y-1 text-xs text-[var(--muted-foreground)] pl-0.5">
-              {thread.microActions.map((action) => renderMicroAction(action, onOpenFileDiff))}
+              {thread.microActions.map((action) => renderMicroAction(action, onOpenFileDiff, t))}
             </div>
           ) : null}
 

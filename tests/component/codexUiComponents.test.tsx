@@ -125,7 +125,7 @@ describe('Codex UI core component contracts', () => {
     const submittedSpy = vi.fn();
     render(<ComposerHarness onSubmitted={submittedSpy} />);
 
-    const input = screen.getByLabelText('Prompt composer');
+    const input = screen.getByLabelText('프롬프트 입력');
 
     await user.type(input, '$ref');
     const popoverAfterDollar = screen.getByTestId('unified-skill-popover');
@@ -134,7 +134,7 @@ describe('Codex UI core component contracts', () => {
 
     await user.click(screen.getByText('$codebase-refactor-guardian'));
     expect(screen.queryByTestId('unified-skill-popover')).toBeNull();
-    expect(screen.getByLabelText('Remove skill codebase-refactor-guardian')).not.toBeNull();
+    expect(screen.getByLabelText('스킬 codebase-refactor-guardian 제거')).not.toBeNull();
 
     await user.type(input, '/impec');
     const popoverAfterSlash = screen.getByTestId('unified-skill-popover');
@@ -142,7 +142,7 @@ describe('Codex UI core component contracts', () => {
     expect(popoverAfterSlash.textContent).toContain('trigger: /impec');
 
     await user.click(screen.getByText('$impeccable'));
-    expect(screen.getByLabelText('Remove skill impeccable')).not.toBeNull();
+    expect(screen.getByLabelText('스킬 impeccable 제거')).not.toBeNull();
   });
 
   it('preserves caught-up 0..offset text when switching between COMPLETED and ACTIVE nodes without restarting from 0', async () => {
@@ -452,7 +452,7 @@ describe('Codex UI core component contracts', () => {
       />,
     );
 
-    const settleButton = screen.getByRole('button', { name: /2\. Forge Settle/i });
+    const settleButton = screen.getByRole('button', { name: /2\. Forge 정산/ });
     await user.click(settleButton);
     expect(settleSpy).toHaveBeenCalledTimes(1);
 

@@ -463,7 +463,6 @@ describe('Studio overhaul & Discussion/Notification v4 contracts', () => {
     });
 
     // Submitting a human intervention passes a non-empty requestId and renders the confirmation receipt banner
-    await user.click(screen.getByTestId('discussion-intervention-fab'));
     const interventionBox = screen.getByLabelText('직접 중재 입력');
     await user.type(interventionBox, '롤백 검증 기준을 명확히 해주세요{Control>}{Enter}{/Control}');
 

@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import { SidebarNotificationBell } from '../common/NotificationCenterUi';
 import {
@@ -32,6 +33,7 @@ import {
 } from '../icons/MonolineIcons';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import type { ProjectWorkspaceView, ThreadSummary } from '../types/uiModels';
+import { ThreadAgeLabel } from './ThreadAgeLabel';
 
 export interface ProjectSidebarProps {
   readonly open: boolean;
@@ -419,6 +421,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
   readonly onRenameThread?: ((thread: ThreadSummary, newTitle: string) => void) | undefined;
   readonly onDeleteThread?: ((thread: ThreadSummary) => void) | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const [isEditing, setIsEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(thread.title);
   const isFavorite = thread.favorite === true;
@@ -453,7 +456,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
           <input
             type="text"
             data-testid={`rename-${section}-thread-input-${thread.id}`}
-            aria-label="대화방 새 이름 입력"
+            aria-label={t('threads.renameInput')}
             value={draftTitle}
             onChange={(event) => {
               setDraftTitle(event.target.value);
@@ -473,8 +476,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
           <button
             type="button"
             data-testid={`save-rename-${section}-thread-${thread.id}`}
-            aria-label="대화방 이름 저장"
-            title="대화방 이름 저장"
+            aria-label={t('threads.renameSave')}
+            title={t('threads.renameSave')}
             onClick={commitRename}
             className="p-1 rounded-lg text-[var(--success)] hover:bg-[var(--card)] shrink-0"
           >
@@ -483,8 +486,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
           <button
             type="button"
             data-testid={`cancel-rename-${section}-thread-${thread.id}`}
-            aria-label="대화방 이름 수정 취소"
-            title="대화방 이름 수정 취소"
+            aria-label={t('threads.renameCancel')}
+            title={t('threads.renameCancel')}
             onClick={() => {
               setDraftTitle(thread.title);
               setIsEditing(false);
@@ -503,9 +506,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
             }}
             title={
               isBranchChild && isExecution && executionBadge !== null
-                ? `${displayTitle} · ${executionBadge} 구현 방`
+                ? t('threads.executionRoomTitle', { title: displayTitle, mode: executionBadge })
                 : isBranchChild && thread.forkedFromTurnSeq !== undefined
-                  ? `${displayTitle} (Turn #${String(thread.forkedFromTurnSeq)}에서 분기)`
+                  ? t('threads.forkedTitle', { title: displayTitle, turn: thread.forkedFromTurnSeq })
                   : displayTitle
             }
             className={`flex-1 min-w-0 text-left ${rowIndentClass} rounded-xl flex items-center justify-between gap-1.5 text-xs ${rowTextToneClass} transition-colors duration-150`}
@@ -586,7 +589,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
               {thread.status === 'completed' && (isExecution || thread.swarmRunId !== null) ? (
                 <span
                   data-testid={`thread-completed-check-${thread.id}`}
-                  title="전체 플로우 완료 (COMPLETED)"
+                  title={t('threads.flowCompleted')}
                   className="inline-flex size-4 items-center justify-center rounded-full bg-[var(--success-soft)] text-[var(--success)]"
                 >
                   <CheckIcon className="w-2.5 h-2.5" />
@@ -604,9 +607,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
                   {executionBadge}
                 </span>
               ) : null}
-              <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                {thread.relativeAge}
-              </span>
+              <ThreadAgeLabel thread={thread} />
             </span>
           </button>
 
@@ -618,9 +619,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
                 <button
                   type="button"
                   data-testid={`favorite-${section}-thread-${thread.id}`}
-                  aria-label="대화방 즐겨찾기"
+                  aria-label={t('threads.favorite')}
                   aria-pressed={isFavorite}
-                  title="대화방 즐겨찾기"
+                  title={t('threads.favorite')}
                   onClick={() => {
                     onToggleFavoriteThread(thread);
                   }}
@@ -638,8 +639,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
                 <button
                   type="button"
                   data-testid={`rename-${section}-thread-${thread.id}`}
-                  aria-label="대화방 이름 수정"
-                  title="대화방 이름 수정"
+                  aria-label={t('threads.rename')}
+                  title={t('threads.rename')}
                   onClick={() => {
                     setDraftTitle(thread.title);
                     setIsEditing(true);
@@ -654,8 +655,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
                 <button
                   type="button"
                   data-testid={`delete-${section}-thread-${thread.id}`}
-                  aria-label="대화방 삭제"
-                  title="대화방 삭제"
+                  aria-label={t('threads.delete')}
+                  title={t('threads.delete')}
                   onClick={() => {
                     onDeleteThread(thread);
                   }}
@@ -717,6 +718,7 @@ const SidebarProjectRow = memo(function SidebarProjectRow({
   onRenameThread,
   onDeleteThread,
 }: SidebarProjectRowProps): ReactElement {
+  const { t } = useTranslation();
   const groupedThreads = useMemo(
     () => groupThreadsIntoForkTree(project.threads),
     [project.threads],
@@ -798,16 +800,8 @@ const SidebarProjectRow = memo(function SidebarProjectRow({
                 onNewChat();
               }
             }}
-            title={
-              discussionMode
-                ? `${project.displayName}에서 새 토론 시작`
-                : `${project.displayName}에서 새 대화 시작`
-            }
-            aria-label={
-              discussionMode
-                ? `${project.displayName}에서 새 토론`
-                : `${project.displayName}에서 새 대화`
-            }
+            title={t(discussionMode ? 'projects.startDiscussionTitle' : 'projects.startChatTitle', { name: project.displayName })}
+            aria-label={t(discussionMode ? 'projects.startDiscussion' : 'projects.startChat', { name: project.displayName })}
             className="p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] transition-colors duration-150 shrink-0"
           >
             <PlusIcon className="w-3.5 h-3.5" />
@@ -820,8 +814,8 @@ const SidebarProjectRow = memo(function SidebarProjectRow({
               onClick={() => {
                 onDeleteSingleProject(project.workspaceId);
               }}
-              title={`${project.displayName} 삭제`}
-              aria-label={`${project.displayName} 삭제`}
+              title={t('projects.deleteNamed', { name: project.displayName })}
+              aria-label={t('projects.deleteNamed', { name: project.displayName })}
               className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--error)] disabled:opacity-35 transition-opacity duration-150"
             >
               <TrashIcon className="w-3.5 h-3.5" />
@@ -880,6 +874,7 @@ function ProjectSidebarImpl({
   onDeleteProjects,
   onSelectNotificationSession,
 }: ProjectSidebarProps): ReactElement | null {
+  const { t } = useTranslation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectMode, setSelectMode] = useState(false);
@@ -1122,14 +1117,12 @@ function ProjectSidebarImpl({
           lastSelectedIndexRef.current = null;
         }
       } catch (error: unknown) {
-        setProjectDeleteError(
-          error instanceof Error ? error.message : '프로젝트 삭제에 실패했습니다.',
-        );
+        setProjectDeleteError(error instanceof Error ? error.message : t('projects.deleteFailed'));
       } finally {
         setIsDeletingProjects(false);
       }
     },
-    [onDeleteProjects, isDeletingProjects],
+    [onDeleteProjects, isDeletingProjects, t],
   );
 
   const handleDeleteSingleProject = useCallback(
@@ -1155,7 +1148,7 @@ function ProjectSidebarImpl({
 
   return (
     <aside
-      aria-label="Projects and recent threads"
+      aria-label={t('sidebar.aria')}
       onKeyDown={handleSidebarKeyDown}
       style={{ width: `${String(sidebarWidth)}px` }}
       className="relative shrink-0 bg-[var(--sidebar)] border-r border-[var(--card-border)] flex flex-col justify-between select-none"
@@ -1167,8 +1160,8 @@ function ProjectSidebarImpl({
             type="button"
             onClick={onNavigateBack}
             disabled={!canNavigateBack}
-            aria-label="Navigate back"
-            title="뒤로 가기"
+            aria-label={t('sidebar.back')}
+            title={t('sidebar.back')}
             className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35 transition-colors duration-150"
           >
             <ArrowLeftIcon className="w-3.5 h-3.5" />
@@ -1177,8 +1170,8 @@ function ProjectSidebarImpl({
             type="button"
             onClick={onNavigateForward}
             disabled={!canNavigateForward}
-            aria-label="Navigate forward"
-            title="앞으로 가기"
+            aria-label={t('sidebar.forward')}
+            title={t('sidebar.forward')}
             className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35 transition-colors duration-150"
           >
             <ArrowRightIcon className="w-3.5 h-3.5" />
@@ -1191,7 +1184,7 @@ function ProjectSidebarImpl({
                 setSearchQuery('');
               }
             }}
-            aria-label="Filter projects and chats"
+            aria-label={t('sidebar.filterToggle')}
             aria-expanded={searchOpen}
             className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150"
           >
@@ -1218,8 +1211,8 @@ function ProjectSidebarImpl({
               onChange={(event) => {
                 setSearchQuery(event.target.value);
               }}
-              placeholder="Filter projects..."
-              aria-label="Filter projects"
+              placeholder={t('sidebar.filterPlaceholder')}
+              aria-label={t('sidebar.filterAria')}
               className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
             />
           </div>
@@ -1231,13 +1224,13 @@ function ProjectSidebarImpl({
           className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-[var(--secondary)] flex items-center gap-2 text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
         >
           <NewChatPencilIcon className="w-4 h-4 text-[var(--muted-foreground)]" />
-          <span>New chat</span>
+          <span>{t('sidebar.newChat')}</span>
         </button>
 
         <div className="space-y-1">
           <div className="flex items-center justify-between px-2 py-0.5 text-xs text-[var(--muted-foreground)]">
             <div className="flex items-center gap-1.5 min-w-0">
-              <span>Projects</span>
+              <span>{t('sidebar.projects')}</span>
               {projects.length > 1 ? (
                 <span className="text-[10px] font-mono text-[var(--muted-foreground)]/80 tabular-nums">
                   {String(projects.length)}
@@ -1250,8 +1243,8 @@ function ProjectSidebarImpl({
                   type="button"
                   data-testid="toggle-project-select-mode"
                   aria-pressed={selectMode}
-                  aria-label={selectMode ? '프로젝트 다중 선택 종료' : '프로젝트 선택 삭제'}
-                  title={selectMode ? '다중 선택 닫기' : '여러 프로젝트 선택 삭제'}
+                  aria-label={selectMode ? t('sidebar.selectModeOff') : t('sidebar.selectModeOn')}
+                  title={selectMode ? t('sidebar.selectModeOff') : t('sidebar.selectModeOn')}
                   onClick={handleToggleSelectMode}
                   className={
                     selectMode
@@ -1259,14 +1252,14 @@ function ProjectSidebarImpl({
                       : 'px-1.5 py-0.5 rounded-md text-[11px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150'
                   }
                 >
-                  {selectMode ? '완료' : '선택'}
+                  {selectMode ? t('common.done') : t('common.select')}
                 </button>
               ) : null}
               <button
                 type="button"
                 onClick={onOpenCreateProject}
-                title="프로젝트 만들기"
-                aria-label="프로젝트 만들기"
+                title={t('sidebar.createProject')}
+                aria-label={t('sidebar.createProject')}
                 className="p-1 rounded-lg hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150"
               >
                 <PlusIcon className="w-3.5 h-3.5" />
@@ -1284,7 +1277,7 @@ function ProjectSidebarImpl({
                   type="button"
                   role="checkbox"
                   aria-checked={allVisibleSelected}
-                  aria-label="표시된 프로젝트 전체 선택"
+                  aria-label={t('sidebar.selectAllVisible')}
                   data-testid="select-all-projects-checkbox"
                   onClick={handleToggleSelectAllVisible}
                   className="inline-flex items-center gap-1.5 text-[var(--foreground)] font-medium hover:opacity-80"
@@ -1299,10 +1292,10 @@ function ProjectSidebarImpl({
                   >
                     {allVisibleSelected ? <CheckIcon className="w-2.5 h-2.5" /> : null}
                   </span>
-                  <span>전체 선택</span>
+                  <span>{t('common.selectAll')}</span>
                 </button>
                 <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                  {String(effectiveSelectedIds.length)}개 선택
+                  {t('sidebar.selectedCount', { count: effectiveSelectedIds.length })}
                 </span>
               </div>
               <div className="flex items-center justify-end gap-1.5">
@@ -1313,7 +1306,7 @@ function ProjectSidebarImpl({
                   disabled={isDeletingProjects}
                   className="px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-40 transition-colors duration-150"
                 >
-                  취소
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="button"
@@ -1325,8 +1318,8 @@ function ProjectSidebarImpl({
                   className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[var(--danger-pill-bg)] text-[var(--danger-pill-fg)] hover:bg-[var(--danger-pill-bg-hover)] disabled:opacity-40 transition-colors duration-150"
                 >
                   {isDeletingProjects
-                    ? '삭제 중...'
-                    : `삭제 (${String(effectiveSelectedIds.length)})`}
+                    ? t('sidebar.deleting')
+                    : t('sidebar.deleteCount', { count: effectiveSelectedIds.length })}
                 </button>
               </div>
               {projectDeleteError !== null ? (
@@ -1340,9 +1333,7 @@ function ProjectSidebarImpl({
           {filteredProjects.length === 0 ? (
             <div className="px-2 py-2 text-xs text-[var(--muted-foreground)] space-y-1.5">
               <div>
-                {normalizedQuery.length > 0
-                  ? 'No matching projects.'
-                  : 'No registered workspaces yet.'}
+                {normalizedQuery.length > 0 ? t('sidebar.noMatches') : t('sidebar.noWorkspaces')}
               </div>
               {normalizedQuery.length === 0 ? (
                 <button
@@ -1350,7 +1341,7 @@ function ProjectSidebarImpl({
                   onClick={onOpenCreateProject}
                   className="text-[var(--link)] hover:underline font-medium"
                 >
-                  + 프로젝트 만들기
+                  + {t('sidebar.createProject')}
                 </button>
               ) : null}
             </div>
@@ -1395,11 +1386,9 @@ function ProjectSidebarImpl({
           )}
         </div>
 
-        <div className="space-y-1">
-          <div className="px-2 text-xs text-[var(--muted-foreground)]">Recents</div>
-          {groupedRecents.length === 0 ? (
-            <div className="px-2 py-1 text-xs text-[var(--muted-foreground)]">No recent threads</div>
-          ) : (
+        {groupedRecents.length > 0 ? (
+          <div data-testid="sidebar-other-threads" className="space-y-1">
+            <div className="px-2 text-xs text-[var(--muted-foreground)]">{t('sidebar.recents')}</div>
             <div className="space-y-0.5">
               {groupedRecents.map(({ thread, isBranchChild, depth, isLastSibling }) => (
                 <SidebarThreadRow
@@ -1417,33 +1406,35 @@ function ProjectSidebarImpl({
                 />
               ))}
             </div>
-          )}
-        </div>
+          </div>
+        ) : null}
       </div>
 
-      <div className="px-4 py-2.5 border-t border-[var(--card-border)] flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)] font-mono shrink-0">
-        <span className="shrink-0">Gateway</span>
+      <div className="px-4 py-2.5 border-t border-[var(--card-border)] flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)] shrink-0">
+        <span className="shrink-0">{t('sidebar.gateway')}</span>
         <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--foreground)]">
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${daemonDotClass(gatewayHealth)}`}
             aria-hidden="true"
           />
-          <span className="truncate">
-            {gatewayHealth === 'offline' ? 'offline' : formatGatewayHost(gatewayUrl)}
-          </span>
+          {gatewayHealth === 'offline' ? (
+            <span className="truncate">{t('sidebar.offline')}</span>
+          ) : (
+            <span className="truncate font-mono">{formatGatewayHost(gatewayUrl)}</span>
+          )}
         </span>
       </div>
 
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="사이드바 너비 조절"
+        aria-label={t('sidebar.resize')}
         aria-valuemin={SIDEBAR_MIN_WIDTH}
         aria-valuemax={SIDEBAR_MAX_WIDTH}
         aria-valuenow={sidebarWidth}
         tabIndex={0}
         data-testid="sidebar-resize-handle"
-        title="드래그하여 너비 조절 · 더블클릭으로 기본 너비 복원"
+        title={t('sidebar.resizeHint')}
         onPointerDown={handleResizePointerDown}
         onDoubleClick={() => {
           updateSidebarWidth(SIDEBAR_DEFAULT_WIDTH);

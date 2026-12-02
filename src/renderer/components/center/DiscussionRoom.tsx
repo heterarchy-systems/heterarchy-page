@@ -10,6 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import { triggerDesktopNotification } from '../../api/desktopNotifications';
 import { GatewayHttpError } from '../../api/gatewayClient';
 import {
@@ -39,7 +40,12 @@ import type {
   ResumeDiscussionSessionRequest,
   SkillPackageItem,
   SubmitDiscussionInterventionOptions,
+  UpsertDiscussionPersonaRequest,
+  VerifyDiscussionCitationsRequest,
+  VerifyDiscussionCitationsResponse,
 } from '../../api/types';
+import type { DiscussionRightTabId } from '../workspace/DiscussionRightPane';
+import type { DiscussionCitationPreviewParams } from '../workspace/DiscussionSourcesAndRecordsTabContent';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import {
   buildModelAvailabilityMap,
@@ -54,6 +60,7 @@ import {
   formatNativeEffectTitle,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
+import { currentLocale, i18n } from '../../i18n';
 import { TW_BTN_PRIMARY } from '../../styles/twTokens';
 import {
   ArrowRightIcon,
@@ -75,6 +82,7 @@ import {
   type DiscussionPostConclusionMode,
   type DiscussionStepLiveTrace,
 } from './DiscussionArenaView';
+import { deriveConciseDiscussionTitle } from './discussionArenaPresentation';
 import {
   DiscussionHandoffPanel,
   type DiscussionHandoffDefaults,
@@ -98,7 +106,7 @@ import {
   type DiscussionRosterDebaterDraft,
 } from './discussionMultipartyConfig';
 import {
-  addNextExtraDebater,
+  addExtraDebaterWithPersonaBinding,
   buildCreateMultipartyRequestFields,
   buildForkSessionRequestPayload,
   extractActiveMetaFromResponse,
@@ -106,7 +114,7 @@ import {
   extractV2MetaFromResponse,
   extractV2MetaFromSnapshot,
   mergeV2MetaForSnapshot,
-  patchExtraDebater,
+  patchExtraDebaterWithPersonaBinding,
   removeExtraDebaterById,
   resolveLatestTurnSeq,
   useModeratorSystemPromptsCatalog,
@@ -114,11 +122,13 @@ import {
   type DiscussionSessionV2Meta,
   type IncompatibleResumeErrorInfo,
 } from './discussionRoomMultipartyHelpers';
+import { resolveExactPackApplication } from './discussionPackApply';
+import { resolvePersonaDefaultBinding } from './discussionSeatProfileBinding';
 import {
   executeDiscussionStop,
   resolveEffectiveDiscussionStartedAtMs,
 } from './discussionStopHelpers';
-import { createDefaultDiscussionAssistants, resolveAssistantsOrDefault, spreadOptionalAssistants, updateSeatAssistantCount, updateSeatAssistantEffect, updateSeatAssistantModel, type DiscussionAssistantCount, type DiscussionAssistantsMap, type DiscussionDebaterRole } from './discussionAssistantConfig';
+import { createDefaultDiscussionAssistants, resolveAssistantsOrDefault, spreadOptionalAssistants, updateSeatAssistantCount, updateSeatAssistantEffect, updateSeatAssistantModel, updateSeatAssistantSkills, type DiscussionAssistantCount, type DiscussionAssistantsMap, type DiscussionDebaterRole } from './discussionAssistantConfig';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import {
   collectLiveActivities,
@@ -184,11 +194,10 @@ const DEFAULT_EFFECTS: Readonly<Record<DiscussionParticipantRole, string>> = {
   b: DEFAULT_MODELS.b.defaultEffect,
 };
 
-const ROLE_LABEL: Readonly<Record<DiscussionRole, string>> = {
-  a: '참가자 A',
-  moderator: '중재자',
-  b: '참가자 B',
-  human: '나 · 직접 개입',
+const DEFAULT_SEAT_PROFILE_IDS: Readonly<Record<DiscussionParticipantRole, string | null>> = {
+  a: null,
+  moderator: null,
+  b: null,
 };
 
 type DiscussionState =
@@ -301,6 +310,8 @@ export interface DiscussionRoomProps {
   readonly profiles?: readonly AgentProfileView[] | undefined;
   readonly discussionPersonas?: readonly DiscussionPersonaItem[] | undefined;
   readonly moderatorSystemPrompts?: readonly ModeratorSystemPromptItem[] | undefined;
+  readonly onUpsertPersona?: ((request: UpsertDiscussionPersonaRequest) => Promise<void>) | undefined;
+  readonly onDeletePersona?: ((personaId: string) => Promise<void>) | undefined;
   readonly onOpenPersonaSettings?: (() => void) | undefined;
   readonly onOpenSourcesSidebar?: (() => void) | undefined;
   readonly handoffDefaults?: DiscussionHandoffDefaults | undefined;
@@ -315,6 +326,13 @@ export interface DiscussionRoomProps {
   readonly discussionClient?: DiscussionRoomClient | undefined;
   readonly focusTurnSeq?: number | null | undefined;
   readonly focusTurnNonce?: number | undefined;
+  readonly allSessions?: readonly DiscussionSessionSnapshot[] | undefined;
+  readonly compactionBusy?: boolean | undefined;
+  readonly externalRightTabRequest?: { readonly tab: DiscussionRightTabId; readonly nonce: number } | null | undefined;
+  readonly onSelectSession?: ((sessionId: string) => void) | undefined;
+  readonly onCreateCompaction?: ((sessionId: string, focusNote?: string | null) => Promise<void>) | undefined;
+  readonly onVerifyCitations?: ((request: VerifyDiscussionCitationsRequest, signal?: AbortSignal) => Promise<VerifyDiscussionCitationsResponse>) | undefined;
+  readonly onOpenCitationPreview?: ((params: DiscussionCitationPreviewParams) => void) | undefined;
 }
 
 interface SkillTriggerMatch {
@@ -366,8 +384,8 @@ function buildFallbackActiveStep(
     totalSteps: Math.max(steps.length, 1),
     round: spec?.round ?? 1,
     role,
-    shortLabel: spec?.shortLabel ?? '준비',
-    title: spec?.title ?? '토론 준비 중',
+    shortLabel: spec?.shortLabel ?? i18n.t('discussionRoom.room.fallbackStepShort'),
+    title: spec?.title ?? i18n.t('discussionRoom.room.fallbackStepTitle'),
     modelId: model.id,
     modelDisplayName: model.displayName,
     effect: clampModelEffect(model, effects[role]),
@@ -419,12 +437,7 @@ function mergePlanningLiveEvent(
 }
 
 function deriveDiscussionTitle(goalText: string): string {
-  const firstLine =
-    goalText
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find((line) => line.length > 0) ?? goalText.trim();
-  return firstLine.length > 56 ? `${firstLine.slice(0, 56)}…` : firstLine;
+  return deriveConciseDiscussionTitle(undefined, goalText).title;
 }
 
 function planHistoryItemToDraft(
@@ -458,6 +471,40 @@ function selectNewestPlanHistoryItem(
   return newest;
 }
 
+function buildArenaIntegratedPanelProps(input: {
+  readonly requestMaxRounds: number | undefined;
+  readonly effectiveMaxRounds: number;
+  readonly trimmedWorkspacePath: string;
+  readonly stateV2: DiscussionSessionV2Meta | undefined;
+  readonly discussionClient: DiscussionRoomClient | undefined;
+  readonly onCreateCompaction: ((sessionId: string, focusNote?: string | null) => Promise<void>) | undefined;
+  readonly onVerifyCitations: DiscussionRoomProps['onVerifyCitations'];
+  readonly onOpenCitationPreview: DiscussionRoomProps['onOpenCitationPreview'];
+  readonly fallbackOpenPreview: (params: DiscussionCitationPreviewParams) => void;
+}): {
+  readonly maxRounds: number;
+  readonly activeWorkspacePath: string | null;
+  readonly parentSessionId: string | null;
+  readonly compactions: readonly DiscussionCompactionItem[] | undefined;
+  readonly onCreateCompaction: ((sessionId: string, focusNote?: string | null) => Promise<void>) | undefined;
+  readonly onVerifyCitations: DiscussionRoomProps['onVerifyCitations'];
+  readonly onOpenCitationPreview: DiscussionRoomProps['onOpenCitationPreview'];
+} {
+  return {
+    maxRounds: input.requestMaxRounds ?? input.effectiveMaxRounds,
+    activeWorkspacePath: input.trimmedWorkspacePath.length > 0 ? input.trimmedWorkspacePath : null,
+    parentSessionId: input.stateV2?.parentSessionId ?? null,
+    compactions: input.stateV2?.compactions,
+    onCreateCompaction:
+      input.discussionClient?.createCompaction !== undefined ? input.onCreateCompaction : undefined,
+    onVerifyCitations: input.onVerifyCitations ?? input.discussionClient?.verifyCitations,
+    onOpenCitationPreview:
+      input.discussionClient?.readSourceSnippet !== undefined
+        ? (input.onOpenCitationPreview ?? input.fallbackOpenPreview)
+        : undefined,
+  };
+}
+
 function DiscussionRoomImpl({
   active,
   activeWorkspaceId = null,
@@ -472,6 +519,8 @@ function DiscussionRoomImpl({
   profiles = [],
   discussionPersonas,
   moderatorSystemPrompts,
+  onUpsertPersona,
+  onDeletePersona,
   onOpenPersonaSettings,
   onOpenSourcesSidebar,
   handoffDefaults = DEFAULT_HANDOFF_DEFAULTS,
@@ -484,13 +533,24 @@ function DiscussionRoomImpl({
   discussionClient,
   focusTurnSeq = null,
   focusTurnNonce = 0,
+  allSessions,
+  compactionBusy = false,
+  externalRightTabRequest = null,
+  onSelectSession,
+  onCreateCompaction,
+  onVerifyCitations,
+  onOpenCitationPreview,
 }: DiscussionRoomProps): ReactElement {
+  const { t } = useTranslation();
+  const uiLocale = currentLocale();
   const reduceMotion = useReducedMotion() === true;
   const [goal, setGoal] = useState('');
   const [models, setModels] =
     useState<Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>>(DEFAULT_MODELS);
   const [effects, setEffects] =
     useState<Readonly<Record<DiscussionParticipantRole, string>>>(DEFAULT_EFFECTS);
+  const [seatProfileIds, setSeatProfileIds] =
+    useState<Readonly<Record<DiscussionParticipantRole, string | null>>>(DEFAULT_SEAT_PROFILE_IDS);
   const [assistants, setAssistants] = useState<DiscussionAssistantsMap>(createDefaultDiscussionAssistants);
   const [extraDebaters, setExtraDebaters] = useState<readonly DiscussionRosterDebaterDraft[]>(
     createDefaultExtraDebaters,
@@ -516,6 +576,8 @@ function DiscussionRoomImpl({
     readonly items: readonly DiscussionPersonaItem[];
   } | null>(null);
   const [attachedSkillIds, setAttachedSkillIds] = useState<readonly string[]>([]);
+  const [seatASkills, setSeatASkills] = useState<readonly string[]>([]);
+  const [seatBSkills, setSeatBSkills] = useState<readonly string[]>([]);
   const [skillPopoverManualOpen, setSkillPopoverManualOpen] = useState(false);
   const [state, setState] = useState<DiscussionState>({ kind: 'idle' });
   const [copyMessage, setCopyMessage] = useState('');
@@ -590,7 +652,10 @@ function DiscussionRoomImpl({
     [discussionPersonas, discussionClient, loadedPersonasRecord],
   );
   const triadPersonas = useMemo(
-    () => effectivePersonas.filter((persona) => persona.roleScope === 'triad'),
+    () =>
+      effectivePersonas.filter(
+        (persona) => persona.roleScope === 'triad' || persona.roleScope === 'pack',
+      ),
     [effectivePersonas],
   );
   const effectiveMaxRounds = selectedMaxRoundsOverride ?? harness?.defaultMaxRounds ?? 2;
@@ -632,12 +697,12 @@ function DiscussionRoomImpl({
   const resolvedAvailabilityMap = useMemo(
     () =>
       modelAvailability ??
-      buildModelAvailabilityMap(BENCHMARK_MODELS, quotaUsage?.data ?? null, cliSettings),
-    [modelAvailability, quotaUsage?.data, cliSettings],
+      buildModelAvailabilityMap(BENCHMARK_MODELS, quotaUsage?.data ?? null, cliSettings, uiLocale),
+    [modelAvailability, quotaUsage?.data, cliSettings, uiLocale],
   );
   const quotaSummaries = useMemo(
-    () => buildQuotaGroupSummaries(quotaUsage?.data ?? null, cliSettings),
-    [quotaUsage?.data, cliSettings],
+    () => buildQuotaGroupSummaries(quotaUsage?.data ?? null, cliSettings, uiLocale),
+    [quotaUsage?.data, cliSettings, uiLocale],
   );
   const hasKnownAvailability =
     quotaUsage?.data != null ||
@@ -654,7 +719,7 @@ function DiscussionRoomImpl({
     for (const role of roles) {
       const avail = resolvedAvailabilityMap.get(models[role].id);
       if (avail !== undefined && !avail.usable) {
-        entries.push({ label: ROLE_LABEL[role], model: models[role], availability: avail });
+        entries.push({ label: t(`discussionRoom.role.${role}`), model: models[role], availability: avail });
       }
     }
     for (const seat of extraDebaters) {
@@ -666,7 +731,7 @@ function DiscussionRoomImpl({
       }
     }
     return entries;
-  }, [extraDebaters, models, resolvedAvailabilityMap]);
+  }, [extraDebaters, models, resolvedAvailabilityMap, t]);
   const hasBlockedSeats = blockedSeats.length > 0;
   const result = state.kind === 'result' ? state.result : null;
   const allTurns = useMemo(
@@ -803,10 +868,10 @@ function DiscussionRoomImpl({
         const completion = session.latestCompletion ?? null;
         const trimmedHeadline = completion?.summaryHeadline.trim() ?? '';
         void triggerDesktopNotification(
-          '토론 완료',
+          t('discussionRoom.room.notifyCompletedTitle'),
           trimmedHeadline.length > 0
             ? trimmedHeadline
-            : `${session.title} 결론 도출이 완료되었습니다.`,
+            : t('discussionRoom.room.notifyCompletedBody', { title: session.title }),
           {
             category: 'discussion',
             tone: 'success',
@@ -824,10 +889,13 @@ function DiscussionRoomImpl({
         const extension = session.pendingExtension;
         const trimmedReason = extension.reason.trim();
         void triggerDesktopNotification(
-          '추가 토론 진행 여부 확인',
+          t('discussionRoom.room.notifyExtensionTitle'),
           trimmedReason.length > 0
             ? trimmedReason
-            : `${session.title}에서 추가 ${String(extension.suggestedExtraRounds)}라운드 진행 여부를 선택해 주세요.`,
+            : t('discussionRoom.room.notifyExtensionBody', {
+                title: session.title,
+                rounds: String(extension.suggestedExtraRounds),
+              }),
           {
             category: 'discussion',
             tone: 'info',
@@ -838,8 +906,8 @@ function DiscussionRoomImpl({
         );
       } else if (session.quotaExhaustedRole != null) {
         void triggerDesktopNotification(
-          '토론 일시 정지 (조치 필요)',
-          '좌석 모델을 교체하고 이어하기를 눌러주세요.',
+          t('discussionRoom.room.notifyPausedTitle'),
+          t('discussionRoom.room.notifyPausedBody'),
           {
             category: 'discussion',
             tone: 'warning',
@@ -848,10 +916,10 @@ function DiscussionRoomImpl({
         );
       } else if (!session.stoppedByUser) {
         void triggerDesktopNotification(
-          '토론 일시 정지 (조치 필요)',
+          t('discussionRoom.room.notifyPausedTitle'),
           session.unavailableMessage !== null && session.unavailableMessage.trim().length > 0
             ? session.unavailableMessage
-            : '좌석 모델을 교체하고 이어하기를 눌러주세요.',
+            : t('discussionRoom.room.notifyPausedBody'),
           {
             category: 'discussion',
             tone: 'warning',
@@ -934,7 +1002,7 @@ function DiscussionRoomImpl({
         sessionId: session.sessionId,
         request,
         steps,
-        message: session.unavailableMessage ?? '토론 실행 결과를 받지 못했어요.',
+        message: session.unavailableMessage ?? t('discussionRoom.errors.noResult'),
         ...(session.stoppedByUser ? { stoppedByUser: true } : {}),
         roundCounter: session.roundCounter,
         v2,
@@ -1031,7 +1099,7 @@ function DiscussionRoomImpl({
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '실시간 토론 스트림 연결이 끊어졌어요.';
+          : t('discussionRoom.errors.streamDisconnected');
       setState((previous) => {
         if (previous.kind !== 'running' || previous.sessionId !== sessionId) {
           return previous;
@@ -1091,7 +1159,7 @@ function DiscussionRoomImpl({
           message:
             error instanceof Error && error.message.trim().length > 0
               ? error.message
-              : 'Orchestration 토론 하네스 설정을 불러오지 못했어요.',
+              : i18n.t('discussionRoom.errors.harnessLoadFailed'),
         });
       });
     return () => {
@@ -1508,7 +1576,7 @@ function DiscussionRoomImpl({
           sessionId: session.sessionId,
           request: restoredRequest,
           steps: restoredSteps,
-          message: session.unavailableMessage ?? '토론 실행 결과를 받지 못했어요.',
+          message: session.unavailableMessage ?? t('discussionRoom.errors.noResult'),
           ...(session.stoppedByUser ? { stoppedByUser: true } : {}),
           roundCounter: session.roundCounter,
           v2: v2Meta,
@@ -1594,28 +1662,98 @@ function DiscussionRoomImpl({
       : (state.request.workspaceName ?? activeWorkspaceName);
   const trimmedWorkspacePath = effectiveWorkspacePath?.trim() ?? '';
 
-  function handleChangeSeatModel(
-    role: DiscussionParticipantRole,
-    nextModel: BenchmarkModelSpec,
-  ): void {
+  function handleChangeSeatModel(role: DiscussionParticipantRole, nextModel: BenchmarkModelSpec): void {
     setModels((previous) => ({ ...previous, [role]: nextModel }));
     setEffects((previous) => ({ ...previous, [role]: nextModel.defaultEffect }));
+    setSeatProfileIds((previous) => ({ ...previous, [role]: null }));
   }
 
   function handleChangeSeatEffect(role: DiscussionParticipantRole, nextEffect: string): void {
-    setEffects((previous) => ({
-      ...previous,
-      [role]: clampModelEffect(models[role], nextEffect),
-    }));
+    setEffects((previous) => ({ ...previous, [role]: clampModelEffect(models[role], nextEffect) }));
+    setSeatProfileIds((previous) => ({ ...previous, [role]: null }));
   }
+
+  function handleSelectSeatProfile(
+    role: DiscussionParticipantRole,
+    profileId: string,
+    nextModel: BenchmarkModelSpec,
+    nextEffect: string,
+  ): void {
+    setModels((previous) => ({ ...previous, [role]: nextModel }));
+    setEffects((previous) => ({ ...previous, [role]: clampModelEffect(nextModel, nextEffect) }));
+    setSeatProfileIds((previous) => ({ ...previous, [role]: profileId }));
+  }
+
+  function handleChangeCoreSeatPersona(
+    seatId: 'moderator' | 'seat-1' | 'seat-2',
+    personaId: string | null,
+  ): void {
+    defaultDiscussionPersonaAssignmentsStore.setParticipantPersona(seatId, personaId);
+    const persona = personaId !== null ? effectivePersonas.find((i) => i.personaId === personaId) : undefined;
+    const binding = resolvePersonaDefaultBinding(persona, profiles, resolvedAvailabilityMap);
+    if (binding === null) return;
+    const role: DiscussionParticipantRole = seatId === 'moderator' ? 'moderator' : seatId === 'seat-1' ? 'a' : 'b';
+    setModels((prev) => ({ ...prev, [role]: binding.model }));
+    setEffects((prev) => ({ ...prev, [role]: binding.effect }));
+    setSeatProfileIds((prev) => ({ ...prev, [role]: binding.profileId }));
+  }
+
+  const handleAddExtraDebater = (personaId?: string | null): void => {
+    setExtraDebaters((prev) =>
+      addExtraDebaterWithPersonaBinding({ prev, personaId: personaId ?? null, catalog: effectivePersonas, profiles, availabilityMap: resolvedAvailabilityMap }),
+    );
+  };
+
+  const handleUpdateExtraDebater = (participantId: string, patch: Partial<DiscussionRosterDebaterDraft>): void => {
+    setExtraDebaters((prev) =>
+      patchExtraDebaterWithPersonaBinding({ prev, participantId, patch, catalog: effectivePersonas, profiles, availabilityMap: resolvedAvailabilityMap }),
+    );
+  };
 
   const handleChangeSeatAssistantCount = (role: DiscussionDebaterRole, count: DiscussionAssistantCount): void => { setAssistants((prev) => updateSeatAssistantCount(prev, role, count)); };
   const handleChangeSeatAssistantModel = (role: DiscussionDebaterRole, nextModel: BenchmarkModelSpec): void => { setAssistants((prev) => updateSeatAssistantModel(prev, role, nextModel)); };
   const handleChangeSeatAssistantEffect = (role: DiscussionDebaterRole, nextEffect: string): void => { setAssistants((prev) => updateSeatAssistantEffect(prev, role, nextEffect)); };
+  const handleChangeSeatAssistantSkills = (role: DiscussionDebaterRole, nextSkills: readonly string[]): void => { setAssistants((prev) => updateSeatAssistantSkills(prev, role, nextSkills)); };
+  const handleChangeCoreSeatSkills = (role: DiscussionDebaterRole, nextSkills: readonly string[]): void => { if (role === 'a') setSeatASkills(nextSkills); else setSeatBSkills(nextSkills); };
+  const handleChangeModeratorSkills = (nextSkills: readonly string[]): void => { defaultDiscussionPersonaAssignmentsStore.setModeratorSkills(nextSkills); };
 
   function handleApplyTriadPersona(triad: DiscussionPersonaItem): void {
+    const isDeselecting = selectedTriadPersonaId === triad.personaId;
     defaultDiscussionPersonaAssignmentsStore.applyTriadPersona(triad, effectivePersonas);
+    if (isDeselecting) {
+      setExtraDebaters([]);
+      return;
+    }
+    const applied = resolveExactPackApplication({
+      pack: triad,
+      catalog: effectivePersonas,
+      profiles,
+      availabilityMap: resolvedAvailabilityMap,
+      currentModels: models,
+      currentEffects: effects,
+      currentSeatProfileIds: seatProfileIds,
+      currentAssistants: assistants,
+    });
+    setModels(applied.models);
+    setEffects(applied.effects);
+    setSeatProfileIds(applied.seatProfileIds);
+    setAssistants(applied.assistants);
+    if (applied.moderatorSkillIds !== null) defaultDiscussionPersonaAssignmentsStore.setModeratorSkills(applied.moderatorSkillIds);
+    if (applied.seatASkills !== null) setSeatASkills(applied.seatASkills);
+    if (applied.seatBSkills !== null) setSeatBSkills(applied.seatBSkills);
+    if (applied.moderatorPromptId !== null) defaultDiscussionPersonaAssignmentsStore.setModeratorSystemPrompt(applied.moderatorPromptId);
+    if (applied.maxRounds !== null) setSelectedMaxRoundsOverride(applied.maxRounds);
+    if (applied.enableWebSearch !== null) setEnableWebSearch(applied.enableWebSearch);
+    setExtraDebaters(applied.extraDebaters);
   }
+
+  const handleDeletePackFromSetup =
+    onDeletePersona === undefined
+      ? undefined
+      : async (personaId: string): Promise<void> => {
+          await onDeletePersona(personaId);
+          defaultDiscussionPersonaAssignmentsStore.evictDeletedPersona(personaId);
+        };
 
   function handleAutoReplaceBlockedSeats(): void {
     const nextModels: Record<DiscussionParticipantRole, BenchmarkModelSpec> = {
@@ -1747,6 +1885,8 @@ function DiscussionRoomImpl({
       seatPersonaIds: selectedPersonaIds,
       moderatorSystemPromptId: selectedModeratorPromptId,
       moderatorSkills: moderatorSkillIds,
+      seatASkills,
+      seatBSkills,
       extraDebaters,
       totalCallBudgetOverride,
       workspaceId: activeWorkspaceId,
@@ -1826,7 +1966,7 @@ function DiscussionRoomImpl({
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '토론 세션을 시작하지 못했어요.';
+          : t('discussionRoom.errors.startFailed');
       setState({
         kind: 'unavailable',
         sessionId: null,
@@ -1861,8 +2001,8 @@ function DiscussionRoomImpl({
       } catch (error: unknown) {
         starterImages.setError(
           error instanceof Error && error.message.trim().length > 0
-            ? `이미지 업로드에 실패했습니다: ${error.message}`
-            : '이미지 업로드에 실패했습니다. 다시 시도해 주세요.',
+            ? t('discussionRoom.errors.imageUploadFailedWithReason', { message: error.message })
+            : t('discussionRoom.errors.imageUploadFailed'),
         );
         return;
       }
@@ -1922,7 +2062,7 @@ function DiscussionRoomImpl({
         setCopyMessage(
           error instanceof Error && error.message.trim().length > 0
             ? error.message
-            : '중재 의견을 전달하지 못했어요.',
+            : t('discussionRoom.errors.interventionFailed'),
         );
       });
   }
@@ -1957,7 +2097,7 @@ function DiscussionRoomImpl({
       setCopyMessage(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '추가 토론 결정을 처리하지 못했어요.',
+          : t('discussionRoom.errors.extensionFailed'),
       );
     } finally {
       setExtensionDecisionBusy(false);
@@ -1997,7 +2137,7 @@ function DiscussionRoomImpl({
       setCopyMessage(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '중단된 토론을 이어서 실행하지 못했어요.',
+          : t('discussionRoom.errors.resumeStoppedFailed'),
       );
     } finally {
       setResumeBusy(false);
@@ -2019,7 +2159,7 @@ function DiscussionRoomImpl({
       if (updated.status === 'running') void attachStream(updated.sessionId);
     } catch (error: unknown) {
       setIncompatibleResumeError(extractIncompatibleResumeError(error));
-      setCopyMessage(error instanceof Error && error.message.trim().length > 0 ? error.message : '토론을 재개하지 못했어요.');
+      setCopyMessage(error instanceof Error && error.message.trim().length > 0 ? error.message : t('discussionRoom.errors.resumeFailed'));
     } finally {
       setResumeBusy(false);
     }
@@ -2053,7 +2193,7 @@ function DiscussionRoomImpl({
       applySessionSnapshot(forked);
       if (forked.status === 'running') void attachStream(forked.sessionId);
     } catch (error: unknown) {
-      setCopyMessage(error instanceof Error && error.message.trim().length > 0 ? error.message : '새 프롬프트 번들로 분기하지 못했어요.');
+      setCopyMessage(error instanceof Error && error.message.trim().length > 0 ? error.message : t('discussionRoom.errors.forkBundleFailed'));
     } finally {
       setForkBusy(false);
     }
@@ -2106,7 +2246,7 @@ function DiscussionRoomImpl({
       setForkError(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '분기 토론방을 생성하지 못했어요.',
+          : t('discussionRoom.errors.forkFailed'),
       );
     } finally {
       setForkBusy(false);
@@ -2170,8 +2310,8 @@ function DiscussionRoomImpl({
       }
       setAdrDraft(draft);
       void triggerDesktopNotification(
-        'ADR 초안 준비 완료',
-        `${draft.title} 내용을 검토하고 Alexandria 저장을 승인해 주세요.`,
+        t('discussionRoom.room.adrReadyTitle'),
+        t('discussionRoom.room.adrReadyBody', { title: draft.title }),
         {
           category: 'adr',
           tone: 'info',
@@ -2185,7 +2325,7 @@ function DiscussionRoomImpl({
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : 'ADR 초안을 작성하지 못했어요.';
+          : t('discussionRoom.errors.adrDraftFailed');
       setAdrError(message);
       setCopyMessage(message);
     } finally {
@@ -2248,12 +2388,12 @@ function DiscussionRoomImpl({
       );
       setAdrDraft(null);
       setAdrDraftEdits(null);
-      setCopyMessage(`Alexandria ADR을 저장했어요 (${nextReceipt.path})`);
+      setCopyMessage(t('discussionRoom.room.adrSaved', { path: nextReceipt.path }));
     } catch (error: unknown) {
       setAdrError(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : 'Alexandria ADR 저장을 완료하지 못했어요.',
+          : t('discussionRoom.errors.adrSaveFailed'),
       );
     } finally {
       setAdrCommitBusy(false);
@@ -2316,7 +2456,7 @@ function DiscussionRoomImpl({
       promptChars: 0,
       liveEvents: [],
       latestActionKind: 'lifecycle',
-      latestActionLabel: '계획 수립 스트림 연결 중',
+      latestActionLabel: t('discussionRoom.room.planStreamConnecting'),
       latestDetail: null,
       latestReasoning: null,
       latestDraftPreview: null,
@@ -2488,8 +2628,8 @@ function DiscussionRoomImpl({
       setHandoffStage('planning_review');
       if (additionalInstructions === undefined) {
         void triggerDesktopNotification(
-          '구현 계획 초안 준비 완료',
-          `${generated.planTitle} 검토 후 실행 모드를 선택해 주세요.`,
+          t('discussionRoom.room.planReadyTitle'),
+          t('discussionRoom.room.planReadyBody', { title: generated.planTitle }),
           {
             category: 'plan',
             tone: 'success',
@@ -2504,7 +2644,7 @@ function DiscussionRoomImpl({
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '구현 계획 초안을 생성하지 못했어요.';
+          : t('discussionRoom.errors.planDraftFailed');
       setHandoffError(message);
       setCopyMessage(message);
     } finally {
@@ -2544,7 +2684,7 @@ function DiscussionRoomImpl({
       setSnippetError(
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : '파일 스니펫을 불러오지 못했어요.',
+          : t('discussionRoom.errors.snippetFailed'),
       );
     } finally {
       setSnippetLoading(false);
@@ -2565,9 +2705,11 @@ function DiscussionRoomImpl({
 
   const blockedSummaryText =
     blockedSeats.length > 0
-      ? `사용 불가 모델이 포함되어 있어요 (${blockedSeats
-          .map((item) => `${item.label} ${item.model.displayName} · ${item.availability.badgeLabel ?? '사용 불가'}`)
-          .join(', ')}).`
+      ? t('discussionRoom.room.blockedSummary', {
+          seats: blockedSeats
+            .map((item) => `${item.label} ${item.model.displayName} · ${item.availability.badgeLabel ?? t('discussionRoom.room.unavailableBadge')}`)
+            .join(', '),
+        })
       : null;
 
   const statusLineText =
@@ -2576,16 +2718,20 @@ function DiscussionRoomImpl({
       : blockedSummaryText !== null
         ? blockedSummaryText
         : discussionClient === undefined
-          ? 'Gateway에 연결하면 토론을 시작할 수 있어요.'
+          ? t('discussionRoom.room.gatewayRequired')
           : harnessError !== null
             ? harnessError
             : state.kind === 'idle' && state.notice !== undefined
               ? state.notice
-              : `토론자 ${String(2 + extraDebaters.length)}명 + 중재자 1명 · ${models.moderator.displayName} (${formatNativeEffectTitle(effects.moderator)})`;
+              : t('discussionRoom.room.rosterSummary', {
+                  debaters: String(2 + extraDebaters.length),
+                  model: models.moderator.displayName,
+                  effect: formatNativeEffectTitle(effects.moderator),
+                });
 
   return (
     <section
-      aria-label="모델 토론"
+      aria-label={t('discussionRoom.room.ariaLabel')}
       hidden={!active}
       data-testid="discussion-stage-container"
       data-centered={isArenaMode ? 'false' : 'true'}
@@ -2637,6 +2783,8 @@ function DiscussionRoomImpl({
                   triadPersonas={triadPersonas}
                   selectedTriadPersonaId={selectedTriadPersonaId}
                   onApplyTriadPersona={handleApplyTriadPersona}
+                  onUpsertPersona={onUpsertPersona}
+                  onDeletePersona={handleDeletePackFromSetup}
                   onOpenPersonaSettings={onOpenPersonaSettings}
                   moderatorPrompts={effectiveModeratorPrompts}
                   selectedModeratorPromptId={selectedModeratorPromptId}
@@ -2644,36 +2792,37 @@ function DiscussionRoomImpl({
                     defaultDiscussionPersonaAssignmentsStore.setModeratorSystemPrompt(promptId);
                   }}
                   moderatorSkillIds={moderatorSkillIds}
+                  onChangeModeratorSkills={handleChangeModeratorSkills}
+                  seatASkills={seatASkills}
+                  seatBSkills={seatBSkills}
+                  onChangeCoreSeatSkills={handleChangeCoreSeatSkills}
                   commonSkillCount={attachedSkillIds.length}
+                  availableSkills={skills}
+                  skillPackages={skillPackages}
                   personas={effectivePersonas}
                   moderatorPersonaId={selectedPersonaIds.moderator}
                   seatAPersonaId={selectedPersonaIds.a}
                   seatBPersonaId={selectedPersonaIds.b}
-                  onChangeCoreSeatPersona={(seatId, personaId) => {
-                    defaultDiscussionPersonaAssignmentsStore.setParticipantPersona(
-                      seatId,
-                      personaId,
-                    );
-                  }}
+                  onChangeCoreSeatPersona={handleChangeCoreSeatPersona}
                   models={models}
                   effects={effects}
+                  seatProfileIds={seatProfileIds}
+                  profiles={profiles}
                   assistants={assistants}
                   availabilityMap={resolvedAvailabilityMap}
+                  onSelectSeatProfile={handleSelectSeatProfile}
                   onChangeSeatModel={handleChangeSeatModel}
                   onChangeSeatEffect={handleChangeSeatEffect}
                   onChangeSeatAssistantCount={handleChangeSeatAssistantCount}
                   onChangeSeatAssistantModel={handleChangeSeatAssistantModel}
                   onChangeSeatAssistantEffect={handleChangeSeatAssistantEffect}
+                  onChangeSeatAssistantSkills={handleChangeSeatAssistantSkills}
                   extraDebaters={extraDebaters}
-                  onAddDebater={() => {
-                    setExtraDebaters(addNextExtraDebater);
-                  }}
+                  onAddDebater={handleAddExtraDebater}
                   onRemoveDebater={(participantId) => {
                     setExtraDebaters((prev) => removeExtraDebaterById(prev, participantId));
                   }}
-                  onUpdateExtraDebater={(participantId, patch) => {
-                    setExtraDebaters((prev) => patchExtraDebater(prev, participantId, patch));
-                  }}
+                  onUpdateExtraDebater={handleUpdateExtraDebater}
                   totalCallBudgetOverride={totalCallBudgetOverride}
                   onChangeTotalCallBudget={setTotalCallBudgetOverride}
                 />
@@ -2683,7 +2832,7 @@ function DiscussionRoomImpl({
             {/* Bottom-Anchored Docked Topic Prompt Composer Bar with Skill Attachment */}
             <div
               ref={skillPickerContainerRef}
-              className="relative shrink-0 border-t border-[var(--debate-border)]/70 bg-[var(--background)] px-4 pt-3 pb-4 sm:px-8"
+              className="relative shrink-0 border-t border-[var(--card-border)] bg-[var(--background)] px-4 pt-3 pb-4 sm:px-8"
             >
               <div className="relative mx-auto w-full max-w-6xl 2xl:max-w-7xl">
                 {/* Floating Skills & Skill Packages Popover ($ / or Skill Button) */}
@@ -2695,11 +2844,11 @@ function DiscussionRoomImpl({
                     <div className="flex items-center justify-between border-b border-[var(--card-border)] px-2.5 py-1.5">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
                         <SkillsLayersIcon className="size-3.5 text-[var(--debate-muted)]" />
-                        <span>토론 스킬 선택 ($ 또는 /)</span>
+                        <span>{t('discussionRoom.composer.skillPickerTitle')}</span>
                       </span>
                       <button
                         type="button"
-                        aria-label="스킬 목록 닫기"
+                        aria-label={t('discussionRoom.composer.closeSkillList')}
                         onClick={() => {
                           setSkillPopoverManualOpen(false);
                         }}
@@ -2712,14 +2861,14 @@ function DiscussionRoomImpl({
                     <div className="codex-scroll max-h-56 space-y-1 overflow-y-auto pt-1.5">
                       {matchingPackages.length === 0 && matchingSkills.length === 0 ? (
                         <div className="px-3 py-4 text-center text-xs text-[var(--muted-foreground)]">
-                          연결된 스킬이 없습니다. 좌측 Skills 메뉴에서 스킬을 등록할 수 있어요.
+                          {t('discussionRoom.composer.noSkills')}
                         </div>
                       ) : null}
 
                       {matchingPackages.length > 0 ? (
                         <div className="space-y-0.5">
                           <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)]">
-                            묶음 스킬 패키지
+                            {t('discussionRoom.composer.skillPackages')}
                           </div>
                           {matchingPackages.map((pkg) => (
                             <button
@@ -2738,8 +2887,8 @@ function DiscussionRoomImpl({
                                   {pkg.skillIds.map((id) => `$${id}`).join(', ')}
                                 </div>
                               </div>
-                              <span className="shrink-0 rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
-                                {String(pkg.skillIds.length)}개
+                              <span className="shrink-0 rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)]">
+                                {t('discussionRoom.composer.packageSkillCount', { count: pkg.skillIds.length })}
                               </span>
                             </button>
                           ))}
@@ -2749,7 +2898,7 @@ function DiscussionRoomImpl({
                       {matchingSkills.length > 0 ? (
                         <div className="space-y-0.5">
                           <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)]">
-                            개별 스킬
+                            {t('discussionRoom.composer.individualSkills')}
                           </div>
                           {matchingSkills.map((skill) => {
                             const isAttached = attachedSkillIds.includes(skill.id);
@@ -2775,7 +2924,7 @@ function DiscussionRoomImpl({
                                   </div>
                                 </div>
                                 <span className="shrink-0 rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] px-2 py-0.5 text-[11px] font-medium text-[var(--foreground)]">
-                                  {isAttached ? '적용됨' : '추가'}
+                                  {t(isAttached ? 'discussionRoom.composer.applied' : 'discussionRoom.composer.add')}
                                 </span>
                               </button>
                             );
@@ -2796,7 +2945,7 @@ function DiscussionRoomImpl({
                     event.preventDefault();
                     void startDiscussion();
                   }}
-                  className="debate-harmony-composer w-full rounded-3xl border px-4 pt-3 pb-3 transition-colors duration-200"
+                  className="w-full rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 pt-3 pb-3 shadow-xs transition-colors duration-200"
                 >
                   <DiscussionImageAttachmentsBar
                     fileInputRef={starterImageInputRef}
@@ -2823,7 +2972,7 @@ function DiscussionRoomImpl({
                           <span>${skillId}</span>
                           <button
                             type="button"
-                            aria-label={`스킬 ${skillId} 제거`}
+                            aria-label={t('discussionRoom.composer.removeSkill', { id: skillId })}
                             onClick={() => {
                               removeSkillId(skillId);
                             }}
@@ -2837,14 +2986,14 @@ function DiscussionRoomImpl({
                   ) : null}
 
                   <label htmlFor="discussion-goal" className="sr-only">
-                    공통 목표
+                    {t('discussionRoom.composer.goalLabel')}
                   </label>
                   <textarea
                     id="discussion-goal"
                     ref={goalInput}
                     required={starterImages.items.length === 0}
                     rows={3}
-                    placeholder="토론할 주제의 프롬프트를 남겨주세요 ($ 또는 / 로 스킬 첨부 · ⌘V 이미지 붙여넣기)"
+                    placeholder={t('discussionRoom.composer.goalPlaceholder')}
                     value={goal}
                     onKeyDown={handleComposerKeyDown}
                     onPaste={starterImages.handlePaste}
@@ -2867,10 +3016,9 @@ function DiscussionRoomImpl({
                       >
                         <SkillsLayersIcon className="size-3.5 text-[var(--debate-muted)]" />
                         <span>
-                          스킬
                           {attachedSkillIds.length > 0
-                            ? ` (${String(attachedSkillIds.length)})`
-                            : ''}
+                            ? t('discussionRoom.composer.skillsWithCount', { count: attachedSkillIds.length })
+                            : t('discussionRoom.composer.skills')}
                         </span>
                       </button>
 
@@ -2883,10 +3031,9 @@ function DiscussionRoomImpl({
                       >
                         <ImageIcon className="size-3.5 text-[var(--debate-muted)]" />
                         <span>
-                          이미지
                           {starterImages.items.length > 0
-                            ? ` (${String(starterImages.items.length)})`
-                            : ''}
+                            ? t('discussionRoom.composer.imagesWithCount', { count: starterImages.items.length })
+                            : t('discussionRoom.composer.images')}
                         </span>
                       </button>
 
@@ -2914,7 +3061,7 @@ function DiscussionRoomImpl({
                         isSubmitting
                       }
                     >
-                      <span>토론 시작</span>
+                      <span>{t('discussionRoom.composer.start')}</span>
                       <ArrowRightIcon className="size-3.5" />
                     </button>
                   </div>
@@ -2933,9 +3080,7 @@ function DiscussionRoomImpl({
           >
             <DiscussionArenaView
               sessionId={stateSessionId}
-              sessionTitle={
-                stateSessionId !== null ? deriveDiscussionTitle(state.request.goal) : undefined
-              }
+              sessionTitle={deriveDiscussionTitle(state.request.goal)}
               sessionStatus={
                 state.kind === 'running'
                   ? 'running'
@@ -2963,6 +3108,22 @@ function DiscussionRoomImpl({
                 stateV2?.quotaExhaustedRole ?? result?.quotaExhaustedRole ?? null
               }
               adrReceipt={stateV2?.adrReceipt ?? null}
+              allSessions={allSessions}
+              compactionBusy={compactionBusy}
+              externalRightTabRequest={externalRightTabRequest}
+              {...buildArenaIntegratedPanelProps({
+                requestMaxRounds: state.request.maxRounds,
+                effectiveMaxRounds,
+                trimmedWorkspacePath,
+                stateV2,
+                discussionClient,
+                onCreateCompaction,
+                onVerifyCitations,
+                onOpenCitationPreview,
+                fallbackOpenPreview: (params) => {
+                  void openSourceSnippetPreview(params);
+                },
+              })}
               running={running}
               steps={state.steps}
               activeStep={activeStep}
@@ -3167,6 +3328,7 @@ function DiscussionRoomImpl({
                   : undefined
               }
               onOpenSourcesSidebar={onOpenSourcesSidebar}
+              onSelectSession={onSelectSession}
             />
           </motion.div>
         )}

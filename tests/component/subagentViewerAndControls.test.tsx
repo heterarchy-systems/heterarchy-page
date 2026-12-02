@@ -294,8 +294,8 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
       />,
     );
 
-    expect(screen.queryByRole('button', { name: /1\. Converge/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /2\. Forge Settle/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /1\. 후보 수렴/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /2\. Forge 정산/ })).toBeNull();
   });
 
   it('renders role-aware pre-execution subagent toggles in Handoff DAG slots and Coordinator bar', async () => {

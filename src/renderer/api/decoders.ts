@@ -94,6 +94,9 @@ import type {
   BrokerMode,
   BrokerNodeStatus,
   BrokerSettingsResponse,
+  ClaudeQuotaBucket,
+  ClaudeQuotas,
+  ClaudeQuotaWindow,
   CliLoginState,
   CliPathSource,
   CliSettingsResponse,
@@ -3343,7 +3346,7 @@ export function decodeBrokerSettingsResponse(value: unknown): BrokerSettingsResp
   };
 }
 
-const WIRE_CLI_TOOLS = ['codex', 'agy'] as const;
+const WIRE_CLI_TOOLS: readonly CliToolKey[] = ['codex', 'agy', 'claude'];
 const WIRE_CLI_SOURCES = [
   'configured',
   'path',
@@ -3455,6 +3458,41 @@ function decodeAntigravityQuotas(value: unknown, path: string): AntigravityQuota
   return { state, windows };
 }
 
+const CLAUDE_QUOTA_BUCKETS: readonly ClaudeQuotaBucket[] = ['all_models', 'fable', 'sonnet', 'opus'];
+
+function decodeClaudeQuotaWindow(value: unknown, path: string): ClaudeQuotaWindow {
+  const rec = expectRecord(value, path);
+  return {
+    bucket: expectEnum(requireField(rec, 'bucket', path), path + '.bucket', CLAUDE_QUOTA_BUCKETS),
+    durationMinutes: expectInteger(
+      requireField(rec, 'duration_minutes', path),
+      path + '.duration_minutes',
+      { min: 1, max: 525_600 },
+    ),
+    usedPercent: expectInteger(
+      requireField(rec, 'used_percent', path),
+      path + '.used_percent',
+      { min: 0, max: 100 },
+    ),
+    resetsAtSec: expectNullable(
+      requireField(rec, 'resets_at_sec', path),
+      path + '.resets_at_sec',
+      (inner, innerPath) => expectInteger(inner, innerPath, { min: 0, max: 253_402_300_799 }),
+    ),
+  };
+}
+
+function decodeClaudeQuotas(value: unknown, path: string): ClaudeQuotas {
+  const rec = expectRecord(value, path);
+  const state = expectEnum(requireField(rec, 'state', path), path + '.state', CLI_QUOTA_STATES);
+  const windows = decodeArray(requireField(rec, 'windows', path), path + '.windows', decodeClaudeQuotaWindow);
+  const keys = new Set(windows.map(({ bucket, durationMinutes }) => bucket + ':' + String(durationMinutes)));
+  if (windows.length > 8 || keys.size !== windows.length || (state === 'available') !== (windows.length > 0)) {
+    throw new WireDecodeError(path, 'invalid Claude quota windows');
+  }
+  return { state, windows };
+}
+
 export function decodeCliQuotasResponse(value: unknown): CliQuotasResponse {
   const path = 'diagnostics.cli.quotas';
   const rec = expectRecord(value, path);
@@ -3468,7 +3506,14 @@ export function decodeCliQuotasResponse(value: unknown): CliQuotasResponse {
     codexState,
     primary,
     secondary,
-    antigravity: expectOptionalField(rec, 'antigravity', path, decodeAntigravityQuotas) ?? null,
+    antigravity:
+      expectOptionalField(rec, 'antigravity', path, (inner, innerPath) =>
+        expectNullable(inner, innerPath, decodeAntigravityQuotas),
+      ) ?? null,
+    claude:
+      expectOptionalField(rec, 'claude', path, (inner, innerPath) =>
+        expectNullable(inner, innerPath, decodeClaudeQuotas),
+      ) ?? null,
     observedAtMs: expectInteger(requireField(rec, 'observed_at_ms', path), path + '.observed_at_ms',
       { min: 0, max: 253_402_300_799_000 }),
   };
@@ -3695,7 +3740,7 @@ const DISCUSSION_STEP_STATUSES: readonly DiscussionStepStatus[] = [
   'stopped',
   'failed',
 ];
-const DISCUSSION_SEAT_PROVIDERS: readonly DiscussionSeatProvider[] = ['codex', 'agy'];
+const DISCUSSION_SEAT_PROVIDERS: readonly DiscussionSeatProvider[] = ['codex', 'agy', 'claude'];
 const DISCUSSION_HANDOFF_MODES: readonly DiscussionHandoffRecommendedMode[] = ['dag', 'swarm'];
 const DISCUSSION_CITATION_KINDS: readonly DiscussionCitationKind[] = ['file', 'url'];
 const DISCUSSION_COMPACTION_SOURCES: readonly DiscussionCompactionSource[] = ['auto', 'moderator'];
@@ -3937,6 +3982,7 @@ function decodeDiscussionSeatAssistantSpec(
   path: string,
 ): DiscussionSeatSpec['assistant'] & object {
   const rec = expectRecord(value, path);
+  const attachedSkills = expectOptionalField(rec, 'attachedSkills', path, decodeStringList);
   return {
     id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
     label: readNullableField(rec, 'label', path, expectString),
@@ -3947,6 +3993,7 @@ function decodeDiscussionSeatAssistantSpec(
     ),
     modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
     effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
+    ...(attachedSkills !== undefined ? { attachedSkills } : {}),
   };
 }
 

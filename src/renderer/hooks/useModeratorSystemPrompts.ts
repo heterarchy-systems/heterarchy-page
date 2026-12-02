@@ -4,6 +4,7 @@ import type {
   ModeratorSystemPromptItem,
   UpsertModeratorSystemPromptRequest,
 } from '../api/types';
+import { i18n } from '../i18n';
 
 export function useModeratorSystemPrompts(client: GatewayClient): {
   readonly prompts: readonly ModeratorSystemPromptItem[];
@@ -34,7 +35,7 @@ export function useModeratorSystemPrompts(client: GatewayClient): {
   const upsert = useCallback(
     async (request: UpsertModeratorSystemPromptRequest): Promise<void> => {
       if (typeof client.upsertModeratorSystemPrompt !== 'function') {
-        throw new Error('Gateway 클라이언트가 중재자 시스템 프롬프트 저장을 지원하지 않습니다.');
+        throw new Error(i18n.t('discussionSetup.moderatorPrompts.unsupportedSave'));
       }
       await client.upsertModeratorSystemPrompt(request);
       await refresh(client);
@@ -45,7 +46,7 @@ export function useModeratorSystemPrompts(client: GatewayClient): {
   const remove = useCallback(
     async (promptId: string): Promise<void> => {
       if (typeof client.deleteModeratorSystemPrompt !== 'function') {
-        throw new Error('Gateway 클라이언트가 중재자 시스템 프롬프트 삭제를 지원하지 않습니다.');
+        throw new Error(i18n.t('discussionSetup.moderatorPrompts.unsupportedDelete'));
       }
       await client.deleteModeratorSystemPrompt(promptId);
       await refresh(client);

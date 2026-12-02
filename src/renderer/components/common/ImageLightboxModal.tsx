@@ -1,4 +1,5 @@
 import { useEffect, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CloseIcon } from '../icons/MonolineIcons';
 import { sanitizeMarkdownImageSrc } from './markdownParser';
 
@@ -18,8 +19,9 @@ export function MarkdownInlineImage({
   rawSrc,
   onOpenImage,
 }: MarkdownInlineImageProps): ReactElement {
+  const { t } = useTranslation();
   const safeSrc = sanitizeMarkdownImageSrc(rawSrc);
-  const resolvedAlt = alt.trim().length > 0 ? alt.trim() : '첨부 이미지';
+  const resolvedAlt = alt.trim().length > 0 ? alt.trim() : t('attachments.attachedImage');
   if (safeSrc === null) {
     return (
       <span
@@ -36,7 +38,7 @@ export function MarkdownInlineImage({
       onClick={() => {
         onOpenImage?.({ src: safeSrc, alt: resolvedAlt });
       }}
-      aria-label={`${resolvedAlt} 크게 보기`}
+      aria-label={t('attachments.enlargeImage', { name: resolvedAlt })}
       className="my-1.5 block max-w-full cursor-zoom-in rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-1 text-left transition-opacity duration-150 hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[var(--link)]"
     >
       <img
@@ -62,6 +64,7 @@ export function ImageLightboxModal({
   image,
   onClose,
 }: ImageLightboxModalProps): ReactElement | null {
+  const { t } = useTranslation();
   useEffect(() => {
     if (image === null) {
       return undefined;
@@ -86,7 +89,7 @@ export function ImageLightboxModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={image.alt || '이미지 확대 보기'}
+      aria-label={image.alt || t('attachments.lightbox')}
       data-testid="image-lightbox-modal"
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-xs"
@@ -98,12 +101,12 @@ export function ImageLightboxModal({
         className="relative flex max-h-[92vh] max-w-[92vw] flex-col items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 shadow-[var(--shadow-modal)]"
       >
         <div className="flex w-full items-center justify-between gap-4 px-1">
-          <span className="truncate font-mono text-xs font-medium text-[var(--foreground)]">
-            {image.alt || '첨부 이미지'}
+          <span className="truncate text-xs font-medium text-[var(--foreground)]">
+            {image.alt || t('attachments.attachedImage')}
           </span>
           <button
             type="button"
-            aria-label="이미지 확대 닫기"
+            aria-label={t('attachments.closeLightbox')}
             data-testid="image-lightbox-close"
             onClick={onClose}
             className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
@@ -113,7 +116,7 @@ export function ImageLightboxModal({
         </div>
         <img
           src={image.src}
-          alt={image.alt || '첨부 이미지'}
+          alt={image.alt || t('attachments.attachedImage')}
           className="max-h-[82vh] max-w-[88vw] rounded-xl object-contain"
         />
       </div>

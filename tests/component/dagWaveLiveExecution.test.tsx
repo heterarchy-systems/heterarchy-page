@@ -1007,7 +1007,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
     });
@@ -1017,14 +1017,14 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     await user.click(screen.getByTestId('agent-count-option-4'));
     await user.selectOptions(screen.getByTestId<HTMLSelectElement>('composer-slot-role-3'), 'WORKER');
     await user.selectOptions(screen.getByTestId<HTMLSelectElement>('composer-slot-role-4'), 'VERIFIER');
-    await user.type(screen.getByLabelText('Prompt composer'), '3-Wave DAG live verification');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.type(screen.getByLabelText('프롬프트 입력'), '3-Wave DAG live verification');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
 
     const studio = await screen.findByTestId('dag-studio-canvas-view');
     expect(studio.textContent).not.toContain('표시할 DAG 노드가 없습니다');
     // Duplicate FloatingComposer / "DAG 실행 흐름 예시" box is NOT rendered underneath DagStudioCanvasView
     expect(screen.queryByRole('figure', { name: 'DAG 실행 흐름 예시' })).toBeNull();
-    expect(screen.queryByLabelText('Prompt composer')).toBeNull();
+    expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
 
     // All 4 3-Wave nodes are rendered in the SVG pipeline
     await waitFor(() => {
@@ -1080,7 +1080,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
     // KPI cards reflect 4 / 4 Verified & SETTLED
     expect(within(studio).getByTestId('dag-card-verified-nodes').textContent).toContain('4 / 4');
-    expect(within(studio).getByTestId('dag-canonical-settlement-badge').textContent).toContain('SETTLED');
+    expect(within(studio).getByTestId('dag-canonical-settlement-badge').textContent).toContain('원본 반영 완료');
 
     // Clicking a node in DagStudioCanvasView keeps DagStudio open and displays its CLI output stream
     await user.click(within(studio).getByTestId(`dag-studio-node-${coord.memberId}`));
@@ -1406,7 +1406,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     const dagChildRow = await within(sidebar).findByTestId(
       `sidebar-project-thread-exec-${RUN_ID}`,
     );
@@ -1861,7 +1861,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     const dagChildRow = await within(sidebar).findByTestId(
       `sidebar-project-thread-exec-${FAILED_RUN_ID}`,
     );
@@ -2509,7 +2509,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       />,
     );
 
-    const sidebar1 = screen.getByLabelText('Projects and recent threads');
+    const sidebar1 = screen.getByLabelText('프로젝트와 최근 스레드');
     const row1 = await within(sidebar1).findByTestId(`sidebar-project-thread-exec-${LIVE_RUN_ID}`);
     await user.click(within(row1).getByRole('button', { name: /Pause & SQLite Stage 2 Resume/ }));
 
@@ -2550,7 +2550,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       />,
     );
 
-    const sidebar2 = screen.getByLabelText('Projects and recent threads');
+    const sidebar2 = screen.getByLabelText('프로젝트와 최근 스레드');
     const row2 = await within(sidebar2).findByTestId(`sidebar-project-thread-exec-${LIVE_RUN_ID}`);
     await user.click(within(row2).getByRole('button', { name: /Pause & SQLite Stage 2 Resume/ }));
 
@@ -2860,7 +2860,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     const row = await within(sidebar).findByTestId(`sidebar-project-thread-exec-${BROKEN_RUN_ID}`);
     await user.click(within(row).getByRole('button', { name: /Unresolved Profile Fail-Closed Test/ }));
 

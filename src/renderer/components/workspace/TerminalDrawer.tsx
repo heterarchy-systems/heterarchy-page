@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import type { TerminalCapabilityStatus } from '../../../shared/ipc';
@@ -22,6 +23,7 @@ export function TerminalDrawer({
   onRunCommand,
   onClose,
 }: TerminalDrawerProps): ReactElement | null {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const writtenCountRef = useRef<number>(0);
@@ -149,23 +151,21 @@ export function TerminalDrawer({
 
   const shellLabel = capability?.defaultShell ?? 'zsh';
   const modeLabel = capability?.mode ?? 'status-only';
-  const statusHint =
-    capability?.reason ??
-    'Sandboxed renderer active — execution logs stream from heterarchy-gateway.';
+  const statusHint = capability?.reason ?? t('terminal.sandboxHint');
 
   return (
     <section
-      aria-label="Integrated terminal"
+      aria-label={t('terminal.aria')}
       className="border-t border-[var(--card-border)] bg-[var(--sidebar)] px-5 py-2.5 space-y-2 shrink-0"
     >
       <div className="flex items-center justify-between gap-3 text-xs text-[var(--muted-foreground)] font-mono">
         <span className="truncate">
-          {shellLabel} · {workspacePath ?? 'no workspace bound'} · {modeLabel}
+          {shellLabel} · {workspacePath ?? t('terminal.noWorkspace')} · {modeLabel}
         </span>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close terminal drawer"
+          aria-label={t('terminal.close')}
           className="p-1 rounded-lg hover:bg-[var(--secondary)] hover:text-[var(--foreground)] shrink-0 transition-colors duration-150"
         >
           <CloseIcon className="w-3.5 h-3.5" />

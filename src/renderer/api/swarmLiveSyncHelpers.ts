@@ -6,6 +6,8 @@ import type {
   ThreadSummary,
 } from '../components/types/uiModels';
 import type { GatewayClient } from './gatewayClient';
+import { i18n } from '../i18n';
+import { swarmRunStateLabelKey } from '../components/common/swarmStateLabels';
 import type { ConsoleItemMeta, SwarmRun } from './types';
 
 export interface SwarmLiveSyncMember {
@@ -168,7 +170,7 @@ export function mergeNativeCardAgentsOnRun(params: {
     goalId: params.run.mode.hybridTarget?.goalId,
     title: params.run.title,
     agentCount: params.members.length,
-    topologySummary: params.mode === 'dag' ? 'Forge DAG 노드 · Hybrid Swarm' : '공유 보드',
+    topologyLabelKey: params.mode === 'dag' ? 'swarm.liveSync.dagTopology' : 'swarm.liveSync.swarmTopology',
     modelLabel: params.modelLabel,
     effectLabel: params.effectLabel,
     state: mapSwarmRunToCardState(params.run.state),
@@ -436,18 +438,16 @@ export function formatSwarmRunStatusBadge(
   isPaused: boolean,
 ): { readonly label: string; readonly cls: string } {
   if (isPaused) {
-    return { label: '일시 중단', cls: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
+    return { label: i18n.t('swarm.state.paused'), cls: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
   }
+  const label = i18n.t(swarmRunStateLabelKey(state));
   if (state === 'ABORTED') {
-    return { label: 'ABORTED', cls: 'bg-[var(--error-soft)] text-[var(--error)]' };
+    return { label, cls: 'bg-[var(--error-soft)] text-[var(--error)]' };
   }
   if (isSwarmRunCompletedState(state)) {
-    return { label: 'COMPLETED · 완료', cls: 'bg-[var(--success-soft)] text-[var(--success)]' };
+    return { label, cls: 'bg-[var(--success-soft)] text-[var(--success)]' };
   }
-  if (state === 'CONVERGING') {
-    return { label: '수렴 중', cls: 'bg-[var(--link-soft)] text-[var(--link)]' };
-  }
-  return { label: '실행 중', cls: 'bg-[var(--link-soft)] text-[var(--link)]' };
+  return { label, cls: 'bg-[var(--link-soft)] text-[var(--link)]' };
 }
 
 /**

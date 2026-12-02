@@ -93,11 +93,18 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
       />,
     );
 
-    expect(screen.getByTestId('runtime-domain-status-badge').textContent).toContain(
-      '로컬 전용 (127.0.0.1:7979 · 원격 MCP 도메인 미등록)',
-    );
+    expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
     expect(screen.getByTestId('oauth-domain-unregistered-notice').textContent).toContain(
       '공개 HTTPS 도메인이 등록되지 않아 원격 OAuth MCP가 비활성 상태입니다.',
+    );
+    expect(screen.getByTestId('oauth-domain-unregistered-notice').textContent).toContain(
+      "'설정' 탭의 공개 도메인 설정에서",
+    );
+
+    await user.click(screen.getByTestId('settings-section-cli'));
+
+    expect(screen.getByTestId('runtime-domain-status-badge').textContent).toContain(
+      '로컬 전용 (127.0.0.1:7979 · 원격 MCP 도메인 미등록)',
     );
 
     const domainInput = screen.getByTestId('runtime-public-domain-input');
@@ -198,6 +205,9 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
 
     render(<App client={client} desktopBridge={bridge} initialCenterView="settings" />);
 
+    expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
+    await user.click(await screen.findByTestId('settings-section-cli'));
+
     const domainInput = await screen.findByTestId('runtime-public-domain-input');
     await user.type(domainInput, 'mcp.example.com');
     await user.click(screen.getByTestId('pick-excluded-build-root-btn'));
@@ -221,13 +231,19 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
       expect(screen.getByTestId('runtime-domain-status-badge').textContent).toContain(
         '도메인 적용됨 · MCP 활성',
       );
-      expect(screen.getByTestId('oauth-enabled-badge').getAttribute('data-ok')).toBe('true');
       expect(oauthReads).toBeGreaterThan(oauthReadsBeforeSave);
       expect(cliReads).toBeGreaterThan(cliReadsBeforeSave);
+    });
+
+    await user.click(screen.getByTestId('settings-section-connection'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
+      expect(screen.getByTestId('oauth-enabled-badge').getAttribute('data-ok')).toBe('true');
     });
   });
 
   it('falls back to Electron desktopBridge.getRuntimeSettings when Gateway is offline', async () => {
+    const user = userEvent.setup();
     const bridge = createRuntimeStubBridge({
       initialRuntime: {
         publicDomain: 'https://remote.example.com',
@@ -241,6 +257,7 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
     });
 
     render(<App client={offlineClient} desktopBridge={bridge} initialCenterView="settings" />);
+    await user.click(await screen.findByTestId('settings-section-cli'));
 
     await waitFor(() => {
       const domainInput = screen.getByTestId('runtime-public-domain-input');

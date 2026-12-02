@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CheckIcon } from '../icons/MonolineIcons';
 import { TW_CARD } from '../../styles/twTokens';
 import type { CodeDiffFileView, SwarmRunView } from '../types/uiModels';
@@ -53,6 +54,7 @@ export function CodeChangesTab({
   onConvergeCandidate,
   onForgeSettle,
 }: CodeChangesTabProps): ReactElement {
+  const { t } = useTranslation();
   const totalAdded = files.reduce((acc, f) => acc + f.addedLines, 0);
   const totalDeleted = files.reduce((acc, f) => acc + f.deletedLines, 0);
   const activeFile = files.find((f) => f.filePath === selectedFilePath) ?? files.at(0);
@@ -94,7 +96,7 @@ export function CodeChangesTab({
         className={`${TW_CARD} p-3 space-y-2.5`}
       >
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-medium text-[var(--foreground)]">2-Stage East-West Settlement Gate</span>
+          <span className="font-medium text-[var(--foreground)]">{t('codeChanges.gateTitle')}</span>
           <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-[var(--foreground)]">
             {swarm !== null ? swarm.state : 'NO_SWARM'}
           </span>
@@ -112,9 +114,7 @@ export function CodeChangesTab({
         <div data-testid="settlement-gate-stages" className="space-y-1.5">
           <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-2.5 py-2 space-y-0.5">
             <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="font-semibold text-[var(--foreground)]">
-                1. Candidate Converge (3-Way Worktree Merge)
-              </span>
+              <span className="font-semibold text-[var(--foreground)]">{t('codeChanges.stage1Title')}</span>
               {swarm?.convergedCommitOid !== null && swarm?.convergedCommitOid !== undefined ? (
                 <span className="font-mono text-[var(--link)] shrink-0">
                   {swarm.convergedCommitOid.slice(0, 10)}
@@ -122,23 +122,21 @@ export function CodeChangesTab({
               ) : null}
             </div>
             <p className="text-[11px] text-[var(--muted-foreground)] leading-snug">
-              격리 워크트리 변경분을 병합해 CANDIDATE_READY 커밋 및 diff 다이제스트를 생성합니다.
+              {t('codeChanges.stage1Body')}
             </p>
           </div>
 
           <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-2.5 py-2 space-y-0.5">
             <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="font-semibold text-[var(--foreground)]">
-                2. Forge Settle (Atomic Preimage CAS &amp; Outbox Commit)
-              </span>
+              <span className="font-semibold text-[var(--foreground)]">{t('codeChanges.stage2Title')}</span>
               {swarm?.settlementId !== null && swarm?.settlementId !== undefined ? (
                 <span className="font-mono text-[var(--success)] shrink-0">
-                  {`${swarm.settlementId.slice(0, 10)} · ${String(swarm.settledFileCount ?? 0)} files`}
+                  {t('codeChanges.settledFiles', { id: swarm.settlementId.slice(0, 10), count: swarm.settledFileCount ?? 0 })}
                 </span>
               ) : null}
             </div>
             <p className="text-[11px] text-[var(--muted-foreground)] leading-snug">
-              Verifier Quorum 충족 후 Preimage BLAKE3 CAS 검증 및 Forge Outbox 원자적 정산을 확정합니다.
+              {t('codeChanges.stage2Body')}
             </p>
           </div>
         </div>
@@ -147,27 +145,27 @@ export function CodeChangesTab({
           <button
             type="button"
             disabled={!canConverge}
-            title="1. Candidate Converge (3-Way Worktree Merge)"
+            title={t('codeChanges.stage1Title')}
             onClick={() => void onConvergeCandidate()}
             className="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150"
           >
             {isConverging
-              ? 'Converging...'
+              ? t('codeChanges.converging')
               : isCandidateReady || isSettled
                 ? '1. CANDIDATE_READY'
-                : '1. Converge Candidate'}
+                : t('codeChanges.converge')}
           </button>
 
           <button
             type="button"
             disabled={!canSettle}
-            title="2. Forge Settle (Atomic Preimage CAS & Outbox Commit)"
+            title={t('codeChanges.stage2Title')}
             onClick={() => void onForgeSettle()}
             className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-40 hover:opacity-90 transition-opacity duration-150"
           >
             {isSettled ? <CheckIcon className="w-3.5 h-3.5" /> : null}
             <span>
-              {isSettling ? 'Settling...' : isSettled ? '2. SETTLED' : '2. Forge Settle'}
+              {isSettling ? t('codeChanges.settling') : isSettled ? '2. SETTLED' : t('codeChanges.settle')}
             </span>
           </button>
         </div>
@@ -184,7 +182,7 @@ export function CodeChangesTab({
 
       {files.length === 0 ? (
         <div className="p-4 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-xs text-[var(--muted-foreground)] text-center">
-          No candidate file changes recorded yet.
+          {t('codeChanges.empty')}
         </div>
       ) : (
         <div className="space-y-2.5">

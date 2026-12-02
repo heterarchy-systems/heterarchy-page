@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type {
   DiscussionEvidenceReceipt,
   DiscussionEvidenceRelation,
@@ -92,6 +93,7 @@ function EvidenceReceiptsSection({
 }: {
   readonly receipts: readonly DiscussionEvidenceReceipt[];
 }): ReactElement | null {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
   if (receipts.length === 0) {
     return null;
@@ -116,13 +118,13 @@ function EvidenceReceiptsSection({
             className={`size-3.5 shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`}
           />
           <ShieldIcon className="size-3.5 shrink-0 text-[var(--link)]" />
-          <span>출처 검증 영수증 · 기계적 확인 vs 모델 의미 판단</span>
-          <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--muted-foreground)] tabular-nums">
-            {String(receipts.length)}건
+          <span>{t('discussionOutcome.outcome.receiptsTitle')}</span>
+          <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] tabular-nums">
+            {t('discussionOutcome.issues.itemCount', { count: receipts.length })}
           </span>
         </span>
         <span className="text-[11px] font-normal text-[var(--muted-foreground)]">
-          기계적 출처 확인과 모델 지지·반박 판단은 분리 기록됩니다.
+          {t('discussionOutcome.outcome.receiptsHint')}
         </span>
       </button>
 
@@ -131,15 +133,9 @@ function EvidenceReceiptsSection({
           <table className="w-full border-collapse text-left text-xs">
             <thead className="bg-[var(--sidebar)] text-[11px] text-[var(--muted-foreground)]">
               <tr>
-                <th className="border-b border-[var(--card-border)] px-3 py-1.5 font-semibold">
-                  출처 · 위치
-                </th>
-                <th className="border-b border-[var(--card-border)] px-3 py-1.5 font-semibold">
-                  기계적 출처 확인
-                </th>
-                <th className="border-b border-[var(--card-border)] px-3 py-1.5 font-semibold">
-                  모델 의미 판단
-                </th>
+                <th className="border-b border-[var(--card-border)] px-3 py-1.5 font-semibold">{t('discussionOutcome.outcome.colSource')}</th>
+                <th className="border-b border-[var(--card-border)] px-3 py-1.5 font-semibold">{t('discussionOutcome.outcome.colMechanical')}</th>
+                <th className="border-b border-[var(--card-border)] px-3 py-1.5 font-semibold">{t('discussionOutcome.outcome.colModel')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--card-border)]">
@@ -189,13 +185,13 @@ function EvidenceReceiptsSection({
                       {formatEvidenceRelationLabel(receipt.modelRelation)}
                     </span>
                     {receipt.evaluatedBy !== null ? (
-                      <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                        평가: {receipt.evaluatedBy}
+                      <div className="text-[11px] text-[var(--muted-foreground)]">
+                        {t('discussionOutcome.outcome.evaluatedBy', { name: receipt.evaluatedBy })}
                       </div>
                     ) : null}
                     {receipt.reasonCode !== null ? (
-                      <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                        사유: {receipt.reasonCode}
+                      <div className="text-[11px] text-[var(--muted-foreground)]">
+                        {t('discussionOutcome.outcome.reason', { code: receipt.reasonCode })}
                       </div>
                     ) : null}
                   </td>
@@ -214,6 +210,7 @@ function UnresolvedQuestionsSection({
 }: {
   readonly questions: readonly DiscussionUnresolvedQuestion[];
 }): ReactElement | null {
+  const { t } = useTranslation();
   if (questions.length === 0) {
     return null;
   }
@@ -227,10 +224,10 @@ function UnresolvedQuestionsSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 font-semibold text-[var(--foreground)]">
           <AlertIcon className="size-3.5 shrink-0 text-[var(--warning)]" />
-          <span>미해결 · 재질문 질문 기록</span>
+          <span>{t('discussionOutcome.outcome.questionsTitle')}</span>
         </div>
-        <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-          미해결 {String(openCount)} / 전체 {String(questions.length)}건
+        <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+          {t('discussionOutcome.outcome.questionsCount', { open: openCount, total: questions.length })}
         </span>
       </div>
 
@@ -253,12 +250,12 @@ function UnresolvedQuestionsSection({
               >
                 {formatQuestionStatusLabel(item.status)}
               </span>
-              <span className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                재질문 {String(item.reaskCount)}회
+              <span className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                {t('discussionOutcome.outcome.reaskCount', { count: item.reaskCount })}
               </span>
               {item.reasonCode !== null ? (
-                <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                  사유: {item.reasonCode}
+                <span className="text-[11px] text-[var(--muted-foreground)]">
+                  {t('discussionOutcome.outcome.reason', { code: item.reasonCode })}
                 </span>
               ) : null}
             </div>
@@ -277,6 +274,7 @@ export function DiscussionOutcomePanel({
   onExportMarkdown,
   onOpenLongTermMemory,
 }: DiscussionOutcomePanelProps): ReactElement | null {
+  const { t } = useTranslation();
   if (outcomeAxes == null) {
     return null;
   }
@@ -291,20 +289,16 @@ export function DiscussionOutcomePanel({
 
   return (
     <section
-      aria-label="4축 토론 결과 및 입장 매트릭스"
+      aria-label={t('discussionOutcome.outcome.aria')}
       data-testid="discussion-outcome-axes-panel"
       className="w-full space-y-4 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4 text-left"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--card-border)] pb-3">
         <div className="flex items-center gap-2">
           <ShieldIcon className="size-4 text-[var(--link)]" />
-          <h3 className="text-sm font-semibold text-[var(--foreground)]">
-            4축 결과 요약 및 쟁점별 참가자 입장 매트릭스
-          </h3>
+          <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('discussionOutcome.outcome.title')}</h3>
         </div>
-        <span className="text-[11px] text-[var(--muted-foreground)]">
-          토론 종료는 사실 검증 완료나 자동 실행 승인을 의미하지 않습니다.
-        </span>
+        <span className="text-[11px] text-[var(--muted-foreground)]">{t('discussionOutcome.outcome.disclaimer')}</span>
       </div>
 
       {/* 4-Axis Cards */}
@@ -313,7 +307,7 @@ export function DiscussionOutcomePanel({
           data-testid="discussion-outcome-axis-termination"
           className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/60 p-3 space-y-1"
         >
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">종료 사유</div>
+          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('discussionOutcome.outcome.axisTermination')}</div>
           <div className="text-xs font-semibold text-[var(--foreground)]">
             {outcomeAxes.terminationAxis}
           </div>
@@ -323,10 +317,9 @@ export function DiscussionOutcomePanel({
           data-testid="discussion-outcome-axis-consensus"
           className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/60 p-3 space-y-1"
         >
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">쟁점 판정</div>
+          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('discussionOutcome.outcome.axisConsensus')}</div>
           <div className="text-xs font-semibold text-[var(--foreground)] tabular-nums">
-            총 {String(outcomeAxes.issueOutcomes.length)}건 (미검토{' '}
-            {String(outcomeAxes.unreviewedIssueIds.length)}건)
+            {t('discussionOutcome.outcome.issueTotals', { total: outcomeAxes.issueOutcomes.length, unreviewed: outcomeAxes.unreviewedIssueIds.length })}
           </div>
         </div>
 
@@ -334,7 +327,7 @@ export function DiscussionOutcomePanel({
           data-testid="discussion-outcome-axis-participation"
           className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/60 p-3 space-y-1"
         >
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">참여 완전성</div>
+          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('discussionOutcome.outcome.axisParticipation')}</div>
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)] tabular-nums">
             {outcomeAxes.participationCompleteness.complete ? (
               <CheckIcon className="size-3.5 text-[var(--success)]" />
@@ -342,9 +335,10 @@ export function DiscussionOutcomePanel({
               <AlertIcon className="size-3.5 text-[var(--warning)]" />
             )}
             <span>
-              {outcomeAxes.participationCompleteness.complete ? '필수 응답 완료' : '일부 누락'} (
-              {String(outcomeAxes.participationCompleteness.requiredCompleted)}/
-              {String(outcomeAxes.participationCompleteness.requiredTotal)})
+              {t(outcomeAxes.participationCompleteness.complete ? 'discussionOutcome.outcome.participationComplete' : 'discussionOutcome.outcome.participationPartial', {
+                done: outcomeAxes.participationCompleteness.requiredCompleted,
+                total: outcomeAxes.participationCompleteness.requiredTotal,
+              })}
             </span>
           </div>
         </div>
@@ -353,7 +347,7 @@ export function DiscussionOutcomePanel({
           data-testid="discussion-outcome-axis-evidence"
           className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/60 p-3 space-y-1"
         >
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">근거 상태</div>
+          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('discussionOutcome.outcome.axisEvidence')}</div>
           <div className="text-xs font-semibold text-[var(--foreground)]">
             {formatEvidenceStatusLabel(outcomeAxes.evidenceStatus)}
           </div>
@@ -366,7 +360,7 @@ export function DiscussionOutcomePanel({
           data-testid="discussion-participation-missing-list"
           className="rounded-xl border border-[var(--warning)]/35 bg-[var(--warning-soft)]/50 px-3 py-2 text-xs text-[var(--foreground)] space-y-1"
         >
-          <div className="font-semibold text-[var(--warning)]">참여 누락 · 미응답 기록</div>
+          <div className="font-semibold text-[var(--warning)]">{t('discussionOutcome.outcome.missingTitle')}</div>
           {outcomeAxes.participationCompleteness.missing.map((miss, idx) => (
             <div key={`${miss.participantId}-${miss.phaseId}-${String(idx)}`} className="text-[11px]">
               <span className="font-mono font-semibold">{miss.participantId}</span> ({miss.phaseId}):{' '}
@@ -385,12 +379,8 @@ export function DiscussionOutcomePanel({
           >
             <thead className="bg-[var(--sidebar)] text-[11px] text-[var(--muted-foreground)]">
               <tr>
-                <th className="border-b border-[var(--card-border)] px-3 py-2 font-semibold">
-                  쟁점 · 결론안
-                </th>
-                <th className="border-b border-[var(--card-border)] px-3 py-2 font-semibold">
-                  합의 등급 · 근거
-                </th>
+                <th className="border-b border-[var(--card-border)] px-3 py-2 font-semibold">{t('discussionOutcome.outcome.colIssue')}</th>
+                <th className="border-b border-[var(--card-border)] px-3 py-2 font-semibold">{t('discussionOutcome.outcome.colGrade')}</th>
                 {participantIds.map((p) => (
                   <th
                     key={p.id}
@@ -430,7 +420,7 @@ export function DiscussionOutcomePanel({
                         data-testid={`discussion-issue-modified-badge-${issue.issueId}`}
                         className="text-[11px] font-medium text-[var(--warning)]"
                       >
-                        5단계 문안 변경됨 (전원 합의 비승격)
+                        {t('discussionOutcome.outcome.modifiedFromDraft')}
                       </div>
                     ) : null}
                     <div className="text-[11px] text-[var(--muted-foreground)]">
@@ -473,7 +463,7 @@ export function DiscussionOutcomePanel({
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/60 px-3.5 py-2.5"
         >
           <span className="text-xs text-[var(--muted-foreground)]">
-            프로젝트 미연결 범용 토론입니다. 범용 결정 브리프 내보내기 또는 Alexandria 장기 기억으로 보관할 수 있습니다.
+            {t('discussionOutcome.outcome.generalHint')}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {onExportMarkdown !== undefined ? (
@@ -484,7 +474,7 @@ export function DiscussionOutcomePanel({
                 className={TW_BTN_SECONDARY}
               >
                 <DownloadFileIcon className="size-3.5" />
-                <span>범용 결정 브리프 내보내기</span>
+                <span>{t('discussionOutcome.outcome.exportBrief')}</span>
               </button>
             ) : null}
             {onOpenLongTermMemory !== undefined ? (
@@ -495,7 +485,7 @@ export function DiscussionOutcomePanel({
                 className={TW_BTN_SECONDARY}
               >
                 <ArchiveBookIcon className="size-3.5" />
-                <span>Alexandria 장기 기억 저장</span>
+                <span>{t('discussionOutcome.outcome.saveLongTerm')}</span>
               </button>
             ) : null}
           </div>

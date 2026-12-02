@@ -896,7 +896,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
     });
@@ -918,7 +918,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
       within(execStage).getByRole('button', { name: 'DAG 모드' }).getAttribute('aria-pressed'),
     ).toBe('true');
 
-    await user.click(within(execStage).getByRole('button', { name: 'Send prompt' }));
+    await user.click(within(execStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
 
     // Immediately transitions directly into DAG 전용 스튜디오 (DagStudioCanvasView) without right-pane overlap
     const dagStudio = await screen.findByTestId('dag-studio-canvas-view');
@@ -939,10 +939,10 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
     await screen.findByTestId('chat-orchestration-card');
     await user.click(screen.getByRole('button', { name: '일반 대화' }));
     const threadComposer = screen.getByPlaceholderText(
-      'Ask Heterarchy anything, $ or / for skills and commands',
+      'Heterarchy에게 무엇이든 물어보세요. $ 또는 /로 스킬과 명령을 부릅니다',
     );
     await user.type(threadComposer, '경로 보존 확인');
-    const threadSendButton = screen.getAllByRole('button', { name: 'Send prompt' }).at(-1);
+    const threadSendButton = screen.getAllByRole('button', { name: '보내기' }).at(-1);
     expect(threadSendButton).toBeDefined();
     if (threadSendButton !== undefined) {
       await waitFor(() => {
@@ -1020,14 +1020,14 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
     });
 
     await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
-    await user.type(screen.getByLabelText('Prompt composer'), 'DAG 실패 경계 확인');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.type(screen.getByLabelText('프롬프트 입력'), 'DAG 실패 경계 확인');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
 
     expect(await screen.findByText('Forge daemon unreachable on 8797')).toBeTruthy();
     expect(screen.queryByTestId('dag-studio-canvas-view')).toBeNull();
@@ -1151,7 +1151,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
     });
@@ -1171,10 +1171,10 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
     if (within(execStage).queryByTestId('handoff-dag-coordinator-card') !== null) {
       await user.click(within(execStage).getByTestId('discussion-handoff-auto-select-btn'));
     }
-    const slot1ModelSelect = within(execStage).getByLabelText('Slot 1 model');
+    const slot1ModelSelect = within(execStage).getByLabelText('Slot 1 모델');
     await user.selectOptions(slot1ModelSelect, 'gemini-4-carbon');
 
-    await user.click(within(execStage).getByRole('button', { name: 'Send prompt' }));
+    await user.click(within(execStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
 
     expect(await screen.findByText('Forge daemon unreachable on 8797')).toBeTruthy();
     const assistantBubble = screen.getByTestId('chat-bubble-assistant');

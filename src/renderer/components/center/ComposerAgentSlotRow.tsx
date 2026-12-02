@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import {
   formatNativeEffectTitle,
   type BenchmarkModelSpec,
@@ -43,6 +44,7 @@ export function ComposerAgentSlotRow({
   onChangeEffect,
   onToggleSubagents,
 }: ComposerAgentSlotRowProps): ReactElement {
+  const { t } = useTranslation();
   const slotModel = resolveAllowedBenchmarkModel(slot.modelId, effectiveExcludedModelIds);
   const isSlotAuto = slot.selectionMode === 'auto';
 
@@ -72,24 +74,24 @@ export function ComposerAgentSlotRow({
           type="button"
           data-testid={`composer-slot-auto-toggle-${String(slot.slotIndex)}`}
           aria-pressed={isSlotAuto}
-          aria-label={`Slot ${String(slot.slotIndex)} 자동 선택`}
+          aria-label={t('composer.slot.autoAria', { index: slot.slotIndex })}
           disabled={disabled}
           onClick={() => {
             onToggleAuto(slot.slotIndex);
           }}
           className={
             isSlotAuto
-              ? 'inline-flex cursor-pointer items-center gap-0.5 rounded-lg bg-[var(--foreground)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--background)] transition-colors duration-150'
-              : 'inline-flex cursor-pointer items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--sidebar)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
+              ? 'inline-flex cursor-pointer items-center gap-0.5 rounded-lg bg-[var(--foreground)] px-2 py-0.5 text-[11px] font-semibold text-[var(--background)] transition-colors duration-150'
+              : 'inline-flex cursor-pointer items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--sidebar)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
           }
         >
           <AutoSparkIcon className="h-3 w-3 shrink-0" />
-          <span>{isSlotAuto ? '자동' : '수동'}</span>
+          <span>{t(isSlotAuto ? 'composer.slot.auto' : 'composer.slot.manual')}</span>
         </button>
 
         <select
           data-testid={`composer-slot-role-${String(slot.slotIndex)}`}
-          aria-label={`Slot ${String(slot.slotIndex)} role`}
+          aria-label={t('composer.slot.roleAria', { index: slot.slotIndex })}
           disabled={disabled}
           value={slot.role}
           onChange={(event) => {
@@ -100,7 +102,7 @@ export function ComposerAgentSlotRow({
               onChangeRole(slot.slotIndex, nextRole);
             }
           }}
-          className="rounded-lg border border-[var(--border)] bg-[var(--sidebar)] px-2 py-0.5 font-mono text-[11px] text-[var(--foreground)] focus:outline-none"
+          className="rounded-xl border border-[var(--border)] bg-[var(--sidebar)] px-2 py-0.5 font-mono text-[11px] text-[var(--foreground)] focus:border-[var(--link)] focus:outline-none"
         >
           {SLOT_ROLE_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -111,13 +113,13 @@ export function ComposerAgentSlotRow({
 
         <select
           data-testid={`composer-slot-model-${String(slot.slotIndex)}`}
-          aria-label={`Slot ${String(slot.slotIndex)} model`}
+          aria-label={t('composer.slot.modelAria', { index: slot.slotIndex })}
           disabled={disabled}
           value={slotModel.id}
           onChange={(event) => {
             onChangeModel(slot.slotIndex, event.currentTarget.value);
           }}
-          className="rounded-lg border border-[var(--border)] bg-[var(--sidebar)] px-2 py-0.5 font-mono text-[11px] text-[var(--foreground)] focus:outline-none"
+          className="rounded-xl border border-[var(--border)] bg-[var(--sidebar)] px-2 py-0.5 text-[11px] text-[var(--foreground)] focus:border-[var(--link)] focus:outline-none"
         >
           {allowedModels.map((model) => (
             <option key={model.id} value={model.id}>
@@ -128,13 +130,13 @@ export function ComposerAgentSlotRow({
 
         <select
           data-testid={`composer-slot-effect-${String(slot.slotIndex)}`}
-          aria-label={`Slot ${String(slot.slotIndex)} effect`}
+          aria-label={t('composer.slot.effectAria', { index: slot.slotIndex })}
           disabled={disabled}
           value={slot.effect}
           onChange={(event) => {
             onChangeEffect(slot.slotIndex, event.currentTarget.value);
           }}
-          className="rounded-lg border border-[var(--border)] bg-[var(--sidebar)] px-2 py-0.5 font-mono text-[11px] text-[var(--foreground)] focus:outline-none"
+          className="rounded-xl border border-[var(--border)] bg-[var(--sidebar)] px-2 py-0.5 font-mono text-[11px] text-[var(--foreground)] focus:border-[var(--link)] focus:outline-none"
         >
           {slotModel.effects.map((eff) => (
             <option key={eff} value={eff}>
@@ -149,7 +151,7 @@ export function ComposerAgentSlotRow({
           disabled={disabled}
           size="xs"
           testId={`composer-slot-subagents-${String(slot.slotIndex)}`}
-          ariaLabel={`Slot ${String(slot.slotIndex)} 서브에이전트 허용`}
+          ariaLabel={t('composer.slot.subagentsAria', { index: slot.slotIndex })}
           onToggle={() => {
             onToggleSubagents(slot.slotIndex);
           }}

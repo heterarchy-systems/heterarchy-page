@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
+import type { TFunction } from 'i18next';
 import { motion, useReducedMotion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import type { ConsoleChatActionKind, ConsoleChatLiveEvent } from '../../api/types';
 import { findBenchmarkModelByIdOrName, formatNativeEffectTitle } from '../../config/modelCatalog';
 import {
@@ -56,9 +58,11 @@ export interface DiscussionLivePlanningInspectorProps {
 
 type PipelineStageState = 'done' | 'active' | 'pending';
 
+type PlanningKey<K extends string> = `discussionArena.planning.${K}`;
+
 interface PipelineStageSpec {
   readonly id: number;
-  readonly label: string;
+  readonly labelKey: PlanningKey<'stageCollect' | 'stageVerify' | 'stageReason' | 'stageWrite'>;
   readonly state: PipelineStageState;
 }
 
@@ -76,13 +80,15 @@ function resolveModelLabel(modelId: string, modelName: string): string {
   return findBenchmarkModelByIdOrName(modelId)?.displayName ?? modelId;
 }
 
-function resolveActiveActionPillLabel(progress: DiscussionPlanningProgress): string {
+function resolveActiveActionPillKey(
+  progress: DiscussionPlanningProgress,
+): PlanningKey<'actionExploringFiles' | 'actionStructuringDraft' | 'actionReasoning'> {
   if (
     progress.latestActionKind === 'files' ||
     progress.latestActionKind === 'search' ||
     progress.latestActionKind === 'tool'
   ) {
-    return '파일 탐색 중';
+    return 'discussionArena.planning.actionExploringFiles';
   }
   if (
     progress.latestActionKind === 'writing' ||
@@ -90,9 +96,9 @@ function resolveActiveActionPillLabel(progress: DiscussionPlanningProgress): str
       progress.latestDraftPreview.trim().length > 0 &&
       progress.latestActionKind !== 'thinking')
   ) {
-    return '초안 구조화 중';
+    return 'discussionArena.planning.actionStructuringDraft';
   }
-  return '추론 중';
+  return 'discussionArena.planning.actionReasoning';
 }
 
 function isVerificationEvent(event: ConsoleChatLiveEvent): boolean {
@@ -106,19 +112,19 @@ function isVerificationEvent(event: ConsoleChatLiveEvent): boolean {
   return /read|search|command/i.test(`${event.eventType} ${event.itemType ?? ''}`);
 }
 
-function formatEventStatusLabel(status: string | null): string | null {
+function formatEventStatusLabel(status: string | null, t: TFunction): string | null {
   if (status === null || status.trim().length === 0) {
     return null;
   }
   const normalized = status.trim().toLowerCase();
   if (normalized === 'completed' || normalized === 'done' || normalized === 'succeeded') {
-    return '완료';
+    return t('discussionArena.planning.eventCompleted');
   }
   if (normalized === 'in_progress' || normalized === 'running' || normalized === 'started') {
-    return '진행 중';
+    return t('discussionArena.planning.eventRunning');
   }
   if (normalized === 'failed' || normalized === 'error') {
-    return '오류';
+    return t('discussionArena.planning.eventFailed');
   }
   return status;
 }
@@ -214,19 +220,19 @@ function buildPipelineStages(progress: DiscussionPlanningProgress): readonly Pip
   }
 
   const litFlags: readonly boolean[] = [true, hasVerification, hasReasoning, hasDraft];
-  const labels: readonly string[] = [
-    '합의·제약 수합',
-    '코드·출처 검증',
-    '단계별 구조 추론',
-    '실행 프롬프트 작성',
+  const labelKeys: readonly PipelineStageSpec['labelKey'][] = [
+    'discussionArena.planning.stageCollect',
+    'discussionArena.planning.stageVerify',
+    'discussionArena.planning.stageReason',
+    'discussionArena.planning.stageWrite',
   ];
 
-  return labels.map((label, idx) => {
+  return labelKeys.map((labelKey, idx) => {
     const state: PipelineStageState =
       idx === activeIndex ? 'active' : litFlags[idx] === true ? 'done' : 'pending';
     return {
       id: idx + 1,
-      label,
+      labelKey,
       state,
     };
   });
@@ -237,6 +243,7 @@ export function DiscussionLivePlanningInspector({
   onCancel,
   embedded = false,
 }: DiscussionLivePlanningInspectorProps): ReactElement {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion() === true;
   const [mountNowMs] = useState<number>(() => Date.now());
   const [tickNowMs, setTickNowMs] = useState<number>(() => Date.now());
@@ -258,7 +265,7 @@ export function DiscussionLivePlanningInspector({
   const elapsedClockLabel = formatClockMmSs(elapsedMs);
   const modelLabel = resolveModelLabel(progress.moderatorModelId, progress.moderatorModelName);
   const effectLabel = formatNativeEffectTitle(progress.effect);
-  const activeActionPillLabel = resolveActiveActionPillLabel(progress);
+  const activeActionPillLabel = t(resolveActiveActionPillKey(progress));
   const stages = useMemo(() => buildPipelineStages(progress), [progress]);
 
   const trimmedReasoning =
@@ -296,7 +303,7 @@ export function DiscussionLivePlanningInspector({
 
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold tracking-tight text-[var(--foreground)]">
             <PlanCheckIcon className="size-4 shrink-0 text-[var(--foreground)]" />
-            <span>중재자 실시간 계획 수립</span>
+            <span>{t('discussionArena.planning.heading')}</span>
           </span>
 
           <span className="font-mono text-[11px] font-medium text-[var(--muted-foreground)]">
@@ -314,9 +321,10 @@ export function DiscussionLivePlanningInspector({
 
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-            토론 턴 {String(progress.turnCount)}개 · 인용 경로{' '}
-            {String(progress.citedPaths.length)}건
-            {progress.promptChars > 0 ? ` · ${progress.promptChars.toLocaleString()}자` : ''}
+            {t('discussionArena.planning.stats', { turns: progress.turnCount, paths: progress.citedPaths.length })}
+            {progress.promptChars > 0
+              ? t('discussionArena.planning.statsChars', { chars: progress.promptChars.toLocaleString() })
+              : ''}
           </span>
 
           <span
@@ -330,12 +338,12 @@ export function DiscussionLivePlanningInspector({
           <button
             type="button"
             data-testid="discussion-cancel-planning-btn"
-            aria-label="계획 수립 취소"
+            aria-label={t('discussionArena.planning.cancelAria')}
             onClick={onCancel}
             className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
           >
             <CloseIcon className="size-3.5 shrink-0" />
-            <span>취소</span>
+            <span>{t('discussionArena.planning.cancel')}</span>
           </button>
         </div>
       </div>
@@ -343,7 +351,7 @@ export function DiscussionLivePlanningInspector({
       {/* Minimal Borderless Horizontal Step Line */}
       <div
         role="list"
-        aria-label="중재자 계획 수립 단계"
+        aria-label={t('discussionArena.planning.stagesAria')}
         className="flex flex-wrap items-center gap-y-2 border-y border-[var(--border)]/60 py-2.5"
       >
         {stages.map((stage, idx) => {
@@ -367,7 +375,7 @@ export function DiscussionLivePlanningInspector({
               >
                 <StageBadgeIcon stageId={stage.id} state={stage.state} />
                 <span className="font-mono text-[11px] tabular-nums">{String(stage.id)}</span>
-                <span>{stage.label}</span>
+                <span>{t(stage.labelKey)}</span>
               </div>
               {idx < stages.length - 1 ? (
                 <span
@@ -393,7 +401,7 @@ export function DiscussionLivePlanningInspector({
               <div className="flex items-center gap-1.5">
                 <AutoSparkIcon className="size-3.5 shrink-0 text-[var(--debate-lavender-accent)]" />
                 <h4 className="text-xs font-semibold text-[var(--foreground)]">
-                  실시간 계획 추론 과정
+                  {t('discussionArena.planning.reasoningHeading')}
                 </h4>
               </div>
               {progress.latestActionLabel !== null ? (
@@ -424,9 +432,7 @@ export function DiscussionLivePlanningInspector({
                 >
                   <AutoSparkIcon className="size-3.5" />
                 </motion.span>
-                <p className="leading-relaxed">
-                  중재자가 토론의 핵심 합의와 제약 조건을 구조화하며 구현 계획을 추론하고 있습니다.
-                </p>
+                <p className="leading-relaxed">{t('discussionArena.planning.reasoningPlaceholder')}</p>
               </div>
             )}
           </div>
@@ -440,11 +446,11 @@ export function DiscussionLivePlanningInspector({
                 <div className="flex items-center gap-1.5">
                   <EditPencilIcon className="size-3.5 shrink-0 text-[var(--link)]" />
                   <h4 className="text-xs font-semibold text-[var(--foreground)]">
-                    생성 중인 계획 초안 프리뷰
+                    {t('discussionArena.planning.draftHeading')}
                   </h4>
                 </div>
-                <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                  {String(unwrappedDraftPreview.length)}자
+                <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                  {t('discussionArena.planning.draftChars', { chars: unwrappedDraftPreview.length })}
                 </span>
               </div>
 
@@ -464,21 +470,21 @@ export function DiscussionLivePlanningInspector({
             <div className="flex items-center gap-1.5">
               <TerminalIcon className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
               <h4 className="text-xs font-semibold text-[var(--foreground)]">
-                중재자 탐색 · 작업 로그
+                {t('discussionArena.planning.eventLogHeading')}
               </h4>
             </div>
-            <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-              {String(progress.liveEvents.length)}건
+            <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+              {t('discussionArena.planning.itemCount', { count: progress.liveEvents.length })}
             </span>
           </div>
 
           {progress.liveEvents.length > 0 ? (
             <ul
-              aria-label="중재자 실시간 작업 기록"
+              aria-label={t('discussionArena.planning.eventLogAria')}
               className="codex-scroll max-h-64 space-y-2.5 overflow-y-auto pr-1"
             >
               {progress.liveEvents.map((ev, idx) => {
-                const statusLabel = formatEventStatusLabel(ev.status);
+                const statusLabel = formatEventStatusLabel(ev.status, t);
                 return (
                   <li
                     key={`${String(ev.sequence)}-${ev.eventType}-${String(idx)}`}
@@ -510,7 +516,7 @@ export function DiscussionLivePlanningInspector({
             </ul>
           ) : (
             <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-              중재자의 파일 탐색 및 추론 이벤트를 수신하면 실시간으로 기록됩니다.
+              {t('discussionArena.planning.eventLogEmpty')}
             </p>
           )}
 
@@ -527,13 +533,13 @@ export function DiscussionLivePlanningInspector({
               >
                 <span className="inline-flex items-center gap-1.5">
                   <FolderClosedIcon className="size-3.5 shrink-0 text-[var(--debate-sage-accent)]" />
-                  <span>참조 인용 경로</span>
-                  <span className="rounded-full bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--foreground)] tabular-nums">
-                    {String(progress.citedPaths.length)}건
+                  <span>{t('discussionArena.planning.citedPaths')}</span>
+                  <span className="rounded-full bg-[var(--secondary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--foreground)] tabular-nums">
+                    {t('discussionArena.planning.itemCount', { count: progress.citedPaths.length })}
                   </span>
                 </span>
-                <span className="inline-flex items-center gap-1 font-mono text-[10px]">
-                  <span>{citedPathsOpen ? '접기' : '펼치기'}</span>
+                <span className="inline-flex items-center gap-1 text-[10px]">
+                  <span>{t(citedPathsOpen ? 'discussionArena.planning.collapse' : 'discussionArena.planning.expand')}</span>
                   <ChevronDownIcon
                     className={`size-3 shrink-0 transition-transform duration-150 ${
                       citedPathsOpen ? 'rotate-180' : ''
@@ -578,7 +584,7 @@ export function DiscussionLivePlanningInspector({
 
   return (
     <section
-      aria-label="중재자 실시간 계획 수립"
+      aria-label={t('discussionArena.planning.sectionAria')}
       data-testid="discussion-live-planning-inspector"
       className="w-full border-t border-[var(--border)]/60 pt-5"
     >

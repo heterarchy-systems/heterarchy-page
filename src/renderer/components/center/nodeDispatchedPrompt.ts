@@ -1,4 +1,5 @@
 import { extractDedicatedWorkerSliceFromProse } from '../../api/swarmWorkerBriefIsolation';
+import { i18n } from '../../i18n';
 import type {
   ApprovalMode,
   DagNodeView,
@@ -44,15 +45,16 @@ function extractRosterHandleFromTitle(title: string): string | null {
   return match?.[1] ?? null;
 }
 
+/** Viewer-only label (never part of the dispatched envelope); callers re-render via `useTranslation`. */
 function formatApprovalLabel(mode: ApprovalMode | undefined): string | null {
   if (mode === 'full_access') {
-    return 'Full access';
+    return i18n.t('dag.prompt.approvalFullAccess');
   }
   if (mode === 'approve_for_me') {
-    return 'Workspace write';
+    return i18n.t('dag.prompt.approvalWorkspaceWrite');
   }
   if (mode === 'ask_for_approval') {
-    return 'Read-only';
+    return i18n.t('dag.prompt.approvalReadOnly');
   }
   return null;
 }
@@ -69,14 +71,15 @@ function formatSubagentPolicyLabel(
     : 'SUBAGENT · READ_ONLY_RESEARCH';
 }
 
+/** Viewer-only role label (never part of the dispatched envelope). */
 function formatRoleLabel(role: SubagentRoleKind): string {
   if (role === 'COORDINATOR') {
-    return 'COORDINATOR · 설계·조율';
+    return i18n.t('dag.prompt.roleCoordinator');
   }
   if (role === 'VERIFIER') {
-    return 'VERIFIER · 검증';
+    return i18n.t('dag.prompt.roleVerifier');
   }
-  return 'WORKER · 구현';
+  return i18n.t('dag.prompt.roleWorker');
 }
 
 function stripLeadingMentionLine(body: string, handle: string): string {

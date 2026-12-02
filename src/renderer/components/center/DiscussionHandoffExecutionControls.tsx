@@ -1,4 +1,6 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import { APPROVAL_MODE_LABEL_KEYS } from '../../api/approvalModeStorage';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import {
   BENCHMARK_MODELS,
@@ -7,7 +9,7 @@ import {
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 import {
-  AntigravityBadgeIcon, AutoSparkIcon, CheckIcon, ChevronDownIcon, CloseIcon, CodexBadgeIcon, ShieldIcon,
+  AntigravityBadgeIcon, AutoSparkIcon, CheckIcon, ChevronDownIcon, ClaudeBadgeIcon, CloseIcon, CodexBadgeIcon, ShieldIcon,
 } from '../icons/MonolineIcons';
 import type { ApprovalMode } from '../types/uiModels';
 import { ModelEffectPicker } from './ModelEffectPicker';
@@ -29,18 +31,8 @@ const PROVIDER_POOL_GROUPS: readonly {
 }[] = [
   { provider: 'codex', label: 'Codex', models: BENCHMARK_MODELS.filter((m) => m.provider === 'codex') },
   { provider: 'agy', label: 'AGY', models: BENCHMARK_MODELS.filter((m) => m.provider === 'agy') },
+  { provider: 'claude', label: 'Claude Code', models: BENCHMARK_MODELS.filter((m) => m.provider === 'claude') },
 ];
-
-function approvalModeLabel(mode: ApprovalMode): string {
-  switch (mode) {
-    case 'approve_for_me':
-      return 'Approve for me';
-    case 'ask_for_approval':
-      return 'Ask for approval';
-    case 'full_access':
-      return 'Full access';
-  }
-}
 
 interface ModelPoolChipProps {
   readonly model: BenchmarkModelSpec;
@@ -51,12 +43,13 @@ interface ModelPoolChipProps {
 }
 
 function ModelPoolChip({ model, included, locked, disabled, onToggle }: ModelPoolChipProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <button
       type="button"
       data-testid={`handoff-allow-model-${model.id}`}
       aria-pressed={included}
-      aria-label={`모델 사용 ${model.displayName}`}
+      aria-label={t('discussionOutcome.handoffExec.modelChipAria', { model: model.displayName })}
       disabled={disabled || locked}
       title={`${model.displayName} · ${model.strengthLabel}`}
       onClick={() => { onToggle(model.id); }}
@@ -90,6 +83,7 @@ export function HandoffAllowedModelsPanel({
   executionMode, effectiveExcludedModelIds, lockedExcludedModelIds,
   manualExclusionCount, disabled, onToggleModel, onAllowAllModels,
 }: HandoffAllowedModelsPanelProps): ReactElement {
+  const { t } = useTranslation();
   const visibleGroups = PROVIDER_POOL_GROUPS.filter((group) =>
     group.models.some((m) => !isModelExcluded(m.id, lockedExcludedModelIds)),
   );
@@ -99,9 +93,7 @@ export function HandoffAllowedModelsPanel({
     <div data-testid="discussion-handoff-model-pool-panel" className="space-y-2.5 border-b border-[var(--border)]/50 pb-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
         <span>
-          {executionMode === 'swarm'
-            ? '선택된 모델 풀 안에서 Coordinator가 작업에 필요한 워커·검증자를 자율 투입합니다.'
-            : '선택된 모델 풀 안에서 Coordinator가 하위 Wave의 역할·모델·추론 강도를 자율 편성합니다.'}
+          {t(executionMode === 'swarm' ? 'discussionOutcome.handoffExec.poolHintSwarm' : 'discussionOutcome.handoffExec.poolHintDag')}
         </span>
         {manualExclusionCount > 0 ? (
           <button
@@ -109,14 +101,16 @@ export function HandoffAllowedModelsPanel({
             data-testid="handoff-allow-all-models-btn"
             disabled={disabled}
             onClick={onAllowAllModels}
-            className="cursor-pointer rounded-full bg-[var(--secondary)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--border)]/60 disabled:opacity-45"
+            className="cursor-pointer rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--border)]/60 disabled:opacity-45"
           >
-            전체 선택 복원
+            {t('discussionOutcome.handoffExec.restoreAll')}
           </button>
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+      <div
+        className={`grid grid-cols-1 gap-2.5 ${groupsToRender.length >= 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}
+      >
         {groupsToRender.map((group) => {
           const unlockedModels = group.models.filter((m) => !isModelExcluded(m.id, lockedExcludedModelIds));
           const enabledCount = unlockedModels.filter((m) => !isModelExcluded(m.id, effectiveExcludedModelIds)).length;
@@ -131,13 +125,15 @@ export function HandoffAllowedModelsPanel({
                 <div className="inline-flex min-w-0 items-center gap-1.5">
                   {group.provider === 'codex' ? (
                     <CodexBadgeIcon className="size-3.5 shrink-0 text-[var(--foreground)]" />
+                  ) : group.provider === 'claude' ? (
+                    <ClaudeBadgeIcon className="size-3.5 shrink-0 text-[var(--foreground)]" />
                   ) : (
                     <AntigravityBadgeIcon className="size-3.5 shrink-0 text-[var(--foreground)]" />
                   )}
                   <span className="font-mono text-[11px] font-semibold text-[var(--foreground)]">{group.label}</span>
                 </div>
-                <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                  사용 {String(enabledCount)}/{String(unlockedModels.length)}
+                <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                  {t('discussionOutcome.handoffExec.groupUsage', { enabled: enabledCount, total: unlockedModels.length })}
                 </span>
               </div>
 
@@ -177,6 +173,7 @@ function HandoffDagSlotRow({
   slot, allowedModels, effectiveExcludedModelIds, disabled,
   onToggleAuto, onChangeRole, onChangeModel, onChangeEffect, onToggleSubagents,
 }: HandoffDagSlotRowProps): ReactElement {
+  const { t } = useTranslation();
   const slotModel = resolveAllowedBenchmarkModel(slot.modelId, effectiveExcludedModelIds);
   const isSlotAuto = slot.selectionMode === 'auto';
 
@@ -198,7 +195,7 @@ function HandoffDagSlotRow({
         <button
           type="button"
           aria-pressed={isSlotAuto}
-          aria-label={`Slot ${String(slot.slotIndex)} 자동 선택`}
+          aria-label={t('discussionOutcome.handoffExec.slotAutoAria', { slot: slot.slotIndex })}
           disabled={disabled}
           onClick={() => { onToggleAuto(slot.slotIndex); }}
           className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] transition-colors duration-150 ${
@@ -208,11 +205,11 @@ function HandoffDagSlotRow({
           }`}
         >
           <AutoSparkIcon className="size-3 shrink-0" />
-          <span>{isSlotAuto ? '자동' : '수동'}</span>
+          <span>{t(isSlotAuto ? 'discussionOutcome.handoffExec.auto' : 'discussionOutcome.handoffExec.manual')}</span>
         </button>
 
         <select
-          aria-label={`Slot ${String(slot.slotIndex)} role`}
+          aria-label={t('discussionOutcome.handoffExec.slotRoleAria', { slot: slot.slotIndex })}
           disabled={disabled}
           value={slot.role}
           onChange={(event) => {
@@ -229,7 +226,7 @@ function HandoffDagSlotRow({
         </select>
 
         <select
-          aria-label={`Slot ${String(slot.slotIndex)} model`}
+          aria-label={t('discussionOutcome.handoffExec.slotModelAria', { slot: slot.slotIndex })}
           disabled={disabled}
           value={slotModel.id}
           onChange={(event) => { onChangeModel(slot.slotIndex, event.currentTarget.value); }}
@@ -241,7 +238,7 @@ function HandoffDagSlotRow({
         </select>
 
         <select
-          aria-label={`Slot ${String(slot.slotIndex)} effect`}
+          aria-label={t('discussionOutcome.handoffExec.slotEffectAria', { slot: slot.slotIndex })}
           disabled={disabled}
           value={slot.effect}
           onChange={(event) => { onChangeEffect(slot.slotIndex, event.currentTarget.value); }}
@@ -259,7 +256,7 @@ function HandoffDagSlotRow({
             disabled={disabled}
             size="xs"
             testId={`handoff-slot-subagents-${String(slot.slotIndex)}`}
-            ariaLabel={`Slot ${String(slot.slotIndex)} 서브에이전트 허용`}
+            ariaLabel={t('discussionOutcome.handoffExec.slotSubagentsAria', { slot: slot.slotIndex })}
             onToggle={() => { onToggleSubagents(slot.slotIndex); }}
           />
         ) : null}
@@ -286,11 +283,12 @@ export function HandoffDagSlotsPanel({
   slots, allowedModels, effectiveExcludedModelIds, allSlotsAuto, disabled,
   onToggleAutoAll, onToggleSlotAuto, onChangeSlotRole, onChangeSlotModel, onChangeSlotEffect, onToggleSlotSubagents,
 }: HandoffDagSlotsPanelProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <div data-testid="discussion-handoff-slots-panel" className="space-y-2.5 border-b border-[var(--border)]/50 pb-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] text-[var(--muted-foreground)]">
-          DAG 단계별 슬롯의 역할·모델·추론 강도를 직접 지정하거나 역할 특성에 맞춰 자동 배정합니다.
+          {t('discussionOutcome.handoffExec.slotsHint')}
         </span>
 
         <button
@@ -306,7 +304,7 @@ export function HandoffDagSlotsPanel({
           }`}
         >
           <AutoSparkIcon className="size-3 shrink-0" />
-          <span>{allSlotsAuto ? '역할·특성 자동 선택 켜짐' : '역할·특성 자동 선택'}</span>
+          <span>{t(allSlotsAuto ? 'discussionOutcome.handoffExec.autoAllOn' : 'discussionOutcome.handoffExec.autoAll')}</span>
         </button>
       </div>
 
@@ -368,18 +366,17 @@ export function HandoffCoordinatorAndPoolBar({
   modelAvailability, disabled, launching, onSelectCoordinatorModel, onSelectCoordinatorEffect,
   onCycleApproval, onToggleModelPool, onRemoveSkill, coordinatorAllowSubagents, onToggleCoordinatorSubagents,
 }: HandoffCoordinatorAndPoolBarProps): ReactElement {
+  const { t } = useTranslation();
   const isSwarm = executionMode === 'swarm';
   const pickerPrefix = isSwarm ? 'handoff-exec-' : 'handoff-dag-coordinator-';
-  const pickerAriaLabel = isSwarm
-    ? 'Swarm Coordinator 모델 및 추론 수준 선택'
-    : 'DAG Coordinator 모델 및 추론 수준 선택';
+  const pickerAriaLabel = t(isSwarm ? 'discussionOutcome.handoffExec.pickerAriaSwarm' : 'discussionOutcome.handoffExec.pickerAriaDag');
   const isFullAccess = approvalMode === 'full_access';
 
   return (
     <div data-testid="discussion-handoff-coordinator-strip" className="space-y-2 border-b border-[var(--border)]/50 pb-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-[var(--foreground)]">Coordinator 모델</span>
+          <span className="text-xs font-semibold text-[var(--foreground)]">{t('discussionOutcome.handoffExec.coordinatorModel')}</span>
 
           <ModelEffectPicker
             activeModel={coordinatorModel}
@@ -398,9 +395,7 @@ export function HandoffCoordinatorAndPoolBar({
           />
 
           <span className="text-[11px] text-[var(--muted-foreground)]">
-            {isSwarm
-              ? `최대 ${String(agentCount)}인 범위에서 워커·검증자 자율 편성`
-              : `최대 ${String(agentCount)}인 범위에서 Coordinator가 하위 단계 자율 편성`}
+            {t(isSwarm ? 'discussionOutcome.handoffExec.staffingSwarm' : 'discussionOutcome.handoffExec.staffingDag', { count: agentCount })}
           </span>
 
           <button
@@ -408,7 +403,7 @@ export function HandoffCoordinatorAndPoolBar({
             data-testid="handoff-approval-mode-button"
             data-approval-mode={approvalMode}
             data-full-access={isFullAccess ? 'true' : 'false'}
-            aria-label={`Approval mode: ${approvalModeLabel(approvalMode)}`}
+            aria-label={t('approval.modeAria', { label: t(APPROVAL_MODE_LABEL_KEYS[approvalMode]) })}
             disabled={launching}
             onClick={onCycleApproval}
             className={
@@ -418,7 +413,7 @@ export function HandoffCoordinatorAndPoolBar({
             }
           >
             <ShieldIcon className={resolveShieldIconColorClass(approvalMode)} />
-            <span>{approvalModeLabel(approvalMode)}</span>
+            <span>{t(APPROVAL_MODE_LABEL_KEYS[approvalMode])}</span>
           </button>
 
           {onToggleCoordinatorSubagents !== undefined ? (
@@ -428,7 +423,7 @@ export function HandoffCoordinatorAndPoolBar({
               disabled={disabled}
               size="sm"
               testId="handoff-coordinator-subagents-toggle"
-              ariaLabel="Coordinator 서브에이전트 허용"
+              ariaLabel={t('discussionOutcome.handoffExec.coordinatorSubagentsAria')}
               onToggle={onToggleCoordinatorSubagents}
             />
           ) : null}
@@ -445,14 +440,14 @@ export function HandoffCoordinatorAndPoolBar({
               : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
           }`}
         >
-          <span>사용할 모델 ({String(allowedModels.length)}/{String(unlockedPoolCount)})</span>
+          <span>{t('discussionOutcome.handoffExec.poolToggle', { allowed: allowedModels.length, total: unlockedPoolCount })}</span>
           <ChevronDownIcon className={`size-3 shrink-0 transition-transform duration-150 ${modelPoolExpanded ? 'rotate-180' : ''}`} />
         </button>
       </div>
 
       {equippedSkillIds.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">첨부 스킬</span>
+          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('discussionOutcome.handoffExec.attachedSkills')}</span>
           {equippedSkillIds.map((skillId) => (
             <span
               key={skillId}
@@ -461,7 +456,7 @@ export function HandoffCoordinatorAndPoolBar({
               <span>${skillId}</span>
               <button
                 type="button"
-                aria-label={`Remove skill ${skillId}`}
+                aria-label={t('discussionOutcome.handoffExec.removeSkillAria', { skill: skillId })}
                 disabled={launching}
                 onClick={() => { onRemoveSkill(skillId); }}
                 className="cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--foreground)] disabled:opacity-45"

@@ -9,6 +9,8 @@ import {
   type ReactElement,
 } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
+import { currentLocale, i18n } from './i18n';
 import {
   createRequestId,
   parseActivityId,
@@ -176,6 +178,7 @@ import {
   type ExecutionModelMode,
 } from './config/executionModelMode';
 import { buildModelAvailabilityMap } from './config/modelAvailability';
+import { formatRelativeAge as formatRelativeAgeAt } from './config/relativeAge';
 import { BENCHMARK_MODELS } from './config/modelCatalog';
 import { EmptyStarterCanvas } from './components/center/EmptyStarterCanvas';
 import { type ComposerExecutionMode } from './components/center/FloatingComposer';
@@ -279,6 +282,7 @@ import {
   DiscussionRightPane,
   type DiscussionRightTabId,
 } from './components/workspace/DiscussionRightPane';
+import { resolveDiscussionChromeState } from './components/workspace/discussionPaneHelpers';
 import { RightWorkspacePane } from './components/workspace/RightWorkspacePane';
 import {
   isDagOrGovernanceRealtimeEvent,
@@ -370,6 +374,27 @@ function derivePlannedExecutionTitle(planTitle: string | undefined, promptText: 
   return resolved.length > 64 ? resolved.slice(0, 64).trimEnd() : resolved;
 }
 
+/**
+ * Age source for a draft row: the matched workspace thread, else the newest local message time.
+ * With neither there is no honest age, so the label stays empty instead of a frozen "just now".
+ */
+function inheritedThreadAge(
+  draft: DraftThreadTurn,
+  matched: ThreadSummary | undefined,
+): Pick<ThreadSummary, 'relativeAge' | 'updatedAtMs'> {
+  if (matched !== undefined) {
+    return { relativeAge: matched.relativeAge, updatedAtMs: matched.updatedAtMs };
+  }
+  const newestMessageMs = (draft.messages ?? []).reduce<number | undefined>(
+    (latest, message) =>
+      message.createdAtMs !== undefined && (latest === undefined || message.createdAtMs > latest)
+        ? message.createdAtMs
+        : latest,
+    undefined,
+  );
+  return newestMessageMs === undefined ? { relativeAge: '' } : { relativeAge: '', updatedAtMs: newestMessageMs };
+}
+
 function draftTurnToThreadSummary(
   draft: DraftThreadTurn,
   workspaceIdOverride: string,
@@ -392,7 +417,7 @@ function draftTurnToThreadSummary(
     ...(draft.executionMode !== undefined ? { executionMode: draft.executionMode } : {}),
     ...(status !== undefined ? { status } : {}),
     title: draft.title,
-    relativeAge: matchedWsThread?.relativeAge ?? 'now',
+    ...inheritedThreadAge(draft, matchedWsThread),
     unread: matchedWsThread?.unread ?? false,
     branchName: 'main',
     favorite: draft.favorite === true || matchedWsThread?.favorite === true,
@@ -402,7 +427,7 @@ function draftTurnToThreadSummary(
 
 const DEFAULT_COMPOSER_SELECTION: ComposerSelectionState = {
   modelId: 'claude-sonnet-5-5',
-  provider: 'agy',
+  provider: 'claude',
   effect: 'high',
   fastMode: false,
 };
@@ -433,33 +458,21 @@ function isCliAvailabilityError(error: unknown, reason: string): boolean {
   );
 }
 
+/** Snapshot age text; sidebar rows re-format from `updatedAtMs` at render (see ThreadAgeLabel). */
 function formatRelativeAge(updatedAtMs: number): string {
-  const diffSeconds = Math.max(0, Math.floor((Date.now() - updatedAtMs) / 1000));
-  if (diffSeconds < 60) {
-    return 'now';
-  }
-  const diffMinutes = Math.floor(diffSeconds / 60);
-  if (diffMinutes < 60) {
-    return `${String(diffMinutes)}m`;
-  }
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) {
-    return `${String(diffHours)}h`;
-  }
-  const diffDays = Math.floor(diffHours / 24);
-  return `${String(diffDays)}d`;
+  return formatRelativeAgeAt(i18n.t, Date.now(), updatedAtMs);
 }
 
-function formatDiscussionStatusAge(status: DiscussionSessionSnapshot['status']): string {
-  switch (status) {
+function formatDiscussionStatusAge(session: DiscussionSessionSnapshot): string {
+  switch (session.status) {
     case 'running':
-      return '진행 중';
+      return i18n.t('threads.age.running');
     case 'completed':
-      return '토론';
+      return formatRelativeAge(session.updatedAtMs);
     case 'partial':
-      return '중지';
+      return i18n.t('threads.age.partial');
     case 'unavailable':
-      return '오류';
+      return i18n.t('threads.age.unavailable');
   }
 }
 
@@ -479,7 +492,8 @@ function discussionSnapshotToThreadSummary(
     kind: 'discussion',
     status: session.status,
     title: session.title,
-    relativeAge: formatDiscussionStatusAge(session.status),
+    relativeAge: formatDiscussionStatusAge(session),
+    updatedAtMs: session.updatedAtMs,
     unread: false,
     branchName: trimmedBranchLabel.length > 0 ? trimmedBranchLabel : 'main',
     ...(session.parentSessionId !== undefined &&
@@ -685,15 +699,15 @@ function mapStreamBufferToDisplay(
   };
 }
 
-const CENTER_VIEW_TITLES: Readonly<Record<Exclude<RailDestination, 'thread'>, string>> = {
-  empty: 'New chat',
-  discussion: '토론실',
-  skills: 'Skills & Plugins',
-  profiles: 'Agent Profiles',
-  organization: 'Organization & Governance',
-  scheduled: 'Scheduled',
-  settings: 'Settings & Daemon Logs',
-};
+const CENTER_VIEW_TITLE_KEYS = {
+  empty: 'rail.newChat',
+  discussion: 'rail.discussion',
+  skills: 'rail.skills',
+  profiles: 'rail.profiles',
+  organization: 'rail.organization',
+  scheduled: 'rail.scheduled',
+  settings: 'rail.settings',
+} as const satisfies Readonly<Record<Exclude<RailDestination, 'thread'>, string>>;
 
 function isRightPaneEligibleView(view: RailDestination): boolean {
   return view === 'thread';
@@ -1007,6 +1021,8 @@ function discussionResponseToSnapshot(
 }
 
 export default function App(props: AppProps = {}): ReactElement {
+  const { t } = useTranslation();
+  const uiLocale = currentLocale();
   const desktopBridge = props.desktopBridge ?? window.heterarchyDesktop;
   const reduceMotion = useReducedMotion() === true;
 
@@ -1060,7 +1076,6 @@ export default function App(props: AppProps = {}): ReactElement {
   const renamedDiscussionIdsRef = useRef<Set<string>>(new Set());
   const [viewHistory, setViewHistory] = useState<readonly RailDestination[]>([initialView]);
   const [viewHistoryIndex, setViewHistoryIndex] = useState<number>(0);
-  const [fontScalePercent, setFontScalePercent] = useState<number>(100);
 
   const [workspacePaneOpen, setWorkspacePaneOpen] = useState(
     isRightPaneEligibleView(initialView) &&
@@ -1254,7 +1269,7 @@ activeChatController.current?.abort();
         setGatewayHealth('offline');
         setGatewayOfflineMessage(error.message);
       } else {
-        setSkillsError(error instanceof Error ? error.message : 'Failed to load skills');
+        setSkillsError(error instanceof Error ? error.message : t('errors.loadSkills'));
       }
     } finally {
       if (!isAborted(signal)) {
@@ -1293,7 +1308,7 @@ activeChatController.current?.abort();
         setGatewayHealth('offline');
         setGatewayOfflineMessage(error.message);
       } else {
-        setProfilesError(error instanceof Error ? error.message : 'Failed to load profiles');
+        setProfilesError(error instanceof Error ? error.message : t('errors.loadProfiles'));
       }
       return [];
     } finally {
@@ -1322,7 +1337,7 @@ activeChatController.current?.abort();
     } catch (error: unknown) {
       if (!isAborted(signal)) {
         setGovernanceError(
-          error instanceof Error ? error.message : 'Failed to load organization governance',
+          error instanceof Error ? error.message : t('errors.loadGovernance'),
         );
       }
     } finally {
@@ -1337,7 +1352,7 @@ activeChatController.current?.abort();
     mutate: (workspaceId: string) => Promise<OrganizationGovernanceResponse>,
   ): Promise<void> => {
     if (activeWorkspaceId === null) {
-      throw new Error('활성 워크스페이스를 먼저 선택하세요.');
+      throw new Error(t('errors.selectWorkspaceFirst'));
     }
     const response = await mutate(activeWorkspaceId);
     setGovernance(response);
@@ -1429,7 +1444,7 @@ activeChatController.current?.abort();
       setBrokerError(null);
     } else {
       setBrokerError(
-        brokerRes.reason instanceof Error ? brokerRes.reason.message : 'Failed to load broker settings',
+        brokerRes.reason instanceof Error ? brokerRes.reason.message : t('errors.loadBroker'),
       );
     }
     if (oauthRes.status === 'fulfilled') {
@@ -1439,7 +1454,7 @@ activeChatController.current?.abort();
       setOauthMcpError(
         oauthRes.reason instanceof Error
           ? oauthRes.reason.message
-          : 'Failed to load OAuth / MCP status',
+          : t('errors.loadOAuthMcp'),
       );
     }
   };
@@ -1452,7 +1467,7 @@ activeChatController.current?.abort();
     try {
       setBroker(await action());
     } catch (error: unknown) {
-      setBrokerError(error instanceof Error ? error.message : 'Broker request failed');
+      setBrokerError(error instanceof Error ? error.message : t('errors.brokerRequest'));
     } finally {
       setBrokerBusy(false);
     }
@@ -1467,7 +1482,7 @@ activeChatController.current?.abort();
       const updated = await client.recoverBrokerOwner();
       setBroker(updated);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Broker owner recovery failed';
+      const message = error instanceof Error ? error.message : t('errors.brokerRecovery');
       setBrokerError(message);
       throw error instanceof Error ? error : new Error(message);
     } finally {
@@ -1492,7 +1507,7 @@ activeChatController.current?.abort();
       }
     } catch (error: unknown) {
       if (!isAborted(signal)) {
-        setCliError(error instanceof Error ? error.message : 'Failed to detect CLI tools');
+        setCliError(error instanceof Error ? error.message : t('errors.detectCli'));
       }
     } finally {
       if (!isAborted(signal)) {
@@ -1508,7 +1523,7 @@ activeChatController.current?.abort();
       setCliSettings(await client.saveCliPath(tool, path));
       quotaUsage.refresh(true);
     } catch (error: unknown) {
-      setCliError(error instanceof Error ? error.message : 'Failed to save CLI path');
+      setCliError(error instanceof Error ? error.message : t('errors.saveCliPath'));
     } finally {
       setCliBusy(false);
     }
@@ -1537,11 +1552,6 @@ activeChatController.current?.abort();
       ]);
     },
   });
-
-  useEffect(() => {
-    const px = ((14.25 * fontScalePercent) / 100).toFixed(2);
-    document.documentElement.style.setProperty('--ui-font-size', `${px}px`);
-  }, [fontScalePercent]);
 
   const refreshConsoleHub = async (
     signal?: AbortSignal,
@@ -1655,7 +1665,7 @@ activeChatController.current?.abort();
         return;
       }
       setDaemonLogsError(
-        error instanceof Error ? error.message : 'Failed to load daemon logs from Gateway',
+        error instanceof Error ? error.message : t('errors.loadDaemonLogs'),
       );
     } finally {
       if (!isAborted(signal)) {
@@ -1830,7 +1840,7 @@ activeChatController.current?.abort();
         return;
       }
       setDagProgressError(
-        error instanceof Error ? error.message : 'Forge DAG 검증 상태를 조회하지 못했습니다.',
+        error instanceof Error ? error.message : t('errors.loadForgeDag'),
       );
     } finally {
       if (!isAborted(signal)) {
@@ -2378,7 +2388,7 @@ activeChatController.current?.abort();
       }
       setGatewayHealth('offline');
       setGatewayOfflineMessage(
-        error instanceof Error ? error.message : 'Unable to reach heterarchy-gateway',
+        error instanceof Error ? error.message : t('errors.gatewayUnreachable'),
       );
     } finally {
       if (!isAborted(signal)) {
@@ -3071,7 +3081,7 @@ activeChatController.current?.abort();
     if (activeWorkspace === null || activeWorkspace.isLocalDraft || gatewayHealth !== 'online') {
       return {
         kind: 'unconfirmed',
-        message: 'Gateway 연결이 오프라인이거나 활성 워크스페이스가 없어 종료를 요청할 수 없습니다.',
+        message: t('errors.shutdownUnavailable'),
       };
     }
 
@@ -3084,7 +3094,7 @@ activeChatController.current?.abort();
       abortErrorMessage =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
-          : 'Swarm 종료 요청 응답을 수신하지 못했습니다.';
+          : t('errors.shutdownNoResponse');
     }
 
     // Always reconcile against authoritative server readback (covers HTTP error,
@@ -3129,8 +3139,8 @@ activeChatController.current?.abort();
 
       const detailMessage =
         abortErrorMessage !== null
-          ? `종료 요청 실패 (${abortErrorMessage}) — 서버 재조회 결과 현재 상태: ${inspection.run.state}`
-          : `서버 재조회 결과 Swarm이 아직 종료되지 않았습니다 (현재 상태: ${inspection.run.state}).`;
+          ? t('errors.shutdownFailedState', { message: abortErrorMessage, state: inspection.run.state })
+          : t('errors.shutdownStillActive', { state: inspection.run.state });
       setGateError(detailMessage);
       void loadWorkspaceDetail(activeWorkspace, profiles);
       return { kind: 'still_active', message: detailMessage };
@@ -3138,11 +3148,11 @@ activeChatController.current?.abort();
       const readbackMsg =
         readbackError instanceof Error && readbackError.message.trim().length > 0
           ? readbackError.message
-          : '서버 상태 재조회에 실패했습니다.';
+          : t('errors.readbackFailed');
       const combined =
         abortErrorMessage !== null
-          ? `종료 요청 실패 (${abortErrorMessage}) · 재조회 실패 (${readbackMsg})`
-          : `Swarm 종료 결과를 서버에서 확인하지 못했습니다 (${readbackMsg}).`;
+          ? t('errors.shutdownAndReadbackFailed', { message: abortErrorMessage, readback: readbackMsg })
+          : t('errors.shutdownUnconfirmed', { readback: readbackMsg });
       setGateError(combined);
       return { kind: 'unconfirmed', message: combined };
     }
@@ -3664,7 +3674,7 @@ activeChatController.current?.abort();
     fastMode: selection.fastMode,
     attachedSkillIds: attachedCopy,
     createdAtMs: currentTimeMs(),
-    ...(modeLabel === null ? {} : { executionModeBadge: modeLabel + ' · 실행 준비 중' }),
+    ...(modeLabel === null ? {} : { executionModeBadge: t('chat.preparingBadge', { mode: modeLabel }) }),
   };
   if (reusableTurn !== null) {
     setDraftThreads((previous) =>
@@ -3803,13 +3813,13 @@ activeChatController.current?.abort();
         signal: controller.signal,
         setLiveChatStatus,
       });
-      if (response.threadId !== threadId) throw new Error('Gateway returned a different conversation thread.');
+      if (response.threadId !== threadId) throw new Error(t('errors.threadMismatch'));
       appendResponse(response);
     } else {
       realtimeStore.assertMutationsUnlocked();
       if (selectedMode === null || !isExecutionModelModeAllowed(selectedMode, selection.modelId)
         || isModelExcluded(selection.modelId, runExclusions)) {
-        throw new Error('선택한 모델 모드에서 사용할 수 있는 모델이 없습니다. 모델 제외 설정을 확인하세요.');
+        throw new Error(t('errors.noModelForMode'));
       }
       const readyWorkspace = await ensureWorkspaceScopeReady(effectiveWorkspace, controller.signal);
       if (controller.signal.aborted) {
@@ -3838,10 +3848,14 @@ activeChatController.current?.abort();
         scope === null ||
         registeredScope?.active !== true
       ) {
-        throw new Error('Gateway에 등록된 워크스페이스를 선택하세요.');
+        throw new Error(t('errors.selectRegisteredWorkspace'));
       }
-      if (selection.provider !== 'codex' && selection.provider !== 'agy') {
-        throw new Error('Codex 또는 Antigravity 모델을 선택하세요.');
+      if (
+        selection.provider !== 'codex' &&
+        selection.provider !== 'agy' &&
+        selection.provider !== 'claude'
+      ) {
+        throw new Error(t('errors.selectSupportedModel'));
       }
       if (submission.mode === 'swarm' && overrides?.openStudio === true) {
         setWorkspacePaneOpen(false);
@@ -4106,7 +4120,7 @@ activeChatController.current?.abort();
     }
   } catch (error: unknown) {
     if (!isAbortError(error, controller.signal)) {
-      const reason = error instanceof Error ? error.message : 'Unknown Gateway error';
+      const reason = error instanceof Error ? error.message : t('errors.unknownGateway');
       const notDispatched = submission.kind === 'native' && !nativeAttempted;
       const cliUnavailable = isCliAvailabilityError(error, reason);
       if (notDispatched) {
@@ -4125,8 +4139,8 @@ activeChatController.current?.abort();
       const errorStatusLabel = cliUnavailable
         ? 'CLI UNAVAILABLE'
         : submission.kind === 'native' && submission.mode === 'dag'
-          ? 'DAG 실행 오류'
-          : '실행 요청 오류';
+          ? t('chat.dagRunError')
+          : t('chat.runRequestError');
       appendAssistant({
         id: 'execution-status-' + globalThis.crypto.randomUUID(),
         role: 'assistant',
@@ -4442,7 +4456,7 @@ const handleSubmitPrompt = async (
       }
     } catch (error: unknown) {
       const message =
-        error instanceof Error ? error.message : 'Failed to register project workspace';
+        error instanceof Error ? error.message : t('errors.registerWorkspace');
       setCreateProjectError(message);
       throw error instanceof Error ? error : new Error(message);
     } finally {
@@ -4486,7 +4500,7 @@ const handleSubmitPrompt = async (
           for (const id of uniqueIds) {
             hiddenWorkspaceIdsRef.current.delete(id);
           }
-          throw error instanceof Error ? error : new Error('프로젝트 삭제에 실패했습니다.');
+          throw error instanceof Error ? error : new Error(t('projects.deleteFailed'));
         }
       }
     } else if (typeof client.deleteConsoleProject === 'function') {
@@ -4607,9 +4621,7 @@ const handleSubmitPrompt = async (
         swarmRun.convergedTreeBlake3Hex === null ||
         swarmRun.convergedDiffDigestHex === null
       ) {
-        setGateError(
-          'Candidate convergence requires captured commit OID, tree digest, and diff digest from a Swarm turn.',
-        );
+        setGateError(t('errors.convergeMissingDigests'));
         return;
       }
       await client.convergeSwarmRun(
@@ -4626,7 +4638,7 @@ const handleSubmitPrompt = async (
       );
       await loadWorkspaceDetail(activeWorkspace, profiles);
     } catch (error: unknown) {
-      setGateError(error instanceof Error ? error.message : 'Candidate convergence failed');
+      setGateError(error instanceof Error ? error.message : t('errors.converge'));
     } finally {
       setIsConverging(false);
     }
@@ -4647,7 +4659,7 @@ const handleSubmitPrompt = async (
       );
       await loadWorkspaceDetail(activeWorkspace, profiles);
     } catch (error: unknown) {
-      setGateError(error instanceof Error ? error.message : 'Forge settle failed');
+      setGateError(error instanceof Error ? error.message : t('errors.settle'));
     } finally {
       setIsSettling(false);
     }
@@ -4931,8 +4943,8 @@ const handleSubmitPrompt = async (
 
   const headerTitle =
     centerView === 'thread'
-      ? (resolvedActiveThread?.title ?? activeWorkspace?.displayName ?? 'New chat')
-      : CENTER_VIEW_TITLES[centerView];
+      ? (resolvedActiveThread?.title ?? activeWorkspace?.displayName ?? t('rail.newChat'))
+      : t(CENTER_VIEW_TITLE_KEYS[centerView]);
 
   const activeDiscussionSession: DiscussionSessionSnapshot | null = useMemo(
     () =>
@@ -4986,7 +4998,7 @@ const handleSubmitPrompt = async (
       swarmRunId: null,
       kind: 'discussion',
       title: trimmed,
-      relativeAge: '토론',
+      relativeAge: t('time.now'),
       unread: false,
       branchName: 'main',
     });
@@ -5286,7 +5298,7 @@ const handleSubmitPrompt = async (
       });
       const fallbackPrompt = activeDraftTurn?.promptText ?? resolvedActiveThread?.promptText ?? '';
       if (fallbackPrompt.trim().length === 0) {
-        setGateError('재실행할 DAG 프롬프트를 찾을 수 없어 중단했습니다.');
+        setGateError(t('errors.rerunPromptMissing'));
         return;
       }
       clearDagPause();
@@ -5325,9 +5337,7 @@ const handleSubmitPrompt = async (
       targetWorkspace.isLocalDraft ||
       gatewayHealth !== 'online'
     ) {
-      setGateError(
-        '기존 DAG 실행 정보를 서버(SQLite)에서 확인할 수 없어 재실행을 중단했습니다. Gateway 연결을 확인한 뒤 다시 시도하세요.',
-      );
+      setGateError(t('errors.rerunRunMissing'));
       return;
     }
 
@@ -5448,8 +5458,8 @@ const handleSubmitPrompt = async (
   }, [skills, skillPackagesMeta]);
 
   const modelAvailability = useMemo(
-    () => buildModelAvailabilityMap(BENCHMARK_MODELS, quotaUsage.data, cliSettings),
-    [quotaUsage.data, cliSettings],
+    () => buildModelAvailabilityMap(BENCHMARK_MODELS, quotaUsage.data, cliSettings, uiLocale),
+    [quotaUsage.data, cliSettings, uiLocale],
   );
 
   const rightPaneFooterMeta = useMemo(
@@ -5770,6 +5780,21 @@ const handleSubmitPrompt = async (
     [],
   );
 
+  const discussionChrome = resolveDiscussionChromeState({
+    centerView,
+    hasActiveDiscussionSession: activeDiscussionSession !== null,
+    discussionPaneOpen,
+    workspacePaneOpen,
+    activeDiscussionCompactionCount,
+  });
+  const handleToggleHeaderWorkspacePane = (): void => {
+    if (centerView === 'discussion') {
+      setDiscussionPaneOpen((prev) => !prev);
+      return;
+    }
+    setWorkspacePaneOpen((prev) => !prev);
+  };
+
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-[var(--background)] text-[var(--foreground)]">
       <LeftIconRail
@@ -5815,31 +5840,19 @@ const handleSubmitPrompt = async (
           <ThreadHeader
             title={
               dagStudioOpen
-                ? `DAG 전용 스튜디오 · ${headerTitle}`
+                ? t('header.dagStudioTitle', { title: headerTitle })
                 : swarmStudioOpen
-                  ? `Swarm 전용 스튜디오 · ${headerTitle}`
+                  ? t('header.swarmStudioTitle', { title: headerTitle })
                   : headerTitle
             }
-              sidebarOpen={sidebarChrome.sidebarOpen}
-            workspacePaneOpen={centerView === 'discussion' ? discussionPaneOpen : workspacePaneOpen}
+            sidebarOpen={sidebarChrome.sidebarOpen}
+            workspacePaneOpen={discussionChrome.workspacePaneOpen}
             dagStudioOpen={dagStudioOpen}
             swarmStudioOpen={swarmStudioOpen}
-            fontScalePercent={fontScalePercent}
-            workspaceToggleLabel={centerView === 'discussion' ? 'Compaction' : undefined}
-            workspaceBadgeCount={
-              centerView === 'discussion' ? activeDiscussionCompactionCount : undefined
-            }
+            workspaceToggleLabel={discussionChrome.workspaceToggleLabel}
+            workspaceBadgeCount={discussionChrome.workspaceBadgeCount}
               onToggleSidebar={sidebarChrome.onToggleSidebar}
             onSelectNotificationSession={handleSelectDiscussionSessionByIdStable}
-            onDecreaseFontScale={() => {
-              setFontScalePercent((prev) => Math.max(85, prev - 5));
-            }}
-            onResetFontScale={() => {
-              setFontScalePercent(100);
-            }}
-            onIncreaseFontScale={() => {
-              setFontScalePercent((prev) => Math.min(130, prev + 5));
-            }}
             onToggleDagStudio={
               headerStudioToggles.showDagToggle
                 ? () => {
@@ -5880,15 +5893,7 @@ const handleSubmitPrompt = async (
                   }
                 : undefined
             }
-            onToggleWorkspacePane={
-              centerView === 'discussion'
-                ? () => {
-                    setDiscussionPaneOpen((prev) => !prev);
-                  }
-                : () => {
-                    setWorkspacePaneOpen((prev) => !prev);
-                  }
-            }
+            onToggleWorkspacePane={discussionChrome.hideWorkspaceToggle ? undefined : handleToggleHeaderWorkspacePane}
           />
 
           <GatewayBanner
@@ -6075,6 +6080,8 @@ const handleSubmitPrompt = async (
             profiles={profiles}
             discussionPersonas={discussionPersonas}
             moderatorSystemPrompts={moderatorPrompts.prompts}
+            onUpsertPersona={handleUpsertDiscussionPersona}
+            onDeletePersona={handleDeleteDiscussionPersona}
             onOpenPersonaSettings={handleOpenPersonaSettingsStable}
             onOpenSourcesSidebar={handleOpenDiscussionSourcesSidebarStable}
             handoffDefaults={discussionHandoffDefaults}
@@ -6093,6 +6100,12 @@ const handleSubmitPrompt = async (
                 : null
             }
             focusTurnNonce={focusDiscussionTurn?.nonce ?? 0}
+            allSessions={discussionSessions}
+            compactionBusy={discussionCompactionBusy}
+            externalRightTabRequest={discussionPaneTabRequest}
+            onSelectSession={handleSelectDiscussionSessionByIdStable}
+            onCreateCompaction={handleCreateDiscussionCompactionStable}
+            onOpenCitationPreview={handleOpenDiscussionCitationPreviewStable}
           />
 
           {centerView === 'scheduled' ? (
@@ -6162,9 +6175,11 @@ const handleSubmitPrompt = async (
               onSaveCliPath={handleSaveCliPath}
               initialSection={settingsInitialSection}
               sectionNonce={settingsSectionNonce}
+              profiles={profiles}
               discussionPersonas={discussionPersonas}
               moderatorSystemPrompts={moderatorPrompts.prompts}
               availableSkills={mergedComposerSkills}
+              skillPackages={skillPackages}
               onUpsertDiscussionPersona={handleUpsertDiscussionPersona}
               onDeleteDiscussionPersona={handleDeleteDiscussionPersona}
               onUpsertModeratorSystemPrompt={moderatorPrompts.upsert}
@@ -6456,7 +6471,7 @@ const handleSubmitPrompt = async (
       />
 
       <DiscussionRightPane
-        open={centerView === 'discussion' && discussionPaneOpen}
+        open={discussionChrome.showOuterDiscussionPane}
         session={activeDiscussionSession}
         allSessions={discussionSessions}
         activeWorkspacePath={resolveWorkspaceHostPath(activeWorkspace)}
@@ -6465,22 +6480,10 @@ const handleSubmitPrompt = async (
         onClose={handleCloseDiscussionPaneStable}
         onSelectSession={handleSelectDiscussionSessionByIdStable}
         onScrollToTurnSeq={handleScrollToDiscussionTurnSeqStable}
-        onCreateCompaction={
-          discussionRoomClient?.createCompaction !== undefined
-            ? handleCreateDiscussionCompactionStable
-            : undefined
-        }
-        onRequestAdrDraft={
-          discussionRoomClient?.createAdrDraft !== undefined
-            ? handleTriggerDiscussionAdrDraftStable
-            : undefined
-        }
+        onCreateCompaction={discussionRoomClient?.createCompaction !== undefined ? handleCreateDiscussionCompactionStable : undefined}
+        onRequestAdrDraft={discussionRoomClient?.createAdrDraft !== undefined ? handleTriggerDiscussionAdrDraftStable : undefined}
         onVerifyCitations={discussionRoomClient?.verifyCitations}
-        onOpenCitationPreview={
-          discussionRoomClient?.readSourceSnippet !== undefined
-            ? handleOpenDiscussionCitationPreviewStable
-            : undefined
-        }
+        onOpenCitationPreview={discussionRoomClient?.readSourceSnippet !== undefined ? handleOpenDiscussionCitationPreviewStable : undefined}
       />
 
       <CreateProjectModal

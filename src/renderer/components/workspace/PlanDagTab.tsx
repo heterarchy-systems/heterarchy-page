@@ -1,4 +1,6 @@
 import type { ReactElement } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -109,21 +111,25 @@ function lifecycleBadgeClass(lifecycle: DagNodeLifecycleValue): string {
   }
 }
 
-function humanStatusLabel(lifecycle: DagNodeLifecycleValue, status: DagNodeStatusValue): string {
+function humanStatusLabel(
+  t: TFunction,
+  lifecycle: DagNodeLifecycleValue,
+  status: DagNodeStatusValue,
+): string {
   if (lifecycle === 'completed' || status === 'completed') {
-    return '실행 완료 (DONE)';
+    return t('dag.planTab.statusDone');
   }
   if (lifecycle === 'failed' || status === 'failed') {
-    return '실패 (FAILED)';
+    return t('dag.planTab.statusFailed');
   }
   if (lifecycle === 'blocked' || status === 'blocked') {
-    return '선행 차단 (BLOCKED)';
+    return t('dag.planTab.statusBlocked');
   }
   if (status === 'pending' || lifecycle === 'pending') {
-    return '선행 대기 (WAITING)';
+    return t('dag.planTab.statusWaiting');
   }
   if (lifecycle === 'active' || status === 'active' || status === 'ready') {
-    return '현재 실행 중 (ACTIVE)';
+    return t('dag.planTab.statusActive');
   }
   return lifecycle.toUpperCase();
 }
@@ -162,6 +168,7 @@ interface VisualDagNodePos {
 }
 
 function renderVisualDagGraph(
+  t: TFunction,
   layers: readonly (readonly DagNodeView[])[],
   edges: readonly { readonly upstream: string; readonly downstream: string }[],
   selectedNodeId: string | null,
@@ -241,21 +248,19 @@ function renderVisualDagGraph(
       className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 space-y-2"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[var(--card-border)]">
-        <span className="font-mono text-[11px] font-semibold text-[var(--foreground)]">
-          DAG 의존성 시각화 그래프 (노드 클릭 시 중앙 스트림 전환)
-        </span>
-        <div className="flex items-center gap-3 font-mono text-[10px] text-[var(--muted-foreground)]">
+        <span className="text-[11px] font-semibold text-[var(--foreground)]">{t('dag.planTab.graphTitle')}</span>
+        <div className="flex items-center gap-3 text-[10px] text-[var(--muted-foreground)]">
           <span className="inline-flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-[var(--success)]" aria-hidden="true" />
-            <span>완료</span>
+            <span>{t('dag.planTab.legendDone')}</span>
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-[var(--link)]" aria-hidden="true" />
-            <span>실행 중</span>
+            <span>{t('dag.planTab.legendRunning')}</span>
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-[var(--border)]" aria-hidden="true" />
-            <span>선행 대기</span>
+            <span>{t('dag.planTab.legendWaiting')}</span>
           </span>
         </div>
       </div>
@@ -264,7 +269,7 @@ function renderVisualDagGraph(
         viewBox={`0 0 ${String(svgWidth)} ${String(svgHeight)}`}
         className="w-full h-auto block select-none"
         role="img"
-        aria-label="DAG dependency visualization graph"
+        aria-label={t('dag.planTab.graphAria')}
       >
         <defs>
           <marker
@@ -359,13 +364,15 @@ function renderVisualDagGraph(
                 ? 'var(--muted-foreground)'
                 : 'var(--link)';
 
-          const statusShort = isDone
-            ? 'DONE · 완료'
-            : isFailed
-              ? 'BLOCKED · 확인'
-              : isPending
-                ? 'WAIT · 선행 대기'
-                : 'ACTIVE · 실행 중';
+          const statusShort = t(
+            isDone
+              ? 'dag.planTab.shortDone'
+              : isFailed
+                ? 'dag.planTab.shortBlocked'
+                : isPending
+                  ? 'dag.planTab.shortWaiting'
+                  : 'dag.planTab.shortActive',
+          );
 
           return (
             <g
@@ -435,6 +442,7 @@ function renderVisualDagGraph(
 }
 
 function renderDagNodeList(
+  t: TFunction,
   nodes: readonly DagNodeView[],
   edges: readonly { readonly upstream: string; readonly downstream: string }[],
   lineage: readonly {
@@ -475,10 +483,14 @@ function renderDagNodeList(
 
   const judgmentVerdict =
     completedCount === nodes.length
-      ? '모든 단계(100%)가 순서대로 실행 완료되었으며 선행 의존성 병목이 없습니다.'
+      ? t('dag.planTab.verdictAllDone')
       : failedOrBlockedCount > 0
-        ? `차단/실패된 노드(${String(failedOrBlockedCount)}개)가 있어 확인이 필요합니다.`
-        : `총 ${String(layers.length)}개 계층(Layer) 중 ${String(completedCount)}개 완료, ${String(activeCount)}개 노드가 선행 지시에 따라 실행 중입니다.`;
+        ? t('dag.planTab.verdictBlocked', { count: failedOrBlockedCount })
+        : t('dag.planTab.verdictProgress', {
+            layers: layers.length,
+            completed: completedCount,
+            active: activeCount,
+          });
 
   return (
     <div className="space-y-3 pt-2.5">
@@ -488,11 +500,13 @@ function renderDagNodeList(
         className="p-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] space-y-2.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[var(--foreground)]">
-            DAG 진행 상태 판독 요약
-          </span>
-          <span className="font-mono text-[11px] font-semibold text-[var(--foreground)]">
-            완료율 {progressPercent}% ({completedCount}/{nodes.length} nodes)
+          <span className="text-xs font-semibold text-[var(--foreground)]">{t('dag.planTab.summaryTitle')}</span>
+          <span className="text-[11px] font-semibold text-[var(--foreground)]">
+            {t('dag.planTab.completionRate', {
+              percent: progressPercent,
+              completed: completedCount,
+              total: nodes.length,
+            })}
           </span>
         </div>
 
@@ -514,17 +528,17 @@ function renderDagNodeList(
 
         <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{judgmentVerdict}</p>
 
-        <div className="grid grid-cols-3 gap-2 pt-0.5 text-center font-mono text-[11px]">
+        <div className="grid grid-cols-3 gap-2 pt-0.5 text-center text-[11px]">
           <div className="px-2 py-1.5 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)]">
-            <div className="text-[10px] text-[var(--muted-foreground)]">완료 (DONE)</div>
+            <div className="text-[10px] text-[var(--muted-foreground)]">{t('dag.planTab.countDone')}</div>
             <div className="font-semibold text-[var(--success)]">{completedCount}</div>
           </div>
           <div className="px-2 py-1.5 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)]">
-            <div className="text-[10px] text-[var(--muted-foreground)]">실행 중 (ACTIVE)</div>
+            <div className="text-[10px] text-[var(--muted-foreground)]">{t('dag.planTab.countActive')}</div>
             <div className="font-semibold text-[var(--link)]">{activeCount}</div>
           </div>
           <div className="px-2 py-1.5 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)]">
-            <div className="text-[10px] text-[var(--muted-foreground)]">대기/기타</div>
+            <div className="text-[10px] text-[var(--muted-foreground)]">{t('dag.planTab.countOther')}</div>
             <div className="font-semibold text-[var(--foreground)]">
               {pendingCount + failedOrBlockedCount}
             </div>
@@ -533,7 +547,7 @@ function renderDagNodeList(
       </div>
 
       {/* 2. Interactive Visual DAG Flowchart */}
-      {renderVisualDagGraph(layers, edges, selectedNodeId, onSelectNode)}
+      {renderVisualDagGraph(t, layers, edges, selectedNodeId, onSelectNode)}
 
       {lineage.length > 0 ? (
         <div
@@ -541,7 +555,7 @@ function renderDagNodeList(
           className="p-3 rounded-xl border border-[var(--warning)]/35 bg-[var(--warning-soft)] space-y-1.5"
         >
           <div className="font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--warning)]">
-            Succession Lineage ({lineage.length})
+            {t('dag.planTab.lineageTitle', { count: lineage.length })}
           </div>
           <div className="space-y-1">
             {lineage.map((item) => {
@@ -570,12 +584,16 @@ function renderDagNodeList(
       <div className="space-y-3">
         {layers.map((layerNodes, layerIndex) => (
           <div key={`stratum-${String(layerIndex)}`} className="space-y-1.5">
-            <div className="flex items-center justify-between px-1 font-mono text-[11px] text-[var(--muted-foreground)]">
+            <div className="flex items-center justify-between px-1 text-[11px] text-[var(--muted-foreground)]">
               <span className="font-semibold text-[var(--foreground)]">
-                Layer {layerIndex + 1} ({layerIndex === 0 ? '시작 · 지휘 계층' : '하위 병렬 실행 · 검증 계층'})
+                {t(layerIndex === 0 ? 'dag.planTab.layerStart' : 'dag.planTab.layerLower', {
+                  layer: layerIndex + 1,
+                })}
               </span>
               <span>
-                {layerNodes.length} node{layerNodes.length === 1 ? '' : 's'}
+                {t(layerNodes.length === 1 ? 'dag.planTab.layerNodeOne' : 'dag.planTab.layerNodeMany', {
+                  count: layerNodes.length,
+                })}
               </span>
             </div>
 
@@ -611,7 +629,7 @@ function renderDagNodeList(
                         <span
                           className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold ${lifecycleBadgeClass(node.lifecycle)}`}
                         >
-                          {humanStatusLabel(node.lifecycle, node.status)}
+                          {humanStatusLabel(t, node.lifecycle, node.status)}
                         </span>
                         {node.lifecycle === 'completed' ? (
                           <CheckIcon className="w-4 h-4 text-[var(--success)] shrink-0" />
@@ -630,8 +648,8 @@ function renderDagNodeList(
                         <span>waiting_on: {waitingNames.join(', ')}</span>
                       </div>
                     ) : (
-                      <div className="px-2.5 py-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] font-mono text-[var(--muted-foreground)]">
-                        선행 대기 없음 (Layer 1 시작 노드)
+                      <div className="px-2.5 py-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
+                        {t('dag.planTab.noUpstream')}
                       </div>
                     )}
 
@@ -670,6 +688,7 @@ export function PlanDagTab({
   onRenameDagRun,
   onDeleteDagRun,
 }: PlanDagTabProps): ReactElement {
+  const { t } = useTranslation();
   if (dagState.kind === 'missing') {
     return (
       <div
@@ -679,12 +698,12 @@ export function PlanDagTab({
         <div className="p-3.5 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] space-y-1.5">
           <div className="flex items-center gap-2 font-medium text-[var(--foreground)]">
             <AlertIcon className="w-4 h-4 text-[var(--muted-foreground)]" />
-            <span>No stored DAG revision (found: false)</span>
+            <span>{t('dag.planTab.missingTitle')}</span>
           </div>
           <p className="leading-relaxed">
-            Forge returned <code className="font-mono">found: false</code> for goal{' '}
-            <code className="font-mono">{dagState.goalId}</code>. Nodes will appear once a DAG
-            revision is committed.
+            {t('dag.planTab.missingReturned')} <code className="font-mono">found: false</code>{' '}
+            {t('dag.planTab.missingForGoal')} <code className="font-mono">{dagState.goalId}</code>.{' '}
+            {t('dag.planTab.missingHint')}
           </p>
         </div>
       </div>
@@ -696,27 +715,25 @@ export function PlanDagTab({
     return (
       <div className="p-4 space-y-3 overflow-y-auto codex-scroll">
         <div className="flex items-start justify-between gap-2">
-          <div className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            Click any DAG node to switch the center stream. Completed nodes render immediately; active
-            nodes catch up from their current offset.
-          </div>
+          <div className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('dag.planTab.helpText')}</div>
           {onDeleteDagRun !== undefined ? (
             <button
               type="button"
               data-testid="delete-current-dag-button"
-              aria-label="현재 DAG 삭제"
-              title="현재 DAG 삭제"
+              aria-label={t('dag.planTab.deleteCurrentAria')}
+              title={t('dag.planTab.deleteCurrentAria')}
               onClick={() => {
                 onDeleteDagRun(dagState.goalId);
               }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--error-soft)] hover:text-[var(--error)] text-[11px] font-mono text-[var(--muted-foreground)] shrink-0 transition-colors duration-150"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--error-soft)] hover:text-[var(--error)] text-[11px] text-[var(--muted-foreground)] shrink-0 transition-colors duration-150"
             >
               <TrashIcon className="w-3.5 h-3.5" />
-              <span>DAG 삭제</span>
+              <span>{t('dag.planTab.deleteCurrent')}</span>
             </button>
           ) : null}
         </div>
         {renderDagNodeList(
+          t,
           dagState.nodes,
           dagState.edges,
           dagState.lineage,
@@ -767,7 +784,7 @@ export function PlanDagTab({
               }
             : undefined
         }
-        favoriteAriaLabel={`${dag.title} DAG 즐겨찾기`}
+        favoriteAriaLabel={t('dag.planTab.rowFavoriteAria', { title: dag.title })}
         onRename={
           onRenameDagRun !== undefined
             ? (newTitle) => {
@@ -775,7 +792,7 @@ export function PlanDagTab({
               }
             : undefined
         }
-        renameAriaLabel={`${dag.title} DAG 이름 수정`}
+        renameAriaLabel={t('dag.planTab.rowRenameAria', { title: dag.title })}
         onDelete={
           onDeleteDagRun !== undefined
             ? () => {
@@ -783,17 +800,26 @@ export function PlanDagTab({
               }
             : undefined
         }
-        deleteAriaLabel={`${dag.title} DAG 삭제`}
+        deleteAriaLabel={t('dag.planTab.rowDeleteAria', { title: dag.title })}
       />
     ));
 
   return (
     <div className="p-3 space-y-4 overflow-y-auto codex-scroll" data-testid="dag-run-history-section">
       {activeDags.length > 0 ? (
-        <RunListGroup heading="활성 (Active)">{renderRows(activeDags)}</RunListGroup>
+        <RunListGroup heading={t('dag.planTab.groupActive')}>{renderRows(activeDags)}</RunListGroup>
       ) : null}
       {completedDags.length > 0 ? (
-        <RunListGroup heading="완료 히스토리 (History)">{renderRows(completedDags)}</RunListGroup>
+        <RunListGroup heading={t('dag.planTab.groupHistory')}>{renderRows(completedDags)}</RunListGroup>
+      ) : null}
+      {activeDags.length === 0 && completedDags.length === 0 ? (
+        <div
+          data-testid="dag-run-history-empty"
+          className="mx-1 mt-2 space-y-1.5 rounded-2xl bg-[var(--sidebar)] px-4 py-5 text-center"
+        >
+          <p className="text-sm font-medium text-[var(--foreground)]">{t('dag.planTab.emptyTitle')}</p>
+          <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">{t('dag.planTab.emptyBody')}</p>
+        </div>
       ) : null}
     </div>
   );

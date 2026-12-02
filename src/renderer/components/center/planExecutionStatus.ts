@@ -27,7 +27,6 @@ export interface PlanExecutionStatusSummary {
   readonly threadId?: string | undefined;
   readonly executionMode: 'dag' | 'swarm';
   readonly state: PlanExecutionLifecycleState;
-  readonly badgeLabel: string;
   readonly title: string;
 }
 
@@ -62,19 +61,15 @@ export function normalizePlanExecutionMode(rawMode: string | undefined): 'dag' |
   return rawMode?.trim().toLowerCase() === 'swarm' ? 'swarm' : 'dag';
 }
 
-export function formatPlanExecutionBadgeLabel(
-  executionMode: 'dag' | 'swarm',
-  state: PlanExecutionLifecycleState,
-): string {
-  const modePrefix = executionMode === 'swarm' ? 'Swarm' : 'DAG';
-  switch (state) {
-    case 'running':
-      return `${modePrefix} 진행 중`;
-    case 'completed':
-      return `${modePrefix} 완료`;
-    case 'terminated':
-      return `${modePrefix} 종료됨`;
-  }
+/** i18n key for the plan execution badge; render with `t(key, { mode: planExecutionModeLabel(mode) })`. */
+export const PLAN_EXECUTION_BADGE_KEYS = {
+  running: 'dag.planHistory.badgeRunning',
+  completed: 'dag.planHistory.badgeCompleted',
+  terminated: 'dag.planHistory.badgeTerminated',
+} as const satisfies Record<PlanExecutionLifecycleState, string>;
+
+export function planExecutionModeLabel(executionMode: 'dag' | 'swarm'): string {
+  return executionMode === 'swarm' ? 'Swarm' : 'DAG';
 }
 
 export function deriveSwarmRunLifecycleState(
@@ -201,7 +196,6 @@ function indexDraftExecutions(
       threadId: draft.threadId,
       executionMode: draft.executionMode,
       state,
-      badgeLabel: formatPlanExecutionBadgeLabel(draft.executionMode, state),
       title: draft.title,
     };
     byRunId.set(runKey, summary);
@@ -234,7 +228,6 @@ function indexWorkspaceThreadExecutions(
         threadId: thread.id,
         executionMode: mode,
         state,
-        badgeLabel: formatPlanExecutionBadgeLabel(mode, state),
         title: thread.title,
       };
       byRunId.set(thread.swarmRunId, summary);
@@ -267,7 +260,6 @@ export function buildPlanExecutionStatusIndex(params: {
         runId,
         executionMode: 'dag',
         state,
-        badgeLabel: formatPlanExecutionBadgeLabel('dag', state),
         title: run.title,
       });
     }
@@ -287,11 +279,7 @@ function findLiveBadgeFromLaunches(
       continue;
     }
     const mode = normalizePlanExecutionMode(launch.executionMode);
-    const aligned: PlanExecutionStatusSummary = {
-      ...known,
-      executionMode: mode,
-      badgeLabel: formatPlanExecutionBadgeLabel(mode, known.state),
-    };
+    const aligned: PlanExecutionStatusSummary = { ...known, executionMode: mode };
     if (aligned.state === 'running') {
       return aligned;
     }
@@ -335,7 +323,6 @@ export function resolvePlanHistoryEntryBadge(params: {
     runId: latestLaunch.runId,
     executionMode: fallbackMode,
     state: 'terminated',
-    badgeLabel: formatPlanExecutionBadgeLabel(fallbackMode, 'terminated'),
     title: latestLaunch.title,
   };
 }

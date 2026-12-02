@@ -104,8 +104,8 @@ describe('AgentProfilesView', () => {
   it('exposes the two tabs', () => {
     renderView();
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      'Agent Profiles (에이전트 목록)',
-      'Teams (팀 구성 및 관리)',
+      '에이전트 목록',
+      '팀 구성',
     ]);
   });
 
@@ -180,7 +180,7 @@ describe('AgentProfilesView', () => {
     const onCreateTeam = vi.fn();
     const onDeleteTeam = vi.fn();
     renderView({ governance: GOVERNANCE, onCreateTeam, onDeleteTeam });
-    await user.click(screen.getByRole('tab', { name: 'Teams (팀 구성 및 관리)' }));
+    await user.click(screen.getByRole('tab', { name: '팀 구성' }));
     expect(screen.getByText('Review Guild')).toBeTruthy();
     expect(screen.getByText('Audit contracts')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '팀 삭제 Review Guild' }));
@@ -205,7 +205,7 @@ describe('AgentProfilesView', () => {
   it('renders an empty teams state without governance', async () => {
     const user = userEvent.setup();
     renderView();
-    await user.click(screen.getByRole('tab', { name: 'Teams (팀 구성 및 관리)' }));
+    await user.click(screen.getByRole('tab', { name: '팀 구성' }));
     expect(screen.getByText('결성된 팀이 없습니다')).toBeTruthy();
   });
 
@@ -267,7 +267,7 @@ describe('AgentProfilesView', () => {
 
     const codexSummary = screen.getByTestId('profile-exec-pref-prof-astra');
     expect(within(codexSummary).getByText('CLI: codex')).toBeTruthy();
-    expect(within(codexSummary).getByText('Default Fallback')).toBeTruthy();
+    expect(within(codexSummary).getByText('기본값 대체')).toBeTruthy();
     expect(within(codexSummary).getByText('gpt-6.2-astra')).toBeTruthy();
     expect(within(codexSummary).getByText('high')).toBeTruthy();
     expect(within(codexSummary).getByText('orchestrate')).toBeTruthy();

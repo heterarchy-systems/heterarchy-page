@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import { CliUsagePanel } from '../common/CliUsagePanel';
 
@@ -16,6 +17,7 @@ function UsageTrack({ remaining }: { readonly remaining: number | null }): React
 }
 
 export function CliUsageControl({ usage }: { readonly usage: CliQuotaUsage }): ReactElement {
+  const { t } = useTranslation();
   const { data, busy, error, refresh } = usage;
   const [display, setDisplay] = useState<'hover' | 'pinned' | null>(null);
   const control = useRef<HTMLDivElement>(null);
@@ -41,12 +43,16 @@ export function CliUsageControl({ usage }: { readonly usage: CliQuotaUsage }): R
 
   const codexWindows = [data?.primary, data?.secondary].filter((window) => window != null);
   const agyWindows = data?.antigravity?.windows ?? [];
-  const agyRemaining = (group: 'gemini' | 'claude_gpt_oss'): number | null => {
-    const fractions = agyWindows.flatMap((window) =>
-      window.group === group && window.remainingFraction !== null ? [window.remainingFraction] : [],
-    );
-    return fractions.length === 0 ? null : 100 * Math.min(...fractions);
-  };
+  const agyFractions = agyWindows.flatMap((window) =>
+    window.remainingFraction !== null ? [window.remainingFraction] : [],
+  );
+  const antigravityRemaining =
+    agyFractions.length === 0 ? null : Math.max(0, Math.min(100, 100 * Math.min(...agyFractions)));
+  const claudeWindows = data?.claude?.windows ?? [];
+  const claudeRemaining =
+    claudeWindows.length === 0
+      ? null
+      : Math.max(0, Math.min(100, Math.min(...claudeWindows.map((window) => 100 - window.usedPercent))));
 
   return (
     <div
@@ -63,7 +69,7 @@ export function CliUsageControl({ usage }: { readonly usage: CliQuotaUsage }): R
     >
       <button
         type="button"
-        aria-label="CLI 사용량"
+        aria-label={t('admin.cliUsage.title')}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => {
@@ -74,8 +80,8 @@ export function CliUsageControl({ usage }: { readonly usage: CliQuotaUsage }): R
       >
         <span aria-hidden="true" className="flex flex-col gap-1">
           <UsageTrack remaining={codexWindows.length === 0 ? null : 100 - Math.max(...codexWindows.map((window) => window.usedPercent))} />
-          <UsageTrack remaining={agyRemaining('gemini')} />
-          <UsageTrack remaining={agyRemaining('claude_gpt_oss')} />
+          <UsageTrack remaining={antigravityRemaining} />
+          <UsageTrack remaining={claudeRemaining} />
         </span>
       </button>
       {open ? (
@@ -83,7 +89,7 @@ export function CliUsageControl({ usage }: { readonly usage: CliQuotaUsage }): R
           <div
             id={panelId}
             role="region"
-            aria-label="CLI 사용량 상세"
+            aria-label={t('admin.cliUsage.detailsAria')}
             className="max-h-[calc(100dvh-2rem)] w-72 max-w-[calc(100vw-3.5rem)] overflow-y-auto rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3.5 py-3 text-xs text-[var(--foreground)] shadow-[var(--shadow-floating)]"
           >
             <CliUsagePanel data={data} busy={busy} error={error} onRefresh={() => { refresh(true); }} />

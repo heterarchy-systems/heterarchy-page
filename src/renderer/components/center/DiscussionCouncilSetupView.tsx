@@ -1,5 +1,13 @@
 import { useMemo, useState, type ReactElement } from 'react';
-import type { DiscussionPersonaItem, ModeratorSystemPromptItem } from '../../api/types';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import type {
+  DiscussionPersonaItem,
+  ModeratorSystemPromptItem,
+  SkillPackageItem,
+  UpsertDiscussionPersonaRequest,
+} from '../../api/types';
+import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import type { ModelAvailability, QuotaGroupSummary } from '../../config/modelAvailability';
 import type { BenchmarkModelSpec } from '../../config/modelCatalog';
 import {
@@ -8,12 +16,24 @@ import {
   DiscussionIcon,
   FolderClosedIcon,
   PlusIcon,
-  ProfilesIcon,
   RefreshIcon,
+  SettingsIcon,
   WebSearchScanIcon,
 } from '../icons/MonolineIcons';
 import { DiscussionCouncilDebaterCard } from './DiscussionCouncilDebaterCard';
 import { DiscussionCouncilModeratorCard } from './DiscussionCouncilModeratorCard';
+import { DiscussionPackBuilderModal } from './DiscussionPackBuilderModal';
+import {
+  DiscussionPersonaBrowserPanel,
+  type PersonaBrowserTab,
+  type PersonaRoleFilter,
+} from './DiscussionPersonaBrowserPanel';
+import {
+  createEmptyPackBuilderDraft,
+  currentSetupToPackBuilderDraft,
+  personaItemToPackBuilderDraft,
+  type DiscussionPackBuilderDraft,
+} from './discussionPackSerializer';
 import type {
   DiscussionAssistantCount,
   DiscussionAssistantsMap,
@@ -21,12 +41,9 @@ import type {
 } from './discussionAssistantConfig';
 import {
   MAX_DEBATER_COUNT,
-  MIN_DEBATER_COUNT,
-  RECOMMENDED_MAX_DEBATER_COUNT,
   computeDiscussionBudgetPreview,
   type DiscussionRosterDebaterDraft,
 } from './discussionMultipartyConfig';
-import { extractPersonaCategories, matchesPersonaCategory } from './personaCategoryHelpers';
 import type { DiscussionHarnessTemplate, DiscussionParticipantRole } from './runDiscussion';
 
 const MAX_ROUND_OPTIONS = [2, 3, 4, 5, 6] as const;
@@ -54,12 +71,20 @@ export interface DiscussionCouncilSetupViewProps {
   readonly triadPersonas: readonly DiscussionPersonaItem[];
   readonly selectedTriadPersonaId: string | null;
   readonly onApplyTriadPersona: (triad: DiscussionPersonaItem) => void;
+  readonly onUpsertPersona?: ((request: UpsertDiscussionPersonaRequest) => Promise<void>) | undefined;
+  readonly onDeletePersona?: ((personaId: string) => Promise<void>) | undefined;
   readonly onOpenPersonaSettings?: (() => void) | undefined;
   readonly moderatorPrompts: readonly ModeratorSystemPromptItem[];
   readonly selectedModeratorPromptId: string;
   readonly onSelectModeratorPrompt: (promptId: string) => void;
   readonly moderatorSkillIds: readonly string[];
+  readonly onChangeModeratorSkills: (skills: readonly string[]) => void;
+  readonly seatASkills: readonly string[];
+  readonly seatBSkills: readonly string[];
+  readonly onChangeCoreSeatSkills: (role: DiscussionDebaterRole, skills: readonly string[]) => void;
   readonly commonSkillCount: number;
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
+  readonly skillPackages?: readonly SkillPackageItem[] | undefined;
   readonly personas: readonly DiscussionPersonaItem[];
   readonly moderatorPersonaId: string | null;
   readonly seatAPersonaId: string | null;
@@ -70,8 +95,18 @@ export interface DiscussionCouncilSetupViewProps {
   ) => void;
   readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
   readonly effects: Readonly<Record<DiscussionParticipantRole, string>>;
+  readonly seatProfileIds?: Readonly<Record<DiscussionParticipantRole, string | null>> | undefined;
+  readonly profiles?: readonly AgentProfileView[] | undefined;
   readonly assistants: DiscussionAssistantsMap;
   readonly availabilityMap: ReadonlyMap<string, ModelAvailability>;
+  readonly onSelectSeatProfile?:
+    | ((
+        role: DiscussionParticipantRole,
+        profileId: string,
+        model: BenchmarkModelSpec,
+        effect: string,
+      ) => void)
+    | undefined;
   readonly onChangeSeatModel: (role: DiscussionParticipantRole, model: BenchmarkModelSpec) => void;
   readonly onChangeSeatEffect: (role: DiscussionParticipantRole, effect: string) => void;
   readonly onChangeSeatAssistantCount: (
@@ -83,8 +118,12 @@ export interface DiscussionCouncilSetupViewProps {
     model: BenchmarkModelSpec,
   ) => void;
   readonly onChangeSeatAssistantEffect: (role: DiscussionDebaterRole, effect: string) => void;
+  readonly onChangeSeatAssistantSkills: (
+    role: DiscussionDebaterRole,
+    skills: readonly string[],
+  ) => void;
   readonly extraDebaters: readonly DiscussionRosterDebaterDraft[];
-  readonly onAddDebater: () => void;
+  readonly onAddDebater: (personaId?: string | null) => void;
   readonly onRemoveDebater: (participantId: string) => void;
   readonly onUpdateExtraDebater: (
     participantId: string,
@@ -92,20 +131,6 @@ export interface DiscussionCouncilSetupViewProps {
   ) => void;
   readonly totalCallBudgetOverride: number | null;
   readonly onChangeTotalCallBudget: (value: number | null) => void;
-}
-
-function filterDebaterPersonas(
-  personas: readonly DiscussionPersonaItem[],
-  category: string,
-): readonly DiscussionPersonaItem[] {
-  return personas.filter((item) => {
-    const scopeOk =
-      item.roleScope === 'debater' ||
-      item.roleScope === 'any' ||
-      item.roleScope === 'a' ||
-      item.roleScope === 'b';
-    return scopeOk && matchesPersonaCategory(item, category);
-  });
 }
 
 function resolveQuotaChipTone(item: QuotaGroupSummary): {
@@ -136,7 +161,15 @@ function resolveQuotaChipTone(item: QuotaGroupSummary): {
   };
 }
 
-function CouncilCommandHeader({ props }: { readonly props: DiscussionCouncilSetupViewProps }): ReactElement {
+function SetupHeaderAndControls({
+  props,
+  budget,
+  hasWorkspace,
+}: {
+  readonly props: DiscussionCouncilSetupViewProps;
+  readonly budget: ReturnType<typeof computeDiscussionBudgetPreview>;
+  readonly hasWorkspace: boolean;
+}): ReactElement {
   const {
     activeWorkspaceName,
     harness,
@@ -147,43 +180,142 @@ function CouncilCommandHeader({ props }: { readonly props: DiscussionCouncilSetu
     onSelectPreset,
     onSelectMaxRounds,
     onToggleWebSearch,
+    onOpenPersonaSettings,
     hasKnownAvailability,
     quotaSummaries,
     quotaBusy,
     hasBlockedSeats,
     onAutoReplaceBlockedSeats,
     onRefreshAvailability,
-    triadPersonas,
-    selectedTriadPersonaId,
-    onApplyTriadPersona,
-    onOpenPersonaSettings,
+    onChangeTotalCallBudget,
   } = props;
+  const { t } = useTranslation();
 
   return (
-    <div className="space-y-2.5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="debate-harmony-badge-icon flex size-9 shrink-0 items-center justify-center rounded-2xl border">
-            <DiscussionIcon className="size-4" />
+    <div className="space-y-4">
+      <nav
+        aria-label={t('discussionSetup.setup.navAria')}
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)]/70 px-2.5 py-1.5"
+      >
+        <div className="flex items-center gap-1">
+          <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] shadow-xs">
+            <DiscussionIcon className="size-3.5 shrink-0" />
+            <span>{t('discussionSetup.setup.room')}</span>
           </span>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight text-[var(--foreground)]">
-                토론실
-              </h1>
-              {activeWorkspaceName != null && activeWorkspaceName.trim().length > 0 ? (
-                <span
-                  data-testid="discussion-workspace-chip"
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--debate-border)] bg-[var(--sidebar)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--debate-muted)]"
-                >
-                  <FolderClosedIcon className="size-3 shrink-0" />
-                  <span>{activeWorkspaceName}</span>
-                </span>
-              ) : null}
-            </div>
-            <p className="text-xs text-[var(--muted-foreground)]">
-              의장 1명과 원탁 토론자(2~8명)를 한 테이블에서 구성하고 독립 발제·교차 검증을 진행합니다.
-            </p>
+          {onOpenPersonaSettings !== undefined ? (
+            <button
+              type="button"
+              data-testid="discussion-open-persona-settings-btn"
+              onClick={onOpenPersonaSettings}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+            >
+              <SettingsIcon className="size-3.5 shrink-0" />
+              <span>{t('discussionSetup.shared.personaSettings')}</span>
+            </button>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {activeWorkspaceName != null && activeWorkspaceName.trim().length > 0 ? (
+            <span
+              data-testid="discussion-workspace-chip"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]"
+            >
+              <FolderClosedIcon className="size-3 shrink-0" />
+              <span>{activeWorkspaceName}</span>
+            </span>
+          ) : null}
+          <span
+            data-testid="discussion-reference-scope-badge"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-0.5 text-[11px] text-[var(--muted-foreground)]"
+          >
+            <span>{t(hasWorkspace ? 'discussionSetup.setup.scopeReadOnly' : 'discussionSetup.setup.scopeIsolated')}</span>
+          </span>
+        </div>
+      </nav>
+
+      <header className="space-y-1">
+        <h1 className="text-xl font-bold tracking-tight text-[var(--foreground)]">{t('discussionSetup.setup.title')}</h1>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('discussionSetup.setup.subtitle')}</p>
+      </header>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--card-border)] pb-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="inline-flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+            <span>{t('discussionSetup.setup.rounds')}</span>
+            <select
+              aria-label={t('discussionSetup.setup.maxRoundsAria')}
+              data-testid="discussion-max-rounds-select"
+              value={String(effectiveMaxRounds)}
+              onChange={(event) => {
+                const parsed = Number.parseInt(event.target.value, 10);
+                if (Number.isFinite(parsed)) {
+                  onSelectMaxRounds(parsed);
+                }
+              }}
+              className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] focus:border-[var(--link)] focus:outline-none"
+            >
+              {MAX_ROUND_OPTIONS.map((rounds) => (
+                <option key={rounds} value={String(rounds)}>
+                  {t('discussionSetup.setup.roundOption', { rounds: String(rounds) })}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            data-testid="discussion-web-search-toggle"
+            data-active={enableWebSearch ? 'true' : 'false'}
+            data-burst={webSearchBurstKey > 0 ? 'true' : 'false'}
+            aria-pressed={enableWebSearch}
+            onClick={onToggleWebSearch}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-1.5 py-1 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
+          >
+            <WebSearchScanIcon
+              className="size-4 shrink-0 text-[var(--muted-foreground)]"
+              active={enableWebSearch}
+              burstKey={webSearchBurstKey}
+            />
+            <span>{t('discussionSetup.setup.webSearch')}</span>
+            <span
+              aria-hidden="true"
+              className={`ml-0.5 flex size-4 items-center justify-center rounded border transition-colors ${
+                enableWebSearch
+                  ? 'border-[var(--foreground)] bg-[var(--foreground)] text-[var(--background)]'
+                  : 'border-[var(--border)] bg-[var(--card)] text-transparent'
+              }`}
+            >
+              <CheckIcon className="size-3" />
+            </span>
+            <span data-testid="discussion-web-search-state-badge" className="sr-only">
+              {enableWebSearch ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          <div
+            data-testid="discussion-budget-preview-bar"
+            className="inline-flex items-center gap-2 text-xs text-[var(--muted-foreground)]"
+          >
+            <label className="inline-flex items-center gap-2">
+              <span>{t('discussionSetup.setup.callBudget')}</span>
+              <input
+                type="number"
+                aria-label={t('discussionSetup.setup.callBudgetAria')}
+                data-testid="discussion-total-call-budget-input"
+                min={budget.minSafeTotal}
+                max={256}
+                value={budget.effectiveTotal}
+                onChange={(event) => {
+                  const parsed = Number.parseInt(event.target.value, 10);
+                  onChangeTotalCallBudget(Number.isFinite(parsed) ? parsed : null);
+                }}
+                className="w-16 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-center text-xs font-medium text-[var(--foreground)] tabular-nums focus:border-[var(--link)] focus:outline-none"
+              />
+            </label>
+            <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+              {t('discussionSetup.setup.recommendedCalls', { total: String(budget.recommendedTotal) })}
+            </span>
           </div>
         </div>
 
@@ -191,7 +323,7 @@ function CouncilCommandHeader({ props }: { readonly props: DiscussionCouncilSetu
           {harness !== null && harness.presets.length > 0 ? (
             <div
               data-testid="discussion-preset-selector"
-              className="flex flex-wrap items-center gap-1 rounded-2xl border border-[var(--debate-border)] bg-[var(--card)]/90 p-1"
+              className="inline-flex items-center gap-1 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-0.5"
             >
               {harness.presets.map((preset) => {
                 const isSelected = (selectedPresetId ?? harness.activePresetId) === preset.id;
@@ -205,102 +337,24 @@ function CouncilCommandHeader({ props }: { readonly props: DiscussionCouncilSetu
                     onClick={() => {
                       onSelectPreset(preset.id, preset.defaultMaxRounds);
                     }}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                    className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
                       isSelected
-                        ? 'bg-[var(--secondary)] text-[var(--foreground)] shadow-xs'
+                        ? 'bg-[var(--card)] text-[var(--foreground)] shadow-xs'
                         : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                     }`}
                   >
-                    <span>{preset.displayName}</span>
-                    <span className="font-mono text-[11px] opacity-75 tabular-nums">
-                      {String(preset.defaultMaxRounds)}R
-                    </span>
+                    {preset.displayName}
                   </button>
                 );
               })}
             </div>
           ) : null}
 
-          <div
-            role="group"
-            aria-label="최대 라운드 수"
-            data-testid="discussion-max-rounds-selector"
-            className="flex items-center gap-1 rounded-2xl border border-[var(--debate-border)] bg-[var(--card)]/90 p-1"
-          >
-            <span className="px-2 text-[11px] font-medium text-[var(--muted-foreground)]">
-              라운드
-            </span>
-            {MAX_ROUND_OPTIONS.map((rounds) => {
-              const selected = effectiveMaxRounds === rounds;
-              return (
-                <button
-                  key={rounds}
-                  type="button"
-                  data-testid={`discussion-max-rounds-${String(rounds)}`}
-                  aria-pressed={selected}
-                  onClick={() => {
-                    onSelectMaxRounds(rounds);
-                  }}
-                  className={`cursor-pointer rounded-xl px-2 py-1 font-mono text-[11px] font-semibold tabular-nums transition-colors duration-150 ${
-                    selected
-                      ? 'bg-[var(--secondary)] text-[var(--foreground)] shadow-xs'
-                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  {String(rounds)}R
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            data-testid="discussion-web-search-toggle"
-            data-active={enableWebSearch ? 'true' : 'false'}
-            data-burst={webSearchBurstKey > 0 ? 'true' : 'false'}
-            aria-pressed={enableWebSearch}
-            title={
-              enableWebSearch
-                ? '웹 검색 허용 켜짐 — 실시간 외부 웹 문서·최신 근거 탐색 허용'
-                : '웹 검색 허용 꺼짐 — 로컬 코드베이스 및 내부 지식만 참조'
-            }
-            onClick={onToggleWebSearch}
-            className="web-search-pill inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full border py-1.5 pr-2.5 pl-3 text-xs font-semibold"
-          >
-            <WebSearchScanIcon
-              className="size-4 shrink-0"
-              active={enableWebSearch}
-              burstKey={webSearchBurstKey}
-            />
-            <span>웹 검색 허용</span>
-            <span
-              aria-hidden="true"
-              data-testid="discussion-web-search-state-badge"
-              className="inline-flex items-center gap-1.5 pl-0.5"
-            >
-              <span
-                className={`font-mono text-[11px] font-semibold tabular-nums ${
-                  enableWebSearch ? 'text-[var(--link)]' : 'text-[var(--muted-foreground)]'
-                }`}
-              >
-                {enableWebSearch ? 'ON' : 'OFF'}
-              </span>
-              <span className="web-search-switch-track inline-flex h-4 w-7 items-center rounded-full border p-0.5">
-                <span className="web-search-switch-thumb size-2.5 rounded-full" />
-              </span>
-            </span>
-          </button>
-        </div>
-      </header>
-
-      {hasKnownAvailability || triadPersonas.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--debate-border)]/80 bg-[var(--card)]/75 px-3 py-1.5">
           {hasKnownAvailability ? (
             <div
               data-testid="discussion-quota-summary-bar"
               className="flex flex-wrap items-center gap-1.5"
             >
-              <span className="text-[11px] font-medium text-[var(--debate-muted)]">가용 한도</span>
               {quotaSummaries.map((item) => {
                 const { tone, dot } = resolveQuotaChipTone(item);
                 return (
@@ -309,7 +363,7 @@ function CouncilCommandHeader({ props }: { readonly props: DiscussionCouncilSetu
                     data-testid={`discussion-quota-chip-${item.group}`}
                     data-usable={item.usable ? 'true' : 'false'}
                     title={item.resetLabel ?? undefined}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums ${tone}`}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums ${tone}`}
                   >
                     <span className={`size-1.5 rounded-full ${dot}`} />
                     <span>{item.label}</span>
@@ -322,18 +376,18 @@ function CouncilCommandHeader({ props }: { readonly props: DiscussionCouncilSetu
                   type="button"
                   data-testid="discussion-auto-replace-blocked-btn"
                   onClick={onAutoReplaceBlockedSeats}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--error)]/35 bg-[var(--error-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--error)] transition-colors hover:opacity-85"
+                  className="cursor-pointer rounded-full border border-[var(--error)]/35 bg-[var(--error-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--error)] hover:opacity-85"
                 >
-                  <span>가능한 모델로 교체</span>
+                  {t('discussionSetup.setup.autoReplaceBlocked')}
                 </button>
               ) : null}
               {onRefreshAvailability !== undefined ? (
                 <button
                   type="button"
-                  aria-label="모델 한도 새로고침"
+                  aria-label={t('discussionSetup.setup.refreshQuotaAria')}
                   disabled={quotaBusy}
                   onClick={onRefreshAvailability}
-                  className="inline-flex size-6 cursor-pointer items-center justify-center rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
+                  className="inline-flex size-6 cursor-pointer items-center justify-center rounded-lg border border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
                 >
                   <RefreshIcon
                     className={
@@ -345,58 +399,264 @@ function CouncilCommandHeader({ props }: { readonly props: DiscussionCouncilSetu
                 </button>
               ) : null}
             </div>
-          ) : (
-            <span />
-          )}
-
-          {triadPersonas.length > 0 ? (
-            <div
-              data-testid="discussion-triad-persona-bar"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--debate-muted)]">
-                <ProfilesIcon className="size-3 shrink-0" />
-                <span>빠른 역할 팩</span>
-              </span>
-              {triadPersonas.map((triad) => {
-                const activeTriad = selectedTriadPersonaId === triad.personaId;
-                return (
-                  <button
-                    key={triad.personaId}
-                    type="button"
-                    data-testid={`discussion-triad-persona-${triad.personaId}`}
-                    aria-pressed={activeTriad}
-                    title={triad.description}
-                    onClick={() => {
-                      onApplyTriadPersona(triad);
-                    }}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-150 ${
-                      activeTriad
-                        ? 'border-[var(--link)]/45 bg-[var(--link-soft)] text-[var(--foreground)]'
-                        : 'border-[var(--card-border)] bg-[var(--sidebar)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                    }`}
-                  >
-                    {activeTriad ? (
-                      <CheckIcon className="size-3 shrink-0 text-[var(--link)]" />
-                    ) : null}
-                    <span>{triad.displayName}</span>
-                  </button>
-                );
-              })}
-              {onOpenPersonaSettings !== undefined ? (
-                <button
-                  type="button"
-                  data-testid="discussion-open-persona-settings-btn"
-                  onClick={onOpenPersonaSettings}
-                  className="cursor-pointer pl-1 text-[11px] font-medium text-[var(--link)] hover:underline"
-                >
-                  페르소나 설정
-                </button>
-              ) : null}
-            </div>
           ) : null}
         </div>
-      ) : null}
+      </div>
+    </div>
+  );
+}
+
+function formatPersonaTargetLabel(seatId: string | null, t: TFunction): string | null {
+  if (seatId === 'moderator') return t('discussionSetup.shared.moderator');
+  if (seatId === 'seat-1') return t('discussionSetup.shared.participantA');
+  if (seatId === 'seat-2') return t('discussionSetup.shared.participantB');
+  return seatId;
+}
+
+function DebaterRosterCards({
+  props,
+  expandedSeatId,
+  personaTargetSeatId,
+  onToggleSeat,
+  onFocusPersonaPicker,
+}: {
+  readonly props: DiscussionCouncilSetupViewProps;
+  readonly expandedSeatId: string | null;
+  readonly personaTargetSeatId: string | null;
+  readonly onToggleSeat: (seatId: string) => void;
+  readonly onFocusPersonaPicker: (seatId: string, nextRole: PersonaRoleFilter) => void;
+}): ReactElement {
+  const {
+    enableWebSearch,
+    models,
+    effects,
+    seatProfileIds,
+    profiles = [],
+    assistants,
+    availabilityMap,
+    personas,
+    seatAPersonaId,
+    seatBPersonaId,
+    seatASkills,
+    seatBSkills,
+    availableSkills,
+    skillPackages,
+    extraDebaters,
+    onSelectSeatProfile,
+    onChangeSeatModel,
+    onChangeSeatEffect,
+    onChangeCoreSeatPersona,
+    onChangeCoreSeatSkills,
+    onChangeSeatAssistantCount,
+    onChangeSeatAssistantModel,
+    onChangeSeatAssistantEffect,
+    onChangeSeatAssistantSkills,
+    onRemoveDebater,
+    onUpdateExtraDebater,
+  } = props;
+  const { t } = useTranslation();
+
+  return (
+    <div data-testid="discussion-debater-grid" className="space-y-2.5">
+      <DiscussionCouncilDebaterCard
+        seatKey="a"
+        participantId="seat-1"
+        pickerLabel={t('discussionSetup.shared.participantA')}
+        displayName={t('discussionSetup.shared.participantA')}
+        removable={false}
+        expanded={expandedSeatId === 'seat-1'}
+        isPersonaTarget={personaTargetSeatId === 'seat-1'}
+        enableWebSearch={enableWebSearch}
+        onToggleExpanded={() => {
+          onToggleSeat('seat-1');
+        }}
+        onFocusPersonaPicker={() => {
+          onFocusPersonaPicker('seat-1', 'debater');
+        }}
+        model={models.a}
+        selectedEffect={effects.a}
+        selectedProfileId={seatProfileIds?.a ?? null}
+        profiles={profiles}
+        personaId={seatAPersonaId}
+        attachedSkills={seatASkills}
+        availableSkills={availableSkills}
+        skillPackages={skillPackages}
+        allPersonas={personas}
+        assistantConfig={assistants.a}
+        availabilityMap={availabilityMap}
+        onSelectProfile={
+          onSelectSeatProfile !== undefined
+            ? (profileId, model, effect) => {
+                onSelectSeatProfile('a', profileId, model, effect);
+              }
+            : undefined
+        }
+        onChangeModel={(model) => {
+          onChangeSeatModel('a', model);
+        }}
+        onChangeEffect={(effect) => {
+          onChangeSeatEffect('a', effect);
+        }}
+        onChangePersona={(personaId) => {
+          onChangeCoreSeatPersona('seat-1', personaId);
+        }}
+        onChangeSkills={(skills) => {
+          onChangeCoreSeatSkills('a', skills);
+        }}
+        onChangeAssistantCount={(count) => {
+          onChangeSeatAssistantCount('a', count);
+        }}
+        onChangeAssistantModel={(model) => {
+          onChangeSeatAssistantModel('a', model);
+        }}
+        onChangeAssistantEffect={(effect) => {
+          onChangeSeatAssistantEffect('a', effect);
+        }}
+        onChangeAssistantSkills={(skills) => {
+          onChangeSeatAssistantSkills('a', skills);
+        }}
+      />
+
+      <DiscussionCouncilDebaterCard
+        seatKey="b"
+        participantId="seat-2"
+        pickerLabel={t('discussionSetup.shared.participantB')}
+        displayName={t('discussionSetup.shared.participantB')}
+        removable={false}
+        expanded={expandedSeatId === 'seat-2'}
+        isPersonaTarget={personaTargetSeatId === 'seat-2'}
+        enableWebSearch={enableWebSearch}
+        onToggleExpanded={() => {
+          onToggleSeat('seat-2');
+        }}
+        onFocusPersonaPicker={() => {
+          onFocusPersonaPicker('seat-2', 'debater');
+        }}
+        model={models.b}
+        selectedEffect={effects.b}
+        selectedProfileId={seatProfileIds?.b ?? null}
+        profiles={profiles}
+        personaId={seatBPersonaId}
+        attachedSkills={seatBSkills}
+        availableSkills={availableSkills}
+        skillPackages={skillPackages}
+        allPersonas={personas}
+        assistantConfig={assistants.b}
+        availabilityMap={availabilityMap}
+        onSelectProfile={
+          onSelectSeatProfile !== undefined
+            ? (profileId, model, effect) => {
+                onSelectSeatProfile('b', profileId, model, effect);
+              }
+            : undefined
+        }
+        onChangeModel={(model) => {
+          onChangeSeatModel('b', model);
+        }}
+        onChangeEffect={(effect) => {
+          onChangeSeatEffect('b', effect);
+        }}
+        onChangePersona={(personaId) => {
+          onChangeCoreSeatPersona('seat-2', personaId);
+        }}
+        onChangeSkills={(skills) => {
+          onChangeCoreSeatSkills('b', skills);
+        }}
+        onChangeAssistantCount={(count) => {
+          onChangeSeatAssistantCount('b', count);
+        }}
+        onChangeAssistantModel={(model) => {
+          onChangeSeatAssistantModel('b', model);
+        }}
+        onChangeAssistantEffect={(effect) => {
+          onChangeSeatAssistantEffect('b', effect);
+        }}
+        onChangeAssistantSkills={(skills) => {
+          onChangeSeatAssistantSkills('b', skills);
+        }}
+      />
+
+      {extraDebaters.map((seat) => {
+        const label =
+          seat.displayName.trim().length > 0 ? seat.displayName.trim() : seat.participantId;
+        return (
+          <DiscussionCouncilDebaterCard
+            key={seat.participantId}
+            seatKey={seat.participantId}
+            participantId={seat.participantId}
+            pickerLabel={label}
+            displayName={label}
+            removable={true}
+            expanded={expandedSeatId === seat.participantId}
+            isPersonaTarget={personaTargetSeatId === seat.participantId}
+            enableWebSearch={enableWebSearch}
+            onToggleExpanded={() => {
+              onToggleSeat(seat.participantId);
+            }}
+            onFocusPersonaPicker={() => {
+              onFocusPersonaPicker(seat.participantId, 'debater');
+            }}
+            model={seat.model}
+            selectedEffect={seat.effect}
+            selectedProfileId={seat.profileId ?? null}
+            profiles={profiles}
+            personaId={seat.personaId}
+            attachedSkills={seat.attachedSkills}
+            availableSkills={availableSkills}
+            skillPackages={skillPackages}
+            allPersonas={personas}
+            assistantConfig={{ ...seat.assistant, count: seat.assistantCount }}
+            availabilityMap={availabilityMap}
+            onRemove={() => {
+              onRemoveDebater(seat.participantId);
+            }}
+            onSelectProfile={(profileId, model, effect) => {
+              onUpdateExtraDebater(seat.participantId, { model, effect, profileId });
+            }}
+            onChangeModel={(model) => {
+              onUpdateExtraDebater(seat.participantId, {
+                model,
+                effect: model.defaultEffect,
+                profileId: null,
+              });
+            }}
+            onChangeEffect={(effect) => {
+              onUpdateExtraDebater(seat.participantId, { effect, profileId: null });
+            }}
+            onChangePersona={(personaId) => {
+              onUpdateExtraDebater(seat.participantId, { personaId });
+            }}
+            onChangeSkills={(attachedSkills) => {
+              onUpdateExtraDebater(seat.participantId, { attachedSkills });
+            }}
+            onChangeAssistantCount={(assistantCount) => {
+              onUpdateExtraDebater(seat.participantId, {
+                assistantCount,
+                assistant: { ...seat.assistant, count: assistantCount },
+              });
+            }}
+            onChangeAssistantModel={(assistantModel) => {
+              onUpdateExtraDebater(seat.participantId, {
+                assistant: {
+                  ...seat.assistant,
+                  model: assistantModel,
+                  effect: assistantModel.defaultEffect,
+                },
+              });
+            }}
+            onChangeAssistantEffect={(assistantEffect) => {
+              onUpdateExtraDebater(seat.participantId, {
+                assistant: { ...seat.assistant, effect: assistantEffect },
+              });
+            }}
+            onChangeAssistantSkills={(assistantSkills) => {
+              onUpdateExtraDebater(seat.participantId, {
+                assistant: { ...seat.assistant, attachedSkills: assistantSkills },
+              });
+            }}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -407,11 +667,22 @@ export function DiscussionCouncilSetupView(props: DiscussionCouncilSetupViewProp
     harnessError,
     hasDiscussionClient,
     onRetryHarness,
+    triadPersonas,
+    selectedTriadPersonaId,
+    onApplyTriadPersona,
+    onUpsertPersona,
+    onDeletePersona,
+    onOpenPersonaSettings,
     moderatorPrompts,
     selectedModeratorPromptId,
     onSelectModeratorPrompt,
     moderatorSkillIds,
+    onChangeModeratorSkills,
+    seatASkills,
+    seatBSkills,
     commonSkillCount,
+    availableSkills,
+    skillPackages,
     personas,
     moderatorPersonaId,
     seatAPersonaId,
@@ -419,28 +690,40 @@ export function DiscussionCouncilSetupView(props: DiscussionCouncilSetupViewProp
     onChangeCoreSeatPersona,
     models,
     effects,
+    seatProfileIds,
+    profiles = [],
     assistants,
     availabilityMap,
+    onSelectSeatProfile,
     onChangeSeatModel,
     onChangeSeatEffect,
-    onChangeSeatAssistantCount,
-    onChangeSeatAssistantModel,
-    onChangeSeatAssistantEffect,
     extraDebaters,
     onAddDebater,
-    onRemoveDebater,
     onUpdateExtraDebater,
     totalCallBudgetOverride,
-    onChangeTotalCallBudget,
-    onOpenPersonaSettings,
   } = props;
+  const { t } = useTranslation();
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const categories = useMemo(() => extractPersonaCategories(personas), [personas]);
-  const debaterPersonas = useMemo(
-    () => filterDebaterPersonas(personas, selectedCategory),
-    [personas, selectedCategory],
+  const [expandedSeatId, setExpandedSeatId] = useState<string | null>('seat-1');
+  const [rightTab, setRightTab] = useState<PersonaBrowserTab>('personas');
+  const [roleFilter, setRoleFilter] = useState<PersonaRoleFilter>('debater');
+  const [personaTargetSeatId, setPersonaTargetSeatId] = useState<string | null>(null);
+  const [packModalDraft, setPackModalDraft] = useState<DiscussionPackBuilderDraft | null>(null);
+
+  const individualPersonas = useMemo(
+    () => personas.filter((item) => item.seats === null),
+    [personas],
   );
+  const assignedPersonaIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (moderatorPersonaId !== null) ids.add(moderatorPersonaId);
+    if (seatAPersonaId !== null) ids.add(seatAPersonaId);
+    if (seatBPersonaId !== null) ids.add(seatBPersonaId);
+    for (const extra of extraDebaters) {
+      if (extra.personaId !== null) ids.add(extra.personaId);
+    }
+    return ids;
+  }, [moderatorPersonaId, seatAPersonaId, seatBPersonaId, extraDebaters]);
 
   const totalDebaters = 2 + extraDebaters.length;
   const budget = computeDiscussionBudgetPreview(totalDebaters, totalCallBudgetOverride);
@@ -449,11 +732,59 @@ export function DiscussionCouncilSetupView(props: DiscussionCouncilSetupViewProp
   const totalSkillBindings =
     commonSkillCount +
     moderatorSkillIds.length +
-    extraDebaters.reduce((acc, seat) => acc + seat.attachedSkills.length, 0);
+    seatASkills.length +
+    seatBSkills.length +
+    (assistants.a.attachedSkills?.length ?? 0) +
+    (assistants.b.attachedSkills?.length ?? 0) +
+    extraDebaters.reduce(
+      (acc, seat) =>
+        acc + seat.attachedSkills.length + (seat.assistant.attachedSkills?.length ?? 0),
+      0,
+    );
+
+  const toggleSeat = (seatId: string): void => {
+    setExpandedSeatId((prev) => (prev === seatId ? null : seatId));
+  };
+
+  const focusPersonaPicker = (seatId: string, nextRole: PersonaRoleFilter): void => {
+    setPersonaTargetSeatId(seatId);
+    setRightTab('personas');
+    setRoleFilter(nextRole);
+  };
+
+  const handleAssignPersonaFromBrowser = (persona: DiscussionPersonaItem): void => {
+    if (persona.roleScope === 'moderator' || personaTargetSeatId === 'moderator') {
+      onChangeCoreSeatPersona('moderator', persona.personaId);
+      setPersonaTargetSeatId(null);
+      return;
+    }
+    const target =
+      personaTargetSeatId ??
+      (seatAPersonaId === null
+        ? 'seat-1'
+        : seatBPersonaId === null
+          ? 'seat-2'
+          : (extraDebaters.find((seat) => seat.personaId === null)?.participantId ?? null));
+    if (target === 'seat-1' || target === 'seat-2') {
+      onChangeCoreSeatPersona(target, persona.personaId);
+      setExpandedSeatId(target);
+      setPersonaTargetSeatId(null);
+      return;
+    }
+    if (target !== null) {
+      onUpdateExtraDebater(target, { personaId: persona.personaId });
+      setExpandedSeatId(target);
+      setPersonaTargetSeatId(null);
+      return;
+    }
+    if (canAddMore) {
+      onAddDebater(persona.personaId);
+    }
+  };
 
   return (
-    <div className="space-y-3">
-      <CouncilCommandHeader props={props} />
+    <div className="space-y-5">
+      <SetupHeaderAndControls props={props} budget={budget} hasWorkspace={hasWorkspace} />
 
       {harnessError !== null && hasDiscussionClient ? (
         <div
@@ -471,291 +802,227 @@ export function DiscussionCouncilSetupView(props: DiscussionCouncilSetupViewProp
             className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--error)]/40 px-2.5 py-1 text-[11px] font-semibold hover:opacity-85"
           >
             <RefreshIcon className="size-3" />
-            <span>다시 불러오기</span>
+            <span>{t('discussionSetup.setup.reloadHarness')}</span>
           </button>
         </div>
       ) : null}
 
-      <DiscussionCouncilModeratorCard
-        model={models.moderator}
-        selectedEffect={effects.moderator}
-        availabilityMap={availabilityMap}
-        moderatorPrompts={moderatorPrompts}
-        selectedModeratorPromptId={selectedModeratorPromptId}
-        onSelectModeratorPrompt={onSelectModeratorPrompt}
-        personas={personas}
-        moderatorPersonaId={moderatorPersonaId}
-        onChangeModeratorPersona={(personaId) => {
-          onChangeCoreSeatPersona('moderator', personaId);
-        }}
-        moderatorSkillIds={moderatorSkillIds}
-        totalSkillBindings={totalSkillBindings}
-        onChangeModel={(model) => {
-          onChangeSeatModel('moderator', model);
-        }}
-        onChangeEffect={(effect) => {
-          onChangeSeatEffect('moderator', effect);
-        }}
-        onOpenPersonaSettings={onOpenPersonaSettings}
-      />
-
-      {/* Subtle Chairman-to-Council Stem */}
-      <div aria-hidden="true" className="flex justify-center">
-        <div className="h-3 w-px bg-[var(--debate-border)]" />
-      </div>
-
-      {/* Unified Equal Debater Council Table */}
-      <section
-        aria-label="다자 원탁 토론자 구성"
-        data-testid="discussion-roster-panel"
-        className="space-y-3 rounded-2xl border border-[var(--debate-border)]/80 bg-[var(--card)]/70 p-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--card-border)]/70 pb-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <ProfilesIcon className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
-            <span className="text-xs font-semibold text-[var(--foreground)]">
-              원탁 토론자 패널 · 토론자{' '}
-              <strong
-                data-testid="discussion-debater-count"
-                className="font-mono text-[var(--foreground)] tabular-nums"
-              >
-                {String(totalDebaters)}
-              </strong>
-              명 + 중재자 1명
-            </span>
-            <span className="text-[11px] text-[var(--muted-foreground)]">
-              ({String(MIN_DEBATER_COUNT)}~{String(RECOMMENDED_MAX_DEBATER_COUNT)}명 권장 · 최대{' '}
-              {String(MAX_DEBATER_COUNT)}명)
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {personas.length > 0 && categories.length > 0 ? (
-              <div
-                data-testid="discussion-setup-persona-categories"
-                className="flex flex-wrap items-center gap-1 rounded-full border border-[var(--card-border)] bg-[var(--sidebar)] p-0.5"
-              >
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <section
+          aria-label={t('discussionSetup.setup.compositionTitle')}
+          data-testid="discussion-triad-stage"
+          className="space-y-4 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)]/70 p-4 lg:col-span-5"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('discussionSetup.setup.compositionTitle')}</h2>
+              <p className="text-xs text-[var(--muted-foreground)] tabular-nums">
+                {t('discussionSetup.setup.compositionLead')}{' '}
+                <span data-testid="discussion-debater-count">{String(totalDebaters)}</span>
+                {t('discussionSetup.setup.compositionUnit')}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {onUpsertPersona !== undefined ? (
                 <button
                   type="button"
-                  aria-pressed={selectedCategory === 'all'}
+                  data-testid="discussion-save-current-pack-btn"
                   onClick={() => {
-                    setSelectedCategory('all');
+                    setPackModalDraft(
+                      currentSetupToPackBuilderDraft({
+                        moderatorPersonaId,
+                        seatAPersonaId,
+                        seatBPersonaId,
+                        models,
+                        effects,
+                        seatProfileIds,
+                        assistants,
+                        moderatorSkillIds,
+                        seatASkills,
+                        seatBSkills,
+                        extraDebaters,
+                        selectedModeratorPromptId,
+                        effectiveMaxRounds: props.effectiveMaxRounds,
+                        enableWebSearch: props.enableWebSearch,
+                        existingIds: new Set(personas.map((item) => item.personaId)),
+                      }),
+                    );
                   }}
-                  className={`cursor-pointer rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                    selectedCategory === 'all'
-                      ? 'bg-[var(--secondary)] text-[var(--foreground)]'
-                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                  }`}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 py-1 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
                 >
-                  전체 카테고리
+                  <span>{t('discussionSetup.setup.saveAsPack')}</span>
                 </button>
-                {categories.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    aria-pressed={selectedCategory === cat}
-                    onClick={() => {
-                      setSelectedCategory(cat);
-                    }}
-                    className={`cursor-pointer rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                      selectedCategory === cat
-                        ? 'bg-[var(--secondary)] text-[var(--foreground)]'
-                        : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
+              ) : null}
+              <button
+                type="button"
+                data-testid="discussion-load-pack-btn"
+                onClick={() => {
+                  setRightTab('packs');
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+              >
+                <FolderClosedIcon className="size-3.5 shrink-0" />
+                <span>{t('discussionSetup.setup.loadPack')}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+              <span>{t('discussionSetup.shared.moderator')}</span>
+              <span data-testid="discussion-seat-assistants-locked-moderator">{t('discussionSetup.shared.noAssistants')}</span>
+            </div>
+            <DiscussionCouncilModeratorCard
+              expanded={expandedSeatId === 'moderator'}
+              isPersonaTarget={personaTargetSeatId === 'moderator'}
+              onToggleExpanded={() => {
+                toggleSeat('moderator');
+              }}
+              onFocusPersonaPicker={() => {
+                focusPersonaPicker('moderator', 'moderator');
+              }}
+              model={models.moderator}
+              selectedEffect={effects.moderator}
+              selectedProfileId={seatProfileIds?.moderator ?? null}
+              profiles={profiles}
+              availabilityMap={availabilityMap}
+              moderatorPrompts={moderatorPrompts}
+              selectedModeratorPromptId={selectedModeratorPromptId}
+              onSelectModeratorPrompt={onSelectModeratorPrompt}
+              personas={personas}
+              moderatorPersonaId={moderatorPersonaId}
+              onChangeModeratorPersona={(personaId) => {
+                onChangeCoreSeatPersona('moderator', personaId);
+              }}
+              moderatorSkillIds={moderatorSkillIds}
+              onChangeModeratorSkills={onChangeModeratorSkills}
+              availableSkills={availableSkills}
+              skillPackages={skillPackages}
+              totalSkillBindings={totalSkillBindings}
+              onSelectProfile={
+                onSelectSeatProfile !== undefined
+                  ? (profileId, model, effect) => {
+                      onSelectSeatProfile('moderator', profileId, model, effect);
+                    }
+                  : undefined
+              }
+              onChangeModel={(model) => {
+                onChangeSeatModel('moderator', model);
+              }}
+              onChangeEffect={(effect) => {
+                onChangeSeatEffect('moderator', effect);
+              }}
+            />
+          </div>
+
+          <div className="space-y-2.5" data-testid="discussion-roster-panel">
+            <div className="flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+              <span>{t('discussionSetup.setup.debaters')}</span>
+              <div className="flex items-center gap-2">
+                <span className="tabular-nums">{t('discussionSetup.setup.debaterTotal', { total: String(totalDebaters) })}</span>
+                <button
+                  type="button"
+                  data-testid="discussion-add-debater-btn"
+                  disabled={!canAddMore}
+                  onClick={() => {
+                    onAddDebater(null);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 py-0.5 text-[11px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <PlusIcon className="size-3 shrink-0" />
+                  <span>{t('discussionSetup.shared.add')}</span>
+                </button>
               </div>
-            ) : null}
+            </div>
 
-            <button
-              type="button"
-              data-testid="discussion-add-debater-btn"
-              disabled={!canAddMore}
-              onClick={onAddDebater}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <PlusIcon className="size-3.5 shrink-0" />
-              <span>토론자 추가</span>
-            </button>
+            <DebaterRosterCards
+              props={props}
+              expandedSeatId={expandedSeatId}
+              personaTargetSeatId={personaTargetSeatId}
+              onToggleSeat={toggleSeat}
+              onFocusPersonaPicker={focusPersonaPicker}
+            />
           </div>
+        </section>
+
+        <div className="lg:col-span-7">
+          <DiscussionPersonaBrowserPanel
+            activeTab={rightTab}
+            onChangeTab={setRightTab}
+            roleFilter={roleFilter}
+            onChangeRoleFilter={setRoleFilter}
+            activeTargetLabel={formatPersonaTargetLabel(personaTargetSeatId, t)}
+            onClearTarget={() => {
+              setPersonaTargetSeatId(null);
+            }}
+            individualPersonas={individualPersonas}
+            triadPersonas={triadPersonas}
+            profiles={profiles}
+            assignedPersonaIds={assignedPersonaIds}
+            selectedTriadPersonaId={selectedTriadPersonaId}
+            canAddMoreDebaters={canAddMore}
+            onAssignPersona={handleAssignPersonaFromBrowser}
+            onApplyTriadPersona={onApplyTriadPersona}
+            onCreatePack={
+              onUpsertPersona !== undefined
+                ? () => {
+                    setPackModalDraft(
+                      createEmptyPackBuilderDraft({
+                        catalog: personas,
+                        profiles,
+                        existingIds: new Set(personas.map((item) => item.personaId)),
+                      }),
+                    );
+                  }
+                : undefined
+            }
+            onEditPack={
+              onUpsertPersona !== undefined
+                ? (pack) => {
+                    setPackModalDraft(
+                      personaItemToPackBuilderDraft(pack, {
+                        cloneAsNew: false,
+                        catalog: personas,
+                        profiles,
+                      }),
+                    );
+                  }
+                : undefined
+            }
+            onClonePack={
+              onUpsertPersona !== undefined
+                ? (pack) => {
+                    setPackModalDraft(
+                      personaItemToPackBuilderDraft(pack, {
+                        cloneAsNew: true,
+                        catalog: personas,
+                        profiles,
+                      }),
+                    );
+                  }
+                : undefined
+            }
+            onDeletePack={onDeletePersona}
+            onOpenPersonaSettings={onOpenPersonaSettings}
+          />
         </div>
+      </div>
 
-        <div data-testid="discussion-triad-stage" className="@container">
-          <div
-            data-testid="discussion-debater-grid"
-            className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 @2xl:items-start"
-          >
-            <DiscussionCouncilDebaterCard
-              seatKey="a"
-              participantId="seat-1"
-              pickerLabel="참가자 A"
-              displayName="참가자 A"
-              editableName={false}
-              removable={false}
-              model={models.a}
-              selectedEffect={effects.a}
-              personaId={seatAPersonaId}
-              allPersonas={personas}
-              filteredDebaterPersonas={debaterPersonas}
-              assistantConfig={assistants.a}
-              availabilityMap={availabilityMap}
-              onChangeModel={(model) => {
-                onChangeSeatModel('a', model);
-              }}
-              onChangeEffect={(effect) => {
-                onChangeSeatEffect('a', effect);
-              }}
-              onChangePersona={(personaId) => {
-                onChangeCoreSeatPersona('seat-1', personaId);
-              }}
-              onChangeAssistantCount={(count) => {
-                onChangeSeatAssistantCount('a', count);
-              }}
-              onChangeAssistantModel={(model) => {
-                onChangeSeatAssistantModel('a', model);
-              }}
-              onChangeAssistantEffect={(effect) => {
-                onChangeSeatAssistantEffect('a', effect);
-              }}
-            />
-
-            <DiscussionCouncilDebaterCard
-              seatKey="b"
-              participantId="seat-2"
-              pickerLabel="참가자 B"
-              displayName="참가자 B"
-              editableName={false}
-              removable={false}
-              model={models.b}
-              selectedEffect={effects.b}
-              personaId={seatBPersonaId}
-              allPersonas={personas}
-              filteredDebaterPersonas={debaterPersonas}
-              assistantConfig={assistants.b}
-              availabilityMap={availabilityMap}
-              onChangeModel={(model) => {
-                onChangeSeatModel('b', model);
-              }}
-              onChangeEffect={(effect) => {
-                onChangeSeatEffect('b', effect);
-              }}
-              onChangePersona={(personaId) => {
-                onChangeCoreSeatPersona('seat-2', personaId);
-              }}
-              onChangeAssistantCount={(count) => {
-                onChangeSeatAssistantCount('b', count);
-              }}
-              onChangeAssistantModel={(model) => {
-                onChangeSeatAssistantModel('b', model);
-              }}
-              onChangeAssistantEffect={(effect) => {
-                onChangeSeatAssistantEffect('b', effect);
-              }}
-            />
-
-            {extraDebaters.map((seat) => {
-              const label =
-                seat.displayName.trim().length > 0 ? seat.displayName.trim() : seat.participantId;
-              return (
-                <DiscussionCouncilDebaterCard
-                  key={seat.participantId}
-                  seatKey={seat.participantId}
-                  participantId={seat.participantId}
-                  pickerLabel={label}
-                  displayName={seat.displayName}
-                  editableName={true}
-                  removable={true}
-                  model={seat.model}
-                  selectedEffect={seat.effect}
-                  personaId={seat.personaId}
-                  allPersonas={personas}
-                  filteredDebaterPersonas={debaterPersonas}
-                  assistantConfig={{ ...seat.assistant, count: seat.assistantCount }}
-                  availabilityMap={availabilityMap}
-                  onChangeDisplayName={(displayName) => {
-                    onUpdateExtraDebater(seat.participantId, { displayName });
-                  }}
-                  onRemove={() => {
-                    onRemoveDebater(seat.participantId);
-                  }}
-                  onChangeModel={(model) => {
-                    onUpdateExtraDebater(seat.participantId, {
-                      model,
-                      effect: model.defaultEffect,
-                    });
-                  }}
-                  onChangeEffect={(effect) => {
-                    onUpdateExtraDebater(seat.participantId, { effect });
-                  }}
-                  onChangePersona={(personaId) => {
-                    onUpdateExtraDebater(seat.participantId, { personaId });
-                  }}
-                  onChangeAssistantCount={(assistantCount) => {
-                    onUpdateExtraDebater(seat.participantId, {
-                      assistantCount,
-                      assistant: { ...seat.assistant, count: assistantCount },
-                    });
-                  }}
-                  onChangeAssistantModel={(assistantModel) => {
-                    onUpdateExtraDebater(seat.participantId, {
-                      assistant: {
-                        ...seat.assistant,
-                        model: assistantModel,
-                        effect: assistantModel.defaultEffect,
-                      },
-                    });
-                  }}
-                  onChangeAssistantEffect={(assistantEffect) => {
-                    onUpdateExtraDebater(seat.participantId, {
-                      assistant: { ...seat.assistant, effect: assistantEffect },
-                    });
-                  }}
-                />
-              );
-            })}
-          </div>
-        </div>
-
-        <div
-          data-testid="discussion-budget-preview-bar"
-          className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--card-border)]/70 pt-2.5 text-[11px] text-[var(--muted-foreground)]"
-        >
-          <label className="inline-flex flex-wrap items-center gap-1.5 font-medium text-[var(--foreground)]">
-            <span>호출 예산 한도</span>
-            <input
-              type="number"
-              aria-label="호출 예산 한도"
-              data-testid="discussion-total-call-budget-input"
-              min={budget.minSafeTotal}
-              max={256}
-              value={budget.effectiveTotal}
-              onChange={(event) => {
-                const parsed = Number.parseInt(event.target.value, 10);
-                onChangeTotalCallBudget(Number.isFinite(parsed) ? parsed : null);
-              }}
-              className="w-16 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-0.5 text-center font-mono text-[11px] text-[var(--foreground)] tabular-nums"
-            />
-            <span className="font-mono text-[var(--muted-foreground)] tabular-nums">
-              (권장 {String(budget.recommendedTotal)}회 · 일반 풀 {String(budget.generalPool)} + 마감 예약{' '}
-              {String(budget.closingReserve)} 잠금)
-            </span>
-          </label>
-
-          <span
-            data-testid="discussion-reference-scope-badge"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--card-border)] bg-[var(--sidebar)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]"
-          >
-            <FolderClosedIcon className="size-3 shrink-0" />
-            <span>
-              {hasWorkspace
-                ? '연결 프로젝트 읽기 전용 참조'
-                : '격리 빈 작업 디렉터리 (isolated cwd)'}
-            </span>
-          </span>
-        </div>
-      </section>
+      {onUpsertPersona !== undefined ? (
+        <DiscussionPackBuilderModal
+          draft={packModalDraft}
+          personas={personas}
+          profiles={profiles}
+          moderatorPrompts={moderatorPrompts}
+          availableSkills={availableSkills}
+          skillPackages={skillPackages}
+          availabilityMap={availabilityMap}
+          onSave={onUpsertPersona}
+          onClose={() => {
+            setPackModalDraft(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,13 +1,22 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ScheduledCadence } from '../../api/scheduledActionBuilder';
 
 const CADENCES = [
-  { value: 'every_30_minutes', label: '매 30분마다' },
-  { value: 'hourly', label: '매시간 정각' },
-  { value: 'daily', label: '매일 지정 시각' },
-  { value: 'weekly', label: '매주 지정 요일과 시각' },
+  { value: 'every_30_minutes', labelKey: 'admin.scheduledTrigger.cadence.every30' },
+  { value: 'hourly', labelKey: 'admin.scheduledTrigger.cadence.hourly' },
+  { value: 'daily', labelKey: 'admin.scheduledTrigger.cadence.daily' },
+  { value: 'weekly', labelKey: 'admin.scheduledTrigger.cadence.weekly' },
 ] as const;
-const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+const WEEKDAY_KEYS = [
+  'admin.scheduledTrigger.weekdays.sun',
+  'admin.scheduledTrigger.weekdays.mon',
+  'admin.scheduledTrigger.weekdays.tue',
+  'admin.scheduledTrigger.weekdays.wed',
+  'admin.scheduledTrigger.weekdays.thu',
+  'admin.scheduledTrigger.weekdays.fri',
+  'admin.scheduledTrigger.weekdays.sat',
+] as const;
 
 export interface ScheduledTriggerFieldsProps {
   readonly triggerKind: 'once' | 'cron';
@@ -32,30 +41,31 @@ function parseCadence(value: string): ScheduledCadence {
 }
 
 export function ScheduledTriggerFields(props: ScheduledTriggerFieldsProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <>
       <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-        실행 시점
+        {t('admin.scheduledTrigger.when')}
         <select
           value={props.triggerKind}
           onChange={(event) => props.onTriggerKindChange(parseTriggerKind(event.target.value))}
           className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
         >
-          <option value="cron">반복 실행</option>
-          <option value="once">한 번 실행</option>
+          <option value="cron">{t('admin.scheduledTrigger.repeat')}</option>
+          <option value="once">{t('admin.scheduledTrigger.once')}</option>
         </select>
       </label>
       {props.triggerKind === 'cron' ? (
         <>
           <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-            반복 주기
+            {t('admin.scheduledTrigger.frequency')}
             <select
               value={props.cadence}
               onChange={(event) => props.onCadenceChange(parseCadence(event.target.value))}
               className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
             >
               {CADENCES.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
+                <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
               ))}
             </select>
           </label>
@@ -63,18 +73,18 @@ export function ScheduledTriggerFields(props: ScheduledTriggerFieldsProps): Reac
             <>
               {props.cadence === 'weekly' ? (
                 <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-                  요일
+                  {t('admin.scheduledTrigger.weekday')}
                   <select
                     value={props.weekday}
                     onChange={(event) => props.onWeekdayChange(Number(event.target.value))}
                     className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
                   >
-                    {WEEKDAYS.map((label, index) => <option key={label} value={index}>{label}</option>)}
+                    {WEEKDAY_KEYS.map((key, index) => <option key={key} value={index}>{t(key)}</option>)}
                   </select>
                 </label>
               ) : null}
               <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-                실행 시각
+                {t('admin.scheduledTrigger.time')}
                 <input
                   type="time"
                   value={props.cronTime}
@@ -87,7 +97,7 @@ export function ScheduledTriggerFields(props: ScheduledTriggerFieldsProps): Reac
         </>
       ) : (
         <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-          실행 날짜와 시각
+          {t('admin.scheduledTrigger.dateTime')}
           <input
             required
             type="datetime-local"

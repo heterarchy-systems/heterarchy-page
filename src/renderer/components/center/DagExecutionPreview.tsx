@@ -1,4 +1,5 @@
 import { useId, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 
 const EDGES = [
   { path: 'M112 48 H157 C188 48 192 24 223 24 H248', phase: 'branch' },
@@ -15,6 +16,7 @@ const NODES = [
 ] as const;
 
 export function DagExecutionPreview(): ReactElement {
+  const { t } = useTranslation();
   const captionId = useId();
 
   return (
@@ -23,7 +25,7 @@ export function DagExecutionPreview(): ReactElement {
       className="dag-execution-preview w-full rounded-xl border px-3 py-2.5"
     >
       <figcaption id={captionId} className="text-xs font-semibold text-[var(--link)]">
-        DAG 실행 흐름 예시
+        {t('dag.preview.caption')}
       </figcaption>
       <div className="mx-auto w-full max-w-lg text-[var(--link)]">
         <svg
@@ -66,9 +68,9 @@ export function DagExecutionPreview(): ReactElement {
           ))}
         </svg>
         <ol className="grid grid-cols-3 text-center text-xs font-medium">
-          <li>계획</li>
-          <li>병렬 작업</li>
-          <li>검증</li>
+          <li>{t('dag.preview.plan')}</li>
+          <li>{t('dag.preview.parallel')}</li>
+          <li>{t('dag.preview.verify')}</li>
         </ol>
       </div>
     </figure>

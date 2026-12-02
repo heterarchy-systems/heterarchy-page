@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { parseActivityId, parseGoalId, parseWorkspaceId } from '../../../shared/ids';
 import type { GatewayClient } from '../../api/gatewayClient';
 import type {
@@ -8,6 +9,7 @@ import type {
   ForgeGoal,
   RegisteredWorkspaceScope,
 } from '../../api/types';
+import { i18n } from '../../i18n';
 import type { RealtimeSyncStore } from '../../stores/realtimeSyncStore';
 import { TW_CARD } from '../../styles/twTokens';
 
@@ -46,7 +48,7 @@ function dashboardScope(scope: RegisteredWorkspaceScope): ForgeDashboardScope {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '요청을 처리하지 못했습니다.';
+  return error instanceof Error ? error.message : i18n.t('organization.dagProgress.requestFailed');
 }
 
 function isAborted(signal: AbortSignal): boolean {
@@ -97,6 +99,7 @@ export function CeoDagProgressPanel({
   realtimeStore,
   workspaceId,
 }: CeoDagProgressPanelProps): ReactElement {
+  const { t } = useTranslation();
   const realtimeState = useSyncExternalStore(
     realtimeStore.subscribe,
     realtimeStore.getSnapshot,
@@ -151,7 +154,7 @@ export function CeoDagProgressPanel({
         if (matches.length > 1) {
           setActivitySource({
             kind: 'error',
-            message: '워크스페이스 소스 범위가 여러 개라 진행 상태를 조회할 수 없습니다.',
+            message: i18n.t('organization.dagProgress.multipleScopes'),
           });
           setSelectedActivityId(null);
           setSelectedGoalId(null);
@@ -362,32 +365,26 @@ export function CeoDagProgressPanel({
 
   return (
     <section
-      aria-label="Forge DAG 진행 상태"
+      aria-label={t('organization.dagProgress.aria')}
       data-testid="ceo-dag-progress-panel"
       className={`${TW_CARD} min-w-0 p-5 space-y-4`}
     >
       <header className="space-y-1">
-        <h4 className="text-sm font-semibold text-[var(--foreground)]">실제 DAG 진행 상태</h4>
-        <p className="text-xs text-[var(--muted-foreground)]">
-          Forge Activity와 Goal을 선택해 Orchestration 원본 노드 상태 및 정산 상태를 확인합니다.
-        </p>
+        <h4 className="text-sm font-semibold text-[var(--foreground)]">{t('organization.dagProgress.title')}</h4>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.subtitle')}</p>
       </header>
 
       {activitySource.kind === 'loading' ? (
-        <p role="status" className="text-xs text-[var(--muted-foreground)]">
-          워크스페이스 Activity를 불러오는 중입니다.
-        </p>
+        <p role="status" className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.loadingActivities')}</p>
       ) : null}
       {activitySource.kind === 'scope_missing' ? (
         <p className="text-xs text-[var(--muted-foreground)]">
-          {workspaceId === null
-            ? '워크스페이스를 선택하면 원본 DAG 상태를 조회합니다.'
-            : '등록된 Forge 워크스페이스 범위가 없어 DAG 상태를 조회할 수 없습니다.'}
+          {t(workspaceId === null ? 'organization.dagProgress.selectWorkspace' : 'organization.dagProgress.noScope')}
         </p>
       ) : null}
       {activitySource.kind === 'error' ? (
         <div role="alert" className="space-y-2 text-xs text-[var(--error)]">
-          <p>{`Activity 목록을 불러오지 못했습니다: ${activitySource.message}`}</p>
+          <p>{t('organization.dagProgress.activityError', { message: activitySource.message })}</p>
           <button
             type="button"
             className="px-3 py-1.5 rounded-xl border border-[var(--card-border)] text-[var(--foreground)]"
@@ -397,7 +394,7 @@ export function CeoDagProgressPanel({
               setActivityRetry((value) => value + 1);
             }}
           >
-            Activity 다시 불러오기
+            {t('organization.dagProgress.reloadActivities')}
           </button>
         </div>
       ) : null}
@@ -405,15 +402,13 @@ export function CeoDagProgressPanel({
       {activitySource.kind === 'ready' ? (
         <div className="space-y-3">
           {activities.length === 0 ? (
-            <p className="text-xs text-[var(--muted-foreground)]">
-              이 워크스페이스에 등록된 Forge Activity가 없습니다.
-            </p>
+            <p className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.noActivities')}</p>
           ) : (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <label className="min-w-0 space-y-1">
-                <span className="block text-xs font-medium text-[var(--foreground)]">Forge Activity</span>
+                <span className="block text-xs font-medium text-[var(--foreground)]">{t('organization.dagProgress.activityLabel')}</span>
               <select
-                  aria-label="Forge Activity 선택"
+                  aria-label={t('organization.dagProgress.activitySelectAria')}
                   data-testid="ceo-dag-activity-select"
                   value={selectedActivityId ?? ''}
                   onChange={(event) => {
@@ -425,7 +420,7 @@ export function CeoDagProgressPanel({
                   }}
                   className="w-full min-w-0 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)]"
                 >
-                  {activities.length !== 1 ? <option value="">Activity를 선택하세요</option> : null}
+                  {activities.length !== 1 ? <option value="">{t('organization.dagProgress.chooseActivity')}</option> : null}
                   {activities.map((activity) => (
                     <option key={activity.activity_id} value={activity.activity_id}>
                       {`${activity.activity_id} · ${activity.state} / ${activity.liveness}`}
@@ -435,9 +430,9 @@ export function CeoDagProgressPanel({
               </label>
 
               <label className="min-w-0 space-y-1">
-                <span className="block text-xs font-medium text-[var(--foreground)]">Forge Goal</span>
+                <span className="block text-xs font-medium text-[var(--foreground)]">{t('organization.dagProgress.goalLabel')}</span>
                 <select
-                  aria-label="Forge Goal 선택"
+                  aria-label={t('organization.dagProgress.goalSelectAria')}
                   data-testid="ceo-dag-goal-select"
                   disabled={selectedActivityId === null || isGoalLoading || goalSource.kind !== 'ready'}
                   value={selectedGoalId ?? ''}
@@ -448,7 +443,7 @@ export function CeoDagProgressPanel({
                   }}
                   className="w-full min-w-0 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)] disabled:opacity-60"
                 >
-                  {goals.length !== 1 ? <option value="">Goal을 선택하세요</option> : null}
+                  {goals.length !== 1 ? <option value="">{t('organization.dagProgress.chooseGoal')}</option> : null}
                   {goals.map((goal) => (
                     <option key={goal.goalId} value={goal.goalId}>
                       {`${goal.objective} · ${goal.status.kind} · ${goal.goalId}`}
@@ -460,23 +455,17 @@ export function CeoDagProgressPanel({
           )}
 
           {isGoalLoading ? (
-            <p role="status" className="text-xs text-[var(--muted-foreground)]">
-              선택한 Activity의 Goal 목록을 불러오는 중입니다.
-            </p>
+            <p role="status" className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.loadingGoals')}</p>
           ) : null}
           {goalSource.kind === 'idle' && selectedActivityId === null && activities.length > 1 ? (
-            <p className="text-xs text-[var(--muted-foreground)]">
-              Activity가 여러 개입니다. 조회할 항목을 선택하세요.
-            </p>
+            <p className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.multipleActivities')}</p>
           ) : null}
           {goalSource.kind === 'empty' ? (
-            <p className="text-xs text-[var(--muted-foreground)]">
-              선택한 Activity에 등록된 Goal이 없습니다.
-            </p>
+            <p className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.noGoals')}</p>
           ) : null}
           {goalSource.kind === 'error' ? (
             <div role="alert" className="space-y-2 text-xs text-[var(--error)]">
-              <p>{`Goal 목록을 불러오지 못했습니다: ${goalSource.message}`}</p>
+              <p>{t('organization.dagProgress.goalError', { message: goalSource.message })}</p>
               <button
                 type="button"
                 className="px-3 py-1.5 rounded-xl border border-[var(--card-border)] text-[var(--foreground)]"
@@ -486,42 +475,36 @@ export function CeoDagProgressPanel({
                   setGoalRetry((value) => value + 1);
                 }}
               >
-                Goal 다시 불러오기
+                {t('organization.dagProgress.reloadGoals')}
               </button>
             </div>
           ) : null}
           {goalSource.kind === 'ready' && selectedGoalId === null && goals.length > 1 ? (
-            <p className="text-xs text-[var(--muted-foreground)]">
-              Goal이 여러 개입니다. 진행 상태를 확인할 Goal을 선택하세요.
-            </p>
+            <p className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.multipleGoals')}</p>
           ) : null}
           {goalSource.kind === 'ready' && goals.length === 1 ? (
             <p className="break-words text-xs text-[var(--muted-foreground)]">
-              {`선택된 유일한 Goal: ${goals[0]?.objective ?? ''}`}
+              {t('organization.dagProgress.onlyGoal', { objective: goals[0]?.objective ?? '' })}
             </p>
           ) : null}
         </div>
       ) : null}
 
       {progress.kind === 'loading' ? (
-        <p role="status" className="text-xs text-[var(--muted-foreground)]">
-          선택한 Goal의 DAG 원본 상태를 불러오는 중입니다.
-        </p>
+        <p role="status" className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.loadingProgress')}</p>
       ) : null}
       {progress.kind === 'idle' && selectedGoalId === null && goalSource.kind === 'ready' ? (
-        <p className="text-xs text-[var(--muted-foreground)]">
-          선택한 Goal이 없어서 DAG 진행 상태를 조회하지 않았습니다.
-        </p>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.noGoalSelected')}</p>
       ) : null}
       {progress.kind === 'error' ? (
         <div role="alert" className="space-y-2 text-xs text-[var(--error)]">
-          <p>{`DAG 진행 상태를 불러오지 못했습니다: ${progress.message}`}</p>
+          <p>{t('organization.dagProgress.progressError', { message: progress.message })}</p>
           <button
             type="button"
             className="px-3 py-1.5 rounded-xl border border-[var(--card-border)] text-[var(--foreground)]"
             onClick={() => setProgressRetry((value) => value + 1)}
           >
-            DAG 상태 다시 불러오기
+            {t('organization.dagProgress.reloadProgress')}
           </button>
         </div>
       ) : null}
@@ -531,7 +514,7 @@ export function CeoDagProgressPanel({
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[var(--foreground)]">Source observation</span>
+                <span className="text-xs font-medium text-[var(--foreground)]">{t('organization.dagProgress.sourceObservation')}</span>
                 <span
                   data-testid="ceo-dag-source-state"
                   className="rounded-full bg-[var(--secondary)] px-2.5 py-1 font-mono text-[11px] text-[var(--foreground)]"
@@ -541,23 +524,23 @@ export function CeoDagProgressPanel({
               </div>
               <dl className="space-y-1 text-[11px] text-[var(--muted-foreground)]">
                 <div className="flex flex-wrap justify-between gap-1">
-                  <dt>Goal revision</dt>
-                  <dd>{progress.value.goalRevision === null ? 'Unknown' : String(progress.value.goalRevision)}</dd>
+                  <dt>{t('organization.dagProgress.goalRevision')}</dt>
+                  <dd>{progress.value.goalRevision === null ? t('organization.dagProgress.unknown') : String(progress.value.goalRevision)}</dd>
                 </div>
                 <div className="flex flex-wrap justify-between gap-1">
-                  <dt>DAG revision</dt>
-                  <dd>{progress.value.dagRevision === null ? 'Unknown' : String(progress.value.dagRevision)}</dd>
+                  <dt>{t('organization.dagProgress.dagRevision')}</dt>
+                  <dd>{progress.value.dagRevision === null ? t('organization.dagProgress.unknown') : String(progress.value.dagRevision)}</dd>
                 </div>
                 <div className="space-y-0.5">
-                  <dt>Revision identity</dt>
-                  <dd className="break-all font-mono">{progress.value.revisionId ?? 'Unknown'}</dd>
+                  <dt>{t('organization.dagProgress.revisionIdentity')}</dt>
+                  <dd className="break-all font-mono">{progress.value.revisionId ?? t('organization.dagProgress.unknown')}</dd>
                 </div>
               </dl>
             </div>
 
             <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[var(--foreground)]">Canonical settlement</span>
+                <span className="text-xs font-medium text-[var(--foreground)]">{t('organization.dagProgress.canonicalSettlement')}</span>
                 <span
                   data-testid="ceo-dag-canonical-status"
                   className={
@@ -569,9 +552,7 @@ export function CeoDagProgressPanel({
                   {canonicalStatusLabel(progress.value.canonical.status)}
                 </span>
               </div>
-              <p className="text-[11px] text-[var(--muted-foreground)]">
-                정산 상태는 노드 프로세스 종료 상태와 분리된 정본 값입니다.
-              </p>
+              <p className="text-[11px] text-[var(--muted-foreground)]">{t('organization.dagProgress.settlementHint')}</p>
             </div>
           </div>
 
@@ -593,9 +574,7 @@ export function CeoDagProgressPanel({
           </dl>
 
           {progress.value.nodes.length === 0 ? (
-            <p className="text-xs text-[var(--muted-foreground)]">
-              선택한 Goal에 관측된 DAG node가 없습니다.
-            </p>
+            <p className="text-xs text-[var(--muted-foreground)]">{t('organization.dagProgress.noNodes')}</p>
           ) : (
             <ol
               data-testid="ceo-dag-node-list"
@@ -611,7 +590,7 @@ export function CeoDagProgressPanel({
                       {node.title}
                     </div>
                     <div className="break-all font-mono text-[11px] text-[var(--muted-foreground)]">
-                      {`${node.nodeId} · revision ${String(node.nodeRevision)}`}
+                      {t('organization.dagProgress.nodeRevision', { id: node.nodeId, revision: node.nodeRevision })}
                     </div>
                   </div>
                   <span className="shrink-0 rounded-full bg-[var(--secondary)] px-2.5 py-1 font-mono text-[11px] text-[var(--foreground)]">
@@ -626,7 +605,7 @@ export function CeoDagProgressPanel({
             className="px-3 py-1.5 rounded-xl border border-[var(--card-border)] text-xs text-[var(--foreground)]"
             onClick={() => setProgressRetry((value) => value + 1)}
           >
-            지금 새로고침
+            {t('organization.dagProgress.refreshNow')}
           </button>
         </div>
       ) : null}

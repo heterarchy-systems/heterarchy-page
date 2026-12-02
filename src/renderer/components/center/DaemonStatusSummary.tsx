@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 
 interface DaemonStatusSummaryProps {
@@ -8,6 +9,7 @@ interface DaemonStatusSummaryProps {
 }
 
 export function DaemonStatusSummary({ gatewayHealth, gatewayUrl, logDirectory }: DaemonStatusSummaryProps): ReactElement {
+  const { t } = useTranslation();
   return (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4 space-y-1.5">
@@ -39,10 +41,10 @@ export function DaemonStatusSummary({ gatewayHealth, gatewayUrl, logDirectory }:
               </span>
             </div>
             <div className="text-xs font-semibold font-mono text-[var(--foreground)]">
-              /api/v1 · native binary
+              /api/v1 · {t('admin.daemonSummary.nativeBinary')}
             </div>
             <div className="text-[11px] font-mono text-[var(--muted-foreground)] leading-relaxed break-words">
-              internal disk runtime (no external SSD required)
+              {t('admin.daemonSummary.internalDisk')}
             </div>
           </div>
 
@@ -57,7 +59,7 @@ export function DaemonStatusSummary({ gatewayHealth, gatewayUrl, logDirectory }:
               Swarm · Autonomy · SSE
             </div>
             <div className="text-[11px] font-mono text-[var(--muted-foreground)] leading-relaxed break-all">
-              log dir: {logDirectory ?? '~/.heterarchy/runtime/logs'}
+              {t('admin.daemonSummary.logDir')} {logDirectory ?? '~/.heterarchy/runtime/logs'}
             </div>
           </div>
 
@@ -72,7 +74,7 @@ export function DaemonStatusSummary({ gatewayHealth, gatewayUrl, logDirectory }:
               Codex · Agy · SSE
             </div>
             <div className="text-[11px] font-mono text-[var(--muted-foreground)] leading-relaxed break-words">
-              isolated process-group CLI daemon
+              {t('admin.daemonSummary.isolatedRunner')}
             </div>
           </div>
         </div>

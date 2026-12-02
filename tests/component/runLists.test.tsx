@@ -270,7 +270,7 @@ describe('SwarmLiveTab run list', () => {
       />,
     );
     expect(screen.queryByTestId('swarm-run-history-section')).toBeNull();
-    expect(screen.getByRole('button', { name: /Board/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /보드/ })).toBeTruthy();
   });
 });
 

@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import {
   BENCHMARK_MODELS,
   DEFAULT_BENCHMARK_MODEL,
@@ -21,12 +22,10 @@ import {
   TW_SUB_CARD,
 } from '../../styles/twTokens';
 import {
-  AntigravityBadgeIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   AutoSparkIcon,
   CheckIcon,
-  CodexBadgeIcon,
   FolderClosedIcon,
   FolderOpenIcon,
   GitBranchIcon,
@@ -35,6 +34,8 @@ import {
   ShieldIcon,
   SwarmNodesIcon,
 } from '../icons/MonolineIcons';
+import { ONBOARDING_PROVIDER_TABS } from '../../config/providerMeta';
+import { ProviderBadgeIcon } from '../common/ProviderBadgeIcon';
 import type { ComposerSlotSelectionMode } from '../../api/types';
 import {
   findDuplicateProject,
@@ -108,46 +109,39 @@ export interface CeoOnboardingWizardProps {
 
 const AGENT_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
-const SLOT_ROLE_OPTIONS: readonly { readonly value: CeoSlotRole; readonly label: string }[] = [
-  { value: 'WORKER', label: 'Worker (실행 워커)' },
-  { value: 'VERIFIER', label: 'Verifier (독립 검증)' },
-  { value: 'LEADER_CANDIDATE', label: 'Leader (팀 리더 후보)' },
-  { value: 'COORDINATOR', label: 'Coordinator (서브 조율)' },
-];
+const SLOT_ROLE_OPTIONS = [
+  { value: 'WORKER', labelKey: 'organization.wizard.roleWorker' },
+  { value: 'VERIFIER', labelKey: 'organization.wizard.roleVerifier' },
+  { value: 'LEADER_CANDIDATE', labelKey: 'organization.wizard.roleLeader' },
+  { value: 'COORDINATOR', labelKey: 'organization.wizard.roleCoordinator' },
+] as const satisfies readonly { readonly value: CeoSlotRole; readonly labelKey: string }[];
 
-const MISSION_TEMPLATES: readonly {
-  readonly id: string;
-  readonly label: string;
-  readonly prompt: string;
-}[] = [
+/** Template `prompt` text is sent to agents as the mission, so it stays literal; only the label is localized. */
+const MISSION_TEMPLATES = [
   {
     id: 'audit',
-    label: '아키텍처 & 계약 감사',
+    labelKey: 'organization.wizard.templateAudit',
     prompt: '모듈 간 공개 API 계약과 타입 경계를 감사하고 회귀 위험 지점을 리포트로 정리해줘.',
   },
   {
     id: 'feature',
-    label: '병렬 기능 구현 & 검증',
+    labelKey: 'organization.wizard.templateFeature',
     prompt: '파일 충돌 없는 격리 슬라이스로 핵심 기능을 병렬 구현하고 독립 검증 게이트를 통과시켜줘.',
   },
   {
     id: 'bugfix',
-    label: '버그 원인 추적 & 패치',
+    labelKey: 'organization.wizard.templateBugfix',
     prompt: '실패 원인을 재현 테스트로 격리한 뒤 최소 범위 패치를 적용하고 전체 검증을 완료해줘.',
   },
-];
+] as const satisfies readonly { readonly id: string; readonly labelKey: string; readonly prompt: string }[];
 
-const STEP_META: readonly {
-  readonly step: 1 | 2 | 3 | 4 | 5;
-  readonly code: string;
-  readonly title: string;
-}[] = [
-  { step: 1, code: '01', title: '워크스페이스 설정' },
-  { step: 2, code: '02', title: '총괄 오케스트레이터' },
-  { step: 3, code: '03', title: '에이전트 & 제외 설정' },
-  { step: 4, code: '04', title: '미션 & 권한 위임' },
-  { step: 5, code: '05', title: 'CEO 작전 상황실' },
-];
+const STEP_META = [
+  { step: 1, code: '01', titleKey: 'organization.wizard.stepWorkspace' },
+  { step: 2, code: '02', titleKey: 'organization.wizard.stepOrchestrator' },
+  { step: 3, code: '03', titleKey: 'organization.wizard.stepAgents' },
+  { step: 4, code: '04', titleKey: 'organization.wizard.stepMission' },
+  { step: 5, code: '05', titleKey: 'organization.wizard.stepDashboard' },
+] as const satisfies readonly { readonly step: 1 | 2 | 3 | 4 | 5; readonly code: string; readonly titleKey: string }[];
 
 function inferFolderBasename(hostPath: string): string {
   const normalized = hostPath.trim().replace(/\/+$/, '');
@@ -405,6 +399,7 @@ export function CeoOnboardingWizard({
   onCompleteOnboarding,
   onSkipToDashboard,
 }: CeoOnboardingWizardProps): ReactElement {
+  const { t } = useTranslation();
   const resolvedInitialStep: 1 | 2 | 3 | 4 =
     initialStep ?? (workspaceId !== null && workspaceId.trim().length > 0 ? 1 : 1);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(resolvedInitialStep);
@@ -528,7 +523,7 @@ export function CeoOnboardingWizard({
         }
       }
     } catch (error: unknown) {
-      setFolderError(error instanceof Error ? error.message : '폴더 선택에 실패했습니다.');
+      setFolderError(error instanceof Error ? error.message : t('organization.wizard.pickFolderFailed'));
     }
   };
 
@@ -536,7 +531,7 @@ export function CeoOnboardingWizard({
     event.preventDefault();
     const trimmedPath = newFolderPath.trim();
     if (trimmedPath.length === 0) {
-      setFolderError('연결할 로컬 폴더 경로를 선택하거나 입력해주세요.');
+      setFolderError(t('organization.wizard.pathRequired'));
       return;
     }
     if (duplicateWorkspaceMatch !== null) {
@@ -559,7 +554,7 @@ export function CeoOnboardingWizard({
       setNewFolderName('');
       setNewFolderPath('');
     } catch (error: unknown) {
-      setFolderError(error instanceof Error ? error.message : '워크스페이스 등록에 실패했습니다.');
+      setFolderError(error instanceof Error ? error.message : t('organization.wizard.registerFailed'));
     } finally {
       setIsRegisteringFolder(false);
     }
@@ -576,7 +571,7 @@ export function CeoOnboardingWizard({
       return;
     }
     if (excludedModelIds.length >= BENCHMARK_MODELS.length - 1) {
-      setExclusionNotice('최소 1개 이상의 에이전트 모델은 허용 상태여야 합니다.');
+      setExclusionNotice(t('organization.wizard.minOneModel'));
       return;
     }
     const nextExcluded = [...excludedModelIds, model.id];
@@ -590,13 +585,9 @@ export function CeoOnboardingWizard({
     }
     setRawSlots((prev) => buildCeoAgentSlots(agentCount, nextExcluded, prev, fallback.id));
     if (affectedSlots > 0 || orchestratorModelId === model.id) {
-      setExclusionNotice(
-        `${model.displayName} 모델이 제외되어 할당된 슬롯이 ${fallback.displayName}(으)로 자동 재배정되었습니다.`,
-      );
+      setExclusionNotice(t('organization.wizard.modelReassigned', { model: model.displayName, fallback: fallback.displayName }));
     } else {
-      setExclusionNotice(
-        `${model.displayName} 모델이 초기 배정 및 런타임 자율 충원 대상에서 차단되었습니다.`,
-      );
+      setExclusionNotice(t('organization.wizard.modelBlocked', { model: model.displayName }));
     }
   };
 
@@ -761,7 +752,7 @@ export function CeoOnboardingWizard({
         triggerLeaderElection,
       });
     } catch (error: unknown) {
-      setLaunchError(error instanceof Error ? error.message : '팀 결성 및 미션 출격에 실패했습니다.');
+      setLaunchError(error instanceof Error ? error.message : t('organization.wizard.launchFailed'));
     } finally {
       setIsLaunching(false);
     }
@@ -773,7 +764,7 @@ export function CeoOnboardingWizard({
 
   return (
     <section
-      aria-label="CEO 5-Step Progressive Onboarding Wizard"
+      aria-label={t('organization.wizard.aria')}
       data-testid="ceo-onboarding-wizard"
       className={`${TW_CARD} p-6 space-y-5`}
     >
@@ -785,11 +776,9 @@ export function CeoOnboardingWizard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-0.5 rounded-full bg-[var(--foreground)] text-[var(--background)] font-mono text-[11px] font-semibold">
-              CEO TEAM ONBOARDING
+              {t('organization.wizard.badge')}
             </span>
-            <span className="text-xs font-medium text-[var(--muted-foreground)]">
-              단계별 워크스페이스 · 오케스트레이터 · 에이전트 로스터 구성
-            </span>
+            <span className="text-xs font-medium text-[var(--muted-foreground)]">{t('organization.wizard.tagline')}</span>
           </div>
           {onSkipToDashboard !== undefined ? (
             <button
@@ -798,7 +787,7 @@ export function CeoOnboardingWizard({
               onClick={onSkipToDashboard}
               className={TW_BTN_SECONDARY}
             >
-              <span>CEO 작전 상황실로 바로 이동</span>
+              <span>{t('organization.wizard.skipToDashboard')}</span>
               <ArrowRightIcon className="w-3.5 h-3.5" />
             </button>
           ) : null}
@@ -839,7 +828,7 @@ export function CeoOnboardingWizard({
                 >
                   {isCompleted ? <CheckIcon className="w-3 h-3" /> : item.code}
                 </span>
-                <span className="text-xs font-semibold truncate">{item.title}</span>
+                <span className="text-xs font-semibold truncate">{t(item.titleKey)}</span>
               </button>
             );
           })}
@@ -848,7 +837,7 @@ export function CeoOnboardingWizard({
         <div
           role="progressbar"
           data-testid="onboarding-progress-bar"
-          aria-label="온보딩 진행률"
+          aria-label={t('organization.wizard.progressAria')}
           aria-valuemin={1}
           aria-valuemax={5}
           aria-valuenow={step}
@@ -874,29 +863,23 @@ export function CeoOnboardingWizard({
             className="space-y-4"
           >
             <div className="space-y-1">
-              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">
-                워크스페이스를 설정해주세요
-              </h3>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                에이전트 팀이 작전을 수행할 등록된 워크스페이스를 선택하거나 이 컴퓨터의 로컬 프로젝트 폴더를 연결합니다.
-              </p>
+              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">{t('organization.wizard.step1Title')}</h3>
+              <p className="text-xs text-[var(--muted-foreground)]">{t('organization.wizard.step1Desc')}</p>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Left: Existing Workspaces */}
               <div className={`${TW_SUB_CARD} p-4 space-y-3`}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--foreground)]">
-                    등록된 워크스페이스 선택
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                    {availableWorkspaceList.length}개 가용
+                  <span className="text-xs font-semibold text-[var(--foreground)]">{t('organization.wizard.registeredTitle')}</span>
+                  <span className="text-[11px] text-[var(--muted-foreground)]">
+                    {t('organization.wizard.availableCount', { n: availableWorkspaceList.length })}
                   </span>
                 </div>
 
                 {availableWorkspaceList.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] p-4 text-xs text-[var(--muted-foreground)]">
-                    아직 등록된 워크스페이스가 없습니다. 우측에서 로컬 폴더를 연결해주세요.
+                    {t('organization.wizard.noWorkspaces')}
                   </div>
                 ) : (
                   <ul className="space-y-2 max-h-56 overflow-y-auto codex-scroll">
@@ -934,8 +917,8 @@ export function CeoOnboardingWizard({
                               </div>
                             </div>
                             {isSelected ? (
-                              <span className="px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[var(--success)] font-mono text-[11px] font-semibold shrink-0">
-                                선택됨
+                              <span className="px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[var(--success)] text-[11px] font-semibold shrink-0">
+                                {t('organization.wizard.selected')}
                               </span>
                             ) : null}
                           </button>
@@ -952,9 +935,7 @@ export function CeoOnboardingWizard({
                 className={`${TW_SUB_CARD} p-4 space-y-3`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--foreground)]">
-                    이 컴퓨터의 새 로컬 폴더 연결
-                  </span>
+                  <span className="text-xs font-semibold text-[var(--foreground)]">{t('organization.wizard.connectFolder')}</span>
                   {nativePickerAvailable && onPickDirectory !== undefined ? (
                     <button
                       type="button"
@@ -963,7 +944,7 @@ export function CeoOnboardingWizard({
                       className={TW_BTN_SECONDARY}
                     >
                       <FolderClosedIcon className="w-3.5 h-3.5" />
-                      <span>폴더 선택</span>
+                      <span>{t('organization.wizard.pickFolder')}</span>
                     </button>
                   ) : null}
                 </div>
@@ -973,12 +954,12 @@ export function CeoOnboardingWizard({
                     htmlFor="onboarding-new-ws-path"
                     className="text-[11px] font-medium text-[var(--muted-foreground)]"
                   >
-                    로컬 폴더 경로
+                    {t('organization.wizard.pathLabel')}
                   </label>
                   <input
                     id="onboarding-new-ws-path"
                     type="text"
-                    aria-label="로컬 폴더 경로"
+                    aria-label={t('organization.wizard.pathLabel')}
                     value={newFolderPath}
                     onChange={(event) => {
                       const nextPath = event.target.value;
@@ -997,17 +978,17 @@ export function CeoOnboardingWizard({
                     htmlFor="onboarding-new-ws-name"
                     className="text-[11px] font-medium text-[var(--muted-foreground)]"
                   >
-                    새 워크스페이스 이름
+                    {t('organization.wizard.nameLabel')}
                   </label>
                   <input
                     id="onboarding-new-ws-name"
                     type="text"
-                    aria-label="새 워크스페이스 이름"
+                    aria-label={t('organization.wizard.nameLabel')}
                     value={newFolderName}
                     onChange={(event) => {
                       setNewFolderName(event.target.value);
                     }}
-                    placeholder="예: heterarchy-core"
+                    placeholder={t('organization.wizard.namePlaceholder')}
                     className={TW_INPUT}
                   />
                 </div>
@@ -1032,7 +1013,7 @@ export function CeoOnboardingWizard({
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border border-[var(--error)]/40 bg-[var(--card)] hover:bg-[var(--secondary)] text-[11px] font-semibold text-[var(--foreground)] transition-colors duration-150"
                     >
-                      <span>기존 워크스페이스 선택 ({duplicateWorkspaceMatch.existing.displayName})</span>
+                      <span>{t('organization.wizard.selectExisting', { name: duplicateWorkspaceMatch.existing.displayName })}</span>
                     </button>
                   </div>
                 ) : folderError !== null ? (
@@ -1056,7 +1037,7 @@ export function CeoOnboardingWizard({
                     className={TW_BTN_SECONDARY}
                   >
                     <PlusIcon className="w-3.5 h-3.5" />
-                    <span>{isRegisteringFolder ? '연결 중...' : '워크스페이스 등록 및 연결'}</span>
+                    <span>{t(isRegisteringFolder ? 'organization.wizard.connecting' : 'organization.wizard.register')}</span>
                   </button>
                 </div>
               </form>
@@ -1064,9 +1045,9 @@ export function CeoOnboardingWizard({
 
             <div className="flex items-center justify-between pt-2 border-t border-[var(--card-border)]">
               <div className="text-xs text-[var(--muted-foreground)]">
-                현재 선택된 워크스페이스:{' '}
-                <strong className="font-mono text-[var(--foreground)]">
-                  {effectiveWorkspaceId !== null ? effectiveWorkspaceName : '미선택'}
+                {t('organization.wizard.currentWorkspace')}{' '}
+                <strong className="text-[var(--foreground)]">
+                  {effectiveWorkspaceId !== null ? effectiveWorkspaceName : t('organization.wizard.noneSelected')}
                 </strong>
               </div>
               <button
@@ -1078,7 +1059,7 @@ export function CeoOnboardingWizard({
                 }}
                 className={TW_BTN_PRIMARY}
               >
-                <span>다음: 오케스트레이터 설정</span>
+                <span>{t('organization.wizard.step1Next')}</span>
                 <ArrowRightIcon className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1097,25 +1078,16 @@ export function CeoOnboardingWizard({
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="space-y-1">
-                <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">
-                  워크스페이스 총괄 오케스트레이터를 선택해주세요
-                </h3>
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  Workspace Orchestrator는 팀 비소속으로 미션을 분해하고 최종 정산(dag.settle) 권한을 단독 보유합니다.
-                </p>
+                <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">{t('organization.wizard.step2Title')}</h3>
+                <p className="text-xs text-[var(--muted-foreground)]">{t('organization.wizard.step2Desc')}</p>
               </div>
 
               <div
                 role="group"
-                aria-label="오케스트레이터 모델 공급자"
+                aria-label={t('organization.wizard.providerAria')}
                 className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)]"
               >
-                {(
-                  [
-                    { id: 'codex', label: 'Codex (OpenAI)' },
-                    { id: 'agy', label: 'Antigravity (AGY)' },
-                  ] as const
-                ).map((tab) => {
+                {ONBOARDING_PROVIDER_TABS.map((tab) => {
                   const active = orchProviderTab === tab.id;
                   return (
                     <button
@@ -1162,17 +1134,13 @@ export function CeoOnboardingWizard({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
-                        {model.provider === 'codex' ? (
-                          <CodexBadgeIcon className="w-3.5 h-3.5" />
-                        ) : (
-                          <AntigravityBadgeIcon className="w-3.5 h-3.5" />
-                        )}
+                        <ProviderBadgeIcon provider={model.provider} />
                         <span>{model.displayName}</span>
                       </span>
                       {isSelected ? <CheckIcon className="w-3.5 h-3.5 text-[var(--foreground)]" /> : null}
                     </div>
-                    <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                      {model.id} · 기본 {formatNativeEffectTitle(model.defaultEffect)}
+                    <div className="text-[11px] text-[var(--muted-foreground)]">
+                      <span className="font-mono">{model.id}</span>{` · ${t('organization.wizard.defaultEffect', { effect: formatNativeEffectTitle(model.defaultEffect) })}`}
                     </div>
                   </button>
                 );
@@ -1181,9 +1149,7 @@ export function CeoOnboardingWizard({
 
             <div className={`${TW_SUB_CARD} p-4 grid grid-cols-1 md:grid-cols-2 gap-4 items-center`}>
               <div className="space-y-1.5" data-testid="onboarding-orch-effect-selector">
-                <div className="text-xs font-semibold text-[var(--foreground)]">
-                  추론 강도 (Native Reasoning Effect — 모델 지원 범위 자동 검증)
-                </div>
+                <div className="text-xs font-semibold text-[var(--foreground)]">{t('organization.wizard.effectLabel')}</div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {activeOrchestratorModel.effects.map((eff) => {
                     const active = eff === orchestratorEffect;
@@ -1214,12 +1180,12 @@ export function CeoOnboardingWizard({
                   htmlFor="onboarding-orch-display-name"
                   className="text-xs font-medium text-[var(--foreground)]"
                 >
-                  오케스트레이터 표시 이름
+                  {t('organization.wizard.orchestratorName')}
                 </label>
                 <input
                   id="onboarding-orch-display-name"
                   type="text"
-                  aria-label="오케스트레이터 표시 이름"
+                  aria-label={t('organization.wizard.orchestratorName')}
                   value={customOrchestratorName}
                   onChange={(event) => {
                     setCustomOrchestratorName(event.target.value);
@@ -1240,7 +1206,7 @@ export function CeoOnboardingWizard({
                 className={TW_BTN_SECONDARY}
               >
                 <ArrowLeftIcon className="w-3.5 h-3.5" />
-                <span>이전 단계</span>
+                <span>{t('organization.wizard.prev')}</span>
               </button>
               <button
                 type="button"
@@ -1250,7 +1216,7 @@ export function CeoOnboardingWizard({
                 }}
                 className={TW_BTN_PRIMARY}
               >
-                <span>다음: 에이전트 규모 및 제외 설정</span>
+                <span>{t('organization.wizard.step2Next')}</span>
                 <ArrowRightIcon className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1268,12 +1234,8 @@ export function CeoOnboardingWizard({
             className="space-y-4"
           >
             <div className="space-y-1">
-              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">
-                투입할 에이전트 수(1~12명)와 제외할 모델을 설정해주세요
-              </h3>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                미션에 투입할 에이전트 정원(최대 12명)과 슬롯별 역할·모델을 지정합니다. 제외된 모델은 런타임 자동 충원에서도 엄격히 차단됩니다.
-              </p>
+              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">{t('organization.wizard.step3Title')}</h3>
+              <p className="text-xs text-[var(--muted-foreground)]">{t('organization.wizard.step3Desc')}</p>
             </div>
 
             {/* Excluded Agents / Models Matrix */}
@@ -1284,18 +1246,14 @@ export function CeoOnboardingWizard({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ShieldIcon className="w-4 h-4 text-[var(--foreground)]" />
-                  <span className="text-xs font-semibold text-[var(--foreground)]">
-                    제외할 Agent 모델 설정 (초기 배정 &amp; 런타임 자율 충원 차단)
-                  </span>
+                  <span className="text-xs font-semibold text-[var(--foreground)]">{t('organization.wizard.excludeTitle')}</span>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-[var(--card)] border border-[var(--card-border)] font-mono text-[11px] font-semibold text-[var(--foreground)]">
-                  차단됨 {excludedModelIds.length}개 · 가용 {allowedModels.length}개
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--card)] border border-[var(--card-border)] text-[11px] font-semibold text-[var(--foreground)]">
+                  {t('organization.wizard.excludeCount', { blocked: excludedModelIds.length, allowed: allowedModels.length })}
                 </span>
               </div>
 
-              <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                클릭하여 제외(차단)로 전환된 모델은 슬롯 선택 목록에서 즉시 제거되며, 실행 중 오케스트레이터의 동적 에이전트 충원(swarm add) 및 쿼터 폴백(model-switch)에서도 배제됩니다.
-              </p>
+              <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.wizard.excludeHint')}</p>
 
               {exclusionNotice !== null ? (
                 <div
@@ -1326,12 +1284,10 @@ export function CeoOnboardingWizard({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5">
-                  <div className="text-xs font-semibold text-[var(--foreground)]">
-                    투입 에이전트 수 선택 (1 ~ 12명 상한)
-                  </div>
-                  <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                    현재 {agentCount}명 선택됨 · 필수 독립 검증자(Verifier Quorum) {verifierQuorum}명 자동 배정
-                    {agentCount > 8 ? ' · 팀 정원 상한(8명) 준수를 위해 2개 유닛으로 자동 분할 결성' : ''}
+                  <div className="text-xs font-semibold text-[var(--foreground)]">{t('organization.wizard.countTitle')}</div>
+                  <div className="text-[11px] text-[var(--muted-foreground)]">
+                    {t('organization.wizard.countSummary', { n: agentCount, quorum: verifierQuorum })}
+                    {agentCount > 8 ? t('organization.wizard.countSplit') : ''}
                   </div>
                 </div>
 
@@ -1348,10 +1304,10 @@ export function CeoOnboardingWizard({
                     }
                   >
                     <AutoSparkIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{allSlotsAuto ? '역할·특성 자동 선택 켜짐' : '역할·특성 자동 선택'}</span>
+                    <span>{t(allSlotsAuto ? 'organization.wizard.autoPickOn' : 'organization.wizard.autoPickOff')}</span>
                   </button>
                   <select
-                    aria-label="전체 워커 일괄 모델 선택"
+                    aria-label={t('organization.wizard.batchModelAria')}
                     value={batchModelId}
                     onChange={(event) => {
                       setBatchModelId(event.target.value);
@@ -1370,7 +1326,7 @@ export function CeoOnboardingWizard({
                     onClick={handleApplyBatchModelToWorkers}
                     className={TW_BTN_SECONDARY}
                   >
-                    <span>전체 슬롯 일괄 적용</span>
+                    <span>{t('organization.wizard.applyAll')}</span>
                   </button>
                 </div>
               </div>
@@ -1389,11 +1345,11 @@ export function CeoOnboardingWizard({
                       }}
                       className={
                         active
-                          ? 'px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] font-mono text-xs font-bold tabular-nums transition-colors duration-150'
-                          : 'px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] font-mono text-xs font-medium text-[var(--foreground)] tabular-nums transition-colors duration-150'
+                          ? 'px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-bold tabular-nums transition-colors duration-150'
+                          : 'px-3 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] tabular-nums transition-colors duration-150'
                       }
                     >
-                      {count}명
+                      {t('organization.wizard.countOption', { n: count })}
                     </button>
                   );
                 })}
@@ -1424,23 +1380,23 @@ export function CeoOnboardingWizard({
                         type="button"
                         data-testid={`onboarding-slot-auto-toggle-${String(index)}`}
                         aria-pressed={isSlotAuto}
-                        aria-label={`슬롯 ${String(index + 1)} 자동 선택`}
+                        aria-label={t('organization.wizard.slotAutoAria', { n: index + 1 })}
                         onClick={() => {
                           handleToggleSlotAutoMode(index);
                         }}
                         className={
                           isSlotAuto
-                            ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] font-mono text-[11px] font-semibold transition-colors duration-150'
-                            : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] font-mono text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150'
+                            ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] text-[11px] font-semibold transition-colors duration-150'
+                            : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150'
                         }
                       >
                         <AutoSparkIcon className="w-3 h-3 shrink-0" />
-                        <span>{isSlotAuto ? '자동' : '수동'}</span>
+                        <span>{t(isSlotAuto ? 'organization.wizard.slotAuto' : 'organization.wizard.slotManual')}</span>
                       </button>
 
                       <input
                         type="text"
-                        aria-label={`슬롯 ${String(index + 1)} 핸들`}
+                        aria-label={t('organization.wizard.slotHandleAria', { n: index + 1 })}
                         data-testid={`onboarding-slot-handle-${String(index)}`}
                         value={slot.rosterName}
                         onChange={(event) => {
@@ -1450,7 +1406,7 @@ export function CeoOnboardingWizard({
                       />
 
                       <select
-                        aria-label={`슬롯 ${String(index + 1)} 역할`}
+                        aria-label={t('organization.wizard.slotRoleAria', { n: index + 1 })}
                         data-testid={`onboarding-slot-role-${String(index)}`}
                         value={slot.role}
                         onChange={(event) => {
@@ -1463,13 +1419,13 @@ export function CeoOnboardingWizard({
                       >
                         {SLOT_ROLE_OPTIONS.map((roleOpt) => (
                           <option key={roleOpt.value} value={roleOpt.value}>
-                            {roleOpt.label}
+                            {t(roleOpt.labelKey)}
                           </option>
                         ))}
                       </select>
 
                       <select
-                        aria-label={`슬롯 ${String(index + 1)} 모델`}
+                        aria-label={t('organization.wizard.slotModelAria', { n: index + 1 })}
                         data-testid={`onboarding-slot-model-${String(index)}`}
                         value={slotModel.id}
                         onChange={(event) => {
@@ -1485,7 +1441,7 @@ export function CeoOnboardingWizard({
                       </select>
 
                       <select
-                        aria-label={`슬롯 ${String(index + 1)} 추론 강도`}
+                        aria-label={t('organization.wizard.slotEffectAria', { n: index + 1 })}
                         data-testid={`onboarding-slot-effect-${String(index)}`}
                         value={slot.effect}
                         onChange={(event) => {
@@ -1503,9 +1459,9 @@ export function CeoOnboardingWizard({
                       {isSlotAuto && slot.selectionReason !== undefined ? (
                         <span
                           data-testid={`onboarding-slot-auto-reason-${String(index)}`}
-                          className="w-full text-[11px] text-[var(--muted-foreground)] font-mono pl-1"
+                          className="w-full text-[11px] text-[var(--muted-foreground)] pl-1"
                         >
-                          자동 추천: {slot.selectionReason}
+                          {t('organization.wizard.autoReason', { reason: slot.selectionReason })}
                         </span>
                       ) : null}
                     </li>
@@ -1524,7 +1480,7 @@ export function CeoOnboardingWizard({
                 className={TW_BTN_SECONDARY}
               >
                 <ArrowLeftIcon className="w-3.5 h-3.5" />
-                <span>이전 단계</span>
+                <span>{t('organization.wizard.prev')}</span>
               </button>
               <button
                 type="button"
@@ -1534,7 +1490,7 @@ export function CeoOnboardingWizard({
                 }}
                 className={TW_BTN_PRIMARY}
               >
-                <span>다음: 미션 지시 및 권한 설정</span>
+                <span>{t('organization.wizard.step3Next')}</span>
                 <ArrowRightIcon className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -1552,12 +1508,8 @@ export function CeoOnboardingWizard({
             className="space-y-4"
           >
             <div className="space-y-1">
-              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">
-                어떤 일을 시킬까요?
-              </h3>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                팀이 달성할 미션 프롬프트와 실행 방식(DAG 파이프라인 vs Swarm 보드), 그리고 접근 권한을 최종 지시합니다.
-              </p>
+              <h3 className="text-base font-bold tracking-tight text-[var(--foreground)]">{t('organization.wizard.step4Title')}</h3>
+              <p className="text-xs text-[var(--muted-foreground)]">{t('organization.wizard.step4Desc')}</p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1566,13 +1518,13 @@ export function CeoOnboardingWizard({
                   htmlFor="onboarding-team-name-input"
                   className="text-xs font-medium text-[var(--foreground)]"
                 >
-                  조직 팀 이름
+                  {t('organization.wizard.teamName')}
                 </label>
                 <input
                   id="onboarding-team-name-input"
                   data-testid="onboarding-team-name-input"
                   type="text"
-                  aria-label="조직 팀 이름"
+                  aria-label={t('organization.wizard.teamName')}
                   value={teamName}
                   onChange={(event) => {
                     setTeamName(event.target.value);
@@ -1583,9 +1535,7 @@ export function CeoOnboardingWizard({
               </div>
 
               <div className="space-y-1">
-                <span className="text-xs font-medium text-[var(--foreground)]">
-                  빠른 미션 템플릿
-                </span>
+                <span className="text-xs font-medium text-[var(--foreground)]">{t('organization.wizard.templates')}</span>
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   {MISSION_TEMPLATES.map((tpl) => (
                     <button
@@ -1597,7 +1547,7 @@ export function CeoOnboardingWizard({
                       }}
                       className={TW_BTN_SECONDARY}
                     >
-                      <span>{tpl.label}</span>
+                      <span>{t(tpl.labelKey)}</span>
                     </button>
                   ))}
                 </div>
@@ -1609,18 +1559,18 @@ export function CeoOnboardingWizard({
                 htmlFor="onboarding-mission-prompt"
                 className="text-xs font-medium text-[var(--foreground)]"
               >
-                미션 프롬프트 (Mission Objective)
+                {t('organization.wizard.missionLabel')}
               </label>
               <textarea
                 id="onboarding-mission-prompt"
                 data-testid="onboarding-mission-prompt"
-                aria-label="미션 프롬프트"
+                aria-label={t('organization.wizard.missionAria')}
                 rows={3}
                 value={missionPrompt}
                 onChange={(event) => {
                   setMissionPrompt(event.target.value);
                 }}
-                placeholder="예: 게이트웨이와 프론트엔드의 OAuth/Swarm 정산 계약을 검증하고 회귀 테스트를 보강해줘."
+                placeholder={t('organization.wizard.missionPlaceholder')}
                 className={`${TW_INPUT} resize-none text-sm`}
               />
             </div>
@@ -1651,13 +1601,11 @@ export function CeoOnboardingWizard({
                       active={executionMode === 'dag'}
                       burstKey={executionMode === 'dag' ? modeBurstKey : 0}
                     />
-                    <span>DAG 파이프라인 모드 (Topological Waves)</span>
+                    <span>{t('organization.wizard.dagTitle')}</span>
                   </span>
                   {executionMode === 'dag' ? <CheckIcon className="w-4 h-4 text-[var(--link)]" /> : null}
                 </div>
-                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                  WAW/RAW/WAR 파일 충돌 검증과 선행 의존성 그래프(Stage 1 → Stage 2 → Stage 3)에 따라 순차·병렬 실행합니다.
-                </p>
+                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.wizard.dagDesc')}</p>
               </button>
 
               <button
@@ -1681,21 +1629,17 @@ export function CeoOnboardingWizard({
                       active={executionMode === 'swarm'}
                       burstKey={executionMode === 'swarm' ? modeBurstKey : 0}
                     />
-                    <span>Swarm 자율 협업 모드 (Shared Board #seq)</span>
+                    <span>{t('organization.wizard.swarmTitle')}</span>
                   </span>
                   {executionMode === 'swarm' ? <CheckIcon className="w-4 h-4 text-[var(--success)]" /> : null}
                 </div>
-                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                  공유 메시지 보드(#seq)와 @mention 도어벨, 독립 Verifier 정족수 게이트로 자율 협업합니다.
-                </p>
+                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.wizard.swarmDesc')}</p>
               </button>
             </div>
 
             {/* Permission Level Selector (Codex & Antigravity Unified Purple Shield for Full Access) */}
             <div className="space-y-2" data-testid="onboarding-permission-selector">
-              <div className="text-xs font-semibold text-[var(--foreground)]">
-                실행 권한 수준 (Codex 및 Antigravity CLI 공통 적용)
-              </div>
+              <div className="text-xs font-semibold text-[var(--foreground)]">{t('organization.wizard.permissionTitle')}</div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <button
                   type="button"
@@ -1712,11 +1656,9 @@ export function CeoOnboardingWizard({
                 >
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
                     <ShieldIcon className="w-3.5 h-3.5 text-[var(--muted-foreground)]" />
-                    <span>Read-only</span>
+                    <span>{t('organization.permission.readOnly')}</span>
                   </div>
-                  <p className="text-[11px] text-[var(--muted-foreground)]">
-                    코드 읽기 및 감사 전용 · 파일 수정 차단
-                  </p>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">{t('organization.wizard.readOnlyDesc')}</p>
                 </button>
 
                 <button
@@ -1734,11 +1676,9 @@ export function CeoOnboardingWizard({
                 >
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
                     <ShieldIcon className="w-3.5 h-3.5 text-[var(--link)]" />
-                    <span>Workspace write</span>
+                    <span>{t('organization.permission.workspaceWrite')}</span>
                   </div>
-                  <p className="text-[11px] text-[var(--muted-foreground)]">
-                    워크스페이스/Worktree 내 파일 편집 및 검증 허용
-                  </p>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">{t('organization.wizard.workspaceWriteDesc')}</p>
                 </button>
 
                 <button
@@ -1756,11 +1696,9 @@ export function CeoOnboardingWizard({
                 >
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7c3aed]">
                     <ShieldIcon className="w-3.5 h-3.5 text-[#7c3aed]" />
-                    <span>Full access</span>
+                    <span>{t('approval.fullAccess')}</span>
                   </div>
-                  <p className="text-[11px] text-[var(--muted-foreground)]">
-                    파일·터미널·외부 네트워크 전체 위임 (Codex &amp; AGY 동일 적용)
-                  </p>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">{t('organization.wizard.fullAccessDesc')}</p>
                 </button>
               </div>
             </div>
@@ -1768,12 +1706,13 @@ export function CeoOnboardingWizard({
             <label className="flex items-center gap-2 text-xs text-[var(--foreground)] cursor-pointer">
               <input
                 type="checkbox"
+                className="accent-[var(--foreground)]"
                 checked={triggerLeaderElection}
                 onChange={(event) => {
                   setTriggerLeaderElection(event.target.checked);
                 }}
               />
-              <span>팀 결성 시 5분 SLA 리더 선출 자동 시작 (3명 이상 시 활성화)</span>
+              <span>{t('organization.wizard.triggerElection')}</span>
             </label>
 
             {launchError !== null ? (
@@ -1795,7 +1734,7 @@ export function CeoOnboardingWizard({
                 className={TW_BTN_SECONDARY}
               >
                 <ArrowLeftIcon className="w-3.5 h-3.5" />
-                <span>이전 단계</span>
+                <span>{t('organization.wizard.prev')}</span>
               </button>
 
               <button
@@ -1808,11 +1747,7 @@ export function CeoOnboardingWizard({
                 className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold hover:opacity-90 disabled:opacity-45 transition-opacity duration-150"
               >
                 <PlayIcon className="w-3.5 h-3.5" />
-                <span>
-                  {isLaunching
-                    ? 'CEO 작전 상황실 출격 중...'
-                    : '팀 결성 및 CEO 작전 상황실 출격'}
-                </span>
+                <span>{t(isLaunching ? 'organization.wizard.launching' : 'organization.wizard.launch')}</span>
               </button>
             </div>
           </motion.div>
@@ -1839,49 +1774,39 @@ export function CeoOnboardingWizard({
                   id="onboarding-full-access-title"
                   className="text-base font-bold tracking-tight text-[var(--foreground)]"
                 >
-                  전체 액세스를 켤까요?
+                  {t('organization.permission.confirmTitle')}
                 </h3>
               </div>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#7c3aed]/12 font-mono text-[11px] font-semibold text-[#7c3aed]">
                 <ShieldIcon className="w-3 h-3 text-[#7c3aed]" />
-                <span>Full access · Codex &amp; AGY</span>
+                <span>{t('organization.wizard.fullAccessBadge')}</span>
               </span>
             </div>
 
-            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-              Codex 및 Antigravity 에이전트는 사용자의 추가 승인 없이 이 컴퓨터 어디서나 명령을 실행하고 인터넷을 사용하며 파일을 만들고 편집할 수 있습니다.
-            </p>
+            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">{t('organization.wizard.fullAccessWarning')}</p>
 
             <div className={TW_MODAL_GROUP_LIST}>
               <div className="flex items-start gap-3 py-2.5">
                 <FolderAccessSvg className="w-6 h-6 shrink-0 mt-0.5" />
                 <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs font-bold text-[var(--foreground)]">파일 및 폴더</div>
-                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">
-                    이 컴퓨터의 모든 위치에서 파일을 읽고, 작성하고, 수정하거나 삭제합니다
-                  </div>
+                  <div className="text-xs font-bold text-[var(--foreground)]">{t('organization.wizard.accessFiles')}</div>
+                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">{t('organization.wizard.accessFilesDesc')}</div>
                 </div>
               </div>
 
               <div className="flex items-start gap-3 py-2.5">
                 <TerminalAccessSvg className="w-6 h-6 shrink-0 mt-0.5" />
                 <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs font-bold text-[var(--foreground)]">터미널 명령어</div>
-                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">
-                    명령을 실행하고, 소프트웨어를 설치하고, 시스템 설정을 변경합니다
-                  </div>
+                  <div className="text-xs font-bold text-[var(--foreground)]">{t('organization.wizard.accessTerminal')}</div>
+                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">{t('organization.wizard.accessTerminalDesc')}</div>
                 </div>
               </div>
 
               <div className="flex items-start gap-3 py-2.5">
                 <InternetAccessSvg className="w-6 h-6 shrink-0 mt-0.5" />
                 <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs font-bold text-[var(--foreground)]">
-                    인터넷 및 연결된 앱
-                  </div>
-                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">
-                    웹사이트에 액세스하고, 데이터를 보내고, 활성화된 플러그인을 사용합니다
-                  </div>
+                  <div className="text-xs font-bold text-[var(--foreground)]">{t('organization.wizard.accessInternet')}</div>
+                  <div className="text-xs text-[var(--muted-foreground)] leading-snug">{t('organization.wizard.accessInternetDesc')}</div>
                 </div>
               </div>
             </div>
@@ -1895,7 +1820,7 @@ export function CeoOnboardingWizard({
                 }}
                 className={TW_BTN_CANCEL_PILL}
               >
-                취소
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -1904,7 +1829,7 @@ export function CeoOnboardingWizard({
                 className={TW_BTN_DANGER_CONFIRM_PILL}
               >
                 <WarningTriangleSvg className="w-3.5 h-3.5 shrink-0" />
-                <span>확인</span>
+                <span>{t('organization.wizard.confirm')}</span>
               </button>
             </div>
           </div>

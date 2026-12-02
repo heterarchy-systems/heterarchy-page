@@ -1,4 +1,5 @@
 import { isSwarmRunCompletedState } from '../../api/swarmLiveSyncHelpers';
+import { i18n } from '../../i18n';
 import type {
   ActiveThreadView,
   ChatOrchestrationCardView,
@@ -26,21 +27,6 @@ export interface CleanFlowDeliverableSummary {
   readonly author: string;
   readonly sequence: number;
   readonly summaryText: string;
-}
-
-/**
- * Maps raw SQLite `SwarmMemberView['memberState']` to user-facing status badge text.
- * Once the overall Swarm run is completed (`SETTLED` / `CANDIDATE_READY`), idle `WAITING`
- * members have finished their participation in the flow and render as `COMPLETED`.
- */
-export function resolveSwarmMemberDisplayState(
-  memberState: SwarmMemberView['memberState'],
-  isRunCompleted: boolean,
-): string {
-  if (isRunCompleted && memberState === 'WAITING') {
-    return 'COMPLETED';
-  }
-  return memberState;
 }
 
 function cleanBoardMessageBody(rawBody: string): string {
@@ -144,7 +130,7 @@ function buildHydratedOrchestrationCard(
     runId: swarm.swarmRunId,
     title: swarm.title,
     agentCount: swarm.members.length,
-    topologySummary: mode === 'dag' ? '3-Wave DAG 파이프라인' : '공유 보드 원탁 협업',
+    topologyLabelKey: mode === 'dag' ? 'swarm.completion.dagTopology' : 'swarm.completion.swarmTopology',
     modelLabel: coordModel,
     effectLabel: '',
     state: cardState,
@@ -153,7 +139,7 @@ function buildHydratedOrchestrationCard(
       handle: `@${member.rosterName}`,
       roleBadge: member.roleKind,
       stageLabel: mode === 'dag' ? member.roleKind : 'Swarm',
-      objective: `${member.workspaceMode} · turns ${String(member.turnsUsed)}`,
+      objective: i18n.t('swarm.completion.memberObjective', { mode: member.workspaceMode, turns: member.turnsUsed }),
       status: mapSwarmMemberToCardAgentStatus(member, swarm.state),
       modelLabel: member.modelLabel,
     })),
@@ -195,7 +181,7 @@ export function buildFallbackExecutionActiveThread(params: {
         id: `hydrated-user-${swarmRun.swarmRunId}`,
         role: 'user',
         content: promptText,
-        executionModeBadge: mode === 'dag' ? 'DAG 모드' : 'Swarm 모드',
+        executionModeBadge: i18n.t(mode === 'dag' ? 'swarm.completion.dagModeBadge' : 'swarm.completion.swarmModeBadge'),
         orchestrationCard: buildHydratedOrchestrationCard(swarmRun, mode),
       },
     ];
@@ -205,8 +191,9 @@ export function buildFallbackExecutionActiveThread(params: {
         role: 'assistant',
         speakerLabel: `@${summary.author} · #${String(summary.sequence)}`,
         executionStatus: 'completed',
-        executionStatusLabel:
-          mode === 'dag' ? 'DAG FLOW COMPLETED · 최종 결과' : 'SWARM FLOW COMPLETED · 최종 결과',
+        executionStatusLabel: i18n.t(
+          mode === 'dag' ? 'swarm.completion.dagFinalLabel' : 'swarm.completion.swarmFinalLabel',
+        ),
         content: summary.summaryText,
       });
     }
@@ -244,13 +231,13 @@ export function buildFallbackExecutionActiveThread(params: {
 
   return {
     threadId: 'goal-thread',
-    title: 'Goal Thread',
-    promptText: selectedDagNode?.objective ?? 'Goal execution',
+    title: i18n.t('swarm.completion.goalThreadTitle'),
+    promptText: selectedDagNode?.objective ?? i18n.t('swarm.completion.goalExecution'),
     attachedSkillIds: [],
     assistantIntro:
       dagState.kind === 'found'
-        ? `Goal DAG revision #${String(dagState.dagRevision)} loaded.`
-        : 'Goal execution loaded.',
+        ? i18n.t('swarm.completion.goalRevisionLoaded', { revision: dagState.dagRevision })
+        : i18n.t('swarm.completion.goalExecutionLoaded'),
     microActions,
     stream,
     inlineProgress: {

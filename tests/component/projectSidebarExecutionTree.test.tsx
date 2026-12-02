@@ -125,7 +125,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
       />,
     );
 
-    const sidebar = screen.getByRole('complementary', { name: 'Projects and recent threads' });
+    const sidebar = screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' });
     const rows = Array.from(sidebar.querySelectorAll('[data-testid^="sidebar-project-thread-"]'));
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
       'sidebar-project-thread-disc-A',
@@ -280,8 +280,8 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
       />,
     );
 
-    await user.click(screen.getByLabelText('Filter projects and chats'));
-    const filterInput = screen.getByLabelText('Filter projects');
+    await user.click(screen.getByLabelText('프로젝트와 채팅 검색'));
+    const filterInput = screen.getByLabelText('프로젝트 검색');
 
     // 1) Matching child title keeps ancestor parent A visible and nested, while hiding unrelated B and non-matching sibling
     await user.type(filterInput, '캐시');
@@ -343,7 +343,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.click(screen.getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
 
     expect(onLaunchPlannedExecution).toHaveBeenCalledTimes(1);
     expect(onLaunchPlannedExecution).toHaveBeenCalledWith(

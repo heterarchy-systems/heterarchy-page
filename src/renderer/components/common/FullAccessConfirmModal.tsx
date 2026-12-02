@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   TW_BTN_CANCEL_PILL,
   TW_BTN_DANGER_CONFIRM_PILL,
@@ -106,6 +107,7 @@ export function FullAccessConfirmModal({
   onCancel,
   onConfirm,
 }: FullAccessConfirmModalProps): ReactElement | null {
+  const { t } = useTranslation();
   if (!open) {
     return null;
   }
@@ -129,7 +131,7 @@ export function FullAccessConfirmModal({
               id={titleId}
               className="text-base font-bold tracking-tight text-[var(--foreground)]"
             >
-              전체 액세스를 켤까요?
+              {t('fullAccess.title')}
             </h3>
           </div>
           <span className="px-2 py-0.5 rounded-lg bg-[var(--full-access-purple-soft)] font-mono text-[11px] font-semibold text-[var(--full-access-purple)]">
@@ -138,17 +140,16 @@ export function FullAccessConfirmModal({
         </div>
 
         <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-          {providerLabel}는 사용자의 허가 없이 이 컴퓨터 어디서나 명령을 실행하고 인터넷을 사용하며
-          파일을 만들고 편집할 수 있습니다. 여기에는 다음이 포함되지만 이에 국한되지 않습니다.
+          {t('fullAccess.intro', { provider: providerLabel })}
         </p>
 
         <div className={TW_MODAL_GROUP_LIST}>
           <div className="flex items-start gap-3 py-2.5">
             <CodexFolderAccessIcon className="w-6 h-6 shrink-0 mt-0.5" />
             <div className="min-w-0 space-y-0.5">
-              <div className="text-xs font-bold text-[var(--foreground)]">파일 및 폴더</div>
+              <div className="text-xs font-bold text-[var(--foreground)]">{t('fullAccess.filesTitle')}</div>
               <div className="text-xs text-[var(--muted-foreground)] leading-snug">
-                이 컴퓨터의 모든 위치에서 파일을 읽고, 작성하고, 수정하고, 업로드하거나 삭제합니다
+                {t('fullAccess.filesBody')}
               </div>
             </div>
           </div>
@@ -156,9 +157,9 @@ export function FullAccessConfirmModal({
           <div className="flex items-start gap-3 py-2.5">
             <CodexTerminalAccessIcon className="w-6 h-6 shrink-0 mt-0.5" />
             <div className="min-w-0 space-y-0.5">
-              <div className="text-xs font-bold text-[var(--foreground)]">터미널 명령어</div>
+              <div className="text-xs font-bold text-[var(--foreground)]">{t('fullAccess.terminalTitle')}</div>
               <div className="text-xs text-[var(--muted-foreground)] leading-snug">
-                명령을 실행하고, 소프트웨어를 설치하고, 시스템 설정을 변경합니다
+                {t('fullAccess.terminalBody')}
               </div>
             </div>
           </div>
@@ -166,17 +167,16 @@ export function FullAccessConfirmModal({
           <div className="flex items-start gap-3 py-2.5">
             <CodexInternetAccessIcon className="w-6 h-6 shrink-0 mt-0.5" />
             <div className="min-w-0 space-y-0.5">
-              <div className="text-xs font-bold text-[var(--foreground)]">인터넷 및 연결된 앱</div>
+              <div className="text-xs font-bold text-[var(--foreground)]">{t('fullAccess.internetTitle')}</div>
               <div className="text-xs text-[var(--muted-foreground)] leading-snug">
-                웹사이트에 액세스하고, 데이터를 보내고, 활성화된 플러그인을 사용합니다
+                {t('fullAccess.internetBody')}
               </div>
             </div>
           </div>
         </div>
 
         <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-          이 경우 민감한 데이터의 손실 또는 노출, 프롬프트 인젝션 같은 위험이 따릅니다. 이 기능을 끌
-          수 있습니다. <span className="text-[var(--link)] font-medium">자세히 알아보기</span>
+          {t('fullAccess.risks')} <span className="text-[var(--link)] font-medium">{t('fullAccess.learnMore')}</span>
         </p>
 
         <div className="flex items-center justify-end gap-2 pt-1">
@@ -186,7 +186,7 @@ export function FullAccessConfirmModal({
             onClick={onCancel}
             className={TW_BTN_CANCEL_PILL}
           >
-            취소
+            {t('fullAccess.cancel')}
           </button>
           <button
             type="button"
@@ -195,7 +195,7 @@ export function FullAccessConfirmModal({
             className={TW_BTN_DANGER_CONFIRM_PILL}
           >
             <CodexWarningTriangleIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>확인</span>
+            <span>{t('fullAccess.confirm')}</span>
           </button>
         </div>
       </div>

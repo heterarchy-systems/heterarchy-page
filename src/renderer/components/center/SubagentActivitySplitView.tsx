@@ -1,4 +1,6 @@
 import type { ReactElement } from 'react';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
 import { CheckIcon, ProfilesIcon } from '../icons/MonolineIcons';
 import { StreamCatchupRenderer } from './StreamCatchupRenderer';
 import { formatSubagentBoundaryNote } from './dagNodeSubagentSlots';
@@ -12,7 +14,7 @@ import type {
 } from './subagentStreamParser';
 
 interface SubagentStatusPresentation {
-  readonly label: string;
+  readonly labelKey: 'swarm.subagents.statusCompleted' | 'swarm.subagents.statusFailed' | 'swarm.subagents.statusRunning';
   readonly dotClass: string;
   readonly pillClass: string;
 }
@@ -20,36 +22,37 @@ interface SubagentStatusPresentation {
 function statusPresentation(status: SubagentActivityStatus): SubagentStatusPresentation {
   if (status === 'completed') {
     return {
-      label: '완료',
+      labelKey: 'swarm.subagents.statusCompleted',
       dotClass: 'bg-[var(--success)]',
       pillClass: 'bg-[var(--success-soft)] text-[var(--success)]',
     };
   }
   if (status === 'failed') {
     return {
-      label: '실패',
+      labelKey: 'swarm.subagents.statusFailed',
       dotClass: 'bg-[var(--error)]',
       pillClass: 'bg-[var(--error-soft)] text-[var(--error)]',
     };
   }
   return {
-    label: '활동 중',
+    labelKey: 'swarm.subagents.statusRunning',
     dotClass: 'bg-[var(--link)]',
     pillClass: 'bg-[var(--link-soft)] text-[var(--link)]',
   };
 }
 
 function resolveBannerHeadline(
+  t: TFunction,
   totalCount: number,
   activeCount: number,
 ): string {
   if (activeCount > 0) {
-    return `${String(activeCount)}개의 서브에이전트 활동 중`;
+    return t('swarm.subagents.bannerActive', { active: activeCount });
   }
   if (totalCount > 0) {
-    return `서브에이전트 ${String(totalCount)}개 기록`;
+    return t('swarm.subagents.bannerRecorded', { total: totalCount });
   }
-  return '활성 서브에이전트 없음';
+  return t('swarm.subagents.bannerNone');
 }
 
 function SubagentListCard({
@@ -63,6 +66,7 @@ function SubagentListCard({
   readonly parentActive: boolean;
   readonly onSelect: (subagentId: string) => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const statusUi = statusPresentation(subagent.status);
   const showPulse = subagent.status === 'running' && parentActive;
 
@@ -112,9 +116,9 @@ function SubagentListCard({
         <span className="flex items-center justify-between gap-1 font-mono text-[11px] tabular-nums">
           <span className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 ${statusUi.pillClass}`}>
             {subagent.status === 'completed' ? <CheckIcon className="size-2.5 shrink-0" /> : null}
-            <span>{statusUi.label}</span>
+            <span>{t(statusUi.labelKey)}</span>
           </span>
-          <span className="text-[var(--muted-foreground)]">{String(subagent.stepCount)}단계</span>
+          <span className="text-[var(--muted-foreground)]">{t('swarm.subagents.steps', { steps: subagent.stepCount })}</span>
         </span>
       </span>
     </button>
@@ -128,6 +132,7 @@ function SubagentEmptyState({
   readonly allowSubagents: boolean | undefined;
   readonly nodeRole: SubagentRoleKind | null | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const isDisabled = allowSubagents === false;
   return (
     <div
@@ -138,12 +143,10 @@ function SubagentEmptyState({
         <SubagentBranchIcon className="size-4" />
       </span>
       <p className="text-xs font-semibold text-[var(--foreground)]">
-        {isDisabled ? '서브에이전트 실행이 꺼져 있습니다' : '생성된 서브에이전트가 아직 없습니다'}
+        {t(isDisabled ? 'swarm.subagents.emptyDisabledTitle' : 'swarm.subagents.emptyTitle')}
       </p>
       <p className="max-w-md text-xs leading-relaxed text-[var(--muted-foreground)]">
-        {isDisabled
-          ? '이 노드의 서브에이전트 토글을 켠 뒤 단계를 재실행하면 서브에이전트 작업 화면이 여기에 표시됩니다.'
-          : '담당 에이전트가 서브에이전트를 호출하면 좌측 목록과 우측 실시간 작업화면이 즉시 업데이트됩니다.'}
+        {t(isDisabled ? 'swarm.subagents.emptyDisabledBody' : 'swarm.subagents.emptyBody')}
       </p>
       <span className="rounded-lg bg-[var(--secondary)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
         {formatSubagentBoundaryNote(nodeRole)}
@@ -175,6 +178,7 @@ export function SubagentActivitySplitView({
   nodeRole,
   onSelectSubagent,
 }: SubagentActivitySplitViewProps): ReactElement {
+  const { t } = useTranslation();
   const selected =
     subagents.find((item) => item.id === selectedSubagentId) ??
     subagents.find((item) => item.status === 'running') ??
@@ -195,11 +199,11 @@ export function SubagentActivitySplitView({
             data-testid="subagent-activity-banner-count"
             className="font-semibold text-[var(--foreground)] tabular-nums"
           >
-            {resolveBannerHeadline(subagents.length, activeSubagentCount)}
+            {resolveBannerHeadline(t, subagents.length, activeSubagentCount)}
           </span>
           {activeSubagentCount > 0 && subagents.length > activeSubagentCount ? (
-            <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-              · 총 {String(subagents.length)}개
+            <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+              {t('swarm.subagents.totalSuffix', { total: subagents.length })}
             </span>
           ) : null}
         </div>
@@ -215,7 +219,7 @@ export function SubagentActivitySplitView({
           <div
             data-testid="subagent-list"
             role="list"
-            aria-label="서브에이전트 목록"
+            aria-label={t('swarm.subagents.listAria')}
             className="codex-scroll max-h-[28rem] space-y-2 overflow-y-auto pr-1"
           >
             {subagents.map((subagent) => (
@@ -236,8 +240,8 @@ export function SubagentActivitySplitView({
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--card-border)] pb-2">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="rounded-lg bg-[var(--secondary)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--foreground)]">
-                  작업화면
+                <span className="rounded-lg bg-[var(--secondary)] px-2 py-0.5 text-[11px] font-semibold text-[var(--foreground)]">
+                  {t('swarm.subagents.workView')}
                 </span>
                 <span className="truncate text-xs font-semibold text-[var(--foreground)]">
                   {selected.role}
@@ -250,7 +254,7 @@ export function SubagentActivitySplitView({
                 <span
                   className={`rounded-lg px-1.5 py-0.5 font-medium ${statusPresentation(selected.status).pillClass}`}
                 >
-                  {statusPresentation(selected.status).label}
+                  {t(statusPresentation(selected.status).labelKey)}
                 </span>
               </div>
             </div>

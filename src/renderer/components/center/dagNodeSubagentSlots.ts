@@ -5,6 +5,7 @@ import type {
   ForgeDagProgressResponse,
 } from '../../api/types';
 import { DEFAULT_BENCHMARK_MODEL } from '../../config/modelCatalog';
+import { i18n } from '../../i18n';
 import type {
   ChatOrchestrationCardView,
   DagNodeView,
@@ -20,34 +21,35 @@ export function isReadOnlySubagentRole(role: SubagentRoleKind): boolean {
   return role === 'COORDINATOR' || role === 'VERIFIER' || role === 'MONITOR';
 }
 
+// Display labels resolve via `i18n.t` at call time; rendering components re-render on locale change.
 export function formatSubagentToggleLabel(role: SubagentRoleKind, enabled: boolean): string {
   if (!enabled) {
-    return '서브 OFF';
+    return i18n.t('dag.subagent.toggleOff');
   }
   if (role === 'COORDINATOR' || role === 'MONITOR') {
-    return '탐색 서브 ON';
+    return i18n.t('dag.subagent.toggleExplore');
   }
   if (role === 'VERIFIER') {
-    return '검증 서브 ON';
+    return i18n.t('dag.subagent.toggleVerify');
   }
-  return '서브 ON';
+  return i18n.t('dag.subagent.toggleOn');
 }
 
 export function formatSubagentPolicyTooltip(role: SubagentRoleKind): string {
   if (isReadOnlySubagentRole(role)) {
-    return '읽기 전용 탐색·검증 서브에이전트만 허용 (코드 작성·위임 금지)';
+    return i18n.t('dag.subagent.tooltipReadOnly');
   }
-  return '담당 슬라이스 내 병렬 구현 서브에이전트 허용';
+  return i18n.t('dag.subagent.tooltipWorker');
 }
 
 export function formatSubagentBoundaryNote(role?: SubagentRoleKind | null): string {
   if (role === undefined || role === null) {
-    return 'Coordinator/Verifier: 읽기 전용 탐색·검증 전용 · Worker: 슬라이스 구현 허용';
+    return i18n.t('dag.subagent.boundaryAll');
   }
   if (isReadOnlySubagentRole(role)) {
-    return 'Coordinator/Verifier: 읽기 전용 탐색·검증 전용';
+    return i18n.t('dag.subagent.boundaryReadOnly');
   }
-  return 'Worker: 슬라이스 구현 허용';
+  return i18n.t('dag.subagent.boundaryWorker');
 }
 
 const ROSTER_HANDLE_RE = /^@([a-z0-9_-]+)/i;

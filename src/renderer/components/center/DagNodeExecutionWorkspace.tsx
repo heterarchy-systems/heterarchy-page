@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { PlayIcon } from '../icons/MonolineIcons';
 import type {
   ApprovalMode,
@@ -79,6 +80,7 @@ function NodeSwitcherBar({
     | ((waveIndex: number, nodeId?: string) => void | Promise<void>)
     | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const selectedStatus = nodeStatusOf(selectedNode);
   const selectedVerdict = humanNodeVerdict(selectedStatus);
   const isRetryEligible =
@@ -90,7 +92,7 @@ function NodeSwitcherBar({
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)]/60 pb-2.5">
       <div
         role="group"
-        aria-label="DAG 실행 노드 전환"
+        aria-label={t('dag.nodeWorkspace.switcherAria')}
         className="flex flex-wrap items-center gap-1"
       >
         {nodes.map((n) => {
@@ -139,7 +141,7 @@ function NodeSwitcherBar({
 
         <span
           data-testid="dag-selected-node-verdict"
-          className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${selectedVerdict.badgeClass}`}
+          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${selectedVerdict.badgeClass}`}
         >
           {selectedVerdict.label}
         </span>
@@ -154,7 +156,7 @@ function NodeSwitcherBar({
             className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--link-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--link)] transition-opacity duration-150 hover:opacity-90"
           >
             <PlayIcon className="w-3 h-3 shrink-0" />
-            <span>이 단계부터 재실행</span>
+            <span>{t('dag.stageGraph.rerunFromStage')}</span>
           </button>
         ) : null}
       </div>
@@ -173,11 +175,12 @@ function NodeMetadataSidebar({
   readonly modelSubtitle: string | null;
   readonly nodeTitleById: ReadonlyMap<string, string>;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <aside className="divide-y divide-[var(--border)]/60 text-xs">
       <div className="pb-3.5 space-y-1">
-        <div className="font-mono text-[11px] font-semibold text-[var(--muted-foreground)]">
-          작업 목표
+        <div className="text-[11px] font-semibold text-[var(--muted-foreground)]">
+          {t('dag.nodeWorkspace.objective')}
         </div>
         <p className="text-xs leading-relaxed text-[var(--foreground)] break-words">
           {selectedNode.objective}
@@ -185,12 +188,12 @@ function NodeMetadataSidebar({
       </div>
 
       <div className="py-3.5 space-y-1">
-        <div className="font-mono text-[11px] font-semibold text-[var(--muted-foreground)]">
-          선행 의존성 (waiting_on)
+        <div className="text-[11px] font-semibold text-[var(--muted-foreground)]">
+          {t('dag.nodeWorkspace.dependencies')}
         </div>
-        <div className="font-mono text-xs text-[var(--foreground)] leading-relaxed">
+        <div className="text-xs text-[var(--foreground)] leading-relaxed">
           {selectedNode.waitingOn.length === 0
-            ? '없음 (Stage 1 시작 노드)'
+            ? t('dag.nodeWorkspace.noDependencies')
             : selectedNode.waitingOn
                 .map((id) => nodeTitleById.get(id) ?? id.slice(0, 8))
                 .join(', ')}
@@ -198,16 +201,20 @@ function NodeMetadataSidebar({
       </div>
 
       <div className="pt-3.5 space-y-1.5">
-        <div className="font-mono text-[11px] font-semibold text-[var(--muted-foreground)]">
-          검증 및 리비전
+        <div className="text-[11px] font-semibold text-[var(--muted-foreground)]">
+          {t('dag.nodeWorkspace.verification')}
         </div>
-        <div className="font-mono text-[11px] text-[var(--foreground)] leading-relaxed tabular-nums">
-          상태: {selectedVerdictStatus} · lifecycle: {selectedNode.lifecycle} · r
-          {selectedNode.revision} · ev {selectedNode.evidenceCount}
+        <div className="text-[11px] text-[var(--foreground)] leading-relaxed tabular-nums">
+          {t('dag.nodeWorkspace.statusLine', {
+            status: selectedVerdictStatus,
+            lifecycle: selectedNode.lifecycle,
+            revision: selectedNode.revision,
+            evidence: selectedNode.evidenceCount,
+          })}
         </div>
         {modelSubtitle !== null ? (
-          <div className="font-mono text-[11px] text-[var(--muted-foreground)]">
-            모델: {modelSubtitle}
+          <div className="text-[11px] text-[var(--muted-foreground)]">
+            {t('dag.nodeWorkspace.modelPrefix')} <span className="font-mono">{modelSubtitle}</span>
           </div>
         ) : null}
         {selectedNode.lifecycleReason !== null && selectedNode.lifecycleReason.trim().length > 0 ? (

@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -101,6 +102,7 @@ export function SwarmTopologyToolbar({
   onZoomIn,
   onToggleTallCanvas,
 }: SwarmTopologyToolbarProps): ReactElement {
+  const { t } = useTranslation();
   const isAtLive = postCount > 0 && clampedReplayStep >= postCount;
   const pct =
     postCount <= 1 ? 100 : Math.round(((clampedReplayStep - 1) / (postCount - 1)) * 100);
@@ -113,8 +115,8 @@ export function SwarmTopologyToolbar({
           <button
             type="button"
             onClick={onStepStart}
-            aria-label="Step to start"
-            title="첫 메시지로 이동"
+            aria-label={t('swarm.topology.stepStartAria')}
+            title={t('swarm.topology.stepStartTitle')}
             className="cursor-pointer rounded-full p-1.5 text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
           >
             <StepStartIcon className="size-3.5" />
@@ -123,8 +125,8 @@ export function SwarmTopologyToolbar({
             type="button"
             onClick={onStepPrev}
             disabled={clampedReplayStep <= 1}
-            aria-label="이전 메시지"
-            title="이전 단계"
+            aria-label={t('swarm.topology.prevAria')}
+            title={t('swarm.topology.prevTitle')}
             className="cursor-pointer rounded-full p-1.5 text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-35"
           >
             <ArrowLeftIcon className="size-3" />
@@ -139,14 +141,14 @@ export function SwarmTopologyToolbar({
             ) : (
               <PlayIcon className="size-3" />
             )}
-            <span>{isActivelyPlaying ? 'Pause' : 'Play'}</span>
+            <span>{t(isActivelyPlaying ? 'swarm.topology.pause' : 'swarm.topology.play')}</span>
           </button>
           <button
             type="button"
             onClick={onStepNext}
             disabled={clampedReplayStep >= postCount}
-            aria-label="다음 메시지"
-            title="다음 단계"
+            aria-label={t('swarm.topology.nextAria')}
+            title={t('swarm.topology.nextTitle')}
             className="cursor-pointer rounded-full p-1.5 text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-35"
           >
             <ArrowRightIcon className="size-3" />
@@ -158,7 +160,7 @@ export function SwarmTopologyToolbar({
           min={1}
           max={Math.max(1, postCount)}
           value={clampedReplayStep}
-          aria-label="Replay scrubber"
+          aria-label={t('swarm.topology.scrubberAria')}
           style={{ background: scrubberBackground }}
           onChange={(event) => {
             onScrub(Number(event.target.value));
@@ -169,7 +171,7 @@ export function SwarmTopologyToolbar({
         <button
           type="button"
           onClick={onJumpLive}
-          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors duration-150 ${
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors duration-150 ${
             isAtLive
               ? 'border-[color-mix(in_srgb,var(--success)_38%,var(--border))] bg-[var(--success-soft)] text-[var(--success)]'
               : 'border-[var(--border)] bg-[var(--sidebar)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
@@ -179,7 +181,7 @@ export function SwarmTopologyToolbar({
             className={`size-1.5 rounded-full ${isAtLive ? 'bg-[var(--success)]' : 'bg-[var(--muted-foreground)]'}`}
             aria-hidden="true"
           />
-          <span>{isRunCompleted ? 'COMPLETED' : 'Live'}</span>
+          <span>{t(isRunCompleted ? 'swarm.state.completed' : 'swarm.topology.live')}</span>
         </button>
       </div>
 
@@ -192,17 +194,17 @@ export function SwarmTopologyToolbar({
               : ''}
           </span>
           {mode === 'studio' ? (
-            <div className="hidden sm:flex items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
+            <div className="hidden sm:flex items-center gap-3 font-sans text-[11px] text-[var(--muted-foreground)]">
               <span className="inline-flex items-center gap-1.5">
                 <span
                   className={`size-2 rounded-full ${isRunCompleted ? 'bg-[var(--success)]' : 'bg-[var(--link)]'}`}
                   aria-hidden="true"
                 />
-                <span>{isRunCompleted ? 'COMPLETED' : 'WORKING'}</span>
+                <span>{t(isRunCompleted ? 'swarm.state.completed' : 'swarm.state.working')}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3.5 border-t-2 border-[var(--link)]" aria-hidden="true" />
-                <span>현재 메시지</span>
+                <span>{t('swarm.topology.currentMessage')}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span
@@ -217,12 +219,12 @@ export function SwarmTopologyToolbar({
 
         <div className="flex flex-wrap items-center gap-2">
           <StudioTogglePill
-            label="Hide inactive"
+            label={t('swarm.topology.hideInactive')}
             checked={hideInactive}
             onChange={onToggleHideInactive}
           />
           <StudioTogglePill
-            label="Expand @all"
+            label={t('swarm.topology.expandAll')}
             checked={expandAll}
             onChange={onToggleExpandAll}
           />
@@ -231,9 +233,9 @@ export function SwarmTopologyToolbar({
               type="button"
               data-testid="swarm-graph-height-toggle"
               onClick={onToggleTallCanvas}
-              className="cursor-pointer rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:border-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              className="cursor-pointer rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:border-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             >
-              {isTallCanvas ? '기본 높이' : '상하 확장'}
+              {t(isTallCanvas ? 'swarm.topology.defaultHeight' : 'swarm.topology.tallHeight')}
             </button>
           ) : null}
 
@@ -243,7 +245,7 @@ export function SwarmTopologyToolbar({
           >
             <button
               type="button"
-              aria-label="Swarm 그래프 축소"
+              aria-label={t('swarm.topology.zoomOutAria')}
               disabled={zoomPercent <= 55}
               onClick={onZoomOut}
               className="cursor-pointer rounded-full px-2 py-0.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35"
@@ -252,7 +254,7 @@ export function SwarmTopologyToolbar({
             </button>
             <button
               type="button"
-              aria-label="Swarm 그래프 배율 초기화"
+              aria-label={t('swarm.topology.zoomResetAria')}
               onClick={onZoomReset}
               className="cursor-pointer rounded-full px-2 py-0.5 font-semibold text-[var(--foreground)] tabular-nums hover:bg-[var(--secondary)]"
             >
@@ -260,7 +262,7 @@ export function SwarmTopologyToolbar({
             </button>
             <button
               type="button"
-              aria-label="Swarm 그래프 확대"
+              aria-label={t('swarm.topology.zoomInAria')}
               disabled={zoomPercent >= 175}
               onClick={onZoomIn}
               className="cursor-pointer rounded-full px-2 py-0.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35"
@@ -285,6 +287,7 @@ export function SwarmTopologyInspectorStrip({
   readonly isRunCompleted?: boolean | undefined;
   readonly onOpenMemberStream?: ((member: SwarmMemberView) => void) | undefined;
 }): ReactElement | null {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
   if (activePost === undefined && selectedMember === null) {
@@ -337,7 +340,7 @@ export function SwarmTopologyInspectorStrip({
                   }}
                   className="cursor-pointer rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--link)] hover:bg-[var(--link-soft)]"
                 >
-                  {expanded ? '접기' : '전체 보기'}
+                  {t(expanded ? 'swarm.common.collapse' : 'swarm.topology.showAll')}
                 </button>
               ) : null}
             </div>
@@ -362,11 +365,11 @@ export function SwarmTopologyInspectorStrip({
               {selectedMember.modelLabel}
             </span>
             <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-              turns {selectedMember.turnsUsed}
+              {t('swarm.common.turns', { turns: selectedMember.turnsUsed })}
             </span>
             {isRunCompleted && selectedMember.memberState === 'WAITING' ? (
-              <span className="rounded-lg bg-[var(--success-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--success)]">
-                COMPLETED
+              <span className="rounded-lg bg-[var(--success-soft)] px-1.5 py-0.5 font-sans text-[11px] font-semibold text-[var(--success)]">
+                {t('swarm.state.completed')}
               </span>
             ) : null}
           </div>
@@ -380,7 +383,7 @@ export function SwarmTopologyInspectorStrip({
               }}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--link)_35%,var(--border))] bg-[var(--link-soft)] px-3 py-1 text-xs font-medium text-[var(--link)] transition-colors duration-150 hover:bg-[var(--secondary)]"
             >
-              <span>{isRunCompleted ? '에이전트 출력 보기' : '실시간 스트림 보기'}</span>
+              <span>{t(isRunCompleted ? 'swarm.topology.viewAgentOutput' : 'swarm.topology.viewLiveStream')}</span>
               <ArrowRightIcon className="size-3 shrink-0" />
             </button>
           ) : null}

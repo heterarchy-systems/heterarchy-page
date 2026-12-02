@@ -1,5 +1,7 @@
 import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { CheckIcon, ChevronDownIcon } from '../icons/MonolineIcons';
+import { MarkdownContent } from './MarkdownContent';
 
 export interface FlowCompletionBannerProps {
   readonly testId: string;
@@ -24,12 +26,11 @@ export function FlowCompletionBanner({
   onInspectDeliverable,
   inspectButtonLabel,
 }: FlowCompletionBannerProps): ReactElement {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState<boolean>(true);
   const trimmedSummary = deliverableSummary?.trim() ?? '';
   const hasSummary = trimmedSummary.length > 0;
-  const badgeText = mode === 'dag' ? 'DAG FLOW COMPLETED' : 'SWARM FLOW COMPLETED';
-  const titleText =
-    mode === 'dag' ? '전체 DAG 파이프라인 실행 완료' : '전체 Swarm 협업 플로우 완료';
+  const titleText = t(mode === 'dag' ? 'swarm.completion.dagTitle' : 'swarm.completion.swarmTitle');
 
   return (
     <div
@@ -42,11 +43,8 @@ export function FlowCompletionBanner({
           <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--success)] text-[var(--background)]">
             <CheckIcon className="size-3" />
           </span>
-          <span className="rounded-full bg-[var(--success)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--background)]">
-            {badgeText}
-          </span>
           <span className="text-xs font-semibold text-[var(--foreground)]">{titleText}</span>
-          <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
+          <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
             · {metricsLabel}
           </span>
         </div>
@@ -67,14 +65,14 @@ export function FlowCompletionBanner({
             onClick={onOpenConversation}
             className="cursor-pointer rounded-full bg-[var(--foreground)] px-3 py-1 text-[11px] font-semibold text-[var(--background)] transition-opacity hover:opacity-90"
           >
-            대화 스레드에서 결과 보기
+            {t('swarm.completion.viewInThread')}
           </button>
 
           {hasSummary ? (
             <button
               type="button"
               aria-expanded={expanded}
-              aria-label={expanded ? '최종 완료 요약 접기' : '최종 완료 요약 펼치기'}
+              aria-label={t(expanded ? 'swarm.completion.collapseSummaryAria' : 'swarm.completion.expandSummaryAria')}
               onClick={() => {
                 setExpanded((prev) => !prev);
               }}
@@ -90,18 +88,18 @@ export function FlowCompletionBanner({
 
       {hasSummary && expanded ? (
         <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card)]/95 px-3.5 py-2.5 space-y-1">
-          <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--muted-foreground)]">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
             <span className="font-semibold text-[var(--success)]">
-              최종 산출 요약
+              {t('swarm.completion.deliverableSummary')}
               {deliverableAuthor != null && deliverableAuthor.length > 0
                 ? ` · @${deliverableAuthor}`
                 : ''}
               {deliverableSeq != null ? ` (#${String(deliverableSeq)})` : ''}
             </span>
           </div>
-          <p className="codex-scroll max-h-40 overflow-y-auto text-xs leading-relaxed text-[var(--foreground)] whitespace-pre-wrap select-text">
-            {trimmedSummary}
-          </p>
+          <div className="codex-scroll max-h-40 overflow-y-auto select-text">
+            <MarkdownContent text={trimmedSummary} size="caption" />
+          </div>
         </div>
       ) : null}
     </div>

@@ -1,6 +1,6 @@
 import type { ProfileId, ProfileRevision, RequestId } from '../../shared/ids';
 
-export type CliEngine = 'codex' | 'agy';
+export type CliEngine = 'codex' | 'agy' | 'claude';
 export type ProfileLifecycleState = 'active' | 'disabled' | 'retired';
 export type ProfileProviderFamily = 'unbound' | 'chatgpt';
 export type ProfileCreationOrigin =

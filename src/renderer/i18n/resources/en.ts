@@ -1,0 +1,29 @@
+import { enCore } from './en/core';
+import { enDiscussionRoom } from './en/discussionRoom';
+import { enDiscussionArena } from './en/discussionArena';
+import { enDiscussionOutcome } from './en/discussionOutcome';
+import { enDiscussionSetup } from './en/discussionSetup';
+import { enOrganization } from './en/organization';
+import { enDag } from './en/dag';
+import { enSwarm } from './en/swarm';
+import { enAdmin } from './en/admin';
+import type { LocaleShape } from './types';
+
+/**
+ * English UI strings, the key-shape source of truth. Each area owns one namespace file under
+ * ./en and its mirror under ./ko. Placeholders use i18next `{{name}}` syntax.
+ */
+export const en = {
+  ...enCore,
+  discussionRoom: enDiscussionRoom,
+  discussionArena: enDiscussionArena,
+  discussionOutcome: enDiscussionOutcome,
+  discussionSetup: enDiscussionSetup,
+  organization: enOrganization,
+  dag: enDag,
+  swarm: enSwarm,
+  admin: enAdmin,
+};
+
+/** Shape every locale must satisfy. */
+export type LocaleResource = LocaleShape<typeof en>;

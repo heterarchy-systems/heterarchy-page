@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ import type {
   TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
 import App from '../../src/renderer/App';
+import { i18n } from '../../src/renderer/i18n';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
   ConsoleChatLiveEvent,
@@ -280,10 +281,18 @@ describe('Codex Desktop 4-column App integration', () => {
         antigravity: {
           state: 'available',
           windows: [
-            { group: 'gemini', duration_minutes: 300, remaining_fraction: 1, resets_at_sec: null },
+            { group: 'gemini', duration_minutes: 300, remaining_fraction: 1, resets_at_sec: 0 },
             { group: 'gemini', duration_minutes: 10_080, remaining_fraction: 0.003, resets_at_sec: 1_795_572_307 },
             { group: 'claude_gpt_oss', duration_minutes: 300, remaining_fraction: null, resets_at_sec: 1_795_572_307 },
-            { group: 'claude_gpt_oss', duration_minutes: 10_080, remaining_fraction: 0, resets_at_sec: null },
+            { group: 'claude_gpt_oss', duration_minutes: 10_080, remaining_fraction: 0, resets_at_sec: 0 },
+          ],
+        },
+        claude: {
+          state: 'available',
+          windows: [
+            { bucket: 'all_models', duration_minutes: 300, used_percent: 2, resets_at_sec: 1_795_572_307 },
+            { bucket: 'all_models', duration_minutes: 10_080, used_percent: 7, resets_at_sec: 1_795_861_885 },
+            { bucket: 'fable', duration_minutes: 10_080, used_percent: 14, resets_at_sec: 0 },
           ],
         },
         observed_at_ms: Date.now(),
@@ -298,25 +307,43 @@ describe('Codex Desktop 4-column App integration', () => {
         <App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" skipInitialFetch />
       </StrictMode>,
     );
-    const navigation = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
+    const navigation = within(screen.getByRole('navigation', { name: '주 메뉴' }));
     const usage = navigation.getByRole('button', { name: 'CLI 사용량' });
     expect(quotaReads()).toBe(0);
     await user.hover(usage);
     const popover = within(navigation.getByRole('region', { name: 'CLI 사용량 상세' }));
-    expect((await popover.findByRole('progressbar', { name: 'Gemini 잔여 사용량' })).getAttribute('aria-valuenow')).toBe('0.3');
+    expect((await popover.findByRole('progressbar', { name: 'Antigravity 잔여 사용량' })).getAttribute('aria-valuenow')).toBe('0');
     expect(popover.getByRole('progressbar', { name: 'Codex 잔여 사용량' }).getAttribute('aria-valuenow')).toBe('0');
-    expect(popover.getByRole('progressbar', { name: 'Claude·GPT-OSS 잔여 사용량' }).getAttribute('aria-valuenow')).toBe('0');
-    await user.click(within(popover.getByTestId('cli-usage-group-gemini')).getByText('Gemini', { exact: true }));
+    expect(popover.getByRole('progressbar', { name: 'Claude Code 잔여 사용량' }).getAttribute('aria-valuenow')).toBe('86');
+    expect(popover.queryByTestId('cli-usage-group-gemini')).toBeNull();
+    const antigravityGroup = popover.getByTestId('cli-usage-group-antigravity');
+    expect(antigravityGroup.textContent).not.toContain('1월 1일');
+    expect(antigravityGroup.textContent).not.toContain('갱신 시각 지남');
+    const claudeCodeGroup = popover.getByTestId('cli-usage-group-claude');
+    expect(claudeCodeGroup.textContent).not.toContain('1월 1일');
+    expect(claudeCodeGroup.textContent).not.toContain('갱신 시각 지남');
+    await user.click(within(claudeCodeGroup).getByText('Claude Code', { exact: true }));
+    expect(popover.getByTestId('cli-usage-window-claude:all_models:300').textContent).toContain('5시간');
+    expect(popover.getByTestId('cli-usage-window-claude:all_models:10080').textContent).toContain('7일 (전체)');
+    expect(popover.getByTestId('cli-usage-window-claude:fable:10080').textContent).toContain('7일 (Fable)');
+    await user.click(within(antigravityGroup).getByText('Antigravity', { exact: true }));
+    const geminiShort = popover.getByTestId('cli-usage-window-gemini:300');
+    expect(geminiShort.textContent).toContain('Gemini 5시간');
+    expect(geminiShort.querySelector('time')).toBeNull();
     const geminiWeekly = popover.getByTestId('cli-usage-window-gemini:10080');
+    expect(geminiWeekly.textContent).toContain('Gemini 7일');
     expect(geminiWeekly.querySelector('time')?.getAttribute('datetime')).toBe('2026-11-25T02:05:07.000Z');
     expect(geminiWeekly.querySelector('time')?.textContent).toMatch(/\d{1,2}월 \d{1,2}일 \d{2}:\d{2} 갱신/);
+    const claudeWeekly = popover.getByTestId('cli-usage-window-claude_gpt_oss:10080');
+    expect(claudeWeekly.textContent).toContain('Claude 7일');
+    expect(claudeWeekly.querySelector('time')).toBeNull();
     await user.unhover(usage);
     expect(usage.getAttribute('aria-expanded')).toBe('false');
-    await user.click(navigation.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('tab', { name: '설정' }));
-    const settings = within(screen.getByRole('region', { name: 'Settings and daemon logs' }));
+    await user.click(navigation.getByRole('button', { name: '설정' }));
+    await user.click(screen.getByRole('tab', { name: '일반' }));
+    const settings = within(screen.getByRole('region', { name: '설정과 데몬 로그' }));
     const settingsPanel = within(settings.getByTestId('cli-usage-panel'));
-    expect(settingsPanel.getByRole('progressbar', { name: 'Gemini 5시간 잔여 사용량' }).getAttribute('aria-valuenow')).toBe('100');
+    expect(settingsPanel.getByRole('progressbar', { name: 'Antigravity Gemini 5시간 잔여 사용량' }).getAttribute('aria-valuenow')).toBe('100');
     const disabled = settingsPanel.getByTestId('cli-usage-window-claude_gpt_oss:300');
     expect(disabled.textContent).toContain('적용 안 됨');
     expect(disabled.querySelector('time')).toBeNull();
@@ -331,7 +358,7 @@ describe('Codex Desktop 4-column App integration', () => {
     usage.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => { expect(quotaReads()).toBe(3); });
-    expect(await navigation.findByRole('progressbar', { name: 'Gemini 잔여 사용량' })).toBeTruthy();
+    expect(await navigation.findByRole('progressbar', { name: 'Antigravity 잔여 사용량' })).toBeTruthy();
     await user.keyboard('{Escape}');
     expect(navigation.queryByRole('region', { name: 'CLI 사용량 상세' })).toBeNull();
   });
@@ -353,14 +380,14 @@ describe('Codex Desktop 4-column App integration', () => {
   it('opens 토론실 from the icon rail and keeps a draft when navigating away', async () => {
     const user = userEvent.setup();
     render(<App desktopBridge={createStubBridge()} initialCenterView="empty" skipInitialFetch={true} />);
-    const navigation = screen.getByRole('navigation', { name: 'Primary navigation' });
+    const navigation = screen.getByRole('navigation', { name: '주 메뉴' });
     const roomButton = within(navigation).getByRole('button', { name: '토론실' });
     await user.click(roomButton);
     expect(roomButton.getAttribute('aria-current')).toBe('page');
     const room = screen.getByRole('region', { name: '모델 토론' });
     const participant = within(room).getByRole('button', { name: '참가자 A 모델 · GPT-6.2 Sol' });
-    expect(within(room).getByRole('button', { name: /^중재자 모델/ })).toBeTruthy();
-    expect(within(room).getByRole('button', { name: /^참가자 B 모델/ })).toBeTruthy();
+    expect(within(room).getByTestId('discussion-seat-toggle-moderator')).toBeTruthy();
+    expect(within(room).getByTestId('discussion-seat-toggle-b')).toBeTruthy();
     participant.focus();
     await user.keyboard('{Enter}');
     const menu = await screen.findByRole('menu', { name: '참가자 A 모델 · GPT-6.2 Sol' });
@@ -375,7 +402,7 @@ describe('Codex Desktop 4-column App integration', () => {
     await user.click(await screen.findByRole('menuitemradio', { name: 'Gemini 4 Carbon' }));
     expect(within(room).getByRole('button', { name: '참가자 A 모델 · Gemini 4 Carbon' })).toBeTruthy();
     await user.type(within(room).getByLabelText('공통 목표'), '첫 작업을 5분 안에 하려면?');
-    await user.click(within(navigation).getByRole('button', { name: 'New chat' }));
+    await user.click(within(navigation).getByRole('button', { name: '새 채팅' }));
     expect(screen.queryByRole('region', { name: '모델 토론' })).toBeNull();
     await user.click(roomButton);
     expect(screen.getByLabelText<HTMLTextAreaElement>('공통 목표').value).toBe('첫 작업을 5분 안에 하려면?');
@@ -595,16 +622,20 @@ describe('Codex Desktop 4-column App integration', () => {
       expect(fetchHarness).toHaveBeenCalledWith('architecture-critique', expect.any(AbortSignal));
     });
 
-    // Selecting Gemini 4 Neon displays Extra High effect title & quantum resonance banner
+    // Seat A is expanded by default: change its reasoning effort to Low
+    await user.selectOptions(screen.getByTestId('discussion-seat-effect-select-a'), 'low');
+
+    // Expand Seat B accordion and select Gemini 4 Neon (defaults to Extra High)
+    await user.click(screen.getByTestId('discussion-seat-toggle-b'));
     await user.click(screen.getByRole('button', { name: /^참가자 B 모델/ }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Gemini 4 Neon' }));
-    expect(screen.getByRole('button', { name: '참가자 B Effect Extra High' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByTestId('discussion-seat-extra-effect-b')).toBeTruthy();
+    expect(screen.getByTestId<HTMLSelectElement>('discussion-seat-effect-select-b').value).toBe('extra');
+    expect(screen.getByTestId('discussion-seat-b').getAttribute('data-extra')).toBe('true');
 
-    // Clicking Ultra on GPT moderator activates Ultra hyper-reasoning effect banner
-    await user.click(screen.getByRole('button', { name: '참가자 A Effect Low' }));
-    await user.click(screen.getByRole('button', { name: '중재자 Effect Ultra' }));
-    expect(screen.getByTestId('discussion-seat-ultra-effect-moderator')).toBeTruthy();
+    // Expand Moderator accordion and select Ultra reasoning effort
+    await user.click(screen.getByTestId('discussion-seat-toggle-moderator'));
+    await user.selectOptions(screen.getByTestId('discussion-seat-effect-select-moderator'), 'ultra');
+    expect(screen.getByTestId('discussion-seat-moderator').getAttribute('data-ultra')).toBe('true');
 
     // Attach a skill via the Skills button popover
     await user.click(screen.getByTestId('discussion-skill-picker-button'));
@@ -661,8 +692,7 @@ describe('Codex Desktop 4-column App integration', () => {
     });
     expect(emitFrame).toBeTypeOf('function');
 
-    // Live human intervention mid-discussion via bottom-right floating FAB popover
-    await user.click(screen.getByTestId('discussion-intervention-fab'));
+    // Live human intervention mid-discussion via docked '토론에 개입하기' box
     await user.type(screen.getByLabelText('직접 중재 입력'), '유지보수성 기준으로 방향 잡아줘');
     await user.click(screen.getByRole('button', { name: '중재자에게 전달' }));
     await waitFor(() => {
@@ -683,8 +713,7 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(stopSession).toHaveBeenCalledTimes(1);
     expect(capturedStreamSignal?.aborted).toBe(true);
 
-    // Post-stop human intervention reopens FAB popover and resumes Orchestration follow-up stream
-    await user.click(screen.getByTestId('discussion-intervention-fab'));
+    // Post-stop human intervention submits directly via docked box and resumes Orchestration follow-up stream
     await user.type(screen.getByLabelText('직접 중재 입력'), 'A 관점으로 좁혀서 이어가줘');
     await user.click(screen.getByRole('button', { name: '개입 후 이어가기' }));
     await waitFor(() => {
@@ -805,7 +834,7 @@ describe('Codex Desktop 4-column App integration', () => {
     await user.click(within(room).getByRole('button', { name: '토론 시작' }));
 
     // Discussion immediately appears underneath the project in ProjectSidebar as running
-    const sidebar = screen.getByRole('complementary', { name: 'Projects and recent threads' });
+    const sidebar = screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' });
     await waitFor(() => {
       const runningRows = within(sidebar).getAllByRole('button', {
         name: /oh-my-hermes 하네스를 우리 프로젝트에/,
@@ -814,18 +843,33 @@ describe('Codex Desktop 4-column App integration', () => {
       expect(runningRows[0]?.textContent).toContain('진행 중');
     });
 
-    // Complete all turns and verify status transitions from 진행 중 to 토론
-    streamGate.resolve?.();
-    await waitFor(() => {
-      expect(within(room).getByText('실제 분석 응답 #6')).toBeTruthy();
-      const completedRows = within(sidebar).getAllByRole('button', {
-        name: /oh-my-hermes 하네스를 우리 프로젝트에/,
+    // Complete all turns while the wall clock reads 2.5 hours earlier, so the completion snapshot
+    // carries an old `updatedAtMs`. The row must age from that timestamp against the sidebar's own
+    // minute clock (a snapshot string computed "now" would read 방금) and follow a locale switch.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() - 150 * 60 * 1000);
+    try {
+      streamGate.resolve?.();
+      const completedRow = (): HTMLElement | undefined =>
+        within(sidebar).getAllByRole('button', { name: /oh-my-hermes 하네스를 우리 프로젝트에/ })[0];
+      await waitFor(() => {
+        expect(within(room).getByText('실제 분석 응답 #6')).toBeTruthy();
+        expect(completedRow()?.textContent).not.toContain('진행 중');
+        expect(completedRow()?.textContent).toContain('2시간');
       });
-      expect(completedRows[0]?.textContent).toContain('토론');
-    });
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+      expect(completedRow()?.textContent).toContain('2h');
+      await act(async () => {
+        await i18n.changeLanguage('ko');
+      });
+    } finally {
+      vi.useRealTimers();
+    }
 
     // Navigate away to New chat and verify clicking the project discussion restores 토론실 Arena
-    await user.click(within(sidebar).getByRole('button', { name: 'New chat' }));
+    await user.click(within(sidebar).getByRole('button', { name: '새 채팅' }));
     expect(screen.getByTestId('discussion-stage-container').hidden).toBe(true);
 
     const projectDiscussionRow = within(sidebar).getAllByRole('button', {
@@ -897,19 +941,19 @@ describe('Codex Desktop 4-column App integration', () => {
       />,
     );
 
-    // Collapsed on New chat ("What should we build?")
-    expect(screen.getByText('What should we build?')).not.toBeNull();
+    // Collapsed on New chat ("무엇을 만들어 볼까요?")
+    expect(screen.getByText('무엇을 만들어 볼까요?')).not.toBeNull();
     expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
 
     // Collapsed on Skills & Plugins
-    await user.click(screen.getByRole('button', { name: 'Skills & Plugins' }));
+    await user.click(screen.getByRole('button', { name: '스킬 · 플러그인' }));
     expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
     expect(screen.getByTestId('codex-skills-list')).toBeTruthy();
     expect(screen.queryByText(/가져온 스킬 경로/)).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Antigravity Skills' }));
+    await user.click(screen.getByRole('button', { name: 'Antigravity 스킬' }));
     expect(screen.getByTestId('antigravity-skills-list')).toBeTruthy();
     expect(screen.queryByText(/가져온 스킬 경로/)).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Skill Packages' }));
+    await user.click(screen.getByRole('button', { name: '스킬 패키지' }));
     expect(screen.getByTestId('skill-packages-section')).toBeTruthy();
     expect(screen.queryByText(/SQLite DB/)).toBeNull();
 
@@ -930,21 +974,21 @@ describe('Codex Desktop 4-column App integration', () => {
 
     await user.click(screen.getByRole('button', { name: 'wire_parsers.py' }));
     expect(screen.getByTestId('right-workspace-pane')).not.toBeNull();
-    expect(screen.getByRole('tab', { name: 'Code changes' }).getAttribute('aria-selected')).toBe(
+    expect(screen.getByRole('tab', { name: '코드 변경' }).getAttribute('aria-selected')).toBe(
       'true',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Collapse workspace pane' }));
+    await user.click(screen.getByRole('button', { name: '작업 패널 접기' }));
     expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'DAG 보기' }));
     expect(screen.getByTestId('right-workspace-pane')).not.toBeNull();
-    expect(screen.getByRole('tab', { name: /Plan \/ DAG/i }).getAttribute('aria-selected')).toBe(
+    expect(screen.getByRole('tab', { name: /계획 · DAG/ }).getAttribute('aria-selected')).toBe(
       'true',
     );
 
     // Collapses again when switching to Skills
-    await user.click(screen.getByRole('button', { name: 'Skills & Plugins' }));
+    await user.click(screen.getByRole('button', { name: '스킬 · 플러그인' }));
     expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
 
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
@@ -971,7 +1015,7 @@ describe('Codex Desktop 4-column App integration', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Gateway \(https:\/\/gateway\.example\.com\) disconnected/i)).not.toBeNull();
+      expect(screen.getByText(/게이트웨이\(https:\/\/gateway\.example\.com\) 연결 끊김/)).not.toBeNull();
     });
 
     // Local + 프로젝트 만들기 modal works offline and calls native pickDirectory
@@ -1133,13 +1177,9 @@ describe('Codex Desktop 4-column App integration', () => {
       'Active node 2 caught-up prefix 0..and delta tail',
     );
 
-    // Test Font Size controls (A+ / Reset) and Right Workspace Pane width expansion
-    await user.click(screen.getByRole('button', { name: 'Increase font size' }));
-    expect(screen.getByRole('button', { name: 'Reset font size' }).textContent).toBe('105%');
-    await user.click(screen.getByRole('button', { name: 'Reset font size' }));
-    expect(screen.getByRole('button', { name: 'Reset font size' }).textContent).toBe('100%');
-    await user.click(screen.getByRole('button', { name: 'Expand workspace pane width' }));
-    expect(screen.getByRole('button', { name: 'Restore workspace pane width' })).not.toBeNull();
+    // Right Workspace Pane width expansion (text size moved to Settings > General)
+    await user.click(screen.getByRole('button', { name: '작업 패널 넓게 보기' }));
+    expect(screen.getByRole('button', { name: '작업 패널 기본 폭으로' })).not.toBeNull();
 
     abortStream();
   });
@@ -1193,19 +1233,19 @@ describe('Codex Desktop 4-column App integration', () => {
     );
 
     // Submit a prompt before selecting any workspace -> should appear in Recents
-    const composer = screen.getByLabelText('Prompt composer');
+    const composer = screen.getByLabelText('프롬프트 입력');
     await user.type(composer, 'Inspect gateway output stream');
-    await user.click(screen.getByRole('button', { name: 'Send prompt' }));
+    await user.click(screen.getByRole('button', { name: '보내기' }));
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     expect(within(sidebar).getByRole('button', { name: /Inspect gateway output stream/i })).not.toBeNull();
 
-    // Navigate to Scheduled -> 'your workspaces' is rendered cleanly, then click Recents item to return
-    await user.click(screen.getByRole('button', { name: 'Scheduled' }));
-    expect(screen.getByText('your workspaces').className).not.toContain('font-mono');
-    expect(screen.queryByRole('complementary', { name: 'Projects and recent threads' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'New chat' }));
-    const restoredSidebar = screen.getByLabelText('Projects and recent threads');
+    // Navigate to Scheduled -> '내 워크스페이스' is rendered cleanly, then click Recents item to return
+    await user.click(screen.getByRole('button', { name: '예약 작업' }));
+    expect(screen.getByText('내 워크스페이스').className).not.toContain('font-mono');
+    expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '새 채팅' }));
+    const restoredSidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await user.click(within(restoredSidebar).getByRole('button', { name: /Inspect gateway output stream/i }));
     // Real multi-turn chat: the user bubble stays in the thread and the assistant reply renders.
     expect(screen.getByTestId('chat-bubble-user').textContent).toContain(
@@ -1296,8 +1336,7 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.getByTestId('discussion-wing-a')).toBeTruthy();
     expect(screen.getByTestId('discussion-wing-b')).toBeTruthy();
     expect(screen.getByTestId('discussion-arena-moderator-rostrum').textContent).toContain('중재자');
-    expect(screen.getByTestId('discussion-step-segment-1')).toBeTruthy();
-    expect(screen.getByTestId('discussion-step-segment-6')).toBeTruthy();
+    expect(screen.getByTestId('discussion-phase-stepper').textContent).toContain('입장 제시');
     expect(screen.queryByTestId('discussion-sources-section')).toBeNull();
     expect(screen.queryByTestId('discussion-sources-sidebar-hint')).toBeNull();
 
@@ -1459,40 +1498,20 @@ describe('Codex Desktop 4-column App integration', () => {
       'Swarm 메시지 소비 판정 점검',
     );
 
-    // Verify bottom cited-sources list is replaced with compact right-sidebar pointer hint
+    // Verify bottom cited-sources list is replaced with compact right-panel pointer hint
     expect(screen.queryByTestId('discussion-sources-section')).toBeNull();
     const sourcesHint = screen.getByTestId('discussion-sources-sidebar-hint');
-    expect(sourcesHint.className).toContain('mt-auto');
-    expect(sourcesHint.className).toContain('mr-auto');
     expect(sourcesHint.textContent).toContain('참가자별 인용 출처 총');
-    expect(sourcesHint.textContent).toContain(
-      '우측 사이드바(산출물 · 출처)에서 열람할 수 있어요.',
-    );
+    expect(sourcesHint.textContent).toContain('우측 패널(출처·기록)에서 열람할 수 있어요.');
     await user.click(screen.getByTestId('discussion-open-sources-sidebar-button'));
     expect(openSourcesSidebarSpy).toHaveBeenCalledTimes(1);
 
-    // Verify turn body content collapse & expand toggle ('내용 접기' / '내용 펼치기')
-    const contentToggles = screen.getAllByTestId('discussion-turn-content-toggle');
-    expect(contentToggles.length).toBe(3);
-    const turnAToggle = contentToggles[0];
-    expect(turnAToggle?.getAttribute('aria-expanded')).toBe('true');
-    expect(turnAToggle?.textContent).toContain('내용 접기');
-
-    if (turnAToggle !== undefined) {
-      await user.click(turnAToggle);
-    }
-    expect(turnAToggle?.getAttribute('aria-expanded')).toBe('false');
-    expect(turnAToggle?.textContent).toContain('내용 펼치기');
-    expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByTestId('discussion-turn-collapsed-preview').textContent).toContain(
-      '핵심 결론 요약',
-    );
-
-    if (turnAToggle !== undefined) {
-      await user.click(turnAToggle);
-    }
-    expect(turnAToggle?.getAttribute('aria-expanded')).toBe('true');
+    // Verify inline Full-Turn Reader opens full GFM & table and returns cleanly to Feed
+    await user.click(screen.getByTestId('discussion-read-full-turn-1'));
+    expect(screen.getByTestId('discussion-full-turn-reader')).toBeTruthy();
     expect(screen.getByRole('table').textContent).toContain('병합본 목표 검증 우선 도입');
+    await user.click(screen.getByTestId('discussion-back-to-feed'));
+    expect(screen.queryByTestId('discussion-full-turn-reader')).toBeNull();
 
     const reasoningToggle = screen.getByTestId('discussion-turn-reasoning-toggle');
     expect(reasoningToggle.getAttribute('aria-expanded')).toBe('false');
@@ -1510,17 +1529,17 @@ describe('Codex Desktop 4-column App integration', () => {
   it('keeps Scheduled free of the project sidebar and restores the previous chat sidebar preference', async () => {
     const user = userEvent.setup();
     render(<App initialCenterView="empty" skipInitialFetch={true} />);
-    expect(screen.getByRole('complementary', { name: 'Projects and recent threads' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Scheduled' }));
-    expect(screen.queryByRole('complementary', { name: 'Projects and recent threads' })).toBeNull();
+    expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '예약 작업' }));
+    expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
     expect(screen.queryByTestId('header-toggle-sidebar')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Toggle project sidebar' }).hasAttribute('disabled')).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'New chat' }));
-    expect(screen.getByRole('complementary', { name: 'Projects and recent threads' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '프로젝트 사이드바 열기/닫기' }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: '새 채팅' }));
+    expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
     await user.click(screen.getByTestId('header-toggle-sidebar'));
-    await user.click(screen.getByRole('button', { name: 'Scheduled' }));
-    await user.click(screen.getByRole('button', { name: 'New chat' }));
-    expect(screen.queryByRole('complementary', { name: 'Projects and recent threads' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: '예약 작업' }));
+    await user.click(screen.getByRole('button', { name: '새 채팅' }));
+    expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
   });
 
   it('toggles the ProjectSidebar list open and closed from the ThreadHeader circular button', async () => {
@@ -1533,18 +1552,18 @@ describe('Codex Desktop 4-column App integration', () => {
       />,
     );
 
-    expect(screen.getByRole('complementary', { name: 'Projects and recent threads' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
     const toggleBtn = screen.getByTestId('header-toggle-sidebar');
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
 
     // Click once -> list disappears
     await user.click(toggleBtn);
-    expect(screen.queryByRole('complementary', { name: 'Projects and recent threads' })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
 
     // Click again -> list comes back
     await user.click(toggleBtn);
-    expect(screen.getByRole('complementary', { name: 'Projects and recent threads' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
   });
 
@@ -1580,6 +1599,13 @@ describe('Codex Desktop 4-column App integration', () => {
                 { group: 'claude_gpt_oss', durationMinutes: 10_080, remainingFraction: 0, resetsAtSec: 1_795_595_809 },
               ],
             },
+            claude: {
+              state: 'available',
+              windows: [
+                { bucket: 'all_models', durationMinutes: 300, usedPercent: 2, resetsAtSec: 1_795_275_085 },
+                { bucket: 'fable', durationMinutes: 10_080, usedPercent: 100, resetsAtSec: 1_795_595_809 },
+              ],
+            },
             observedAtMs: 1_795_265_448_653,
           },
         }}
@@ -1589,10 +1615,11 @@ describe('Codex Desktop 4-column App integration', () => {
 
     expect(screen.getByTestId('discussion-quota-chip-codex').getAttribute('data-usable')).toBe('false');
     expect(screen.getByTestId('discussion-quota-chip-codex').textContent).toContain('한도 소진');
-    expect(screen.getByTestId('discussion-quota-chip-gemini').getAttribute('data-usable')).toBe('true');
-    expect(screen.getByTestId('discussion-quota-chip-gemini').textContent).toContain('잔여 85%');
-    expect(screen.getByTestId('discussion-quota-chip-claude').getAttribute('data-usable')).toBe('false');
-    expect(screen.getByTestId('discussion-quota-chip-claude').textContent).toContain('한도 소진');
+    expect(screen.getByTestId('discussion-quota-chip-antigravity').getAttribute('data-usable')).toBe('true');
+    expect(screen.getByTestId('discussion-quota-chip-antigravity').textContent).toContain('잔여 85% (Claude 소진)');
+    expect(screen.getByTestId('discussion-quota-chip-claude').getAttribute('data-usable')).toBe('true');
+    expect(screen.getByTestId('discussion-quota-chip-claude').textContent).toContain('잔여 98% (Fable 소진)');
+    expect(screen.queryByTestId('discussion-quota-chip-gemini')).toBeNull();
 
     // Default seats are Codex -> blocked warning shown & start button disabled even after typing goal
     expect(screen.getByTestId('discussion-seat-blocked-a').textContent).toContain('Codex 한도가 소진되었어요');
@@ -1603,7 +1630,8 @@ describe('Codex Desktop 4-column App integration', () => {
     // Opening model dropdown cleanly separates available vs unavailable models
     await user.click(screen.getByRole('button', { name: /참가자 A 모델/ }));
     const unavailableGroup = screen.getByTestId('discussion-model-picker-unavailable-group');
-    expect(unavailableGroup.textContent).toContain('Claude Opus 5.5');
+    expect(unavailableGroup.textContent).toContain('Claude Opus 5.5 (AGY)');
+    expect(unavailableGroup.textContent).toContain('Claude Fable 5.2');
     expect(unavailableGroup.textContent).toContain('GPT-6.2 Sol');
     await user.keyboard('{Escape}');
 
@@ -1688,7 +1716,7 @@ describe('Codex Desktop 4-column App integration', () => {
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getByRole('button', { name: 'persisted-repo' })).not.toBeNull();
     });
@@ -1837,7 +1865,7 @@ describe('Codex Desktop 4-column App integration', () => {
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getAllByRole('button', { name: 'dag-ab-workspace' })).toHaveLength(2);
       expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).not.toBeNull();
@@ -1846,13 +1874,13 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(within(sidebar).queryByRole('button', { name: 'old-deleted-scope' })).toBeNull();
 
     // Typing works smoothly inside the isolated composer before bulk project cleanup
-    const composerInput = screen.getByLabelText<HTMLInputElement>('Prompt composer');
+    const composerInput = screen.getByLabelText<HTMLInputElement>('프롬프트 입력');
     await user.type(composerInput, 'optimize render');
     expect(composerInput.value).toBe('optimize render');
 
     // Multi-delete both dag-ab-workspace entries while keeping herterarchy intact
-    await user.click(within(sidebar).getByLabelText('Filter projects and chats'));
-    await user.type(within(sidebar).getByLabelText('Filter projects'), 'dag-ab');
+    await user.click(within(sidebar).getByLabelText('프로젝트와 채팅 검색'));
+    await user.type(within(sidebar).getByLabelText('프로젝트 검색'), 'dag-ab');
     await user.click(within(sidebar).getByTestId('toggle-project-select-mode'));
     await user.click(within(sidebar).getByTestId('select-all-projects-checkbox'));
     expect(within(sidebar).getByTestId('bulk-delete-projects-btn').textContent).toBe('삭제 (2)');
@@ -1863,7 +1891,7 @@ describe('Codex Desktop 4-column App integration', () => {
     });
 
     // Clear filter and verify only herterarchy remains
-    await user.clear(within(sidebar).getByLabelText('Filter projects'));
+    await user.clear(within(sidebar).getByLabelText('프로젝트 검색'));
     expect(within(sidebar).queryByRole('button', { name: 'dag-ab-workspace' })).toBeNull();
     expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).not.toBeNull();
 
@@ -1877,7 +1905,7 @@ describe('Codex Desktop 4-column App integration', () => {
       />,
     );
 
-    const restartedSidebar = screen.getByLabelText('Projects and recent threads');
+    const restartedSidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(restartedSidebar).getByRole('button', { name: 'herterarchy' })).not.toBeNull();
     });
@@ -1971,7 +1999,7 @@ describe('Codex Desktop 4-column App integration', () => {
       expect(skillRequests.some((u) => u.endsWith('/mixed/workspace-skills'))).toBe(true);
     });
     expect(screen.queryByText(/Requested Workspace was not found in Forge inventory/i)).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Skills & Plugins' }));
+    await user.click(screen.getByRole('button', { name: '스킬 · 플러그인' }));
     expect(screen.queryByText(/Requested Workspace was not found in Forge inventory/i)).toBeNull();
   });
 });

@@ -54,7 +54,7 @@ import type {
   DiscussionUnresolvedQuestion,
 } from './discussionMultipartyTypes';
 
-const SEAT_PROVIDERS = ['codex', 'agy'] as const satisfies readonly DiscussionSeatProvider[];
+const SEAT_PROVIDERS: readonly DiscussionSeatProvider[] = ['codex', 'agy', 'claude'];
 const SEAT_ROLES = ['debater', 'moderator'] as const satisfies readonly DiscussionSeatRole[];
 const PHASE_KINDS = [
   'phase_0_setup',
@@ -199,12 +199,14 @@ function decodeReferenceScope(value: unknown, path: string): DiscussionReference
 
 function decodeParticipantAssistant(value: unknown, path: string): DiscussionParticipantAssistant {
   const rec = expectRecord(value, path);
+  const attachedSkills = expectOptionalField(rec, 'attachedSkills', path, decodeStringList);
   return {
     id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
     label: readNullable(rec, 'label', path, expectString),
     provider: expectEnum(requireField(rec, 'provider', path), `${path}.provider`, SEAT_PROVIDERS),
     modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
     effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
+    ...(attachedSkills !== undefined ? { attachedSkills } : {}),
   };
 }
 

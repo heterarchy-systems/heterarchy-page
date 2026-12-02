@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import {
   useLayoutEffect,
   type ClipboardEvent,
@@ -43,17 +44,16 @@ export function SwarmCoordinatorCard({
   onResetEffect,
   onPopoverClose,
 }: SwarmCoordinatorCardProps): ReactElement {
+  const { t } = useTranslation();
   return (
     <div
       data-testid="composer-swarm-coordinator-card"
       className="swarm-emerald-coordinator-box flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border"
     >
       <div className="flex-1 min-w-0 space-y-0.5">
-        <div className="text-sm font-semibold text-[var(--foreground)]">
-          Coordinator 모델을 선택해주세요
-        </div>
+        <div className="text-sm font-semibold text-[var(--foreground)]">{t('composer.pickCoordinator')}</div>
         <p className="text-[11px] text-[var(--muted-foreground)] leading-snug">
-          최대 {swarmAgentCount}명 범위에서 작업 난이도에 맞는 인원과 모델을 자율 결정합니다.
+          {t('composer.swarmCoordinatorHint', { count: swarmAgentCount })}
         </p>
       </div>
 
@@ -64,7 +64,7 @@ export function SwarmCoordinatorCard({
           disabled={disabled}
           size="sm"
           testId="swarm-coordinator-subagents-toggle"
-          ariaLabel="Swarm Coordinator 서브에이전트 허용"
+          ariaLabel={t('composer.swarmCoordinatorSubagents')}
           onToggle={onToggleCoordinatorSubagents}
         />
 
@@ -78,7 +78,7 @@ export function SwarmCoordinatorCard({
           tone="emerald"
           popoverPlacement="top-right"
           testIdPrefix="swarm-coordinator-"
-          triggerAriaLabel="Swarm Coordinator 모델 및 추론 수준 선택"
+          triggerAriaLabel={t('composer.swarmCoordinatorModel')}
           suspendOutsideDismiss={suspendOutsideDismiss}
           disabled={disabled}
           onSelectModel={onSelectModel}
@@ -112,6 +112,7 @@ export function ComposerPromptTextarea({
   onKeyDown,
   onPaste,
 }: ComposerPromptTextareaProps): ReactElement {
+  const { t } = useTranslation();
   const minRows = executionMode === 'chat' ? 1 : 3;
 
   useLayoutEffect(() => {
@@ -130,10 +131,10 @@ export function ComposerPromptTextarea({
 
   const placeholder =
     executionMode === 'dag'
-      ? `DAG 스타일 CLI 대화 주제 입력 (${String(activeAgentCount)}개 순차 요청 · $ / 명령어 지원)`
+      ? t('composer.dagPlaceholder', { count: activeAgentCount })
       : executionMode === 'swarm'
-        ? `Swarm 미션 입력 (Coordinator가 최대 ${String(swarmAgentCount)}명 안에서 자율 편성 · $ / 명령어 지원)`
-        : 'Ask Heterarchy anything, $ or / for skills and commands';
+        ? t('composer.swarmPlaceholder', { count: swarmAgentCount })
+        : t('composer.placeholder');
 
   return (
     <textarea
@@ -146,7 +147,7 @@ export function ComposerPromptTextarea({
       onKeyDown={onKeyDown}
       onPaste={onPaste}
       placeholder={placeholder}
-      aria-label="Prompt composer"
+      aria-label={t('composer.promptAria')}
       data-testid="prompt-composer-textarea"
       className="w-full resize-none bg-transparent text-sm leading-relaxed whitespace-pre-wrap break-words text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none codex-scroll"
     />

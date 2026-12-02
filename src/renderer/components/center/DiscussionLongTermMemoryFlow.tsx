@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import type { DiscussionAdrDraftResponse, DiscussionAdrReceipt } from '../../api/types';
 import { formatNativeEffectTitle } from '../../config/modelCatalog';
 import { TW_BTN_PRIMARY } from '../../styles/twTokens';
@@ -48,20 +49,11 @@ export interface DiscussionLongTermMemoryFlowProps {
   }) => Promise<void>;
 }
 
-const SYNTHESIS_PHASES: readonly { readonly title: string; readonly subtitle: string }[] = [
-  {
-    title: '쟁점·결론 추출',
-    subtitle: '토론 참여자들의 합의 사항과 상충 트레이드오프를 추출하고 있습니다.',
-  },
-  {
-    title: '아키텍처 결정·근거 정제',
-    subtitle: '결정 맥락, 선택 사유, 검증된 코드 경로 근거를 구조화하고 있습니다.',
-  },
-  {
-    title: 'Alexandria 마크다운 직조',
-    subtitle: 'Obsidian Vault 표준 프런트매터와 ADR 본문 초안을 생성하고 있습니다.',
-  },
-];
+const SYNTHESIS_PHASES = [
+  { titleKey: 'discussionOutcome.memory.phaseExtractTitle', subtitleKey: 'discussionOutcome.memory.phaseExtractSubtitle' },
+  { titleKey: 'discussionOutcome.memory.phaseRefineTitle', subtitleKey: 'discussionOutcome.memory.phaseRefineSubtitle' },
+  { titleKey: 'discussionOutcome.memory.phaseWeaveTitle', subtitleKey: 'discussionOutcome.memory.phaseWeaveSubtitle' },
+] as const;
 
 function formatClockMmSs(elapsedMs: number): string {
   const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
@@ -108,6 +100,7 @@ function AdrDraftingStage({
   readonly moderatorEffect: string;
   readonly onCancelDraft: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion() === true;
   const [startedAtMs] = useState<number>(() => Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -148,7 +141,7 @@ function AdrDraftingStage({
 
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold tracking-tight text-[var(--foreground)]">
             <ArchiveBookIcon className="size-4 shrink-0 text-[var(--foreground)]" />
-            <span>Alexandria 장기기억 ADR 초안 직조 중</span>
+            <span>{t('discussionOutcome.memory.draftingTitle')}</span>
           </span>
 
           <span className="font-mono text-[11px] font-medium text-[var(--muted-foreground)]">
@@ -168,12 +161,12 @@ function AdrDraftingStage({
           <button
             type="button"
             data-testid="discussion-cancel-adr-draft-btn"
-            aria-label="ADR 초안 작성 취소"
+            aria-label={t('discussionOutcome.memory.cancelDraftAria')}
             onClick={onCancelDraft}
             className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
           >
             <CloseIcon className="size-3.5 shrink-0" />
-            <span>취소</span>
+            <span>{t('common.cancel')}</span>
           </button>
         </div>
       </div>
@@ -181,7 +174,7 @@ function AdrDraftingStage({
       {/* 3-Phase Memory Synthesis Rail */}
       <div
         role="list"
-        aria-label="장기기억 합성 단계"
+        aria-label={t('discussionOutcome.memory.phasesAria')}
         className="flex flex-wrap items-center gap-y-2.5 border-y border-[var(--border)]/60 py-3"
       >
         {SYNTHESIS_PHASES.map((phase, idx) => {
@@ -189,7 +182,7 @@ function AdrDraftingStage({
           const isActive = idx === activePhaseIndex;
           return (
             <div
-              key={phase.title}
+              key={phase.titleKey}
               className={`flex min-w-0 items-center ${
                 idx < SYNTHESIS_PHASES.length - 1 ? 'flex-1' : ''
               }`}
@@ -234,7 +227,7 @@ function AdrDraftingStage({
                         : 'text-[var(--muted-foreground)]'
                   }
                 >
-                  {phase.title}
+                  {t(phase.titleKey)}
                 </span>
               </div>
 
@@ -265,13 +258,14 @@ function AdrDraftingStage({
 
       <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
         <AutoSparkIcon className="size-3.5 shrink-0 text-[var(--debate-lavender-accent)]" />
-        <span>{activePhase?.subtitle ?? ''}</span>
+        <span>{t(activePhase.subtitleKey)}</span>
       </div>
     </div>
   );
 }
 
 function AdrSealingStage(): ReactElement {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion() === true;
 
   return (
@@ -313,12 +307,8 @@ function AdrSealingStage(): ReactElement {
       </div>
 
       <div className="space-y-1">
-        <p className="text-sm font-semibold tracking-tight text-[var(--foreground)]">
-          Alexandria Vault 장기기억 봉인 중
-        </p>
-        <p className="text-xs text-[var(--muted-foreground)]">
-          Obsidian Vault 노트 기록 및 해시 검증 중...
-        </p>
+        <p className="text-sm font-semibold tracking-tight text-[var(--foreground)]">{t('discussionOutcome.memory.sealingTitle')}</p>
+        <p className="text-xs text-[var(--muted-foreground)]">{t('discussionOutcome.memory.sealingSubtitle')}</p>
       </div>
 
       <div
@@ -348,6 +338,7 @@ function AdrSealedReceiptStage({
   readonly canRun: boolean;
   readonly onRequestDraft: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion() === true;
   const [copiedWikilink, setCopiedWikilink] = useState(false);
 
@@ -389,16 +380,10 @@ function AdrSealedReceiptStage({
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h4 className="text-sm font-bold tracking-tight text-[var(--foreground)]">
-                장기기억 각인 완료
-              </h4>
-              <span className="font-mono text-[11px] font-medium text-[var(--success)]">
-                Sealed in Alexandria
-              </span>
+              <h4 className="text-sm font-bold tracking-tight text-[var(--foreground)]">{t('discussionOutcome.memory.sealedTitle')}</h4>
+              <span className="font-mono text-[11px] font-medium text-[var(--success)]">{t('discussionOutcome.memory.sealedBadge')}</span>
             </div>
-            <p className="text-xs text-[var(--muted-foreground)]">
-              토론 합의 내용이 영구 아키텍처 결정 노트로 기록되고 무결성 해시가 봉인되었습니다.
-            </p>
+            <p className="text-xs text-[var(--muted-foreground)]">{t('discussionOutcome.memory.sealedBody')}</p>
           </div>
         </div>
 
@@ -410,24 +395,20 @@ function AdrSealedReceiptStage({
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
         >
           <RefreshIcon className="size-3.5 shrink-0" />
-          <span>초안 다시 작성</span>
+          <span>{t('discussionOutcome.memory.redraft')}</span>
         </button>
       </div>
 
       <div className="grid grid-cols-1 gap-4 border-y border-[var(--border)]/60 py-3 sm:grid-cols-3">
         <div className="min-w-0 space-y-1">
-          <span className="block text-[11px] font-medium text-[var(--muted-foreground)]">
-            Vault 저장 경로
-          </span>
+          <span className="block text-[11px] font-medium text-[var(--muted-foreground)]">{t('discussionOutcome.memory.vaultPath')}</span>
           <p className="truncate font-mono text-xs text-[var(--foreground)]" title={receipt.path}>
             {receipt.path}
           </p>
         </div>
 
         <div className="min-w-0 space-y-1">
-          <span className="block text-[11px] font-medium text-[var(--muted-foreground)]">
-            Wikilink 참조
-          </span>
+          <span className="block text-[11px] font-medium text-[var(--muted-foreground)]">{t('discussionOutcome.memory.wikilink')}</span>
           <button
             type="button"
             data-testid="discussion-adr-copy-wikilink-btn"
@@ -439,14 +420,12 @@ function AdrSealedReceiptStage({
             ) : (
               <CopyIcon className="size-3 shrink-0 text-[var(--muted-foreground)]" />
             )}
-            <span className="truncate">{copiedWikilink ? '복사됨' : receipt.wikilink}</span>
+            <span className="truncate">{copiedWikilink ? t('discussionOutcome.issues.copied') : receipt.wikilink}</span>
           </button>
         </div>
 
         <div className="min-w-0 space-y-1">
-          <span className="block text-[11px] font-medium text-[var(--muted-foreground)]">
-            무결성 해시
-          </span>
+          <span className="block text-[11px] font-medium text-[var(--muted-foreground)]">{t('discussionOutcome.memory.integrityHash')}</span>
           <span className="inline-block font-mono text-xs text-[var(--muted-foreground)] tabular-nums">
             {receipt.contentHash.slice(0, 12)}
           </span>
@@ -473,6 +452,7 @@ function AdrInlineApprovalForm({
   readonly onRequestDraft: () => void;
   readonly onApprove: DiscussionLongTermMemoryFlowProps['onApproveCommit'];
 }): ReactElement {
+  const { t } = useTranslation();
   const titleInputId = useId();
   const pathInputId = useId();
   const tagsInputId = useId();
@@ -571,11 +551,9 @@ function AdrInlineApprovalForm({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <ArchiveBookIcon className="size-4 shrink-0 text-[var(--foreground)]" />
-          <h4 className="text-sm font-bold tracking-tight text-[var(--foreground)]">
-            Alexandria 장기기억 노트 검토 및 승인
-          </h4>
-          <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-            작성 중재자 · {draft.moderatorModel}
+          <h4 className="text-sm font-bold tracking-tight text-[var(--foreground)]">{t('discussionOutcome.memory.reviewTitle')}</h4>
+          <span className="text-[11px] text-[var(--muted-foreground)]">
+            {t('discussionOutcome.modals.adrAuthor')} · <span className="font-mono">{draft.moderatorModel}</span>
           </span>
         </div>
 
@@ -585,7 +563,7 @@ function AdrInlineApprovalForm({
           className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)]"
         >
           <ShieldIcon className="size-3.5 shrink-0 text-[var(--debate-butter-accent)]" />
-          <span>사람 승인 후 Obsidian Vault에 기록됩니다</span>
+          <span>{t('discussionOutcome.memory.humanApprovalNote')}</span>
         </span>
       </div>
 
@@ -596,11 +574,11 @@ function AdrInlineApprovalForm({
             htmlFor={titleInputId}
             className="block text-[11px] font-semibold text-[var(--muted-foreground)]"
           >
-            제목
+            {t('discussionOutcome.modals.adrTitleLabel')}
           </label>
           <input
             id={titleInputId}
-            aria-label="제목"
+            aria-label={t('discussionOutcome.modals.adrTitleLabel')}
             type="text"
             required
             value={title}
@@ -618,11 +596,11 @@ function AdrInlineApprovalForm({
             htmlFor={pathInputId}
             className="block text-[11px] font-semibold text-[var(--muted-foreground)]"
           >
-            저장 경로
+            {t('discussionOutcome.memory.pathLabel')}
           </label>
           <input
             id={pathInputId}
-            aria-label="저장 경로"
+            aria-label={t('discussionOutcome.memory.pathLabel')}
             type="text"
             required
             value={path}
@@ -642,7 +620,7 @@ function AdrInlineApprovalForm({
           htmlFor={tagsInputId}
           className="block text-[11px] font-semibold text-[var(--muted-foreground)]"
         >
-          태그
+          {t('discussionOutcome.memory.tagsLabel')}
         </label>
         <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border)]/70 pb-1.5">
           {effectiveTags.map((tag) => (
@@ -654,7 +632,7 @@ function AdrInlineApprovalForm({
               {tags.includes(tag) ? (
                 <button
                   type="button"
-                  aria-label={`태그 ${tag} 제거`}
+                  aria-label={t('discussionOutcome.memory.removeTagAria', { tag })}
                   onClick={() => {
                     const nextTags = tags.filter((item) => item !== tag);
                     setTags(nextTags);
@@ -680,7 +658,7 @@ function AdrInlineApprovalForm({
                 commitPendingTags(tagDraftInput);
               }
             }}
-            placeholder="태그 추가 (Enter 또는 쉼표)"
+            placeholder={t('discussionOutcome.memory.tagPlaceholder')}
             className="min-w-36 flex-1 bg-transparent py-0.5 font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
           />
         </div>
@@ -693,12 +671,12 @@ function AdrInlineApprovalForm({
             htmlFor={bodyInputId}
             className="text-[11px] font-semibold text-[var(--muted-foreground)]"
           >
-            ADR 마크다운 본문
+            {t('discussionOutcome.modals.adrBodyLabel')}
           </label>
 
           <div
             role="group"
-            aria-label="ADR 본문 보기 전환"
+            aria-label={t('discussionOutcome.modals.adrViewToggleAria')}
             className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)]/80 p-0.5"
           >
             <button
@@ -715,7 +693,7 @@ function AdrInlineApprovalForm({
                   : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
               }`}
             >
-              <span>미리보기</span>
+              <span>{t('discussionOutcome.modals.adrPreview')}</span>
             </button>
             <button
               type="button"
@@ -732,7 +710,7 @@ function AdrInlineApprovalForm({
               }`}
             >
               <EditPencilIcon className="size-3 shrink-0" />
-              <span>편집</span>
+              <span>{t('discussionOutcome.modals.adrEdit')}</span>
             </button>
           </div>
         </div>
@@ -779,7 +757,7 @@ function AdrInlineApprovalForm({
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
         >
           <RefreshIcon className="size-3.5 shrink-0" />
-          <span>초안 다시 작성</span>
+          <span>{t('discussionOutcome.memory.redraft')}</span>
         </button>
 
         <button
@@ -789,7 +767,7 @@ function AdrInlineApprovalForm({
           className={`${TW_BTN_PRIMARY} cursor-pointer px-4 py-2`}
         >
           <CheckIcon className="size-3.5 shrink-0" />
-          <span>Alexandria 장기기억에 각인</span>
+          <span>{t('discussionOutcome.memory.approve')}</span>
         </button>
       </div>
     </form>
@@ -811,6 +789,7 @@ export function DiscussionLongTermMemoryFlow({
   onCancelDraft,
   onApproveCommit,
 }: DiscussionLongTermMemoryFlowProps): ReactElement {
+  const { t } = useTranslation();
   const reduceMotion = useReducedMotion() === true;
 
   const activeStageKey = adrCommitBusy
@@ -827,7 +806,7 @@ export function DiscussionLongTermMemoryFlow({
 
   return (
     <section
-      aria-label="Alexandria 장기기억 박제"
+      aria-label={t('discussionOutcome.memory.sectionAria')}
       data-testid="discussion-long-term-memory-flow"
       className="w-full border-t border-[var(--border)]/60 pt-5"
     >
@@ -914,7 +893,7 @@ export function DiscussionLongTermMemoryFlow({
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--secondary)] px-3 py-1 text-xs font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary-hover)] disabled:opacity-45"
               >
                 <RefreshIcon className="size-3.5 shrink-0" />
-                <span>다시 작성</span>
+                <span>{t('discussionOutcome.memory.retry')}</span>
               </button>
             </motion.div>
           ) : (
@@ -926,7 +905,7 @@ export function DiscussionLongTermMemoryFlow({
               transition={{ duration: reduceMotion ? 0 : 0.15 }}
               className="flex flex-wrap items-center justify-between gap-3 py-2 text-xs text-[var(--muted-foreground)]"
             >
-              <span>결론을 Alexandria 영구 노트로 정리하려면 초안을 생성해 주세요.</span>
+              <span>{t('discussionOutcome.memory.idleHint')}</span>
               <button
                 type="button"
                 disabled={!canRun}
@@ -934,7 +913,7 @@ export function DiscussionLongTermMemoryFlow({
                 className={`${TW_BTN_PRIMARY} cursor-pointer px-4 py-1.5`}
               >
                 <ArchiveBookIcon className="size-3.5 shrink-0" />
-                <span>ADR 초안 작성</span>
+                <span>{t('discussionOutcome.memory.draftButton')}</span>
               </button>
             </motion.div>
           )}

@@ -52,7 +52,7 @@ const OCCURRENCE_STATUSES: readonly ScheduledOccurrenceStatus[] = [
   'dispatch_unknown',
 ];
 const CHAT_APPROVAL_MODES = ['read-only', 'workspace-write', 'full-access'] as const;
-const DISCUSSION_PROVIDERS = ['codex', 'agy'] as const;
+const DISCUSSION_PROVIDERS: readonly ('codex' | 'agy' | 'claude')[] = ['codex', 'agy', 'claude'];
 const SWARM_ROLES = ['COORDINATOR', 'WORKER', 'VERIFIER', 'LEADER_CANDIDATE'] as const;
 const SWARM_SELECTION_MODES = ['auto', 'manual'] as const;
 const SWARM_APPROVAL_MODES = ['ask_for_approval', 'approve_for_me', 'full_access'] as const;

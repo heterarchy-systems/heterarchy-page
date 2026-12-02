@@ -7,6 +7,7 @@ import type {
   DiscussionSpec,
 } from '../../api/types';
 import type { BenchmarkModelSpec } from '../../config/modelCatalog';
+import { i18n } from '../../i18n';
 import { findMatchingCodeTick, tryParseMarkdownLink } from '../common/markdownParser';
 import { formatMultipartyExportMetadataLines } from './discussionMultipartyConfig';
 import type { DiscussionParticipantRole, DiscussionTurn } from './runDiscussion';
@@ -25,18 +26,19 @@ export interface DiscussionCitedSource {
 
 export interface ParticipantSourceGroup {
   readonly role: DiscussionParticipantRole;
-  readonly roleLabel: string;
+  /** i18n key of the participant role label; the rendering component translates it. */
+  readonly roleLabelKey: (typeof ROLE_DISPLAY_LABEL_KEY)[DiscussionParticipantRole];
   readonly modelDisplayName: string;
   readonly sources: readonly DiscussionCitedSource[];
 }
 
 const PARTICIPANT_ORDER: readonly DiscussionParticipantRole[] = ['a', 'b', 'moderator'];
 
-const ROLE_DISPLAY_LABEL: Readonly<Record<DiscussionParticipantRole, string>> = {
-  a: '참가자 A',
-  b: '참가자 B',
-  moderator: '중재자',
-};
+const ROLE_DISPLAY_LABEL_KEY = {
+  a: 'discussionOutcome.roles.a',
+  b: 'discussionOutcome.roles.b',
+  moderator: 'discussionOutcome.roles.moderator',
+} as const satisfies Readonly<Record<DiscussionParticipantRole, string>>;
 
 const REPO_FILE_PATH_PATTERN =
   /^(?:\.?\.?\/|\/)?(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+\.(?:rs|py|tsx?|jsx?|mjs|cjs|toml|md|json|ya?ml|sql|css|html|sh|proto)(?::\d+(?:-\d+)?|#L\d+(?:-L?\d+)?)?$/;
@@ -326,7 +328,7 @@ export function extractDiscussionSourcesByParticipant(
     );
     return {
       role,
-      roleLabel: ROLE_DISPLAY_LABEL[role],
+      roleLabelKey: ROLE_DISPLAY_LABEL_KEY[role],
       modelDisplayName: models[role].displayName,
       sources: entries,
     };
@@ -374,12 +376,12 @@ export function chunkVerificationTargets(
   return chunks;
 }
 
-const EXPORT_ROLE_LABEL: Readonly<Record<DiscussionTurn['role'], string>> = {
-  a: '참가자 A',
-  b: '참가자 B',
-  moderator: '중재자',
-  human: '나 · 직접 개입',
-};
+const EXPORT_ROLE_LABEL_KEYS = {
+  a: 'discussionOutcome.exportDoc.roleA',
+  b: 'discussionOutcome.exportDoc.roleB',
+  moderator: 'discussionOutcome.exportDoc.moderator',
+  human: 'discussionOutcome.exportDoc.human',
+} as const satisfies Readonly<Record<DiscussionTurn['role'], string>>;
 
 /**
  * Formats the discussion goal, turns, and synthesized conclusion into a downloadable Markdown document.
@@ -398,7 +400,7 @@ export function buildDiscussionMarkdownExport(input: {
   readonly participantFailures?: readonly DiscussionParticipantFailure[] | undefined;
   readonly assistantReceipts?: readonly DiscussionAssistantReceipt[] | undefined;
 }): string {
-  const heading = input.title.trim().length > 0 ? input.title.trim() : '토론 결과';
+  const heading = input.title.trim().length > 0 ? input.title.trim() : i18n.t('discussionOutcome.exportDoc.defaultTitle');
   const multipartyMetaLines = formatMultipartyExportMetadataLines({
     spec: input.spec,
     currentBaseline: input.currentBaseline,
@@ -411,23 +413,23 @@ export function buildDiscussionMarkdownExport(input: {
     input.spec != null
       ? multipartyMetaLines
       : [
-          `- **참가자 A**: ${input.models.a.displayName}`,
-          `- **중재자**: ${input.models.moderator.displayName}`,
-          `- **참가자 B**: ${input.models.b.displayName}`,
+          i18n.t('discussionOutcome.exportDoc.seatLine', { role: i18n.t('discussionOutcome.exportDoc.roleA'), model: input.models.a.displayName }),
+          i18n.t('discussionOutcome.exportDoc.seatLine', { role: i18n.t('discussionOutcome.exportDoc.moderator'), model: input.models.moderator.displayName }),
+          i18n.t('discussionOutcome.exportDoc.seatLine', { role: i18n.t('discussionOutcome.exportDoc.roleB'), model: input.models.b.displayName }),
           ...multipartyMetaLines,
         ];
   const lines: string[] = [
     `# ${heading}`,
     '',
-    `- **주제 (Goal)**: ${input.goal.trim()}`,
+    i18n.t('discussionOutcome.exportDoc.goalLine', { goal: input.goal.trim() }),
     ...(input.workspaceName !== null && input.workspaceName.trim().length > 0
-      ? [`- **워크스페이스**: ${input.workspaceName.trim()}`]
+      ? [i18n.t('discussionOutcome.exportDoc.workspaceLine', { name: input.workspaceName.trim() })]
       : []),
     ...rosterHeaderLines,
     '',
     '---',
     '',
-    '## 토론 기록',
+    i18n.t('discussionOutcome.exportDoc.recordHeading'),
     '',
   ];
 
@@ -443,8 +445,8 @@ export function buildDiscussionMarkdownExport(input: {
           ? `${turn.participantDisplayName} (${pid})`
           : pid
         : turn.role === 'moderator' && turn.isModeratorSteering === true
-          ? '중재자 스티어링'
-          : EXPORT_ROLE_LABEL[turn.role];
+          ? i18n.t('discussionOutcome.exportDoc.moderatorSteering')
+          : i18n.t(EXPORT_ROLE_LABEL_KEYS[turn.role]);
     const effectPart = turn.effect !== undefined ? ` (${turn.effect})` : '';
     lines.push(`### #${String(seq)} ${roleText} · ${turn.model}${effectPart}`);
     lines.push('');
@@ -455,7 +457,7 @@ export function buildDiscussionMarkdownExport(input: {
   if (input.conclusion !== undefined) {
     lines.push('---');
     lines.push('');
-    lines.push('## 토론 결론 (중재 종합 결론)');
+    lines.push(i18n.t('discussionOutcome.exportDoc.conclusionHeading'));
     lines.push('');
     lines.push(input.conclusion.text.trim());
     lines.push('');

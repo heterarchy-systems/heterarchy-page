@@ -1,7 +1,12 @@
 import { useId, useState, type ReactElement } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { useReducedMotion } from 'motion/react';
+import { useTranslation } from 'react-i18next';
 import type { ModelAvailability } from '../../config/modelAvailability';
-import { formatNativeEffectTitle, type BenchmarkModelSpec } from '../../config/modelCatalog';
+import {
+  formatNativeEffectTitle,
+  type BenchmarkModelSpec,
+  type ModelProviderFamilyTab,
+} from '../../config/modelCatalog';
 import { AlertIcon, AutoSparkIcon, CheckIcon } from '../icons/MonolineIcons';
 import { DiscussionModelPicker } from './DiscussionModelPicker';
 import { DiscussionSeatAssistantControl } from './DiscussionSeatAssistantControl';
@@ -10,35 +15,26 @@ import type {
   DiscussionAssistantsMap,
   DiscussionDebaterRole,
 } from './discussionAssistantConfig';
-import { ExtraQuantumResonanceIcon, UltraHyperReasoningIcon } from './ModelEffectPicker';
+import {
+  DiscussionEffectCallout,
+  DiscussionEffectChipIcon,
+} from './ModelEffectVisuals';
+import {
+  resolveDiscussionEffectChipTone,
+  resolveDiscussionSeatTriggerTone,
+  resolveMaxEffectVariant,
+} from './modelEffectStyles';
 import type { DiscussionParticipantRole } from './runDiscussion';
 
+/** Seat copy (label, ethos, task) lives under `discussionRoom.role.*` / `discussionRoom.triad.*`. */
 interface SeatDefinition {
   readonly role: DiscussionParticipantRole;
-  readonly label: string;
-  readonly ethos: string;
-  readonly task: string;
 }
 
 const DISCUSSION_SEATS: Readonly<Record<DiscussionParticipantRole, SeatDefinition>> = {
-  moderator: {
-    role: 'moderator',
-    label: '중재자',
-    ethos: '균형과 중재',
-    task: '쟁점을 짚고 다음 질문을 정합니다.',
-  },
-  a: {
-    role: 'a',
-    label: '참가자 A',
-    ethos: '제안과 논리',
-    task: '해결안을 제안하고 전제를 밝힙니다.',
-  },
-  b: {
-    role: 'b',
-    label: '참가자 B',
-    ethos: '경청과 대안',
-    task: '다른 관점에서 검토하고 대안을 제시합니다.',
-  },
+  moderator: { role: 'moderator' },
+  a: { role: 'a' },
+  b: { role: 'b' },
 };
 
 export interface DiscussionTriadStageProps {
@@ -78,6 +74,7 @@ function SeatStatusBadge({
   readonly turnCount: number;
   readonly activeStepElapsedLabel: string;
 }): ReactElement | null {
+  const { t } = useTranslation();
   if (isSpeaking) {
     return (
       <span
@@ -86,7 +83,7 @@ function SeatStatusBadge({
       >
         <span className="debate-spark-dot size-1.5 rounded-full bg-[var(--debate-butter-accent)]" />
         <AutoSparkIcon className="size-3 text-[var(--debate-butter-accent)]" />
-        <span>발언 작성 중</span>
+        <span>{t('discussionRoom.triad.speaking')}</span>
         <span className="font-mono tabular-nums">{activeStepElapsedLabel}</span>
       </span>
     );
@@ -95,7 +92,7 @@ function SeatStatusBadge({
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-[var(--debate-butter-border)] bg-[var(--debate-butter-bg)] text-[11px] font-semibold text-[var(--debate-butter-ink)]">
         <AutoSparkIcon className="size-3 text-[var(--debate-butter-accent)]" />
-        <span>결론 정리 완료</span>
+        <span>{t('discussionRoom.triad.concluded')}</span>
       </span>
     );
   }
@@ -103,119 +100,17 @@ function SeatStatusBadge({
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--debate-butter-border)] bg-[var(--debate-butter-bg)] text-[11px] font-medium text-[var(--debate-butter-ink)]">
         <CheckIcon className="size-3 text-[var(--debate-butter-accent)]" />
-        <span className="font-mono tabular-nums">발언 {String(turnCount)}회</span>
+        <span className="tabular-nums">{t('discussionRoom.triad.turnCount', { count: turnCount })}</span>
       </span>
     );
   }
   return null;
 }
 
-function SeatEffectCallout({
-  role,
-  selectedEffect,
-  effectBurstKey,
-  reduceMotion,
-}: {
-  readonly role: DiscussionParticipantRole;
-  readonly selectedEffect: string;
-  readonly effectBurstKey: number;
-  readonly reduceMotion: boolean;
-}): ReactElement | null {
-  const entranceInitial = reduceMotion ? false : ({ opacity: 0, y: -4, scale: 0.98 } as const);
-
-  if (selectedEffect === 'ultra') {
-    return (
-      <motion.div
-        key={`ultra-${role}-${String(effectBurstKey)}`}
-        data-testid={`discussion-seat-ultra-effect-${role}`}
-        initial={entranceInitial}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-        className="relative flex items-center justify-between overflow-hidden gap-2 px-2.5 py-1.5 rounded-xl border border-[var(--full-access-purple)]/45 bg-[var(--full-access-purple-soft)]"
-      >
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <UltraHyperReasoningIcon className="size-3.5 shrink-0 text-[var(--full-access-purple)]" />
-          <span
-            data-ultra="true"
-            className="ultra-purple-text truncate font-mono text-[11px] font-bold tracking-tight"
-          >
-            ULTRA 과추론 활성
-          </span>
-        </span>
-        <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--full-access-purple)]">
-          Hyper Reasoning
-        </span>
-      </motion.div>
-    );
-  }
-
-  if (selectedEffect === 'extra') {
-    return (
-      <motion.div
-        key={`extra-${role}-${String(effectBurstKey)}`}
-        data-testid={`discussion-seat-extra-effect-${role}`}
-        initial={entranceInitial}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-        className="relative flex items-center justify-between overflow-hidden gap-2 px-2.5 py-1.5 rounded-xl border border-[var(--link)]/45 bg-[var(--link-soft)]"
-      >
-        <svg
-          viewBox="0 0 240 28"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-45"
-        >
-          <path
-            className="extra-quantum-wave-1"
-            d="M -20 14 Q 10 4, 40 14 T 100 14 T 160 14 T 220 14 T 280 14"
-            fill="none"
-            stroke="var(--extra-emerald)"
-            strokeWidth="1.5"
-          />
-          <path
-            className="extra-quantum-wave-2"
-            d="M -20 14 Q 10 24, 40 14 T 100 14 T 160 14 T 220 14 T 280 14"
-            fill="none"
-            stroke="var(--extra-cyan)"
-            strokeWidth="1.5"
-          />
-        </svg>
-        <span className="relative z-10 inline-flex min-w-0 items-center gap-1.5">
-          <ExtraQuantumResonanceIcon className="size-3.5 shrink-0 text-[var(--link)]" />
-          <span
-            data-extra="true"
-            className="extra-neon-text truncate font-mono text-[11px] font-bold tracking-tight"
-          >
-            EXTRA HIGH 심층 추론
-          </span>
-        </span>
-        <span className="relative z-10 shrink-0 font-mono text-[11px] font-semibold text-[var(--link)]">
-          Quantum Resonance
-        </span>
-      </motion.div>
-    );
-  }
-
-  return null;
-}
-
-function resolveEffectChipTone(eff: string, isSelected: boolean): string {
-  if (isSelected) {
-    return eff === 'ultra' || eff === 'extra'
-      ? 'effect-slider-fill font-bold text-[var(--card)]'
-      : 'bg-[var(--debate-ink)] font-semibold text-[var(--card)]';
-  }
-  if (eff === 'ultra') {
-    return 'font-semibold text-[var(--full-access-purple)] hover:bg-[var(--full-access-purple-soft)]';
-  }
-  if (eff === 'extra') {
-    return 'font-semibold text-[var(--link)] hover:bg-[var(--link-soft)]';
-  }
-  return 'font-medium text-[var(--debate-muted)] hover:bg-[var(--secondary)] hover:text-[var(--debate-ink)]';
-}
-
 function SeatEffectSelector({
   seat,
+  seatLabel,
+  provider,
   effects,
   selectedEffect,
   running,
@@ -224,6 +119,8 @@ function SeatEffectSelector({
   onSelectEffect,
 }: {
   readonly seat: SeatDefinition;
+  readonly seatLabel: string;
+  readonly provider: ModelProviderFamilyTab;
   readonly effects: readonly string[];
   readonly selectedEffect: string;
   readonly running: boolean;
@@ -231,28 +128,32 @@ function SeatEffectSelector({
   readonly reduceMotion: boolean;
   readonly onSelectEffect: (effect: string) => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const isUltraActive = selectedEffect === 'ultra';
   const isExtraActive = selectedEffect === 'extra';
+  const maxVariant = resolveMaxEffectVariant(selectedEffect, provider);
 
   return (
     <div className="space-y-1.5">
       <div className="flex items-center">
         <span className="text-[11px] font-semibold text-[var(--debate-ink)]">
-          추론 강도 (Effect)
+          {t('discussionRoom.triad.effectHeading')}
         </span>
       </div>
 
       <div
         role="group"
-        aria-label={`${seat.label} Effect 설정`}
+        aria-label={t('discussionRoom.triad.effectGroup', { seat: seatLabel })}
         data-ultra={isUltraActive ? 'true' : 'false'}
         data-extra={isExtraActive ? 'true' : 'false'}
-        className="ultra-slider-track extra-slider-track flex flex-wrap items-center gap-1 p-1 rounded-xl border border-[var(--debate-border)] bg-[var(--card)]/85"
+        data-max={maxVariant ?? 'false'}
+        className="ultra-slider-track extra-slider-track max-slider-track flex flex-wrap items-center gap-1 p-1 rounded-xl border border-[var(--debate-border)] bg-[var(--card)]/85"
       >
         {effects.map((eff) => {
           const isSelected = selectedEffect === eff;
           const isUltraChip = eff === 'ultra';
           const isExtraChip = eff === 'extra';
+          const chipMaxVariant = isSelected ? resolveMaxEffectVariant(eff, provider) : null;
           const effectTitle = formatNativeEffectTitle(eff);
           return (
             <button
@@ -260,28 +161,26 @@ function SeatEffectSelector({
               type="button"
               disabled={running}
               aria-pressed={isSelected}
-              aria-label={`${seat.label} Effect ${effectTitle}`}
+              aria-label={`${seatLabel} Effect ${effectTitle}`}
               data-ultra={isSelected && isUltraChip ? 'true' : 'false'}
               data-extra={isSelected && isExtraChip ? 'true' : 'false'}
+              data-max={chipMaxVariant ?? 'false'}
               onClick={() => {
                 onSelectEffect(eff);
               }}
-              className={`relative inline-flex flex-1 min-w-0 items-center justify-center gap-1 px-2 py-1 rounded-lg font-mono text-[11px] text-center whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[var(--link)] disabled:opacity-55 ${resolveEffectChipTone(eff, isSelected)}`}
+              className={`relative inline-flex flex-1 min-w-0 items-center justify-center gap-1 px-2 py-1 rounded-lg font-mono text-[11px] text-center whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[var(--link)] disabled:opacity-55 ${resolveDiscussionEffectChipTone(eff, isSelected, provider)}`}
             >
-              {isSelected && isUltraChip ? (
-                <UltraHyperReasoningIcon className="size-3 shrink-0 text-[var(--card)]" />
-              ) : isSelected && isExtraChip ? (
-                <ExtraQuantumResonanceIcon className="size-3 shrink-0 text-[var(--card)]" />
-              ) : null}
+              <DiscussionEffectChipIcon effect={eff} isSelected={isSelected} provider={provider} />
               <span>{effectTitle}</span>
             </button>
           );
         })}
       </div>
 
-      <SeatEffectCallout
-        role={seat.role}
+      <DiscussionEffectCallout
+        testIdSuffix={seat.role}
         selectedEffect={selectedEffect}
+        provider={provider}
         effectBurstKey={effectBurstKey}
         reduceMotion={reduceMotion}
       />
@@ -332,21 +231,20 @@ function SeatNodeCard({
   onChangeAssistantModel,
   onChangeAssistantEffect,
 }: SeatNodeProps): ReactElement {
+  const { t } = useTranslation();
+  const seatLabel = t(`discussionRoom.role.${seat.role}`);
   const reduceMotion = useReducedMotion() === true;
   const [effectBurstKey, setEffectBurstKey] = useState(0);
   const isUltraActive = selectedEffect === 'ultra';
   const isExtraActive = selectedEffect === 'extra';
+  const maxVariant = resolveMaxEffectVariant(selectedEffect, model.provider);
   const seatAvailability = availabilityMap?.get(model.id);
   const isSeatBlocked = seatAvailability !== undefined && !seatAvailability.usable;
-  const triggerTone = isUltraActive
-    ? 'ultra-trigger-pill'
-    : isExtraActive
-      ? 'extra-trigger-pill'
-      : '';
+  const triggerTone = resolveDiscussionSeatTriggerTone(selectedEffect, model.provider);
 
   const handleSelectEffect = (eff: string): void => {
     onChangeEffect(eff);
-    if (eff === 'ultra' || eff === 'extra') {
+    if (eff === 'ultra' || eff === 'extra' || eff === 'max') {
       setEffectBurstKey((prev) => prev + 1);
     }
   };
@@ -357,16 +255,17 @@ function SeatNodeCard({
       data-speaking={isSpeaking ? 'true' : 'false'}
       data-ultra={isUltraActive ? 'true' : 'false'}
       data-extra={isExtraActive ? 'true' : 'false'}
+      data-max={maxVariant ?? 'false'}
       className={`debate-harmony-card relative flex flex-col gap-3 p-4 rounded-2xl border transition-colors duration-200 ${triggerTone}`}
     >
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5">
             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-[var(--debate-border)] bg-[var(--card)]/85 text-xs font-semibold text-[var(--debate-ink)]">
-              {seat.label}
+              {seatLabel}
             </span>
             <span className="text-[11px] font-medium text-[var(--debate-muted)]">
-              {seat.ethos}
+              {t(`discussionRoom.triad.ethos.${seat.role}`)}
             </span>
           </div>
 
@@ -380,19 +279,23 @@ function SeatNodeCard({
         </div>
 
         <p className="text-xs leading-relaxed text-[var(--debate-muted)]">
-          {seat.task}
+          {t(`discussionRoom.triad.task.${seat.role}`)}
         </p>
       </div>
 
       <div className="space-y-2">
         <DiscussionModelPicker
-          label={seat.label}
+          label={seatLabel}
           model={model}
           disabled={running}
           availabilityMap={availabilityMap}
           onChange={(nextModel) => {
             onChangeModel(nextModel);
-            if (nextModel.defaultEffect === 'ultra' || nextModel.defaultEffect === 'extra') {
+            if (
+              nextModel.defaultEffect === 'ultra' ||
+              nextModel.defaultEffect === 'extra' ||
+              nextModel.defaultEffect === 'max'
+            ) {
               setEffectBurstKey((prev) => prev + 1);
             }
           }}
@@ -411,6 +314,8 @@ function SeatNodeCard({
 
         <SeatEffectSelector
           seat={seat}
+          seatLabel={seatLabel}
+          provider={model.provider}
           effects={model.effects}
           selectedEffect={selectedEffect}
           running={running}
@@ -421,7 +326,7 @@ function SeatNodeCard({
 
         <DiscussionSeatAssistantControl
           role={seat.role}
-          seatLabel={seat.label}
+          seatLabel={seatLabel}
           assistants={assistants}
           running={running}
           concluded={concluded}

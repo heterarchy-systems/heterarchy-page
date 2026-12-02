@@ -8,6 +8,7 @@ import {
   type ReactElement,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ComposerAgentSlotSpec } from '../../api/types';
 import {
   isSwarmRunCompletedState,
@@ -146,6 +147,7 @@ function SwarmTopologyViewportStage({
   readonly onResizeKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   readonly onResetHeight: () => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const zoomScale = zoomPercent / 100;
   const scaledWidth = Math.round(layout.totalWidth * zoomScale);
   const scaledHeight = Math.round(layout.totalHeight * zoomScale);
@@ -215,12 +217,12 @@ function SwarmTopologyViewportStage({
           data-testid="swarm-topology-resize-handle"
           role="separator"
           aria-orientation="horizontal"
-          aria-label="Swarm 그래프 영역 높이 조절"
+          aria-label={t('swarm.topology.resizeAria')}
           aria-valuenow={canvasHeightPx}
           aria-valuemin={MIN_STUDIO_HEIGHT_PX}
           aria-valuemax={MAX_STUDIO_HEIGHT_PX}
           tabIndex={0}
-          title="드래그하여 그래프 높이 조절 (더블클릭 초기화)"
+          title={t('swarm.topology.resizeTitle')}
           onMouseDown={(event) => {
             event.preventDefault();
             onStartResize(event.clientY);
@@ -250,6 +252,7 @@ export function SwarmTopologyGraph({
   onSelectMember,
   onOpenMemberStream,
 }: SwarmTopologyGraphProps): ReactElement {
+  const { t } = useTranslation();
   const markerPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [replayStep, setReplayStep] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -341,10 +344,8 @@ export function SwarmTopologyGraph({
 
   if (postCount === 0) {
     return (
-      <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] px-5 py-8 text-center font-mono text-xs text-[var(--muted-foreground)]">
-        {mode === 'studio'
-          ? '아직 협업 토폴로지에 표시할 공유 보드 메시지가 없습니다.'
-          : 'No board posts to replay yet.'}
+      <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] px-5 py-8 text-center text-xs text-[var(--muted-foreground)]">
+        {t(mode === 'studio' ? 'swarm.topology.emptyStudio' : 'swarm.topology.emptyCompact')}
       </div>
     );
   }

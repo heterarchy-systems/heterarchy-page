@@ -1,4 +1,5 @@
 import { useId, useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   validateRuntimeSettingsDraft,
   type ConsoleRuntimeSettingsResponse,
@@ -31,6 +32,7 @@ function DomainLiveStatusBadge({
 }: {
   readonly publicDomain: string | null | undefined;
 }): ReactElement {
+  const { t } = useTranslation();
   const isRegistered =
     publicDomain !== null && publicDomain !== undefined && publicDomain.trim().length > 0;
   if (isRegistered) {
@@ -38,10 +40,10 @@ function DomainLiveStatusBadge({
       <span
         data-testid="runtime-domain-status-badge"
         data-registered="true"
-        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-[var(--success)]/30 bg-[var(--success)]/15 text-[var(--success)] font-mono text-[11px] font-medium"
+        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-[var(--success)]/30 bg-[var(--success)]/15 text-[var(--success)] text-[11px] font-medium"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
-        <span>도메인 적용됨 · MCP 활성</span>
+        <span>{t('admin.runtimeEnv.domainApplied')}</span>
       </span>
     );
   }
@@ -49,10 +51,10 @@ function DomainLiveStatusBadge({
     <span
       data-testid="runtime-domain-status-badge"
       data-registered="false"
-      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-[var(--warning)]/30 bg-[var(--warning)]/15 text-[var(--warning)] font-mono text-[11px] font-medium"
+      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-[var(--warning)]/30 bg-[var(--warning)]/15 text-[var(--warning)] text-[11px] font-medium"
     >
       <span className="w-1.5 h-1.5 rounded-full bg-[var(--warning)]" aria-hidden="true" />
-      <span>로컬 전용 (127.0.0.1:7979 · 원격 MCP 도메인 미등록)</span>
+      <span>{t('admin.runtimeEnv.localOnly')}</span>
     </span>
   );
 }
@@ -62,19 +64,20 @@ function EffectiveRuntimeSummary({
 }: {
   readonly settings: ConsoleRuntimeSettingsResponse;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div
       data-testid="runtime-effective-summary"
-      className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-3 space-y-2 text-[11px] font-mono"
+      className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-3 space-y-2 text-[11px]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[var(--muted-foreground)]">
           Gateway Origin:{' '}
-          <span className="text-[var(--foreground)]">{settings.effectiveGatewayOrigin}</span>
+          <span className="font-mono text-[var(--foreground)]">{settings.effectiveGatewayOrigin}</span>
         </span>
         <span className="text-[var(--muted-foreground)]">
           MCP Origin:{' '}
-          <span className="text-[var(--foreground)]">
+          <span className="font-mono text-[var(--foreground)]">
             {settings.effectiveMcpOrigin.length > 0
               ? settings.effectiveMcpOrigin
               : settings.effectiveGatewayOrigin}
@@ -83,11 +86,11 @@ function EffectiveRuntimeSummary({
       </div>
       {settings.effectiveExcludedBuildRoots.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[var(--muted-foreground)]">적용된 제외 경로:</span>
+          <span className="text-[var(--muted-foreground)]">{t('admin.runtimeEnv.excludedInEffect')}</span>
           {settings.effectiveExcludedBuildRoots.map((rootPath) => (
             <span
               key={rootPath}
-              className="px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--card-border)] text-[var(--foreground)] break-all"
+              className="px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--card-border)] font-mono text-[var(--foreground)] break-all"
             >
               {rootPath}
             </span>
@@ -106,6 +109,7 @@ export function RuntimeEnvironmentSettingsCard({
   onSave,
   onPickDirectory,
 }: RuntimeEnvironmentSettingsCardProps): ReactElement {
+  const { t } = useTranslation();
   const domainInputId = useId();
   const buildRootInputId = useId();
 
@@ -157,7 +161,7 @@ export function RuntimeEnvironmentSettingsCard({
       excludedBuildRoot: draftExcludedBuildRoot,
     });
     if (!validated.ok) {
-      setValidationError(validated.error);
+      setValidationError(t(validated.error));
       return;
     }
     setValidationError(null);
@@ -180,9 +184,7 @@ export function RuntimeEnvironmentSettingsCard({
     >
       <div className="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--sidebar)] flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold text-[var(--foreground)]">
-            공개 도메인 &amp; 외장 빌드·캐시 제외 경로
-          </h3>
+          <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.runtimeEnv.title')}</h3>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <DomainLiveStatusBadge publicDomain={settings?.publicDomain} />
@@ -196,7 +198,7 @@ export function RuntimeEnvironmentSettingsCard({
               className={SECONDARY_BTN_CLASS}
             >
               <RefreshIcon className="w-3.5 h-3.5" />
-              <span>환경 설정 새로고침</span>
+              <span>{t('admin.runtimeEnv.refresh')}</span>
             </button>
           ) : null}
         </div>
@@ -218,7 +220,7 @@ export function RuntimeEnvironmentSettingsCard({
             htmlFor={domainInputId}
             className="block text-xs font-semibold text-[var(--foreground)]"
           >
-            사용할 공개 도메인 (Gateway · 원격 OAuth MCP 일괄 적용)
+            {t('admin.runtimeEnv.domainLabel')}
           </label>
           <input
             id={domainInputId}
@@ -231,12 +233,10 @@ export function RuntimeEnvironmentSettingsCard({
               setValidationError(null);
               setSavedFeedback(false);
             }}
-            placeholder="비워두면 로컬 127.0.0.1:7979 사용 (예: https://mcp.example.com)"
+            placeholder={t('admin.runtimeEnv.domainPlaceholder')}
             className={INPUT_CLASS}
           />
-          <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">
-            도메인을 입력하지 않으면 로컬 기본값(http://127.0.0.1:7979)으로 동작하며, HTTPS 도메인을 등록하면 원격 접속 및 OAuth 2.0 MCP 엔드포인트(/.well-known/*, /mcp)에 일괄 적용됩니다.
-          </p>
+          <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">{t('admin.runtimeEnv.domainHint')}</p>
         </div>
 
         <div className="space-y-1.5">
@@ -244,7 +244,7 @@ export function RuntimeEnvironmentSettingsCard({
             htmlFor={buildRootInputId}
             className="block text-xs font-semibold text-[var(--foreground)]"
           >
-            외장 빌드·캐시 제외 경로 (Rust Build / Staging Root)
+            {t('admin.runtimeEnv.rootLabel')}
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -258,7 +258,7 @@ export function RuntimeEnvironmentSettingsCard({
                 setValidationError(null);
                 setSavedFeedback(false);
               }}
-              placeholder="비워두면 환경변수(HETERARCHY_EXCLUDED_BUILD_ROOT)만 적용 (예: /Volumes/ExternalSSD/RustBuild)"
+              placeholder={t('admin.runtimeEnv.rootPlaceholder')}
               className="flex-1 min-w-56 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
             />
             <button
@@ -271,7 +271,7 @@ export function RuntimeEnvironmentSettingsCard({
               className={SECONDARY_BTN_CLASS}
             >
               <FolderOpenIcon className="w-3.5 h-3.5" />
-              <span>폴더 선택</span>
+              <span>{t('admin.runtimeEnv.chooseFolder')}</span>
             </button>
             <button
               type="button"
@@ -280,7 +280,7 @@ export function RuntimeEnvironmentSettingsCard({
               onClick={handleReset}
               className={SECONDARY_BTN_CLASS}
             >
-              <span>초기화</span>
+              <span>{t('admin.runtimeEnv.reset')}</span>
             </button>
             <button
               type="button"
@@ -291,12 +291,10 @@ export function RuntimeEnvironmentSettingsCard({
               }}
               className={PRIMARY_BTN_CLASS}
             >
-              <span>{busy ? '저장 중...' : '환경 설정 저장'}</span>
+              <span>{busy ? t('admin.runtimeEnv.saving') : t('admin.runtimeEnv.save')}</span>
             </button>
           </div>
-          <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">
-            지정한 외장 빌드·캐시 경로는 에이전트 작업공간(worktree), CLI 실행 파일, 미디어 스테이징 경로에서 자동 제외됩니다.
-          </p>
+          <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">{t('admin.runtimeEnv.rootHint')}</p>
         </div>
 
         {savedFeedback && displayError === null ? (
@@ -304,7 +302,7 @@ export function RuntimeEnvironmentSettingsCard({
             data-testid="runtime-settings-saved-notice"
             className="text-xs text-[var(--success)] font-medium"
           >
-            환경 설정이 저장되었으며 Gateway 및 MCP 상태에 반영되었습니다.
+            {t('admin.runtimeEnv.saved')}
           </div>
         ) : null}
 

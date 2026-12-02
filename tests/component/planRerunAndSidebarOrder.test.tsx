@@ -593,7 +593,7 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
       />,
     );
 
-    const sidebar = screen.getByLabelText('Projects and recent threads');
+    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await within(sidebar).findByTestId('sidebar-project-thread-disc-row-3');
 
     const readSidebarOrder = (): readonly string[] =>

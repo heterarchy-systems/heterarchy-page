@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { i18n } from '../../src/renderer/i18n';
 import {
   parseProfileId,
   parseSnapshotId,
@@ -24,8 +25,8 @@ import {
 import {
   buildFallbackExecutionActiveThread,
   extractCleanSwarmBoardSummary,
-  resolveSwarmMemberDisplayState,
 } from '../../src/renderer/components/center/executionFlowCompletion';
+import { resolveSwarmMemberDisplayState } from '../../src/renderer/components/common/swarmStateLabels';
 import type {
   ConsoleItemMeta,
   SwarmBoardPage,
@@ -309,7 +310,7 @@ describe('workspaceSwarmLoader & post-relaunch wave continuation', () => {
     });
     expect(stalledAfterRestart.isRunActive).toBe(false);
     expect(stalledAfterRestart.isAwaitingWaveResume).toBe(true);
-    expect(stalledAfterRestart.inlineRunStatus.label).toBe('다음 단계 대기');
+    expect(i18n.t(stalledAfterRestart.inlineRunStatus.labelKey)).toBe('다음 단계 대기');
     expect(stalledAfterRestart.retryTarget).toEqual({ waveIndex: 1, nodeId: 'worker-1' });
 
     const stillRunningCoordinator = resolveDagRunExecutionState({
@@ -533,8 +534,10 @@ describe('workspaceSwarmLoader & post-relaunch wave continuation', () => {
     expect(normalized.members[0]?.inflightTargetSeq).toBe(90);
     expect(normalized.members[1]?.memberState).toBe('SUSPENDED_QUOTA');
     expect(resolveSwarmMemberDisplayState('SUSPENDED_QUOTA', true)).toBe('SUSPENDED_QUOTA');
-    expect(formatSwarmRunStatusBadge('CANDIDATE_READY', false).label).toBe('COMPLETED · 완료');
-    expect(formatSwarmRunStatusBadge('SETTLED', false).label).toBe('COMPLETED · 완료');
+    expect(formatSwarmRunStatusBadge('CANDIDATE_READY', false).label).toBe('완료');
+    expect(formatSwarmRunStatusBadge('SETTLED', false).label).toBe('완료');
+    // The badge and the Studio/Live run-state labels share one table; no raw protocol code leaks.
+    expect(formatSwarmRunStatusBadge('ABORTED', false).label).toBe('중단');
 
     const withBoard: SwarmRunView = {
       ...normalized,

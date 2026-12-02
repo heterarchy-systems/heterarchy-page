@@ -16,11 +16,27 @@ import {
   type TableAlignment,
 } from './markdownParser';
 
+/**
+ * Reading density: `caption` for small summary cards, `compact` for chat/inspector panes,
+ * `feed` for discussion excerpts, `reading` for the long-form full-turn reader.
+ */
+export type MarkdownContentSize = 'caption' | 'compact' | 'feed' | 'reading';
+
 export interface MarkdownContentProps {
   readonly text: string;
   readonly className?: string | undefined;
   readonly showTailCaret?: boolean | undefined;
+  readonly size?: MarkdownContentSize | undefined;
 }
+
+const MARKDOWN_SIZE_CLASSES: Readonly<
+  Record<MarkdownContentSize, { readonly root: string; readonly h2: string; readonly h3: string }>
+> = {
+  caption: { root: 'space-y-1.5 text-xs leading-relaxed', h2: 'text-sm', h3: 'text-xs' },
+  compact: { root: 'space-y-2.5 text-sm leading-relaxed', h2: 'text-base', h3: 'text-sm' },
+  feed: { root: 'space-y-3 text-sm leading-7', h2: 'text-base', h3: 'text-sm' },
+  reading: { root: 'space-y-4 text-base leading-8', h2: 'text-lg', h3: 'text-base' },
+};
 
 function decodeReadablePath(rawHref: string): string {
   const withoutScheme = rawHref.startsWith('file://') ? rawHref.slice('file://'.length) : rawHref;
@@ -287,7 +303,7 @@ function renderMarkdownList(
     <ListTag
       key={keyPrefix}
       start={ordered && start !== 1 ? start : undefined}
-      className={`${listStyleClass} space-y-1.5 pl-5 text-sm leading-relaxed text-[var(--foreground)] marker:text-[var(--muted-foreground)]`}
+      className={`${listStyleClass} space-y-1.5 pl-5 text-[var(--foreground)] marker:text-[var(--muted-foreground)]`}
     >
       {items.map((item, idx) => {
         const isLastItem = appendCaret && idx === items.length - 1;
@@ -337,7 +353,9 @@ export function MarkdownContent({
   text,
   className,
   showTailCaret = false,
+  size = 'compact',
 }: MarkdownContentProps): ReactElement | null {
+  const sizeClasses = MARKDOWN_SIZE_CLASSES[size];
   const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
   const blocks = parseMarkdownBlocks(text);
   if (blocks.length === 0) {
@@ -351,7 +369,7 @@ export function MarkdownContent({
   return (
     <div
       data-testid="markdown-content"
-      className={`space-y-2.5 text-sm leading-relaxed text-[var(--foreground)] select-text ${className ?? ''}`.trim()}
+      className={`${sizeClasses.root} text-[var(--foreground)] select-text ${className ?? ''}`.trim()}
     >
       {blocks.map((block, idx) => {
         const key = `md-blk-${String(idx)}`;
@@ -369,7 +387,7 @@ export function MarkdownContent({
               return (
                 <h3
                   key={key}
-                  className="pt-2 text-base font-bold tracking-tight text-[var(--foreground)] first:pt-0"
+                  className={`pt-2 ${sizeClasses.h2} font-bold tracking-tight text-[var(--foreground)] first:pt-0`}
                 >
                   {content}
                 </h3>
@@ -379,7 +397,7 @@ export function MarkdownContent({
               return (
                 <h4
                   key={key}
-                  className="pt-1.5 text-sm font-bold tracking-tight text-[var(--foreground)] first:pt-0"
+                  className={`pt-1.5 ${sizeClasses.h3} font-bold tracking-tight text-[var(--foreground)] first:pt-0`}
                 >
                   {content}
                 </h4>
@@ -467,7 +485,7 @@ export function MarkdownContent({
             return (
               <blockquote
                 key={key}
-                className="border-l border-[var(--border)] pl-3.5 text-sm leading-relaxed text-[var(--muted-foreground)]"
+                className="border-l-2 border-[var(--border)] pl-3.5 text-[var(--muted-foreground)]"
               >
                 {renderLinesWithSoftBreaks(block.lines, key, setLightboxImage)}
                 {isLastBlock ? <span aria-hidden="true" className="stream-tail-caret" /> : null}
@@ -486,7 +504,7 @@ export function MarkdownContent({
 
           case 'paragraph':
             return (
-              <p key={key} className="break-words text-sm leading-relaxed text-[var(--foreground)]">
+              <p key={key} className="break-words text-[var(--foreground)]">
                 {renderLinesWithSoftBreaks(block.lines, key, setLightboxImage)}
                 {isLastBlock ? <span aria-hidden="true" className="stream-tail-caret" /> : null}
               </p>

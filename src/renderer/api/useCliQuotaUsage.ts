@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { i18n } from '../i18n';
 import { GatewayHttpError, type GatewayClient } from './gatewayClient';
 import type { CliQuotasResponse } from './types';
 
@@ -67,8 +68,8 @@ export function useCliQuotaUsage(client: QuotaClient): CliQuotaUsage {
       (error: unknown) => {
         if (inFlight.current !== request || controller.signal.aborted) return;
         const message = error instanceof GatewayHttpError && error.status === 404
-          ? 'Gateway 업데이트 필요'
-          : '조회 불가';
+          ? i18n.t('availability.quotaUpdateRequired')
+          : i18n.t('availability.quotaUnavailable');
         setReading({ client, data, fetchedAtMs, busy: false, error: message });
       },
     ).finally(() => {
