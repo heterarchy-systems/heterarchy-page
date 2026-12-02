@@ -538,13 +538,12 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     expect(screen.getByTestId('discussion-reference-scope-badge').textContent).toContain(
       'isolated cwd',
     );
-    expect(screen.getByTestId('discussion-budget-preview-bar').textContent).toContain('권장 15회');
+    expect(screen.getByTestId('discussion-budget-preview-bar').textContent).toContain('자동');
 
     await user.click(screen.getByTestId('discussion-seat-toggle-moderator'));
     await user.click(screen.getByTestId('discussion-moderator-prompt-comparison'));
     await user.click(screen.getByTestId('discussion-add-debater-btn'));
     expect(screen.getByTestId('discussion-debater-count').textContent).toBe('4');
-    expect(screen.getByTestId('discussion-budget-preview-bar').textContent).toContain('권장 18회');
 
     expect(screen.getByTestId('discussion-setup-moderator-only-skills').textContent).toContain(
       '$discussion-neutral-moderator',
@@ -566,6 +565,7 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     const req = createSession.mock.calls[0]?.[0];
     expect(req?.moderatorSystemPromptId).toBe('comparison');
     expect(req?.participants).toHaveLength(5);
+    expect(req).not.toHaveProperty('totalCallBudget');
     expect(req?.attachedSkills).toEqual(['macro-checklist']);
     expect(req?.attachedSkills).not.toContain('discussion-neutral-moderator');
     expect(

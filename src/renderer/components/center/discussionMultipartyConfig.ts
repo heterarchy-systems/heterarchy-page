@@ -64,16 +64,6 @@ export interface DiscussionRosterDebaterDraft {
   readonly assistant: DiscussionSeatAssistantConfig;
 }
 
-export interface DiscussionBudgetPreview {
-  readonly debaterCount: number;
-  readonly recommendedTotal: number;
-  readonly minSafeTotal: number;
-  readonly effectiveTotal: number;
-  readonly closingReserve: number;
-  readonly draftReserve: number;
-  readonly generalPool: number;
-}
-
 export const BUILTIN_MODERATOR_PROMPT_FALLBACKS: readonly ModeratorSystemPromptItem[] = [
   {
     promptId: 'inquiry',
@@ -106,31 +96,6 @@ export const BUILTIN_MODERATOR_PROMPT_FALLBACKS: readonly ModeratorSystemPromptI
     updatedAtMs: 0,
   },
 ];
-
-export function computeDiscussionBudgetPreview(
-  debaterCount: number,
-  requestedTotal?: number | null,
-): DiscussionBudgetPreview {
-  const n = Math.max(MIN_DEBATER_COUNT, Math.min(MAX_DEBATER_COUNT, Math.trunc(debaterCount)));
-  const recommendedTotal = 3 * n + 6;
-  const minSafeTotal = 2 * n + 3;
-  const closingReserve = n + 1;
-  const draftReserve = 1;
-  const effectiveTotal =
-    requestedTotal !== undefined && requestedTotal !== null && Number.isFinite(requestedTotal)
-      ? Math.max(minSafeTotal, Math.min(256, Math.trunc(requestedTotal)))
-      : recommendedTotal;
-  const generalPool = Math.max(0, effectiveTotal - closingReserve - draftReserve);
-  return {
-    debaterCount: n,
-    recommendedTotal,
-    minSafeTotal,
-    effectiveTotal,
-    closingReserve,
-    draftReserve,
-    generalPool,
-  };
-}
 
 export function createExtraDebaterSeat(index1Based: number): DiscussionRosterDebaterDraft {
   const fallbackPool = BENCHMARK_MODELS.length > 0 ? BENCHMARK_MODELS : [DEFAULT_BENCHMARK_MODEL];

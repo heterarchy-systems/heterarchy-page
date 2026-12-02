@@ -11,7 +11,6 @@ import { WireDecodeError } from '../../src/shared/decode';
 import { BENCHMARK_MODELS, DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
 import {
   buildUnifiedParticipantsInput,
-  computeDiscussionBudgetPreview,
   createExtraDebaterSeat,
   filterArenaTurnsBySelection,
   formatInterventionReceiptStatusLine,
@@ -743,18 +742,13 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
     expect(moderator?.moderatorSystemPromptId).toBe('comparison');
     expect(moderator?.assistantCount).toBe(0);
 
-    const budget = computeDiscussionBudgetPreview(3);
-    expect(budget.recommendedTotal).toBe(15);
-    expect(budget.closingReserve).toBe(4);
-    expect(budget.minSafeTotal).toBe(9);
-
     const wireReq = toCreateDiscussionSessionRequest({
       requestId: 'req-1',
       goal: '동일 모델 다자 테스트',
       models: { a: sameModel, moderator: sameModel, b: sameModel },
       participants,
       moderatorSystemPromptId: 'comparison',
-      totalCallBudget: budget.effectiveTotal,
+      totalCallBudget: 15,
       maxConcurrency: 2,
     });
     expect(wireReq.participants).toHaveLength(4);

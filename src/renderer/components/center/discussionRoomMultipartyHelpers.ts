@@ -28,7 +28,6 @@ import {
   DEFAULT_MAX_CONCURRENCY,
   MAX_DEBATER_COUNT,
   buildUnifiedParticipantsInput,
-  computeDiscussionBudgetPreview,
   createExtraDebaterSeat,
   extractDiscussionMultipartyFields,
   type DiscussionRosterDebaterDraft,
@@ -408,7 +407,7 @@ export function buildCreateMultipartyRequestFields(input: {
   readonly participants: ReturnType<typeof buildUnifiedParticipantsInput>;
   readonly moderatorSystemPromptId: string;
   readonly referenceScope: DiscussionReferenceScopeInput | null;
-  readonly totalCallBudget: number;
+  readonly totalCallBudget?: number;
   readonly maxConcurrency: number;
 } {
   const hasWorkspace = input.workspacePath !== null && input.workspacePath.trim().length > 0;
@@ -439,15 +438,14 @@ export function buildCreateMultipartyRequestFields(input: {
     extraDebaters: input.extraDebaters,
     roomReferenceScope: referenceScope,
   });
-  const budget = computeDiscussionBudgetPreview(
-    2 + input.extraDebaters.length,
-    input.totalCallBudgetOverride,
-  );
   return {
     participants,
     moderatorSystemPromptId: input.moderatorSystemPromptId,
     referenceScope,
-    totalCallBudget: budget.effectiveTotal,
+    // Budget defaults are computed by the backend; send only an explicit user override.
+    ...(input.totalCallBudgetOverride !== null
+      ? { totalCallBudget: input.totalCallBudgetOverride }
+      : {}),
     maxConcurrency: DEFAULT_MAX_CONCURRENCY,
   };
 }

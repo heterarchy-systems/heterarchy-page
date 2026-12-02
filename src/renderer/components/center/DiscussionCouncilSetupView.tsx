@@ -41,7 +41,6 @@ import type {
 } from './discussionAssistantConfig';
 import {
   MAX_DEBATER_COUNT,
-  computeDiscussionBudgetPreview,
   type DiscussionRosterDebaterDraft,
 } from './discussionMultipartyConfig';
 import type { DiscussionHarnessTemplate, DiscussionParticipantRole } from './runDiscussion';
@@ -163,11 +162,9 @@ function resolveQuotaChipTone(item: QuotaGroupSummary): {
 
 function SetupHeaderAndControls({
   props,
-  budget,
   hasWorkspace,
 }: {
   readonly props: DiscussionCouncilSetupViewProps;
-  readonly budget: ReturnType<typeof computeDiscussionBudgetPreview>;
   readonly hasWorkspace: boolean;
 }): ReactElement {
   const {
@@ -187,6 +184,7 @@ function SetupHeaderAndControls({
     hasBlockedSeats,
     onAutoReplaceBlockedSeats,
     onRefreshAvailability,
+    totalCallBudgetOverride,
     onChangeTotalCallBudget,
   } = props;
   const { t } = useTranslation();
@@ -303,18 +301,24 @@ function SetupHeaderAndControls({
                 type="number"
                 aria-label={t('discussionSetup.setup.callBudgetAria')}
                 data-testid="discussion-total-call-budget-input"
-                min={budget.minSafeTotal}
+                min={1}
                 max={256}
-                value={budget.effectiveTotal}
+                step={1}
+                placeholder={t('discussionSetup.setup.callBudgetAutoPlaceholder')}
+                value={totalCallBudgetOverride ?? ''}
                 onChange={(event) => {
                   const parsed = Number.parseInt(event.target.value, 10);
-                  onChangeTotalCallBudget(Number.isFinite(parsed) ? parsed : null);
+                  onChangeTotalCallBudget(
+                    Number.isFinite(parsed) ? Math.min(256, Math.max(1, parsed)) : null,
+                  );
                 }}
                 className="w-16 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-center text-xs font-medium text-[var(--foreground)] tabular-nums focus:border-[var(--link)] focus:outline-none"
               />
             </label>
             <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-              {t('discussionSetup.setup.recommendedCalls', { total: String(budget.recommendedTotal) })}
+              {totalCallBudgetOverride === null
+                ? t('discussionSetup.setup.callBudgetAutoHint')
+                : t('discussionSetup.setup.callBudgetOverrideHint')}
             </span>
           </div>
         </div>
@@ -700,7 +704,6 @@ export function DiscussionCouncilSetupView(props: DiscussionCouncilSetupViewProp
     extraDebaters,
     onAddDebater,
     onUpdateExtraDebater,
-    totalCallBudgetOverride,
   } = props;
   const { t } = useTranslation();
 
@@ -726,7 +729,6 @@ export function DiscussionCouncilSetupView(props: DiscussionCouncilSetupViewProp
   }, [moderatorPersonaId, seatAPersonaId, seatBPersonaId, extraDebaters]);
 
   const totalDebaters = 2 + extraDebaters.length;
-  const budget = computeDiscussionBudgetPreview(totalDebaters, totalCallBudgetOverride);
   const canAddMore = totalDebaters < MAX_DEBATER_COUNT;
   const hasWorkspace = activeWorkspacePath !== null && activeWorkspacePath.trim().length > 0;
   const totalSkillBindings =
@@ -784,7 +786,7 @@ export function DiscussionCouncilSetupView(props: DiscussionCouncilSetupViewProp
 
   return (
     <div className="space-y-5">
-      <SetupHeaderAndControls props={props} budget={budget} hasWorkspace={hasWorkspace} />
+      <SetupHeaderAndControls props={props} hasWorkspace={hasWorkspace} />
 
       {harnessError !== null && hasDiscussionClient ? (
         <div
