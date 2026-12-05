@@ -12,7 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    setupFiles: ['tests/setup/i18n.ts'],
+    setupFiles: ['tests/setup/i18n.ts', 'tests/setup/modelCatalog.ts'],
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     passWithNoTests: false,
     restoreMocks: true,

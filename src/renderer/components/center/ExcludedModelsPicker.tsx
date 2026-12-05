@@ -1,7 +1,7 @@
-import type { ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  BENCHMARK_MODELS,
+  useModelCatalog,
   type BenchmarkModelSpec,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
@@ -33,22 +33,13 @@ interface ProviderGroupDefinition {
   readonly models: readonly BenchmarkModelSpec[];
 }
 
-const PROVIDER_GROUPS: readonly ProviderGroupDefinition[] = [
-  {
-    provider: 'codex',
-    label: 'Codex',
-    models: BENCHMARK_MODELS.filter((model) => model.provider === 'codex'),
-  },
-  {
-    provider: 'agy',
-    label: 'AGY',
-    models: BENCHMARK_MODELS.filter((model) => model.provider === 'agy'),
-  },
-  {
-    provider: 'claude',
-    label: 'Claude Code',
-    models: BENCHMARK_MODELS.filter((model) => model.provider === 'claude'),
-  },
+const PROVIDER_GROUP_META: readonly {
+  readonly provider: ModelProviderFamilyTab;
+  readonly label: string;
+}[] = [
+  { provider: 'codex', label: 'Codex' },
+  { provider: 'agy', label: 'AGY' },
+  { provider: 'claude', label: 'Claude Code' },
 ];
 
 /**
@@ -66,6 +57,15 @@ export function ExcludedModelsPicker({
   surfaceTone = 'sidebar',
 }: ExcludedModelsPickerProps): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
+  const providerGroups: readonly ProviderGroupDefinition[] = useMemo(
+    () =>
+      PROVIDER_GROUP_META.map((meta) => ({
+        ...meta,
+        models: modelCatalog.models.filter((model) => model.provider === meta.provider),
+      })),
+    [modelCatalog.models],
+  );
   const groupContainerClass =
     surfaceTone === 'card'
       ? 'rounded-xl border border-[var(--card-border)] bg-[var(--card)] p-2.5 space-y-2'
@@ -78,7 +78,7 @@ export function ExcludedModelsPicker({
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-      {PROVIDER_GROUPS.map((group) => {
+      {providerGroups.map((group) => {
         const excludedCount = group.models.filter((model) =>
           isModelExcluded(model.id, excludedModelIds),
         ).length;

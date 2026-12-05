@@ -224,20 +224,6 @@ function evaluateModelQuotaState(
   };
 }
 
-export function resolveModelAvailability(
-  model: BenchmarkModelSpec,
-  quotas: CliQuotasResponse | null | undefined,
-  cliSettings: CliSettingsResponse | null | undefined,
-  locale: AppLocale,
-): ModelAvailability {
-  const text = availabilityText(locale);
-  const group = resolveModelQuotaGroup(model);
-  return {
-    modelId: model.id,
-    ...evaluateModelQuotaState(text, model, group, quotas, cliSettings),
-  };
-}
-
 function modelCacheKey(model: BenchmarkModelSpec, group: ModelQuotaGroup): string {
   if (group === 'claude') {
     return `claude:${resolveClaudeModelBuckets(model.id).join(',')}`;

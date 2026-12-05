@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ModelCatalogBannerState } from '../../api/modelCatalogBootstrap';
 import { AlertIcon, RefreshIcon } from '../icons/MonolineIcons';
 
 export interface GatewayBannerProps {
@@ -14,9 +15,64 @@ export interface GatewayBannerProps {
   } | null;
   readonly isResyncing: boolean;
   readonly onTriggerResync: () => void;
+  readonly modelCatalogBanner?: ModelCatalogBannerState | null | undefined;
 }
 
-/** Calm Codex-style status banners for honest offline Gateway and SSE resync lock states. */
+function ModelCatalogStatusRow({
+  banner,
+}: {
+  readonly banner: ModelCatalogBannerState;
+}): ReactElement {
+  const { t } = useTranslation();
+  const hasError = banner.errorMessage !== null;
+
+  return (
+    <div
+      role={hasError ? 'alert' : 'status'}
+      data-testid="model-catalog-banner"
+      className={
+        hasError
+          ? 'flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-soft)]'
+          : 'flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--card)]'
+      }
+    >
+      <div className="flex items-center gap-2.5 flex-1 min-w-0">
+        {hasError ? (
+          <AlertIcon className="w-4 h-4 text-[var(--warning)] shrink-0" />
+        ) : (
+          <RefreshIcon className="w-3.5 h-3.5 animate-spin text-[var(--muted-foreground)] shrink-0 motion-reduce:animate-none" />
+        )}
+        <div className="flex-1 min-w-0 text-xs leading-relaxed break-words">
+          <span
+            className={
+              hasError ? 'font-semibold text-[var(--warning)]' : 'font-medium text-[var(--foreground)]'
+            }
+          >
+            {hasError ? t('gateway.catalogUnavailable') : t('gateway.catalogLoading')}
+          </span>
+          <span className="text-[var(--muted-foreground)] ml-1.5">
+            {hasError
+              ? t('gateway.catalogUnavailableHint', { message: banner.errorMessage })
+              : t('gateway.catalogLoadingHint')}
+          </span>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        data-testid="model-catalog-retry-button"
+        onClick={banner.onRetry}
+        disabled={banner.syncing}
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-50 shrink-0 transition-colors duration-150"
+      >
+        <RefreshIcon className="w-3.5 h-3.5" />
+        <span>{banner.syncing ? t('common.retrying') : t('gateway.catalogRetry')}</span>
+      </button>
+    </div>
+  );
+}
+
+/** Calm Codex-style status banners for honest offline Gateway, SSE resync, and catalog sync states. */
 export function GatewayBanner({
   gatewayUrl,
   gatewayOfflineMessage,
@@ -25,9 +81,14 @@ export function GatewayBanner({
   resyncBanner,
   isResyncing,
   onTriggerResync,
+  modelCatalogBanner = null,
 }: GatewayBannerProps): ReactElement | null {
   const { t } = useTranslation();
-  if (gatewayOfflineMessage === null && resyncBanner === null) {
+  if (
+    gatewayOfflineMessage === null &&
+    resyncBanner === null &&
+    modelCatalogBanner === null
+  ) {
     return null;
   }
 
@@ -92,6 +153,7 @@ export function GatewayBanner({
           </button>
         </div>
       ) : null}
+      {modelCatalogBanner !== null ? <ModelCatalogStatusRow banner={modelCatalogBanner} /> : null}
     </div>
   );
 }

@@ -416,31 +416,6 @@ export function EffectStatusBanner({
   return null;
 }
 
-export function DiscussionEffectChipIcon({
-  effect,
-  isSelected,
-  provider,
-}: {
-  readonly effect: string;
-  readonly isSelected: boolean;
-  readonly provider: ModelProviderFamilyTab;
-}): ReactElement | null {
-  if (!isSelected) {
-    return null;
-  }
-  const maxVariant = resolveMaxEffectVariant(effect, provider);
-  if (maxVariant === 'claude') {
-    return <ClaudeMaxSolarIcon className="size-3 shrink-0 text-[var(--card)]" />;
-  }
-  if (effect === 'ultra' || maxVariant === 'codex') {
-    return <UltraHyperReasoningIcon className="size-3 shrink-0 text-[var(--card)]" />;
-  }
-  if (effect === 'extra') {
-    return <ExtraQuantumResonanceIcon className="size-3 shrink-0 text-[var(--card)]" />;
-  }
-  return null;
-}
-
 export function DiscussionSeatEffectEmblem({
   effect,
   provider,

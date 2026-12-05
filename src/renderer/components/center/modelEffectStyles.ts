@@ -1,14 +1,19 @@
-import { BENCHMARK_MODELS, type ModelProviderFamilyTab } from '../../config/modelCatalog';
+import {
+  getModelCatalogSnapshot,
+  type ModelCatalogSnapshot,
+  type ModelProviderFamilyTab,
+} from '../../config/modelCatalog';
 
 export type MaxEffectVariant = 'claude' | 'codex' | null;
 
 export function resolveProviderForModelId(
   modelId: string | undefined,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): ModelProviderFamilyTab | undefined {
   if (modelId === undefined || modelId.length === 0) {
     return undefined;
   }
-  const matched = BENCHMARK_MODELS.find((item) => item.id === modelId);
+  const matched = catalog.modelsById.get(modelId);
   if (matched !== undefined) {
     return matched.provider;
   }
@@ -85,43 +90,4 @@ export function resolveEffectChipClass(
   return active
     ? 'font-mono text-[11px] font-bold text-[var(--foreground)] underline'
     : 'font-mono text-[11px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
-}
-
-export function resolveDiscussionEffectChipTone(
-  eff: string,
-  isSelected: boolean,
-  provider: ModelProviderFamilyTab,
-): string {
-  const maxVariant = resolveMaxEffectVariant(eff, provider);
-  if (isSelected) {
-    return eff === 'ultra' || eff === 'extra' || maxVariant !== null
-      ? 'effect-slider-fill font-bold text-[var(--card)]'
-      : 'bg-[var(--debate-ink)] font-semibold text-[var(--card)]';
-  }
-  if (eff === 'ultra' || maxVariant === 'codex') {
-    return 'font-semibold text-[var(--full-access-purple)] hover:bg-[var(--full-access-purple-soft)]';
-  }
-  if (maxVariant === 'claude') {
-    return 'font-semibold text-[var(--claude-orange)] hover:bg-[var(--claude-orange-soft)]';
-  }
-  if (eff === 'extra') {
-    return 'font-semibold text-[var(--link)] hover:bg-[var(--link-soft)]';
-  }
-  return 'font-medium text-[var(--debate-muted)] hover:bg-[var(--secondary)] hover:text-[var(--debate-ink)]';
-}
-
-export function resolveDiscussionSeatTriggerTone(
-  selectedEffect: string,
-  provider: ModelProviderFamilyTab,
-): string {
-  if (selectedEffect === 'ultra') {
-    return 'ultra-trigger-pill';
-  }
-  if (selectedEffect === 'extra') {
-    return 'extra-trigger-pill';
-  }
-  if (resolveMaxEffectVariant(selectedEffect, provider) !== null) {
-    return 'max-trigger-pill';
-  }
-  return '';
 }

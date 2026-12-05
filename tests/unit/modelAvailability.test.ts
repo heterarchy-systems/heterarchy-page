@@ -7,14 +7,12 @@ import {
   pickReplacementUsableModel,
 } from '../../src/renderer/config/modelAvailability';
 import {
-  BENCHMARK_MODELS,
-  DISCUSSION_ASSISTANT_MODELS,
   canonicalizeBenchmarkModelId,
+  decodeModelCatalogResponse,
   findBenchmarkModelByIdOrName,
+  getModelCatalogSnapshot,
   isRetiredBenchmarkModelId,
   migrateRetiredBenchmarkModelId,
-  parseModelCatalogYaml,
-  resolveMigratedBenchmarkModel,
 } from '../../src/renderer/config/modelCatalog';
 import { resolveAllowedBenchmarkModel } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import { sessionToRequest } from '../../src/renderer/components/center/runDiscussion';
@@ -45,7 +43,7 @@ describe('modelAvailability', () => {
       observedAtMs: 1_795_265_448_653,
     };
 
-    const map = buildModelAvailabilityMap(BENCHMARK_MODELS, quotas, null, 'ko');
+    const map = buildModelAvailabilityMap(getModelCatalogSnapshot().models, quotas, null, 'ko');
     const codex = map.get('gpt-6.2-sol');
     const gemini = map.get('gemini-4-hydrogen');
     const agyOpus = map.get('agy/claude-opus-5-5');
@@ -89,7 +87,11 @@ describe('modelAvailability', () => {
       ['claude', 'Claude', true, 'low', '잔여 93% (Fable 소진)'],
     ]);
 
-    const replacement = pickReplacementUsableModel(BENCHMARK_MODELS, map, new Set(['gpt-6.2-sol']));
+    const replacement = pickReplacementUsableModel(
+      getModelCatalogSnapshot().models,
+      map,
+      new Set(['gpt-6.2-sol']),
+    );
     expect(replacement?.id).toBe('claude-opus-5-5');
   });
 
@@ -116,7 +118,12 @@ describe('modelAvailability', () => {
       observedAtMs: 1_795_265_448_653,
     };
 
-    const map = buildModelAvailabilityMap(BENCHMARK_MODELS, healthyQuotas, null, 'ko');
+    const map = buildModelAvailabilityMap(
+      getModelCatalogSnapshot().models,
+      healthyQuotas,
+      null,
+      'ko',
+    );
     expect(map.get('gpt-6.2-sol')?.resetsAtSec).toBeNull();
     expect(map.get('gpt-6.2-sol')?.resetLabel).toBeNull();
     expect(map.get('agy/claude-opus-5-5')?.resetsAtSec).toBeNull();
@@ -243,14 +250,15 @@ describe('modelAvailability', () => {
       ],
     };
 
-    const map = buildModelAvailabilityMap(BENCHMARK_MODELS, null, cliSettings, 'ko');
+    const models = getModelCatalogSnapshot().models;
+    const map = buildModelAvailabilityMap(models, null, cliSettings, 'ko');
     expect(map.get('gpt-6.2-astra')?.usable).toBe(false);
     expect(map.get('gpt-6.2-astra')?.badgeLabel).toBe('로그인 필요');
     expect(map.get('gemini-4-neon')?.usable).toBe(false);
     expect(map.get('gemini-4-neon')?.badgeLabel).toBe('CLI 미연결');
     expect(map.get('claude-fable-5-2')?.usable).toBe(false);
     expect(map.get('claude-fable-5-2')?.badgeLabel).toBe('CLI 미연결');
-    expect(pickReplacementUsableModel(BENCHMARK_MODELS, map, new Set())).toBeNull();
+    expect(pickReplacementUsableModel(models, map, new Set())).toBeNull();
   });
 
   it('canonicalizes legacy AGY & Claude Code model IDs and enforces no baked effort suffix on multi-effect entries', () => {
@@ -268,10 +276,11 @@ describe('modelAvailability', () => {
     expect(findBenchmarkModelByIdOrName('claude-opus-5-5')?.provider).toBe('claude');
 
     // Active 16-model catalog (6 Codex + 6 AGY + 4 Claude Code)
-    expect(BENCHMARK_MODELS).toHaveLength(16);
-    const codexIds = BENCHMARK_MODELS.filter((m) => m.provider === 'codex').map((m) => m.id);
-    const agyIds = BENCHMARK_MODELS.filter((m) => m.provider === 'agy').map((m) => m.id);
-    const claudeIds = BENCHMARK_MODELS.filter((m) => m.provider === 'claude').map((m) => m.id);
+    const catalog = getModelCatalogSnapshot();
+    expect(catalog.models).toHaveLength(16);
+    const codexIds = catalog.models.filter((m) => m.provider === 'codex').map((m) => m.id);
+    const agyIds = catalog.models.filter((m) => m.provider === 'agy').map((m) => m.id);
+    const claudeIds = catalog.models.filter((m) => m.provider === 'claude').map((m) => m.id);
     expect(codexIds).toEqual([
       'gpt-6.2-sol',
       'gpt-6.2-astra',
@@ -294,7 +303,7 @@ describe('modelAvailability', () => {
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
     ]);
-    expect(DISCUSSION_ASSISTANT_MODELS.map((m) => m.id)).toEqual([
+    expect(catalog.discussionAssistantModels.map((m) => m.id)).toEqual([
       'gpt-6.1-terra',
       'gpt-6-luna',
       'gemini-4-hydrogen',
@@ -302,34 +311,76 @@ describe('modelAvailability', () => {
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
     ]);
-    for (const model of BENCHMARK_MODELS.filter((m) => m.provider === 'agy' || m.provider === 'claude')) {
+    for (const model of catalog.models.filter((m) => m.provider === 'agy' || m.provider === 'claude')) {
       expect(model.id).not.toMatch(/-(?:low|medium|high|xhigh|max|extra)$/i);
     }
 
-    const badYaml = [
-      'defaultModelId: claude-opus-5-5-high',
-      'models:',
-      '  - id: claude-opus-5-5-high',
-      '    provider: agy',
-      '    displayName: Claude Opus 5.5',
-      '    effects:',
-      '      - low',
-      '      - medium',
-      '      - high',
-      '    defaultEffect: high',
-    ].join('\n');
-    expect(() => parseModelCatalogYaml(badYaml)).toThrow(/must not bake an effort suffix/i);
+    const baseRoleAffinity = { COORDINATOR: 80, LEADER_CANDIDATE: 80, WORKER: 80, VERIFIER: 80 };
+    const badBakedSuffixPayload = {
+      schemaVersion: 1,
+      catalogVersion: 'test-1',
+      defaultModelId: 'claude-opus-5-5-high',
+      defaultDiscussionAssistantModelId: 'claude-opus-5-5-high',
+      discussionAssistantModelIds: ['claude-opus-5-5-high'],
+      discussionSeatDefaults: {
+        a: 'claude-opus-5-5-high',
+        moderator: 'claude-opus-5-5-high',
+        b: 'claude-opus-5-5-high',
+      },
+      effectTitles: { low: 'Low', medium: 'Medium', high: 'High' },
+      effectRunnerEfforts: { low: 'low', medium: 'medium', high: 'high' },
+      models: [
+        {
+          id: 'claude-opus-5-5-high',
+          provider: 'agy',
+          displayName: 'Claude Opus 5.5',
+          supportsFastMode: false,
+          strengthLabel: 'Design',
+          effects: ['low', 'medium', 'high'],
+          defaultEffect: 'high',
+          roleAffinity: baseRoleAffinity,
+          recommendedEffects: {
+            COORDINATOR: 'high',
+            LEADER_CANDIDATE: 'high',
+            WORKER: 'high',
+            VERIFIER: 'high',
+          },
+        },
+      ],
+    };
+    expect(() => decodeModelCatalogResponse(badBakedSuffixPayload)).toThrow(
+      /must not bake an effort suffix/i,
+    );
 
-    const retiredYaml = [
-      'defaultModelId: gpt-6-sol',
-      'models:',
-      '  - id: gpt-6-sol',
-      '    provider: codex',
-      '    displayName: GPT-6 Sol',
-      '    effects: [high]',
-      '    defaultEffect: high',
-    ].join('\n');
-    expect(() => parseModelCatalogYaml(retiredYaml)).toThrow(/Retired model id/i);
+    const retiredPayload = {
+      schemaVersion: 1,
+      catalogVersion: 'test-2',
+      defaultModelId: 'gpt-6-sol',
+      defaultDiscussionAssistantModelId: 'gpt-6-sol',
+      discussionAssistantModelIds: ['gpt-6-sol'],
+      discussionSeatDefaults: { a: 'gpt-6-sol', moderator: 'gpt-6-sol', b: 'gpt-6-sol' },
+      effectTitles: { high: 'High' },
+      effectRunnerEfforts: { high: 'high' },
+      models: [
+        {
+          id: 'gpt-6-sol',
+          provider: 'codex',
+          displayName: 'GPT-6 Sol',
+          supportsFastMode: true,
+          strengthLabel: 'Review',
+          effects: ['high'],
+          defaultEffect: 'high',
+          roleAffinity: baseRoleAffinity,
+          recommendedEffects: {
+            COORDINATOR: 'high',
+            LEADER_CANDIDATE: 'high',
+            WORKER: 'high',
+            VERIFIER: 'high',
+          },
+        },
+      ],
+    };
+    expect(() => decodeModelCatalogResponse(retiredPayload)).toThrow(/Retired model id/i);
   });
 
   it('retires gpt-5.6*, gpt-6-sol, and gemini-3.8-flash* without affecting gpt-6.1-sol/6.2-sol and migrates persisted UI seats', () => {
@@ -368,8 +419,6 @@ describe('modelAvailability', () => {
     expect(migrateRetiredBenchmarkModelId('gpt-5.6-terra')).toBe('gpt-6.1-terra');
     expect(migrateRetiredBenchmarkModelId('gemini-3.8-flash')).toBe('gemini-4-argon');
     expect(migrateRetiredBenchmarkModelId('gemini-3-8-flash-high')).toBe('gemini-4-argon');
-    expect(resolveMigratedBenchmarkModel('gpt-6-sol')?.id).toBe('gpt-6.1-sol');
-    expect(resolveMigratedBenchmarkModel('gemini-3-8-flash')?.id).toBe('gemini-4-argon');
 
     expect(resolveAllowedBenchmarkModel('gpt-6-sol').id).toBe('gpt-6.1-sol');
     expect(resolveAllowedBenchmarkModel('gpt-5.6-terra').id).toBe('gpt-6.1-terra');
