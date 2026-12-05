@@ -7,8 +7,8 @@ import type {
 } from '../../api/types';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import {
-  DISCUSSION_ASSISTANT_MODELS,
   formatNativeEffectTitle,
+  useModelCatalog,
 } from '../../config/modelCatalog';
 import { TW_FIELD_LABEL, TW_INPUT_COMPACT } from '../../styles/twTokens';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
@@ -235,10 +235,8 @@ export interface PackBuilderDebaterSeatCardProps {
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly skillPackages?: readonly SkillPackageItem[] | undefined;
   readonly availabilityMap?: ReadonlyMap<string, ModelAvailability> | undefined;
-  readonly removable: boolean;
   readonly defaultOpen?: boolean | undefined;
   readonly onChangeSeat: (patch: Partial<DiscussionPackBuilderSeatDraft>) => void;
-  readonly onRemove: () => void;
 }
 
 /** Single debater seat row inside the visual Discussion Pack Builder. */
@@ -250,12 +248,11 @@ export function PackBuilderDebaterSeatCard({
   availableSkills,
   skillPackages,
   availabilityMap,
-  removable,
   defaultOpen = false,
   onChangeSeat,
-  onRemove,
 }: PackBuilderDebaterSeatCardProps): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   const seatLabel = t('discussionSetup.packSeat.debater', { n: index + 1 });
   const seatKey = `pack-debater-${String(index)}`;
   const assignedPersona = debaterPersonas.find((p) => p.personaId === seat.personaId);
@@ -276,12 +273,10 @@ export function PackBuilderDebaterSeatCard({
   return (
     <PackSeatShell
       testId={`discussion-pack-builder-debater-${String(index)}`}
-      badge={String(index + 1)}
+      badge={index === 0 ? 'A' : 'B'}
       title={assignedPersona?.displayName ?? t('discussionSetup.packSeat.unassigned')}
       meta={meta}
       defaultOpen={defaultOpen || seat.personaId.length === 0}
-      removeLabel={t('discussionSetup.packSeat.removeAria', { seat: seatLabel })}
-      onRemove={removable ? onRemove : undefined}
     >
       <label className="block space-y-1">
         <span className={FIELD_LABEL_CLASS}>{t('discussionSetup.packSeat.persona')}</span>
@@ -372,14 +367,16 @@ export function PackBuilderDebaterSeatCard({
                     data-testid={`pack-builder-debater-assistant-model-${String(index)}`}
                     value={seat.assistantModel.id}
                     onChange={(event) => {
-                      const picked = DISCUSSION_ASSISTANT_MODELS.find((item) => item.id === event.target.value);
+                      const picked = modelCatalog.discussionAssistantModels.find(
+                        (item) => item.id === event.target.value,
+                      );
                       if (picked !== undefined) {
                         onChangeSeat({ assistantModel: picked, assistantEffect: picked.defaultEffect });
                       }
                     }}
                     className={SELECT_CLASS}
                   >
-                    {DISCUSSION_ASSISTANT_MODELS.map((item) => (
+                    {modelCatalog.discussionAssistantModels.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.displayName}
                       </option>

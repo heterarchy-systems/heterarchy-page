@@ -1,4 +1,18 @@
-import type { DiscussionSeatProvider } from './discussionAssistantTypes';
+import type { DiscussionContextPreset, DiscussionSeatProvider } from './discussionAssistantTypes';
+
+export interface DiscussionContextBudgetPresetSpec {
+  readonly promptTokens: number;
+  readonly promptBytes: number;
+  readonly perSeatSkillTokens: number;
+  readonly sessionUniqueSkillTokens: number;
+}
+
+export interface DiscussionHarnessContextBudgets {
+  readonly standard: DiscussionContextBudgetPresetSpec;
+  readonly deep: DiscussionContextBudgetPresetSpec;
+  readonly perSkillCapTokens: number;
+  readonly maxAttachedSkills: number;
+}
 
 export type DiscussionPersonaRoleScope =
   | 'any'
@@ -238,6 +252,7 @@ export interface DiscussionSpec {
   readonly specRevision: number;
   readonly legacyTriadUpgraded: boolean;
   readonly protocolId: string;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
   readonly moderatorSystemPrompt: DiscussionFrozenInstructionSnapshot | null;
   readonly participants: readonly DiscussionParticipantSpec[];
   readonly referenceScope: DiscussionReferenceScope | null;
@@ -276,6 +291,10 @@ export interface DiscussionBudgetState {
   readonly budgetExhaustedWaiting: boolean;
   readonly requiredExtraCallsMin: number | null;
   readonly requiredExtraCallsMax: number | null;
+  /** Optional round (rebuttal / extra re-ask) the budget top-up wait is for; absent on old data. */
+  readonly waitingPhaseId?: string | null | undefined;
+  /** Optional rounds the user already declined to fund; absent on old data. */
+  readonly topUpDeclinedPhases?: readonly string[] | undefined;
 }
 
 export interface DiscussionIssue {
@@ -299,6 +318,8 @@ export interface DiscussionPhasePlanAssignment {
   readonly question: string;
   readonly parallelizable: boolean;
   readonly maxResponseChars: number | null;
+  /** Participant id of who asked; absent/null means the moderator (old sessions). */
+  readonly askedByParticipantId?: string | null | undefined;
 }
 
 export interface DiscussionPhasePlan {
@@ -458,6 +479,17 @@ export interface DiscussionStepAttribution {
   readonly assignedIssueIds: readonly string[];
 }
 
+/** Finished continuation epoch; the session-level deliberation fields only carry the working epoch. */
+export interface DiscussionEpochArchive {
+  readonly epochNumber: number;
+  readonly archivedAtMs: number;
+  readonly issues: readonly DiscussionIssue[];
+  readonly phasePlans: readonly DiscussionPhasePlan[];
+  readonly resolutionDrafts: readonly DiscussionResolutionDraft[];
+  readonly finalStances: readonly DiscussionFinalStance[];
+  readonly outcomeAxes: DiscussionOutcomeAxes | null;
+}
+
 export interface ParticipantModelSwapInput {
   readonly participantId: string;
   readonly provider: DiscussionSeatProvider;
@@ -517,4 +549,6 @@ export interface DiscussionMultipartySessionFields {
   readonly assistantReceipts?: readonly DiscussionAssistantReceipt[] | undefined;
   readonly turnAttributions?: readonly DiscussionTurnAttribution[] | undefined;
   readonly stepAttributions?: readonly DiscussionStepAttribution[] | undefined;
+  /** Finished epochs, oldest first; the working epoch number is `epochArchives.length + 1`. */
+  readonly epochArchives?: readonly DiscussionEpochArchive[] | undefined;
 }

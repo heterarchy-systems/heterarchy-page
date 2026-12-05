@@ -253,8 +253,7 @@ describe('Round 29 Discussion seat profile/direct model selection & Persona defa
       seats: {
         a: 'startup-founder-strategist-v1',
         moderator: 'business-neutral-chair-v1',
-        b: 'business-customer-discovery-v1',
-        extraDebaters: ['business-finance-operator-v1', 'business-go-to-market-v1'],
+        b: 'business-finance-operator-v1',
       },
       builtIn: false,
       updatedAtMs: 1_797_000_000_000,
@@ -339,7 +338,7 @@ describe('Round 29 Discussion seat profile/direct model selection & Persona defa
       '프로파일: 코덱스 중재 프로파일',
     );
 
-    // 4. Apply pack with bound personas -> auto-applies defaultProfile & defaultModel/defaultEffect across core + extra seats
+    // 4. Apply 3-seat Triad pack with bound personas -> auto-applies defaultProfile & defaultModel/defaultEffect across moderator/A/B
     await user.click(screen.getByTestId('discussion-packs-tab'));
     await user.click(screen.getByTestId('discussion-triad-persona-pack-startup-bound-v1'));
 
@@ -349,29 +348,21 @@ describe('Round 29 Discussion seat profile/direct model selection & Persona defa
     expect(screen.getByTestId('discussion-seat-profile-tag-moderator').textContent).toContain(
       '프로파일: 코덱스 중재 프로파일',
     );
-    expect(screen.getByTestId('discussion-roster-seat-seat-3').textContent).toContain(
-      'Claude Opus 5.5',
-    );
-    expect(screen.getByTestId('discussion-seat-profile-tag-seat-4').textContent).toContain(
-      '프로파일: 시니어 리뷰어 프로파일',
-    );
+    expect(screen.getByTestId('discussion-seat-b').textContent).toContain('Claude Opus 5.5');
 
-    // Submit and verify resolved model/effect values are sent cleanly on the wire
+    // Submit and verify resolved model/effect values are sent cleanly on the pure 3-party Triad wire
     await user.type(screen.getByLabelText('공통 목표'), '프로파일 기반 토론 실행 검증');
     await user.click(screen.getByRole('button', { name: '토론 시작' }));
     await waitFor(() => {
       expect(capturedRequests).toHaveLength(1);
     });
     const req = capturedRequests[0];
+    expect(req?.participants).toBeUndefined();
     expect(req?.models.a.id).toBe('gemini-4-carbon');
     expect(req?.models.moderator.id).toBe('gpt-6.2-sol');
     expect(req?.models.moderator.effect).toBe('xhigh');
-    const seat3 = req?.participants?.find((p) => p.participantId === 'seat-3');
-    expect(seat3?.modelId).toBe('claude-opus-5-5');
-    expect(seat3?.effect).toBe('max');
-    const seat4 = req?.participants?.find((p) => p.participantId === 'seat-4');
-    expect(seat4?.modelId).toBe('claude-opus-5-5');
-    expect(seat4?.effect).toBe('high');
+    expect(req?.models.b.id).toBe('claude-opus-5-5');
+    expect(req?.models.b.effect).toBe('max');
   });
 
   it('syncs default_profile and default_model/default_effect visually in PersonaManagementWorkbench and validates fail-closed rules', async () => {

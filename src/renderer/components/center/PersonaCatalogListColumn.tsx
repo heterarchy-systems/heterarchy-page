@@ -18,8 +18,11 @@ export interface PersonaCatalogListColumnProps {
   readonly view: PersonaCatalogView;
   /** Pack currently loaded in the builder, highlighted in the pack list. */
   readonly activePackId?: string | null | undefined;
+  /** Custom single persona currently open for in-place TOML editing. */
+  readonly activeEditingPersonaId?: string | null | undefined;
   readonly onChangeView: (view: PersonaCatalogView) => void;
   readonly onDelete: ((personaId: string) => Promise<void>) | undefined;
+  readonly onEditPersona?: ((persona: DiscussionPersonaItem) => void) | undefined;
   readonly onLoadDerivedToml: (persona: DiscussionPersonaItem) => void;
   readonly onOpenPackInBuilder?: ((pack: DiscussionPersonaItem) => void) | undefined;
 }
@@ -29,8 +32,10 @@ export function PersonaCatalogListColumn({
   busy,
   view,
   activePackId,
+  activeEditingPersonaId,
   onChangeView,
   onDelete,
+  onEditPersona,
   onLoadDerivedToml,
   onOpenPackInBuilder,
 }: PersonaCatalogListColumnProps): ReactElement {
@@ -213,12 +218,20 @@ export function PersonaCatalogListColumn({
                 key={item.personaId}
                 item={item}
                 expanded={expandedIds.has(item.personaId)}
+                isEditing={activeEditingPersonaId === item.personaId}
                 busy={busy}
                 deleting={deletingId === item.personaId}
                 canDelete={!item.builtIn && onDelete !== undefined}
                 onToggle={() => {
                   toggleExpanded(item.personaId);
                 }}
+                onEdit={
+                  !item.builtIn && onEditPersona !== undefined
+                    ? () => {
+                        onEditPersona(item);
+                      }
+                    : undefined
+                }
                 onDuplicate={() => {
                   onLoadDerivedToml(item);
                 }}

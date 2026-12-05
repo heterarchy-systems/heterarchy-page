@@ -1,36 +1,31 @@
 import type { DiscussionPersonaItem, DiscussionPersonaRoleScope } from '../../api/types';
+import { getModelCatalogSnapshot, type ModelCatalogSnapshot } from '../../config/modelCatalog';
 import {
-  findBenchmarkModelByIdOrName,
-  formatNativeEffectTitle,
-  isRetiredBenchmarkModelId,
-} from '../../config/modelCatalog';
-import type { enDiscussionSetup } from '../../i18n/resources/en/discussionSetup';
+  splitTomlArrayItems,
+  stripTomlInlineComment,
+  unescapeTomlBasicString,
+} from './personaTomlLineScanner';
+import {
+  tomlMessage,
+  unquoteScalar,
+  validateDefaultModelBinding,
+  validateSeatConfigEffects,
+  type PersonaTomlMessage,
+} from './personaTomlModelValidation';
+
+export type { PersonaTomlMessage };
 
 export const MAX_PERSONA_TOML_BYTES = 32 * 1024;
 
-const VALID_ROLE_SCOPES: ReadonlySet<string> = new Set<DiscussionPersonaRoleScope>([
-  'any',
-  'debater',
-  'moderator',
-  'a',
-  'b',
-  'triad',
-  'pack',
-]);
-
-const VALID_DEFAULT_PROVIDERS: ReadonlySet<string> = new Set(['codex', 'agy', 'claude']);
-
-const VALID_DEFAULT_EFFECTS: ReadonlySet<string> = new Set([
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'ultra',
-  'extra',
-  'max',
-  'flash',
-]);
+const ROLE_SCOPE_BY_NAME: Readonly<Record<string, DiscussionPersonaRoleScope>> = {
+  any: 'any',
+  debater: 'debater',
+  moderator: 'moderator',
+  a: 'a',
+  b: 'b',
+  triad: 'triad',
+  pack: 'pack',
+};
 
 const ALLOWED_ROOT_KEYS: ReadonlySet<string> = new Set([
   'schema_version',
@@ -76,19 +71,6 @@ const ALLOWED_SEAT_CONFIG_KEYS: ReadonlySet<string> = new Set([
 
 const PERSONA_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
-/** Translatable validator message: the caller renders it with `t(message.key, { replace: message.params })`. */
-export interface PersonaTomlMessage {
-  readonly key: `discussionSetup.toml.${keyof typeof enDiscussionSetup.toml}`;
-  readonly params: Readonly<Record<string, string>>;
-}
-
-function tomlMessage(
-  name: keyof typeof enDiscussionSetup.toml,
-  params: Readonly<Record<string, string>> = {},
-): PersonaTomlMessage {
-  return { key: `discussionSetup.toml.${name}`, params };
-}
-
 export interface PersonaDraftPreview {
   readonly id: string;
   readonly displayName: string;
@@ -106,16 +88,9 @@ export type PersonaTomlValidationResult =
 interface ParsedTomlFields {
   readonly root: Map<string, string>;
   readonly seats: Map<string, string>;
+  readonly seatConfigs: readonly ReadonlyMap<string, string>[];
   readonly hasSeatsSection: boolean;
   readonly hasPackPresetSections: boolean;
-}
-
-function unescapeBasicString(raw: string): string {
-  return raw
-    .replaceAll('\\n', '\n')
-    .replaceAll('\\t', '\t')
-    .replaceAll('\\"', '"')
-    .replaceAll('\\\\', '\\');
 }
 
 function readMultilineString(
@@ -128,7 +103,7 @@ function readMultilineString(
   if (sameLineEnd >= 0) {
     const rawValue = afterDelimiter.slice(0, sameLineEnd);
     return {
-      value: quote === '"""' ? unescapeBasicString(rawValue) : rawValue,
+      value: quote === '"""' ? unescapeTomlBasicString(rawValue) : rawValue,
       nextIndex: startIndex + 1,
     };
   }
@@ -140,29 +115,13 @@ function readMultilineString(
       chunks.push(line.slice(0, closeAt));
       const joined = chunks.join('\n');
       return {
-        value: quote === '"""' ? unescapeBasicString(joined) : joined,
+        value: quote === '"""' ? unescapeTomlBasicString(joined) : joined,
         nextIndex: idx + 1,
       };
     }
     chunks.push(line);
   }
   return { error: tomlMessage('unclosedMultiline', { quote }) };
-}
-
-function stripInlineComment(rawValue: string): string {
-  let inDouble = false;
-  let inSingle = false;
-  for (let i = 0; i < rawValue.length; i += 1) {
-    const ch = rawValue[i];
-    if (ch === '"' && !inSingle && rawValue[i - 1] !== '\\') {
-      inDouble = !inDouble;
-    } else if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-    } else if (ch === '#' && !inDouble && !inSingle) {
-      return rawValue.slice(0, i).trim();
-    }
-  }
-  return rawValue.trim();
 }
 
 type TomlSectionKind = 'root' | 'seats' | 'pack_defaults' | 'seat_configs';
@@ -201,6 +160,7 @@ function parsePersonaTomlStructure(source: string): ParsedTomlFields | { readonl
   const root = new Map<string, string>();
   const seats = new Map<string, string>();
   const packDefaults = new Map<string, string>();
+  const seatConfigs: Map<string, string>[] = [];
   let currentSeatConfig = new Map<string, string>();
   let section: TomlSectionKind = 'root';
   let hasSeatsSection = false;
@@ -224,6 +184,7 @@ function parsePersonaTomlStructure(source: string): ParsedTomlFields | { readonl
         hasPackPresetSections || nextSection === 'pack_defaults' || nextSection === 'seat_configs';
       if (nextSection === 'seat_configs') {
         currentSeatConfig = new Map<string, string>();
+        seatConfigs.push(currentSeatConfig);
       }
       index += 1;
       continue;
@@ -257,22 +218,11 @@ function parsePersonaTomlStructure(source: string): ParsedTomlFields | { readonl
       index = multi.nextIndex;
       continue;
     }
-    targetMap.set(key, stripInlineComment(rhs));
+    targetMap.set(key, stripTomlInlineComment(rhs));
     index += 1;
   }
 
-  return { root, seats, hasSeatsSection, hasPackPresetSections };
-}
-
-function unquoteScalar(raw: string, fieldName: string): { readonly value: string } | { readonly error: PersonaTomlMessage } {
-  if (
-    (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) ||
-    (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2)
-  ) {
-    const inner = raw.slice(1, -1);
-    return { value: raw.startsWith('"') ? unescapeBasicString(inner).trim() : inner.trim() };
-  }
-  return { error: tomlMessage('mustBeQuoted', { field: fieldName }) };
+  return { root, seats, seatConfigs, hasSeatsSection, hasPackPresetSections };
 }
 
 function parseCategoriesField(raw: string | undefined): { readonly values: readonly string[] } | { readonly error: PersonaTomlMessage } {
@@ -286,7 +236,7 @@ function parseCategoriesField(raw: string | undefined): { readonly values: reado
   if (body.length === 0) {
     return { values: [] };
   }
-  const items = body.split(',').map((part) => part.trim()).filter((part) => part.length > 0);
+  const items = splitTomlArrayItems(body);
   const values: string[] = [];
   for (const item of items) {
     const parsed = unquoteScalar(item, 'categories');
@@ -331,89 +281,6 @@ interface ValidatedPersonaHeader {
   readonly bindingSummary: PersonaTomlMessage | null;
 }
 
-function readOptionalBoundedScalar(
-  root: Map<string, string>,
-  key: string,
-  maxLength: number,
-): { readonly value: string | null } | { readonly error: PersonaTomlMessage } {
-  const raw = root.get(key);
-  if (raw === undefined) {
-    return { value: null };
-  }
-  const parsed = unquoteScalar(raw, key);
-  if ('error' in parsed) {
-    return parsed;
-  }
-  if (parsed.value.length === 0 || parsed.value.length > maxLength) {
-    return { error: tomlMessage('lengthRange', { key, max: String(maxLength) }) };
-  }
-  return { value: parsed.value };
-}
-
-function validateDirectModelSpec(
-  defaultModel: string,
-  defaultProvider: string | null,
-  defaultEffect: string | null,
-): { readonly bindingSummary: PersonaTomlMessage } | { readonly error: PersonaTomlMessage } {
-  if (isRetiredBenchmarkModelId(defaultModel)) {
-    return { error: tomlMessage('bindingRetiredModel', { model: defaultModel }) };
-  }
-  const matched = findBenchmarkModelByIdOrName(defaultModel);
-  if (defaultProvider !== null && matched !== undefined && matched.provider !== defaultProvider) {
-    return {
-      error: tomlMessage('bindingProviderMismatch', {
-        model: defaultModel,
-        provider: defaultProvider,
-      }),
-    };
-  }
-  const model = matched?.displayName ?? defaultModel;
-  return {
-    bindingSummary:
-      defaultEffect !== null
-        ? tomlMessage('bindingModelWithEffect', { model, effect: formatNativeEffectTitle(defaultEffect) })
-        : tomlMessage('bindingModel', { model }),
-  };
-}
-
-function validateDefaultModelBinding(
-  root: Map<string, string>,
-): { readonly bindingSummary: PersonaTomlMessage | null } | { readonly error: PersonaTomlMessage } {
-  const profileRes = readOptionalBoundedScalar(root, 'default_profile', 128);
-  if ('error' in profileRes) return profileRes;
-  const providerRes = readOptionalBoundedScalar(root, 'default_provider', 32);
-  if ('error' in providerRes) return providerRes;
-  const modelRes = readOptionalBoundedScalar(root, 'default_model', 128);
-  if ('error' in modelRes) return modelRes;
-  const effectRes = readOptionalBoundedScalar(root, 'default_effect', 64);
-  if ('error' in effectRes) return effectRes;
-
-  const defaultProfile = profileRes.value;
-  const defaultProvider = providerRes.value;
-  const defaultModel = modelRes.value;
-  const defaultEffect = effectRes.value;
-
-  if (defaultProfile !== null && defaultModel !== null) {
-    return { error: tomlMessage('bindingConflict') };
-  }
-  if ((defaultProvider !== null || defaultEffect !== null) && defaultModel === null) {
-    return { error: tomlMessage('bindingOrphanMeta') };
-  }
-  if (defaultProvider !== null && !VALID_DEFAULT_PROVIDERS.has(defaultProvider)) {
-    return { error: tomlMessage('bindingInvalidProvider') };
-  }
-  if (defaultEffect !== null && !VALID_DEFAULT_EFFECTS.has(defaultEffect.toLowerCase())) {
-    return { error: tomlMessage('bindingInvalidEffect') };
-  }
-  if (defaultModel !== null) {
-    return validateDirectModelSpec(defaultModel, defaultProvider, defaultEffect);
-  }
-  return {
-    bindingSummary:
-      defaultProfile !== null ? tomlMessage('bindingProfile', { profile: defaultProfile }) : null,
-  };
-}
-
 function validateRawTomlBounds(rawToml: string): PersonaTomlMessage | null {
   if (rawToml.trim().length === 0) {
     return tomlMessage('empty');
@@ -430,6 +297,8 @@ function validateRawTomlBounds(rawToml: string): PersonaTomlMessage | null {
 function validatePersonaHeader(
   parsed: ParsedTomlFields,
   existingPersonas: readonly DiscussionPersonaItem[],
+  catalog: ModelCatalogSnapshot,
+  editingPersonaId?: string | null,
 ): ValidatedPersonaHeader | { readonly error: PersonaTomlMessage } {
   if (parsed.root.get('schema_version') !== '1') {
     return { error: tomlMessage('schemaVersion') };
@@ -438,7 +307,14 @@ function validatePersonaHeader(
   if ('error' in idRes || !PERSONA_ID_PATTERN.test(idRes.value)) {
     return { error: tomlMessage('idFormat') };
   }
-  if (existingPersonas.some((item) => item.personaId === idRes.value)) {
+  const existingMatch = existingPersonas.find((item) => item.personaId === idRes.value);
+  const allowedInPlaceEdit =
+    existingMatch !== undefined &&
+    !existingMatch.builtIn &&
+    editingPersonaId !== undefined &&
+    editingPersonaId !== null &&
+    idRes.value === editingPersonaId;
+  if (existingMatch !== undefined && !allowedInPlaceEdit) {
     return { error: tomlMessage('idTaken', { id: idRes.value }) };
   }
   const nameRes = validateRequiredScalar(parsed.root, 'display_name', 120);
@@ -450,14 +326,20 @@ function validatePersonaHeader(
     return descRes;
   }
   const scopeRes = unquoteScalar(parsed.root.get('role_scope') ?? '', 'role_scope');
-  if ('error' in scopeRes || !VALID_ROLE_SCOPES.has(scopeRes.value)) {
+  if ('error' in scopeRes) {
+    return { error: tomlMessage('roleScope') };
+  }
+  const roleScope = Object.hasOwn(ROLE_SCOPE_BY_NAME, scopeRes.value)
+    ? ROLE_SCOPE_BY_NAME[scopeRes.value]
+    : undefined;
+  if (roleScope === undefined) {
     return { error: tomlMessage('roleScope') };
   }
   const categoriesRes = parseCategoriesField(parsed.root.get('categories'));
   if ('error' in categoriesRes) {
     return categoriesRes;
   }
-  const bindingRes = validateDefaultModelBinding(parsed.root);
+  const bindingRes = validateDefaultModelBinding(parsed.root, catalog);
   if ('error' in bindingRes) {
     return bindingRes;
   }
@@ -465,7 +347,7 @@ function validatePersonaHeader(
     id: idRes.value,
     displayName: nameRes.value,
     description: descRes.value,
-    roleScope: scopeRes.value as DiscussionPersonaRoleScope,
+    roleScope,
     categories: categoriesRes.values,
     bindingSummary: bindingRes.bindingSummary,
   };
@@ -490,6 +372,7 @@ function readSingleInstructions(root: Map<string, string>): string {
 function buildRoleScopedPreview(
   header: ValidatedPersonaHeader,
   parsed: ParsedTomlFields,
+  catalog: ModelCatalogSnapshot,
 ): PersonaTomlValidationResult {
   if (header.roleScope === 'triad' || header.roleScope === 'pack') {
     const hasAllSeats =
@@ -499,6 +382,10 @@ function buildRoleScopedPreview(
       readSeatField(parsed.seats, 'b').length > 0;
     if (!hasAllSeats) {
       return { ok: false, error: tomlMessage('seatsRequired') };
+    }
+    const seatEffectError = validateSeatConfigEffects(parsed.seatConfigs, catalog);
+    if (seatEffectError !== null) {
+      return { ok: false, error: seatEffectError };
     }
     return {
       ok: true,
@@ -529,6 +416,7 @@ function buildRoleScopedPreview(
 export function validatePersonaTomlDraft(
   rawToml: string,
   existingPersonas: readonly DiscussionPersonaItem[],
+  editingPersonaId?: string | null,
 ): PersonaTomlValidationResult {
   const boundsError = validateRawTomlBounds(rawToml);
   if (boundsError !== null) {
@@ -538,9 +426,10 @@ export function validatePersonaTomlDraft(
   if ('error' in parsed) {
     return { ok: false, error: parsed.error };
   }
-  const header = validatePersonaHeader(parsed, existingPersonas);
+  const catalog = getModelCatalogSnapshot();
+  const header = validatePersonaHeader(parsed, existingPersonas, catalog, editingPersonaId);
   if ('error' in header) {
     return { ok: false, error: header.error };
   }
-  return buildRoleScopedPreview(header, parsed);
+  return buildRoleScopedPreview(header, parsed, catalog);
 }

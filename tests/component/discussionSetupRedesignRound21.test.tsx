@@ -271,6 +271,9 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
     });
 
     const req = capturedRequests[0];
+    expect(req?.participants).toBeUndefined();
+    expect(req?.personas?.a).toBe('customer-validator');
+    expect(req?.models.a.attachedSkills).toEqual(['counterexample']);
     expect(req?.models.a.assistantCount).toBe(2);
     expect(req?.models.a.assistant).toEqual({
       id: 'gpt-6-luna',
@@ -282,15 +285,9 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
     });
     expect(req?.models.moderator.assistantCount).toBe(0);
     expect(req?.models.moderator.assistant).toBeNull();
-
-    const seat1 = req?.participants?.find((p) => p.participantId === 'seat-1');
-    expect(seat1?.personaId).toBe('customer-validator');
-    expect(seat1?.attachedSkills).toEqual(['counterexample']);
-    expect(seat1?.assistantCount).toBe(2);
-    expect(seat1?.assistant?.attachedSkills).toEqual(['source-check']);
   });
 
-  it('decodes extraDebaters on roleScope="pack", renders 6인 토론 팩 badge, applies all 6 debaters + moderator, and resets to 2 debaters when switching to a 2-debater pack', async () => {
+  it('decodes legacy extraDebaters on roleScope="pack", filters multi-party packs out of Triad setup, and applies 3-seat Triad packs cleanly', async () => {
     const user = userEvent.setup();
     const capturedRequests: CreateDiscussionSessionRequest[] = [];
 
@@ -394,60 +391,37 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
 
     expect(await screen.findByRole('heading', { name: '새 토론 구성' })).toBeTruthy();
 
-    // Open `토론 구성 팩` tab and verify the 6-debater pack badge & standard 2-debater pack badge
+    // Open `토론 구성 팩` tab: 6-debater pack is filtered out while 3-seat Triad pack renders
     await user.click(screen.getByTestId('discussion-packs-tab'));
     expect(
-      screen.getByTestId('discussion-triad-pack-badge-pack-startup-business-full-6-v1').textContent,
-    ).toBe('6인 토론 팩');
+      screen.queryByTestId('discussion-triad-pack-badge-pack-startup-business-full-6-v1'),
+    ).toBeNull();
     expect(screen.getByTestId('discussion-triad-pack-badge-startup-triad-pack').textContent).toBe(
       '토론 팩',
     );
 
-    // Apply the 6-debater pack -> Moderator + 6 debaters populated with exact personas
-    await user.click(screen.getByTestId('discussion-triad-persona-pack-startup-business-full-6-v1'));
-    expect(screen.getByTestId('discussion-debater-count').textContent).toBe('6');
-    expect(screen.getByTestId('discussion-seat-moderator').textContent).toContain(
-      '창업·비즈니스 중립 중재자',
-    );
-    expect(screen.getByTestId('discussion-seat-a').textContent).toContain('창업 전략가');
-    expect(screen.getByTestId('discussion-seat-b').textContent).toContain('고객 검증가');
-    expect(screen.getByTestId('discussion-roster-seat-seat-3').textContent).toContain(
-      '사업 재무 분석가',
-    );
-    expect(screen.getByTestId('discussion-roster-seat-seat-4').textContent).toContain(
-      '영업·성장 전략가',
-    );
-    expect(screen.getByTestId('discussion-roster-seat-seat-5').textContent).toContain(
-      '제품·운영 설계자',
-    );
-    expect(screen.getByTestId('discussion-roster-seat-seat-6').textContent).toContain(
-      '경쟁·전략 분석가',
-    );
-
-    // Switch to the 2-debater triad pack -> cleanly resets back to 2 debaters
+    // Apply the 3-seat Triad pack -> Moderator + 2 debaters populated and dispatched as pure Triad
     await user.click(screen.getByTestId('discussion-triad-persona-startup-triad-pack'));
     expect(screen.getByTestId('discussion-debater-count').textContent).toBe('2');
     expect(screen.queryByTestId('discussion-roster-seat-seat-3')).toBeNull();
+    expect(screen.getByTestId('discussion-seat-moderator').textContent).toContain(
+      '창업·비즈니스 중립 중재자',
+    );
     expect(screen.getByTestId('discussion-seat-a').textContent).toContain('고객 검증가');
     expect(screen.getByTestId('discussion-seat-b').textContent).toContain('창업 전략가');
 
-    // Re-apply 6-debater pack and submit -> participants payload includes moderator + 6 debaters with exact personaIds
-    await user.click(screen.getByTestId('discussion-triad-persona-pack-startup-business-full-6-v1'));
-    await user.type(screen.getByLabelText('공통 목표'), '신규 B2B SaaS 6인 종합 검증');
+    await user.type(screen.getByLabelText('공통 목표'), '신규 B2B SaaS 3자 검증');
     await user.click(screen.getByRole('button', { name: '토론 시작' }));
 
     await waitFor(() => {
       expect(capturedRequests).toHaveLength(1);
     });
-    const participants = capturedRequests[0]?.participants ?? [];
-    expect(participants.map((p) => [p.participantId, p.personaId])).toEqual([
-      ['seat-1', 'startup-strategist'],
-      ['seat-2', 'customer-validator'],
-      ['seat-3', 'business-finance-operator-v1'],
-      ['seat-4', 'business-go-to-market-v1'],
-      ['seat-5', 'business-product-operations-v1'],
-      ['seat-6', 'business-competitive-strategy-v1'],
-      ['moderator', 'biz-neutral-moderator'],
-    ]);
+    expect(capturedRequests[0]?.participants).toBeUndefined();
+    expect(capturedRequests[0]?.personas).toEqual({
+      triadPersonaId: 'startup-triad-pack',
+      a: 'customer-validator',
+      moderator: 'biz-neutral-moderator',
+      b: 'startup-strategist',
+    });
   });
 });

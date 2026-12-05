@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatNativeEffectTitle } from '../../config/modelCatalog';
 import { MarkdownContent } from '../common/MarkdownContent';
+import { UiMockupPreviewCard } from '../common/UiMockupPreviewCard';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -319,7 +320,22 @@ export function DiscussionArenaTurnCard({
 
       <div className="mt-3 text-sm leading-7 text-[var(--foreground)]">
         {meta.isTruncated ? (
-          <p className="whitespace-pre-wrap break-words">{meta.excerptText}</p>
+          <>
+            <p className="whitespace-pre-wrap break-words">{meta.excerptText}</p>
+            {meta.mockups.length > 0 ? (
+              <div className="mt-2.5 space-y-2.5" data-testid="discussion-turn-inline-mockups">
+                {meta.mockups.map((mockup) => (
+                  <UiMockupPreviewCard
+                    key={mockup.id}
+                    code={mockup.code}
+                    language={mockup.language}
+                    title={mockup.title}
+                    compactHeight
+                  />
+                ))}
+              </div>
+            ) : null}
+          </>
         ) : (
           <MarkdownContent text={meta.cleanFullText} size="feed" />
         )}

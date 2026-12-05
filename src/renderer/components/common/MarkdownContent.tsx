@@ -15,6 +15,14 @@ import {
   type MarkdownListItem,
   type TableAlignment,
 } from './markdownParser';
+import {
+  UiMockupPreviewCard,
+  UiMockupStreamingPlaceholder,
+} from './UiMockupPreviewCard';
+import {
+  isExplicitMockupFenceLanguage,
+  isMockupCodeBlock,
+} from './uiMockupUtils';
 
 /**
  * Reading density: `caption` for small summary cards, `compact` for chat/inspector panes,
@@ -349,6 +357,43 @@ function tableCellAlignClass(alignment: TableAlignment | undefined): string {
   }
 }
 
+function MarkdownCodeBlock({
+  language,
+  code,
+  isLastBlock,
+}: {
+  readonly language: string;
+  readonly code: string;
+  readonly isLastBlock: boolean;
+}): ReactElement {
+  const isMockupCandidate =
+    isExplicitMockupFenceLanguage(language) || isMockupCodeBlock(language, code);
+  if (isMockupCandidate) {
+    if (isLastBlock) {
+      const lineCount = code.length === 0 ? 0 : code.split(/\r?\n/).length;
+      return <UiMockupStreamingPlaceholder language={language} lineCount={lineCount} />;
+    }
+    if (isMockupCodeBlock(language, code)) {
+      return <UiMockupPreviewCard code={code} language={language} />;
+    }
+  }
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]">
+      {language.length > 0 ? (
+        <div className="border-b border-[var(--card-border)] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[var(--muted-foreground)]">
+          {language}
+        </div>
+      ) : null}
+      <pre className="codex-scroll overflow-x-auto px-3.5 py-3 font-mono text-xs leading-relaxed text-[var(--foreground)]">
+        <code>
+          {code}
+          {isLastBlock ? <span aria-hidden="true" className="stream-tail-caret" /> : null}
+        </code>
+      </pre>
+    </div>
+  );
+}
+
 export function MarkdownContent({
   text,
   className,
@@ -418,22 +463,12 @@ export function MarkdownContent({
 
           case 'code':
             return (
-              <div
+              <MarkdownCodeBlock
                 key={key}
-                className="overflow-hidden rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]"
-              >
-                {block.language.length > 0 ? (
-                  <div className="border-b border-[var(--card-border)] px-3.5 py-1.5 font-mono text-[11px] font-medium text-[var(--muted-foreground)]">
-                    {block.language}
-                  </div>
-                ) : null}
-                <pre className="codex-scroll overflow-x-auto px-3.5 py-3 font-mono text-xs leading-relaxed text-[var(--foreground)]">
-                  <code>
-                    {block.code}
-                    {isLastBlock ? <span aria-hidden="true" className="stream-tail-caret" /> : null}
-                  </code>
-                </pre>
-              </div>
+                language={block.language}
+                code={block.code}
+                isLastBlock={isLastBlock}
+              />
             );
 
           case 'table':

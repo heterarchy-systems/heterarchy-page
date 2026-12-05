@@ -43,10 +43,10 @@ export function canReuseActiveDraftTurn(params: {
   ) {
     return null;
   }
-  const isNative = isNativeExecutionDraftTurn(activeDraftTurn);
   if (submissionKind === 'chat') {
-    return isNative ? null : activeDraftTurn;
+    return activeDraftTurn;
   }
+  const isNative = isNativeExecutionDraftTurn(activeDraftTurn);
   return isNative ? activeDraftTurn : null;
 }
 
@@ -111,18 +111,42 @@ function buildMatchedInlineProgress(
   swarmRun: SwarmRunView | null,
   matchesDag: boolean,
   matchesSwarm: boolean,
+  latestCardState: 'NEEDS_DECISION' | 'HOLD' | undefined,
 ): ThreadInlineProgress | null {
   if (!matchesDag || dagState.kind !== 'found') {
     return null;
   }
   const matchedSwarm = matchesSwarm ? swarmRun : null;
+  const rawState = matchedSwarm?.state ?? null;
+  const resolvedSwarmState: ThreadInlineProgress['swarmState'] =
+    rawState === 'SETTLED' || rawState === 'CANDIDATE_READY'
+      ? rawState
+      : (latestCardState ?? rawState);
   return {
     completedSteps: dagState.nodes.filter((n) => n.lifecycle === 'completed').length,
     totalSteps: dagState.nodes.length,
     activeWorkers: matchedSwarm?.members.filter((m) => m.memberState === 'WORKING').length ?? 0,
     activeVerifiers: matchedSwarm?.members.filter((m) => m.roleKind === 'VERIFIER').length ?? 0,
-    swarmState: matchedSwarm?.state ?? null,
+    swarmState: resolvedSwarmState,
   };
+}
+
+function extractLatestDraftCardDisposition(
+  messages: DraftThreadTurn['messages'],
+): 'NEEDS_DECISION' | 'HOLD' | undefined {
+  if (messages === undefined) {
+    return undefined;
+  }
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const state = messages[i]?.orchestrationCard?.state;
+    if (state === 'NEEDS_DECISION' || state === 'HOLD') {
+      return state;
+    }
+    if (state !== undefined) {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 export function resolveActiveDraftThreadView(params: {
@@ -142,12 +166,12 @@ export function resolveActiveDraftThreadView(params: {
 }): ActiveThreadView {
   const { draft, streamEntries, activeBufferEntry, selectedDagNode, dagState, swarmRun } = params;
   const messages = hydrateDraftMessages(draft.messages, streamEntries);
+  const matchedLive =
+    params.liveChatStatus !== null && params.liveChatStatus.threadId === draft.threadId
+      ? params.liveChatStatus.view
+      : null;
 
   if (!isNativeExecutionDraftTurn(draft)) {
-    const matchedLive =
-      params.liveChatStatus !== null && params.liveChatStatus.threadId === draft.threadId
-        ? params.liveChatStatus.view
-        : null;
     return {
       threadId: draft.threadId,
       title: draft.title,
@@ -175,6 +199,15 @@ export function resolveActiveDraftThreadView(params: {
   const allowBuffer =
     matchesDag || matchesSwarm || bufferMatchesDraftCards(draft, activeBufferEntry);
   const streamKey = matchesDag && selectedDagNode !== null ? selectedDagNode.nodeId : draft.threadId;
+  const latestCardState = extractLatestDraftCardDisposition(messages);
+  const stream = allowBuffer
+    ? params.mapBufferToDisplay(
+        streamKey,
+        activeBufferEntry,
+        '',
+        matchesDag && selectedDagNode?.lifecycle === 'completed',
+      )
+    : createIdleThreadStream(draft.threadId);
 
   return {
     threadId: draft.threadId,
@@ -185,35 +218,31 @@ export function resolveActiveDraftThreadView(params: {
     microActions: draft.microActions,
     messages,
     awaitingReply: draft.awaitingReply,
-    stream: allowBuffer
-      ? params.mapBufferToDisplay(
-          streamKey,
-          activeBufferEntry,
-          '',
-          matchesDag && selectedDagNode?.lifecycle === 'completed',
-        )
-      : createIdleThreadStream(draft.threadId),
-    inlineProgress: buildMatchedInlineProgress(dagState, swarmRun, matchesDag, matchesSwarm),
+    liveChatStatus: matchedLive,
+    stream,
+    inlineProgress: buildMatchedInlineProgress(
+      dagState,
+      swarmRun,
+      matchesDag,
+      matchesSwarm,
+      latestCardState,
+    ),
   };
 }
 
 function mergeLiveChatEvent(
-  prev: ChatLiveStatusState | null,
-  threadId: string,
+  prev: ChatLiveStatusView | null,
   event: ConsoleChatLiveEvent,
-): ChatLiveStatusState {
-  const previousPreview = prev !== null && prev.threadId === threadId ? prev.view.textPreview : null;
+): ChatLiveStatusView {
+  const previousPreview = prev?.textPreview ?? null;
   const incomingPreview =
     event.textPreview !== null && event.textPreview.trim().length > 0
       ? event.textPreview
       : previousPreview;
   return {
-    threadId,
-    view: {
-      actionLabel: event.actionLabel,
-      detail: event.detail,
-      textPreview: incomingPreview,
-    },
+    actionLabel: event.actionLabel,
+    detail: event.detail,
+    textPreview: incomingPreview,
   };
 }
 
@@ -221,20 +250,21 @@ export async function dispatchConsoleChatWithLiveStatus(params: {
   readonly client: GatewayClient;
   readonly request: ConsoleChatRequest;
   readonly signal: AbortSignal;
-  readonly setLiveChatStatus: (
-    updater: (prev: ChatLiveStatusState | null) => ChatLiveStatusState | null,
+  readonly updateLiveChatStatus: (
+    threadId: string,
+    updater: (prev: ChatLiveStatusView | null) => ChatLiveStatusView | null,
   ) => void;
 }): Promise<ConsoleChatResponse> {
-  const { client, request, signal, setLiveChatStatus } = params;
+  const { client, request, signal, updateLiveChatStatus } = params;
   const threadId = request.threadId;
-  setLiveChatStatus(() => null);
+  updateLiveChatStatus(threadId, () => null);
   try {
     if (typeof client.sendConsoleChatStream === 'function') {
       return await client.sendConsoleChatStream(
         request,
         (event) => {
           if (!signal.aborted) {
-            setLiveChatStatus((prev) => mergeLiveChatEvent(prev, threadId, event));
+            updateLiveChatStatus(threadId, (prev) => mergeLiveChatEvent(prev, event));
           }
         },
         signal,
@@ -242,6 +272,6 @@ export async function dispatchConsoleChatWithLiveStatus(params: {
     }
     return await client.sendConsoleChat(request, signal);
   } finally {
-    setLiveChatStatus((prev) => (prev?.threadId === threadId ? null : prev));
+    updateLiveChatStatus(threadId, () => null);
   }
 }

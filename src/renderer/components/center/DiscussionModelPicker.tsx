@@ -1,12 +1,12 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   EXECUTION_MODEL_FAMILIES,
   isExecutionModelModeAllowed,
 } from '../../config/executionModelMode';
 import type { ModelAvailability } from '../../config/modelAvailability';
-import { BENCHMARK_MODELS, type BenchmarkModelSpec } from '../../config/modelCatalog';
+import { useModelCatalog, type BenchmarkModelSpec } from '../../config/modelCatalog';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -31,11 +31,7 @@ function modelGroup(modelId: string): keyof typeof MODEL_GROUPS {
   );
 }
 
-const GROUPED_MODELS = [...EXECUTION_MODEL_FAMILIES, 'other' as const].map((family) => ({
-  ...MODEL_GROUPS[family],
-  family,
-  models: BENCHMARK_MODELS.filter((model) => modelGroup(model.id) === family),
-}));
+const MODEL_FAMILY_ORDER = [...EXECUTION_MODEL_FAMILIES, 'other' as const];
 
 interface DiscussionModelPickerProps {
   readonly label: string;
@@ -94,17 +90,27 @@ export function DiscussionModelPicker({
   onChange,
 }: DiscussionModelPickerProps): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
+  const groupedModels = useMemo(
+    () =>
+      MODEL_FAMILY_ORDER.map((family) => ({
+        ...MODEL_GROUPS[family],
+        family,
+        models: modelCatalog.models.filter((item) => modelGroup(item.id) === family),
+      })),
+    [modelCatalog.models],
+  );
   const { Icon } = MODEL_GROUPS[modelGroup(model.id)];
   const currentAvailability = availabilityMap?.get(model.id);
   const currentBlocked = currentAvailability !== undefined && !currentAvailability.usable;
 
-  const usableGroups = GROUPED_MODELS.map((group) => ({
+  const usableGroups = groupedModels.map((group) => ({
     ...group,
     label: group.label ?? t('discussionRoom.modelPicker.otherGroup'),
     models: group.models.filter((option) => availabilityMap?.get(option.id)?.usable !== false),
   })).filter((group) => group.models.length > 0);
 
-  const unavailableModels = BENCHMARK_MODELS.filter(
+  const unavailableModels = modelCatalog.models.filter(
     (option) => availabilityMap?.get(option.id)?.usable === false,
   );
 
@@ -135,7 +141,7 @@ export function DiscussionModelPicker({
           <DropdownMenu.RadioGroup
             value={model.id}
             onValueChange={(modelId) => {
-              const next = BENCHMARK_MODELS.find((option) => option.id === modelId);
+              const next = modelCatalog.modelsById.get(modelId);
               if (next !== undefined && availabilityMap?.get(next.id)?.usable !== false) {
                 onChange(next);
               }

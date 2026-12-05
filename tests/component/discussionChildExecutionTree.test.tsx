@@ -376,7 +376,7 @@ function makeCliSettingsWire(): unknown {
 function makeSwarmRunWire(
   swarmRunId: string = RUN_ID,
   options: { readonly hybridGoalId?: string | null; readonly title?: string } = {},
-): unknown {
+): Record<string, unknown> {
   return {
     swarmRunId,
     workspaceId: PROJECT_ID,
@@ -671,6 +671,83 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       }
       if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`)) {
         return Promise.resolve(jsonResponse({ runs: currentSwarmRuns }));
+      }
+      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+        const wireRun = { ...makeSwarmRunWire(RUN_ID), state: 'SETTLED' as const };
+        currentSwarmRuns = [wireRun];
+        const coordId = parseSwarmMemberId('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1');
+        return Promise.resolve(
+          jsonResponse(
+            {
+              run: wireRun,
+              mainChannel: {
+                channelId: CHANNEL_ID,
+                swarmRunId: RUN_ID,
+                workspaceId: PROJECT_ID,
+                name: 'main',
+                purpose: null,
+                createdByMemberId: null,
+                createdAtMs: 1_795_000_000_000,
+              },
+              members: [
+                {
+                  memberId: coordId,
+                  swarmRunId: RUN_ID,
+                  workspaceId: PROJECT_ID,
+                  rosterName: 'coordinator',
+                  roleKind: 'COORDINATOR',
+                  parentMemberId: null,
+                  spawnDepth: 0,
+                  workspaceMode: 'INHERIT',
+                  worktreePath: '/Users/dev/herterarchy',
+                  memberState: 'WAITING',
+                  identity: {
+                    profileId: PROFILE_ID,
+                    participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                    principal: { kind: 'trusted_stdio', id: '' },
+                  },
+                  committedSeenSeq: 1,
+                  inflightTargetSeq: 1,
+                  activeSnapshotId: null,
+                  attemptEpoch: 1,
+                  turnsUsed: 1,
+                  pingPongPeerId: null,
+                  pingPongStreak: 0,
+                  lastOutputCommitOid: null,
+                  lastOutputTreeBlake3Hex: null,
+                  createdAtMs: 1_795_000_000_000,
+                  updatedAtMs: 1_795_000_000_000,
+                },
+              ],
+              driverStatus: 'IDLE',
+              replayed: false,
+              registeredScope: {
+                workspaceId: PROJECT_ID,
+                locationId: LOCATION_ID,
+                locationRevision: 1,
+                workspaceRevision: 1,
+                locator: FORGE_LOCATOR,
+              },
+            },
+            201,
+          ),
+        );
+      }
+      if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
+        const wireRun = currentSwarmRuns[0] ?? makeSwarmRunWire(RUN_ID);
+        return Promise.resolve(
+          jsonResponse({
+            run: wireRun,
+            channels: [],
+            members: [],
+            subscriptions: [],
+            pendingDoorbells: [],
+            verificationPanel: null,
+            verdicts: [],
+            driverStatus: 'IDLE',
+            terminalDisposition: 'DELIVERED',
+          }),
+        );
       }
       if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
         const wireRun = makeSwarmRunWire(RUN_ID);

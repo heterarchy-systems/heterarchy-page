@@ -12,8 +12,7 @@ import type {
   DiscussionStreamFrame,
 } from '../../src/renderer/api/types';
 import {
-  DISCUSSION_ASSISTANT_MODELS,
-  DISCUSSION_ASSISTANT_MODEL_IDS,
+  getModelCatalogSnapshot,
   isAllowedDiscussionAssistantModel,
   resolveDefaultDiscussionAssistantModel,
 } from '../../src/renderer/config/modelCatalog';
@@ -169,7 +168,8 @@ describe('Round 16 Discussion backstage assistants (0..3), 4-model allowlist, an
   });
 
   it('enforces the exact 6-model assistant allowlist, provider matching, and default usable fallback', () => {
-    expect(DISCUSSION_ASSISTANT_MODEL_IDS).toEqual([
+    const catalog = getModelCatalogSnapshot();
+    expect(catalog.discussionAssistantModelIds).toEqual([
       'gpt-6.1-terra',
       'gpt-6-luna',
       'gemini-4-hydrogen',
@@ -177,7 +177,7 @@ describe('Round 16 Discussion backstage assistants (0..3), 4-model allowlist, an
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
     ]);
-    expect(DISCUSSION_ASSISTANT_MODELS.map((m) => m.id)).toEqual([
+    expect(catalog.discussionAssistantModels.map((m) => m.id)).toEqual([
       'gpt-6.1-terra',
       'gpt-6-luna',
       'gemini-4-hydrogen',
@@ -234,7 +234,7 @@ describe('Round 16 Discussion backstage assistants (0..3), 4-model allowlist, an
     expect(decodedHarness.system.moderatorConstitution).toContain('무사견');
     expect(decodedHarness.system.assistantConstitution).toContain('1-hop');
 
-    const [terra, luna, hydrogen] = DISCUSSION_ASSISTANT_MODELS;
+    const [terra, luna, hydrogen] = getModelCatalogSnapshot().discussionAssistantModels;
     if (terra === undefined || luna === undefined || hydrogen === undefined) {
       throw new Error('expected 4 discussion assistant models');
     }

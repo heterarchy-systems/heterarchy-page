@@ -1,8 +1,15 @@
 import {
-  DEFAULT_BENCHMARK_MODEL,
   findBenchmarkModelByIdOrName,
+  getModelCatalogSnapshot,
+  type ModelCatalogSnapshot,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
+import {
+  escapeTomlBasicString,
+  readTopLevelTomlValue,
+  rewriteTopLevelTomlKeys,
+  unquoteTomlString,
+} from './personaTomlLineScanner';
 
 export type PersonaBindingMode = 'none' | 'profile' | 'model';
 
@@ -14,22 +21,17 @@ export interface PersonaTomlBindingState {
   readonly effect: string;
 }
 
-const DEFAULT_BINDING_KEY_RE =
-  /^\s*(default_profile|default_provider|default_model|default_effect)\s*=\s*(.+)$/;
+const BINDING_KEYS: ReadonlySet<string> = new Set([
+  'default_profile',
+  'default_provider',
+  'default_model',
+  'default_effect',
+]);
+const BINDING_ANCHOR_KEYS: ReadonlySet<string> = new Set(['instructions']);
 
-function unquoteTomlBindingValue(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
-  ) {
-    return trimmed.slice(1, -1).replaceAll('\\"', '"').replaceAll('\\\\', '\\').trim();
-  }
-  return trimmed;
-}
-
-function escapeTomlBasicString(value: string): string {
-  return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+function readBindingValue(tomlContent: string, key: string): string {
+  const raw = readTopLevelTomlValue(tomlContent, key);
+  return raw === undefined ? '' : (unquoteTomlString(raw) ?? raw.trim());
 }
 
 function normalizeProviderOrDefault(
@@ -46,37 +48,23 @@ function normalizeProviderOrDefault(
  * Reads top-level `default_profile` or `default_provider`/`default_model`/`default_effect`
  * fields from a persona TOML draft.
  */
-export function readPersonaBindingFromToml(tomlContent: string): PersonaTomlBindingState {
-  const lines = tomlContent.replaceAll('\r\n', '\n').split('\n');
-  let defaultProfile = '';
-  let defaultProvider = '';
-  let defaultModel = '';
-  let defaultEffect = '';
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[')) {
-      break;
-    }
-    const match = DEFAULT_BINDING_KEY_RE.exec(line);
-    if (match === null) {
-      continue;
-    }
-    const key = match[1];
-    const value = unquoteTomlBindingValue(match[2] ?? '');
-    if (key === 'default_profile') defaultProfile = value;
-    if (key === 'default_provider') defaultProvider = value;
-    if (key === 'default_model') defaultModel = value;
-    if (key === 'default_effect') defaultEffect = value;
-  }
+export function readPersonaBindingFromToml(
+  tomlContent: string,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
+): PersonaTomlBindingState {
+  const defaultModelSpec = catalog.defaultModel;
+  const defaultProfile = readBindingValue(tomlContent, 'default_profile');
+  const defaultProvider = readBindingValue(tomlContent, 'default_provider');
+  const defaultModel = readBindingValue(tomlContent, 'default_model');
+  const defaultEffect = readBindingValue(tomlContent, 'default_effect');
 
   if (defaultProfile.length > 0) {
     return {
       mode: 'profile',
       profileRef: defaultProfile,
-      provider: DEFAULT_BENCHMARK_MODEL.provider,
-      modelId: DEFAULT_BENCHMARK_MODEL.id,
-      effect: DEFAULT_BENCHMARK_MODEL.defaultEffect,
+      provider: defaultModelSpec.provider,
+      modelId: defaultModelSpec.id,
+      effect: defaultModelSpec.defaultEffect,
     };
   }
 
@@ -85,8 +73,8 @@ export function readPersonaBindingFromToml(tomlContent: string): PersonaTomlBind
       defaultProvider === 'codex' || defaultProvider === 'agy' || defaultProvider === 'claude'
         ? defaultProvider
         : undefined;
-    const matched = findBenchmarkModelByIdOrName(defaultModel, providerHint);
-    const resolvedModel = matched ?? DEFAULT_BENCHMARK_MODEL;
+    const matched = findBenchmarkModelByIdOrName(defaultModel, providerHint, catalog);
+    const resolvedModel = matched ?? defaultModelSpec;
     const provider = normalizeProviderOrDefault(defaultProvider, resolvedModel.provider);
     const effect =
       defaultEffect.length > 0 && resolvedModel.effects.includes(defaultEffect)
@@ -104,35 +92,20 @@ export function readPersonaBindingFromToml(tomlContent: string): PersonaTomlBind
   return {
     mode: 'none',
     profileRef: '',
-    provider: DEFAULT_BENCHMARK_MODEL.provider,
-    modelId: DEFAULT_BENCHMARK_MODEL.id,
-    effect: DEFAULT_BENCHMARK_MODEL.defaultEffect,
+    provider: defaultModelSpec.provider,
+    modelId: defaultModelSpec.id,
+    effect: defaultModelSpec.defaultEffect,
   };
 }
 
 /**
  * Synchronizes top-level `default_profile` OR `default_provider`/`default_model`/`default_effect`
- * lines in a persona TOML draft cleanly while preserving all other fields and `[seats]`.
+ * lines in a persona TOML draft cleanly while preserving all other fields, multiline bodies and `[seats]`.
  */
 export function applyPersonaBindingToToml(
   tomlContent: string,
   binding: PersonaTomlBindingState,
 ): string {
-  const normalized = tomlContent.replaceAll('\r\n', '\n');
-  const rawLines = normalized.length > 0 ? normalized.split('\n') : [];
-  const filteredLines: string[] = [];
-  let seenSection = false;
-
-  for (const line of rawLines) {
-    if (line.trim().startsWith('[')) {
-      seenSection = true;
-    }
-    if (!seenSection && DEFAULT_BINDING_KEY_RE.test(line)) {
-      continue;
-    }
-    filteredLines.push(line);
-  }
-
   const bindingLines: string[] = [];
   if (binding.mode === 'profile' && binding.profileRef.trim().length > 0) {
     bindingLines.push(`default_profile = "${escapeTomlBasicString(binding.profileRef.trim())}"`);
@@ -144,23 +117,5 @@ export function applyPersonaBindingToToml(
     }
   }
 
-  if (bindingLines.length === 0) {
-    return filteredLines.join('\n');
-  }
-
-  let insertIndex = filteredLines.length;
-  for (let i = 0; i < filteredLines.length; i += 1) {
-    const trimmed = (filteredLines[i] ?? '').trim();
-    if (trimmed.startsWith('instructions') || trimmed.startsWith('[')) {
-      insertIndex = i;
-      break;
-    }
-  }
-
-  const nextLines = [
-    ...filteredLines.slice(0, insertIndex),
-    ...bindingLines,
-    ...filteredLines.slice(insertIndex),
-  ];
-  return nextLines.join('\n');
+  return rewriteTopLevelTomlKeys(tomlContent, BINDING_KEYS, bindingLines, BINDING_ANCHOR_KEYS);
 }

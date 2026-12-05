@@ -23,6 +23,7 @@ import type {
   DiscussionAdrReceipt,
   DiscussionAppliedPersonas,
   DiscussionCompactionItem,
+  DiscussionContextPreset,
   DiscussionEpochCompletion,
   DiscussionInterventionReceipt,
   DiscussionMultipartySessionFields,
@@ -44,7 +45,7 @@ import type {
   VerifyDiscussionCitationsRequest,
   VerifyDiscussionCitationsResponse,
 } from '../../api/types';
-import type { DiscussionRightTabId } from '../workspace/DiscussionRightPane';
+import type { DiscussionRightTabId } from '../workspace/discussionPaneHelpers';
 import type { DiscussionCitationPreviewParams } from '../workspace/DiscussionSourcesAndRecordsTabContent';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import {
@@ -54,14 +55,15 @@ import {
   type ModelAvailability,
 } from '../../config/modelAvailability';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
   findBenchmarkModelByIdOrName,
   formatNativeEffectTitle,
+  useModelCatalog,
   type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 import { currentLocale, i18n } from '../../i18n';
 import { TW_BTN_PRIMARY } from '../../styles/twTokens';
+import { ModelCatalogLoadingPlaceholder } from '../common/ModelCatalogLoadingPlaceholder';
 import {
   ArrowRightIcon,
   CloseIcon,
@@ -75,6 +77,8 @@ import {
   useImageAttachments,
 } from '../common/imageAttachments';
 import { DiscussionImageAttachmentsBar } from './DiscussionImageAttachmentsBar';
+import { PastedDocumentCardsStrip } from './ComposerDocumentAttachmentsBar';
+import { composePromptWithAttachedDocuments, mergeExpandedAttachmentIntoDraft, usePastedTextAttachments } from './composerDocumentAttachments';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import type { PlanExecutionStatusIndex } from './planExecutionStatus';
 import {
@@ -100,23 +104,19 @@ import {
 } from './DiscussionLongTermMemoryFlow';
 import { DiscussionForkModal, DiscussionSourcePreviewDrawer } from './DiscussionModals';
 import { DiscussionCouncilSetupView } from './DiscussionCouncilSetupView';
+import { UiMockupPillToggle } from './UiMockupPillToggle';
+import { collectAvailablePhaseIds } from './discussionMultipartyConfig';
 import {
-  collectAvailablePhaseIds,
-  createDefaultExtraDebaters,
-  type DiscussionRosterDebaterDraft,
-} from './discussionMultipartyConfig';
-import {
-  addExtraDebaterWithPersonaBinding,
-  buildCreateMultipartyRequestFields,
+  buildCreateTriadRequestFields,
   buildForkSessionRequestPayload,
   extractActiveMetaFromResponse,
   extractIncompatibleResumeError,
   extractV2MetaFromResponse,
   extractV2MetaFromSnapshot,
   mergeV2MetaForSnapshot,
-  patchExtraDebaterWithPersonaBinding,
-  removeExtraDebaterById,
+  resolveDiscussionContextPreset,
   resolveLatestTurnSeq,
+  resolveSnapshotBooleanOptionFields,
   useModeratorSystemPromptsCatalog,
   type ActiveSessionMeta,
   type DiscussionSessionV2Meta,
@@ -182,17 +182,15 @@ const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   selectedProfileId: null,
 };
 
-const DEFAULT_MODELS: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>> = {
-  a: BENCHMARK_MODELS.find((model) => model.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL,
-  moderator: DEFAULT_BENCHMARK_MODEL,
-  b: BENCHMARK_MODELS.find((model) => model.id === 'gpt-6.1-terra') ?? DEFAULT_BENCHMARK_MODEL,
-};
-
-const DEFAULT_EFFECTS: Readonly<Record<DiscussionParticipantRole, string>> = {
-  a: DEFAULT_MODELS.a.defaultEffect,
-  moderator: DEFAULT_MODELS.moderator.defaultEffect,
-  b: DEFAULT_MODELS.b.defaultEffect,
-};
+function buildDefaultDiscussionEffects(
+  catalog: ModelCatalogSnapshot,
+): Readonly<Record<DiscussionParticipantRole, string>> {
+  return {
+    a: catalog.discussionSeatDefaults.a.defaultEffect,
+    moderator: catalog.discussionSeatDefaults.moderator.defaultEffect,
+    b: catalog.discussionSeatDefaults.b.defaultEffect,
+  };
+}
 
 const DEFAULT_SEAT_PROFILE_IDS: Readonly<Record<DiscussionParticipantRole, string | null>> = {
   a: null,
@@ -248,6 +246,8 @@ export interface DiscussionSessionSnapshot extends DiscussionMultipartySessionFi
   readonly presetId?: string | undefined;
   readonly maxRounds?: number | undefined;
   readonly enableWebSearch?: boolean | undefined;
+  readonly enableUiMockups?: boolean | undefined;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
   readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
   readonly effects: Readonly<Record<DiscussionParticipantRole, string>>;
   readonly assistants?: DiscussionAssistantsMap | undefined;
@@ -475,6 +475,8 @@ function buildArenaIntegratedPanelProps(input: {
   readonly requestMaxRounds: number | undefined;
   readonly effectiveMaxRounds: number;
   readonly trimmedWorkspacePath: string;
+  readonly contextPreset: DiscussionContextPreset;
+  readonly contextBudgets: DiscussionHarnessTemplate['contextBudgets'];
   readonly stateV2: DiscussionSessionV2Meta | undefined;
   readonly discussionClient: DiscussionRoomClient | undefined;
   readonly onCreateCompaction: ((sessionId: string, focusNote?: string | null) => Promise<void>) | undefined;
@@ -485,6 +487,8 @@ function buildArenaIntegratedPanelProps(input: {
   readonly maxRounds: number;
   readonly activeWorkspacePath: string | null;
   readonly parentSessionId: string | null;
+  readonly contextPreset: DiscussionContextPreset;
+  readonly contextBudgets: DiscussionHarnessTemplate['contextBudgets'];
   readonly compactions: readonly DiscussionCompactionItem[] | undefined;
   readonly onCreateCompaction: ((sessionId: string, focusNote?: string | null) => Promise<void>) | undefined;
   readonly onVerifyCitations: DiscussionRoomProps['onVerifyCitations'];
@@ -494,6 +498,8 @@ function buildArenaIntegratedPanelProps(input: {
     maxRounds: input.requestMaxRounds ?? input.effectiveMaxRounds,
     activeWorkspacePath: input.trimmedWorkspacePath.length > 0 ? input.trimmedWorkspacePath : null,
     parentSessionId: input.stateV2?.parentSessionId ?? null,
+    contextPreset: input.contextPreset,
+    contextBudgets: input.contextBudgets,
     compactions: input.stateV2?.compactions,
     onCreateCompaction:
       input.discussionClient?.createCompaction !== undefined ? input.onCreateCompaction : undefined,
@@ -542,23 +548,28 @@ function DiscussionRoomImpl({
   onOpenCitationPreview,
 }: DiscussionRoomProps): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   const uiLocale = currentLocale();
   const reduceMotion = useReducedMotion() === true;
   const [goal, setGoal] = useState('');
   const [models, setModels] =
-    useState<Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>>(DEFAULT_MODELS);
+    useState<Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>>(
+      () => modelCatalog.discussionSeatDefaults,
+    );
   const [effects, setEffects] =
-    useState<Readonly<Record<DiscussionParticipantRole, string>>>(DEFAULT_EFFECTS);
+    useState<Readonly<Record<DiscussionParticipantRole, string>>>(() =>
+      buildDefaultDiscussionEffects(modelCatalog),
+    );
   const [seatProfileIds, setSeatProfileIds] =
     useState<Readonly<Record<DiscussionParticipantRole, string | null>>>(DEFAULT_SEAT_PROFILE_IDS);
-  const [assistants, setAssistants] = useState<DiscussionAssistantsMap>(createDefaultDiscussionAssistants);
-  const [extraDebaters, setExtraDebaters] = useState<readonly DiscussionRosterDebaterDraft[]>(
-    createDefaultExtraDebaters,
+  const [assistants, setAssistants] = useState<DiscussionAssistantsMap>(() =>
+    createDefaultDiscussionAssistants(undefined, modelCatalog),
   );
-  const [totalCallBudgetOverride, setTotalCallBudgetOverride] = useState<number | null>(null);
   const [selectedMaxRoundsOverride, setSelectedMaxRoundsOverride] = useState<number | null>(null);
   const [enableWebSearch, setEnableWebSearch] = useState(true);
   const [webSearchBurstKey, setWebSearchBurstKey] = useState(0);
+  const [enableUiMockups, setEnableUiMockups] = useState(false);
+  const [contextPreset, setContextPreset] = useState<DiscussionContextPreset>('standard');
   const {
     seatPersonaIds: selectedPersonaIds,
     triadPersonaId: selectedTriadPersonaId,
@@ -654,7 +665,9 @@ function DiscussionRoomImpl({
   const triadPersonas = useMemo(
     () =>
       effectivePersonas.filter(
-        (persona) => persona.roleScope === 'triad' || persona.roleScope === 'pack',
+        (persona) =>
+          (persona.roleScope === 'triad' || persona.roleScope === 'pack') &&
+          (persona.seats?.extraDebaters?.length ?? 0) === 0,
       ),
     [effectivePersonas],
   );
@@ -697,8 +710,13 @@ function DiscussionRoomImpl({
   const resolvedAvailabilityMap = useMemo(
     () =>
       modelAvailability ??
-      buildModelAvailabilityMap(BENCHMARK_MODELS, quotaUsage?.data ?? null, cliSettings, uiLocale),
-    [modelAvailability, quotaUsage?.data, cliSettings, uiLocale],
+      buildModelAvailabilityMap(
+        modelCatalog.models,
+        quotaUsage?.data ?? null,
+        cliSettings,
+        uiLocale,
+      ),
+    [modelAvailability, modelCatalog.models, quotaUsage?.data, cliSettings, uiLocale],
   );
   const quotaSummaries = useMemo(
     () => buildQuotaGroupSummaries(quotaUsage?.data ?? null, cliSettings, uiLocale),
@@ -722,16 +740,8 @@ function DiscussionRoomImpl({
         entries.push({ label: t(`discussionRoom.role.${role}`), model: models[role], availability: avail });
       }
     }
-    for (const seat of extraDebaters) {
-      const avail = resolvedAvailabilityMap.get(seat.model.id);
-      if (avail !== undefined && !avail.usable) {
-        const seatLabel =
-          seat.displayName.trim().length > 0 ? seat.displayName.trim() : seat.participantId;
-        entries.push({ label: seatLabel, model: seat.model, availability: avail });
-      }
-    }
     return entries;
-  }, [extraDebaters, models, resolvedAvailabilityMap, t]);
+  }, [models, resolvedAvailabilityMap, t]);
   const hasBlockedSeats = blockedSeats.length > 0;
   const result = state.kind === 'result' ? state.result : null;
   const allTurns = useMemo(
@@ -753,6 +763,7 @@ function DiscussionRoomImpl({
   const triggerMatch = useMemo(() => detectSkillTrigger(goal), [goal]);
   const starterImageInputRef = useRef<HTMLInputElement | null>(null);
   const starterImages = useImageAttachments(isSubmitting, starterImageInputRef);
+  const starterPastedDocs = usePastedTextAttachments(isSubmitting);
   const skillPopoverOpen = !isArenaMode && (skillPopoverManualOpen || triggerMatch !== null);
   const skillFilterQuery = (triggerMatch?.query ?? '').trim().toLowerCase();
 
@@ -950,6 +961,7 @@ function DiscussionRoomImpl({
     pendingRequestIdRef.current = null;
     activeSessionMetaRef.current = extractActiveMetaFromResponse(session);
     setQueuedInterventionCount(session.pendingInterventionsCount);
+    setContextPreset(resolveDiscussionContextPreset(session.contextPreset));
 
     const newestHistoryPlan = selectNewestPlanHistoryItem(session.planHistory);
     if (
@@ -965,7 +977,11 @@ function DiscussionRoomImpl({
     if (session.status === 'running') {
       const activeStep =
         sessionToActiveStep(session) ??
-        buildFallbackActiveStep(steps, request.models, request.effects ?? DEFAULT_EFFECTS);
+        buildFallbackActiveStep(
+          steps,
+          request.models,
+          request.effects ?? buildDefaultDiscussionEffects(modelCatalog),
+        );
       const mappedActiveSteps = sessionToActiveSteps(session);
       const resolvedActiveSteps = mappedActiveSteps.length > 0 ? mappedActiveSteps : [activeStep];
       setNowMs(Date.now());
@@ -1298,9 +1314,7 @@ function DiscussionRoomImpl({
       ...(meta.maxRounds !== undefined || stateRequest.maxRounds !== undefined
         ? { maxRounds: meta.maxRounds ?? stateRequest.maxRounds }
         : {}),
-      ...(meta.enableWebSearch !== undefined || stateRequest.enableWebSearch !== undefined
-        ? { enableWebSearch: meta.enableWebSearch ?? stateRequest.enableWebSearch }
-        : {}),
+      ...resolveSnapshotBooleanOptionFields(meta, stateRequest),
       models: stateRequest.models,
       effects: {
         a: stateRequest.effects?.a ?? stateRequest.models.a.defaultEffect,
@@ -1512,6 +1526,8 @@ function DiscussionRoomImpl({
       if (session.enableWebSearch !== undefined) {
         setEnableWebSearch(session.enableWebSearch);
       }
+      setEnableUiMockups(session.enableUiMockups === true);
+      setContextPreset(resolveDiscussionContextPreset(session.contextPreset));
 
       const restoredSteps =
         session.steps.length > 0
@@ -1526,6 +1542,8 @@ function DiscussionRoomImpl({
         effects: session.effects,
         ...spreadOptionalAssistants(session.assistants),
         enableWebSearch: session.enableWebSearch ?? true,
+        enableUiMockups: session.enableUiMockups ?? false,
+        contextPreset: resolveDiscussionContextPreset(session.contextPreset),
         ...(session.maxRounds !== undefined ? { maxRounds: session.maxRounds } : {}),
         ...(session.presetId !== undefined ? { presetId: session.presetId } : {}),
         ...(session.attachedSkillIds.length > 0
@@ -1698,18 +1716,6 @@ function DiscussionRoomImpl({
     setSeatProfileIds((prev) => ({ ...prev, [role]: binding.profileId }));
   }
 
-  const handleAddExtraDebater = (personaId?: string | null): void => {
-    setExtraDebaters((prev) =>
-      addExtraDebaterWithPersonaBinding({ prev, personaId: personaId ?? null, catalog: effectivePersonas, profiles, availabilityMap: resolvedAvailabilityMap }),
-    );
-  };
-
-  const handleUpdateExtraDebater = (participantId: string, patch: Partial<DiscussionRosterDebaterDraft>): void => {
-    setExtraDebaters((prev) =>
-      patchExtraDebaterWithPersonaBinding({ prev, participantId, patch, catalog: effectivePersonas, profiles, availabilityMap: resolvedAvailabilityMap }),
-    );
-  };
-
   const handleChangeSeatAssistantCount = (role: DiscussionDebaterRole, count: DiscussionAssistantCount): void => { setAssistants((prev) => updateSeatAssistantCount(prev, role, count)); };
   const handleChangeSeatAssistantModel = (role: DiscussionDebaterRole, nextModel: BenchmarkModelSpec): void => { setAssistants((prev) => updateSeatAssistantModel(prev, role, nextModel)); };
   const handleChangeSeatAssistantEffect = (role: DiscussionDebaterRole, nextEffect: string): void => { setAssistants((prev) => updateSeatAssistantEffect(prev, role, nextEffect)); };
@@ -1721,14 +1727,12 @@ function DiscussionRoomImpl({
     const isDeselecting = selectedTriadPersonaId === triad.personaId;
     defaultDiscussionPersonaAssignmentsStore.applyTriadPersona(triad, effectivePersonas);
     if (isDeselecting) {
-      setExtraDebaters([]);
       return;
     }
     const applied = resolveExactPackApplication({
       pack: triad,
       catalog: effectivePersonas,
       profiles,
-      availabilityMap: resolvedAvailabilityMap,
       currentModels: models,
       currentEffects: effects,
       currentSeatProfileIds: seatProfileIds,
@@ -1744,7 +1748,6 @@ function DiscussionRoomImpl({
     if (applied.moderatorPromptId !== null) defaultDiscussionPersonaAssignmentsStore.setModeratorSystemPrompt(applied.moderatorPromptId);
     if (applied.maxRounds !== null) setSelectedMaxRoundsOverride(applied.maxRounds);
     if (applied.enableWebSearch !== null) setEnableWebSearch(applied.enableWebSearch);
-    setExtraDebaters(applied.extraDebaters);
   }
 
   const handleDeletePackFromSetup =
@@ -1777,7 +1780,7 @@ function DiscussionRoomImpl({
           excludeIds.add(nextModels.a.id);
         }
         const replacement = pickReplacementUsableModel(
-          BENCHMARK_MODELS,
+          modelCatalog.models,
           resolvedAvailabilityMap,
           excludeIds,
         );
@@ -1789,24 +1792,6 @@ function DiscussionRoomImpl({
     }
     setModels(nextModels);
     setEffects(nextEffects);
-    setExtraDebaters((prev) => {
-      const usedIds = new Set<string>([nextModels.a.id, nextModels.b.id]);
-      return prev.map((seat) => {
-        const avail = resolvedAvailabilityMap.get(seat.model.id);
-        if (avail === undefined || avail.usable) {
-          usedIds.add(seat.model.id);
-          return seat;
-        }
-        const replacement =
-          pickReplacementUsableModel(BENCHMARK_MODELS, resolvedAvailabilityMap, usedIds) ??
-          pickReplacementUsableModel(BENCHMARK_MODELS, resolvedAvailabilityMap, new Set());
-        if (replacement === null) {
-          return seat;
-        }
-        usedIds.add(replacement.id);
-        return { ...seat, model: replacement, effect: replacement.defaultEffect };
-      });
-    });
   }
 
   function stripTrailingSkillTrigger(): void {
@@ -1878,17 +1863,8 @@ function DiscussionRoomImpl({
         }
       : undefined;
 
-    const multipartyFields = buildCreateMultipartyRequestFields({
-      models,
-      effects: normalizedEffects,
-      assistants,
-      seatPersonaIds: selectedPersonaIds,
+    const triadFields = buildCreateTriadRequestFields({
       moderatorSystemPromptId: selectedModeratorPromptId,
-      moderatorSkills: moderatorSkillIds,
-      seatASkills,
-      seatBSkills,
-      extraDebaters,
-      totalCallBudgetOverride,
       workspaceId: activeWorkspaceId,
       workspaceName: activeWorkspaceName,
       workspacePath: activeWorkspacePath,
@@ -1900,9 +1876,16 @@ function DiscussionRoomImpl({
       models,
       effects: normalizedEffects,
       assistants,
-      ...multipartyFields,
+      seatSkills: {
+        moderator: moderatorSkillIds,
+        a: seatASkills,
+        b: seatBSkills,
+      },
+      ...triadFields,
       ...(requestedPersonas !== undefined ? { personas: requestedPersonas } : {}),
       enableWebSearch,
+      enableUiMockups,
+      contextPreset,
       ...(activePreset !== null ? { presetId: activePreset } : {}),
       maxRounds: effectiveMaxRounds,
       ...(attachedSkillIds.length > 0 ? { attachedSkills: attachedSkillIds } : {}),
@@ -1982,19 +1965,14 @@ function DiscussionRoomImpl({
   }
 
   async function startDiscussion(): Promise<void> {
-    const trimmedGoal = goal.trim();
+    const trimmedGoal = composePromptWithAttachedDocuments(goal.trim(), starterPastedDocs.items);
     const hasImages = starterImages.items.length > 0;
-    if (trimmedGoal.length === 0 && !hasImages) {
-      return;
-    }
+    if (trimmedGoal.length === 0 && !hasImages) return;
     let resolvedGoal = trimmedGoal;
     let imagePaths: readonly string[] = [];
     if (hasImages) {
       try {
-        const uploaded = await uploadAttachedImagesOrFallback(
-          starterImages.items,
-          discussionClient?.uploadConsoleMedia,
-        );
+        const uploaded = await uploadAttachedImagesOrFallback(starterImages.items, discussionClient?.uploadConsoleMedia);
         resolvedGoal = composePromptWithUploadedImages(trimmedGoal, uploaded);
         imagePaths = extractUploadedImagePaths(uploaded);
         starterImages.clearAll();
@@ -2007,6 +1985,7 @@ function DiscussionRoomImpl({
         return;
       }
     }
+    starterPastedDocs.clearAll();
     await createAndStreamDiscussion(resolvedGoal, imagePaths);
   }
 
@@ -2121,7 +2100,11 @@ function DiscussionRoomImpl({
     setCopyMessage('');
     try {
       const updated = await discussionClient.resumeSession(sessionId, {
-        models: toWireDiscussionModels(nextModels, nextEffects, assistants),
+        models: toWireDiscussionModels(nextModels, nextEffects, assistants, {
+          moderator: moderatorSkillIds,
+          a: seatASkills,
+          b: seatBSkills,
+        }),
       });
       if (activeSessionIdRef.current !== sessionId) {
         return;
@@ -2180,6 +2163,7 @@ function DiscussionRoomImpl({
           branchLabel: '최신 프롬프트 번들 분기',
           steeringPrompt: null,
           applyCurrentPromptBundle: true,
+          contextPreset,
           hasMultipartySpec: state.kind !== 'idle' && state.v2?.spec != null,
           models,
           effects,
@@ -2225,6 +2209,7 @@ function DiscussionRoomImpl({
           steeringPrompt: input.steeringPrompt,
           upToPhaseId: input.upToPhaseId,
           moderatorSystemPromptId: input.moderatorSystemPromptId,
+          contextPreset,
           hasMultipartySpec: state.kind !== 'idle' && state.v2?.spec != null,
           models,
           effects,
@@ -2724,7 +2709,7 @@ function DiscussionRoomImpl({
             : state.kind === 'idle' && state.notice !== undefined
               ? state.notice
               : t('discussionRoom.room.rosterSummary', {
-                  debaters: String(2 + extraDebaters.length),
+                  debaters: '2',
                   model: models.moderator.displayName,
                   effect: formatNativeEffectTitle(effects.moderator),
                 });
@@ -2760,6 +2745,11 @@ function DiscussionRoomImpl({
                   effectiveMaxRounds={effectiveMaxRounds}
                   enableWebSearch={enableWebSearch}
                   webSearchBurstKey={webSearchBurstKey}
+                  enableUiMockups={enableUiMockups}
+                  contextPreset={contextPreset}
+                  contextBudgets={harness?.contextBudgets ?? null}
+                  onSelectContextPreset={setContextPreset}
+                  commonSkillIds={attachedSkillIds}
                   onSelectPreset={(presetId, defaultMaxRounds) => {
                     setSelectedPresetId(presetId);
                     setSelectedMaxRoundsOverride(defaultMaxRounds);
@@ -2770,6 +2760,9 @@ function DiscussionRoomImpl({
                   onToggleWebSearch={() => {
                     setEnableWebSearch((prev) => !prev);
                     setWebSearchBurstKey((prev) => prev + 1);
+                  }}
+                  onToggleUiMockups={() => {
+                    setEnableUiMockups((prev) => !prev);
                   }}
                   onRetryHarness={() => {
                     setHarnessReloadNonce((prev) => prev + 1);
@@ -2817,14 +2810,6 @@ function DiscussionRoomImpl({
                   onChangeSeatAssistantModel={handleChangeSeatAssistantModel}
                   onChangeSeatAssistantEffect={handleChangeSeatAssistantEffect}
                   onChangeSeatAssistantSkills={handleChangeSeatAssistantSkills}
-                  extraDebaters={extraDebaters}
-                  onAddDebater={handleAddExtraDebater}
-                  onRemoveDebater={(participantId) => {
-                    setExtraDebaters((prev) => removeExtraDebaterById(prev, participantId));
-                  }}
-                  onUpdateExtraDebater={handleUpdateExtraDebater}
-                  totalCallBudgetOverride={totalCallBudgetOverride}
-                  onChangeTotalCallBudget={setTotalCallBudgetOverride}
                 />
               </div>
             </div>
@@ -2958,6 +2943,7 @@ function DiscussionRoomImpl({
                     onRemoveItem={starterImages.removeItem}
                     onDismissError={starterImages.dismissError}
                   />
+                  <PastedDocumentCardsStrip items={starterPastedDocs.items} disabled={isSubmitting} onRemoveItem={starterPastedDocs.removeItem} onExpandItemToTextField={(doc) => { setGoal((prev) => mergeExpandedAttachmentIntoDraft(prev, doc.content)); starterPastedDocs.removeItem(doc.id); }} />
                   {attachedSkillIds.length > 0 ? (
                     <div
                       data-testid="discussion-attached-skills"
@@ -2991,12 +2977,12 @@ function DiscussionRoomImpl({
                   <textarea
                     id="discussion-goal"
                     ref={goalInput}
-                    required={starterImages.items.length === 0}
+                    required={starterImages.items.length === 0 && starterPastedDocs.items.length === 0}
                     rows={3}
                     placeholder={t('discussionRoom.composer.goalPlaceholder')}
                     value={goal}
                     onKeyDown={handleComposerKeyDown}
-                    onPaste={starterImages.handlePaste}
+                    onPaste={(event) => { starterImages.handlePaste(event); starterPastedDocs.handleTextPaste(event); }}
                     onChange={(event) => {
                       setGoal(event.target.value);
                     }}
@@ -3037,6 +3023,17 @@ function DiscussionRoomImpl({
                         </span>
                       </button>
 
+                      <UiMockupPillToggle
+                        active={enableUiMockups}
+                        onToggle={() => {
+                          setEnableUiMockups((prev) => !prev);
+                        }}
+                        testId="discussion-composer-ui-mockup-toggle"
+                        labelKey="discussionRoom.composer.uiMockups"
+                        titleKey="discussionRoom.composer.uiMockupsTitle"
+                        disabled={isSubmitting}
+                      />
+
                       <span
                         role="status"
                         aria-live="polite"
@@ -3054,7 +3051,8 @@ function DiscussionRoomImpl({
                       type="submit"
                       className={`${TW_BTN_PRIMARY} shrink-0 px-4 py-1.5`}
                       disabled={
-                        (goal.trim().length === 0 && starterImages.items.length === 0) ||
+                        !modelCatalog.loaded ||
+                        (goal.trim().length === 0 && starterImages.items.length === 0 && starterPastedDocs.items.length === 0) ||
                         hasBlockedSeats ||
                         discussionClient === undefined ||
                         harnessError !== null ||
@@ -3115,6 +3113,8 @@ function DiscussionRoomImpl({
                 requestMaxRounds: state.request.maxRounds,
                 effectiveMaxRounds,
                 trimmedWorkspacePath,
+                contextPreset: state.request.contextPreset ?? contextPreset,
+                contextBudgets: harness?.contextBudgets ?? null,
                 stateV2,
                 discussionClient,
                 onCreateCompaction,
@@ -3367,4 +3367,17 @@ function DiscussionRoomImpl({
   );
 }
 
-export const DiscussionRoom = memo(DiscussionRoomImpl);
+function DiscussionRoomShell(props: DiscussionRoomProps): ReactElement {
+  const modelCatalog = useModelCatalog();
+  if (!modelCatalog.loaded) {
+    return (
+      <ModelCatalogLoadingPlaceholder
+        testId="discussion-room-catalog-loading"
+        fullHeight
+      />
+    );
+  }
+  return <DiscussionRoomImpl {...props} />;
+}
+
+export const DiscussionRoom = memo(DiscussionRoomShell);

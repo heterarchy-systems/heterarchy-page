@@ -1,4 +1,4 @@
-import { WireDecodeError } from '../../shared/decode';
+import { expectRecord, WireDecodeError } from '../../shared/decode';
 import type {
   AllowedImageMediaType,
   ConsoleMediaUploadedItem,
@@ -14,17 +14,6 @@ const ALLOWED_IMAGE_MEDIA_TYPES: ReadonlySet<string> = new Set([
 
 function isAllowedImageMediaType(value: string): value is AllowedImageMediaType {
   return ALLOWED_IMAGE_MEDIA_TYPES.has(value);
-}
-
-function asRecord(value: unknown, path: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new WireDecodeError(path, 'Expected object');
-  }
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    out[k] = v;
-  }
-  return out;
 }
 
 function asNonEmptyString(value: unknown, path: string): string {
@@ -60,7 +49,7 @@ function decodeUploadedMediaItem(
   path: string,
   baseUrl: string,
 ): ConsoleMediaUploadedItem {
-  const rec = asRecord(raw, path);
+  const rec = expectRecord(raw, path);
   const mediaId = asNonEmptyString(rec.mediaId, `${path}.mediaId`);
   const name = asNonEmptyString(rec.name, `${path}.name`);
   const rawType = asNonEmptyString(rec.mediaType, `${path}.mediaType`);
@@ -85,7 +74,7 @@ export function decodeConsoleMediaUploadResponse(
   baseUrl: string,
   path = 'diagnostics.consoleMediaUpload',
 ): ConsoleMediaUploadResponse {
-  const rec = asRecord(raw, path);
+  const rec = expectRecord(raw, path);
   if (!Array.isArray(rec.items)) {
     throw new WireDecodeError(`${path}.items`, 'Expected array');
   }

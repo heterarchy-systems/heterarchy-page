@@ -2,10 +2,10 @@ import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
   formatNativeEffectTitle,
+  useModelCatalog,
   type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 import { enforceSingleCoordinatorRole, resolveSlotRosterName } from '../../config/slotRosterRules';
@@ -152,10 +152,13 @@ function inferFolderBasename(hostPath: string): string {
   return last !== undefined && last.length > 0 ? last : 'workspace';
 }
 
-function pickAllowedModels(excludedIds: readonly string[]): readonly BenchmarkModelSpec[] {
+function pickAllowedModels(
+  excludedIds: readonly string[],
+  catalog: ModelCatalogSnapshot,
+): readonly BenchmarkModelSpec[] {
   const excludedSet = new Set(excludedIds.map((id) => id.toLowerCase()));
-  const allowed = BENCHMARK_MODELS.filter((m) => !excludedSet.has(m.id.toLowerCase()));
-  return allowed.length > 0 ? allowed : [DEFAULT_BENCHMARK_MODEL];
+  const allowed = catalog.models.filter((m) => !excludedSet.has(m.id.toLowerCase()));
+  return allowed.length > 0 ? allowed : [catalog.defaultModel];
 }
 
 function clampEffectForModel(model: BenchmarkModelSpec, desiredEffect: string): string {
@@ -199,18 +202,19 @@ function defaultObjectiveForRole(role: CeoSlotRole, index: number): string {
 function buildCeoAgentSlots(
   count: number,
   excludedModelIds: readonly string[],
+  catalog: ModelCatalogSnapshot,
   existingSlots: readonly CeoAgentSlotConfig[] = [],
   preferredModelId?: string,
 ): readonly CeoAgentSlotConfig[] {
   const safeCount = Math.max(1, Math.min(12, Math.round(count)));
-  const allowedModels = pickAllowedModels(excludedModelIds);
+  const allowedModels = pickAllowedModels(excludedModelIds, catalog);
   const fallbackModel =
     (preferredModelId !== undefined
       ? allowedModels.find((m) => m.id === preferredModelId)
       : undefined) ??
     allowedModels.find((m) => m.id === 'gpt-6-luna') ??
     allowedModels[0] ??
-    DEFAULT_BENCHMARK_MODEL;
+    catalog.defaultModel;
   const verifierModel =
     allowedModels.find((m) => m.id === 'gpt-6.2-sol' || m.id === 'gemini-4-hydrogen') ??
     fallbackModel;
@@ -255,6 +259,7 @@ function buildCeoAgentSlots(
         roleOrdinal,
         usedModelIds,
         usedProvidersForRole: usedProvidersByRole[role],
+        catalog,
       });
       usedModelIds.push(recommendation.model.id);
       usedProvidersByRole[role].push(recommendation.model.provider);
@@ -382,6 +387,34 @@ function isSlotRole(value: string): value is CeoSlotRole {
  * 5-Step Progressive Onboarding Flow with directional motion transitions.
  * Guides the CEO from Workspace Setup -> Orchestrator & Effect -> 1..12 Agent Slots & Excluded Models -> Mission & Access -> CEO Operations Dashboard.
  */
+function resolveCeoOrchestratorModel(
+  allowedModels: readonly BenchmarkModelSpec[],
+  preferredId: string | null,
+  catalog: ModelCatalogSnapshot,
+): BenchmarkModelSpec {
+  const targetId = preferredId ?? catalog.defaultModelId;
+  return allowedModels.find((m) => m.id === targetId) ?? allowedModels[0] ?? catalog.defaultModel;
+}
+
+function resolveInitialCeoSlots(
+  excludedModelIds: readonly string[],
+  catalog: ModelCatalogSnapshot,
+): readonly CeoAgentSlotConfig[] {
+  return catalog.loaded ? buildCeoAgentSlots(3, excludedModelIds, catalog) : [];
+}
+
+function resolveBatchModelId(
+  batchModelId: string | null,
+  allowedModels: readonly BenchmarkModelSpec[],
+  catalog: ModelCatalogSnapshot,
+): string {
+  return batchModelId ?? allowedModels[0]?.id ?? catalog.defaultModelId;
+}
+
+function isCeoLaunchDisabled(isLaunching: boolean, catalogLoaded: boolean): boolean {
+  return isLaunching || !catalogLoaded;
+}
+
 export function CeoOnboardingWizard({
   workspaceId,
   workspaceName,
@@ -416,44 +449,36 @@ export function CeoOnboardingWizard({
   const [folderError, setFolderError] = useState<string | null>(null);
 
   // Step 2 state: Workspace Orchestrator & capability-validated native effect
+  const modelCatalog = useModelCatalog();
   const allowedModels = useMemo(
-    () => pickAllowedModels(excludedModelIds),
-    [excludedModelIds],
+    () => pickAllowedModels(excludedModelIds, modelCatalog),
+    [excludedModelIds, modelCatalog],
   );
   const [orchProviderTab, setOrchProviderTab] = useState<ModelProviderFamilyTab>('codex');
-  const [orchestratorModelId, setOrchestratorModelId] = useState<string>(() => {
-    const preferred =
-      allowedModels.find((m) => m.id === 'gpt-6.2-astra') ??
-      allowedModels[0] ??
-      DEFAULT_BENCHMARK_MODEL;
-    return preferred.id;
-  });
+  const [orchestratorModelId, setOrchestratorModelId] = useState<string | null>(null);
   const activeOrchestratorModel = useMemo(
-    () =>
-      allowedModels.find((m) => m.id === orchestratorModelId) ??
-      allowedModels[0] ??
-      DEFAULT_BENCHMARK_MODEL,
-    [allowedModels, orchestratorModelId],
+    () => resolveCeoOrchestratorModel(allowedModels, orchestratorModelId, modelCatalog),
+    [allowedModels, modelCatalog, orchestratorModelId],
   );
-  const [rawOrchestratorEffect, setRawOrchestratorEffect] = useState<string>(
-    activeOrchestratorModel.defaultEffect,
+  const [rawOrchestratorEffect, setRawOrchestratorEffect] = useState<string | null>(null);
+  const orchestratorEffect = clampEffectForModel(
+    activeOrchestratorModel,
+    rawOrchestratorEffect ?? activeOrchestratorModel.defaultEffect,
   );
-  const orchestratorEffect = clampEffectForModel(activeOrchestratorModel, rawOrchestratorEffect);
   const [customOrchestratorName, setCustomOrchestratorName] = useState<string>('');
 
   // Step 3 state: Agent Count (1..12), Per-Slot preferences, and Excluded Model auto-reassignment notice
   const [agentCount, setAgentCount] = useState<number>(3);
   const [rawSlots, setRawSlots] = useState<readonly CeoAgentSlotConfig[]>(() =>
-    buildCeoAgentSlots(3, excludedModelIds),
+    resolveInitialCeoSlots(excludedModelIds, modelCatalog),
   );
-  const [batchModelId, setBatchModelId] = useState<string>(
-    allowedModels[0]?.id ?? DEFAULT_BENCHMARK_MODEL.id,
-  );
+  const [batchModelId, setBatchModelId] = useState<string | null>(null);
+  const effectiveBatchModelId = resolveBatchModelId(batchModelId, allowedModels, modelCatalog);
   const [exclusionNotice, setExclusionNotice] = useState<string | null>(null);
 
   const agentSlots = useMemo(
-    () => buildCeoAgentSlots(agentCount, excludedModelIds, rawSlots),
-    [agentCount, excludedModelIds, rawSlots],
+    () => buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, rawSlots),
+    [agentCount, excludedModelIds, modelCatalog, rawSlots],
   );
 
   // Step 4 state: Mission Prompt, Team Name, Execution Mode (DAG / Swarm), Permission Level & Full Access Modal
@@ -570,21 +595,21 @@ export function CeoOnboardingWizard({
       setExclusionNotice(null);
       return;
     }
-    if (excludedModelIds.length >= BENCHMARK_MODELS.length - 1) {
+    if (!modelCatalog.loaded || excludedModelIds.length >= modelCatalog.models.length - 1) {
       setExclusionNotice(t('organization.wizard.minOneModel'));
       return;
     }
     const nextExcluded = [...excludedModelIds, model.id];
     onChangeExcludedModelIds(nextExcluded);
-    const nextAllowed = pickAllowedModels(nextExcluded);
-    const fallback = nextAllowed[0] ?? DEFAULT_BENCHMARK_MODEL;
+    const nextAllowed = pickAllowedModels(nextExcluded, modelCatalog);
+    const fallback = nextAllowed[0] ?? modelCatalog.defaultModel;
     const affectedSlots = agentSlots.filter((s) => s.modelId === model.id).length;
-    if (orchestratorModelId === model.id) {
+    if (activeOrchestratorModel.id === model.id) {
       setOrchestratorModelId(fallback.id);
       setRawOrchestratorEffect(fallback.defaultEffect);
     }
-    setRawSlots((prev) => buildCeoAgentSlots(agentCount, nextExcluded, prev, fallback.id));
-    if (affectedSlots > 0 || orchestratorModelId === model.id) {
+    setRawSlots((prev) => buildCeoAgentSlots(agentCount, nextExcluded, modelCatalog, prev, fallback.id));
+    if (affectedSlots > 0 || activeOrchestratorModel.id === model.id) {
       setExclusionNotice(t('organization.wizard.modelReassigned', { model: model.displayName, fallback: fallback.displayName }));
     } else {
       setExclusionNotice(t('organization.wizard.modelBlocked', { model: model.displayName }));
@@ -594,7 +619,7 @@ export function CeoOnboardingWizard({
   const handleChangeAgentCount = (nextCount: number): void => {
     const clamped = Math.max(1, Math.min(12, nextCount));
     setAgentCount(clamped);
-    setRawSlots((prev) => buildCeoAgentSlots(clamped, excludedModelIds, prev));
+    setRawSlots((prev) => buildCeoAgentSlots(clamped, excludedModelIds, modelCatalog, prev));
   };
 
   const allSlotsAuto =
@@ -603,7 +628,7 @@ export function CeoOnboardingWizard({
   const handleToggleAutoAssignAllSlots = (): void => {
     if (allSlotsAuto) {
       setRawSlots((prev) => {
-        const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+        const current = buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, prev);
         return current.map((slot) => ({
           ...slot,
           selectionMode: 'manual',
@@ -613,18 +638,18 @@ export function CeoOnboardingWizard({
       return;
     }
     setRawSlots((prev) => {
-      const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+      const current = buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, prev);
       const markedAuto = current.map((slot) => ({
         ...slot,
         selectionMode: 'auto' as const,
       }));
-      return buildCeoAgentSlots(agentCount, excludedModelIds, markedAuto);
+      return buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, markedAuto);
     });
   };
 
   const handleToggleSlotAutoMode = (slotIndex: number): void => {
     setRawSlots((prev) => {
-      const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+      const current = buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, prev);
       const toggled = current.map((slot, idx) => {
         if (idx !== slotIndex) {
           return slot;
@@ -641,7 +666,7 @@ export function CeoOnboardingWizard({
           selectionMode: 'auto' as const,
         };
       });
-      return buildCeoAgentSlots(agentCount, excludedModelIds, toggled);
+      return buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, toggled);
     });
   };
 
@@ -650,7 +675,7 @@ export function CeoOnboardingWizard({
     patch: Partial<Pick<CeoAgentSlotConfig, 'rosterName' | 'role' | 'modelId' | 'effect'>>,
   ): void => {
     setRawSlots((prev) => {
-      const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+      const current = buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, prev);
       const isManualModelOverride = patch.modelId !== undefined || patch.effect !== undefined;
       const updated = current.map((slot, idx) => {
         if (idx !== slotIndex) {
@@ -660,10 +685,10 @@ export function CeoOnboardingWizard({
           patch.modelId !== undefined
             ? (allowedModels.find((m) => m.id === patch.modelId) ??
               allowedModels[0] ??
-              DEFAULT_BENCHMARK_MODEL)
+              modelCatalog.defaultModel)
             : (allowedModels.find((m) => m.id === slot.modelId) ??
               allowedModels[0] ??
-              DEFAULT_BENCHMARK_MODEL);
+              modelCatalog.defaultModel);
         const nextEffect = clampEffectForModel(
           nextModel,
           patch.effect ?? (patch.modelId !== undefined ? nextModel.defaultEffect : slot.effect),
@@ -682,17 +707,17 @@ export function CeoOnboardingWizard({
           selectionReason: isManualModelOverride ? undefined : slot.selectionReason,
         };
       });
-      return buildCeoAgentSlots(agentCount, excludedModelIds, updated);
+      return buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, updated);
     });
   };
 
   const handleApplyBatchModelToWorkers = (): void => {
     const targetModel =
-      allowedModels.find((m) => m.id === batchModelId) ??
+      allowedModels.find((m) => m.id === effectiveBatchModelId) ??
       allowedModels[0] ??
-      DEFAULT_BENCHMARK_MODEL;
+      modelCatalog.defaultModel;
     setRawSlots((prev) => {
-      const current = buildCeoAgentSlots(agentCount, excludedModelIds, prev);
+      const current = buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, prev);
       return current.map((slot) => ({
         ...slot,
         provider: targetModel.provider,
@@ -1123,7 +1148,7 @@ export function CeoOnboardingWizard({
                     onClick={() => {
                       setOrchestratorModelId(model.id);
                       setRawOrchestratorEffect(
-                        clampEffectForModel(model, rawOrchestratorEffect),
+                        clampEffectForModel(model, orchestratorEffect),
                       );
                     }}
                     className={
@@ -1308,7 +1333,7 @@ export function CeoOnboardingWizard({
                   </button>
                   <select
                     aria-label={t('organization.wizard.batchModelAria')}
-                    value={batchModelId}
+                    value={effectiveBatchModelId}
                     onChange={(event) => {
                       setBatchModelId(event.target.value);
                     }}
@@ -1364,7 +1389,7 @@ export function CeoOnboardingWizard({
                   const slotModel =
                     allowedModels.find((m) => m.id === slot.modelId) ??
                     allowedModels[0] ??
-                    DEFAULT_BENCHMARK_MODEL;
+                    modelCatalog.defaultModel;
                   const isSlotAuto = slot.selectionMode === 'auto';
                   return (
                     <li
@@ -1740,7 +1765,7 @@ export function CeoOnboardingWizard({
               <button
                 type="button"
                 data-testid="onboarding-launch-mission-btn"
-                disabled={isLaunching}
+                disabled={isCeoLaunchDisabled(isLaunching, modelCatalog.loaded)}
                 onClick={() => {
                   void handleLaunchMission();
                 }}

@@ -20,6 +20,7 @@ import {
   COMPOSER_ATTACH_DOCUMENT_ACTION_ID,
   composerFormSurfaceClassName,
   hasComposerSubmittableContent,
+  mergeExpandedAttachmentIntoDraft,
   submitComposerWithAttachments,
   useComposerDocumentAttachments,
   type ComposerSubmitMeta,
@@ -54,6 +55,7 @@ import {
   GitBranchIcon,
   PlusIcon,
   ShieldIcon,
+  StopSquareIcon,
   SwarmNodesIcon,
 } from '../icons/MonolineIcons';
 import type {
@@ -63,9 +65,8 @@ import type {
   WorkspaceSkillView,
 } from '../types/uiModels';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
   formatNativeEffectTitle,
+  useModelCatalog,
   type BenchmarkModelSpec,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
@@ -88,6 +89,8 @@ import {
 } from './orchestrationPromptBuilders';
 import { APPROVAL_MODE_LABEL_KEYS } from '../../api/approvalModeStorage';
 import { FullAccessConfirmModal } from '../common/FullAccessConfirmModal';
+import { formatChatPromptWithUiMockupDirective } from '../common/uiMockupUtils';
+import { UiMockupPillToggle } from './UiMockupPillToggle';
 
 export { ElectricBoltIcon, type ElectricBoltIconProps };
 export type { BenchmarkModelSpec, ModelProviderFamilyTab };
@@ -122,19 +125,20 @@ export interface FloatingComposerProps {
   readonly mutationsLocked: boolean;
   readonly onChangeDraftText: (nextText: string) => void;
   readonly onToggleWorktree: (isolated: boolean) => void;
+  readonly enableUiMockups?: boolean | undefined;
+  readonly onToggleUiMockups?: (() => void) | undefined;
   readonly onCycleApprovalMode: () => void;
   readonly onDelegateFullAccess?: (() => void) | undefined;
   readonly onChangeExecutionMode?: ((mode: ComposerExecutionMode) => void) | undefined;
   readonly onChangeDagAgentCount?: ((count: number) => void) | undefined;
   readonly onChangeSwarmAgentCount?: ((count: number) => void) | undefined;
-  readonly onOpenDagStudio?: (() => void) | undefined;
-  readonly onOpenSwarmPane?: (() => void) | undefined;
   readonly onSelectProfile: (profileId: string) => void;
   readonly onAttachSkill: (skillId: string) => void;
   readonly onRemoveSkill: (skillId: string) => void;
   readonly onRunSlashAction: (actionId: string) => void;
   readonly onUploadMedia?: ConsoleMediaUploader | undefined;
   readonly onSubmitPrompt: (overridePromptText?: string, meta?: ComposerSubmitMeta) => Promise<void>;
+  readonly onCancelSubmit?: (() => void) | undefined;
   /** Controlled Fast Mode. When omitted the composer keeps its own internal state. */
   readonly fastMode?: boolean | undefined;
   readonly onToggleFastMode?: ((next: boolean) => void) | undefined;
@@ -236,7 +240,41 @@ type PopoverOption =
   | { readonly kind: 'skill'; readonly value: string; readonly skill: WorkspaceSkillView }
   | { readonly kind: 'action'; readonly value: string; readonly action: ComposerSlashAction };
 
+function createChatUiMockupSubmitCallback(
+  executionMode: ComposerExecutionMode,
+  enableUiMockups: boolean,
+  draftText: string,
+  onSubmitPrompt: (overridePromptText?: string, meta?: ComposerSubmitMeta) => Promise<void>,
+): (overridePromptText?: string, meta?: ComposerSubmitMeta) => Promise<void> {
+  if (executionMode !== 'chat' || !enableUiMockups) {
+    return onSubmitPrompt;
+  }
+  return async (overridePromptText?: string, meta?: ComposerSubmitMeta): Promise<void> => {
+    const baseText = overridePromptText ?? draftText;
+    const decorated = formatChatPromptWithUiMockupDirective(baseText);
+    if (meta !== undefined) {
+      await onSubmitPrompt(decorated, meta);
+    } else {
+      await onSubmitPrompt(decorated);
+    }
+  };
+}
+
 /** Codex floating bottom composer with unified `$` and `/` cmdk Skill & Action popover. */
+function canSubmitComposerPrompt(params: {
+  readonly catalogLoaded: boolean;
+  readonly mutationsLocked: boolean;
+  readonly isSubmitting: boolean;
+  readonly hasModelMode: boolean;
+  readonly allowedModelCount: number;
+  readonly hasContent: boolean;
+}): boolean {
+  if (!params.catalogLoaded || params.mutationsLocked || params.isSubmitting || !params.hasContent) {
+    return false;
+  }
+  return !params.hasModelMode || params.allowedModelCount > 0;
+}
+
 function FloatingComposerImpl({
   draftText,
   activeWorkspaceName,
@@ -260,6 +298,8 @@ function FloatingComposerImpl({
   mutationsLocked,
   onChangeDraftText,
   onToggleWorktree,
+  enableUiMockups: enableUiMockupsProp,
+  onToggleUiMockups,
   onCycleApprovalMode,
   onDelegateFullAccess,
   onChangeExecutionMode,
@@ -271,6 +311,7 @@ function FloatingComposerImpl({
   onRunSlashAction,
   onUploadMedia,
   onSubmitPrompt,
+  onCancelSubmit,
   fastMode: fastModeProp,
   onToggleFastMode,
   onSelectionChange,
@@ -292,13 +333,26 @@ function FloatingComposerImpl({
   const [internalSwarmAgentCount, setInternalSwarmAgentCount] = useState<number>(
     swarmAgentCountProp ?? 4,
   );
+  const [internalUiMockups, setInternalUiMockups] = useState(false);
   const executionMode = executionModeProp ?? internalExecutionMode;
+  const effectiveUiMockups = enableUiMockupsProp ?? internalUiMockups;
+  const handleToggleUiMockups = (): void => {
+    if (onToggleUiMockups !== undefined) {
+      onToggleUiMockups();
+    } else {
+      setInternalUiMockups((prev) => !prev);
+    }
+  };
   const dagAgentCount = dagAgentCountProp ?? internalDagAgentCount;
   const swarmAgentCount = swarmAgentCountProp ?? internalSwarmAgentCount;
   const activeAgentCount = executionMode === 'dag' ? dagAgentCount : swarmAgentCount;
 
+  const modelCatalog = useModelCatalog();
+  const catalogLoaded = modelCatalog.loaded;
+
   // Benchmarked Codex / AGY Model & Native Effect state
-  const [selectedModelId, setSelectedModelId] = useState<string>(DEFAULT_BENCHMARK_MODEL.id);
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const effectiveSelectedModelId = selectedModelId ?? modelCatalog.defaultModelId;
   const [selectedEffectByModel, setSelectedEffectByModel] = useState<Readonly<Record<string, string>>>({});
   const [pendingFullAccessTrigger, setPendingFullAccessTrigger] = useState<'ultra' | 'shield' | null>(null);
   const [ultraAccessConfirmed, setUltraAccessConfirmed] = useState<boolean>(
@@ -324,9 +378,10 @@ function FloatingComposerImpl({
   const modeSelectionId = useId();
 
   const resolvedActive = resolveCoordinatorSelectionForExclusions(
-    selectedModelId,
-    selectedEffectByModel[selectedModelId],
+    effectiveSelectedModelId,
+    selectedEffectByModel[effectiveSelectedModelId],
     effectiveExcludedModelIds,
+    modelCatalog,
   );
   const activeModel = resolvedActive.model;
   const activeEffect = clampModelEffect(
@@ -336,12 +391,15 @@ function FloatingComposerImpl({
 
   const [internalAgentSlots, setInternalAgentSlots] = useState<readonly ComposerAgentSlotSpec[]>(
     () =>
-      buildDefaultAgentSlots(
-        activeAgentCount,
-        DEFAULT_BENCHMARK_MODEL.id,
-        DEFAULT_BENCHMARK_MODEL.defaultEffect,
-        effectiveExcludedModelIds,
-      ),
+      catalogLoaded
+        ? buildDefaultAgentSlots(
+            activeAgentCount,
+            modelCatalog.defaultModelId,
+            modelCatalog.defaultModel.defaultEffect,
+            effectiveExcludedModelIds,
+            modelCatalog,
+          )
+        : [],
   );
 
   const effectiveAgentSlots = useMemo(
@@ -352,6 +410,7 @@ function FloatingComposerImpl({
         activeModel.id,
         activeEffect,
         effectiveExcludedModelIds,
+        modelCatalog,
       ),
     [
       activeAgentCount,
@@ -360,6 +419,7 @@ function FloatingComposerImpl({
       agentSlotsProp,
       effectiveExcludedModelIds,
       internalAgentSlots,
+      modelCatalog,
     ],
   );
 
@@ -455,7 +515,7 @@ function FloatingComposerImpl({
   };
 
   const handleToggleExcludedModel = (targetModelId: string): void => {
-    if (isModelExcluded(targetModelId, lockedExclusions)) return;
+    if (!catalogLoaded || isModelExcluded(targetModelId, lockedExclusions)) return;
     const currentlyExcluded = isModelExcluded(targetModelId, effectiveExcludedModelIds);
     let nextExcluded: readonly string[];
     if (currentlyExcluded) {
@@ -464,7 +524,7 @@ function FloatingComposerImpl({
       );
     } else {
       const candidateExcluded = [...manualExclusions, targetModelId];
-      const remainingAllowed = BENCHMARK_MODELS.filter(
+      const remainingAllowed = modelCatalog.models.filter(
         (m) => !isModelExcluded(m.id, [...candidateExcluded, ...lockedExclusions]),
       );
       if (remainingAllowed.length === 0) {
@@ -479,8 +539,12 @@ function FloatingComposerImpl({
     onChangeExcludedModelIds?.(nextExcluded);
 
     const nextEffectiveExclusions = [...nextExcluded, ...lockedExclusions];
-    const nextActiveModel = resolveAllowedBenchmarkModel(selectedModelId, nextEffectiveExclusions);
-    if (nextActiveModel.id !== selectedModelId) {
+    const nextActiveModel = resolveAllowedBenchmarkModel(
+      effectiveSelectedModelId,
+      nextEffectiveExclusions,
+      modelCatalog,
+    );
+    if (nextActiveModel.id !== effectiveSelectedModelId) {
       setSelectedModelId(nextActiveModel.id);
     }
 
@@ -493,6 +557,7 @@ function FloatingComposerImpl({
         selectedEffectByModel[nextActiveModel.id] ?? nextActiveModel.defaultEffect,
       ),
       nextEffectiveExclusions,
+      modelCatalog,
     );
     commitAgentSlots(nextSlots);
   };
@@ -623,7 +688,7 @@ function FloatingComposerImpl({
   const supportsFastMode = activeModel.supportsFastMode && executionMode !== 'swarm';
   const effectiveFastMode = supportsFastMode && fastMode;
   const isPendingFullAccessWarning = pendingFullAccessTrigger !== null;
-  const allowedBenchmarkModels = BENCHMARK_MODELS.filter(
+  const allowedBenchmarkModels = modelCatalog.models.filter(
     (m) => !isModelExcluded(m.id, effectiveExcludedModelIds),
   );
 
@@ -913,7 +978,7 @@ function FloatingComposerImpl({
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (mutationsLocked || isSubmitting || (modelMode !== undefined && allowedBenchmarkModels.length === 0)) {
+    if (!catalogLoaded || mutationsLocked || isSubmitting || (modelMode !== undefined && allowedBenchmarkModels.length === 0)) {
       return;
     }
     if (
@@ -930,21 +995,29 @@ function FloatingComposerImpl({
     await submitComposerWithAttachments(
       draftText,
       documentAttachments,
-      onSubmitPrompt,
+      createChatUiMockupSubmitCallback(
+        executionMode,
+        effectiveUiMockups,
+        draftText,
+        onSubmitPrompt,
+      ),
       onUploadMedia,
     );
   };
 
-  const canSubmit =
-    !mutationsLocked &&
-    !isSubmitting &&
-    (modelMode === undefined || allowedBenchmarkModels.length > 0) &&
-    hasComposerSubmittableContent(
+  const canSubmit = canSubmitComposerPrompt({
+    catalogLoaded,
+    mutationsLocked,
+    isSubmitting,
+    hasModelMode: modelMode !== undefined,
+    allowedModelCount: allowedBenchmarkModels.length,
+    hasContent: hasComposerSubmittableContent(
       draftText,
       equippedSkillIds,
       documentAttachments.items,
       documentAttachments.images,
-    );
+    ),
+  });
 
   const dagHazardCheck = validateDagFileHazards(
     buildHazardNodesFromSlots(effectiveAgentSlots),
@@ -1353,7 +1426,7 @@ function FloatingComposerImpl({
                   <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
                     <span>{t('composer.excludedSwarmHint')}</span>
                     <span className="tabular-nums shrink-0">
-                      {t('composer.allowedCount', { allowed: allowedBenchmarkModels.length, total: BENCHMARK_MODELS.length })}
+                      {t('composer.allowedCount', { allowed: allowedBenchmarkModels.length, total: modelCatalog.models.length })}
                     </span>
                   </div>
                   <ExcludedModelsPicker
@@ -1456,7 +1529,7 @@ function FloatingComposerImpl({
                   <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
                     <span>{t('composer.excludedDagHint')}</span>
                     <span className="tabular-nums shrink-0">
-                      {t('composer.allowedCount', { allowed: allowedBenchmarkModels.length, total: BENCHMARK_MODELS.length })}
+                      {t('composer.allowedCount', { allowed: allowedBenchmarkModels.length, total: modelCatalog.models.length })}
                     </span>
                   </div>
                   <ExcludedModelsPicker
@@ -1600,6 +1673,10 @@ function FloatingComposerImpl({
             disabled={mutationsLocked || isSubmitting}
             onFileInputChange={documentAttachments.handleFileInputChange}
             onRemoveItem={documentAttachments.removeItem}
+            onExpandItemToTextField={(doc) => {
+              onChangeDraftText(mergeExpandedAttachmentIntoDraft(draftText, doc.content));
+              documentAttachments.removeItem(doc.id);
+            }}
             onRemoveImage={documentAttachments.removeImage}
             onDismissError={documentAttachments.dismissError}
           />
@@ -1680,49 +1757,109 @@ function FloatingComposerImpl({
               />
 
               {executionMode === 'chat' ? (
-                <ModelEffectPicker
-                  activeModel={activeModel}
-                  activeEffect={activeEffect}
-                  allowedModels={allowedBenchmarkModels}
-                  modelAvailability={modelAvailability}
-                  allowFastMode
-                  fastMode={fastMode}
-                  sparkBurstKey={sparkBurstKey}
-                  onToggleFastMode={handleToggleFastMode}
-                  onSelectModel={handleSelectBenchmarkModel}
-                  onRequestEffectChange={handleRequestEffectChange}
-                  onResetEffect={handleResetModelEffect}
-                  onPopoverClose={() => {
-                    setPendingFullAccessTrigger(null);
-                  }}
-                  suspendOutsideDismiss={isPendingFullAccessWarning}
-                  size="md"
-                  popoverPlacement="top-right"
-                  testIdPrefix=""
-                />
+                <>
+                  <UiMockupPillToggle
+                    active={effectiveUiMockups}
+                    onToggle={handleToggleUiMockups}
+                    testId="composer-ui-mockup-toggle"
+                    labelKey="composer.uiMockup"
+                    titleKey="composer.uiMockupTitle"
+                    disabled={mutationsLocked || isSubmitting}
+                    compact
+                  />
+                  <ModelEffectPicker
+                    activeModel={activeModel}
+                    activeEffect={activeEffect}
+                    allowedModels={allowedBenchmarkModels}
+                    modelAvailability={modelAvailability}
+                    allowFastMode
+                    fastMode={fastMode}
+                    sparkBurstKey={sparkBurstKey}
+                    onToggleFastMode={handleToggleFastMode}
+                    onSelectModel={handleSelectBenchmarkModel}
+                    onRequestEffectChange={handleRequestEffectChange}
+                    onResetEffect={handleResetModelEffect}
+                    onPopoverClose={() => {
+                      setPendingFullAccessTrigger(null);
+                    }}
+                    suspendOutsideDismiss={isPendingFullAccessWarning}
+                    disabled={!catalogLoaded}
+                    size="md"
+                    popoverPlacement="top-right"
+                    testIdPrefix=""
+                  />
+                </>
               ) : executionMode === 'swarm' ? (
                 <span className="font-mono text-[11px] text-[var(--muted-foreground)] whitespace-nowrap">
                   Coordinator · {activeModel.displayName} ({formatNativeEffectTitle(activeEffect)})
                 </span>
               ) : null}
 
-              <button
-                type="submit"
-                disabled={!canSubmit}
-                aria-label={t('composer.send')}
-                className={
-                  executionMode === 'swarm'
-                      ? 'w-7 h-7 rounded-full bg-[var(--swarm-ink)] text-[var(--primary-foreground)] flex items-center justify-center disabled:opacity-35 hover:opacity-90 transition-colors duration-150 motion-reduce:transition-none'
-                    : 'w-7 h-7 rounded-full bg-[var(--foreground)] text-[var(--background)] flex items-center justify-center disabled:opacity-35 hover:opacity-90 transition-opacity duration-150'
-                }
-              >
-                <ArrowUpIcon className="w-4 h-4" />
-              </button>
+              <ComposerSubmitOrStopButton
+                isSubmitting={isSubmitting}
+                canSubmit={canSubmit}
+                catalogLoaded={catalogLoaded}
+                executionMode={executionMode}
+                onCancelSubmit={onCancelSubmit}
+                stopLabel={t('composer.stop')}
+                sendLabel={t('composer.send')}
+                catalogLoadingTitle={t('gateway.catalogLoading')}
+              />
             </div>
           </div>
         </form>
       </div>
     </div>
+  );
+}
+
+function ComposerSubmitOrStopButton({
+  isSubmitting,
+  canSubmit,
+  catalogLoaded,
+  executionMode,
+  onCancelSubmit,
+  stopLabel,
+  sendLabel,
+  catalogLoadingTitle,
+}: {
+  readonly isSubmitting: boolean;
+  readonly canSubmit: boolean;
+  readonly catalogLoaded: boolean;
+  readonly executionMode: ComposerExecutionMode;
+  readonly onCancelSubmit: (() => void) | undefined;
+  readonly stopLabel: string;
+  readonly sendLabel: string;
+  readonly catalogLoadingTitle: string;
+}): ReactElement {
+  if (isSubmitting && onCancelSubmit !== undefined) {
+    return (
+      <button
+        type="button"
+        data-testid="composer-stop-button"
+        onClick={onCancelSubmit}
+        aria-label={stopLabel}
+        title={stopLabel}
+        className="w-7 h-7 rounded-full bg-[var(--error)] text-white flex items-center justify-center hover:opacity-90 transition-opacity duration-150"
+      >
+        <StopSquareIcon className="w-3.5 h-3.5" />
+      </button>
+    );
+  }
+  return (
+    <button
+      type="submit"
+      disabled={!canSubmit}
+      aria-label={sendLabel}
+      title={catalogLoaded ? undefined : catalogLoadingTitle}
+      className={
+        executionMode === 'swarm'
+          ? 'w-7 h-7 rounded-full bg-[var(--swarm-ink)] text-[var(--primary-foreground)] flex items-center justify-center disabled:opacity-35 hover:opacity-90 transition-colors duration-150 motion-reduce:transition-none'
+          : 'w-7 h-7 rounded-full bg-[var(--foreground)] text-[var(--background)] flex items-center justify-center disabled:opacity-35 hover:opacity-90 transition-opacity duration-150'
+      }
+    >
+      <ArrowUpIcon className="w-4 h-4" />
+    </button>
   );
 }
 

@@ -8,12 +8,82 @@ import {
   ImageLightboxModal,
   type LightboxImageTarget,
 } from '../common/ImageLightboxModal';
-import { AlertIcon, ArchiveBookIcon, CloseIcon } from '../icons/MonolineIcons';
+import { AlertIcon, ArchiveBookIcon, ChevronRightIcon, CloseIcon } from '../icons/MonolineIcons';
 import {
   COMPOSER_DOCUMENT_ACCEPT,
   formatAttachmentByteSize,
   type ComposerAttachedDocument,
 } from './composerDocumentAttachments';
+
+export interface PastedDocumentCardsStripProps {
+  readonly items: readonly ComposerAttachedDocument[];
+  readonly disabled: boolean;
+  readonly onRemoveItem: (id: string) => void;
+  readonly onExpandItemToTextField?: ((item: ComposerAttachedDocument) => void) | undefined;
+}
+
+export function PastedDocumentCardsStrip({
+  items,
+  disabled,
+  onRemoveItem,
+  onExpandItemToTextField,
+}: PastedDocumentCardsStripProps): ReactElement | null {
+  const { t } = useTranslation();
+  if (items.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="composer-attached-files">
+      {items.map((doc) => (
+        <div
+          key={doc.id}
+          data-testid="composer-attached-file-chip"
+          data-attachment-kind={doc.kind ?? 'file'}
+          className="inline-flex max-w-full items-center gap-2.5 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)] shadow-2xs"
+        >
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] text-[var(--muted-foreground)]">
+            <ArchiveBookIcon className="size-3.5" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="max-w-[14rem] truncate font-medium text-[var(--foreground)]">
+                {doc.name}
+              </span>
+              <span className="shrink-0 font-mono text-[10px] text-[var(--muted-foreground)] tabular-nums">
+                {formatAttachmentByteSize(doc.byteLength)}
+              </span>
+            </div>
+            {onExpandItemToTextField !== undefined ? (
+              <button
+                type="button"
+                disabled={disabled}
+                data-testid="attachment-expand-to-text-field"
+                onClick={() => {
+                  onExpandItemToTextField(doc);
+                }}
+                className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] disabled:opacity-45"
+              >
+                <span>{t('attachments.expandToTextField')}</span>
+                <ChevronRightIcon className="size-3 shrink-0" />
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              onRemoveItem(doc.id);
+            }}
+            aria-label={t('attachments.removeFile', { name: doc.name })}
+            className="shrink-0 cursor-pointer rounded-full p-1 text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
+          >
+            <CloseIcon className="size-3.5" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export interface ComposerDocumentAttachmentsBarProps {
   readonly fileInputRef: RefObject<HTMLInputElement | null>;
@@ -25,6 +95,7 @@ export interface ComposerDocumentAttachmentsBarProps {
   readonly onFileInputChange: (event: ChangeEvent<HTMLInputElement>) => void;
   readonly onRemoveItem: (id: string) => void;
   readonly onRemoveImage?: ((id: string) => void) | undefined;
+  readonly onExpandItemToTextField?: ((item: ComposerAttachedDocument) => void) | undefined;
   readonly onDismissError: () => void;
 }
 
@@ -42,6 +113,7 @@ export function ComposerDocumentAttachmentsBar({
   onFileInputChange,
   onRemoveItem,
   onRemoveImage,
+  onExpandItemToTextField,
   onDismissError,
 }: ComposerDocumentAttachmentsBarProps): ReactElement {
   const { t } = useTranslation();
@@ -138,34 +210,12 @@ export function ComposerDocumentAttachmentsBar({
         </div>
       ) : null}
 
-      {items.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5" data-testid="composer-attached-files">
-          {items.map((doc) => (
-            <span
-              key={doc.id}
-              data-testid="composer-attached-file-chip"
-              className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--secondary)] px-2 py-0.5 text-xs text-[var(--foreground)]"
-            >
-              <ArchiveBookIcon className="size-3.5 shrink-0 text-[var(--link)]" />
-              <span className="max-w-[14rem] truncate font-mono font-medium">{doc.name}</span>
-              <span className="shrink-0 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                · {formatAttachmentByteSize(doc.byteLength)}
-              </span>
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => {
-                  onRemoveItem(doc.id);
-                }}
-                aria-label={t('attachments.removeFile', { name: doc.name })}
-                className="shrink-0 text-[var(--muted-foreground)] transition-colors duration-150 hover:text-[var(--foreground)] disabled:opacity-45"
-              >
-                <CloseIcon className="size-3" />
-              </button>
-            </span>
-          ))}
-        </div>
-      ) : null}
+      <PastedDocumentCardsStrip
+        items={items}
+        disabled={disabled}
+        onRemoveItem={onRemoveItem}
+        onExpandItemToTextField={onExpandItemToTextField}
+      />
 
       <ImageLightboxModal
         image={lightboxImage}

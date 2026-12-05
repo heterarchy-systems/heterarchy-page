@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, useState, type ReactElement } from 'react';
+import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesktopAppInfo, HeterarchyDesktopBridge, TerminalCapabilityStatus } from '../../src/shared/ipc';
 import App from '../../src/renderer/App';
@@ -19,7 +19,6 @@ import {
   type DiscussionPlannedExecutionPayload,
   type DiscussionRoomClient,
   type DiscussionRoomHandle,
-  type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
 import { triggerDesktopNotification } from '../../src/renderer/api/desktopNotifications';
 import {
@@ -27,8 +26,7 @@ import {
   NOTIFICATION_HISTORY_STORAGE_KEY,
   NOTIFICATION_RETENTION_MS,
 } from '../../src/renderer/stores/notificationCenterStore';
-import { DiscussionRightPane } from '../../src/renderer/components/workspace/DiscussionRightPane';
-import { BENCHMARK_MODELS, DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 
@@ -426,7 +424,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     const triadBar = await screen.findByTestId('discussion-triad-persona-bar');
     await user.click(within(triadBar).getByTestId('discussion-triad-persona-sec-vs-perf'));
 
-    // Per-seat persona dropdowns inside DiscussionTriadStage cards are intentionally omitted
+    // Per-seat persona dropdowns inside seat setup cards are intentionally omitted
     // because seat personas are managed in Settings; quick settings link in top nav still navigates.
     expect(screen.queryByTestId('discussion-seat-persona-a')).toBeNull();
     expect(screen.queryByTestId('discussion-seat-persona-moderator')).toBeNull();
@@ -555,18 +553,18 @@ describe('Discussion Arena v2 workflows and invariants', () => {
             enableWebSearch: true,
             models: req?.models ?? {
               a: {
-                id: DEFAULT_BENCHMARK_MODEL.id,
-                modelId: DEFAULT_BENCHMARK_MODEL.id,
-                provider: DEFAULT_BENCHMARK_MODEL.provider,
-                effect: DEFAULT_BENCHMARK_MODEL.defaultEffect,
-                label: DEFAULT_BENCHMARK_MODEL.displayName,
+                id: getModelCatalogSnapshot().defaultModel.id,
+                modelId: getModelCatalogSnapshot().defaultModel.id,
+                provider: getModelCatalogSnapshot().defaultModel.provider,
+                effect: getModelCatalogSnapshot().defaultModel.defaultEffect,
+                label: getModelCatalogSnapshot().defaultModel.displayName,
               },
               moderator: {
-                id: DEFAULT_BENCHMARK_MODEL.id,
-                modelId: DEFAULT_BENCHMARK_MODEL.id,
-                provider: DEFAULT_BENCHMARK_MODEL.provider,
-                effect: DEFAULT_BENCHMARK_MODEL.defaultEffect,
-                label: DEFAULT_BENCHMARK_MODEL.displayName,
+                id: getModelCatalogSnapshot().defaultModel.id,
+                modelId: getModelCatalogSnapshot().defaultModel.id,
+                provider: getModelCatalogSnapshot().defaultModel.provider,
+                effect: getModelCatalogSnapshot().defaultModel.defaultEffect,
+                label: getModelCatalogSnapshot().defaultModel.displayName,
               },
               b: {
                 id: 'claude-sonnet-5-5',
@@ -639,9 +637,9 @@ describe('Discussion Arena v2 workflows and invariants', () => {
         title: '과거 완료 토론',
         goal: '과거 완료 토론',
         models: {
-          a: BENCHMARK_MODELS[0] ?? DEFAULT_BENCHMARK_MODEL,
-          moderator: DEFAULT_BENCHMARK_MODEL,
-          b: BENCHMARK_MODELS[1] ?? DEFAULT_BENCHMARK_MODEL,
+          a: getModelCatalogSnapshot().models[0] ?? getModelCatalogSnapshot().defaultModel,
+          moderator: getModelCatalogSnapshot().defaultModel,
+          b: getModelCatalogSnapshot().models[1] ?? getModelCatalogSnapshot().defaultModel,
         },
         effects: { a: 'high', moderator: 'high', b: 'high' },
         attachedSkillIds: [],
@@ -862,39 +860,17 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     };
 
     const roomRef = createRef<DiscussionRoomHandle>();
-    function HarnessWithSidebar(): ReactElement {
-      const [sessionSnap, setSessionSnap] = useState<DiscussionSessionSnapshot | null>(null);
-      return (
-        <>
-          <DiscussionRoom
-            active
-            controllerRef={roomRef}
-            activeWorkspaceId="ws-1"
-            activeWorkspaceName="heterarchy"
-            activeWorkspacePath="/Users/dev/herterarchy"
-            onSessionChange={setSessionSnap}
-            discussionClient={discussionClient}
-          />
-          <DiscussionRightPane
-            open
-            session={sessionSnap}
-            allSessions={sessionSnap !== null ? [sessionSnap] : []}
-            activeWorkspacePath="/Users/dev/herterarchy"
-            compactionBusy={false}
-            externalTabRequest={{ tab: 'artifacts', nonce: 1 }}
-            onClose={() => undefined}
-            onSelectSession={() => undefined}
-            onScrollToTurnSeq={() => undefined}
-            onVerifyCitations={verifyCitations}
-            onOpenCitationPreview={(params) => {
-              roomRef.current?.openCitationPreview?.(params);
-            }}
-          />
-        </>
-      );
-    }
-
-    render(<HarnessWithSidebar />);
+    render(
+      <DiscussionRoom
+        active
+        controllerRef={roomRef}
+        activeWorkspaceId="ws-1"
+        activeWorkspaceName="heterarchy"
+        activeWorkspacePath="/Users/dev/herterarchy"
+        externalRightTabRequest={{ tab: 'artifacts', nonce: 1 }}
+        discussionClient={discussionClient}
+      />,
+    );
 
     await user.type(screen.getByLabelText('공통 목표'), 'ADR 및 인용 검증');
     await user.click(screen.getByRole('button', { name: '토론 시작' }));

@@ -15,6 +15,7 @@ import {
   SkillsLayersIcon,
   WorkspaceToggleIcon,
 } from '../icons/MonolineIcons';
+import { ColumnsCompareIcon } from '../icons/MockupIcons';
 import { DiscussionArenaAssistantBadge } from './DiscussionSeatAssistantControl';
 import { DiscussionStopControls, DiscussionStopErrorBanner } from './DiscussionStopControls';
 import { DiscussionSeatEffectEmblem } from './ModelEffectVisuals';
@@ -54,6 +55,8 @@ export interface DiscussionArenaHeaderProps {
   readonly selectedParticipantFilter: string;
   readonly sidebarOpenOnNarrow: boolean;
   readonly canForkLatest: boolean;
+  readonly mockupCount?: number | undefined;
+  readonly onOpenMockupCompare?: (() => void) | undefined;
   readonly onChangeParticipantFilter: (participantId: string) => void;
   readonly onToggleNarrowSidebar: () => void;
   readonly onBackToSetup: () => void;
@@ -172,6 +175,20 @@ function TopBreadcrumbBar(props: DiscussionArenaHeaderProps): ReactElement {
           <span role="status" aria-live="polite" className="text-xs text-[var(--muted-foreground)]">
             {props.copyMessage}
           </span>
+        ) : null}
+
+        {(props.mockupCount ?? 0) > 0 && props.onOpenMockupCompare !== undefined ? (
+          <button
+            type="button"
+            data-testid="discussion-compare-mockups-button"
+            onClick={props.onOpenMockupCompare}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
+          >
+            <ColumnsCompareIcon className="size-3.5 shrink-0 text-[var(--link)]" />
+            <span>
+              {t('discussionArena.header.compareMockups', { count: props.mockupCount ?? 0 })}
+            </span>
+          </button>
         ) : null}
 
         <button

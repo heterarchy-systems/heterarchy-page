@@ -1,4 +1,3 @@
-import { i18n } from '../../i18n';
 export type TableAlignment = 'left' | 'center' | 'right';
 
 export interface MarkdownListItem {
@@ -38,38 +37,6 @@ const TABLE_DELIMITER_CELL_PATTERN = /^:?-{2,}:?$/;
 
 export function cleanInlineDirectives(raw: string): string {
   return raw.replace(INLINE_DIRECTIVE_PATTERN, '');
-}
-
-/**
- * Extracts a concise single-line plain-text preview from Markdown for collapsed turns.
- */
-export function summarizeMarkdownPreview(markdown: string, maxLength = 120): string {
-  const lines = markdown.split(/\r?\n/);
-  for (const rawLine of lines) {
-    if (DIRECTIVE_LINE_PATTERN.test(rawLine) || HR_LINE_PATTERN.test(rawLine)) {
-      continue;
-    }
-    const trimmed = rawLine.trim();
-    if (trimmed.length === 0 || trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-      continue;
-    }
-    if (trimmed.startsWith('|') && trimmed.includes('---')) {
-      continue;
-    }
-    const plain = cleanInlineDirectives(trimmed)
-      .replace(/^#{1,6}\s+/, '')
-      .replace(/^>\s*/, '')
-      .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
-      .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/[*_~`]+/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (plain.length > 0) {
-      return plain.length > maxLength ? `${plain.slice(0, maxLength).trimEnd()}…` : plain;
-    }
-  }
-  return i18n.t('markdown.foldedNotice');
 }
 
 function splitPipeTableRow(line: string): string[] {

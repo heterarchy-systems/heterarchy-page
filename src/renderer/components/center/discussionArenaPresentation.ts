@@ -6,22 +6,26 @@ import type {
   DiscussionIssue,
   DiscussionMultipartySessionFields,
   DiscussionPhaseKind,
-  DiscussionPhasePlan,
   DiscussionResolutionDraft,
   DiscussionSpec,
   DiscussionUnresolvedQuestion,
 } from '../../api/types';
 import {
-  BENCHMARK_MODELS,
   findBenchmarkModelByIdOrName,
+  getModelCatalogSnapshot,
   type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 import type { DiscussionAssistantsMap, DiscussionDebaterRole } from './discussionAssistantConfig';
 import {
+  extractUiMockupsFromMarkdown,
+  stripMockupFencesForExcerpt,
+  type ExtractedUiMockup,
+} from '../common/uiMockupUtils';
+import {
   formatConsensusGradeLabel,
   formatIssueStatusLabel,
-  formatQuestionStatusLabel,
   resolveTurnDebaterLabel,
   resolveTurnPersonaDisplayName,
 } from './discussionMultipartyConfig';
@@ -77,6 +81,7 @@ export interface DiscussionTurnEditorialMeta {
   readonly linkedEvidence: readonly DiscussionEvidenceReceipt[];
   readonly linkedAssistants: readonly DiscussionAssistantReceipt[];
   readonly linkedQuestions: readonly DiscussionUnresolvedQuestion[];
+  readonly mockups: readonly ExtractedUiMockup[];
 }
 
 export interface DiscussionRoundGroup {
@@ -94,20 +99,11 @@ export interface DiscussionFocusedIssueBannerData {
   readonly issue: DiscussionIssue;
 }
 
-export interface DiscussionPendingQuestionCard {
-  readonly id: string;
-  readonly badgeLabel: string;
-  readonly question: string;
-  readonly askerLabel: string | null;
-  readonly responderLabel: string;
-  readonly reaskCount: number;
-  readonly sourceTurnSeq: number | null;
-  readonly statusLabel: string;
-}
-
 type TurnRoleTagId = 'opening' | 'issues' | 'cross' | 'revise' | 'synthesis' | 'intervention' | 'interim' | 'rebuttal';
+type TriadStageId = 'opening' | 'rebuttal' | 'synthesis';
 
 const CANONICAL_PHASES: readonly TurnRoleTagId[] = ['opening', 'issues', 'cross', 'revise', 'synthesis'];
+const CANONICAL_TRIAD_STAGES: readonly TriadStageId[] = ['opening', 'rebuttal', 'synthesis'];
 /** Display-name keys for legacy seat ids under `discussionArena.presentation.*`. */
 const LEGACY_ROLE_NAME_KEYS = { moderator: 'moderator', a: 'participantA', b: 'participantB' } as const;
 
@@ -143,8 +139,11 @@ export function formatTurnLatencyLabel(latencyMs: number | undefined): string | 
   return `${(latencyMs / 1000).toFixed(1)}s`;
 }
 
-export function resolveModelDisplayName(modelId: string): string {
-  return BENCHMARK_MODELS.find((item) => item.id === modelId)?.displayName ?? modelId;
+export function resolveModelDisplayName(
+  modelId: string,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
+): string {
+  return catalog.modelsById.get(modelId)?.displayName ?? modelId;
 }
 
 export function extractMonogram(name: string, t: TFunction): string {
@@ -288,6 +287,36 @@ function resolveCanonicalPhaseIndex(
   return hasModeratorTurn ? 2 : 0;
 }
 
+function resolveTriadStageIndex(
+  running: boolean,
+  hasConclusion: boolean,
+  steps: readonly DiscussionStepSpec[],
+  activeStep: DiscussionActiveStep | null,
+  turns: readonly DiscussionTurn[],
+): number {
+  if (hasConclusion && !running) {
+    return 2;
+  }
+  if (activeStep !== null) {
+    const matchedStep = steps.find((step) => step.stepIndex === activeStep.stepIndex);
+    const isFinalModeratorStep =
+      matchedStep?.convergenceGate === true ||
+      (steps.length > 0 && activeStep.stepIndex >= steps.length - 1 && activeStep.role === 'moderator');
+    if (isFinalModeratorStep) {
+      return 2;
+    }
+    if (matchedStep?.opening === true || (activeStep.round <= 1 && activeStep.role !== 'moderator')) {
+      return 0;
+    }
+    return 1;
+  }
+  if (turns.length === 0) {
+    return 0;
+  }
+  const hasModeratorTurn = turns.some((turn) => turn.role === 'moderator');
+  return hasModeratorTurn ? 1 : 0;
+}
+
 export function buildDiscussionPhaseStepper(input: {
   readonly currentPhase?: DiscussionPhaseKind | null | undefined;
   readonly running: boolean;
@@ -297,6 +326,21 @@ export function buildDiscussionPhaseStepper(input: {
   readonly turns: readonly DiscussionTurn[];
   readonly t: TFunction;
 }): readonly DiscussionPhaseStepperItem[] {
+  const allComplete = input.hasConclusion && !input.running;
+  if (input.currentPhase === undefined || input.currentPhase === null) {
+    const triadIdx = resolveTriadStageIndex(
+      input.running,
+      input.hasConclusion,
+      input.steps,
+      input.activeStep,
+      input.turns,
+    );
+    return CANONICAL_TRIAD_STAGES.map((stage, idx) => ({
+      id: `triad-${stage}`,
+      label: input.t(`discussionArena.presentation.triadStage.${stage}`),
+      status: allComplete || idx < triadIdx ? 'completed' : idx === triadIdx ? 'active' : 'upcoming',
+    }));
+  }
   const activeIdx = resolveCanonicalPhaseIndex(
     input.currentPhase,
     input.running,
@@ -305,12 +349,15 @@ export function buildDiscussionPhaseStepper(input: {
     input.activeStep,
     input.turns,
   );
-  const allComplete = input.hasConclusion && !input.running;
   return CANONICAL_PHASES.map((phase, idx) => ({
     id: phase,
     label: input.t(`discussionArena.presentation.tag.${phase}`),
     status: allComplete || idx < activeIdx ? 'completed' : idx === activeIdx ? 'active' : 'upcoming',
   }));
+}
+
+function isRebuttalTurn(phaseId: string, title: string): boolean {
+  return phaseId.includes('rebuttal') || title.includes('반론');
 }
 
 function resolveTurnRoleTagId(turn: DiscussionTurn): TurnRoleTagId {
@@ -337,7 +384,7 @@ function resolveTurnRoleTagId(turn: DiscussionTurn): TurnRoleTagId {
   if (turn.role === 'moderator') {
     return 'interim';
   }
-  if (title.includes('반론')) {
+  if (isRebuttalTurn(phaseId, title)) {
     return 'rebuttal';
   }
   return turn.role === 'b' ? 'rebuttal' : 'opening';
@@ -356,6 +403,7 @@ function resolveRoundFromPhaseId(phaseId: string): number | null {
     lower.includes('issue') ||
     lower.includes('phase-2') ||
     lower.includes('cross') ||
+    lower.includes('rebuttal') ||
     lower.includes('phase-3')
   ) {
     return 2;
@@ -744,10 +792,13 @@ export function buildTurnEditorialMeta(input: {
       ? turn.proseText
       : turn.text;
   const cleanFullText = cleanTurnBodyText(rawBody);
-  const headline = extractHeadlineFromCleanText(cleanFullText, `${speakerName} · ${roleTag}`);
-  const { excerpt, isTruncated } = buildExcerptText(cleanFullText);
+  const mockups = extractUiMockupsFromMarkdown(cleanFullText, `turn-${String(turnSeq)}`);
+  const proseForSummary = mockups.length > 0 ? stripMockupFencesForExcerpt(cleanFullText) : cleanFullText;
+  const fallbackHeadline = mockups.length > 0 ? t('discussionArena.mockup.summaryFallback', { count: mockups.length }) : `${speakerName} · ${roleTag}`;
+  const headline = extractHeadlineFromCleanText(proseForSummary, fallbackHeadline);
+  const { excerpt, isTruncated } = buildExcerptText(proseForSummary);
   const summaryLine = headline.length > 36 ? `${headline.slice(0, 36).trim()}…` : headline;
-  const quotedContext = extractQuotedContextLine(cleanFullText);
+  const quotedContext = extractQuotedContextLine(proseForSummary);
   const issues = multiparty?.issues ?? [];
   const linkedIssueIds = new Set(
     issues.filter((issue) => issue.sourceTurnSeqs.includes(turnSeq)).map((issue) => issue.issueId),
@@ -783,6 +834,7 @@ export function buildTurnEditorialMeta(input: {
     linkedEvidence,
     linkedAssistants,
     linkedQuestions,
+    mockups,
   };
 }
 
@@ -932,67 +984,4 @@ export function findLatestResolutionDraft(
     }
   }
   return latest;
-}
-
-export function collectPendingQuestionCards(input: {
-  readonly multiparty?: DiscussionMultipartySessionFields | undefined;
-  readonly turns: readonly DiscussionTurn[];
-  readonly appliedPersonas?: DiscussionAppliedPersonas | undefined;
-  readonly t: TFunction;
-}): readonly DiscussionPendingQuestionCard[] {
-  const spec = input.multiparty?.spec;
-  const awaitingLabel = input.t('discussionArena.presentation.questionAwaiting');
-  const unresolved = (input.multiparty?.outcomeAxes?.unresolvedQuestions ?? []).filter(
-    (item) => item.status !== 'answered',
-  );
-  if (unresolved.length > 0) {
-    return unresolved.map((item, idx) => {
-      const linkedIssue = input.multiparty?.issues?.find((iss) => iss.issueId === item.issueId);
-      const sourceTurnSeq = linkedIssue?.sourceTurnSeqs.at(-1) ?? null;
-      const sourceTurn =
-        sourceTurnSeq !== null
-          ? input.turns.find((turn) => turn.turnSeq === sourceTurnSeq)
-          : undefined;
-      const status = item.status === 'unanswered' ? awaitingLabel : formatQuestionStatusLabel(item.status);
-      return {
-        id: item.questionId,
-        badgeLabel: input.t('discussionArena.presentation.questionBadge', { index: idx + 1, status }),
-        question: item.question,
-        askerLabel:
-          sourceTurn !== undefined
-            ? resolveTurnSpeakerName(sourceTurn, spec, input.appliedPersonas, input.t)
-            : null,
-        responderLabel: formatParticipantDisplayNameById(item.participantId, spec, input.t),
-        reaskCount: item.reaskCount,
-        sourceTurnSeq,
-        statusLabel: formatQuestionStatusLabel(item.status),
-      };
-    });
-  }
-
-  const latestPlan: DiscussionPhasePlan | undefined = input.multiparty?.phasePlans?.at(-1);
-  if (latestPlan === undefined) {
-    return [];
-  }
-  return latestPlan.assignments
-    .filter((assignment) => assignment.question.trim().length > 0)
-    .map((assignment, idx) => {
-      const sourceTurn =
-        assignment.sourceTurnSeq !== null
-          ? input.turns.find((turn) => turn.turnSeq === assignment.sourceTurnSeq)
-          : undefined;
-      return {
-        id: `${latestPlan.planId}-${assignment.participantId}-${String(idx)}`,
-        badgeLabel: input.t('discussionArena.presentation.questionBadge', { index: idx + 1, status: awaitingLabel }),
-        question: assignment.question,
-        askerLabel:
-          sourceTurn !== undefined
-            ? resolveTurnSpeakerName(sourceTurn, spec, input.appliedPersonas, input.t)
-            : input.t('discussionArena.presentation.moderator'),
-        responderLabel: formatParticipantDisplayNameById(assignment.participantId, spec, input.t),
-        reaskCount: 0,
-        sourceTurnSeq: assignment.sourceTurnSeq,
-        statusLabel: awaitingLabel,
-      };
-    });
 }

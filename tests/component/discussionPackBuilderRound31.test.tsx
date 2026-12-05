@@ -98,7 +98,7 @@ const CATALOG_PERSONAS: readonly DiscussionPersonaItem[] = [
   {
     personaId: 'custom-growth-pack',
     displayName: 'SaaS 출시 검증 3인 팩',
-    description: '출시·GTM·보안 풀 프리셋 커스텀 팩',
+    description: '출시·GTM 풀 프리셋 커스텀 3인 팩',
     roleScope: 'pack',
     categories: ['창업·비즈니스'],
     instructions: '각 좌석 관점으로 출시 리스크를 검증합니다.',
@@ -106,7 +106,6 @@ const CATALOG_PERSONAS: readonly DiscussionPersonaItem[] = [
       a: 'pragmatic-builder',
       moderator: 'rfc-chief-architect',
       b: 'gtm-strategist',
-      extraDebaters: ['security-redteam'],
     },
     packDefaults: {
       moderatorPromptId: 'debate',
@@ -144,18 +143,25 @@ const CATALOG_PERSONAS: readonly DiscussionPersonaItem[] = [
         attachedSkills: [],
         assistantCount: 0,
       },
-      {
-        seat: 'extra_0',
-        personaId: 'security-redteam',
-        provider: 'agy',
-        modelId: 'gemini-4-carbon',
-        effect: 'high',
-        attachedSkills: ['$security-review'],
-        assistantCount: 0,
-      },
     ],
     builtIn: false,
     updatedAtMs: 200,
+  },
+  {
+    personaId: 'legacy-six-pack',
+    displayName: '레거시 6인 다자 팩',
+    description: '3자 토론 전환으로 숨겨져야 하는 다자 팩',
+    roleScope: 'pack',
+    categories: ['창업·비즈니스'],
+    instructions: '다자 팩',
+    seats: {
+      a: 'pragmatic-builder',
+      moderator: 'rfc-chief-architect',
+      b: 'gtm-strategist',
+      extraDebaters: ['security-redteam'],
+    },
+    builtIn: false,
+    updatedAtMs: 150,
   },
 ];
 
@@ -224,8 +230,8 @@ afterEach(() => {
   cleanup();
 });
 
-describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
-  it('creates a new multi-debater full-preset pack from setup without overwrite=true and emits valid TOML', async () => {
+describe('Round 31/32 Visual 3-Seat Triad Discussion Pack Builder & Exact Model Apply', () => {
+  it('creates a new 3-seat Triad full-preset pack from setup without overwrite=true and emits valid TOML', async () => {
     const savedRequests: UpsertDiscussionPersonaRequest[] = [];
     const onUpsertPersona = vi.fn((req: UpsertDiscussionPersonaRequest) => {
       savedRequests.push(req);
@@ -242,10 +248,13 @@ describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
     );
 
     fireEvent.click(screen.getByTestId('discussion-packs-tab'));
+    expect(screen.queryByTestId('discussion-triad-persona-legacy-six-pack')).toBeNull();
     fireEvent.click(screen.getByTestId('discussion-create-pack-btn'));
 
     const modal = screen.getByTestId('discussion-pack-builder-modal');
     expect(modal).toBeTruthy();
+    expect(within(modal).queryByTestId('discussion-pack-builder-add-debater')).toBeNull();
+    expect(within(modal).queryByTestId('discussion-pack-builder-add-blank-seat')).toBeNull();
 
     fireEvent.change(within(modal).getByTestId('discussion-pack-builder-name'), {
       target: { value: 'SaaS Launch Pack' },
@@ -256,8 +265,6 @@ describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
     );
 
     fireEvent.click(within(modal).getByTestId('pack-builder-moderator-prompt-debate'));
-    fireEvent.click(within(modal).getByTestId('discussion-pack-builder-add-debater'));
-    fireEvent.click(within(modal).getByTestId('pack-builder-quick-add-security-redteam'));
 
     const seat0Assistants = within(modal).getByTestId('pack-builder-debater-assistant-count-0');
     fireEvent.click(within(seat0Assistants).getByRole('button', { name: '1명' }));
@@ -274,11 +281,11 @@ describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
     expect(req?.fileName).toBe('pack-saas-launch-pack.toml');
     expect(req?.tomlContent).toContain('role_scope = "pack"');
     expect(req?.tomlContent).toContain('[seats]');
-    expect(req?.tomlContent).toContain('extra_debaters = ["security-redteam"]');
+    expect(req?.tomlContent).not.toContain('extra_debaters');
     expect(req?.tomlContent).toContain('[pack_defaults]');
     expect(req?.tomlContent).toContain('moderator_prompt_id = "debate"');
     expect(req?.tomlContent).toContain('[[seat_configs]]');
-    expect(req?.tomlContent).toContain('seat = "extra_0"');
+    expect(req?.tomlContent).not.toContain('seat = "extra_0"');
     expect(req?.tomlContent).toContain('assistant_count = 1');
 
     const validated = validatePersonaTomlDraft(req?.tomlContent ?? '', CATALOG_PERSONAS);
@@ -342,7 +349,7 @@ describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
       expect(onDeletePersona).toHaveBeenCalledWith('custom-growth-pack');
     });
 
-    // 4. Save current setup as pack -> rejects blank extra seat persona, then saves cleanly without overwrite
+    // 4. Save current setup as pack -> rejects blank seat B persona, then saves cleanly without overwrite
     fireEvent.click(screen.getByTestId('discussion-save-current-pack-btn'));
     const setupModal = screen.getByTestId('discussion-pack-builder-modal');
     fireEvent.change(within(setupModal).getByTestId('discussion-pack-builder-name'), {
@@ -354,17 +361,14 @@ describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
     fireEvent.change(within(setupModal).getByTestId('pack-builder-debater-persona-0'), {
       target: { value: 'pragmatic-builder' },
     });
-    fireEvent.change(within(setupModal).getByTestId('pack-builder-debater-persona-1'), {
-      target: { value: 'gtm-strategist' },
-    });
-    // Default setup has 3 debaters -> saving before assigning debater-2 surfaces validation error
+    // Default Triad setup has 2 debaters -> saving before assigning debater-1 surfaces validation error
     fireEvent.click(within(setupModal).getByTestId('discussion-pack-builder-save-btn'));
     expect(within(setupModal).getByTestId('discussion-pack-builder-error').textContent).toBe(
-      '토론자 3의 페르소나를 선택해 주세요.',
+      '토론자 2의 페르소나를 선택해 주세요.',
     );
 
-    fireEvent.change(within(setupModal).getByTestId('pack-builder-debater-persona-2'), {
-      target: { value: 'security-redteam' },
+    fireEvent.change(within(setupModal).getByTestId('pack-builder-debater-persona-1'), {
+      target: { value: 'gtm-strategist' },
     });
     fireEvent.click(within(setupModal).getByTestId('discussion-pack-builder-save-btn'));
 
@@ -374,7 +378,7 @@ describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
     expect(savedRequests[2]?.overwrite).not.toBe(true);
     expect(savedRequests[2]?.tomlContent).toContain('[pack_defaults]');
     expect(savedRequests[2]?.tomlContent).toContain('[[seat_configs]]');
-    expect(savedRequests[2]?.tomlContent).toContain('extra_debaters = ["security-redteam"]');
+    expect(savedRequests[2]?.tomlContent).not.toContain('extra_debaters');
   });
 
   it('Decision A2: applying a full-preset pack preserves exact quota-exhausted models without silent replacement and surfaces one-click swap', () => {
@@ -390,7 +394,7 @@ describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
     fireEvent.click(screen.getByTestId('discussion-packs-tab'));
     expect(
       screen.getByTestId('discussion-triad-pack-preset-badge-custom-growth-pack').textContent,
-    ).toContain('4석');
+    ).toContain('3석');
 
     fireEvent.click(screen.getByTestId('discussion-triad-persona-custom-growth-pack'));
 
@@ -405,8 +409,9 @@ describe('Round 31 Visual Discussion Pack Builder & Exact Model Apply', () => {
     const swapBtn = screen.getByTestId('discussion-auto-replace-blocked-btn');
     expect(swapBtn).toBeTruthy();
 
-    // Extra debater seat and pack defaults are restored accurately
-    expect(screen.getByTestId('discussion-roster-seat-seat-3').textContent).toContain('보안 레드팀');
+    // Seat B and pack defaults are restored accurately (strictly 2 debaters)
+    expect(screen.getByTestId('discussion-seat-b').textContent).toContain('GTM 전략가');
+    expect(screen.queryByTestId('discussion-roster-seat-seat-3')).toBeNull();
     expect(screen.getByTestId('discussion-max-rounds-select')).toHaveProperty('value', '5');
     expect(screen.getByTestId('discussion-web-search-toggle').getAttribute('data-active')).toBe(
       'false',

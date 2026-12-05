@@ -4,8 +4,8 @@ import type { DiscussionPersonaItem, SkillPackageItem } from '../../api/types';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import {
-  DISCUSSION_ASSISTANT_MODELS,
   formatNativeEffectTitle,
+  useModelCatalog,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
 import {
@@ -113,6 +113,7 @@ function DebaterAssistantSection({
   readonly onChangeSkills: (skills: readonly string[]) => void;
 }): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   const assistantSkills = config.attachedSkills ?? [];
 
   return (
@@ -166,7 +167,7 @@ function DebaterAssistantSection({
                 data-testid={`discussion-seat-assistant-model-select-${seatKey}`}
                 value={config.model.id}
                 onChange={(event) => {
-                  const found = DISCUSSION_ASSISTANT_MODELS.find(
+                  const found = modelCatalog.discussionAssistantModels.find(
                     (item) => item.id === event.target.value,
                   );
                   if (found !== undefined) {
@@ -175,7 +176,7 @@ function DebaterAssistantSection({
                 }}
                 className="w-full rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-2 text-xs text-[var(--foreground)] focus:border-[var(--link)] focus:outline-none"
               >
-                {DISCUSSION_ASSISTANT_MODELS.map((candidate) => (
+                {modelCatalog.discussionAssistantModels.map((candidate) => (
                   <option key={candidate.id} value={candidate.id}>
                     {candidate.displayName}
                   </option>

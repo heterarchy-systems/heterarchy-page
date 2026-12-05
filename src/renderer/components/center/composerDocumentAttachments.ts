@@ -22,7 +22,9 @@ import {
 
 export const COMPOSER_DOCUMENT_ACCEPT = `${ALLOWED_IMAGE_ACCEPT},.md,.markdown,.mdx,.txt,.json,.yaml,.yml,.toml,text/markdown,text/plain`;
 
-export const MAX_COMPOSER_ATTACHMENTS_BYTES = 160 * 1024;
+export const MAX_COMPOSER_ATTACHMENTS_BYTES = 512 * 1024;
+export const LONG_PASTE_CHAR_THRESHOLD = 800;
+export const LONG_PASTE_LINE_THRESHOLD = 20;
 export const COMPOSER_ATTACH_DOCUMENT_ACTION_ID = 'action:attach-doc';
 
 const ALLOWED_DOCUMENT_EXTENSIONS: ReadonlySet<string> = new Set([
@@ -54,6 +56,82 @@ export interface ComposerAttachedDocument {
   readonly name: string;
   readonly content: string;
   readonly byteLength: number;
+  readonly kind?: 'file' | 'pasted' | undefined;
+}
+
+export function shouldConvertPasteToAttachment(pastedText: string): boolean {
+  if (pastedText.trim().length === 0) {
+    return false;
+  }
+  return (
+    pastedText.length >= LONG_PASTE_CHAR_THRESHOLD ||
+    pastedText.split(/\r?\n/).length >= LONG_PASTE_LINE_THRESHOLD
+  );
+}
+
+export function derivePastedSnippetTitle(pastedText: string): string {
+  const normalized = pastedText.replace(/\r\n/g, '\n');
+  const frontmatterMatch = /^---\n[\s\S]*?^name\s*:\s*["']?([^\n"']+)["']?/m.exec(normalized);
+  if (frontmatterMatch?.[1] !== undefined && frontmatterMatch[1].trim().length > 0) {
+    const raw = frontmatterMatch[1].trim();
+    return raw.length > 44 ? `${raw.slice(0, 43).trimEnd()}…` : raw;
+  }
+  const lines = normalized.split('\n');
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0 || trimmed === '---' || trimmed.startsWith('```')) {
+      continue;
+    }
+    const cleaned = trimmed
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^>\s*/, '')
+      .replace(/^(?:[-*+]|\d+[.)])\s+/, '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length > 0) {
+      return cleaned.length > 44 ? `${cleaned.slice(0, 43).trimEnd()}…` : cleaned;
+    }
+  }
+  return i18n.t('attachments.pastedSnippet');
+}
+
+export function appendPastedSnippetToDocuments(
+  pastedText: string,
+  existing: readonly ComposerAttachedDocument[],
+): {
+  readonly items: readonly ComposerAttachedDocument[];
+  readonly error: string | null;
+} {
+  const title = derivePastedSnippetTitle(pastedText);
+  const byteLength = utf8ByteCount(pastedText);
+  const currentTotal = existing.reduce((sum, item) => sum + item.byteLength, 0);
+  if (currentTotal + byteLength > MAX_COMPOSER_ATTACHMENTS_BYTES) {
+    return {
+      items: existing,
+      error: i18n.t('attachments.docsTooLarge', { name: title }),
+    };
+  }
+  const record: ComposerAttachedDocument = {
+    id: makeAttachmentId('pasted'),
+    name: title,
+    content: pastedText,
+    byteLength,
+    kind: 'pasted',
+  };
+  return { items: [...existing, record], error: null };
+}
+
+export function mergeExpandedAttachmentIntoDraft(
+  currentDraft: string,
+  attachmentContent: string,
+): string {
+  const trimmedCurrent = currentDraft.trimEnd();
+  if (trimmedCurrent.length === 0) {
+    return attachmentContent;
+  }
+  return `${trimmedCurrent}\n\n${attachmentContent}`;
 }
 
 export interface ComposerSubmitMeta {
@@ -311,6 +389,24 @@ async function ingestComposerFiles(
   return { docs: nextDocs, images: nextImages, error: combinedError };
 }
 
+/**
+ * Converts a long plain-text paste into a document chip (consuming the event), or returns
+ * `null` so a short paste flows into the text field unchanged.
+ */
+function captureLongTextPaste(
+  event: ClipboardEvent<HTMLElement>,
+  currentItems: readonly ComposerAttachedDocument[],
+): ReturnType<typeof appendPastedSnippetToDocuments> | null {
+  const pastedText =
+    typeof event.clipboardData.getData === 'function' ? event.clipboardData.getData('text/plain') : '';
+  if (!shouldConvertPasteToAttachment(pastedText)) {
+    return null;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  return appendPastedSnippetToDocuments(pastedText, currentItems);
+}
+
 export function useComposerDocumentAttachments(
   disabled: boolean,
   fileInputRef: RefObject<HTMLInputElement | null>,
@@ -338,10 +434,7 @@ export function useComposerDocumentAttachments(
   );
 
   const openFilePicker = useCallback((): void => {
-    if (disabled) {
-      return;
-    }
-    fileInputRef.current?.click();
+    if (!disabled) fileInputRef.current?.click();
   }, [disabled, fileInputRef]);
 
   const removeItem = useCallback((id: string): void => {
@@ -366,50 +459,36 @@ export function useComposerDocumentAttachments(
     setError(null);
   }, []);
 
-  const dismissError = useCallback((): void => {
-    setError(null);
-  }, []);
+  const dismissError = useCallback((): void => { setError(null); }, []);
 
   const handleFileInputChange = useCallback(
     (event: ChangeEvent<HTMLInputElement>): void => {
       const files = event.currentTarget.files ? Array.from(event.currentTarget.files) : [];
       event.currentTarget.value = '';
-      if (files.length > 0) {
-        void ingestFiles(files);
-      }
+      if (files.length > 0) void ingestFiles(files);
     },
     [ingestFiles],
   );
 
   const handleDragOver = useCallback(
     (event: DragEvent<HTMLFormElement>): void => {
-      if (disabled) {
-        return;
-      }
-      const hasFiles = Array.from(event.dataTransfer.types).includes('Files');
-      if (hasFiles) {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'copy';
-        setIsDragOver(true);
-      }
+      if (disabled || !Array.from(event.dataTransfer.types).includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      setIsDragOver(true);
     },
     [disabled],
   );
 
   const handleDragLeave = useCallback((event: DragEvent<HTMLFormElement>): void => {
     const related = event.relatedTarget;
-    if (related instanceof Node && event.currentTarget.contains(related)) {
-      return;
-    }
-    setIsDragOver(false);
+    if (!(related instanceof Node && event.currentTarget.contains(related))) setIsDragOver(false);
   }, []);
 
   const handleDrop = useCallback(
     (event: DragEvent<HTMLFormElement>): void => {
       setIsDragOver(false);
-      if (disabled) {
-        return;
-      }
+      if (disabled) return;
       const dropped = Array.from(event.dataTransfer.files);
       if (dropped.length > 0) {
         event.preventDefault();
@@ -421,14 +500,19 @@ export function useComposerDocumentAttachments(
 
   const handlePaste = useCallback(
     (event: ClipboardEvent<HTMLElement>): void => {
-      if (disabled || event.defaultPrevented) {
-        return;
-      }
+      if (disabled || event.defaultPrevented) return;
       const pastedFiles = extractClipboardFiles(event.clipboardData);
       if (pastedFiles.length > 0) {
         event.preventDefault();
         event.stopPropagation();
         void ingestFiles(pastedFiles);
+        return;
+      }
+      const captured = captureLongTextPaste(event, itemsRef.current);
+      if (captured !== null) {
+        itemsRef.current = captured.items;
+        setItems(captured.items);
+        setError(captured.error);
       }
     },
     [disabled, ingestFiles],
@@ -440,30 +524,68 @@ export function useComposerDocumentAttachments(
         openFilePicker();
         return;
       }
-      if (actionId === 'action:clear') {
-        clearAll();
-      }
+      if (actionId === 'action:clear') clearAll();
       onRunSlashAction(actionId);
     },
     [clearAll, openFilePicker],
   );
 
   return {
-    items,
-    images,
-    error,
-    isDragOver,
-    openFilePicker,
-    removeItem,
-    removeImage,
-    clearAll,
-    setError,
-    dismissError,
-    handleFileInputChange,
-    handleDragOver,
-    handleDragLeave,
-    handleDrop,
-    handlePaste,
-    handleSlashActionOrForward,
+    items, images, error, isDragOver, openFilePicker, removeItem, removeImage, clearAll,
+    setError, dismissError, handleFileInputChange, handleDragOver, handleDragLeave,
+    handleDrop, handlePaste, handleSlashActionOrForward,
   };
+}
+
+export interface PastedTextAttachmentsController {
+  readonly items: readonly ComposerAttachedDocument[];
+  readonly error: string | null;
+  readonly removeItem: (id: string) => void;
+  readonly clearAll: () => void;
+  readonly dismissError: () => void;
+  readonly handleTextPaste: (event: ClipboardEvent<HTMLElement>) => void;
+}
+
+export function usePastedTextAttachments(disabled: boolean): PastedTextAttachmentsController {
+  const [items, setItems] = useState<readonly ComposerAttachedDocument[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const itemsRef = useRef<readonly ComposerAttachedDocument[]>(items);
+
+  const removeItem = useCallback((id: string): void => {
+    const next = itemsRef.current.filter((item) => item.id !== id);
+    itemsRef.current = next;
+    setItems(next);
+    setError(null);
+  }, []);
+
+  const clearAll = useCallback((): void => {
+    itemsRef.current = [];
+    setItems([]);
+    setError(null);
+  }, []);
+
+  const dismissError = useCallback((): void => {
+    setError(null);
+  }, []);
+
+  const handleTextPaste = useCallback(
+    (event: ClipboardEvent<HTMLElement>): void => {
+      if (disabled || event.defaultPrevented) {
+        return;
+      }
+      const pastedFiles = extractClipboardFiles(event.clipboardData);
+      if (pastedFiles.length > 0) {
+        return;
+      }
+      const captured = captureLongTextPaste(event, itemsRef.current);
+      if (captured !== null) {
+        itemsRef.current = captured.items;
+        setItems(captured.items);
+        setError(captured.error);
+      }
+    },
+    [disabled],
+  );
+
+  return { items, error, removeItem, clearAll, dismissError, handleTextPaste };
 }

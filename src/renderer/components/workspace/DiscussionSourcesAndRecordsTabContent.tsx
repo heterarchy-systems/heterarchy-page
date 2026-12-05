@@ -340,7 +340,7 @@ function AdrReceiptSection({
   );
 }
 
-/** Shared Sources, Branches & ADR inspector used by both the live Arena panel and legacy right drawer. */
+/** Sources, Branches & ADR inspector rendered inside the live Arena sidebar. */
 export function DiscussionSourcesAndRecordsTabContent({
   sessionId,
   isRunning,

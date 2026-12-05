@@ -4,10 +4,8 @@ import type {
   DiscussionPersonaItem,
 } from '../../api/types';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
-  DEFAULT_DISCUSSION_ASSISTANT_MODEL,
   findBenchmarkModelByIdOrName,
+  getModelCatalogSnapshot,
   isAllowedDiscussionAssistantModel,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
@@ -18,17 +16,15 @@ import type {
   DiscussionAssistantsMap,
 } from './discussionAssistantConfig';
 import {
-  MAX_DEBATER_COUNT,
-  MIN_DEBATER_COUNT,
-  type DiscussionRosterDebaterDraft,
-} from './discussionMultipartyConfig';
-import {
   findMatchingProfile,
   resolvePersonaDefaultBinding,
   resolveProfileModelBinding,
 } from './discussionSeatProfileBinding';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import type { DiscussionParticipantRole } from './runDiscussion';
+
+/** Default category for new/derived discussion packs (one of the six canonical categories). */
+export const DEFAULT_DISCUSSION_PACK_CATEGORY = '창업·전략';
 
 export type DiscussionPackBuilderMode = 'create' | 'edit' | 'clone';
 
@@ -82,39 +78,22 @@ function resolveAssistantModelSpec(
   rawModelId: string | null | undefined,
   rawProvider: 'codex' | 'agy' | 'claude' | null | undefined,
 ): BenchmarkModelSpec {
+  const catalog = getModelCatalogSnapshot();
   const trimmed = rawModelId?.trim() ?? '';
   if (trimmed.length === 0) {
-    return DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+    return catalog.defaultDiscussionAssistantModel;
   }
-  const found = findBenchmarkModelByIdOrName(trimmed, rawProvider ?? undefined);
-  if (found !== undefined && isAllowedDiscussionAssistantModel(found.id)) {
+  const found = findBenchmarkModelByIdOrName(trimmed, rawProvider ?? undefined, catalog);
+  if (found !== undefined && isAllowedDiscussionAssistantModel(found.id, undefined, catalog)) {
     return found;
   }
-  return DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+  return catalog.defaultDiscussionAssistantModel;
 }
 
 function pickDistinctModel(index: number): BenchmarkModelSpec {
-  const pool = BENCHMARK_MODELS.length > 0 ? BENCHMARK_MODELS : [DEFAULT_BENCHMARK_MODEL];
-  return pool[index % pool.length] ?? DEFAULT_BENCHMARK_MODEL;
-}
-
-const EXTRA_SEAT_KEYS: readonly DiscussionPackSeatKey[] = [
-  'extra_0',
-  'extra_1',
-  'extra_2',
-  'extra_3',
-  'extra_4',
-  'extra_5',
-];
-
-function seatKeyForDebaterIndex(index: number): DiscussionPackSeatKey {
-  if (index === 0) {
-    return 'a';
-  }
-  if (index === 1) {
-    return 'b';
-  }
-  return EXTRA_SEAT_KEYS[index - 2] ?? 'extra_0';
+  const catalog = getModelCatalogSnapshot();
+  const pool = catalog.models.length > 0 ? catalog.models : [catalog.defaultModel];
+  return pool[index % pool.length] ?? catalog.defaultModel;
 }
 
 function resolveSeatModelBinding(input: {
@@ -238,7 +217,7 @@ export function createEmptyPackBuilderDraft(input: {
     id: derivePackSlugId('', input.existingIds, 'pack-custom-v1'),
     displayName: '',
     description: '',
-    category: '창업·비즈니스',
+    category: DEFAULT_DISCUSSION_PACK_CATEGORY,
     instructions: DEFAULT_PACK_INSTRUCTIONS,
     moderatorPromptId: 'inquiry',
     maxRounds: 4,
@@ -301,10 +280,10 @@ export function isPackDebaterCandidate(item: DiscussionPersonaItem): boolean {
   );
 }
 
-/** Debater persona ids of a pack in seat order (A, B, then extra seats); empty seats stay as ''. */
+/** Debater persona ids of a 3-seat Triad pack in seat order (A, B); empty seats stay as ''. */
 export function packDebaterPersonaIds(pack: DiscussionPersonaItem): readonly string[] {
   const seats = pack.seats;
-  return [seats?.a ?? '', seats?.b ?? '', ...(seats?.extraDebaters ?? [])];
+  return [seats?.a ?? '', seats?.b ?? ''];
 }
 
 function buildPackDebaterDrafts(input: {
@@ -317,7 +296,7 @@ function buildPackDebaterDrafts(input: {
     buildSeatDraftFromConfig({
       key: `debater-${String(index + 1)}`,
       personaId,
-      config: input.seatConfigByKey.get(seatKeyForDebaterIndex(index)),
+      config: input.seatConfigByKey.get(index === 0 ? 'a' : 'b'),
       catalog: input.catalog,
       profiles: input.profiles,
       fallbackModelIndex: index + 1,
@@ -336,7 +315,7 @@ function resolvePackMetadataDefaults(pack: DiscussionPersonaItem): {
   const firstCategory = pack.categories?.[0]?.trim() ?? '';
   const trimmedPromptId = pack.packDefaults?.moderatorPromptId?.trim() ?? '';
   return {
-    category: firstCategory.length > 0 ? firstCategory : '창업·비즈니스',
+    category: firstCategory.length > 0 ? firstCategory : DEFAULT_DISCUSSION_PACK_CATEGORY,
     instructions: pack.instructions.trim().length > 0 ? pack.instructions : DEFAULT_PACK_INSTRUCTIONS,
     moderatorPromptId: trimmedPromptId.length > 0 ? trimmedPromptId : 'inquiry',
     maxRounds: pack.packDefaults?.maxRounds ?? 4,
@@ -394,7 +373,7 @@ export function personaItemToPackBuilderDraft(
   };
 }
 
-/** Captures the live `새 토론 구성` setup into a visual Pack Builder draft for 1-click save. */
+/** Captures the live `새 토론 구성` 3-seat Triad setup into a visual Pack Builder draft for 1-click save. */
 export function currentSetupToPackBuilderDraft(input: {
   readonly moderatorPersonaId: string | null;
   readonly seatAPersonaId: string | null;
@@ -406,7 +385,6 @@ export function currentSetupToPackBuilderDraft(input: {
   readonly moderatorSkillIds: readonly string[];
   readonly seatASkills: readonly string[];
   readonly seatBSkills: readonly string[];
-  readonly extraDebaters: readonly DiscussionRosterDebaterDraft[];
   readonly selectedModeratorPromptId: string;
   readonly effectiveMaxRounds: number;
   readonly enableWebSearch: boolean;
@@ -438,18 +416,6 @@ export function currentSetupToPackBuilderDraft(input: {
       assistantEffect: input.assistants.b.effect,
       assistantSkills: input.assistants.b.attachedSkills ?? [],
     },
-    ...input.extraDebaters.map((extra, idx) => ({
-      key: `debater-${String(idx + 3)}`,
-      personaId: extra.personaId ?? '',
-      profileId: extra.profileId ?? null,
-      model: extra.model,
-      effect: extra.effect,
-      attachedSkills: extra.attachedSkills,
-      assistantCount: extra.assistantCount,
-      assistantModel: extra.assistant.model,
-      assistantEffect: extra.assistant.effect,
-      assistantSkills: extra.assistant.attachedSkills ?? [],
-    })),
   ];
 
   return {
@@ -457,7 +423,7 @@ export function currentSetupToPackBuilderDraft(input: {
     id: derivePackSlugId('', input.existingIds, 'pack-setup-v1'),
     displayName: '',
     description: '',
-    category: '창업·비즈니스',
+    category: DEFAULT_DISCUSSION_PACK_CATEGORY,
     instructions: DEFAULT_PACK_INSTRUCTIONS,
     moderatorPromptId: input.selectedModeratorPromptId || 'inquiry',
     maxRounds: clampRounds,
@@ -470,8 +436,8 @@ export function currentSetupToPackBuilderDraft(input: {
       effect: input.effects.moderator,
       attachedSkills: input.moderatorSkillIds,
       assistantCount: 0,
-      assistantModel: DEFAULT_DISCUSSION_ASSISTANT_MODEL,
-      assistantEffect: DEFAULT_DISCUSSION_ASSISTANT_MODEL.defaultEffect,
+      assistantModel: getModelCatalogSnapshot().defaultDiscussionAssistantModel,
+      assistantEffect: getModelCatalogSnapshot().defaultDiscussionAssistantModel.defaultEffect,
       assistantSkills: [],
     },
     debaters,
@@ -515,12 +481,12 @@ export function validatePackBuilderDraft(
   if (draft.moderator.personaId.trim().length === 0) {
     return { ok: false, error: { key: 'discussionSetup.packErrors.moderatorRequired', params: {} } };
   }
-  if (draft.debaters.length < MIN_DEBATER_COUNT || draft.debaters.length > MAX_DEBATER_COUNT) {
+  if (draft.debaters.length !== 2) {
     return {
       ok: false,
       error: {
         key: 'discussionSetup.packErrors.debaterCount',
-        params: { min: MIN_DEBATER_COUNT, max: MAX_DEBATER_COUNT },
+        params: { min: 2, max: 2 },
       },
     };
   }
@@ -568,9 +534,14 @@ function serializeSeatConfigBlock(
   if (!isModerator) {
     lines.push(`assistant_count = ${String(seat.assistantCount)}`);
     if (seat.assistantCount > 0) {
-      const safeAssistantModel = isAllowedDiscussionAssistantModel(seat.assistantModel.id)
+      const catalog = getModelCatalogSnapshot();
+      const safeAssistantModel = isAllowedDiscussionAssistantModel(
+        seat.assistantModel.id,
+        undefined,
+        catalog,
+      )
         ? seat.assistantModel
-        : DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+        : catalog.defaultDiscussionAssistantModel;
       const safeAssistantEffect = clampModelEffect(safeAssistantModel, seat.assistantEffect);
       lines.push(`assistant_provider = "${safeAssistantModel.provider}"`);
       lines.push(`assistant_model_id = "${escapeTomlString(safeAssistantModel.id)}"`);
@@ -598,14 +569,13 @@ export function serializeDiscussionPackToml(draft: DiscussionPackBuilderDraft): 
           name: draft.displayName.trim() || i18n.t('discussionSetup.packBuilder.defaultName'),
         }),
   );
-  const category = escapeTomlString(draft.category.trim() || '창업·비즈니스');
+  const category = escapeTomlString(draft.category.trim() || DEFAULT_DISCUSSION_PACK_CATEGORY);
   const instructions = (
     draft.instructions.trim().length > 0 ? draft.instructions : DEFAULT_PACK_INSTRUCTIONS
   ).replaceAll("'''", '"""');
 
   const seatA = draft.debaters[0];
   const seatB = draft.debaters[1];
-  const extras = draft.debaters.slice(2);
   const rounds = Math.max(2, Math.min(6, Math.trunc(draft.maxRounds)));
 
   const headerLines = [
@@ -624,11 +594,6 @@ export function serializeDiscussionPackToml(draft: DiscussionPackBuilderDraft): 
     `moderator = "${escapeTomlString(draft.moderator.personaId)}"`,
     `b = "${escapeTomlString(seatB?.personaId ?? '')}"`,
   ];
-  if (extras.length > 0) {
-    seatsLines.push(
-      `extra_debaters = ${formatTomlStringArray(extras.map((seat) => seat.personaId))}`,
-    );
-  }
 
   const defaultsLines = [
     '[pack_defaults]',
@@ -646,12 +611,6 @@ export function serializeDiscussionPackToml(draft: DiscussionPackBuilderDraft): 
   if (seatB !== undefined) {
     seatConfigBlocks.push(serializeSeatConfigBlock('b', seatB, false));
   }
-  extras.forEach((seat, idx) => {
-    const key = EXTRA_SEAT_KEYS[idx];
-    if (key !== undefined) {
-      seatConfigBlocks.push(serializeSeatConfigBlock(key, seat, false));
-    }
-  });
 
   return [
     headerLines.join('\n'),

@@ -305,12 +305,9 @@ describe('Round 22 per-seat & per-assistant $skill autocomplete, package expansi
     });
 
     const req = capturedRequests[0];
-    const moderator = req?.participants?.find((p) => p.participantId === 'moderator');
-    const seat1 = req?.participants?.find((p) => p.participantId === 'seat-1');
-
-    expect(moderator?.attachedSkills).toEqual(['codegraph-operator']);
-    expect(seat1?.attachedSkills).toEqual(['codebase-refactor-guardian', 'security-review']);
-    expect(seat1?.assistant?.attachedSkills).toEqual(['source-check']);
+    expect(req?.participants).toBeUndefined();
+    expect(req?.models.moderator.attachedSkills).toEqual(['codegraph-operator']);
+    expect(req?.models.a.attachedSkills).toEqual(['codebase-refactor-guardian', 'security-review']);
     expect(req?.models.a.assistant?.attachedSkills).toEqual(['source-check']);
   });
 });

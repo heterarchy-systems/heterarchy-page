@@ -10,7 +10,7 @@ import type {
   DiscussionHarnessTemplate,
   DiscussionSessionResponse,
 } from '../../src/renderer/api/types';
-import { DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import {
   buildDiscussionMarkdownExport,
   collectUniqueVerificationTargets,
@@ -19,9 +19,6 @@ import {
 } from '../../src/renderer/components/center/discussionSources';
 import {
   collectLiveActivities,
-  deriveClientFallbackCompactions,
-  DISCUSSION_PROMPT_BUDGET_BYTES,
-  DISCUSSION_PROMPT_BUDGET_CHARS,
   sessionToActiveStep,
   sessionToActiveSteps,
   sessionToResult,
@@ -29,6 +26,7 @@ import {
   toCreateDiscussionSessionRequest,
   type DiscussionRequest,
 } from '../../src/renderer/components/center/runDiscussion';
+import { resolveDiscussionCompactionState } from '../../src/renderer/components/workspace/discussionPaneHelpers';
 
 function makeHarnessFixture(presetId = 'standard-debate'): DiscussionHarnessTemplate {
   return {
@@ -281,13 +279,14 @@ describe('Orchestration-backed Discussion contract & client', () => {
   });
 
   it('serializes CreateDiscussionSessionRequest with explicit nulls for StrictSchemaModel compatibility', () => {
+    const defaultModel = getModelCatalogSnapshot().defaultModel;
     const req: DiscussionRequest = {
       requestId: 'req-123',
       goal: '핵심 설계 결정',
       models: {
-        a: { ...DEFAULT_BENCHMARK_MODEL, id: 'gpt-6.2-sol', provider: 'codex' },
-        moderator: { ...DEFAULT_BENCHMARK_MODEL, id: 'gemini-4-carbon', provider: 'agy' },
-        b: { ...DEFAULT_BENCHMARK_MODEL, id: 'gpt-6.1-terra', provider: 'codex' },
+        a: { ...defaultModel, id: 'gpt-6.2-sol', provider: 'codex' },
+        moderator: { ...defaultModel, id: 'gemini-4-carbon', provider: 'agy' },
+        b: { ...defaultModel, id: 'gpt-6.1-terra', provider: 'codex' },
       },
       effects: {
         a: 'ultra',
@@ -302,7 +301,7 @@ describe('Orchestration-backed Discussion contract & client', () => {
     expect(wire.workspaceName).toBeNull();
     expect(wire.workspacePath).toBeNull();
     expect(wire.models.moderator.provider).toBe('agy');
-    expect(wire.models.a.label).toBe(DEFAULT_BENCHMARK_MODEL.displayName);
+    expect(wire.models.a.label).toBe(defaultModel.displayName);
     expect('presetId' in wire && 'workspaceId' in wire && 'workspacePath' in wire).toBe(true);
   });
 
@@ -470,9 +469,9 @@ describe('Orchestration-backed Discussion contract & client', () => {
       maxRounds: 5,
       enableWebSearch: false,
       models: {
-        a: DEFAULT_BENCHMARK_MODEL,
+        a: getModelCatalogSnapshot().defaultModel,
         moderator: {
-          ...DEFAULT_BENCHMARK_MODEL,
+          ...getModelCatalogSnapshot().defaultModel,
           id: 'gemini-4-carbon',
           provider: 'agy',
           displayName: 'Gemini 4 Carbon',
@@ -480,7 +479,7 @@ describe('Orchestration-backed Discussion contract & client', () => {
           defaultEffect: 'high',
         },
         b: {
-          ...DEFAULT_BENCHMARK_MODEL,
+          ...getModelCatalogSnapshot().defaultModel,
           id: 'claude-sonnet-5-5',
           provider: 'agy',
           displayName: 'Claude 5.5',
@@ -600,10 +599,11 @@ describe('Orchestration-backed Discussion contract & client', () => {
   });
 
   it('extracts line ranges, unique verification targets, markdown export, and safe export filenames', () => {
+    const defaultModel = getModelCatalogSnapshot().defaultModel;
     const models = {
-      a: DEFAULT_BENCHMARK_MODEL,
-      moderator: DEFAULT_BENCHMARK_MODEL,
-      b: DEFAULT_BENCHMARK_MODEL,
+      a: defaultModel,
+      moderator: defaultModel,
+      b: defaultModel,
     };
     const turns = [
       {
@@ -651,32 +651,27 @@ describe('Orchestration-backed Discussion contract & client', () => {
     expect(sanitizeDiscussionExportFilename('report.md')).toBe('report.md');
   });
 
-  it('derives client fallback compactions per round and omits middle A/B turns only when prompt budget is exceeded', () => {
-    expect(deriveClientFallbackCompactions('목표', [])).toEqual([]);
+  it('returns only authoritative backend compactions without client-side fallback synthesis', () => {
+    expect(resolveDiscussionCompactionState(undefined)).toEqual([]);
+    expect(resolveDiscussionCompactionState([])).toEqual([]);
 
-    const livePartial = deriveClientFallbackCompactions('아키텍처 비교', [
-      { turnSeq: 1, role: 'a', model: 'gpt-6.2-sol', text: 'A 1차 제안', jobId: 'j1' },
-    ]);
-    expect(livePartial).toHaveLength(1);
-    expect(livePartial[0]?.roundIndex).toBe(1);
-    expect(livePartial[0]?.upToTurnSeq).toBe(1);
-    expect(livePartial[0]?.anchoredTurnSeqs).toEqual([1]);
-    expect(livePartial[0]?.omittedTurnSeqs).toEqual([]);
-
-    const hugeFiller = 'x'.repeat(90_000);
-    const overBudgetCompactions = deriveClientFallbackCompactions('대규모 컨텍스트 압축', [
-      { turnSeq: 1, role: 'a', model: 'gpt-6.2-sol', text: '핵심 오프닝 턴', jobId: 'j1' },
-      { turnSeq: 2, role: 'b', model: 'gpt-6-astra', text: hugeFiller, jobId: 'j2' },
-      { turnSeq: 3, role: 'moderator', model: 'gemini-4-carbon', text: '1R 중재 결론', jobId: 'j3' },
-      { turnSeq: 4, role: 'human', model: '사용자 중재', text: '인간 개입', jobId: 'j4' },
-      { turnSeq: 5, role: 'a', model: 'gpt-6.2-sol', text: hugeFiller, jobId: 'j5' },
-      { turnSeq: 6, role: 'moderator', model: 'gemini-4-carbon', text: '2R 최종 결론', jobId: 'j6' },
-    ]);
-    expect(overBudgetCompactions).toHaveLength(2);
-    const latest = overBudgetCompactions[1];
-    expect(latest?.budgetChars).toBe(DISCUSSION_PROMPT_BUDGET_CHARS);
-    expect(latest?.budgetBytes).toBe(DISCUSSION_PROMPT_BUDGET_BYTES);
-    expect(latest?.anchoredTurnSeqs).toEqual([1, 3, 4, 6]);
-    expect(latest?.omittedTurnSeqs).toEqual([2]);
+    const backendCompactions = [
+      {
+        compactionId: 'compact-auto-r1-t2',
+        roundIndex: 1,
+        upToTurnSeq: 2,
+        source: 'auto' as const,
+        headline: 'Round 1 진행 요약',
+        summaryMarkdown: '- 핵심 논점 정리',
+        promptChars: 12_000,
+        promptBytes: 24_000,
+        budgetChars: 80_000,
+        budgetBytes: 240_000,
+        anchoredTurnSeqs: [1, 2],
+        omittedTurnSeqs: [],
+        createdAtMs: 1_795_000_000_000,
+      },
+    ];
+    expect(resolveDiscussionCompactionState(backendCompactions)).toBe(backendCompactions);
   });
 });

@@ -5,9 +5,8 @@ import type { GatewayClient } from '../../api/gatewayClient';
 import type { OrganizationGovernanceResponse } from '../../api/types';
 import type { RealtimeSyncStore } from '../../stores/realtimeSyncStore';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
   formatNativeEffectTitle,
+  useModelCatalog,
 } from '../../config/modelCatalog';
 import {
   TW_BTN_CANCEL_PILL,
@@ -67,10 +66,11 @@ export function CeoOperationsDashboard({
   onOpenTeamBuilderModal,
 }: CeoOperationsDashboardProps): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   const allowedModels = useMemo(() => {
-    const filtered = BENCHMARK_MODELS.filter((model) => !excludedModelIds.includes(model.id));
-    return filtered.length > 0 ? filtered : [DEFAULT_BENCHMARK_MODEL];
-  }, [excludedModelIds]);
+    const filtered = modelCatalog.models.filter((model) => !excludedModelIds.includes(model.id));
+    return filtered.length > 0 ? filtered : [modelCatalog.defaultModel];
+  }, [modelCatalog.models, modelCatalog.defaultModel, excludedModelIds]);
 
   const teams = useMemo(() => governance?.teams ?? [], [governance]);
 
@@ -79,7 +79,7 @@ export function CeoOperationsDashboard({
       const modelSpec =
         allowedModels.find((model) => model.id === activeMissionConfig.orchestratorModelId) ??
         allowedModels[0] ??
-        DEFAULT_BENCHMARK_MODEL;
+        modelCatalog.defaultModel;
       const effect = modelSpec.effects.includes(activeMissionConfig.orchestratorEffect)
         ? activeMissionConfig.orchestratorEffect
         : modelSpec.defaultEffect;
@@ -91,7 +91,7 @@ export function CeoOperationsDashboard({
       };
     }
     const configuredName = teams[0]?.orchestrationAgentName;
-    const fallbackModel = allowedModels[0] ?? DEFAULT_BENCHMARK_MODEL;
+    const fallbackModel = allowedModels[0] ?? modelCatalog.defaultModel;
     return {
       name:
         configuredName !== undefined && configuredName.trim().length > 0
@@ -101,7 +101,7 @@ export function CeoOperationsDashboard({
       provider: fallbackModel.provider,
       effect: fallbackModel.defaultEffect,
     };
-  }, [activeMissionConfig, allowedModels, teams]);
+  }, [activeMissionConfig, allowedModels, modelCatalog.defaultModel, teams]);
 
   const activeMissionSummary = useMemo(() => {
     if (activeMissionConfig !== null && activeMissionConfig.missionPrompt.trim().length > 0) {
@@ -121,7 +121,7 @@ export function CeoOperationsDashboard({
       onChangeExcludedModelIds(excludedModelIds.filter((id) => id !== modelId));
       return;
     }
-    if (excludedModelIds.length >= BENCHMARK_MODELS.length - 1) {
+    if (!modelCatalog.loaded || excludedModelIds.length >= modelCatalog.models.length - 1) {
       return;
     }
     onChangeExcludedModelIds([...excludedModelIds, modelId]);
@@ -313,10 +313,10 @@ export function CeoOperationsDashboard({
               >
                 {excludedModelIds.length > 0
                   ? t('organization.dashboard.excludedBlocked', { n: excludedModelIds.length })
-                  : t('organization.dashboard.allAllowed', { total: BENCHMARK_MODELS.length })}
+                  : t('organization.dashboard.allAllowed', { total: modelCatalog.models.length })}
               </div>
               <div className="text-[11px] text-[var(--muted-foreground)] truncate">
-                {t('organization.dashboard.allowedOfTotal', { allowed: allowedModels.length, total: BENCHMARK_MODELS.length })}
+                {t('organization.dashboard.allowedOfTotal', { allowed: allowedModels.length, total: modelCatalog.models.length })}
               </div>
             </div>
             <button

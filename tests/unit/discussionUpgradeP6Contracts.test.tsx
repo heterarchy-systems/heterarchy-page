@@ -8,9 +8,7 @@ import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
 import type {
   DiscussionAssistantReceipt,
   DiscussionOutcomeAxes,
-  DiscussionSpec,
 } from '../../src/renderer/api/types';
-import { DiscussionMultipartyHeaderStrip } from '../../src/renderer/components/center/DiscussionMultipartyHeaderStrip';
 import { DiscussionMultipartyPauseBanner } from '../../src/renderer/components/center/DiscussionMultipartyPauseBanner';
 import { DiscussionOutcomePanel } from '../../src/renderer/components/center/DiscussionOutcomePanel';
 import {
@@ -24,7 +22,7 @@ import {
 import { extractIncompatibleResumeError } from '../../src/renderer/components/center/discussionRoomMultipartyHelpers';
 import { buildDiscussionMarkdownExport } from '../../src/renderer/components/center/discussionSources';
 import type { DiscussionRoomClient } from '../../src/renderer/components/center/runDiscussion';
-import { DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import { WireDecodeError } from '../../src/shared/decode';
 
 afterEach(() => {
@@ -141,107 +139,6 @@ function makeBaseRawSession(): Record<string, unknown> {
     stepStartedAtMs: null,
     createdAtMs: 1_700_000_000,
     updatedAtMs: 1_700_000_010,
-  };
-}
-
-function makeSampleSpec(): DiscussionSpec {
-  return {
-    specRevision: 2,
-    legacyTriadUpgraded: false,
-    protocolId: 'inquiry',
-    moderatorSystemPrompt: null,
-    participants: [
-      {
-        participantId: 'seat-1',
-        displayName: '전략가 1',
-        role: 'debater',
-        provider: 'codex',
-        modelId: 'gpt-6.2-sol',
-        effect: 'high',
-        modelHistory: [],
-        personaId: null,
-        personaSnapshot: null,
-        moderatorSystemPromptId: null,
-        moderatorSystemPromptSnapshot: null,
-        attachedSkills: [],
-        referenceScope: null,
-        assistantCount: 2,
-        assistant: {
-          id: 'gemini-4-neon',
-          label: 'Gemini 4 Neon',
-          provider: 'agy',
-          modelId: 'gemini-4-neon',
-          effect: 'high',
-        },
-      },
-      {
-        participantId: 'seat-2',
-        displayName: '검증가 2',
-        role: 'debater',
-        provider: 'codex',
-        modelId: 'gpt-6.2-sol',
-        effect: 'high',
-        modelHistory: [],
-        personaId: null,
-        personaSnapshot: null,
-        moderatorSystemPromptId: null,
-        moderatorSystemPromptSnapshot: null,
-        attachedSkills: [],
-        referenceScope: null,
-        assistantCount: 1,
-        assistant: {
-          id: 'gpt-6.2-luna',
-          label: 'GPT-6.2 Luna',
-          provider: 'codex',
-          modelId: 'gpt-6.2-luna',
-          effect: 'high',
-        },
-      },
-      {
-        participantId: 'seat-3',
-        displayName: '감사관 3',
-        role: 'debater',
-        provider: 'agy',
-        modelId: 'gemini-4-neon',
-        effect: 'high',
-        modelHistory: [],
-        personaId: null,
-        personaSnapshot: null,
-        moderatorSystemPromptId: null,
-        moderatorSystemPromptSnapshot: null,
-        attachedSkills: [],
-        referenceScope: null,
-        assistantCount: 1,
-        assistant: {
-          id: 'gpt-6.2-luna',
-          label: 'GPT-6.2 Luna',
-          provider: 'codex',
-          modelId: 'gpt-6.2-luna',
-          effect: 'high',
-        },
-      },
-      {
-        participantId: 'moderator',
-        displayName: '중재자',
-        role: 'moderator',
-        provider: 'codex',
-        modelId: 'gpt-6.2-astra',
-        effect: 'high',
-        modelHistory: [],
-        personaId: null,
-        personaSnapshot: null,
-        moderatorSystemPromptId: null,
-        moderatorSystemPromptSnapshot: null,
-        attachedSkills: [],
-        referenceScope: null,
-        assistantCount: 0,
-        assistant: null,
-      },
-    ],
-    referenceScope: null,
-    maxConcurrency: 3,
-    frozenAtMs: 1_700_000_000,
-    specSha256: 'deadbeef01234567',
   };
 }
 
@@ -415,37 +312,23 @@ describe('P6 Honest backstage assistant status rendering (AC08-AC09)', () => {
       },
     ];
 
-    render(
-      <DiscussionMultipartyHeaderStrip
-        spec={makeSampleSpec()}
-        currentPhase="phase_1_opening"
-        assistantReceipts={receipts}
-        activeSteps={[]}
-        running={false}
-        selectedParticipantFilter="all"
-        onChangeParticipantFilter={vi.fn()}
-        availablePhases={[]}
-        selectedPhaseFilter="all"
-        onChangePhaseFilter={vi.fn()}
-      />,
+    const seat2Status = summarizeSeatAssistantStatus(
+      1,
+      receipts.filter((item) => item.participantId === 'seat-2'),
     );
+    expect(seat2Status?.kind).toBe('skipped');
+    expect(seat2Status?.badgeText).toContain('조사 생략');
+    expect(seat2Status?.badgeText).toContain('예산 보호');
 
-    const seat1Badge = screen.getByTestId('discussion-seat-assistant-status-seat-1');
-    expect(seat1Badge.getAttribute('data-assistant-status')).toBe('waiting');
-    expect(seat1Badge.textContent).toContain('조사 대기');
-    expect(seat1Badge.textContent).not.toContain('조사 완료');
+    const seat3Status = summarizeSeatAssistantStatus(
+      1,
+      receipts.filter((item) => item.participantId === 'seat-3'),
+    );
+    expect(seat3Status?.kind).toBe('failed');
+    expect(seat3Status?.badgeText).toContain('조사 실패');
+    expect(seat3Status?.badgeText).toContain('시간 초과');
 
-    const seat2Badge = screen.getByTestId('discussion-seat-assistant-status-seat-2');
-    expect(seat2Badge.getAttribute('data-assistant-status')).toBe('skipped');
-    expect(seat2Badge.textContent).toContain('조사 생략');
-    expect(seat2Badge.textContent).toContain('예산 보호');
-
-    const seat3Badge = screen.getByTestId('discussion-seat-assistant-status-seat-3');
-    expect(seat3Badge.getAttribute('data-assistant-status')).toBe('failed');
-    expect(seat3Badge.textContent).toContain('조사 실패');
-    expect(seat3Badge.textContent).toContain('시간 초과');
-
-    expect(screen.queryByTestId('discussion-seat-assistant-status-moderator')).toBeNull();
+    expect(summarizeSeatAssistantStatus(0, [])).toBeNull();
   });
 });
 
@@ -532,14 +415,15 @@ describe('P6 Evidence verification scope, unresolved questions, and redacted Mar
     expect(questionRow.textContent).toContain('재질문 1회');
     expect(questionRow.textContent).toContain('no_direct_answer_after_reask');
 
+    const defaultModel = getModelCatalogSnapshot().defaultModel;
     const exported = buildDiscussionMarkdownExport({
       title: '공개 보고서',
       goal: '근거 영수증 분리 검증',
       workspaceName: null,
       models: {
-        a: DEFAULT_BENCHMARK_MODEL,
-        moderator: DEFAULT_BENCHMARK_MODEL,
-        b: DEFAULT_BENCHMARK_MODEL,
+        a: defaultModel,
+        moderator: defaultModel,
+        b: defaultModel,
       },
       turns: [
         {
@@ -616,6 +500,95 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
 
     fireEvent.click(screen.getByTestId('discussion-fork-current-bundle-btn'));
     expect(onFork).toHaveBeenCalledTimes(1);
+  });
+
+  describe('budget waiting and pause banner', () => {
+    const waitingBudget = {
+      debaterCount: 3,
+      totalCallLimit: 15,
+      closingReserveCalls: 4,
+      draftReserveCalls: 1,
+      generalPoolLimit: 10,
+      generalCallsUsed: 10,
+      closingCallsUsed: 0,
+      assistantCallsUsed: 0,
+      retryCallsUsed: 0,
+      formatRepairCallsUsed: 0,
+      extraReviewCyclesUsed: 0,
+      maxExtraReviewCycles: 1,
+      draftPublished: false,
+      budgetExhaustedWaiting: true,
+      requiredExtraCallsMin: 3,
+      requiredExtraCallsMax: 6,
+      waitingPhaseId: 'epoch-2:phase_3_rebuttal',
+    };
+
+    it('asks the budget question for the waiting round and maps each choice to a resume request', () => {
+      const onResume = vi.fn().mockResolvedValue(undefined);
+      render(
+        <DiscussionMultipartyPauseBanner
+          pauseReason="budget_waiting"
+          pauseMessage="재반박 라운드를 실행하려면 호출 예산이 3회 더 필요합니다."
+          participantFailures={[]}
+          budget={waitingBudget}
+          busy={false}
+          onResumeMultiparty={onResume}
+        />,
+      );
+
+      const banner = screen.getByTestId('discussion-multiparty-pause-banner');
+      expect(banner.textContent).toContain('재반박 라운드: 예산이 부족합니다. 더 진행할까요?');
+      expect(banner.textContent).toContain('재반박 라운드를 실행하려면 호출 예산이 3회 더 필요합니다.');
+      expect(banner.textContent).not.toContain('budget_waiting');
+      expect(screen.queryByTestId('discussion-pause-action-defer')).toBeNull();
+      expect(screen.getByTestId('discussion-extra-budget-input')).toHaveValue(3);
+
+      fireEvent.change(screen.getByTestId('discussion-extra-budget-input'), { target: { value: '500' } });
+      expect(screen.getByTestId('discussion-extra-budget-input')).toHaveValue(128);
+      fireEvent.change(screen.getByTestId('discussion-extra-budget-input'), { target: { value: '5' } });
+      fireEvent.click(screen.getByTestId('discussion-approve-extra-budget-btn'));
+      expect(onResume).toHaveBeenLastCalledWith({ extraCallBudget: 5, pauseResolution: 'retry' });
+
+      fireEvent.click(screen.getByTestId('discussion-skip-extra-budget-btn'));
+      expect(onResume).toHaveBeenLastCalledWith({ pauseResolution: 'retry' });
+
+      fireEvent.click(screen.getByTestId('discussion-pause-action-finish-partial'));
+      expect(onResume).toHaveBeenLastCalledWith({ pauseResolution: 'finish_partial' });
+    });
+
+    it('names a follow-up epoch wait and labels declining as ending the session', () => {
+      const onResume = vi.fn().mockResolvedValue(undefined);
+      render(
+        <DiscussionMultipartyPauseBanner
+          pauseReason="budget_waiting"
+          participantFailures={[]}
+          budget={{ ...waitingBudget, waitingPhaseId: 'epoch-2:phase_2_issue_structuring' }}
+          busy={false}
+          onResumeMultiparty={onResume}
+        />,
+      );
+      const banner = screen.getByTestId('discussion-multiparty-pause-banner');
+      expect(banner.textContent).toContain('후속 회차: 예산이 부족합니다. 더 진행할까요?');
+      const skip = screen.getByTestId('discussion-skip-extra-budget-btn');
+      expect(skip.textContent).toBe('추가 없이 종료');
+      fireEvent.click(skip);
+      expect(onResume).toHaveBeenLastCalledWith({ pauseResolution: 'retry' });
+    });
+
+    it('never prints a raw pause reason code and falls back to a localized label', () => {
+      render(
+        <DiscussionMultipartyPauseBanner
+          pauseReason="review_required"
+          participantFailures={[]}
+          busy={false}
+          onResumeMultiparty={vi.fn().mockResolvedValue(undefined)}
+        />,
+      );
+      const banner = screen.getByTestId('discussion-multiparty-pause-banner');
+      expect(banner.textContent).not.toContain('review_required');
+      expect(banner.textContent).toContain('검증이 끝나지 않은 단계가 있어 일시정지했습니다');
+      expect(screen.getByTestId('discussion-pause-action-defer')).toBeTruthy();
+    });
   });
 
   it('surfaces one-click applyCurrentPromptBundle fork in DiscussionRoom when resume fails with 409', async () => {
@@ -714,9 +687,9 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
         maxRounds: initialSession.maxRounds,
         enableWebSearch: false,
         models: {
-          a: DEFAULT_BENCHMARK_MODEL,
-          moderator: DEFAULT_BENCHMARK_MODEL,
-          b: DEFAULT_BENCHMARK_MODEL,
+          a: getModelCatalogSnapshot().defaultModel,
+          moderator: getModelCatalogSnapshot().defaultModel,
+          b: getModelCatalogSnapshot().defaultModel,
         },
         effects: { a: 'high', moderator: 'high', b: 'high' },
         attachedSkillIds: [],
@@ -725,7 +698,7 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
           {
             turnSeq: 1,
             role: 'a',
-            model: DEFAULT_BENCHMARK_MODEL.id,
+            model: getModelCatalogSnapshot().defaultModel.id,
             text: '공개 발제 본문입니다.',
             jobId: 'job-1',
           },
@@ -738,7 +711,7 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
             {
               turnSeq: 1,
               role: 'a',
-              model: DEFAULT_BENCHMARK_MODEL.id,
+              model: getModelCatalogSnapshot().defaultModel.id,
               text: '공개 발제 본문입니다.',
               jobId: 'job-1',
             },

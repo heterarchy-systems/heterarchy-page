@@ -86,6 +86,7 @@ export function buildForkDiscussionWireBody(
     ...(request.applyCurrentPromptBundle !== undefined
       ? { applyCurrentPromptBundle: request.applyCurrentPromptBundle }
       : {}),
+    ...(request.contextPreset !== undefined ? { contextPreset: request.contextPreset } : {}),
   };
 }
 

@@ -839,25 +839,6 @@ export function HorizontalExpandIcon({ className }: MonolineIconProps): ReactEle
   );
 }
 
-export function HorizontalShrinkIcon({ className }: MonolineIconProps): ReactElement {
-  return (
-    <svg
-      className={iconClass(className)}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.45}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M2.25 3.5v9M13.75 3.5v9" />
-      <path d="M4.25 8h2.5M9.25 8h2.5" />
-      <path d="M5.25 6.25L7 8l-1.75 1.75M10.75 6.25L9 8l1.75 1.75" />
-    </svg>
-  );
-}
-
 export function CopyIcon({ className }: MonolineIconProps): ReactElement {
   return (
     <svg

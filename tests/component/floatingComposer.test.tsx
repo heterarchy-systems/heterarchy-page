@@ -7,22 +7,21 @@ import {
   type ComposerSelection,
   type FloatingComposerProps,
 } from '../../src/renderer/components/center/FloatingComposer';
-import { DiscussionCouncilEffectBar } from '../../src/renderer/components/center/DiscussionCouncilEffectBar';
+import { DiscussionEffectCallout } from '../../src/renderer/components/center/ModelEffectVisuals';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
 import { SwarmStudioCanvasView } from '../../src/renderer/components/center/SwarmStudioCanvasView';
 import {
   EXECUTION_AGENT_COUNT_OPTIONS,
   autoAssignAgentSlots,
   buildDefaultAgentSlots,
-  buildHeterarchyDagHarnessPrompt,
   computeRequiredVerifierQuorum,
   recommendModelForSlotRole,
   validateDagFileHazards,
 } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
-  parseModelCatalogYaml,
+  decodeModelCatalogResponse,
+  getModelCatalogSnapshot,
+  hydrateModelCatalog,
 } from '../../src/renderer/config/modelCatalog';
 
 function renderComposer(overrides: Partial<FloatingComposerProps> = {}): ReactElement {
@@ -183,10 +182,12 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     });
   });
 
-  it('loads Codex, AGY, and Claude Code model catalog declaratively from models.yaml and validates custom YAML catalogs', () => {
-    expect(DEFAULT_BENCHMARK_MODEL.id).toBe('gpt-6.2-astra');
-    expect(BENCHMARK_MODELS).toHaveLength(16);
-    expect(BENCHMARK_MODELS.filter((m) => m.provider === 'codex').map((m) => m.id)).toEqual([
+  it('loads Codex, AGY, and Claude Code model catalog from reactive SSOT store and validates custom wire catalogs', () => {
+    const snapshot = getModelCatalogSnapshot();
+    const models = snapshot.models;
+    expect(snapshot.defaultModel.id).toBe('gpt-6.2-astra');
+    expect(models).toHaveLength(16);
+    expect(models.filter((m) => m.provider === 'codex').map((m) => m.id)).toEqual([
       'gpt-6.2-sol',
       'gpt-6.2-astra',
       'gpt-6.1-terra',
@@ -194,7 +195,7 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
       'gpt-6-astra',
       'gpt-6-luna',
     ]);
-    expect(BENCHMARK_MODELS.filter((m) => m.provider === 'agy').map((m) => m.id)).toEqual([
+    expect(models.filter((m) => m.provider === 'agy').map((m) => m.id)).toEqual([
       'agy/claude-opus-5-5',
       'agy/claude-sonnet-5-5',
       'gemini-4-hydrogen',
@@ -202,7 +203,7 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
       'gemini-4-carbon',
       'gemini-4-argon',
     ]);
-    expect(BENCHMARK_MODELS.filter((m) => m.provider === 'claude').map((m) => m.id)).toEqual([
+    expect(models.filter((m) => m.provider === 'claude').map((m) => m.id)).toEqual([
       'claude-fable-5-2',
       'claude-opus-5-5',
       'claude-sonnet-5-5',
@@ -210,13 +211,13 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     ]);
 
     // GPT-6 Luna maxes out at 'max' without 'ultra'
-    const luna = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-luna');
+    const luna = models.find((m) => m.id === 'gpt-6-luna');
     expect(luna?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(luna?.effects).not.toContain('ultra');
 
     // Gemini 4 Hydrogen and Gemini 4 Neon support up to 'extra' (no 'ultra' or 'xhigh')
-    const hydrogen = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-hydrogen');
-    const neon = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-neon');
+    const hydrogen = models.find((m) => m.id === 'gemini-4-hydrogen');
+    const neon = models.find((m) => m.id === 'gemini-4-neon');
     expect(hydrogen?.provider).toBe('agy');
     expect(hydrogen?.supportsFastMode).toBe(false);
     expect(hydrogen?.effects).toEqual(['low', 'medium', 'high', 'extra']);
@@ -225,42 +226,89 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(neon?.effects).toEqual(['low', 'medium', 'high', 'extra']);
 
     // Claude models in AGY max out at 'high' and 4.6 models are removed
-    const opus55 = BENCHMARK_MODELS.find((m) => m.id === 'claude-opus-5-5');
-    const sonnet55 = BENCHMARK_MODELS.find((m) => m.id === 'claude-sonnet-5-5');
-    const agyOpus55 = BENCHMARK_MODELS.find((m) => m.id === 'agy/claude-opus-5-5');
-    const agySonnet55 = BENCHMARK_MODELS.find((m) => m.id === 'agy/claude-sonnet-5-5');
+    const opus55 = models.find((m) => m.id === 'claude-opus-5-5');
+    const sonnet55 = models.find((m) => m.id === 'claude-sonnet-5-5');
+    const agyOpus55 = models.find((m) => m.id === 'agy/claude-opus-5-5');
+    const agySonnet55 = models.find((m) => m.id === 'agy/claude-sonnet-5-5');
     expect(opus55?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(sonnet55?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(agyOpus55?.effects).toEqual(['low', 'medium', 'high']);
     expect(agySonnet55?.effects).toEqual(['low', 'medium', 'high']);
-    expect(BENCHMARK_MODELS.some((m) => m.id === 'claude-4.6-opus')).toBe(false);
-    expect(BENCHMARK_MODELS.some((m) => m.id === 'claude-4.6-sonnet-medium')).toBe(false);
+    expect(models.some((m) => m.id === 'claude-4.6-opus')).toBe(false);
+    expect(models.some((m) => m.id === 'claude-4.6-sonnet-medium')).toBe(false);
 
-    const customCatalog = parseModelCatalogYaml(`
-defaultModelId: custom-agy-1
-effectTitles:
-  turbo: Turbo
-models:
-  - id: custom-agy-1
-    provider: agy
-    displayName: Custom AGY 1
-    effects: [low, turbo]
-    defaultEffect: turbo
-`);
-    expect(customCatalog.defaultModelId).toBe('custom-agy-1');
-    expect(customCatalog.defaultModel.displayName).toBe('Custom AGY 1');
-    expect(customCatalog.defaultModel.supportsFastMode).toBe(false);
-    expect(customCatalog.effectTitles['turbo']).toBe('Turbo');
+    const customConfig = decodeModelCatalogResponse({
+      schemaVersion: 1,
+      catalogVersion: 'custom-1',
+      defaultModelId: 'custom-agy-1',
+      defaultDiscussionAssistantModelId: 'custom-agy-1',
+      discussionAssistantModelIds: ['custom-agy-1'],
+      discussionSeatDefaults: {
+        a: 'custom-agy-1',
+        moderator: 'custom-agy-1',
+        b: 'custom-agy-1',
+      },
+      effectTitles: { low: 'Low', turbo: 'Turbo' },
+      effectRunnerEfforts: { low: 'low', turbo: 'xhigh' },
+      models: [
+        {
+          id: 'custom-agy-1',
+          provider: 'agy',
+          displayName: 'Custom AGY 1',
+          supportsFastMode: false,
+          strengthLabel: 'Custom',
+          effects: ['low', 'turbo'],
+          defaultEffect: 'turbo',
+          roleAffinity: { COORDINATOR: 90, LEADER_CANDIDATE: 85, WORKER: 80, VERIFIER: 80 },
+          recommendedEffects: {
+            COORDINATOR: 'turbo',
+            LEADER_CANDIDATE: 'turbo',
+            WORKER: 'low',
+            VERIFIER: 'turbo',
+          },
+        },
+      ],
+    });
+    const customSnapshot = hydrateModelCatalog(customConfig);
+    expect(customSnapshot.defaultModelId).toBe('custom-agy-1');
+    expect(customSnapshot.defaultModel.displayName).toBe('Custom AGY 1');
+    expect(customSnapshot.defaultModel.supportsFastMode).toBe(false);
+    expect(customSnapshot.effectTitles['turbo']).toBe('Turbo');
+    expect(customSnapshot.effectRunnerEfforts['turbo']).toBe('xhigh');
 
     expect(() =>
-      parseModelCatalogYaml(`
-models:
-  - id: broken-model
-    provider: codex
-    displayName: Broken
-    effects: [low]
-    defaultEffect: nonexistent
-`),
+      decodeModelCatalogResponse({
+        schemaVersion: 1,
+        catalogVersion: 'broken-1',
+        defaultModelId: 'broken-model',
+        defaultDiscussionAssistantModelId: 'broken-model',
+        discussionAssistantModelIds: ['broken-model'],
+        discussionSeatDefaults: {
+          a: 'broken-model',
+          moderator: 'broken-model',
+          b: 'broken-model',
+        },
+        effectTitles: { low: 'Low' },
+        effectRunnerEfforts: { low: 'low' },
+        models: [
+          {
+            id: 'broken-model',
+            provider: 'codex',
+            displayName: 'Broken',
+            supportsFastMode: true,
+            strengthLabel: 'Broken',
+            effects: ['low'],
+            defaultEffect: 'nonexistent',
+            roleAffinity: { COORDINATOR: 70, LEADER_CANDIDATE: 70, WORKER: 70, VERIFIER: 70 },
+            recommendedEffects: {
+              COORDINATOR: 'low',
+              LEADER_CANDIDATE: 'low',
+              WORKER: 'low',
+              VERIFIER: 'low',
+            },
+          },
+        ],
+      }),
     ).toThrow(/defaultEffect/);
   });
 
@@ -695,17 +743,17 @@ models:
     expect(cycleDag.valid).toBe(false);
     expect(cycleDag.hazards.map((h) => h.kind)).toContain('CYCLE');
 
-    const dagPrompt = buildHeterarchyDagHarnessPrompt({
-      goalPrompt: 'Refactor consensus pipeline',
-      slots,
-      excludedModelIds: ['gpt-6.2-astra', 'claude-sonnet-5-5'],
-    });
-    expect(dagPrompt).toContain('[HETERARCHY DAG HARNESS CONTRACT]');
-    expect(dagPrompt).not.toContain('OH-MY-HERMES');
-    expect(dagPrompt).toContain('NodeState::Stopped');
-    expect(dagPrompt).toContain('NodeState::Verified');
-    expect(dagPrompt).toContain('system_facts');
-    expect(dagPrompt).toContain('EXCLUDED_MODELS (HARD MECHANICAL BLOCK): gpt-6.2-astra, claude-sonnet-5-5');
+    // Rust-aligned isSafeRepoRelativePath edge cases: empty segments, '.', control chars, backslashes, case-variant '.GIT'
+    const unsafePathsDag = validateDagFileHazards([
+      {
+        id: 'u1',
+        dependencies: [],
+        readFiles: ['src//double.ts', './dot.ts', 'src/\u0000null.ts'],
+        writeFiles: ['src\\win.ts', 'sub/.GIT/config', 'C:/abs.ts'],
+      },
+    ]);
+    expect(unsafePathsDag.valid).toBe(false);
+    expect(unsafePathsDag.hazards.filter((h) => h.kind === 'UNSAFE_PATH')).toHaveLength(6);
   });
 
   it('keeps Studio empty states free of duplicate setup cards and aligns DAG stage dots, unified node zoom, vertical resize, and wide layout', async () => {
@@ -1005,7 +1053,7 @@ it('auto-selects role-matched models in DAG and presents Swarm collaborator rall
     const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
 
     // Catalog contract: all 4 native Claude models enable Fast Mode; all 6 AGY models keep it disabled
-    for (const model of BENCHMARK_MODELS) {
+    for (const model of getModelCatalogSnapshot().models) {
       if (model.provider === 'claude' || model.provider === 'codex') {
         expect(model.supportsFastMode).toBe(true);
       } else {
@@ -1088,18 +1136,15 @@ it('auto-selects role-matched models in DAG and presents Swarm collaborator rall
       fastMode: false,
     });
 
-    // 4. DiscussionCouncilEffectBar renders provider-matched Claude orange vs Codex purple Max callouts
+    // 4. DiscussionEffectCallout renders provider-matched Claude orange vs Codex purple Max callouts
     cleanup();
     const { rerender } = render(
-      <DiscussionCouncilEffectBar
-        seatLabel="참가자 A"
-        effectTestIdSuffix="a"
-        effects={['low', 'medium', 'high', 'xhigh', 'max']}
+      <DiscussionEffectCallout
+        testIdSuffix="a"
         selectedEffect="max"
         provider="claude"
-        disabled={false}
         effectBurstKey={1}
-        onSelectEffect={() => undefined}
+        reduceMotion={true}
       />,
     );
     const claudeDiscussionCallout = screen.getByTestId('discussion-seat-max-effect-a');
@@ -1107,15 +1152,12 @@ it('auto-selects role-matched models in DAG and presents Swarm collaborator rall
     expect(claudeDiscussionCallout.textContent).toContain('Claude Max');
 
     rerender(
-      <DiscussionCouncilEffectBar
-        seatLabel="참가자 A"
-        effectTestIdSuffix="a"
-        effects={['low', 'medium', 'high', 'xhigh', 'max']}
+      <DiscussionEffectCallout
+        testIdSuffix="a"
         selectedEffect="max"
         provider="codex"
-        disabled={false}
         effectBurstKey={2}
-        onSelectEffect={() => undefined}
+        reduceMotion={true}
       />,
     );
     const codexDiscussionCallout = screen.getByTestId('discussion-seat-max-effect-a');

@@ -21,7 +21,7 @@ import {
   type DiscussionRoomClient,
   type DiscussionRoomHandle,
 } from '../../src/renderer/components/center/DiscussionRoom';
-import { BENCHMARK_MODELS, DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import type { ModelAvailability } from '../../src/renderer/config/modelAvailability';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
@@ -625,8 +625,9 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
     const projectId = '00000000-0000-4000-8000-000000000701';
     const locationId = '00000000-0000-4000-8000-000000000702';
     const sessionId = 'disc-sidebar-stopped-1';
-    const modelA = BENCHMARK_MODELS[0];
-    const modelB = BENCHMARK_MODELS[1];
+    const models = getModelCatalogSnapshot().models;
+    const modelA = models[0];
+    const modelB = models[1];
     if (modelA === undefined || modelB === undefined) {
       throw new Error('expected at least 2 benchmark models');
     }
@@ -902,8 +903,9 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
       .spyOn(Element.prototype, 'scrollIntoView')
       .mockImplementation(() => undefined);
 
-    const modelA = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelB = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.1-terra') ?? DEFAULT_BENCHMARK_MODEL;
+    const catalog = getModelCatalogSnapshot();
+    const modelA = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
+    const modelB = catalog.modelsById.get('gpt-6.1-terra') ?? catalog.defaultModel;
     const blockedMap = new Map<string, ModelAvailability>([
       [
         modelB.id,

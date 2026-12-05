@@ -15,7 +15,14 @@ export interface ThreadSummary {
   readonly swarmRunId: string | null;
   readonly kind?: 'chat' | 'discussion' | 'execution' | undefined;
   readonly executionMode?: 'dag' | 'swarm' | undefined;
-  readonly status?: 'running' | 'completed' | 'partial' | 'unavailable' | undefined;
+  readonly status?:
+    | 'running'
+    | 'completed'
+    | 'needs_decision'
+    | 'incomplete'
+    | 'partial'
+    | 'unavailable'
+    | undefined;
   readonly title: string;
   /** Precomputed age text; the fallback when `updatedAtMs` is absent (e.g. drafts, fixtures). */
   readonly relativeAge: string;
@@ -108,8 +115,8 @@ export interface ThreadInlineProgress {
   readonly totalSteps: number;
   readonly activeWorkers: number;
   readonly activeVerifiers: number;
-  /** Live Swarm run state, or `COMPLETED` once the whole flow settled. */
-  readonly swarmState: SwarmRunStateValue | 'COMPLETED' | null;
+  /** Live Swarm run state, or display terminal state (`COMPLETED` / `NEEDS_DECISION` / `HOLD`). */
+  readonly swarmState: SwarmRunStateValue | 'COMPLETED' | 'NEEDS_DECISION' | 'HOLD' | null;
 }
 
 export interface ChatOrchestrationAgentView {
@@ -155,7 +162,14 @@ readonly kind?: 'native_run' | undefined;
   readonly topologyLabelKey: OrchestrationTopologyLabelKey;
   readonly modelLabel: string;
   readonly effectLabel: string;
-  readonly state: 'ACTIVE' | 'COMPLETED' | 'ABORTED' | 'FAILED' | 'UNKNOWN';
+  readonly state:
+    | 'ACTIVE'
+    | 'COMPLETED'
+    | 'NEEDS_DECISION'
+    | 'HOLD'
+    | 'ABORTED'
+    | 'FAILED'
+    | 'UNKNOWN';
   readonly agents: readonly ChatOrchestrationAgentView[];
   readonly boardPreview?: readonly ChatOrchestrationBoardPreviewItem[] | undefined;
 }
@@ -347,6 +361,9 @@ export interface SwarmRunView {
   readonly workspaceId: string;
   readonly title: string;
   readonly state: SwarmRunStateValue;
+  readonly driverStatus?: SwarmDriverStatus | undefined;
+  readonly terminalDisposition?: SwarmTerminalDisposition | null | undefined;
+  readonly terminalSummary?: string | null | undefined;
   readonly requiredVerifierQuorum: number;
   readonly totalTurnsUsed: number;
   readonly maxTotalTurns: number;
@@ -386,5 +403,9 @@ export interface TechnicalFooterMeta {
   readonly sseEpoch: number | null;
   readonly sseSequence: number | null;
 }
-import type { ExecutionSnapshotFilterParams } from '../../api/types';
+import type {
+  ExecutionSnapshotFilterParams,
+  SwarmDriverStatus,
+  SwarmTerminalDisposition,
+} from '../../api/types';
 

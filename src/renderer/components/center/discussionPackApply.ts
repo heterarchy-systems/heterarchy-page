@@ -3,10 +3,7 @@ import type {
   DiscussionPackSeatKey,
   DiscussionPersonaItem,
 } from '../../api/types';
-import type { ModelAvailability } from '../../config/modelAvailability';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_DISCUSSION_ASSISTANT_MODEL,
   findBenchmarkModelByIdOrName,
   isAllowedDiscussionAssistantModel,
   type BenchmarkModelSpec,
@@ -17,15 +14,6 @@ import type {
   DiscussionAssistantsMap,
   DiscussionSeatAssistantConfig,
 } from './discussionAssistantConfig';
-import {
-  MAX_DEBATER_COUNT,
-  type DiscussionRosterDebaterDraft,
-} from './discussionMultipartyConfig';
-import {
-  addNextExtraDebater,
-  buildPackExtraDebaters,
-  patchExtraDebater,
-} from './discussionRoomMultipartyHelpers';
 import {
   findMatchingProfile,
   resolvePersonaDefaultBinding,
@@ -42,20 +30,10 @@ export interface ExactPackApplicationResult {
   readonly moderatorSkillIds: readonly string[] | null;
   readonly seatASkills: readonly string[] | null;
   readonly seatBSkills: readonly string[] | null;
-  readonly extraDebaters: readonly DiscussionRosterDebaterDraft[];
   readonly moderatorPromptId: string | null;
   readonly maxRounds: number | null;
   readonly enableWebSearch: boolean | null;
 }
-
-const EXTRA_SEAT_KEYS: readonly DiscussionPackSeatKey[] = [
-  'extra_0',
-  'extra_1',
-  'extra_2',
-  'extra_3',
-  'extra_4',
-  'extra_5',
-];
 
 function clampAssistantCount(raw: number | null | undefined): DiscussionAssistantCount {
   if (raw === 1 || raw === 2 || raw === 3) {
@@ -145,83 +123,14 @@ function resolveExactSeatModelBinding(input: {
   };
 }
 
-function buildExtraDebatersWithExactConfigs(input: {
-  readonly extraPersonaIds: readonly string[];
-  readonly seatConfigByKey: ReadonlyMap<DiscussionPackSeatKey, DiscussionPackSeatConfig>;
-  readonly catalog: readonly DiscussionPersonaItem[];
-  readonly profiles: readonly AgentProfileView[];
-  readonly availabilityMap: ReadonlyMap<string, ModelAvailability>;
-  readonly coreUsedModelIds: readonly string[];
-}): readonly DiscussionRosterDebaterDraft[] {
-  const hasAnyExtraConfig = input.extraPersonaIds.some((_, idx) => {
-    const key = EXTRA_SEAT_KEYS[idx];
-    return key !== undefined && input.seatConfigByKey.has(key);
-  });
-  if (!hasAnyExtraConfig) {
-    return buildPackExtraDebaters({
-      extraPersonaIds: input.extraPersonaIds,
-      catalog: input.catalog,
-      profiles: input.profiles,
-      availableModels: BENCHMARK_MODELS,
-      availabilityMap: input.availabilityMap,
-      coreUsedModelIds: input.coreUsedModelIds,
-    });
-  }
-
-  const validExtraIds = input.extraPersonaIds
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0 && input.catalog.some((item) => item.personaId === id))
-    .slice(0, Math.max(0, MAX_DEBATER_COUNT - 2));
-
-  let seats: readonly DiscussionRosterDebaterDraft[] = [];
-  validExtraIds.forEach((personaId, idx) => {
-    seats = addNextExtraDebater(seats, personaId);
-    const latest = seats.at(-1);
-    if (latest === undefined) {
-      return;
-    }
-    const key = EXTRA_SEAT_KEYS[idx];
-    const cfg = key !== undefined ? input.seatConfigByKey.get(key) : undefined;
-    const persona = input.catalog.find((item) => item.personaId === personaId);
-    const resolved = resolveExactSeatModelBinding({
-      config: cfg,
-      persona,
-      profiles: input.profiles,
-      fallbackModel: latest.model,
-      fallbackEffect: latest.effect,
-      fallbackProfileId: null,
-    });
-    const assistant =
-      cfg !== undefined
-        ? resolveSeatAssistantFromConfig(cfg, {
-            count: 0,
-            model: DEFAULT_DISCUSSION_ASSISTANT_MODEL,
-            effect: DEFAULT_DISCUSSION_ASSISTANT_MODEL.defaultEffect,
-            attachedSkills: [],
-          })
-        : latest.assistant;
-    seats = patchExtraDebater(seats, latest.participantId, {
-      model: resolved.model,
-      effect: resolved.effect,
-      profileId: resolved.profileId,
-      attachedSkills: cfg?.attachedSkills ?? [],
-      assistantCount: assistant.count,
-      assistant,
-    });
-  });
-
-  return seats;
-}
-
 /**
- * Computes the complete Discussion setup state when applying a pack, honoring Decision A2
- * (exact saved models/effects without silent substitution for blocked/exhausted models).
+ * Computes the complete 3-seat Triad Discussion setup state when applying a pack, honoring
+ * Decision A2 (exact saved models/effects without silent substitution for blocked/exhausted models).
  */
 export function resolveExactPackApplication(input: {
   readonly pack: DiscussionPersonaItem;
   readonly catalog: readonly DiscussionPersonaItem[];
   readonly profiles: readonly AgentProfileView[];
-  readonly availabilityMap: ReadonlyMap<string, ModelAvailability>;
   readonly currentModels: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
   readonly currentEffects: Readonly<Record<DiscussionParticipantRole, string>>;
   readonly currentSeatProfileIds: Readonly<Record<DiscussionParticipantRole, string | null>>;
@@ -229,7 +138,9 @@ export function resolveExactPackApplication(input: {
 }): ExactPackApplicationResult {
   const seatConfigByKey = new Map<DiscussionPackSeatKey, DiscussionPackSeatConfig>();
   for (const cfg of input.pack.seatConfigs ?? []) {
-    seatConfigByKey.set(cfg.seat, cfg);
+    if (cfg.seat === 'moderator' || cfg.seat === 'a' || cfg.seat === 'b') {
+      seatConfigByKey.set(cfg.seat, cfg);
+    }
   }
   const seats = input.pack.seats;
 
@@ -262,19 +173,6 @@ export function resolveExactPackApplication(input: {
     fallbackProfileId: input.currentSeatProfileIds.b,
   });
 
-  const extraPersonaIds = seats?.extraDebaters ?? [];
-  const extraDebaters =
-    extraPersonaIds.length === 0
-      ? []
-      : buildExtraDebatersWithExactConfigs({
-          extraPersonaIds,
-          seatConfigByKey,
-          catalog: input.catalog,
-          profiles: input.profiles,
-          availabilityMap: input.availabilityMap,
-          coreUsedModelIds: [aResolved.model.id, bResolved.model.id],
-        });
-
   return {
     models: {
       a: aResolved.model,
@@ -292,13 +190,18 @@ export function resolveExactPackApplication(input: {
       b: bResolved.profileId,
     },
     assistants: {
-      a: aCfg !== undefined ? resolveSeatAssistantFromConfig(aCfg, input.currentAssistants.a) : input.currentAssistants.a,
-      b: bCfg !== undefined ? resolveSeatAssistantFromConfig(bCfg, input.currentAssistants.b) : input.currentAssistants.b,
+      a:
+        aCfg !== undefined
+          ? resolveSeatAssistantFromConfig(aCfg, input.currentAssistants.a)
+          : input.currentAssistants.a,
+      b:
+        bCfg !== undefined
+          ? resolveSeatAssistantFromConfig(bCfg, input.currentAssistants.b)
+          : input.currentAssistants.b,
     },
     moderatorSkillIds: modCfg !== undefined ? (modCfg.attachedSkills ?? []) : null,
     seatASkills: aCfg !== undefined ? (aCfg.attachedSkills ?? []) : null,
     seatBSkills: bCfg !== undefined ? (bCfg.attachedSkills ?? []) : null,
-    extraDebaters,
     moderatorPromptId: input.pack.packDefaults?.moderatorPromptId ?? null,
     maxRounds: input.pack.packDefaults?.maxRounds ?? null,
     enableWebSearch: input.pack.packDefaults?.enableWebSearch ?? null,

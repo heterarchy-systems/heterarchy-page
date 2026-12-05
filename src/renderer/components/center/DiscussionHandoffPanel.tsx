@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from '
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { FullAccessConfirmModal } from '../common/FullAccessConfirmModal';
+import { ModelCatalogLoadingPlaceholder } from '../common/ModelCatalogLoadingPlaceholder';
 import type { DiscussionPlanHandoffResponse, SkillPackageItem } from '../../api/types';
 import {
   EXECUTION_MODE_FAMILIES,
@@ -11,14 +12,13 @@ import {
 } from '../../config/executionModelMode';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
   formatNativeEffectTitle,
+  useModelCatalog,
   type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 import {
   resolveCoordinatorSelectionForExclusions,
-  sanitizePromptModelPrescriptions,
 } from '../../config/modelPromptSanitizer';
 import { TW_BTN_PRIMARY } from '../../styles/twTokens';
 import { MarkdownContent } from '../common/MarkdownContent';
@@ -184,12 +184,14 @@ export interface DiscussionHandoffPanelProps {
   readonly onDismiss: () => void;
 }
 
-const DEFAULT_SELECTION: ComposerSelection = {
-  modelId: DEFAULT_BENCHMARK_MODEL.id,
-  provider: DEFAULT_BENCHMARK_MODEL.provider,
-  effect: DEFAULT_BENCHMARK_MODEL.defaultEffect,
-  fastMode: false,
-};
+function buildDefaultHandoffSelection(catalog: ModelCatalogSnapshot): ComposerSelection {
+  return {
+    modelId: catalog.defaultModel.id,
+    provider: catalog.defaultModel.provider,
+    effect: catalog.defaultModel.defaultEffect,
+    fastMode: false,
+  };
+}
 
 const COMPACT_AGENT_COUNTS = [2, 3, 4, 5, 6, 7, 8] as const;
 
@@ -233,6 +235,7 @@ function HandoffPanelBody({
   onDismiss,
 }: DiscussionHandoffPanelProps): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   const reduceMotion = useReducedMotion() === true;
   const execModePillId = useId();
   const draftKey = `${sessionId}:${activePlanId ?? planDraft.planId ?? ''}:${String(planDraft.generatedAtMs)}`;
@@ -298,6 +301,7 @@ function HandoffPanelBody({
     resolveInitialCoordinatorLedDagSlots({
       savedSlots: saved?.dagAgentSlots, defaultSlots: defaults.dagAgentSlots,
       count: defaults.dagAgentCount, excludedModelIds: defaults.dagExcludedModelIds,
+      catalog: modelCatalog,
     }),
   );
   const [swarmAgentSlots, setSwarmAgentSlots] = useState<readonly ComposerAgentSlotSpec[]>(
@@ -324,7 +328,7 @@ function HandoffPanelBody({
         fastMode: false,
       };
     }
-    return DEFAULT_SELECTION;
+    return buildDefaultHandoffSelection(modelCatalog);
   });
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
@@ -377,15 +381,16 @@ function HandoffPanelBody({
   const activeModel = resolveAllowedBenchmarkModel(
     selection.modelId,
     effectiveExcludedModelIds,
+    modelCatalog,
   );
   const activeEffect = clampModelEffect(activeModel, selection.effect);
   const allowedBenchmarkModels = useMemo(
-    () => BENCHMARK_MODELS.filter((m) => !isModelExcluded(m.id, effectiveExcludedModelIds)),
-    [effectiveExcludedModelIds],
+    () => modelCatalog.models.filter((m) => !isModelExcluded(m.id, effectiveExcludedModelIds)),
+    [modelCatalog.models, effectiveExcludedModelIds],
   );
   const unlockedPoolCount = useMemo(
-    () => BENCHMARK_MODELS.filter((m) => !isModelExcluded(m.id, lockedExclusions)).length,
-    [lockedExclusions],
+    () => modelCatalog.models.filter((m) => !isModelExcluded(m.id, lockedExclusions)).length,
+    [modelCatalog.models, lockedExclusions],
   );
 
   const reconciledSlots = useMemo(
@@ -396,8 +401,9 @@ function HandoffPanelBody({
         activeModel.id,
         activeEffect,
         effectiveExcludedModelIds,
+        modelCatalog,
       ),
-    [rawActiveSlots, activeAgentCount, activeModel.id, activeEffect, effectiveExcludedModelIds],
+    [rawActiveSlots, activeAgentCount, activeModel.id, activeEffect, effectiveExcludedModelIds, modelCatalog],
   );
 
   const allSlotsAuto = isDagCoordinatorAutonomousSlots(reconciledSlots);
@@ -505,7 +511,7 @@ function HandoffPanelBody({
       );
     } else {
       const candidate = [...activeManualExclusions, targetModelId];
-      const remaining = BENCHMARK_MODELS.filter(
+      const remaining = modelCatalog.models.filter(
         (m) => !isModelExcluded(m.id, [...candidate, ...lockedExclusions]),
       );
       if (remaining.length === 0) {
@@ -833,18 +839,6 @@ function HandoffPanelBody({
             provider: activeModel.provider,
             effect: activeEffect,
           };
-    const workerSlot = reconciledSlots.find((s) => s.role === 'WORKER');
-    const verifierSlot = reconciledSlots.find((s) => s.role === 'VERIFIER');
-    const launchPrompt = sanitizePromptModelPrescriptions(
-      trimmedPrompt,
-      effectiveExcludedModelIds,
-      {
-        coordinatorModelId: effectiveLaunchSelection.modelId,
-        coordinatorEffect: effectiveLaunchSelection.effect,
-        workerModelId: workerSlot?.modelId,
-        verifierModelId: verifierSlot?.modelId,
-      },
-    );
     try {
       await onLaunchPlannedExecution({
         sessionId,
@@ -858,7 +852,7 @@ function HandoffPanelBody({
         equippedSkillIds,
         selection: effectiveLaunchSelection,
         approvalMode,
-        promptText: launchPrompt,
+        promptText: trimmedPrompt,
         planTitle: resolvedPlanTitle,
         ...(guard !== null
           ? {
@@ -930,6 +924,7 @@ function HandoffPanelBody({
   };
 
   const canLaunch =
+    modelCatalog.loaded &&
     !launching &&
     !mutationsLocked &&
     editedPrompt.trim().length > 0 &&
@@ -1590,7 +1585,7 @@ function HandoffPanelBody({
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                      {activeWorkspaceName ?? DEFAULT_BENCHMARK_MODEL.provider} ·{' '}
+                      {activeWorkspaceName ?? modelCatalog.defaultModel.provider} ·{' '}
                       {executionMode === 'dag' ? 'DAG' : 'Swarm'} · {t('discussionOutcome.handoff.agentCount', { count: activeAgentCount })}
                     </span>
                     <div
@@ -1708,6 +1703,10 @@ function HandoffPanelBody({
 }
 
 export function DiscussionHandoffPanel(props: DiscussionHandoffPanelProps): ReactElement {
+  const modelCatalog = useModelCatalog();
+  if (!modelCatalog.loaded) {
+    return <ModelCatalogLoadingPlaceholder testId="discussion-handoff-catalog-loading" />;
+  }
   return (
     <HandoffPanelBody
       key={`${props.sessionId}:${props.activePlanId ?? props.planDraft.planId ?? ''}:${String(props.planDraft.generatedAtMs)}`}

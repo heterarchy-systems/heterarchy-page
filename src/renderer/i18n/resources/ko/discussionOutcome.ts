@@ -49,9 +49,6 @@ export const koDiscussionOutcome: LocaleShape<typeof enDiscussionOutcome> = {
   compaction: {
     budgetAria: '컨텍스트 예산 및 앵커 보존',
     budgetTitle: '컨텍스트 예산 · 앵커 보존',
-    liveEstimate: '실시간 추정',
-    charBudget: '프롬프트 문자 예산',
-    charBudgetValue: '{{used}} / {{budget}}자 ({{percent}}%)',
     byteBudget: 'UTF-8 바이트 예산',
     anchoredTurns: '앵커 보존 턴:',
     none: '없음',

@@ -49,9 +49,6 @@ export const enDiscussionOutcome = {
   compaction: {
     budgetAria: 'Context budget and anchor retention',
     budgetTitle: 'Context budget · Anchor retention',
-    liveEstimate: 'Live estimate',
-    charBudget: 'Prompt character budget',
-    charBudgetValue: '{{used}} / {{budget}} chars ({{percent}}%)',
     byteBudget: 'UTF-8 byte budget',
     anchoredTurns: 'Anchored turns:',
     none: 'None',

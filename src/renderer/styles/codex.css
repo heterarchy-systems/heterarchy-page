@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "@xterm/xterm/css/xterm.css";
 
 @keyframes execution-model-icon-pop {
   0%, 100% { opacity: 1; transform: scale(1); }
@@ -352,6 +351,17 @@ body,
 
 /* Inputs that render their own single border + focus ring suppress the extra outer outline */
 .codex-single-focus-ring:focus-visible {
+  outline: none;
+}
+
+/* Sidebar rows: `.sidebar-project-row` uses content-visibility (paint containment), which clips an
+   outline that sticks out of the row. Keep every focus ring inside the row, and let the row select
+   button hand its ring to the whole row (ring classes live on the row in ProjectSidebar.tsx). */
+.sidebar-project-row :focus-visible {
+  outline-offset: -2px;
+}
+
+.sidebar-row-select:focus-visible {
   outline: none;
 }
 

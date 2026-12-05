@@ -233,24 +233,34 @@ describe('Round 17 Markdown rendering, .md composer attachments, and hermetic Ïù
     expect(isolatedView.inlineProgress).toBeNull();
     expect(isolatedView.liveChatStatus).toBeNull();
 
-    // A chat submission must never reuse a native DAG/Swarm draft thread
+    // Round 35: in-thread chat follow-ups reuse an active DAG/Swarm draft thread
+    // unless forceNewThread is explicitly requested; native runs still never reuse pure chat drafts.
+    const dagDraft: Parameters<typeof canReuseActiveDraftTurn>[0]['activeDraftTurn'] = {
+      threadId: 'dag-thread-1',
+      workspaceId: staleWorkspaceId,
+      title: 'Old DAG',
+      promptText: 'run dag',
+      attachedSkillIds: [],
+      assistantIntro: '',
+      microActions: [],
+      executionMode: 'dag',
+      goalId: staleDagState.goalId,
+      messages: [{ id: 'd1', role: 'user', content: 'run dag' }],
+    };
     expect(
       canReuseActiveDraftTurn({
         submissionKind: 'chat',
         forceNewThread: false,
         centerView: 'thread',
-        activeDraftTurn: {
-          threadId: 'dag-thread-1',
-          workspaceId: staleWorkspaceId,
-          title: 'Old DAG',
-          promptText: 'run dag',
-          attachedSkillIds: [],
-          assistantIntro: '',
-          microActions: [],
-          executionMode: 'dag',
-          goalId: staleDagState.goalId,
-          messages: [{ id: 'd1', role: 'user', content: 'run dag' }],
-        },
+        activeDraftTurn: dagDraft,
+      })?.threadId,
+    ).toBe('dag-thread-1');
+    expect(
+      canReuseActiveDraftTurn({
+        submissionKind: 'chat',
+        forceNewThread: true,
+        centerView: 'thread',
+        activeDraftTurn: dagDraft,
       }),
     ).toBeNull();
   });

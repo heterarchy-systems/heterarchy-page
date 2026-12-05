@@ -3,13 +3,15 @@ import { useTranslation } from 'react-i18next';
 import type {
   DiscussionAdrReceipt,
   DiscussionCompactionItem,
+  DiscussionContextPreset,
+  DiscussionHarnessContextBudgets,
   DiscussionIssue,
   DiscussionMultipartySessionFields,
   VerifyDiscussionCitationsRequest,
   VerifyDiscussionCitationsResponse,
 } from '../../api/types';
 import type { BenchmarkModelSpec } from '../../config/modelCatalog';
-import { ChevronDownIcon, ExternalLinkIcon } from '../icons/MonolineIcons';
+import { CheckIcon, ChevronDownIcon, ExternalLinkIcon } from '../icons/MonolineIcons';
 import { DiscussionCompactionTabContent } from '../workspace/DiscussionCompactionTabContent';
 import {
   DiscussionSourcesAndRecordsTabContent,
@@ -20,10 +22,15 @@ import {
   findLatestResolutionDraft,
   formatClockHHMM,
   formatIssueSubtitle,
-  type DiscussionPendingQuestionCard,
   type DiscussionTurnEditorialMeta,
 } from './discussionArenaPresentation';
-import type { DiscussionParticipantRole, DiscussionTurn } from './runDiscussion';
+import type { DiscussionPendingQuestionCard } from './discussionPendingQuestions';
+import type {
+  DiscussionActiveStep,
+  DiscussionParticipantRole,
+  DiscussionStepSpec,
+  DiscussionTurn,
+} from './runDiscussion';
 
 export type DiscussionLiveSidebarTab = 'summary' | 'compaction' | 'sources';
 
@@ -35,6 +42,8 @@ export interface DiscussionArenaLiveSidebarProps {
   readonly parentSessionId?: string | null | undefined;
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly adrReceipt?: DiscussionAdrReceipt | null | undefined;
+  readonly steps?: readonly DiscussionStepSpec[] | undefined;
+  readonly activeStep?: DiscussionActiveStep | null | undefined;
   readonly turns: readonly DiscussionTurn[];
   readonly currentRoundTurns: readonly DiscussionTurnEditorialMeta[];
   readonly activeSpeakerName: string | null;
@@ -45,7 +54,8 @@ export interface DiscussionArenaLiveSidebarProps {
   readonly allSessions: readonly DiscussionSessionSnapshot[];
   readonly activeWorkspacePath?: string | null | undefined;
   readonly resolvedCompactions: readonly DiscussionCompactionItem[];
-  readonly usingClientFallback: boolean;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
+  readonly contextBudgets?: DiscussionHarnessContextBudgets | null | undefined;
   readonly compactionBusy: boolean;
   readonly onOpenFullTurn: (turnSeq: number) => void;
   readonly onSelectSession?: ((sessionId: string) => void) | undefined;
@@ -255,9 +265,7 @@ function SummaryPendingQuestionsSection({
               </p>
               <div className="space-y-0.5 text-xs text-[var(--muted-foreground)]">
                 <div>
-                  {item.askerLabel !== null
-                    ? `${item.askerLabel} → ${item.responderLabel}`
-                    : item.responderLabel}
+                  {`${item.askerLabel} → ${item.responderLabel}`}
                 </div>
                 {item.reaskCount > 0 ? (
                   <div>{t('discussionArena.sidebar.reaskCount', { count: item.reaskCount })}</div>
@@ -286,6 +294,101 @@ function SummaryPendingQuestionsSection({
       <p className="pt-1 text-[11px] leading-relaxed text-[var(--muted-foreground)]">
         {t('discussionArena.sidebar.questionsFootnote')}
       </p>
+    </section>
+  );
+}
+
+function resolveTriadStepStatus(
+  step: DiscussionStepSpec,
+  activeStep: DiscussionActiveStep | null,
+  isRunning: boolean,
+): 'completed' | 'running' | 'pending' {
+  if (step.status === 'completed') {
+    return 'completed';
+  }
+  if (
+    step.status === 'running' ||
+    (isRunning && activeStep !== null && activeStep.stepIndex === step.stepIndex)
+  ) {
+    return 'running';
+  }
+  return 'pending';
+}
+
+function SummaryTriadStepsSection({
+  steps,
+  activeStep,
+  isRunning,
+}: {
+  readonly steps: readonly DiscussionStepSpec[];
+  readonly activeStep: DiscussionActiveStep | null;
+  readonly isRunning: boolean;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <section
+      data-testid="discussion-live-steps-section"
+      className="space-y-3 border-t border-[var(--card-border)] pt-6"
+    >
+      <h3 className="text-sm font-semibold text-[var(--foreground)]">
+        {t('discussionArena.sidebar.stepsHeading')}
+      </h3>
+
+      {steps.length === 0 ? (
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {t('discussionArena.sidebar.stepsEmpty')}
+        </p>
+      ) : (
+        <ol className="space-y-1.5">
+          {steps.map((step) => {
+            const status = resolveTriadStepStatus(step, activeStep, isRunning);
+            const statusLabel =
+              status === 'running'
+                ? t('discussionArena.sidebar.stepStatusRunning')
+                : status === 'completed'
+                  ? t('discussionArena.sidebar.stepStatusCompleted')
+                  : t('discussionArena.sidebar.stepStatusPending');
+            return (
+              <li
+                key={`triad-step-${String(step.stepIndex)}-${step.role}`}
+                data-testid={`discussion-sidebar-step-${String(step.stepIndex)}`}
+                data-step-status={status}
+                title={step.title}
+                className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs ${
+                  status === 'running'
+                    ? 'bg-[var(--link-soft)] text-[var(--foreground)]'
+                    : 'text-[var(--muted-foreground)]'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="w-7 shrink-0 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                    {t('discussionArena.sidebar.stepRound', { round: step.round })}
+                  </span>
+                  <span
+                    className={`truncate ${
+                      status === 'running'
+                        ? 'font-semibold text-[var(--link)]'
+                        : status === 'completed'
+                          ? 'font-medium text-[var(--foreground)]'
+                          : 'text-[var(--muted-foreground)]'
+                    }`}
+                  >
+                    {step.shortLabel}
+                  </span>
+                </div>
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums">
+                  {status === 'completed' ? (
+                    <CheckIcon className="size-3 text-[var(--success)]" />
+                  ) : status === 'running' ? (
+                    <span className="debate-spark-dot size-1.5 rounded-full bg-[var(--link)]" />
+                  ) : null}
+                  <span>{statusLabel}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </section>
   );
 }
@@ -439,50 +542,58 @@ export function DiscussionArenaLiveSidebar(props: DiscussionArenaLiveSidebarProp
               onOpenFullTurn={props.onOpenFullTurn}
             />
 
-            <section
-              data-testid="discussion-live-issues-section"
-              className="space-y-1 border-t border-[var(--card-border)] pt-6"
-            >
-              <div className="flex items-center justify-between gap-2 pb-1">
-                <h3 className="text-sm font-semibold text-[var(--foreground)]">
-                  {t('discussionArena.sidebar.issuesHeading')}
-                </h3>
-                {latestModeratorClock !== null ? (
-                  <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
-                    {t('discussionArena.sidebar.moderatorUpdated', { clock: latestModeratorClock })}
-                  </span>
-                ) : null}
-              </div>
+            {sortedIssues.length === 0 && props.pendingQuestions.length === 0 ? (
+              <SummaryTriadStepsSection
+                steps={props.steps ?? []}
+                activeStep={props.activeStep ?? null}
+                isRunning={props.isRunning}
+              />
+            ) : (
+              <>
+                {sortedIssues.length > 0 ? (
+                  <section
+                    data-testid="discussion-live-issues-section"
+                    className="space-y-1 border-t border-[var(--card-border)] pt-6"
+                  >
+                    <div className="flex items-center justify-between gap-2 pb-1">
+                      <h3 className="text-sm font-semibold text-[var(--foreground)]">
+                        {t('discussionArena.sidebar.issuesHeading')}
+                      </h3>
+                      {latestModeratorClock !== null ? (
+                        <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
+                          {t('discussionArena.sidebar.moderatorUpdated', { clock: latestModeratorClock })}
+                        </span>
+                      ) : null}
+                    </div>
 
-              {sortedIssues.length === 0 ? (
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  {t('discussionArena.sidebar.issuesEmpty')}
-                </p>
-              ) : (
-                <div>
-                  {sortedIssues.map((issue, idx) => (
-                    <SummaryIssueRow
-                      key={issue.issueId}
-                      issue={issue}
-                      indexLabel={String(idx + 1).padStart(2, '0')}
-                      multiparty={props.multiparty}
-                      expanded={expandedIssueIds.has(issue.issueId)}
-                      onToggle={() => {
-                        toggleIssue(issue.issueId);
-                      }}
+                    <div>
+                      {sortedIssues.map((issue, idx) => (
+                        <SummaryIssueRow
+                          key={issue.issueId}
+                          issue={issue}
+                          indexLabel={String(idx + 1).padStart(2, '0')}
+                          multiparty={props.multiparty}
+                          expanded={expandedIssueIds.has(issue.issueId)}
+                          onToggle={() => {
+                            toggleIssue(issue.issueId);
+                          }}
+                          onOpenFullTurn={props.onOpenFullTurn}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+
+                {props.pendingQuestions.length > 0 ? (
+                  <div className="border-t border-[var(--card-border)] pt-6">
+                    <SummaryPendingQuestionsSection
+                      questions={props.pendingQuestions}
                       onOpenFullTurn={props.onOpenFullTurn}
                     />
-                  ))}
-                </div>
-              )}
-            </section>
-
-            <div className="border-t border-[var(--card-border)] pt-6">
-              <SummaryPendingQuestionsSection
-                questions={props.pendingQuestions}
-                onOpenFullTurn={props.onOpenFullTurn}
-              />
-            </div>
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
         ) : props.activeTab === 'compaction' ? (
           <DiscussionCompactionTabContent
@@ -490,7 +601,8 @@ export function DiscussionArenaLiveSidebar(props: DiscussionArenaLiveSidebarProp
             isRunning={props.isRunning}
             turnCount={props.turns.length}
             resolvedCompactions={props.resolvedCompactions}
-            usingClientFallback={props.usingClientFallback}
+            contextPreset={props.contextPreset}
+            contextBudgets={props.contextBudgets}
             compactionBusy={props.compactionBusy}
             onJumpToTurnSeq={props.onOpenFullTurn}
             onCreateCompaction={props.onCreateCompaction}

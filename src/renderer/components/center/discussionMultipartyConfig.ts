@@ -31,10 +31,10 @@ import type {
   ModeratorSystemPromptItem,
 } from '../../api/types';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
   canonicalizeBenchmarkModelId,
+  getModelCatalogSnapshot,
   type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
 import { clampModelEffect } from './orchestrationPromptBuilders';
@@ -45,12 +45,6 @@ import {
   type DiscussionSeatAssistantConfig,
 } from './discussionAssistantConfig';
 import type { enDiscussionRoom } from '../../i18n/resources/en/discussionRoom';
-
-export const MIN_DEBATER_COUNT = 2;
-export const RECOMMENDED_MAX_DEBATER_COUNT = 6;
-export const MAX_DEBATER_COUNT = 8;
-export const DEFAULT_DEBATER_COUNT = 3;
-export const DEFAULT_MAX_CONCURRENCY = 2;
 
 export interface DiscussionRosterDebaterDraft {
   readonly participantId: string;
@@ -97,10 +91,13 @@ export const BUILTIN_MODERATOR_PROMPT_FALLBACKS: readonly ModeratorSystemPromptI
   },
 ];
 
-export function createExtraDebaterSeat(index1Based: number): DiscussionRosterDebaterDraft {
-  const fallbackPool = BENCHMARK_MODELS.length > 0 ? BENCHMARK_MODELS : [DEFAULT_BENCHMARK_MODEL];
-  const model = fallbackPool[(index1Based - 1) % fallbackPool.length] ?? DEFAULT_BENCHMARK_MODEL;
-  const defaultAssistant = createDefaultDiscussionAssistants().a;
+export function createExtraDebaterSeat(
+  index1Based: number,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
+): DiscussionRosterDebaterDraft {
+  const fallbackPool = catalog.models.length > 0 ? catalog.models : [catalog.defaultModel];
+  const model = fallbackPool[(index1Based - 1) % fallbackPool.length] ?? catalog.defaultModel;
+  const defaultAssistant = createDefaultDiscussionAssistants(undefined, catalog).a;
   return {
     participantId: `seat-${String(index1Based)}`,
     displayName: `참가자 ${String(index1Based)}`,
@@ -112,10 +109,6 @@ export function createExtraDebaterSeat(index1Based: number): DiscussionRosterDeb
     assistantCount: 0,
     assistant: defaultAssistant,
   };
-}
-
-export function createDefaultExtraDebaters(): readonly DiscussionRosterDebaterDraft[] {
-  return [createExtraDebaterSeat(3)];
 }
 
 export function buildUnifiedParticipantsInput(input: {
@@ -224,6 +217,7 @@ export function extractDiscussionMultipartyFields(
       : {}),
     ...(source.turnAttributions !== undefined ? { turnAttributions: source.turnAttributions } : {}),
     ...(source.stepAttributions !== undefined ? { stepAttributions: source.stepAttributions } : {}),
+    ...(source.epochArchives !== undefined ? { epochArchives: source.epochArchives } : {}),
   };
 }
 
@@ -586,20 +580,6 @@ export function formatIssueStatusLabel(status: DiscussionIssueStatus): string {
   }
 }
 
-export function hasMultipartySessionData(meta: DiscussionMultipartySessionFields | undefined): boolean {
-  if (meta === undefined) {
-    return false;
-  }
-  return (
-    meta.spec != null ||
-    meta.budget != null ||
-    meta.outcomeAxes != null ||
-    (meta.issues !== undefined && meta.issues.length > 0) ||
-    (meta.resolutionDrafts !== undefined && meta.resolutionDrafts.length > 0) ||
-    (meta.participantFailures !== undefined && meta.participantFailures.length > 0)
-  );
-}
-
 function appendOutcomeReceiptsExportLines(
   lines: string[],
   outcomeAxes: DiscussionOutcomeAxes,
@@ -817,6 +797,43 @@ export function hasActiveMultipartyPause(
       multiparty.pauseReason !== null &&
       multiparty.pauseReason.trim().length > 0)
   );
+}
+
+/** Localized explanation for a backend `pauseReason` code; raw codes are never shown to users. */
+export function formatPauseReasonLabel(reason: string): string {
+  switch (reason.trim()) {
+    case 'budget_waiting':
+      return i18n.t('discussionRoom.pause.reason.budgetWaiting');
+    case 'review_required':
+      return i18n.t('discussionRoom.pause.reason.reviewRequired');
+    case 'needs_response':
+      return i18n.t('discussionRoom.pause.reason.needsResponse');
+    default:
+      return i18n.t('discussionRoom.pause.reason.unknown');
+  }
+}
+
+export type BudgetWaitingRound = 'rebuttal' | 'extraCrossReview' | 'followUp';
+
+/** Optional round a budget top-up wait is for; matched by phase suffix so the epoch prefix may change. */
+export function resolveBudgetWaitingRound(
+  waitingPhaseId: string | null | undefined,
+): BudgetWaitingRound | null {
+  if (waitingPhaseId == null) {
+    return null;
+  }
+  if (waitingPhaseId.endsWith('phase_3_rebuttal')) {
+    return 'rebuttal';
+  }
+  if (waitingPhaseId.endsWith('phase_3_extra_cross_review')) {
+    return 'extraCrossReview';
+  }
+  // Epoch 1's Phase 2 is the mandatory first pass; only a later epoch's Phase 2 is an optional follow-up.
+  const followUpEpoch = /^epoch-(\d+):phase_2_issue_structuring$/.exec(waitingPhaseId)?.[1];
+  if (followUpEpoch !== undefined && Number(followUpEpoch) >= 2) {
+    return 'followUp';
+  }
+  return null;
 }
 
 export function formatInterventionKindLabel(

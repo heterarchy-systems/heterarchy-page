@@ -1,16 +1,17 @@
 import { useState, type ReactElement, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { DiscussionCompactionItem } from '../../api/types';
+import type {
+  DiscussionCompactionItem,
+  DiscussionContextPreset,
+  DiscussionHarnessContextBudgets,
+} from '../../api/types';
 import {
   TW_BTN_PRIMARY,
   TW_CARD,
   TW_INPUT,
   TW_SUB_CARD,
 } from '../../styles/twTokens';
-import {
-  DISCUSSION_PROMPT_BUDGET_BYTES,
-  DISCUSSION_PROMPT_BUDGET_CHARS,
-} from '../center/runDiscussion';
+import { resolveDiscussionBudgetSpec } from '../center/discussionBudgetEstimator';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { ArrowRightIcon, ChevronDownIcon, RefreshIcon } from '../icons/MonolineIcons';
 import { CompactionCopyButton } from './DiscussionIssuesTab';
@@ -21,7 +22,8 @@ export interface DiscussionCompactionTabContentProps {
   readonly isRunning: boolean;
   readonly turnCount: number;
   readonly resolvedCompactions: readonly DiscussionCompactionItem[];
-  readonly usingClientFallback: boolean;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
+  readonly contextBudgets?: DiscussionHarnessContextBudgets | null | undefined;
   readonly compactionBusy: boolean;
   readonly onJumpToTurnSeq: (turnSeq: number) => void;
   readonly onCreateCompaction?:
@@ -31,20 +33,29 @@ export interface DiscussionCompactionTabContentProps {
 
 function CompactionBudgetCard({
   latestMetrics,
-  usingClientFallback,
+  contextPreset,
+  contextBudgets,
   onJumpToTurnSeq,
 }: {
   readonly latestMetrics: DiscussionCompactionItem | null;
-  readonly usingClientFallback: boolean;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
+  readonly contextBudgets?: DiscussionHarnessContextBudgets | null | undefined;
   readonly onJumpToTurnSeq: (turnSeq: number) => void;
 }): ReactElement {
   const { t } = useTranslation();
-  const promptChars = latestMetrics?.promptChars ?? 0;
-  const budgetChars = latestMetrics?.budgetChars ?? DISCUSSION_PROMPT_BUDGET_CHARS;
   const promptBytes = latestMetrics?.promptBytes ?? 0;
-  const budgetBytes = latestMetrics?.budgetBytes ?? DISCUSSION_PROMPT_BUDGET_BYTES;
-  const charPercent = Math.min(100, Math.round((promptChars / Math.max(1, budgetChars)) * 100));
-  const bytePercent = Math.min(100, Math.round((promptBytes / Math.max(1, budgetBytes)) * 100));
+  const fallbackBudgetBytes = resolveDiscussionBudgetSpec(
+    contextPreset ?? 'standard',
+    contextBudgets ?? null,
+  ).promptBytes;
+  const effectiveBudgetBytes =
+    latestMetrics !== null && latestMetrics.budgetBytes > 0
+      ? latestMetrics.budgetBytes
+      : fallbackBudgetBytes;
+  const bytePercent = Math.min(
+    100,
+    Math.round((promptBytes / Math.max(1, effectiveBudgetBytes)) * 100),
+  );
   const anchoredTurnSeqs = latestMetrics?.anchoredTurnSeqs ?? [];
   const omittedTurnSeqs = latestMetrics?.omittedTurnSeqs ?? [];
 
@@ -56,34 +67,14 @@ function CompactionBudgetCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-[var(--foreground)]">{t('discussionOutcome.compaction.budgetTitle')}</h3>
-        {usingClientFallback ? (
-          <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
-            {t('discussionOutcome.compaction.liveEstimate')}
-          </span>
-        ) : null}
       </div>
 
       <div className="space-y-2">
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-[var(--muted-foreground)]">{t('discussionOutcome.compaction.charBudget')}</span>
-            <span className="text-[var(--foreground)] tabular-nums">
-              {t('discussionOutcome.compaction.charBudgetValue', { used: promptChars.toLocaleString(), budget: budgetChars.toLocaleString(), percent: charPercent })}
-            </span>
-          </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
-            <div
-              className={`h-full rounded-full transition-all duration-200 ${budgetBarColorClass(charPercent)}`}
-              style={{ width: `${String(charPercent)}%` }}
-            />
-          </div>
-        </div>
-
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
             <span className="text-[var(--muted-foreground)]">{t('discussionOutcome.compaction.byteBudget')}</span>
             <span className="font-mono text-[var(--foreground)] tabular-nums">
-              {formatKiB(promptBytes)} / {formatKiB(budgetBytes)} ({String(bytePercent)}%)
+              {formatKiB(promptBytes)} / {formatKiB(effectiveBudgetBytes)} ({String(bytePercent)}%)
             </span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
@@ -235,13 +226,14 @@ function CompactionItemCard({
   );
 }
 
-/** Shared round Compaction inspector used by both the live Arena panel and legacy right drawer. */
+/** Round Compaction inspector rendered inside the live Arena sidebar. */
 export function DiscussionCompactionTabContent({
   sessionId,
   isRunning,
   turnCount,
   resolvedCompactions,
-  usingClientFallback,
+  contextPreset,
+  contextBudgets,
   compactionBusy,
   onJumpToTurnSeq,
   onCreateCompaction,
@@ -301,7 +293,8 @@ export function DiscussionCompactionTabContent({
     <div className="space-y-4">
       <CompactionBudgetCard
         latestMetrics={resolvedCompactions.at(-1) ?? null}
-        usingClientFallback={usingClientFallback}
+        contextPreset={contextPreset}
+        contextBudgets={contextBudgets}
         onJumpToTurnSeq={onJumpToTurnSeq}
       />
 

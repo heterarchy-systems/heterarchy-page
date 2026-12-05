@@ -8,18 +8,11 @@ import type {
   UpsertDiscussionPersonaRequest,
 } from '../../api/types';
 import type { ModelAvailability } from '../../config/modelAvailability';
-import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
-  DEFAULT_DISCUSSION_ASSISTANT_MODEL,
-} from '../../config/modelCatalog';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import {
   PackBuilderDebaterSeatCard,
   PackBuilderModeratorCard,
 } from './DiscussionPackBuilderSeatCards';
-import { PackBuilderAddDebaterControl } from './PackBuilderAddDebaterControl';
-import { MAX_DEBATER_COUNT, MIN_DEBATER_COUNT } from './discussionMultipartyConfig';
 import {
   derivePackSlugId,
   isPackDebaterCandidate,
@@ -30,7 +23,10 @@ import {
   type DiscussionPackBuilderSeatDraft,
   type PackValidationError,
 } from './discussionPackSerializer';
-import { formatPersonaCategoryLabel } from './personaCategoryHelpers';
+import {
+  DISCUSSION_PERSONA_CATEGORY_SUGGESTIONS,
+  formatPersonaCategoryLabel,
+} from './personaCategoryHelpers';
 import { resolvePersonaDefaultBinding } from './discussionSeatProfileBinding';
 
 export interface DiscussionPackBuilderPanelProps {
@@ -47,31 +43,6 @@ export interface DiscussionPackBuilderPanelProps {
 }
 
 const MAX_ROUND_OPTIONS = [2, 3, 4, 5, 6] as const;
-const CATEGORY_SUGGESTIONS = ['창업·비즈니스', '소프트웨어·아키텍처', '전략·기획', '연구·분석'] as const;
-
-function buildNextDebaterSeatDraft(input: {
-  readonly nextNumber: number;
-  readonly personaId: string;
-  readonly catalog: readonly DiscussionPersonaItem[];
-  readonly profiles: readonly AgentProfileView[];
-}): DiscussionPackBuilderSeatDraft {
-  const persona = input.catalog.find((item) => item.personaId === input.personaId);
-  const binding = resolvePersonaDefaultBinding(persona, input.profiles);
-  const fallbackModel =
-    BENCHMARK_MODELS[(input.nextNumber - 1) % BENCHMARK_MODELS.length] ?? DEFAULT_BENCHMARK_MODEL;
-  return {
-    key: `debater-${String(input.nextNumber)}-${String(Date.now())}`,
-    personaId: input.personaId,
-    profileId: binding?.profileId ?? null,
-    model: binding?.model ?? fallbackModel,
-    effect: binding?.effect ?? fallbackModel.defaultEffect,
-    attachedSkills: [],
-    assistantCount: 0,
-    assistantModel: DEFAULT_DISCUSSION_ASSISTANT_MODEL,
-    assistantEffect: DEFAULT_DISCUSSION_ASSISTANT_MODEL.defaultEffect,
-    assistantSkills: [],
-  };
-}
 
 /** Validation failures stay as keys so the message follows the active locale; save failures carry server text. */
 type PackBuilderError =
@@ -188,8 +159,34 @@ function PackStepOneMetadata({
           <span>{t('discussionSetup.packBuilder.webSearch')}</span>
         </label>
       </div>
+      <div
+        data-testid="pack-builder-category-suggestions-pills"
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        {DISCUSSION_PERSONA_CATEGORY_SUGGESTIONS.map((cat) => {
+          const isSelected = draft.category.trim() === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              aria-pressed={isSelected}
+              data-testid={`pack-builder-category-pill-${cat}`}
+              onClick={() => {
+                onPatchDraft({ category: cat });
+              }}
+              className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                isSelected
+                  ? 'border-[var(--link)] bg-[var(--link-soft)] text-[var(--link)]'
+                  : 'border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              {formatPersonaCategoryLabel(cat, t)}
+            </button>
+          );
+        })}
+      </div>
       <datalist id="pack-builder-category-suggestions">
-        {CATEGORY_SUGGESTIONS.map((cat) => (
+        {DISCUSSION_PERSONA_CATEGORY_SUGGESTIONS.map((cat) => (
           <option key={cat} value={cat} label={formatPersonaCategoryLabel(cat, t)} />
         ))}
       </datalist>
@@ -214,8 +211,10 @@ export function DiscussionPackBuilderPanel({
   onSavedSuccess,
 }: DiscussionPackBuilderPanelProps): ReactElement {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<DiscussionPackBuilderDraft>(initialDraft);
-  const [lastAddedKey, setLastAddedKey] = useState<string | null>(null);
+  const [draft, setDraft] = useState<DiscussionPackBuilderDraft>(() => ({
+    ...initialDraft,
+    debaters: initialDraft.debaters.slice(0, 2),
+  }));
   const [manualIdEdited, setManualIdEdited] = useState(initialDraft.mode !== 'create');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<PackBuilderError | null>(null);
@@ -224,16 +223,7 @@ export function DiscussionPackBuilderPanel({
   const existingIds = useMemo(() => new Set(personas.map((item) => item.personaId)), [personas]);
   const moderatorPersonas = useMemo(() => personas.filter(isPackModeratorCandidate), [personas]);
   const debaterPersonas = useMemo(() => personas.filter(isPackDebaterCandidate), [personas]);
-  const selectedDebaterIds = useMemo(
-    () => new Set(draft.debaters.map((seat) => seat.personaId).filter((id) => id.length > 0)),
-    [draft.debaters],
-  );
-  const quickAddPersonas = useMemo(
-    () => debaterPersonas.filter((p) => !selectedDebaterIds.has(p.personaId)),
-    [debaterPersonas, selectedDebaterIds],
-  );
   const previewToml = useMemo(() => serializeDiscussionPackToml(draft), [draft]);
-  const canAddMoreDebaters = draft.debaters.length < MAX_DEBATER_COUNT;
 
   const patchDraft = (patch: Partial<DiscussionPackBuilderDraft>): void => {
     setErrorMessage(null);
@@ -256,20 +246,6 @@ export function DiscussionPackBuilderPanel({
   const handleChangeId = (id: string): void => {
     setManualIdEdited(true);
     patchDraft({ id });
-  };
-
-  const handleAppendDebater = (personaId: string): void => {
-    if (!canAddMoreDebaters) {
-      return;
-    }
-    const nextSeat = buildNextDebaterSeatDraft({
-      nextNumber: draft.debaters.length + 1,
-      personaId,
-      catalog: personas,
-      profiles,
-    });
-    setLastAddedKey(nextSeat.key);
-    patchDraft({ debaters: [...draft.debaters, nextSeat] });
   };
 
   const handlePatchDebater = (index: number, patch: Partial<DiscussionPackBuilderSeatDraft>): void => {
@@ -376,24 +352,11 @@ export function DiscussionPackBuilderPanel({
             availableSkills={availableSkills}
             skillPackages={skillPackages}
             availabilityMap={availabilityMap}
-            removable={draft.debaters.length > MIN_DEBATER_COUNT}
-            defaultOpen={seat.key === lastAddedKey}
             onChangeSeat={(patch) => {
               handlePatchDebater(idx, patch);
             }}
-            onRemove={() => {
-              patchDraft({ debaters: draft.debaters.filter((_, i) => i !== idx) });
-            }}
           />
         ))}
-
-        <PackBuilderAddDebaterControl
-          personas={quickAddPersonas}
-          disabled={busy}
-          atLimit={!canAddMoreDebaters}
-          maxDebaters={MAX_DEBATER_COUNT}
-          onAdd={handleAppendDebater}
-        />
       </section>
 
       <details className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/40 px-3.5 py-2.5">

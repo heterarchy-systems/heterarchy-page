@@ -2,8 +2,8 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import {
-  DISCUSSION_ASSISTANT_MODELS,
   formatNativeEffectTitle,
+  useModelCatalog,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
 import { ProfilesIcon } from '../icons/MonolineIcons';
@@ -58,6 +58,7 @@ function AssistantModelEffectSection({
     | undefined;
 }): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   return (
     <div
       data-testid={`discussion-seat-assistant-panel-${role}`}
@@ -79,7 +80,7 @@ function AssistantModelEffectSection({
           data-testid={`discussion-seat-assistant-model-list-${role}`}
           className="grid grid-cols-2 gap-1"
         >
-          {DISCUSSION_ASSISTANT_MODELS.map((candidate) => {
+          {modelCatalog.discussionAssistantModels.map((candidate) => {
             const isSelected = config.model.id === candidate.id;
             const avail = availabilityMap?.get(candidate.id);
             const unusable = avail !== undefined && !avail.usable;

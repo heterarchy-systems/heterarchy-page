@@ -64,6 +64,8 @@ export const enDiscussionRoom = {
     skillsWithCount: 'Skills ({{count}})',
     images: 'Images',
     imagesWithCount: 'Images ({{count}})',
+    uiMockups: 'Generate UI mockups',
+    uiMockupsTitle: 'Toggle inline HTML5/SVG UI mockup generation for this discussion',
     start: 'Start discussion',
   },
   stop: {
@@ -147,13 +149,28 @@ export const enDiscussionRoom = {
     swapPlaceholder: 'Select replacement model...',
     extraBudgetRange: 'Extra call budget (required: {{min}}~{{max}} calls)',
     extraBudgetLabel: 'Extra call budget',
-    approveBudget: 'Add budget and resume',
+    approveBudget: 'Add +{{count}} budget and continue',
+    skipBudget: 'Continue to conclusion without extra',
+    skipBudgetEnd: 'End without extra',
     retry: 'Retry',
     swapResume: 'Swap model and resume',
     defer: 'Defer review obligation and continue',
     finishPartial: 'Finish with partial results',
     regionLabel: 'Pause recovery, response needed',
-    budgetWaitingTitle: 'Waiting on budget — approve extra calls',
+    budgetQuestionTitle: 'Not enough budget. Continue further?',
+    budgetQuestionRoundTitle: '{{round}} Not enough budget. Continue further?',
+    round: {
+      rebuttal: 'Rebuttal round:',
+      extraCrossReview: 'Re-ask:',
+      followUp: 'Follow-up round:',
+    },
+    reason: {
+      budgetWaiting: 'Paused because the call budget ran out. Add budget to continue.',
+      reviewRequired:
+        'Paused because a step could not be verified. Retry, or finish with the partial result.',
+      needsResponse: 'Paused because a participant needs to respond. Swap the model or retry.',
+      unknown: 'The discussion is paused.',
+    },
     pausedTitle: 'Paused — response needed',
   },
   incompatibleResume: {
@@ -309,10 +326,5 @@ export const enDiscussionRoom = {
     issue: 'Issue',
     modifiedFromDraft: 'Wording changed in phase 5',
     failuresHeading: 'Failed or unresponsive seats',
-  },
-  compaction: {
-    excerptPending: 'Turn summary pending',
-    roundSummaryHeading: 'Round key points',
-    roundInProgress: 'Round {{round}} in progress',
   },
 };

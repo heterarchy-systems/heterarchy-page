@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DiscussionPersonaItem } from '../../api/types';
-import { ChevronDownIcon, CopyIcon, TrashIcon } from '../icons/MonolineIcons';
+import { ChevronDownIcon, CopyIcon, EditPencilIcon, TrashIcon } from '../icons/MonolineIcons';
 import {
   formatPersonaCategoryLabel,
   formatPersonaSubtitle,
@@ -83,10 +83,12 @@ function CatalogDeleteButton({
 interface PersonaCatalogPersonaRowProps {
   readonly item: DiscussionPersonaItem;
   readonly expanded: boolean;
+  readonly isEditing?: boolean | undefined;
   readonly busy: boolean;
   readonly deleting: boolean;
   readonly canDelete: boolean;
   readonly onToggle: () => void;
+  readonly onEdit?: (() => void) | undefined;
   readonly onDuplicate: () => void;
   readonly onDelete: () => void;
 }
@@ -95,10 +97,12 @@ interface PersonaCatalogPersonaRowProps {
 export function PersonaCatalogPersonaRow({
   item,
   expanded,
+  isEditing = false,
   busy,
   deleting,
   canDelete,
   onToggle,
+  onEdit,
   onDuplicate,
   onDelete,
 }: PersonaCatalogPersonaRowProps): ReactElement {
@@ -106,7 +110,9 @@ export function PersonaCatalogPersonaRow({
   return (
     <div
       data-testid={`discussion-persona-item-${item.personaId}`}
-      className="transition-colors duration-150 hover:bg-[var(--sidebar)]/45"
+      className={`transition-colors duration-150 ${
+        isEditing ? 'bg-[var(--sidebar)]/70' : 'hover:bg-[var(--sidebar)]/45'
+      }`}
     >
       <button
         type="button"
@@ -116,7 +122,16 @@ export function PersonaCatalogPersonaRow({
         className="flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left focus:outline-none focus-visible:bg-[var(--sidebar)]/70"
       >
         <div className="min-w-0 space-y-0.5">
-          <div className="truncate text-sm font-semibold text-[var(--foreground)]">{item.displayName}</div>
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-semibold text-[var(--foreground)]">
+              {item.displayName}
+            </span>
+            {isEditing ? (
+              <span className="shrink-0 rounded-full bg-[var(--link-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--link)]">
+                {t('discussionSetup.catalog.editing')}
+              </span>
+            ) : null}
+          </div>
           <div className="truncate text-[11px] text-[var(--muted-foreground)]">{formatPersonaSubtitle(item, t)}</div>
         </div>
         <ChevronDownIcon
@@ -132,6 +147,19 @@ export function PersonaCatalogPersonaRow({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[11px] text-[var(--muted-foreground)]">{`id = "${item.personaId}"`}</span>
             <div className="flex items-center gap-1.5">
+              {!item.builtIn && onEdit !== undefined ? (
+                <button
+                  type="button"
+                  data-testid={`edit-persona-${item.personaId}`}
+                  aria-label={t('discussionSetup.catalog.editAria', { name: item.displayName })}
+                  disabled={busy}
+                  onClick={onEdit}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-[11px] font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] disabled:opacity-50"
+                >
+                  <EditPencilIcon className="size-3" />
+                  <span>{t('discussionSetup.catalog.edit')}</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 data-testid={`duplicate-persona-${item.personaId}`}

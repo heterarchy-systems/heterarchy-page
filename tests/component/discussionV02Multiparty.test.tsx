@@ -8,10 +8,9 @@ import type {
   ModeratorSystemPromptItem,
 } from '../../src/renderer/api/types';
 import { defaultDiscussionPersonaAssignmentsStore } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
-import { DiscussionRoom, type DiscussionRoomClient, type DiscussionSessionSnapshot } from '../../src/renderer/components/center/DiscussionRoom';
-import { DiscussionRightPane } from '../../src/renderer/components/workspace/DiscussionRightPane';
+import { DiscussionRoom, type DiscussionRoomClient } from '../../src/renderer/components/center/DiscussionRoom';
+import { DiscussionIssuesTab } from '../../src/renderer/components/workspace/DiscussionIssuesTab';
 import { SettingsView } from '../../src/renderer/components/center/SettingsView';
-import { DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
 
 function makeHarness(): DiscussionHarnessTemplate {
   return {
@@ -534,16 +533,15 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
       />,
     );
 
-    expect((await screen.findByTestId('discussion-debater-count')).textContent).toBe('3');
+    expect((await screen.findByTestId('discussion-debater-count')).textContent).toBe('2');
     expect(screen.getByTestId('discussion-reference-scope-badge').textContent).toContain(
       'isolated cwd',
     );
-    expect(screen.getByTestId('discussion-budget-preview-bar').textContent).toContain('자동');
+    expect(screen.queryByTestId('discussion-budget-preview-bar')).toBeNull();
+    expect(screen.queryByTestId('discussion-add-debater-btn')).toBeNull();
 
     await user.click(screen.getByTestId('discussion-seat-toggle-moderator'));
     await user.click(screen.getByTestId('discussion-moderator-prompt-comparison'));
-    await user.click(screen.getByTestId('discussion-add-debater-btn'));
-    expect(screen.getByTestId('discussion-debater-count').textContent).toBe('4');
 
     expect(screen.getByTestId('discussion-setup-moderator-only-skills').textContent).toContain(
       '$discussion-neutral-moderator',
@@ -551,11 +549,6 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     await user.click(screen.getByTestId('discussion-skill-picker-button'));
     await user.click(screen.getByText('$macro-checklist'));
 
-    await user.click(screen.getByTestId('discussion-seat-toggle-seat-3'));
-    await user.selectOptions(
-      screen.getByTestId('discussion-roster-seat-persona-seat-3'),
-      'geo-strategist',
-    );
     await user.type(screen.getByLabelText('공통 목표'), '금리 인하 시나리오별 전략 비교');
     await user.click(screen.getByRole('button', { name: '토론 시작' }));
 
@@ -564,19 +557,15 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     });
     const req = createSession.mock.calls[0]?.[0];
     expect(req?.moderatorSystemPromptId).toBe('comparison');
-    expect(req?.participants).toHaveLength(5);
+    expect(req?.participants).toBeUndefined();
     expect(req).not.toHaveProperty('totalCallBudget');
+    expect(req).not.toHaveProperty('maxConcurrency');
     expect(req?.attachedSkills).toEqual(['macro-checklist']);
     expect(req?.attachedSkills).not.toContain('discussion-neutral-moderator');
-    expect(
-      req?.participants?.find((p) => p.role === 'moderator')?.attachedSkills,
-    ).toEqual(['discussion-neutral-moderator']);
-    expect(
-      req?.participants?.filter((p) => p.role === 'debater').every((d) => d.moderatorSystemPromptId === null),
-    ).toBe(true);
-    expect(req?.participants?.find((p) => p.role === 'moderator')?.assistantCount).toBe(0);
+    expect(req?.models.moderator.attachedSkills).toEqual(['discussion-neutral-moderator']);
+    expect(req?.models.moderator.assistantCount).toBe(0);
 
-    // Arena v0.2 progress strip + single timeline filter + multi-seat pause recovery + 4-axis outcome
+    // Arena historical multi-party progress strip + single timeline filter + multi-seat pause recovery + 4-axis outcome
     expect(await screen.findByTestId('discussion-current-phase-badge')).toBeTruthy();
     expect(screen.getByTestId('discussion-two-pool-budget-badge').textContent).toContain(
       '일반 7/10 · 마감 예약 0/4 잠금',
@@ -608,24 +597,18 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
       participantModelSwaps: [{ participantId: 'seat-2', modelId: 'gemini-4-neon' }],
     });
 
-    // Premise override intervention via docked '토론에 개입하기' box
-    await user.click(screen.getByTestId('discussion-intervention-mode-toggle'));
-    await user.click(screen.getByTestId('discussion-intervention-kind-premise-override'));
-    await user.click(screen.getByTestId('discussion-premise-mode-restart'));
-    await user.type(screen.getByLabelText('직접 중재 입력'), '물가 상한 전제를 2.5%로 변경하라');
+    // Clean docked '토론에 개입하기' box (no premise_override mode toggle)
+    expect(screen.queryByTestId('discussion-intervention-mode-toggle')).toBeNull();
+    await user.type(screen.getByLabelText('직접 중재 입력'), '물가 상한 전제를 2.5%로 검토해 주세요');
     await user.click(screen.getByRole('button', { name: /개입 후 이어가기/ }));
 
     await waitFor(() => {
       expect(submitIntervention).toHaveBeenCalledTimes(1);
     });
-    expect(submitIntervention.mock.calls[0]?.[4]).toMatchObject({
-      kind: 'premise_override',
-      premiseOverrideMode: 'restart_phase_immediately',
-    });
+    expect(submitIntervention.mock.calls[0]?.[1]).toBe('물가 상한 전제를 2.5%로 검토해 주세요');
+    expect(submitIntervention.mock.calls[0]?.[4]).toBeUndefined();
     const receiptMeta = await screen.findByTestId('discussion-intervention-receipt-meta');
-    expect(receiptMeta.textContent).toContain('핵심 전제 변경');
     expect(receiptMeta.textContent).toContain('접수됨');
-    expect(receiptMeta.textContent).toContain('즉시 단계 재시작');
   });
 
   it('surfaces unresolved skill rejection before execution and preserves setup inputs when returning to fix', async () => {
@@ -660,47 +643,18 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     );
   });
 
-  it('renders right-pane Issues & ResolutionDraft tab with active issues and backlog', async () => {
-    const user = userEvent.setup();
+  it('renders Issues & ResolutionDraft tab with active issues and backlog', () => {
     const session = makeCompletedMultipartySession();
-    const snapshot: DiscussionSessionSnapshot = {
-      sessionId: session.sessionId,
-      workspaceId: null,
-      workspaceName: null,
-      workspacePath: null,
-      title: session.title,
-      goal: session.goal,
-      models: {
-        a: DEFAULT_BENCHMARK_MODEL,
-        moderator: DEFAULT_BENCHMARK_MODEL,
-        b: DEFAULT_BENCHMARK_MODEL,
-      },
-      effects: { a: 'high', moderator: 'high', b: 'high' },
-      attachedSkillIds: [],
-      steps: [],
-      turns: [],
-      status: 'partial',
-      result: null,
-      unavailableMessage: null,
-      roundCounter: 2,
-      updatedAtMs: 1000,
-      issues: session.issues,
-      phasePlans: session.phasePlans,
-      resolutionDrafts: session.resolutionDrafts,
-    };
 
     render(
-      <DiscussionRightPane
-        open
-        session={snapshot}
-        allSessions={[snapshot]}
-        onClose={vi.fn()}
-        onSelectSession={vi.fn()}
+      <DiscussionIssuesTab
+        issues={session.issues ?? []}
+        phasePlans={session.phasePlans ?? []}
+        resolutionDrafts={session.resolutionDrafts ?? []}
         onScrollToTurnSeq={vi.fn()}
       />,
     );
 
-    await user.click(screen.getByTestId('discussion-pane-tab-issues'));
     expect(screen.getByTestId('discussion-issue-card-iss-1')).toBeTruthy();
     expect(screen.getByTestId('discussion-resolution-draft-iss-1-rev-2')).toBeTruthy();
     expect(screen.getByTestId('discussion-backlog-issues-section')).toBeTruthy();

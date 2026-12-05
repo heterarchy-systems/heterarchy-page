@@ -16,6 +16,7 @@ import type {
   DiscussionCompactionItem,
   DiscussionCompactionSource,
   DiscussionConsensusOutcome,
+  DiscussionContextPreset,
   DiscussionEpochCompletion,
   DiscussionEpochTerminationReason,
   DiscussionExtensionDecisionRequest,
@@ -59,12 +60,11 @@ import type {
   VerifyDiscussionCitationsResponse,
 } from '../../api/types';
 import {
-  BENCHMARK_MODELS,
   canonicalizeBenchmarkModelId,
+  getModelCatalogSnapshot,
   migrateRetiredBenchmarkModelId,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
-import { i18n } from '../../i18n';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import {
   createDefaultDiscussionAssistants,
@@ -100,6 +100,7 @@ export type {
   DiscussionCompactionItem,
   DiscussionCompactionSource,
   DiscussionConsensusOutcome,
+  DiscussionContextPreset,
   DiscussionEpochCompletion,
   DiscussionEpochTerminationReason,
   DiscussionExtensionDecisionRequest,
@@ -163,6 +164,9 @@ export interface DiscussionRequest {
   readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
   readonly effects?: Readonly<Record<DiscussionParticipantRole, string>> | undefined;
   readonly assistants?: DiscussionAssistantsMap | undefined;
+  readonly seatSkills?:
+    | Readonly<Partial<Record<DiscussionParticipantRole, readonly string[]>>>
+    | undefined;
   readonly participants?: readonly DiscussionParticipantSpecInput[] | undefined;
   readonly moderatorSystemPromptId?: string | null | undefined;
   readonly referenceScope?: DiscussionReferenceScopeInput | null | undefined;
@@ -175,6 +179,8 @@ export interface DiscussionRequest {
   readonly workspaceName?: string | undefined;
   readonly workspacePath?: string | null | undefined;
   readonly enableWebSearch?: boolean | undefined;
+  readonly enableUiMockups?: boolean | undefined;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
   readonly presetId?: string | null | undefined;
   readonly maxRounds?: number | undefined;
 }
@@ -412,23 +418,21 @@ export function createDiscussionRoomClient(client: GatewayClient): DiscussionRoo
 }
 
 function resolveSeatModel(seat: DiscussionSeatSpec): BenchmarkModelSpec {
-  const canonicalModelId = migrateRetiredBenchmarkModelId(seat.modelId, seat.provider);
-  const canonicalSeatId = migrateRetiredBenchmarkModelId(seat.id, seat.provider);
+  const catalog = getModelCatalogSnapshot();
+  const canonicalModelId = migrateRetiredBenchmarkModelId(seat.modelId, seat.provider, catalog);
+  const canonicalSeatId = migrateRetiredBenchmarkModelId(seat.id, seat.provider, catalog);
   const matched =
-    BENCHMARK_MODELS.find(
+    catalog.models.find(
       (item) =>
         item.provider === seat.provider &&
         (item.id === canonicalModelId || item.id === canonicalSeatId),
     ) ??
-    BENCHMARK_MODELS.find((item) => item.id === canonicalModelId || item.id === canonicalSeatId) ??
+    catalog.models.find((item) => item.id === canonicalModelId || item.id === canonicalSeatId) ??
     null;
   if (matched !== null) {
     return matched;
   }
-  const fallback = BENCHMARK_MODELS[0];
-  if (fallback === undefined) {
-    throw new Error('BENCHMARK_MODELS cannot be empty');
-  }
+  const fallback = catalog.models[0] ?? catalog.defaultModel;
   return {
     ...fallback,
     id: canonicalModelId,
@@ -439,20 +443,39 @@ function resolveSeatModel(seat: DiscussionSeatSpec): BenchmarkModelSpec {
   };
 }
 
+function normalizeWireSeatSkills(skills: readonly string[] | undefined): readonly string[] {
+  if (skills === undefined || skills.length === 0) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of skills) {
+    const cleaned = raw.trim().replace(/^[$\\/]+/, '');
+    if (cleaned.length > 0 && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
 function toWireSeat(
   role: DiscussionParticipantRole,
   model: BenchmarkModelSpec,
   requestedEffect: string | undefined,
   assistantConfig: DiscussionSeatAssistantConfig | undefined,
+  seatSkills: readonly string[] | undefined,
 ): DiscussionSeatSpec {
   const canonicalId = canonicalizeBenchmarkModelId(model.id);
   const assistantWire = toWireSeatAssistantFields(role, assistantConfig);
+  const normalizedSkills = normalizeWireSeatSkills(seatSkills);
   return {
     id: canonicalId,
     label: model.displayName,
     provider: model.provider,
     modelId: canonicalId,
     effect: clampModelEffect(model, requestedEffect ?? model.defaultEffect),
+    ...(normalizedSkills.length > 0 ? { attachedSkills: normalizedSkills } : {}),
     assistantCount: assistantWire.assistantCount,
     assistant: assistantWire.assistant,
   };
@@ -462,59 +485,68 @@ export function toWireDiscussionModels(
   models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>,
   effects?: Readonly<Record<DiscussionParticipantRole, string>>,
   assistants?: DiscussionAssistantsMap,
+  seatSkills?: Readonly<Partial<Record<DiscussionParticipantRole, readonly string[]>>>,
 ): DiscussionModelsSpec {
   return {
-    a: toWireSeat('a', models.a, effects?.a, assistants?.a),
-    moderator: toWireSeat('moderator', models.moderator, effects?.moderator, undefined),
-    b: toWireSeat('b', models.b, effects?.b, assistants?.b),
+    a: toWireSeat('a', models.a, effects?.a, assistants?.a, seatSkills?.a),
+    moderator: toWireSeat(
+      'moderator',
+      models.moderator,
+      effects?.moderator,
+      undefined,
+      seatSkills?.moderator,
+    ),
+    b: toWireSeat('b', models.b, effects?.b, assistants?.b, seatSkills?.b),
   };
 }
 
-function buildOptionalMultipartyCreateFields(
+function trimOptionalToNull(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? '';
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function buildOptionalTriadCreateFields(
   request: DiscussionRequest,
 ): Pick<
   CreateDiscussionSessionRequest,
-  'participants' | 'moderatorSystemPromptId' | 'referenceScope' | 'totalCallBudget' | 'maxConcurrency' | 'personas'
+  'moderatorSystemPromptId' | 'referenceScope' | 'personas' | 'contextPreset' | 'imagePaths'
 > {
   const out: {
-    participants?: CreateDiscussionSessionRequest['participants'];
     moderatorSystemPromptId?: CreateDiscussionSessionRequest['moderatorSystemPromptId'];
     referenceScope?: CreateDiscussionSessionRequest['referenceScope'];
-    totalCallBudget?: CreateDiscussionSessionRequest['totalCallBudget'];
-    maxConcurrency?: CreateDiscussionSessionRequest['maxConcurrency'];
     personas?: CreateDiscussionSessionRequest['personas'];
+    contextPreset?: CreateDiscussionSessionRequest['contextPreset'];
+    imagePaths?: CreateDiscussionSessionRequest['imagePaths'];
   } = {};
-  if (request.participants !== undefined) out.participants = request.participants;
   if (request.moderatorSystemPromptId !== undefined) out.moderatorSystemPromptId = request.moderatorSystemPromptId;
   if (request.referenceScope !== undefined) out.referenceScope = request.referenceScope;
-  if (request.totalCallBudget !== undefined) out.totalCallBudget = request.totalCallBudget;
-  if (request.maxConcurrency !== undefined) out.maxConcurrency = request.maxConcurrency;
   if (request.personas !== undefined) out.personas = request.personas;
+  if (request.contextPreset !== undefined) out.contextPreset = request.contextPreset;
+  if (request.imagePaths !== undefined && request.imagePaths.length > 0) out.imagePaths = request.imagePaths;
   return out;
 }
 
 export function toCreateDiscussionSessionRequest(
   request: DiscussionRequest,
 ): CreateDiscussionSessionRequest {
-  const trimmedName = request.workspaceName?.trim() ?? '';
-  const trimmedPath = request.workspacePath?.trim() ?? '';
-  const trimmedWorkspaceId = request.workspaceId?.trim() ?? '';
-  const trimmedPreset = request.presetId?.trim() ?? '';
   return {
-    requestId: request.requestId.trim().length > 0 ? request.requestId.trim() : null,
+    requestId: trimOptionalToNull(request.requestId),
     goal: request.goal,
-    presetId: trimmedPreset.length > 0 ? trimmedPreset : null,
+    presetId: trimOptionalToNull(request.presetId),
     maxRounds: request.maxRounds ?? null,
-    models: toWireDiscussionModels(request.models, request.effects, request.assistants),
-    ...buildOptionalMultipartyCreateFields(request),
+    models: toWireDiscussionModels(
+      request.models,
+      request.effects,
+      request.assistants,
+      request.seatSkills,
+    ),
+    ...buildOptionalTriadCreateFields(request),
     enableWebSearch: request.enableWebSearch ?? true,
+    enableUiMockups: request.enableUiMockups ?? false,
     attachedSkills: request.attachedSkills ?? [],
-    ...(request.imagePaths !== undefined && request.imagePaths.length > 0
-      ? { imagePaths: request.imagePaths }
-      : {}),
-    workspaceId: trimmedWorkspaceId.length > 0 ? trimmedWorkspaceId : null,
-    workspaceName: trimmedName.length > 0 ? trimmedName : null,
-    workspacePath: trimmedPath.length > 0 ? trimmedPath : null,
+    workspaceId: trimOptionalToNull(request.workspaceId),
+    workspaceName: trimOptionalToNull(request.workspaceName),
+    workspacePath: trimOptionalToNull(request.workspacePath),
   };
 }
 
@@ -566,6 +598,8 @@ export function sessionToRequest(session: DiscussionSessionResponse): Discussion
     ...(session.workspaceName !== null ? { workspaceName: session.workspaceName } : {}),
     workspacePath: session.workspacePath,
     enableWebSearch: session.enableWebSearch,
+    enableUiMockups: session.enableUiMockups ?? false,
+    contextPreset: session.contextPreset ?? 'standard',
     presetId: session.presetId,
     maxRounds: session.maxRounds,
   };
@@ -598,10 +632,11 @@ function mapActiveStepRecord(
     record.participantId !== undefined && record.participantId !== null
       ? (session.spec?.participants.find((p) => p.participantId === record.participantId) ?? null)
       : null;
+  const catalog = getModelCatalogSnapshot();
   const catalogModel = resolveSeatModel(seat);
   const resolvedModelId = specSeat?.modelId ?? seat.modelId;
   const matchedCatalog =
-    BENCHMARK_MODELS.find((item) => item.id === migrateRetiredBenchmarkModelId(resolvedModelId)) ??
+    catalog.modelsById.get(migrateRetiredBenchmarkModelId(resolvedModelId, undefined, catalog)) ??
     catalogModel;
   return {
     stepIndex: record.stepIndex,
@@ -810,246 +845,4 @@ export function sessionToResult(
       : {}),
     ...(session.outcomeAxes !== undefined ? { outcomeAxes: session.outcomeAxes } : {}),
   };
-}
-
-export const DISCUSSION_PROMPT_BUDGET_CHARS = 160_000;
-export const DISCUSSION_PROMPT_BUDGET_BYTES = 200 * 1024;
-
-/** Used only to estimate prompt size; never rendered, so it stays out of the UI dictionaries. */
-const COMPACTION_ROLE_LABEL: Readonly<Record<DiscussionRole, string>> = {
-  a: '참가자 A',
-  moderator: '중재자',
-  b: '참가자 B',
-  human: '사용자 직접 개입',
-};
-
-const COMPACTION_ENCODER = new TextEncoder();
-
-function utf8ByteLength(text: string): number {
-  return COMPACTION_ENCODER.encode(text).length;
-}
-
-function summarizeCompactionExcerpt(rawText: string, maxChars = 140): string {
-  const cleaned = rawText
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/[*_`~>]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (cleaned.length === 0) {
-    return i18n.t('discussionRoom.compaction.excerptPending');
-  }
-  if (cleaned.length <= maxChars) {
-    return cleaned;
-  }
-  return `${cleaned.slice(0, maxChars).trimEnd()}…`;
-}
-
-interface TurnPromptEntry {
-  readonly seq: number;
-  readonly isAnchor: boolean;
-  readonly chars: number;
-  readonly bytes: number;
-}
-
-function measurePromptCompactionMetrics(
-  goal: string,
-  turns: readonly DiscussionTurn[],
-): {
-  readonly promptChars: number;
-  readonly promptBytes: number;
-  readonly anchoredTurnSeqs: readonly number[];
-  readonly omittedTurnSeqs: readonly number[];
-} {
-  const baseOverheadChars = goal.length + 1200;
-  const baseOverheadBytes = utf8ByteLength(goal) + 1400;
-  const separatorChars = 7;
-  const separatorBytes = 7;
-
-  const entries: TurnPromptEntry[] = turns.map((turn, idx) => {
-    const seq = turn.turnSeq ?? idx + 1;
-    const formatted = `### Turn ${String(seq)} — ${COMPACTION_ROLE_LABEL[turn.role]} (${turn.model})\n${turn.text}`;
-    return {
-      seq,
-      isAnchor: idx === 0 || turn.role === 'moderator' || turn.role === 'human',
-      chars: formatted.length,
-      bytes: utf8ByteLength(formatted),
-    };
-  });
-
-  const fitsSelection = (selected: readonly boolean[]): {
-    readonly fits: boolean;
-    readonly chars: number;
-    readonly bytes: number;
-  } => {
-    let chars = baseOverheadChars;
-    let bytes = baseOverheadBytes;
-    let selectedCount = 0;
-    for (let idx = 0; idx < entries.length; idx += 1) {
-      const entry = entries[idx];
-      if (entry === undefined || selected[idx] !== true) {
-        continue;
-      }
-      if (selectedCount > 0) {
-        chars += separatorChars;
-        bytes += separatorBytes;
-      }
-      chars += entry.chars;
-      bytes += entry.bytes;
-      selectedCount += 1;
-    }
-    return {
-      fits:
-        chars <= DISCUSSION_PROMPT_BUDGET_CHARS && bytes <= DISCUSSION_PROMPT_BUDGET_BYTES,
-      chars,
-      bytes,
-    };
-  };
-
-  const allSelected = entries.map(() => true);
-  const fullTotals = fitsSelection(allSelected);
-  if (fullTotals.fits) {
-    return {
-      promptChars: fullTotals.chars,
-      promptBytes: fullTotals.bytes,
-      anchoredTurnSeqs: entries.filter((item) => item.isAnchor).map((item) => item.seq),
-      omittedTurnSeqs: [],
-    };
-  }
-
-  const selected = entries.map(() => false);
-  if (entries.length > 0) {
-    selected[0] = true;
-    if (!fitsSelection(selected).fits) {
-      selected[0] = false;
-    }
-  }
-  for (let idx = entries.length - 1; idx >= 1; idx -= 1) {
-    const entry = entries[idx];
-    if (entry?.isAnchor === true) {
-      selected[idx] = true;
-      if (!fitsSelection(selected).fits) {
-        selected[idx] = false;
-      }
-    }
-  }
-  for (let idx = entries.length - 1; idx >= 1; idx -= 1) {
-    if (selected[idx] !== true) {
-      selected[idx] = true;
-      if (!fitsSelection(selected).fits) {
-        selected[idx] = false;
-        break;
-      }
-    }
-  }
-
-  const finalTotals = fitsSelection(selected);
-  const anchoredTurnSeqs: number[] = [];
-  const omittedTurnSeqs: number[] = [];
-  for (let idx = 0; idx < entries.length; idx += 1) {
-    const entry = entries[idx];
-    if (entry === undefined) {
-      continue;
-    }
-    if (selected[idx] === true && entry.isAnchor) {
-      anchoredTurnSeqs.push(entry.seq);
-    } else if (selected[idx] !== true) {
-      omittedTurnSeqs.push(entry.seq);
-    }
-  }
-
-  return {
-    promptChars: finalTotals.chars,
-    promptBytes: finalTotals.bytes,
-    anchoredTurnSeqs,
-    omittedTurnSeqs,
-  };
-}
-
-function buildRoundSummaryMarkdown(
-  roundTurns: readonly DiscussionTurn[],
-  startOffset: number,
-): string {
-  const bullets = roundTurns.map((turn, idx) => {
-    const seq = turn.turnSeq ?? startOffset + idx + 1;
-    const roleKey = turn.role === 'moderator' && turn.isModeratorSteering === true ? 'moderatorSteering' : turn.role;
-    const roleLabel = i18n.t(`discussionRoom.role.${roleKey}`);
-    return `- **#${String(seq)} ${roleLabel}** (${turn.model}): ${summarizeCompactionExcerpt(turn.text)}`;
-  });
-  return [`### ${i18n.t('discussionRoom.compaction.roundSummaryHeading')}`, ...bullets].join('\n');
-}
-
-/**
- * Pure client-side fallback generating live per-round compaction summaries & prompt budget metrics
- * while backend compactions are empty or still catching up during active rounds.
- */
-export function deriveClientFallbackCompactions(
-  goal: string,
-  turns: readonly DiscussionTurn[],
-): readonly DiscussionCompactionItem[] {
-  if (turns.length === 0) {
-    return [];
-  }
-
-  const items: DiscussionCompactionItem[] = [];
-  let roundStartIdx = 0;
-  let roundIndex = 1;
-
-  for (let idx = 0; idx < turns.length; idx += 1) {
-    const turn = turns[idx];
-    if (turn === undefined || turn.role !== 'moderator') {
-      continue;
-    }
-    const roundTurns = turns.slice(roundStartIdx, idx + 1);
-    const prefixTurns = turns.slice(0, idx + 1);
-    const upToTurnSeq = turn.turnSeq ?? idx + 1;
-    const metrics = measurePromptCompactionMetrics(goal, prefixTurns);
-    items.push({
-      compactionId: `client-auto-r${String(roundIndex)}-t${String(upToTurnSeq)}`,
-      roundIndex,
-      upToTurnSeq,
-      source: 'auto',
-      headline: summarizeCompactionExcerpt(turn.text, 68),
-      summaryMarkdown: buildRoundSummaryMarkdown(roundTurns, roundStartIdx),
-      promptChars: metrics.promptChars,
-      promptBytes: metrics.promptBytes,
-      budgetChars: DISCUSSION_PROMPT_BUDGET_CHARS,
-      budgetBytes: DISCUSSION_PROMPT_BUDGET_BYTES,
-      anchoredTurnSeqs: metrics.anchoredTurnSeqs,
-      omittedTurnSeqs: metrics.omittedTurnSeqs,
-      createdAtMs: 0,
-    });
-    roundStartIdx = idx + 1;
-    roundIndex += 1;
-  }
-
-  if (roundStartIdx < turns.length) {
-    const trailingTurns = turns.slice(roundStartIdx);
-    const lastTurn = turns[turns.length - 1];
-    const upToTurnSeq = lastTurn?.turnSeq ?? turns.length;
-    const metrics = measurePromptCompactionMetrics(goal, turns);
-    const firstTrailing = trailingTurns[0];
-    const roundInProgress = i18n.t('discussionRoom.compaction.roundInProgress', { round: String(roundIndex) });
-    items.push({
-      compactionId: `client-auto-r${String(roundIndex)}-t${String(upToTurnSeq)}`,
-      roundIndex,
-      upToTurnSeq,
-      source: 'auto',
-      headline:
-        firstTrailing !== undefined
-          ? `${roundInProgress} · ${summarizeCompactionExcerpt(firstTrailing.text, 52)}`
-          : roundInProgress,
-      summaryMarkdown: buildRoundSummaryMarkdown(trailingTurns, roundStartIdx),
-      promptChars: metrics.promptChars,
-      promptBytes: metrics.promptBytes,
-      budgetChars: DISCUSSION_PROMPT_BUDGET_CHARS,
-      budgetBytes: DISCUSSION_PROMPT_BUDGET_BYTES,
-      anchoredTurnSeqs: metrics.anchoredTurnSeqs,
-      omittedTurnSeqs: metrics.omittedTurnSeqs,
-      createdAtMs: 0,
-    });
-  }
-
-  return items;
 }

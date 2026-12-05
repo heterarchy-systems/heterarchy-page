@@ -8,7 +8,7 @@ import {
 } from '../../src/renderer/api/decoders';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { WireDecodeError } from '../../src/shared/decode';
-import { BENCHMARK_MODELS, DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import {
   buildUnifiedParticipantsInput,
   createExtraDebaterSeat,
@@ -459,14 +459,15 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
     expect(result?.participantFailures).toHaveLength(1);
     expect(result?.outcomeAxes?.participationCompleteness.complete).toBe(false);
 
+    const defaultModel = getModelCatalogSnapshot().defaultModel;
     const exported = buildDiscussionMarkdownExport({
       title: decoded.title,
       goal: decoded.goal,
       workspaceName: null,
       models: {
-        a: DEFAULT_BENCHMARK_MODEL,
-        moderator: DEFAULT_BENCHMARK_MODEL,
-        b: DEFAULT_BENCHMARK_MODEL,
+        a: defaultModel,
+        moderator: defaultModel,
+        b: defaultModel,
       },
       turns,
       conclusion: turns[1],
@@ -642,14 +643,15 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
     expect(filterArenaTurnsBySelection(legacyTurns, 'seat-1', 'all')).toHaveLength(0);
     expect(filterArenaTurnsBySelection(legacyTurns, 'a', 'all')).toHaveLength(1);
 
+    const defaultModel = getModelCatalogSnapshot().defaultModel;
     const legacyExport = buildDiscussionMarkdownExport({
       title: legacySession.title,
       goal: legacySession.goal,
       workspaceName: null,
       models: {
-        a: DEFAULT_BENCHMARK_MODEL,
-        moderator: DEFAULT_BENCHMARK_MODEL,
-        b: DEFAULT_BENCHMARK_MODEL,
+        a: defaultModel,
+        moderator: defaultModel,
+        b: defaultModel,
       },
       turns: legacyTurns,
       conclusion: legacyTurns[1],
@@ -714,8 +716,83 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
     ).toBe(true);
   });
 
-  it('builds unified participants allowing duplicate models, moderator-only system prompt, and 3N+6 / N+1 budget', () => {
-    const sameModel = BENCHMARK_MODELS[0] ?? DEFAULT_BENCHMARK_MODEL;
+  it('decodes rebuttal asker and budget-wait round fields and defaults them on old payloads', () => {
+    const old = decodeDiscussionSessionResponse(makeRawV02SessionPayload());
+    expect(old.phasePlans?.[0]?.assignments[0]?.askedByParticipantId).toBeNull();
+    expect(old.budget?.waitingPhaseId).toBeNull();
+    expect(old.budget?.topUpDeclinedPhases).toEqual([]);
+    expect(old.epochArchives).toEqual([]);
+
+    const fresh = decodeDiscussionSessionResponse({
+      ...makeRawV02SessionPayload(),
+      budget: {
+        debaterCount: 3,
+        totalCallLimit: 18,
+        closingReserveCalls: 4,
+        draftReserveCalls: 1,
+        generalPoolLimit: 13,
+        generalCallsUsed: 13,
+        closingCallsUsed: 0,
+        assistantCallsUsed: 0,
+        retryCallsUsed: 0,
+        formatRepairCallsUsed: 0,
+        extraReviewCyclesUsed: 0,
+        maxExtraReviewCycles: 1,
+        draftPublished: false,
+        budgetExhaustedWaiting: true,
+        requiredExtraCallsMin: 3,
+        requiredExtraCallsMax: 3,
+        waitingPhaseId: 'epoch-2:phase_3_rebuttal',
+        topUpDeclinedPhases: ['epoch-1:phase_3_extra_cross_review'],
+      },
+      phasePlans: [
+        {
+          planId: 'plan-rebuttal',
+          phaseId: 'epoch-2:phase_3_rebuttal',
+          cycleIndex: 1,
+          baselineId: 'base-1',
+          issues: [],
+          deferredIssues: [],
+          assignments: [
+            {
+              issueId: 'iss-1',
+              sourceClaimId: null,
+              sourceTurnSeq: 1,
+              participantId: 'seat-3',
+              required: true,
+              question: '비판에 답하라',
+              parallelizable: true,
+              maxResponseChars: null,
+              askedByParticipantId: 'seat-2',
+            },
+          ],
+        },
+      ],
+    });
+    const withArchive = decodeDiscussionSessionResponse({
+      ...makeRawV02SessionPayload(),
+      epochArchives: [
+        {
+          epochNumber: 1,
+          archivedAtMs: 1_700_000_100,
+          issues: [],
+          phasePlans: [],
+          resolutionDrafts: [],
+          finalStances: [],
+          outcomeAxes: null,
+        },
+      ],
+    });
+    expect(withArchive.epochArchives?.map((item) => item.epochNumber)).toEqual([1]);
+    expect(withArchive.epochArchives?.[0]?.outcomeAxes).toBeNull();
+    expect(fresh.budget?.waitingPhaseId).toBe('epoch-2:phase_3_rebuttal');
+    expect(fresh.budget?.topUpDeclinedPhases).toEqual(['epoch-1:phase_3_extra_cross_review']);
+    expect(fresh.phasePlans?.[0]?.assignments[0]?.askedByParticipantId).toBe('seat-2');
+  });
+
+  it('builds unified participants allowing duplicate models, moderator-only system prompt, and passes an explicit call budget through', () => {
+    const catalog = getModelCatalogSnapshot();
+    const sameModel = catalog.models[0] ?? catalog.defaultModel;
     const assistants = createDefaultDiscussionAssistants();
     const participants = buildUnifiedParticipantsInput({
       moderatorModel: sameModel,
@@ -744,16 +821,25 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
 
     const wireReq = toCreateDiscussionSessionRequest({
       requestId: 'req-1',
-      goal: '동일 모델 다자 테스트',
+      goal: '동일 모델 3자 토론 테스트',
       models: { a: sameModel, moderator: sameModel, b: sameModel },
+      seatSkills: {
+        moderator: ['$discussion-neutral-moderator'],
+        a: ['$code-review'],
+        b: [],
+      },
       participants,
       moderatorSystemPromptId: 'comparison',
       totalCallBudget: 15,
       maxConcurrency: 2,
     });
-    expect(wireReq.participants).toHaveLength(4);
+    expect(wireReq.participants).toBeUndefined();
+    expect(wireReq.totalCallBudget).toBeUndefined();
+    expect(wireReq.maxConcurrency).toBeUndefined();
     expect(wireReq.moderatorSystemPromptId).toBe('comparison');
-    expect(wireReq.totalCallBudget).toBe(15);
+    expect(wireReq.models.moderator.attachedSkills).toEqual(['discussion-neutral-moderator']);
+    expect(wireReq.models.a.attachedSkills).toEqual(['code-review']);
+    expect(wireReq.models.b.attachedSkills).toBeUndefined();
   });
 
   it('serializes v0.2 payloads through GatewayClient for intervention, resume, fork, and moderator prompts', async () => {

@@ -1,4 +1,5 @@
 export type DiscussionSeatProvider = 'codex' | 'agy' | 'claude';
+export type DiscussionContextPreset = 'standard' | 'deep';
 
 export interface DiscussionSystemHarness {
   readonly participantPreamble: string;
@@ -25,6 +26,7 @@ export interface DiscussionSeatSpec {
   readonly provider: DiscussionSeatProvider;
   readonly modelId: string;
   readonly effect: string;
+  readonly attachedSkills?: readonly string[] | undefined;
   readonly assistantCount?: number | undefined;
   readonly assistant?: DiscussionSeatAssistantSpec | null | undefined;
 }

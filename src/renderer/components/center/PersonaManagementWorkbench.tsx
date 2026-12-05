@@ -12,6 +12,7 @@ import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import { DiscussionPackBuilderPanel } from './DiscussionPackBuilderPanel';
 import { PersonaCatalogListColumn, type PersonaCatalogView } from './PersonaCatalogListColumn';
 import { PersonaDefaultModelBindingControl } from './PersonaDefaultModelBindingControl';
+import { PersonaTomlCategoryControl } from './PersonaTomlCategoryControl';
 import {
   createEmptyPackBuilderDraft,
   personaItemToPackBuilderDraft,
@@ -19,6 +20,7 @@ import {
 } from './discussionPackSerializer';
 import {
   buildDerivedPersonaToml,
+  buildPersonaTomlDraft,
   formatPersonaRoleScopeLabel,
   PERSONA_TOML_EXAMPLES,
 } from './personaCategoryHelpers';
@@ -169,6 +171,7 @@ function PersonaWorkbenchHeader({
 function PersonaTomlEditorPane({
   t,
   busy,
+  isEditing,
   tomlContent,
   sourceCaption,
   activePreview,
@@ -179,12 +182,14 @@ function PersonaTomlEditorPane({
   fileInputRef,
   onFileChange,
   onCycleExample,
+  onResetNewDraft,
   onChangeToml,
   onVerify,
   onSave,
 }: {
   readonly t: TFunction;
   readonly busy: boolean;
+  readonly isEditing: boolean;
   readonly tomlContent: string;
   readonly sourceCaption: string | null;
   readonly activePreview: PersonaDraftPreview | null;
@@ -195,6 +200,7 @@ function PersonaTomlEditorPane({
   readonly fileInputRef: RefObject<HTMLInputElement | null>;
   readonly onFileChange: (event: ChangeEvent<HTMLInputElement>) => Promise<void>;
   readonly onCycleExample: () => void;
+  readonly onResetNewDraft: () => void;
   readonly onChangeToml: (nextToml: string) => void;
   readonly onVerify: () => void;
   readonly onSave: () => Promise<void>;
@@ -205,13 +211,22 @@ function PersonaTomlEditorPane({
     activePreview.bindingSummary !== null
       ? ` · ${t(activePreview.bindingSummary.key, { replace: activePreview.bindingSummary.params })}`
       : '';
+  const saveLabelKey = busy
+    ? isEditing
+      ? 'discussionSetup.workbench.savingEdit'
+      : 'discussionSetup.workbench.registering'
+    : isEditing
+      ? 'discussionSetup.workbench.saveEditButton'
+      : 'discussionSetup.workbench.registerButton';
 
   return (
     <>
       <div className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-1">
-            <h4 className="text-sm font-semibold text-[var(--foreground)]">{t('discussionSetup.workbench.registerTitle')}</h4>
+            <h4 className="text-sm font-semibold text-[var(--foreground)]">
+              {t(isEditing ? 'discussionSetup.workbench.editTitle' : 'discussionSetup.workbench.registerTitle')}
+            </h4>
             <p className="text-xs text-[var(--muted-foreground)]">{t('discussionSetup.workbench.registerHint')}</p>
           </div>
           <span className="text-[11px] text-[var(--muted-foreground)]">{t('discussionSetup.workbench.sizeHint')}</span>
@@ -247,7 +262,25 @@ function PersonaTomlEditorPane({
           >
             {t('discussionSetup.workbench.loadExample')}
           </button>
+
+          {isEditing ? (
+            <button
+              type="button"
+              data-testid="new-persona-toml-btn"
+              disabled={busy}
+              onClick={onResetNewDraft}
+              className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] disabled:opacity-50"
+            >
+              {t('discussionSetup.workbench.newDraftButton')}
+            </button>
+          ) : null}
         </div>
+
+        <PersonaTomlCategoryControl
+          tomlContent={tomlContent}
+          disabled={busy}
+          onChangeToml={onChangeToml}
+        />
 
         <PersonaDefaultModelBindingControl
           tomlContent={tomlContent}
@@ -264,7 +297,7 @@ function PersonaTomlEditorPane({
             value={tomlContent}
             disabled={busy}
             placeholder={
-              'schema_version = 1\nid = "market-experiment-designer"\ndisplay_name = "시장 실험 설계자"\ndescription = "사업 가설을 작은 실험과 판단 기준으로 바꿉니다."\nrole_scope = "debater"\ncategories = ["창업·비즈니스"]\ninstructions = """\n주장에 포함된 가설과 아직 확인하지 못한 사실을 구분합니다.\n"""'
+              'schema_version = 1\nid = "market-experiment-designer"\ndisplay_name = "시장 실험 설계자"\ndescription = "사업 가설을 작은 실험과 판단 기준으로 바꿉니다."\nrole_scope = "debater"\ncategories = ["창업·전략"]\ninstructions = """\n주장에 포함된 가설과 아직 확인하지 못한 사실을 구분합니다.\n"""'
             }
             onChange={(event) => {
               onChangeToml(event.target.value);
@@ -322,11 +355,13 @@ function PersonaTomlEditorPane({
             }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--foreground)] px-4 py-1.5 text-xs font-medium text-[var(--background)] transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
           >
-            {t(busy ? 'discussionSetup.workbench.registering' : 'discussionSetup.workbench.registerButton')}
+            {t(saveLabelKey)}
           </button>
         </div>
 
-        <p className="text-[11px] text-[var(--muted-foreground)]">{t('discussionSetup.workbench.noOverwrite')}</p>
+        <p className="text-[11px] text-[var(--muted-foreground)]">
+          {t(isEditing ? 'discussionSetup.workbench.editingHint' : 'discussionSetup.workbench.noOverwrite')}
+        </p>
       </div>
     </>
   );
@@ -347,6 +382,8 @@ export function PersonaManagementWorkbench({
   const [catalogView, setCatalogView] = useState<PersonaCatalogView>('personas');
   /** Saved pack currently loaded in the builder (edit target); null for new drafts and clones. */
   const [activePackId, setActivePackId] = useState<string | null>(null);
+  /** Custom single persona currently loaded in the TOML editor for in-place overwrite. */
+  const [editingPersonaId, setEditingPersonaId] = useState<string | null>(null);
   const [packBuilderDraft, setPackBuilderDraft] = useState<DiscussionPackBuilderDraft | null>(null);
   const [packDraftNonce, setPackDraftNonce] = useState(0);
   const [fileName, setFileName] = useState('');
@@ -389,6 +426,7 @@ export function PersonaManagementWorkbench({
     try {
       const content =
         typeof file.text === 'function' ? await file.text() : await new Response(file).text();
+      setEditingPersonaId(null);
       setFileName(file.name);
       setSourceCaption(t('discussionSetup.workbench.importedFile', { name: file.name }));
       setTomlContent(content);
@@ -407,15 +445,24 @@ export function PersonaManagementWorkbench({
       return;
     }
     resetFeedback();
+    setEditingPersonaId(null);
     setFileName(preset.fileName);
     setSourceCaption(t(preset.captionKey));
     setTomlContent(preset.toml);
     setExampleIndex((prev) => (prev + 1) % PERSONA_TOML_EXAMPLES.length);
   };
 
+  const handleResetNewTomlDraft = (): void => {
+    resetFeedback();
+    setEditingPersonaId(null);
+    setFileName('');
+    setSourceCaption(null);
+    setTomlContent('');
+  };
+
   const handleVerify = (): PersonaDraftPreview | null => {
     setSuccessMessage(null);
-    const result = validatePersonaTomlDraft(tomlContent, personas);
+    const result = validatePersonaTomlDraft(tomlContent, personas, editingPersonaId);
     if (!result.ok) {
       setVerifiedState(null);
       setErrorMessage(t(result.error.key, { replace: result.error.params }));
@@ -434,6 +481,7 @@ export function PersonaManagementWorkbench({
     if (preview === null) {
       return;
     }
+    const isOverwriteEdit = editingPersonaId !== null && preview.id === editingPersonaId;
     setBusy(true);
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -442,12 +490,19 @@ export function PersonaManagementWorkbench({
       await onUpsert({
         fileName: trimmedFile.length > 0 ? trimmedFile : `${preview.id}.toml`,
         tomlContent: tomlContent.trim(),
+        ...(isOverwriteEdit ? { overwrite: true } : {}),
       });
+      setEditingPersonaId(null);
       setTomlContent('');
       setFileName('');
       setSourceCaption(null);
       setVerifiedState(null);
-      setSuccessMessage(t('discussionSetup.workbench.registered', { name: preview.displayName, id: preview.id }));
+      setSuccessMessage(
+        t(isOverwriteEdit ? 'discussionSetup.workbench.updated' : 'discussionSetup.workbench.registered', {
+          name: preview.displayName,
+          id: preview.id,
+        }),
+      );
     } catch (error: unknown) {
       setErrorMessage(error instanceof Error ? error.message : t('discussionSetup.workbench.registerFailed'));
     } finally {
@@ -479,16 +534,42 @@ export function PersonaManagementWorkbench({
               // The builder must not keep editing (and later silently re-create) a deleted pack.
               startNewPackDraft();
             }
+            if (personaId === editingPersonaId) {
+              handleResetNewTomlDraft();
+            }
             setSuccessMessage(t('discussionSetup.workbench.deleted', { id: personaId }));
           } catch (error: unknown) {
             setErrorMessage(error instanceof Error ? error.message : t('discussionSetup.workbench.deleteFailed'));
           }
         };
 
+  const handleEditPersona = (persona: DiscussionPersonaItem): void => {
+    if (persona.builtIn) {
+      return;
+    }
+    const draft = buildPersonaTomlDraft(persona, {
+      mode: 'edit',
+      catalog: personas,
+      profiles,
+    });
+    resetFeedback();
+    setEditorMode('toml');
+    setEditingPersonaId(persona.personaId);
+    setFileName(draft.fileName);
+    setSourceCaption(
+      t('discussionSetup.workbench.editingCaption', {
+        name: persona.displayName,
+        id: persona.personaId,
+      }),
+    );
+    setTomlContent(draft.toml);
+  };
+
   const handleLoadDerivedToml = (persona: DiscussionPersonaItem): void => {
     const derived = buildDerivedPersonaToml(persona, { catalog: personas, profiles });
     resetFeedback();
     setEditorMode('toml');
+    setEditingPersonaId(null);
     setFileName(derived.fileName);
     setSourceCaption(t('discussionSetup.workbench.derivedCaption', { name: persona.displayName }));
     setTomlContent(derived.toml);
@@ -529,8 +610,10 @@ export function PersonaManagementWorkbench({
           busy={busy}
           view={catalogView}
           activePackId={editorMode === 'pack' ? activePackId : null}
+          activeEditingPersonaId={editorMode === 'toml' ? editingPersonaId : null}
           onChangeView={setCatalogView}
           onDelete={handleDelete}
+          onEditPersona={handleEditPersona}
           onLoadDerivedToml={handleLoadDerivedToml}
           onOpenPackInBuilder={onUpsert === undefined ? undefined : handleOpenPackInBuilder}
         />
@@ -574,6 +657,7 @@ export function PersonaManagementWorkbench({
             <PersonaTomlEditorPane
               t={t}
               busy={busy}
+              isEditing={editingPersonaId !== null}
               tomlContent={tomlContent}
               sourceCaption={sourceCaption}
               activePreview={activePreview}
@@ -584,6 +668,7 @@ export function PersonaManagementWorkbench({
               fileInputRef={fileInputRef}
               onFileChange={handleFileChange}
               onCycleExample={handleCycleExample}
+              onResetNewDraft={handleResetNewTomlDraft}
               onChangeToml={(nextToml) => {
                 setTomlContent(nextToml);
                 setErrorMessage(null);

@@ -44,7 +44,6 @@ export interface RightWorkspacePaneProps {
   readonly onSelectDagNode: (nodeId: string) => void;
   readonly onSelectSwarmRun?: ((swarmRunId: string) => void) | undefined;
   readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
-  readonly onOpenDagStudioForSwarm?: ((swarmRunId: string) => void) | undefined;
   readonly onOpenDagRun?: ((dagRunId: string, goalId: string) => void) | undefined;
   readonly onToggleFavoriteDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onRenameDagRun?: ((dagRunId: string, newTitle: string) => void) | undefined;
@@ -89,7 +88,6 @@ function RightWorkspacePaneImpl({
   onSelectDagNode,
   onSelectSwarmRun,
   onOpenSwarmStudioForRun,
-  onOpenDagStudioForSwarm,
   onOpenDagRun,
   onToggleFavoriteDagRun,
   onRenameDagRun,
@@ -256,12 +254,10 @@ function RightWorkspacePaneImpl({
               activeDagRunId={activeDagRunId}
               selectedNodeId={selectedNodeId}
               onSelectNode={onSelectDagNode}
-              onOpenDagStudioForGoal={onOpenDagStudioForSwarm}
               onOpenDagRun={onOpenDagRun}
               onToggleFavoriteDagRun={onToggleFavoriteDagRun}
               onRenameDagRun={onRenameDagRun}
               onDeleteDagRun={onDeleteDagRun}
-              onOpenSwarmStudioForGoal={onOpenSwarmStudioForRun}
             />
           ) : null}
 
@@ -273,7 +269,6 @@ function RightWorkspacePaneImpl({
               mutationsLocked={mutationsLocked}
               onSelectSwarmRun={onSelectSwarmRun}
               onOpenSwarmStudioForRun={onOpenSwarmStudioForRun}
-              onOpenDagStudioForSwarm={onOpenDagStudioForSwarm}
               onToggleFavoriteSwarmRun={onToggleFavoriteSwarmRun}
               onRenameSwarmRun={onRenameSwarmRun}
               onDeleteSwarmRun={onDeleteSwarmRun}

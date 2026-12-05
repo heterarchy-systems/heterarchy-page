@@ -33,7 +33,7 @@ import {
 } from '../icons/MonolineIcons';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import type { ProjectWorkspaceView, ThreadSummary } from '../types/uiModels';
-import { ThreadAgeLabel } from './ThreadAgeLabel';
+import { ThreadAgeLabel, ThreadExecutionStatusBadge } from './ThreadAgeLabel';
 
 export interface ProjectSidebarProps {
   readonly open: boolean;
@@ -377,6 +377,13 @@ function renderExecutionThreadIcon(thread: ThreadSummary): ReactElement {
   return <PlanCheckIcon className="w-3.5 h-3.5 text-[var(--debate-butter-accent)] shrink-0" />;
 }
 
+/**
+ * Keyboard focus on a row's `.sidebar-row-select` button rings the whole row inside its bounds:
+ * `.sidebar-project-row` uses `content-visibility`, which would clip an outer outline.
+ */
+const ROW_SELECT_FOCUS_RING =
+  'has-[.sidebar-row-select:focus-visible]:ring-2 has-[.sidebar-row-select:focus-visible]:ring-inset has-[.sidebar-row-select:focus-visible]:ring-[var(--link)]';
+
 function resolveSidebarThreadLayout(
   section: 'project' | 'recent',
   isBranchChild: boolean,
@@ -449,7 +456,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
       data-testid={`sidebar-${section}-thread-${thread.id}`}
       data-thread-branch={isBranchChild ? 'true' : 'false'}
       data-parent-thread-id={thread.parentThreadId}
-      className={`group flex items-center gap-0.5 rounded-xl pr-1 transition-colors duration-150 ${isSelected ? 'bg-[var(--secondary)]' : 'hover:bg-[var(--secondary)]'}`}
+      className={`group flex items-center gap-0.5 rounded-xl pr-1 ${ROW_SELECT_FOCUS_RING} transition-colors duration-150 ${isSelected ? 'bg-[var(--secondary)]' : 'hover:bg-[var(--secondary)]'}`}
     >
       {isEditing ? (
         <div className={`flex-1 min-w-0 flex items-center gap-1 ${editRowPadClass}`}>
@@ -511,7 +518,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
                   ? t('threads.forkedTitle', { title: displayTitle, turn: thread.forkedFromTurnSeq })
                   : displayTitle
             }
-            className={`flex-1 min-w-0 text-left ${rowIndentClass} rounded-xl flex items-center justify-between gap-1.5 text-xs ${rowTextToneClass} transition-colors duration-150`}
+            className={`sidebar-row-select flex-1 min-w-0 text-left ${rowIndentClass} rounded-xl flex items-center justify-between gap-1.5 text-xs ${rowTextToneClass} transition-colors duration-150`}
           >
             <span className="inline-flex items-center gap-1.5 min-w-0">
               {isBranchChild ? (
@@ -586,15 +593,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
               <span className="truncate">{displayTitle}</span>
             </span>
             <span className="inline-flex items-center gap-1 shrink-0">
-              {thread.status === 'completed' && (isExecution || thread.swarmRunId !== null) ? (
-                <span
-                  data-testid={`thread-completed-check-${thread.id}`}
-                  title={t('threads.flowCompleted')}
-                  className="inline-flex size-4 items-center justify-center rounded-full bg-[var(--success-soft)] text-[var(--success)]"
-                >
-                  <CheckIcon className="w-2.5 h-2.5" />
-                </span>
-              ) : null}
+              <ThreadExecutionStatusBadge thread={thread} isExecution={isExecution} />
               {executionBadge !== null ? (
                 <span
                   data-testid={`thread-execution-badge-${thread.id}`}
@@ -764,8 +763,8 @@ const SidebarProjectRow = memo(function SidebarProjectRow({
       <div
         className={
           isSelectedWorkspace && activeThreadId === null
-            ? 'group flex items-center justify-between gap-0.5 rounded-xl bg-[var(--secondary)] pr-1 transition-colors duration-150'
-            : 'group flex items-center justify-between gap-0.5 rounded-xl hover:bg-[var(--secondary)] pr-1 transition-colors duration-150'
+            ? `group flex items-center justify-between gap-0.5 rounded-xl bg-[var(--secondary)] pr-1 ${ROW_SELECT_FOCUS_RING} transition-colors duration-150`
+            : `group flex items-center justify-between gap-0.5 rounded-xl hover:bg-[var(--secondary)] pr-1 ${ROW_SELECT_FOCUS_RING} transition-colors duration-150`
         }
       >
         <button
@@ -775,7 +774,7 @@ const SidebarProjectRow = memo(function SidebarProjectRow({
             onSelectWorkspace(project.workspaceId);
           }}
           aria-expanded={isExpanded}
-          className="flex-1 min-w-0 text-left px-2 py-1.5 flex items-center gap-2 text-xs text-[var(--foreground)]"
+          className="sidebar-row-select flex-1 min-w-0 text-left px-2 py-1.5 flex items-center gap-2 text-xs text-[var(--foreground)]"
         >
           <FolderClosedIcon
             className={

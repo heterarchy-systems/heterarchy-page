@@ -18,7 +18,7 @@ afterEach(() => {
 
 const SAMPLE_REQUEST: UpdateConsoleRuntimeSettingsRequest = {
   publicDomain: 'https://mcp.example.com',
-  excludedBuildRoot: '/Volumes/256.SSD/RustBuild',
+  excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild',
 };
 
 const GATEWAY_RESPONSE: ConsoleRuntimeSettingsResponse = {
@@ -26,8 +26,8 @@ const GATEWAY_RESPONSE: ConsoleRuntimeSettingsResponse = {
   effectiveGatewayOrigin: 'http://127.0.0.1:7979',
   effectiveMcpOrigin: 'https://mcp.example.com',
   mcpDomainRegistered: true,
-  excludedBuildRoot: '/Volumes/256.SSD/RustBuild',
-  effectiveExcludedBuildRoots: ['/Volumes/256.SSD/RustBuild'],
+  excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild',
+  effectiveExcludedBuildRoots: ['/Volumes/ExternalSSD/RustBuild'],
   updatedAtMs: 1_796_000_000_000,
 };
 

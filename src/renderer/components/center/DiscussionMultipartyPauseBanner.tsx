@@ -10,9 +10,11 @@ import type {
 } from '../../api/types';
 import { pickReplacementUsableModel, type ModelAvailability } from '../../config/modelAvailability';
 import {
-  BENCHMARK_MODELS,
   formatNativeEffectTitle,
+  getModelCatalogSnapshot,
+  useModelCatalog,
   type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY } from '../../styles/twTokens';
 import {
@@ -27,6 +29,11 @@ import {
   formatIncompatibleResumeNotice,
   type IncompatibleResumeErrorInfo,
 } from './discussionRoomMultipartyHelpers';
+import {
+  formatPauseReasonLabel,
+  resolveBudgetWaitingRound,
+  type BudgetWaitingRound,
+} from './discussionMultipartyConfig';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import type { DiscussionParticipantRole } from './runDiscussion';
 
@@ -51,6 +58,7 @@ export function DiscussionResumeRecoveryBar({
   ) => Promise<void>;
 }): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   const [draftModels, setDraftModels] =
     useState<Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>>(initialModels);
   const [draftEffects, setDraftEffects] =
@@ -73,7 +81,11 @@ export function DiscussionResumeRecoveryBar({
       if (!isTarget) {
         continue;
       }
-      const replacement = pickReplacementUsableModel(BENCHMARK_MODELS, availabilityMap, new Set());
+      const replacement = pickReplacementUsableModel(
+        modelCatalog.models,
+        availabilityMap,
+        new Set(),
+      );
       if (replacement !== null) {
         nextModels[role] = replacement;
         nextEffects[role] = replacement.defaultEffect;
@@ -199,6 +211,8 @@ export function DiscussionResumeRecoveryBar({
 
 export interface DiscussionMultipartyPauseBannerProps {
   readonly pauseReason?: string | null | undefined;
+  /** Backend explanation of the pause (session `unavailableMessage`); preferred over the code label. */
+  readonly pauseMessage?: string | null | undefined;
   readonly participantFailures: readonly DiscussionParticipantFailure[];
   readonly budget?: DiscussionBudgetState | null | undefined;
   readonly spec?: DiscussionSpec | null | undefined;
@@ -275,6 +289,7 @@ function IncompatibleResumeForkCard({
 function buildParticipantModelSwaps(
   participantFailures: readonly DiscussionParticipantFailure[],
   swapDrafts: Readonly<Record<string, string>>,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): readonly ParticipantModelSwapInput[] {
   const swaps: ParticipantModelSwapInput[] = [];
   for (const failure of participantFailures) {
@@ -282,9 +297,7 @@ function buildParticipantModelSwaps(
     if (selectedModelId === undefined || selectedModelId.length === 0) {
       continue;
     }
-    const catalogModel: BenchmarkModelSpec | undefined = BENCHMARK_MODELS.find(
-      (m) => m.id === selectedModelId,
-    );
+    const catalogModel: BenchmarkModelSpec | undefined = catalog.modelsById.get(selectedModelId);
     if (catalogModel !== undefined) {
       swaps.push({
         participantId: failure.participantId,
@@ -310,6 +323,7 @@ function ParticipantFailuresList({
   readonly onChangeSwapDraft: (participantId: string, modelId: string) => void;
 }): ReactElement | null {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   if (participantFailures.length === 0) {
     return null;
   }
@@ -350,7 +364,7 @@ function ParticipantFailuresList({
               className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs text-[var(--foreground)]"
             >
               <option value="">{t('discussionRoom.pause.swapPlaceholder')}</option>
-              {BENCHMARK_MODELS.map((model) => (
+              {modelCatalog.models.map((model) => (
                 <option key={model.id} value={model.id}>
                   {model.displayName}
                 </option>
@@ -363,20 +377,34 @@ function ParticipantFailuresList({
   );
 }
 
-function BudgetWaitingControls({
+const MIN_EXTRA_BUDGET = 1;
+const MAX_EXTRA_BUDGET = 128;
+
+function clampExtraBudget(value: number): number {
+  return Math.min(MAX_EXTRA_BUDGET, Math.max(MIN_EXTRA_BUDGET, value));
+}
+
+function BudgetWaitingChoices({
   budget,
-  extraBudget,
   busy,
-  onChangeExtraBudget,
-  onApproveExtraBudget,
+  onResume,
 }: {
   readonly budget: DiscussionBudgetState;
-  readonly extraBudget: number;
   readonly busy: boolean;
-  readonly onChangeExtraBudget: (value: number) => void;
-  readonly onApproveExtraBudget: () => void;
+  readonly onResume: (request: ResumeDiscussionSessionRequest) => Promise<void>;
 }): ReactElement {
   const { t } = useTranslation();
+  // Pre-filled with the backend's minimum; the parent re-mounts this when the waiting round changes.
+  const [extraBudget, setExtraBudget] = useState<number>(() =>
+    clampExtraBudget(budget.requiredExtraCallsMin ?? 4),
+  );
+  // Without a waiting round the backend cannot "skip" anything, so offer a plain retry instead.
+  const canSkip = budget.waitingPhaseId != null;
+  // Declining a follow-up epoch ends the session; declining another optional round continues to the conclusion.
+  const skipLabelKey =
+    resolveBudgetWaitingRound(budget.waitingPhaseId) === 'followUp'
+      ? 'discussionRoom.pause.skipBudgetEnd'
+      : 'discussionRoom.pause.skipBudget';
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2">
       <span className="text-xs font-medium text-[var(--foreground)]">
@@ -389,13 +417,13 @@ function BudgetWaitingControls({
         type="number"
         aria-label={t('discussionRoom.pause.extraBudgetLabel')}
         data-testid="discussion-extra-budget-input"
-        min={1}
-        max={128}
+        min={MIN_EXTRA_BUDGET}
+        max={MAX_EXTRA_BUDGET}
         value={extraBudget}
         onChange={(event) => {
           const parsed = Number.parseInt(event.target.value, 10);
-          if (Number.isFinite(parsed) && parsed >= 1) {
-            onChangeExtraBudget(Math.min(128, parsed));
+          if (Number.isFinite(parsed) && parsed >= MIN_EXTRA_BUDGET) {
+            setExtraBudget(clampExtraBudget(parsed));
           }
         }}
         className="w-20 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-center font-mono text-xs tabular-nums"
@@ -404,11 +432,25 @@ function BudgetWaitingControls({
         type="button"
         disabled={busy}
         data-testid="discussion-approve-extra-budget-btn"
-        onClick={onApproveExtraBudget}
+        onClick={() => {
+          void onResume({ extraCallBudget: extraBudget, pauseResolution: 'retry' });
+        }}
         className={`${TW_BTN_PRIMARY} px-3 py-1`}
       >
         <PlayIcon className="size-3.5" />
-        <span>{t('discussionRoom.pause.approveBudget')}</span>
+        <span>{t('discussionRoom.pause.approveBudget', { count: extraBudget })}</span>
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        data-testid={canSkip ? 'discussion-skip-extra-budget-btn' : 'discussion-pause-action-retry'}
+        onClick={() => {
+          void onResume({ pauseResolution: 'retry' });
+        }}
+        className={`${TW_BTN_PRIMARY} px-3 py-1`}
+      >
+        <ArrowRightIcon className="size-3.5" />
+        <span>{t(canSkip ? skipLabelKey : 'discussionRoom.pause.retry')}</span>
       </button>
     </div>
   );
@@ -417,24 +459,24 @@ function BudgetWaitingControls({
 function buildPauseResolutionRequest(
   action: DiscussionPauseResolutionAction,
   preparedSwaps: readonly ParticipantModelSwapInput[],
-  isBudgetWaiting: boolean,
-  extraBudget: number,
 ): ResumeDiscussionSessionRequest {
   const swaps = action === 'swap_model_and_resume' ? preparedSwaps : [];
   return {
     pauseResolution: action,
     ...(swaps.length > 0 ? { participantModelSwaps: swaps } : {}),
-    ...(isBudgetWaiting ? { extraCallBudget: extraBudget } : {}),
   };
 }
 
 function PauseResolutionActionsRow({
   busy,
+  isBudgetWaiting,
   hasParticipantFailures,
   hasPreparedSwaps,
   onTriggerAction,
 }: {
   readonly busy: boolean;
+  /** Budget choices replace retry / defer: the defer action has no distinct meaning there. */
+  readonly isBudgetWaiting: boolean;
   readonly hasParticipantFailures: boolean;
   readonly hasPreparedSwaps: boolean;
   readonly onTriggerAction: (action: DiscussionPauseResolutionAction) => void;
@@ -442,18 +484,20 @@ function PauseResolutionActionsRow({
   const { t } = useTranslation();
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">
-      <button
-        type="button"
-        disabled={busy}
-        data-testid="discussion-pause-action-retry"
-        onClick={() => {
-          onTriggerAction('retry');
-        }}
-        className={TW_BTN_SECONDARY}
-      >
-        <RefreshIcon className="size-3.5" />
-        <span>{t('discussionRoom.pause.retry')}</span>
-      </button>
+      {isBudgetWaiting ? null : (
+        <button
+          type="button"
+          disabled={busy}
+          data-testid="discussion-pause-action-retry"
+          onClick={() => {
+            onTriggerAction('retry');
+          }}
+          className={TW_BTN_SECONDARY}
+        >
+          <RefreshIcon className="size-3.5" />
+          <span>{t('discussionRoom.pause.retry')}</span>
+        </button>
+      )}
 
       {hasParticipantFailures ? (
         <button
@@ -470,17 +514,19 @@ function PauseResolutionActionsRow({
         </button>
       ) : null}
 
-      <button
-        type="button"
-        disabled={busy}
-        data-testid="discussion-pause-action-defer"
-        onClick={() => {
-          onTriggerAction('defer_obligation_and_continue');
-        }}
-        className={TW_BTN_SECONDARY}
-      >
-        <span>{t('discussionRoom.pause.defer')}</span>
-      </button>
+      {isBudgetWaiting ? null : (
+        <button
+          type="button"
+          disabled={busy}
+          data-testid="discussion-pause-action-defer"
+          onClick={() => {
+            onTriggerAction('defer_obligation_and_continue');
+          }}
+          className={TW_BTN_SECONDARY}
+        >
+          <span>{t('discussionRoom.pause.defer')}</span>
+        </button>
+      )}
 
       <button
         type="button"
@@ -497,8 +543,41 @@ function PauseResolutionActionsRow({
   );
 }
 
+function resolvePauseBody(
+  pauseMessage: string | null | undefined,
+  pauseReason: string | null | undefined,
+): string | null {
+  const message = pauseMessage?.trim() ?? '';
+  if (message.length > 0) {
+    return message;
+  }
+  const reason = pauseReason?.trim() ?? '';
+  return reason.length > 0 ? formatPauseReasonLabel(reason) : null;
+}
+
+function PauseBannerTitle({
+  isBudgetWaiting,
+  round,
+}: {
+  readonly isBudgetWaiting: boolean;
+  readonly round: BudgetWaitingRound | null;
+}): ReactElement {
+  const { t } = useTranslation();
+  let title = t('discussionRoom.pause.pausedTitle');
+  if (isBudgetWaiting) {
+    title =
+      round === null
+        ? t('discussionRoom.pause.budgetQuestionTitle')
+        : t('discussionRoom.pause.budgetQuestionRoundTitle', {
+            round: t(`discussionRoom.pause.round.${round}`),
+          });
+  }
+  return <h3 className="text-sm font-semibold text-[var(--foreground)]">{title}</h3>;
+}
+
 export function DiscussionMultipartyPauseBanner({
   pauseReason,
+  pauseMessage,
   participantFailures,
   budget,
   spec,
@@ -510,11 +589,8 @@ export function DiscussionMultipartyPauseBanner({
 }: DiscussionMultipartyPauseBannerProps): ReactElement | null {
   const { t } = useTranslation();
   const [swapDrafts, setSwapDrafts] = useState<Readonly<Record<string, string>>>({});
-  const [extraBudget, setExtraBudget] = useState<number>(() =>
-    Math.max(1, budget?.requiredExtraCallsMin ?? 4),
-  );
-
   const isBudgetWaiting = budget?.budgetExhaustedWaiting === true;
+  const waitingPhaseId = budget?.waitingPhaseId ?? null;
   const hasStandardPause =
     onResumeMultiparty !== undefined &&
     (participantFailures.length > 0 || isBudgetWaiting || pauseReason != null);
@@ -537,10 +613,9 @@ export function DiscussionMultipartyPauseBanner({
   );
   const preparedSwaps = buildParticipantModelSwaps(participantFailures, swapDrafts);
   const triggerAction = (action: DiscussionPauseResolutionAction): void => {
-    void onResumeMultiparty(
-      buildPauseResolutionRequest(action, preparedSwaps, isBudgetWaiting, extraBudget),
-    );
+    void onResumeMultiparty(buildPauseResolutionRequest(action, preparedSwaps));
   };
+  const pauseBody = resolvePauseBody(pauseMessage, pauseReason);
 
   return (
     <section
@@ -560,11 +635,14 @@ export function DiscussionMultipartyPauseBanner({
         <div className="flex items-start gap-2">
           <AlertIcon className="mt-0.5 size-4 shrink-0 text-[var(--warning)]" />
           <div className="space-y-0.5">
-            <h3 className="text-sm font-semibold text-[var(--foreground)]">
-              {t(isBudgetWaiting ? 'discussionRoom.pause.budgetWaitingTitle' : 'discussionRoom.pause.pausedTitle')}
-            </h3>
-            {pauseReason != null ? (
-              <p className="text-xs text-[var(--muted-foreground)]">{pauseReason}</p>
+            <PauseBannerTitle
+              isBudgetWaiting={isBudgetWaiting}
+              round={resolveBudgetWaitingRound(waitingPhaseId)}
+            />
+            {pauseBody !== null ? (
+              <p className="text-xs leading-relaxed whitespace-pre-wrap break-words text-[var(--muted-foreground)]">
+                {pauseBody}
+              </p>
             ) : null}
           </div>
         </div>
@@ -579,20 +657,18 @@ export function DiscussionMultipartyPauseBanner({
         }}
       />
 
-      {budget != null && budget.budgetExhaustedWaiting ? (
-        <BudgetWaitingControls
+      {budget != null && isBudgetWaiting ? (
+        <BudgetWaitingChoices
+          key={`${waitingPhaseId ?? ''}:${String(budget.requiredExtraCallsMin)}`}
           budget={budget}
-          extraBudget={extraBudget}
           busy={busy}
-          onChangeExtraBudget={setExtraBudget}
-          onApproveExtraBudget={() => {
-            void onResumeMultiparty({ extraCallBudget: extraBudget, pauseResolution: 'retry' });
-          }}
+          onResume={onResumeMultiparty}
         />
       ) : null}
 
       <PauseResolutionActionsRow
         busy={busy}
+        isBudgetWaiting={isBudgetWaiting}
         hasParticipantFailures={participantFailures.length > 0}
         hasPreparedSwaps={preparedSwaps.length > 0}
         onTriggerAction={triggerAction}

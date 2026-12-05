@@ -13,16 +13,19 @@ import {
   hasOwnField,
   requireField,
 } from '../../shared/decode';
-import type { DiscussionSeatProvider } from './discussionAssistantTypes';
+import type { DiscussionContextPreset, DiscussionSeatProvider } from './discussionAssistantTypes';
 import type {
   DiscussionAssistantReceipt,
   DiscussionAssistantRunStatus,
   DiscussionBudgetState,
+  DiscussionContextBudgetPresetSpec,
   DiscussionEvidenceReceipt,
   DiscussionEvidenceRelation,
   DiscussionEvidenceStatus,
+  DiscussionEpochArchive,
   DiscussionFinalStance,
   DiscussionFrozenInstructionSnapshot,
+  DiscussionHarnessContextBudgets,
   DiscussionInputBaseline,
   DiscussionInterventionKind,
   DiscussionInterventionLifecycle,
@@ -55,6 +58,82 @@ import type {
 } from './discussionMultipartyTypes';
 
 const SEAT_PROVIDERS: readonly DiscussionSeatProvider[] = ['codex', 'agy', 'claude'];
+const DISCUSSION_CONTEXT_PRESETS = [
+  'standard',
+  'deep',
+] as const satisfies readonly DiscussionContextPreset[];
+
+export function decodeOptionalDiscussionContextPreset(
+  rec: Record<string, unknown>,
+  path: string,
+): DiscussionContextPreset {
+  return (
+    expectOptionalField(rec, 'contextPreset', path, (inner, innerPath) =>
+      expectEnum(inner, innerPath, DISCUSSION_CONTEXT_PRESETS),
+    ) ?? 'standard'
+  );
+}
+
+function decodeDiscussionContextBudgetPresetSpec(
+  value: unknown,
+  path: string,
+): DiscussionContextBudgetPresetSpec {
+  const rec = expectRecord(value, path);
+  return {
+    promptTokens: expectInteger(requireField(rec, 'promptTokens', path), `${path}.promptTokens`, {
+      min: 1,
+    }),
+    promptBytes: expectInteger(requireField(rec, 'promptBytes', path), `${path}.promptBytes`, {
+      min: 1,
+    }),
+    perSeatSkillTokens: expectInteger(
+      requireField(rec, 'perSeatSkillTokens', path),
+      `${path}.perSeatSkillTokens`,
+      { min: 1 },
+    ),
+    sessionUniqueSkillTokens: expectInteger(
+      requireField(rec, 'sessionUniqueSkillTokens', path),
+      `${path}.sessionUniqueSkillTokens`,
+      { min: 1 },
+    ),
+  };
+}
+
+function decodeDiscussionHarnessContextBudgets(
+  value: unknown,
+  path: string,
+): DiscussionHarnessContextBudgets {
+  const rec = expectRecord(value, path);
+  return {
+    standard: decodeDiscussionContextBudgetPresetSpec(
+      requireField(rec, 'standard', path),
+      `${path}.standard`,
+    ),
+    deep: decodeDiscussionContextBudgetPresetSpec(
+      requireField(rec, 'deep', path),
+      `${path}.deep`,
+    ),
+    perSkillCapTokens: expectInteger(
+      requireField(rec, 'perSkillCapTokens', path),
+      `${path}.perSkillCapTokens`,
+      { min: 1 },
+    ),
+    maxAttachedSkills: expectInteger(
+      requireField(rec, 'maxAttachedSkills', path),
+      `${path}.maxAttachedSkills`,
+      { min: 1 },
+    ),
+  };
+}
+
+export function decodeOptionalDiscussionHarnessContextBudgets(
+  rec: Record<string, unknown>,
+  path: string,
+): DiscussionHarnessContextBudgets | null | undefined {
+  return expectOptionalField(rec, 'contextBudgets', path, (inner, innerPath) =>
+    expectNullable(inner, innerPath, decodeDiscussionHarnessContextBudgets),
+  );
+}
 const SEAT_ROLES = ['debater', 'moderator'] as const satisfies readonly DiscussionSeatRole[];
 const PHASE_KINDS = [
   'phase_0_setup',
@@ -254,6 +333,7 @@ function decodeDiscussionSpec(value: unknown, path: string): DiscussionSpec {
     legacyTriadUpgraded:
       expectOptionalField(rec, 'legacyTriadUpgraded', path, expectBoolean) ?? false,
     protocolId: expectString(requireField(rec, 'protocolId', path), `${path}.protocolId`),
+    contextPreset: decodeOptionalDiscussionContextPreset(rec, path),
     moderatorSystemPrompt: readNullable(rec, 'moderatorSystemPrompt', path, decodeFrozenSnapshot),
     participants: decodeArray(
       requireField(rec, 'participants', path),
@@ -371,6 +451,9 @@ function decodeBudgetState(value: unknown, path: string): DiscussionBudgetState 
     requiredExtraCallsMax: readNullable(rec, 'requiredExtraCallsMax', path, (v, p) =>
       expectInteger(v, p, { min: 0 }),
     ),
+    waitingPhaseId: readNullable(rec, 'waitingPhaseId', path, expectString),
+    topUpDeclinedPhases:
+      expectOptionalField(rec, 'topUpDeclinedPhases', path, decodeStringList) ?? [],
   };
 }
 
@@ -410,6 +493,7 @@ function decodePhasePlanAssignment(value: unknown, path: string): DiscussionPhas
     maxResponseChars: readNullable(rec, 'maxResponseChars', path, (v, p) =>
       expectInteger(v, p, { min: 0 }),
     ),
+    askedByParticipantId: readNullable(rec, 'askedByParticipantId', path, expectString),
   };
 }
 
@@ -791,6 +875,24 @@ function decodeSpecAndBudgetFields(
   return out;
 }
 
+function decodeEpochArchive(value: unknown, path: string): DiscussionEpochArchive {
+  const rec = expectRecord(value, path);
+  return {
+    epochNumber: expectInteger(requireField(rec, 'epochNumber', path), `${path}.epochNumber`, {
+      min: 1,
+    }),
+    archivedAtMs: expectInteger(requireField(rec, 'archivedAtMs', path), `${path}.archivedAtMs`, {
+      min: 0,
+    }),
+    issues: decodeOptionalList(rec, 'issues', path, decodeIssue) ?? [],
+    phasePlans: decodeOptionalList(rec, 'phasePlans', path, decodePhasePlan) ?? [],
+    resolutionDrafts:
+      decodeOptionalList(rec, 'resolutionDrafts', path, decodeResolutionDraft) ?? [],
+    finalStances: decodeOptionalList(rec, 'finalStances', path, decodeFinalStance) ?? [],
+    outcomeAxes: decodeOptionalNullable(rec, 'outcomeAxes', path, decodeOutcomeAxes) ?? null,
+  };
+}
+
 function decodeDeliberationFields(
   rec: Record<string, unknown>,
   path: string,
@@ -801,7 +903,10 @@ function decodeDeliberationFields(
     resolutionDrafts?: readonly DiscussionResolutionDraft[];
     finalStances?: readonly DiscussionFinalStance[];
     outcomeAxes?: DiscussionOutcomeAxes | null;
-  } = {};
+    epochArchives: readonly DiscussionEpochArchive[];
+  } = {
+    epochArchives: decodeOptionalList(rec, 'epochArchives', path, decodeEpochArchive) ?? [],
+  };
   const issues = decodeOptionalList(rec, 'issues', path, decodeIssue);
   if (issues !== undefined) out.issues = issues;
   const phasePlans = decodeOptionalList(rec, 'phasePlans', path, decodePhasePlan);

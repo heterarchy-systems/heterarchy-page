@@ -22,7 +22,7 @@ import {
   SIDEBAR_MIN_WIDTH,
   SIDEBAR_WIDTH_STORAGE_KEY,
 } from '../../src/renderer/components/sidebar/ProjectSidebar';
-import { BENCHMARK_MODELS, DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 
 function createStubBridge(pickedPath: string | null = '/Users/dev/herterarchy'): HeterarchyDesktopBridge {
   const appInfo: DesktopAppInfo = {
@@ -374,9 +374,10 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
 
   it('renders editorial Live Feed (phase stepper, participant cards, focused issue, collapsible prior round, excerpts) and opens inline Full-Turn Reader while keeping header and right sidebar live', async () => {
     const user = userEvent.setup();
-    const modelA = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-carbon') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelMod = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelB = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-astra') ?? DEFAULT_BENCHMARK_MODEL;
+    const catalog = getModelCatalogSnapshot();
+    const modelA = catalog.modelsById.get('gemini-4-carbon') ?? catalog.defaultModel;
+    const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
+    const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;
 
     const longTurnText = [
       '## 매출 계산과 수익성 판단을 구분해야 합니다',
@@ -650,12 +651,10 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
 
   it('renders a concise h1 with a collapsed full-goal toggle for a 1000+ char goal and an actionable error card', async () => {
     const user = userEvent.setup();
-    const modelA =
-      BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-carbon') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelMod =
-      BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelB =
-      BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-astra') ?? DEFAULT_BENCHMARK_MODEL;
+    const catalog = getModelCatalogSnapshot();
+    const modelA = catalog.modelsById.get('gemini-4-carbon') ?? catalog.defaultModel;
+    const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
+    const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;
 
     const longBackground = '세부 시장 조사 배경 및 운영 제약 조건 설명입니다. '.repeat(45);
     const longGoal = `## 배경 브리프\n${longBackground}\n토론 주제: **월 3만원 구독 SaaS 가격 정책이 초기 수익성을 만족하는가?**\n추가 검토 사항: ${longBackground}`;

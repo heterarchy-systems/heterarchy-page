@@ -5,12 +5,12 @@ import type {
   DiscussionSeatAssistantSpec,
 } from '../../api/types';
 import {
-  DEFAULT_DISCUSSION_ASSISTANT_MODEL,
-  DISCUSSION_ASSISTANT_MODELS,
   clampBenchmarkModelEffect,
+  getModelCatalogSnapshot,
   isAllowedDiscussionAssistantModel,
   resolveDefaultDiscussionAssistantModel,
   type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 
 export type DiscussionDebaterRole = 'a' | 'b';
@@ -94,21 +94,25 @@ export function clampDiscussionAssistantCount(
 
 export function createDefaultDiscussionAssistants(
   availabilityMap?: ReadonlyMap<string, { readonly usable: boolean }>,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): DiscussionAssistantsMap {
-  const defaultModel = resolveDefaultDiscussionAssistantModel(availabilityMap);
+  const defaultModel = resolveDefaultDiscussionAssistantModel(availabilityMap, catalog);
   return {
     a: { count: 0, model: defaultModel, effect: defaultModel.defaultEffect },
     b: { count: 0, model: defaultModel, effect: defaultModel.defaultEffect },
   };
 }
 
-function findAllowedAssistantModel(rawId: string): BenchmarkModelSpec | null {
-  if (!isAllowedDiscussionAssistantModel(rawId)) {
+function findAllowedAssistantModel(
+  rawId: string,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
+): BenchmarkModelSpec | null {
+  if (!isAllowedDiscussionAssistantModel(rawId, undefined, catalog)) {
     return null;
   }
   const lower = rawId.trim().replace(/^\/+/, '').split(':')[0]?.trim().toLowerCase() ?? '';
   return (
-    DISCUSSION_ASSISTANT_MODELS.find(
+    catalog.discussionAssistantModels.find(
       (model) => model.id === lower || lower.startsWith(`${model.id}-`),
     ) ?? null
   );
@@ -117,19 +121,21 @@ function findAllowedAssistantModel(rawId: string): BenchmarkModelSpec | null {
 export function resolveSeatAssistantFromWire(
   assistantCount: number | undefined,
   assistant: DiscussionSeatAssistantSpec | null | undefined,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): DiscussionSeatAssistantConfig {
   const count = clampDiscussionAssistantCount(assistantCount);
+  const fallbackModel = catalog.defaultDiscussionAssistantModel;
   if (assistant === undefined || assistant === null) {
     return {
       count: 0,
-      model: DEFAULT_DISCUSSION_ASSISTANT_MODEL,
-      effect: DEFAULT_DISCUSSION_ASSISTANT_MODEL.defaultEffect,
+      model: fallbackModel,
+      effect: fallbackModel.defaultEffect,
     };
   }
   const matched =
-    findAllowedAssistantModel(assistant.modelId) ??
-    findAllowedAssistantModel(assistant.id) ??
-    DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+    findAllowedAssistantModel(assistant.modelId, catalog) ??
+    findAllowedAssistantModel(assistant.id, catalog) ??
+    fallbackModel;
   const attachedSkills = normalizeDiscussionSkillList(assistant.attachedSkills);
   return {
     count,
@@ -141,10 +147,11 @@ export function resolveSeatAssistantFromWire(
 
 export function sessionAssistantsToRecord(
   models: DiscussionModelsSpec,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): DiscussionAssistantsMap {
   return {
-    a: resolveSeatAssistantFromWire(models.a.assistantCount, models.a.assistant),
-    b: resolveSeatAssistantFromWire(models.b.assistantCount, models.b.assistant),
+    a: resolveSeatAssistantFromWire(models.a.assistantCount, models.a.assistant, catalog),
+    b: resolveSeatAssistantFromWire(models.b.assistantCount, models.b.assistant, catalog),
   };
 }
 
@@ -155,6 +162,7 @@ export function sessionAssistantsToRecord(
 export function toWireSeatAssistantFields(
   role: DiscussionHarnessRole,
   config: DiscussionSeatAssistantConfig | undefined,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): {
   readonly assistantCount: DiscussionAssistantCount;
   readonly assistant: DiscussionSeatAssistantSpec | null;
@@ -163,7 +171,7 @@ export function toWireSeatAssistantFields(
     return { assistantCount: 0, assistant: null };
   }
   const safeModel =
-    findAllowedAssistantModel(config.model.id) ?? DEFAULT_DISCUSSION_ASSISTANT_MODEL;
+    findAllowedAssistantModel(config.model.id, catalog) ?? catalog.defaultDiscussionAssistantModel;
   const attachedSkills = normalizeDiscussionSkillList(config.attachedSkills);
   return {
     assistantCount: clampDiscussionAssistantCount(config.count),

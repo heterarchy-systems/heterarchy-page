@@ -1,10 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import type {
-  DiscussionInterventionKind,
-  DiscussionPremiseOverrideMode,
-  SubmitDiscussionInterventionOptions,
-} from '../../api/types';
+import type { SubmitDiscussionInterventionOptions } from '../../api/types';
 import { TW_BTN_PRIMARY } from '../../styles/twTokens';
 import {
   composePromptWithUploadedImages,
@@ -14,8 +10,13 @@ import {
   type ConsoleMediaUploader,
 } from '../common/imageAttachments';
 import { ArrowUpIcon, ImageIcon } from '../icons/MonolineIcons';
+import { PastedDocumentCardsStrip } from './ComposerDocumentAttachmentsBar';
+import {
+  composePromptWithAttachedDocuments,
+  mergeExpandedAttachmentIntoDraft,
+  usePastedTextAttachments,
+} from './composerDocumentAttachments';
 import { DiscussionImageAttachmentsBar } from './DiscussionImageAttachmentsBar';
-import { DiscussionInterventionModeControl } from './DiscussionInterventionModeControl';
 
 export interface DiscussionArenaInterventionBoxProps {
   readonly running: boolean;
@@ -29,7 +30,7 @@ export interface DiscussionArenaInterventionBoxProps {
   ) => void;
 }
 
-/** Docked editorial `토론에 개입하기` composer pinned to the bottom of the left discussion column. */
+/** Docked editorial `토론에 개입하기` composer pinned to the bottom of the discussion arena. */
 export function DiscussionArenaInterventionBox({
   running,
   canRun,
@@ -40,23 +41,23 @@ export function DiscussionArenaInterventionBox({
 }: DiscussionArenaInterventionBoxProps): ReactElement {
   const { t } = useTranslation();
   const [interventionText, setInterventionText] = useState('');
-  const [interventionKind, setInterventionKind] = useState<DiscussionInterventionKind>('general');
-  const [premiseOverrideMode, setPremiseOverrideMode] =
-    useState<DiscussionPremiseOverrideMode>('after_current_phase');
   const [uploadingImages, setUploadingImages] = useState(false);
-  const [showModeOptions, setShowModeOptions] = useState(false);
   const localInputRef = useRef<HTMLTextAreaElement | null>(null);
   const effectiveInputRef = textareaRef ?? localInputRef;
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const imageAttachments = useImageAttachments(uploadingImages, imageInputRef);
+  const pastedAttachments = usePastedTextAttachments(uploadingImages);
 
   const handleSend = async (): Promise<void> => {
     const trimmed = interventionText.trim();
     const hasImages = imageAttachments.items.length > 0;
-    if ((trimmed.length === 0 && !hasImages) || uploadingImages) {
+    const hasPastedDocs = pastedAttachments.items.length > 0;
+    if ((trimmed.length === 0 && !hasImages && !hasPastedDocs) || uploadingImages) {
       return;
     }
-    let composedMessage = trimmed;
+    let composedMessage = hasPastedDocs
+      ? composePromptWithAttachedDocuments(trimmed, pastedAttachments.items)
+      : trimmed;
     let imagePaths: readonly string[] = [];
     if (hasImages) {
       setUploadingImages(true);
@@ -65,7 +66,7 @@ export function DiscussionArenaInterventionBox({
           imageAttachments.items,
           onUploadMedia,
         );
-        composedMessage = composePromptWithUploadedImages(trimmed, uploaded);
+        composedMessage = composePromptWithUploadedImages(composedMessage, uploaded);
         imagePaths = extractUploadedImagePaths(uploaded);
       } catch (error: unknown) {
         imageAttachments.setError(
@@ -79,23 +80,14 @@ export function DiscussionArenaInterventionBox({
       }
     }
 
-    const baseOpts: SubmitDiscussionInterventionOptions = {
-      ...(interventionKind === 'premise_override'
-        ? { kind: 'premise_override', premiseOverrideMode }
-        : {}),
-      ...(imagePaths.length > 0 ? { imagePaths } : {}),
-    };
-    const hasOpts =
-      baseOpts.kind !== undefined ||
-      baseOpts.premiseOverrideMode !== undefined ||
-      (baseOpts.imagePaths !== undefined && baseOpts.imagePaths.length > 0);
-    if (hasOpts) {
-      onSubmitIntervention(composedMessage, baseOpts);
+    if (imagePaths.length > 0) {
+      onSubmitIntervention(composedMessage, { imagePaths });
     } else {
       onSubmitIntervention(composedMessage);
     }
     setInterventionText('');
     imageAttachments.clearAll();
+    pastedAttachments.clearAll();
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -124,65 +116,47 @@ export function DiscussionArenaInterventionBox({
           {t('discussionArena.intervention.heading')}
         </span>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="discussion-intervention-image-button"
-            disabled={uploadingImages}
-            onClick={imageAttachments.openFilePicker}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
-          >
-            <ImageIcon className="size-3 shrink-0" />
-            <span>
-              {t('discussionArena.intervention.image')}
-              {imageAttachments.items.length > 0
-                ? ` (${String(imageAttachments.items.length)})`
-                : ''}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="discussion-intervention-mode-toggle"
-            aria-expanded={showModeOptions}
-            onClick={() => {
-              setShowModeOptions((prev) => !prev);
-            }}
-            className={`cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors ${
-              interventionKind === 'premise_override'
-                ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
-            }`}
-          >
-            {t(
-              interventionKind === 'premise_override'
-                ? 'discussionArena.intervention.premiseOverride'
-                : 'discussionArena.intervention.mode',
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="discussion-intervention-image-button"
+          disabled={uploadingImages}
+          onClick={imageAttachments.openFilePicker}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
+        >
+          <ImageIcon className="size-3 shrink-0" />
+          <span>
+            {t('discussionArena.intervention.image')}
+            {imageAttachments.items.length > 0
+              ? ` (${String(imageAttachments.items.length)})`
+              : ''}
+          </span>
+        </button>
       </div>
-
-      {showModeOptions || interventionKind === 'premise_override' ? (
-        <DiscussionInterventionModeControl
-          kind={interventionKind}
-          premiseOverrideMode={premiseOverrideMode}
-          onChangeKind={setInterventionKind}
-          onChangePremiseOverrideMode={setPremiseOverrideMode}
-        />
-      ) : null}
 
       <DiscussionImageAttachmentsBar
         fileInputRef={imageInputRef}
         fileInputTestId="discussion-intervention-image-input"
         items={imageAttachments.items}
-        error={imageAttachments.error}
+        error={imageAttachments.error ?? pastedAttachments.error}
         isDragOver={imageAttachments.isDragOver}
         disabled={uploadingImages}
         compact
         onFileInputChange={imageAttachments.handleFileInputChange}
         onRemoveItem={imageAttachments.removeItem}
-        onDismissError={imageAttachments.dismissError}
+        onDismissError={() => {
+          imageAttachments.dismissError();
+          pastedAttachments.dismissError();
+        }}
+      />
+
+      <PastedDocumentCardsStrip
+        items={pastedAttachments.items}
+        disabled={uploadingImages}
+        onRemoveItem={pastedAttachments.removeItem}
+        onExpandItemToTextField={(doc) => {
+          setInterventionText((prev) => mergeExpandedAttachmentIntoDraft(prev, doc.content));
+          pastedAttachments.removeItem(doc.id);
+        }}
       />
 
       <div className="flex items-end gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 shadow-[var(--shadow-composer)] transition-colors focus-within:border-[var(--muted-foreground)]/50">
@@ -192,7 +166,10 @@ export function DiscussionArenaInterventionBox({
           rows={2}
           value={interventionText}
           onKeyDown={handleKeyDown}
-          onPaste={imageAttachments.handlePaste}
+          onPaste={(event) => {
+            imageAttachments.handlePaste(event);
+            pastedAttachments.handleTextPaste(event);
+          }}
           onChange={(event) => {
             setInterventionText(event.target.value);
           }}
@@ -204,7 +181,9 @@ export function DiscussionArenaInterventionBox({
           data-testid="discussion-intervention-submit-button"
           disabled={
             uploadingImages ||
-            (interventionText.trim().length === 0 && imageAttachments.items.length === 0) ||
+            (interventionText.trim().length === 0 &&
+              imageAttachments.items.length === 0 &&
+              pastedAttachments.items.length === 0) ||
             (!running && !canRun)
           }
           className={`${TW_BTN_PRIMARY} shrink-0 cursor-pointer rounded-full px-3.5 py-1.5`}

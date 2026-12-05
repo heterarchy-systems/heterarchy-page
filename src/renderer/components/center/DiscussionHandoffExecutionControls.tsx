@@ -1,10 +1,10 @@
-import type { ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { APPROVAL_MODE_LABEL_KEYS } from '../../api/approvalModeStorage';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import {
-  BENCHMARK_MODELS,
   formatNativeEffectTitle,
+  useModelCatalog,
   type BenchmarkModelSpec,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
@@ -24,14 +24,13 @@ const SLOT_ROLE_OPTIONS: readonly { readonly value: ComposerSlotRole; readonly l
   { value: 'VERIFIER', label: 'VERIFIER' },
 ];
 
-const PROVIDER_POOL_GROUPS: readonly {
+const PROVIDER_POOL_META: readonly {
   readonly provider: ModelProviderFamilyTab;
   readonly label: string;
-  readonly models: readonly BenchmarkModelSpec[];
 }[] = [
-  { provider: 'codex', label: 'Codex', models: BENCHMARK_MODELS.filter((m) => m.provider === 'codex') },
-  { provider: 'agy', label: 'AGY', models: BENCHMARK_MODELS.filter((m) => m.provider === 'agy') },
-  { provider: 'claude', label: 'Claude Code', models: BENCHMARK_MODELS.filter((m) => m.provider === 'claude') },
+  { provider: 'codex', label: 'Codex' },
+  { provider: 'agy', label: 'AGY' },
+  { provider: 'claude', label: 'Claude Code' },
 ];
 
 interface ModelPoolChipProps {
@@ -84,10 +83,19 @@ export function HandoffAllowedModelsPanel({
   manualExclusionCount, disabled, onToggleModel, onAllowAllModels,
 }: HandoffAllowedModelsPanelProps): ReactElement {
   const { t } = useTranslation();
-  const visibleGroups = PROVIDER_POOL_GROUPS.filter((group) =>
+  const modelCatalog = useModelCatalog();
+  const providerPoolGroups = useMemo(
+    () =>
+      PROVIDER_POOL_META.map((meta) => ({
+        ...meta,
+        models: modelCatalog.models.filter((m) => m.provider === meta.provider),
+      })),
+    [modelCatalog.models],
+  );
+  const visibleGroups = providerPoolGroups.filter((group) =>
     group.models.some((m) => !isModelExcluded(m.id, lockedExcludedModelIds)),
   );
-  const groupsToRender = visibleGroups.length > 0 ? visibleGroups : PROVIDER_POOL_GROUPS;
+  const groupsToRender = visibleGroups.length > 0 ? visibleGroups : providerPoolGroups;
 
   return (
     <div data-testid="discussion-handoff-model-pool-panel" className="space-y-2.5 border-b border-[var(--border)]/50 pb-3">

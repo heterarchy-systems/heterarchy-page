@@ -1,26 +1,13 @@
 import type { DiscussionCompactionItem } from '../../api/types';
 import type { DiscussionSessionSnapshot } from '../center/DiscussionRoom';
-import {
-  deriveClientFallbackCompactions,
-  type DiscussionParticipantRole,
-  type DiscussionTurn,
-} from '../center/runDiscussion';
+import type { DiscussionParticipantRole } from '../center/runDiscussion';
 
-export interface ResolvedCompactionState {
-  readonly compactions: readonly DiscussionCompactionItem[];
-  readonly usingClientFallback: boolean;
-}
+export type DiscussionRightTabId = 'issues' | 'compaction' | 'artifacts';
 
 export function resolveDiscussionCompactionState(
-  goal: string,
-  turns: readonly DiscussionTurn[],
   compactions?: readonly DiscussionCompactionItem[],
-): ResolvedCompactionState {
-  if (compactions !== undefined && compactions.length > 0) {
-    return { compactions, usingClientFallback: false };
-  }
-  const fallback = deriveClientFallbackCompactions(goal, turns);
-  return { compactions: fallback, usingClientFallback: fallback.length > 0 };
+): readonly DiscussionCompactionItem[] {
+  return compactions ?? [];
 }
 
 export function formatKiB(bytes: number): string {
@@ -81,12 +68,8 @@ export function formatCitationRangeBadgeLabel(
 
 export function resolveDiscussionChromeState(input: {
   readonly centerView: string;
-  readonly hasActiveDiscussionSession: boolean;
-  readonly discussionPaneOpen: boolean;
   readonly workspacePaneOpen: boolean;
-  readonly activeDiscussionCompactionCount: number;
 }): {
-  readonly showOuterDiscussionPane: boolean;
   readonly workspacePaneOpen: boolean;
   readonly workspaceToggleLabel: string | undefined;
   readonly workspaceBadgeCount: number | undefined;
@@ -94,7 +77,6 @@ export function resolveDiscussionChromeState(input: {
 } {
   if (input.centerView === 'discussion') {
     return {
-      showOuterDiscussionPane: false,
       workspacePaneOpen: false,
       workspaceToggleLabel: undefined,
       workspaceBadgeCount: undefined,
@@ -102,7 +84,6 @@ export function resolveDiscussionChromeState(input: {
     };
   }
   return {
-    showOuterDiscussionPane: false,
     workspacePaneOpen: input.workspacePaneOpen,
     workspaceToggleLabel: undefined,
     workspaceBadgeCount: undefined,

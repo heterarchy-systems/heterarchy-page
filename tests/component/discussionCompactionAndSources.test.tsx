@@ -15,10 +15,8 @@ import type {
   DiscussionSessionSummary,
 } from '../../src/renderer/api/types';
 import { DiscussionArenaView } from '../../src/renderer/components/center/DiscussionArenaView';
-import type { DiscussionSessionSnapshot } from '../../src/renderer/components/center/DiscussionRoom';
-import { DiscussionRightPane } from '../../src/renderer/components/workspace/DiscussionRightPane';
 import { resolveDiscussionChromeState } from '../../src/renderer/components/workspace/discussionPaneHelpers';
-import { BENCHMARK_MODELS, DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 
@@ -296,9 +294,10 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
 
   it('toggles individual participant & moderator cited source groups independently and supports turnSeq scroll targets', async () => {
     const user = userEvent.setup();
-    const modelA = BENCHMARK_MODELS.find((m) => m.id === 'gemini-4-carbon') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelMod = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6.2-sol') ?? DEFAULT_BENCHMARK_MODEL;
-    const modelB = BENCHMARK_MODELS.find((m) => m.id === 'gpt-6-astra') ?? DEFAULT_BENCHMARK_MODEL;
+    const catalog = getModelCatalogSnapshot();
+    const modelA = catalog.modelsById.get('gemini-4-carbon') ?? catalog.defaultModel;
+    const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
+    const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;
 
     const scrollSpy = vi.fn();
     Object.defineProperty(Element.prototype, 'scrollIntoView', {
@@ -332,66 +331,37 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     ];
 
     const openSourcesSidebarSpy = vi.fn();
-    const sessionSnapshot: DiscussionSessionSnapshot = {
-      sessionId: 'disc-toggle-1',
-      workspaceId: 'ws-1',
-      workspaceName: 'heterarchy-page',
-      workspacePath: '/Users/dev/herterarchy',
-      title: '인용 출처 역할별 접기/펼치기 검증',
-      goal: '인용 출처 역할별 접기/펼치기 검증',
-      models: { a: modelA, moderator: modelMod, b: modelB },
-      effects: { a: 'high', moderator: 'high', b: 'high' },
-      attachedSkillIds: [],
-      steps: [],
-      turns,
-      status: 'completed',
-      result: { requestId: 'req-toggle', status: 'completed', turns },
-      unavailableMessage: null,
-      roundCounter: 1,
-      updatedAtMs: 1_795_000_000_000,
-    };
 
     const { rerender } = render(
-      <>
-        <DiscussionArenaView
-          sessionId="disc-toggle-1"
-          goal="인용 출처 역할별 접기/펼치기 검증"
-          activeWorkspaceName="heterarchy-page"
-          attachedSkillIds={[]}
-          models={{ a: modelA, moderator: modelMod, b: modelB }}
-          effects={{ a: 'high', moderator: 'high', b: 'high' }}
-          running={false}
-          steps={[]}
-          activeStep={null}
-          liveEvents={[]}
-          turns={turns}
-          conclusion={turns[2]}
-          result={{ requestId: 'req-toggle', status: 'completed', turns }}
-          unavailableMessage={null}
-          requestId="req-toggle"
-          totalElapsedLabel="00:10"
-          activeStepElapsedLabel="00:00"
-          queuedInterventionCount={0}
-          copyMessage=""
-          canRun={true}
-          onBackToSetup={() => undefined}
-          onStopDiscussion={() => undefined}
-          onRestartDiscussion={() => undefined}
-          onSubmitIntervention={() => undefined}
-          onOpenSourcesSidebar={openSourcesSidebarSpy}
-        />
-        <DiscussionRightPane
-          open
-          session={sessionSnapshot}
-          allSessions={[sessionSnapshot]}
-          activeWorkspacePath="/Users/dev/herterarchy"
-          compactionBusy={false}
-          externalTabRequest={{ tab: 'artifacts', nonce: 1 }}
-          onClose={() => undefined}
-          onSelectSession={() => undefined}
-          onScrollToTurnSeq={() => undefined}
-        />
-      </>,
+      <DiscussionArenaView
+        sessionId="disc-toggle-1"
+        goal="인용 출처 역할별 접기/펼치기 검증"
+        activeWorkspaceName="heterarchy-page"
+        activeWorkspacePath="/Users/dev/herterarchy"
+        attachedSkillIds={[]}
+        models={{ a: modelA, moderator: modelMod, b: modelB }}
+        effects={{ a: 'high', moderator: 'high', b: 'high' }}
+        externalRightTabRequest={{ tab: 'artifacts', nonce: 1 }}
+        running={false}
+        steps={[]}
+        activeStep={null}
+        liveEvents={[]}
+        turns={turns}
+        conclusion={turns[2]}
+        result={{ requestId: 'req-toggle', status: 'completed', turns }}
+        unavailableMessage={null}
+        requestId="req-toggle"
+        totalElapsedLabel="00:10"
+        activeStepElapsedLabel="00:00"
+        queuedInterventionCount={0}
+        copyMessage=""
+        canRun={true}
+        onBackToSetup={() => undefined}
+        onStopDiscussion={() => undefined}
+        onRestartDiscussion={() => undefined}
+        onSubmitIntervention={() => undefined}
+        onOpenSourcesSidebar={openSourcesSidebarSpy}
+      />,
     );
 
     expect(screen.getByTestId('discussion-turn-a').getAttribute('data-turn-seq')).toBe('1');
@@ -406,13 +376,13 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     await user.click(screen.getByTestId('discussion-open-sources-sidebar-button'));
     expect(openSourcesSidebarSpy).toHaveBeenCalledTimes(1);
 
-    const standalonePane = screen.getByTestId('discussion-right-pane');
-    const groupA = within(standalonePane).getByTestId('discussion-pane-source-group-a');
-    const groupB = within(standalonePane).getByTestId('discussion-pane-source-group-b');
-    const groupMod = within(standalonePane).getByTestId('discussion-pane-source-group-moderator');
+    const liveSidebar = screen.getByTestId('discussion-live-sidebar');
+    const groupA = within(liveSidebar).getByTestId('discussion-pane-source-group-a');
+    const groupB = within(liveSidebar).getByTestId('discussion-pane-source-group-b');
+    const groupMod = within(liveSidebar).getByTestId('discussion-pane-source-group-moderator');
 
-    const toggleA = within(standalonePane).getByTestId('discussion-pane-source-group-toggle-a');
-    const toggleMod = within(standalonePane).getByTestId(
+    const toggleA = within(liveSidebar).getByTestId('discussion-pane-source-group-toggle-a');
+    const toggleMod = within(liveSidebar).getByTestId(
       'discussion-pane-source-group-toggle-moderator',
     );
 
@@ -442,47 +412,36 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     // Trigger smooth scroll target for turnSeq = 2.
     scrollSpy.mockClear();
     rerender(
-      <>
-        <DiscussionArenaView
-          sessionId="disc-toggle-1"
-          goal="인용 출처 역할별 접기/펼치기 검증"
-          activeWorkspaceName="heterarchy-page"
-          attachedSkillIds={[]}
-          models={{ a: modelA, moderator: modelMod, b: modelB }}
-          effects={{ a: 'high', moderator: 'high', b: 'high' }}
-          running={false}
-          steps={[]}
-          activeStep={null}
-          liveEvents={[]}
-          turns={turns}
-          conclusion={turns[2]}
-          result={{ requestId: 'req-toggle', status: 'completed', turns }}
-          unavailableMessage={null}
-          requestId="req-toggle"
-          totalElapsedLabel="00:10"
-          activeStepElapsedLabel="00:00"
-          queuedInterventionCount={0}
-          copyMessage=""
-          canRun={true}
-          scrollTargetRequest={{ turnSeq: 2, nonce: 1 }}
-          onBackToSetup={() => undefined}
-          onStopDiscussion={() => undefined}
-          onRestartDiscussion={() => undefined}
-          onSubmitIntervention={() => undefined}
-          onOpenSourcesSidebar={openSourcesSidebarSpy}
-        />
-        <DiscussionRightPane
-          open
-          session={sessionSnapshot}
-          allSessions={[sessionSnapshot]}
-          activeWorkspacePath="/Users/dev/herterarchy"
-          compactionBusy={false}
-          externalTabRequest={{ tab: 'artifacts', nonce: 1 }}
-          onClose={() => undefined}
-          onSelectSession={() => undefined}
-          onScrollToTurnSeq={() => undefined}
-        />
-      </>,
+      <DiscussionArenaView
+        sessionId="disc-toggle-1"
+        goal="인용 출처 역할별 접기/펼치기 검증"
+        activeWorkspaceName="heterarchy-page"
+        activeWorkspacePath="/Users/dev/herterarchy"
+        attachedSkillIds={[]}
+        models={{ a: modelA, moderator: modelMod, b: modelB }}
+        effects={{ a: 'high', moderator: 'high', b: 'high' }}
+        externalRightTabRequest={{ tab: 'artifacts', nonce: 1 }}
+        running={false}
+        steps={[]}
+        activeStep={null}
+        liveEvents={[]}
+        turns={turns}
+        conclusion={turns[2]}
+        result={{ requestId: 'req-toggle', status: 'completed', turns }}
+        unavailableMessage={null}
+        requestId="req-toggle"
+        totalElapsedLabel="00:10"
+        activeStepElapsedLabel="00:00"
+        queuedInterventionCount={0}
+        copyMessage=""
+        canRun={true}
+        scrollTargetRequest={{ turnSeq: 2, nonce: 1 }}
+        onBackToSetup={() => undefined}
+        onStopDiscussion={() => undefined}
+        onRestartDiscussion={() => undefined}
+        onSubmitIntervention={() => undefined}
+        onOpenSourcesSidebar={openSourcesSidebarSpy}
+      />,
     );
     expect(scrollSpy).toHaveBeenCalled();
   });
@@ -702,7 +661,10 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     });
     expect(within(liveSidebar).getByTestId('discussion-live-compaction-count').textContent).toBe('2');
     expect(within(liveSidebar).getByTestId('discussion-compaction-budget-card').textContent).toContain(
-      '64,000 / 160,000자',
+      '80 KiB / 200 KiB (40%)',
+    );
+    expect(within(liveSidebar).getByTestId('discussion-compaction-budget-card').textContent).not.toContain(
+      '실시간 추정',
     );
     expect(within(liveSidebar).getByTestId('discussion-compaction-budget-card').textContent).toContain(
       '#2 생략됨',
@@ -770,46 +732,93 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
   });
 
-  it('suppresses outer DiscussionRightPane and top-bar Compaction toggle in all discussion views including setup/starting/error', () => {
+  it('hides right workspace pane and top-bar toggle in discussion view while preserving them in thread view', () => {
     const setupChrome = resolveDiscussionChromeState({
       centerView: 'discussion',
-      hasActiveDiscussionSession: false,
-      discussionPaneOpen: true,
       workspacePaneOpen: true,
-      activeDiscussionCompactionCount: 3,
     });
     expect(setupChrome).toEqual({
-      showOuterDiscussionPane: false,
       workspacePaneOpen: false,
       workspaceToggleLabel: undefined,
       workspaceBadgeCount: undefined,
       hideWorkspaceToggle: true,
     });
 
-    const liveChrome = resolveDiscussionChromeState({
-      centerView: 'discussion',
-      hasActiveDiscussionSession: true,
-      discussionPaneOpen: true,
-      workspacePaneOpen: true,
-      activeDiscussionCompactionCount: 3,
-    });
-    expect(liveChrome.showOuterDiscussionPane).toBe(false);
-    expect(liveChrome.hideWorkspaceToggle).toBe(true);
-    expect(liveChrome.workspaceToggleLabel).toBeUndefined();
-
     const threadChrome = resolveDiscussionChromeState({
       centerView: 'thread',
-      hasActiveDiscussionSession: false,
-      discussionPaneOpen: true,
       workspacePaneOpen: true,
-      activeDiscussionCompactionCount: 2,
     });
     expect(threadChrome).toEqual({
-      showOuterDiscussionPane: false,
       workspacePaneOpen: true,
       workspaceToggleLabel: undefined,
       workspaceBadgeCount: undefined,
       hideWorkspaceToggle: false,
     });
+  });
+
+  it('computes compaction budget percentage from UTF-8 bytes with preset byte fallback rather than mixing promptChars with token budgetChars', async () => {
+    const user = userEvent.setup();
+    const catalog = getModelCatalogSnapshot();
+    const modelA = catalog.modelsById.get('gemini-4-carbon') ?? catalog.defaultModel;
+    const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
+    const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;
+
+    // promptChars (120_000) > budgetChars token cap (80_000), while promptBytes (120_000) / deep fallback (600_000) = 20%.
+    const compactions: readonly DiscussionCompactionItem[] = [
+      {
+        compactionId: 'cmp-byte-ratio',
+        roundIndex: 1,
+        upToTurnSeq: 1,
+        source: 'auto',
+        headline: '심층 예산 바이트 비율 검증',
+        summaryMarkdown: '바이트 기반 비율만 표시',
+        promptChars: 120_000,
+        promptBytes: 120_000,
+        budgetChars: 80_000,
+        budgetBytes: 0,
+        anchoredTurnSeqs: [1],
+        omittedTurnSeqs: [],
+        createdAtMs: 1_795_000_001_000,
+      },
+    ];
+
+    render(
+      <DiscussionArenaView
+        sessionId="disc-byte-ratio"
+        goal="바이트 비율 검증"
+        activeWorkspaceName="heterarchy-page"
+        attachedSkillIds={[]}
+        models={{ a: modelA, moderator: modelMod, b: modelB }}
+        effects={{ a: 'high', moderator: 'high', b: 'high' }}
+        compactions={compactions}
+        contextPreset="deep"
+        externalRightTabRequest={{ tab: 'compaction', nonce: 1 }}
+        running={false}
+        steps={[]}
+        activeStep={null}
+        liveEvents={[]}
+        turns={[]}
+        conclusion={undefined}
+        result={null}
+        unavailableMessage={null}
+        requestId="req-byte-ratio"
+        totalElapsedLabel="00:05"
+        activeStepElapsedLabel="00:00"
+        queuedInterventionCount={0}
+        copyMessage=""
+        canRun={true}
+        onBackToSetup={() => undefined}
+        onStopDiscussion={() => undefined}
+        onRestartDiscussion={() => undefined}
+        onSubmitIntervention={() => undefined}
+      />,
+    );
+
+    const liveSidebar = screen.getByTestId('discussion-live-sidebar');
+    await user.click(within(liveSidebar).getByTestId('discussion-live-tab-compaction'));
+    const budgetCard = within(liveSidebar).getByTestId('discussion-compaction-budget-card');
+    expect(budgetCard.textContent).toContain('(20%)');
+    expect(budgetCard.textContent).not.toContain('100%');
+    expect(budgetCard.textContent).not.toContain('120,000 / 80,000');
   });
 });

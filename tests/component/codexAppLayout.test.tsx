@@ -1336,7 +1336,14 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.getByTestId('discussion-wing-a')).toBeTruthy();
     expect(screen.getByTestId('discussion-wing-b')).toBeTruthy();
     expect(screen.getByTestId('discussion-arena-moderator-rostrum').textContent).toContain('중재자');
-    expect(screen.getByTestId('discussion-phase-stepper').textContent).toContain('입장 제시');
+    const stepperText = screen.getByTestId('discussion-phase-stepper').textContent;
+    expect(stepperText).toContain('독립 발제');
+    expect(stepperText).toContain('상호 반박');
+    expect(stepperText).toContain('수렴 판정·종합');
+    expect(stepperText).not.toContain('쟁점 정리');
+    expect(screen.getByTestId('discussion-live-steps-section')).toBeTruthy();
+    expect(screen.queryByTestId('discussion-live-issues-section')).toBeNull();
+    expect(screen.queryByTestId('discussion-live-questions-section')).toBeNull();
     expect(screen.queryByTestId('discussion-sources-section')).toBeNull();
     expect(screen.queryByTestId('discussion-sources-sidebar-hint')).toBeNull();
 

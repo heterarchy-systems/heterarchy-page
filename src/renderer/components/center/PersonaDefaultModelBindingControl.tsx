@@ -1,10 +1,9 @@
 import { useMemo, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  BENCHMARK_MODELS,
-  DEFAULT_BENCHMARK_MODEL,
   findBenchmarkModelByIdOrName,
   formatNativeEffectTitle,
+  useModelCatalog,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 import type { AgentProfileView } from '../types/uiModels';
@@ -43,15 +42,19 @@ export function PersonaDefaultModelBindingControl({
   onChangeToml,
 }: PersonaDefaultModelBindingControlProps): ReactElement {
   const { t } = useTranslation();
-  const currentBinding = useMemo(() => readPersonaBindingFromToml(tomlContent), [tomlContent]);
+  const modelCatalog = useModelCatalog();
+  const currentBinding = useMemo(
+    () => readPersonaBindingFromToml(tomlContent, modelCatalog),
+    [tomlContent, modelCatalog],
+  );
   const profileOptions = useMemo(() => collectResolvableProfileOptions(profiles), [profiles]);
   const matchedProfile = useMemo(
     () => findMatchingProfile(profiles, currentBinding.profileRef),
     [profiles, currentBinding.profileRef],
   );
   const selectedModel =
-    findBenchmarkModelByIdOrName(currentBinding.modelId, currentBinding.provider) ??
-    DEFAULT_BENCHMARK_MODEL;
+    findBenchmarkModelByIdOrName(currentBinding.modelId, currentBinding.provider, modelCatalog) ??
+    modelCatalog.defaultModel;
 
   const updateBinding = (next: PersonaTomlBindingState): void => {
     onChangeToml(applyPersonaBindingToToml(tomlContent, next));
@@ -183,7 +186,7 @@ export function PersonaDefaultModelBindingControl({
               disabled={disabled}
               value={selectedModel.id}
               onChange={(event) => {
-                const picked = BENCHMARK_MODELS.find((item) => item.id === event.target.value);
+                const picked = modelCatalog.modelsById.get(event.target.value);
                 if (picked === undefined) {
                   return;
                 }
@@ -197,7 +200,7 @@ export function PersonaDefaultModelBindingControl({
               }}
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs text-[var(--foreground)] focus:border-[var(--link)] focus:outline-none disabled:opacity-50"
             >
-              {BENCHMARK_MODELS.map((item) => {
+              {modelCatalog.models.map((item) => {
                 const providerSuffix = PROVIDER_DISPLAY_LABELS[item.provider];
                 const optionLabel = item.displayName.includes(`(${providerSuffix})`)
                   ? item.displayName

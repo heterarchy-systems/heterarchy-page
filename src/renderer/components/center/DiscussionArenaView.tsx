@@ -3,6 +3,8 @@ import { useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import type {
   DiscussionCompactionItem,
+  DiscussionContextPreset,
+  DiscussionHarnessContextBudgets,
   DiscussionMultipartySessionFields,
   ResumeDiscussionSessionRequest,
   SubmitDiscussionInterventionOptions,
@@ -25,7 +27,7 @@ import {
   StopSquareIcon,
   WorkspaceToggleIcon,
 } from '../icons/MonolineIcons';
-import type { DiscussionRightTabId } from '../workspace/DiscussionRightPane';
+import type { DiscussionRightTabId } from '../workspace/discussionPaneHelpers';
 import type { DiscussionCitationPreviewParams } from '../workspace/DiscussionSourcesAndRecordsTabContent';
 import { resolveDiscussionCompactionState } from '../workspace/discussionPaneHelpers';
 import { DiscussionArenaFullTurnReader } from './DiscussionArenaFullTurnReader';
@@ -42,6 +44,8 @@ import {
   type DiscussionStepLiveTrace,
 } from './DiscussionArenaLiveTraceCard';
 import { DiscussionArenaTurnCard } from './DiscussionArenaTurnCard';
+import { DiscussionMockupCompareModal } from './DiscussionMockupCompareModal';
+import { collectDiscussionArenaMockups } from './discussionArenaMockups';
 import {
   DiscussionLivePlanningInspector,
   type DiscussionPlanningProgress,
@@ -56,10 +60,10 @@ import {
   buildDiscussionParticipantCards,
   buildDiscussionPhaseStepper,
   buildTurnEditorialMeta,
-  collectPendingQuestionCards,
   groupTurnsByRound,
   resolveFocusedIssueBanner,
 } from './discussionArenaPresentation';
+import { collectPendingQuestionCards } from './discussionPendingQuestions';
 import {
   isBackstageAssistantEventLabel,
   type DiscussionAssistantsMap,
@@ -111,6 +115,8 @@ export interface DiscussionArenaViewProps {
   readonly quotaExhaustedRole?: DiscussionParticipantRole | null | undefined;
   readonly adrReceipt?: DiscussionAdrReceipt | null | undefined;
   readonly compactions?: readonly DiscussionCompactionItem[] | undefined;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
+  readonly contextBudgets?: DiscussionHarnessContextBudgets | null | undefined;
   readonly allSessions?: readonly DiscussionSessionSnapshot[] | undefined;
   readonly compactionBusy?: boolean | undefined;
   readonly externalRightTabRequest?:
@@ -521,6 +527,8 @@ export function DiscussionArenaView({
   quotaExhaustedRole = null,
   adrReceipt = null,
   compactions,
+  contextPreset,
+  contextBudgets,
   allSessions = [],
   compactionBusy = false,
   externalRightTabRequest = null,
@@ -594,6 +602,7 @@ export function DiscussionArenaView({
   const [handledRightTabNonce, setHandledRightTabNonce] = useState<number | null>(null);
   const [sidebarOpenOnNarrow, setSidebarOpenOnNarrow] = useState(false);
   const [manualRecoverySessionId, setManualRecoverySessionId] = useState<string | null>(null);
+  const [mockupCompareOpen, setMockupCompareOpen] = useState(false);
   const [internalPostMode, setInternalPostMode] = useState<DiscussionPostConclusionMode | null>(
     null,
   );
@@ -609,6 +618,7 @@ export function DiscussionArenaView({
     setReadingTurnSeq(null);
     setParticipantFilter('all');
     setExpandedPriorRounds(new Set());
+    setMockupCompareOpen(false);
   }
 
   if (externalRightTabRequest !== null && externalRightTabRequest.nonce !== handledRightTabNonce) {
@@ -657,6 +667,19 @@ export function DiscussionArenaView({
         }),
       })),
     [turns, steps, multiparty, appliedPersonas, t],
+  );
+
+  const arenaMockups = useMemo(
+    () =>
+      collectDiscussionArenaMockups({
+        allTurnMetas,
+        conclusion,
+        steps,
+        multiparty,
+        appliedPersonas,
+        t,
+      }),
+    [allTurnMetas, conclusion, steps, multiparty, appliedPersonas, t],
   );
 
   const rawVisibleTurns = useMemo(
@@ -761,13 +784,13 @@ export function DiscussionArenaView({
   );
 
   const pendingQuestions = useMemo(
-    () => collectPendingQuestionCards({ multiparty, turns, appliedPersonas, t }),
-    [multiparty, turns, appliedPersonas, t],
+    () => collectPendingQuestionCards({ multiparty, turns, steps, running, appliedPersonas, t }),
+    [multiparty, turns, steps, running, appliedPersonas, t],
   );
 
-  const { compactions: resolvedCompactions, usingClientFallback } = useMemo(
-    () => resolveDiscussionCompactionState(goal, turns, compactions),
-    [goal, turns, compactions],
+  const resolvedCompactions = useMemo(
+    () => resolveDiscussionCompactionState(compactions),
+    [compactions],
   );
 
   const citationSummary = useMemo(
@@ -820,8 +843,12 @@ export function DiscussionArenaView({
       sessionStatus === 'partial' ||
       sessionStatus === 'unavailable') &&
     isStoppedByUser;
+  // A budget-wait pause is a question for the user (shown by the pause banner), not a failure.
+  const isAwaitingBudgetDecision =
+    !running && onResumeMultiparty !== undefined && multiparty?.budget?.budgetExhaustedWaiting === true;
   const showErrorAlert =
     !isStoppedByUser &&
+    !isAwaitingBudgetDecision &&
     pendingExtension === null &&
     (unavailableMessage !== null || result?.status === 'partial');
   const isResumable =
@@ -1016,6 +1043,10 @@ export function DiscussionArenaView({
         selectedParticipantFilter={participantFilter}
         sidebarOpenOnNarrow={sidebarOpenOnNarrow}
         canForkLatest={!running && onOpenForkModal !== undefined && latestTurnSeq !== null}
+        mockupCount={arenaMockups.length}
+        onOpenMockupCompare={() => {
+          setMockupCompareOpen(true);
+        }}
         onChangeParticipantFilter={setParticipantFilter}
         onToggleNarrowSidebar={() => {
           setSidebarOpenOnNarrow((prev) => !prev);
@@ -1202,6 +1233,7 @@ export function DiscussionArenaView({
                 {(onResumeMultiparty !== undefined || incompatibleResumeError !== null) && !running ? (
                   <DiscussionMultipartyPauseBanner
                     pauseReason={multiparty?.pauseReason}
+                    pauseMessage={unavailableMessage}
                     participantFailures={multiparty?.participantFailures ?? []}
                     budget={multiparty?.budget}
                     spec={multiparty?.spec}
@@ -1332,6 +1364,8 @@ export function DiscussionArenaView({
             parentSessionId={parentSessionId}
             forkedFromTurnSeq={forkedFromTurnSeq}
             adrReceipt={adrReceipt}
+            steps={steps}
+            activeStep={primaryActiveStep}
             turns={turns}
             currentRoundTurns={currentRoundSidebarTurns}
             activeSpeakerName={activeSpeakerName}
@@ -1342,7 +1376,8 @@ export function DiscussionArenaView({
             allSessions={allSessions}
             activeWorkspacePath={activeWorkspacePath}
             resolvedCompactions={resolvedCompactions}
-            usingClientFallback={usingClientFallback}
+            contextPreset={contextPreset}
+            contextBudgets={contextBudgets}
             compactionBusy={compactionBusy}
             onOpenFullTurn={handleOpenFullTurn}
             onSelectSession={onSelectSession}
@@ -1362,6 +1397,15 @@ export function DiscussionArenaView({
           textareaRef={interventionTextareaRef}
           onUploadMedia={onUploadMedia}
           onSubmitIntervention={onSubmitIntervention}
+        />
+      ) : null}
+
+      {mockupCompareOpen && arenaMockups.length > 0 ? (
+        <DiscussionMockupCompareModal
+          entries={arenaMockups}
+          onClose={() => {
+            setMockupCompareOpen(false);
+          }}
         />
       ) : null}
     </div>

@@ -2,8 +2,13 @@ import { memo, useEffect, useRef, type ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { MarkdownContent } from '../common/MarkdownContent';
+import {
+  extractSwarmUserDecision,
+  stripSwarmUserDecisionFence,
+} from '../common/swarmUserDecisionUtils';
 import { ChatMessageBody } from './ChatMessageBody';
 import { StreamCatchupRenderer } from './StreamCatchupRenderer';
+import { SwarmUserDecisionCard } from './SwarmUserDecisionCard';
 import { swarmProgressStateLabelKey } from '../common/swarmStateLabels';
 import type {
   ActiveThreadView,
@@ -50,6 +55,7 @@ export interface ActiveThreadStreamProps {
   readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
+  readonly onSubmitSwarmUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
 }
 
 function renderMicroAction(
@@ -132,10 +138,13 @@ function ChatOrchestrationCard({
   const statusLabel = {
     ACTIVE: t('chat.card.active', { active: activeCount, done: doneCount }),
     COMPLETED: t('chat.card.completed', { done: doneCount, total: card.agentCount }),
+    NEEDS_DECISION: t('chat.card.needsDecision'),
+    HOLD: t('chat.card.hold'),
     ABORTED: t('chat.card.aborted'),
     FAILED: t('chat.card.failed', { done: doneCount, total: card.agentCount }),
     UNKNOWN: t('chat.card.unknown'),
   }[card.state];
+  const isWarningCard = card.state === 'NEEDS_DECISION' || card.state === 'HOLD';
 
   return (
     <div
@@ -165,7 +174,9 @@ function ChatOrchestrationCard({
           className={
             card.state === 'FAILED' || card.state === 'UNKNOWN' || isAborted
               ? 'px-2 py-0.5 rounded-full bg-[var(--error)]/12 font-mono text-[10px] font-semibold text-[var(--error)]'
-              : 'px-2 py-0.5 rounded-full bg-[var(--success)]/12 font-mono text-[10px] font-semibold text-[var(--success)] inline-flex items-center gap-1.5'
+              : isWarningCard
+                ? 'px-2 py-0.5 rounded-full bg-[var(--warning-soft)] font-mono text-[10px] font-semibold text-[var(--warning)]'
+                : 'px-2 py-0.5 rounded-full bg-[var(--success)]/12 font-mono text-[10px] font-semibold text-[var(--success)] inline-flex items-center gap-1.5'
           }
         >
           {isActiveRun ? (
@@ -338,98 +349,99 @@ function ChatOrchestrationCard({
   );
 }
 
-function ChatBubble({
+function AssistantExecutionMetaDetails({
+  reasoningSummary,
+  executionEvents,
+}: {
+  readonly reasoningSummary: string | undefined;
+  readonly executionEvents: ChatTurnMessageView['executionEvents'];
+}): ReactElement | null {
+  const { t } = useTranslation();
+  const hasReasoning = reasoningSummary !== undefined && reasoningSummary.length > 0;
+  const hasEvents = executionEvents !== undefined && executionEvents.length > 0;
+  if (!hasReasoning && !hasEvents) {
+    return null;
+  }
+  return (
+    <>
+      {hasReasoning ? (
+        <details data-testid="cli-reasoning-summary" className="text-xs text-[var(--muted-foreground)]">
+          <summary className="cursor-pointer font-medium">{t('chat.reasoningSummary')}</summary>
+          <p className="mt-1 whitespace-pre-wrap leading-relaxed">{reasoningSummary}</p>
+        </details>
+      ) : null}
+      {hasEvents ? (
+        <details data-testid="cli-event-summary" className="text-xs text-[var(--muted-foreground)]">
+          <summary className="cursor-pointer font-medium">
+            {t('chat.cliEvents', { count: executionEvents.length })}
+          </summary>
+          <ol className="mt-1 space-y-0.5 font-mono">
+            {executionEvents.map((event) => (
+              <li key={event.sequence}>
+                #{String(event.sequence)} {event.label}
+                {event.status === null ? '' : ` · ${event.status}`}
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+function AssistantChatBubble({
   message,
+  isLatestAssistant,
+  awaitingReply,
   onOpenDagTab,
   onOpenSwarmTab,
   onOpenDagStudioForRun,
   onOpenSwarmStudioForRun,
   onShutdownDagRun,
   onShutdownSwarmRun,
+  onSubmitSwarmUserDecision,
 }: {
   readonly message: ChatTurnMessageView;
+  readonly isLatestAssistant: boolean;
+  readonly awaitingReply: boolean;
   readonly onOpenDagTab: () => void;
   readonly onOpenSwarmTab: () => void;
   readonly onOpenDagStudioForRun?: ((goalOrRunId: string) => void) | undefined;
   readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
+  readonly onSubmitSwarmUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
 }): ReactElement {
-  const { t } = useTranslation();
-  const attached = message.attachedSkillIds ?? [];
-  if (message.role === 'user') {
-    return (
-      <div
-        data-testid="chat-bubble-user"
-        className="ml-auto max-w-[82%] rounded-2xl bg-[var(--secondary)] px-4 py-3 text-sm leading-relaxed text-[var(--foreground)] select-text space-y-1.5"
-      >
-        {message.executionModeBadge !== undefined && message.executionModeBadge.length > 0 ? (
-          <div>
-            <span
-              data-testid="chat-user-mode-badge"
-              className="inline-block px-2 py-0.5 rounded-md bg-[var(--card)] border border-[var(--card-border)] font-mono text-[10px] font-semibold text-[var(--foreground)]"
-            >
-              {message.executionModeBadge}
-            </span>
-          </div>
-        ) : null}
-        {attached.length > 0 ? (
-          <div className="font-mono text-xs text-[var(--link)]">
-            {attached.map((id) => `$${id}`).join(' ')}
-          </div>
-        ) : null}
-        <ChatMessageBody content={message.content} />
-{message.orchestrationCard !== undefined ? (
-<ChatOrchestrationCard
-  card={message.orchestrationCard}
-  onOpenDagTab={onOpenDagTab}
-  onOpenSwarmTab={onOpenSwarmTab}
-  onOpenDagStudioForRun={onOpenDagStudioForRun}
-  onOpenSwarmStudioForRun={onOpenSwarmStudioForRun}
-  onShutdownDagRun={onShutdownDagRun}
-  onShutdownSwarmRun={onShutdownSwarmRun}
-/>
-) : null}
-      </div>
-    );
-  }
   const meta = formatChatMeta(message);
+  const userDecision =
+    isLatestAssistant && !awaitingReply && onSubmitSwarmUserDecision !== undefined
+      ? extractSwarmUserDecision(message.content)
+      : null;
+  const renderedContent =
+    userDecision !== null ? stripSwarmUserDecisionFence(message.content) : message.content;
+  const showExecStatus =
+    message.executionStatus !== undefined || message.executionStatusLabel !== undefined;
+  const statusLine = `${message.executionStatusLabel ?? `CLI ${(message.executionStatus ?? 'unknown').toUpperCase()}`}${message.executionErrorCode !== undefined ? ` · ${message.executionErrorCode}` : ''}`;
   return (
     <div data-testid="chat-bubble-assistant" className="max-w-[94%] space-y-1.5">
-{message.speakerLabel !== undefined ? (
-<p data-testid="chat-assistant-speaker" className="font-mono text-xs font-semibold text-[var(--muted-foreground)]">
-{message.speakerLabel}
-</p>
-) : null}
-{message.executionStatus !== undefined || message.executionStatusLabel !== undefined ? (
-<p
-  data-testid="cli-execution-status"
-  data-status={message.executionStatus ?? 'failed'}
-  className="font-mono text-[11px] text-[var(--muted-foreground)]"
->
-  {message.executionStatusLabel ?? `CLI ${(message.executionStatus ?? 'unknown').toUpperCase()}`}
-  {message.executionErrorCode !== undefined ? ` · ${message.executionErrorCode}` : ''}
-</p>
-) : null}
-      <MarkdownContent text={message.content} />
-{message.reasoningSummary !== undefined && message.reasoningSummary.length > 0 ? (
-<details data-testid="cli-reasoning-summary" className="text-xs text-[var(--muted-foreground)]">
-  <summary className="cursor-pointer font-medium">{t('chat.reasoningSummary')}</summary>
-  <p className="mt-1 whitespace-pre-wrap leading-relaxed">{message.reasoningSummary}</p>
-</details>
-) : null}
-{message.executionEvents !== undefined && message.executionEvents.length > 0 ? (
-<details data-testid="cli-event-summary" className="text-xs text-[var(--muted-foreground)]">
-  <summary className="cursor-pointer font-medium">{t('chat.cliEvents', { count: message.executionEvents.length })}</summary>
-  <ol className="mt-1 space-y-0.5 font-mono">
-    {message.executionEvents.map((event) => (
-      <li key={event.sequence}>
-        #{String(event.sequence)} {event.label}{event.status === null ? '' : ` · ${event.status}`}
-      </li>
-    ))}
-  </ol>
-</details>
-) : null}
+      {message.speakerLabel !== undefined ? (
+        <p data-testid="chat-assistant-speaker" className="font-mono text-xs font-semibold text-[var(--muted-foreground)]">
+          {message.speakerLabel}
+        </p>
+      ) : null}
+      {showExecStatus ? (
+        <p data-testid="cli-execution-status" data-status={message.executionStatus ?? 'failed'} className="font-mono text-[11px] text-[var(--muted-foreground)]">
+          {statusLine}
+        </p>
+      ) : null}
+      {renderedContent.length > 0 ? <MarkdownContent text={renderedContent} /> : null}
+      {userDecision !== null && onSubmitSwarmUserDecision !== undefined ? (
+        <SwarmUserDecisionCard payload={userDecision} onSubmitDecision={onSubmitSwarmUserDecision} />
+      ) : null}
+      <AssistantExecutionMetaDetails
+        reasoningSummary={message.reasoningSummary}
+        executionEvents={message.executionEvents}
+      />
       {message.orchestrationCard !== undefined ? (
         <ChatOrchestrationCard
           card={message.orchestrationCard}
@@ -443,6 +455,59 @@ function ChatBubble({
       ) : null}
       {meta.length > 0 ? (
         <p className="text-[11px] text-[var(--muted-foreground)] font-mono">{meta}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function ChatBubble(props: {
+  readonly message: ChatTurnMessageView;
+  readonly isLatestAssistant: boolean;
+  readonly awaitingReply: boolean;
+  readonly onOpenDagTab: () => void;
+  readonly onOpenSwarmTab: () => void;
+  readonly onOpenDagStudioForRun?: ((goalOrRunId: string) => void) | undefined;
+  readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
+  readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
+  readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
+  readonly onSubmitSwarmUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
+}): ReactElement {
+  const { message } = props;
+  if (message.role !== 'user') {
+    return <AssistantChatBubble {...props} />;
+  }
+  const attached = message.attachedSkillIds ?? [];
+  return (
+    <div
+      data-testid="chat-bubble-user"
+      className="ml-auto max-w-[82%] rounded-2xl bg-[var(--secondary)] px-4 py-3 text-sm leading-relaxed text-[var(--foreground)] select-text space-y-1.5"
+    >
+      {message.executionModeBadge !== undefined && message.executionModeBadge.length > 0 ? (
+        <div>
+          <span
+            data-testid="chat-user-mode-badge"
+            className="inline-block px-2 py-0.5 rounded-md bg-[var(--card)] border border-[var(--card-border)] font-mono text-[10px] font-semibold text-[var(--foreground)]"
+          >
+            {message.executionModeBadge}
+          </span>
+        </div>
+      ) : null}
+      {attached.length > 0 ? (
+        <div className="font-mono text-xs text-[var(--link)]">
+          {attached.map((id) => `$${id}`).join(' ')}
+        </div>
+      ) : null}
+      <ChatMessageBody content={message.content} />
+      {message.orchestrationCard !== undefined ? (
+        <ChatOrchestrationCard
+          card={message.orchestrationCard}
+          onOpenDagTab={props.onOpenDagTab}
+          onOpenSwarmTab={props.onOpenSwarmTab}
+          onOpenDagStudioForRun={props.onOpenDagStudioForRun}
+          onOpenSwarmStudioForRun={props.onOpenSwarmStudioForRun}
+          onShutdownDagRun={props.onShutdownDagRun}
+          onShutdownSwarmRun={props.onShutdownSwarmRun}
+        />
       ) : null}
     </div>
   );
@@ -495,19 +560,30 @@ function InlineThreadProgressFooter({
     progress.swarmState === 'COMPLETED' ||
     progress.swarmState === 'SETTLED' ||
     progress.swarmState === 'CANDIDATE_READY';
+  const isNeedsDecision = progress.swarmState === 'NEEDS_DECISION';
+  const isHold = progress.swarmState === 'HOLD';
   const titleText = isFlowDone
     ? t('chat.progress.allDone', { done: progress.completedSteps, total: progress.totalSteps })
-    : t('chat.progress.step', { done: progress.completedSteps, total: progress.totalSteps });
+    : isNeedsDecision
+      ? t('chat.progress.needsDecision')
+      : isHold
+        ? t('chat.progress.hold')
+        : t('chat.progress.step', { done: progress.completedSteps, total: progress.totalSteps });
   const detailText =
     progress.swarmState !== null
       ? t('chat.progress.swarm', { state: t(swarmProgressStateLabelKey(progress.swarmState)), workers: progress.activeWorkers, verifiers: progress.activeVerifiers })
       : t('chat.progress.dagAvailable');
+  const dotClass = isFlowDone
+    ? 'bg-[var(--success)]'
+    : isNeedsDecision || isHold
+      ? 'bg-[var(--warning)]'
+      : 'bg-[var(--link)]';
 
   return (
     <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
       <div className="flex flex-wrap items-center gap-2 min-w-0 text-xs">
         <span
-          className={`w-2 h-2 rounded-full shrink-0 ${isFlowDone ? 'bg-[var(--success)]' : 'bg-[var(--link)]'}`}
+          className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`}
           aria-hidden="true"
         />
         <span className="font-medium text-[var(--foreground)] shrink-0">{titleText}</span>
@@ -547,6 +623,7 @@ function ActiveThreadStreamImpl({
   onOpenSwarmStudioForRun,
   onShutdownDagRun,
   onShutdownSwarmRun,
+  onSubmitSwarmUserDecision,
 }: ActiveThreadStreamProps): ReactElement {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLElement | null>(null);
@@ -554,6 +631,15 @@ function ActiveThreadStreamImpl({
   const isConversational = chatMessages !== undefined && chatMessages.length > 0;
   const messageCount = chatMessages?.length ?? 0;
   const awaitingReply = thread.awaitingReply === true;
+  let lastAssistantIndex = -1;
+  if (chatMessages !== undefined) {
+    for (let i = chatMessages.length - 1; i >= 0; i -= 1) {
+      if (chatMessages[i]?.role === 'assistant') {
+        lastAssistantIndex = i;
+        break;
+      }
+    }
+  }
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -574,16 +660,19 @@ function ActiveThreadStreamImpl({
       <div className="w-full max-w-6xl 2xl:max-w-7xl mx-auto space-y-5">
         {isConversational ? (
           <div className="space-y-4" data-testid="chat-conversation">
-            {chatMessages.map((message) => (
+            {chatMessages.map((message, index) => (
               <ChatBubble
                 key={message.id}
                 message={message}
+                isLatestAssistant={index === lastAssistantIndex}
+                awaitingReply={awaitingReply}
                 onOpenDagTab={onOpenDagTab}
                 onOpenSwarmTab={onOpenSwarmTab}
                 onOpenDagStudioForRun={onOpenDagStudioForRun}
                 onOpenSwarmStudioForRun={onOpenSwarmStudioForRun}
                 onShutdownDagRun={onShutdownDagRun}
                 onShutdownSwarmRun={onShutdownSwarmRun}
+                onSubmitSwarmUserDecision={onSubmitSwarmUserDecision}
               />
             ))}
             {awaitingReply ? <ThinkingIndicator liveStatus={thread.liveChatStatus} /> : null}

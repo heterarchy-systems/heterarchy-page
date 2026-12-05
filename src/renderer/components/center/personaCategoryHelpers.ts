@@ -19,12 +19,21 @@ export interface PersonaTomlExamplePreset {
   readonly toml: string;
 }
 
+export const DISCUSSION_PERSONA_CATEGORY_SUGGESTIONS = [
+  '소프트웨어·개발',
+  '보안·복구',
+  '창업·전략',
+  '고객·성장',
+  '운영·재무',
+  '범용·중재',
+] as const;
+
 export const MARKET_EXPERIMENT_EXAMPLE_TOML = `schema_version = 1
 id = "market-experiment-designer"
 display_name = "시장 실험 설계자"
 description = "사업 가설을 작은 실험과 판단 기준으로 바꿉니다."
 role_scope = "debater"
-categories = ["창업·비즈니스"]
+categories = ["창업·전략"]
 instructions = """
 주장에 포함된 가설과 아직 확인하지 못한 사실을 구분합니다.
 가설마다 대상 고객, 실험 방법, 관측 지표를 제시합니다.
@@ -36,7 +45,7 @@ id = "performance-profiler"
 display_name = "성능·지연시간 프로파일러"
 description = "SQLite N+1, 직렬화 오버헤드, 메모리 할당 및 UI 리렌더링 병목을 근거 기반으로 감사"
 role_scope = "debater"
-categories = ["소프트웨어·아키텍처"]
+categories = ["소프트웨어·개발"]
 instructions = """
 설계안과 코드를 검토할 때 항상 아래 순서로 성능·지연시간 영향을 검증하세요:
 1. I/O 및 SQLite/HTTP 왕복 횟수(N+1 루프 여부)와 배치·캐시 가능성을 확인합니다.
@@ -49,7 +58,7 @@ id = "custom-triad-pack"
 display_name = "맞춤 3인 토론 세트 (A · 중재자 · B)"
 description = "참가자 A, 참가자 B, 중재자의 역할 지침 프롬프트를 한 파일에 정의한 3인 세트"
 role_scope = "triad"
-categories = ["소프트웨어·아키텍처"]
+categories = ["보안·복구"]
 
 [seats]
 a = """
@@ -92,6 +101,12 @@ export const PERSONA_TOML_EXAMPLES: readonly PersonaTomlExamplePreset[] = [
 /** Category values stay persona data; only known built-in values get a localized display label. */
 const UNCATEGORIZED_PERSONA_CATEGORY = '미분류';
 const CATEGORY_LABEL_KEYS: ReadonlyMap<string, CategoryKey> = new Map<string, CategoryKey>([
+  ['소프트웨어·개발', 'discussionSetup.category.softwareDev'],
+  ['보안·복구', 'discussionSetup.category.securityRecovery'],
+  ['창업·전략', 'discussionSetup.category.startupStrategy'],
+  ['고객·성장', 'discussionSetup.category.customerGrowth'],
+  ['운영·재무', 'discussionSetup.category.opsFinance'],
+  ['범용·중재', 'discussionSetup.category.generalModeration'],
   ['창업·비즈니스', 'discussionSetup.category.business'],
   ['소프트웨어·아키텍처', 'discussionSetup.category.software'],
   ['전략·기획', 'discussionSetup.category.strategy'],
@@ -113,7 +128,7 @@ export function primaryPersonaCategory(persona: DiscussionPersonaItem): string {
   if (first !== undefined) {
     return first;
   }
-  return persona.builtIn ? '소프트웨어·아키텍처' : UNCATEGORIZED_PERSONA_CATEGORY;
+  return persona.builtIn ? '소프트웨어·개발' : UNCATEGORIZED_PERSONA_CATEGORY;
 }
 
 export function formatPersonaSubtitle(persona: DiscussionPersonaItem, t: TFunction): string {
@@ -150,6 +165,73 @@ function personaDefaultBindingLines(persona: DiscussionPersonaItem): readonly st
   return lines;
 }
 
+function formatCategoriesArrayToml(persona: DiscussionPersonaItem): string {
+  const rawCats = persona.categories?.map((cat) => cat.trim()).filter((cat) => cat.length > 0) ?? [];
+  const list = rawCats.length > 0 ? rawCats : [primaryPersonaCategory(persona)];
+  return `[${list.map((cat) => tomlQuoted(cat)).join(', ')}]`;
+}
+
+/**
+ * Builds an editable TOML draft from an existing persona or pack in either `'edit'` (in-place
+ * same ID/name) or `'duplicate'` (`-custom` suffix copy) mode.
+ */
+export function buildPersonaTomlDraft(
+  persona: DiscussionPersonaItem,
+  options: {
+    readonly mode: 'edit' | 'duplicate';
+    readonly catalog?: readonly DiscussionPersonaItem[] | undefined;
+    readonly profiles?: readonly AgentProfileView[] | undefined;
+  },
+): {
+  readonly fileName: string;
+  readonly toml: string;
+} {
+  const isEdit = options.mode === 'edit';
+  const catalog = options.catalog ?? [];
+  const profiles = options.profiles ?? [];
+  const nextId = isEdit ? persona.personaId : `${persona.personaId}-custom`.slice(0, 64);
+  const nextDisplayName = isEdit
+    ? persona.displayName
+    : i18n.t('discussionSetup.catalog.derivedName', { name: persona.displayName });
+  const escapedName = nextDisplayName.replaceAll('"', '\\"');
+  const escapedDesc = persona.description.replaceAll('"', '\\"');
+  const categoriesToml = formatCategoriesArrayToml(persona);
+  const defaultBindingLines = personaDefaultBindingLines(persona);
+  const bindingBlock = defaultBindingLines.length > 0 ? `\n${defaultBindingLines.join('\n')}` : '';
+
+  if (persona.seats !== null) {
+    if (persona.packDefaults != null || (persona.seatConfigs?.length ?? 0) > 0) {
+      const clonedDraft = personaItemToPackBuilderDraft(persona, {
+        cloneAsNew: !isEdit,
+        catalog: catalog.some((item) => item.personaId === persona.personaId)
+          ? catalog
+          : [persona, ...catalog],
+        profiles,
+      });
+      return {
+        fileName: `${nextId}.toml`,
+        toml: serializeDiscussionPackToml({
+          ...clonedDraft,
+          id: nextId,
+          displayName: nextDisplayName,
+        }),
+      };
+    }
+    const extraLines =
+      persona.seats.extraDebaters !== undefined && persona.seats.extraDebaters.length > 0
+        ? `\nextra_debaters = [${persona.seats.extraDebaters.map((id) => `"${id.replaceAll('"', '\\"')}"`).join(', ')}]`
+        : '';
+    return {
+      fileName: `${nextId}.toml`,
+      toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ${categoriesToml}${bindingBlock}\n\n[seats]\na = """\n${persona.seats.a}\n"""\nmoderator = """\n${persona.seats.moderator}\n"""\nb = """\n${persona.seats.b}\n"""${extraLines}`,
+    };
+  }
+  return {
+    fileName: `${nextId}.toml`,
+    toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ${categoriesToml}${bindingBlock}\ninstructions = """\n${persona.instructions}\n"""`,
+  };
+}
+
 /**
  * Builds an editable TOML copy of a persona or pack. Pass the live catalog and profiles so pack
  * seats keep their persona defaults and profile bindings instead of falling back to placeholders.
@@ -164,45 +246,11 @@ export function buildDerivedPersonaToml(
   readonly fileName: string;
   readonly toml: string;
 } {
-  const nextId = `${persona.personaId}-custom`.slice(0, 64);
-  const category = primaryPersonaCategory(persona).replaceAll('"', '\\"');
-  const derivedName = i18n.t('discussionSetup.catalog.derivedName', { name: persona.displayName });
-  const escapedName = derivedName.replaceAll('"', '\\"');
-  const escapedDesc = persona.description.replaceAll('"', '\\"');
-  const defaultBindingLines = personaDefaultBindingLines(persona);
-  const bindingBlock = defaultBindingLines.length > 0 ? `\n${defaultBindingLines.join('\n')}` : '';
-
-  if (persona.seats !== null) {
-    if (persona.packDefaults != null || (persona.seatConfigs?.length ?? 0) > 0) {
-      const clonedDraft = personaItemToPackBuilderDraft(persona, {
-        cloneAsNew: true,
-        catalog: context.catalog.some((item) => item.personaId === persona.personaId)
-          ? context.catalog
-          : [persona, ...context.catalog],
-        profiles: context.profiles,
-      });
-      return {
-        fileName: `${nextId}.toml`,
-        toml: serializeDiscussionPackToml({
-          ...clonedDraft,
-          id: nextId,
-          displayName: derivedName,
-        }),
-      };
-    }
-    const extraLines =
-      persona.seats.extraDebaters !== undefined && persona.seats.extraDebaters.length > 0
-        ? `\nextra_debaters = [${persona.seats.extraDebaters.map((id) => `"${id.replaceAll('"', '\\"')}"`).join(', ')}]`
-        : '';
-    return {
-      fileName: `${nextId}.toml`,
-      toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ["${category}"]${bindingBlock}\n\n[seats]\na = """\n${persona.seats.a}\n"""\nmoderator = """\n${persona.seats.moderator}\n"""\nb = """\n${persona.seats.b}\n"""${extraLines}`,
-    };
-  }
-  return {
-    fileName: `${nextId}.toml`,
-    toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ["${category}"]${bindingBlock}\ninstructions = """\n${persona.instructions}\n"""`,
-  };
+  return buildPersonaTomlDraft(persona, {
+    mode: 'duplicate',
+    catalog: context.catalog,
+    profiles: context.profiles,
+  });
 }
 
 export function extractPersonaCategories(
@@ -243,18 +291,6 @@ export function filterPersonasByCategory(
   selectedCategory: string,
 ): readonly DiscussionPersonaItem[] {
   return personas.filter((item) => matchesPersonaCategory(item, selectedCategory));
-}
-
-export function filterSinglePersonasForSeat(
-  personas: readonly DiscussionPersonaItem[],
-  role: 'a' | 'moderator' | 'b',
-): readonly DiscussionPersonaItem[] {
-  return personas.filter(
-    (item) =>
-      item.roleScope === 'any' ||
-      item.roleScope === role ||
-      (role !== 'moderator' && item.roleScope === 'debater'),
-  );
 }
 
 /** A pack (triad/pack scope, or any entry that carries a `[seats]` table) rather than a single persona. */

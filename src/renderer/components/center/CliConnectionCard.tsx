@@ -123,7 +123,7 @@ function CliToolRow({
               status.tool === 'codex'
                 ? '/opt/homebrew/bin/codex'
                 : status.tool === 'claude'
-                  ? '/Users/imhaneul/.local/bin/claude'
+                  ? '~/.local/bin/claude'
                   : '/path/to/agy'
             }
             className="flex-1 min-w-48 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"

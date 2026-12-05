@@ -76,6 +76,7 @@ import type {
   SwarmBoardMessage,
   SwarmRun,
   SwarmRunInspection,
+  SwarmTerminalDisposition,
   UpsertMcpConnectionRequest,
   UpsertSkillPackageRequest,
   UpsertDiscussionPersonaRequest,
@@ -88,7 +89,6 @@ import {
   swarmSnapshotFilter,
 } from './api/swarmSnapshot';
 import {
-  resolveComposerDagTarget,
   runComposerSwarm,
   type ComposerAgentSlotSpec,
   type ComposerDagTarget,
@@ -107,7 +107,6 @@ import {
 import {
   applyMemberOutcomeToNativeCard,
   createSwarmRunLiveSyncController,
-  finalizeAutonomousNativeCard,
   mergeNativeCardAgentsOnRun,
   resolveHeaderStudioToggleVisibility,
   retireReplacedSwarmRun,
@@ -119,11 +118,39 @@ import {
 } from './api/workspaceSwarmLoader';
 import { ActiveThreadStream } from './components/center/ActiveThreadStream';
 import {
-  canReuseActiveDraftTurn,
   dispatchConsoleChatWithLiveStatus,
   resolveActiveDraftThreadView,
-  type ChatLiveStatusState,
 } from './components/center/chatThreadIsolation';
+import {
+  applySubmittedUserMessageToDrafts,
+  buildInThreadSwarmFollowupMessage,
+  resolveChatSubmissionDraft,
+} from './components/center/threadChatContinuity';
+import {
+  findThreadSummaryByNotificationTarget,
+  notifyChatReplyIfLongOrUnfocused,
+  notifyExecutionOutcome,
+} from './components/center/executionNotifications';
+import { finalizeNativeCardAndNotify } from './components/center/swarmOutcomeFinalization';
+import {
+  bindWorkingSwarmMemberStreams,
+  cancelActiveSubmissionRun,
+  collectSwarmRunSnapshotIds,
+  dispatchSwarmUserDecision,
+  executeSwarmRunPause,
+  executeSwarmRunShutdown,
+  mergeComposerSkillDirectory,
+} from './components/center/executionRunControl';
+import {
+  ThreadSubmissionRegistry,
+  resolveUniqueThreadId,
+} from './components/center/threadSubmissionRegistry';
+import {
+  CoalescedWorkspaceRefresher,
+  buildResyncBannerView,
+} from './components/center/realtimeWorkspaceSync';
+import { persistSwarmLaunchMetadata } from './components/center/swarmLaunchMetadata';
+import { classifyDraftThreadStatus } from './api/swarmLifecycleAuthority';
 import type { ComposerSubmitMeta } from './components/center/composerDocumentAttachments';
 import {
   appendSwarmImagePathsNote,
@@ -133,9 +160,11 @@ import { AgentProfilesView } from './components/center/AgentProfilesView';
 import { DagStudioCanvasView } from './components/center/DagStudioCanvasView';
 import { purgeSnapshotIdsFireAndForget } from './api/snapshotOutputHelpers';
 import {
-  buildInMemoryPriorWaveContext,
+  applyReusedSnapshotSeed,
+  buildInMemoryNodeRerunContext,
+  buildNodeRerunSubmissionFields,
   collectForgeDagSnapshotIds,
-  fetchAndBuildPriorWaveContextForRetry,
+  fetchAndBuildNodeRerunContextForRetry,
   resolveRestorableDagNodeTarget,
   resolveRestorableSwarmMemberTarget,
   resolveWorkspaceIdForSwarmRun,
@@ -178,8 +207,12 @@ import {
   type ExecutionModelMode,
 } from './config/executionModelMode';
 import { buildModelAvailabilityMap } from './config/modelAvailability';
+import {
+  syncModelCatalogSafely,
+  useModelCatalogAutoSync,
+} from './api/modelCatalogBootstrap';
 import { formatRelativeAge as formatRelativeAgeAt } from './config/relativeAge';
-import { BENCHMARK_MODELS } from './config/modelCatalog';
+import { useModelCatalog } from './config/modelCatalog';
 import { EmptyStarterCanvas } from './components/center/EmptyStarterCanvas';
 import { type ComposerExecutionMode } from './components/center/FloatingComposer';
 import {
@@ -227,7 +260,6 @@ import {
   collectPriorSessionExecutionIds,
   pruneDraftThreadsByRemovedIds,
   pruneWorkspaceThreadsByRemovedIds,
-  type ActiveFrontendRunHandle,
 } from './components/center/planExecutionCleanup';
 import { buildPlanExecutionStatusIndex } from './components/center/planExecutionStatus';
 import {
@@ -236,7 +268,6 @@ import {
 } from './components/center/executionFlowCompletion';
 import {
   createDiscussionRoomClient,
-  deriveClientFallbackCompactions,
   sessionAssistantsToRecord,
   sessionEffectsToRecord,
   sessionModelsToRecord,
@@ -279,10 +310,9 @@ import type {
   WorkspaceTabId,
 } from './components/types/uiModels';
 import {
-  DiscussionRightPane,
+  resolveDiscussionChromeState,
   type DiscussionRightTabId,
-} from './components/workspace/DiscussionRightPane';
-import { resolveDiscussionChromeState } from './components/workspace/discussionPaneHelpers';
+} from './components/workspace/discussionPaneHelpers';
 import { RightWorkspacePane } from './components/workspace/RightWorkspacePane';
 import {
   isDagOrGovernanceRealtimeEvent,
@@ -342,6 +372,8 @@ interface ChatTurnSubmissionOverrides {
   readonly equippedSkillIds?: readonly string[] | undefined;
   readonly startFromWaveIndex?: number | undefined;
   readonly priorWaveContext?: string | undefined;
+  readonly reusedRosterNames?: ReadonlySet<string> | undefined;
+  readonly reusedOutputsByRosterName?: ReadonlyMap<string, string> | undefined;
   readonly autonomousCoordinator?: boolean | undefined;
   readonly inheritedFavorite?: boolean | undefined;
   readonly planId?: string | undefined;
@@ -402,12 +434,7 @@ function draftTurnToThreadSummary(
   preserveId?: string,
 ): ThreadSummary {
   const kind = draft.executionMode !== undefined ? 'execution' : 'chat';
-  const status: ThreadSummary['status'] =
-    draft.awaitingReply === true
-      ? 'running'
-      : draft.executionMode !== undefined
-        ? (matchedWsThread?.status ?? (draft.swarmRunId != null ? 'completed' : 'unavailable'))
-        : undefined;
+  const status = classifyDraftThreadStatus(draft, matchedWsThread?.status);
   return {
     id: preserveId ?? draft.threadId,
     workspaceId: workspaceIdOverride,
@@ -444,16 +471,36 @@ function isAbortError(error: unknown, signal: AbortSignal): boolean {
   );
 }
 
+function resolveComposerLaunchTarget(
+  submissionMode: 'dag' | 'swarm',
+  dagTarget: ComposerDagTarget,
+): {
+  readonly hasDagTarget: boolean;
+  readonly initialSwarmModeKind: SwarmRun['mode']['kind'];
+  readonly targetInput:
+    | { readonly dagTarget: ComposerDagTarget }
+    | { readonly mode: SwarmRun['mode'] };
+} {
+  const hasDagTarget = submissionMode === 'dag' && dagTarget.goalId.trim().length > 0;
+  return {
+    hasDagTarget,
+    initialSwarmModeKind: hasDagTarget ? 'DAG_NODE_HYBRID' : 'STANDALONE',
+    targetInput: hasDagTarget
+      ? { dagTarget }
+      : { mode: { kind: 'STANDALONE', hybridTarget: null } satisfies SwarmRun['mode'] },
+  };
+}
+
 function isCliAvailabilityError(error: unknown, reason: string): boolean {
   if (
     error instanceof GatewayHttpError &&
-    /^(INVALID_CLI_EXECUTABLE|CLI_UNAVAILABLE|CLI_NOT_FOUND|CLI_AUTH_REQUIRED|CLI_LOGIN_REQUIRED)$/i.test(
+    /^(INVALID_CLI_EXECUTABLE|CLI_UNAVAILABLE|CLI_NOT_FOUND|CLI_AUTH_REQUIRED|CLI_LOGIN_REQUIRED|CLI_PROVIDER_NOT_READY)$/i.test(
       error.code,
     )
   ) {
     return true;
   }
-  return /CLI\s*연결|실행\s*경로와\s*로그인|실행\s*파일을\s*확인|CLI_UNAVAILABLE|INVALID_CLI_EXECUTABLE/i.test(
+  return /CLI\s*연결|실행\s*경로와\s*로그인|실행\s*파일을\s*확인|CLI_UNAVAILABLE|INVALID_CLI_EXECUTABLE|CLI_PROVIDER_NOT_READY/i.test(
     reason,
   );
 }
@@ -603,6 +650,13 @@ function mapSwarmInspection(
     workspaceId: inspection.run.workspaceId,
     title: inspection.run.title,
     state: inspection.run.state,
+    ...(inspection.driverStatus !== undefined ? { driverStatus: inspection.driverStatus } : {}),
+    ...(inspection.terminalDisposition !== undefined
+      ? { terminalDisposition: inspection.terminalDisposition }
+      : {}),
+    ...(inspection.terminalSummary !== undefined
+      ? { terminalSummary: inspection.terminalSummary }
+      : {}),
     requiredVerifierQuorum: inspection.run.requiredVerifierQuorum,
     totalTurnsUsed: inspection.run.totalTurnsUsed,
     maxTotalTurns: inspection.run.maxTotalTurns,
@@ -940,6 +994,7 @@ function discussionSummaryToSnapshot(
     goal: summary.goal,
     presetId: summary.presetId,
     maxRounds: summary.maxRounds,
+    contextPreset: summary.contextPreset ?? 'standard',
     models: sessionModelsToRecord(summary.models),
     effects: sessionEffectsToRecord(summary.models),
     assistants: sessionAssistantsToRecord(summary.models),
@@ -987,6 +1042,8 @@ function discussionResponseToSnapshot(
     presetId: session.presetId,
     maxRounds: session.maxRounds,
     enableWebSearch: session.enableWebSearch,
+    enableUiMockups: session.enableUiMockups ?? false,
+    contextPreset: session.contextPreset ?? 'standard',
     models: sessionModelsToRecord(session.models),
     effects: sessionEffectsToRecord(session.models),
     assistants: sessionAssistantsToRecord(session.models),
@@ -1038,9 +1095,19 @@ export default function App(props: AppProps = {}): ReactElement {
   const [realtimeStore] = useState<RealtimeSyncStore>(
     () => props.realtimeStore ?? new RealtimeSyncStore(),
   );
+  const [submissionRegistry] = useState<ThreadSubmissionRegistry>(
+    () => new ThreadSubmissionRegistry(),
+  );
+  const [workspaceRefresher] = useState<CoalescedWorkspaceRefresher>(
+    () => new CoalescedWorkspaceRefresher(150),
+  );
 
   const realtimeState = useSyncExternalStore(realtimeStore.subscribe, realtimeStore.getSnapshot);
   const streamSnapshot = useSyncExternalStore(streamStore.subscribe, streamStore.getSnapshot);
+  const submissionSnapshot = useSyncExternalStore(
+    submissionRegistry.subscribe,
+    submissionRegistry.getSnapshot,
+  );
 
   const [appInfo, setAppInfo] = useState<DesktopAppInfo | null>(null);
 
@@ -1057,7 +1124,12 @@ export default function App(props: AppProps = {}): ReactElement {
 
   const initialView: RailDestination = props.initialCenterView ?? 'empty';
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [chatEnableUiMockups, setChatEnableUiMockups] = useState(false);
   const [centerView, setCenterView] = useState<RailDestination>(initialView);
+  const centerViewRef = useRef<RailDestination>(initialView);
+  useEffect(() => {
+    centerViewRef.current = centerView;
+  }, [centerView]);
   const [discussionSessionNonce, setDiscussionSessionNonce] = useState<number>(0);
   const [discussionSessions, setDiscussionSessions] = useState<
     readonly DiscussionSessionSnapshot[]
@@ -1082,7 +1154,6 @@ export default function App(props: AppProps = {}): ReactElement {
       (props.initialDagState?.kind === 'found' || props.initialSwarm !== undefined),
   );
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTabId>('dag');
-  const [discussionPaneOpen, setDiscussionPaneOpen] = useState(false);
   const [discussionPaneTabRequest, setDiscussionPaneTabRequest] = useState<{
     readonly tab: DiscussionRightTabId;
     readonly nonce: number;
@@ -1137,10 +1208,11 @@ export default function App(props: AppProps = {}): ReactElement {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(
     props.initialThread?.threadId ?? null,
   );
+  const activeThreadIdRef = useRef<string | null>(props.initialThread?.threadId ?? null);
+  useEffect(() => {
+    activeThreadIdRef.current = activeThreadId;
+  }, [activeThreadId]);
   const [draftThreads, setDraftThreads] = useState<readonly DraftThreadTurn[]>([]);
-  const [liveChatStatus, setLiveChatStatus] = useState<ChatLiveStatusState | null>(null);
-const activeChatController = useRef<AbortController | null>(null);
-const activeNativeRunRef = useRef<ActiveFrontendRunHandle | null>(null);
   const [threadsByWorkspace, setThreadsByWorkspace] = useState<
     ReadonlyMap<string, readonly ThreadSummary[]>
   >(() => new Map());
@@ -1204,7 +1276,6 @@ const activeNativeRunRef = useRef<ActiveFrontendRunHandle | null>(null);
   const hiddenWorkspaceIdsRef = useRef<Set<string>>(new Set());
   const consoleItemMetaByKeyRef = useRef<Map<string, ConsoleItemMeta>>(new Map());
   const [selectedSwarmMemberId, setSelectedSwarmMemberId] = useState<string | null>(null);
-  const [isSubmittingPrompt, setIsSubmittingPrompt] = useState(false);
   const [composerSelection, setComposerSelection] = useState<ComposerSelectionState>(
     DEFAULT_COMPOSER_SELECTION,
   );
@@ -1220,11 +1291,12 @@ const activeNativeRunRef = useRef<ActiveFrontendRunHandle | null>(null);
   const [cliBusy, setCliBusy] = useState(false);
   const [cliError, setCliError] = useState<string | null>(null);
 
-useEffect(() => {
-return () => {
-activeChatController.current?.abort();
-};
-}, []);
+  useEffect(() => {
+    return () => {
+      submissionRegistry.abortAll();
+      workspaceRefresher.cancel();
+    };
+  }, [submissionRegistry, workspaceRefresher]);
 
   const activeWorkspace = workspaces.find((w) => w.workspaceId === activeWorkspaceId) ?? null;
 
@@ -1849,6 +1921,30 @@ activeChatController.current?.abort();
     }
   };
 
+  const openMemberStreamIfReady = (
+    workspaceId: WorkspaceId,
+    member: SwarmMemberView,
+    bindAsDagNode: boolean,
+    overrideClient?: GatewayClient,
+  ): void => {
+    const rawSnapshotId = resolveObservableMemberSnapshotId(member);
+    if (rawSnapshotId === null || member.snapshotFilter === undefined) {
+      return;
+    }
+    const snapshotId = safeParseSnapshotId(rawSnapshotId);
+    if (snapshotId === null) {
+      return;
+    }
+    const parsedMemberNodeId = bindAsDagNode ? safeParseNodeId(member.memberId) : null;
+    streamStore.ensureStream({
+      client: overrideClient ?? client,
+      workspaceId,
+      snapshotId,
+      filter: member.snapshotFilter,
+      ...(parsedMemberNodeId !== null ? { nodeId: parsedMemberNodeId } : {}),
+    });
+  };
+
   const loadWorkspaceDetail = async (
     workspace: WorkspaceRecord,
     knownProfiles: readonly AgentProfileView[],
@@ -2018,12 +2114,9 @@ activeChatController.current?.abort();
         await loadForgeDagForWorkspace(workspace, null, signal, activeClient);
       }
 
-      setCenterView((currentCenter) => {
-        if (isRightPaneEligibleView(currentCenter)) {
-          setWorkspacePaneOpen(true);
-        }
-        return currentCenter;
-      });
+      if (isRightPaneEligibleView(centerViewRef.current)) {
+        setWorkspacePaneOpen(true);
+      }
 
       const activeMember = pickPreferredObservableMember(
         inspection.members,
@@ -2035,17 +2128,17 @@ activeChatController.current?.abort();
       const observableSnapshotId = resolveObservableMemberSnapshotId(activeMember);
       if (activeMember !== undefined && observableSnapshotId !== null) {
         setSelectedSnapshotId(observableSnapshotId);
-        const phase = streamStore.getBuffer(observableSnapshotId)?.streamPhase;
-        if (phase !== 'catching_up' && phase !== 'streaming' && phase !== 'completed') {
-          streamStore.openStream({
-            client: activeClient,
-            workspaceId: workspace.workspaceId,
-            snapshotId: observableSnapshotId,
-            ...(hybridTarget === null ? {} : { nodeId: hybridTarget.nodeId }),
-            filter: swarmSnapshotFilter(primaryRun, activeMember),
-          });
-        }
+        streamStore.ensureStream({
+          client: activeClient,
+          workspaceId: workspace.workspaceId,
+          snapshotId: observableSnapshotId,
+          ...(hybridTarget === null ? {} : { nodeId: hybridTarget.nodeId }),
+          filter: swarmSnapshotFilter(primaryRun, activeMember),
+        });
       }
+      bindWorkingSwarmMemberStreams(mappedHistory, (member) => {
+        openMemberStreamIfReady(workspace.workspaceId, member, true, activeClient);
+      });
     } catch (error: unknown) {
       if (isAborted(signal)) {
         return;
@@ -2247,6 +2340,7 @@ activeChatController.current?.abort();
       }
       setGatewayHealth('online');
       setGatewayOfflineMessage(null);
+      void syncModelCatalogSafely(activeClient, signal);
       void refreshDaemonLogs(signal, activeClient);
       void refreshConsoleHub(signal, activeClient);
       void refreshDiscussionPersonas(signal, activeClient);
@@ -2442,14 +2536,18 @@ activeChatController.current?.abort();
       activeWorkspace !== null &&
       (isSwarmRealtimeEvent(event.kind) || isDagOrGovernanceRealtimeEvent(event.kind))
     ) {
-      void loadWorkspaceDetail(activeWorkspace, profiles);
+      const targetWorkspace = activeWorkspace;
+      workspaceRefresher.schedule(targetWorkspace.workspaceId, (signal) =>
+        loadWorkspaceDetail(targetWorkspace, profilesRef.current, signal),
+      );
     }
   });
 
   const onRealtimeResync = useEffectEvent(
     async (_notice: unknown, signal: AbortSignal): Promise<void> => {
+      workspaceRefresher.cancel();
       if (activeWorkspace !== null) {
-        await loadWorkspaceDetail(activeWorkspace, profiles, signal);
+        await loadWorkspaceDetail(activeWorkspace, profilesRef.current, signal);
       }
     },
   );
@@ -2465,20 +2563,29 @@ activeChatController.current?.abort();
   }, [client, gatewayHealth, props.skipInitialFetch]);
 
   useEffect(() => {
-    if (
-      props.skipInitialFetch === true ||
-      gatewayHealth !== 'online' ||
-      activeWorkspaceId === null ||
-      activeWorkspaceIsDraft
-    ) {
+    if (activeWorkspaceId === null || activeWorkspaceIsDraft) {
+      workspaceRefresher.cancel();
+      if (realtimeStore.getSnapshot().workspaceId !== activeWorkspaceId) {
+        realtimeStore.reset();
+      } else {
+        realtimeStore.disconnect();
+      }
+      return;
+    }
+    if (props.skipInitialFetch === true || gatewayHealth !== 'online') {
+      workspaceRefresher.cancel();
       realtimeStore.disconnect();
       return;
     }
 
-    return realtimeStore.connect(activeWorkspaceId, client, {
+    const dispose = realtimeStore.connect(activeWorkspaceId, client, {
       onStateChanged: onRealtimeStateChanged,
       onResyncRequired: onRealtimeResync,
     });
+    return () => {
+      workspaceRefresher.cancel();
+      dispose();
+    };
   }, [
     activeWorkspaceId,
     activeWorkspaceIsDraft,
@@ -2486,6 +2593,7 @@ activeChatController.current?.abort();
     gatewayHealth,
     props.skipInitialFetch,
     realtimeStore,
+    workspaceRefresher,
   ]);
 
   const handleSelectRailView = (view: RailDestination): void => {
@@ -2617,12 +2725,26 @@ activeChatController.current?.abort();
       return;
     }
     dismissedDagRunIdsRef.current.add(targetDagId);
+    const dagSnapshotIds = collectForgeDagSnapshotIds(targetDagId, dagHistory, dagState);
+    streamStore.evictSnapshots(
+      dagSnapshotIds
+        .map((raw) => safeParseSnapshotId(raw))
+        .filter((id): id is SnapshotId => id !== null),
+    );
     void abortDagRunBeforeDeleteAndPurge({
-      client, workspaceId: activeWorkspace?.workspaceId, gatewayOnline: gatewayHealth !== 'offline',
-      dagRunId: targetDagId, swarmHistory, swarmRun,
-      activeControllerRef: activeChatController, activeRunRef: activeNativeRunRef,
-      onStoppedSubmitting: () => setIsSubmittingPrompt(false),
-      purgeSnapshots: () => purgeSnapshotIdsFireAndForget({ client, workspaceId: activeWorkspace?.workspaceId, rawSnapshotIds: collectForgeDagSnapshotIds(targetDagId, dagHistory, dagState) }),
+      client,
+      workspaceId: activeWorkspace?.workspaceId,
+      gatewayOnline: gatewayHealth !== 'offline',
+      dagRunId: targetDagId,
+      swarmHistory,
+      swarmRun,
+      submissionRegistry,
+      purgeSnapshots: () =>
+        purgeSnapshotIdsFireAndForget({
+          client,
+          workspaceId: activeWorkspace?.workspaceId,
+          rawSnapshotIds: dagSnapshotIds,
+        }),
     });
     setDagHistory((prev) => {
       const next = prev.filter(
@@ -2695,12 +2817,24 @@ activeChatController.current?.abort();
 
   const handleDeleteSwarmRun = (targetSwarmRunId: string): void => {
     dismissedSwarmRunIdsRef.current.add(targetSwarmRunId);
+    const deletedRun =
+      swarmRun?.swarmRunId === targetSwarmRunId
+        ? swarmRun
+        : swarmHistory.find((item) => item.swarmRunId === targetSwarmRunId);
+    streamStore.evictSnapshots(collectSwarmRunSnapshotIds(deletedRun));
     void abortSwarmRunBeforeDeleteAndPurge({
       client,
-      workspaceId: resolveWorkspaceIdForSwarmRun(targetSwarmRunId, swarmRun, swarmHistory, activeWorkspace?.workspaceId),
-      gatewayOnline: gatewayHealth !== 'offline', swarmRunId: targetSwarmRunId,
-      swarmHistory, swarmRun, activeControllerRef: activeChatController,
-      activeRunRef: activeNativeRunRef, onStoppedSubmitting: () => setIsSubmittingPrompt(false),
+      workspaceId: resolveWorkspaceIdForSwarmRun(
+        targetSwarmRunId,
+        swarmRun,
+        swarmHistory,
+        activeWorkspace?.workspaceId,
+      ),
+      gatewayOnline: gatewayHealth !== 'offline',
+      swarmRunId: targetSwarmRunId,
+      swarmHistory,
+      swarmRun,
+      submissionRegistry,
     });
     setSwarmHistory((prev) => {
       const next = prev.filter((r) => r.swarmRunId !== targetSwarmRunId);
@@ -2967,10 +3101,14 @@ activeChatController.current?.abort();
       dismissedThreadIdsRef.current.add(`exec-${thread.swarmRunId}`);
     }
     void abortSwarmRunBeforeDeleteAndPurge({
-      client, workspaceId: thread.workspaceId || activeWorkspace?.workspaceId,
-      gatewayOnline: gatewayHealth !== 'offline', swarmRunId: thread.swarmRunId, threadId: thread.id,
-      swarmHistory, swarmRun, activeControllerRef: activeChatController,
-      activeRunRef: activeNativeRunRef, onStoppedSubmitting: () => setIsSubmittingPrompt(false),
+      client,
+      workspaceId: thread.workspaceId || activeWorkspace?.workspaceId,
+      gatewayOnline: gatewayHealth !== 'offline',
+      swarmRunId: thread.swarmRunId,
+      threadId: thread.id,
+      swarmHistory,
+      swarmRun,
+      submissionRegistry,
     });
     if (selectedDiscussionIdRef.current === thread.id) {
       selectedDiscussionIdRef.current = null;
@@ -3017,6 +3155,7 @@ activeChatController.current?.abort();
       });
     }
     if (activeThreadId === thread.id) {
+      activeThreadIdRef.current = null;
       setActiveThreadId(null);
       setDagStudioOpen(false);
       setSwarmStudioOpen(false);
@@ -3024,6 +3163,7 @@ activeChatController.current?.abort();
       if (thread.kind === 'discussion') {
         setDiscussionSessionNonce((prev) => prev + 1);
       } else {
+        centerViewRef.current = 'empty';
         setCenterView('empty');
       }
     }
@@ -3051,114 +3191,44 @@ activeChatController.current?.abort();
     setWorkspacePaneOpen(false);
   };
 
-  const markDraftOrchestrationAborted = (targetRunId: string): void => {
-    setDraftThreads((prev) =>
-      prev.map((d) =>
-        d.messages === undefined
-          ? d
-          : {
-              ...d,
-              messages: d.messages.map((m) =>
-  m.orchestrationCard !== undefined &&
-  m.orchestrationCard.runId === targetRunId
-                  ? {
-                      ...m,
-                      orchestrationCard: {
-                        ...m.orchestrationCard,
-                        state: 'ABORTED',
-                      },
-                    }
-                  : m,
-              ),
-            },
-      ),
-    );
-  };
-
   const handleShutdownSwarmRun = async (
     targetSwarmRunId: string,
   ): Promise<SwarmShutdownOutcome> => {
-    if (activeWorkspace === null || activeWorkspace.isLocalDraft || gatewayHealth !== 'online') {
-      return {
-        kind: 'unconfirmed',
-        message: t('errors.shutdownUnavailable'),
-      };
-    }
-
-    const parsedRunId = parseSwarmRunId(targetSwarmRunId);
-    let abortErrorMessage: string | null = null;
-
-    try {
-      await client.abortSwarmRun(activeWorkspace.workspaceId, parsedRunId);
-    } catch (error: unknown) {
-      abortErrorMessage =
-        error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : t('errors.shutdownNoResponse');
-    }
-
-    // Always reconcile against authoritative server readback (covers HTTP error,
-    // lost/timed-out response after server-side abort, and member state confirmation).
-    try {
-      const [inspection, board] = await Promise.all([
-        client.inspectSwarmRun(activeWorkspace.workspaceId, parsedRunId),
-        client
-          .listSwarmMessages(activeWorkspace.workspaceId, parsedRunId, { limit: 128 })
-          .catch(() => ({ messages: [] })),
-      ]);
-      const effectiveProfiles = await resolveAuthoritativeProfilesForMembers({
-        client,
-        members: inspection.members,
-        knownProfiles: profilesRef.current,
-        refreshProfiles: () => refreshProfiles(),
-      });
-      const mapped = mapSwarmInspection(
-        inspection,
-        board.messages,
-        effectiveProfiles,
-        null,
-      );
-      setSwarmHistory((prev) => {
-        const exists = prev.some((item) => item.swarmRunId === mapped.swarmRunId);
-        return exists
-          ? prev.map((item) => (item.swarmRunId === mapped.swarmRunId ? mapped : item))
-          : [mapped, ...prev];
-      });
-      setSwarmRun((prev) => (prev === null || prev.swarmRunId === mapped.swarmRunId ? mapped : prev));
-
-      if (
-        inspection.run.state === 'ABORTED' &&
-        inspection.run.swarmRunId === targetSwarmRunId &&
-        inspection.run.workspaceId === activeWorkspace.workspaceId
-      ) {
-        markDraftOrchestrationAborted(targetSwarmRunId);
-        setGateError(null);
-        void loadWorkspaceDetail(activeWorkspace, profiles);
-        return { kind: 'confirmed_aborted' };
-      }
-
-      const detailMessage =
-        abortErrorMessage !== null
-          ? t('errors.shutdownFailedState', { message: abortErrorMessage, state: inspection.run.state })
-          : t('errors.shutdownStillActive', { state: inspection.run.state });
-      setGateError(detailMessage);
-      void loadWorkspaceDetail(activeWorkspace, profiles);
-      return { kind: 'still_active', message: detailMessage };
-    } catch (readbackError: unknown) {
-      const readbackMsg =
-        readbackError instanceof Error && readbackError.message.trim().length > 0
-          ? readbackError.message
-          : t('errors.readbackFailed');
-      const combined =
-        abortErrorMessage !== null
-          ? t('errors.shutdownAndReadbackFailed', { message: abortErrorMessage, readback: readbackMsg })
-          : t('errors.shutdownUnconfirmed', { readback: readbackMsg });
-      setGateError(combined);
-      return { kind: 'unconfirmed', message: combined };
-    }
+    const ws = activeWorkspace !== null && !activeWorkspace.isLocalDraft ? activeWorkspace : null;
+    return executeSwarmRunShutdown({
+      targetSwarmRunId,
+      workspaceId: ws?.workspaceId ?? null,
+      gatewayOnline: gatewayHealth === 'online',
+      client,
+      submissionRegistry,
+      knownProfiles: () => profilesRef.current,
+      refreshProfiles: () => refreshProfiles(),
+      mapInspection: (inspection, boardMessages, effectiveProfiles) =>
+        mapSwarmInspection(inspection, boardMessages, effectiveProfiles, null),
+      setDraftThreads,
+      onUpsertSwarmRun: (mapped) => {
+        setSwarmHistory((prev) => {
+          const exists = prev.some((item) => item.swarmRunId === mapped.swarmRunId);
+          return exists
+            ? prev.map((item) => (item.swarmRunId === mapped.swarmRunId ? mapped : item))
+            : [mapped, ...prev];
+        });
+        setSwarmRun((prev) =>
+          prev === null || prev.swarmRunId === mapped.swarmRunId ? mapped : prev,
+        );
+      },
+      onGateError: setGateError,
+      onReloadWorkspace: () => {
+        if (ws !== null) {
+          void loadWorkspaceDetail(ws, profilesRef.current);
+        }
+      },
+    });
   };
 
   const handleNewChat = (): void => {
+    activeThreadIdRef.current = null;
+    centerViewRef.current = 'empty';
     setActiveThreadId(null);
     setSelectedNodeId(null);
     setSelectedSnapshotId(null);
@@ -3200,10 +3270,13 @@ activeChatController.current?.abort();
     setExpandedWorkspaceIds((prev) => (prev.includes(wsId) ? prev : [...prev, wsId]));
     if (centerView === 'discussion') {
       selectedDiscussionIdRef.current = null;
+      activeThreadIdRef.current = null;
       setActiveThreadId(null);
       setDiscussionSessionNonce((prev) => prev + 1);
       return;
     }
+    activeThreadIdRef.current = null;
+    centerViewRef.current = 'empty';
     setActiveThreadId(null);
     setSelectedNodeId(null);
     setSelectedSnapshotId(null);
@@ -3215,32 +3288,6 @@ activeChatController.current?.abort();
     if (found !== undefined && gatewayHealth === 'online') {
       void refreshSkills(parsedId);
       void loadWorkspaceDetail(found, profiles);
-    }
-  };
-
-  const openMemberStreamIfReady = (
-    workspaceId: WorkspaceId,
-    member: SwarmMemberView,
-    bindAsDagNode: boolean,
-  ): void => {
-    const rawSnapshotId = resolveObservableMemberSnapshotId(member);
-    if (rawSnapshotId === null || member.snapshotFilter === undefined) {
-      return;
-    }
-    const snapshotId = safeParseSnapshotId(rawSnapshotId);
-    if (snapshotId === null) {
-      return;
-    }
-    const phase = streamStore.getBuffer(snapshotId)?.streamPhase;
-    if (phase !== 'catching_up' && phase !== 'streaming' && phase !== 'completed') {
-      const parsedMemberNodeId = bindAsDagNode ? safeParseNodeId(member.memberId) : null;
-      streamStore.openStream({
-        client,
-        workspaceId,
-        snapshotId,
-        filter: member.snapshotFilter,
-        ...(parsedMemberNodeId !== null ? { nodeId: parsedMemberNodeId } : {}),
-      });
     }
   };
 
@@ -3291,6 +3338,9 @@ activeChatController.current?.abort();
           mergeMonotonic: mergeSwarmRunMonotonic,
         }),
       );
+      bindWorkingSwarmMemberStreams([mapped], (member) => {
+        openMemberStreamIfReady(workspace.workspaceId, member, true);
+      });
       if (bindObservableStreams) {
         const preferredMember = pickPreferredObservableMember(
           mapped.members,
@@ -3315,6 +3365,8 @@ activeChatController.current?.abort();
       const matchedSession =
         discussionSessions.find((item) => item.sessionId === thread.id) ?? null;
       selectedDiscussionIdRef.current = thread.id;
+      activeThreadIdRef.current = thread.id;
+      centerViewRef.current = 'discussion';
       setActiveThreadId(thread.id);
       setDagStudioOpen(false);
       setSwarmStudioOpen(false);
@@ -3357,6 +3409,8 @@ activeChatController.current?.abort();
       return;
     }
     selectedDiscussionIdRef.current = null;
+    activeThreadIdRef.current = thread.id;
+    centerViewRef.current = 'thread';
     setActiveThreadId(thread.id);
     const executionThread = isExecutionThread(thread);
     const matchedDraft = draftThreads.find((d) => d.threadId === thread.id);
@@ -3528,16 +3582,13 @@ activeChatController.current?.abort();
       fallbackWorkspaceId: activeWorkspace?.workspaceId,
     });
     if (restorableTarget !== null && gatewayHealth === 'online') {
-      const phase = streamStore.getBuffer(restorableTarget.snapshotId)?.streamPhase;
-      if (phase !== 'catching_up' && phase !== 'streaming' && phase !== 'completed') {
-        streamStore.openStream({
-          client,
-          workspaceId: restorableTarget.workspaceId,
-          snapshotId: restorableTarget.snapshotId,
-          filter: restorableTarget.filter,
-          ...(restorableTarget.nodeId !== undefined ? { nodeId: restorableTarget.nodeId } : {}),
-        });
-      }
+      streamStore.ensureStream({
+        client,
+        workspaceId: restorableTarget.workspaceId,
+        snapshotId: restorableTarget.snapshotId,
+        filter: restorableTarget.filter,
+        ...(restorableTarget.nodeId !== undefined ? { nodeId: restorableTarget.nodeId } : {}),
+      });
     }
   };
 
@@ -3553,15 +3604,12 @@ activeChatController.current?.abort();
       fallbackWorkspaceId: activeWorkspace?.workspaceId,
     });
     if (restorable !== null && gatewayHealth === 'online') {
-      const phase = streamStore.getBuffer(restorable.snapshotId)?.streamPhase;
-      if (phase !== 'catching_up' && phase !== 'streaming' && phase !== 'completed') {
-        streamStore.openStream({
-          client,
-          snapshotId: restorable.snapshotId,
-          workspaceId: restorable.workspaceId,
-          filter: restorable.filter,
-        });
-      }
+      streamStore.ensureStream({
+        client,
+        snapshotId: restorable.snapshotId,
+        workspaceId: restorable.workspaceId,
+        filter: restorable.filter,
+      });
     }
   };
 
@@ -3599,22 +3647,33 @@ activeChatController.current?.abort();
   submission: ChatTurnSubmission = { kind: 'chat' },
   overrides?: ChatTurnSubmissionOverrides,
 ): Promise<void> => {
-  if (activeChatController.current !== null) return;
   const attachedCopy = [...(overrides?.equippedSkillIds ?? equippedSkillIds)];
   const content = trimmed.length > 0 ? trimmed : attachedCopy.map((id) => '$' + id).join(' ');
   const replacedDraft =
     overrides?.replacesSwarmRunId !== undefined
       ? (draftThreads.find((d) => d.swarmRunId === overrides.replacesSwarmRunId) ?? null)
       : null;
-  const reusableTurn =
-    replacedDraft ??
-    canReuseActiveDraftTurn({
-      submissionKind: submission.kind,
-      forceNewThread: overrides?.forceNewThread === true,
-      centerView,
-      activeDraftTurn,
-    });
-  const threadId = reusableTurn?.threadId ?? 'thread-' + String(currentTimeMs());
+  const { reusableTurn, promotedDraft } = resolveChatSubmissionDraft({
+    submissionKind: submission.kind,
+    forceNewThread: overrides?.forceNewThread === true,
+    centerView,
+    replacedDraft,
+    activeDraftTurn,
+    resolvedActiveThread,
+    activeThreadSummary,
+    consoleItemMetaByKey: consoleItemMetaByKeyRef.current,
+    fallbackWorkspaceId: activeWorkspace?.workspaceId ?? null,
+  });
+  const priorThreadDraft = reusableTurn ?? promotedDraft;
+  const existingThreadIds = new Set(draftThreads.map((d) => d.threadId));
+  const threadId =
+    priorThreadDraft?.threadId ??
+    resolveUniqueThreadId(currentTimeMs(), existingThreadIds, submissionRegistry);
+  const controller = submissionRegistry.begin({
+    threadId,
+    mode: submission.kind === 'chat' ? 'chat' : submission.mode,
+  });
+  if (controller === null) return;
   const selectedMode =
     submission.kind === 'native'
       ? (overrides?.modelMode ?? (submission.mode === 'dag' ? dagModelMode : swarmModelMode))
@@ -3676,36 +3735,15 @@ activeChatController.current?.abort();
     createdAtMs: currentTimeMs(),
     ...(modeLabel === null ? {} : { executionModeBadge: t('chat.preparingBadge', { mode: modeLabel }) }),
   };
-  if (reusableTurn !== null) {
-    setDraftThreads((previous) =>
-      previous.map((draft) =>
-        draft.threadId === threadId
-          ? { ...draft, messages: [...(draft.messages ?? []), userMessage], awaitingReply: true }
-          : draft,
-      ),
-    );
-  } else {
-    setDraftThreads((previous) => [
-      {
-        threadId,
-        workspaceId,
-        title: resolvedTitle,
-        promptText: content,
-        attachedSkillIds: attachedCopy,
-        assistantIntro: '',
-        microActions: [],
-        messages: [userMessage],
-        awaitingReply: true,
-        ...(overrides?.parentThreadId !== undefined
-          ? { parentThreadId: overrides.parentThreadId }
-          : {}),
-        ...(submission.kind === 'native' ? { executionMode: submission.mode } : {}),
-        swarmRunId: null,
-        goalId: null,
-      },
-      ...previous,
-    ]);
-  }
+  setDraftThreads((previous) =>
+    applySubmittedUserMessageToDrafts({
+      previous, reusableTurn, promotedDraft, threadId, workspaceId, resolvedTitle, content,
+      attachedSkillIds: attachedCopy, userMessage, parentThreadId: overrides?.parentThreadId,
+      executionMode: submission.kind === 'native' ? submission.mode : undefined,
+    }),
+  );
+  activeThreadIdRef.current = threadId;
+  centerViewRef.current = 'thread';
   setActiveThreadId(threadId);
   composerBridgeRef.current?.setText('');
   setEquippedSkillIds([]);
@@ -3730,7 +3768,6 @@ activeChatController.current?.abort();
     setDagStudioOpen(false);
     setSwarmStudioOpen(false);
   }
-  setIsSubmittingPrompt(true);
 
   const updateMessages = (
     transform: (messages: readonly ChatTurnMessageView[]) => readonly ChatTurnMessageView[],
@@ -3780,9 +3817,6 @@ activeChatController.current?.abort();
       })),
     });
   };
-  const controller = new AbortController();
-  activeChatController.current = controller;
-  activeNativeRunRef.current = { threadId, swarmRunId: null, goalId: null };
   const activeWorkspaceHostPath = resolveWorkspaceHostPath(effectiveWorkspace);
   const request = {
     threadId,
@@ -3801,20 +3835,33 @@ activeChatController.current?.abort();
   const persistedRunMetaIds = new Set<string>();
   try {
     if (submission.kind === 'chat') {
+      const chatStartedAtMs = currentTimeMs();
+      const outgoingMessage = buildInThreadSwarmFollowupMessage({
+        userContent: content,
+        priorDraft: priorThreadDraft,
+      });
       const response = await dispatchConsoleChatWithLiveStatus({
         client,
         request: {
           ...request,
-          message: content,
+          message: outgoingMessage,
           ...(overrides?.imagePaths !== undefined && overrides.imagePaths.length > 0
             ? { imagePaths: overrides.imagePaths }
             : {}),
         },
         signal: controller.signal,
-        setLiveChatStatus,
+        updateLiveChatStatus: (tid, updater) => {
+          submissionRegistry.updateLiveChatStatus(tid, updater);
+        },
       });
       if (response.threadId !== threadId) throw new Error(t('errors.threadMismatch'));
       appendResponse(response);
+      notifyChatReplyIfLongOrUnfocused({
+        title: priorThreadDraft?.title ?? resolvedTitle,
+        targetThreadId: threadId,
+        turnId: response.turnId,
+        elapsedMs: currentTimeMs() - chatStartedAtMs,
+      });
     } else {
       realtimeStore.assertMutationsUnlocked();
       if (selectedMode === null || !isExecutionModelModeAllowed(selectedMode, selection.modelId)
@@ -3860,9 +3907,13 @@ activeChatController.current?.abort();
       if (submission.mode === 'swarm' && overrides?.openStudio === true) {
         setWorkspacePaneOpen(false);
       }
-      const mode = submission.mode === 'dag'
-        ? await resolveComposerDagTarget(client, scope, dagTarget, controller.signal)
-        : { kind: 'STANDALONE', hybridTarget: null } satisfies SwarmRun['mode'];
+      const { hasDagTarget, initialSwarmModeKind, targetInput } = resolveComposerLaunchTarget(
+        submission.mode,
+        dagTarget,
+      );
+      const launchedHybridTargetRef: { current: SwarmRun['mode']['hybridTarget'] } = {
+        current: null,
+      };
       const resolvedRunHostPath = resolveWorkspaceHostPath(targetReadyWorkspace);
       const loadedForgeDagForRunIds = new Set<string>();
       const baseComposedPrompt =
@@ -3878,7 +3929,7 @@ activeChatController.current?.abort();
         swarmAgentSlots,
       );
       const { autonomousCoordinator, expectedDagMemberCount } = resolveNativeRunAutonomousFlags({
-        mode: submission.mode, swarmModeKind: mode.kind, startFromWaveIndex: overrides?.startFromWaveIndex,
+        mode: submission.mode, swarmModeKind: initialSwarmModeKind, startFromWaveIndex: overrides?.startFromWaveIndex,
         effectiveRunSlots, count: submission.count, forceAutonomousCoordinator: overrides?.autonomousCoordinator,
       });
       const runLiveSync = createSwarmRunLiveSyncController({
@@ -3893,24 +3944,29 @@ activeChatController.current?.abort();
           );
         },
         onAutoFocusSwarmMember: (memberId, snapshotId) => {
-          setSelectedSwarmMemberId(memberId);
-          setSelectedSnapshotId(snapshotId);
+          if (activeThreadIdRef.current === threadId) {
+            setSelectedSwarmMemberId(memberId);
+            setSelectedSnapshotId(snapshotId);
+          }
         },
       });
 
+      let observedDisposition: SwarmTerminalDisposition | null = null;
+      let settledStateSeen = false;
       try {
       await runComposerSwarm({
         client, scope, registeredScope, authority: swarmAuthority,
-        mode, count: submission.count,
+        ...targetInput,
+        count: submission.count,
         provider: selection.provider, modelId: selection.modelId, effect: selection.effect,
         autonomousCoordinator,
         agentSlots: effectiveRunSlots,
         excludedModelIds: runExclusions,
         approvalMode: overrides?.approvalMode ?? approvalMode,
         workspaceHostPath: resolvedRunHostPath,
-        stagedDagWaves: submission.mode === 'dag' && mode.kind === 'STANDALONE',
-        startFromWaveIndex: overrides?.startFromWaveIndex,
-        priorWaveContext: overrides?.priorWaveContext,
+        stagedDagWaves: submission.mode === 'dag' && !hasDagTarget,
+        startFromWaveIndex: overrides?.startFromWaveIndex, priorWaveContext: overrides?.priorWaveContext,
+        reusedRosterNames: overrides?.reusedRosterNames, reusedOutputsByRosterName: overrides?.reusedOutputsByRosterName,
         prompt: composedPrompt,
         signal: controller.signal,
         observer: {
@@ -3918,6 +3974,11 @@ activeChatController.current?.abort();
             nativeAttempted = true;
           },
           onRun: (run, members) => {
+            if (controller.signal.aborted) {
+              return;
+            }
+            launchedHybridTargetRef.current = run.mode.hybridTarget;
+            settledStateSeen = settledStateSeen || run.state === 'SETTLED' || run.state === 'CANDIDATE_READY';
             saveRunApprovalMode(run.swarmRunId, resolveEffectiveApprovalMode(overrides?.approvalMode, approvalMode));
             if (members.length > 0 && typeof client.listProfiles === 'function') {
               void refreshProfiles();
@@ -3927,7 +3988,10 @@ activeChatController.current?.abort();
               prev.includes(run.swarmRunId) ? prev.filter((id) => id !== run.swarmRunId) : prev,
             );
             const resolvedGoalId = run.mode.hybridTarget?.goalId ?? null;
-            activeNativeRunRef.current = { threadId, swarmRunId: run.swarmRunId, goalId: resolvedGoalId };
+            submissionRegistry.bindRunIds(threadId, controller, {
+              swarmRunId: run.swarmRunId,
+              goalId: resolvedGoalId,
+            });
             const replacedRunId =
               overrides?.replacesSwarmRunId !== undefined &&
               overrides.replacesSwarmRunId !== run.swarmRunId
@@ -3963,78 +4027,14 @@ activeChatController.current?.abort();
             );
             if (!persistedRunMetaIds.has(run.swarmRunId)) {
               persistedRunMetaIds.add(run.swarmRunId);
-              const nowMs = currentTimeMs();
-              const metaWorkspaceId = targetReadyWorkspace.workspaceId;
-              const resolvedParentMeta = overrides?.parentThreadId ?? null;
-              const isFav = overrides?.inheritedFavorite ?? false;
-              consoleItemMetaByKeyRef.current.set(`swarm:${run.swarmRunId}`, {
-                itemKind: 'swarm',
-                itemId: run.swarmRunId,
-                workspaceId: metaWorkspaceId,
-                customTitle: resolvedTitle,
-                isFavorite: isFav,
-                isDeleted: false,
-                updatedAtMs: nowMs,
-                parent_item_id: resolvedParentMeta,
-                execution_mode: submission.mode,
+              persistSwarmLaunchMetadata({
+                swarmRunId: run.swarmRunId, threadId, workspaceId: targetReadyWorkspace.workspaceId,
+                resolvedTitle, parentThreadId: overrides?.parentThreadId ?? null, replacedRunId,
+                planId: overrides?.planId, isFavorite: overrides?.inheritedFavorite ?? false,
+                executionMode: submission.mode, nowMs: currentTimeMs(), client,
+                consoleItemMetaByKey: consoleItemMetaByKeyRef.current,
+                onDiscussionUpdated: (updated) => { handleDiscussionSessionChange(discussionResponseToSnapshot(updated)); },
               });
-              if (resolvedParentMeta !== null || replacedRunId !== null) {
-                consoleItemMetaByKeyRef.current.set(`thread:${threadId}`, {
-                  itemKind: 'thread',
-                  itemId: threadId,
-                  workspaceId: metaWorkspaceId,
-                  customTitle: resolvedTitle,
-                  isFavorite: isFav,
-                  isDeleted: false,
-                  updatedAtMs: nowMs,
-                  parent_item_id: resolvedParentMeta,
-                  execution_mode: submission.mode,
-                });
-              }
-              if (typeof client.upsertConsoleItemMetadata === 'function') {
-                if (resolvedParentMeta !== null || replacedRunId !== null) {
-                  void client
-                    .upsertConsoleItemMetadata({
-                      itemKind: 'swarm',
-                      itemId: run.swarmRunId,
-                      workspaceId: metaWorkspaceId,
-                      customTitle: resolvedTitle,
-                      ...(isFav ? { isFavorite: true } : {}),
-                      ...(resolvedParentMeta !== null ? { parent_item_id: resolvedParentMeta } : {}),
-                      execution_mode: submission.mode,
-                    })
-                    .catch(() => undefined);
-                }
-                if (resolvedParentMeta !== null) {
-                  void client
-                    .upsertConsoleItemMetadata({
-                      itemKind: 'thread',
-                      itemId: threadId,
-                      workspaceId: metaWorkspaceId,
-                      customTitle: resolvedTitle,
-                      ...(isFav ? { isFavorite: true } : {}),
-                      parent_item_id: resolvedParentMeta,
-                      execution_mode: submission.mode,
-                    })
-                    .catch(() => undefined);
-                }
-              }
-              if (resolvedParentMeta !== null && typeof client.updateDiscussion === 'function') {
-                void client
-                  .updateDiscussion(resolvedParentMeta, {
-                    planLaunch: {
-                      ...(overrides?.planId !== undefined ? { planId: overrides.planId } : {}),
-                      runId: run.swarmRunId,
-                      executionMode: submission.mode,
-                      title: resolvedTitle,
-                      launchedAtMs: nowMs,
-                    },
-                  })
-                  .then((updatedSession) => {
-                    handleDiscussionSessionChange(discussionResponseToSnapshot(updatedSession));
-                  })
-                  .catch(() => undefined);
-              }
             }
             setNativeCard(
               mergeNativeCardAgentsOnRun({
@@ -4046,15 +4046,20 @@ activeChatController.current?.abort();
                 effectLabel: selection.effect,
               }),
             );
-            setWorkspaceTab(submission.mode === 'dag' ? 'dag' : 'swarm');
+            const stillViewingThread = activeThreadIdRef.current === threadId;
+            if (stillViewingThread) {
+              setWorkspaceTab(submission.mode === 'dag' ? 'dag' : 'swarm');
+            }
             if (submission.mode === 'dag') {
-              setSwarmStudioOpen(false);
-              setDagStudioOpen(true);
-              setWorkspacePaneOpen(false);
-              if (run.mode.hybridTarget?.goalId !== undefined) {
-                setActiveDagRunId(`dag-${run.mode.hybridTarget.goalId}`);
-              } else {
-                setActiveDagRunId(`swarm-dag-${run.swarmRunId}`);
+              if (stillViewingThread) {
+                setSwarmStudioOpen(false);
+                setDagStudioOpen(true);
+                setWorkspacePaneOpen(false);
+                setActiveDagRunId(
+                  run.mode.hybridTarget?.goalId !== undefined
+                    ? `dag-${run.mode.hybridTarget.goalId}`
+                    : `swarm-dag-${run.swarmRunId}`,
+                );
               }
               if (!loadedForgeDagForRunIds.has(run.swarmRunId)) {
                 loadedForgeDagForRunIds.add(run.swarmRunId);
@@ -4063,29 +4068,29 @@ activeChatController.current?.abort();
                   run.mode.hybridTarget?.goalId ?? null,
                 );
               }
-            } else if (overrides?.openStudio === true) {
+            } else if (stillViewingThread && overrides?.openStudio === true) {
               setDagStudioOpen(false);
               setSwarmStudioOpen(true);
               setWorkspacePaneOpen(false);
-            } else {
+            } else if (stillViewingThread) {
               setWorkspacePaneOpen(true);
             }
           },
           onSnapshot: (member, snapshotId, filter) => {
             if (nativeCard === undefined || controller.signal.aborted) return;
             const streamNodeId =
-              mode.hybridTarget !== null
-                ? mode.hybridTarget.nodeId
+              launchedHybridTargetRef.current !== null
+                ? launchedHybridTargetRef.current.nodeId
                 : submission.mode === 'dag'
                   ? (safeParseNodeId(member.memberId) ?? undefined)
                   : undefined;
-            const phase = streamStore.getBuffer(snapshotId)?.streamPhase;
-            if (phase === undefined || phase === 'error') {
-              streamStore.openStream({
-                client, workspaceId: scope.workspace_id, snapshotId, filter,
-                ...(streamNodeId !== undefined ? { nodeId: streamNodeId } : {}),
-              });
-            }
+            streamStore.ensureStream({
+              client,
+              workspaceId: scope.workspace_id,
+              snapshotId,
+              filter,
+              ...(streamNodeId !== undefined ? { nodeId: streamNodeId } : {}),
+            });
             runLiveSync.handleSnapshot(member, snapshotId);
             if (nativeCard.agents.some((agent) => agent.agentId === member.memberId && agent.snapshotId === snapshotId)) return;
             setNativeCard({
@@ -4093,6 +4098,10 @@ activeChatController.current?.abort();
               agents: nativeCard.agents.map((agent) => agent.agentId === member.memberId
                 ? { ...agent, snapshotId, status: 'ACTIVE' } : agent),
             });
+          },
+          onReusedSnapshot: (member, snapshotId, reusedText) => {
+            applyReusedSnapshotSeed({ memberId: member.memberId, snapshotId, workspaceId: scope.workspace_id, reusedText, seedCompletedBuffer: (seed) => streamStore.seedCompletedBuffer(seed) });
+            if (nativeCard !== undefined) { setNativeCard({ ...nativeCard, agents: nativeCard.agents.map((a) => (a.agentId === member.memberId ? { ...a, snapshotId, status: 'DONE' } : a)) }); }
           },
           onOutcome: (member, status, detail) => {
             if (nativeCard === undefined || controller.signal.aborted) return;
@@ -4103,18 +4112,24 @@ activeChatController.current?.abort();
               }),
             );
           },
+          onDisposition: (disposition) => {
+            observedDisposition = disposition;
+          },
         },
       });
-      const finalizedCard = finalizeAutonomousNativeCard(nativeCard, controller.signal.aborted);
+      const finalizedCard = finalizeNativeCardAndNotify({
+        nativeCard, aborted: controller.signal.aborted, mode: submission.mode,
+        observedDisposition, settledStateSeen, title: resolvedTitle, threadId,
+      });
       if (finalizedCard !== undefined) setNativeCard(finalizedCard);
       } finally {
         runLiveSync.handleFinally(nativeCard?.runId ?? null);
         if (
           !isAborted(controller.signal) &&
           submission.mode === 'dag' &&
-          mode.hybridTarget?.goalId !== undefined
+          launchedHybridTargetRef.current?.goalId !== undefined
         ) {
-          void loadForgeDagForWorkspace(targetReadyWorkspace, mode.hybridTarget.goalId);
+          void loadForgeDagForWorkspace(targetReadyWorkspace, launchedHybridTargetRef.current.goalId);
         }
       }
     }
@@ -4124,8 +4139,10 @@ activeChatController.current?.abort();
       const notDispatched = submission.kind === 'native' && !nativeAttempted;
       const cliUnavailable = isCliAvailabilityError(error, reason);
       if (notDispatched) {
-        setDagStudioOpen(false);
-        setSwarmStudioOpen(false);
+        if (activeThreadIdRef.current === threadId) {
+          setDagStudioOpen(false);
+          setSwarmStudioOpen(false);
+        }
         updateMessages((messages) => messages.map((message) => message.id === userMessage.id
           ? { ...message, executionModeBadge: (modeLabel ?? '') + ' · OFFLINE / NOT DISPATCHED' }
           : message), true);
@@ -4151,12 +4168,14 @@ activeChatController.current?.abort();
         effectLabel: selection.effect,
         createdAtMs: currentTimeMs(),
       });
+      if (submission.kind === 'native') {
+        notifyExecutionOutcome({ mode: submission.mode, disposition: 'FAILED', title: resolvedTitle, targetThreadId: threadId, runId: nativeCard?.runId ?? null });
+      }
     }
   } finally {
-    if (activeChatController.current === controller) { activeChatController.current = null; activeNativeRunRef.current = null; }
-    if (!controller.signal.aborted) {
+    const released = submissionRegistry.complete(threadId, controller);
+    if (released || !submissionRegistry.isThreadSubmitting(threadId)) {
       updateMessages((messages) => messages, false);
-      setIsSubmittingPrompt(false);
     }
   }
 };
@@ -4186,6 +4205,26 @@ const handleSubmitPrompt = async (
     else setSwarmAgentCount(detected.requestedAgentCount);
   }
   await handleSubmitChatTurn(trimmed, { kind: 'native', mode, count }, imageOverrides);
+};
+
+const handleCancelActiveSubmission = (): void => {
+  cancelActiveSubmissionRun({
+    submissionRegistry,
+    targetThreadId: centerView === 'thread' ? activeThreadId : null,
+    setDraftThreads,
+    onShutdownSwarmRun: (runId) => {
+      void handleShutdownSwarmRun(runId);
+    },
+  });
+};
+
+const handleSubmitSwarmUserDecision = async (formattedMessage: string): Promise<void> => {
+  await dispatchSwarmUserDecision({
+    formattedMessage, swarmRun,
+    canResumeWorkspaceSwarm: activeWorkspace !== null && !activeWorkspace.isLocalDraft && gatewayHealth === 'online',
+    postBoardMessage: handlePostBoardMessage, resumeSwarmRun: handleResumeSwarmRun,
+    submitChatFollowup: (message) => handleSubmitChatTurn(message, { kind: 'chat' }),
+  });
 };
 
   const handleOpenPersonaSettings = (): void => {
@@ -4233,13 +4272,16 @@ const handleSubmitPrompt = async (
     payload: DiscussionPlannedExecutionPayload,
     targetWorkspace: WorkspaceRecord | null,
   ): Promise<void> => {
-    activeChatController.current?.abort();
     const priorIds = collectPriorSessionExecutionIds({
       sessionId: payload.sessionId,
       explicitRunIds: payload.replaceRunIds ?? [],
       explicitThreadIds: payload.replaceThreadIds ?? [],
       draftThreads,
       threadsByWorkspace,
+    });
+    submissionRegistry.abortMatching({
+      threadIds: priorIds.threadIds,
+      swarmRunIds: priorIds.swarmRunIds,
     });
     await abortAndPersistDeletedExecutions({
       client,
@@ -4909,6 +4951,9 @@ const handleSubmitPrompt = async (
     }
 
     if (activeDraftTurn !== null) {
+      const draftLiveStatus = submissionSnapshot.liveChatStatusByThreadId.get(
+        activeDraftTurn.threadId,
+      );
       return resolveActiveDraftThreadView({
         draft: activeDraftTurn,
         streamEntries: streamSnapshot.entries,
@@ -4916,7 +4961,10 @@ const handleSubmitPrompt = async (
         selectedDagNode,
         dagState,
         swarmRun,
-        liveChatStatus,
+        liveChatStatus:
+          draftLiveStatus !== undefined
+            ? { threadId: activeDraftTurn.threadId, view: draftLiveStatus }
+            : null,
         mapBufferToDisplay: mapStreamBufferToDisplay,
       });
     }
@@ -4946,30 +4994,6 @@ const handleSubmitPrompt = async (
       ? (resolvedActiveThread?.title ?? activeWorkspace?.displayName ?? t('rail.newChat'))
       : t(CENTER_VIEW_TITLE_KEYS[centerView]);
 
-  const activeDiscussionSession: DiscussionSessionSnapshot | null = useMemo(
-    () =>
-      centerView === 'discussion' && activeThreadId !== null
-        ? (discussionSessions.find((item) => item.sessionId === activeThreadId) ?? null)
-        : null,
-    [centerView, activeThreadId, discussionSessions],
-  );
-
-  const activeDiscussionCompactionCount: number = useMemo(() => {
-    if (centerView !== 'discussion' || activeDiscussionSession === null) {
-      return 0;
-    }
-    if (
-      activeDiscussionSession.compactions !== undefined &&
-      activeDiscussionSession.compactions.length > 0
-    ) {
-      return activeDiscussionSession.compactions.length;
-    }
-    return deriveClientFallbackCompactions(
-      activeDiscussionSession.goal,
-      activeDiscussionSession.turns,
-    ).length;
-  }, [centerView, activeDiscussionSession]);
-
   const handleSelectDiscussionSessionById = (
     sessionId: string,
     targetTurnSeq?: number,
@@ -4985,6 +5009,11 @@ const handleSubmitPrompt = async (
         nonce: (prev?.nonce ?? 0) + 1,
       }));
       discussionRoomRef.current?.scrollToTurnSeq?.(targetTurnSeq);
+    }
+    const matchedThread = findThreadSummaryByNotificationTarget({ targetId: trimmed, allThreadLists: [allVisibleThreads] });
+    if (matchedThread !== null && matchedThread.kind !== 'discussion') {
+      handleSelectThread(matchedThread);
+      return;
     }
     const matched = discussionSessions.find((item) => item.sessionId === trimmed);
     if (matched !== undefined) {
@@ -5025,18 +5054,7 @@ const handleSubmitPrompt = async (
     }
   };
 
-  const resyncBanner = realtimeState.mutationsLocked
-    ? {
-        reason:
-          typeof realtimeState.resyncNotice?.reason === 'string'
-            ? realtimeState.resyncNotice.reason
-            : realtimeState.resyncNotice?.reason !== undefined
-              ? `lag(${String(realtimeState.resyncNotice.reason.lag.missedEvents)})`
-              : 'observation_gap',
-        currentEpoch: realtimeState.resyncNotice?.currentEpoch ?? 0,
-        lastDeliveredSequence: realtimeState.resyncNotice?.lastDeliveredSequence ?? 0,
-      }
-    : null;
+  const resyncBanner = buildResyncBannerView(realtimeState);
 
   const resolvedGatewayUrl = appInfo?.gatewayUrl ?? client.displayUrl;
 
@@ -5210,47 +5228,77 @@ const handleSubmitPrompt = async (
   });
   const activeDagPauseKey = projectedWaveDag?.swarmRunId ?? effectiveActiveDagRunId;
   const isDagRunPaused =
-    activeDagPauseKey !== null && pausedRunIds.includes(activeDagPauseKey);
+    (activeDagPauseKey !== null && pausedRunIds.includes(activeDagPauseKey)) ||
+    projectedWaveDag?.matchedSwarm?.driverStatus === 'PAUSED';
   const isSwarmRunPaused =
-    nativeSwarmRun !== null && pausedRunIds.includes(nativeSwarmRun.swarmRunId);
+    nativeSwarmRun !== null &&
+    (pausedRunIds.includes(nativeSwarmRun.swarmRunId) || nativeSwarmRun.driverStatus === 'PAUSED');
+
+  const activeDagGoalId = effectiveDagState.kind === 'found' ? effectiveDagState.goalId : null;
+  const isCurrentViewSubmitting =
+    centerView === 'thread' &&
+    activeThreadId !== null &&
+    submissionSnapshot.entriesByThreadId.has(activeThreadId);
+  const isCurrentDagDispatching = submissionRegistry.isDagTargetActive({
+    activeDagSwarmRunId,
+    effectiveActiveDagRunId,
+    effectiveDagGoalId: activeDagGoalId,
+    activeThreadId,
+  });
+  const isCurrentSwarmLocallyDriving = submissionRegistry.isSwarmTargetActive({
+    swarmRunId: nativeSwarmRun?.swarmRunId ?? null,
+    activeThreadId,
+  });
 
   const handlePauseDagRun = async (): Promise<void> => {
-    if (activeChatController.current !== null) {
-      activeChatController.current.abort();
-      activeChatController.current = null;
-      setIsSubmittingPrompt(false);
-    }
-    if (activeDagPauseKey !== null) {
-      setPausedRunIds((prev) =>
-        prev.includes(activeDagPauseKey) ? prev : [...prev, activeDagPauseKey],
-      );
-    }
-    if (
-      activeDagSwarmRunId !== null &&
-      safeParseSwarmRunId(activeDagSwarmRunId) !== null &&
-      activeWorkspace !== null &&
-      !activeWorkspace.isLocalDraft &&
-      gatewayHealth === 'online'
-    ) {
-      await handleShutdownSwarmRun(activeDagSwarmRunId);
-    }
+    const ws = activeWorkspace !== null && !activeWorkspace.isLocalDraft ? activeWorkspace : null;
+    await executeSwarmRunPause({
+      targetSwarmRunId: activeDagSwarmRunId,
+      pauseTarget: {
+        swarmRunId: activeDagSwarmRunId,
+        dagRunId: effectiveActiveDagRunId,
+        goalId: activeDagGoalId,
+        ...(activeDraftTurn?.executionMode === 'dag' ? { threadId: activeDraftTurn.threadId } : {}),
+      },
+      pauseKey: activeDagPauseKey,
+      workspaceId: ws?.workspaceId ?? null,
+      gatewayOnline: gatewayHealth === 'online',
+      client,
+      submissionRegistry,
+      setDraftThreads,
+      setPausedRunIds,
+      onRefreshRun: (id) => { if (ws !== null) void refreshSwarmRunForDagThread(ws, id, false, false); },
+      onGateError: setGateError,
+    });
   };
 
-  const handlePauseSwarmRun = (): void => {
-    if (activeChatController.current !== null) {
-      activeChatController.current.abort();
-      activeChatController.current = null;
-      setIsSubmittingPrompt(false);
-    }
-    if (nativeSwarmRun !== null) {
-      const targetId = nativeSwarmRun.swarmRunId;
-      setPausedRunIds((prev) => (prev.includes(targetId) ? prev : [...prev, targetId]));
-    }
+  const handlePauseSwarmRun = async (): Promise<void> => {
+    const ws = activeWorkspace !== null && !activeWorkspace.isLocalDraft ? activeWorkspace : null;
+    const targetSwarmId = nativeSwarmRun?.swarmRunId ?? null;
+    await executeSwarmRunPause({
+      targetSwarmRunId: targetSwarmId,
+      pauseTarget: {
+        swarmRunId: targetSwarmId,
+        ...(targetSwarmId === null && activeDraftTurn?.executionMode === 'swarm'
+          ? { threadId: activeDraftTurn.threadId }
+          : {}),
+      },
+      pauseKey: targetSwarmId,
+      workspaceId: ws?.workspaceId ?? null,
+      gatewayOnline: gatewayHealth === 'online',
+      client,
+      submissionRegistry,
+      setDraftThreads,
+      setPausedRunIds,
+      onRefreshRun: (id) => { if (ws !== null) void refreshSwarmRunForDagThread(ws, id, false, true); },
+      onGateError: setGateError,
+    });
   };
 
   const handleResumeSwarmRun = async (runId: string): Promise<void> => {
-    activeChatController.current?.abort();
     const ws = activeWorkspace !== null && !activeWorkspace.isLocalDraft ? activeWorkspace : null;
+    const resumeThreadId =
+      draftThreads.find((d) => d.swarmRunId === runId)?.threadId ?? `exec-${runId}`;
     await executeStudioSwarmResume({
       rawSwarmRunId: runId,
       client,
@@ -5258,8 +5306,15 @@ const handleSubmitPrompt = async (
       workspaceHostPath: ws === null ? null : resolveWorkspaceHostPath(ws),
       approvalMode: resolveRunApprovalMode(runId, approvalMode),
       excludedModelIds: swarmExcludedModelIds,
-      replaceController: (next) => { activeChatController.current = next; },
-      setIsSubmitting: setIsSubmittingPrompt,
+      acquireController: (parsedId) =>
+        submissionRegistry.replaceForRun({
+          threadId: resumeThreadId,
+          mode: 'swarm',
+          swarmRunId: parsedId,
+        }),
+      releaseController: (_parsedId, ctrl) => {
+        submissionRegistry.complete(resumeThreadId, ctrl);
+      },
       clearPausedRunId: (id) => { setPausedRunIds((prev) => prev.filter((item) => item !== id)); },
       onRefreshRun: (id) => { if (ws !== null) void refreshSwarmRunForDagThread(ws, id, false, true); },
       onFocusMemberSnapshot: (memberId, snapshotId) => {
@@ -5268,19 +5323,19 @@ const handleSubmitPrompt = async (
       },
       onOpenSnapshotStream: (snapshotId, filter) => {
         if (ws?.scope !== undefined && ws.scope !== null) {
-          streamStore.openStream({ client, workspaceId: ws.scope.workspace_id, snapshotId, filter });
+          streamStore.ensureStream({ client, workspaceId: ws.scope.workspace_id, snapshotId, filter });
         }
       },
       onError: setGateError,
     });
   };
 
-  const handleRetryFromStage = async (waveIndex: number): Promise<void> => {
-    if (activeChatController.current !== null) {
-      activeChatController.current.abort();
-      activeChatController.current = null;
-      setIsSubmittingPrompt(false);
-    }
+  const handleRetryFromStage = async (waveIndex: number, targetNodeId?: string): Promise<void> => {
+    submissionRegistry.abortMatching({
+      swarmRunId: activeDagSwarmRunId,
+      dagRunId: effectiveActiveDagRunId,
+      goalId: activeDagGoalId,
+    });
     setGateError(null);
     const clearDagPause = (): void => {
       if (activeDagPauseKey !== null) {
@@ -5290,11 +5345,12 @@ const handleSubmitPrompt = async (
 
     const targetRunId = activeDagSwarmRunId;
     if (targetRunId === null) {
-      const priorWaveContext = buildInMemoryPriorWaveContext({
+      const rerunCtx = buildInMemoryNodeRerunContext({
         dagState: effectiveDagState,
         projectedWaveDag,
         streamSnapshot,
         waveIndex,
+        targetNodeId,
       });
       const fallbackPrompt = activeDraftTurn?.promptText ?? resolvedActiveThread?.promptText ?? '';
       if (fallbackPrompt.trim().length === 0) {
@@ -5315,8 +5371,7 @@ const handleSubmitPrompt = async (
           targetWorkspace: activeWorkspace,
           forceNewThread: true,
           openStudio: true,
-          startFromWaveIndex: waveIndex,
-          ...(priorWaveContext.length > 0 ? { priorWaveContext } : {}),
+          ...buildNodeRerunSubmissionFields(rerunCtx),
         },
       );
       return;
@@ -5368,17 +5423,9 @@ const handleSubmitPrompt = async (
     const authoritativeSwarm = authResult.swarmRun;
     syncSwarmState(authoritativeSwarm);
 
-    const priorWaveContext = await fetchAndBuildPriorWaveContextForRetry({
-      client,
-      workspaceId: targetWorkspace.workspaceId,
-      authoritativeSwarm,
-      effectiveDagState,
-      projectedWaveDag,
-      streamSnapshot,
-      waveIndex,
-      seedCompletedBuffer: (seed) => {
-        streamStore.seedCompletedBuffer(seed);
-      },
+    const rerunCtx = await fetchAndBuildNodeRerunContextForRetry({
+      client, workspaceId: targetWorkspace.workspaceId, authoritativeSwarm, effectiveDagState, projectedWaveDag, streamSnapshot, waveIndex, targetNodeId,
+      seedCompletedBuffer: (seed) => { streamStore.seedCompletedBuffer(seed); },
     });
 
     const planResult = buildDagRetryLaunchPlan({
@@ -5421,45 +5468,45 @@ const handleSubmitPrompt = async (
         replacesSwarmRunId: targetRunId,
         forceNewThread: true,
         openStudio: true,
-        startFromWaveIndex: waveIndex, autonomousCoordinator: planResult.autonomousCoordinator,
-        ...(priorWaveContext.length > 0 ? { priorWaveContext } : {}),
+        autonomousCoordinator: planResult.autonomousCoordinator,
+        ...buildNodeRerunSubmissionFields(rerunCtx),
       },
     );
   };
 
-  const mergedComposerSkills: readonly WorkspaceSkillView[] = useMemo(() => {
-    const byId = new Map<string, WorkspaceSkillView>();
-    for (const sk of skills) {
-      byId.set(sk.id, sk);
-    }
-    for (const sk of skillPackagesMeta?.codexSkills ?? []) {
-      if (!byId.has(sk.id)) {
-        byId.set(sk.id, {
-          id: sk.id,
-          name: sk.name,
-          description: sk.description,
-          scope: 'global',
-          relativePath: sk.sourcePath,
-        });
-      }
-    }
-    for (const sk of skillPackagesMeta?.antigravitySkills ?? []) {
-      if (!byId.has(sk.id)) {
-        byId.set(sk.id, {
-          id: sk.id,
-          name: sk.name,
-          description: sk.description,
-          scope: 'global',
-          relativePath: sk.sourcePath,
-        });
-      }
-    }
-    return Array.from(byId.values());
-  }, [skills, skillPackagesMeta]);
+  const mergedComposerSkills: readonly WorkspaceSkillView[] = useMemo(
+    () => mergeComposerSkillDirectory(skills, skillPackagesMeta),
+    [skills, skillPackagesMeta],
+  );
 
+  const refreshActiveWorkspaceForgeDag = (): void => {
+    if (activeWorkspace === null || gatewayHealth !== 'online') {
+      return;
+    }
+    const targetGoalId = dagState.kind === 'found' ? dagState.goalId : null;
+    if (!activeWorkspace.isLocalDraft) {
+      void loadForgeDagForWorkspace(activeWorkspace, targetGoalId);
+      return;
+    }
+    void ensureWorkspaceScopeReady(activeWorkspace, undefined, client, {
+      swallowErrors: true,
+    }).then((ready) => {
+      if (ready !== null && !ready.isLocalDraft) {
+        void loadForgeDagForWorkspace(ready, targetGoalId);
+      }
+    });
+  };
+
+  const modelCatalog = useModelCatalog();
+  const modelCatalogSync = useModelCatalogAutoSync({
+    client,
+    gatewayHealth,
+    skipInitialFetch: props.skipInitialFetch,
+    loaded: modelCatalog.loaded,
+  });
   const modelAvailability = useMemo(
-    () => buildModelAvailabilityMap(BENCHMARK_MODELS, quotaUsage.data, cliSettings, uiLocale),
-    [quotaUsage.data, cliSettings, uiLocale],
+    () => buildModelAvailabilityMap(modelCatalog.models, quotaUsage.data, cliSettings, uiLocale),
+    [modelCatalog.models, quotaUsage.data, cliSettings, uiLocale],
   );
 
   const rightPaneFooterMeta = useMemo(
@@ -5704,10 +5751,6 @@ const handleSubmitPrompt = async (
     setWorkspacePaneOpen(false);
   }, [setWorkspacePaneOpen]);
 
-  const handleCloseDiscussionPaneStable = useCallback((): void => {
-    setDiscussionPaneOpen(false);
-  }, [setDiscussionPaneOpen]);
-
   const handleClearActiveDiscussionSessionStable = useCallback((): void => {
     selectedDiscussionIdRef.current = null;
     setActiveThreadId(null);
@@ -5739,21 +5782,12 @@ const handleSubmitPrompt = async (
     [],
   );
 
-  const handleScrollToDiscussionTurnSeqStable = useCallback((turnSeq: number): void => {
-    discussionRoomRef.current?.scrollToTurnSeq?.(turnSeq);
-  }, []);
-
-  const handleTriggerDiscussionAdrDraftStable = useCallback((): void => {
-    discussionRoomRef.current?.triggerAdrDraft?.();
-  }, []);
-
   const handleOpenDiscussionSourcesSidebarStable = useCallback((): void => {
-    setDiscussionPaneOpen(true);
     setDiscussionPaneTabRequest((prev) => ({
       tab: 'artifacts',
       nonce: (prev?.nonce ?? 0) + 1,
     }));
-  }, [setDiscussionPaneOpen, setDiscussionPaneTabRequest]);
+  }, [setDiscussionPaneTabRequest]);
 
   const handleSelectDiffFileStable = useCallback((path: string): void => {
     setSelectedDiffFilePath(path);
@@ -5782,14 +5816,10 @@ const handleSubmitPrompt = async (
 
   const discussionChrome = resolveDiscussionChromeState({
     centerView,
-    hasActiveDiscussionSession: activeDiscussionSession !== null,
-    discussionPaneOpen,
     workspacePaneOpen,
-    activeDiscussionCompactionCount,
   });
   const handleToggleHeaderWorkspacePane = (): void => {
     if (centerView === 'discussion') {
-      setDiscussionPaneOpen((prev) => !prev);
       return;
     }
     setWorkspacePaneOpen((prev) => !prev);
@@ -5862,20 +5892,7 @@ const handleSubmitPrompt = async (
                     if (nextOpen) {
                       setExecutionMode('dag');
                       setWorkspacePaneOpen(false);
-                      if (activeWorkspace !== null && gatewayHealth === 'online') {
-                        const targetGoalId = dagState.kind === 'found' ? dagState.goalId : null;
-                        if (!activeWorkspace.isLocalDraft) {
-                          void loadForgeDagForWorkspace(activeWorkspace, targetGoalId);
-                        } else {
-                          void ensureWorkspaceScopeReady(activeWorkspace, undefined, client, {
-                            swallowErrors: true,
-                          }).then((ready) => {
-                            if (ready !== null && !ready.isLocalDraft) {
-                              void loadForgeDagForWorkspace(ready, targetGoalId);
-                            }
-                          });
-                        }
-                      }
+                      refreshActiveWorkspaceForgeDag();
                     }
                   }
                 : undefined
@@ -5908,6 +5925,7 @@ const handleSubmitPrompt = async (
             onTriggerResync={() => {
               void realtimeStore.triggerCanonicalResync();
             }}
+            modelCatalogBanner={modelCatalogSync.banner}
           />
 
           {centerView === 'skills' ? (
@@ -6204,27 +6222,19 @@ const handleSubmitPrompt = async (
               gateError={gateError}
               linkedSwarm={resolveLinkedSwarmForDagStudio({ projectedWaveDag, activeDagRunId: effectiveActiveDagRunId, swarmRun, swarmHistory })}
               onRefreshDagProgress={() => {
-                if (activeWorkspace !== null && gatewayHealth === 'online') {
-                  if (projectedWaveDag !== null && !activeWorkspace.isLocalDraft) {
-                    void refreshSwarmRunForDagThread(
-                      activeWorkspace,
-                      projectedWaveDag.swarmRunId,
-                      true,
-                    );
-                  }
-                  const targetGoalId = dagState.kind === 'found' ? dagState.goalId : null;
-                  if (!activeWorkspace.isLocalDraft) {
-                    void loadForgeDagForWorkspace(activeWorkspace, targetGoalId);
-                  } else {
-                    void ensureWorkspaceScopeReady(activeWorkspace, undefined, client, {
-                      swallowErrors: true,
-                    }).then((ready) => {
-                      if (ready !== null && !ready.isLocalDraft) {
-                        void loadForgeDagForWorkspace(ready, targetGoalId);
-                      }
-                    });
-                  }
+                if (
+                  activeWorkspace !== null &&
+                  gatewayHealth === 'online' &&
+                  projectedWaveDag !== null &&
+                  !activeWorkspace.isLocalDraft
+                ) {
+                  void refreshSwarmRunForDagThread(
+                    activeWorkspace,
+                    projectedWaveDag.swarmRunId,
+                    true,
+                  );
                 }
+                refreshActiveWorkspaceForgeDag();
               }}
               stream={studioNodeStream}
               dagAgentCount={dagAgentCount}
@@ -6246,7 +6256,7 @@ const handleSubmitPrompt = async (
               onSelectDagRun={handleOpenDagStudioForGoal}
               onSelectNode={handleSelectDagNode}
               isProjectedWaveRun={projectedWaveDag !== null}
-              isDispatchingWave={isSubmittingPrompt}
+              isDispatchingWave={isCurrentDagDispatching}
               isPaused={isDagRunPaused}
               onPauseDagRun={handlePauseDagRun}
               onRetryFromStage={handleRetryFromStage}
@@ -6290,7 +6300,7 @@ const handleSubmitPrompt = async (
               profiles={profiles}
               mutationsLocked={realtimeState.mutationsLocked}
               isPaused={isSwarmRunPaused}
-              isLocallyDriving={isSubmittingPrompt}
+              isLocallyDriving={isCurrentSwarmLocallyDriving}
               selectedMemberName={
                 nativeSwarmRun?.members.find((m) => m.memberId === selectedSwarmMemberId)
                   ?.rosterName ?? null
@@ -6364,6 +6374,9 @@ const handleSubmitPrompt = async (
                 onShutdownSwarmRun={(runId) => {
                   void handleShutdownSwarmRun(runId);
                 }}
+                onSubmitSwarmUserDecision={(msg) => {
+                  void handleSubmitSwarmUserDecision(msg);
+                }}
               />
             </motion.div>
           ) : null}
@@ -6398,9 +6411,11 @@ const handleSubmitPrompt = async (
             skillPackages={skillPackages}
             profiles={profiles}
             selectedProfileId={selectedProfileId}
-            isSubmitting={isSubmittingPrompt}
+            isSubmitting={isCurrentViewSubmitting}
+            onCancelSubmit={handleCancelActiveSubmission}
             mutationsLocked={realtimeState.mutationsLocked}
             onToggleWorktree={setWorktreeIsolated}
+            enableUiMockups={chatEnableUiMockups} onToggleUiMockups={() => setChatEnableUiMockups((prev) => !prev)}
             onCycleApprovalMode={handleCycleApprovalModeStable}
             onDelegateFullAccess={handleDelegateFullAccessStable}
             onChangeExecutionMode={(mode) => {
@@ -6408,18 +6423,6 @@ const handleSubmitPrompt = async (
             }}
             onChangeDagAgentCount={setDagAgentCount}
             onChangeSwarmAgentCount={setSwarmAgentCount}
-            onOpenDagStudio={() => {
-              setCenterView('thread');
-              setSwarmStudioOpen(false);
-              setDagStudioOpen(true);
-              setWorkspacePaneOpen(false);
-            }}
-            onOpenSwarmPane={() => {
-              setCenterView('thread');
-              setDagStudioOpen(false);
-              setSwarmStudioOpen(true);
-              setWorkspacePaneOpen(false);
-            }}
             onSelectProfile={handleSelectProfileStable}
             onAttachSkill={handleAttachSkillStable}
             onRemoveSkill={handleRemoveSkillStable}
@@ -6454,7 +6457,6 @@ const handleSubmitPrompt = async (
         onSelectDagNode={handleSelectDagNode}
         onSelectSwarmRun={handleSelectSwarmRun}
         onOpenSwarmStudioForRun={handleOpenSwarmStudioForRun}
-        onOpenDagStudioForSwarm={handleOpenDagStudioForGoal}
         onOpenDagRun={handleOpenDagStudioForGoal}
         onToggleFavoriteDagRun={handleToggleFavoriteDagRun}
         onRenameDagRun={handleRenameDagRun}
@@ -6468,22 +6470,6 @@ const handleSubmitPrompt = async (
         onSelectDiffFile={handleSelectDiffFileStable}
         onConvergeCandidate={handleConvergeCandidate}
         onForgeSettle={handleForgeSettle}
-      />
-
-      <DiscussionRightPane
-        open={discussionChrome.showOuterDiscussionPane}
-        session={activeDiscussionSession}
-        allSessions={discussionSessions}
-        activeWorkspacePath={resolveWorkspaceHostPath(activeWorkspace)}
-        compactionBusy={discussionCompactionBusy}
-        externalTabRequest={discussionPaneTabRequest}
-        onClose={handleCloseDiscussionPaneStable}
-        onSelectSession={handleSelectDiscussionSessionByIdStable}
-        onScrollToTurnSeq={handleScrollToDiscussionTurnSeqStable}
-        onCreateCompaction={discussionRoomClient?.createCompaction !== undefined ? handleCreateDiscussionCompactionStable : undefined}
-        onRequestAdrDraft={discussionRoomClient?.createAdrDraft !== undefined ? handleTriggerDiscussionAdrDraftStable : undefined}
-        onVerifyCitations={discussionRoomClient?.verifyCitations}
-        onOpenCitationPreview={discussionRoomClient?.readSourceSnippet !== undefined ? handleOpenDiscussionCitationPreviewStable : undefined}
       />
 
       <CreateProjectModal

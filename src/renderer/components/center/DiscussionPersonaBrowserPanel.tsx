@@ -11,8 +11,10 @@ import {
 import { formatPersonaDefaultBindingBadge } from './discussionSeatProfileBinding';
 import {
   extractPersonaCategories,
+  filterPersonasByCategory,
   formatPersonaCategoryLabel,
   matchesPersonaCategory,
+  primaryPersonaCategory,
 } from './personaCategoryHelpers';
 
 export type PersonaBrowserTab = 'personas' | 'packs';
@@ -73,6 +75,62 @@ function matchesSearchQuery(persona: DiscussionPersonaItem, query: string): bool
   );
 }
 
+function CategoryFilterChipsBar({
+  testId,
+  ariaLabel,
+  categories,
+  selectedCategory,
+  onSelectCategory,
+}: {
+  readonly testId: string;
+  readonly ariaLabel?: string | undefined;
+  readonly categories: readonly string[];
+  readonly selectedCategory: string;
+  readonly onSelectCategory: (category: string) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div
+      data-testid={testId}
+      role="group"
+      aria-label={ariaLabel}
+      className="flex flex-wrap items-center gap-1.5"
+    >
+      <button
+        type="button"
+        aria-pressed={selectedCategory === 'all'}
+        onClick={() => {
+          onSelectCategory('all');
+        }}
+        className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+          selectedCategory === 'all'
+            ? 'border-[var(--link)] bg-[var(--link-soft)] text-[var(--link)]'
+            : 'border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+        }`}
+      >
+        {t('discussionSetup.shared.all')}
+      </button>
+      {categories.map((cat) => (
+        <button
+          key={cat}
+          type="button"
+          aria-pressed={selectedCategory === cat}
+          onClick={() => {
+            onSelectCategory(cat);
+          }}
+          className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+            selectedCategory === cat
+              ? 'border-[var(--link)] bg-[var(--link-soft)] text-[var(--link)]'
+              : 'border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+          }`}
+        >
+          {formatPersonaCategoryLabel(cat, t)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function PersonaRow({
   persona,
   bindingBadge,
@@ -104,6 +162,12 @@ function PersonaRow({
           </span>
           <span className="rounded-md bg-[var(--secondary)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
             {roleLabel}
+          </span>
+          <span
+            data-testid={`discussion-persona-category-badge-${persona.personaId}`}
+            className="rounded-md border border-[var(--card-border)] bg-[var(--sidebar)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]"
+          >
+            {formatPersonaCategoryLabel(primaryPersonaCategory(persona), t)}
           </span>
           {bindingBadge !== null ? (
             <span
@@ -237,6 +301,20 @@ function PacksTabList({
 }): ReactElement {
   const { t } = useTranslation();
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [selectedPackCategory, setSelectedPackCategory] = useState<string>('all');
+
+  const packCategories = useMemo(
+    () => extractPersonaCategories(triadPersonas),
+    [triadPersonas],
+  );
+  const effectivePackCategory =
+    selectedPackCategory === 'all' || packCategories.includes(selectedPackCategory)
+      ? selectedPackCategory
+      : 'all';
+  const filteredPacks = useMemo(
+    () => filterPersonasByCategory(triadPersonas, effectivePackCategory),
+    [triadPersonas, effectivePackCategory],
+  );
 
   const handleDelete = async (personaId: string): Promise<void> => {
     if (onDeletePack === undefined) {
@@ -251,12 +329,25 @@ function PacksTabList({
   };
 
   return (
-    <div data-testid="discussion-triad-persona-bar" className="space-y-2">
-      {onCreatePack !== undefined ? (
-        <div className="flex items-center justify-between gap-2 pb-1">
-          <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
-            {`${String(triadPersonas.length)}개 팩`}
-          </span>
+    <div data-testid="discussion-triad-persona-bar" className="space-y-3">
+      {packCategories.length > 0 ? (
+        <CategoryFilterChipsBar
+          testId="discussion-setup-pack-categories"
+          ariaLabel={t('discussionSetup.personaBrowser.packCategoryFilterAria')}
+          categories={packCategories}
+          selectedCategory={effectivePackCategory}
+          onSelectCategory={setSelectedPackCategory}
+        />
+      ) : null}
+
+      <div className="flex items-center justify-between gap-2 pb-1">
+        <span
+          data-testid="discussion-setup-pack-count"
+          className="text-xs text-[var(--muted-foreground)] tabular-nums"
+        >
+          {t('discussionSetup.personaBrowser.packCount', { total: String(filteredPacks.length) })}
+        </span>
+        {onCreatePack !== undefined ? (
           <button
             type="button"
             data-testid="discussion-create-pack-btn"
@@ -264,18 +355,22 @@ function PacksTabList({
             className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
           >
             <PlusIcon className="size-3.5 shrink-0" />
-            <span>새 팩 만들기</span>
+            <span>{t('discussionSetup.personaBrowser.newPack')}</span>
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
-      {triadPersonas.length === 0 ? (
+      {filteredPacks.length === 0 ? (
         <div className="py-10 text-center text-xs text-[var(--muted-foreground)]">
-          {t('discussionSetup.personaBrowser.noPacks')}
+          {t(
+            triadPersonas.length === 0
+              ? 'discussionSetup.personaBrowser.noPacks'
+              : 'discussionSetup.personaBrowser.noMatchingPacks',
+          )}
         </div>
       ) : (
         <div className="divide-y divide-[var(--card-border)]">
-          {triadPersonas.map((triad) => {
+          {filteredPacks.map((triad) => {
             const activeTriad = selectedTriadPersonaId === triad.personaId;
             const extraCount = triad.seats?.extraDebaters?.length ?? 0;
             const presetSeatCount = triad.seatConfigs?.length ?? 0;
@@ -298,12 +393,20 @@ function PacksTabList({
                     >
                       {packBadgeLabel}
                     </span>
+                    <span
+                      data-testid={`discussion-triad-pack-category-badge-${triad.personaId}`}
+                      className="rounded-md border border-[var(--card-border)] bg-[var(--sidebar)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]"
+                    >
+                      {formatPersonaCategoryLabel(primaryPersonaCategory(triad), t)}
+                    </span>
                     {presetSeatCount > 0 ? (
                       <span
                         data-testid={`discussion-triad-pack-preset-badge-${triad.personaId}`}
                         className="rounded-md border border-[var(--card-border)] bg-[var(--sidebar)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--muted-foreground)]"
                       >
-                        {`모델 프리셋 ${String(presetSeatCount)}석`}
+                        {t('discussionSetup.personaBrowser.modelPresetSeats', {
+                          count: String(presetSeatCount),
+                        })}
                       </span>
                     ) : null}
                   </div>
@@ -378,22 +481,25 @@ export function DiscussionPersonaBrowserPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
+  const roleFilteredPersonas = useMemo(
+    () => individualPersonas.filter((persona) => matchesRoleFilter(persona, roleFilter)),
+    [individualPersonas, roleFilter],
+  );
   const categories = useMemo(
-    () => extractPersonaCategories(individualPersonas),
-    [individualPersonas],
+    () => extractPersonaCategories(roleFilteredPersonas),
+    [roleFilteredPersonas],
   );
   const effectiveCategory =
     selectedCategory === 'all' || categories.includes(selectedCategory) ? selectedCategory : 'all';
 
   const filteredPersonas = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
-    return individualPersonas.filter(
+    return roleFilteredPersonas.filter(
       (persona) =>
-        matchesRoleFilter(persona, roleFilter) &&
         matchesPersonaCategory(persona, effectiveCategory) &&
         matchesSearchQuery(persona, normalizedQuery),
     );
-  }, [individualPersonas, roleFilter, effectiveCategory, searchQuery]);
+  }, [roleFilteredPersonas, effectiveCategory, searchQuery]);
 
   return (
     <section
@@ -475,42 +581,12 @@ export function DiscussionPersonaBrowserPanel({
             />
           </div>
 
-          <div
-            data-testid="discussion-setup-persona-categories"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            <button
-              type="button"
-              aria-pressed={effectiveCategory === 'all'}
-              onClick={() => {
-                setSelectedCategory('all');
-              }}
-              className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                effectiveCategory === 'all'
-                  ? 'border-[var(--link)] bg-[var(--link-soft)] text-[var(--link)]'
-                  : 'border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-              }`}
-            >
-              {t('discussionSetup.shared.all')}
-            </button>
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                aria-pressed={effectiveCategory === cat}
-                onClick={() => {
-                  setSelectedCategory(cat);
-                }}
-                className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  effectiveCategory === cat
-                    ? 'border-[var(--link)] bg-[var(--link-soft)] text-[var(--link)]'
-                    : 'border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                }`}
-              >
-                {formatPersonaCategoryLabel(cat, t)}
-              </button>
-            ))}
-          </div>
+          <CategoryFilterChipsBar
+            testId="discussion-setup-persona-categories"
+            categories={categories}
+            selectedCategory={effectiveCategory}
+            onSelectCategory={setSelectedCategory}
+          />
 
           <div className="flex items-center justify-between gap-2 pt-0.5">
             <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
