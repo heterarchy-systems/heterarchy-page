@@ -477,4 +477,111 @@ describe('RealtimeSyncStore', () => {
 
     dispose();
   });
+
+  it('aborts post-resync SSE stream cleanly when connect() disposer runs after triggerCanonicalResync', async () => {
+    const store = new RealtimeSyncStore();
+    const encoder = new TextEncoder();
+    const streamControllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const fetchSignals: (AbortSignal | null | undefined)[] = [];
+    let attempt = 0;
+
+    const client = new GatewayClient({
+      fetchImpl: (_input, init) => {
+        fetchSignals.push(init?.signal);
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamControllers.push(controller);
+          },
+        });
+        return Promise.resolve(
+          new Response(body, {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+        );
+      },
+    });
+
+    const dispose = store.connect(WS_ID, client, {
+      onResyncRequired: () => {
+        attempt += 1;
+        return attempt === 1 ? Promise.reject(new Error('first resync failed')) : Promise.resolve();
+      },
+    });
+
+    await flushMicrotasks();
+    const firstStream = streamControllers[0];
+    if (firstStream === undefined) {
+      throw new Error('Expected initial stream');
+    }
+    firstStream.enqueue(
+      encoder.encode(
+        `event: resync_required\ndata: ${JSON.stringify({
+          reason: 'observation_gap',
+          currentEpoch: 9,
+          lastDeliveredSequence: 3,
+        })}\n\n`,
+      ),
+    );
+    firstStream.close();
+    for (let i = 0; i < 8; i += 1) {
+      await flushMicrotasks();
+    }
+
+    await store.triggerCanonicalResync();
+    for (let i = 0; i < 6; i += 1) {
+      await flushMicrotasks();
+    }
+    expect(fetchSignals).toHaveLength(2);
+    expect(fetchSignals[1]?.aborted).toBe(false);
+
+    // Original dispose() returned from connect() MUST still abort the stream started by triggerCanonicalResync().
+    dispose();
+    expect(fetchSignals[1]?.aborted).toBe(true);
+    expect(store.getSnapshot().status).toBe('aborted');
+  });
+
+  it('ignores state_changed events belonging to a different workspace when bound', async () => {
+    const store = new RealtimeSyncStore();
+    const foreignWs = parseWorkspaceId('99999999-9999-4999-8999-999999999999');
+    const receivedKinds: string[] = [];
+    const client = new GatewayClient({
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+        ),
+    });
+
+    const dispose = store.connect(WS_ID, client, {
+      onResyncRequired: () => Promise.resolve(),
+    });
+    await flushMicrotasks();
+
+    const outcome = store.applySseMessage(
+      {
+        type: 'state_changed',
+        id: '1:1',
+        event: {
+          epoch: parseSseEpoch(1),
+          sequence: parseSseSequence(1),
+          kind: 'swarm_run_changed',
+          resourceId: RESOURCE_ID,
+          resourceRevision: 1,
+          workspaceId: foreignWs,
+          occurredAtMs: 1700000500,
+        },
+      },
+      (ev) => {
+        receivedKinds.push(ev.kind);
+      },
+    );
+
+    expect(outcome).toBe('duplicate');
+    expect(receivedKinds).toEqual([]);
+    expect(store.getSnapshot().lastCursor).toBeNull();
+    dispose();
+  });
 });

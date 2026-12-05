@@ -5,7 +5,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { expectRecord } from '../../shared/decode';
+import { createNullProtoRecord, expectRecord, isForbiddenPrototypeKey } from '../../shared/decode';
 import type { DiscussionPersonaItem } from '../api/types';
 
 export const DISCUSSION_SEAT_PERSONAS_STORAGE_KEY = 'heterarchy:discussion-seat-personas:v1';
@@ -81,8 +81,11 @@ function readPersistedAssignments(raw: string | null): DiscussionPersonaAssignme
       rec.seatPersonaIds !== undefined ? expectRecord(rec.seatPersonaIds, 'seats') : {};
     const byIdRaw =
       rec.seatPersonaById !== undefined ? expectRecord(rec.seatPersonaById, 'seatPersonaById') : {};
-    const seatPersonaById: Record<string, string | null> = {};
+    const seatPersonaById = createNullProtoRecord<string | null>();
     for (const [key, val] of Object.entries(byIdRaw)) {
+      if (isForbiddenPrototypeKey(key)) {
+        continue;
+      }
       const normalized = readNormalizedOptionalId(val);
       if (normalized !== null) {
         seatPersonaById[key] = normalized;
@@ -263,7 +266,7 @@ export class DiscussionPersonaAssignmentsStore {
   public setParticipantPersona(participantId: string, personaId: string | null): void {
     this.reconcileStorageState();
     const cleanedKey = participantId.trim();
-    if (cleanedKey.length === 0) {
+    if (cleanedKey.length === 0 || isForbiddenPrototypeKey(cleanedKey)) {
       return;
     }
     const normalized = readNormalizedOptionalId(personaId);

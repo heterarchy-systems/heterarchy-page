@@ -8,9 +8,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:${HOME}/.local/bin:/usr/bin:/bin:/
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-APP_BUNDLE_ID="systems.heterarchy.desktop"
 APP_INSTALL_PATH="/Applications/Heterarchy.app"
-APP_EXEC_PATH="${APP_INSTALL_PATH}/Contents/MacOS/Heterarchy"
 
 usage() {
   cat <<'EOF'
@@ -42,26 +40,6 @@ ensure_macos_and_tools() {
       exit 1
     fi
   done
-}
-
-stop_running_installed_app() {
-  if ! pgrep -f "${APP_EXEC_PATH}" >/dev/null 2>&1; then
-    return 0
-  fi
-
-  echo "-> 실행 중인 Heterarchy.app 종료 요청 중..."
-  osascript -e "tell application id \"${APP_BUNDLE_ID}\" to quit" >/dev/null 2>&1 || true
-
-  for _ in {1..20}; do
-    if ! pgrep -f "${APP_EXEC_PATH}" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 0.25
-  done
-
-  echo "-> 정상 종료 대기 초과로 프로세스에 SIGTERM 전송..."
-  pkill -TERM -f "${APP_EXEC_PATH}" >/dev/null 2>&1 || true
-  sleep 0.5
 }
 
 COMMAND="package"
@@ -133,15 +111,11 @@ case "${COMMAND}" in
     node "${SCRIPT_DIR}/package-macos-app.mjs" "${PACKAGER_ARGS[@]+"${PACKAGER_ARGS[@]}"}"
     ;;
   install)
-    stop_running_installed_app
-    PACKAGER_ARGS+=("--install")
+    PACKAGER_ARGS+=("--install" "--no-relaunch")
     node "${SCRIPT_DIR}/package-macos-app.mjs" "${PACKAGER_ARGS[@]+"${PACKAGER_ARGS[@]}"}"
     ;;
   relaunch)
-    stop_running_installed_app
-    PACKAGER_ARGS+=("--install")
+    PACKAGER_ARGS+=("--install" "--relaunch")
     node "${SCRIPT_DIR}/package-macos-app.mjs" "${PACKAGER_ARGS[@]+"${PACKAGER_ARGS[@]}"}"
-    echo "-> ${APP_INSTALL_PATH} 실행 중..."
-    open -a "${APP_INSTALL_PATH}"
     ;;
 esac

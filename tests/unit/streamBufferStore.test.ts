@@ -243,4 +243,112 @@ describe('StreamBufferStore', () => {
 
     disposeSecond();
   });
+
+  it('ensureStream does not abort and restart an already active stream for the same snapshot', async () => {
+    const store = new StreamBufferStore();
+    let fetchCount = 0;
+    const signals: (AbortSignal | null | undefined)[] = [];
+
+    const client = new GatewayClient({
+      fetchImpl: (_input, init) => {
+        fetchCount += 1;
+        signals.push(init?.signal);
+        return Promise.resolve(
+          new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+        );
+      },
+    });
+
+    const filter = {
+      goalId: GOAL_ID,
+      dagRevision: parseDagRevision(1),
+      nodeId: NODE_A,
+      assignmentId: ASSIGNMENT_ID,
+      attempt: 1,
+    };
+
+    const dispose = store.ensureStream({
+      client,
+      workspaceId: WS_ID,
+      snapshotId: SNAP_A,
+      nodeId: NODE_A,
+      filter,
+    });
+    await flushMicrotasks();
+    expect(fetchCount).toBe(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    // Repeated polling calls (e.g. 700ms resume observer) must be idempotent while active.
+    store.ensureStream({
+      client,
+      workspaceId: WS_ID,
+      snapshotId: SNAP_A,
+      nodeId: NODE_A,
+      filter,
+    });
+    await flushMicrotasks();
+    expect(fetchCount).toBe(1);
+    expect(signals[0]?.aborted).toBe(false);
+
+    dispose();
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('evictSnapshots aborts active streams and bounded maxEntries evicts only oldest inactive buffers', async () => {
+    const store = new StreamBufferStore({ maxEntries: 2 });
+    const snapC = parseSnapshotId('55555555-5555-4555-8555-555555555557');
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const client = new GatewayClient({
+      fetchImpl: (_input, init) => {
+        signals.push(init?.signal);
+        return Promise.resolve(
+          new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          }),
+        );
+      },
+    });
+
+    // Open active stream A, then seed completed B and C -> oldest completed B should evict, active A stays protected.
+    store.openStream({
+      client,
+      workspaceId: WS_ID,
+      snapshotId: SNAP_A,
+      nodeId: NODE_A,
+      filter: {
+        goalId: GOAL_ID,
+        dagRevision: parseDagRevision(1),
+        nodeId: NODE_A,
+        assignmentId: ASSIGNMENT_ID,
+        attempt: 1,
+      },
+    });
+    await flushMicrotasks();
+
+    store.seedCompletedBuffer({
+      snapshotId: SNAP_B,
+      workspaceId: WS_ID,
+      nodeId: NODE_B,
+      text: 'completed B',
+    });
+    store.seedCompletedBuffer({
+      snapshotId: snapC,
+      workspaceId: WS_ID,
+      text: 'completed C',
+    });
+
+    expect(store.getBuffer(SNAP_A)).toBeDefined();
+    expect(store.getBuffer(SNAP_B)).toBeUndefined();
+    expect(store.getBufferForNode(NODE_B)).toBeUndefined();
+    expect(store.getBuffer(snapC)?.text).toBe('completed C');
+
+    store.evictSnapshots([SNAP_A]);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(store.getBuffer(SNAP_A)).toBeUndefined();
+    expect(store.getBufferForNode(NODE_A)).toBeUndefined();
+  });
 });

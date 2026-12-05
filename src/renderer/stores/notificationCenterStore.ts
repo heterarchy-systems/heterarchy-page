@@ -295,6 +295,7 @@ export class NotificationCenterStore {
   private redisConnected = false;
   private pubsubChannel = NOTIFICATION_REDIS_CHANNEL;
   private transport: NotificationPubSubTransport | null = null;
+  private activePubSubController: AbortController | null = null;
   private lastSerializedJson: string | null;
   private snapshot: NotificationCenterSnapshot;
   private readonly listeners = new Set<() => void>();
@@ -328,21 +329,26 @@ export class NotificationCenterStore {
    * Automatically reconnects on transient network drops until the returned cleanup runs.
    */
   public connectPubSub(transport: NotificationPubSubTransport): () => void {
+    this.activePubSubController?.abort();
     this.transport = transport;
     const controller = new AbortController();
+    this.activePubSubController = controller;
 
     const isAborted = (): boolean => controller.signal.aborted;
 
     const runStreamLoop = async (): Promise<void> => {
       let attempt = 0;
       while (!isAborted()) {
+        const delivery = { received: false };
         try {
           await transport.streamConsoleNotifications((event) => {
             if (!isAborted()) {
+              delivery.received = true;
+              attempt = 0;
               this.applyPubSubEvent(event);
             }
           }, controller.signal);
-          attempt = 0;
+          attempt = delivery.received ? 0 : attempt + 1;
         } catch {
           if (isAborted()) {
             break;
@@ -360,15 +366,16 @@ export class NotificationCenterStore {
 
         const backoffMs = Math.min(5_000, 1_200 * Math.max(1, attempt));
         await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, backoffMs);
-          controller.signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            { once: true },
-          );
+          const onAbort = (): void => {
+            clearTimeout(timer);
+            controller.signal.removeEventListener('abort', onAbort);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            controller.signal.removeEventListener('abort', onAbort);
+            resolve();
+          }, backoffMs);
+          controller.signal.addEventListener('abort', onAbort, { once: true });
         });
       }
     };
@@ -377,6 +384,9 @@ export class NotificationCenterStore {
 
     return () => {
       controller.abort();
+      if (this.activePubSubController === controller) {
+        this.activePubSubController = null;
+      }
       if (this.transport === transport) {
         this.transport = null;
       }

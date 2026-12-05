@@ -1,4 +1,4 @@
-import { isPlainRecord } from '../../shared/decode';
+import { createNullProtoRecord, isForbiddenPrototypeKey, isPlainRecord } from '../../shared/decode';
 import type { ApprovalMode } from '../components/types/uiModels';
 
 export const APPROVAL_MODE_STORAGE_KEY = 'heterarchy:approval-mode:v1';
@@ -64,9 +64,9 @@ function readStoredRunApprovalMap(): Record<string, ApprovalMode> {
     if (!isPlainRecord(parsed)) {
       return {};
     }
-    const result: Record<string, ApprovalMode> = {};
+    const result = createNullProtoRecord<ApprovalMode>();
     for (const [key, val] of Object.entries(parsed)) {
-      if (key.trim().length > 0 && isApprovalMode(val)) {
+      if (key.trim().length > 0 && !isForbiddenPrototypeKey(key) && isApprovalMode(val)) {
         result[key] = val;
       }
     }
@@ -106,7 +106,8 @@ export function resolveRunApprovalMode(
   if (normalizedId.length === 0) {
     return fallbackMode;
   }
-  const stored = readStoredRunApprovalMap()[normalizedId];
+  const storedMap = readStoredRunApprovalMap();
+  const stored = Object.hasOwn(storedMap, normalizedId) ? storedMap[normalizedId] : undefined;
   return stored ?? fallbackMode;
 }
 

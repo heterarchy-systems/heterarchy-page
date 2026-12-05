@@ -3,12 +3,22 @@
  * strict CSP, hardened BrowserWindow webPreferences, and navigation containment.
  */
 
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { BrowserWindowConstructorOptions } from 'electron';
 import { DEFAULT_GATEWAY_URL } from '../shared/ipc';
 
 export { DEFAULT_GATEWAY_URL };
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+export const DEFAULT_PACKAGED_RENDERER_FILE_URL = pathToFileURL(
+  join(import.meta.dirname, '../renderer/index.html'),
+).href;
+
+export function isLoopbackHost(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
 
 export function resolveGatewayOrigin(rawValue: string | undefined): string {
   const candidate = rawValue?.trim();
@@ -145,9 +155,24 @@ export function createMainWindowOptions(preloadPath: string): BrowserWindowConst
   };
 }
 
+function parseFileUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'file:' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function getFileDirectoryPrefix(fileUrl: URL): string {
+  const slashIndex = fileUrl.pathname.lastIndexOf('/');
+  return slashIndex >= 0 ? fileUrl.pathname.slice(0, slashIndex + 1) : '/';
+}
+
 export function isAllowedRendererNavigation(
   targetUrl: string,
   devServerOrigin: string | null,
+  allowedFileUrl: string = DEFAULT_PACKAGED_RENDERER_FILE_URL,
 ): boolean {
   let parsed: URL;
   try {
@@ -158,15 +183,74 @@ export function isAllowedRendererNavigation(
   if (devServerOrigin !== null) {
     return parsed.origin === devServerOrigin;
   }
-  return parsed.protocol === 'file:';
+  const allowed = parseFileUrl(allowedFileUrl);
+  if (allowed === null || parsed.protocol !== 'file:') {
+    return false;
+  }
+  return parsed.host === allowed.host && parsed.pathname === allowed.pathname;
 }
 
 export function isTrustedIpcFrameUrl(
   frameUrl: string | undefined,
   devServerOrigin: string | null,
+  allowedFileUrl: string = DEFAULT_PACKAGED_RENDERER_FILE_URL,
 ): boolean {
   if (frameUrl === undefined || frameUrl.length === 0) {
     return false;
   }
-  return isAllowedRendererNavigation(frameUrl, devServerOrigin);
+  return isAllowedRendererNavigation(frameUrl, devServerOrigin, allowedFileUrl);
+}
+
+export interface MainFrameIpcSenderLike {
+  readonly senderFrame: { readonly url: string } | null;
+  readonly sender: { readonly mainFrame: unknown };
+}
+
+export function isTrustedMainFrameIpcSender(
+  event: MainFrameIpcSenderLike,
+  devServerOrigin: string | null,
+  allowedFileUrl: string = DEFAULT_PACKAGED_RENDERER_FILE_URL,
+): boolean {
+  if (event.senderFrame === null || event.senderFrame !== event.sender.mainFrame) {
+    return false;
+  }
+  return isTrustedIpcFrameUrl(event.senderFrame.url, devServerOrigin, allowedFileUrl);
+}
+
+export function isRendererAssetUrl(
+  requestUrl: string,
+  devServerOrigin: string | null,
+  allowedFileUrl: string = DEFAULT_PACKAGED_RENDERER_FILE_URL,
+): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(requestUrl);
+  } catch {
+    return false;
+  }
+  if (devServerOrigin !== null) {
+    return parsed.origin === devServerOrigin;
+  }
+  const allowed = parseFileUrl(allowedFileUrl);
+  if (allowed === null || parsed.protocol !== 'file:') {
+    return false;
+  }
+  const dirPrefix = getFileDirectoryPrefix(allowed);
+  return parsed.host === allowed.host && parsed.pathname.startsWith(dirPrefix);
+}
+
+export function applyResponseCspHeader(
+  responseHeaders: Record<string, string | string[]> | undefined,
+  csp: string,
+): Record<string, string | string[]> {
+  const nextHeaders: Record<string, string | string[]> = {};
+  if (responseHeaders !== undefined) {
+    for (const [key, value] of Object.entries(responseHeaders)) {
+      if (key.toLowerCase() !== 'content-security-policy') {
+        nextHeaders[key] = value;
+      }
+    }
+  }
+  nextHeaders['Content-Security-Policy'] = [csp];
+  return nextHeaders;
 }

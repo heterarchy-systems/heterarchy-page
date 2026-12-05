@@ -170,6 +170,7 @@ export class RealtimeSyncStore {
   private readonly listeners = new Set<() => void>();
   private readonly backoff: ResolvedBackoffConfig;
   private activeAbortController: AbortController | null = null;
+  private connectionToken = 0;
   private activeConnectionArgs: {
     readonly workspaceId: WorkspaceId;
     readonly client: GatewayClient;
@@ -217,6 +218,8 @@ export class RealtimeSyncStore {
   ): () => void {
     this.disconnect();
 
+    const token = this.connectionToken + 1;
+    this.connectionToken = token;
     const controller = new AbortController();
     this.activeAbortController = controller;
     this.activeConnectionArgs = { workspaceId, client, callbacks };
@@ -240,7 +243,7 @@ export class RealtimeSyncStore {
     void this.runStreamLoop(workspaceId, client, callbacks, controller.signal);
 
     return () => {
-      if (this.activeAbortController === controller) {
+      if (this.connectionToken === token) {
         this.disconnect();
       }
     };
@@ -301,6 +304,7 @@ export class RealtimeSyncStore {
   }
 
   public disconnect(): void {
+    this.connectionToken += 1;
     if (this.activeAbortController !== null) {
       this.activeAbortController.abort();
       this.activeAbortController = null;
@@ -341,6 +345,9 @@ export class RealtimeSyncStore {
     }
 
     const { event } = message;
+    if (this.state.workspaceId !== null && event.workspaceId !== this.state.workspaceId) {
+      return 'duplicate';
+    }
     if (this.activeEpoch !== null && this.activeEpoch !== event.epoch) {
       // Epoch change within a single logical session requires canonical refetch, not gap replay.
       const syntheticNotice: OrchestrationResyncNotice = {

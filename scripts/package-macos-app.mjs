@@ -11,8 +11,8 @@
 
 import { execFileSync } from 'node:child_process';
 import {
-  cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -20,7 +20,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -239,23 +239,6 @@ function signBundleInsideOut(appBundlePath) {
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', appBundlePath]);
 }
 
-function migrateDevUserDataIfNeeded() {
-  const appSupport = join(homedir(), 'Library', 'Application Support');
-  const devUserData = join(appSupport, 'heterarchy-page');
-  const prodUserData = join(appSupport, APP_NAME);
-  if (!existsSync(devUserData) || existsSync(join(prodUserData, 'Local Storage'))) {
-    return;
-  }
-  mkdirSync(prodUserData, { recursive: true });
-  for (const subdir of ['Local Storage', 'Preferences']) {
-    const src = join(devUserData, subdir);
-    const dst = join(prodUserData, subdir);
-    if (existsSync(src) && !existsSync(dst)) {
-      cpSync(src, dst, { recursive: true });
-    }
-  }
-}
-
 function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
@@ -334,6 +317,60 @@ function stopRunningInstalledApp() {
     );
   }
   return true;
+}
+
+function assertNotSymlinkIfPresent(targetPath) {
+  try {
+    const stat = lstatSync(targetPath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Refusing to operate on symbolic link at ${targetPath}`);
+    }
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+      return;
+    }
+    throw error;
+  }
+}
+
+function installStagedAppAtomically(stagedAppPath, { noRelaunch, shouldRelaunch }) {
+  console.log(`5. Installing to ${INSTALL_TARGET}...`);
+  assertNotSymlinkIfPresent(INSTALL_TARGET);
+  const installScratch = mkdtempSync(join('/Applications', '.heterarchy-install-'));
+  const tmpInstall = join(installScratch, `${APP_NAME}.app`);
+  const backupPath = join(installScratch, `${APP_NAME}.previous.app`);
+  try {
+    run('/usr/bin/ditto', ['--norsrc', '--noextattr', stagedAppPath, tmpInstall]);
+    execFileSync('/usr/bin/xattr', ['-cr', tmpInstall], { stdio: 'pipe' });
+    run('/usr/bin/codesign', ['--verify', '--deep', '--strict', tmpInstall]);
+    const wasRunning = stopRunningInstalledApp();
+    assertNotSymlinkIfPresent(INSTALL_TARGET);
+
+    let backedUpExisting = false;
+    if (existsSync(INSTALL_TARGET)) {
+      renameSync(INSTALL_TARGET, backupPath);
+      backedUpExisting = true;
+    }
+    try {
+      renameSync(tmpInstall, INSTALL_TARGET);
+    } catch (swapError) {
+      if (backedUpExisting && existsSync(backupPath) && !existsSync(INSTALL_TARGET)) {
+        renameSync(backupPath, INSTALL_TARGET);
+      }
+      throw swapError;
+    }
+
+    if (existsSync(LSREGISTER_BIN)) {
+      execFileSync(LSREGISTER_BIN, ['-f', INSTALL_TARGET], { stdio: 'pipe' });
+    }
+    console.log(`Installed native macOS app: ${INSTALL_TARGET}`);
+    if (!noRelaunch && (wasRunning || shouldRelaunch)) {
+      console.log(`6. Launching refreshed ${INSTALL_TARGET}...`);
+      run('/usr/bin/open', ['-a', INSTALL_TARGET]);
+    }
+  } finally {
+    rmSync(installScratch, { recursive: true, force: true });
+  }
 }
 
 function main() {
@@ -432,24 +469,7 @@ function main() {
     console.log(`Packaged bundle ready: ${finalDistAppPath}`);
 
     if (shouldInstall) {
-      console.log(`5. Installing to ${INSTALL_TARGET}...`);
-      migrateDevUserDataIfNeeded();
-      const tmpInstall = `${INSTALL_TARGET}.staging-${process.pid}`;
-      rmSync(tmpInstall, { recursive: true, force: true });
-      run('/usr/bin/ditto', ['--norsrc', '--noextattr', stagedAppPath, tmpInstall]);
-      execFileSync('/usr/bin/xattr', ['-cr', tmpInstall], { stdio: 'pipe' });
-      run('/usr/bin/codesign', ['--verify', '--deep', '--strict', tmpInstall]);
-      const wasRunning = !noRelaunch ? stopRunningInstalledApp() : false;
-      rmSync(INSTALL_TARGET, { recursive: true, force: true });
-      renameSync(tmpInstall, INSTALL_TARGET);
-      if (existsSync(LSREGISTER_BIN)) {
-        execFileSync(LSREGISTER_BIN, ['-f', INSTALL_TARGET], { stdio: 'pipe' });
-      }
-      console.log(`Installed native macOS app: ${INSTALL_TARGET}`);
-      if (!noRelaunch && (wasRunning || shouldRelaunch)) {
-        console.log(`6. Launching refreshed ${INSTALL_TARGET}...`);
-        run('/usr/bin/open', ['-a', INSTALL_TARGET]);
-      }
+      installStagedAppAtomically(stagedAppPath, { noRelaunch, shouldRelaunch });
     }
   } finally {
     rmSync(buildScratch, { recursive: true, force: true });

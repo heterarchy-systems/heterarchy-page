@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyResponseCspHeader,
   buildRendererCsp,
   createMainWindowOptions,
   DEFAULT_GATEWAY_URL,
+  DEFAULT_PACKAGED_RENDERER_FILE_URL,
   injectGatewayAuthHeaders,
   isAllowedRendererNavigation,
+  isRendererAssetUrl,
   isTrustedIpcFrameUrl,
+  isTrustedMainFrameIpcSender,
   resolveGatewayOrigin,
   resolveLoopbackDevServerOrigin,
 } from '../../src/main/security';
@@ -96,10 +100,17 @@ describe('Electron security policy', () => {
     expect(options.webPreferences?.allowRunningInsecureContent).toBe(false);
   });
 
-  it('blocks external BrowserWindow navigation (including Gateway HTTPS URL) and untrusted IPC frames', () => {
-    expect(isAllowedRendererNavigation('file:///app/index.html', null)).toBe(true);
-    expect(isAllowedRendererNavigation('https://gateway.example.com', null)).toBe(false);
-    expect(isAllowedRendererNavigation('https://openai.com', null)).toBe(false);
+  it('pins packaged file: navigation and IPC trust to the exact renderer bundle, enforces mainFrame, and checks exact CSP asset origin', () => {
+    const pinnedIndex = 'file:///app/renderer/index.html';
+    expect(isAllowedRendererNavigation(pinnedIndex, null, pinnedIndex)).toBe(true);
+    expect(isAllowedRendererNavigation(`${pinnedIndex}#thread-1`, null, pinnedIndex)).toBe(true);
+    expect(isAllowedRendererNavigation(DEFAULT_PACKAGED_RENDERER_FILE_URL, null)).toBe(true);
+    expect(isAllowedRendererNavigation('file:///etc/passwd', null, pinnedIndex)).toBe(false);
+    expect(isAllowedRendererNavigation('file:///app/renderer/other.html', null, pinnedIndex)).toBe(
+      false,
+    );
+    expect(isAllowedRendererNavigation('https://gateway.example.com', null, pinnedIndex)).toBe(false);
+    expect(isAllowedRendererNavigation('https://openai.com', null, pinnedIndex)).toBe(false);
     expect(
       isAllowedRendererNavigation('http://127.0.0.1:5173/index.html', 'http://127.0.0.1:5173'),
     ).toBe(true);
@@ -107,9 +118,47 @@ describe('Electron security policy', () => {
       false,
     );
 
-    expect(isTrustedIpcFrameUrl(undefined, null)).toBe(false);
-    expect(isTrustedIpcFrameUrl('https://evil.test/', null)).toBe(false);
-    expect(isTrustedIpcFrameUrl('https://gateway.example.com/', null)).toBe(false);
-    expect(isTrustedIpcFrameUrl('file:///app/index.html', null)).toBe(true);
+    expect(isTrustedIpcFrameUrl(undefined, null, pinnedIndex)).toBe(false);
+    expect(isTrustedIpcFrameUrl('https://evil.test/', null, pinnedIndex)).toBe(false);
+    expect(isTrustedIpcFrameUrl('https://gateway.example.com/', null, pinnedIndex)).toBe(false);
+    expect(isTrustedIpcFrameUrl('file:///etc/passwd', null, pinnedIndex)).toBe(false);
+    expect(isTrustedIpcFrameUrl(pinnedIndex, null, pinnedIndex)).toBe(true);
+
+    const mainFrame = { url: pinnedIndex };
+    const subFrame = { url: pinnedIndex };
+    expect(
+      isTrustedMainFrameIpcSender(
+        { senderFrame: mainFrame, sender: { mainFrame } },
+        null,
+        pinnedIndex,
+      ),
+    ).toBe(true);
+    expect(
+      isTrustedMainFrameIpcSender(
+        { senderFrame: subFrame, sender: { mainFrame } },
+        null,
+        pinnedIndex,
+      ),
+    ).toBe(false);
+    expect(
+      isTrustedMainFrameIpcSender({ senderFrame: null, sender: { mainFrame } }, null, pinnedIndex),
+    ).toBe(false);
+
+    expect(isRendererAssetUrl('file:///app/renderer/assets/app.js', null, pinnedIndex)).toBe(true);
+    expect(isRendererAssetUrl('file:///etc/passwd', null, pinnedIndex)).toBe(false);
+    expect(isRendererAssetUrl('http://127.0.0.1:5173/assets/app.js', 'http://127.0.0.1:5173')).toBe(
+      true,
+    );
+    expect(isRendererAssetUrl('http://127.0.0.1:51730/assets/app.js', 'http://127.0.0.1:5173')).toBe(
+      false,
+    );
+
+    const mergedHeaders = applyResponseCspHeader(
+      { 'content-security-policy': ["default-src *"], 'X-Other': ['1'] },
+      "default-src 'self'",
+    );
+    expect(mergedHeaders['content-security-policy']).toBeUndefined();
+    expect(mergedHeaders['Content-Security-Policy']).toEqual(["default-src 'self'"]);
+    expect(mergedHeaders['X-Other']).toEqual(['1']);
   });
 });

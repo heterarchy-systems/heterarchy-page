@@ -5,13 +5,7 @@
  * authorization headers on `/mixed/*` routes, and strict `unknown` boundary decoding.
  */
 
-import axios, {
-  AxiosHeaders,
-  type AxiosAdapter,
-  type AxiosInstance,
-  type AxiosResponse,
-  type InternalAxiosRequestConfig,
-} from 'axios';
+import { AxiosHeaders, type AxiosInstance, type AxiosResponse } from 'axios';
 import { parseJsonText, WireDecodeError } from '../../shared/decode';
 import {
   createRequestId,
@@ -79,6 +73,7 @@ import {
   decodeForgeWorkspaceList,
   decodeForgeWriterLeaseGetEnvelope,
   decodeHealthzResponse,
+  decodeLaunchSwarmRunResponse,
   decodeMcpConnectionsResponse,
   decodeMixedDagGovernanceResponse,
   decodeMixedSwarmOverviewResponse,
@@ -89,6 +84,7 @@ import {
   decodeSkillPackagesResponse,
   decodeSwarmBoardPage,
   decodeSwarmDispatchReceipt,
+  decodeSwarmDriverControlResponse,
   decodeSwarmModelSwitchResponse,
   decodeSwarmRun,
   decodeSwarmRunInspection,
@@ -97,6 +93,7 @@ import {
   decodeWorkspaceScopeList,
   decodeWorkspaceSkillsResponse,
 } from './decoders';
+import { decodeConsoleLaunchSwarmResponse } from './consoleSwarmLaunchDecoders';
 import { readSseFrames } from './sseParser';
 import {
   decodePendingScheduledRuns,
@@ -118,6 +115,11 @@ import {
   type PurgeExecutionSnapshotsResponse,
 } from './snapshotOutputHelpers';
 import { decodeConsoleMediaUploadResponse } from './mediaClientHelpers';
+import { createGatewayAxiosInstance } from './gatewayTransport';
+import {
+  decodeModelCatalogResponse,
+  type ModelCatalogConfig,
+} from '../config/modelCatalogDecode';
 import type {
   AgentProfile,
   AddSwarmMemberRequest,
@@ -136,6 +138,8 @@ import type {
   ConsoleChatRequest,
   ConsoleChatResponse,
   ConsoleItemMetaListResponse,
+  ConsoleLaunchSwarmRequest,
+  ConsoleLaunchSwarmResponse,
   ConsoleMediaUploadItemRequest,
   ConsoleMediaUploadResponse,
   ConsoleNotificationItem,
@@ -217,20 +221,25 @@ ScheduledPendingRunsResponse,
   ForgeWriterLeaseGetRequest,
   ForgeWriterLeaseGetResult,
   HealthzResponse,
+  LaunchSwarmRunRequest,
+  LaunchSwarmRunResponse,
   McpConnectionsResponse,
   MixedDagGovernanceResponse,
   MixedSwarmOverviewResponse,
   OrchestrationSseMessage,
   OutputStreamFrame,
+  PauseSwarmRunRequest,
   PostSwarmMessageRequest,
   PostSwarmMessageResponse,
   RegisterWorkspaceScopeRequest,
   RegisteredWorkspaceScope,
   RecordSwarmVerdictRequest,
+  ResumeSwarmRunRequest,
   SchedulesResponse,
   SkillPackagesResponse,
   SwarmBoardPage,
   SwarmDispatchTurnResponse,
+  SwarmDriverControlResponse,
   SwarmMember,
   SwarmModelSwitchResponse,
   SwarmRun,
@@ -287,64 +296,10 @@ export class GatewayClient {
     this.fetchFn = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.getAuthFn = options.getAuth ?? (() => ({}));
 
-    const customFetchAdapter: AxiosAdapter = async (
-      config: InternalAxiosRequestConfig<unknown>,
-    ): Promise<AxiosResponse<string>> => {
-      const base =
-        config.baseURL !== undefined ? config.baseURL.replace(/\/+$/, '') : this.baseUrl;
-      const rel = config.url ?? '';
-      const resolvedUrl =
-        rel.startsWith('http://') || rel.startsWith('https://') ? rel : `${base}${rel}`;
-      const rawMethod = (config.method ?? 'GET').toUpperCase();
-      const rawBody = typeof config.data === 'string' ? config.data : '';
-      const hasData = rawBody.length > 0;
-      const plainHeaders: Record<string, string> = {};
-      const allowedHeaders = [
-        'Accept',
-        'Content-Type',
-        'Authorization',
-        'X-Forge-Authorization',
-        'X-Orchestration-Authorization',
-      ];
-      for (const headerName of allowedHeaders) {
-        const val = config.headers.get(headerName);
-        if (typeof val === 'string' && val.length > 0) {
-          plainHeaders[headerName] = val;
-        }
-      }
-      if (!hasData) {
-        delete plainHeaders['Content-Type'];
-      }
-      const init: RequestInit = hasData
-        ? { method: rawMethod, headers: plainHeaders, body: rawBody }
-        : { method: rawMethod, headers: plainHeaders };
-      const abortSig = config.signal instanceof AbortSignal ? config.signal : undefined;
-      const response = await this.performFetch(resolvedUrl, init, abortSig);
-      const responseText = await response.text();
-      return {
-        data: responseText,
-        status: response.status,
-        statusText: response.statusText,
-        headers: {},
-        config,
-      };
-    };
-
-    this.axiosInstance = axios.create({
-      baseURL: this.baseUrl,
-      adapter: customFetchAdapter,
-      responseType: 'text',
-      transformRequest: [
-        (data: unknown): string | undefined => {
-          if (data === undefined) {
-            return undefined;
-          }
-          return typeof data === 'string' ? data : JSON.stringify(data);
-        },
-      ],
-      transformResponse: [(data: unknown): unknown => data],
-      validateStatus: () => true,
-    });
+    this.axiosInstance = createGatewayAxiosInstance(
+      this.baseUrl,
+      (url, init, signal) => this.performFetch(url, init, signal),
+    );
   }
 
   // --- Diagnostics & Health ---
@@ -352,6 +307,17 @@ export class GatewayClient {
   public async healthz(signal?: AbortSignal): Promise<HealthzResponse> {
     const raw = await this.requestJson('GET', '/healthz', 'none', undefined, signal);
     return decodeHealthzResponse(raw);
+  }
+
+  public async getModelCatalog(signal?: AbortSignal): Promise<ModelCatalogConfig> {
+    const raw = await this.requestJson(
+      'GET',
+      '/diagnostics/console/model-catalog',
+      'none',
+      undefined,
+      signal,
+    );
+    return decodeModelCatalogResponse(raw);
   }
 
   public async fetchDaemonLogs(
@@ -657,6 +623,9 @@ return decodeScheduledOccurrence(raw);
       } else if (decoded.kind === 'final') {
         finalResponse = decoded.response;
       }
+    }
+    if (signal?.aborted === true) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
     }
     if (finalResponse === null) {
       throw new GatewayHttpError(
@@ -1181,6 +1150,9 @@ return decodeScheduledOccurrence(raw);
       if (decoded.kind === 'done') {
         finalResponse = decoded.data;
       }
+    }
+    if (signal?.aborted === true) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
     }
     if (finalResponse === null) {
       throw new GatewayHttpError(
@@ -1860,19 +1832,54 @@ return decodeScheduledOccurrence(raw);
     signal?: AbortSignal,
   ): Promise<ForgeCreateSwarmRunResponse> {
     if (request.scope.workspaceId !== workspaceId) {
-      throw new WireDecodeError(
-        'orchestration.swarm.forgeCreate.scope.workspaceId',
-        'does not match the requested Workspace path',
-      );
+      throw new WireDecodeError('orchestration.swarm.forgeCreate.scope.workspaceId', 'does not match the requested Workspace path');
     }
-    const raw = await this.requestJson(
-      'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/forge-create`,
-      'orchestration',
-      request,
-      signal,
-    );
+    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/forge-create`, 'orchestration', request, signal);
     return decodeForgeCreateSwarmRunResponse(raw, workspaceId);
+  }
+
+  public async launchConsoleSwarmRun(
+    workspaceId: WorkspaceId,
+    request: ConsoleLaunchSwarmRequest,
+    signal?: AbortSignal,
+  ): Promise<ConsoleLaunchSwarmResponse> {
+    if (request.scope.workspace_id !== workspaceId) {
+      throw new WireDecodeError('console.swarm.launch.scope.workspace_id', 'does not match the requested Workspace path');
+    }
+    const raw = await this.requestJson('POST', `/diagnostics/console/workspaces/${workspaceId}/swarms/launch`, 'none', request, signal);
+    return decodeConsoleLaunchSwarmResponse(raw, workspaceId);
+  }
+
+  public async launchSwarmRun(
+    workspaceId: WorkspaceId,
+    request: LaunchSwarmRunRequest,
+    signal?: AbortSignal,
+  ): Promise<LaunchSwarmRunResponse> {
+    if (request.scope !== undefined && request.scope.workspaceId !== workspaceId) {
+      throw new WireDecodeError('orchestration.swarm.launch.scope.workspaceId', 'does not match the requested Workspace path');
+    }
+    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/launch`, 'orchestration', request, signal);
+    return decodeLaunchSwarmRunResponse(raw, workspaceId);
+  }
+
+  public async pauseSwarmRun(
+    workspaceId: WorkspaceId,
+    swarmRunId: SwarmRunId,
+    request: PauseSwarmRunRequest = {},
+    signal?: AbortSignal,
+  ): Promise<SwarmDriverControlResponse> {
+    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/pause`, 'orchestration', request, signal);
+    return decodeSwarmDriverControlResponse(raw, { workspaceId, swarmRunId, path: 'orchestration.swarm.pause' });
+  }
+
+  public async resumeSwarmRun(
+    workspaceId: WorkspaceId,
+    swarmRunId: SwarmRunId,
+    request: ResumeSwarmRunRequest,
+    signal?: AbortSignal,
+  ): Promise<SwarmDriverControlResponse> {
+    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/resume`, 'orchestration', request, signal);
+    return decodeSwarmDriverControlResponse(raw, { workspaceId, swarmRunId, path: 'orchestration.swarm.resume' });
   }
 
   public async addSwarmMember(

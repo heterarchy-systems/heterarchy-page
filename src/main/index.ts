@@ -10,6 +10,7 @@
 
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Notification, session } from 'electron';
 import { registerModuleControlIpc } from './moduleControlIpc';
 import {
@@ -30,20 +31,30 @@ import {
   type LocalGatewayBridgeHandle,
 } from './gatewayBridge';
 import {
+  applyResponseCspHeader,
   buildRendererCsp,
   createMainWindowOptions,
   DEFAULT_GATEWAY_URL,
   isAllowedRendererNavigation,
-  isTrustedIpcFrameUrl,
+  isRendererAssetUrl,
+  isTrustedMainFrameIpcSender,
   resolveLoopbackDevServerOrigin,
 } from './security';
 
 const devServerOrigin = resolveLoopbackDevServerOrigin(process.env.ELECTRON_RENDERER_URL);
+const rendererIndexPath = join(import.meta.dirname, '../renderer/index.html');
+const rendererIndexFileUrl = pathToFileURL(rendererIndexPath).href;
 let gatewayOrigin = DEFAULT_GATEWAY_URL;
 let gatewayBridge: LocalGatewayBridgeHandle | null = null;
 let rendererCsp = buildRendererCsp(gatewayOrigin, devServerOrigin);
 
 let mainWindow: BrowserWindow | null = null;
+
+function assertTrustedMainFrameIpc(event: Electron.IpcMainInvokeEvent): void {
+  if (!isTrustedMainFrameIpcSender(event, devServerOrigin, rendererIndexFileUrl)) {
+    throw new Error('Untrusted IPC caller rejected');
+  }
+}
 
 function createMainWindow(): BrowserWindow {
   const preloadPath = join(import.meta.dirname, '../preload/index.cjs');
@@ -63,13 +74,13 @@ function createMainWindow(): BrowserWindow {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   window.webContents.on('will-navigate', (event, targetUrl) => {
-    if (!isAllowedRendererNavigation(targetUrl, devServerOrigin)) {
+    if (!isAllowedRendererNavigation(targetUrl, devServerOrigin, rendererIndexFileUrl)) {
       event.preventDefault();
     }
   });
 
   window.webContents.on('will-redirect', (event, targetUrl) => {
-    if (!isAllowedRendererNavigation(targetUrl, devServerOrigin)) {
+    if (!isAllowedRendererNavigation(targetUrl, devServerOrigin, rendererIndexFileUrl)) {
       event.preventDefault();
     }
   });
@@ -78,7 +89,7 @@ function createMainWindow(): BrowserWindow {
   if (rendererUrl !== undefined && devServerOrigin !== null) {
     void window.loadURL(rendererUrl);
   } else {
-    void window.loadFile(join(import.meta.dirname, '../renderer/index.html'));
+    void window.loadFile(rendererIndexPath);
   }
 
   mainWindow = window;
@@ -91,9 +102,7 @@ function registerSecurityHeaders(): void {
   });
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    const isRendererAsset =
-      details.url.startsWith('file://') ||
-      (devServerOrigin !== null && details.url.startsWith(devServerOrigin));
+    const isRendererAsset = isRendererAssetUrl(details.url, devServerOrigin, rendererIndexFileUrl);
     if (!isRendererAsset) {
       callback(
         details.responseHeaders !== undefined
@@ -102,19 +111,13 @@ function registerSecurityHeaders(): void {
       );
       return;
     }
-    const headers: Record<string, string | string[]> = {
-      ...(details.responseHeaders ?? {}),
-      'Content-Security-Policy': [rendererCsp],
-    };
-    callback({ responseHeaders: headers });
+    callback({ responseHeaders: applyResponseCspHeader(details.responseHeaders, rendererCsp) });
   });
 }
 
 function registerIpcHandlers(): void {
   ipcMain.handle(DESKTOP_IPC_CHANNELS.PICK_DIRECTORY, async (event): Promise<string | null> => {
-    if (!isTrustedIpcFrameUrl(event.senderFrame?.url, devServerOrigin)) {
-      throw new Error('Untrusted IPC caller rejected');
-    }
+    assertTrustedMainFrameIpc(event);
     const ownerWindow = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     const dialogOptions: Electron.OpenDialogOptions = {
       title: 'Select Workspace Directory',
@@ -137,9 +140,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle(DESKTOP_IPC_CHANNELS.GET_APP_INFO, (event): DesktopAppInfo => {
-    if (!isTrustedIpcFrameUrl(event.senderFrame?.url, devServerOrigin)) {
-      throw new Error('Untrusted IPC caller rejected');
-    }
+    assertTrustedMainFrameIpc(event);
     return {
       appName: app.getName(),
       appVersion: app.getVersion(),
@@ -156,9 +157,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     DESKTOP_IPC_CHANNELS.GET_TERMINAL_CAPABILITY,
     (event): TerminalCapabilityStatus => {
-      if (!isTrustedIpcFrameUrl(event.senderFrame?.url, devServerOrigin)) {
-        throw new Error('Untrusted IPC caller rejected');
-      }
+      assertTrustedMainFrameIpc(event);
       return {
         available: false,
         mode: 'status-only',
@@ -170,9 +169,7 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle(DESKTOP_IPC_CHANNELS.WINDOW_CLOSE, (event): void => {
-    if (!isTrustedIpcFrameUrl(event.senderFrame?.url, devServerOrigin)) {
-      throw new Error('Untrusted IPC caller rejected');
-    }
+    assertTrustedMainFrameIpc(event);
     const ownerWindow = BrowserWindow.fromWebContents(event.sender);
     ownerWindow?.close();
   });
@@ -181,7 +178,7 @@ function registerIpcHandlers(): void {
     DESKTOP_IPC_CHANNELS.SEND_NOTIFICATION,
     (event, rawRequest: unknown): boolean =>
       handleDesktopNotificationIpc({
-        isTrustedCaller: isTrustedIpcFrameUrl(event.senderFrame?.url, devServerOrigin),
+        isTrustedCaller: isTrustedMainFrameIpcSender(event, devServerOrigin, rendererIndexFileUrl),
         rawRequest,
         transport: {
           isSupported: () => Notification.isSupported(),
@@ -210,9 +207,7 @@ function registerIpcHandlers(): void {
 
 function registerRuntimeSettingsIpc(): void {
   ipcMain.handle(DESKTOP_IPC_CHANNELS.GET_RUNTIME_SETTINGS, (event): DesktopRuntimeSettings => {
-    if (!isTrustedIpcFrameUrl(event.senderFrame?.url, devServerOrigin)) {
-      throw new Error('Untrusted IPC caller rejected');
-    }
+    assertTrustedMainFrameIpc(event);
     const persisted = loadDesktopRuntimeSettings();
     return {
       publicDomain: persisted.publicDomain,
@@ -224,9 +219,7 @@ function registerRuntimeSettingsIpc(): void {
   ipcMain.handle(
     DESKTOP_IPC_CHANNELS.SAVE_RUNTIME_SETTINGS,
     async (event, rawInput: unknown): Promise<DesktopRuntimeSettings> => {
-      if (!isTrustedIpcFrameUrl(event.senderFrame?.url, devServerOrigin)) {
-        throw new Error('Untrusted IPC caller rejected');
-      }
+      assertTrustedMainFrameIpc(event);
       const decoded = decodeDesktopRuntimeSettingsInput(rawInput);
       const saved = saveDesktopRuntimeSettings(decoded);
       const nextOrigin = await discoverEffectiveGatewayOrigin(process.env.HETERARCHY_GATEWAY_URL, {

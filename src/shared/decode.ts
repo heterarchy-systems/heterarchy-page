@@ -16,6 +16,20 @@ export class WireDecodeError extends Error {
   }
 }
 
+const FORBIDDEN_PROTOTYPE_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+export function isForbiddenPrototypeKey(key: string): boolean {
+  return FORBIDDEN_PROTOTYPE_KEYS.has(key);
+}
+
+export function createNullProtoRecord<V>(): Record<string, V> {
+  return Object.create(null) as Record<string, V>;
+}
+
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

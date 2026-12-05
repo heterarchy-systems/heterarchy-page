@@ -20,13 +20,38 @@ import {
   resolveBrowserGatewayClientOptions,
   resolveDesktopGatewayClientSwap,
 } from '../../src/renderer/api/gatewayClient';
-import { readSseFrames } from '../../src/renderer/api/sseParser';
+import {
+  IncrementalSseParser,
+  MAX_SSE_BUFFER_BYTES,
+  readSseFrames,
+  SseBufferLimitError,
+} from '../../src/renderer/api/sseParser';
 
 const WS_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const GOAL_ID = parseGoalId('22222222-2222-4222-8222-222222222222');
 const NODE_ID = parseNodeId('33333333-3333-4333-8333-333333333333');
 const ASSIGNMENT_ID = parseAssignmentId('44444444-4444-4444-8444-444444444444');
 const SNAPSHOT_ID = parseSnapshotId('55555555-5555-4555-8555-555555555555');
+
+it('fails closed with SseBufferLimitError when an SSE line or frame exceeds the buffer cap', async () => {
+  expect(MAX_SSE_BUFFER_BYTES).toBe(8 * 1024 * 1024);
+  const encoder = new TextEncoder();
+
+  const lineParser = new IncrementalSseParser(64);
+  expect(() => lineParser.feed(encoder.encode(`data: ${'a'.repeat(80)}`))).toThrow(
+    SseBufferLimitError,
+  );
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(`data: ${'x'.repeat(40)}\ndata: ${'y'.repeat(40)}\n\n`));
+      controller.close();
+    },
+  });
+  const iter = readSseFrames(body, undefined, 64);
+  await expect(iter.next()).rejects.toBeInstanceOf(SseBufferLimitError);
+  expect(body.locked).toBe(false);
+});
 
 it('releases a fetch body that rejects before the snapshot abort listener runs', async () => {
   const abort = new AbortController();

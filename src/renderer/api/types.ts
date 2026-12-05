@@ -591,7 +591,6 @@ export interface CreateSwarmRunRequest {
   readonly baselineTreeBlake3Hex: string;
   readonly scope: SwarmWorkspaceQueryScope | null;
   readonly excludedModels?: readonly string[] | undefined;
-  readonly excluded_models?: readonly string[] | undefined;
 }
 
 export interface CreateSwarmRunResponse {
@@ -612,7 +611,6 @@ export interface ForgeCreateSwarmRunRequest {
   readonly forgeSessionId: string;
   readonly baselineMemberId: SwarmMemberId;
   readonly excludedModels?: readonly string[] | undefined;
-  readonly excluded_models?: readonly string[] | undefined;
 }
 
 export interface SwarmPrincipalIdentity {
@@ -908,6 +906,9 @@ export interface SwarmConvergenceGate {
   readonly acceptedVerdicts: readonly SwarmVerdict[];
 }
 
+export type * from './swarmDriverTypes';
+import type { SwarmDriverStatus, SwarmTerminalDisposition } from './swarmDriverTypes';
+
 export interface SwarmRunInspection {
   readonly run: SwarmRun;
   readonly channels: readonly SwarmChannel[];
@@ -925,6 +926,9 @@ export interface SwarmRunInspection {
   }[];
   readonly verificationPanel: SwarmVerificationPanel | null;
   readonly verdicts: readonly SwarmVerdict[];
+  readonly driverStatus?: SwarmDriverStatus | undefined;
+  readonly terminalDisposition?: SwarmTerminalDisposition | null | undefined;
+  readonly terminalSummary?: string | null | undefined;
 }
 
 export interface SwarmBoardPage {
@@ -1753,18 +1757,9 @@ export type DiscussionHarnessRole = 'a' | 'moderator' | 'b';
 export type DiscussionRole = DiscussionHarnessRole | 'human';
 export type DiscussionSessionStatus = 'running' | 'completed' | 'partial' | 'unavailable';
 export type DiscussionStepStatus = 'pending' | 'running' | 'completed' | 'stopped' | 'failed';
-import type { DiscussionModelsSpec, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness } from './discussionAssistantTypes';
-import type {
-  DiscussionCompactionItem,
-  DiscussionInterventionKind,
-  DiscussionInterventionLifecycle,
-  DiscussionMultipartySessionFields,
-  DiscussionParticipantSpecInput,
-  DiscussionPauseResolutionAction,
-  DiscussionReferenceScopeInput,
-  ParticipantModelSwapInput,
-} from './discussionMultipartyTypes';
-export type { DiscussionModelsSpec, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness };
+import type { DiscussionContextPreset, DiscussionModelsSpec, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness } from './discussionAssistantTypes';
+import type { DiscussionCompactionItem, DiscussionHarnessContextBudgets, DiscussionInterventionKind, DiscussionInterventionLifecycle, DiscussionMultipartySessionFields, DiscussionParticipantSpecInput, DiscussionPauseResolutionAction, DiscussionReferenceScopeInput, ParticipantModelSwapInput } from './discussionMultipartyTypes';
+export type { DiscussionContextPreset, DiscussionModelsSpec, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness };
 export type * from './discussionMultipartyTypes';
 export type DiscussionHandoffRecommendedMode = 'dag' | 'swarm';
 export type DiscussionCitationKind = 'file' | 'url';
@@ -1860,6 +1855,7 @@ export interface DiscussionHarnessTemplate {
   readonly adaptiveRoundSteps: readonly DiscussionAdaptiveStepTemplate[];
   readonly humanFollowupSteps: readonly DiscussionFollowupStepTemplate[];
   readonly injectedSteeringStep: DiscussionInjectedSteeringStep;
+  readonly contextBudgets?: DiscussionHarnessContextBudgets | null | undefined;
 }
 
 export interface CreateDiscussionSessionRequest {
@@ -1875,6 +1871,8 @@ export interface CreateDiscussionSessionRequest {
   readonly maxConcurrency?: number | null | undefined;
   readonly personas?: DiscussionRequestedPersonas | null | undefined;
   readonly enableWebSearch: boolean;
+  readonly enableUiMockups?: boolean | undefined;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
   readonly attachedSkills: readonly string[];
   readonly imagePaths?: readonly string[] | undefined;
   readonly workspaceId: string | null;
@@ -1979,6 +1977,7 @@ export interface ForkDiscussionSessionRequest {
   readonly moderatorSystemPromptId?: string | null | undefined;
   readonly referenceScope?: DiscussionReferenceScopeInput | null | undefined;
   readonly applyCurrentPromptBundle?: boolean | undefined;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
 }
 
 export interface PlanDiscussionHandoffRequest {
@@ -2153,6 +2152,8 @@ export interface DiscussionSessionResponse extends DiscussionMultipartySessionFi
   readonly attachedSkills: readonly string[];
   readonly imagePaths?: readonly string[] | undefined;
   readonly enableWebSearch: boolean;
+  readonly enableUiMockups?: boolean | undefined;
+  readonly contextPreset?: DiscussionContextPreset | undefined;
   readonly roundCounter: number;
   readonly maxRounds: number;
   readonly steps: readonly DiscussionStepRecord[];
@@ -2193,6 +2194,7 @@ export interface DiscussionSessionSummary {
   readonly workspacePath: string | null;
   readonly models: DiscussionModelsSpec;
   readonly attachedSkills: readonly string[];
+  readonly contextPreset?: DiscussionContextPreset | undefined;
   readonly roundCounter: number;
   readonly maxRounds: number;
   readonly turnCount: number;

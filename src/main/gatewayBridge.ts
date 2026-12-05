@@ -8,6 +8,7 @@
  * secrets to the sandboxed Renderer.
  */
 
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import {
   createServer,
@@ -21,9 +22,14 @@ import { request as httpsRequest } from 'node:https';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { loadDesktopRuntimeSettings, normalizePublicDomain } from './desktopRuntimeSettings';
-import { DEFAULT_GATEWAY_URL, injectGatewayAuthHeaders, resolveGatewayOrigin } from './security';
+import {
+  DEFAULT_GATEWAY_URL,
+  injectGatewayAuthHeaders,
+  isLoopbackHost,
+  resolveGatewayOrigin,
+} from './security';
 
-const BRIDGE_PATH_PREFIX = '/__heterarchy_gateway';
+const BRIDGE_PATH_PREFIX = '/__heterarchy_bridge/';
 const DEFAULT_LOCAL_GATEWAY_ORIGIN = 'http://127.0.0.1:7979';
 const LOCAL_GATEWAY_PROBE_TIMEOUT_MS = 800;
 const LOCAL_GATEWAY_RETRY_DELAYS_MS = [350, 650] as const;
@@ -164,8 +170,35 @@ export async function discoverEffectiveGatewayOrigin(
   return DEFAULT_GATEWAY_URL;
 }
 
-function writeCorsHeaders(res: ServerResponse): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+interface BridgeCorsResolution {
+  readonly allowed: boolean;
+  readonly allowOriginHeader: string | null;
+}
+
+function resolveAllowedCorsOrigin(
+  originHeader: string | string[] | undefined,
+  allowedDevOrigin: string | null,
+): BridgeCorsResolution {
+  if (originHeader === undefined) {
+    return { allowed: true, allowOriginHeader: null };
+  }
+  if (Array.isArray(originHeader)) {
+    return { allowed: false, allowOriginHeader: null };
+  }
+  if (originHeader === 'null') {
+    return { allowed: true, allowOriginHeader: 'null' };
+  }
+  if (allowedDevOrigin !== null && originHeader === allowedDevOrigin) {
+    return { allowed: true, allowOriginHeader: allowedDevOrigin };
+  }
+  return { allowed: false, allowOriginHeader: null };
+}
+
+function writeCorsHeaders(res: ServerResponse, allowOriginHeader: string | null): void {
+  if (allowOriginHeader !== null) {
+    res.setHeader('Access-Control-Allow-Origin', allowOriginHeader);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader(
     'Access-Control-Allow-Headers',
@@ -173,13 +206,27 @@ function writeCorsHeaders(res: ServerResponse): void {
   );
 }
 
-function buildUpstreamHeaders(
+function sendJsonError(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  message: string,
+  allowOriginHeader: string | null,
+): void {
+  if (allowOriginHeader !== null) {
+    writeCorsHeaders(res, allowOriginHeader);
+  }
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify({ code, message }));
+}
+
+export function buildBridgeUpstreamHeaders(
   incoming: IncomingHttpHeaders,
   upstreamPath: string,
-  targetHost: string,
+  targetUrl: URL,
   envAuthDir?: string,
 ): Record<string, string> {
-  const headers: Record<string, string> = { host: targetHost };
+  const headers: Record<string, string> = { host: targetUrl.host };
   for (const key of FORWARDED_REQUEST_HEADERS) {
     const val = incoming[key];
     if (typeof val === 'string' && val.length > 0) {
@@ -188,9 +235,12 @@ function buildUpstreamHeaders(
       headers[key] = val.join(', ');
     }
   }
-  const forgeBearer = readLocalRuntimeBearer('forge-api.token', envAuthDir);
-  const orchBearer = readLocalRuntimeBearer('operator.token', envAuthDir);
-  injectGatewayAuthHeaders(upstreamPath, headers, forgeBearer, orchBearer);
+  // Never leak local filesystem bearer tokens to a remote non-loopback HTTPS target.
+  if (isLoopbackHost(targetUrl.hostname)) {
+    const forgeBearer = readLocalRuntimeBearer('forge-api.token', envAuthDir);
+    const orchBearer = readLocalRuntimeBearer('operator.token', envAuthDir);
+    injectGatewayAuthHeaders(upstreamPath, headers, forgeBearer, orchBearer);
+  }
   return headers;
 }
 
@@ -209,15 +259,16 @@ function forwardToGateway(
   clientRes: ServerResponse,
   targetUrl: URL,
   upstreamPathAndQuery: string,
+  allowOriginHeader: string | null,
   envAuthDir?: string,
 ): void {
   const requestFn = targetUrl.protocol === 'https:' ? httpsRequest : httpRequest;
   const defaultPort = targetUrl.protocol === 'https:' ? 443 : 80;
   const port = targetUrl.port.length > 0 ? Number(targetUrl.port) : defaultPort;
-  const headers = buildUpstreamHeaders(
+  const headers = buildBridgeUpstreamHeaders(
     clientReq.headers,
     upstreamPathAndQuery,
-    targetUrl.host,
+    targetUrl,
     envAuthDir,
   );
 
@@ -231,7 +282,7 @@ function forwardToGateway(
       headers,
     },
     (upstreamRes) => {
-      writeCorsHeaders(clientRes);
+      writeCorsHeaders(clientRes, allowOriginHeader);
       copyUpstreamResponseHeaders(upstreamRes, clientRes);
       clientRes.socket?.setNoDelay(true);
       clientRes.writeHead(upstreamRes.statusCode ?? 502);
@@ -244,9 +295,7 @@ function forwardToGateway(
       clientRes.destroy(err);
       return;
     }
-    writeCorsHeaders(clientRes);
-    clientRes.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-    clientRes.end(JSON.stringify({ code: 'GATEWAY_UNREACHABLE', message: err.message }));
+    sendJsonError(clientRes, 502, 'GATEWAY_UNREACHABLE', err.message, allowOriginHeader);
   });
 
   clientRes.on('close', () => {
@@ -258,42 +307,134 @@ function forwardToGateway(
   clientReq.pipe(upstreamReq);
 }
 
-function resolveUpstreamPath(rawUrl: string | undefined): string | null {
+function hasControlChars(value: string): boolean {
+  for (let idx = 0; idx < value.length; idx += 1) {
+    const code = value.charCodeAt(idx);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSafePathSegment(segment: string): boolean {
+  if (segment === '.' || segment === '..' || segment.includes('\\')) {
+    return false;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    return false;
+  }
+  if (decoded === '.' || decoded === '..') {
+    return false;
+  }
+  return !decoded.includes('\\') && !decoded.includes('/') && !hasControlChars(decoded);
+}
+
+function isSafeUpstreamPath(upstreamPath: string): boolean {
+  if (upstreamPath.includes('#') || hasControlChars(upstreamPath)) {
+    return false;
+  }
+  const queryIdx = upstreamPath.indexOf('?');
+  const pathname = queryIdx >= 0 ? upstreamPath.slice(0, queryIdx) : upstreamPath;
+  if (pathname.includes('\\')) {
+    return false;
+  }
+  return pathname.split('/').every(isSafePathSegment);
+}
+
+function isMatchingBridgeToken(candidate: string, expectedTokenBuf: Buffer): boolean {
+  const candidateBuf = Buffer.from(candidate, 'utf-8');
+  if (candidateBuf.length !== expectedTokenBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(candidateBuf, expectedTokenBuf);
+}
+
+function findTokenSeparatorIndex(afterPrefix: string): number {
+  const slashIdx = afterPrefix.indexOf('/');
+  const queryIdx = afterPrefix.indexOf('?');
+  if (slashIdx === -1) {
+    return queryIdx === -1 ? afterPrefix.length : queryIdx;
+  }
+  if (queryIdx === -1) {
+    return slashIdx;
+  }
+  return Math.min(slashIdx, queryIdx);
+}
+
+type BridgePathResolution =
+  | { readonly ok: true; readonly upstreamPath: string }
+  | { readonly ok: false; readonly status: 400 | 403; readonly code: string; readonly message: string };
+
+function resolveUpstreamPath(
+  rawUrl: string | undefined,
+  expectedTokenBuf: Buffer,
+): BridgePathResolution {
   if (rawUrl === undefined || !rawUrl.startsWith(BRIDGE_PATH_PREFIX)) {
-    return null;
+    return { ok: false, status: 403, code: 'FORBIDDEN', message: 'Invalid bridge token' };
   }
-  const stripped = rawUrl.slice(BRIDGE_PATH_PREFIX.length);
-  if (stripped.length === 0) {
-    return '/';
+  const afterPrefix = rawUrl.slice(BRIDGE_PATH_PREFIX.length);
+  const sepIdx = findTokenSeparatorIndex(afterPrefix);
+  const candidateToken = afterPrefix.slice(0, sepIdx);
+  if (!isMatchingBridgeToken(candidateToken, expectedTokenBuf)) {
+    return { ok: false, status: 403, code: 'FORBIDDEN', message: 'Invalid bridge token' };
   }
-  return stripped.startsWith('/') ? stripped : null;
+  const remainder = afterPrefix.slice(sepIdx);
+  const upstreamPath =
+    remainder.length === 0 ? '/' : remainder.startsWith('?') ? `/${remainder}` : remainder;
+  if (!upstreamPath.startsWith('/') || !isSafeUpstreamPath(upstreamPath)) {
+    return { ok: false, status: 400, code: 'INVALID_PATH', message: 'Unsafe upstream path rejected' };
+  }
+  return { ok: true, upstreamPath };
+}
+
+export interface StartLocalGatewayBridgeOptions {
+  readonly allowedDevOrigin?: string | null | undefined;
 }
 
 export function startLocalGatewayBridge(
   targetOrigin: string,
   envAuthDir?: string,
+  options?: StartLocalGatewayBridgeOptions,
 ): Promise<LocalGatewayBridgeHandle> {
   let currentTargetUrl = new URL(resolveGatewayOrigin(targetOrigin));
+  const allowedDevOrigin = options?.allowedDevOrigin ?? null;
+  const bridgeToken = randomBytes(32).toString('hex');
+  const expectedTokenBuf = Buffer.from(bridgeToken, 'utf-8');
   const setTargetOrigin = (nextOrigin: string): void => {
     currentTargetUrl = new URL(resolveGatewayOrigin(nextOrigin));
   };
 
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
-      const upstreamPath = resolveUpstreamPath(req.url);
-      if (upstreamPath === null) {
-        writeCorsHeaders(res);
-        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ code: 'NOT_FOUND', message: 'Unknown bridge path' }));
+      const cors = resolveAllowedCorsOrigin(req.headers.origin, allowedDevOrigin);
+      if (!cors.allowed) {
+        sendJsonError(res, 403, 'FORBIDDEN_ORIGIN', 'Untrusted origin rejected', null);
+        return;
+      }
+      const resolved = resolveUpstreamPath(req.url, expectedTokenBuf);
+      if (!resolved.ok) {
+        const corsOrigin = resolved.status === 400 ? cors.allowOriginHeader : null;
+        sendJsonError(res, resolved.status, resolved.code, resolved.message, corsOrigin);
         return;
       }
       if (req.method === 'OPTIONS') {
-        writeCorsHeaders(res);
+        writeCorsHeaders(res, cors.allowOriginHeader);
         res.writeHead(204);
         res.end();
         return;
       }
-      forwardToGateway(req, res, currentTargetUrl, upstreamPath, envAuthDir);
+      forwardToGateway(
+        req,
+        res,
+        currentTargetUrl,
+        resolved.upstreamPath,
+        cors.allowOriginHeader,
+        envAuthDir,
+      );
     });
 
     server.once('error', reject);
@@ -306,7 +447,7 @@ export function startLocalGatewayBridge(
       const bridgeOrigin = `http://127.0.0.1:${addr.port}`;
       resolve({
         bridgeOrigin,
-        proxyBaseUrl: `${bridgeOrigin}${BRIDGE_PATH_PREFIX}`,
+        proxyBaseUrl: `${bridgeOrigin}${BRIDGE_PATH_PREFIX}${bridgeToken}`,
         setTargetOrigin,
         close: () =>
           new Promise<void>((done) => {

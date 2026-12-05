@@ -60,6 +60,12 @@ export interface SeedCompletedSnapshotParams {
   readonly exitCode?: number | null;
 }
 
+export interface StreamBufferStoreOptions {
+  readonly maxEntries?: number | undefined;
+}
+
+const DEFAULT_MAX_BUFFER_ENTRIES = 128;
+
 const utf8Encoder = new TextEncoder();
 
 function utf8ByteLength(text: string): number {
@@ -86,6 +92,11 @@ export class StreamBufferStore {
   };
   private readonly listeners = new Set<() => void>();
   private readonly activeControllers = new Map<SnapshotId, AbortController>();
+  private readonly maxEntries: number;
+
+  public constructor(options: StreamBufferStoreOptions = {}) {
+    this.maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_BUFFER_ENTRIES);
+  }
 
   public getSnapshot = (): StreamStoreSnapshot => {
     return this.snapshot;
@@ -135,6 +146,26 @@ export class StreamBufferStore {
     };
     this.putEntry(entry, params.nodeId);
     return entry;
+  }
+
+  /**
+   * Idempotently ensures a stream is open for `snapshotId`. Unlike `openStream`, repeated calls
+   * while an active connection is already catching up or streaming for the same workspace will
+   * not abort and restart the in-flight SSE stream.
+   */
+  public ensureStream(params: OpenSnapshotStreamParams): () => void {
+    const { snapshotId, workspaceId, nodeId } = params;
+    if (nodeId !== undefined) {
+      this.bindNodeSnapshot(nodeId, snapshotId);
+    }
+    const existing = this.entries.get(snapshotId);
+    if (existing?.isComplete === true) {
+      return () => undefined;
+    }
+    if (this.activeControllers.has(snapshotId) && existing?.workspaceId === workspaceId) {
+      return () => undefined;
+    }
+    return this.openStream(params);
   }
 
   public openStream(params: OpenSnapshotStreamParams): () => void {
@@ -297,6 +328,30 @@ export class StreamBufferStore {
     }
   }
 
+  public evictSnapshots(snapshotIds: Iterable<SnapshotId>): void {
+    const removedIds = new Set<SnapshotId>();
+    for (const snapshotId of snapshotIds) {
+      const controller = this.activeControllers.get(snapshotId);
+      if (controller !== undefined) {
+        controller.abort();
+        this.activeControllers.delete(snapshotId);
+      }
+      if (this.entries.has(snapshotId)) {
+        removedIds.add(snapshotId);
+      }
+    }
+    if (removedIds.size === 0) {
+      return;
+    }
+    const nextEntries = new Map(this.entries);
+    for (const id of removedIds) {
+      nextEntries.delete(id);
+    }
+    this.entries = nextEntries;
+    this.pruneNodeBindings(removedIds);
+    this.emitSnapshot();
+  }
+
   private async consumeOutputStream(
     client: GatewayClient,
     workspaceId: WorkspaceId,
@@ -311,17 +366,23 @@ export class StreamBufferStore {
         filter,
         controller.signal,
       )) {
-        if (controller.signal.aborted) {
+        if (controller.signal.aborted || this.activeControllers.get(snapshotId) !== controller) {
           return;
         }
         this.applyFrame(snapshotId, frame);
       }
+      if (controller.signal.aborted || this.activeControllers.get(snapshotId) !== controller) {
+        return;
+      }
       const tail = this.entries.get(snapshotId);
-      if (!controller.signal.aborted && tail?.isComplete === false) {
+      if (tail?.isComplete === false) {
         throw new Error('Snapshot output disconnected before completion');
       }
     } catch (error: unknown) {
-      if (isAbortError(error, controller.signal)) {
+      if (
+        isAbortError(error, controller.signal) ||
+        this.activeControllers.get(snapshotId) !== controller
+      ) {
         return;
       }
       const existing = this.entries.get(snapshotId);
@@ -342,9 +403,15 @@ export class StreamBufferStore {
 
   private putEntry(entry: StreamBufferEntry, nodeId?: NodeId): void {
     const nextEntries = new Map(this.entries);
+    // Re-insert so Map iteration order tracks recency for bounded non-active eviction.
+    nextEntries.delete(entry.snapshotId);
     nextEntries.set(entry.snapshotId, entry);
+    const evictedIds = this.evictExcessInactiveEntries(nextEntries, entry.snapshotId);
     this.entries = nextEntries;
 
+    if (evictedIds.size > 0) {
+      this.pruneNodeBindings(evictedIds);
+    }
     if (nodeId !== undefined && this.nodeBindings.get(nodeId) !== entry.snapshotId) {
       const nextBindings = new Map(this.nodeBindings);
       nextBindings.set(nodeId, entry.snapshotId);
@@ -352,6 +419,40 @@ export class StreamBufferStore {
     }
 
     this.emitSnapshot();
+  }
+
+  private evictExcessInactiveEntries(
+    entries: Map<SnapshotId, StreamBufferEntry>,
+    protectedSnapshotId: SnapshotId,
+  ): Set<SnapshotId> {
+    const evicted = new Set<SnapshotId>();
+    if (entries.size <= this.maxEntries) {
+      return evicted;
+    }
+    for (const candidateId of entries.keys()) {
+      if (entries.size <= this.maxEntries) {
+        break;
+      }
+      if (candidateId === protectedSnapshotId || this.activeControllers.has(candidateId)) {
+        continue;
+      }
+      entries.delete(candidateId);
+      evicted.add(candidateId);
+    }
+    return evicted;
+  }
+
+  private pruneNodeBindings(removedIds: ReadonlySet<SnapshotId>): void {
+    let nextBindings: Map<NodeId, SnapshotId> | null = null;
+    for (const [boundNodeId, boundSnapshotId] of this.nodeBindings.entries()) {
+      if (removedIds.has(boundSnapshotId)) {
+        nextBindings ??= new Map(this.nodeBindings);
+        nextBindings.delete(boundNodeId);
+      }
+    }
+    if (nextBindings !== null) {
+      this.nodeBindings = nextBindings;
+    }
   }
 
   private emitSnapshot(): void {

@@ -88,6 +88,8 @@ import {
   decodeDiscussionActiveStepMultipartyFields,
   decodeDiscussionInterventionReceiptMultipartyFields,
   decodeDiscussionMultipartySessionFields,
+  decodeOptionalDiscussionContextPreset,
+  decodeOptionalDiscussionHarnessContextBudgets,
 } from './discussionMultipartyDecoders';
 import type {
   BatchDeleteConsoleProjectsResponse,
@@ -247,6 +249,7 @@ import type {
   LocationState,
   MixedDagGovernanceResponse,
   MixedSwarmOverviewResponse,
+  LaunchSwarmRunResponse,
   OrchestrationRealtimeEvent,
   OrchestrationResyncNotice,
   OrchestrationSseMessage,
@@ -265,6 +268,8 @@ import type {
   SwarmDispatchTurnResponse,
   SwarmDispatchSupervision,
   SwarmDoorbellReason,
+  SwarmDriverControlResponse,
+  SwarmDriverStatus,
   SwarmExecutionPermissions,
   SwarmExecutionSnapshot,
   SwarmExecutionTimeouts,
@@ -283,6 +288,7 @@ import type {
   SwarmRunInspection,
   SwarmRunModeKind,
   SwarmRunState,
+  SwarmTerminalDisposition,
   SwarmVerdict,
   SwarmVerdictOutcome,
   SwarmVerificationPanel,
@@ -416,6 +422,12 @@ const SWARM_VERDICT_OUTCOMES: readonly SwarmVerdictOutcome[] = [
   'ACCEPTED',
   'REJECTED',
   'NEEDS_CHANGES',
+];
+const SWARM_DRIVER_STATUSES: readonly SwarmDriverStatus[] = ['RUNNING', 'PAUSED', 'IDLE'];
+const SWARM_TERMINAL_DISPOSITIONS: readonly SwarmTerminalDisposition[] = [
+  'DELIVERED',
+  'NEEDS_USER_DECISION',
+  'HOLD_UNRESOLVED',
 ];
 const REALTIME_EVENT_KINDS: readonly RealtimeEventKind[] = [
   'agent_state_changed',
@@ -1422,13 +1434,9 @@ export function decodeSwarmRun(value: unknown, path: string): SwarmRun {
     updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`),
     replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
     ...(() => {
-      const excludedModels =
-        expectOptionalField(rec, 'excludedModels', path, (v, p) =>
-          decodeArray(v, p, expectString),
-        ) ??
-        expectOptionalField(rec, 'excluded_models', path, (v, p) =>
-          decodeArray(v, p, expectString),
-        );
+      const excludedModels = expectOptionalField(rec, 'excludedModels', path, (v, p) =>
+        decodeArray(v, p, expectString),
+      );
       return excludedModels !== undefined ? { excludedModels } : {};
     })(),
   };
@@ -1767,8 +1775,93 @@ function decodeSwarmConvergenceGate(value: unknown, path: string): SwarmConverge
   };
 }
 
+function decodeOptionalDriverStatus(
+  rec: Record<string, unknown>,
+  path: string,
+): SwarmDriverStatus | undefined {
+  const raw = expectOptionalField(rec, 'driverStatus', path, (v, p) =>
+    expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, SWARM_DRIVER_STATUSES)),
+  );
+  return raw ?? undefined;
+}
+
+function decodeOptionalTerminalDisposition(
+  rec: Record<string, unknown>,
+  path: string,
+): SwarmTerminalDisposition | null | undefined {
+  return expectOptionalField(rec, 'terminalDisposition', path, (v, p) =>
+    expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, SWARM_TERMINAL_DISPOSITIONS)),
+  );
+}
+
+function decodeOptionalTerminalSummary(
+  rec: Record<string, unknown>,
+  path: string,
+): string | null | undefined {
+  return expectOptionalField(rec, 'terminalSummary', path, (v, p) =>
+    expectNullable(v, p, expectString),
+  );
+}
+
+export function decodeLaunchSwarmRunResponse(
+  value: unknown,
+  expectedWorkspaceId?: WorkspaceId,
+): LaunchSwarmRunResponse {
+  const path = 'orchestration.swarm.launch';
+  const rec = expectRecord(value, path);
+  const run = decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`);
+  const mainChannel = decodeSwarmChannel(requireField(rec, 'mainChannel', path), `${path}.mainChannel`);
+  const members = decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeSwarmMember);
+  const driverStatus = expectEnum(requireField(rec, 'driverStatus', path), `${path}.driverStatus`, SWARM_DRIVER_STATUSES);
+  const replayed = expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`);
+  if (expectedWorkspaceId !== undefined) {
+    requireCorrelation(run.workspaceId, expectedWorkspaceId, `${path}.run.workspaceId`);
+    requireCorrelation(mainChannel.workspaceId, expectedWorkspaceId, `${path}.mainChannel.workspaceId`);
+  }
+  requireCorrelation(mainChannel.swarmRunId, run.swarmRunId, `${path}.mainChannel.swarmRunId`);
+  for (let i = 0; i < members.length; i += 1) {
+    const member = members[i];
+    if (member !== undefined) {
+      requireCorrelation(member.swarmRunId, run.swarmRunId, `${path}.members[${String(i)}].swarmRunId`);
+      requireCorrelation(member.workspaceId, run.workspaceId, `${path}.members[${String(i)}].workspaceId`);
+    }
+  }
+  return { run, mainChannel, members, driverStatus, replayed };
+}
+
+export function decodeSwarmDriverControlResponse(
+  value: unknown,
+  expected: { readonly workspaceId: WorkspaceId; readonly swarmRunId: SwarmRunId; readonly path: string },
+): SwarmDriverControlResponse {
+  const { workspaceId, swarmRunId, path } = expected;
+  const rec = expectRecord(value, path);
+  const run = decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`);
+  const members = decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeSwarmMember);
+  const driverStatus = expectEnum(requireField(rec, 'driverStatus', path), `${path}.driverStatus`, SWARM_DRIVER_STATUSES);
+  const terminalDisposition = decodeOptionalTerminalDisposition(rec, path);
+  const terminalSummary = decodeOptionalTerminalSummary(rec, path);
+  requireCorrelation(run.workspaceId, workspaceId, `${path}.run.workspaceId`);
+  requireCorrelation(run.swarmRunId, swarmRunId, `${path}.run.swarmRunId`);
+  for (let i = 0; i < members.length; i += 1) {
+    const member = members[i];
+    if (member !== undefined) {
+      requireCorrelation(member.swarmRunId, swarmRunId, `${path}.members[${String(i)}].swarmRunId`);
+    }
+  }
+  return {
+    run,
+    members,
+    driverStatus,
+    ...(terminalDisposition !== undefined ? { terminalDisposition } : {}),
+    ...(terminalSummary !== undefined ? { terminalSummary } : {}),
+  };
+}
+
 export function decodeSwarmRunInspection(value: unknown, path = 'swarm.inspection'): SwarmRunInspection {
   const rec = expectRecord(value, path);
+  const driverStatus = decodeOptionalDriverStatus(rec, path);
+  const terminalDisposition = decodeOptionalTerminalDisposition(rec, path);
+  const terminalSummary = decodeOptionalTerminalSummary(rec, path);
   return {
     run: decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`),
     channels: decodeArray(
@@ -1819,6 +1912,9 @@ export function decodeSwarmRunInspection(value: unknown, path = 'swarm.inspectio
       `${path}.verdicts`,
       decodeSwarmVerdict,
     ),
+    ...(driverStatus !== undefined ? { driverStatus } : {}),
+    ...(terminalDisposition !== undefined ? { terminalDisposition } : {}),
+    ...(terminalSummary !== undefined ? { terminalSummary } : {}),
   };
 }
 
@@ -3925,6 +4021,7 @@ export function decodeDiscussionHarnessTemplate(
   path = 'diagnostics.discussionHarness',
 ): DiscussionHarnessTemplate {
   const rec = expectRecord(value, path);
+  const contextBudgets = decodeOptionalDiscussionHarnessContextBudgets(rec, path);
   return {
     schemaVersion: expectInteger(
       requireField(rec, 'schemaVersion', path),
@@ -3974,6 +4071,7 @@ export function decodeDiscussionHarnessTemplate(
       requireField(rec, 'injectedSteeringStep', path),
       `${path}.injectedSteeringStep`,
     ),
+    ...(contextBudgets !== undefined ? { contextBudgets } : {}),
   };
 }
 
@@ -3999,6 +4097,7 @@ function decodeDiscussionSeatAssistantSpec(
 
 function decodeDiscussionSeatSpec(value: unknown, path: string): DiscussionSeatSpec {
   const rec = expectRecord(value, path);
+  const attachedSkills = expectOptionalField(rec, 'attachedSkills', path, decodeStringList);
   const assistantCount = expectOptionalField(rec, 'assistantCount', path, (inner, innerPath) =>
     expectInteger(inner, innerPath, { min: 0, max: 3 }),
   );
@@ -4016,6 +4115,7 @@ function decodeDiscussionSeatSpec(value: unknown, path: string): DiscussionSeatS
     ),
     modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
     effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
+    ...(attachedSkills !== undefined ? { attachedSkills } : {}),
     ...(assistantCount !== undefined ? { assistantCount } : {}),
     ...(assistant !== undefined ? { assistant } : {}),
   };
@@ -4592,6 +4692,9 @@ export function decodeDiscussionSessionResponse(
       requireField(rec, 'enableWebSearch', path),
       `${path}.enableWebSearch`,
     ),
+    enableUiMockups:
+      expectOptionalField(rec, 'enableUiMockups', path, expectBoolean) ?? false,
+    contextPreset: decodeOptionalDiscussionContextPreset(rec, path),
     roundCounter: expectInteger(requireField(rec, 'roundCounter', path), `${path}.roundCounter`, {
       min: 1,
     }),
@@ -4685,6 +4788,7 @@ function decodeDiscussionSessionSummary(value: unknown, path: string): Discussio
     models: decodeDiscussionModelsSpec(requireField(rec, 'models', path), `${path}.models`),
     attachedSkills:
       expectOptionalField(rec, 'attachedSkills', path, decodeStringList) ?? [],
+    contextPreset: decodeOptionalDiscussionContextPreset(rec, path),
     roundCounter: expectInteger(requireField(rec, 'roundCounter', path), `${path}.roundCounter`, {
       min: 1,
     }),
@@ -4934,9 +5038,7 @@ export function decodeOrganizationGovernanceResponse(
       decodeGovernanceProposal,
     ),
     ...(() => {
-      const excludedModels =
-        expectOptionalField(rec, 'excluded_models', path, decodeStringList) ??
-        expectOptionalField(rec, 'excludedModels', path, decodeStringList);
+      const excludedModels = expectOptionalField(rec, 'excluded_models', path, decodeStringList);
       return excludedModels !== undefined ? { excludedModels } : {};
     })(),
   };

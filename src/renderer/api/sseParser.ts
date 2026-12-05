@@ -5,6 +5,24 @@
  * so custom auth / `Last-Event-ID` headers work cleanly without `EventSource`.
  */
 
+export const MAX_SSE_BUFFER_BYTES = 8 * 1024 * 1024;
+
+const UTF8_ENCODER = new TextEncoder();
+
+function utf8ByteLength(text: string): number {
+  return UTF8_ENCODER.encode(text).byteLength;
+}
+
+export class SseBufferLimitError extends Error {
+  public readonly maxBytes: number;
+
+  public constructor(maxBytes: number) {
+    super(`SSE buffer exceeded maximum allowed size (${String(maxBytes)} bytes)`);
+    this.name = 'SseBufferLimitError';
+    this.maxBytes = maxBytes;
+  }
+}
+
 export interface RawSseFrame {
   readonly event: string | null;
   readonly id: string | null;
@@ -14,11 +32,39 @@ export interface RawSseFrame {
 
 export class IncrementalSseParser {
   private readonly decoder = new TextDecoder('utf-8', { fatal: true });
+  private readonly maxBufferBytes: number;
   private pendingLine = '';
   private eventName: string | null = null;
   private eventId: string | null = null;
   private retryHint: string | null = null;
   private dataLines: string[] = [];
+  private frameDataBytes = 0;
+
+  public constructor(maxBufferBytes: number = MAX_SSE_BUFFER_BYTES) {
+    if (!Number.isInteger(maxBufferBytes) || maxBufferBytes <= 0) {
+      throw new RangeError('maxBufferBytes must be a positive integer');
+    }
+    this.maxBufferBytes = maxBufferBytes;
+  }
+
+  private resetBuffers(): void {
+    this.pendingLine = '';
+    this.eventName = null;
+    this.eventId = null;
+    this.retryHint = null;
+    this.dataLines = [];
+    this.frameDataBytes = 0;
+  }
+
+  private assertLineWithinLimit(line: string): void {
+    if (line.length * 3 <= this.maxBufferBytes) {
+      return;
+    }
+    if (utf8ByteLength(line) > this.maxBufferBytes) {
+      this.resetBuffers();
+      throw new SseBufferLimitError(this.maxBufferBytes);
+    }
+  }
 
   public feed(chunk: Uint8Array): readonly RawSseFrame[] {
     const text = this.decoder.decode(chunk, { stream: true });
@@ -49,10 +95,13 @@ export class IncrementalSseParser {
     const combined = this.pendingLine + text;
     const parts = combined.split('\n');
     const lastPart = parts.pop();
-    this.pendingLine = lastPart ?? '';
+    const nextPending = lastPart ?? '';
+    this.assertLineWithinLimit(nextPending);
+    this.pendingLine = nextPending;
 
     const frames: RawSseFrame[] = [];
     for (const rawLine of parts) {
+      this.assertLineWithinLimit(rawLine);
       const normalizedLine = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
       const frame = this.consumeLine(normalizedLine);
       if (frame !== null) {
@@ -91,9 +140,16 @@ export class IncrementalSseParser {
       case 'retry':
         this.retryHint = value;
         break;
-      case 'data':
+      case 'data': {
+        const addedBytes = (this.dataLines.length > 0 ? 1 : 0) + utf8ByteLength(value);
+        if (this.frameDataBytes + addedBytes > this.maxBufferBytes) {
+          this.resetBuffers();
+          throw new SseBufferLimitError(this.maxBufferBytes);
+        }
+        this.frameDataBytes += addedBytes;
         this.dataLines.push(value);
         break;
+      }
       default:
         break;
     }
@@ -117,6 +173,7 @@ export class IncrementalSseParser {
     this.eventId = null;
     this.retryHint = null;
     this.dataLines = [];
+    this.frameDataBytes = 0;
     return frame;
   }
 }
@@ -128,9 +185,10 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 export async function* readSseFrames(
   body: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
+  maxBufferBytes: number = MAX_SSE_BUFFER_BYTES,
 ): AsyncGenerator<RawSseFrame> {
   const reader = body.getReader();
-  const parser = new IncrementalSseParser();
+  const parser = new IncrementalSseParser(maxBufferBytes);
 
   let cancellation: Promise<void> | undefined;
   const cancelReader = (): Promise<void> => {
@@ -151,11 +209,17 @@ export async function* readSseFrames(
       }
       const frames = parser.feed(step.value);
       for (const frame of frames) {
+        if (isAborted(signal)) {
+          break;
+        }
         yield frame;
       }
     }
     if (!isAborted(signal)) {
       for (const frame of parser.finish()) {
+        if (isAborted(signal)) {
+          break;
+        }
         yield frame;
       }
     }

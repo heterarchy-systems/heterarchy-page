@@ -139,10 +139,6 @@ export function createRequestId(): RequestId {
   return parseRequestId(globalThis.crypto.randomUUID(), 'RequestId');
 }
 
-export function createSettlementId(): SettlementId {
-  return parseSettlementId(globalThis.crypto.randomUUID(), 'SettlementId');
-}
-
 // --- Branded Cryptographic Digests & Git OIDs ---
 
 declare const Sha256HexBrand: unique symbol;
