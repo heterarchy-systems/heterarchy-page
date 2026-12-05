@@ -12,6 +12,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { triggerDesktopNotification } from '../../api/desktopNotifications';
+import { notifyCompletedDiscussion } from './discussionCompletionNotifications';
 import { GatewayHttpError } from '../../api/gatewayClient';
 import {
   defaultDiscussionPersonaAssignmentsStore,
@@ -876,26 +877,7 @@ function DiscussionRoomImpl({
       session.status !== 'running'
     ) {
       if (session.status === 'completed') {
-        const completion = session.latestCompletion ?? null;
-        const trimmedHeadline = completion?.summaryHeadline.trim() ?? '';
-        void triggerDesktopNotification(
-          t('discussionRoom.room.notifyCompletedTitle'),
-          trimmedHeadline.length > 0
-            ? trimmedHeadline
-            : t('discussionRoom.room.notifyCompletedBody', { title: session.title }),
-          {
-            category: 'discussion',
-            tone: 'success',
-            targetSessionId: session.sessionId,
-            ...(completion !== null
-              ? {
-                  targetTurnSeq: completion.conclusionTurnSeq,
-                  epochNumber: completion.epochNumber,
-                  dedupeKey: `disc-epoch:${session.sessionId}:${String(completion.epochNumber)}`,
-                }
-              : {}),
-          },
-        );
+        notifyCompletedDiscussion({ session, t });
       } else if (session.pendingExtension != null) {
         const extension = session.pendingExtension;
         const trimmedReason = extension.reason.trim();

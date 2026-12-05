@@ -5154,6 +5154,7 @@ export function decodeConsoleNotificationPubSubEvent(
       `${path}.kind`,
       CONSOLE_NOTIFICATION_EVENT_KINDS,
     ),
+    revision: expectInteger(requireField(rec, 'revision', path), `${path}.revision`, { min: 0 }),
     timestampMs: expectInteger(requireField(rec, 'timestampMs', path), `${path}.timestampMs`, {
       min: 0,
     }),

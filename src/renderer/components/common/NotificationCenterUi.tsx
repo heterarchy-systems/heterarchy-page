@@ -214,7 +214,7 @@ export function SidebarNotificationBell({
   );
 
   const handleActivateItem = (item: AppNotificationItem): void => {
-    store.markRead(item.id);
+    void store.markRead(item.id);
     if (item.targetSessionId !== undefined && onSelectSession !== undefined) {
       onSelectSession(item.targetSessionId, item.targetTurnSeq);
       setOpen(false);
@@ -450,6 +450,14 @@ export function SidebarNotificationBell({
                               >
                                 {t(cat.labelKey)}
                               </span>
+                              {item.epochNumber !== undefined ? (
+                                <span
+                                  data-testid={`notification-epoch-${item.id}`}
+                                  className="rounded-lg border border-[var(--card-border)] bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-[var(--foreground)] tabular-nums"
+                                >
+                                  {`E${String(item.epochNumber)}`}
+                                </span>
+                              ) : null}
                               <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
                                 {formatNotificationRelativeTime(item.createdAtMs, nowMs, t)}
                               </span>
@@ -469,7 +477,7 @@ export function SidebarNotificationBell({
                           aria-label={t('notifications.delete')}
                           title={t('notifications.delete')}
                           onClick={() => {
-                            store.removeItem(item.id);
+                            void store.removeItem(item.id);
                           }}
                           className="mt-0.5 shrink-0 cursor-pointer rounded-lg p-1 text-[var(--muted-foreground)] opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                         >
@@ -539,7 +547,7 @@ export function NotificationToastViewport({
               <button
                 type="button"
                 onClick={() => {
-                  store.markRead(toast.id);
+                  void store.markRead(toast.id);
                   store.dismissToast(toast.id);
                   if (toast.targetSessionId !== undefined && onSelectSession !== undefined) {
                     onSelectSession(toast.targetSessionId, toast.targetTurnSeq);
@@ -557,6 +565,14 @@ export function NotificationToastViewport({
                     >
                       {t(cat.labelKey)}
                     </span>
+                    {toast.epochNumber !== undefined ? (
+                      <span
+                        data-testid={`notification-toast-epoch-${toast.id}`}
+                        className="rounded-lg border border-[var(--card-border)] bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-[var(--foreground)] tabular-nums"
+                      >
+                        {`E${String(toast.epochNumber)}`}
+                      </span>
+                    ) : null}
                     <span className="text-[11px] text-[var(--muted-foreground)]">
                       {t('notifications.justNow')}
                     </span>

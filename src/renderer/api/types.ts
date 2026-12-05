@@ -2296,6 +2296,7 @@ export interface ConsoleNotificationMutationResponse {
 
 export interface ConsoleNotificationPubSubEvent {
   readonly kind: ConsoleNotificationEventKind;
+  readonly revision: number;
   readonly timestampMs: number;
   readonly redisConnected: boolean;
   readonly item: ConsoleNotificationItem | null;

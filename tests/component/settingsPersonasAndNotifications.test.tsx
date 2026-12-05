@@ -17,6 +17,7 @@ import {
   type SettingsViewProps,
 } from '../../src/renderer/components/center/SettingsView';
 import { ThreadHeader } from '../../src/renderer/components/center/ThreadHeader';
+import { SidebarNotificationBell } from '../../src/renderer/components/common/NotificationCenterUi';
 import {
   NotificationCenterStore,
   type NotificationPubSubTransport,
@@ -336,9 +337,12 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
             read: false,
             nativeDelivered: req.nativeDelivered ?? false,
             targetSessionId: req.targetSessionId ?? null,
+            epochNumber: req.epochNumber ?? null,
+            dedupeKey: req.dedupeKey ?? null,
           };
           emitSse?.({
             kind: 'created',
+            revision: 1,
             timestampMs: nowMs,
             redisConnected: true,
             item: serverItem,
@@ -368,6 +372,7 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
           emitSse = onEvent;
           onEvent({
             kind: 'snapshot',
+            revision: 0,
             timestampMs: nowMs,
             redisConnected: true,
             item: null,
@@ -403,6 +408,7 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     act(() => {
       emitSse?.({
         kind: 'created',
+        revision: 2,
         timestampMs: nowMs + 50,
         redisConnected: true,
         item: {
@@ -415,6 +421,8 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
           read: false,
           nativeDelivered: false,
           targetSessionId: 'disc-ext-99',
+          epochNumber: 2,
+          dedupeKey: 'disc-epoch:disc-ext-99:2',
         },
         items: null,
         deletedId: null,
@@ -429,6 +437,7 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     act(() => {
       emitSse?.({
         kind: 'read_all',
+        revision: 3,
         timestampMs: nowMs + 100,
         redisConnected: true,
         item: null,
@@ -441,6 +450,7 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     act(() => {
       emitSse?.({
         kind: 'cleared',
+        revision: 4,
         timestampMs: nowMs + 150,
         redisConnected: true,
         item: null,
@@ -453,5 +463,28 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
 
     disconnect();
     expect(store.getSnapshot().redisConnected).toBe(false);
+  });
+
+  it('renders the authoritative Discussion epoch in the notification inbox', async () => {
+    const user = userEvent.setup();
+    const store = new NotificationCenterStore();
+    const item = store.push({
+      title: '토론 완료: 테스트',
+      body: '2회차 — 최종 종합',
+      category: 'discussion',
+      epochNumber: 2,
+      targetTurnSeq: 18,
+      dedupeKey: 'disc-epoch:ui-test:2',
+      toastDurationMs: 0,
+    });
+    if (item === null) {
+      throw new Error('in-window notification should be retained');
+    }
+    render(<SidebarNotificationBell store={store} />);
+    await user.click(screen.getByTestId('sidebar-notification-bell-button'));
+
+    const epochBadge = screen.getByTestId(`notification-epoch-${item.id}`);
+    expect(epochBadge.isConnected).toBe(true);
+    expect(epochBadge.textContent).toContain('2');
   });
 });

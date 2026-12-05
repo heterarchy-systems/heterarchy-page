@@ -56,11 +56,16 @@ export function setDesktopNotificationsEnabled(enabled: boolean): void {
 async function dispatchNativeOsNotification(
   normalizedTitle: string,
   normalizedBody: string,
+  dedupeKey: string | undefined,
 ): Promise<boolean> {
   const sendViaBridge = window.heterarchyDesktop?.sendNotification;
   if (sendViaBridge !== undefined) {
     try {
-      return await sendViaBridge({ title: normalizedTitle, body: normalizedBody });
+      return await sendViaBridge({
+        title: normalizedTitle,
+        body: normalizedBody,
+        ...(dedupeKey !== undefined ? { dedupeKey } : {}),
+      });
     } catch {
       return false;
     }
@@ -71,7 +76,10 @@ async function dispatchNativeOsNotification(
     globalThis.Notification.permission === 'granted'
   ) {
     try {
-      new globalThis.Notification(normalizedTitle, { body: normalizedBody });
+      new globalThis.Notification(normalizedTitle, {
+        body: normalizedBody,
+        ...(dedupeKey !== undefined ? { tag: dedupeKey } : {}),
+      });
       return true;
     } catch {
       return false;
@@ -98,9 +106,7 @@ export async function triggerDesktopNotification(
     return false;
   }
 
-  const nativeDelivered = await dispatchNativeOsNotification(normalizedTitle, normalizedBody);
-
-  defaultNotificationCenterStore.push({
+  const item = defaultNotificationCenterStore.pushIfNew({
     title: normalizedTitle,
     body: normalizedBody,
     category: options?.category ?? 'system',
@@ -109,8 +115,20 @@ export async function triggerDesktopNotification(
     targetTurnSeq: options?.targetTurnSeq,
     epochNumber: options?.epochNumber,
     dedupeKey: options?.dedupeKey,
-    nativeDelivered,
+    nativeDelivered: false,
+    deferGatewayPublish: true,
   });
+  if (item === null) {
+    return false;
+  }
+
+  const normalizedDedupeKey = options?.dedupeKey?.trim() || undefined;
+  const nativeDelivered = await dispatchNativeOsNotification(
+    normalizedTitle,
+    normalizedBody,
+    normalizedDedupeKey,
+  );
+  defaultNotificationCenterStore.completeDeferredPush(item.id, nativeDelivered);
 
   return nativeDelivered;
 }

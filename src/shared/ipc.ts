@@ -77,12 +77,17 @@ export function decodeDesktopRuntimeSettings(value: unknown): DesktopRuntimeSett
 export interface DesktopNotificationRequest {
   readonly title: string;
   readonly body: string;
+  readonly dedupeKey?: string | undefined;
 }
 
 export interface DesktopNotificationTransport {
   readonly isSupported: () => boolean;
   readonly show: (request: DesktopNotificationRequest, onClick: () => void) => void;
 }
+
+const DESKTOP_NOTIFICATION_DEDUPE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+const MAX_DESKTOP_NOTIFICATION_DEDUPE_KEYS = 1_024;
+const deliveredDesktopNotificationKeys = new Map<string, number>();
 
 export function decodeDesktopNotificationRequest(value: unknown): DesktopNotificationRequest {
   const rec = expectRecord(value, 'ipc.sendNotification');
@@ -96,6 +101,14 @@ export function decodeDesktopNotificationRequest(value: unknown): DesktopNotific
   );
   const title = rawTitle.trim();
   const body = rawBody.trim();
+  const rawDedupeKey = rec.dedupeKey;
+  const dedupeKey =
+    rawDedupeKey === undefined
+      ? undefined
+      : expectNonEmptyString(rawDedupeKey, 'ipc.sendNotification.dedupeKey').trim();
+  if (dedupeKey !== undefined && dedupeKey.length === 0) {
+    throw new WireDecodeError('ipc.sendNotification.dedupeKey', 'expected a non-empty string');
+  }
   if (title.length === 0 || title.length > DESKTOP_NOTIFICATION_TITLE_MAX_CHARS) {
     throw new WireDecodeError(
       'ipc.sendNotification.title',
@@ -111,7 +124,22 @@ export function decodeDesktopNotificationRequest(value: unknown): DesktopNotific
   if (title.includes('\0') || body.includes('\0')) {
     throw new WireDecodeError('ipc.sendNotification', 'NUL bytes are prohibited');
   }
-  return { title, body };
+  return { title, body, ...(dedupeKey !== undefined ? { dedupeKey } : {}) };
+}
+
+function pruneDeliveredDesktopNotificationKeys(nowMs: number): void {
+  for (const [key, deliveredAtMs] of deliveredDesktopNotificationKeys) {
+    if (nowMs - deliveredAtMs > DESKTOP_NOTIFICATION_DEDUPE_TTL_MS) {
+      deliveredDesktopNotificationKeys.delete(key);
+    }
+  }
+  while (deliveredDesktopNotificationKeys.size > MAX_DESKTOP_NOTIFICATION_DEDUPE_KEYS) {
+    const oldestKey = deliveredDesktopNotificationKeys.keys().next().value;
+    if (oldestKey === undefined) {
+      return;
+    }
+    deliveredDesktopNotificationKeys.delete(oldestKey);
+  }
 }
 
 export function handleDesktopNotificationIpc(options: {
@@ -127,7 +155,23 @@ export function handleDesktopNotificationIpc(options: {
   if (!options.transport.isSupported()) {
     return false;
   }
-  options.transport.show(request, options.onClick);
+  const dedupeKey = request.dedupeKey;
+  if (dedupeKey !== undefined) {
+    const nowMs = Date.now();
+    pruneDeliveredDesktopNotificationKeys(nowMs);
+    if (deliveredDesktopNotificationKeys.has(dedupeKey)) {
+      return true;
+    }
+    deliveredDesktopNotificationKeys.set(dedupeKey, nowMs);
+  }
+  try {
+    options.transport.show(request, options.onClick);
+  } catch (error: unknown) {
+    if (dedupeKey !== undefined) {
+      deliveredDesktopNotificationKeys.delete(dedupeKey);
+    }
+    throw error;
+  }
   return true;
 }
 

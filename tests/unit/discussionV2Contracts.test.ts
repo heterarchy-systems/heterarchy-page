@@ -17,6 +17,10 @@ import {
   triggerDesktopNotification,
 } from '../../src/renderer/api/desktopNotifications';
 import {
+  NotificationCenterStore,
+  type NotificationPubSubTransport,
+} from '../../src/renderer/stores/notificationCenterStore';
+import {
   decodeCommitDiscussionAdrResponse,
   decodeDiscussionAdrDraftResponse,
   decodeDiscussionPersonaItem,
@@ -260,11 +264,136 @@ describe('Desktop notification IPC & renderer helper boundaries', () => {
       body: 'B'.repeat(DESKTOP_NOTIFICATION_BODY_MAX_CHARS),
     });
 
+    const dedupeSpy = vi.fn(() => Promise.resolve(true));
+    installDesktopBridgeStub(dedupeSpy);
+    const dedupeKey = `disc-epoch:server-round:${String(Date.now())}`;
+    expect(
+      await triggerDesktopNotification('토론 완료', '1회차 — 결론', {
+        category: 'discussion',
+        epochNumber: 1,
+        dedupeKey,
+      }),
+    ).toBe(true);
+    expect(
+      await triggerDesktopNotification('중복 토론 완료', '1회차 — 결론', {
+        category: 'discussion',
+        epochNumber: 1,
+        dedupeKey,
+      }),
+    ).toBe(false);
+    expect(dedupeSpy).toHaveBeenCalledTimes(1);
+
     installDesktopBridgeStub(() => Promise.reject(new Error('IPC error')));
     expect(await triggerDesktopNotification('제목', '본문')).toBe(false);
 
     Reflect.deleteProperty(window, 'heterarchyDesktop');
     expect(await triggerDesktopNotification('제목', '본문')).toBe(false);
+  });
+
+  it('deduplicates native delivery in the shared main process across renderer windows', () => {
+    const show = vi.fn();
+    const request = {
+      title: '토론 완료',
+      body: '1회차 — 결론',
+      dedupeKey: `disc-epoch:window-test:${String(Date.now())}:${String(Math.random())}`,
+    };
+    const invoke = (): boolean =>
+      handleDesktopNotificationIpc({
+        isTrustedCaller: true,
+        rawRequest: request,
+        transport: { isSupported: () => true, show },
+        onClick: vi.fn(),
+      });
+
+    expect(invoke()).toBe(true);
+    expect(invoke()).toBe(true);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps failed read and delete mutations available for retry', async () => {
+    const store = new NotificationCenterStore();
+    const item = store.pushIfNew({
+      title: '토론 완료',
+      body: '1회차 — 결론',
+      category: 'discussion',
+      dedupeKey: 'disc-epoch:retry-test:1',
+      toastDurationMs: 0,
+    });
+    if (item === null) {
+      throw new Error('initial notification should be inserted');
+    }
+    expect(
+      store.pushIfNew({
+        title: '중복 토론 완료',
+        body: '중복 본문',
+        category: 'discussion',
+        dedupeKey: 'disc-epoch:retry-test:1',
+      }),
+    ).toBeNull();
+
+    let readAttempts = 0;
+    let deleteAttempts = 0;
+    const transport: NotificationPubSubTransport = {
+      listConsoleNotifications: () =>
+        Promise.resolve({
+          redisConnected: true,
+          channel: 'test',
+          retentionDays: 3,
+          items: [],
+        }),
+      publishConsoleNotification: () => Promise.reject(new Error('unexpected publish')),
+      markConsoleNotificationRead: () => {
+        readAttempts += 1;
+        if (readAttempts === 1) {
+          return Promise.reject(new Error('temporary read failure'));
+        }
+        return Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 });
+      },
+      markAllConsoleNotificationsRead: () =>
+        Promise.resolve({
+          ok: true,
+          redisConnected: true,
+          unreadCount: 0,
+        }),
+      deleteConsoleNotification: () => {
+        deleteAttempts += 1;
+        if (deleteAttempts === 1) {
+          return Promise.reject(new Error('temporary delete failure'));
+        }
+        return Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 });
+      },
+      clearConsoleNotifications: () =>
+        Promise.resolve({
+          ok: true,
+          redisConnected: true,
+          unreadCount: 0,
+        }),
+      streamConsoleNotifications: async (_onEvent, signal) => {
+        await new Promise<void>((resolve) => {
+          if (signal === undefined || signal.aborted) {
+            resolve();
+            return;
+          }
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+      },
+    };
+    const disconnect = store.connectPubSub(transport);
+    try {
+      expect(await store.markRead(item.id)).toBe(false);
+      expect(store.getSnapshot().items[0]?.read).toBe(false);
+      expect(await store.markRead(item.id)).toBe(true);
+      expect(store.getSnapshot().items[0]?.read).toBe(true);
+
+      expect(await store.removeItem(item.id)).toBe(false);
+      expect(store.getSnapshot().items).toHaveLength(1);
+      expect(await store.removeItem(item.id)).toBe(true);
+      expect(store.getSnapshot().items).toHaveLength(0);
+      expect(readAttempts).toBe(2);
+      expect(deleteAttempts).toBe(2);
+    } finally {
+      disconnect();
+    }
   });
 });
 
