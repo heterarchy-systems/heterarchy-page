@@ -12,7 +12,6 @@ import type {
   VerifyDiscussionCitationsResponse,
 } from '../../api/types';
 import type { ModelAvailability } from '../../config/modelAvailability';
-import type { BenchmarkModelSpec } from '../../config/modelCatalog';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY } from '../../styles/twTokens';
 import type { ConsoleMediaUploader } from '../common/imageAttachments';
 import {
@@ -79,6 +78,13 @@ import {
   extractDiscussionSourcesByParticipant,
   sanitizeDiscussionExportFilename,
 } from './discussionSources';
+import {
+  formatActiveModelsKey,
+  getActiveParticipantRoles,
+  resolveSeatModelFromMap,
+  type DiscussionEffectsMap,
+  type DiscussionModelsMap,
+} from './discussionRoundtableSeats';
 import type {
   ConsoleChatLiveEvent,
   DiscussionActiveStep,
@@ -105,8 +111,8 @@ export interface DiscussionArenaViewProps {
   readonly activeWorkspaceName: string | null;
   readonly activeWorkspacePath?: string | null | undefined;
   readonly attachedSkillIds: readonly string[];
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
-  readonly effects: Readonly<Record<DiscussionParticipantRole, string>>;
+  readonly models: DiscussionModelsMap;
+  readonly effects: DiscussionEffectsMap;
   readonly assistants?: DiscussionAssistantsMap | undefined;
   readonly appliedPersonas?: DiscussionAppliedPersonas | undefined;
   readonly parentSessionId?: string | null | undefined;
@@ -173,8 +179,8 @@ export interface DiscussionArenaViewProps {
   ) => void;
   readonly onResumeDiscussion?:
     | ((
-        models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>,
-        effects: Readonly<Record<DiscussionParticipantRole, string>>,
+        models: DiscussionModelsMap,
+        effects: DiscussionEffectsMap,
       ) => Promise<void>)
     | undefined;
   readonly multiparty?: DiscussionMultipartySessionFields | undefined;
@@ -861,9 +867,9 @@ export function DiscussionArenaView({
     (quotaExhaustedRole !== null ||
       steps.length === 0 ||
       steps.some((step) => step.status !== 'completed'));
-  const legacySeats: readonly DiscussionParticipantRole[] = ['a', 'moderator', 'b'];
-  const hasBlockedCurrentSeat = legacySeats.some(
-    (role) => availabilityMap?.get(models[role].id)?.usable === false,
+  const activeSeatRoles = getActiveParticipantRoles(models);
+  const hasBlockedCurrentSeat = activeSeatRoles.some(
+    (role) => availabilityMap?.get(resolveSeatModelFromMap(models, role).id)?.usable === false,
   );
   const needsModelSwap = quotaExhaustedRole !== null || hasBlockedCurrentSeat;
   const isManualRecoveryOpen = sessionId !== null && manualRecoverySessionId === sessionId;
@@ -1247,7 +1253,7 @@ export function DiscussionArenaView({
 
                 {recoveryResumeHandler !== null ? (
                   <DiscussionResumeRecoveryBar
-                    key={`${String(sessionId)}:${models.a.id}:${models.moderator.id}:${models.b.id}:${String(quotaExhaustedRole)}`}
+                    key={`${String(sessionId)}:${formatActiveModelsKey(models)}:${String(quotaExhaustedRole)}`}
                     sectionRef={recoverySectionRef}
                     initialModels={models}
                     initialEffects={effects}

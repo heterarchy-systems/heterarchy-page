@@ -41,6 +41,7 @@ import type {
   DiscussionReferenceScopeInput,
   DiscussionRequestedPersonas,
   DiscussionRole,
+  DiscussionRound1Mode,
   DiscussionSeatSpec,
   DiscussionSessionResponse,
   DiscussionSourceSnippetResponse,
@@ -77,6 +78,23 @@ import {
   type DiscussionSeatAssistantConfig,
 } from './discussionAssistantConfig';
 
+import {
+  getActiveExtraDebaterRoles,
+  resolveSeatEffectFromMap,
+  resolveSeatModelFromMap,
+  type DiscussionEffectsMap,
+  type DiscussionModelsMap,
+  type DiscussionSeatProfileIdsMap,
+  type DiscussionSeatSkillsMap,
+} from './discussionRoundtableSeats';
+
+export type {
+  DiscussionEffectsMap,
+  DiscussionModelsMap,
+  DiscussionRound1Mode,
+  DiscussionSeatProfileIdsMap,
+  DiscussionSeatSkillsMap,
+};
 export { createDefaultDiscussionAssistants, sessionAssistantsToRecord };
 export type {
   DiscussionAssistantCount,
@@ -161,12 +179,11 @@ export interface DiscussionActiveStep {
 export interface DiscussionRequest {
   readonly requestId: string;
   readonly goal: string;
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
-  readonly effects?: Readonly<Record<DiscussionParticipantRole, string>> | undefined;
+  readonly models: DiscussionModelsMap;
+  readonly effects?: DiscussionEffectsMap | undefined;
   readonly assistants?: DiscussionAssistantsMap | undefined;
-  readonly seatSkills?:
-    | Readonly<Partial<Record<DiscussionParticipantRole, readonly string[]>>>
-    | undefined;
+  readonly seatSkills?: DiscussionSeatSkillsMap | undefined;
+  readonly round1Mode?: DiscussionRound1Mode | null | undefined;
   readonly participants?: readonly DiscussionParticipantSpecInput[] | undefined;
   readonly moderatorSystemPromptId?: string | null | undefined;
   readonly referenceScope?: DiscussionReferenceScopeInput | null | undefined;
@@ -482,11 +499,28 @@ function toWireSeat(
 }
 
 export function toWireDiscussionModels(
-  models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>,
-  effects?: Readonly<Record<DiscussionParticipantRole, string>>,
+  models: DiscussionModelsMap,
+  effects?: DiscussionEffectsMap,
   assistants?: DiscussionAssistantsMap,
-  seatSkills?: Readonly<Partial<Record<DiscussionParticipantRole, readonly string[]>>>,
+  seatSkills?: DiscussionSeatSkillsMap,
 ): DiscussionModelsSpec {
+  const extraSeats: {
+    c?: DiscussionSeatSpec;
+    d?: DiscussionSeatSpec;
+    e?: DiscussionSeatSpec;
+  } = {};
+  for (const role of getActiveExtraDebaterRoles(models)) {
+    const seatModel = models[role];
+    if (seatModel !== undefined) {
+      extraSeats[role] = toWireSeat(
+        role,
+        seatModel,
+        effects?.[role],
+        assistants?.[role],
+        seatSkills?.[role],
+      );
+    }
+  }
   return {
     a: toWireSeat('a', models.a, effects?.a, assistants?.a, seatSkills?.a),
     moderator: toWireSeat(
@@ -497,6 +531,7 @@ export function toWireDiscussionModels(
       seatSkills?.moderator,
     ),
     b: toWireSeat('b', models.b, effects?.b, assistants?.b, seatSkills?.b),
+    ...extraSeats,
   };
 }
 
@@ -509,15 +544,24 @@ function buildOptionalTriadCreateFields(
   request: DiscussionRequest,
 ): Pick<
   CreateDiscussionSessionRequest,
-  'moderatorSystemPromptId' | 'referenceScope' | 'personas' | 'contextPreset' | 'imagePaths'
+  | 'round1Mode'
+  | 'moderatorSystemPromptId'
+  | 'referenceScope'
+  | 'personas'
+  | 'contextPreset'
+  | 'imagePaths'
 > {
   const out: {
+    round1Mode?: CreateDiscussionSessionRequest['round1Mode'];
     moderatorSystemPromptId?: CreateDiscussionSessionRequest['moderatorSystemPromptId'];
     referenceScope?: CreateDiscussionSessionRequest['referenceScope'];
     personas?: CreateDiscussionSessionRequest['personas'];
     contextPreset?: CreateDiscussionSessionRequest['contextPreset'];
     imagePaths?: CreateDiscussionSessionRequest['imagePaths'];
   } = {};
+  if (request.models.c !== undefined && request.round1Mode !== undefined) {
+    out.round1Mode = request.round1Mode;
+  }
   if (request.moderatorSystemPromptId !== undefined) out.moderatorSystemPromptId = request.moderatorSystemPromptId;
   if (request.referenceScope !== undefined) out.referenceScope = request.referenceScope;
   if (request.personas !== undefined) out.personas = request.personas;
@@ -566,33 +610,54 @@ export function harnessStepsToStepSpecs(
   }));
 }
 
-export function sessionModelsToRecord(
-  models: DiscussionModelsSpec,
-): Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>> {
+export function sessionModelsToRecord(models: DiscussionModelsSpec): DiscussionModelsMap {
   return {
     a: resolveSeatModel(models.a),
     moderator: resolveSeatModel(models.moderator),
     b: resolveSeatModel(models.b),
+    ...(models.c != null ? { c: resolveSeatModel(models.c) } : {}),
+    ...(models.d != null ? { d: resolveSeatModel(models.d) } : {}),
+    ...(models.e != null ? { e: resolveSeatModel(models.e) } : {}),
   };
 }
 
-export function sessionEffectsToRecord(
-  models: DiscussionModelsSpec,
-): Readonly<Record<DiscussionParticipantRole, string>> {
+export function sessionEffectsToRecord(models: DiscussionModelsSpec): DiscussionEffectsMap {
   return {
     a: models.a.effect,
     moderator: models.moderator.effect,
     b: models.b.effect,
+    ...(models.c != null ? { c: models.c.effect } : {}),
+    ...(models.d != null ? { d: models.d.effect } : {}),
+    ...(models.e != null ? { e: models.e.effect } : {}),
+  };
+}
+
+export function sessionSeatSkillsToRecord(models: DiscussionModelsSpec): DiscussionSeatSkillsMap {
+  return {
+    ...(models.moderator.attachedSkills !== undefined
+      ? { moderator: models.moderator.attachedSkills }
+      : {}),
+    ...(models.a.attachedSkills !== undefined ? { a: models.a.attachedSkills } : {}),
+    ...(models.b.attachedSkills !== undefined ? { b: models.b.attachedSkills } : {}),
+    ...(models.c?.attachedSkills !== undefined ? { c: models.c.attachedSkills } : {}),
+    ...(models.d?.attachedSkills !== undefined ? { d: models.d.attachedSkills } : {}),
+    ...(models.e?.attachedSkills !== undefined ? { e: models.e.attachedSkills } : {}),
   };
 }
 
 export function sessionToRequest(session: DiscussionSessionResponse): DiscussionRequest {
+  const seatSkills = sessionSeatSkillsToRecord(session.models);
+  const hasSeatSkills = Object.keys(seatSkills).length > 0;
   return {
     requestId: session.requestId,
     goal: session.goal,
     models: sessionModelsToRecord(session.models),
     effects: sessionEffectsToRecord(session.models),
     assistants: sessionAssistantsToRecord(session.models),
+    ...(hasSeatSkills ? { seatSkills } : {}),
+    ...(session.round1Mode !== undefined && session.round1Mode !== null
+      ? { round1Mode: session.round1Mode }
+      : {}),
     attachedSkills: session.attachedSkills,
     workspaceId: session.workspaceId,
     ...(session.workspaceName !== null ? { workspaceName: session.workspaceName } : {}),
@@ -627,7 +692,7 @@ function mapActiveStepRecord(
   record: DiscussionActiveStepRecord,
   session: DiscussionSessionResponse,
 ): DiscussionActiveStep {
-  const seat = session.models[record.role];
+  const seat = session.models[record.role] ?? session.models.a;
   const specSeat =
     record.participantId !== undefined && record.participantId !== null
       ? (session.spec?.participants.find((p) => p.participantId === record.participantId) ?? null)
@@ -805,7 +870,11 @@ export function sessionToTurns(
     const seatEffect =
       turn.role === 'human'
         ? undefined
-        : (participantSpec?.effect ?? clampModelEffect(models[turn.role], effects[turn.role]));
+        : (participantSpec?.effect ??
+          clampModelEffect(
+            resolveSeatModelFromMap(models, turn.role),
+            resolveSeatEffectFromMap(models, effects, turn.role),
+          ));
     const activities = stepActivitiesByJobId?.get(turn.jobId);
 
     return {

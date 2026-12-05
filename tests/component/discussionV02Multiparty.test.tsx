@@ -538,7 +538,8 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
       'isolated cwd',
     );
     expect(screen.queryByTestId('discussion-budget-preview-bar')).toBeNull();
-    expect(screen.queryByTestId('discussion-add-debater-btn')).toBeNull();
+    expect(screen.getByTestId('discussion-add-debater-btn')).toBeTruthy();
+    expect(screen.queryByTestId('discussion-round1-mode-toggle')).toBeNull();
 
     await user.click(screen.getByTestId('discussion-seat-toggle-moderator'));
     await user.click(screen.getByTestId('discussion-moderator-prompt-comparison'));

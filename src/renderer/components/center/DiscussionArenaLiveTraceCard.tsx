@@ -74,6 +74,15 @@ function LiveActionIcon({
   }
 }
 
+const LIVE_ROLE_NAME_KEYS = {
+  moderator: 'discussionArena.presentation.moderator',
+  a: 'discussionArena.presentation.participantA',
+  b: 'discussionArena.presentation.participantB',
+  c: 'discussionArena.presentation.participantC',
+  d: 'discussionArena.presentation.participantD',
+  e: 'discussionArena.presentation.participantE',
+} as const;
+
 function resolveActiveSpeakerName(
   step: DiscussionActiveStep,
   spec: DiscussionSpec | null | undefined,
@@ -86,13 +95,7 @@ function resolveActiveSpeakerName(
   if (step.participantId !== undefined && step.participantId !== null) {
     return formatParticipantDisplayNameById(step.participantId, spec, t);
   }
-  if (step.role === 'moderator') {
-    return appliedPersonas?.moderator?.displayName ?? t('discussionArena.presentation.moderator');
-  }
-  if (step.role === 'a') {
-    return appliedPersonas?.a?.displayName ?? t('discussionArena.presentation.participantA');
-  }
-  return appliedPersonas?.b?.displayName ?? t('discussionArena.presentation.participantB');
+  return appliedPersonas?.[step.role]?.displayName ?? t(LIVE_ROLE_NAME_KEYS[step.role]);
 }
 
 const LIVE_ACTIVITY_VISIBLE_COUNT = 3;

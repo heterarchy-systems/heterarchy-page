@@ -198,6 +198,7 @@ export function extractDiscussionMultipartyFields(
   source: DiscussionMultipartySessionFields,
 ): DiscussionMultipartySessionFields {
   return {
+    ...(source.round1Mode !== undefined ? { round1Mode: source.round1Mode } : {}),
     ...(source.specRevision !== undefined ? { specRevision: source.specRevision } : {}),
     ...(source.spec !== undefined ? { spec: source.spec } : {}),
     ...(source.currentPhase !== undefined ? { currentPhase: source.currentPhase } : {}),
@@ -739,6 +740,31 @@ export function filterArenaTurnsBySelection<
   });
 }
 
+function readAppliedPersonaDisplayNameByRole(
+  role: string,
+  appliedPersonas: DiscussionAppliedPersonas | null | undefined,
+): string | null {
+  if (appliedPersonas == null) {
+    return null;
+  }
+  switch (role) {
+    case 'a':
+      return appliedPersonas.a?.displayName ?? null;
+    case 'b':
+      return appliedPersonas.b?.displayName ?? null;
+    case 'c':
+      return appliedPersonas.c?.displayName ?? null;
+    case 'd':
+      return appliedPersonas.d?.displayName ?? null;
+    case 'e':
+      return appliedPersonas.e?.displayName ?? null;
+    case 'moderator':
+      return appliedPersonas.moderator?.displayName ?? null;
+    default:
+      return null;
+  }
+}
+
 export function resolveTurnPersonaDisplayName(
   turn: {
     readonly role: string;
@@ -749,19 +775,9 @@ export function resolveTurnPersonaDisplayName(
 ): string | null {
   const pid = turn.participantId?.trim() ?? '';
   if (pid.length > 0 && spec != null) {
-    const seat = findParticipantInSpec(spec, pid);
-    return seat?.personaSnapshot?.displayName ?? null;
+    return findParticipantInSpec(spec, pid)?.personaSnapshot?.displayName ?? null;
   }
-  if (turn.role === 'a') {
-    return appliedPersonas?.a?.displayName ?? null;
-  }
-  if (turn.role === 'b') {
-    return appliedPersonas?.b?.displayName ?? null;
-  }
-  if (turn.role === 'moderator') {
-    return appliedPersonas?.moderator?.displayName ?? null;
-  }
-  return null;
+  return readAppliedPersonaDisplayNameByRole(turn.role, appliedPersonas);
 }
 
 export function resolveLegacyRecoveryResumeHandler<T>(input: {
@@ -929,7 +945,10 @@ export function resolveTurnDebaterLabel(turn: {
   if (turn.participantId !== undefined && turn.participantId.trim().length > 0) {
     return turn.participantId;
   }
-  return i18n.t(turn.role === 'a' ? 'discussionRoom.role.a' : 'discussionRoom.role.b');
+  if (turn.role === 'a' || turn.role === 'b' || turn.role === 'c' || turn.role === 'd' || turn.role === 'e') {
+    return i18n.t(`discussionRoom.role.${turn.role}`);
+  }
+  return i18n.t('discussionRoom.role.b');
 }
 
 export function formatInterventionLifecycleLabel(

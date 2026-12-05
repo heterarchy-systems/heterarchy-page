@@ -6,14 +6,23 @@
 
 import { useSyncExternalStore } from 'react';
 import { createNullProtoRecord, expectRecord, isForbiddenPrototypeKey } from '../../shared/decode';
-import type { DiscussionPersonaItem } from '../api/types';
+import type { DiscussionExtraDebaterRole, DiscussionPersonaItem } from '../api/types';
 
 export const DISCUSSION_SEAT_PERSONAS_STORAGE_KEY = 'heterarchy:discussion-seat-personas:v1';
 
-export type TriadSeatRole = 'a' | 'moderator' | 'b';
+export type TriadSeatRole = 'a' | 'moderator' | 'b' | 'c' | 'd' | 'e';
+
+export interface DiscussionSeatPersonaIdsMap {
+  readonly a: string | null;
+  readonly moderator: string | null;
+  readonly b: string | null;
+  readonly c?: string | null | undefined;
+  readonly d?: string | null | undefined;
+  readonly e?: string | null | undefined;
+}
 
 export interface DiscussionPersonaAssignmentsSnapshot {
-  readonly seatPersonaIds: Readonly<Record<TriadSeatRole, string | null>>;
+  readonly seatPersonaIds: DiscussionSeatPersonaIdsMap;
   readonly seatPersonaById?: Readonly<Record<string, string | null>> | undefined;
   readonly triadPersonaId: string | null;
   readonly moderatorSkillIds: readonly string[];
@@ -91,11 +100,17 @@ function readPersistedAssignments(raw: string | null): DiscussionPersonaAssignme
         seatPersonaById[key] = normalized;
       }
     }
+    const seatC = readNormalizedOptionalId(seatsRaw.c);
+    const seatD = readNormalizedOptionalId(seatsRaw.d);
+    const seatE = readNormalizedOptionalId(seatsRaw.e);
     return {
       seatPersonaIds: {
         a: readNormalizedOptionalId(seatsRaw.a),
         moderator: readNormalizedOptionalId(seatsRaw.moderator),
         b: readNormalizedOptionalId(seatsRaw.b),
+        ...(seatC !== null ? { c: seatC } : {}),
+        ...(seatD !== null ? { d: seatD } : {}),
+        ...(seatE !== null ? { e: seatE } : {}),
       },
       seatPersonaById,
       triadPersonaId: readNormalizedOptionalId(rec.triadPersonaId),
@@ -118,6 +133,9 @@ function writePersistedAssignments(snapshot: DiscussionPersonaAssignmentsSnapsho
     snapshot.seatPersonaIds.a === null &&
     snapshot.seatPersonaIds.moderator === null &&
     snapshot.seatPersonaIds.b === null &&
+    (snapshot.seatPersonaIds.c ?? null) === null &&
+    (snapshot.seatPersonaIds.d ?? null) === null &&
+    (snapshot.seatPersonaIds.e ?? null) === null &&
     !hasDynamicSeatPersonas &&
     snapshot.triadPersonaId === null &&
     snapshot.moderatorSkillIds.length === 0 &&
@@ -201,12 +219,18 @@ export class DiscussionPersonaAssignmentsStore {
       const trimmed = seatValue.trim();
       return catalog.some((item) => item.personaId === trimmed) ? trimmed : null;
     };
+    const resolvedC = resolveSeat(triad.seats?.c ?? undefined);
+    const resolvedD = resolveSeat(triad.seats?.d ?? undefined);
+    const resolvedE = resolveSeat(triad.seats?.e ?? undefined);
     this.snapshot = {
       ...this.snapshot,
       seatPersonaIds: {
         a: resolveSeat(triad.seats?.a),
         moderator: resolveSeat(triad.seats?.moderator),
         b: resolveSeat(triad.seats?.b),
+        ...(resolvedC !== null ? { c: resolvedC } : {}),
+        ...(resolvedD !== null ? { d: resolvedD } : {}),
+        ...(resolvedE !== null ? { e: resolvedE } : {}),
       },
       triadPersonaId: triad.personaId,
     };
@@ -274,10 +298,64 @@ export class DiscussionPersonaAssignmentsStore {
       ...(this.snapshot.seatPersonaById ?? {}),
       [cleanedKey]: normalized,
     };
-    const nextSeatIds = { ...this.snapshot.seatPersonaIds };
+    const nextSeatIds: {
+      a: string | null;
+      moderator: string | null;
+      b: string | null;
+      c?: string | null | undefined;
+      d?: string | null | undefined;
+      e?: string | null | undefined;
+    } = { ...this.snapshot.seatPersonaIds };
     if (cleanedKey === 'seat-1' || cleanedKey === 'a') nextSeatIds.a = normalized;
     if (cleanedKey === 'seat-2' || cleanedKey === 'b') nextSeatIds.b = normalized;
+    if (cleanedKey === 'seat-3' || cleanedKey === 'c') nextSeatIds.c = normalized;
+    if (cleanedKey === 'seat-4' || cleanedKey === 'd') nextSeatIds.d = normalized;
+    if (cleanedKey === 'seat-5' || cleanedKey === 'e') nextSeatIds.e = normalized;
     if (cleanedKey === 'moderator') nextSeatIds.moderator = normalized;
+    this.snapshot = {
+      ...this.snapshot,
+      seatPersonaIds: nextSeatIds,
+      seatPersonaById: nextById,
+      triadPersonaId: null,
+    };
+    this.lastSerializedJson = writePersistedAssignments(this.snapshot);
+    this.emit();
+  }
+
+  public compactRemovedExtraSeat(
+    removedRole: DiscussionExtraDebaterRole,
+    activeExtrasBefore: readonly DiscussionExtraDebaterRole[],
+  ): void {
+    this.reconcileStorageState();
+    const surviving = activeExtrasBefore.filter((role) => role !== removedRole);
+    const compactedValues = surviving.map((role) => this.snapshot.seatPersonaIds[role] ?? null);
+    const nextSeatIds: DiscussionSeatPersonaIdsMap = {
+      a: this.snapshot.seatPersonaIds.a,
+      moderator: this.snapshot.seatPersonaIds.moderator,
+      b: this.snapshot.seatPersonaIds.b,
+      ...(compactedValues[0] !== undefined && compactedValues[0] !== null
+        ? { c: compactedValues[0] }
+        : {}),
+      ...(compactedValues[1] !== undefined && compactedValues[1] !== null
+        ? { d: compactedValues[1] }
+        : {}),
+    };
+    const clearedKeys = new Set(['seat-3', 'seat-4', 'seat-5', 'c', 'd', 'e']);
+    const nextById: Record<string, string | null> = Object.fromEntries(
+      Object.entries(this.snapshot.seatPersonaById ?? {}).filter(([key]) => !clearedKeys.has(key)),
+    );
+    const extraPairs: readonly (readonly [string, DiscussionExtraDebaterRole, number])[] = [
+      ['seat-3', 'c', 0],
+      ['seat-4', 'd', 1],
+      ['seat-5', 'e', 2],
+    ];
+    for (const [seatId, roleKey, idx] of extraPairs) {
+      const val = compactedValues[idx] ?? null;
+      if (val !== null) {
+        nextById[seatId] = val;
+        nextById[roleKey] = val;
+      }
+    }
     this.snapshot = {
       ...this.snapshot,
       seatPersonaIds: nextSeatIds,
@@ -305,22 +383,40 @@ export class DiscussionPersonaAssignmentsStore {
   public evictDeletedPersona(personaId: string): void {
     this.reconcileStorageState();
     const { seatPersonaIds, triadPersonaId } = this.snapshot;
-    const nextA = seatPersonaIds.a === personaId ? null : seatPersonaIds.a;
-    const nextMod = seatPersonaIds.moderator === personaId ? null : seatPersonaIds.moderator;
-    const nextB = seatPersonaIds.b === personaId ? null : seatPersonaIds.b;
-    const nextTriad = triadPersonaId === personaId ? null : triadPersonaId;
-    if (
-      nextA === seatPersonaIds.a &&
-      nextMod === seatPersonaIds.moderator &&
-      nextB === seatPersonaIds.b &&
-      nextTriad === triadPersonaId
-    ) {
+    const evicted: {
+      a: string | null;
+      moderator: string | null;
+      b: string | null;
+      c?: string | null | undefined;
+      d?: string | null | undefined;
+      e?: string | null | undefined;
+    } = {
+      a: seatPersonaIds.a,
+      moderator: seatPersonaIds.moderator,
+      b: seatPersonaIds.b,
+    };
+    let changed = triadPersonaId === personaId;
+    for (const role of ['a', 'moderator', 'b'] as const) {
+      if (seatPersonaIds[role] === personaId) {
+        evicted[role] = null;
+        changed = true;
+      }
+    }
+    for (const extra of ['c', 'd', 'e'] as const) {
+      const existing = seatPersonaIds[extra] ?? null;
+      if (existing === personaId) {
+        changed = true;
+      } else if (existing !== null) {
+        evicted[extra] = existing;
+      }
+    }
+    if (!changed) {
       return;
     }
     this.snapshot = {
       ...this.snapshot,
-      seatPersonaIds: { a: nextA, moderator: nextMod, b: nextB },
-      triadPersonaId: nextTriad,
+      seatPersonaIds: evicted,
+      triadPersonaId: triadPersonaId === personaId ? null : triadPersonaId,
     };
     this.lastSerializedJson = writePersistedAssignments(this.snapshot);
     this.emit();

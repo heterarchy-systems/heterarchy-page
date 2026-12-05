@@ -6,10 +6,14 @@ import type {
   DiscussionResolutionDraft,
   DiscussionSpec,
 } from '../../api/types';
-import type { BenchmarkModelSpec } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
 import { findMatchingCodeTick, tryParseMarkdownLink } from '../common/markdownParser';
 import { formatMultipartyExportMetadataLines } from './discussionMultipartyConfig';
+import {
+  getActiveParticipantRoles,
+  resolveSeatModelFromMap,
+  type DiscussionModelsMap,
+} from './discussionRoundtableSeats';
 import type { DiscussionParticipantRole, DiscussionTurn } from './runDiscussion';
 
 export interface DiscussionCitedSource {
@@ -32,11 +36,14 @@ export interface ParticipantSourceGroup {
   readonly sources: readonly DiscussionCitedSource[];
 }
 
-const PARTICIPANT_ORDER: readonly DiscussionParticipantRole[] = ['a', 'b', 'moderator'];
+const PARTICIPANT_ORDER: readonly DiscussionParticipantRole[] = ['a', 'b', 'c', 'd', 'e', 'moderator'];
 
 const ROLE_DISPLAY_LABEL_KEY = {
   a: 'discussionOutcome.roles.a',
   b: 'discussionOutcome.roles.b',
+  c: 'discussionOutcome.roles.c',
+  d: 'discussionOutcome.roles.d',
+  e: 'discussionOutcome.roles.e',
   moderator: 'discussionOutcome.roles.moderator',
 } as const satisfies Readonly<Record<DiscussionParticipantRole, string>>;
 
@@ -288,11 +295,11 @@ function extractSourcesFromTurnText(
 }
 
 /**
- * Aggregates cited web URLs and workspace file references per participant (`a`, `b`, `moderator`).
+ * Aggregates cited web URLs and workspace file references per active participant (`a..e`, `moderator`).
  */
 export function extractDiscussionSourcesByParticipant(
   turns: readonly DiscussionTurn[],
-  models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>,
+  models: DiscussionModelsMap,
 ): {
   readonly groups: readonly ParticipantSourceGroup[];
   readonly totalSourceCount: number;
@@ -301,6 +308,9 @@ export function extractDiscussionSourcesByParticipant(
     {
       a: new Map(),
       b: new Map(),
+      c: new Map(),
+      d: new Map(),
+      e: new Map(),
       moderator: new Map(),
     };
 
@@ -312,7 +322,11 @@ export function extractDiscussionSourcesByParticipant(
     extractSourcesFromTurnText(bucketsByRole[turn.role], turn.text, turnNumber);
   });
 
-  const groups: ParticipantSourceGroup[] = PARTICIPANT_ORDER.map((role) => {
+  const activeSet = new Set<DiscussionParticipantRole>(getActiveParticipantRoles(models));
+  const orderedActiveRoles = PARTICIPANT_ORDER.filter(
+    (role) => activeSet.has(role) || bucketsByRole[role].size > 0,
+  );
+  const groups: ParticipantSourceGroup[] = orderedActiveRoles.map((role) => {
     const entries = Array.from(bucketsByRole[role].values()).map(
       (entry): DiscussionCitedSource => ({
         key: entry.key,
@@ -329,7 +343,7 @@ export function extractDiscussionSourcesByParticipant(
     return {
       role,
       roleLabelKey: ROLE_DISPLAY_LABEL_KEY[role],
-      modelDisplayName: models[role].displayName,
+      modelDisplayName: resolveSeatModelFromMap(models, role).displayName,
       sources: entries,
     };
   });
@@ -379,6 +393,9 @@ export function chunkVerificationTargets(
 const EXPORT_ROLE_LABEL_KEYS = {
   a: 'discussionOutcome.exportDoc.roleA',
   b: 'discussionOutcome.exportDoc.roleB',
+  c: 'discussionOutcome.exportDoc.roleC',
+  d: 'discussionOutcome.exportDoc.roleD',
+  e: 'discussionOutcome.exportDoc.roleE',
   moderator: 'discussionOutcome.exportDoc.moderator',
   human: 'discussionOutcome.exportDoc.human',
 } as const satisfies Readonly<Record<DiscussionTurn['role'], string>>;
@@ -390,7 +407,7 @@ export function buildDiscussionMarkdownExport(input: {
   readonly title: string;
   readonly goal: string;
   readonly workspaceName: string | null;
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
+  readonly models: DiscussionModelsMap;
   readonly turns: readonly DiscussionTurn[];
   readonly conclusion: DiscussionTurn | undefined;
   readonly spec?: DiscussionSpec | null | undefined;
@@ -409,15 +426,16 @@ export function buildDiscussionMarkdownExport(input: {
     participantFailures: input.participantFailures,
     assistantReceipts: input.assistantReceipts,
   });
+  const activeSeatHeaderLines = getActiveParticipantRoles(input.models).map((role) =>
+    i18n.t('discussionOutcome.exportDoc.seatLine', {
+      role: i18n.t(EXPORT_ROLE_LABEL_KEYS[role]),
+      model: resolveSeatModelFromMap(input.models, role).displayName,
+    }),
+  );
   const rosterHeaderLines =
     input.spec != null
       ? multipartyMetaLines
-      : [
-          i18n.t('discussionOutcome.exportDoc.seatLine', { role: i18n.t('discussionOutcome.exportDoc.roleA'), model: input.models.a.displayName }),
-          i18n.t('discussionOutcome.exportDoc.seatLine', { role: i18n.t('discussionOutcome.exportDoc.moderator'), model: input.models.moderator.displayName }),
-          i18n.t('discussionOutcome.exportDoc.seatLine', { role: i18n.t('discussionOutcome.exportDoc.roleB'), model: input.models.b.displayName }),
-          ...multipartyMetaLines,
-        ];
+      : [...activeSeatHeaderLines, ...multipartyMetaLines];
   const lines: string[] = [
     `# ${heading}`,
     '',

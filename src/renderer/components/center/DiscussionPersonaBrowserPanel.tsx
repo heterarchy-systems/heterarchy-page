@@ -60,7 +60,10 @@ function matchesRoleFilter(
     persona.roleScope === 'debater' ||
     persona.roleScope === 'any' ||
     persona.roleScope === 'a' ||
-    persona.roleScope === 'b'
+    persona.roleScope === 'b' ||
+    persona.roleScope === 'c' ||
+    persona.roleScope === 'd' ||
+    persona.roleScope === 'e'
   );
 }
 
@@ -282,6 +285,21 @@ function PackRowActions({
   );
 }
 
+function resolvePackExtraCount(triad: DiscussionPersonaItem): number {
+  const seats = triad.seats;
+  if (seats === null) {
+    return 0;
+  }
+  let roundtableExtras = 0;
+  for (const key of ['c', 'd', 'e'] as const) {
+    const value = seats[key];
+    if (value != null && value.trim().length > 0) {
+      roundtableExtras += 1;
+    }
+  }
+  return roundtableExtras > 0 ? roundtableExtras : (seats.extraDebaters?.length ?? 0);
+}
+
 function PacksTabList({
   triadPersonas,
   selectedTriadPersonaId,
@@ -372,12 +390,12 @@ function PacksTabList({
         <div className="divide-y divide-[var(--card-border)]">
           {filteredPacks.map((triad) => {
             const activeTriad = selectedTriadPersonaId === triad.personaId;
-            const extraCount = triad.seats?.extraDebaters?.length ?? 0;
+            const extraCount = resolvePackExtraCount(triad);
             const presetSeatCount = triad.seatConfigs?.length ?? 0;
             const packBadgeLabel =
               extraCount > 0
                 ? t('discussionSetup.personaBrowser.packBadgeSized', {
-                    people: String(2 + extraCount),
+                    people: String(3 + extraCount),
                   })
                 : t('discussionSetup.personaBrowser.packBadge');
             return (

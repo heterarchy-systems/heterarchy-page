@@ -83,6 +83,9 @@ export const koDiscussionOutcome: LocaleShape<typeof enDiscussionOutcome> = {
   roles: {
     a: '참가자 A',
     b: '참가자 B',
+    c: '참가자 C',
+    d: '참가자 D',
+    e: '참가자 E',
     moderator: '중재자',
   },
   sources: {
@@ -279,6 +282,9 @@ export const koDiscussionOutcome: LocaleShape<typeof enDiscussionOutcome> = {
   exportDoc: {
     roleA: '참가자 A',
     roleB: '참가자 B',
+    roleC: '참가자 C',
+    roleD: '참가자 D',
+    roleE: '참가자 E',
     moderator: '중재자',
     human: '나 · 직접 개입',
     moderatorSteering: '중재자 스티어링',

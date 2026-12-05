@@ -15,12 +15,13 @@ import type {
   ForkDiscussionSessionRequest,
   ModeratorSystemPromptItem,
 } from '../../api/types';
-import type { BenchmarkModelSpec } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
 import type { DiscussionAssistantsMap } from './discussionAssistantConfig';
 import { extractDiscussionMultipartyFields } from './discussionMultipartyConfig';
 import {
   toWireDiscussionModels,
+  type DiscussionEffectsMap,
+  type DiscussionModelsMap,
   type DiscussionParticipantRole,
   type DiscussionRoomClient,
 } from './runDiscussion';
@@ -216,8 +217,8 @@ export function buildForkSessionRequestPayload(input: {
   readonly applyCurrentPromptBundle?: boolean | undefined;
   readonly contextPreset?: DiscussionContextPreset | undefined;
   readonly hasMultipartySpec: boolean;
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
-  readonly effects: Readonly<Record<DiscussionParticipantRole, string>>;
+  readonly models: DiscussionModelsMap;
+  readonly effects: DiscussionEffectsMap;
   readonly assistants: DiscussionAssistantsMap;
 }): ForkDiscussionSessionRequest {
   return {

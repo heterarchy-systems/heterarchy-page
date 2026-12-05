@@ -1753,35 +1753,14 @@ export interface CastProposalVoteRequest {
   readonly rationale: string;
 }
 
-export type DiscussionHarnessRole = 'a' | 'moderator' | 'b';
-export type DiscussionRole = DiscussionHarnessRole | 'human';
 export type DiscussionSessionStatus = 'running' | 'completed' | 'partial' | 'unavailable';
 export type DiscussionStepStatus = 'pending' | 'running' | 'completed' | 'stopped' | 'failed';
-import type { DiscussionContextPreset, DiscussionModelsSpec, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness } from './discussionAssistantTypes';
+import type { DiscussionAppliedPersona, DiscussionAppliedPersonas, DiscussionContextPreset, DiscussionCoreParticipantRole, DiscussionDebaterRole, DiscussionExtraDebaterRole, DiscussionHarnessRole, DiscussionModelsSpec, DiscussionRequestedPersonas, DiscussionRole, DiscussionRound1Mode, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness } from './discussionAssistantTypes';
 import type { DiscussionCompactionItem, DiscussionHarnessContextBudgets, DiscussionInterventionKind, DiscussionInterventionLifecycle, DiscussionMultipartySessionFields, DiscussionParticipantSpecInput, DiscussionPauseResolutionAction, DiscussionReferenceScopeInput, ParticipantModelSwapInput } from './discussionMultipartyTypes';
-export type { DiscussionContextPreset, DiscussionModelsSpec, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness };
+export type { DiscussionAppliedPersona, DiscussionAppliedPersonas, DiscussionContextPreset, DiscussionCoreParticipantRole, DiscussionDebaterRole, DiscussionExtraDebaterRole, DiscussionHarnessRole, DiscussionModelsSpec, DiscussionRequestedPersonas, DiscussionRole, DiscussionRound1Mode, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness };
 export type * from './discussionMultipartyTypes';
 export type DiscussionHandoffRecommendedMode = 'dag' | 'swarm';
 export type DiscussionCitationKind = 'file' | 'url';
-
-export interface DiscussionRequestedPersonas {
-  readonly a?: string | null | undefined;
-  readonly moderator?: string | null | undefined;
-  readonly b?: string | null | undefined;
-  readonly triadPersonaId?: string | null | undefined;
-}
-
-export interface DiscussionAppliedPersona {
-  readonly personaId: string;
-  readonly displayName: string;
-  readonly instructions: string;
-}
-
-export interface DiscussionAppliedPersonas {
-  readonly a: DiscussionAppliedPersona | null;
-  readonly moderator: DiscussionAppliedPersona | null;
-  readonly b: DiscussionAppliedPersona | null;
-}
 
 export interface DiscussionAdrReceipt {
   readonly noteId: string;
@@ -1864,6 +1843,7 @@ export interface CreateDiscussionSessionRequest {
   readonly presetId: string | null;
   readonly maxRounds: number | null;
   readonly models: DiscussionModelsSpec;
+  readonly round1Mode?: DiscussionRound1Mode | null | undefined;
   readonly participants?: readonly DiscussionParticipantSpecInput[] | null | undefined;
   readonly moderatorSystemPromptId?: string | null | undefined;
   readonly referenceScope?: DiscussionReferenceScopeInput | null | undefined;
@@ -2148,6 +2128,7 @@ export interface DiscussionSessionResponse extends DiscussionMultipartySessionFi
   readonly workspaceName: string | null;
   readonly workspacePath: string | null;
   readonly models: DiscussionModelsSpec;
+  readonly round1Mode?: DiscussionRound1Mode | null | undefined;
   readonly personas?: DiscussionAppliedPersonas | undefined;
   readonly attachedSkills: readonly string[];
   readonly imagePaths?: readonly string[] | undefined;
@@ -2193,6 +2174,7 @@ export interface DiscussionSessionSummary {
   readonly workspaceName: string | null;
   readonly workspacePath: string | null;
   readonly models: DiscussionModelsSpec;
+  readonly round1Mode?: DiscussionRound1Mode | null | undefined;
   readonly attachedSkills: readonly string[];
   readonly contextPreset?: DiscussionContextPreset | undefined;
   readonly roundCounter: number;

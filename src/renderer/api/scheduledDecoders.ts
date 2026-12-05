@@ -18,6 +18,10 @@ import {
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../shared/ids';
+import {
+  decodeDiscussionRound1Mode,
+  decodeOptionalExtraSeatFields,
+} from './discussionCatalogDecoders';
 import type {
   CreateDiscussionSessionRequest,
   ConsoleChatRequest,
@@ -240,17 +244,20 @@ function decodeDiscussionModels(value: unknown, path: string): DiscussionModelsS
     a: decodeDiscussionSeat(requireField(rec, 'a', path), `${path}.a`),
     moderator: decodeDiscussionSeat(requireField(rec, 'moderator', path), `${path}.moderator`),
     b: decodeDiscussionSeat(requireField(rec, 'b', path), `${path}.b`),
+    ...decodeOptionalExtraSeatFields(rec, path, decodeDiscussionSeat, true),
   };
 }
 
 function decodeDiscussionRequest(value: unknown, path: string): CreateDiscussionSessionRequest {
   const rec = expectRecord(value, path);
+  const round1Mode = readNullableAlias(rec, 'round1_mode', 'round1Mode', path, decodeDiscussionRound1Mode);
   return {
     requestId: readNullableAlias(rec, 'request_id', 'requestId', path, expectString),
     goal: expectString(requireField(rec, 'goal', path), `${path}.goal`),
     presetId: readNullableAlias(rec, 'preset_id', 'presetId', path, expectString),
     maxRounds: readNullableAlias(rec, 'max_rounds', 'maxRounds', path, expectInteger),
     models: decodeDiscussionModels(requireField(rec, 'models', path), `${path}.models`),
+    ...(round1Mode !== null ? { round1Mode } : {}),
     enableWebSearch: readAlias(rec, 'enable_web_search', 'enableWebSearch', path, expectBoolean),
     attachedSkills: decodeArray(
       readAlias(rec, 'attached_skills', 'attachedSkills', path, (inner) => inner),

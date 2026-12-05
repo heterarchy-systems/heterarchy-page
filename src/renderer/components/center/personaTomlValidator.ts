@@ -23,6 +23,9 @@ const ROLE_SCOPE_BY_NAME: Readonly<Record<string, DiscussionPersonaRoleScope>> =
   moderator: 'moderator',
   a: 'a',
   b: 'b',
+  c: 'c',
+  d: 'd',
+  e: 'e',
   triad: 'triad',
   pack: 'pack',
 };
@@ -45,6 +48,9 @@ const ALLOWED_SEAT_KEYS: ReadonlySet<string> = new Set([
   'a',
   'moderator',
   'b',
+  'c',
+  'd',
+  'e',
   'extra_debaters',
 ]);
 
@@ -52,7 +58,10 @@ const ALLOWED_PACK_DEFAULT_KEYS: ReadonlySet<string> = new Set([
   'moderator_prompt_id',
   'max_rounds',
   'enable_web_search',
+  'round1_mode',
 ]);
+
+const MAX_ROUNDTABLE_SEAT_CONFIGS = 6;
 
 const ALLOWED_SEAT_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'seat',
@@ -88,6 +97,7 @@ export type PersonaTomlValidationResult =
 interface ParsedTomlFields {
   readonly root: Map<string, string>;
   readonly seats: Map<string, string>;
+  readonly packDefaults: Map<string, string>;
   readonly seatConfigs: readonly ReadonlyMap<string, string>[];
   readonly hasSeatsSection: boolean;
   readonly hasPackPresetSections: boolean;
@@ -222,7 +232,7 @@ function parsePersonaTomlStructure(source: string): ParsedTomlFields | { readonl
     index += 1;
   }
 
-  return { root, seats, seatConfigs, hasSeatsSection, hasPackPresetSections };
+  return { root, seats, packDefaults, seatConfigs, hasSeatsSection, hasPackPresetSections };
 }
 
 function parseCategoriesField(raw: string | undefined): { readonly values: readonly string[] } | { readonly error: PersonaTomlMessage } {
@@ -369,27 +379,108 @@ function readSingleInstructions(root: Map<string, string>): string {
   return instRaw;
 }
 
+function validatePackRound1ModeField(packDefaults: Map<string, string>): PersonaTomlMessage | null {
+  const rawRound1Mode = packDefaults.get('round1_mode');
+  if (rawRound1Mode === undefined) {
+    return null;
+  }
+  const modeRes = unquoteScalar(rawRound1Mode, 'round1_mode');
+  if ('error' in modeRes || (modeRes.value !== 'parallel' && modeRes.value !== 'sequential')) {
+    return tomlMessage('invalidRound1Mode');
+  }
+  return null;
+}
+
+function validatePackSeatConfigEntries(
+  parsed: ParsedTomlFields,
+  activeSeats: ReadonlySet<string>,
+): PersonaTomlMessage | null {
+  const hasLegacyExtras = parsed.seats.has('extra_debaters');
+  if (!hasLegacyExtras && parsed.seatConfigs.length > MAX_ROUNDTABLE_SEAT_CONFIGS) {
+    return tomlMessage('tooManySeatConfigs', { max: String(MAX_ROUNDTABLE_SEAT_CONFIGS) });
+  }
+  const seenConfigSeats = new Set<string>();
+  for (const cfg of parsed.seatConfigs) {
+    const seatRaw = cfg.get('seat');
+    if (seatRaw === undefined) {
+      return tomlMessage('requiredMissing', { key: 'seat' });
+    }
+    const seatRes = unquoteScalar(seatRaw, 'seat');
+    if ('error' in seatRes) {
+      return seatRes.error;
+    }
+    const seatKey = seatRes.value;
+    const isAllowed = activeSeats.has(seatKey) || (hasLegacyExtras && /^extra_[0-5]$/.test(seatKey));
+    if (!isAllowed) {
+      return tomlMessage('invalidSeatConfigSeat', { seat: seatKey });
+    }
+    if (seenConfigSeats.has(seatKey)) {
+      return tomlMessage('duplicateSeatConfig', { seat: seatKey });
+    }
+    seenConfigSeats.add(seatKey);
+  }
+  return null;
+}
+
+function validatePackSeatsAndDefaults(
+  parsed: ParsedTomlFields,
+): { readonly activeSeats: ReadonlySet<string> } | { readonly error: PersonaTomlMessage } {
+  const hasCoreSeats =
+    parsed.hasSeatsSection &&
+    readSeatField(parsed.seats, 'a').length > 0 &&
+    readSeatField(parsed.seats, 'moderator').length > 0 &&
+    readSeatField(parsed.seats, 'b').length > 0;
+  if (!hasCoreSeats) {
+    return { error: tomlMessage('seatsRequired') };
+  }
+  const hasC = readSeatField(parsed.seats, 'c').length > 0;
+  const hasD = readSeatField(parsed.seats, 'd').length > 0;
+  const hasE = readSeatField(parsed.seats, 'e').length > 0;
+  if ((hasD && !hasC) || (hasE && (!hasC || !hasD))) {
+    return { error: tomlMessage('seatsContiguity') };
+  }
+  const round1Err = validatePackRound1ModeField(parsed.packDefaults);
+  if (round1Err !== null) {
+    return { error: round1Err };
+  }
+  const activeSeats = new Set<string>(['moderator', 'a', 'b']);
+  if (hasC) activeSeats.add('c');
+  if (hasD) activeSeats.add('d');
+  if (hasE) activeSeats.add('e');
+  const seatConfigsErr = validatePackSeatConfigEntries(parsed, activeSeats);
+  if (seatConfigsErr !== null) {
+    return { error: seatConfigsErr };
+  }
+  return { activeSeats };
+}
+
 function buildRoleScopedPreview(
   header: ValidatedPersonaHeader,
   parsed: ParsedTomlFields,
   catalog: ModelCatalogSnapshot,
 ): PersonaTomlValidationResult {
   if (header.roleScope === 'triad' || header.roleScope === 'pack') {
-    const hasAllSeats =
-      parsed.hasSeatsSection &&
-      readSeatField(parsed.seats, 'a').length > 0 &&
-      readSeatField(parsed.seats, 'moderator').length > 0 &&
-      readSeatField(parsed.seats, 'b').length > 0;
-    if (!hasAllSeats) {
-      return { ok: false, error: tomlMessage('seatsRequired') };
+    const seatsResult = validatePackSeatsAndDefaults(parsed);
+    if ('error' in seatsResult) {
+      return { ok: false, error: seatsResult.error };
     }
     const seatEffectError = validateSeatConfigEffects(parsed.seatConfigs, catalog);
     if (seatEffectError !== null) {
       return { ok: false, error: seatEffectError };
     }
+    const totalSeats = seatsResult.activeSeats.size;
     return {
       ok: true,
-      preview: { ...header, summaryDetail: tomlMessage('seatsConfirmed') },
+      preview: {
+        ...header,
+        summaryDetail:
+          totalSeats > 3
+            ? tomlMessage('seatsConfirmedMulti', {
+                total: String(totalSeats),
+                debaters: String(totalSeats - 1),
+              })
+            : tomlMessage('seatsConfirmed'),
+      },
     };
   }
   if (parsed.hasPackPresetSections) {

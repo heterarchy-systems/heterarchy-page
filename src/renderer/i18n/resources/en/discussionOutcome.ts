@@ -84,6 +84,9 @@ export const enDiscussionOutcome = {
   roles: {
     a: 'Participant A',
     b: 'Participant B',
+    c: 'Participant C',
+    d: 'Participant D',
+    e: 'Participant E',
     moderator: 'Moderator',
   },
   sources: {
@@ -291,6 +294,9 @@ export const enDiscussionOutcome = {
   exportDoc: {
     roleA: 'Participant A',
     roleB: 'Participant B',
+    roleC: 'Participant C',
+    roleD: 'Participant D',
+    roleE: 'Participant E',
     moderator: 'Moderator',
     human: 'Me · direct intervention',
     moderatorSteering: 'Moderator steering',

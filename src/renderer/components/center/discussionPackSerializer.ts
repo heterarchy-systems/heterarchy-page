@@ -1,7 +1,10 @@
 import type {
+  DiscussionDebaterRole,
+  DiscussionExtraDebaterRole,
   DiscussionPackSeatConfig,
   DiscussionPackSeatKey,
   DiscussionPersonaItem,
+  DiscussionRound1Mode,
 } from '../../api/types';
 import {
   findBenchmarkModelByIdOrName,
@@ -11,17 +14,25 @@ import {
 } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
 import type { AgentProfileView } from '../types/uiModels';
-import type {
-  DiscussionAssistantCount,
-  DiscussionAssistantsMap,
+import {
+  createDefaultSeatAssistantConfig,
+  type DiscussionAssistantCount,
+  type DiscussionAssistantsMap,
 } from './discussionAssistantConfig';
+import {
+  DISCUSSION_DEBATER_ROLES,
+  getActiveDebaterRoles,
+  resolveSeatModelFromMap,
+  type DiscussionEffectsMap,
+  type DiscussionModelsMap,
+  type DiscussionSeatProfileIdsMap,
+} from './discussionRoundtableSeats';
 import {
   findMatchingProfile,
   resolvePersonaDefaultBinding,
   resolveProfileModelBinding,
 } from './discussionSeatProfileBinding';
 import { clampModelEffect } from './orchestrationPromptBuilders';
-import type { DiscussionParticipantRole } from './runDiscussion';
 
 /** Default category for new/derived discussion packs (one of the six canonical categories). */
 export const DEFAULT_DISCUSSION_PACK_CATEGORY = '창업·전략';
@@ -41,6 +52,8 @@ export interface DiscussionPackBuilderSeatDraft {
   readonly assistantSkills: readonly string[];
 }
 
+export const MAX_PACK_BUILDER_DEBATERS = 5;
+
 export interface DiscussionPackBuilderDraft {
   readonly mode: DiscussionPackBuilderMode;
   readonly id: string;
@@ -51,6 +64,7 @@ export interface DiscussionPackBuilderDraft {
   readonly moderatorPromptId: string;
   readonly maxRounds: number;
   readonly enableWebSearch: boolean;
+  readonly round1Mode: DiscussionRound1Mode;
   readonly moderator: DiscussionPackBuilderSeatDraft;
   readonly debaters: readonly DiscussionPackBuilderSeatDraft[];
 }
@@ -222,6 +236,7 @@ export function createEmptyPackBuilderDraft(input: {
     moderatorPromptId: 'inquiry',
     maxRounds: 4,
     enableWebSearch: true,
+    round1Mode: 'parallel',
     moderator: buildSeatDraftFromConfig({
       key: 'moderator',
       personaId: modId,
@@ -276,14 +291,53 @@ export function isPackModeratorCandidate(item: DiscussionPersonaItem): boolean {
 export function isPackDebaterCandidate(item: DiscussionPersonaItem): boolean {
   return (
     item.seats === null &&
-    (item.roleScope === 'debater' || item.roleScope === 'any' || item.roleScope === 'a' || item.roleScope === 'b')
+    (item.roleScope === 'debater' ||
+      item.roleScope === 'any' ||
+      item.roleScope === 'a' ||
+      item.roleScope === 'b' ||
+      item.roleScope === 'c' ||
+      item.roleScope === 'd' ||
+      item.roleScope === 'e')
   );
 }
 
-/** Debater persona ids of a 3-seat Triad pack in seat order (A, B); empty seats stay as ''. */
+/** Debater persona ids of a 3-to-6 seat pack in canonical seat order (A, B[, C[, D[, E]]]). */
 export function packDebaterPersonaIds(pack: DiscussionPersonaItem): readonly string[] {
   const seats = pack.seats;
-  return [seats?.a ?? '', seats?.b ?? ''];
+  const ids: string[] = [seats?.a ?? '', seats?.b ?? ''];
+  const c = seats?.c?.trim() ?? '';
+  if (c.length > 0) {
+    ids.push(c);
+    const d = seats?.d?.trim() ?? '';
+    if (d.length > 0) {
+      ids.push(d);
+      const e = seats?.e?.trim() ?? '';
+      if (e.length > 0) {
+        ids.push(e);
+      }
+    }
+  }
+  return ids;
+}
+
+/** Creates a fresh visual debater seat draft when appending a C/D/E seat in the Pack Builder. */
+export function createPackBuilderExtraDebaterDraft(input: {
+  readonly index: number;
+  readonly usedPersonaIds: ReadonlySet<string>;
+  readonly catalog: readonly DiscussionPersonaItem[];
+  readonly profiles: readonly AgentProfileView[];
+}): DiscussionPackBuilderSeatDraft {
+  const candidates = input.catalog.filter(isPackDebaterCandidate);
+  const unused = candidates.find((item) => !input.usedPersonaIds.has(item.personaId));
+  return buildSeatDraftFromConfig({
+    key: `debater-${String(input.index + 1)}-${String(Date.now())}`,
+    personaId: unused?.personaId ?? '',
+    config: undefined,
+    catalog: input.catalog,
+    profiles: input.profiles,
+    fallbackModelIndex: input.index + 1,
+    isModerator: false,
+  });
 }
 
 function buildPackDebaterDrafts(input: {
@@ -292,17 +346,18 @@ function buildPackDebaterDrafts(input: {
   readonly catalog: readonly DiscussionPersonaItem[];
   readonly profiles: readonly AgentProfileView[];
 }): readonly DiscussionPackBuilderSeatDraft[] {
-  return packDebaterPersonaIds(input.pack).map((personaId, index) =>
-    buildSeatDraftFromConfig({
+  return packDebaterPersonaIds(input.pack).map((personaId, index) => {
+    const seatKey: DiscussionDebaterRole = DISCUSSION_DEBATER_ROLES[index] ?? 'b';
+    return buildSeatDraftFromConfig({
       key: `debater-${String(index + 1)}`,
       personaId,
-      config: input.seatConfigByKey.get(index === 0 ? 'a' : 'b'),
+      config: input.seatConfigByKey.get(seatKey),
       catalog: input.catalog,
       profiles: input.profiles,
       fallbackModelIndex: index + 1,
       isModerator: false,
-    }),
-  );
+    });
+  });
 }
 
 function resolvePackMetadataDefaults(pack: DiscussionPersonaItem): {
@@ -311,6 +366,7 @@ function resolvePackMetadataDefaults(pack: DiscussionPersonaItem): {
   readonly moderatorPromptId: string;
   readonly maxRounds: number;
   readonly enableWebSearch: boolean;
+  readonly round1Mode: DiscussionRound1Mode;
 } {
   const firstCategory = pack.categories?.[0]?.trim() ?? '';
   const trimmedPromptId = pack.packDefaults?.moderatorPromptId?.trim() ?? '';
@@ -320,6 +376,7 @@ function resolvePackMetadataDefaults(pack: DiscussionPersonaItem): {
     moderatorPromptId: trimmedPromptId.length > 0 ? trimmedPromptId : 'inquiry',
     maxRounds: pack.packDefaults?.maxRounds ?? 4,
     enableWebSearch: pack.packDefaults?.enableWebSearch ?? true,
+    round1Mode: pack.packDefaults?.round1Mode === 'sequential' ? 'sequential' : 'parallel',
   };
 }
 
@@ -360,6 +417,7 @@ export function personaItemToPackBuilderDraft(
     moderatorPromptId: meta.moderatorPromptId,
     maxRounds: meta.maxRounds,
     enableWebSearch: meta.enableWebSearch,
+    round1Mode: meta.round1Mode,
     moderator: buildSeatDraftFromConfig({
       key: 'moderator',
       personaId: pack.seats?.moderator ?? '',
@@ -373,50 +431,64 @@ export function personaItemToPackBuilderDraft(
   };
 }
 
-/** Captures the live `새 토론 구성` 3-seat Triad setup into a visual Pack Builder draft for 1-click save. */
+/** Captures the live `새 토론 구성` 3-to-6 seat setup into a visual Pack Builder draft for 1-click save. */
 export function currentSetupToPackBuilderDraft(input: {
   readonly moderatorPersonaId: string | null;
   readonly seatAPersonaId: string | null;
   readonly seatBPersonaId: string | null;
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
-  readonly effects: Readonly<Record<DiscussionParticipantRole, string>>;
-  readonly seatProfileIds?: Readonly<Record<DiscussionParticipantRole, string | null>> | undefined;
+  readonly seatCPersonaId?: string | null | undefined;
+  readonly seatDPersonaId?: string | null | undefined;
+  readonly seatEPersonaId?: string | null | undefined;
+  readonly models: DiscussionModelsMap;
+  readonly effects: DiscussionEffectsMap;
+  readonly seatProfileIds?: DiscussionSeatProfileIdsMap | undefined;
   readonly assistants: DiscussionAssistantsMap;
   readonly moderatorSkillIds: readonly string[];
   readonly seatASkills: readonly string[];
   readonly seatBSkills: readonly string[];
+  readonly seatCSkills?: readonly string[] | undefined;
+  readonly seatDSkills?: readonly string[] | undefined;
+  readonly seatESkills?: readonly string[] | undefined;
   readonly selectedModeratorPromptId: string;
   readonly effectiveMaxRounds: number;
   readonly enableWebSearch: boolean;
+  readonly round1Mode?: DiscussionRound1Mode | undefined;
   readonly existingIds: ReadonlySet<string>;
 }): DiscussionPackBuilderDraft {
   const clampRounds = Math.max(2, Math.min(6, Math.trunc(input.effectiveMaxRounds)));
-  const debaters: DiscussionPackBuilderSeatDraft[] = [
-    {
-      key: 'debater-1',
-      personaId: input.seatAPersonaId ?? '',
-      profileId: input.seatProfileIds?.a ?? null,
-      model: input.models.a,
-      effect: input.effects.a,
-      attachedSkills: input.seatASkills,
-      assistantCount: input.assistants.a.count,
-      assistantModel: input.assistants.a.model,
-      assistantEffect: input.assistants.a.effect,
-      assistantSkills: input.assistants.a.attachedSkills ?? [],
+  const fallbackAssistant = createDefaultSeatAssistantConfig();
+  const personaByRole: Readonly<Record<DiscussionDebaterRole, string | null>> = {
+    a: input.seatAPersonaId,
+    b: input.seatBPersonaId,
+    c: input.seatCPersonaId ?? null,
+    d: input.seatDPersonaId ?? null,
+    e: input.seatEPersonaId ?? null,
+  };
+  const skillsByRole: Readonly<Record<DiscussionDebaterRole, readonly string[]>> = {
+    a: input.seatASkills,
+    b: input.seatBSkills,
+    c: input.seatCSkills ?? [],
+    d: input.seatDSkills ?? [],
+    e: input.seatESkills ?? [],
+  };
+  const debaters: DiscussionPackBuilderSeatDraft[] = getActiveDebaterRoles(input.models).map(
+    (role, index) => {
+      const model = resolveSeatModelFromMap(input.models, role);
+      const asst = input.assistants[role] ?? fallbackAssistant;
+      return {
+        key: `debater-${String(index + 1)}`,
+        personaId: personaByRole[role] ?? '',
+        profileId: input.seatProfileIds?.[role] ?? null,
+        model,
+        effect: input.effects[role] ?? model.defaultEffect,
+        attachedSkills: skillsByRole[role],
+        assistantCount: asst.count,
+        assistantModel: asst.model,
+        assistantEffect: asst.effect,
+        assistantSkills: asst.attachedSkills ?? [],
+      };
     },
-    {
-      key: 'debater-2',
-      personaId: input.seatBPersonaId ?? '',
-      profileId: input.seatProfileIds?.b ?? null,
-      model: input.models.b,
-      effect: input.effects.b,
-      attachedSkills: input.seatBSkills,
-      assistantCount: input.assistants.b.count,
-      assistantModel: input.assistants.b.model,
-      assistantEffect: input.assistants.b.effect,
-      assistantSkills: input.assistants.b.attachedSkills ?? [],
-    },
-  ];
+  );
 
   return {
     mode: 'create',
@@ -428,6 +500,7 @@ export function currentSetupToPackBuilderDraft(input: {
     moderatorPromptId: input.selectedModeratorPromptId || 'inquiry',
     maxRounds: clampRounds,
     enableWebSearch: input.enableWebSearch,
+    round1Mode: input.round1Mode === 'sequential' ? 'sequential' : 'parallel',
     moderator: {
       key: 'moderator',
       personaId: input.moderatorPersonaId ?? '',
@@ -481,12 +554,12 @@ export function validatePackBuilderDraft(
   if (draft.moderator.personaId.trim().length === 0) {
     return { ok: false, error: { key: 'discussionSetup.packErrors.moderatorRequired', params: {} } };
   }
-  if (draft.debaters.length !== 2) {
+  if (draft.debaters.length < 2 || draft.debaters.length > MAX_PACK_BUILDER_DEBATERS) {
     return {
       ok: false,
       error: {
         key: 'discussionSetup.packErrors.debaterCount',
-        params: { min: 2, max: 2 },
+        params: { min: 2, max: MAX_PACK_BUILDER_DEBATERS },
       },
     };
   }
@@ -515,10 +588,13 @@ function serializeSeatConfigBlock(
   seat: DiscussionPackBuilderSeatDraft,
   isModerator: boolean,
 ): string {
+  const trimmedPersonaId = seat.personaId.trim();
   const lines: string[] = [
     '[[seat_configs]]',
     `seat = "${seatKey}"`,
-    `persona_id = "${escapeTomlString(seat.personaId)}"`,
+    ...(PACK_ID_PATTERN.test(trimmedPersonaId)
+      ? [`persona_id = "${escapeTomlString(trimmedPersonaId)}"`]
+      : []),
   ];
   if (seat.profileId !== null && seat.profileId.trim().length > 0) {
     lines.push(`profile_id = "${escapeTomlString(seat.profileId)}"`);
@@ -576,7 +652,14 @@ export function serializeDiscussionPackToml(draft: DiscussionPackBuilderDraft): 
 
   const seatA = draft.debaters[0];
   const seatB = draft.debaters[1];
+  const extraDebaters: readonly (readonly [DiscussionExtraDebaterRole, DiscussionPackBuilderSeatDraft | undefined])[] =
+    [
+      ['c', draft.debaters[2]],
+      ['d', draft.debaters[3]],
+      ['e', draft.debaters[4]],
+    ];
   const rounds = Math.max(2, Math.min(6, Math.trunc(draft.maxRounds)));
+  const isRoundtable = draft.debaters.length >= 3;
 
   const headerLines = [
     'schema_version = 1',
@@ -594,12 +677,18 @@ export function serializeDiscussionPackToml(draft: DiscussionPackBuilderDraft): 
     `moderator = "${escapeTomlString(draft.moderator.personaId)}"`,
     `b = "${escapeTomlString(seatB?.personaId ?? '')}"`,
   ];
+  for (const [role, seat] of extraDebaters) {
+    if (seat !== undefined) {
+      seatsLines.push(`${role} = "${escapeTomlString(seat.personaId)}"`);
+    }
+  }
 
   const defaultsLines = [
     '[pack_defaults]',
     `moderator_prompt_id = "${escapeTomlString(draft.moderatorPromptId || 'inquiry')}"`,
     `max_rounds = ${String(rounds)}`,
     `enable_web_search = ${draft.enableWebSearch ? 'true' : 'false'}`,
+    ...(isRoundtable ? [`round1_mode = "${draft.round1Mode}"`] : []),
   ];
 
   const seatConfigBlocks: string[] = [
@@ -611,6 +700,11 @@ export function serializeDiscussionPackToml(draft: DiscussionPackBuilderDraft): 
   if (seatB !== undefined) {
     seatConfigBlocks.push(serializeSeatConfigBlock('b', seatB, false));
   }
+  for (const [role, seat] of extraDebaters) {
+    if (seat !== undefined) {
+      seatConfigBlocks.push(serializeSeatConfigBlock(role, seat, false));
+    }
+  }
 
   return [
     headerLines.join('\n'),
@@ -619,3 +713,5 @@ export function serializeDiscussionPackToml(draft: DiscussionPackBuilderDraft): 
     ...seatConfigBlocks,
   ].join('\n\n');
 }
+
+export const serializePackBuilderDraftToToml = serializeDiscussionPackToml;

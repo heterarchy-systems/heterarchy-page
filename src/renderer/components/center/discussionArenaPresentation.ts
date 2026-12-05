@@ -29,6 +29,14 @@ import {
   resolveTurnDebaterLabel,
   resolveTurnPersonaDisplayName,
 } from './discussionMultipartyConfig';
+import {
+  DISCUSSION_DEBATER_ROLES,
+  getActiveArenaParticipantRoles,
+  resolveSeatEffectFromMap,
+  resolveSeatModelFromMap,
+  type DiscussionEffectsMap,
+  type DiscussionModelsMap,
+} from './discussionRoundtableSeats';
 import type {
   DiscussionActiveStep,
   DiscussionParticipantRole,
@@ -104,8 +112,15 @@ type TriadStageId = 'opening' | 'rebuttal' | 'synthesis';
 
 const CANONICAL_PHASES: readonly TurnRoleTagId[] = ['opening', 'issues', 'cross', 'revise', 'synthesis'];
 const CANONICAL_TRIAD_STAGES: readonly TriadStageId[] = ['opening', 'rebuttal', 'synthesis'];
-/** Display-name keys for legacy seat ids under `discussionArena.presentation.*`. */
-const LEGACY_ROLE_NAME_KEYS = { moderator: 'moderator', a: 'participantA', b: 'participantB' } as const;
+/** Display-name keys for canonical seat ids under `discussionArena.presentation.*`. */
+const LEGACY_ROLE_NAME_KEYS = {
+  moderator: 'moderator',
+  a: 'participantA',
+  b: 'participantB',
+  c: 'participantC',
+  d: 'participantD',
+  e: 'participantE',
+} as const satisfies Readonly<Record<DiscussionParticipantRole, string>>;
 
 export { deriveConciseDiscussionTitle } from './discussionTitleHelpers';
 
@@ -113,8 +128,9 @@ const EXCERPT_CHAR_THRESHOLD = 400;
 const EXCERPT_TARGET_CHARS = 360;
 const DISCUSSION_JSON_FENCE_RE = /```heterarchy-discussion-json[\s\S]*?```/gi;
 const CLI_DIRECTIVE_LINE_RE = /^::[a-z0-9_-]+\{[^\n]*\}\s*$/gim;
-/** Engine control markers such as `[DEBATE_STATUS: CONCLUDED]` that are not prose for readers. */
-const STATUS_MARKER_LINE_RE = /^[ \t]*\[[A-Z][A-Z_]*_STATUS\s*:\s*[A-Z_]+\][ \t]*$/gm;
+/** Engine control markers (`[DEBATE_STATUS: ...]`, `[CONSENSUS_OUTCOME: ...]`, `[FACT_CHECK_NEEDED: ...]`, `[CALL_SEATS: ...]`) including full-width punctuation, CRLF, and case-insensitive tags. */
+const CONTROL_MARKER_LINE_RE =
+  /^[ \t]*[[\uFF3B](?:[A-Z][A-Z_]*_STATUS|CONSENSUS_OUTCOME|FACT_CHECK_NEEDED|CALL_SEATS)[ \t]*[:\uFF1A][^\r\n\]\uFF3D]+[\]\uFF3D][ \t\r]*$/gim;
 const LEADING_BLOCK_MARKER_RE = /^(?:#{1,6}\s+|>\s*|[-*+]\s+)/;
 const HORIZONTAL_RULE_LINE_RE = /^\s*(?:[-*_]\s*){3,}$/;
 const LEADING_MARKDOWN_PREFIX_RE = /^(?:#{1,6}\s+|>\s+|[-*+]\s+|\d+\.\s+)+/;
@@ -159,8 +175,8 @@ export function cleanTurnBodyText(rawText: string): string {
   return rawText
     .replace(DISCUSSION_JSON_FENCE_RE, '')
     .replace(CLI_DIRECTIVE_LINE_RE, '')
-    .replace(STATUS_MARKER_LINE_RE, '')
-    .replace(/\n{3,}/g, '\n\n')
+    .replace(CONTROL_MARKER_LINE_RE, '')
+    .replace(/(?:\r?\n){3,}/g, '\n\n')
     .trim();
 }
 
@@ -512,7 +528,7 @@ function resolveSpecCardTestId(
   if (isModerator) {
     return 'discussion-arena-moderator-rostrum';
   }
-  if (legacyRole === 'a' || legacyRole === 'b') {
+  if (legacyRole !== null) {
     return `discussion-wing-${legacyRole}`;
   }
   return `discussion-participant-card-${participantId}`;
@@ -522,16 +538,10 @@ function resolveAppliedPersonaName(
   role: DiscussionParticipantRole | null,
   appliedPersonas?: DiscussionAppliedPersonas,
 ): string | null {
-  if (role === 'moderator') {
-    return appliedPersonas?.moderator?.displayName ?? null;
+  if (role === null) {
+    return null;
   }
-  if (role === 'a') {
-    return appliedPersonas?.a?.displayName ?? null;
-  }
-  if (role === 'b') {
-    return appliedPersonas?.b?.displayName ?? null;
-  }
-  return null;
+  return appliedPersonas?.[role]?.displayName ?? null;
 }
 
 function resolvePersonaBadgeFields(
@@ -553,7 +563,7 @@ function resolvePersonaBadgeFields(
 function resolveAssistantBadgeRole(
   legacyRole: DiscussionParticipantRole | null,
 ): DiscussionDebaterRole | null {
-  return legacyRole === 'a' || legacyRole === 'b' ? legacyRole : null;
+  return legacyRole !== null && legacyRole !== 'moderator' ? legacyRole : null;
 }
 
 function countRunningScoutsForSeat(
@@ -658,13 +668,10 @@ function resolveLegacyAssistantCount(
   role: DiscussionParticipantRole,
   assistants?: DiscussionAssistantsMap,
 ): number {
-  if (role === 'a') {
-    return assistants?.a.count ?? 0;
+  if (role === 'moderator') {
+    return 0;
   }
-  if (role === 'b') {
-    return assistants?.b.count ?? 0;
-  }
-  return 0;
+  return assistants?.[role]?.count ?? 0;
 }
 
 function buildLegacyParticipantCard(input: {
@@ -716,8 +723,8 @@ function buildLegacyParticipantCard(input: {
 }
 
 export function buildDiscussionParticipantCards(input: {
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
-  readonly effects: Readonly<Record<DiscussionParticipantRole, string>>;
+  readonly models: DiscussionModelsMap;
+  readonly effects: DiscussionEffectsMap;
   readonly appliedPersonas?: DiscussionAppliedPersonas | undefined;
   readonly assistants?: DiscussionAssistantsMap | undefined;
   readonly multiparty?: DiscussionMultipartySessionFields | undefined;
@@ -729,7 +736,13 @@ export function buildDiscussionParticipantCards(input: {
 }): readonly DiscussionParticipantCardItem[] {
   const spec = input.multiparty?.spec ?? null;
   const receipts = input.multiparty?.assistantReceipts ?? [];
-  const activeIds = new Set(input.activeSteps.map((step) => step.participantId ?? step.role));
+  const activeIds = new Set<string>();
+  for (const step of input.activeSteps) {
+    activeIds.add(step.role);
+    if (step.participantId !== undefined && step.participantId !== null) {
+      activeIds.add(step.participantId);
+    }
+  }
 
   if (spec !== null && spec.participants.length > 0) {
     const ordered = [
@@ -739,7 +752,7 @@ export function buildDiscussionParticipantCards(input: {
     let debaterIdx = 0;
     return ordered.map((seat) => {
       const legacyRole: DiscussionParticipantRole | null =
-        seat.role === 'moderator' ? 'moderator' : debaterIdx === 0 ? 'a' : debaterIdx === 1 ? 'b' : null;
+        seat.role === 'moderator' ? 'moderator' : (DISCUSSION_DEBATER_ROLES[debaterIdx] ?? null);
       if (seat.role !== 'moderator') {
         debaterIdx += 1;
       }
@@ -757,12 +770,12 @@ export function buildDiscussionParticipantCards(input: {
     });
   }
 
-  const legacyRoles: readonly DiscussionParticipantRole[] = ['moderator', 'a', 'b'];
-  return legacyRoles.map((role) =>
+  const activeRoles = getActiveArenaParticipantRoles(input.models);
+  return activeRoles.map((role) =>
     buildLegacyParticipantCard({
       role,
-      model: input.models[role],
-      effect: input.effects[role],
+      model: resolveSeatModelFromMap(input.models, role),
+      effect: resolveSeatEffectFromMap(input.models, input.effects, role),
       ...(input.appliedPersonas !== undefined ? { appliedPersonas: input.appliedPersonas } : {}),
       ...(input.assistants !== undefined ? { assistants: input.assistants } : {}),
       activeIds,
@@ -938,7 +951,14 @@ export function formatParticipantDisplayNameById(
   if (seat !== undefined) {
     return seat.personaSnapshot?.displayName ?? seat.displayName;
   }
-  if (participantId === 'moderator' || participantId === 'a' || participantId === 'b') {
+  if (
+    participantId === 'moderator' ||
+    participantId === 'a' ||
+    participantId === 'b' ||
+    participantId === 'c' ||
+    participantId === 'd' ||
+    participantId === 'e'
+  ) {
     return t(`discussionArena.presentation.${LEGACY_ROLE_NAME_KEYS[participantId]}`);
   }
   return participantId;

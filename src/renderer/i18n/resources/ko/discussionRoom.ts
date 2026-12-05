@@ -5,6 +5,9 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
   role: {
     a: '참가자 A',
     b: '참가자 B',
+    c: '참가자 C',
+    d: '참가자 D',
+    e: '참가자 E',
     moderator: '중재자',
     human: '사용자 직접 개입',
     moderatorSteering: '중재자 스티어링',

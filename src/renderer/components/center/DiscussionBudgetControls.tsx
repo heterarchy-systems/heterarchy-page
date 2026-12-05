@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type {
   DiscussionContextPreset,
   DiscussionHarnessContextBudgets,
+  DiscussionRound1Mode,
 } from '../../api/types';
 import { AlertIcon } from '../icons/MonolineIcons';
 import {
@@ -102,6 +103,71 @@ export function DiscussionContextPresetControl({
           seatSkillCap: String(seatSkillCapK),
         })}
       </span>
+    </div>
+  );
+}
+
+const ROUND1_MODE_ITEMS = [
+  {
+    value: 'parallel',
+    testId: 'discussion-round1-mode-parallel',
+    labelKey: 'discussionSetup.setup.round1ModeParallel',
+    hintKey: 'discussionSetup.setup.round1ModeParallelHint',
+  },
+  {
+    value: 'sequential',
+    testId: 'discussion-round1-mode-sequential',
+    labelKey: 'discussionSetup.setup.round1ModeSequential',
+    hintKey: 'discussionSetup.setup.round1ModeSequentialHint',
+  },
+] as const;
+
+export interface DiscussionRound1ModeControlProps {
+  readonly round1Mode: DiscussionRound1Mode;
+  readonly onSelectRound1Mode?: ((mode: DiscussionRound1Mode) => void) | undefined;
+}
+
+export function DiscussionRound1ModeControl({
+  round1Mode,
+  onSelectRound1Mode,
+}: DiscussionRound1ModeControlProps): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div className="inline-flex items-center gap-2">
+      <span className="text-xs text-[var(--muted-foreground)]">
+        {t('discussionSetup.setup.round1ModeLabel')}
+      </span>
+      <div
+        role="group"
+        aria-label={t('discussionSetup.setup.round1ModeAria')}
+        data-testid="discussion-round1-mode-toggle"
+        data-mode={round1Mode}
+        className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-0.5"
+      >
+        {ROUND1_MODE_ITEMS.map((item) => {
+          const isSelected = round1Mode === item.value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              data-testid={item.testId}
+              data-active={isSelected ? 'true' : 'false'}
+              aria-pressed={isSelected}
+              title={t(item.hintKey)}
+              onClick={() => {
+                onSelectRound1Mode?.(item.value);
+              }}
+              className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--link)] ${
+                isSelected
+                  ? 'bg-[var(--card)] text-[var(--foreground)] shadow-xs'
+                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              {t(item.labelKey)}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

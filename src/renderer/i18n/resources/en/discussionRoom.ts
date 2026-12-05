@@ -3,6 +3,9 @@ export const enDiscussionRoom = {
   role: {
     a: 'Participant A',
     b: 'Participant B',
+    c: 'Participant C',
+    d: 'Participant D',
+    e: 'Participant E',
     moderator: 'Moderator',
     human: 'Direct user input',
     moderatorSteering: 'Moderator steering',

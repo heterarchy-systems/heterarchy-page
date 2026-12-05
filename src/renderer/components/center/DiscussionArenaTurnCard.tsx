@@ -24,6 +24,7 @@ import {
   resolveModelDisplayName,
   type DiscussionTurnEditorialMeta,
 } from './discussionArenaPresentation';
+import { getSeatAccentClasses } from './discussionRoundtableSeats';
 import type { DiscussionTurn } from './runDiscussion';
 
 export interface DiscussionArenaTurnCardProps {
@@ -281,7 +282,13 @@ export function DiscussionArenaTurnCard({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--secondary)] text-xs font-medium text-[var(--muted-foreground)]">
+          <span
+            className={`flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
+              turn.role !== 'human' && turn.role !== 'moderator'
+                ? getSeatAccentClasses(turn.role).avatar
+                : 'border-transparent bg-[var(--secondary)] text-[var(--muted-foreground)]'
+            }`}
+          >
             {turn.role === 'moderator' ? (
               <ShieldIcon className="size-3.5" />
             ) : (

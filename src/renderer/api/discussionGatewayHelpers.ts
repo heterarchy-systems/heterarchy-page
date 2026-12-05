@@ -22,6 +22,9 @@ export function buildCreateDiscussionWireBody(
                   a: request.personas.a ?? null,
                   moderator: request.personas.moderator ?? null,
                   b: request.personas.b ?? null,
+                  ...(request.personas.c !== undefined ? { c: request.personas.c } : {}),
+                  ...(request.personas.d !== undefined ? { d: request.personas.d } : {}),
+                  ...(request.personas.e !== undefined ? { e: request.personas.e } : {}),
                   triadPersonaId: request.personas.triadPersonaId ?? null,
                 },
         }

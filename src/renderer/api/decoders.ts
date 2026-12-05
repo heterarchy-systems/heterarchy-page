@@ -76,6 +76,7 @@ export {
   decodeAgentProfileList,
   decodeExecutionPreference,
 };
+import { decodeOptionalExtraSeatFields } from './discussionCatalogDecoders';
 export {
   decodeDiscussionPersonaDeleteResponse,
   decodeDiscussionPersonaItem,
@@ -3821,8 +3822,8 @@ function decodeGovernanceProposal(value: unknown, path: string): GovernancePropo
   };
 }
 
-const DISCUSSION_HARNESS_ROLES: readonly DiscussionHarnessRole[] = ['a', 'moderator', 'b'];
-const DISCUSSION_ROLES: readonly DiscussionRole[] = ['a', 'moderator', 'b', 'human'];
+const DISCUSSION_HARNESS_ROLES: readonly DiscussionHarnessRole[] = ['a', 'moderator', 'b', 'c', 'd', 'e'];
+const DISCUSSION_ROLES: readonly DiscussionRole[] = ['a', 'moderator', 'b', 'c', 'd', 'e', 'human'];
 const DISCUSSION_SESSION_STATUSES: readonly DiscussionSessionStatus[] = [
   'running',
   'completed',
@@ -4125,11 +4126,9 @@ function decodeDiscussionModelsSpec(value: unknown, path: string): DiscussionMod
   const rec = expectRecord(value, path);
   return {
     a: decodeDiscussionSeatSpec(requireField(rec, 'a', path), `${path}.a`),
-    moderator: decodeDiscussionSeatSpec(
-      requireField(rec, 'moderator', path),
-      `${path}.moderator`,
-    ),
+    moderator: decodeDiscussionSeatSpec(requireField(rec, 'moderator', path), `${path}.moderator`),
     b: decodeDiscussionSeatSpec(requireField(rec, 'b', path), `${path}.b`),
+    ...decodeOptionalExtraSeatFields(rec, path, decodeDiscussionSeatSpec, true),
   };
 }
 
@@ -4148,15 +4147,13 @@ function decodeDiscussionAppliedPersona(
   };
 }
 
-function decodeDiscussionAppliedPersonas(
-  value: unknown,
-  path: string,
-): DiscussionAppliedPersonas {
+function decodeDiscussionAppliedPersonas(value: unknown, path: string): DiscussionAppliedPersonas {
   const rec = expectRecord(value, path);
   return {
     a: readNullableField(rec, 'a', path, decodeDiscussionAppliedPersona),
     moderator: readNullableField(rec, 'moderator', path, decodeDiscussionAppliedPersona),
     b: readNullableField(rec, 'b', path, decodeDiscussionAppliedPersona),
+    ...decodeOptionalExtraSeatFields(rec, path, decodeDiscussionAppliedPersona, false),
   };
 }
 

@@ -1,4 +1,8 @@
-import type { DiscussionContextPreset, DiscussionSeatProvider } from './discussionAssistantTypes';
+import type {
+  DiscussionContextPreset,
+  DiscussionRound1Mode,
+  DiscussionSeatProvider,
+} from './discussionAssistantTypes';
 
 export interface DiscussionContextBudgetPresetSpec {
   readonly promptTokens: number;
@@ -19,6 +23,9 @@ export type DiscussionPersonaRoleScope =
   | 'a'
   | 'moderator'
   | 'b'
+  | 'c'
+  | 'd'
+  | 'e'
   | 'triad'
   | 'debater'
   | 'pack';
@@ -49,6 +56,9 @@ export interface DiscussionTriadPersonaSeats {
   readonly a: string;
   readonly moderator: string;
   readonly b: string;
+  readonly c?: string | null | undefined;
+  readonly d?: string | null | undefined;
+  readonly e?: string | null | undefined;
   readonly extraDebaters?: readonly string[] | undefined;
 }
 
@@ -56,6 +66,9 @@ export type DiscussionPackSeatKey =
   | 'moderator'
   | 'a'
   | 'b'
+  | 'c'
+  | 'd'
+  | 'e'
   | 'extra_0'
   | 'extra_1'
   | 'extra_2'
@@ -67,6 +80,7 @@ export interface DiscussionPackDefaults {
   readonly moderatorPromptId?: string | null | undefined;
   readonly maxRounds?: number | null | undefined;
   readonly enableWebSearch?: boolean | null | undefined;
+  readonly round1Mode?: DiscussionRound1Mode | null | undefined;
 }
 
 export interface DiscussionPackSeatConfig {
@@ -534,6 +548,7 @@ export interface SubmitDiscussionInterventionOptions {
 }
 
 export interface DiscussionMultipartySessionFields {
+  readonly round1Mode?: DiscussionRound1Mode | null | undefined;
   readonly specRevision?: number | undefined;
   readonly spec?: DiscussionSpec | null | undefined;
   readonly currentPhase?: DiscussionPhaseKind | null | undefined;

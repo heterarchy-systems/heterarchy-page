@@ -76,13 +76,23 @@ export type DiscussionSkillSlotKey =
   | 'seatA'
   | 'seatAAssistant'
   | 'seatB'
-  | 'seatBAssistant';
+  | 'seatBAssistant'
+  | 'seatC'
+  | 'seatCAssistant'
+  | 'seatD'
+  | 'seatDAssistant'
+  | 'seatE'
+  | 'seatEAssistant';
 
 export interface DiscussionCallAndSkillSummaryInput {
   readonly maxRounds: number;
+  readonly activeDebaterCount?: number | undefined;
   readonly assistantCounts: {
     readonly a: number;
     readonly b: number;
+    readonly c?: number | undefined;
+    readonly d?: number | undefined;
+    readonly e?: number | undefined;
   };
   readonly contextPreset: DiscussionContextPreset;
   readonly contextBudgets?: DiscussionHarnessContextBudgets | null | undefined;
@@ -92,6 +102,12 @@ export interface DiscussionCallAndSkillSummaryInput {
   readonly seatAAssistantSkills?: readonly string[] | undefined;
   readonly seatBSkills?: readonly string[] | undefined;
   readonly seatBAssistantSkills?: readonly string[] | undefined;
+  readonly seatCSkills?: readonly string[] | undefined;
+  readonly seatCAssistantSkills?: readonly string[] | undefined;
+  readonly seatDSkills?: readonly string[] | undefined;
+  readonly seatDAssistantSkills?: readonly string[] | undefined;
+  readonly seatESkills?: readonly string[] | undefined;
+  readonly seatEAssistantSkills?: readonly string[] | undefined;
 }
 
 export interface DiscussionCallAndSkillSummary {
@@ -177,23 +193,43 @@ function collectSkillSlotUsage(
   };
 }
 
+function resolveActiveDebaterCount(input: DiscussionCallAndSkillSummaryInput): number {
+  if (input.activeDebaterCount !== undefined && Number.isFinite(input.activeDebaterCount)) {
+    return Math.max(2, Math.min(5, Math.trunc(input.activeDebaterCount)));
+  }
+  const extraCount =
+    (input.assistantCounts.c !== undefined ? 1 : 0) +
+    (input.assistantCounts.d !== undefined ? 1 : 0) +
+    (input.assistantCounts.e !== undefined ? 1 : 0);
+  return 2 + extraCount;
+}
+
 export function computeDiscussionCallAndSkillSummary(
   input: DiscussionCallAndSkillSummaryInput,
   contextBudgets?: DiscussionHarnessContextBudgets | null,
 ): DiscussionCallAndSkillSummary {
   const rounds = clampRounds(input.maxRounds);
-  const countA = clampAssistantCount(input.assistantCounts.a);
-  const countB = clampAssistantCount(input.assistantCounts.b);
+  const debaterCount = resolveActiveDebaterCount(input);
+  const assistantCounts = [
+    clampAssistantCount(input.assistantCounts.a),
+    clampAssistantCount(input.assistantCounts.b),
+    ...(input.assistantCounts.c !== undefined ? [clampAssistantCount(input.assistantCounts.c)] : []),
+    ...(input.assistantCounts.d !== undefined ? [clampAssistantCount(input.assistantCounts.d)] : []),
+    ...(input.assistantCounts.e !== undefined ? [clampAssistantCount(input.assistantCounts.e)] : []),
+  ];
   const budget = resolveDiscussionBudgetSpec(
     input.contextPreset,
     contextBudgets ?? input.contextBudgets ?? null,
   );
 
-  const speakingAndModeratorCalls = 3 * rounds;
-  const delegationAndAssistantCalls =
-    SMART_GATE_DEFAULT_OPEN_ROUNDS *
-    (seatDelegationUpperBound(countA) + seatDelegationUpperBound(countB));
+  const speakingAndModeratorCalls = (debaterCount + 1) * rounds;
+  const delegationPerRound = assistantCounts.reduce(
+    (sum, count) => sum + seatDelegationUpperBound(count),
+    0,
+  );
+  const delegationAndAssistantCalls = SMART_GATE_DEFAULT_OPEN_ROUNDS * delegationPerRound;
   const maxCalls = speakingAndModeratorCalls + delegationAndAssistantCalls;
+  const minCalls = debaterCount > 2 ? debaterCount + 1 : DISCUSSION_MIN_ESTIMATED_CALLS;
 
   const skillUsage = collectSkillSlotUsage([
     ['common', input.commonSkills],
@@ -202,6 +238,12 @@ export function computeDiscussionCallAndSkillSummary(
     ['seatAAssistant', input.seatAAssistantSkills],
     ['seatB', input.seatBSkills],
     ['seatBAssistant', input.seatBAssistantSkills],
+    ['seatC', input.seatCSkills],
+    ['seatCAssistant', input.seatCAssistantSkills],
+    ['seatD', input.seatDSkills],
+    ['seatDAssistant', input.seatDAssistantSkills],
+    ['seatE', input.seatESkills],
+    ['seatEAssistant', input.seatEAssistantSkills],
   ]);
 
   return {
@@ -210,7 +252,7 @@ export function computeDiscussionCallAndSkillSummary(
     promptBudgetK: budget.promptTokens / 1_000,
     seatSkillCapK: budget.perSeatSkillTokens / 1_000,
     sessionSkillCapK: budget.sessionUniqueSkillTokens / 1_000,
-    minCalls: DISCUSSION_MIN_ESTIMATED_CALLS,
+    minCalls,
     maxCalls,
     totalSkillBindings: skillUsage.totalSkillBindings,
     uniqueSkillCount: skillUsage.uniqueSkillCount,

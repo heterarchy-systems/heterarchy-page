@@ -26,6 +26,7 @@ import type {
   DiscussionCompactionItem,
   DiscussionContextPreset,
   DiscussionEpochCompletion,
+  DiscussionExtraDebaterRole,
   DiscussionInterventionReceipt,
   DiscussionMultipartySessionFields,
   DiscussionPendingExtension,
@@ -33,7 +34,7 @@ import type {
   DiscussionPlanHandoffResponse,
   DiscussionPlanHandoffStreamFrame,
   DiscussionPlanHistoryItem,
-  DiscussionRequestedPersonas,
+  DiscussionRound1Mode,
   DiscussionSessionResponse,
   DiscussionSourceSnippetResponse,
   DiscussionStreamFrame,
@@ -52,7 +53,6 @@ import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import {
   buildModelAvailabilityMap,
   buildQuotaGroupSummaries,
-  pickReplacementUsableModel,
   type ModelAvailability,
 } from '../../config/modelAvailability';
 import {
@@ -130,6 +130,7 @@ import {
   resolveEffectiveDiscussionStartedAtMs,
 } from './discussionStopHelpers';
 import { createDefaultDiscussionAssistants, resolveAssistantsOrDefault, spreadOptionalAssistants, updateSeatAssistantCount, updateSeatAssistantEffect, updateSeatAssistantModel, updateSeatAssistantSkills, type DiscussionAssistantCount, type DiscussionAssistantsMap, type DiscussionDebaterRole } from './discussionAssistantConfig';
+import { addNextExtraSeatBundle, buildActiveSeatSkillsMap, buildRequestedPersonasForActiveSeats, collectBlockedSeats, getActiveDebaterRoles, getActiveExtraDebaterRoles, mergePackDebaterSkills, normalizeActiveEffects, removeAndCompactExtraSeatBundle, replaceBlockedSeats, resolveRound1ModeOrDefault, resolveSeatEffectFromMap, resolveSeatModelFromMap, seatIdToRole, type DiscussionCoreSeatId, type DiscussionEffectsMap, type DiscussionModelsMap, type DiscussionSeatProfileIdsMap } from './discussionRoundtableSeats';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import {
   collectLiveActivities,
@@ -183,9 +184,7 @@ const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   selectedProfileId: null,
 };
 
-function buildDefaultDiscussionEffects(
-  catalog: ModelCatalogSnapshot,
-): Readonly<Record<DiscussionParticipantRole, string>> {
+function buildDefaultDiscussionEffects(catalog: ModelCatalogSnapshot): DiscussionEffectsMap {
   return {
     a: catalog.discussionSeatDefaults.a.defaultEffect,
     moderator: catalog.discussionSeatDefaults.moderator.defaultEffect,
@@ -193,11 +192,8 @@ function buildDefaultDiscussionEffects(
   };
 }
 
-const DEFAULT_SEAT_PROFILE_IDS: Readonly<Record<DiscussionParticipantRole, string | null>> = {
-  a: null,
-  moderator: null,
-  b: null,
-};
+const DEFAULT_SEAT_PROFILE_IDS: DiscussionSeatProfileIdsMap = { a: null, moderator: null, b: null };
+const EMPTY_DEBATER_SKILLS: Readonly<Record<DiscussionDebaterRole, readonly string[]>> = { a: [], b: [], c: [], d: [], e: [] };
 
 type DiscussionState =
   | { readonly kind: 'idle'; readonly notice?: string | undefined }
@@ -249,8 +245,8 @@ export interface DiscussionSessionSnapshot extends DiscussionMultipartySessionFi
   readonly enableWebSearch?: boolean | undefined;
   readonly enableUiMockups?: boolean | undefined;
   readonly contextPreset?: DiscussionContextPreset | undefined;
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
-  readonly effects: Readonly<Record<DiscussionParticipantRole, string>>;
+  readonly models: DiscussionModelsMap;
+  readonly effects: DiscussionEffectsMap;
   readonly assistants?: DiscussionAssistantsMap | undefined;
   readonly personas?: DiscussionAppliedPersonas | undefined;
   readonly attachedSkillIds: readonly string[];
@@ -374,12 +370,12 @@ function formatDurationClock(elapsedMs: number): string {
 
 function buildFallbackActiveStep(
   steps: readonly DiscussionStepSpec[],
-  models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>,
-  effects: Readonly<Record<DiscussionParticipantRole, string>>,
+  models: DiscussionModelsMap,
+  effects: DiscussionEffectsMap,
 ): DiscussionActiveStep {
   const spec = steps[0];
   const role: DiscussionParticipantRole = spec?.role ?? 'moderator';
-  const model = models[role];
+  const model = resolveSeatModelFromMap(models, role);
   return {
     stepIndex: spec?.stepIndex ?? 0,
     totalSteps: Math.max(steps.length, 1),
@@ -389,7 +385,7 @@ function buildFallbackActiveStep(
     title: spec?.title ?? i18n.t('discussionRoom.room.fallbackStepTitle'),
     modelId: model.id,
     modelDisplayName: model.displayName,
-    effect: clampModelEffect(model, effects[role]),
+    effect: clampModelEffect(model, resolveSeatEffectFromMap(models, effects, role)),
   };
 }
 
@@ -553,19 +549,13 @@ function DiscussionRoomImpl({
   const uiLocale = currentLocale();
   const reduceMotion = useReducedMotion() === true;
   const [goal, setGoal] = useState('');
-  const [models, setModels] =
-    useState<Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>>(
-      () => modelCatalog.discussionSeatDefaults,
-    );
-  const [effects, setEffects] =
-    useState<Readonly<Record<DiscussionParticipantRole, string>>>(() =>
-      buildDefaultDiscussionEffects(modelCatalog),
-    );
-  const [seatProfileIds, setSeatProfileIds] =
-    useState<Readonly<Record<DiscussionParticipantRole, string | null>>>(DEFAULT_SEAT_PROFILE_IDS);
+  const [models, setModels] = useState<DiscussionModelsMap>(() => modelCatalog.discussionSeatDefaults);
+  const [effects, setEffects] = useState<DiscussionEffectsMap>(() => buildDefaultDiscussionEffects(modelCatalog));
+  const [seatProfileIds, setSeatProfileIds] = useState<DiscussionSeatProfileIdsMap>(DEFAULT_SEAT_PROFILE_IDS);
   const [assistants, setAssistants] = useState<DiscussionAssistantsMap>(() =>
     createDefaultDiscussionAssistants(undefined, modelCatalog),
   );
+  const [round1Mode, setRound1Mode] = useState<DiscussionRound1Mode>('parallel');
   const [selectedMaxRoundsOverride, setSelectedMaxRoundsOverride] = useState<number | null>(null);
   const [enableWebSearch, setEnableWebSearch] = useState(true);
   const [webSearchBurstKey, setWebSearchBurstKey] = useState(0);
@@ -588,8 +578,7 @@ function DiscussionRoomImpl({
     readonly items: readonly DiscussionPersonaItem[];
   } | null>(null);
   const [attachedSkillIds, setAttachedSkillIds] = useState<readonly string[]>([]);
-  const [seatASkills, setSeatASkills] = useState<readonly string[]>([]);
-  const [seatBSkills, setSeatBSkills] = useState<readonly string[]>([]);
+  const [debaterSkills, setDebaterSkills] = useState<Readonly<Record<DiscussionDebaterRole, readonly string[]>>>(EMPTY_DEBATER_SKILLS);
   const [skillPopoverManualOpen, setSkillPopoverManualOpen] = useState(false);
   const [state, setState] = useState<DiscussionState>({ kind: 'idle' });
   const [copyMessage, setCopyMessage] = useState('');
@@ -728,21 +717,10 @@ function DiscussionRoomImpl({
     cliSettings !== null ||
     Array.from(resolvedAvailabilityMap.values()).some((item) => item.status !== 'unknown');
 
-  const blockedSeats = useMemo(() => {
-    const entries: {
-      readonly label: string;
-      readonly model: BenchmarkModelSpec;
-      readonly availability: ModelAvailability;
-    }[] = [];
-    const roles: readonly DiscussionParticipantRole[] = ['a', 'moderator', 'b'];
-    for (const role of roles) {
-      const avail = resolvedAvailabilityMap.get(models[role].id);
-      if (avail !== undefined && !avail.usable) {
-        entries.push({ label: t(`discussionRoom.role.${role}`), model: models[role], availability: avail });
-      }
-    }
-    return entries;
-  }, [models, resolvedAvailabilityMap, t]);
+  const blockedSeats = useMemo(
+    () => collectBlockedSeats(models, resolvedAvailabilityMap, (role) => t(`discussionRoom.role.${role}`)),
+    [models, resolvedAvailabilityMap, t],
+  );
   const hasBlockedSeats = blockedSeats.length > 0;
   const result = state.kind === 'result' ? state.result : null;
   const allTurns = useMemo(
@@ -1298,12 +1276,7 @@ function DiscussionRoomImpl({
         : {}),
       ...resolveSnapshotBooleanOptionFields(meta, stateRequest),
       models: stateRequest.models,
-      effects: {
-        a: stateRequest.effects?.a ?? stateRequest.models.a.defaultEffect,
-        moderator:
-          stateRequest.effects?.moderator ?? stateRequest.models.moderator.defaultEffect,
-        b: stateRequest.effects?.b ?? stateRequest.models.b.defaultEffect,
-      },
+      effects: normalizeActiveEffects(stateRequest.models, stateRequest.effects),
       ...spreadOptionalAssistants(stateRequest.assistants),
       ...(effectivePersonasMeta !== undefined ? { personas: effectivePersonasMeta } : {}),
       attachedSkillIds: stateRequest.attachedSkills ?? [],
@@ -1497,7 +1470,7 @@ function DiscussionRoomImpl({
         setPostConclusionMode('planning');
       }
       setGoal(session.goal);
-      setModels(session.models); setEffects(session.effects); setAssistants(resolveAssistantsOrDefault(session.assistants));
+      setModels(session.models); setEffects(session.effects); setAssistants(resolveAssistantsOrDefault(session.assistants)); setRound1Mode(resolveRound1ModeOrDefault(session.round1Mode));
       setAttachedSkillIds(session.attachedSkillIds);
       if (session.presetId !== undefined) {
         setSelectedPresetId(session.presetId);
@@ -1669,7 +1642,7 @@ function DiscussionRoomImpl({
   }
 
   function handleChangeSeatEffect(role: DiscussionParticipantRole, nextEffect: string): void {
-    setEffects((previous) => ({ ...previous, [role]: clampModelEffect(models[role], nextEffect) }));
+    setEffects((previous) => ({ ...previous, [role]: clampModelEffect(resolveSeatModelFromMap(models, role), nextEffect) }));
     setSeatProfileIds((previous) => ({ ...previous, [role]: null }));
   }
 
@@ -1684,52 +1657,46 @@ function DiscussionRoomImpl({
     setSeatProfileIds((previous) => ({ ...previous, [role]: profileId }));
   }
 
-  function handleChangeCoreSeatPersona(
-    seatId: 'moderator' | 'seat-1' | 'seat-2',
-    personaId: string | null,
-  ): void {
+  function handleChangeCoreSeatPersona(seatId: DiscussionCoreSeatId, personaId: string | null): void {
     defaultDiscussionPersonaAssignmentsStore.setParticipantPersona(seatId, personaId);
     const persona = personaId !== null ? effectivePersonas.find((i) => i.personaId === personaId) : undefined;
     const binding = resolvePersonaDefaultBinding(persona, profiles, resolvedAvailabilityMap);
-    if (binding === null) return;
-    const role: DiscussionParticipantRole = seatId === 'moderator' ? 'moderator' : seatId === 'seat-1' ? 'a' : 'b';
+    const role = seatIdToRole(seatId);
+    if (binding === null || role === null) return;
     setModels((prev) => ({ ...prev, [role]: binding.model }));
     setEffects((prev) => ({ ...prev, [role]: binding.effect }));
     setSeatProfileIds((prev) => ({ ...prev, [role]: binding.profileId }));
   }
 
+  const handleAddDebaterSeat = (): void => {
+    const added = addNextExtraSeatBundle({ models, effects, seatProfileIds, assistants, debaterSkills }, modelCatalog, resolvedAvailabilityMap);
+    if (added === null) return;
+    setModels(added.bundle.models); setEffects(added.bundle.effects); setSeatProfileIds(added.bundle.seatProfileIds); setAssistants(added.bundle.assistants); setDebaterSkills(added.bundle.debaterSkills);
+  };
+  const handleRemoveDebaterSeat = (role: DiscussionExtraDebaterRole): void => {
+    const compacted = removeAndCompactExtraSeatBundle({ models, effects, seatProfileIds, assistants, debaterSkills }, role, modelCatalog);
+    setModels(compacted.bundle.models); setEffects(compacted.bundle.effects); setSeatProfileIds(compacted.bundle.seatProfileIds); setAssistants(compacted.bundle.assistants); setDebaterSkills(compacted.bundle.debaterSkills);
+    defaultDiscussionPersonaAssignmentsStore.compactRemovedExtraSeat(role, compacted.activeExtrasBefore);
+  };
   const handleChangeSeatAssistantCount = (role: DiscussionDebaterRole, count: DiscussionAssistantCount): void => { setAssistants((prev) => updateSeatAssistantCount(prev, role, count)); };
   const handleChangeSeatAssistantModel = (role: DiscussionDebaterRole, nextModel: BenchmarkModelSpec): void => { setAssistants((prev) => updateSeatAssistantModel(prev, role, nextModel)); };
   const handleChangeSeatAssistantEffect = (role: DiscussionDebaterRole, nextEffect: string): void => { setAssistants((prev) => updateSeatAssistantEffect(prev, role, nextEffect)); };
   const handleChangeSeatAssistantSkills = (role: DiscussionDebaterRole, nextSkills: readonly string[]): void => { setAssistants((prev) => updateSeatAssistantSkills(prev, role, nextSkills)); };
-  const handleChangeCoreSeatSkills = (role: DiscussionDebaterRole, nextSkills: readonly string[]): void => { if (role === 'a') setSeatASkills(nextSkills); else setSeatBSkills(nextSkills); };
+  const handleChangeCoreSeatSkills = (role: DiscussionDebaterRole, nextSkills: readonly string[]): void => { setDebaterSkills((prev) => ({ ...prev, [role]: nextSkills })); };
   const handleChangeModeratorSkills = (nextSkills: readonly string[]): void => { defaultDiscussionPersonaAssignmentsStore.setModeratorSkills(nextSkills); };
 
   function handleApplyTriadPersona(triad: DiscussionPersonaItem): void {
     const isDeselecting = selectedTriadPersonaId === triad.personaId;
     defaultDiscussionPersonaAssignmentsStore.applyTriadPersona(triad, effectivePersonas);
-    if (isDeselecting) {
-      return;
-    }
-    const applied = resolveExactPackApplication({
-      pack: triad,
-      catalog: effectivePersonas,
-      profiles,
-      currentModels: models,
-      currentEffects: effects,
-      currentSeatProfileIds: seatProfileIds,
-      currentAssistants: assistants,
-    });
-    setModels(applied.models);
-    setEffects(applied.effects);
-    setSeatProfileIds(applied.seatProfileIds);
-    setAssistants(applied.assistants);
+    if (isDeselecting) return;
+    const applied = resolveExactPackApplication({ pack: triad, catalog: effectivePersonas, profiles, currentModels: models, currentEffects: effects, currentSeatProfileIds: seatProfileIds, currentAssistants: assistants });
+    setModels(applied.models); setEffects(applied.effects); setSeatProfileIds(applied.seatProfileIds); setAssistants(applied.assistants);
+    setDebaterSkills((prev) => mergePackDebaterSkills(prev, applied));
     if (applied.moderatorSkillIds !== null) defaultDiscussionPersonaAssignmentsStore.setModeratorSkills(applied.moderatorSkillIds);
-    if (applied.seatASkills !== null) setSeatASkills(applied.seatASkills);
-    if (applied.seatBSkills !== null) setSeatBSkills(applied.seatBSkills);
     if (applied.moderatorPromptId !== null) defaultDiscussionPersonaAssignmentsStore.setModeratorSystemPrompt(applied.moderatorPromptId);
     if (applied.maxRounds !== null) setSelectedMaxRoundsOverride(applied.maxRounds);
     if (applied.enableWebSearch !== null) setEnableWebSearch(applied.enableWebSearch);
+    setRound1Mode(resolveRound1ModeOrDefault(applied.round1Mode));
   }
 
   const handleDeletePackFromSetup =
@@ -1741,39 +1708,9 @@ function DiscussionRoomImpl({
         };
 
   function handleAutoReplaceBlockedSeats(): void {
-    const nextModels: Record<DiscussionParticipantRole, BenchmarkModelSpec> = {
-      a: models.a,
-      moderator: models.moderator,
-      b: models.b,
-    };
-    const nextEffects: Record<DiscussionParticipantRole, string> = {
-      a: effects.a,
-      moderator: effects.moderator,
-      b: effects.b,
-    };
-    const roles: readonly DiscussionParticipantRole[] = ['a', 'b', 'moderator'];
-    for (const role of roles) {
-      const currentAvailability = resolvedAvailabilityMap.get(nextModels[role].id);
-      if (currentAvailability !== undefined && !currentAvailability.usable) {
-        const excludeIds = new Set<string>();
-        if (role === 'a') {
-          excludeIds.add(nextModels.b.id);
-        } else if (role === 'b') {
-          excludeIds.add(nextModels.a.id);
-        }
-        const replacement = pickReplacementUsableModel(
-          modelCatalog.models,
-          resolvedAvailabilityMap,
-          excludeIds,
-        );
-        if (replacement !== null) {
-          nextModels[role] = replacement;
-          nextEffects[role] = replacement.defaultEffect;
-        }
-      }
-    }
-    setModels(nextModels);
-    setEffects(nextEffects);
+    const replaced = replaceBlockedSeats(models, effects, modelCatalog.models, resolvedAvailabilityMap);
+    setModels(replaced.models);
+    setEffects(replaced.effects);
   }
 
   function stripTrailingSkillTrigger(): void {
@@ -1823,27 +1760,14 @@ function DiscussionRoomImpl({
       return;
     }
 
-    const normalizedEffects: Readonly<Record<DiscussionParticipantRole, string>> = {
-      a: clampModelEffect(models.a, effects.a),
-      moderator: clampModelEffect(models.moderator, effects.moderator),
-      b: clampModelEffect(models.b, effects.b),
-    };
+    const activeExtras = getActiveExtraDebaterRoles(models);
+    const normalizedEffects = normalizeActiveEffects(models, effects);
     const activePreset = selectedPresetId ?? harness?.activePresetId ?? null;
-    const hasSelectedPersonas =
-      selectedTriadPersonaId !== null ||
-      selectedPersonaIds.a !== null ||
-      selectedPersonaIds.moderator !== null ||
-      selectedPersonaIds.b !== null;
-    const requestedPersonas: DiscussionRequestedPersonas | undefined = hasSelectedPersonas
-      ? {
-          ...(selectedTriadPersonaId !== null ? { triadPersonaId: selectedTriadPersonaId } : {}),
-          ...(selectedPersonaIds.a !== null ? { a: selectedPersonaIds.a } : {}),
-          ...(selectedPersonaIds.moderator !== null
-            ? { moderator: selectedPersonaIds.moderator }
-            : {}),
-          ...(selectedPersonaIds.b !== null ? { b: selectedPersonaIds.b } : {}),
-        }
-      : undefined;
+    const requestedPersonas = buildRequestedPersonasForActiveSeats(
+      selectedPersonaIds,
+      selectedTriadPersonaId,
+      activeExtras,
+    );
 
     const triadFields = buildCreateTriadRequestFields({
       moderatorSystemPromptId: selectedModeratorPromptId,
@@ -1858,11 +1782,8 @@ function DiscussionRoomImpl({
       models,
       effects: normalizedEffects,
       assistants,
-      seatSkills: {
-        moderator: moderatorSkillIds,
-        a: seatASkills,
-        b: seatBSkills,
-      },
+      seatSkills: buildActiveSeatSkillsMap(moderatorSkillIds, debaterSkills, activeExtras),
+      ...(activeExtras.length > 0 ? { round1Mode } : {}),
       ...triadFields,
       ...(requestedPersonas !== undefined ? { personas: requestedPersonas } : {}),
       enableWebSearch,
@@ -2066,8 +1987,8 @@ function DiscussionRoomImpl({
   }
 
   async function handleResumeDiscussion(
-    nextModels: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>,
-    nextEffects: Readonly<Record<DiscussionParticipantRole, string>>,
+    nextModels: DiscussionModelsMap,
+    nextEffects: DiscussionEffectsMap,
   ): Promise<void> {
     const sessionId = activeSessionIdRef.current;
     if (
@@ -2082,11 +2003,12 @@ function DiscussionRoomImpl({
     setCopyMessage('');
     try {
       const updated = await discussionClient.resumeSession(sessionId, {
-        models: toWireDiscussionModels(nextModels, nextEffects, assistants, {
-          moderator: moderatorSkillIds,
-          a: seatASkills,
-          b: seatBSkills,
-        }),
+        models: toWireDiscussionModels(
+          nextModels,
+          nextEffects,
+          assistants,
+          buildActiveSeatSkillsMap(moderatorSkillIds, debaterSkills, getActiveExtraDebaterRoles(nextModels)),
+        ),
       });
       if (activeSessionIdRef.current !== sessionId) {
         return;
@@ -2691,7 +2613,7 @@ function DiscussionRoomImpl({
             : state.kind === 'idle' && state.notice !== undefined
               ? state.notice
               : t('discussionRoom.room.rosterSummary', {
-                  debaters: '2',
+                  debaters: String(getActiveDebaterRoles(models).length),
                   model: models.moderator.displayName,
                   effect: formatNativeEffectTitle(effects.moderator),
                 });
@@ -2730,6 +2652,8 @@ function DiscussionRoomImpl({
                   enableUiMockups={enableUiMockups}
                   contextPreset={contextPreset}
                   contextBudgets={harness?.contextBudgets ?? null}
+                  round1Mode={round1Mode}
+                  onSelectRound1Mode={setRound1Mode}
                   onSelectContextPreset={setContextPreset}
                   commonSkillIds={attachedSkillIds}
                   onSelectPreset={(presetId, defaultMaxRounds) => {
@@ -2768,8 +2692,11 @@ function DiscussionRoomImpl({
                   }}
                   moderatorSkillIds={moderatorSkillIds}
                   onChangeModeratorSkills={handleChangeModeratorSkills}
-                  seatASkills={seatASkills}
-                  seatBSkills={seatBSkills}
+                  seatASkills={debaterSkills.a}
+                  seatBSkills={debaterSkills.b}
+                  seatCSkills={debaterSkills.c}
+                  seatDSkills={debaterSkills.d}
+                  seatESkills={debaterSkills.e}
                   onChangeCoreSeatSkills={handleChangeCoreSeatSkills}
                   commonSkillCount={attachedSkillIds.length}
                   availableSkills={skills}
@@ -2778,7 +2705,12 @@ function DiscussionRoomImpl({
                   moderatorPersonaId={selectedPersonaIds.moderator}
                   seatAPersonaId={selectedPersonaIds.a}
                   seatBPersonaId={selectedPersonaIds.b}
+                  seatCPersonaId={selectedPersonaIds.c ?? null}
+                  seatDPersonaId={selectedPersonaIds.d ?? null}
+                  seatEPersonaId={selectedPersonaIds.e ?? null}
                   onChangeCoreSeatPersona={handleChangeCoreSeatPersona}
+                  onAddDebaterSeat={handleAddDebaterSeat}
+                  onRemoveDebaterSeat={handleRemoveDebaterSeat}
                   models={models}
                   effects={effects}
                   seatProfileIds={seatProfileIds}
@@ -3074,12 +3006,7 @@ function DiscussionRoomImpl({
               activeWorkspaceName={effectiveWorkspaceName}
               attachedSkillIds={state.request.attachedSkills ?? attachedSkillIds}
               models={state.request.models}
-              effects={{
-                a: state.request.effects?.a ?? state.request.models.a.defaultEffect,
-                moderator:
-                  state.request.effects?.moderator ?? state.request.models.moderator.defaultEffect,
-                b: state.request.effects?.b ?? state.request.models.b.defaultEffect,
-              }}
+              effects={normalizeActiveEffects(state.request.models, state.request.effects)}
               assistants={state.request.assistants}
               appliedPersonas={stateV2?.appliedPersonas}
               branchLabel={stateV2?.branchLabel ?? null}

@@ -18,6 +18,11 @@ import { DiscussionSeatSkillTextarea } from './DiscussionSeatSkillTextarea';
 import { DISCUSSION_ASSISTANT_COUNTS } from './discussionAssistantConfig';
 import { BUILTIN_MODERATOR_PROMPT_FALLBACKS } from './discussionMultipartyConfig';
 import type { DiscussionPackBuilderSeatDraft } from './discussionPackSerializer';
+import {
+  DISCUSSION_DEBATER_ROLES,
+  debaterRoleToLetter,
+  getSeatAccentClasses,
+} from './discussionRoundtableSeats';
 
 const FIELD_LABEL_CLASS = TW_FIELD_LABEL;
 const SELECT_CLASS = TW_INPUT_COMPACT;
@@ -40,19 +45,23 @@ function useSeatModelSummary(seat: DiscussionPackBuilderSeatDraft, profiles: rea
 function PackSeatShell({
   testId,
   badge,
+  badgeClassName,
   title,
   meta,
   defaultOpen,
   removeLabel,
+  removeTestId,
   onRemove,
   children,
 }: {
   readonly testId: string;
   readonly badge: ReactNode;
+  readonly badgeClassName?: string | undefined;
   readonly title: string;
   readonly meta: string;
   readonly defaultOpen: boolean;
   readonly removeLabel?: string | undefined;
+  readonly removeTestId?: string | undefined;
   readonly onRemove?: (() => void) | undefined;
   readonly children: ReactNode;
 }): ReactElement {
@@ -70,7 +79,11 @@ function PackSeatShell({
         <summary
           className={`flex cursor-pointer list-none items-center gap-3 rounded-xl px-3.5 py-2.5 transition-colors hover:bg-[var(--sidebar)]/60 [&::-webkit-details-marker]:hidden ${onRemove !== undefined ? 'pr-20' : 'pr-10'}`}
         >
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--secondary)] text-[11px] font-semibold text-[var(--foreground)] tabular-nums">
+          <span
+            className={`flex size-7 shrink-0 items-center justify-center rounded-lg border text-[11px] font-semibold tabular-nums ${
+              badgeClassName ?? 'border-transparent bg-[var(--secondary)] text-[var(--foreground)]'
+            }`}
+          >
             {badge}
           </span>
           <span className="min-w-0 flex-1">
@@ -88,7 +101,7 @@ function PackSeatShell({
           type="button"
           aria-label={removeLabel}
           title={removeLabel}
-          data-testid={`${testId}-remove`}
+          data-testid={removeTestId ?? `${testId}-remove`}
           onClick={onRemove}
           className="absolute top-3.5 right-9 flex size-7 cursor-pointer items-center justify-center rounded-full text-[var(--muted-foreground)] transition-colors hover:bg-[var(--error-soft)] hover:text-[var(--error)]"
         >
@@ -236,6 +249,7 @@ export interface PackBuilderDebaterSeatCardProps {
   readonly skillPackages?: readonly SkillPackageItem[] | undefined;
   readonly availabilityMap?: ReadonlyMap<string, ModelAvailability> | undefined;
   readonly defaultOpen?: boolean | undefined;
+  readonly onRemove?: (() => void) | undefined;
   readonly onChangeSeat: (patch: Partial<DiscussionPackBuilderSeatDraft>) => void;
 }
 
@@ -249,10 +263,14 @@ export function PackBuilderDebaterSeatCard({
   skillPackages,
   availabilityMap,
   defaultOpen = false,
+  onRemove,
   onChangeSeat,
 }: PackBuilderDebaterSeatCardProps): ReactElement {
   const { t } = useTranslation();
   const modelCatalog = useModelCatalog();
+  const roleKey = DISCUSSION_DEBATER_ROLES[index] ?? 'e';
+  const seatLetter = debaterRoleToLetter(roleKey);
+  const seatAccent = getSeatAccentClasses(roleKey);
   const seatLabel = t('discussionSetup.packSeat.debater', { n: index + 1 });
   const seatKey = `pack-debater-${String(index)}`;
   const assignedPersona = debaterPersonas.find((p) => p.personaId === seat.personaId);
@@ -273,10 +291,14 @@ export function PackBuilderDebaterSeatCard({
   return (
     <PackSeatShell
       testId={`discussion-pack-builder-debater-${String(index)}`}
-      badge={index === 0 ? 'A' : 'B'}
+      badge={seatLetter}
+      badgeClassName={seatAccent.badge}
       title={assignedPersona?.displayName ?? t('discussionSetup.packSeat.unassigned')}
       meta={meta}
       defaultOpen={defaultOpen || seat.personaId.length === 0}
+      removeLabel={t('discussionSetup.packSeat.removeAria', { seat: seatLabel })}
+      removeTestId={`discussion-pack-builder-remove-seat-${roleKey}`}
+      onRemove={onRemove}
     >
       <label className="block space-y-1">
         <span className={FIELD_LABEL_CLASS}>{t('discussionSetup.packSeat.persona')}</span>

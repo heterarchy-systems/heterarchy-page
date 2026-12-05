@@ -1,5 +1,10 @@
 import type { TFunction } from 'i18next';
-import type { DiscussionPersonaItem, DiscussionPersonaRoleScope } from '../../api/types';
+import type {
+  DiscussionPackDefaults,
+  DiscussionPersonaItem,
+  DiscussionPersonaRoleScope,
+  DiscussionTriadPersonaSeats,
+} from '../../api/types';
 import { i18n } from '../../i18n';
 import type { AgentProfileView } from '../types/uiModels';
 import {
@@ -165,6 +170,35 @@ function personaDefaultBindingLines(persona: DiscussionPersonaItem): readonly st
   return lines;
 }
 
+const PERSONA_SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+function hasInlineSeatInstructions(seats: DiscussionTriadPersonaSeats): boolean {
+  const activeValues = [seats.a, seats.moderator, seats.b, seats.c, seats.d, seats.e].filter(nonBlank);
+  return activeValues.some((value) => !PERSONA_SLUG_PATTERN.test(value.trim()));
+}
+
+function formatPackDefaultsTomlBlock(
+  defaults: DiscussionPackDefaults | null | undefined,
+): string {
+  if (defaults == null) {
+    return '';
+  }
+  const lines: string[] = [];
+  if (nonBlank(defaults.moderatorPromptId)) {
+    lines.push(`moderator_prompt_id = ${tomlQuoted(defaults.moderatorPromptId)}`);
+  }
+  if (typeof defaults.maxRounds === 'number' && Number.isFinite(defaults.maxRounds)) {
+    lines.push(`max_rounds = ${String(Math.trunc(defaults.maxRounds))}`);
+  }
+  if (typeof defaults.enableWebSearch === 'boolean') {
+    lines.push(`enable_web_search = ${defaults.enableWebSearch ? 'true' : 'false'}`);
+  }
+  if (defaults.round1Mode === 'parallel' || defaults.round1Mode === 'sequential') {
+    lines.push(`round1_mode = "${defaults.round1Mode}"`);
+  }
+  return lines.length > 0 ? `\n\n[pack_defaults]\n${lines.join('\n')}` : '';
+}
+
 function formatCategoriesArrayToml(persona: DiscussionPersonaItem): string {
   const rawCats = persona.categories?.map((cat) => cat.trim()).filter((cat) => cat.length > 0) ?? [];
   const list = rawCats.length > 0 ? rawCats : [primaryPersonaCategory(persona)];
@@ -200,7 +234,10 @@ export function buildPersonaTomlDraft(
   const bindingBlock = defaultBindingLines.length > 0 ? `\n${defaultBindingLines.join('\n')}` : '';
 
   if (persona.seats !== null) {
-    if (persona.packDefaults != null || (persona.seatConfigs?.length ?? 0) > 0) {
+    const hasSeatConfigs = (persona.seatConfigs?.length ?? 0) > 0;
+    const usePackBuilder =
+      hasSeatConfigs || (persona.packDefaults != null && !hasInlineSeatInstructions(persona.seats));
+    if (usePackBuilder) {
       const clonedDraft = personaItemToPackBuilderDraft(persona, {
         cloneAsNew: !isEdit,
         catalog: catalog.some((item) => item.personaId === persona.personaId)
@@ -217,13 +254,19 @@ export function buildPersonaTomlDraft(
         }),
       };
     }
+    const extraSeatLines = [
+      ...(nonBlank(persona.seats.c) ? [`\nc = """\n${persona.seats.c}\n"""`] : []),
+      ...(nonBlank(persona.seats.d) ? [`\nd = """\n${persona.seats.d}\n"""`] : []),
+      ...(nonBlank(persona.seats.e) ? [`\ne = """\n${persona.seats.e}\n"""`] : []),
+    ].join('');
     const extraLines =
       persona.seats.extraDebaters !== undefined && persona.seats.extraDebaters.length > 0
         ? `\nextra_debaters = [${persona.seats.extraDebaters.map((id) => `"${id.replaceAll('"', '\\"')}"`).join(', ')}]`
         : '';
+    const packDefaultsBlock = formatPackDefaultsTomlBlock(persona.packDefaults);
     return {
       fileName: `${nextId}.toml`,
-      toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ${categoriesToml}${bindingBlock}\n\n[seats]\na = """\n${persona.seats.a}\n"""\nmoderator = """\n${persona.seats.moderator}\n"""\nb = """\n${persona.seats.b}\n"""${extraLines}`,
+      toml: `schema_version = 1\nid = "${nextId}"\ndisplay_name = "${escapedName}"\ndescription = "${escapedDesc}"\nrole_scope = "${persona.roleScope}"\ncategories = ${categoriesToml}${bindingBlock}\n\n[seats]\na = """\n${persona.seats.a}\n"""\nmoderator = """\n${persona.seats.moderator}\n"""\nb = """\n${persona.seats.b}\n"""${extraSeatLines}${extraLines}${packDefaultsBlock}`,
     };
   }
   return {

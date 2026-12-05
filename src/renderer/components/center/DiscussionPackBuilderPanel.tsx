@@ -3,17 +3,21 @@ import { useTranslation } from 'react-i18next';
 import { TW_FIELD_LABEL, TW_INPUT_COMPACT } from '../../styles/twTokens';
 import type {
   DiscussionPersonaItem,
+  DiscussionRound1Mode,
   ModeratorSystemPromptItem,
   SkillPackageItem,
   UpsertDiscussionPersonaRequest,
 } from '../../api/types';
 import type { ModelAvailability } from '../../config/modelAvailability';
+import { PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import {
   PackBuilderDebaterSeatCard,
   PackBuilderModeratorCard,
 } from './DiscussionPackBuilderSeatCards';
 import {
+  MAX_PACK_BUILDER_DEBATERS,
+  createPackBuilderExtraDebaterDraft,
   derivePackSlugId,
   isPackDebaterCandidate,
   isPackModeratorCandidate,
@@ -159,6 +163,25 @@ function PackStepOneMetadata({
           <span>{t('discussionSetup.packBuilder.webSearch')}</span>
         </label>
       </div>
+      {draft.debaters.length >= 3 ? (
+        <label className="block space-y-1">
+          <span className={TW_FIELD_LABEL}>{t('discussionSetup.packBuilder.round1Mode')}</span>
+          <select
+            aria-label={t('discussionSetup.packBuilder.round1Mode')}
+            data-testid="discussion-pack-builder-round1-mode"
+            value={draft.round1Mode}
+            onChange={(event) => {
+              const mode: DiscussionRound1Mode =
+                event.target.value === 'sequential' ? 'sequential' : 'parallel';
+              onPatchDraft({ round1Mode: mode });
+            }}
+            className={TW_INPUT_COMPACT}
+          >
+            <option value="parallel">{t('discussionSetup.packBuilder.round1ModeParallel')}</option>
+            <option value="sequential">{t('discussionSetup.packBuilder.round1ModeSequential')}</option>
+          </select>
+        </label>
+      ) : null}
       <div
         data-testid="pack-builder-category-suggestions-pills"
         className="flex flex-wrap items-center gap-1.5"
@@ -213,7 +236,7 @@ export function DiscussionPackBuilderPanel({
   const { t } = useTranslation();
   const [draft, setDraft] = useState<DiscussionPackBuilderDraft>(() => ({
     ...initialDraft,
-    debaters: initialDraft.debaters.slice(0, 2),
+    debaters: initialDraft.debaters.slice(0, MAX_PACK_BUILDER_DEBATERS),
   }));
   const [manualIdEdited, setManualIdEdited] = useState(initialDraft.mode !== 'create');
   const [busy, setBusy] = useState(false);
@@ -272,6 +295,39 @@ export function DiscussionPackBuilderPanel({
         }
         return { ...seat, ...patch };
       }),
+    }));
+  };
+
+  const handleAddDebater = (): void => {
+    if (draft.debaters.length >= MAX_PACK_BUILDER_DEBATERS) {
+      return;
+    }
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setDraft((prev) => {
+      if (prev.debaters.length >= MAX_PACK_BUILDER_DEBATERS) {
+        return prev;
+      }
+      const used = new Set(prev.debaters.map((seat) => seat.personaId).filter((id) => id.length > 0));
+      const nextSeat = createPackBuilderExtraDebaterDraft({
+        index: prev.debaters.length,
+        usedPersonaIds: used,
+        catalog: personas,
+        profiles,
+      });
+      return { ...prev, debaters: [...prev.debaters, nextSeat] };
+    });
+  };
+
+  const handleRemoveDebater = (index: number): void => {
+    if (index < 2) {
+      return;
+    }
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setDraft((prev) => ({
+      ...prev,
+      debaters: prev.debaters.filter((_, idx) => idx !== index),
     }));
   };
 
@@ -352,11 +408,30 @@ export function DiscussionPackBuilderPanel({
             availableSkills={availableSkills}
             skillPackages={skillPackages}
             availabilityMap={availabilityMap}
+            onRemove={
+              idx >= 2
+                ? () => {
+                    handleRemoveDebater(idx);
+                  }
+                : undefined
+            }
             onChangeSeat={(patch) => {
               handlePatchDebater(idx, patch);
             }}
           />
         ))}
+
+        {draft.debaters.length < MAX_PACK_BUILDER_DEBATERS ? (
+          <button
+            type="button"
+            data-testid="discussion-pack-builder-add-seat"
+            onClick={handleAddDebater}
+            className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)]/70 px-3 py-2 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--link)] hover:bg-[var(--card)] hover:text-[var(--foreground)]"
+          >
+            <PlusIcon className="size-3.5 shrink-0" />
+            <span>{t('discussionSetup.setup.addDebater')}</span>
+          </button>
+        ) : null}
       </section>
 
       <details className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/40 px-3.5 py-2.5">

@@ -27,6 +27,11 @@ import {
   type DiscussionAssistantCount,
   type DiscussionSeatAssistantConfig,
 } from './discussionAssistantConfig';
+import {
+  debaterRoleToLetter,
+  getSeatAccentClasses,
+  seatIdToRole,
+} from './discussionRoundtableSeats';
 
 export interface DiscussionCouncilDebaterCardProps {
   readonly seatKey: string;
@@ -74,14 +79,14 @@ const ASSISTANT_COUNT_LABEL_KEYS = {
 function buildDebaterPersonaOptions(
   allPersonas: readonly DiscussionPersonaItem[],
   selectedId: string | null,
+  seatKey: string,
 ): readonly DiscussionPersonaItem[] {
-  const allowed = allPersonas.filter(
-    (item) =>
-      item.roleScope === 'debater' ||
-      item.roleScope === 'any' ||
-      item.roleScope === 'a' ||
-      item.roleScope === 'b',
-  );
+  const allowed = allPersonas.filter((item) => {
+    if (item.roleScope === 'debater' || item.roleScope === 'any' || item.roleScope === seatKey) {
+      return true;
+    }
+    return (seatKey === 'a' || seatKey === 'b') && (item.roleScope === 'a' || item.roleScope === 'b');
+  });
   if (selectedId === null || allowed.some((item) => item.personaId === selectedId)) {
     return allowed;
   }
@@ -401,9 +406,28 @@ function DebaterCardExpandedBody({
   );
 }
 
+function DebaterSeatAvatar({ seatKey }: { readonly seatKey: string }): ReactElement {
+  const role = seatIdToRole(seatKey);
+  if (role !== null && role !== 'moderator') {
+    const accent = getSeatAccentClasses(role);
+    return (
+      <span
+        data-testid={`discussion-seat-badge-${seatKey}`}
+        className={`flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-bold tracking-tight ${accent.avatar}`}
+      >
+        {debaterRoleToLetter(role)}
+      </span>
+    );
+  }
+  return (
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[var(--card-border)] bg-[var(--sidebar)] text-[var(--muted-foreground)]">
+      <ProfilesIcon className="size-4" />
+    </span>
+  );
+}
+
 function DebaterCardHeaderRow({
   seatKey,
-  participantId,
   headerTitle,
   boundProfileName,
   model,
@@ -416,7 +440,6 @@ function DebaterCardHeaderRow({
   onRemove,
 }: {
   readonly seatKey: string;
-  readonly participantId: string;
   readonly headerTitle: string;
   readonly boundProfileName: string | null;
   readonly model: BenchmarkModelSpec;
@@ -438,9 +461,7 @@ function DebaterCardHeaderRow({
         onClick={onToggleExpanded}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
       >
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[var(--card-border)] bg-[var(--sidebar)] text-[var(--muted-foreground)]">
-          <ProfilesIcon className="size-4" />
-        </span>
+        <DebaterSeatAvatar seatKey={seatKey} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold text-[var(--foreground)]">
             {headerTitle}
@@ -479,7 +500,7 @@ function DebaterCardHeaderRow({
       {removable && onRemove !== undefined ? (
         <button
           type="button"
-          data-testid={`discussion-remove-debater-${participantId}`}
+          data-testid={`discussion-remove-seat-${seatKey}`}
           aria-label={t('discussionSetup.debaterCard.removeSeatAria', { name: headerTitle })}
           onClick={onRemove}
           className="shrink-0 cursor-pointer rounded-full p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
@@ -518,12 +539,19 @@ function resolveDebaterCardViewMeta(input: {
       : null;
   const avail = input.availabilityMap?.get(input.modelId);
   const blockedReason = avail !== undefined && !avail.usable ? avail.reasonText : null;
-  const cardTestId =
-    input.seatKey === 'a' || input.seatKey === 'b'
-      ? `discussion-seat-${input.seatKey}`
-      : `discussion-roster-seat-${input.participantId}`;
+  const isCanonicalSeatKey =
+    input.seatKey === 'a' ||
+    input.seatKey === 'b' ||
+    input.seatKey === 'c' ||
+    input.seatKey === 'd' ||
+    input.seatKey === 'e';
+  const cardTestId = isCanonicalSeatKey
+    ? `discussion-seat-${input.seatKey}`
+    : `discussion-roster-seat-${input.participantId}`;
+  const headerTitle =
+    assigned !== undefined ? `${input.displayName} · ${assigned.displayName}` : input.displayName;
   return {
-    headerTitle: assigned?.displayName ?? input.displayName,
+    headerTitle,
     boundProfileName,
     blockedReason,
     cardTestId,
@@ -568,8 +596,8 @@ export function DiscussionCouncilDebaterCard({
 }: DiscussionCouncilDebaterCardProps): ReactElement {
   const { t } = useTranslation();
   const personaOptions = useMemo(
-    () => buildDebaterPersonaOptions(allPersonas, personaId),
-    [allPersonas, personaId],
+    () => buildDebaterPersonaOptions(allPersonas, personaId, seatKey),
+    [allPersonas, personaId, seatKey],
   );
   const { headerTitle, boundProfileName, blockedReason, cardTestId } = resolveDebaterCardViewMeta({
     seatKey,
@@ -613,7 +641,6 @@ export function DiscussionCouncilDebaterCard({
     >
       <DebaterCardHeaderRow
         seatKey={seatKey}
-        participantId={participantId}
         headerTitle={headerTitle}
         boundProfileName={boundProfileName}
         model={model}

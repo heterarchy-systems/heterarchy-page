@@ -48,6 +48,12 @@ export function discussionRoleDotColorClass(role: DiscussionParticipantRole): st
       return 'bg-[var(--warning)]';
     case 'b':
       return 'bg-[var(--success)]';
+    case 'c':
+      return 'bg-[var(--debate-sky-accent)]';
+    case 'd':
+      return 'bg-[var(--debate-rose-accent)]';
+    case 'e':
+      return 'bg-[var(--debate-amber-accent)]';
     case 'moderator':
       return 'bg-[var(--link)]';
   }

@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import type {
+  DiscussionDebaterRole,
   DiscussionHarnessRole,
   DiscussionModelsSpec,
   DiscussionSeatAssistantSpec,
@@ -13,7 +14,7 @@ import {
   type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 
-export type DiscussionDebaterRole = 'a' | 'b';
+export type { DiscussionDebaterRole };
 
 export type DiscussionAssistantCount = 0 | 1 | 2 | 3;
 
@@ -72,9 +73,21 @@ export function formatDiscussionSkillInput(skills: readonly string[]): string {
     .join('\n');
 }
 
-export type DiscussionAssistantsMap = Readonly<
-  Record<DiscussionDebaterRole, DiscussionSeatAssistantConfig>
->;
+export interface DiscussionAssistantsMap {
+  readonly a: DiscussionSeatAssistantConfig;
+  readonly b: DiscussionSeatAssistantConfig;
+  readonly c?: DiscussionSeatAssistantConfig | undefined;
+  readonly d?: DiscussionSeatAssistantConfig | undefined;
+  readonly e?: DiscussionSeatAssistantConfig | undefined;
+}
+
+export function createDefaultSeatAssistantConfig(
+  availabilityMap?: ReadonlyMap<string, { readonly usable: boolean }>,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
+): DiscussionSeatAssistantConfig {
+  const defaultModel = resolveDefaultDiscussionAssistantModel(availabilityMap, catalog);
+  return { count: 0, model: defaultModel, effect: defaultModel.defaultEffect };
+}
 
 export function clampDiscussionAssistantCount(
   rawCount: number | null | undefined,
@@ -152,6 +165,15 @@ export function sessionAssistantsToRecord(
   return {
     a: resolveSeatAssistantFromWire(models.a.assistantCount, models.a.assistant, catalog),
     b: resolveSeatAssistantFromWire(models.b.assistantCount, models.b.assistant, catalog),
+    ...(models.c != null
+      ? { c: resolveSeatAssistantFromWire(models.c.assistantCount, models.c.assistant, catalog) }
+      : {}),
+    ...(models.d != null
+      ? { d: resolveSeatAssistantFromWire(models.d.assistantCount, models.d.assistant, catalog) }
+      : {}),
+    ...(models.e != null
+      ? { e: resolveSeatAssistantFromWire(models.e.assistantCount, models.e.assistant, catalog) }
+      : {}),
   };
 }
 
@@ -216,12 +238,19 @@ export function parseBackstageAssistantLabel(
   return { prefix, rest: (match[2] ?? '').trim() };
 }
 
+function resolveSeatAssistantEntry(
+  prev: DiscussionAssistantsMap,
+  role: DiscussionDebaterRole,
+): DiscussionSeatAssistantConfig {
+  return prev[role] ?? createDefaultSeatAssistantConfig();
+}
+
 export function updateSeatAssistantCount(
   prev: DiscussionAssistantsMap,
   role: DiscussionDebaterRole,
   count: DiscussionAssistantCount,
 ): DiscussionAssistantsMap {
-  return { ...prev, [role]: { ...prev[role], count } };
+  return { ...prev, [role]: { ...resolveSeatAssistantEntry(prev, role), count } };
 }
 
 export function updateSeatAssistantModel(
@@ -229,7 +258,10 @@ export function updateSeatAssistantModel(
   role: DiscussionDebaterRole,
   model: BenchmarkModelSpec,
 ): DiscussionAssistantsMap {
-  return { ...prev, [role]: { ...prev[role], model, effect: model.defaultEffect } };
+  return {
+    ...prev,
+    [role]: { ...resolveSeatAssistantEntry(prev, role), model, effect: model.defaultEffect },
+  };
 }
 
 export function updateSeatAssistantEffect(
@@ -237,7 +269,7 @@ export function updateSeatAssistantEffect(
   role: DiscussionDebaterRole,
   effect: string,
 ): DiscussionAssistantsMap {
-  const current = prev[role];
+  const current = resolveSeatAssistantEntry(prev, role);
   return {
     ...prev,
     [role]: { ...current, effect: clampBenchmarkModelEffect(current.model, effect) },
@@ -253,7 +285,7 @@ export function updateSeatAssistantSkills(
   return {
     ...prev,
     [role]: {
-      ...prev[role],
+      ...resolveSeatAssistantEntry(prev, role),
       attachedSkills: normalized,
     },
   };

@@ -13,7 +13,12 @@ import {
   hasOwnField,
   requireField,
 } from '../../shared/decode';
-import type { DiscussionContextPreset, DiscussionSeatProvider } from './discussionAssistantTypes';
+import type {
+  DiscussionContextPreset,
+  DiscussionRound1Mode,
+  DiscussionSeatProvider,
+} from './discussionAssistantTypes';
+import { decodeDiscussionRound1Mode } from './discussionCatalogDecoders';
 import type {
   DiscussionAssistantReceipt,
   DiscussionAssistantRunStatus,
@@ -852,12 +857,15 @@ function decodeSpecAndBudgetFields(
   path: string,
 ): DiscussionMultipartySessionFields {
   const out: {
+    round1Mode?: DiscussionRound1Mode | null;
     specRevision?: number;
     spec?: DiscussionSpec | null;
     currentPhase?: DiscussionPhaseKind | null;
     currentBaseline?: DiscussionInputBaseline | null;
     budget?: DiscussionBudgetState | null;
   } = {};
+  const round1Mode = decodeOptionalNullable(rec, 'round1Mode', path, decodeDiscussionRound1Mode);
+  if (round1Mode !== undefined) out.round1Mode = round1Mode;
   const specRevision = expectOptionalField(rec, 'specRevision', path, (v, p) =>
     expectInteger(v, p, { min: 0 }),
   );

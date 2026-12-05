@@ -10,7 +10,6 @@ import type {
   VerifyDiscussionCitationsRequest,
   VerifyDiscussionCitationsResponse,
 } from '../../api/types';
-import type { BenchmarkModelSpec } from '../../config/modelCatalog';
 import { CheckIcon, ChevronDownIcon, ExternalLinkIcon } from '../icons/MonolineIcons';
 import { DiscussionCompactionTabContent } from '../workspace/DiscussionCompactionTabContent';
 import {
@@ -25,9 +24,9 @@ import {
   type DiscussionTurnEditorialMeta,
 } from './discussionArenaPresentation';
 import type { DiscussionPendingQuestionCard } from './discussionPendingQuestions';
+import type { DiscussionModelsMap } from './discussionRoundtableSeats';
 import type {
   DiscussionActiveStep,
-  DiscussionParticipantRole,
   DiscussionStepSpec,
   DiscussionTurn,
 } from './runDiscussion';
@@ -50,7 +49,7 @@ export interface DiscussionArenaLiveSidebarProps {
   readonly readingTurnSeq: number | null;
   readonly multiparty?: DiscussionMultipartySessionFields | undefined;
   readonly pendingQuestions: readonly DiscussionPendingQuestionCard[];
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
+  readonly models: DiscussionModelsMap;
   readonly allSessions: readonly DiscussionSessionSnapshot[];
   readonly activeWorkspacePath?: string | null | undefined;
   readonly resolvedCompactions: readonly DiscussionCompactionItem[];

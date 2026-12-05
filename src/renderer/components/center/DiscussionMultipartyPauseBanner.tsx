@@ -35,6 +35,13 @@ import {
   type BudgetWaitingRound,
 } from './discussionMultipartyConfig';
 import { clampModelEffect } from './orchestrationPromptBuilders';
+import {
+  getActiveParticipantRoles,
+  resolveSeatEffectFromMap,
+  resolveSeatModelFromMap,
+  type DiscussionEffectsMap,
+  type DiscussionModelsMap,
+} from './discussionRoundtableSeats';
 import type { DiscussionParticipantRole } from './runDiscussion';
 
 export function DiscussionResumeRecoveryBar({
@@ -47,36 +54,52 @@ export function DiscussionResumeRecoveryBar({
   onResume,
 }: {
   readonly sectionRef?: Ref<HTMLElement> | undefined;
-  readonly initialModels: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
-  readonly initialEffects: Readonly<Record<DiscussionParticipantRole, string>>;
+  readonly initialModels: DiscussionModelsMap;
+  readonly initialEffects: DiscussionEffectsMap;
   readonly quotaExhaustedRole: DiscussionParticipantRole | null;
   readonly availabilityMap?: ReadonlyMap<string, ModelAvailability> | undefined;
   readonly busy: boolean;
   readonly onResume: (
-    models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>,
-    effects: Readonly<Record<DiscussionParticipantRole, string>>,
+    models: DiscussionModelsMap,
+    effects: DiscussionEffectsMap,
   ) => Promise<void>;
 }): ReactElement {
   const { t } = useTranslation();
   const modelCatalog = useModelCatalog();
-  const [draftModels, setDraftModels] =
-    useState<Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>>(initialModels);
-  const [draftEffects, setDraftEffects] =
-    useState<Readonly<Record<DiscussionParticipantRole, string>>>(initialEffects);
+  const [draftModels, setDraftModels] = useState<DiscussionModelsMap>(initialModels);
+  const [draftEffects, setDraftEffects] = useState<DiscussionEffectsMap>(initialEffects);
 
-  const roles: readonly DiscussionParticipantRole[] = ['a', 'moderator', 'b'];
+  const roles = getActiveParticipantRoles(draftModels);
   const hasBlockedSeat = roles.some(
-    (role) => availabilityMap?.get(draftModels[role].id)?.usable === false,
+    (role) => availabilityMap?.get(resolveSeatModelFromMap(draftModels, role).id)?.usable === false,
   );
 
   const handleAutoSwapBlocked = (): void => {
     if (availabilityMap === undefined) {
       return;
     }
-    const nextModels = { ...draftModels };
-    const nextEffects = { ...draftEffects };
-    for (const role of ['a', 'b', 'moderator'] as const) {
-      const avail = availabilityMap.get(nextModels[role].id);
+    const nextModels: {
+      a: BenchmarkModelSpec;
+      moderator: BenchmarkModelSpec;
+      b: BenchmarkModelSpec;
+      c?: BenchmarkModelSpec | undefined;
+      d?: BenchmarkModelSpec | undefined;
+      e?: BenchmarkModelSpec | undefined;
+    } = { ...draftModels };
+    const nextEffects: {
+      a: string;
+      moderator: string;
+      b: string;
+      c?: string | undefined;
+      d?: string | undefined;
+      e?: string | undefined;
+    } = { ...draftEffects };
+    for (const role of roles) {
+      const seatModel = nextModels[role];
+      if (seatModel === undefined) {
+        continue;
+      }
+      const avail = availabilityMap.get(seatModel.id);
       const isTarget = (avail !== undefined && !avail.usable) || quotaExhaustedRole === role;
       if (!isTarget) {
         continue;
@@ -136,8 +159,11 @@ export function DiscussionResumeRecoveryBar({
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         {roles.map((role) => {
           const isExhausted = quotaExhaustedRole === role;
-          const seatModel = draftModels[role];
-          const seatEffect = clampModelEffect(seatModel, draftEffects[role]);
+          const seatModel = resolveSeatModelFromMap(draftModels, role);
+          const seatEffect = clampModelEffect(
+            seatModel,
+            resolveSeatEffectFromMap(draftModels, draftEffects, role),
+          );
           const roleLabel = t(`discussionRoom.role.${role}`);
           return (
             <div

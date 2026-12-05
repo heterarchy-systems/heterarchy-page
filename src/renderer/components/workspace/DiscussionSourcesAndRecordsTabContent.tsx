@@ -6,9 +6,9 @@ import type {
   VerifyDiscussionCitationsRequest,
   VerifyDiscussionCitationsResponse,
 } from '../../api/types';
-import type { BenchmarkModelSpec } from '../../config/modelCatalog';
 import { TW_BTN_SECONDARY, TW_CARD, TW_SUB_CARD } from '../../styles/twTokens';
 import type { DiscussionSessionSnapshot } from '../center/DiscussionRoom';
+import type { DiscussionModelsMap } from '../center/discussionRoundtableSeats';
 import {
   chunkVerificationTargets,
   collectUniqueVerificationTargets,
@@ -44,7 +44,7 @@ export interface DiscussionSourcesAndRecordsTabContentProps {
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly adrReceipt?: DiscussionAdrReceipt | null | undefined;
   readonly turns: readonly DiscussionTurn[];
-  readonly models: Readonly<Record<DiscussionParticipantRole, BenchmarkModelSpec>>;
+  readonly models: DiscussionModelsMap;
   readonly allSessions: readonly DiscussionSessionSnapshot[];
   readonly workspacePath?: string | null | undefined;
   readonly onSelectSession?: ((sessionId: string) => void) | undefined;

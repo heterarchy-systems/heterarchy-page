@@ -21,6 +21,7 @@ import { DiscussionStopControls, DiscussionStopErrorBanner } from './DiscussionS
 import { DiscussionSeatEffectEmblem } from './ModelEffectVisuals';
 import type { DiscussionAssistantsMap } from './discussionAssistantConfig';
 import { formatPhaseKindLabel } from './discussionMultipartyConfig';
+import { getSeatAccentClasses } from './discussionRoundtableSeats';
 import {
   deriveConciseDiscussionTitle,
   type DiscussionParticipantCardItem,
@@ -315,10 +316,12 @@ function ParticipantCard({
         className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--link)]"
       >
         <span
-          className={`flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-medium ${
+          className={`flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold ${
             card.isSpeaking
-              ? 'bg-[var(--link-soft)] text-[var(--link)]'
-              : 'bg-[var(--secondary)] text-[var(--muted-foreground)]'
+              ? 'border-[var(--link)]/40 bg-[var(--link-soft)] text-[var(--link)]'
+              : card.legacyRole !== null && !card.isModerator
+                ? getSeatAccentClasses(card.legacyRole).avatar
+                : 'border-transparent bg-[var(--secondary)] text-[var(--muted-foreground)]'
           }`}
         >
           {card.isModerator ? <ShieldIcon className="size-4" /> : <span>{card.monogram}</span>}

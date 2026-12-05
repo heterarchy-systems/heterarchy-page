@@ -1,4 +1,5 @@
 import {
+  WireDecodeError,
   decodeArray,
   expectArray,
   expectBoolean,
@@ -12,7 +13,7 @@ import {
   hasOwnField,
   requireField,
 } from '../../shared/decode';
-import type { DiscussionSeatProvider } from './discussionAssistantTypes';
+import type { DiscussionRound1Mode, DiscussionSeatProvider } from './discussionAssistantTypes';
 import type {
   DiscussionPackDefaults,
   DiscussionPackSeatConfig,
@@ -32,6 +33,9 @@ const PERSONA_ROLE_SCOPES = [
   'a',
   'moderator',
   'b',
+  'c',
+  'd',
+  'e',
   'triad',
   'debater',
   'pack',
@@ -43,10 +47,18 @@ const PERSONA_DEFAULT_PROVIDERS = [
   'claude',
 ] as const satisfies readonly DiscussionSeatProvider[];
 
+const DISCUSSION_ROUND1_MODES = [
+  'parallel',
+  'sequential',
+] as const satisfies readonly DiscussionRound1Mode[];
+
 const PACK_SEAT_KEYS = [
   'moderator',
   'a',
   'b',
+  'c',
+  'd',
+  'e',
   'extra_0',
   'extra_1',
   'extra_2',
@@ -54,6 +66,38 @@ const PACK_SEAT_KEYS = [
   'extra_4',
   'extra_5',
 ] as const satisfies readonly DiscussionPackSeatKey[];
+
+export function decodeDiscussionRound1Mode(value: unknown, path: string): DiscussionRound1Mode {
+  return expectEnum(value, path, DISCUSSION_ROUND1_MODES);
+}
+
+export function decodeOptionalExtraSeatFields<T>(
+  rec: Record<string, unknown>,
+  path: string,
+  decoder: (inner: unknown, innerPath: string) => T | null,
+  enforceContiguity: boolean,
+): {
+  readonly c?: T | undefined;
+  readonly d?: T | undefined;
+  readonly e?: T | undefined;
+} {
+  const c = readNullable(rec, 'c', path, decoder);
+  const d = readNullable(rec, 'd', path, decoder);
+  const e = readNullable(rec, 'e', path, decoder);
+  if (enforceContiguity) {
+    if (d !== null && c === null) {
+      throw new WireDecodeError(`${path}.d`, 'seat d requires seat c');
+    }
+    if (e !== null && (c === null || d === null)) {
+      throw new WireDecodeError(`${path}.e`, 'seat e requires seats c and d');
+    }
+  }
+  return {
+    ...(c !== null ? { c } : {}),
+    ...(d !== null ? { d } : {}),
+    ...(e !== null ? { e } : {}),
+  };
+}
 
 const MAX_PACK_SEAT_CONFIGS = 9;
 const MAX_PACK_SEAT_SKILLS = 16;
@@ -91,6 +135,7 @@ const MAX_PACK_EXTRA_DEBATERS = 6;
 
 function decodeTriadPersonaSeats(value: unknown, path: string): DiscussionTriadPersonaSeats {
   const rec = expectRecord(value, path);
+  const extras = decodeOptionalExtraSeatFields(rec, path, decodeOptionalTrimmedString, true);
   const rawExtra = readNullable(rec, 'extraDebaters', path, decodeStringList);
   const extraDebaters =
     rawExtra !== null
@@ -103,6 +148,7 @@ function decodeTriadPersonaSeats(value: unknown, path: string): DiscussionTriadP
     a: expectNonEmptyString(requireField(rec, 'a', path), `${path}.a`),
     moderator: expectNonEmptyString(requireField(rec, 'moderator', path), `${path}.moderator`),
     b: expectNonEmptyString(requireField(rec, 'b', path), `${path}.b`),
+    ...extras,
     ...(extraDebaters.length > 0 ? { extraDebaters } : {}),
   };
 }
@@ -116,12 +162,17 @@ function decodeTrimmedSkillList(value: unknown, path: string): readonly string[]
 
 function decodePackDefaults(value: unknown, path: string): DiscussionPackDefaults {
   const rec = expectRecord(value, path);
+  const hasRound1Mode = hasOwnField(rec, 'round1Mode');
+  const round1Mode = hasRound1Mode
+    ? readNullable(rec, 'round1Mode', path, decodeDiscussionRound1Mode)
+    : undefined;
   return {
     moderatorPromptId: readNullable(rec, 'moderatorPromptId', path, decodeOptionalTrimmedString),
     maxRounds: readNullable(rec, 'maxRounds', path, (inner, innerPath) =>
       expectInteger(inner, innerPath, { min: 2, max: 6 }),
     ),
     enableWebSearch: readNullable(rec, 'enableWebSearch', path, expectBoolean),
+    ...(round1Mode !== undefined ? { round1Mode } : {}),
   };
 }
 
