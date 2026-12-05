@@ -110,8 +110,17 @@ describe('SwarmTopologyGraph Studio radial constellation interactions', () => {
       />,
     );
 
-    // Accessible graph, orbital guide, hub badge, and controls preserved
+    // Accessible graph, orbital guide, hub badge, maximally expanded default Studio height, and controls preserved
     expect(screen.getByRole('img', { name: 'Swarm 멘션 그래프' })).toBeTruthy();
+    const viewport = screen.getByTestId('swarm-topology-viewport');
+    expect(viewport.style.height).toBe('720px');
+    const heightToggle = screen.getByTestId('swarm-graph-height-toggle');
+    expect(heightToggle.textContent).toBe('기본 높이');
+    await user.click(heightToggle);
+    expect(viewport.style.height).toBe('360px');
+    expect(heightToggle.textContent).toBe('상하 확장');
+    await user.click(heightToggle);
+    expect(viewport.style.height).toBe('720px');
     expect(screen.getByTestId('swarm-orbit-guide')).toBeTruthy();
     expect(screen.getByTestId('swarm-hub-shared-board-badge').textContent).toContain('#main 공유 보드');
     expect(screen.getByTestId('swarm-topology-node-coordinator').getAttribute('data-node-hub')).toBe('true');

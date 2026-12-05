@@ -11,9 +11,9 @@ import {
 import { useTranslation } from 'react-i18next';
 import type { ComposerAgentSlotSpec } from '../../api/types';
 import {
-  isSwarmRunCompletedState,
   normalizeSwarmRunViewForDisplay,
 } from '../../api/swarmLiveSyncHelpers';
+import { isSwarmRunCompletedState } from '../../api/swarmLifecycleAuthority';
 import type { SwarmMemberView, SwarmRunView } from '../types/uiModels';
 import {
   SwarmTopologyInspectorStrip,
@@ -33,8 +33,7 @@ import {
 const MIN_ZOOM_PERCENT = 55;
 const MAX_ZOOM_PERCENT = 175;
 const ZOOM_STEP_PERCENT = 15;
-const DEFAULT_STUDIO_HEIGHT_PX = 360;
-const TALL_STUDIO_HEIGHT_PX = 560;
+const COMPACT_STUDIO_HEIGHT_PX = 360;
 const MIN_STUDIO_HEIGHT_PX = 240;
 const MAX_STUDIO_HEIGHT_PX = 720;
 
@@ -266,7 +265,7 @@ export function SwarmTopologyGraph({
     readonly baseX: number;
     readonly baseY: number;
   } | null>(null);
-  const [canvasHeightPx, setCanvasHeightPx] = useState<number>(DEFAULT_STUDIO_HEIGHT_PX);
+  const [canvasHeightPx, setCanvasHeightPx] = useState<number>(MAX_STUDIO_HEIGHT_PX);
   const [resizeDrag, setResizeDrag] = useState<{
     readonly startY: number;
     readonly startHeight: number;
@@ -350,7 +349,7 @@ export function SwarmTopologyGraph({
     );
   }
 
-  const isTallCanvas = canvasHeightPx >= TALL_STUDIO_HEIGHT_PX - 20;
+  const isTallCanvas = canvasHeightPx >= MAX_STUDIO_HEIGHT_PX - 20;
 
   const handleTogglePlay = (): void => {
     if (isActivelyPlaying) {
@@ -466,7 +465,7 @@ export function SwarmTopologyGraph({
         onToggleTallCanvas={
           mode === 'studio'
             ? () => {
-                setCanvasHeightPx(isTallCanvas ? DEFAULT_STUDIO_HEIGHT_PX : TALL_STUDIO_HEIGHT_PX);
+                setCanvasHeightPx(isTallCanvas ? COMPACT_STUDIO_HEIGHT_PX : MAX_STUDIO_HEIGHT_PX);
               }
             : undefined
         }
@@ -496,7 +495,7 @@ export function SwarmTopologyGraph({
         }}
         onResizeKeyDown={handleResizeKeyDown}
         onResetHeight={() => {
-          setCanvasHeightPx(DEFAULT_STUDIO_HEIGHT_PX);
+          setCanvasHeightPx(MAX_STUDIO_HEIGHT_PX);
         }}
       />
 

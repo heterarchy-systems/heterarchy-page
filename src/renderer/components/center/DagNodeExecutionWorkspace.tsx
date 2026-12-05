@@ -29,6 +29,8 @@ export interface DagNodeExecutionWorkspaceProps {
   readonly approvalMode?: ApprovalMode | undefined;
   readonly isPaused: boolean;
   readonly isRunAborted: boolean;
+  readonly isLiveActive?: boolean | undefined;
+  readonly isDispatchingWave?: boolean | undefined;
   readonly mutationsLocked: boolean;
   readonly nodeStatusOf: (node: DagNodeView) => EffectiveDagNodeStatus;
   readonly humanNodeVerdict: (status: EffectiveDagNodeStatus) => DagNodeVerdictView;
@@ -55,7 +57,8 @@ function NodeSwitcherBar({
   nodes,
   selectedNode,
   stageIndexByNodeId,
-  isPaused,
+  isLiveActive,
+  isDispatchingWave,
   mutationsLocked,
   allowSubagents,
   subagentRole,
@@ -68,7 +71,8 @@ function NodeSwitcherBar({
   readonly nodes: readonly DagNodeView[];
   readonly selectedNode: DagNodeView;
   readonly stageIndexByNodeId: ReadonlyMap<string, number>;
-  readonly isPaused: boolean;
+  readonly isLiveActive: boolean;
+  readonly isDispatchingWave: boolean;
   readonly mutationsLocked: boolean;
   readonly allowSubagents: boolean;
   readonly subagentRole: SubagentRoleKind;
@@ -83,10 +87,11 @@ function NodeSwitcherBar({
   const { t } = useTranslation();
   const selectedStatus = nodeStatusOf(selectedNode);
   const selectedVerdict = humanNodeVerdict(selectedStatus);
-  const isRetryEligible =
-    selectedStatus === 'failed' ||
-    selectedStatus === 'stopped' ||
-    (isPaused && selectedStatus !== 'verified');
+  const canRerunFromSelectedNode =
+    !isLiveActive &&
+    !mutationsLocked &&
+    !isDispatchingWave &&
+    onRetryFromStage !== undefined;
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)]/60 pb-2.5">
@@ -146,9 +151,11 @@ function NodeSwitcherBar({
           {selectedVerdict.label}
         </span>
 
-        {isRetryEligible && onRetryFromStage !== undefined ? (
+        {canRerunFromSelectedNode ? (
           <button
             type="button"
+            data-testid="dag-rerun-from-node-button"
+            aria-label={t('dag.stageGraph.rerunFromNodeAria', { title: selectedNode.title })}
             onClick={() => {
               const stageIdx = stageIndexByNodeId.get(selectedNode.nodeId) ?? 0;
               void onRetryFromStage(stageIdx, selectedNode.nodeId);
@@ -156,7 +163,7 @@ function NodeSwitcherBar({
             className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--link-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--link)] transition-opacity duration-150 hover:opacity-90"
           >
             <PlayIcon className="w-3 h-3 shrink-0" />
-            <span>{t('dag.stageGraph.rerunFromStage')}</span>
+            <span>{t('dag.stageGraph.rerunFromNode')}</span>
           </button>
         ) : null}
       </div>
@@ -239,6 +246,8 @@ export function DagNodeExecutionWorkspace({
   approvalMode,
   isPaused,
   isRunAborted,
+  isLiveActive,
+  isDispatchingWave = false,
   mutationsLocked,
   nodeStatusOf,
   humanNodeVerdict,
@@ -289,6 +298,11 @@ export function DagNodeExecutionWorkspace({
           toggleSelectedNodeSubagents(selectedNode.nodeId);
         };
 
+  const effectiveIsLiveActive =
+    isLiveActive !== undefined
+      ? isLiveActive
+      : !isRunAborted && !isPaused && nodes.some((n) => nodeStatusOf(n) === 'running');
+
   return (
     <div
       data-testid="dag-agent-execution-screen"
@@ -298,7 +312,8 @@ export function DagNodeExecutionWorkspace({
         nodes={nodes}
         selectedNode={selectedNode}
         stageIndexByNodeId={stageIndexByNodeId}
-        isPaused={isPaused}
+        isLiveActive={effectiveIsLiveActive}
+        isDispatchingWave={isDispatchingWave}
         mutationsLocked={mutationsLocked}
         allowSubagents={subInfo.allowSubagents}
         subagentRole={subInfo.role}

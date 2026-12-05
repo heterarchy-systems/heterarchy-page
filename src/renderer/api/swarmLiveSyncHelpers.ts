@@ -8,6 +8,7 @@ import type {
 import type { GatewayClient } from './gatewayClient';
 import { i18n } from '../i18n';
 import { swarmRunStateLabelKey } from '../components/common/swarmStateLabels';
+import { isSwarmMemberActivelyWorking, isSwarmRunCompletedState } from './swarmLifecycleAuthority';
 import type { ConsoleItemMeta, SwarmRun } from './types';
 
 export interface SwarmLiveSyncMember {
@@ -235,17 +236,24 @@ export function applyMemberOutcomeToNativeCard(params: {
   };
 }
 
+/**
+ * Applies the driver's terminal disposition to the live native card. Decision/hold always
+ * overrides; `DELIVERED` only promotes a still-`ACTIVE` card (never resurrects a terminal one).
+ */
 export function finalizeAutonomousNativeCard(
   card: ChatOrchestrationCardView | undefined,
-  aborted: boolean,
+  disposition: 'DELIVERED' | 'NEEDS_USER_DECISION' | 'HOLD_UNRESOLVED',
 ): ChatOrchestrationCardView | undefined {
-  if (card === undefined || aborted || card.state !== 'ACTIVE') {
+  if (card === undefined) {
     return undefined;
   }
-  if (card.agents.length > 0 && card.agents.every((agent) => agent.status === 'DONE')) {
-    return { ...card, state: 'COMPLETED' };
+  if (disposition === 'NEEDS_USER_DECISION') {
+    return { ...card, state: 'NEEDS_DECISION' };
   }
-  return undefined;
+  if (disposition === 'HOLD_UNRESOLVED') {
+    return { ...card, state: 'HOLD' };
+  }
+  return card.state === 'ACTIVE' ? { ...card, state: 'COMPLETED' } : undefined;
 }
 
 export function selectSwarmRunStateAfterRefresh(params: {
@@ -429,10 +437,6 @@ export function retireReplacedSwarmRun(params: {
   params.setSwarmRun((curr) => (curr?.swarmRunId === replacedRunId ? null : curr));
 }
 
-export function isSwarmRunCompletedState(state: SwarmRunView['state']): boolean {
-  return state === 'SETTLED' || state === 'CANDIDATE_READY';
-}
-
 export function formatSwarmRunStatusBadge(
   state: SwarmRunView['state'],
   isPaused: boolean,
@@ -460,15 +464,15 @@ export function normalizeSwarmRunViewForDisplay(swarm: SwarmRunView): SwarmRunVi
   if (!isCompleted && !isAborted) {
     return swarm;
   }
-  const hasStaleActive = swarm.members.some(
-    (member) => member.memberState === 'WORKING' || member.memberState === 'WAKE_QUEUED',
+  const hasStaleActive = swarm.members.some((member) =>
+    isSwarmMemberActivelyWorking(member.memberState),
   );
   if (!hasStaleActive) {
     return swarm;
   }
   const targetIdleState: SwarmMemberView['memberState'] = isAborted ? 'STOPPED' : 'WAITING';
   const members = swarm.members.map((member) =>
-    member.memberState === 'WORKING' || member.memberState === 'WAKE_QUEUED'
+    isSwarmMemberActivelyWorking(member.memberState)
       ? {
           ...member,
           memberState: targetIdleState,

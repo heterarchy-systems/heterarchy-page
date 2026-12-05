@@ -3,12 +3,7 @@ import type { GatewayClient } from '../../api/gatewayClient';
 import { purgeSwarmRunSnapshotsFireAndForget } from '../../api/snapshotOutputHelpers';
 import type { ConsoleItemMeta, DiscussionPlanHistoryItem } from '../../api/types';
 import type { SwarmRunView, ThreadSummary } from '../types/uiModels';
-
-export interface ActiveFrontendRunHandle {
-  readonly threadId: string;
-  readonly swarmRunId: string | null;
-  readonly goalId: string | null;
-}
+import type { ThreadSubmissionRegistry } from './threadSubmissionRegistry';
 
 export interface DeleteAbortCleanupClient {
   readonly abortSwarmRun?:
@@ -317,50 +312,6 @@ function tryParseWorkspaceId(raw: string | null | undefined): WorkspaceId | null
   }
 }
 
-function matchesActiveGoalId(goalId: string | null, dagRunId: string | null | undefined): boolean {
-  if (goalId === null || dagRunId === undefined || dagRunId === null) {
-    return false;
-  }
-  return goalId === dagRunId || `dag-${goalId}` === dagRunId;
-}
-
-function matchesActiveFrontendRun(
-  active: ActiveFrontendRunHandle | null,
-  target: {
-    readonly threadId?: string | null | undefined;
-    readonly swarmRunId?: string | null | undefined;
-    readonly dagRunId?: string | null | undefined;
-  },
-): boolean {
-  if (active === null) {
-    return false;
-  }
-  const matchesSwarm = active.swarmRunId !== null && active.swarmRunId === target.swarmRunId;
-  const matchesThread = target.threadId !== undefined && active.threadId === target.threadId;
-  return matchesSwarm || matchesThread || matchesActiveGoalId(active.goalId, target.dagRunId);
-}
-
-export function abortLocalControllerIfRunMatches(params: {
-  readonly activeControllerRef: { current: AbortController | null };
-  readonly activeRunRef: { current: ActiveFrontendRunHandle | null };
-  readonly onStoppedSubmitting: () => void;
-  readonly threadId?: string | null | undefined;
-  readonly swarmRunId?: string | null | undefined;
-  readonly dagRunId?: string | null | undefined;
-}): boolean {
-  if (
-    params.activeControllerRef.current === null ||
-    !matchesActiveFrontendRun(params.activeRunRef.current, params)
-  ) {
-    return false;
-  }
-  params.activeControllerRef.current.abort();
-  params.activeControllerRef.current = null;
-  params.activeRunRef.current = null;
-  params.onStoppedSubmitting();
-  return true;
-}
-
 /**
  * Aborts any matching local execution controller synchronously, awaits backend `abortSwarmRun`
  * for live runs (`ACTIVE`/`CONVERGING`), and only then purges execution snapshots.
@@ -373,15 +324,10 @@ export async function abortSwarmRunBeforeDeleteAndPurge(params: {
   readonly threadId?: string | null | undefined;
   readonly swarmHistory: readonly SwarmRunView[];
   readonly swarmRun: SwarmRunView | null;
-  readonly activeControllerRef: { current: AbortController | null };
-  readonly activeRunRef: { current: ActiveFrontendRunHandle | null };
-  readonly onStoppedSubmitting: () => void;
+  readonly submissionRegistry: ThreadSubmissionRegistry;
   readonly purgeSnapshots?: () => void;
 }): Promise<void> {
-  abortLocalControllerIfRunMatches({
-    activeControllerRef: params.activeControllerRef,
-    activeRunRef: params.activeRunRef,
-    onStoppedSubmitting: params.onStoppedSubmitting,
+  params.submissionRegistry.abortMatching({
     threadId: params.threadId,
     swarmRunId: params.swarmRunId,
   });
@@ -424,29 +370,24 @@ export async function abortDagRunBeforeDeleteAndPurge(params: {
   readonly dagRunId: string;
   readonly swarmHistory: readonly SwarmRunView[];
   readonly swarmRun: SwarmRunView | null;
-  readonly activeControllerRef: { current: AbortController | null };
-  readonly activeRunRef: { current: ActiveFrontendRunHandle | null };
-  readonly onStoppedSubmitting: () => void;
+  readonly submissionRegistry: ThreadSubmissionRegistry;
   readonly purgeSnapshots: () => void;
 }): Promise<void> {
-  const matchedHybridRunId = matchesActiveGoalId(
-    params.activeRunRef.current?.goalId ?? null,
-    params.dagRunId,
-  )
-    ? (params.activeRunRef.current?.swarmRunId ?? null)
-    : null;
-  abortLocalControllerIfRunMatches({
-    activeControllerRef: params.activeControllerRef,
-    activeRunRef: params.activeRunRef,
-    onStoppedSubmitting: params.onStoppedSubmitting,
+  const abortedEntries = params.submissionRegistry.abortMatching({
     dagRunId: params.dagRunId,
   });
+  const matchedHybridRunIds = new Set<string>();
+  for (const entry of abortedEntries) {
+    if (entry.swarmRunId !== null) {
+      matchedHybridRunIds.add(entry.swarmRunId);
+    }
+  }
   const parsedWorkspaceId = tryParseWorkspaceId(params.workspaceId);
-  if (params.gatewayOnline && parsedWorkspaceId !== null && matchedHybridRunId !== null) {
+  if (params.gatewayOnline && parsedWorkspaceId !== null && matchedHybridRunIds.size > 0) {
     await abortLiveSwarmRuns({
       client: params.client,
       workspaceId: parsedWorkspaceId,
-      swarmRunIds: new Set([matchedHybridRunId]),
+      swarmRunIds: matchedHybridRunIds,
       swarmHistory: params.swarmHistory,
       swarmRun: params.swarmRun,
     });

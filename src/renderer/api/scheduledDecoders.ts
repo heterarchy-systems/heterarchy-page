@@ -27,7 +27,6 @@ import type {
   ScheduledAction,
   ScheduledClaimResponse,
   ScheduledOccurrence,
-  ScheduledOccurrenceReportRequest,
   ScheduledOccurrenceStatus,
   ScheduledPendingRun,
   ScheduledPendingRunsResponse,
@@ -520,15 +519,4 @@ export function decodeScheduledClaim(value: unknown): ScheduledClaimResponse {
 
 export function decodeScheduledOccurrence(value: unknown): ScheduledOccurrence {
   return decodeOccurrence(value, 'console.scheduleRuns.occurrence');
-}
-
-export function encodeScheduledOccurrenceReport(
-  request: ScheduledOccurrenceReportRequest,
-): Record<string, unknown> {
-  return {
-    claim_token: request.claimToken,
-    status: request.status,
-    execution_id: request.executionId,
-    error: request.error,
-  };
 }

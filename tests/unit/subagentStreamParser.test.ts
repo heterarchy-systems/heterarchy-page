@@ -1,28 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  parseActivityId,
   parseAssignmentId,
   parseDagRevision,
   parseGoalId,
   parseLocationId,
   parseLocationRevision,
   parseNodeId,
+  parseScopeRevision,
   parseSnapshotId,
+  parseSwarmChannelId,
+  parseSwarmMemberId,
+  parseSwarmRevision,
   parseSwarmRunId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { runComposerSwarm } from '../../src/renderer/api/runComposerSwarm';
 import {
   purgeSnapshotIdsFireAndForget,
   purgeSwarmRunSnapshotsFireAndForget,
 } from '../../src/renderer/api/snapshotOutputHelpers';
-import {
-  buildAutonomousCoordinatorRosterSlot,
-  buildForgeSwarmTurnDispatchRequest,
-  buildStandaloneSwarmTurnDispatchRequest,
-  resolveCoordinatorAllowSubagents,
-} from '../../src/renderer/api/swarmTurnDispatchPayload';
+import { buildPriorContextAndOutputsForReusedNodes } from '../../src/renderer/components/center/dagNodeRerunPlan';
 import {
   mergeDagSlotSubagentPreferences,
   resolveIsolatedSelectedSnapshotEntry,
@@ -33,10 +32,9 @@ import {
   reconcileAgentSlots,
   type ComposerAgentSlotSpec,
 } from '../../src/renderer/components/center/orchestrationPromptBuilders';
-import { fetchAndBuildPriorWaveContextForRetry } from '../../src/renderer/components/center/snapshotRestoreHelpers';
+import { fetchAndBuildNodeRerunContextForRetry } from '../../src/renderer/components/center/snapshotRestoreHelpers';
 import { parseSubagentStream } from '../../src/renderer/components/center/subagentStreamParser';
 import {
-  buildPriorWaveContext,
   extractCleanResponseFromStreamText,
   projectOrchestrationWaveToDagState,
 } from '../../src/renderer/components/center/waveDagProjection';
@@ -239,56 +237,167 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     expect(merged[1]?.effect).toBe('xhigh');
   });
 
-  it('forwards explicit allowSubagents on Forge, Standalone, and autonomous Coordinator payloads', () => {
+  it('forwards explicit allowSubagents on agentSlots in launchSwarmRun payload', async () => {
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
     const locId = parseLocationId('22222222-2222-4222-8222-222222222222');
-    const snapId = parseSnapshotId('33333333-3333-4333-8333-333333333333');
-    const actId = parseActivityId('44444444-4444-4444-8444-444444444444');
-
-    const forgePayload = buildForgeSwarmTurnDispatchRequest({
-      scope: {
-        workspace_id: wsId,
-        workspace_revision: parseWorkspaceRevision(1),
-        locator: {
-          location_id: locId,
-          expected_revision: parseLocationRevision(1),
-          relative_root: 'repo',
-        },
-      },
-      writerLeaseId: 'lease-1',
-      expectedLeaseRevision: 2,
-      expectedForgeSessionId: 'session-1',
-      snapshotId: snapId,
-      wireApprovalMode: 'workspace-write',
-      allowSubagents: true,
-    });
-    expect(forgePayload.allowSubagents).toBe(true);
-
-    const standalonePayload = buildStandaloneSwarmTurnDispatchRequest({
-      snapshotId: snapId,
-      activityId: actId,
-      defaultWorktreePath: '/tmp/repo',
-      leaseId: 'lease-2',
-      permissions: {
-        allowWorkspaceWrite: true,
-        allowLocalShell: true,
-        allowNetwork: false,
-      },
-      allowSubagents: false,
-    });
-    expect(standalonePayload.allowSubagents).toBe(false);
+    const runId = parseSwarmRunId('33333333-3333-4333-8333-333333333333');
+    const channelId = parseSwarmChannelId('44444444-4444-4444-8444-444444444444');
+    const memberId = parseSwarmMemberId('55555555-5555-4555-8555-555555555555');
+    const launchedPayloads: unknown[] = [];
 
     const slotsWithCoordEnabled = buildDefaultAgentSlots(2, 'gpt-6.2-astra', 'high').map((slot) =>
       slot.role === 'COORDINATOR' ? { ...slot, allowSubagents: true } : slot,
     );
-    expect(resolveCoordinatorAllowSubagents(slotsWithCoordEnabled)).toBe(true);
-    const autonomousCoord = buildAutonomousCoordinatorRosterSlot({
+    const client = new GatewayClient({
+      baseUrl: 'http://127.0.0.1:7979',
+      fetchImpl: (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/diagnostics/console/cli')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                tools: [
+                  { tool: 'codex', display_name: 'Codex', configured_path: null, effective_path: '/usr/bin/codex', source: 'path', detected_candidates: ['/usr/bin/codex'], executable_valid: true, version: '1.0.0', login_state: 'logged_in', login_detail: 'ok', json_stream_mode: 'jsonl', notes: [] },
+                  { tool: 'agy', display_name: 'Agy', configured_path: null, effective_path: '/usr/bin/agy', source: 'path', detected_candidates: ['/usr/bin/agy'], executable_valid: true, version: '1.0.0', login_state: 'logged_in', login_detail: 'ok', json_stream_mode: 'jsonl', notes: [] },
+                  { tool: 'claude', display_name: 'Claude', configured_path: null, effective_path: '/usr/bin/claude', source: 'path', detected_candidates: ['/usr/bin/claude'], executable_valid: true, version: '1.0.0', login_state: 'logged_in', login_detail: 'ok', json_stream_mode: 'jsonl', notes: [] },
+                ],
+                detected_at_ms: 1_000,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        if (url.endsWith(`/diagnostics/console/workspaces/${wsId}/swarms/launch`)) {
+          launchedPayloads.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                run: {
+                  swarmRunId: runId,
+                  workspaceId: wsId,
+                  title: 'Allow subagents test',
+                  mode: { kind: 'STANDALONE', hybridTarget: null },
+                  state: 'SETTLED',
+                  maxMembers: 2,
+                  maxSpawnDepth: 2,
+                  maxTotalTurns: 8,
+                  totalTurnsUsed: 1,
+                  requiredVerifierQuorum: 1,
+                  allowWorkerAllMention: false,
+                  baselineCommitOid: 'a'.repeat(40),
+                  baselineTreeBlake3Hex: 'b'.repeat(64),
+                  convergedCommitOid: null,
+                  convergedTreeBlake3Hex: null,
+                  convergedDiffDigestHex: null,
+                  stallNudgeCount: 0,
+                  settlementRequestId: null,
+                  revision: parseSwarmRevision(1),
+                  createdAtMs: 1_000,
+                  updatedAtMs: 1_000,
+                  replayed: false,
+                },
+                mainChannel: {
+                  channelId,
+                  swarmRunId: runId,
+                  workspaceId: wsId,
+                  name: 'main',
+                  purpose: null,
+                  createdByMemberId: null,
+                  createdAtMs: 1_000,
+                },
+                members: [
+                  {
+                    memberId,
+                    swarmRunId: runId,
+                    workspaceId: wsId,
+                    rosterName: 'coordinator',
+                    roleKind: 'COORDINATOR',
+                    parentMemberId: null,
+                    spawnDepth: 0,
+                    workspaceMode: 'INHERIT',
+                    worktreePath: '/tmp/repo',
+                    memberState: 'WAITING',
+                    identity: {
+                      profileId: '66666666-6666-4666-8666-666666666666',
+                      participantId: '77777777-7777-4777-8777-777777777777',
+                      principal: { kind: 'direct_token', id: '77777777-7777-4777-8777-777777777777' },
+                    },
+                    committedSeenSeq: 1,
+                    inflightTargetSeq: 1,
+                    activeSnapshotId: null,
+                    attemptEpoch: 1,
+                    turnsUsed: 1,
+                    pingPongPeerId: null,
+                    pingPongStreak: 0,
+                    lastOutputCommitOid: null,
+                    lastOutputTreeBlake3Hex: null,
+                    createdAtMs: 1_000,
+                    updatedAtMs: 1_000,
+                  },
+                ],
+                driverStatus: 'IDLE',
+                replayed: false,
+                registeredScope: {
+                  workspaceId: wsId,
+                  locationId: locId,
+                  locationRevision: 1,
+                  workspaceRevision: 1,
+                  locator: 'v1:repo',
+                },
+              }),
+              { status: 201, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(JSON.stringify({ messages: [], nextAfterSequence: null, hasMore: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      },
+    });
+
+    await runComposerSwarm({
+      client,
+      scope: {
+        workspace_id: wsId,
+        workspace_revision: parseWorkspaceRevision(1),
+        locator: { location_id: locId, expected_revision: parseLocationRevision(1), relative_root: 'repo' },
+      },
+      registeredScope: {
+        workspaceId: wsId,
+        workspaceRevision: parseWorkspaceRevision(1),
+        locationId: locId,
+        locationRevision: parseLocationRevision(1),
+        locator: 'v1:repo',
+        generation: 1,
+        active: true,
+        revision: parseScopeRevision(1),
+        updatedAtMs: 1_000,
+        replayed: false,
+      },
+      mode: { kind: 'STANDALONE', hybridTarget: null },
+      count: 2,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
       effect: 'high',
+      prompt: 'Inspect subagents',
       agentSlots: slotsWithCoordEnabled,
+      autonomousCoordinator: true,
+      workspaceHostPath: '/tmp/repo',
+      signal: new AbortController().signal,
+      observer: {
+        onCreateRequested: () => undefined,
+        onRun: () => undefined,
+        onSnapshot: () => undefined,
+        onOutcome: () => undefined,
+      },
     });
-    expect(autonomousCoord.allowSubagents).toBe(true);
+
+    expect(launchedPayloads).toHaveLength(1);
+    expect(launchedPayloads[0]).toMatchObject({
+      autonomousCoordinator: true,
+      agentSlots: [
+        expect.objectContaining({ role: 'COORDINATOR', allowSubagents: true }),
+        expect.objectContaining({ allowSubagents: false }),
+      ],
+    });
   });
 
   it('projects live 3-Wave DAG even when Forge dagState is found and thread has goalId, reconciling WORKING member to running', () => {
@@ -518,7 +627,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     expect(ownEntry?.text).toBe('[STDERR:codex] Worker failure');
   });
 
-  it('extracts uncut verbatim [RESPONSE] text in buildPriorWaveContext without 1200-char truncation or thinking/subagent noise', () => {
+  it('extracts uncut verbatim [RESPONSE] text in buildPriorContextAndOutputsForReusedNodes without 1200-char truncation or thinking/subagent noise', () => {
     const longSpecBody = `OWNED_FILES: src/a.ts, src/b.ts\n${'D1_CONTRACT_LINE: preserve every character verbatim.\n'.repeat(120)}FINAL_SENTINEL_MARKER_999`;
     expect(longSpecBody.length).toBeGreaterThan(5_000);
 
@@ -569,11 +678,11 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       },
     ];
 
-    const context = buildPriorWaveContext({
+    const { priorWaveContext: context } = buildPriorContextAndOutputsForReusedNodes({
       nodes,
       edges: [{ upstream: 'n-1', downstream: 'n-2' }],
+      reusedNodeIds: new Set(['n-1']),
       streamTextByNodeId: new Map([['n-1', rawStream]]),
-      startFromWaveIndex: 1,
     });
     expect(context).toContain('OWNED_FILES: src/a.ts, src/b.ts');
     expect(context).toContain('FINAL_SENTINEL_MARKER_999');
@@ -650,7 +759,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
 
     const persistedSpec = 'VERBATIM_DISK_SPEC: implement D1..D4 exactly.';
     const seeded: string[] = [];
-    const context = await fetchAndBuildPriorWaveContextForRetry({
+    const { priorWaveContext: context } = await fetchAndBuildNodeRerunContextForRetry({
       client: {
         async *streamSnapshotOutput(_ws, _snap, filter) {
           expect(filter.fromOffset).toBe(0);

@@ -31,6 +31,9 @@ function executionBadgeClassName(state: PlanExecutionLifecycleState): string {
       return 'inline-flex items-center gap-1 rounded-lg bg-[var(--link-soft)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--link)]';
     case 'completed':
       return 'inline-flex items-center gap-1 rounded-lg border border-[var(--debate-sage-border)] bg-[var(--debate-sage-bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--debate-sage-ink)]';
+    case 'needs_decision':
+    case 'incomplete':
+      return 'inline-flex items-center gap-1 rounded-lg border border-[var(--warning)]/35 bg-[var(--warning-soft)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--warning)]';
     case 'terminated':
       return 'inline-flex items-center gap-1 rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--muted-foreground)]';
   }

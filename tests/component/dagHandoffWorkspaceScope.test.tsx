@@ -321,13 +321,13 @@ function makeCliSettingsWire(): unknown {
   };
 }
 
-function makeSwarmRunWire(): unknown {
+function makeSwarmRunWire(state: 'ACTIVE' | 'SETTLED' = 'ACTIVE'): Record<string, unknown> {
   return {
     swarmRunId: RUN_ID,
     workspaceId: PROJECT_ID,
     title: 'Planned DAG execution',
     mode: { kind: 'STANDALONE', hybridTarget: null },
-    state: 'ACTIVE',
+    state,
     maxMembers: 3,
     maxSpawnDepth: 0,
     maxTotalTurns: 3,
@@ -640,6 +640,82 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
               },
               activities: [],
             },
+          }),
+        );
+      }
+      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+        createSwarmCalls.push(url);
+        dispatchCalls.push(url);
+        const coordId = parseSwarmMemberId('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1');
+        return Promise.resolve(
+          jsonResponse(
+            {
+              run: makeSwarmRunWire('SETTLED'),
+              mainChannel: {
+                channelId: CHANNEL_ID,
+                swarmRunId: RUN_ID,
+                workspaceId: PROJECT_ID,
+                name: 'main',
+                purpose: null,
+                createdByMemberId: null,
+                createdAtMs: 1_795_000_000_000,
+              },
+              members: [
+                {
+                  memberId: coordId,
+                  swarmRunId: RUN_ID,
+                  workspaceId: PROJECT_ID,
+                  rosterName: 'coordinator',
+                  roleKind: 'COORDINATOR',
+                  parentMemberId: null,
+                  spawnDepth: 0,
+                  workspaceMode: 'INHERIT',
+                  worktreePath: '/Users/dev/herterarchy',
+                  memberState: 'WAITING',
+                  identity: {
+                    profileId: PROFILE_ID,
+                    participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+                    principal: { kind: 'trusted_stdio', id: '' },
+                  },
+                  committedSeenSeq: 1,
+                  inflightTargetSeq: 1,
+                  activeSnapshotId: null,
+                  attemptEpoch: 1,
+                  turnsUsed: 1,
+                  pingPongPeerId: null,
+                  pingPongStreak: 0,
+                  lastOutputCommitOid: null,
+                  lastOutputTreeBlake3Hex: null,
+                  createdAtMs: 1_795_000_000_000,
+                  updatedAtMs: 1_795_000_000_000,
+                },
+              ],
+              driverStatus: 'IDLE',
+              replayed: false,
+              registeredScope: {
+                workspaceId: PROJECT_ID,
+                locationId: LOCATION_ID,
+                locationRevision: 1,
+                workspaceRevision: 1,
+                locator: FORGE_LOCATOR,
+              },
+            },
+            201,
+          ),
+        );
+      }
+      if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
+        return Promise.resolve(
+          jsonResponse({
+            run: makeSwarmRunWire('SETTLED'),
+            channels: [],
+            members: [],
+            subscriptions: [],
+            pendingDoorbells: [],
+            verificationPanel: null,
+            verdicts: [],
+            driverStatus: 'IDLE',
+            terminalDisposition: 'DELIVERED',
           }),
         );
       }

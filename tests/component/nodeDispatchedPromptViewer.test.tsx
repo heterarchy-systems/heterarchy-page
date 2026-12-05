@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
 import { SwarmStudioCanvasView } from '../../src/renderer/components/center/SwarmStudioCanvasView';
-import { planAutonomousRecruitment } from '../../src/renderer/api/autonomousSwarmRecruit';
+import { extractDedicatedWorkerSliceFromProse } from '../../src/renderer/api/swarmWorkerBriefIsolation';
 import {
   projectOrchestrationWaveToDagState,
   reconstructDagAgentSlotsFromSwarm,
@@ -484,7 +484,7 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
     );
   });
 
-  it('prevents duplicate worker briefs both when @coordinator omits swarm-recruit (prose table) and when workers start at committedSeenSeq=0', () => {
+  it('extracts disjoint worker slices from @coordinator prose tables and bullets for UI prompt inspection', () => {
     const proseOnlyCoordinatorOutput = [
       '## Stage 1 분담표',
       '| 순서 | worker-1 | worker-2 | 진입 조건 |',
@@ -495,62 +495,22 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
       '- **worker-2 S1-B:** `app/console/application/console_chat_stream_app.py` 전담 구현',
     ].join('\n');
 
-    const fallbackPlan = planAutonomousRecruitment({
-      coordinatorResponse: proseOnlyCoordinatorOutput,
-      originalPrompt: '2만 자짜리 공통 전체 계획서 본문',
-      maxMembers: 4,
-      coordinatorModelId: 'gpt-6.2-astra',
-      coordinatorProvider: 'codex',
-      coordinatorEffect: 'high',
-    });
-    const w1 = fallbackPlan.members.find((m) => m.rosterName === 'worker-1');
-    const w2 = fallbackPlan.members.find((m) => m.rosterName === 'worker-2');
-    expect(w1).toBeDefined();
-    expect(w2).toBeDefined();
-    expect(w1?.brief).not.toBe(w2?.brief);
-    expect(w1?.brief).toContain('console_project_scope_app.py');
-    expect(w1?.brief).not.toContain('console_chat_stream_app.py');
-    expect(w2?.brief).toContain('console_chat_stream_app.py');
-    expect(w2?.brief).not.toContain('console_project_scope_app.py');
-
-    // Also deduplicates overlapping OWNED_FILES and identical briefs in explicit swarm-recruit JSON
-    const duplicatedJsonOutput = [
+    const w1Brief = extractDedicatedWorkerSliceFromProse(
       proseOnlyCoordinatorOutput,
-      '```swarm-recruit',
-      JSON.stringify({
-        members: [
-          {
-            rosterName: 'worker-1',
-            role: 'worker',
-            model: 'gpt-6-luna',
-            effect: 'max',
-            allowSubagents: false,
-            brief: 'OWNED_FILES: app/shared.py, app/a.py\nImplement everything.',
-          },
-          {
-            rosterName: 'worker-2',
-            role: 'worker',
-            model: 'gemini-4-neon',
-            effect: 'high',
-            allowSubagents: false,
-            brief: 'OWNED_FILES: app/shared.py, app/a.py\nImplement everything.',
-          },
-        ],
-      }),
-      '```',
-    ].join('\n');
-
-    const dedupedPlan = planAutonomousRecruitment({
-      coordinatorResponse: duplicatedJsonOutput,
-      originalPrompt: '공통 계획서',
-      maxMembers: 4,
-      coordinatorModelId: 'gpt-6.2-astra',
-      coordinatorProvider: 'codex',
-      coordinatorEffect: 'high',
-    });
-    const dw1 = dedupedPlan.members.find((m) => m.rosterName === 'worker-1');
-    const dw2 = dedupedPlan.members.find((m) => m.rosterName === 'worker-2');
-    expect(dw1?.brief).not.toBe(dw2?.brief);
-    expect(dw2?.brief).toContain('console_chat_stream_app.py');
+      'worker-1',
+      ['worker-2'],
+    );
+    const w2Brief = extractDedicatedWorkerSliceFromProse(
+      proseOnlyCoordinatorOutput,
+      'worker-2',
+      ['worker-1'],
+    );
+    expect(w1Brief).not.toBeNull();
+    expect(w2Brief).not.toBeNull();
+    expect(w1Brief).not.toBe(w2Brief);
+    expect(w1Brief).toContain('console_project_scope_app.py');
+    expect(w1Brief).not.toContain('console_chat_stream_app.py');
+    expect(w2Brief).toContain('console_chat_stream_app.py');
+    expect(w2Brief).not.toContain('console_project_scope_app.py');
   });
 });

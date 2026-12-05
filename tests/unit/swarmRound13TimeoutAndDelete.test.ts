@@ -1,28 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  parseActivityId,
-  parseSnapshotId,
   parseSwarmRunId,
   parseWorkspaceId,
   type SwarmRunId,
   type WorkspaceId,
 } from '../../src/shared/ids';
-import { planAutonomousRecruitment } from '../../src/renderer/api/autonomousSwarmRecruit';
-import {
-  DEFAULT_SWARM_TURN_EXECUTION_TIMEOUT_MS,
-  buildAutonomousCoordinatorRosterSlot,
-  buildStandaloneSwarmTurnDispatchRequest,
-} from '../../src/renderer/api/swarmTurnDispatchPayload';
-import {
-  buildDefaultAgentSlots,
-  buildHeterarchyDagHarnessPrompt,
-} from '../../src/renderer/components/center/orchestrationPromptBuilders';
+import { buildDefaultAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import {
   abortDagRunBeforeDeleteAndPurge,
   abortSwarmRunBeforeDeleteAndPurge,
-  type ActiveFrontendRunHandle,
   type DeleteAbortCleanupClient,
 } from '../../src/renderer/components/center/planExecutionCleanup';
+import { ThreadSubmissionRegistry } from '../../src/renderer/components/center/threadSubmissionRegistry';
 import type { SwarmRunView } from '../../src/renderer/components/types/uiModels';
 
 function makeSwarmRunView(
@@ -51,24 +40,7 @@ function makeSwarmRunView(
   };
 }
 
-describe('Round 13 bounded per-turn timeout, active-run delete abort, and scoped verification', () => {
-  it('aligns standalone per-turn executionTimeoutMs to the full 24-hour domain ceiling without premature cutoff', () => {
-    const payload = buildStandaloneSwarmTurnDispatchRequest({
-      snapshotId: parseSnapshotId('11111111-1111-4111-8111-111111111111'),
-      activityId: parseActivityId('22222222-2222-4222-8222-222222222222'),
-      defaultWorktreePath: '/tmp/workspace',
-      leaseId: 'lease-round13',
-      permissions: {
-        allowWorkspaceWrite: true,
-        allowLocalShell: true,
-        allowNetwork: false,
-      },
-      allowSubagents: false,
-    });
-
-    expect(DEFAULT_SWARM_TURN_EXECUTION_TIMEOUT_MS).toBe(86_400_000);
-    expect(payload.timeouts.executionTimeoutMs).toBe(86_400_000);
-  });
+describe('Round 13 active-run delete abort ordering and scoped verification', () => {
 
   it('aborts matching local controller and awaits backend abortSwarmRun BEFORE purging snapshots on active delete', async () => {
     const wsId = parseWorkspaceId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
@@ -97,12 +69,18 @@ describe('Round 13 bounded per-turn timeout, active-run delete abort, and scoped
       purgeExecutionSnapshots,
     };
 
-    const controller = new AbortController();
-    const activeControllerRef: { current: AbortController | null } = { current: controller };
-    const activeRunRef: { current: ActiveFrontendRunHandle | null } = {
-      current: { threadId: `exec-${activeRunId}`, swarmRunId: activeRunId, goalId: null },
-    };
-    const onStoppedSubmitting = vi.fn();
+    const submissionRegistry = new ThreadSubmissionRegistry();
+    const controller = submissionRegistry.begin({
+      threadId: `exec-${activeRunId}`,
+      mode: 'swarm',
+      swarmRunId: activeRunId,
+    });
+    const concurrentOtherController = submissionRegistry.begin({
+      threadId: 'thread-concurrent-chat',
+      mode: 'chat',
+    });
+    expect(controller).not.toBeNull();
+    expect(concurrentOtherController).not.toBeNull();
 
     const activeView = makeSwarmRunView(wsId, activeRunId, 'ACTIVE');
     const settledView = makeSwarmRunView(wsId, settledRunId, 'SETTLED');
@@ -115,16 +93,14 @@ describe('Round 13 bounded per-turn timeout, active-run delete abort, and scoped
       threadId: `exec-${activeRunId}`,
       swarmHistory: [activeView, settledView],
       swarmRun: activeView,
-      activeControllerRef,
-      activeRunRef,
-      onStoppedSubmitting,
+      submissionRegistry,
     });
 
     // Local AbortController must be aborted synchronously and purge must NOT fire yet.
-    expect(controller.signal.aborted).toBe(true);
-    expect(activeControllerRef.current).toBeNull();
-    expect(activeRunRef.current).toBeNull();
-    expect(onStoppedSubmitting).toHaveBeenCalledTimes(1);
+    expect(controller?.signal.aborted).toBe(true);
+    expect(submissionRegistry.isThreadSubmitting(`exec-${activeRunId}`)).toBe(false);
+    expect(concurrentOtherController?.signal.aborted).toBe(false);
+    expect(submissionRegistry.isThreadSubmitting('thread-concurrent-chat')).toBe(true);
     expect(abortSwarmRun).toHaveBeenCalledWith(wsId, activeRunId);
     expect(purgeExecutionSnapshots).not.toHaveBeenCalled();
 
@@ -135,12 +111,13 @@ describe('Round 13 bounded per-turn timeout, active-run delete abort, and scoped
 
     // Deleting an unrelated already-SETTLED run must NOT abort an unrelated active controller
     // and must NOT call backend abortSwarmRun, while still purging snapshots.
-    const otherController = new AbortController();
-    const otherControllerRef: { current: AbortController | null } = { current: otherController };
-    const otherRunRef: { current: ActiveFrontendRunHandle | null } = {
-      current: { threadId: `exec-${activeRunId}`, swarmRunId: activeRunId, goalId: null },
-    };
-    const otherStop = vi.fn();
+    const otherRegistry = new ThreadSubmissionRegistry();
+    const otherController = otherRegistry.begin({
+      threadId: `exec-${activeRunId}`,
+      mode: 'swarm',
+      swarmRunId: activeRunId,
+    });
+    expect(otherController).not.toBeNull();
 
     abortSwarmRun.mockClear();
     purgeExecutionSnapshots.mockClear();
@@ -153,13 +130,11 @@ describe('Round 13 bounded per-turn timeout, active-run delete abort, and scoped
       threadId: `exec-${settledRunId}`,
       swarmHistory: [activeView, settledView],
       swarmRun: activeView,
-      activeControllerRef: otherControllerRef,
-      activeRunRef: otherRunRef,
-      onStoppedSubmitting: otherStop,
+      submissionRegistry: otherRegistry,
     });
 
-    expect(otherController.signal.aborted).toBe(false);
-    expect(otherStop).not.toHaveBeenCalled();
+    expect(otherController?.signal.aborted).toBe(false);
+    expect(otherRegistry.isThreadSubmitting(`exec-${activeRunId}`)).toBe(true);
     expect(abortSwarmRun).not.toHaveBeenCalled();
     expect(purgeExecutionSnapshots).toHaveBeenCalledTimes(1);
   });
@@ -174,12 +149,14 @@ describe('Round 13 bounded per-turn timeout, active-run delete abort, and scoped
     });
     const mockClient: DeleteAbortCleanupClient = { abortSwarmRun };
 
-    const controller = new AbortController();
-    const activeControllerRef: { current: AbortController | null } = { current: controller };
-    const activeRunRef: { current: ActiveFrontendRunHandle | null } = {
-      current: { threadId: 'thread-dag-1', swarmRunId: hybridRunId, goalId: 'goal-123' },
-    };
-    const onStoppedSubmitting = vi.fn();
+    const submissionRegistry = new ThreadSubmissionRegistry();
+    const controller = submissionRegistry.begin({
+      threadId: 'thread-dag-1',
+      mode: 'dag',
+      swarmRunId: hybridRunId,
+      goalId: 'goal-123',
+    });
+    expect(controller).not.toBeNull();
 
     await abortDagRunBeforeDeleteAndPurge({
       client: mockClient,
@@ -188,60 +165,23 @@ describe('Round 13 bounded per-turn timeout, active-run delete abort, and scoped
       dagRunId: 'dag-goal-123',
       swarmHistory: [makeSwarmRunView(wsId, hybridRunId, 'CONVERGING')],
       swarmRun: null,
-      activeControllerRef,
-      activeRunRef,
-      onStoppedSubmitting,
+      submissionRegistry,
       purgeSnapshots: () => {
         callOrder.push('purge-dag');
       },
     });
 
-    expect(controller.signal.aborted).toBe(true);
-    expect(onStoppedSubmitting).toHaveBeenCalledTimes(1);
+    expect(controller?.signal.aborted).toBe(true);
+    expect(submissionRegistry.isThreadSubmitting('thread-dag-1')).toBe(false);
     expect(abortSwarmRun).toHaveBeenCalledWith(wsId, hybridRunId);
     expect(callOrder).toEqual(['abort', 'purge-dag']);
   });
 
-  it('embeds scoped minimal verification rules forbidding blind workspace sweeps in fallback briefs and DAG harness prompts', () => {
-    const plan = planAutonomousRecruitment({
-      coordinatorResponse: 'Implement fix in gateway module and add unit verification.',
-      originalPrompt: 'Fix abort ordering bug in gateway module.',
-      maxMembers: 4,
-      coordinatorModelId: 'claude-opus-4-6',
-      coordinatorProvider: 'agy',
-      coordinatorEffect: 'high',
-    });
-
-    expect(plan.usedFallback).toBe(true);
-    const worker = plan.members.find((m) => m.role === 'worker');
-    const verifier = plan.members.find((m) => m.role === 'verifier');
-    expect(worker?.brief).toContain('SCOPED VERIFICATION');
-    expect(worker?.brief).toContain('cargo test --workspace');
-    expect(worker?.brief).toContain('make test');
-    expect(verifier?.brief).toContain('SCOPED VERIFICATION');
-    expect(verifier?.brief).toContain('cargo test --workspace');
-
-    const coordSlot = buildAutonomousCoordinatorRosterSlot({
-      provider: 'agy',
-      modelId: 'claude-opus-4-6',
-      effect: 'high',
-      agentSlots: undefined,
-    });
-    expect(coordSlot.objective).toContain('scoped minimal verification');
-    expect(coordSlot.objective).toContain('cargo test --workspace');
-
+  it('embeds scoped minimal verification rules forbidding blind workspace sweeps in default DAG slot objectives', () => {
     const slots = buildDefaultAgentSlots(3, 'claude-opus-4-6', 'high');
     const workerSlot = slots.find((s) => s.role === 'WORKER');
     const verifierSlot = slots.find((s) => s.role === 'VERIFIER');
     expect(workerSlot?.objective).toContain('cargo test --workspace');
     expect(verifierSlot?.objective).toContain('cargo test --workspace');
-
-    const dagPrompt = buildHeterarchyDagHarnessPrompt({
-      goalPrompt: 'Fix scheduler deadlock',
-      slots,
-    });
-    expect(dagPrompt).toContain('SCOPED MINIMAL VERIFICATION');
-    expect(dagPrompt).toContain('make test');
-    expect(dagPrompt).toContain('cargo test --workspace');
   });
 });

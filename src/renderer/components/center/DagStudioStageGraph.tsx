@@ -40,6 +40,9 @@ export interface DagStudioStageGraphProps {
   readonly ribbonSvgHeight?: number | undefined;
   readonly isPaused: boolean;
   readonly isRunAborted: boolean;
+  readonly isLiveActive?: boolean | undefined;
+  readonly mutationsLocked?: boolean | undefined;
+  readonly isDispatchingWave?: boolean | undefined;
   readonly resolveVerdict: (node: DagNodeView) => DagNodeVerdictView;
   readonly extractModelSubtitle: (node: DagNodeView) => string | null;
   readonly onSelectNode: (nodeId: string) => void;
@@ -531,13 +534,14 @@ function PositionedAgentPodCard({
         <button
           type="button"
           data-testid={`dag-stage-retry-${node.nodeId}`}
+          aria-label={t('dag.stageGraph.rerunFromNodeAria', { title: node.title })}
           onClick={() => {
             void onRetryFromStage(stageIdx, node.nodeId);
           }}
           className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--card)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--link)] border border-[color-mix(in_srgb,var(--link)_30%,var(--border))] shadow-2xs transition-colors duration-150 hover:bg-[var(--link-soft)]"
         >
           <PlayIcon className="w-3 h-3 shrink-0" />
-          <span>{t('dag.stageGraph.rerunFromStage')}</span>
+          <span>{t('dag.stageGraph.rerunFromNode')}</span>
         </button>
       ) : null}
     </div>
@@ -618,6 +622,9 @@ export function DagStudioStageGraph({
   zoomPercent,
   isPaused,
   isRunAborted,
+  isLiveActive: isLiveActiveProp,
+  mutationsLocked = false,
+  isDispatchingWave = false,
   resolveVerdict,
   extractModelSubtitle,
   onSelectNode,
@@ -627,7 +634,6 @@ export function DagStudioStageGraph({
   subagentToggleDisabled = false,
 }: DagStudioStageGraphProps): ReactElement {
   const { t } = useTranslation();
-  const isLiveActive = !isRunAborted && !isPaused;
   const verdictCache = new Map<string, DagNodeVerdictView>();
 
   const verdictFor = (node: DagNodeView): DagNodeVerdictView => {
@@ -640,15 +646,29 @@ export function DagStudioStageGraph({
     return computed;
   };
 
+  const hasRunningNode = layers.some((stageNodes) =>
+    stageNodes.some((node) => verdictFor(node).status === 'running'),
+  );
+  const isLiveActive =
+    isLiveActiveProp !== undefined
+      ? isLiveActiveProp
+      : !isRunAborted && !isPaused && hasRunningNode;
+  const canOfferNodeRetry =
+    onRetryFromStage !== undefined && !isLiveActive && !mutationsLocked && !isDispatchingWave;
+
   const layout = computeDagStageGraphLayout({
     layers,
     edges,
     selectedNodeId,
     isLiveActive,
     statusOf: (node) => verdictFor(node).status,
-    canRetryNode: (_node, status) =>
-      onRetryFromStage !== undefined &&
-      (status === 'failed' || status === 'stopped' || (isPaused && status !== 'verified')),
+    canRetryNode: (node, status) =>
+      canOfferNodeRetry &&
+      (status === 'failed' ||
+        status === 'cancelled' ||
+        status === 'stopped' ||
+        node.nodeId === selectedNodeId ||
+        (isPaused && status !== 'verified')),
   });
 
   const hasSelection =

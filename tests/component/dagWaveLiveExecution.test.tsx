@@ -196,6 +196,7 @@ function makeMemberWire(params: {
   readonly profileId: string;
   readonly memberState: 'WAITING' | 'WORKING';
   readonly activeSnapshotId: string | null;
+  readonly latestSnapshotId?: string | null | undefined;
   readonly attemptEpoch: number;
   readonly turnsUsed: number;
 }): unknown {
@@ -218,6 +219,12 @@ function makeMemberWire(params: {
     committedSeenSeq: params.turnsUsed > 0 ? 1 : 0,
     inflightTargetSeq: 1,
     activeSnapshotId: params.activeSnapshotId,
+    ...(params.latestSnapshotId !== undefined
+      ? {
+          latestSnapshotId: params.latestSnapshotId,
+          latestSnapshotAttempt: params.latestSnapshotId !== null ? Math.max(1, params.attemptEpoch) : null,
+        }
+      : {}),
     attemptEpoch: params.attemptEpoch,
     turnsUsed: params.turnsUsed,
     pingPongPeerId: null,
@@ -420,6 +427,140 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         if (url.endsWith('/orchestrations/profiles?limit=64')) {
           return Promise.resolve(jsonResponse([makeProfileWire('codex', 'gpt-6.2-astra', 'high')]));
         }
+        if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+          const rec = parseJsonRecord(rawBody);
+          const worktree = readStr(rec, 'workspaceHostPath');
+          recordedWorktreePaths.push(worktree);
+          if (rejectWave1With400) {
+            return Promise.resolve(
+              jsonResponse(
+                { code: 'INVALID_INPUT', message: 'worktreePath must be absolute' },
+                400,
+              ),
+            );
+          }
+          const coordId = parseSwarmMemberId('11111111-1111-4111-8111-111111111101');
+          const w1Id = parseSwarmMemberId('11111111-1111-4111-8111-111111111102');
+          const w2Id = parseSwarmMemberId('11111111-1111-4111-8111-111111111103');
+          const verId = parseSwarmMemberId('11111111-1111-4111-8111-111111111104');
+          members.set(coordId, { memberId: coordId, rosterName: 'coordinator', roleKind: 'COORDINATOR' });
+          members.set(w1Id, { memberId: w1Id, rosterName: 'worker-1', roleKind: 'WORKER' });
+          members.set(w2Id, { memberId: w2Id, rosterName: 'worker-2', roleKind: 'WORKER' });
+          members.set(verId, { memberId: verId, rosterName: 'verifier-1', roleKind: 'VERIFIER' });
+          dispatchOrder.push('coordinator');
+          return Promise.resolve(
+            jsonResponse(
+              {
+                run: {
+                  swarmRunId: RUN_ID,
+                  workspaceId: PROJECT_ID,
+                  title: '3-Wave DAG test',
+                  mode: { kind: 'STANDALONE', hybridTarget: null },
+                  state: 'ACTIVE',
+                  maxMembers: 4,
+                  maxSpawnDepth: 0,
+                  maxTotalTurns: 4,
+                  totalTurnsUsed: 0,
+                  requiredVerifierQuorum: 1,
+                  allowWorkerAllMention: false,
+                  baselineCommitOid: 'a'.repeat(40),
+                  baselineTreeBlake3Hex: 'b'.repeat(64),
+                  convergedCommitOid: null,
+                  convergedTreeBlake3Hex: null,
+                  convergedDiffDigestHex: null,
+                  stallNudgeCount: 0,
+                  settlementRequestId: null,
+                  revision: 1,
+                  createdAtMs: 1_795_000_000_000,
+                  updatedAtMs: 1_795_000_000_000,
+                  replayed: false,
+                },
+                mainChannel: {
+                  channelId: CHANNEL_ID,
+                  swarmRunId: RUN_ID,
+                  workspaceId: PROJECT_ID,
+                  name: 'main',
+                  purpose: null,
+                  createdByMemberId: null,
+                  createdAtMs: 1_795_000_000_000,
+                },
+                members: Array.from(members.values()).map((m) =>
+                  makeMemberWire({
+                    memberId: m.memberId,
+                    rosterName: m.rosterName,
+                    roleKind: m.roleKind,
+                    profileId: PROFILE_ID,
+                    memberState: m.roleKind === 'COORDINATOR' ? 'WORKING' : 'WAITING',
+                    activeSnapshotId:
+                      m.roleKind === 'COORDINATOR' ? '77777777-7777-4777-8777-777777777701' : null,
+                    attemptEpoch: m.roleKind === 'COORDINATOR' ? 1 : 0,
+                    turnsUsed: 0,
+                  }),
+                ),
+                driverStatus: 'RUNNING',
+                replayed: false,
+                registeredScope: {
+                  workspaceId: PROJECT_ID,
+                  locationId: LOCATION_ID,
+                  locationRevision: 1,
+                  workspaceRevision: 1,
+                  locator: FORGE_LOCATOR,
+                },
+              },
+              201,
+            ),
+          );
+        }
+        if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
+          return wave1Gate.promise.then(() => {
+            dispatchOrder.push('worker-1', 'worker-2', 'verifier-1');
+            return jsonResponse({
+              run: {
+                swarmRunId: RUN_ID,
+                workspaceId: PROJECT_ID,
+                title: '3-Wave DAG test',
+                mode: { kind: 'STANDALONE', hybridTarget: null },
+                state: 'SETTLED',
+                maxMembers: 4,
+                maxSpawnDepth: 0,
+                maxTotalTurns: 4,
+                totalTurnsUsed: 4,
+                requiredVerifierQuorum: 1,
+                allowWorkerAllMention: false,
+                baselineCommitOid: 'a'.repeat(40),
+                baselineTreeBlake3Hex: 'b'.repeat(64),
+                convergedCommitOid: null,
+                convergedTreeBlake3Hex: null,
+                convergedDiffDigestHex: null,
+                stallNudgeCount: 0,
+                settlementRequestId: null,
+                revision: 2,
+                createdAtMs: 1_795_000_000_000,
+                updatedAtMs: 1_795_000_001_000,
+                replayed: false,
+              },
+              channels: [],
+              members: Array.from(members.values()).map((m) =>
+                makeMemberWire({
+                  memberId: m.memberId,
+                  rosterName: m.rosterName,
+                  roleKind: m.roleKind,
+                  profileId: PROFILE_ID,
+                  memberState: 'WAITING',
+                  activeSnapshotId: null,
+                  attemptEpoch: 1,
+                  turnsUsed: 1,
+                }),
+              ),
+              subscriptions: [],
+              pendingDoorbells: [],
+              verificationPanel: null,
+              verdicts: [],
+              driverStatus: 'IDLE',
+              terminalDisposition: 'DELIVERED',
+            });
+          });
+        }
         if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
           return Promise.resolve(
             jsonResponse({
@@ -574,6 +715,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       effect: 'high',
       workspaceHostPath: HOST_PATH,
       stagedDagWaves: true,
+      pollIntervalMs: 5,
       agentSlots: [
         { slotIndex: 1, rosterName: 'coordinator', role: 'COORDINATOR', provider: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
         { slotIndex: 2, rosterName: 'worker-1', role: 'WORKER', provider: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
@@ -599,49 +741,42 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     wave1Gate.resolve();
     await runPromise;
 
-    expect(recordedWorktreePaths).toHaveLength(4);
-    expect(recordedWorktreePaths.every((path) => path === HOST_PATH)).toBe(true);
+    expect(recordedWorktreePaths).toEqual([HOST_PATH]);
     expect(recordedWorktreePaths).not.toContain('herterarchy');
     expect(dispatchOrder[0]).toBe('coordinator');
     expect(dispatchOrder.slice(1, 3).sort()).toEqual(['worker-1', 'worker-2']);
     expect(dispatchOrder[3]).toBe('verifier-1');
 
-    // Now simulate Wave 1 failing with HTTP 400 INVALID_INPUT -> FAILED status + preserves message + halts Wave 2/3
+    // Now simulate launch failing with HTTP 400 INVALID_INPUT -> rejects cleanly with message
     rejectWave1With400 = true;
     dispatchOrder.length = 0;
     outcomes.length = 0;
     members.clear();
-    await runComposerSwarm({
-      client,
-      scope,
-      registeredScope,
-      mode: { kind: 'STANDALONE', hybridTarget: null },
-      count: 3,
-      provider: 'codex',
-      modelId: 'gpt-6.2-astra',
-      effect: 'high',
-      workspaceHostPath: HOST_PATH,
-      stagedDagWaves: true,
-      prompt: 'Verify 400 rejection semantics',
-      observer: {
-        onCreateRequested: () => undefined,
-        onRun: () => undefined,
-        onSnapshot: () => undefined,
-        onOutcome: (member, status, detail) => {
-          outcomes.push({ rosterName: member.rosterName, status, detail });
+    await expect(
+      runComposerSwarm({
+        client,
+        scope,
+        registeredScope,
+        mode: { kind: 'STANDALONE', hybridTarget: null },
+        count: 3,
+        provider: 'codex',
+        modelId: 'gpt-6.2-astra',
+        effect: 'high',
+        workspaceHostPath: HOST_PATH,
+        stagedDagWaves: true,
+        pollIntervalMs: 5,
+        prompt: 'Verify 400 rejection semantics',
+        observer: {
+          onCreateRequested: () => undefined,
+          onRun: () => undefined,
+          onSnapshot: () => undefined,
+          onOutcome: (member, status, detail) => {
+            outcomes.push({ rosterName: member.rosterName, status, detail });
+          },
         },
-      },
-      signal: controller.signal,
-    });
-
-    expect(dispatchOrder).toEqual(['coordinator']);
-    expect(outcomes).toContainEqual({
-      rosterName: 'coordinator',
-      status: 'FAILED',
-      detail: 'worktreePath must be absolute',
-    });
-    expect(outcomes.some((o) => o.rosterName === 'worker-1' && o.status === 'FAILED')).toBe(true);
-    expect(outcomes.some((o) => o.rosterName === 'verifier' && o.status === 'FAILED')).toBe(true);
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/worktreePath must be absolute/);
   });
 
   it('projects live 3-Wave DAG nodes, edges, KPIs, and node output streams in DagStudioCanvasView without duplicate composer preview', async () => {
@@ -773,6 +908,102 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           }),
         );
       }
+      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+        const rec = parseJsonRecord(rawBody);
+        dispatchWorktrees.push(readStr(rec, 'workspaceHostPath'));
+        const coordId = parseSwarmMemberId('11111111-1111-4111-8111-111111111201');
+        const w1Id = parseSwarmMemberId('11111111-1111-4111-8111-111111111202');
+        const w2Id = parseSwarmMemberId('11111111-1111-4111-8111-111111111203');
+        const verId = parseSwarmMemberId('11111111-1111-4111-8111-111111111204');
+        const coordSnap = '77777777-7777-4777-8777-777777777201';
+        const w1Snap = '77777777-7777-4777-8777-777777777202';
+        const w2Snap = '77777777-7777-4777-8777-777777777203';
+        const verSnap = '77777777-7777-4777-8777-777777777204';
+        createdMembers.set(coordId, { memberId: coordId, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROFILE_ID, activeSnapshotId: coordSnap, turnsUsed: 0 });
+        createdMembers.set(w1Id, { memberId: w1Id, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROFILE_ID, activeSnapshotId: null, turnsUsed: 0 });
+        createdMembers.set(w2Id, { memberId: w2Id, rosterName: 'worker-2', roleKind: 'WORKER', profileId: PROFILE_ID, activeSnapshotId: null, turnsUsed: 0 });
+        createdMembers.set(verId, { memberId: verId, rosterName: 'verifier-1', roleKind: 'VERIFIER', profileId: PROFILE_ID, activeSnapshotId: null, turnsUsed: 0 });
+        void wave1Gate.promise.then(() => {
+          const c = createdMembers.get(coordId);
+          const w1 = createdMembers.get(w1Id);
+          const w2 = createdMembers.get(w2Id);
+          if (c) c.turnsUsed = 1;
+          if (w1) w1.activeSnapshotId = w1Snap;
+          if (w2) w2.activeSnapshotId = w2Snap;
+        });
+        void wave2Gate.promise.then(() => {
+          const w1 = createdMembers.get(w1Id);
+          const w2 = createdMembers.get(w2Id);
+          const v = createdMembers.get(verId);
+          if (w1) w1.turnsUsed = 1;
+          if (w2) w2.turnsUsed = 1;
+          if (v) {
+            v.activeSnapshotId = verSnap;
+            v.turnsUsed = 1;
+          }
+        });
+        return Promise.resolve(
+          jsonResponse(
+            {
+              run: {
+                swarmRunId: RUN_ID,
+                workspaceId: PROJECT_ID,
+                title: 'Live 3-Wave DAG Studio Verification',
+                mode: { kind: 'STANDALONE', hybridTarget: null },
+                state: 'ACTIVE',
+                maxMembers: 4,
+                maxSpawnDepth: 0,
+                maxTotalTurns: 4,
+                totalTurnsUsed: 0,
+                requiredVerifierQuorum: 1,
+                allowWorkerAllMention: false,
+                baselineCommitOid: 'a'.repeat(40),
+                baselineTreeBlake3Hex: 'b'.repeat(64),
+                convergedCommitOid: null,
+                convergedTreeBlake3Hex: null,
+                convergedDiffDigestHex: null,
+                stallNudgeCount: 0,
+                settlementRequestId: null,
+                revision: 1,
+                createdAtMs: 1_795_000_000_000,
+                updatedAtMs: 1_795_000_000_000,
+                replayed: false,
+              },
+              mainChannel: {
+                channelId: CHANNEL_ID,
+                swarmRunId: RUN_ID,
+                workspaceId: PROJECT_ID,
+                name: 'main',
+                purpose: null,
+                createdByMemberId: null,
+                createdAtMs: 1_795_000_000_000,
+              },
+              members: Array.from(createdMembers.values()).map((m) =>
+                makeMemberWire({
+                  memberId: m.memberId,
+                  rosterName: m.rosterName,
+                  roleKind: m.roleKind,
+                  profileId: m.profileId,
+                  memberState: m.roleKind === 'COORDINATOR' ? 'WORKING' : 'WAITING',
+                  activeSnapshotId: m.activeSnapshotId,
+                  attemptEpoch: m.activeSnapshotId !== null ? 2 : 0,
+                  turnsUsed: m.turnsUsed,
+                }),
+              ),
+              driverStatus: 'RUNNING',
+              replayed: false,
+              registeredScope: {
+                workspaceId: PROJECT_ID,
+                locationId: LOCATION_ID,
+                locationRevision: 1,
+                workspaceRevision: 1,
+                locator: FORGE_LOCATOR,
+              },
+            },
+            201,
+          ),
+        );
+      }
       if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
@@ -868,6 +1099,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         );
       }
       if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
+        const completedCount = Array.from(createdMembers.values()).filter((m) => m.turnsUsed > 0).length;
+        const allSettled = createdMembers.size === 4 && completedCount === 4;
         return Promise.resolve(
           jsonResponse({
             run: {
@@ -875,11 +1108,11 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
               workspaceId: PROJECT_ID,
               title: 'Live 3-Wave DAG Studio Verification',
               mode: { kind: 'STANDALONE', hybridTarget: null },
-              state: 'ACTIVE',
+              state: allSettled ? 'SETTLED' : 'ACTIVE',
               maxMembers: 4,
               maxSpawnDepth: 0,
               maxTotalTurns: 4,
-              totalTurnsUsed: Array.from(createdMembers.values()).filter((m) => m.turnsUsed > 0).length,
+              totalTurnsUsed: completedCount,
               requiredVerifierQuorum: 1,
               allowWorkerAllMention: false,
               baselineCommitOid: 'a'.repeat(40),
@@ -889,7 +1122,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
               convergedDiffDigestHex: null,
               stallNudgeCount: 0,
               settlementRequestId: null,
-              revision: 2,
+              revision: allSettled ? 3 : 2,
               createdAtMs: 1_795_000_000_000,
               updatedAtMs: 1_795_000_001_000,
               replayed: false,
@@ -902,7 +1135,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
                 roleKind: m.roleKind,
                 profileId: m.profileId,
                 memberState: m.activeSnapshotId !== null && m.turnsUsed === 0 ? 'WORKING' : 'WAITING',
-                activeSnapshotId: m.activeSnapshotId,
+                activeSnapshotId: m.turnsUsed === 0 ? m.activeSnapshotId : null,
+                latestSnapshotId: m.activeSnapshotId,
                 attemptEpoch: m.activeSnapshotId !== null ? 2 : 0,
                 turnsUsed: m.turnsUsed,
               }),
@@ -911,6 +1145,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             pendingDoorbells: [],
             verificationPanel: null,
             verdicts: [],
+            driverStatus: allSettled ? 'IDLE' : 'RUNNING',
+            ...(allSettled ? { terminalDisposition: 'DELIVERED' } : {}),
           }),
         );
       }
@@ -1074,9 +1310,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       ).toBe('verified');
     });
 
-    // Absolute hostPath was forwarded to dispatchSwarmTurn for every wave member
-    expect(dispatchWorktrees).toHaveLength(4);
-    expect(dispatchWorktrees.every((path) => path === HOST_PATH)).toBe(true);
+    // Absolute hostPath was forwarded on launchSwarmRun
+    expect(dispatchWorktrees).toEqual([HOST_PATH]);
 
     // KPI cards reflect 4 / 4 Verified & SETTLED
     expect(within(studio).getByTestId('dag-card-verified-nodes').textContent).toContain('4 / 4');
@@ -1763,6 +1998,50 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           jsonResponse({ messages: [], nextAfterSequence: null, hasMore: false }),
         );
       }
+      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+        const rec = parseJsonRecord(bodyStr);
+        postedBodies.push(readStr(rec, 'prompt'));
+        const slots = Array.isArray(rec.agentSlots) ? rec.agentSlots : [];
+        for (const rawSlot of slots) {
+          const slotRec = parseJsonRecord(JSON.stringify(rawSlot));
+          const role = readStr(slotRec, 'role');
+          const modelId = readStr(slotRec, 'modelId');
+          const effect = readStr(slotRec, 'effect');
+          const matchedProfile =
+            modelId === 'gemini-4-carbon' && effect === 'medium'
+              ? PROF_CARBON
+              : modelId === 'gemini-4-neon' && effect === 'extra'
+                ? PROF_NEON
+                : PROF_ASTRA;
+          addedMembers.push({
+            rosterName: role === 'COORDINATOR' ? 'coordinator' : role === 'VERIFIER' ? 'verifier-1' : 'worker-1',
+            profileId: matchedProfile,
+          });
+        }
+        return Promise.resolve(
+          jsonResponse(
+            {
+              run: { ...restartedRunWire, state: 'SETTLED' },
+              mainChannel: mainChannelWire(RESTARTED_RUN_ID),
+              members: [
+                makeRunMemberWire(RESTARTED_RUN_ID, COORD_ID, 'coordinator', 'COORDINATOR', PROF_CARBON, 'WAITING'),
+                makeRunMemberWire(RESTARTED_RUN_ID, WORKER_ID, 'worker-1', 'WORKER', PROF_NEON, 'WAITING'),
+                makeRunMemberWire(RESTARTED_RUN_ID, VERIFIER_ID, 'verifier-1', 'VERIFIER', PROF_ASTRA, 'WAITING'),
+              ],
+              driverStatus: 'IDLE',
+              replayed: false,
+              registeredScope: {
+                workspaceId: PROJECT_ID,
+                locationId: LOCATION_ID,
+                locationRevision: 1,
+                workspaceRevision: 1,
+                locator: FORGE_LOCATOR,
+              },
+            },
+            201,
+          ),
+        );
+      }
       if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
         return Promise.resolve(
           jsonResponse(
@@ -1917,7 +2196,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     expect(screen.getByTestId('dag-studio-canvas-view')).toBeTruthy();
   });
 
-  it('aborts backend Swarm run on pause, preserves per-node SQLite executionPreference across exit/reload, and resumes from paused stage without memory refs or carbon-high stamping', async () => {
+  it('pauses backend Swarm run via /pause without aborting, preserves per-node SQLite executionPreference across exit/reload, and resumes from paused stage without memory refs or carbon-high stamping', async () => {
     const user = userEvent.setup();
     const LIVE_RUN_ID = parseSwarmRunId('4ae48862-51b7-4b5b-9891-f7eb2e4f7317');
     const RESUMED_RUN_ID = parseSwarmRunId('8e7687b2-51b7-4b5b-9891-f7eb2e4f9999');
@@ -1931,6 +2210,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       'SQLite authority regression verification prompt for Stage 2 resume without memory refs.';
 
     let liveRunState: 'ACTIVE' | 'ABORTED' = 'ACTIVE';
+    let liveDriverStatus: 'RUNNING' | 'PAUSED' = 'RUNNING';
+    const pauseCalls: string[] = [];
     const abortCalls: string[] = [];
     const singleProfileLookups: string[] = [];
     const createdProfiles: Array<{
@@ -2027,7 +2308,12 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         spawnDepth: 0,
         workspaceMode: 'SHARE',
         worktreePath: null,
-        memberState: liveRunState === 'ABORTED' ? 'KILLED' : 'WORKING',
+        memberState:
+          liveRunState === 'ABORTED'
+            ? 'KILLED'
+            : liveDriverStatus === 'PAUSED'
+              ? 'WAKE_QUEUED'
+              : 'WORKING',
         identity: {
           profileId: PROF_NEON_EXTRA,
           participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
@@ -2294,6 +2580,18 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`) && method === 'GET') {
           return Promise.resolve(jsonResponse({ runs: [makeLiveRunWire()] }));
         }
+        if (url.endsWith(`/swarms/${LIVE_RUN_ID}/pause`) && method === 'POST') {
+          pauseCalls.push(LIVE_RUN_ID);
+          liveDriverStatus = 'PAUSED';
+          return Promise.resolve(
+            jsonResponse({
+              run: makeLiveRunWire(),
+              members: makeLiveMembersWire(),
+              driverStatus: 'PAUSED',
+              terminalDisposition: null,
+            }),
+          );
+        }
         if (url.endsWith(`/swarms/${LIVE_RUN_ID}/abort`) && method === 'POST') {
           abortCalls.push(LIVE_RUN_ID);
           liveRunState = 'ABORTED';
@@ -2309,6 +2607,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
               pendingDoorbells: [],
               verificationPanel: null,
               verdicts: [],
+              driverStatus: liveDriverStatus,
             }),
           );
         }
@@ -2333,6 +2632,55 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
               nextAfterSequence: null,
               hasMore: false,
             }),
+          );
+        }
+        if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+          const rec = parseJsonRecord(bodyStr);
+          const slots = Array.isArray(rec.agentSlots) ? rec.agentSlots : [];
+          for (const rawSlot of slots) {
+            const slotRec = parseJsonRecord(JSON.stringify(rawSlot));
+            const role = readStr(slotRec, 'role');
+            const provider = readStr(slotRec, 'provider') === 'agy' ? 'agy' : 'codex';
+            const modelId = readStr(slotRec, 'modelId');
+            const effect = readStr(slotRec, 'effect');
+            const rosterName = role === 'COORDINATOR' ? 'coordinator' : role === 'VERIFIER' ? 'verifier-1' : 'worker-1';
+            const profileId =
+              rosterName === 'coordinator' ? PROF_CARBON_MED : rosterName === 'worker-1' ? PROF_NEON_EXTRA : PROF_ASTRA_HIGH;
+            createdProfiles.push({ profileId, cliEngine: provider, modelId, effect });
+            resumedAddedMembers.push({ rosterName, profileId });
+            resumedDispatchedRosters.push(rosterName);
+          }
+          return Promise.resolve(
+            jsonResponse(
+              {
+                run: { ...resumedRunWire, state: 'SETTLED' },
+                mainChannel: {
+                  channelId: CHANNEL_ID,
+                  workspaceId: PROJECT_ID,
+                  swarmRunId: RESUMED_RUN_ID,
+                  name: 'main',
+                  purpose: null,
+                  createdByMemberId: null,
+                  createdAtMs: 1_795_495_000_000,
+                },
+                members: makeLiveMembersWire().map((raw) => ({
+                  ...(typeof raw === 'object' && raw !== null ? raw : {}),
+                  swarmRunId: RESUMED_RUN_ID,
+                  memberState: 'WAITING',
+                  turnsUsed: 1,
+                })),
+                driverStatus: 'IDLE',
+                replayed: false,
+                registeredScope: {
+                  workspaceId: PROJECT_ID,
+                  locationId: LOCATION_ID,
+                  locationRevision: 1,
+                  workspaceRevision: 1,
+                  locator: FORGE_LOCATOR,
+                },
+              },
+              201,
+            ),
           );
         }
         if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
@@ -2527,18 +2875,20 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     });
     expect(singleProfileLookups).toContain(PROF_NEON_EXTRA);
 
-    // Pause MUST call backend POST .../abort AND keep paused UI (`일시 중단됨` + `중단 지점(Stage 2)부터 이어하기`)
+    // Pause MUST call backend POST .../pause (NOT /abort!) AND keep paused UI (`일시 중단됨` + `중단 지점(Stage 2)부터 이어하기`)
     await user.click(within(studio1).getByTestId('dag-pause-button'));
     await waitFor(() => {
-      expect(abortCalls).toEqual([LIVE_RUN_ID]);
+      expect(pauseCalls).toEqual([LIVE_RUN_ID]);
     });
+    expect(abortCalls).toEqual([]);
     expect(within(studio1).getByTestId('dag-overall-verdict-pill').textContent).toContain('일시 중단됨');
     expect(within(studio1).getByTestId('dag-retry-from-stage-button').textContent).toContain(
       '중단 지점(Stage 2)부터 이어하기',
     );
 
-    // Session 2: Unmount completely (zero renderer memory state!) and reload from SQLite, then resume Stage 2
+    // Session 2: Unmount completely (zero renderer memory state! Must NOT abort!) and reload from SQLite, then resume Stage 2
     firstMount.unmount();
+    expect(abortCalls).toEqual([]);
 
     render(
       <App
@@ -2559,9 +2909,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       expect(
         within(studio2).getByTestId(`dag-studio-node-${COORD_ID}`).getAttribute('data-node-status'),
       ).toBe('verified');
-      expect(
-        within(studio2).getByTestId(`dag-studio-node-${WORKER_ID}`).getAttribute('data-node-status'),
-      ).toBe('failed');
+      expect(within(studio2).getByTestId('dag-overall-verdict-pill').textContent).toContain('일시 중단됨');
     });
     expect(within(studio2).getByTestId(`dag-studio-node-${WORKER_ID}`).textContent).toContain(
       'gemini-4-neon · extra',
@@ -2585,9 +2933,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       { cliEngine: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
     ]);
 
-    // Stage 1 (@coordinator) reused, Stage 2 (@worker-1) & Stage 3 (@verifier-1) dispatched
+    // Stage 1 (@coordinator) is verified but this SQLite fixture exposes no persisted snapshot
+    // output for it, so reuse fails closed (no fabricated handoff) and it reruns with Stage 2/3.
     await waitFor(() => {
-      expect(resumedDispatchedRosters).toEqual(['worker-1', 'verifier-1']);
+      expect(resumedDispatchedRosters).toEqual(['coordinator', 'worker-1', 'verifier-1']);
     });
   });
 
@@ -2763,6 +3112,15 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`) && method === 'GET') {
         return Promise.resolve(jsonResponse({ runs: [makeBrokenRunWire()] }));
       }
+      if (url.endsWith(`/swarms/${BROKEN_RUN_ID}/pause`) && method === 'POST') {
+        return Promise.resolve(
+          jsonResponse({
+            run: makeBrokenRunWire(),
+            members: [],
+            driverStatus: 'PAUSED',
+          }),
+        );
+      }
       if (url.endsWith(`/swarms/${BROKEN_RUN_ID}/abort`) && method === 'POST') {
         brokenRunState = 'ABORTED';
         return Promise.resolve(jsonResponse(makeBrokenRunWire()));
@@ -2833,7 +3191,11 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           }),
         );
       }
-      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
+      if (
+        (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) ||
+          url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`)) &&
+        method === 'POST'
+      ) {
         createSwarmPostCount += 1;
         return Promise.resolve(jsonResponse({}, 500));
       }

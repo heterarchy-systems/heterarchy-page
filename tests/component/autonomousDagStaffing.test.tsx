@@ -3,34 +3,26 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPlainRecord } from '../../src/shared/decode';
 import {
-  parseActivityId,
-  parseAssignmentId,
-  parseGoalId,
   parseLocationId,
   parseLocationRevision,
-  parseNodeId,
   parseProfileId,
-  parseProfileRevision,
-  parseRequestId,
   parseScopeRevision,
+  parseSnapshotId,
   parseSwarmBoardSeq,
   parseSwarmChannelId,
   parseSwarmMemberId,
-  parseSwarmMessageId,
-  parseSwarmPanelId,
   parseSwarmRevision,
   parseSwarmRunId,
-  parseSwarmVerdictId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
-import { planAutonomousRecruitment } from '../../src/renderer/api/autonomousSwarmRecruit';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { runComposerSwarm } from '../../src/renderer/api/runComposerSwarm';
 import type {
   DiscussionPlanHandoffResponse,
   ForgeWorkspaceScope,
   RegisteredWorkspaceScope,
+  SwarmMember,
   SwarmRun,
 } from '../../src/renderer/api/types';
 import {
@@ -49,7 +41,6 @@ import {
   projectOrchestrationWaveToDagState,
 } from '../../src/renderer/components/center/waveDagProjection';
 import type { SwarmRunView } from '../../src/renderer/components/types/uiModels';
-import { executionModelExclusions } from '../../src/renderer/config/executionModelMode';
 
 afterEach(() => {
   cleanup();
@@ -58,20 +49,13 @@ afterEach(() => {
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const LOCATION_ID = parseLocationId('22222222-2222-4222-8222-222222222222');
 const RUN_ID = parseSwarmRunId('33333333-3333-4333-8333-333333333333');
-const GOAL_ID = parseGoalId(RUN_ID);
-const NODE_ID = parseNodeId(RUN_ID);
 const CHANNEL_ID = parseSwarmChannelId('44444444-4444-4444-8444-444444444444');
-const ACTIVITY_ID = parseActivityId('55555555-5555-4555-8555-555555555555');
-const PANEL_ID = parseSwarmPanelId('88888888-8888-4888-8888-888888888888');
-const VERDICT_ID = parseSwarmVerdictId('77777777-7777-4777-8777-777777777777');
-const REQUEST_ID = parseRequestId('99999999-9999-4999-8999-999999999999');
-
-const EIGHT_OF_TWELVE_EXCLUSIONS = [
-  'gemini-4-hydrogen',
-  'gemini-4-neon',
-  'claude-opus-5-5',
-  'gpt-6.1-terra',
-] as const;
+const COORD_ID = parseSwarmMemberId('55555555-5555-4555-8555-555555555501');
+const WORKER_ID = parseSwarmMemberId('55555555-5555-4555-8555-555555555502');
+const VERIFIER_ID = parseSwarmMemberId('55555555-5555-4555-8555-555555555503');
+const SNAP_COORD = parseSnapshotId('66666666-6666-4666-8666-666666666601');
+const SNAP_WORKER = parseSnapshotId('66666666-6666-4666-8666-666666666602');
+const SNAP_VERIFIER = parseSnapshotId('66666666-6666-4666-8666-666666666603');
 
 const SCOPE: ForgeWorkspaceScope = {
   workspace_id: WORKSPACE_ID,
@@ -96,6 +80,13 @@ const REGISTERED_SCOPE: RegisteredWorkspaceScope = {
   replayed: false,
 };
 
+const EIGHT_OF_TWELVE_EXCLUSIONS = [
+  'gemini-4-hydrogen',
+  'gemini-4-neon',
+  'claude-opus-5-5',
+  'gpt-6.1-terra',
+] as const;
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -103,650 +94,254 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function sseResponse(snapshotId: string, text: string): Response {
-  const payload = [
-    `event: snapshot_prefix\ndata: ${JSON.stringify({ snapshotId, workspaceId: WORKSPACE_ID, offset: text.length, text, status: 'EXITED' })}\n\n`,
-    `event: completed\ndata: ${JSON.stringify({ snapshotId, totalBytes: text.length, status: 'EXITED', exitCode: 0 })}\n\n`,
-  ].join('');
-  return new Response(payload, {
-    status: 200,
-    headers: { 'content-type': 'text/event-stream' },
-  });
-}
-
-function parseJsonBody(raw: string | null): Readonly<Record<string, unknown>> {
-  if (raw === null) {
-    throw new Error('Expected JSON body');
-  }
-  const parsed: unknown = JSON.parse(raw);
-  if (!isPlainRecord(parsed)) {
-    throw new Error('Expected plain JSON object');
-  }
-  return parsed;
-}
-
-function readRecordField(
-  record: Readonly<Record<string, unknown>>,
-  key: string,
-): Readonly<Record<string, unknown>> {
-  const val = record[key];
-  if (!isPlainRecord(val)) {
-    throw new Error(`Expected record field: ${key}`);
-  }
-  return val;
-}
-
-function makeSwarmRunStub(state: SwarmRun['state'] = 'ACTIVE', updatedAtMs = 1_000): SwarmRun {
+function makeWireMember(
+  memberId: SwarmMember['memberId'],
+  rosterName: string,
+  roleKind: SwarmMember['roleKind'],
+  memberState: SwarmMember['memberState'],
+  turnsUsed: number,
+  activeSnapshotId: SwarmMember['activeSnapshotId'],
+  latestSnapshotId: SwarmMember['latestSnapshotId'],
+  model: string,
+  provider: 'codex' | 'agy' | 'claude',
+): SwarmMember {
   return {
+    memberId,
     swarmRunId: RUN_ID,
     workspaceId: WORKSPACE_ID,
-    title: 'Autonomous 3-Wave DAG',
-    mode: { kind: 'STANDALONE', hybridTarget: null },
-    state,
-    maxMembers: 4,
-    maxSpawnDepth: 2,
-    maxTotalTurns: 16,
-    totalTurnsUsed: 0,
-    requiredVerifierQuorum: 1,
-    allowWorkerAllMention: false,
-    baselineCommitOid: 'a'.repeat(40),
-    baselineTreeBlake3Hex: 'b'.repeat(64),
-    convergedCommitOid: state === 'SETTLED' ? 'a'.repeat(40) : null,
-    convergedTreeBlake3Hex: state === 'SETTLED' ? 'b'.repeat(64) : null,
-    convergedDiffDigestHex: state === 'SETTLED' ? 'c'.repeat(64) : null,
-    stallNudgeCount: 0,
-    settlementRequestId: null,
-    revision: parseSwarmRevision(state === 'SETTLED' ? 2 : 1),
-    excludedModels: [...EIGHT_OF_TWELVE_EXCLUSIONS],
+    rosterName,
+    roleKind,
+    parentMemberId: roleKind === 'COORDINATOR' ? null : COORD_ID,
+    spawnDepth: roleKind === 'COORDINATOR' ? 0 : 1,
+    workspaceMode: roleKind === 'WORKER' ? 'SHARE' : 'INHERIT',
+    worktreePath: '/tmp/heterarchy-autonomous-dag-test',
+    memberState,
+    identity: {
+      profileId: parseProfileId('77777777-7777-4777-8777-777777777777'),
+      participantId: '88888888-8888-4888-8888-888888888888',
+      principal: { kind: 'direct_token', id: '88888888-8888-4888-8888-888888888888' },
+    },
+    executionPreference: {
+      cliEngine: provider,
+      preferredModel: model,
+      preferredReasoning: 'high',
+      capabilities: [],
+      rolePromptDigestHex: null,
+    },
+    committedSeenSeq: parseSwarmBoardSeq(turnsUsed),
+    inflightTargetSeq: parseSwarmBoardSeq(turnsUsed),
+    activeSnapshotId,
+    latestSnapshotId,
+    latestSnapshotAttempt: latestSnapshotId !== null ? 1 : null,
+    attemptEpoch: 1,
+    turnsUsed,
+    pingPongPeerId: null,
+    pingPongStreak: 0,
+    lastOutputCommitOid: null,
+    lastOutputTreeBlake3Hex: null,
     createdAtMs: 1_000,
-    updatedAtMs,
-    replayed: false,
+    updatedAtMs: 2_000,
   };
 }
 
 describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel defaults', () => {
-  it('breaks Coordinator monoculture clones onto diverse specialists while preserving genuine top specialists and fallback synthesis', () => {
-    const clonedFence = [
-      'Stage 1 decomposition across parser, UI, and verification.',
-      '```swarm-recruit',
-      JSON.stringify({
-        members: [
-          { rosterName: 'worker-1', role: 'worker', model: 'gpt-6.2-astra', effect: 'high', brief: 'OWNED_FILES: src/a.ts' },
-          { rosterName: 'worker-2', role: 'worker', model: 'gpt-6.2-astra', effect: 'high', brief: 'OWNED_FILES: src/b.ts' },
-          { rosterName: 'verifier-1', role: 'verifier', model: 'gpt-6.2-astra', effect: 'high', brief: 'Verify both slices.' },
-        ],
-      }),
-      '```',
-    ].join('\n');
+  it('launches autonomous 3-Wave DAG via single POST .../swarms/launch and passively observes Stage 1 -> Stage 2/3 expansion -> SETTLED', async () => {
+    const httpCalls: { readonly method: string; readonly path: string; readonly body: unknown }[] = [];
+    let inspectCount = 0;
 
-    const diversified = planAutonomousRecruitment({
-      coordinatorResponse: clonedFence,
-      originalPrompt: 'Implement parser and UI slices',
-      maxMembers: 4,
-      excludedModelIds: EIGHT_OF_TWELVE_EXCLUSIONS,
-      coordinatorModelId: 'gpt-6.2-astra',
-      coordinatorProvider: 'codex',
-      coordinatorEffect: 'high',
-    });
-    expect(diversified.members.map((m) => `${m.rosterName}:${m.provider}:${m.modelId}:${m.effect}`)).toEqual([
-      'worker-1:codex:gpt-6-luna:max',
-      'worker-2:agy:gemini-4-carbon:high',
-      'verifier-1:claude:claude-fable-5-2:xhigh',
-    ]);
-
-    // When Coordinator IS already top-ranked specialist for a role (e.g. claude-opus-5-5 for VERIFIER in Claude-only pool),
-    // monoculture override replaces only the suboptimal role (WORKER -> claude-sonnet-5-5) and preserves VERIFIER -> claude-opus-5-5.
-    const claudeCloned = [
-      '```swarm-recruit',
-      JSON.stringify({
-        members: [
-          { rosterName: 'worker-1', role: 'worker', model: 'claude-opus-5-5', effect: 'high', brief: 'Implement slice' },
-          { rosterName: 'verifier-1', role: 'verifier', model: 'claude-opus-5-5', effect: 'high', brief: 'Audit slice' },
-        ],
-      }),
-      '```',
-    ].join('\n');
-    const claudePlan = planAutonomousRecruitment({
-      coordinatorResponse: claudeCloned,
-      originalPrompt: 'Claude-only execution',
-      maxMembers: 3,
-      excludedModelIds: executionModelExclusions('claude', []),
-      coordinatorModelId: 'claude-opus-5-5',
-      coordinatorProvider: 'claude',
-      coordinatorEffect: 'high',
-    });
-    expect(claudePlan.members.map((m) => `${m.role}:${m.modelId}`)).toEqual([
-      'worker:claude-sonnet-5-5',
-      'verifier:claude-opus-5-5',
-    ]);
-
-    // Fallback when fence is omitted also selects diverse specialists from the allowed pool
-    const fallbackPlan = planAutonomousRecruitment({
-      coordinatorResponse: '1. Implement src/a.ts\n2. Implement src/b.ts\n3. Verify all contracts.',
-      originalPrompt: 'Implement feature',
-      maxMembers: 4,
-      excludedModelIds: EIGHT_OF_TWELVE_EXCLUSIONS,
-      coordinatorModelId: 'gpt-6.2-astra',
-      coordinatorProvider: 'codex',
-      coordinatorEffect: 'high',
-    });
-    expect(fallbackPlan.usedFallback).toBe(true);
-    expect(fallbackPlan.members.map((m) => `${m.rosterName}:${m.modelId}`)).toEqual([
-      'worker-1:gpt-6-luna',
-      'worker-2:gemini-4-carbon',
-      'verifier-1:claude-fable-5-2',
-    ]);
-  });
-
-  it('runs autonomous 3-Wave DAG: admits only @coordinator initially, recruits diverse Stage 2/3 specialists, relays worker reports before Stage 3, and settles', async () => {
-    const now = Date.now();
-    const controller = new AbortController();
-    let profileSeq = 0;
-    let boardSeq = 0;
-    let memberCountDuringStage1 = -1;
-
-    interface MockMember {
-      readonly memberId: ReturnType<typeof parseSwarmMemberId>;
-      readonly rosterName: string;
-      readonly roleKind: string;
-      readonly parentMemberId: string | null;
-      readonly workspaceMode: string;
-      readonly profileId: string;
-      readonly participantId: string;
-      readonly principalKind: string;
-      readonly principalId: string;
-      readonly engine: 'codex' | 'agy';
-      readonly model: string;
-      readonly reasoning: string;
-      attemptEpoch: number;
-      memberState: 'WAITING' | 'WAKE_QUEUED' | 'WORKING';
-    }
-
-    const profilesById = new Map<string, { readonly engine: 'codex' | 'agy'; readonly model: string; readonly reasoning: string }>();
-    const members: MockMember[] = [];
-    const dispatchEvents: { readonly rosterName: string; readonly attempt: number; readonly boardSeqAtStart: number }[] = [];
-    const postedMessages: { readonly authorMemberId: string | null; readonly body: string }[] = [];
-    const streamBySnapshotId = new Map<string, string>();
-    const createRunBodies: Readonly<Record<string, unknown>>[] = [];
-    const verdictCalls: Readonly<Record<string, unknown>>[] = [];
-    const convergeCalls: Readonly<Record<string, unknown>>[] = [];
-    const observedRunStates: string[] = [];
-    const observedMemberCounts: number[] = [];
-
-    const toMemberWire = (
-      m: MockMember,
-      stateOverride?: 'WAITING' | 'WAKE_QUEUED' | 'WORKING',
-      activeSnapshotId: string | null = null,
-    ): unknown => ({
-      memberId: m.memberId,
+    const baseRun: SwarmRun = {
       swarmRunId: RUN_ID,
       workspaceId: WORKSPACE_ID,
-      rosterName: m.rosterName,
-      roleKind: m.roleKind.toUpperCase(),
-      parentMemberId: m.parentMemberId,
-      spawnDepth: m.parentMemberId === null ? 0 : 1,
-      workspaceMode: m.workspaceMode.toUpperCase(),
-      worktreePath: null,
-      memberState: stateOverride ?? m.memberState,
-      identity: {
-        profileId: m.profileId,
-        participantId: m.participantId,
-        principal: { kind: m.principalKind, id: m.principalId },
-      },
-      committedSeenSeq: boardSeq,
-      inflightTargetSeq: boardSeq,
-      activeSnapshotId,
-      attemptEpoch: m.attemptEpoch,
-      turnsUsed: m.attemptEpoch,
-      pingPongPeerId: null,
-      pingPongStreak: 0,
-      lastOutputCommitOid: null,
-      lastOutputTreeBlake3Hex: null,
-      createdAtMs: now,
-      updatedAtMs: now,
-    });
-
-    const fakeFetch: typeof fetch = (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const method = init?.method ?? 'GET';
-      const body = typeof init?.body === 'string' ? init.body : null;
-
-      if (url.endsWith('/diagnostics/console/cli')) {
-        return Promise.resolve(
-          jsonResponse({
-            detected_at_ms: now,
-            tools: [
-              {
-                tool: 'codex',
-                display_name: 'Codex CLI',
-                configured_path: null,
-                effective_path: '/usr/local/bin/codex',
-                source: 'path',
-                detected_candidates: ['/usr/local/bin/codex'],
-                executable_valid: true,
-                version: '0.172.0',
-                login_state: 'logged_in',
-                login_detail: 'authenticated',
-                json_stream_mode: 'jsonl',
-                notes: [],
-              },
-              {
-                tool: 'agy',
-                display_name: 'Antigravity CLI',
-                configured_path: null,
-                effective_path: '/usr/local/bin/agy',
-                source: 'path',
-                detected_candidates: ['/usr/local/bin/agy'],
-                executable_valid: true,
-                version: '2.0.0',
-                login_state: 'logged_in',
-                login_detail: 'authenticated',
-                json_stream_mode: 'jsonl',
-                notes: [],
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith('/orchestrations/profiles?limit=64')) {
-        return Promise.resolve(jsonResponse([]));
-      }
-      if (url.endsWith('/orchestrations/profiles') && method === 'POST') {
-        profileSeq += 1;
-        const req = parseJsonBody(body);
-        const pref = readRecordField(req, 'executionPreference');
-        const profileId = parseProfileId(`66666666-6666-4666-8666-${String(profileSeq).padStart(12, '0')}`);
-        const engine = pref.cliEngine === 'agy' ? 'agy' : 'codex';
-        const model = typeof pref.preferredModel === 'string' ? pref.preferredModel : 'gpt-6.2-astra';
-        const reasoning = typeof pref.preferredReasoning === 'string' ? pref.preferredReasoning : 'high';
-        profilesById.set(profileId, { engine, model, reasoning });
-        return Promise.resolve(
-          jsonResponse({
-            profile: {
-              profileId,
-              requestId: REQUEST_ID,
-              stableName: req.stableName,
-              displayName: req.displayName,
-              providerFamily: 'unbound',
-              lifecycleState: 'active',
-              creationOrigin: 'user_manual',
-              preferredModel: model,
-              preferredReasoning: reasoning,
-              baseCapabilities: [],
-              executionPreference: pref,
-              createdAtMs: now,
-              updatedAtMs: now,
-              lastUsedAtMs: null,
-              revision: parseProfileRevision(1),
-            },
-            created: true,
-          }),
-        );
-      }
-      if (url.endsWith('/swarms') && method === 'POST') {
-        createRunBodies.push(parseJsonBody(body));
-        return Promise.resolve(
-          jsonResponse({
-            run: makeSwarmRunStub('ACTIVE', now),
-            mainChannel: {
-              channelId: CHANNEL_ID,
-              swarmRunId: RUN_ID,
-              workspaceId: WORKSPACE_ID,
-              name: 'main',
-              purpose: null,
-              createdByMemberId: null,
-              createdAtMs: now,
-            },
-          }),
-        );
-      }
-      if (url.endsWith(`/swarms/${RUN_ID}/members`) && method === 'POST') {
-        const req = parseJsonBody(body);
-        const identity = readRecordField(req, 'identity');
-        const principal = readRecordField(identity, 'principal');
-        const profileId = String(identity.profileId);
-        const prof = profilesById.get(profileId) ?? { engine: 'codex', model: 'gpt-6.2-astra', reasoning: 'high' };
-        const member: MockMember = {
-          memberId: parseSwarmMemberId(String(req.memberId)),
-          rosterName: String(req.rosterName),
-          roleKind: String(req.roleKind),
-          parentMemberId: typeof req.parentMemberId === 'string' ? req.parentMemberId : null,
-          workspaceMode: String(req.workspaceMode),
-          profileId,
-          participantId: String(identity.participantId),
-          principalKind: String(principal.kind),
-          principalId: String(principal.id),
-          engine: prof.engine,
-          model: prof.model,
-          reasoning: prof.reasoning,
-          attemptEpoch: 0,
-          memberState: 'WAITING',
-        };
-        members.push(member);
-        return Promise.resolve(jsonResponse(toMemberWire(member)));
-      }
-      if (url.endsWith(`/swarms/${RUN_ID}/messages`) && method === 'POST') {
-        boardSeq += 1;
-        const req = parseJsonBody(body);
-        const text = String(req.body);
-        const authorId = typeof req.authorMemberId === 'string' ? req.authorMemberId : null;
-        postedMessages.push({ authorMemberId: authorId, body: text });
-        const wokenIds: string[] = [];
-        for (const m of members) {
-          if (text.includes(`@${m.rosterName}`) && m.memberId !== authorId) {
-            m.memberState = 'WAKE_QUEUED';
-            wokenIds.push(m.memberId);
-          }
-        }
-        return Promise.resolve(
-          jsonResponse({
-            message: {
-              messageId: parseSwarmMessageId(String(req.messageId)),
-              workspaceId: WORKSPACE_ID,
-              sequence: parseSwarmBoardSeq(boardSeq),
-              swarmRunId: RUN_ID,
-              channelId: CHANNEL_ID,
-              channelName: 'main',
-              authorMemberId: authorId,
-              authorRosterName: members.find((m) => m.memberId === authorId)?.rosterName ?? 'operator',
-              authorEpoch: null,
-              body: text,
-              submittedAtMs: now,
-            },
-            wokenMemberIds: wokenIds,
-            coalescedDoorbellMemberIds: [],
-            replayed: false,
-          }),
-        );
-      }
-      if (url.endsWith(`/swarms/${RUN_ID}/verdicts`) && method === 'POST') {
-        const req = parseJsonBody(body);
-        verdictCalls.push(req);
-        return Promise.resolve(
-          jsonResponse({
-            verdictId: VERDICT_ID,
-            requestId: req.requestId,
-            panelId: PANEL_ID,
-            swarmRunId: RUN_ID,
-            verifierMemberId: req.verifierMemberId,
-            outcome: req.outcome,
-            reviewedDiffDigestHex: req.reviewedDiffDigestHex,
-            rationale: req.rationale,
-            recordedAtMs: now + 100,
-            replayed: false,
-          }),
-        );
-      }
-      if (url.endsWith(`/swarms/${RUN_ID}/converge`) && method === 'POST') {
-        const req = parseJsonBody(body);
-        convergeCalls.push(req);
-        return Promise.resolve(
-          jsonResponse({
-            run: makeSwarmRunStub('SETTLED', now + 200),
-            settled: true,
-            gate: null,
-          }),
-        );
-      }
-      if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            run: makeSwarmRunStub('ACTIVE', now),
-            channels: [],
-            members: members.map((m) => toMemberWire(m)),
-            subscriptions: [],
-            pendingDoorbells: [],
-            verificationPanel: null,
-            verdicts: [],
-          }),
-        );
-      }
-      if (url.endsWith('/dispatch') && method === 'POST') {
-        const req = parseJsonBody(body);
-        const segments = new URL(url).pathname.split('/');
-        const memberId = segments[segments.lastIndexOf('members') + 1] ?? '';
-        const member = members.find((m) => m.memberId === memberId);
-        if (member === undefined) {
-          return Promise.resolve(new Response('missing member', { status: 404 }));
-        }
-        member.attemptEpoch += 1;
-        member.memberState = 'WAITING';
-        const snapshotId = String(req.snapshotId);
-        dispatchEvents.push({
-          rosterName: member.rosterName,
-          attempt: member.attemptEpoch,
-          boardSeqAtStart: boardSeq,
-        });
-
-        if (member.rosterName === 'coordinator') {
-          memberCountDuringStage1 = members.length;
-          streamBySnapshotId.set(
-            snapshotId,
-            [
-              '[RESPONSE:codex] Stage 1 DAG Decomposition: disjoint API + UI slices and independent gate verifier.',
-              '```swarm-recruit',
-              JSON.stringify({
-                members: [
-                  {
-                    rosterName: 'worker-1',
-                    role: 'worker',
-                    model: 'gpt-6-luna',
-                    effect: 'max',
-                    allowSubagents: false,
-                    brief: 'OWNED_FILES: src/api/sliceA.ts\nImplement API contract slice.',
-                  },
-                  {
-                    rosterName: 'worker-2',
-                    role: 'worker',
-                    model: 'gemini-4-carbon',
-                    effect: 'high',
-                    allowSubagents: true,
-                    brief: 'OWNED_FILES: src/ui/sliceB.tsx\nImplement UI binding slice.',
-                  },
-                  {
-                    rosterName: 'verifier-1',
-                    role: 'verifier',
-                    model: 'gpt-6.2-sol',
-                    effect: 'xhigh',
-                    allowSubagents: false,
-                    brief: 'Verify disjoint OWNED_FILES, preimage digests, and unit gates.',
-                  },
-                ],
-              }),
-              '```',
-              '[RESULT:codex] status=SUCCESS',
-            ].join('\n'),
-          );
-        } else if (member.rosterName === 'worker-1') {
-          streamBySnapshotId.set(
-            snapshotId,
-            '[RESPONSE:codex] Completed src/api/sliceA.ts with passing unit test.\n[RESULT:codex] status=SUCCESS',
-          );
-        } else if (member.rosterName === 'worker-2') {
-          streamBySnapshotId.set(
-            snapshotId,
-            '[RESPONSE:agy] Completed src/ui/sliceB.tsx with component check.\n[RESULT:agy] status=SUCCESS',
-          );
-        } else {
-          streamBySnapshotId.set(
-            snapshotId,
-            '[RESPONSE:codex] VERDICT: PASS — both slices verified with zero overlap.\n[RESULT:codex] status=SUCCESS',
-          );
-        }
-
-        const assignmentId = parseAssignmentId(member.memberId);
-        return Promise.resolve(
-          jsonResponse({
-            wakeupBatch: {
-              swarmRunId: RUN_ID,
-              member: toMemberWire(member, 'WORKING', snapshotId),
-              snapshotId,
-              committedSeenSeq: parseSwarmBoardSeq(Math.max(0, boardSeq - 1)),
-              inflightTargetSeq: parseSwarmBoardSeq(boardSeq),
-              messages: [],
-              totalBodyBytes: 0,
-            },
-            committedSnapshot: {
-              snapshotId,
-              workspaceId: WORKSPACE_ID,
-              goalId: GOAL_ID,
-              dagRevision: 1,
-              nodeId: NODE_ID,
-              assignmentId,
-              attempt: member.attemptEpoch,
-              activityId: typeof req.activityId === 'string' ? req.activityId : ACTIVITY_ID,
-              profileId: member.profileId,
-              profileRevision: parseProfileRevision(1),
-              resolvedEngine: member.engine,
-              resolvedModel: member.model,
-              resolvedReasoning: member.reasoning,
-              rolePromptDigestHex: null,
-              worktreePath: '/tmp/heterarchy-autonomous-dag-test',
-              leaseId: typeof req.leaseId === 'string' ? req.leaseId : 'lease-1',
-              leaseRevision: 1,
-              leaseExpiresAtMs: now + 60_000,
-              mcpGrant: null,
-              permissions: { allowWorkspaceWrite: true, allowLocalShell: true, allowNetwork: false },
-              timeouts: { startupTimeoutMs: 15_000, executionTimeoutMs: 300_000, terminationGraceMs: 5_000 },
-              committedAtMs: now,
-            },
-            supervision: {
-              status: 'EXITED',
-              ledger: {
-                snapshotId,
-                workspaceId: WORKSPACE_ID,
-                goalId: GOAL_ID,
-                dagRevision: 1,
-                nodeId: NODE_ID,
-                assignmentId,
-                attempt: member.attemptEpoch,
-                state: { status: 'EXITED', ownership: null, exitCode: 0, unknownReason: null, observedAtMs: now },
-                revision: 1,
-                updatedAtMs: now,
-              },
-              exitCode: 0,
-              termination: null,
-              unknownReason: null,
-            },
-            disposition: {
-              kind: 'COMPLETED',
-              member: toMemberWire(member, 'WAITING', null),
-              exitCode: 0,
-              timedOut: false,
-            },
-            usedParentSpawnerSlot: false,
-          }),
-        );
-      }
-      if (url.includes('/execution-snapshots/') && url.includes('/output-stream')) {
-        const match = /\/execution-snapshots\/([^/]+)\/output-stream/.exec(url);
-        const snapId = match?.[1] ?? '';
-        const text = streamBySnapshotId.get(snapId);
-        return Promise.resolve(
-          text !== undefined ? sseResponse(snapId, text) : new Response('not found', { status: 404 }),
-        );
-      }
-      return Promise.resolve(new Response(`unexpected ${method} ${url}`, { status: 404 }));
+      title: 'Implement disjoint API and UI modules',
+      mode: { kind: 'STANDALONE', hybridTarget: null },
+      state: 'ACTIVE',
+      maxMembers: 4,
+      maxSpawnDepth: 2,
+      maxTotalTurns: 16,
+      totalTurnsUsed: 0,
+      requiredVerifierQuorum: 1,
+      allowWorkerAllMention: false,
+      baselineCommitOid: 'a'.repeat(40),
+      baselineTreeBlake3Hex: 'b'.repeat(64),
+      convergedCommitOid: null,
+      convergedTreeBlake3Hex: null,
+      convergedDiffDigestHex: null,
+      stallNudgeCount: 0,
+      settlementRequestId: null,
+      revision: parseSwarmRevision(1),
+      excludedModels: [...EIGHT_OF_TWELVE_EXCLUSIONS],
+      createdAtMs: 1_000,
+      updatedAtMs: 1_000,
+      replayed: false,
     };
 
     const client = new GatewayClient({
-      baseUrl: 'https://gateway.example.com',
-      fetchImpl: fakeFetch,
+      baseUrl: 'http://127.0.0.1:7979',
+      fetchImpl: (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const path = new URL(url).pathname;
+        const method = (init?.method ?? 'GET').toUpperCase();
+        const body: unknown = typeof init?.body === 'string' && init.body.length > 0 ? JSON.parse(init.body) : null;
+        httpCalls.push({ method, path, body });
+
+        if (path === '/diagnostics/console/cli') {
+          return Promise.resolve(
+            jsonResponse({
+              tools: [
+                {
+                  tool: 'codex',
+                  display_name: 'Codex',
+                  configured_path: null,
+                  effective_path: '/usr/bin/codex',
+                  source: 'path',
+                  detected_candidates: ['/usr/bin/codex'],
+                  executable_valid: true,
+                  version: '1.0.0',
+                  login_state: 'logged_in',
+                  login_detail: 'ok',
+                  json_stream_mode: 'jsonl',
+                  notes: [],
+                },
+              ],
+              detected_at_ms: 1_000,
+            }),
+          );
+        }
+        if (path === `/diagnostics/console/workspaces/${WORKSPACE_ID}/swarms/launch`) {
+          return Promise.resolve(
+            jsonResponse(
+              {
+                run: baseRun,
+                mainChannel: {
+                  channelId: CHANNEL_ID,
+                  swarmRunId: RUN_ID,
+                  workspaceId: WORKSPACE_ID,
+                  name: 'main',
+                  purpose: null,
+                  createdByMemberId: null,
+                  createdAtMs: 1_000,
+                },
+                members: [
+                  makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WORKING', 0, SNAP_COORD, null, 'gpt-6.2-astra', 'codex'),
+                ],
+                driverStatus: 'RUNNING',
+                replayed: false,
+                registeredScope: {
+                  workspaceId: WORKSPACE_ID,
+                  locationId: LOCATION_ID,
+                  locationRevision: 1,
+                  workspaceRevision: 1,
+                  locator: REGISTERED_SCOPE.locator,
+                },
+              },
+              201,
+            ),
+          );
+        }
+        if (path === `/orchestrations/workspaces/${WORKSPACE_ID}/swarms/${RUN_ID}` && method === 'GET') {
+          inspectCount += 1;
+          if (inspectCount === 1) {
+            return Promise.resolve(
+              jsonResponse({
+                run: { ...baseRun, totalTurnsUsed: 1, revision: parseSwarmRevision(2) },
+                channels: [],
+                members: [
+                  makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WAITING', 1, null, SNAP_COORD, 'gpt-6.2-astra', 'codex'),
+                  makeWireMember(WORKER_ID, 'worker-1', 'WORKER', 'WORKING', 0, SNAP_WORKER, null, 'gpt-6-luna', 'codex'),
+                  makeWireMember(VERIFIER_ID, 'verifier-1', 'VERIFIER', 'WAITING', 0, null, null, 'gpt-6.2-sol', 'codex'),
+                ],
+                subscriptions: [],
+                pendingDoorbells: [],
+                verificationPanel: null,
+                verdicts: [],
+                driverStatus: 'RUNNING',
+              }),
+            );
+          }
+          return Promise.resolve(
+            jsonResponse({
+              run: { ...baseRun, state: 'SETTLED', totalTurnsUsed: 3, revision: parseSwarmRevision(3) },
+              channels: [],
+              members: [
+                makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WAITING', 1, null, SNAP_COORD, 'gpt-6.2-astra', 'codex'),
+                makeWireMember(WORKER_ID, 'worker-1', 'WORKER', 'WAITING', 1, null, SNAP_WORKER, 'gpt-6-luna', 'codex'),
+                makeWireMember(VERIFIER_ID, 'verifier-1', 'VERIFIER', 'WAITING', 1, null, SNAP_VERIFIER, 'gpt-6.2-sol', 'codex'),
+              ],
+              subscriptions: [],
+              pendingDoorbells: [],
+              verificationPanel: null,
+              verdicts: [],
+              driverStatus: 'IDLE',
+              terminalDisposition: 'DELIVERED',
+            }),
+          );
+        }
+        return Promise.resolve(jsonResponse({ messages: [], nextAfterSequence: null, hasMore: false }));
+      },
     });
 
-    const outcomes: { readonly name: string; readonly status: string }[] = [];
+    const runHistory: { readonly state: SwarmRun['state']; readonly rosters: readonly string[] }[] = [];
+    const seenSnapshots: string[] = [];
+    const seenOutcomes: string[] = [];
+    const dispositions: string[] = [];
+
     await runComposerSwarm({
       client,
       scope: SCOPE,
       registeredScope: REGISTERED_SCOPE,
       mode: { kind: 'STANDALONE', hybridTarget: null },
       count: 4,
-      autonomousCoordinator: true,
-      stagedDagWaves: true,
-      excludedModelIds: EIGHT_OF_TWELVE_EXCLUSIONS,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
       effect: 'high',
-      prompt: 'Build API and UI slices with 3-Wave DAG verification',
+      excludedModelIds: EIGHT_OF_TWELVE_EXCLUSIONS,
+      stagedDagWaves: true,
+      autonomousCoordinator: true,
+      workspaceHostPath: '/tmp/heterarchy-autonomous-dag-test',
+      prompt: 'Implement disjoint API and UI modules',
+      pollIntervalMs: 5,
+      signal: new AbortController().signal,
       observer: {
         onCreateRequested: () => undefined,
-        onRun: (run, currentMembers) => {
-          observedRunStates.push(run.state);
-          observedMemberCounts.push(currentMembers.length);
+        onRun: (run, members) => {
+          runHistory.push({ state: run.state, rosters: members.map((m) => m.rosterName) });
         },
-        onSnapshot: () => undefined,
+        onSnapshot: (member, snapshotId) => {
+          seenSnapshots.push(`${member.rosterName}:${snapshotId}`);
+        },
         onOutcome: (member, status) => {
-          outcomes.push({ name: member.rosterName, status });
+          seenOutcomes.push(`${member.rosterName}:${status}`);
+        },
+        onDisposition: (d) => {
+          dispositions.push(d);
         },
       },
-      signal: controller.signal,
     });
 
-    expect(outcomes.every((o) => o.status === 'DONE')).toBe(true);
-    expect(createRunBodies[0]?.maxMembers).toBe(4);
-    expect(createRunBodies[0]?.maxSpawnDepth).toBe(2);
-    expect(createRunBodies[0]?.maxTotalTurns).toBe(16);
-    expect(createRunBodies[0]?.requiredVerifierQuorum).toBe(1);
-
-    // Stage 1 admitted ONLY @coordinator before recruiting Stage 2 & Stage 3 specialists
-    expect(memberCountDuringStage1).toBe(1);
-    expect(observedMemberCounts).toContain(1);
-    expect(observedMemberCounts).toContain(4);
-    expect(postedMessages[0]?.body).toContain('@coordinator\n');
-    expect(postedMessages[0]?.body).toContain('[HETERARCHY DAG HARNESS CONTRACT] Autonomous 3-Wave Pipeline:');
-
-    // Dynamically admitted diverse specialists across Codex & AGY
-    expect(members.map((m) => `${m.rosterName}:${m.engine}:${m.model}:${m.reasoning}:${m.workspaceMode}`)).toEqual([
-      'coordinator:codex:gpt-6.2-astra:high:inherit',
-      'worker-1:codex:gpt-6-luna:max:share',
-      'worker-2:agy:gemini-4-carbon:high:share',
-      'verifier-1:codex:gpt-6.2-sol:xhigh:inherit',
+    const launchCall = httpCalls.find((c) => c.path.endsWith('/swarms/launch'));
+    expect(launchCall?.method).toBe('POST');
+    expect(isPlainRecord(launchCall?.body) ? launchCall.body : null).toMatchObject({
+      stagedDagWaves: true,
+      autonomousCoordinator: true,
+      count: 4,
+      provider: 'codex',
+      modelId: 'gpt-6.2-astra',
+      effect: 'high',
+      excludedModelIds: [...EIGHT_OF_TWELVE_EXCLUSIONS],
+    });
+    expect(httpCalls.some((c) => c.path.includes('/turns/dispatch') || c.path.includes('/members'))).toBe(false);
+    expect(runHistory).toEqual([
+      { state: 'ACTIVE', rosters: ['coordinator'] },
+      { state: 'ACTIVE', rosters: ['coordinator', 'worker-1', 'verifier-1'] },
+      { state: 'SETTLED', rosters: ['coordinator', 'worker-1', 'verifier-1'] },
     ]);
-
-    // Stage 1 -> Stage 2 (parallel workers) -> worker reports relayed to @verifier-1 -> Stage 3 -> SETTLED
-    expect(dispatchEvents).toHaveLength(4);
-    expect(dispatchEvents[0]?.rosterName).toBe('coordinator');
-    expect(
-      dispatchEvents.slice(1, 3).map((d) => d.rosterName).sort(),
-    ).toEqual(['worker-1', 'worker-2']);
-    expect(dispatchEvents[3]?.rosterName).toBe('verifier-1');
-
-    const relayedToVerifier = postedMessages.filter(
-      (msg) =>
-        msg.body.startsWith('@verifier-1\n') &&
-        (msg.body.includes('sliceA.ts') || msg.body.includes('sliceB.tsx')),
-    );
-    expect(relayedToVerifier).toHaveLength(2);
-
-    // Each Stage 2/3 member received its FULL `spec.brief` (`OWNED_FILES`) via individual `@<rosterName>` wakeup post
-    expect(
-      postedMessages.some(
-        (msg) =>
-          msg.body.startsWith('@worker-1\n') &&
-          msg.body.includes('OWNED_FILES: src/api/sliceA.ts') &&
-          msg.body.includes('Implement API contract slice.'),
-      ),
-    ).toBe(true);
-    expect(
-      postedMessages.some(
-        (msg) =>
-          msg.body.startsWith('@worker-2\n') &&
-          msg.body.includes('OWNED_FILES: src/ui/sliceB.tsx') &&
-          msg.body.includes('Implement UI binding slice.'),
-      ),
-    ).toBe(true);
-    expect(
-      postedMessages.some(
-        (msg) =>
-          msg.body.startsWith('@verifier-1\n') &&
-          msg.body.includes('Verify disjoint OWNED_FILES, preimage digests, and unit gates.'),
-      ),
-    ).toBe(true);
-
-    expect(verdictCalls).toHaveLength(1);
-    expect(convergeCalls).toHaveLength(1);
-    expect(convergeCalls[0]?.targetState).toBe('SETTLED');
-    expect(observedRunStates).toContain('SETTLED');
+    expect(seenSnapshots).toEqual([
+      `coordinator:${SNAP_COORD}`,
+      `worker-1:${SNAP_WORKER}`,
+      `verifier-1:${SNAP_VERIFIER}`,
+    ]);
+    expect(seenOutcomes).toEqual(['coordinator:DONE', 'worker-1:DONE', 'verifier-1:DONE']);
+    expect(dispositions).toEqual(['DELIVERED']);
   });
 
   it('keeps 1-node autonomous Stage 1 DAG pending during recruitment and preserves maxMembers + autonomousCoordinator on Stage 1 retry', () => {
@@ -809,7 +404,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       timestampMs: 1_000,
     };
 
-    // Mid-run after Turn 1 DONE (before Stage 2/3 admission): MUST stay ACTIVE / pending, NOT prematurely COMPLETED / settled!
     const midRunProjected = projectOrchestrationWaveToDagState({
       dagState: { kind: 'none' },
       activeThreadSummary: null,
@@ -828,11 +422,9 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     expect(midRunProjected?.dagRunItem.state).toBe('ACTIVE');
     expect(midRunProjected?.dagProgress.canonical.status).toBe('pending');
 
-    // Recovering board prompt strips the Autonomous 3-Wave Pipeline suffix cleanly
     const recoveredPrompt = extractPromptFromDagBoardMessages(stage1OnlySwarm.messages);
     expect(recoveredPrompt).toBe('Implement disjoint API and UI modules');
 
-    // Stage 2+ retry board messages with PRIOR_STAGE_MARKER are still recognized as DAG runs
     expect(
       isDagExecutionSwarmRun({
         ...stage1OnlySwarm,
@@ -850,7 +442,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       }),
     ).toBe(true);
 
-    // Stage 1 retry preserves count=4 (`maxMembers`) and `autonomousCoordinator: true` instead of collapsing to 1 manual node
     const retryPlan = buildDagRetryLaunchPlan({
       targetRunId: RUN_ID,
       authoritativeSwarm: stage1OnlySwarm,
@@ -969,13 +560,11 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     const autoBtn = screen.getByTestId('discussion-handoff-auto-select-btn');
     expect(autoBtn.getAttribute('aria-pressed')).toBe('true');
 
-    // Slot 1 is manual Coordinator (gpt-6.2-astra), while Slots 2..4 are auto specialists (NOT cloned Astra!)
     expect(screen.getByLabelText<HTMLSelectElement>('Slot 1 모델').value).toBe('gpt-6.2-astra');
     expect(screen.getByLabelText<HTMLSelectElement>('Slot 2 모델').value).toBe('gpt-6-luna');
     expect(screen.getByLabelText<HTMLSelectElement>('Slot 3 모델').value).toBe('gemini-4-carbon');
     expect(screen.getByLabelText<HTMLSelectElement>('Slot 4 모델').value).toBe('gpt-6.2-sol');
 
-    // Expanding count 4 -> 5 keeps newly added slot in auto mode
     await user.click(screen.getByTestId('agent-count-option-5'));
     expect(screen.getByTestId('discussion-handoff-auto-select-btn').getAttribute('aria-pressed')).toBe('true');
 

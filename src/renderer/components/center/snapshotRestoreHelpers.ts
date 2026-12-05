@@ -23,43 +23,19 @@ import type {
 } from '../types/uiModels';
 import { collectStreamTextByNodeId } from './dagSwarmAuthority';
 import {
-  buildPriorWaveContext,
+  computeDagNodeRerunPlan,
+  settleRerunPlanAgainstOutputs,
+  type DagNodeRerunPlanInput,
+  type DagNodeRerunPlan,
+} from './dagNodeRerunPlan';
+import {
   projectOrchestrationWaveToDagState,
-  resolveNodeWaveIndex,
   type ProjectedWaveDagResult,
 } from './waveDagProjection';
 
 function readNodeBufferText(snapshot: StreamStoreSnapshot, nodeId: NodeId): string | undefined {
   const boundSnapshotId = snapshot.nodeBindings.get(nodeId);
   return boundSnapshotId !== undefined ? snapshot.entries.get(boundSnapshotId)?.text : undefined;
-}
-
-export function buildInMemoryPriorWaveContext(params: {
-  readonly dagState: DagStateView;
-  readonly projectedWaveDag: ProjectedWaveDagResult | null;
-  readonly streamSnapshot: StreamStoreSnapshot;
-  readonly waveIndex: number;
-}): string {
-  if (params.dagState.kind !== 'found') {
-    return '';
-  }
-  return buildPriorWaveContext({
-    nodes: params.dagState.nodes,
-    edges: params.dagState.edges,
-    memberByNodeId: params.projectedWaveDag?.memberByNodeId,
-    streamTextByNodeId: collectStreamTextByNodeId({
-      nodes: params.dagState.nodes,
-      readBySnapshotId: (raw) => {
-        const snap = tryParseSnapshotId(raw);
-        return snap !== null ? params.streamSnapshot.entries.get(snap)?.text : undefined;
-      },
-      readByNodeId: (raw) => {
-        const parsedNode = tryParseNodeId(raw);
-        return parsedNode !== null ? readNodeBufferText(params.streamSnapshot, parsedNode) : undefined;
-      },
-    }),
-    startFromWaveIndex: params.waveIndex,
-  });
 }
 
 function resolveAuthoritativeNodesAndEdges(params: {
@@ -108,11 +84,92 @@ function resolveAuthoritativeNodesAndEdges(params: {
   return { nodes: [], edges: [], memberByNodeId: undefined };
 }
 
+export interface NodeRerunContextResult {
+  readonly plan: DagNodeRerunPlan;
+  readonly priorWaveContext: string;
+  readonly reusedOutputsByRosterName: ReadonlyMap<string, string>;
+}
+
+export function applyReusedSnapshotSeed(params: {
+  readonly memberId: string;
+  readonly snapshotId: SnapshotId;
+  readonly workspaceId: WorkspaceId;
+  readonly reusedText: string;
+  readonly seedCompletedBuffer: (seed: {
+    readonly snapshotId: SnapshotId;
+    readonly workspaceId: WorkspaceId;
+    readonly nodeId?: NodeId;
+    readonly text: string;
+  }) => void;
+}): void {
+  const parsedNodeId = tryParseNodeId(params.memberId);
+  params.seedCompletedBuffer({
+    snapshotId: params.snapshotId,
+    workspaceId: params.workspaceId,
+    text: params.reusedText,
+    ...(parsedNodeId !== null ? { nodeId: parsedNodeId } : {}),
+  });
+}
+
+export function buildNodeRerunSubmissionFields(ctx: NodeRerunContextResult): {
+  readonly startFromWaveIndex: number;
+  readonly priorWaveContext?: string | undefined;
+  readonly reusedRosterNames?: ReadonlySet<string> | undefined;
+  readonly reusedOutputsByRosterName?: ReadonlyMap<string, string> | undefined;
+} {
+  return {
+    startFromWaveIndex: ctx.plan.effectiveStartWaveIndex,
+    ...(ctx.priorWaveContext.length > 0 ? { priorWaveContext: ctx.priorWaveContext } : {}),
+    ...(ctx.plan.reusedRosterNames.size > 0
+      ? { reusedRosterNames: ctx.plan.reusedRosterNames }
+      : {}),
+    ...(ctx.reusedOutputsByRosterName.size > 0
+      ? { reusedOutputsByRosterName: ctx.reusedOutputsByRosterName }
+      : {}),
+  };
+}
+
+export function buildInMemoryNodeRerunContext(params: {
+  readonly dagState: DagStateView;
+  readonly projectedWaveDag: ProjectedWaveDagResult | null;
+  readonly streamSnapshot: StreamStoreSnapshot;
+  readonly waveIndex: number;
+  readonly targetNodeId?: string | undefined;
+}): NodeRerunContextResult {
+  const nodes = params.dagState.kind === 'found' ? params.dagState.nodes : [];
+  const edges = params.dagState.kind === 'found' ? params.dagState.edges : [];
+  const planInput: DagNodeRerunPlanInput = {
+    nodes,
+    edges,
+    targetWaveIndex: params.waveIndex,
+    targetNodeId: params.targetNodeId,
+    memberByNodeId: params.projectedWaveDag?.memberByNodeId,
+  };
+  const streamTextByNodeId = collectStreamTextByNodeId({
+    nodes,
+    readBySnapshotId: (raw) => {
+      const snap = tryParseSnapshotId(raw);
+      return snap !== null ? params.streamSnapshot.entries.get(snap)?.text : undefined;
+    },
+    readByNodeId: (raw) => {
+      const parsedNode = tryParseNodeId(raw);
+      return parsedNode !== null ? readNodeBufferText(params.streamSnapshot, parsedNode) : undefined;
+    },
+  });
+  return settleRerunPlanAgainstOutputs({
+    planInput,
+    plan: computeDagNodeRerunPlan(planInput),
+    streamTextByNodeId,
+  });
+}
+
 /**
- * Computes full verbatim `priorWaveContext` for stage retry AFTER authoritative SQLite reload,
- * fetching any missing upstream completed node's persisted stream output from disk via Gateway.
+ * Computes exact node-specific downstream rerun plan + verbatim handoff context +
+ * per-roster reused outputs AFTER authoritative SQLite reload, fetching persisted stream
+ * output for EVERY verified reused node (both upstream waves AND verified siblings in the
+ * target wave).
  */
-export async function fetchAndBuildPriorWaveContextForRetry(params: {
+export async function fetchAndBuildNodeRerunContextForRetry(params: {
   readonly client: SnapshotOutputStreamReader;
   readonly workspaceId: WorkspaceId;
   readonly authoritativeSwarm: SwarmRunView;
@@ -120,6 +177,7 @@ export async function fetchAndBuildPriorWaveContextForRetry(params: {
   readonly projectedWaveDag: ProjectedWaveDagResult | null;
   readonly streamSnapshot: StreamStoreSnapshot;
   readonly waveIndex: number;
+  readonly targetNodeId?: string | undefined;
   readonly seedCompletedBuffer?:
     | ((seed: {
         readonly snapshotId: SnapshotId;
@@ -129,13 +187,22 @@ export async function fetchAndBuildPriorWaveContextForRetry(params: {
         readonly exitCode?: number | null;
       }) => void)
     | undefined;
-}): Promise<string> {
-  if (params.waveIndex <= 0) {
-    return '';
-  }
+}): Promise<NodeRerunContextResult> {
   const { nodes, edges, memberByNodeId } = resolveAuthoritativeNodesAndEdges(params);
-  if (nodes.length === 0) {
-    return '';
+  const planInput: DagNodeRerunPlanInput = {
+    nodes,
+    edges,
+    targetWaveIndex: params.waveIndex,
+    targetNodeId: params.targetNodeId,
+    memberByNodeId,
+  };
+  const plan = computeDagNodeRerunPlan(planInput);
+  if (plan.reusedNodeIds.size === 0 || nodes.length === 0) {
+    return {
+      plan,
+      priorWaveContext: '',
+      reusedOutputsByRosterName: new Map<string, string>(),
+    };
   }
 
   const streamTextByNodeId = new Map<string, string>(
@@ -158,9 +225,7 @@ export async function fetchAndBuildPriorWaveContextForRetry(params: {
 
   const fetches: Promise<void>[] = [];
   for (const node of nodes) {
-    const waveIdx =
-      memberByNodeId?.get(node.nodeId)?.waveIndex ?? resolveNodeWaveIndex(nodes, edges, node.nodeId);
-    if (waveIdx >= params.waveIndex || streamTextByNodeId.has(node.nodeId)) {
+    if (!plan.reusedNodeIds.has(node.nodeId) || streamTextByNodeId.has(node.nodeId)) {
       continue;
     }
     const authMember = memberById.get(node.nodeId);
@@ -201,13 +266,7 @@ export async function fetchAndBuildPriorWaveContextForRetry(params: {
     await Promise.allSettled(fetches);
   }
 
-  return buildPriorWaveContext({
-    nodes,
-    edges,
-    memberByNodeId,
-    streamTextByNodeId,
-    startFromWaveIndex: params.waveIndex,
-  });
+  return settleRerunPlanAgainstOutputs({ planInput, plan, streamTextByNodeId });
 }
 
 export interface RestorableSnapshotTarget {
@@ -359,8 +418,8 @@ export function restoreStudioSnapshotIfMissing(params: {
       swarmRuns: allSwarmRuns,
       fallbackWorkspaceId: params.activeWorkspaceId,
     });
-    if (target !== null && params.streamStore.getBuffer(target.snapshotId) === undefined) {
-      params.streamStore.openStream({
+    if (target !== null) {
+      params.streamStore.ensureStream({
         client: params.client,
         workspaceId: target.workspaceId,
         snapshotId: target.snapshotId,
@@ -382,8 +441,8 @@ export function restoreStudioSnapshotIfMissing(params: {
       runWorkspaceId: params.nativeSwarmRun.workspaceId,
       fallbackWorkspaceId: params.activeWorkspaceId,
     });
-    if (target !== null && params.streamStore.getBuffer(target.snapshotId) === undefined) {
-      params.streamStore.openStream({
+    if (target !== null) {
+      params.streamStore.ensureStream({
         client: params.client,
         workspaceId: target.workspaceId,
         snapshotId: target.snapshotId,

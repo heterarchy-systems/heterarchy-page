@@ -17,7 +17,10 @@ import {
   GatewayOfflineError,
   type GatewayClient,
 } from '../../src/renderer/api/gatewayClient';
-import { awaitInflightSwarmTurnOnDisconnect } from '../../src/renderer/api/swarmTurnRecovery';
+import {
+  mapWireMemberToComposerMember,
+  watchSwarmRunUntilSettled,
+} from '../../src/renderer/api/swarmRunObserver';
 import {
   formatSwarmRunStatusBadge,
   normalizeSwarmRunViewForDisplay,
@@ -394,7 +397,7 @@ describe('workspaceSwarmLoader & post-relaunch wave continuation', () => {
     });
   });
 
-  it('recovers long-running Swarm turn completion after socket disconnect without misclassifying unstarted turns', async () => {
+  it('recovers passive observation across transient socket disconnect and observes turn completion + settlement', async () => {
     const run = makeSwarmRun('c5fcf6ce-58af-5929-9b5d-75086e42e627', 'ACTIVE', 10_000);
     const memberId = parseSwarmMemberId('77777777-7777-4777-8777-777777777777');
     const snapshotId = parseSnapshotId('88888888-8888-4888-8888-888888888888');
@@ -428,54 +431,60 @@ describe('workspaceSwarmLoader & post-relaunch wave continuation', () => {
     };
 
     let pollCount = 0;
-    const recoveryClient: Pick<GatewayClient, 'inspectSwarmRun'> = {
-      inspectSwarmRun: () => {
+    const snapshots: string[] = [];
+    const outcomes: string[] = [];
+    const dispositions: string[] = [];
+    const client = {
+      inspectSwarmRun: (): Promise<SwarmRunInspection> => {
         pollCount += 1;
-        const member: SwarmMember =
-          pollCount === 1
-            ? baseMember
-            : {
-                ...baseMember,
-                memberState: 'WAITING',
-                activeSnapshotId: null,
-                turnsUsed: 2,
-              };
-        return Promise.resolve({ ...makeInspection(run), members: [member] });
+        if (pollCount === 1) {
+          return Promise.reject(new GatewayOfflineError('http://127.0.0.1:7979', 'socket hangup'));
+        }
+        const settledRun: SwarmRun = { ...run, state: 'SETTLED' };
+        const finishedMember: SwarmMember = {
+          ...baseMember,
+          memberState: 'WAITING',
+          activeSnapshotId: null,
+          latestSnapshotId: snapshotId,
+          turnsUsed: 2,
+        };
+        return Promise.resolve({
+          ...makeInspection(settledRun),
+          members: [finishedMember],
+          driverStatus: 'IDLE',
+          terminalDisposition: 'DELIVERED',
+        });
       },
-    };
+      listSwarmMessages: () => Promise.resolve({ messages: [], nextAfterSequence: null, hasMore: false }),
+    } satisfies Pick<GatewayClient, 'inspectSwarmRun' | 'listSwarmMessages'>;
 
-    const recovered = await awaitInflightSwarmTurnOnDisconnect({
-      client: recoveryClient,
+    await watchSwarmRunUntilSettled({
+      client,
       workspaceId: WORKSPACE_ID,
-      swarmRunId: run.swarmRunId,
-      memberId,
-      snapshotId,
-      previousTurnsUsed: 1,
-      signal: new AbortController().signal,
+      initialRun: run,
+      initialMembers: [baseMember],
+      initialComposerMembers: [mapWireMemberToComposerMember(baseMember)],
+      initialDriverStatus: 'RUNNING',
       pollIntervalMs: 5,
+      signal: new AbortController().signal,
+      observer: {
+        onCreateRequested: () => undefined,
+        onRun: () => undefined,
+        onSnapshot: (_m, snap) => {
+          snapshots.push(snap);
+        },
+        onOutcome: (_m, status) => {
+          outcomes.push(status);
+        },
+        onDisposition: (d) => {
+          dispositions.push(d);
+        },
+      },
     });
-    expect(recovered?.outcome).toBe('DONE');
-    expect(recovered?.snapshotId).toBe(snapshotId);
     expect(pollCount).toBe(2);
-
-    const unstartedClient: Pick<GatewayClient, 'inspectSwarmRun'> = {
-      inspectSwarmRun: () =>
-        Promise.resolve({
-          ...makeInspection(run),
-          members: [{ ...baseMember, memberState: 'WAKE_QUEUED', activeSnapshotId: null, turnsUsed: 1 }],
-        }),
-    };
-    const unstarted = await awaitInflightSwarmTurnOnDisconnect({
-      client: unstartedClient,
-      workspaceId: WORKSPACE_ID,
-      swarmRunId: run.swarmRunId,
-      memberId,
-      snapshotId,
-      previousTurnsUsed: 1,
-      signal: new AbortController().signal,
-      pollIntervalMs: 5,
-    });
-    expect(unstarted).toBeNull();
+    expect(snapshots).toEqual([snapshotId]);
+    expect(outcomes).toEqual(['DONE']);
+    expect(dispositions).toEqual(['DELIVERED']);
   });
 
   it('quiesces stale WAKE_QUEUED/WORKING members on completed runs while preserving SUSPENDED_QUOTA', () => {
@@ -590,5 +599,17 @@ describe('workspaceSwarmLoader & post-relaunch wave continuation', () => {
     expect(hydratedThread.messages?.[0]?.orchestrationCard?.state).toBe('COMPLETED');
     expect(hydratedThread.messages?.[1]?.content).toBe('전체 검증 통과 및 정산 준비 완료');
     expect(hydratedThread.inlineProgress?.swarmState).toBe('COMPLETED');
+
+    const withAuthoritativeSummary: SwarmRunView = {
+      ...withBoard,
+      messages: [],
+      terminalDisposition: 'DELIVERED',
+      terminalSummary: '서버 정본 최종 종합 결론입니다.',
+    };
+    expect(extractCleanSwarmBoardSummary(withAuthoritativeSummary)).toEqual({
+      author: 'coordinator',
+      sequence: 0,
+      summaryText: '서버 정본 최종 종합 결론입니다.',
+    });
   });
 });

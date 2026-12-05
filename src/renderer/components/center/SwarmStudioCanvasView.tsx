@@ -40,11 +40,11 @@ import {
 } from './nodeDispatchedPrompt';
 import {
   formatSwarmRunStatusBadge,
-  isSwarmRunCompletedState,
   normalizeSwarmRunViewForDisplay,
   resolveSwarmActiveMember,
   type SwarmFocusedSelection,
 } from '../../api/swarmLiveSyncHelpers';
+import { isSwarmRunCompletedState } from '../../api/swarmLifecycleAuthority';
 
 export type SwarmShutdownOutcome =
   | { readonly kind: 'confirmed_aborted' }
@@ -90,8 +90,6 @@ export interface SwarmStudioCanvasViewProps {
   readonly onDeleteSwarmRun?: ((swarmRunId: string) => void) | undefined;
   readonly approvalMode?: ApprovalMode | undefined;
   readonly onChangeApprovalMode?: ((next: ApprovalMode) => void) | undefined;
-  /** Retained as optional for backward caller compatibility; Swarm does not use DAG. */
-  readonly onJumpToDagStudio?: ((swarmRunId?: string) => void) | undefined;
   readonly onBackToConversation: () => void;
 }
 

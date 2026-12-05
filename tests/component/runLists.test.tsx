@@ -110,8 +110,7 @@ describe('PlanDagTab run list', () => {
         dagHistory={history}
         selectedNodeId={null}
         onSelectNode={vi.fn()}
-        onOpenDagStudioForGoal={vi.fn()}
-        onOpenSwarmStudioForGoal={vi.fn()}
+        onOpenDagRun={vi.fn()}
       />,
     );
 
@@ -133,17 +132,15 @@ describe('PlanDagTab run list', () => {
     expect(container.textContent).not.toMatch(EMOJI_PATTERN);
   });
 
-  it('opens the exact run via onOpenDagRun when provided', async () => {
+  it('opens the exact run via onOpenDagRun', async () => {
     const user = userEvent.setup();
     const onOpenDagRun = vi.fn();
-    const onOpenDagStudioForGoal = vi.fn();
     render(
       <PlanDagTab
         dagState={NO_DAG}
         dagHistory={history}
         selectedNodeId={null}
         onSelectNode={vi.fn()}
-        onOpenDagStudioForGoal={onOpenDagStudioForGoal}
         onOpenDagRun={onOpenDagRun}
       />,
     );
@@ -151,24 +148,6 @@ describe('PlanDagTab run list', () => {
     await user.click(screen.getByTestId('dag-run-row-run-b'));
     expect(onOpenDagRun).toHaveBeenCalledTimes(1);
     expect(onOpenDagRun).toHaveBeenCalledWith('run-b', 'goal-run-b');
-    expect(onOpenDagStudioForGoal).not.toHaveBeenCalled();
-  });
-
-  it('falls back to the goal-level open callback without onOpenDagRun', async () => {
-    const user = userEvent.setup();
-    const onOpenDagStudioForGoal = vi.fn();
-    render(
-      <PlanDagTab
-        dagState={NO_DAG}
-        dagHistory={history}
-        selectedNodeId={null}
-        onSelectNode={vi.fn()}
-        onOpenDagStudioForGoal={onOpenDagStudioForGoal}
-      />,
-    );
-
-    await user.click(screen.getByTestId('dag-run-row-run-a'));
-    expect(onOpenDagStudioForGoal).toHaveBeenCalledWith('goal-run-a');
   });
 
   it('omits empty groups', () => {
@@ -204,7 +183,6 @@ describe('SwarmLiveTab run list', () => {
         mutationsLocked={false}
         onSelectSwarmRun={handlers.onSelectSwarmRun}
         onOpenSwarmStudioForRun={handlers.onOpenSwarmStudioForRun}
-        onOpenDagStudioForSwarm={vi.fn()}
         onSelectMemberSnapshot={vi.fn()}
         onSwitchMemberModel={vi.fn()}
         onPostBoardMessage={vi.fn()}
@@ -289,7 +267,6 @@ describe('studio canvas views', () => {
         stream={null}
         onSelectDagRun={vi.fn()}
         onSelectNode={vi.fn()}
-        onJumpToSwarmPane={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
     );
@@ -321,7 +298,6 @@ describe('studio canvas views', () => {
         onSelectMember={vi.fn()}
         onSwitchMemberModel={vi.fn()}
         onPostBoardMessage={vi.fn()}
-        onJumpToDagStudio={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
     );

@@ -24,8 +24,6 @@ export interface PlanDagTabProps {
   readonly onSelectNode: (nodeId: string) => void;
   /** Currently opened DAG run (highlights its row). */
   readonly activeDagRunId?: string | null | undefined;
-  /** Legacy goal-level open callback; used when `onOpenDagRun` is not provided. */
-  readonly onOpenDagStudioForGoal?: ((goalId: string) => void) | undefined;
   /** Select + open this exact DAG run in the DAG Studio. */
   readonly onOpenDagRun?: ((dagRunId: string, goalId: string) => void) | undefined;
   /** Toggle favorite star on one DAG run item. */
@@ -34,8 +32,6 @@ export interface PlanDagTabProps {
   readonly onRenameDagRun?: ((dagRunId: string, newTitle: string) => void) | undefined;
   /** Delete one DAG run item or clear the current DAG from the list. */
   readonly onDeleteDagRun?: ((dagRunId: string) => void) | undefined;
-  /** Accepted for caller compatibility; the compact run list no longer renders a Swarm button. */
-  readonly onOpenSwarmStudioForGoal?: ((goalId: string) => void) | undefined;
 }
 
 function stratifyNodes(
@@ -682,7 +678,6 @@ export function PlanDagTab({
   selectedNodeId,
   onSelectNode,
   activeDagRunId = null,
-  onOpenDagStudioForGoal,
   onOpenDagRun,
   onToggleFavoriteDagRun,
   onRenameDagRun,
@@ -751,11 +746,7 @@ export function PlanDagTab({
   const completedDags = sortByFavorite(dagHistory.filter((d) => d.state !== 'ACTIVE'));
 
   const openDag = (dag: DagRunHistoryItem): void => {
-    if (onOpenDagRun !== undefined) {
-      onOpenDagRun(dag.dagRunId, dag.goalId);
-      return;
-    }
-    onOpenDagStudioForGoal?.(dag.goalId);
+    onOpenDagRun?.(dag.dagRunId, dag.goalId);
   };
 
   const renderRows = (runs: readonly DagRunHistoryItem[]): ReactElement[] =>

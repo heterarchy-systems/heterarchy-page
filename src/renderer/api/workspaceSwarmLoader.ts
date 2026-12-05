@@ -1,5 +1,6 @@
 import type { WorkspaceId } from '../../shared/ids';
 import type { GatewayClient } from './gatewayClient';
+import { classifySwarmRunLifecycle, swarmLifecycleToThreadStatus } from './swarmLifecycleAuthority';
 import {
   GatewayHttpError,
   GatewayOfflineError,
@@ -39,6 +40,20 @@ const DEFAULT_RETRY_DELAY_MS = 180;
 
 function isLiveSwarmRun(run: SwarmRun): boolean {
   return run.state === 'ACTIVE' || run.state === 'CONVERGING';
+}
+
+function resolveInspectedSwarmThreadStatus(
+  entry: InspectedWorkspaceSwarmEntry,
+): NonNullable<ThreadSummary['status']> {
+  return swarmLifecycleToThreadStatus(
+    classifySwarmRunLifecycle({
+      state: entry.runItem.state,
+      members: entry.insp.members,
+      messages: entry.board.messages,
+      driverStatus: entry.insp.driverStatus,
+      terminalDisposition: entry.insp.terminalDisposition,
+    }),
+  );
 }
 
 function compareSwarmRunPriority(a: SwarmRun, b: SwarmRun): number {
@@ -347,7 +362,7 @@ function resolveSwarmParentLink(params: {
 function buildParentedThreadSummary(params: {
   readonly workspaceId: WorkspaceId;
   readonly execThreadId: string;
-  readonly runItem: SwarmRun;
+  readonly entry: InspectedWorkspaceSwarmEntry;
   readonly link: ResolvedLaunchParentInfo;
   readonly swarmMeta: ConsoleItemMeta | undefined;
   readonly execThreadMeta: ConsoleItemMeta | undefined;
@@ -356,12 +371,13 @@ function buildParentedThreadSummary(params: {
   const {
     workspaceId,
     execThreadId,
-    runItem,
+    entry,
     link,
     swarmMeta,
     execThreadMeta,
     formatRelativeAge,
   } = params;
+  const runItem = entry.runItem;
 
   return {
     id: execThreadId,
@@ -370,7 +386,7 @@ function buildParentedThreadSummary(params: {
     swarmRunId: runItem.swarmRunId,
     kind: 'execution',
     executionMode: link.executionMode,
-    status: isLiveSwarmRun(runItem) ? 'running' : 'completed',
+    status: resolveInspectedSwarmThreadStatus(entry),
     title: pickCustomTitle(
       execThreadMeta?.customTitle,
       swarmMeta?.customTitle,
@@ -409,12 +425,16 @@ function buildConversationThreadIfPresent(params: {
   if (!hasNewerOrLiveRun && dismissedThreadIds.has(convThreadId)) {
     return null;
   }
+  const resolvedStatuses = unparentedRuns.map(resolveInspectedSwarmThreadStatus);
+  const convStatus: NonNullable<ThreadSummary['status']> = resolvedStatuses.includes('running')
+    ? 'running'
+    : (resolvedStatuses[0] ?? 'incomplete');
   return {
     id: convThreadId,
     workspaceId,
     goalId: primaryUnparented.runItem.mode.hybridTarget?.goalId ?? null,
     swarmRunId: primaryUnparented.runItem.swarmRunId,
-    status: unparentedRuns.some((r) => isLiveSwarmRun(r.runItem)) ? 'running' : 'completed',
+    status: convStatus,
     title: pickCustomTitle(convMeta?.customTitle, null, primaryUnparented.runItem.title),
     favorite: convMeta?.isFavorite ?? false,
     relativeAge: formatRelativeAge(primaryUnparented.runItem.updatedAtMs),
@@ -474,7 +494,7 @@ export function reconcileInspectedSwarmThreads(params: {
         buildParentedThreadSummary({
           workspaceId,
           execThreadId,
-          runItem,
+          entry,
           link,
           swarmMeta,
           execThreadMeta,

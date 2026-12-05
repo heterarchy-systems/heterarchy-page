@@ -4,7 +4,7 @@ import type {
   ComposerSlotRole,
   ForgeDagProgressResponse,
 } from '../../api/types';
-import { DEFAULT_BENCHMARK_MODEL } from '../../config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
 import type {
   ChatOrchestrationCardView,
@@ -139,13 +139,14 @@ function buildSynthesizedSlotForDagNode(
   const role = inferSlotRoleFromDagNode(node, stageIdx, stageCount);
   const rosterName =
     extractRosterNameFromNodeTitle(node.title) ?? `node-${String(node.ordinal)}`;
+  const defaultModel = getModelCatalogSnapshot().defaultModel;
   return {
     slotIndex: node.ordinal,
     rosterName,
     role,
-    provider: DEFAULT_BENCHMARK_MODEL.provider,
-    modelId: DEFAULT_BENCHMARK_MODEL.id,
-    effect: DEFAULT_BENCHMARK_MODEL.defaultEffect,
+    provider: defaultModel.provider,
+    modelId: defaultModel.id,
+    effect: defaultModel.defaultEffect,
     objective: node.objective,
     allowSubagents,
   };

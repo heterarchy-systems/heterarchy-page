@@ -64,7 +64,7 @@ export interface DagStudioCanvasViewProps {
   readonly dagProgressError?: string | null | undefined;
   readonly gateError?: string | null | undefined;
   readonly onRefreshDagProgress?: (() => void) | undefined;
-  /** Retained as optional for backward caller compatibility; DAG never renders Swarm state. */
+  /** Optional backing Swarm view for projected-wave DAG board/prompt context. */
   readonly linkedSwarm?: SwarmRunView | null | undefined;
   readonly stream: StreamDisplayState | null;
   readonly dagAgentCount?: number | undefined;
@@ -93,8 +93,6 @@ export interface DagStudioCanvasViewProps {
   readonly onDeleteDagRun?: ((dagRunId: string) => void) | undefined;
   readonly approvalMode?: ApprovalMode | undefined;
   readonly onChangeApprovalMode?: ((next: ApprovalMode) => void) | undefined;
-  /** Retained as optional for backward caller compatibility. */
-  readonly onJumpToSwarmPane?: ((swarmRunId?: string) => void) | undefined;
   readonly onBackToConversation: () => void;
 }
 
@@ -1370,6 +1368,9 @@ export function DagStudioCanvasView({
                         zoomPercent={zoomPercent}
                         isPaused={isPaused}
                         isRunAborted={isRunAborted}
+                        isLiveActive={isRunActive}
+                        mutationsLocked={mutationsLocked}
+                        isDispatchingWave={isDispatchingWave}
                         resolveVerdict={(n) => humanNodeVerdict(t, nodeStatusOf(n))}
                         extractModelSubtitle={extractNodeModelSubtitle}
                         resolveSubagentState={(node, stageIdx, stageCount) =>
@@ -1439,6 +1440,8 @@ export function DagStudioCanvasView({
                 approvalMode={approvalMode}
                 isPaused={isPaused}
                 isRunAborted={isRunAborted}
+                isLiveActive={isRunActive}
+                isDispatchingWave={isDispatchingWave}
                 mutationsLocked={mutationsLocked}
                 nodeStatusOf={nodeStatusOf}
                 humanNodeVerdict={(status) => humanNodeVerdict(t, status)}

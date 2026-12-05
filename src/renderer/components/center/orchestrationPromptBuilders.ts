@@ -4,11 +4,11 @@ import type {
   ComposerSlotSelectionMode,
 } from '../../api/types';
 import {
-  BENCHMARK_MODELS,
   canonicalizeBenchmarkModelId,
-  DEFAULT_BENCHMARK_MODEL,
+  getModelCatalogSnapshot,
   migrateRetiredBenchmarkModelId,
   type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 import {
@@ -74,19 +74,20 @@ export function isModelExcluded(
 
 /**
  * Resolves a benchmark model that is not in `excludedModelIds`, falling back to the first
- * allowed model in `BENCHMARK_MODELS` (or `DEFAULT_BENCHMARK_MODEL` if all are excluded).
+ * allowed model in the catalog (or `catalog.defaultModel` if all are excluded).
  */
 export function resolveAllowedBenchmarkModel(
   preferredModelId: string,
   excludedModelIds?: readonly string[],
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): BenchmarkModelSpec {
-  const canonicalPreferred = migrateRetiredBenchmarkModelId(preferredModelId);
-  const exact = BENCHMARK_MODELS.find((m) => m.id === canonicalPreferred);
+  const canonicalPreferred = migrateRetiredBenchmarkModelId(preferredModelId, undefined, catalog);
+  const exact = catalog.modelsById.get(canonicalPreferred);
   if (exact !== undefined && !isModelExcluded(exact.id, excludedModelIds)) {
     return exact;
   }
-  const firstAllowed = BENCHMARK_MODELS.find((m) => !isModelExcluded(m.id, excludedModelIds));
-  return firstAllowed ?? exact ?? DEFAULT_BENCHMARK_MODEL;
+  const firstAllowed = catalog.models.find((m) => !isModelExcluded(m.id, excludedModelIds));
+  return firstAllowed ?? exact ?? catalog.defaultModel;
 }
 
 /**
@@ -170,9 +171,10 @@ export function buildDefaultAgentSlots(
   defaultModelId: string,
   defaultEffect: string,
   excludedModelIds?: readonly string[],
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): ComposerAgentSlotSpec[] {
   const safeCount = clampTurnCount(count);
-  const resolvedModel = resolveAllowedBenchmarkModel(defaultModelId, excludedModelIds);
+  const resolvedModel = resolveAllowedBenchmarkModel(defaultModelId, excludedModelIds, catalog);
   const resolvedEffect = clampModelEffect(resolvedModel, defaultEffect);
   const roles = defaultRoleDistribution(safeCount);
   const totalRoleCounts = countRolesInList(roles);
@@ -217,6 +219,11 @@ export interface AutoModelSelectionContext {
   readonly roleOrdinal?: number | undefined;
   readonly usedModelIds?: readonly string[] | undefined;
   readonly usedProvidersForRole?: readonly ModelProviderFamilyTab[] | undefined;
+  readonly catalog?: ModelCatalogSnapshot | undefined;
+}
+
+function resolveCatalogFromContext(context: AutoModelSelectionContext): ModelCatalogSnapshot {
+  return context.catalog ?? getModelCatalogSnapshot();
 }
 
 function roleLabelKorean(role: ComposerSlotRole): string {
@@ -244,10 +251,11 @@ export function recommendModelForSlotRole(
   role: ComposerSlotRole,
   context: AutoModelSelectionContext = {},
 ): AutoModelRecommendation {
-  const allowed = BENCHMARK_MODELS.filter(
+  const catalog = resolveCatalogFromContext(context);
+  const allowed = catalog.models.filter(
     (m) => !isModelExcluded(m.id, context.excludedModelIds),
   );
-  const pool = allowed.length > 0 ? allowed : [DEFAULT_BENCHMARK_MODEL];
+  const pool = allowed.length > 0 ? allowed : [catalog.defaultModel];
 
   const ranked = [...pool].sort((a, b) => {
     const scoreDiff = b.roleAffinity[role] - a.roleAffinity[role];
@@ -257,7 +265,7 @@ export function recommendModelForSlotRole(
     return a.id.localeCompare(b.id);
   });
 
-  const bestModel = ranked[0] ?? DEFAULT_BENCHMARK_MODEL;
+  const bestModel = ranked[0] ?? catalog.defaultModel;
   const bestScore = bestModel.roleAffinity[role];
   const usedModelSet = new Set(context.usedModelIds ?? []);
   const usedRoleProviders = new Set(context.usedProvidersForRole ?? []);
@@ -307,7 +315,7 @@ export function recommendModelForSlotRole(
     }
   }
 
-  const preferredEffect = chosen.recommendedEffects[role] ?? chosen.defaultEffect;
+  const preferredEffect = chosen.recommendedEffects[role];
   const effect = clampModelEffect(chosen, preferredEffect);
   const roleTag = diversityApplied ? '교차 검증' : roleLabelKorean(role);
 
@@ -330,6 +338,7 @@ export function areAllSlotsAutoSelected(slots: readonly ComposerAgentSlotSpec[])
 export function autoAssignAgentSlots(
   slots: readonly ComposerAgentSlotSpec[],
   excludedModelIds?: readonly string[],
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): ComposerAgentSlotSpec[] {
   const roleCounts: Record<ComposerSlotRole, number> = {
     COORDINATOR: 0,
@@ -368,6 +377,7 @@ export function autoAssignAgentSlots(
       roleOrdinal,
       usedModelIds: usedModelsByRole[role],
       usedProvidersForRole: usedProvidersByRole[role],
+      catalog,
     });
     usedModelsByRole[role].push(recommendation.model.id);
     usedProvidersByRole[role].push(recommendation.model.provider);
@@ -393,14 +403,16 @@ export function autoAssignAgentSlots(
 export function buildAutoAgentSlots(
   count: number,
   excludedModelIds?: readonly string[],
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): ComposerAgentSlotSpec[] {
   const base = buildDefaultAgentSlots(
     count,
-    DEFAULT_BENCHMARK_MODEL.id,
-    DEFAULT_BENCHMARK_MODEL.defaultEffect,
+    catalog.defaultModel.id,
+    catalog.defaultModel.defaultEffect,
     excludedModelIds,
+    catalog,
   );
-  return autoAssignAgentSlots(base, excludedModelIds);
+  return autoAssignAgentSlots(base, excludedModelIds, catalog);
 }
 
 /**
@@ -413,9 +425,14 @@ export function buildCoordinatorLedAutoDagSlots(
   coordinatorModelId: string,
   coordinatorEffect: string,
   excludedModelIds?: readonly string[],
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): ComposerAgentSlotSpec[] {
-  const autoSlots = buildAutoAgentSlots(count, excludedModelIds);
-  const coordinatorModel = resolveAllowedBenchmarkModel(coordinatorModelId, excludedModelIds);
+  const autoSlots = buildAutoAgentSlots(count, excludedModelIds, catalog);
+  const coordinatorModel = resolveAllowedBenchmarkModel(
+    coordinatorModelId,
+    excludedModelIds,
+    catalog,
+  );
   const clampedEffect = clampModelEffect(coordinatorModel, coordinatorEffect);
   return autoSlots.map((slot, idx): ComposerAgentSlotSpec => {
     if (idx !== 0) {
@@ -437,6 +454,7 @@ export function resolveInitialCoordinatorLedDagSlots(params: {
   readonly defaultSlots: readonly ComposerAgentSlotSpec[];
   readonly count: number;
   readonly excludedModelIds: readonly string[];
+  readonly catalog?: ModelCatalogSnapshot | undefined;
 }): readonly ComposerAgentSlotSpec[] {
   if (params.savedSlots !== undefined) {
     return params.savedSlots;
@@ -444,11 +462,13 @@ export function resolveInitialCoordinatorLedDagSlots(params: {
   if (params.defaultSlots.length > 0) {
     return params.defaultSlots;
   }
+  const catalog = params.catalog ?? getModelCatalogSnapshot();
   return buildCoordinatorLedAutoDagSlots(
     params.count,
-    DEFAULT_BENCHMARK_MODEL.id,
-    DEFAULT_BENCHMARK_MODEL.defaultEffect,
+    catalog.defaultModel.id,
+    catalog.defaultModel.defaultEffect,
     params.excludedModelIds,
+    catalog,
   );
 }
 
@@ -479,13 +499,14 @@ export function reconcileAgentSlots(
   defaultModelId: string,
   defaultEffect: string,
   excludedModelIds?: readonly string[],
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): ComposerAgentSlotSpec[] {
   const safeCount = clampTurnCount(targetCount);
   const allAuto = areAllSlotsAutoSelected(currentSlots);
   const downstreamAuto = areDownstreamSlotsAuto(currentSlots);
   const fallbackDefaults = allAuto
-    ? buildAutoAgentSlots(safeCount, excludedModelIds)
-    : buildDefaultAgentSlots(safeCount, defaultModelId, defaultEffect, excludedModelIds);
+    ? buildAutoAgentSlots(safeCount, excludedModelIds, catalog)
+    : buildDefaultAgentSlots(safeCount, defaultModelId, defaultEffect, excludedModelIds, catalog);
 
   const roleCounts: Record<ComposerSlotRole, number> = {
     COORDINATOR: 0,
@@ -551,6 +572,7 @@ export function reconcileAgentSlots(
         roleOrdinal,
         usedModelIds: usedModelsByRole[role],
         usedProvidersForRole: usedProvidersByRole[role],
+        catalog,
       });
       usedModelsByRole[role].push(rec.model.id);
       usedProvidersByRole[role].push(rec.model.provider);
@@ -585,18 +607,19 @@ export function reconcileAgentSlots(
 
     const modelStillAllowed = !isModelExcluded(existing.modelId, excludedModelIds);
     const resolvedManual = modelStillAllowed
-      ? resolveAllowedBenchmarkModel(existing.modelId, excludedModelIds)
+      ? resolveAllowedBenchmarkModel(existing.modelId, excludedModelIds, catalog)
       : recommendModelForSlotRole(role, {
           excludedModelIds,
           roleOrdinal,
           usedModelIds: usedModelsByRole[role],
           usedProvidersForRole: usedProvidersByRole[role],
+          catalog,
         }).model;
     const validEffect = clampModelEffect(
       resolvedManual,
       existing.modelId === resolvedManual.id
         ? existing.effect
-        : (resolvedManual.recommendedEffects[role] ?? defaultEffect),
+        : resolvedManual.recommendedEffects[role],
     );
     usedModelsByRole[role].push(resolvedManual.id);
     usedProvidersByRole[role].push(resolvedManual.provider);
@@ -645,17 +668,35 @@ export interface DagHazardValidationResult {
   readonly cycleNodeIds: readonly string[];
 }
 
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isSafeRepoRelativePath(rawPath: string): boolean {
+  if (hasControlCharacter(rawPath)) {
+    return false;
+  }
   const trimmed = rawPath.trim();
   if (trimmed.length === 0) {
     return false;
   }
-  if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[a-zA-Z]:/.test(trimmed)) {
+  if (trimmed.startsWith('/') || trimmed.includes('\\') || /^[a-zA-Z]:/.test(trimmed)) {
     return false;
   }
-  const segments = trimmed.split(/[\\/]+/);
+  const segments = trimmed.split('/');
   for (const segment of segments) {
-    if (segment === '..' || segment === '.git') {
+    if (
+      segment.length === 0 ||
+      segment === '.' ||
+      segment === '..' ||
+      segment.toLowerCase() === '.git'
+    ) {
       return false;
     }
   }
@@ -848,60 +889,6 @@ export function validateDagFileHazards(
     waves,
     cycleNodeIds,
   };
-}
-
-export interface OrchestrationHarnessPromptParams {
-  readonly goalPrompt: string;
-  readonly slots: readonly ComposerAgentSlotSpec[];
-  readonly maxAgents?: number | undefined;
-  readonly coordinator?:
-    | {
-        readonly provider: ModelProviderFamilyTab;
-        readonly modelId: string;
-        readonly effect: string;
-      }
-    | undefined;
-  readonly excludedModelIds?: readonly string[];
-  readonly verifyCommand?: string;
-}
-
-/**
- * Generates the Heterarchy topological DAG prompt contract.
- */
-export function buildHeterarchyDagHarnessPrompt(
-  params: OrchestrationHarnessPromptParams,
-): string {
-  const { goalPrompt, slots, excludedModelIds = [], verifyCommand = 'npx vitest run' } = params;
-  const excludedSummary =
-    excludedModelIds.length > 0 ? excludedModelIds.join(', ') : 'NONE';
-  const slotLines = slots.map((slot) => {
-    const scopeFiles =
-      slot.writeFiles !== undefined && slot.writeFiles.length > 0
-        ? slot.writeFiles.join(', ')
-        : '(read-only / gate verification)';
-    return `- Slot #${String(slot.slotIndex).padStart(2, '0')} @${slot.rosterName} [${slot.role}] -> ${slot.provider}:${slot.modelId} (effect=${slot.effect}) | write_files: ${scopeFiles}`;
-  });
-
-  return [
-    '[HETERARCHY DAG HARNESS CONTRACT]',
-    `TASK: ${goalPrompt.trim()}`,
-    `DELIVERABLE: Topological wave execution across ${String(slots.length)} bounded DAG node slot(s) with transactional preimage SHA-256 / BLAKE3 manifests.`,
-    'SCOPE:',
-    '  - Every node MUST declare disjoint repo-relative `write_files` and explicit `read_files`.',
-    '  - Concurrent/unordered waves MUST have zero WAW (write ∩ write), RAW (write ∩ read), WAR (read ∩ write), or CodeGraph 1-hop symbol footprint overlap.',
-    `VERIFY: ${verifyCommand} (GateProof requires executed == true && exit_code == 0 && stdout_digest != null).`,
-    '  - SCOPED MINIMAL VERIFICATION: Run targeted crate/package/file checks and tests ONLY for modified modules/files (e.g. `cargo check --locked -p <crate>`, `cargo test --locked -p <crate> --lib <filter>`, targeted `vitest`/`pytest`). NEVER run blind monorepo `make test`, `make ci`, `cargo test --workspace`, or `--all-targets` unless explicitly requested by the user.',
-    'STOP WHEN:',
-    '  - Process exit yields NodeState::Stopped ONLY.',
-    '  - Transition to NodeState::Verified requires terminal receipt, out_of_scope_writes == 0, dirty_read_files == 0, preimage_sha256 match, and GateProof::passed().',
-    '  - DAG-level Settled requires every node Verified plus canonical dag.settle manifest reconciliation.',
-    'BOUNDED HANDOFF:',
-    '  - Downstream waves inherit cumulative verified worktree files plus machine-verified `system_facts` (actual_model, changed_files, pre_manifest_digest, post_manifest_digest, gate <= 32 KiB) separated from `agent_report` (<= 2 KiB).',
-    `EXCLUDED_MODELS (HARD MECHANICAL BLOCK): ${excludedSummary}`,
-    '  - No node, coordinator, or failover path may spawn, switch to, or recommend any model in EXCLUDED_MODELS.',
-    'ASSIGNED DAG SLOT ROSTER:',
-    ...slotLines,
-  ].join('\n');
 }
 
 export function formatAgentCountTopologySummary(mode: 'dag' | 'swarm', count: number): string {

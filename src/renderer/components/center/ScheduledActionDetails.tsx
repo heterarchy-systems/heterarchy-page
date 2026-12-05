@@ -2,8 +2,9 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SCHEDULE_DISCUSSION_MAX_ROUNDS,
-  SCHEDULE_DISCUSSION_MODEL_IDS,
+  getScheduleDiscussionModelIds,
 } from '../../api/scheduledActionBuilder';
+import { useModelCatalog } from '../../config/modelCatalog';
 import type { SkillPackageItem, ScheduledExecutionKind } from '../../api/types';
 import { GitBranchIcon, SwarmNodesIcon } from '../icons/MonolineIcons';
 
@@ -105,6 +106,8 @@ function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactE
 
 function DiscussionScheduleSection(props: ScheduledActionDetailsProps): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
+  const scheduleModelIds = getScheduleDiscussionModelIds(modelCatalog);
   const rounds = props.discussionMaxRounds || SCHEDULE_DISCUSSION_MAX_ROUNDS;
   const webSearch = props.discussionEnableWebSearch;
   return (
@@ -142,7 +145,7 @@ function DiscussionScheduleSection(props: ScheduledActionDetailsProps): ReactEle
         </button>
       </div>
       <p className="text-xs text-[var(--muted-foreground)] tabular-nums">
-        {t(webSearch ? 'admin.scheduledDetails.summaryWebOn' : 'admin.scheduledDetails.summaryWebOff', { models: SCHEDULE_DISCUSSION_MODEL_IDS.join(' · '), rounds })}
+        {t(webSearch ? 'admin.scheduledDetails.summaryWebOn' : 'admin.scheduledDetails.summaryWebOff', { models: scheduleModelIds.join(' · '), rounds })}
       </p>
     </div>
   );

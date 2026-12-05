@@ -1,12 +1,13 @@
-import type {
-  ChatOrchestrationCardView,
-  ChatTurnMessageView,
-  SwarmRunView,
-  ThreadSummary,
-} from '../types/uiModels';
+import {
+  classifyDraftExecutionLifecycle,
+  classifySwarmRunLifecycle,
+  threadStatusToSwarmLifecycle,
+  type SwarmLifecycleState,
+} from '../../api/swarmLifecycleAuthority';
+import type { ChatTurnMessageView, SwarmRunView, ThreadSummary } from '../types/uiModels';
 import { deriveSwarmMemberWaveStatus } from './waveDagProjection';
 
-export type PlanExecutionLifecycleState = 'running' | 'completed' | 'terminated';
+export type PlanExecutionLifecycleState = SwarmLifecycleState;
 
 export interface PlanLaunchHint {
   readonly runId: string;
@@ -65,6 +66,8 @@ export function normalizePlanExecutionMode(rawMode: string | undefined): 'dag' |
 export const PLAN_EXECUTION_BADGE_KEYS = {
   running: 'dag.planHistory.badgeRunning',
   completed: 'dag.planHistory.badgeCompleted',
+  needs_decision: 'dag.planHistory.badgeNeedsDecision',
+  incomplete: 'dag.planHistory.badgeIncomplete',
   terminated: 'dag.planHistory.badgeTerminated',
 } as const satisfies Record<PlanExecutionLifecycleState, string>;
 
@@ -76,68 +79,18 @@ export function deriveSwarmRunLifecycleState(
   swarm: SwarmRunView,
   pausedRunIds: ReadonlySet<string>,
 ): PlanExecutionLifecycleState {
-  if (swarm.state === 'SETTLED' || swarm.state === 'CANDIDATE_READY') {
-    return 'completed';
-  }
-  if (swarm.state === 'ABORTED' || pausedRunIds.has(swarm.swarmRunId)) {
-    return 'terminated';
-  }
-  if (swarm.members.length === 0) {
-    return 'running';
-  }
-  const memberStatuses = swarm.members.map((member) => deriveSwarmMemberWaveStatus(member, swarm));
-  if (memberStatuses.every((status) => status === 'DONE')) {
-    return 'completed';
-  }
-  if (memberStatuses.some((status) => status === 'ACTIVE')) {
-    return 'running';
-  }
-  if (memberStatuses.some((status) => status === 'FAILED' || status === 'UNKNOWN')) {
-    return 'terminated';
-  }
-  return 'running';
-}
-
-function findLatestOrchestrationCard(
-  messages: readonly ChatTurnMessageView[] | undefined,
-): ChatOrchestrationCardView | undefined {
-  if (messages === undefined) {
-    return undefined;
-  }
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const card = messages[index]?.orchestrationCard;
-    if (card !== undefined) {
-      return card;
-    }
-  }
-  return undefined;
-}
-
-function isAssistantFailureMessage(msg: ChatTurnMessageView): boolean {
-  return msg.executionStatus === 'failed' || msg.executionStatus === 'unavailable';
-}
-
-export function deriveDraftExecutionLifecycleState(
-  draft: PlanExecutionDraftHint,
-  swarmState: PlanExecutionLifecycleState | undefined,
-): PlanExecutionLifecycleState {
-  if (draft.awaitingReply === true) {
-    return 'running';
-  }
-  const cardState = findLatestOrchestrationCard(draft.messages)?.state;
-  if (cardState === 'ABORTED' || cardState === 'FAILED' || cardState === 'UNKNOWN') {
-    return 'terminated';
-  }
-  if (cardState === 'COMPLETED') {
-    return swarmState === 'terminated' ? 'terminated' : 'completed';
-  }
-  if (swarmState !== undefined) {
-    return swarmState;
-  }
-  if (draft.messages?.some(isAssistantFailureMessage) === true) {
-    return 'terminated';
-  }
-  return draft.swarmRunId !== undefined && draft.swarmRunId !== null ? 'completed' : 'terminated';
+  return classifySwarmRunLifecycle({
+    state: swarm.state,
+    members: swarm.members,
+    messages: swarm.messages,
+    driverStatus: swarm.driverStatus,
+    terminalDisposition: swarm.terminalDisposition,
+    paused: pausedRunIds.has(swarm.swarmRunId),
+    hasFailedMember: swarm.members.some((member) => {
+      const status = deriveSwarmMemberWaveStatus(member, swarm);
+      return status === 'FAILED' || status === 'UNKNOWN';
+    }),
+  });
 }
 
 function appendParentSummary(
@@ -189,7 +142,7 @@ function indexDraftExecutions(
     }
     const swarmId = draft.swarmRunId ?? undefined;
     const matchedSwarm = swarmId !== undefined ? swarmStateById.get(swarmId)?.state : undefined;
-    const state = deriveDraftExecutionLifecycleState(draft, matchedSwarm);
+    const state = classifyDraftExecutionLifecycle(draft, matchedSwarm);
     const runKey = swarmId ?? draft.threadId;
     const summary: PlanExecutionStatusSummary = {
       runId: runKey,
@@ -221,7 +174,7 @@ function indexWorkspaceThreadExecutions(
       }
       const mode = normalizePlanExecutionMode(thread.executionMode);
       const fallbackState: PlanExecutionLifecycleState =
-        thread.status === 'running' ? 'running' : 'completed';
+        thread.status === undefined ? 'incomplete' : threadStatusToSwarmLifecycle(thread.status);
       const state = swarmStateById.get(thread.swarmRunId)?.state ?? fallbackState;
       const summary: PlanExecutionStatusSummary = {
         runId: thread.swarmRunId,

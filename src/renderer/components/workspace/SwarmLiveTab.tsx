@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  isSwarmRunCompletedState,
   normalizeSwarmRunViewForDisplay,
 } from '../../api/swarmLiveSyncHelpers';
+import { isSwarmRunCompletedState } from '../../api/swarmLifecycleAuthority';
 import { ArrowRightIcon, SearchIcon } from '../icons/MonolineIcons';
 import { SwarmTopologyGraph } from '../common/SwarmTopologyGraph';
 import {
@@ -27,7 +27,6 @@ export interface SwarmLiveTabProps {
   readonly mutationsLocked: boolean;
   readonly onSelectSwarmRun?: ((swarmRunId: string) => void) | undefined;
   readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
-  readonly onOpenDagStudioForSwarm?: ((swarmRunId: string) => void) | undefined;
   readonly onShutdownSwarmRun?: ((swarmRunId: string) => void | Promise<void>) | undefined;
   readonly shutdownPending?: boolean | undefined;
   readonly onToggleFavoriteSwarmRun?: ((swarmRunId: string) => void) | undefined;

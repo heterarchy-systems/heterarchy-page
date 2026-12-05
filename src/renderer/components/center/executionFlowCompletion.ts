@@ -1,4 +1,9 @@
-import { isSwarmRunCompletedState } from '../../api/swarmLiveSyncHelpers';
+import {
+  classifySwarmRunLifecycle,
+  isSwarmMemberActivelyWorking,
+  isSwarmRunCompletedState,
+  swarmLifecycleToCardState,
+} from '../../api/swarmLifecycleAuthority';
 import { i18n } from '../../i18n';
 import type {
   ActiveThreadView,
@@ -11,6 +16,7 @@ import type {
   SwarmBoardMessageView,
   SwarmMemberView,
   SwarmRunView,
+  ThreadMicroAction,
   ThreadSummary,
 } from '../types/uiModels';
 import {
@@ -50,7 +56,29 @@ function isOperatorBootstrapPost(msg: SwarmBoardMessageView, firstSeq: number | 
 export function extractCleanSwarmBoardSummary(
   swarm: SwarmRunView | null | undefined,
 ): CleanFlowDeliverableSummary | null {
-  if (swarm == null || swarm.messages.length === 0) {
+  if (swarm == null) {
+    return null;
+  }
+  const serverSummary = swarm.terminalSummary?.trim() ?? '';
+  if (serverSummary.length > 0) {
+    const coordRoster =
+      swarm.members.find((m) => m.roleKind === 'COORDINATOR')?.rosterName ?? 'coordinator';
+    const latestCoordSeq = swarm.messages.reduce(
+      (maxSeq, msg) =>
+        msg.authorRosterName === coordRoster && msg.sequence > maxSeq ? msg.sequence : maxSeq,
+      0,
+    );
+    const fallbackSeq = swarm.messages.reduce(
+      (maxSeq, msg) => (msg.sequence > maxSeq ? msg.sequence : maxSeq),
+      0,
+    );
+    return {
+      author: coordRoster,
+      sequence: latestCoordSeq > 0 ? latestCoordSeq : fallbackSeq,
+      summaryText: serverSummary,
+    };
+  }
+  if (swarm.messages.length === 0) {
     return null;
   }
   const ordered = [...swarm.messages].sort((a, b) => a.sequence - b.sequence);
@@ -97,7 +125,7 @@ function mapSwarmMemberToCardAgentStatus(
   if (runState === 'ABORTED' || member.memberState === 'KILLED') {
     return member.turnsUsed > 0 ? 'DONE' : 'FAILED';
   }
-  if (member.memberState === 'WORKING' || member.memberState === 'WAKE_QUEUED') {
+  if (isSwarmMemberActivelyWorking(member.memberState)) {
     return 'ACTIVE';
   }
   return member.turnsUsed > 0 ? 'DONE' : 'WAITING';
@@ -106,13 +134,8 @@ function mapSwarmMemberToCardAgentStatus(
 function buildHydratedOrchestrationCard(
   swarm: SwarmRunView,
   mode: 'dag' | 'swarm',
+  cardState: ChatOrchestrationCardView['state'],
 ): ChatOrchestrationCardView {
-  const isCompleted = isSwarmRunCompletedState(swarm.state);
-  const cardState: ChatOrchestrationCardView['state'] = isCompleted
-    ? 'COMPLETED'
-    : swarm.state === 'ABORTED'
-      ? 'ABORTED'
-      : 'ACTIVE';
   const coordModel = swarm.members.find((m) => m.roleKind === 'COORDINATOR')?.modelLabel ?? '';
   const boardPreview = swarm.messages
     .slice(-4)
@@ -151,6 +174,85 @@ function buildHydratedOrchestrationCard(
  * Reconstructs a rich `ActiveThreadView` (including `ChatOrchestrationCard` and final
  * assistant deliverable summary) when viewing a Swarm or DAG thread after app reload.
  */
+function buildFallbackSwarmActiveThread(params: {
+  readonly swarmRun: SwarmRunView;
+  readonly microActions: readonly ThreadMicroAction[];
+  readonly stream: StreamDisplayState;
+  readonly getSwarmExecutionMode: (runId: string) => 'dag' | 'swarm' | null;
+}): ActiveThreadView {
+  const { swarmRun, microActions, stream, getSwarmExecutionMode } = params;
+  const mode: 'dag' | 'swarm' = isDagExecutionSwarmRun(swarmRun, getSwarmExecutionMode)
+    ? 'dag'
+    : 'swarm';
+  const cardState = swarmLifecycleToCardState(
+    classifySwarmRunLifecycle({
+      state: swarmRun.state,
+      members: swarmRun.members,
+      messages: swarmRun.messages,
+      driverStatus: swarmRun.driverStatus,
+      terminalDisposition: swarmRun.terminalDisposition,
+    }),
+  );
+  const isCompleted = cardState === 'COMPLETED';
+  const unsettledDisposition =
+    cardState === 'NEEDS_DECISION' || cardState === 'HOLD' ? cardState : null;
+  const promptText = extractPromptFromDagBoardMessages(swarmRun.messages) ?? swarmRun.title;
+  const summary =
+    isCompleted || unsettledDisposition !== null ? extractCleanSwarmBoardSummary(swarmRun) : null;
+  const messages: ChatTurnMessageView[] = [
+    {
+      id: `hydrated-user-${swarmRun.swarmRunId}`,
+      role: 'user',
+      content: promptText,
+      executionModeBadge: i18n.t(
+        mode === 'dag' ? 'swarm.completion.dagModeBadge' : 'swarm.completion.swarmModeBadge',
+      ),
+      orchestrationCard: buildHydratedOrchestrationCard(swarmRun, mode, cardState),
+    },
+  ];
+  if (summary !== null) {
+    const finalLabelKey = isCompleted
+      ? mode === 'dag'
+        ? 'swarm.completion.dagFinalLabel'
+        : 'swarm.completion.swarmFinalLabel'
+      : unsettledDisposition === 'NEEDS_DECISION'
+        ? 'chat.card.needsDecision'
+        : 'chat.card.hold';
+    messages.push({
+      id: `hydrated-final-${swarmRun.swarmRunId}`,
+      role: 'assistant',
+      speakerLabel: `@${summary.author} · #${String(summary.sequence)}`,
+      executionStatus: isCompleted ? 'completed' : 'unknown',
+      executionStatusLabel: i18n.t(finalLabelKey),
+      content: summary.summaryText,
+    });
+  }
+  const totalMembers = Math.max(1, swarmRun.members.length);
+  const doneMembers = isCompleted
+    ? swarmRun.members.length
+    : swarmRun.members.filter((m) => m.turnsUsed > 0).length;
+
+  return {
+    threadId: swarmRun.swarmRunId,
+    title: swarmRun.title,
+    promptText,
+    attachedSkillIds: [],
+    assistantIntro: '',
+    microActions,
+    messages,
+    stream,
+    inlineProgress: {
+      completedSteps: doneMembers,
+      totalSteps: totalMembers,
+      activeWorkers: isCompleted
+        ? 0
+        : swarmRun.members.filter((m) => m.memberState === 'WORKING').length,
+      activeVerifiers: swarmRun.members.filter((m) => m.roleKind === 'VERIFIER').length,
+      swarmState: isCompleted ? 'COMPLETED' : (unsettledDisposition ?? swarmRun.state),
+    },
+  };
+}
+
 export function buildFallbackExecutionActiveThread(params: {
   readonly swarmRun: SwarmRunView | null;
   readonly dagState: DagStateView;
@@ -169,58 +271,12 @@ export function buildFallbackExecutionActiveThread(params: {
   }));
 
   if (swarmRun !== null) {
-    const mode: 'dag' | 'swarm' = isDagExecutionSwarmRun(swarmRun, getSwarmExecutionMode)
-      ? 'dag'
-      : 'swarm';
-    const isCompleted = isSwarmRunCompletedState(swarmRun.state);
-    const promptText =
-      extractPromptFromDagBoardMessages(swarmRun.messages) ?? swarmRun.title;
-    const summary = isCompleted ? extractCleanSwarmBoardSummary(swarmRun) : null;
-    const messages: ChatTurnMessageView[] = [
-      {
-        id: `hydrated-user-${swarmRun.swarmRunId}`,
-        role: 'user',
-        content: promptText,
-        executionModeBadge: i18n.t(mode === 'dag' ? 'swarm.completion.dagModeBadge' : 'swarm.completion.swarmModeBadge'),
-        orchestrationCard: buildHydratedOrchestrationCard(swarmRun, mode),
-      },
-    ];
-    if (summary !== null) {
-      messages.push({
-        id: `hydrated-final-${swarmRun.swarmRunId}`,
-        role: 'assistant',
-        speakerLabel: `@${summary.author} · #${String(summary.sequence)}`,
-        executionStatus: 'completed',
-        executionStatusLabel: i18n.t(
-          mode === 'dag' ? 'swarm.completion.dagFinalLabel' : 'swarm.completion.swarmFinalLabel',
-        ),
-        content: summary.summaryText,
-      });
-    }
-    const totalMembers = Math.max(1, swarmRun.members.length);
-    const doneMembers = isCompleted
-      ? swarmRun.members.length
-      : swarmRun.members.filter((m) => m.turnsUsed > 0).length;
-
-    return {
-      threadId: swarmRun.swarmRunId,
-      title: swarmRun.title,
-      promptText,
-      attachedSkillIds: [],
-      assistantIntro: '',
+    return buildFallbackSwarmActiveThread({
+      swarmRun,
       microActions,
-      messages,
       stream,
-      inlineProgress: {
-        completedSteps: doneMembers,
-        totalSteps: totalMembers,
-        activeWorkers: isCompleted
-          ? 0
-          : swarmRun.members.filter((m) => m.memberState === 'WORKING').length,
-        activeVerifiers: swarmRun.members.filter((m) => m.roleKind === 'VERIFIER').length,
-        swarmState: isCompleted ? 'COMPLETED' : swarmRun.state,
-      },
-    };
+      getSwarmExecutionMode,
+    });
   }
 
   const completedNodes =

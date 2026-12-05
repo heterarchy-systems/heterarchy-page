@@ -1,5 +1,9 @@
 import { createRequestId } from '../../shared/ids';
-import { BENCHMARK_MODELS } from '../config/modelCatalog';
+import {
+  getModelCatalogSnapshot,
+  type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
+} from '../config/modelCatalog';
 import { i18n } from '../i18n';
 import type {
   ComposerAgentSlotSpec,
@@ -16,12 +20,14 @@ import type {
   ScheduledExecutionKind,
 } from './types';
 
-export const SCHEDULE_DISCUSSION_MODEL_IDS = [
-  'gpt-6.2-sol',
-  'gpt-6.2-astra',
-  'gpt-6.1-terra',
-] as const;
 export const SCHEDULE_DISCUSSION_MAX_ROUNDS = 3;
+
+export function getScheduleDiscussionModelIds(
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
+): readonly [string, string, string] {
+  const { a, moderator, b } = catalog.discussionSeatDefaults;
+  return [a.id, moderator.id, b.id];
+}
 
 export type ScheduledCadence = 'every_30_minutes' | 'hourly' | 'daily' | 'weekly';
 
@@ -78,20 +84,22 @@ function normalizeScheduledWorkspaceName(workspaceName: string): string {
   return cleaned.length > 0 ? cleaned : 'Personal';
 }
 
-function resolveDiscussionSeat(modelId: string) {
-  const model = BENCHMARK_MODELS.find((entry) => entry.id === modelId);
-  if (model === undefined) {
-    throw new Error(i18n.t('admin.scheduleErrors.discussionModelMissing', { modelId }));
+function resolveDiscussionSeats(
+  catalog: ModelCatalogSnapshot,
+): { readonly a: BenchmarkModelSpec; readonly moderator: BenchmarkModelSpec; readonly b: BenchmarkModelSpec } {
+  if (!catalog.loaded) {
+    throw new Error(
+      i18n.t('admin.scheduleErrors.discussionModelMissing', { modelId: catalog.defaultModelId }),
+    );
   }
-  return model;
+  return catalog.discussionSeatDefaults;
 }
 
-function buildDiscussionRequest(input: ScheduledActionBuildInput): CreateDiscussionSessionRequest {
-  const models = {
-    a: resolveDiscussionSeat(SCHEDULE_DISCUSSION_MODEL_IDS[0]),
-    moderator: resolveDiscussionSeat(SCHEDULE_DISCUSSION_MODEL_IDS[1]),
-    b: resolveDiscussionSeat(SCHEDULE_DISCUSSION_MODEL_IDS[2]),
-  };
+function buildDiscussionRequest(
+  input: ScheduledActionBuildInput,
+  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
+): CreateDiscussionSessionRequest {
+  const models = resolveDiscussionSeats(catalog);
   const seat = (model: (typeof models)['a']) => ({
     id: model.id,
     label: model.displayName,

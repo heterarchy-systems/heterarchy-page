@@ -5,7 +5,7 @@ import { useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseGoalId, parseNodeId } from '../../src/shared/ids';
 import type { ComposerAgentSlotSpec } from '../../src/renderer/api/types';
-import { BENCHMARK_MODELS } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import { AgentStreamWithSubagentsPane } from '../../src/renderer/components/center/AgentStreamWithSubagentsPane';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
 import {
@@ -309,7 +309,8 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
           ? { ...slot, allowSubagents: true }
           : slot,
     );
-    const defaultModel = BENCHMARK_MODELS[0];
+    const models = getModelCatalogSnapshot().models;
+    const defaultModel = models[0];
     if (defaultModel === undefined) {
       throw new Error('Expected at least one benchmark model');
     }
@@ -321,8 +322,8 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
           agentCount={4}
           coordinatorModel={defaultModel}
           coordinatorEffect={defaultModel.defaultEffect}
-          allowedModels={BENCHMARK_MODELS}
-          unlockedPoolCount={BENCHMARK_MODELS.length}
+          allowedModels={models}
+          unlockedPoolCount={models.length}
           manualExclusionCount={0}
           modelPoolExpanded={false}
           approvalMode="approve_for_me"
@@ -339,7 +340,7 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
         />
         <HandoffDagSlotsPanel
           slots={slots}
-          allowedModels={BENCHMARK_MODELS}
+          allowedModels={models}
           effectiveExcludedModelIds={[]}
           allSlotsAuto={false}
           disabled={false}

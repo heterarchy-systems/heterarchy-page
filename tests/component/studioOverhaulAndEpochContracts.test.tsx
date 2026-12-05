@@ -12,14 +12,14 @@ import {
   type DiscussionRoomHandle,
   type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
+import { buildPriorContextAndOutputsForReusedNodes } from '../../src/renderer/components/center/dagNodeRerunPlan';
 import {
-  buildPriorWaveContext,
   DAG_WAVE_BOARD_MARKER,
   filterNativeSwarmRunsOnly,
 } from '../../src/renderer/components/center/waveDagProjection';
 import { SidebarNotificationBell } from '../../src/renderer/components/common/NotificationCenterUi';
 import type { SwarmRunView } from '../../src/renderer/components/types/uiModels';
-import { BENCHMARK_MODELS, DEFAULT_BENCHMARK_MODEL } from '../../src/renderer/config/modelCatalog';
+import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import { NotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
 
@@ -90,9 +90,10 @@ function makeHarnessTemplate(): DiscussionHarnessTemplate {
 function makeDiscussionSessionResponse(
   overrides: Partial<DiscussionSessionResponse> = {},
 ): DiscussionSessionResponse {
-  const modelA = BENCHMARK_MODELS[0] ?? DEFAULT_BENCHMARK_MODEL;
-  const modelMod = BENCHMARK_MODELS[1] ?? DEFAULT_BENCHMARK_MODEL;
-  const modelB = BENCHMARK_MODELS[2] ?? DEFAULT_BENCHMARK_MODEL;
+  const catalog = getModelCatalogSnapshot();
+  const modelA = catalog.models[0] ?? catalog.defaultModel;
+  const modelMod = catalog.models[1] ?? catalog.defaultModel;
+  const modelB = catalog.models[2] ?? catalog.defaultModel;
   return {
     sessionId: overrides.sessionId ?? 'disc-v4-1',
     requestId: overrides.requestId ?? 'req-v4-1',
@@ -235,7 +236,7 @@ describe('Studio overhaul & Discussion/Notification v4 contracts', () => {
     );
     expect(filtered.map((run) => run.swarmRunId)).toEqual(['run-swarm-native']);
 
-    const priorContext = buildPriorWaveContext({
+    const { priorWaveContext: priorContext } = buildPriorContextAndOutputsForReusedNodes({
       nodes: [
         {
           nodeId: 'node-stage-1',
@@ -267,8 +268,8 @@ describe('Studio overhaul & Discussion/Notification v4 contracts', () => {
         },
       ],
       edges: [{ upstream: 'node-stage-1', downstream: 'node-stage-2' }],
+      reusedNodeIds: new Set(['node-stage-1']),
       streamTextByNodeId: new Map([['node-stage-1', 'Stage 1 verified slice plan ready.']]),
-      startFromWaveIndex: 1,
     });
     expect(priorContext).toContain('Stage 1 verified slice plan ready.');
     expect(priorContext).not.toContain('Implement slice');
@@ -322,9 +323,10 @@ describe('Studio overhaul & Discussion/Notification v4 contracts', () => {
       stopSession: vi.fn(),
     };
 
-    const modelA = BENCHMARK_MODELS[0] ?? DEFAULT_BENCHMARK_MODEL;
-    const modelMod = BENCHMARK_MODELS[1] ?? DEFAULT_BENCHMARK_MODEL;
-    const modelB = BENCHMARK_MODELS[2] ?? DEFAULT_BENCHMARK_MODEL;
+    const catalog = getModelCatalogSnapshot();
+    const modelA = catalog.models[0] ?? catalog.defaultModel;
+    const modelMod = catalog.models[1] ?? catalog.defaultModel;
+    const modelB = catalog.models[2] ?? catalog.defaultModel;
 
     render(
       <DiscussionRoom

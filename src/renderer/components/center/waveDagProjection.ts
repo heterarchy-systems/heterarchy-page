@@ -30,8 +30,8 @@ import type {
   ForgeDagProgressResponse,
 } from '../../api/types';
 import {
-  BENCHMARK_MODELS,
   canonicalizeBenchmarkModelId,
+  getModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 import type {
   ActiveThreadView,
@@ -272,7 +272,7 @@ function inferCliEngineForModel(
   ) {
     return profile.cliEngine;
   }
-  const benchmark = BENCHMARK_MODELS.find((entry) => entry.id === modelId);
+  const benchmark = getModelCatalogSnapshot().modelsById.get(modelId);
   if (
     benchmark?.provider === 'codex' ||
     benchmark?.provider === 'agy' ||
@@ -315,7 +315,7 @@ function resolveAuthoritativeEffect(
     return profileReasoning;
   }
   if (member.preferredReasoning === null || matchedProfile?.preferredReasoning === null) {
-    const benchmark = BENCHMARK_MODELS.find((entry) => entry.id === modelId);
+    const benchmark = getModelCatalogSnapshot().modelsById.get(modelId);
     return benchmark?.defaultEffect ?? 'high';
   }
   return null;
@@ -602,61 +602,6 @@ export function extractCleanResponseFromStreamText(rawText: string): string {
     }
   }
   return responseLines.join('\n').trim();
-}
-
-/**
- * Builds a full verbatim prior-stage handoff context from completed upstream waves
- * (`< startFromWaveIndex`) so stage-level retries from Stage 2 or Stage 3 receive the
- * complete earlier stage deliverables without re-executing already completed stages.
- */
-export function buildPriorWaveContext(params: {
-  readonly nodes: readonly DagNodeView[];
-  readonly edges: readonly DagEdgeView[];
-  readonly memberByNodeId?: ReadonlyMap<string, WaveProjectedMemberMeta> | undefined;
-  readonly streamTextByNodeId?: ReadonlyMap<string, string> | undefined;
-  readonly startFromWaveIndex: number;
-  readonly maxCharsPerNode?: number | undefined;
-}): string {
-  const {
-    nodes,
-    edges,
-    memberByNodeId,
-    streamTextByNodeId,
-    startFromWaveIndex,
-    maxCharsPerNode = 40_000,
-  } = params;
-  if (startFromWaveIndex <= 0 || nodes.length === 0) {
-    return '';
-  }
-
-  const lines: string[] = [];
-  for (const node of nodes) {
-    const waveIdx =
-      memberByNodeId?.get(node.nodeId)?.waveIndex ??
-      resolveNodeWaveIndex(nodes, edges, node.nodeId);
-    if (waveIdx >= startFromWaveIndex) {
-      continue;
-    }
-    const meta = memberByNodeId?.get(node.nodeId);
-    const streamRaw = streamTextByNodeId?.get(node.nodeId);
-    const cleanedStream =
-      streamRaw !== undefined ? extractCleanResponseFromStreamText(streamRaw) : '';
-    const rawFallback = meta?.output ?? meta?.detail ?? '';
-    const cleanedFallback =
-      rawFallback.length > 0 ? extractCleanResponseFromStreamText(rawFallback) : '';
-    const trimmed = cleanedStream.length > 0 ? cleanedStream : cleanedFallback;
-    const snippet =
-      trimmed.length > maxCharsPerNode
-        ? `${trimmed.slice(0, maxCharsPerNode - 1)}…`
-        : trimmed;
-    const header = `[Stage ${String(waveIdx + 1)} · ${node.title}] (verified)`;
-    lines.push(
-      snippet.length > 0
-        ? `${header}\n${snippet}`
-        : `${header}\nObjective completed: ${node.objective}`,
-    );
-  }
-  return lines.join('\n\n');
 }
 
 interface NormalizedWaveMember {

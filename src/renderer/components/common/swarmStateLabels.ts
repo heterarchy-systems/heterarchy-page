@@ -54,9 +54,22 @@ export function swarmRunStateLabelKey(state: SwarmRunView['state']): SwarmRunSta
   return RUN_STATE_LABEL_KEYS[state];
 }
 
-/** Label key for the inline thread progress state: a Swarm run state, or `COMPLETED` for a finished flow. */
+/** Label key for the inline thread progress state: a Swarm run state, or display terminal state. */
 export function swarmProgressStateLabelKey(
   state: NonNullable<ThreadInlineProgress['swarmState']>,
-): SwarmRunStateLabelKey | 'swarm.state.completed' {
-  return state === 'COMPLETED' ? 'swarm.state.completed' : RUN_STATE_LABEL_KEYS[state];
+):
+  | SwarmRunStateLabelKey
+  | 'swarm.state.completed'
+  | 'swarm.state.needsDecision'
+  | 'swarm.state.hold' {
+  if (state === 'COMPLETED') {
+    return 'swarm.state.completed';
+  }
+  if (state === 'NEEDS_DECISION') {
+    return 'swarm.state.needsDecision';
+  }
+  if (state === 'HOLD') {
+    return 'swarm.state.hold';
+  }
+  return RUN_STATE_LABEL_KEYS[state];
 }
