@@ -1,4 +1,8 @@
-import { parseMarkdownBlocks } from './markdownParser';
+import {
+  CODE_FENCE_OPEN_PATTERN,
+  isClosingCodeFence,
+  parseMarkdownBlocks,
+} from './markdownParser';
 import { sanitizeMockupHtmlDocument } from './uiMockupSanitizer';
 
 export const EXPLICIT_UI_MOCKUP_LANGUAGES = [
@@ -12,8 +16,6 @@ const EXPLICIT_MOCKUP_LANGUAGE_SET: ReadonlySet<string> = new Set(EXPLICIT_UI_MO
 
 const VISUAL_HTML_TAG_PATTERN =
   /<(?:div|main|section|header|nav|aside|article|form|table|button|svg|body|footer|ul|ol|figure)[\s>]/i;
-
-const FENCE_OPEN_PATTERN = /^\s{0,3}(`{3,}|~{3,})([^`~]*)$/;
 
 export const CHAT_UI_MOCKUP_DIRECTIVE_HEADER = '[UI 시안 생성 지침]';
 
@@ -38,6 +40,25 @@ export function normalizeFenceLanguage(language: string): string {
 
 export function isExplicitMockupFenceLanguage(language: string): boolean {
   return EXPLICIT_MOCKUP_LANGUAGE_SET.has(normalizeFenceLanguage(language));
+}
+
+export function isStreamingMockupCandidate(language: string, code: string): boolean {
+  if (isExplicitMockupFenceLanguage(language) || isMockupCodeBlock(language, code)) {
+    return true;
+  }
+  const normalized = normalizeFenceLanguage(language);
+  const trimmed = code.trim();
+  if (normalized === 'svg') {
+    return trimmed.length === 0 || /<svg[\s>]/i.test(trimmed);
+  }
+  if (normalized === 'html') {
+    return (
+      trimmed.length === 0 ||
+      /<!doctype\s+html|<html[\s>]|<head[\s>]|<style[\s>]|<body[\s>]/i.test(trimmed) ||
+      VISUAL_HTML_TAG_PATTERN.test(trimmed)
+    );
+  }
+  return false;
 }
 
 export function isMockupCodeBlock(language: string, code: string): boolean {
@@ -145,13 +166,21 @@ function stripHtmlTags(raw: string): string {
     .trim();
 }
 
-export function extractMockupTitle(rawCode: string, fallback: string): string {
+function findRawMockupTitleCandidate(rawCode: string): string {
   const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(rawCode);
+  if (titleMatch?.[1] !== undefined) {
+    return titleMatch[1];
+  }
   const headingMatch = /<h[12]\b[^>]*>([\s\S]*?)<\/h[12]\s*>/i.exec(rawCode);
+  if (headingMatch?.[1] !== undefined) {
+    return headingMatch[1];
+  }
   const ariaLabelMatch = /aria-label\s*=\s*(?:"([^"]+)"|'([^']+)')/i.exec(rawCode);
-  const rawCandidate =
-    titleMatch?.[1] ?? headingMatch?.[1] ?? ariaLabelMatch?.[1] ?? ariaLabelMatch?.[2] ?? '';
-  const cleaned = stripHtmlTags(rawCandidate);
+  return ariaLabelMatch?.[1] ?? ariaLabelMatch?.[2] ?? '';
+}
+
+export function extractMockupTitle(rawCode: string, fallback: string): string {
+  const cleaned = stripHtmlTags(findRawMockupTitleCandidate(rawCode));
   if (cleaned.length === 0) {
     return fallback;
   }
@@ -193,16 +222,32 @@ export function extractUiMockupsFromMarkdown(
   return results;
 }
 
-function isClosingFenceLine(trimmed: string, fenceChar: string, fenceLen: number): boolean {
-  if (trimmed.length < fenceLen) {
-    return false;
-  }
-  for (let i = 0; i < trimmed.length; i += 1) {
-    if (trimmed[i] !== fenceChar) {
-      return false;
+function scanFenceBlockBody(
+  lines: readonly string[],
+  startAfterOpen: number,
+  fenceChar: string,
+  fenceLen: number,
+): { readonly body: string; readonly nextIndex: number; readonly closed: boolean } {
+  const bodyLines: string[] = [];
+  for (let scan = startAfterOpen; scan < lines.length; scan += 1) {
+    const scanLine = lines[scan] ?? '';
+    if (isClosingCodeFence(scanLine, fenceChar, fenceLen)) {
+      return { body: bodyLines.join('\n'), nextIndex: scan + 1, closed: true };
     }
+    bodyLines.push(scanLine);
   }
-  return true;
+  return { body: bodyLines.join('\n'), nextIndex: lines.length, closed: false };
+}
+
+function copyLineSlice(
+  lines: readonly string[],
+  fromIndex: number,
+  toExclusive: number,
+  target: string[],
+): void {
+  for (let copyIdx = fromIndex; copyIdx < toExclusive; copyIdx += 1) {
+    target.push(lines[copyIdx] ?? '');
+  }
 }
 
 /**
@@ -216,7 +261,7 @@ export function stripMockupFencesForExcerpt(markdown: string): string {
 
   while (idx < lines.length) {
     const line = lines[idx] ?? '';
-    const openMatch = FENCE_OPEN_PATTERN.exec(line);
+    const openMatch = CODE_FENCE_OPEN_PATTERN.exec(line);
     if (openMatch === null) {
       kept.push(line);
       idx += 1;
@@ -224,37 +269,17 @@ export function stripMockupFencesForExcerpt(markdown: string): string {
     }
 
     const fenceMarker = openMatch[1] ?? '```';
-    const fenceChar = fenceMarker[0] ?? '`';
-    const fenceLen = fenceMarker.length;
     const language = (openMatch[2] ?? '').trim();
-    const bodyLines: string[] = [];
-    let scan = idx + 1;
-    let closed = false;
-
-    while (scan < lines.length) {
-      const scanLine = lines[scan] ?? '';
-      const trimmed = scanLine.trim();
-      if (isClosingFenceLine(trimmed, fenceChar, fenceLen)) {
-        closed = true;
-        scan += 1;
-        break;
-      }
-      bodyLines.push(scanLine);
-      scan += 1;
-    }
-
-    const body = bodyLines.join('\n');
+    const scanned = scanFenceBlockBody(lines, idx + 1, fenceMarker[0] ?? '`', fenceMarker.length);
     const shouldStrip =
-      isExplicitMockupFenceLanguage(language) || isMockupCodeBlock(language, body);
+      isExplicitMockupFenceLanguage(language) || isMockupCodeBlock(language, scanned.body);
 
     if (!shouldStrip) {
-      for (let copyIdx = idx; copyIdx < scan; copyIdx += 1) {
-        kept.push(lines[copyIdx] ?? '');
-      }
-    } else if (!closed && scan >= lines.length) {
+      copyLineSlice(lines, idx, scanned.nextIndex, kept);
+    } else if (!scanned.closed) {
       break;
     }
-    idx = scan;
+    idx = scanned.nextIndex;
   }
 
   return kept

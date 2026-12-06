@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, type ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { MarkdownContent } from '../common/MarkdownContent';
+import { sanitizeLiveStreamPreview } from '../common/liveStreamPreview';
 import {
   extractSwarmUserDecision,
   stripSwarmUserDecisionFence,
@@ -519,6 +520,7 @@ function ThinkingIndicator({
   readonly liveStatus?: ChatLiveStatusView | null | undefined;
 }): ReactElement {
   const { t } = useTranslation();
+  const livePreview = sanitizeLiveStreamPreview(liveStatus?.textPreview);
   return (
     <div role="status" aria-live="polite" data-testid="chat-thinking" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--muted-foreground)]">
@@ -535,11 +537,12 @@ function ThinkingIndicator({
           </span>
         ) : null}
       </div>
-      {liveStatus?.textPreview !== undefined &&
-      liveStatus.textPreview !== null &&
-      liveStatus.textPreview.trim().length > 0 ? (
+      {livePreview.proseText !== null ? (
         <div className="max-w-[94%]">
-          <MarkdownContent text={liveStatus.textPreview} showTailCaret />
+          <MarkdownContent
+            text={livePreview.proseText}
+            showTailCaret={!livePreview.isGeneratingArtifact}
+          />
         </div>
       ) : null}
     </div>

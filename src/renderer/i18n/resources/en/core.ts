@@ -540,6 +540,7 @@ export const enCore = {
       closeFullscreen: 'Close fullscreen mockup preview',
       streamingStatus: 'Writing UI mockup markup…',
       streamingHint: 'The sandboxed preview will appear as soon as the mockup block completes.',
+      generatingArtifact: 'Generating…',
       lineCount: '{{count}} lines',
     },
   },

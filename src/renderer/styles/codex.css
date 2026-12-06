@@ -2725,3 +2725,19 @@ body,
 select option:focus-visible {
   outline-offset: -2px;
 }
+
+.markdown-math-inline .katex {
+  font-size: 1.06em;
+  color: inherit;
+}
+
+.markdown-math-display .katex-display {
+  margin: 0.25rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.markdown-math-display .katex {
+  font-size: 1.1em;
+  color: inherit;
+}

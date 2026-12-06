@@ -328,7 +328,7 @@ export function DiscussionArenaTurnCard({
       <div className="mt-3 text-sm leading-7 text-[var(--foreground)]">
         {meta.isTruncated ? (
           <>
-            <p className="whitespace-pre-wrap break-words">{meta.excerptText}</p>
+            <MarkdownContent text={meta.excerptText} size="feed" />
             {meta.mockups.length > 0 ? (
               <div className="mt-2.5 space-y-2.5" data-testid="discussion-turn-inline-mockups">
                 {meta.mockups.map((mockup) => (

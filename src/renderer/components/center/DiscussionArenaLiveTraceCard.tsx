@@ -10,6 +10,7 @@ import type {
 } from '../../api/types';
 import { formatNativeEffectTitle } from '../../config/modelCatalog';
 import { MarkdownContent } from '../common/MarkdownContent';
+import { sanitizeLiveStreamPreview } from '../common/liveStreamPreview';
 import {
   ArchiveBookIcon,
   AutoSparkIcon,
@@ -204,6 +205,7 @@ export function DiscussionLiveSpeakerCard({
   const stepTitle = stripSeatSuffix(step.title);
   const actionLabel =
     trace.latestActionLabel !== null ? formatLiveActionLabel(trace.latestActionLabel, t) : null;
+  const livePreview = sanitizeLiveStreamPreview(trace.textPreview);
 
   return (
     <li
@@ -252,12 +254,30 @@ export function DiscussionLiveSpeakerCard({
           activityTestId={`discussion-live-activity-feed${suffix}`}
         />
 
-        {trace.textPreview !== null ? (
+        {livePreview.proseText !== null || livePreview.isGeneratingArtifact ? (
           <div
             data-testid={`discussion-live-text-preview${suffix}`}
-            className="mt-3"
+            className="mt-3 space-y-2"
           >
-            <MarkdownContent text={trace.textPreview} showTailCaret={true} size="feed" />
+            {livePreview.proseText !== null ? (
+              <MarkdownContent
+                text={livePreview.proseText}
+                showTailCaret={!livePreview.isGeneratingArtifact}
+                size="feed"
+              />
+            ) : null}
+            {livePreview.isGeneratingArtifact ? (
+              <p
+                data-testid="live-stream-generating-indicator"
+                className="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 rounded-full bg-[var(--link)] animate-pulse"
+                />
+                <span>{t('markdown.mockup.generatingArtifact')}</span>
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -55,6 +55,31 @@ export function inferProjectDisplayName(hostPath: string): string {
   return last !== undefined && last.length > 0 ? last : '';
 }
 
+function matchesExistingProjectPath(
+  existing: ExistingProjectSummary,
+  candidatePath: string,
+): boolean {
+  const existingLocator = normalizeProjectPath(existing.locator);
+  if (existingLocator.length > 0 && existingLocator === candidatePath) {
+    return true;
+  }
+  const existingRelativeRoot =
+    existing.relativeRoot !== undefined ? normalizeProjectPath(existing.relativeRoot) : '';
+  return (
+    existingRelativeRoot.length > 0 &&
+    existingRelativeRoot !== '.' &&
+    existingRelativeRoot === candidatePath
+  );
+}
+
+function resolveCandidateNormalizedName(candidate: ProjectDuplicateCandidate): string {
+  const rawName =
+    candidate.displayName.trim().length > 0
+      ? candidate.displayName
+      : inferProjectDisplayName(candidate.hostPath);
+  return normalizeProjectName(rawName);
+}
+
 /**
  * Checks whether a candidate project duplicates an existing project by normalized path/locator
  * or by normalized display name. Path duplication is checked first so exact-folder re-adds
@@ -65,46 +90,118 @@ export function findDuplicateProject(
   candidate: ProjectDuplicateCandidate,
 ): ProjectDuplicateMatch | null {
   const candidatePath = normalizeProjectPath(candidate.hostPath);
-  const candidateName = normalizeProjectName(
-    candidate.displayName.trim().length > 0
-      ? candidate.displayName
-      : inferProjectDisplayName(candidate.hostPath),
-  );
-
   if (candidatePath.length > 0) {
-    for (const existing of existingProjects) {
-      const existingLocator = normalizeProjectPath(existing.locator);
-      const existingRelativeRoot =
-        existing.relativeRoot !== undefined ? normalizeProjectPath(existing.relativeRoot) : '';
-      const pathMatches =
-        (existingLocator.length > 0 && existingLocator === candidatePath) ||
-        (existingRelativeRoot.length > 0 &&
-          existingRelativeRoot !== '.' &&
-          existingRelativeRoot === candidatePath);
-
-      if (pathMatches) {
-        return {
-          kind: 'path',
-          existing,
-          message: i18n.t('projects.duplicatePath', { name: existing.displayName }),
-        };
-      }
+    const pathMatch = existingProjects.find((existing) =>
+      matchesExistingProjectPath(existing, candidatePath),
+    );
+    if (pathMatch !== undefined) {
+      return {
+        kind: 'path',
+        existing: pathMatch,
+        message: i18n.t('projects.duplicatePath', { name: pathMatch.displayName }),
+      };
     }
   }
 
+  const candidateName = resolveCandidateNormalizedName(candidate);
   if (candidateName.length > 0) {
-    for (const existing of existingProjects) {
-      if (normalizeProjectName(existing.displayName) === candidateName) {
-        return {
-          kind: 'name',
-          existing,
-          message: i18n.t('projects.duplicateName', { name: existing.displayName }),
-        };
-      }
+    const nameMatch = existingProjects.find(
+      (existing) => normalizeProjectName(existing.displayName) === candidateName,
+    );
+    if (nameMatch !== undefined) {
+      return {
+        kind: 'name',
+        existing: nameMatch,
+        message: i18n.t('projects.duplicateName', { name: nameMatch.displayName }),
+      };
     }
   }
 
   return null;
+}
+
+interface DeduplicableWorkspaceRecord {
+  readonly workspaceId: string;
+  readonly displayName: string;
+  readonly locator: string;
+  readonly isLocalDraft?: boolean | undefined;
+}
+
+interface WorkspaceDedupRegistry {
+  readonly seenIds: Set<string>;
+  readonly seenLocators: Set<string>;
+  readonly seenNames: Set<string>;
+}
+
+function isDuplicateIdOrLocator(
+  registry: WorkspaceDedupRegistry,
+  workspaceId: string,
+  normLocator: string,
+): boolean {
+  if (registry.seenIds.has(workspaceId)) {
+    return true;
+  }
+  return normLocator.length > 0 && registry.seenLocators.has(normLocator);
+}
+
+function registerUniqueWorkspace(
+  registry: WorkspaceDedupRegistry,
+  workspaceId: string,
+  normLocator: string,
+  normName: string,
+): void {
+  registry.seenIds.add(workspaceId);
+  if (normLocator.length > 0) {
+    registry.seenLocators.add(normLocator);
+  }
+  if (normName.length > 0) {
+    registry.seenNames.add(normName);
+  }
+}
+
+function collectUniqueServerWorkspaces<T extends DeduplicableWorkspaceRecord>(
+  records: readonly T[],
+  registry: WorkspaceDedupRegistry,
+  result: T[],
+): void {
+  for (const rec of records) {
+    if (rec.isLocalDraft === true) {
+      continue;
+    }
+    const normLocator = normalizeProjectPath(rec.locator);
+    if (isDuplicateIdOrLocator(registry, rec.workspaceId, normLocator)) {
+      continue;
+    }
+    registerUniqueWorkspace(
+      registry,
+      rec.workspaceId,
+      normLocator,
+      normalizeProjectName(rec.displayName),
+    );
+    result.push(rec);
+  }
+}
+
+function appendUniqueLocalDrafts<T extends DeduplicableWorkspaceRecord>(
+  records: readonly T[],
+  registry: WorkspaceDedupRegistry,
+  result: T[],
+): void {
+  for (const rec of records) {
+    if (rec.isLocalDraft !== true) {
+      continue;
+    }
+    const normLocator = normalizeProjectPath(rec.locator);
+    const normName = normalizeProjectName(rec.displayName);
+    if (isDuplicateIdOrLocator(registry, rec.workspaceId, normLocator)) {
+      continue;
+    }
+    if (normName.length > 0 && registry.seenNames.has(normName)) {
+      continue;
+    }
+    registerUniqueWorkspace(registry, rec.workspaceId, normLocator, normName);
+    result.push(rec);
+  }
 }
 
 /**
@@ -112,68 +209,84 @@ export function findDuplicateProject(
  * duplicate entries for the same `workspaceId`, normalized `locator`, or (for drafts) an
  * already-existing project `displayName`.
  */
-export function deduplicateWorkspaceRecords<
-  T extends {
-    readonly workspaceId: string;
-    readonly displayName: string;
-    readonly locator: string;
-    readonly isLocalDraft?: boolean | undefined;
-  },
->(records: readonly T[]): readonly T[] {
-  const seenIds = new Set<string>();
-  const seenLocators = new Set<string>();
-  const seenServerNames = new Set<string>();
+export function deduplicateWorkspaceRecords<T extends DeduplicableWorkspaceRecord>(
+  records: readonly T[],
+): readonly T[] {
+  const registry: WorkspaceDedupRegistry = {
+    seenIds: new Set<string>(),
+    seenLocators: new Set<string>(),
+    seenNames: new Set<string>(),
+  };
   const result: T[] = [];
-
-  // Pass 1: preserve non-draft server workspaces first (dedup by workspaceId and normalized locator)
-  for (const rec of records) {
-    if (rec.isLocalDraft === true) {
-      continue;
-    }
-    const normLocator = normalizeProjectPath(rec.locator);
-    if (seenIds.has(rec.workspaceId)) {
-      continue;
-    }
-    if (normLocator.length > 0 && seenLocators.has(normLocator)) {
-      continue;
-    }
-    seenIds.add(rec.workspaceId);
-    if (normLocator.length > 0) {
-      seenLocators.add(normLocator);
-    }
-    const normName = normalizeProjectName(rec.displayName);
-    if (normName.length > 0) {
-      seenServerNames.add(normName);
-    }
-    result.push(rec);
-  }
-
-  // Pass 2: include local drafts only if neither ID, path/locator, nor name duplicates an existing project
-  const seenDraftNames = new Set<string>();
-  for (const rec of records) {
-    if (rec.isLocalDraft !== true) {
-      continue;
-    }
-    const normLocator = normalizeProjectPath(rec.locator);
-    const normName = normalizeProjectName(rec.displayName);
-    if (seenIds.has(rec.workspaceId)) {
-      continue;
-    }
-    if (normLocator.length > 0 && seenLocators.has(normLocator)) {
-      continue;
-    }
-    if (normName.length > 0 && (seenServerNames.has(normName) || seenDraftNames.has(normName))) {
-      continue;
-    }
-    seenIds.add(rec.workspaceId);
-    if (normLocator.length > 0) {
-      seenLocators.add(normLocator);
-    }
-    if (normName.length > 0) {
-      seenDraftNames.add(normName);
-    }
-    result.push(rec);
-  }
-
+  collectUniqueServerWorkspaces(records, registry, result);
+  appendUniqueLocalDrafts(records, registry, result);
   return result;
+}
+
+export function unhideWorkspaceIds(hiddenSet: Set<string>, ids: Iterable<string>): void {
+  for (const id of ids) {
+    if (id.length > 0) {
+      hiddenSet.delete(id);
+    }
+  }
+}
+
+export function filterVisibleWorkspacesByLocation<T extends { readonly workspace_id: string }>(
+  workspacesByLocation: ReadonlyMap<string, readonly T[]>,
+  hiddenIds: ReadonlySet<string>,
+): ReadonlyMap<string, readonly T[]> {
+  if (hiddenIds.size === 0) {
+    return workspacesByLocation;
+  }
+  const filtered = new Map<string, readonly T[]>();
+  for (const [locationId, entries] of workspacesByLocation.entries()) {
+    filtered.set(
+      locationId,
+      entries.filter((entry) => !hiddenIds.has(entry.workspace_id)),
+    );
+  }
+  return filtered;
+}
+
+export interface ItemMetadataTombstoneTargets<TMeta> {
+  readonly hiddenWorkspaces: Set<string>;
+  readonly metaByKey: Map<string, TMeta>;
+  readonly dismissedThreadIds: Set<string>;
+  readonly dismissedDagRunIds: Set<string>;
+  readonly dismissedSwarmRunIds: Set<string>;
+}
+
+export function reconcileItemMetadataTombstones<
+  TMeta extends {
+    readonly itemKind: string;
+    readonly itemId: string;
+    readonly isDeleted: boolean;
+  },
+>(
+  items: readonly TMeta[],
+  persistedProjectIds: Iterable<string>,
+  targets: ItemMetadataTombstoneTargets<TMeta>,
+): void {
+  for (const meta of items) {
+    targets.metaByKey.set(`${meta.itemKind}:${meta.itemId}`, meta);
+    if (meta.itemKind === 'workspace') {
+      if (meta.isDeleted) {
+        targets.hiddenWorkspaces.add(meta.itemId);
+      } else {
+        targets.hiddenWorkspaces.delete(meta.itemId);
+      }
+      continue;
+    }
+    if (!meta.isDeleted) {
+      continue;
+    }
+    if (meta.itemKind === 'thread') {
+      targets.dismissedThreadIds.add(meta.itemId);
+    } else if (meta.itemKind === 'dag') {
+      targets.dismissedDagRunIds.add(meta.itemId);
+    } else if (meta.itemKind === 'swarm') {
+      targets.dismissedSwarmRunIds.add(meta.itemId);
+    }
+  }
+  unhideWorkspaceIds(targets.hiddenWorkspaces, persistedProjectIds);
 }

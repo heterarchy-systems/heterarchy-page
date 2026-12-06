@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import './i18n';
 import './config/uiFontScale';
+import 'katex/dist/katex.min.css';
 import './styles/codex.css';
 
 const queryClient = new QueryClient({

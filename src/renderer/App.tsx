@@ -285,9 +285,12 @@ import {
 } from './components/sidebar/discussionListOrder';
 import {
   deduplicateWorkspaceRecords,
+  filterVisibleWorkspacesByLocation,
   findDuplicateProject,
   normalizeProjectName,
   normalizeProjectPath,
+  reconcileItemMetadataTombstones,
+  unhideWorkspaceIds,
   type ExistingProjectSummary,
 } from './components/sidebar/projectUniqueness';
 import { ProjectSidebar } from './components/sidebar/ProjectSidebar';
@@ -2154,6 +2157,7 @@ export default function App(props: AppProps = {}): ReactElement {
     previousWorkspaceId: WorkspaceId,
     upgraded: WorkspaceRecord,
   ): void => {
+    unhideWorkspaceIds(hiddenWorkspaceIdsRef.current, [previousWorkspaceId, upgraded.workspaceId]);
     setWorkspaces((prev) =>
       mergeAndDeduplicateWorkspaces([
         upgraded,
@@ -2372,24 +2376,16 @@ export default function App(props: AppProps = {}): ReactElement {
         return;
       }
 
+      const persistedProjectIdSet = new Set(persistedProjects.map((p) => p.workspaceId));
       const nextHiddenWorkspaces = new Set<string>(hiddenWorkspaceIdsRef.current);
       const nextMetaByKey = new Map<string, ConsoleItemMeta>();
-      for (const meta of itemMetadataItems) {
-        nextMetaByKey.set(`${meta.itemKind}:${meta.itemId}`, meta);
-        if (meta.itemKind === 'workspace') {
-          if (meta.isDeleted) {
-            nextHiddenWorkspaces.add(meta.itemId);
-          } else {
-            nextHiddenWorkspaces.delete(meta.itemId);
-          }
-        } else if (meta.itemKind === 'thread' && meta.isDeleted) {
-          dismissedThreadIdsRef.current.add(meta.itemId);
-        } else if (meta.itemKind === 'dag' && meta.isDeleted) {
-          dismissedDagRunIdsRef.current.add(meta.itemId);
-        } else if (meta.itemKind === 'swarm' && meta.isDeleted) {
-          dismissedSwarmRunIdsRef.current.add(meta.itemId);
-        }
-      }
+      reconcileItemMetadataTombstones(itemMetadataItems, persistedProjectIdSet, {
+        hiddenWorkspaces: nextHiddenWorkspaces,
+        metaByKey: nextMetaByKey,
+        dismissedThreadIds: dismissedThreadIdsRef.current,
+        dismissedDagRunIds: dismissedDagRunIdsRef.current,
+        dismissedSwarmRunIds: dismissedSwarmRunIdsRef.current,
+      });
       hiddenWorkspaceIdsRef.current = nextHiddenWorkspaces;
       consoleItemMetaByKeyRef.current = nextMetaByKey;
 
@@ -2399,7 +2395,6 @@ export default function App(props: AppProps = {}): ReactElement {
         );
       }
 
-      const persistedProjectIdSet = new Set(persistedProjects.map((p) => p.workspaceId));
       const mergedLocalProjects = mergeAndDeduplicateWorkspaces([
         ...persistedProjects,
         ...localDrafts,
@@ -2417,12 +2412,13 @@ export default function App(props: AppProps = {}): ReactElement {
         return;
       }
 
+      const hiddenSet = hiddenWorkspaceIdsRef.current;
       const merged = buildWorkspaceRecords(
         locations,
-        workspacesByLocation,
-        scopes,
+        filterVisibleWorkspacesByLocation(workspacesByLocation, hiddenSet),
+        scopes.filter((s) => !hiddenSet.has(s.workspaceId)),
         mergedLocalProjects,
-      ).filter((w) => !hiddenWorkspaceIdsRef.current.has(w.workspaceId));
+      ).filter((w) => !hiddenSet.has(w.workspaceId));
       setWorkspaces(merged);
       const targetWorkspace =
         merged.find((w) => w.workspaceId === activeWorkspaceId) ??
@@ -4469,7 +4465,11 @@ const handleSubmitSwarmUserDecision = async (formattedMessage: string): Promise<
           // Graceful fallback when running against an older Gateway without /diagnostics/console/projects.
         }
       }
-      hiddenWorkspaceIdsRef.current.delete(resolvedRecord.workspaceId);
+      unhideWorkspaceIds(hiddenWorkspaceIdsRef.current, [
+        draftWorkspaceId,
+        resolvedRecord.workspaceId,
+        ...(persistedList?.map((p) => p.workspaceId) ?? []),
+      ]);
       setLocalDrafts((prev) =>
         mergeAndDeduplicateWorkspaces(
           persistedList !== null ? [...persistedList, ...prev] : [resolvedRecord, ...prev],

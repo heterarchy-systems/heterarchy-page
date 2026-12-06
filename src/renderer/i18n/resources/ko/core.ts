@@ -542,6 +542,7 @@ export const koCore: LocaleShape<typeof enCore> = {
       closeFullscreen: 'UI 시안 전체 화면 닫기',
       streamingStatus: 'UI 시안 마크업 작성 중…',
       streamingHint: '시안 코드 블록 작성이 끝나면 샌드박스 미리보기가 자동으로 표시됩니다.',
+      generatingArtifact: '생성 중…',
       lineCount: '{{count}}줄',
     },
   },
