@@ -78,7 +78,10 @@ export default defineConfig({
               const reqPath = proxyReq.path;
               const forgeBearer = readLocalRuntimeBearer('forge-api.token');
               const orchBearer = readLocalRuntimeBearer('operator.token');
-              if (reqPath.startsWith('/mixed/')) {
+              if (
+                reqPath.startsWith('/mixed/') ||
+                reqPath.startsWith('/diagnostics/console/')
+              ) {
                 if (proxyReq.getHeader('x-forge-authorization') === undefined && forgeBearer !== null) {
                   proxyReq.setHeader('X-Forge-Authorization', forgeBearer);
                 }

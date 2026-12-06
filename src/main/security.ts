@@ -118,7 +118,7 @@ export function injectGatewayAuthHeaders(
   forgeBearer: string | null,
   orchBearer: string | null,
 ): void {
-  if (reqPath.startsWith('/mixed/')) {
+  if (reqPath.startsWith('/mixed/') || reqPath.startsWith('/diagnostics/console/')) {
     setHeaderIfAbsent(headers, 'X-Forge-Authorization', forgeBearer);
     setHeaderIfAbsent(headers, 'X-Orchestration-Authorization', orchBearer);
     return;

@@ -67,6 +67,18 @@ describe('Electron security policy', () => {
       'X-Orchestration-Authorization': 'Bearer o-1',
     });
 
+    const consoleHeaders: Record<string, string> = {};
+    injectGatewayAuthHeaders(
+      '/diagnostics/console/model-catalog',
+      consoleHeaders,
+      'Bearer f-1',
+      'Bearer o-1',
+    );
+    expect(consoleHeaders).toEqual({
+      'X-Forge-Authorization': 'Bearer f-1',
+      'X-Orchestration-Authorization': 'Bearer o-1',
+    });
+
     const forgeHeaders: Record<string, string> = { authorization: 'Bearer custom' };
     injectGatewayAuthHeaders('/forges/locations/list', forgeHeaders, 'Bearer f-1', 'Bearer o-1');
     expect(forgeHeaders).toEqual({ authorization: 'Bearer custom' });
