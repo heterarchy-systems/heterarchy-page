@@ -16,9 +16,9 @@ describe('Scheduled action configuration', () => {
     expect(() => buildScheduledCronExpression('weekly', '07:45', 7)).toThrow('요일');
   });
 
-  it('builds lease-free Swarm schedules by default and validates optional pinned leases', () => {
+  it('builds lease-free DAG schedules by default and validates optional pinned leases', () => {
     expect(() => buildScheduledAction({
-      kind: 'swarm',
+      kind: 'dag',
       prompt: 'Inspect this workspace',
       workspaceId: null,
       workspaceName: '',
@@ -29,9 +29,9 @@ describe('Scheduled action configuration', () => {
       effect: 'high',
       fastMode: false,
       chatApprovalMode: 'read-only',
-      swarmApprovalMode: 'ask_for_approval',
-      swarmCount: 3,
-      swarmSlots: [],
+      dagApprovalMode: 'ask_for_approval',
+      dagCount: 3,
+      dagSlots: [],
       excludedModelIds: [],
     })).toThrow('등록된 Heterarchy 워크스페이스');
 
@@ -45,7 +45,7 @@ describe('Scheduled action configuration', () => {
       },
     };
     const leaseFree = buildScheduledAction({
-      kind: 'swarm',
+      kind: 'dag',
       prompt: 'Inspect this workspace',
       workspaceId: scope.workspace_id,
       workspaceName: 'Project',
@@ -56,21 +56,21 @@ describe('Scheduled action configuration', () => {
       effect: 'high',
       fastMode: false,
       chatApprovalMode: 'read-only',
-      swarmApprovalMode: 'ask_for_approval',
-      swarmCount: 3,
-      swarmSlots: [],
-      swarmAuthority: null,
+      dagApprovalMode: 'ask_for_approval',
+      dagCount: 3,
+      dagSlots: [],
+      dagAuthority: null,
       excludedModelIds: [],
     });
-    expect(leaseFree.kind).toBe('swarm');
-    if (leaseFree.kind !== 'swarm') throw new Error('Expected Swarm action');
+    expect(leaseFree.kind).toBe('dag');
+    if (leaseFree.kind !== 'dag') throw new Error('Expected DAG action');
     expect(leaseFree.request.scope).toEqual(scope);
     expect(leaseFree.request.authority).toBeNull();
     expect(leaseFree.request.approval_mode).toBe('ask_for_approval');
     expect(leaseFree.request.autonomous_coordinator).toBe(true);
 
     const pinned = buildScheduledAction({
-      kind: 'swarm',
+      kind: 'dag',
       prompt: 'Inspect this workspace',
       workspaceId: scope.workspace_id,
       workspaceName: 'Project',
@@ -81,17 +81,17 @@ describe('Scheduled action configuration', () => {
       effect: 'high',
       fastMode: false,
       chatApprovalMode: 'read-only',
-      swarmApprovalMode: 'approve_for_me',
-      swarmCount: 3,
-      swarmSlots: [],
-      swarmAuthority: {
+      dagApprovalMode: 'approve_for_me',
+      dagCount: 3,
+      dagSlots: [],
+      dagAuthority: {
         writerLeaseId: '33333333-3333-4333-8333-333333333333',
         expectedLeaseRevision: '5',
         participantId: '44444444-4444-4444-8444-444444444444',
       },
       excludedModelIds: [],
     });
-    if (pinned.kind !== 'swarm') throw new Error('Expected Swarm action');
+    if (pinned.kind !== 'dag') throw new Error('Expected DAG action');
     expect(pinned.request.authority?.expected_lease_revision).toBe(5);
   });
 });

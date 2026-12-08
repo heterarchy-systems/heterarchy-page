@@ -25,7 +25,6 @@ export type { ComposerAgentSlotSpec, ComposerSlotRole, ComposerSlotSelectionMode
 
 export const EXECUTION_AGENT_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
-const SWARM_INTENT_REGEX = /(스웜\s*모드|스웜으로|스웜\s*리서치|swarm\s*모드|swarm\s*mode|swarm으로)/i;
 const DAG_INTENT_REGEX = /(dag\s*모드|dag\s*mode|dag로|dag\s*오케스트레이션|오케스트레이션\s*모드)/i;
 const AGENT_COUNT_REGEX = /(1[0-2]|[1-9])\s*(?:명|개)\s*(?:의\s*)?(?:에이전트|워커|노드)?/;
 
@@ -38,7 +37,7 @@ export function clampTurnCount(count: number): number {
 
 /**
  * Computes the East-West independent Verifier quorum required for `authorCount` workers
- * (`required_verifier_quorum = ceil(authors / 4).max(1)` per Heterarchy Swarm Harness #138).
+ * (`required_verifier_quorum = ceil(authors / 4).max(1)` per Heterarchy DAG Harness #138).
  */
 export function computeRequiredVerifierQuorum(authorCount: number): number {
   const safeAuthors = Math.max(1, Math.round(authorCount));
@@ -891,12 +890,13 @@ export function validateDagFileHazards(
   };
 }
 
-export function formatAgentCountTopologySummary(mode: 'dag' | 'swarm', count: number): string {
-  const safeCount = clampTurnCount(count);
-  if (mode === 'dag') {
-    return `Forge DAG 노드 · 에이전트 ${String(safeCount)}명`;
-  }
-  return `최대 ${String(safeCount)}명 · 자율 편성`;
+export function formatAgentCountTopologySummary(
+  modeOrCount: 'dag' | number,
+  maybeCount?: number,
+): string {
+  const rawCount = typeof modeOrCount === 'number' ? modeOrCount : (maybeCount ?? 1);
+  const safeCount = clampTurnCount(rawCount);
+  return `Forge DAG 노드 · 에이전트 ${String(safeCount)}명`;
 }
 
 export function detectPromptExecutionMode(
@@ -908,11 +908,8 @@ export function detectPromptExecutionMode(
 } {
   const countMatch = AGENT_COUNT_REGEX.exec(rawPrompt);
   const parsedCount = countMatch?.[1] !== undefined ? clampTurnCount(Number(countMatch[1])) : null;
-  if (currentMode === 'dag' || currentMode === 'swarm') {
-    return { mode: currentMode, requestedAgentCount: parsedCount };
-  }
-  if (SWARM_INTENT_REGEX.test(rawPrompt)) {
-    return { mode: 'swarm', requestedAgentCount: parsedCount };
+  if (currentMode === 'dag') {
+    return { mode: 'dag', requestedAgentCount: parsedCount };
   }
   if (DAG_INTENT_REGEX.test(rawPrompt)) {
     return { mode: 'dag', requestedAgentCount: parsedCount };

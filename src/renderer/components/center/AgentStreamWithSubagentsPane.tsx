@@ -46,7 +46,7 @@ function SubagentTabCountBadge({
         className="inline-flex items-center gap-1 rounded-full bg-[var(--link-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--link)] tabular-nums"
       >
         <span className="size-1.5 rounded-full bg-[var(--link)]" aria-hidden="true" />
-        <span>{t('swarm.stream.activeCount', { active: activeCount })}</span>
+        <span>{t('dag.stream.activeCount', { active: activeCount })}</span>
       </span>
     );
   }
@@ -205,7 +205,7 @@ function AgentStreamWithSubagentsPaneInner({
       >
         <div
           role="tablist"
-          aria-label={t('swarm.stream.tabsAria')}
+          aria-label={t('dag.stream.tabsAria')}
           className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[var(--secondary)]/80 p-0.5"
         >
           <button
@@ -218,7 +218,7 @@ function AgentStreamWithSubagentsPaneInner({
             }}
             className={tabButtonClass(effectiveTab === 'main')}
           >
-            <span>{t('swarm.stream.tabMain')}</span>
+            <span>{t('dag.stream.tabMain')}</span>
           </button>
 
           {dispatchedPrompt !== null && dispatchedPrompt !== undefined ? (
@@ -233,7 +233,7 @@ function AgentStreamWithSubagentsPaneInner({
               className={tabButtonClass(effectiveTab === 'prompt')}
             >
               <TerminalIcon className="size-3.5 shrink-0" />
-              <span>{t('swarm.stream.tabPrompt')}</span>
+              <span>{t('dag.stream.tabPrompt')}</span>
               <PromptTabBadge prompt={dispatchedPrompt} />
             </button>
           ) : null}
@@ -249,7 +249,7 @@ function AgentStreamWithSubagentsPaneInner({
             className={tabButtonClass(effectiveTab === 'subagents')}
           >
             <SubagentBranchIcon className="size-3.5 shrink-0" />
-            <span>{t('swarm.stream.tabSubagents')}</span>
+            <span>{t('dag.stream.tabSubagents')}</span>
             <SubagentTabCountBadge
               activeCount={parsed.activeSubagentCount}
               totalCount={parsed.subagents.length}
@@ -297,7 +297,7 @@ function AgentStreamWithSubagentsPaneInner({
 
 /**
  * 3-tab live agent stream viewer (`메인 작업` | `전달 프롬프트` | `서브에이전트`) keyed by `streamKey`
- * so switching DAG nodes or Swarm members resets tab/selection state cleanly.
+ * so switching DAG nodes resets tab/selection state cleanly.
  */
 export function AgentStreamWithSubagentsPane(
   props: AgentStreamWithSubagentsPaneProps,

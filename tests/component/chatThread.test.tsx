@@ -148,7 +148,6 @@ describe('ActiveThreadStream conversational chat', () => {
         })}
         onOpenFileDiff={noop}
         onOpenDagTab={noop}
-        onOpenSwarmTab={noop}
       />,
     );
     expect(screen.getByTestId('chat-bubble-user').textContent).toContain('안녕');
@@ -167,7 +166,6 @@ describe('ActiveThreadStream conversational chat', () => {
         })}
         onOpenFileDiff={noop}
         onOpenDagTab={noop}
-        onOpenSwarmTab={noop}
       />,
     );
     expect(screen.getByTestId('chat-thinking').textContent).toContain('답변 생성 중...');
@@ -179,7 +177,6 @@ describe('ActiveThreadStream conversational chat', () => {
         thread={chatThread({})}
         onOpenFileDiff={noop}
         onOpenDagTab={noop}
-        onOpenSwarmTab={noop}
       />,
     );
     expect(
@@ -196,7 +193,6 @@ describe('ActiveThreadStream conversational chat', () => {
         })}
         onOpenFileDiff={noop}
         onOpenDagTab={noop}
-        onOpenSwarmTab={noop}
       />,
     );
     expect(screen.getByText(/live tail/)).not.toBeNull();
@@ -267,12 +263,12 @@ describe('App normal chat multi-turn', () => {
     }
   });
 
-  it.each(['DAG', 'Swarm'])('shows an unregistered workspace for %s without sending console chat', async (mode) => {
+  it('shows an unregistered workspace for DAG without sending console chat', async () => {
     const user = userEvent.setup();
     const transport = makeChatTransport();
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: transport.fetchImpl });
     render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
-    await user.click(screen.getByRole('button', { name: mode + ' 모드' }));
+    await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
     await user.click(screen.getByTestId('agent-count-option-3'));
     await user.type(screen.getByLabelText('프롬프트 입력'), '실행할 목표');
     await user.click(screen.getByRole('button', { name: '보내기' }));

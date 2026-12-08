@@ -1,3 +1,4 @@
+import { resolveDagRunIsAutoStaffed } from '../../../shared/executionContracts';
 import type { SnapshotId } from '../../../shared/ids';
 import type {
   ComposerAgentSlotSpec,
@@ -10,12 +11,12 @@ import type {
   ChatOrchestrationCardView,
   DagNodeView,
   DagRunHistoryItem,
+  DagRunMemberView,
+  DagRunView,
   DagStateView,
-  SwarmMemberView,
-  SwarmRunView,
 } from '../types/uiModels';
 
-export type SubagentRoleKind = ComposerSlotRole | SwarmMemberView['roleKind'];
+export type SubagentRoleKind = ComposerSlotRole | DagRunMemberView['roleKind'];
 
 export function isReadOnlySubagentRole(role: SubagentRoleKind): boolean {
   return role === 'COORDINATOR' || role === 'VERIFIER' || role === 'MONITOR';
@@ -256,15 +257,10 @@ export function extractDagStateNodes(dagState: DagStateView): readonly DagNodeVi
 }
 
 export function resolveSubmissionAgentSlots(
-  mode: 'dag' | 'swarm',
   overrideSlots: readonly ComposerAgentSlotSpec[] | undefined,
   dagSlots: readonly ComposerAgentSlotSpec[],
-  swarmSlots: readonly ComposerAgentSlotSpec[],
 ): readonly ComposerAgentSlotSpec[] {
-  if (overrideSlots !== undefined) {
-    return overrideSlots;
-  }
-  return mode === 'swarm' ? swarmSlots : dagSlots;
+  return overrideSlots ?? dagSlots;
 }
 
 export function isDagCoordinatorAutonomousSlots(
@@ -280,8 +276,7 @@ export function isDagCoordinatorAutonomousSlots(
 }
 
 export function resolveNativeRunAutonomousFlags(params: {
-  readonly mode: 'dag' | 'swarm';
-  readonly swarmModeKind: 'STANDALONE' | 'DAG_NODE_HYBRID';
+  readonly hasExplicitDagTarget: boolean;
   readonly startFromWaveIndex: number | undefined;
   readonly effectiveRunSlots: readonly ComposerAgentSlotSpec[];
   readonly count: number;
@@ -291,14 +286,11 @@ export function resolveNativeRunAutonomousFlags(params: {
   readonly expectedDagMemberCount: number;
 } {
   const canRunAutonomousStage1 =
-    params.mode === 'dag' &&
-    params.swarmModeKind === 'STANDALONE' &&
-    (params.startFromWaveIndex ?? 0) <= 0;
-  const isAutonomousDag =
+    !params.hasExplicitDagTarget && (params.startFromWaveIndex ?? 0) <= 0;
+  const autonomousCoordinator =
     canRunAutonomousStage1 &&
     (params.forceAutonomousCoordinator === true ||
       isDagCoordinatorAutonomousSlots(params.effectiveRunSlots));
-  const autonomousCoordinator = params.mode === 'swarm' || isAutonomousDag;
   const fallbackCount =
     params.effectiveRunSlots.length > 0 ? params.effectiveRunSlots.length : params.count;
   return {
@@ -307,18 +299,28 @@ export function resolveNativeRunAutonomousFlags(params: {
   };
 }
 
-function isAutonomousSwarmAwaitingRecruitment(matchedSwarm: SwarmRunView | null): boolean {
-  if (matchedSwarm?.state !== 'ACTIVE' || (matchedSwarm.maxSpawnDepth ?? 0) <= 0) {
+function isAutonomousDagRunAwaitingRecruitment(matchedDagRun: DagRunView | null): boolean {
+  if (
+    matchedDagRun === null ||
+    (matchedDagRun.state !== 'ACTIVE' && matchedDagRun.state !== 'REPLAN_REQUESTED')
+  ) {
     return false;
   }
-  return !matchedSwarm.messages.some((m) => m.body.trimStart().startsWith('[done]'));
+  const isAutoStaffed = resolveDagRunIsAutoStaffed({
+    staffingPolicy: matchedDagRun.staffingPolicy,
+    fallbackIsAuto: (matchedDagRun.maxSpawnDepth ?? 0) > 0,
+  });
+  if (!isAutoStaffed) {
+    return false;
+  }
+  return !matchedDagRun.events.some((m) => m.body.trimStart().startsWith('[done]'));
 }
 
 export function isSingleCoordinatorAwaitingDownstream(params: {
   readonly normalizedMembers: readonly { readonly roleKind: string }[];
   readonly awaitingReply: boolean | undefined;
   readonly dagCardState: ChatOrchestrationCardView['state'] | undefined;
-  readonly matchedSwarm: SwarmRunView | null;
+  readonly matchedDagRun: DagRunView | null;
 }): boolean {
   if (
     params.normalizedMembers.length !== 1 ||
@@ -329,7 +331,7 @@ export function isSingleCoordinatorAwaitingDownstream(params: {
   return (
     params.awaitingReply === true ||
     params.dagCardState === 'ACTIVE' ||
-    isAutonomousSwarmAwaitingRecruitment(params.matchedSwarm)
+    isAutonomousDagRunAwaitingRecruitment(params.matchedDagRun)
   );
 }
 
@@ -353,7 +355,7 @@ export function resolveProjectedDagCompletionStates(params: {
   readonly counts: ForgeDagProgressResponse['counts'];
   readonly singleCoordAwaiting: boolean;
   readonly dagCardState: ChatOrchestrationCardView['state'] | undefined;
-  readonly matchedSwarmState: SwarmRunView['state'] | undefined;
+  readonly matchedDagRunState: DagRunView['state'] | undefined;
 }): {
   readonly canonicalStatus: ForgeDagProgressResponse['canonical']['status'];
   readonly runItemState: DagRunHistoryItem['state'];
@@ -369,7 +371,7 @@ export function resolveProjectedDagCompletionStates(params: {
     : anyInProgress
       ? 'pending'
       : 'unknown';
-  const isAborted = params.dagCardState === 'ABORTED' || params.matchedSwarmState === 'ABORTED';
+  const isAborted = params.dagCardState === 'ABORTED' || params.matchedDagRunState === 'ABORTED';
   return {
     canonicalStatus,
     runItemState: resolveProjectedRunItemState({
@@ -392,8 +394,8 @@ export function resolveStreamStatusLabel(
   return isPaused ? 'PAUSED' : fallback;
 }
 
-export function resolveSwarmMemberAllowSubagents(
-  member: SwarmMemberView,
+export function resolveDagRunMemberAllowSubagents(
+  member: DagRunMemberView,
   agentSlots: readonly ComposerAgentSlotSpec[] | undefined,
 ): boolean | undefined {
   if (agentSlots === undefined || agentSlots.length === 0) {

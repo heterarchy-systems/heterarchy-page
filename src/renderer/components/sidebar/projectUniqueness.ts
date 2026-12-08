@@ -253,7 +253,6 @@ export interface ItemMetadataTombstoneTargets<TMeta> {
   readonly metaByKey: Map<string, TMeta>;
   readonly dismissedThreadIds: Set<string>;
   readonly dismissedDagRunIds: Set<string>;
-  readonly dismissedSwarmRunIds: Set<string>;
 }
 
 export function reconcileItemMetadataTombstones<
@@ -284,8 +283,6 @@ export function reconcileItemMetadataTombstones<
       targets.dismissedThreadIds.add(meta.itemId);
     } else if (meta.itemKind === 'dag') {
       targets.dismissedDagRunIds.add(meta.itemId);
-    } else if (meta.itemKind === 'swarm') {
-      targets.dismissedSwarmRunIds.add(meta.itemId);
     }
   }
   unhideWorkspaceIds(targets.hiddenWorkspaces, persistedProjectIds);

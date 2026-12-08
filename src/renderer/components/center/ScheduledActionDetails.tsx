@@ -6,7 +6,7 @@ import {
 } from '../../api/scheduledActionBuilder';
 import { useModelCatalog } from '../../config/modelCatalog';
 import type { SkillPackageItem, ScheduledExecutionKind } from '../../api/types';
-import { GitBranchIcon, SwarmNodesIcon } from '../icons/MonolineIcons';
+import { GitBranchIcon } from '../icons/MonolineIcons';
 
 const ROUND_OPTIONS = [2, 3, 4, 5, 6] as const;
 
@@ -16,52 +16,25 @@ export interface ScheduledActionDetailsProps {
   readonly skillPackageId: string;
   readonly onSkillPackageChange: (value: string) => void;
   readonly workspaceScopeReady: boolean;
-  readonly stagedDagWaves: boolean;
-  readonly onStagedDagWavesChange: (staged: boolean) => void;
-  readonly swarmWriteAccess: boolean;
-  readonly onSwarmWriteAccessChange: (writeAccess: boolean) => void;
+  readonly dagWriteAccess: boolean;
+  readonly onDagWriteAccessChange: (writeAccess: boolean) => void;
   readonly discussionMaxRounds: number;
   readonly onDiscussionMaxRoundsChange: (rounds: number) => void;
   readonly discussionEnableWebSearch: boolean;
   readonly onDiscussionEnableWebSearchChange: (enabled: boolean) => void;
 }
 
-function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactElement {
+function DagExecutionPolicySection(props: ScheduledActionDetailsProps): ReactElement {
   const { t } = useTranslation();
-  const stagedDag = props.stagedDagWaves;
-  const writeAccess = props.swarmWriteAccess;
+  const writeAccess = props.dagWriteAccess;
   return (
     <div className="space-y-3 p-3.5 rounded-2xl bg-[var(--secondary)]/55 border border-[var(--card-border)]">
-      <div className="space-y-1.5">
-        <span className="block text-xs font-medium text-[var(--foreground)]">{t('admin.scheduledDetails.orchestrationMode')}</span>
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('admin.scheduledDetails.orchestrationMode')}>
-          <button
-            type="button"
-            aria-pressed={!stagedDag}
-            onClick={() => props.onStagedDagWavesChange(false)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
-              !stagedDag
-                ? 'bg-[var(--foreground)] text-[var(--background)] border-[var(--foreground)]'
-                : 'bg-[var(--background)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]'
-            }`}
-          >
-            <SwarmNodesIcon className="w-3.5 h-3.5" />
-            <span>{t('admin.scheduledDetails.autonomousSwarm')}</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={stagedDag}
-            onClick={() => props.onStagedDagWavesChange(true)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
-              stagedDag
-                ? 'bg-[var(--foreground)] text-[var(--background)] border-[var(--foreground)]'
-                : 'bg-[var(--background)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]'
-            }`}
-          >
-            <GitBranchIcon className="w-3.5 h-3.5" />
-            <span>{t('admin.scheduledDetails.stagedDag')}</span>
-          </button>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-[var(--foreground)]">{t('admin.scheduledDetails.orchestrationMode')}</span>
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium">
+          <GitBranchIcon className="w-3.5 h-3.5" />
+          <span>{t('admin.scheduledDetails.stagedDag')}</span>
+        </span>
       </div>
 
       <div className="space-y-1.5">
@@ -70,7 +43,7 @@ function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactE
           <button
             type="button"
             aria-pressed={!writeAccess}
-            onClick={() => props.onSwarmWriteAccessChange(false)}
+            onClick={() => props.onDagWriteAccessChange(false)}
             className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
               !writeAccess
                 ? 'bg-[var(--foreground)] text-[var(--background)] border-[var(--foreground)]'
@@ -82,7 +55,7 @@ function SwarmExecutionPolicySection(props: ScheduledActionDetailsProps): ReactE
           <button
             type="button"
             aria-pressed={writeAccess}
-            onClick={() => props.onSwarmWriteAccessChange(true)}
+            onClick={() => props.onDagWriteAccessChange(true)}
             className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors ${
               writeAccess
                 ? 'bg-[var(--foreground)] text-[var(--background)] border-[var(--foreground)]'
@@ -170,7 +143,7 @@ export function ScheduledActionDetails(props: ScheduledActionDetailsProps): Reac
           ))}
         </select>
       </label>
-      {props.kind === 'swarm' ? <SwarmExecutionPolicySection {...props} /> : null}
+      {props.kind === 'dag' ? <DagExecutionPolicySection {...props} /> : null}
       {props.kind === 'discussion' ? <DiscussionScheduleSection {...props} /> : null}
     </>
   );

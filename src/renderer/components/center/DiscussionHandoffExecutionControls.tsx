@@ -69,7 +69,7 @@ function ModelPoolChip({ model, included, locked, disabled, onToggle }: ModelPoo
 }
 
 export interface HandoffAllowedModelsPanelProps {
-  readonly executionMode: 'dag' | 'swarm';
+  readonly executionMode?: 'dag' | undefined;
   readonly effectiveExcludedModelIds: readonly string[];
   readonly lockedExcludedModelIds: readonly string[];
   readonly manualExclusionCount: number;
@@ -79,7 +79,7 @@ export interface HandoffAllowedModelsPanelProps {
 }
 
 export function HandoffAllowedModelsPanel({
-  executionMode, effectiveExcludedModelIds, lockedExcludedModelIds,
+  effectiveExcludedModelIds, lockedExcludedModelIds,
   manualExclusionCount, disabled, onToggleModel, onAllowAllModels,
 }: HandoffAllowedModelsPanelProps): ReactElement {
   const { t } = useTranslation();
@@ -101,7 +101,7 @@ export function HandoffAllowedModelsPanel({
     <div data-testid="discussion-handoff-model-pool-panel" className="space-y-2.5 border-b border-[var(--border)]/50 pb-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
         <span>
-          {t(executionMode === 'swarm' ? 'discussionOutcome.handoffExec.poolHintSwarm' : 'discussionOutcome.handoffExec.poolHintDag')}
+          {t('discussionOutcome.handoffExec.poolHintDag')}
         </span>
         {manualExclusionCount > 0 ? (
           <button
@@ -337,7 +337,7 @@ export function HandoffDagSlotsPanel({
 }
 
 export interface HandoffCoordinatorAndPoolBarProps {
-  readonly executionMode: 'dag' | 'swarm';
+  readonly executionMode?: 'dag' | undefined;
   readonly agentCount: number;
   readonly coordinatorModel: BenchmarkModelSpec;
   readonly coordinatorEffect: string;
@@ -369,15 +369,14 @@ function resolveShieldIconColorClass(mode: ApprovalMode): string {
 }
 
 export function HandoffCoordinatorAndPoolBar({
-  executionMode, agentCount, coordinatorModel, coordinatorEffect, allowedModels,
+  agentCount, coordinatorModel, coordinatorEffect, allowedModels,
   unlockedPoolCount, manualExclusionCount, modelPoolExpanded, approvalMode, equippedSkillIds,
   modelAvailability, disabled, launching, onSelectCoordinatorModel, onSelectCoordinatorEffect,
   onCycleApproval, onToggleModelPool, onRemoveSkill, coordinatorAllowSubagents, onToggleCoordinatorSubagents,
 }: HandoffCoordinatorAndPoolBarProps): ReactElement {
   const { t } = useTranslation();
-  const isSwarm = executionMode === 'swarm';
-  const pickerPrefix = isSwarm ? 'handoff-exec-' : 'handoff-dag-coordinator-';
-  const pickerAriaLabel = t(isSwarm ? 'discussionOutcome.handoffExec.pickerAriaSwarm' : 'discussionOutcome.handoffExec.pickerAriaDag');
+  const pickerPrefix = 'handoff-dag-coordinator-';
+  const pickerAriaLabel = t('discussionOutcome.handoffExec.pickerAriaDag');
   const isFullAccess = approvalMode === 'full_access';
 
   return (
@@ -403,7 +402,7 @@ export function HandoffCoordinatorAndPoolBar({
           />
 
           <span className="text-[11px] text-[var(--muted-foreground)]">
-            {t(isSwarm ? 'discussionOutcome.handoffExec.staffingSwarm' : 'discussionOutcome.handoffExec.staffingDag', { count: agentCount })}
+            {t('discussionOutcome.handoffExec.staffingDag', { count: agentCount })}
           </span>
 
           <button

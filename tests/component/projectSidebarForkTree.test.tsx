@@ -10,7 +10,7 @@ function makeDiscussionThread(
   return {
     workspaceId: 'ws-1',
     goalId: null,
-    swarmRunId: null,
+    dagRunId: null,
     kind: 'discussion',
     status: 'completed',
     relativeAge: '완료',

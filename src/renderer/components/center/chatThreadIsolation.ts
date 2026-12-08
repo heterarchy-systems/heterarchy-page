@@ -9,9 +9,9 @@ import type {
   ActiveThreadView,
   ChatLiveStatusView,
   DagNodeView,
+  DagRunView,
   DagStateView,
   StreamDisplayState,
-  SwarmRunView,
   ThreadInlineProgress,
 } from '../types/uiModels';
 import type { DraftThreadTurn } from './scheduledNavigation';
@@ -22,8 +22,8 @@ export interface ChatLiveStatusState {
 }
 
 export function isNativeExecutionDraftTurn(draft: DraftThreadTurn): boolean {
-  const hasMode = draft.executionMode === 'dag' || draft.executionMode === 'swarm';
-  const hasRunId = draft.swarmRunId !== undefined && draft.swarmRunId !== null;
+  const hasMode = draft.executionMode === 'dag';
+  const hasRunId = draft.dagRunId !== undefined && draft.dagRunId !== null;
   const hasGoalId = draft.goalId !== undefined && draft.goalId !== null;
   return hasMode || hasRunId || hasGoalId;
 }
@@ -108,26 +108,26 @@ function bufferMatchesDraftCards(
 
 function buildMatchedInlineProgress(
   dagState: DagStateView,
-  swarmRun: SwarmRunView | null,
-  matchesDag: boolean,
-  matchesSwarm: boolean,
+  dagRun: DagRunView | null,
+  matchesForgeDag: boolean,
+  matchesDagRun: boolean,
   latestCardState: 'NEEDS_DECISION' | 'HOLD' | undefined,
 ): ThreadInlineProgress | null {
-  if (!matchesDag || dagState.kind !== 'found') {
+  if (!matchesForgeDag || dagState.kind !== 'found') {
     return null;
   }
-  const matchedSwarm = matchesSwarm ? swarmRun : null;
-  const rawState = matchedSwarm?.state ?? null;
-  const resolvedSwarmState: ThreadInlineProgress['swarmState'] =
-    rawState === 'SETTLED' || rawState === 'CANDIDATE_READY'
+  const matchedDagRun = matchesDagRun ? dagRun : null;
+  const rawState = matchedDagRun?.state ?? null;
+  const resolvedRunState: ThreadInlineProgress['runState'] =
+    rawState === 'SETTLED' || rawState === 'CANDIDATE_READY' || rawState === 'HUMAN_REVIEW'
       ? rawState
       : (latestCardState ?? rawState);
   return {
     completedSteps: dagState.nodes.filter((n) => n.lifecycle === 'completed').length,
     totalSteps: dagState.nodes.length,
-    activeWorkers: matchedSwarm?.members.filter((m) => m.memberState === 'WORKING').length ?? 0,
-    activeVerifiers: matchedSwarm?.members.filter((m) => m.roleKind === 'VERIFIER').length ?? 0,
-    swarmState: resolvedSwarmState,
+    activeWorkers: matchedDagRun?.members.filter((m) => m.memberState === 'WORKING').length ?? 0,
+    activeVerifiers: matchedDagRun?.members.filter((m) => m.roleKind === 'VERIFIER').length ?? 0,
+    runState: resolvedRunState,
   };
 }
 
@@ -155,7 +155,7 @@ export function resolveActiveDraftThreadView(params: {
   readonly activeBufferEntry: StreamBufferEntry | undefined;
   readonly selectedDagNode: DagNodeView | null;
   readonly dagState: DagStateView;
-  readonly swarmRun: SwarmRunView | null;
+  readonly dagRun: DagRunView | null;
   readonly liveChatStatus: ChatLiveStatusState | null;
   readonly mapBufferToDisplay: (
     streamKey: string,
@@ -164,7 +164,7 @@ export function resolveActiveDraftThreadView(params: {
     isNodeCompleted: boolean,
   ) => StreamDisplayState;
 }): ActiveThreadView {
-  const { draft, streamEntries, activeBufferEntry, selectedDagNode, dagState, swarmRun } = params;
+  const { draft, streamEntries, activeBufferEntry, selectedDagNode, dagState, dagRun } = params;
   const messages = hydrateDraftMessages(draft.messages, streamEntries);
   const matchedLive =
     params.liveChatStatus !== null && params.liveChatStatus.threadId === draft.threadId
@@ -187,25 +187,26 @@ export function resolveActiveDraftThreadView(params: {
     };
   }
 
-  const matchesDag =
+  const matchesForgeDag =
     draft.goalId !== undefined &&
     draft.goalId !== null &&
     dagState.kind === 'found' &&
     dagState.goalId === draft.goalId;
-  const matchesSwarm =
-    draft.swarmRunId !== undefined &&
-    draft.swarmRunId !== null &&
-    swarmRun?.swarmRunId === draft.swarmRunId;
+  const matchesDagRun =
+    draft.dagRunId !== undefined &&
+    draft.dagRunId !== null &&
+    dagRun?.dagRunId === draft.dagRunId;
   const allowBuffer =
-    matchesDag || matchesSwarm || bufferMatchesDraftCards(draft, activeBufferEntry);
-  const streamKey = matchesDag && selectedDagNode !== null ? selectedDagNode.nodeId : draft.threadId;
+    matchesForgeDag || matchesDagRun || bufferMatchesDraftCards(draft, activeBufferEntry);
+  const streamKey =
+    matchesForgeDag && selectedDagNode !== null ? selectedDagNode.nodeId : draft.threadId;
   const latestCardState = extractLatestDraftCardDisposition(messages);
   const stream = allowBuffer
     ? params.mapBufferToDisplay(
         streamKey,
         activeBufferEntry,
         '',
-        matchesDag && selectedDagNode?.lifecycle === 'completed',
+        matchesForgeDag && selectedDagNode?.lifecycle === 'completed',
       )
     : createIdleThreadStream(draft.threadId);
 
@@ -222,9 +223,9 @@ export function resolveActiveDraftThreadView(params: {
     stream,
     inlineProgress: buildMatchedInlineProgress(
       dagState,
-      swarmRun,
-      matchesDag,
-      matchesSwarm,
+      dagRun,
+      matchesForgeDag,
+      matchesDagRun,
       latestCardState,
     ),
   };

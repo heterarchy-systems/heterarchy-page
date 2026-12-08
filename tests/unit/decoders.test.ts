@@ -4,13 +4,10 @@ import {
   formatSseCursor,
   parseActivityId,
   IdentityParseError,
-  parseDagRevision,
-  parseGoalId,
-  parseNodeId,
-  parseSha256Hex,
   parseForgeOutboxSequence,
+  parseGoalId,
   parseSseCursorString,
-  parseSwarmBoardSeq,
+  parseDagRunEventSeq,
   parseWorkspaceId,
 } from '../../src/shared/ids';
 import {
@@ -19,18 +16,18 @@ import {
   decodeHealthzResponse,
   decodeOrchestrationSseFrame,
   decodeOutputStreamFrame,
-  decodeSwarmRunInspection,
+  decodeDagRunInspection,
   decodeWorkspaceSkillsResponse,
   ForgeEnvelopeFailure,
 } from '../../src/renderer/api/decoders';
 import {
   pickPreferredObservableMember,
   resolveObservableMemberSnapshotId,
-  swarmSnapshotFilter,
-} from '../../src/renderer/api/swarmSnapshot';
-import { mapSwarmMemberFromSqlite } from '../../src/renderer/components/center/dagSwarmAuthority';
+  dagRunSnapshotFilter,
+} from '../../src/renderer/api/dagRunSnapshot';
+import { mapDagRunMemberFromSqlite } from '../../src/renderer/components/center/dagRunAuthority';
 import { projectOrchestrationWaveToDagState } from '../../src/renderer/components/center/waveDagProjection';
-import type { SwarmRunView } from '../../src/renderer/components/types/uiModels';
+import type { DagRunView } from '../../src/renderer/components/types/uiModels';
 
 const WS_ID = '11111111-1111-4111-8111-111111111111';
 const GOAL_ID = '22222222-2222-4222-8222-222222222222';
@@ -41,7 +38,6 @@ const REQ_ID = '66666666-6666-4666-8666-666666666666';
 const PANEL_ID = '77777777-7777-4777-8777-777777777777';
 const MEMBER_ID = '88888888-8888-4888-8888-888888888888';
 const PROFILE_ID = '99999999-9999-4999-8999-999999999999';
-const CHANNEL_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 describe('Branded IDs and 3-sequence space separation', () => {
   it('rejects nil UUIDs and malformed identifiers at runtime', () => {
@@ -53,7 +49,7 @@ describe('Branded IDs and 3-sequence space separation', () => {
     expect(() => parseWorkspaceId(123)).toThrow(IdentityParseError);
   });
 
-  it('parses and formats SSE epoch:sequence, Swarm #seq, and Forge outbox sequences strictly', () => {
+  it('parses and formats SSE epoch:sequence, DagRun #seq, and Forge outbox sequences strictly', () => {
     const cursor = parseSseCursorString('3:42');
     expect(cursor.epoch).toBe(3);
     expect(cursor.sequence).toBe(42);
@@ -63,9 +59,9 @@ describe('Branded IDs and 3-sequence space separation', () => {
     expect(() => parseSseCursorString('3:0')).toThrow(IdentityParseError);
     expect(() => parseSseCursorString('3')).toThrow(IdentityParseError);
 
-    expect(parseSwarmBoardSeq(0)).toBe(0);
-    expect(parseSwarmBoardSeq(15)).toBe(15);
-    expect(() => parseSwarmBoardSeq(-1)).toThrow(IdentityParseError);
+    expect(parseDagRunEventSeq(0)).toBe(0);
+    expect(parseDagRunEventSeq(15)).toBe(15);
+    expect(() => parseDagRunEventSeq(-1)).toThrow(IdentityParseError);
 
     expect(parseForgeOutboxSequence(7)).toBe(7);
     expect(() => parseForgeOutboxSequence(1.5)).toThrow(IdentityParseError);
@@ -206,47 +202,33 @@ describe('Gateway unknown boundary decoders', () => {
     ).toThrow(ForgeEnvelopeFailure);
   });
 
-  it('decodes SwarmRunInspection with separate 2-phase member watermarks', () => {
-    const inspection = decodeSwarmRunInspection({
+  it('decodes DagRunInspection with separate 2-phase member watermarks', () => {
+    const inspection = decodeDagRunInspection({
       run: {
-        swarmRunId: RUN_ID,
+        dagRunId: RUN_ID,
         workspaceId: WS_ID,
-        title: 'Phase 2 Swarm',
-        mode: { kind: 'STANDALONE', hybridTarget: null },
+        title: 'Phase 5 DAG Run',
         state: 'CANDIDATE_READY',
         maxMembers: 6,
         maxSpawnDepth: 2,
         maxTotalTurns: 30,
         totalTurnsUsed: 5,
         requiredVerifierQuorum: 1,
-        allowWorkerAllMention: true,
         baselineCommitOid: 'a'.repeat(40),
         baselineTreeBlake3Hex: 'b'.repeat(64),
         convergedCommitOid: 'c'.repeat(40),
         convergedTreeBlake3Hex: 'd'.repeat(64),
         convergedDiffDigestHex: 'e'.repeat(64),
-        stallNudgeCount: 0,
         settlementRequestId: null,
         revision: 3,
         createdAtMs: 1000,
         updatedAtMs: 2000,
         replayed: false,
       },
-      channels: [
-        {
-          channelId: CHANNEL_ID,
-          swarmRunId: RUN_ID,
-          workspaceId: WS_ID,
-          name: 'main',
-          purpose: 'coordination',
-          createdByMemberId: null,
-          createdAtMs: 1000,
-        },
-      ],
       members: [
         {
           memberId: MEMBER_ID,
-          swarmRunId: RUN_ID,
+          dagRunId: RUN_ID,
           workspaceId: WS_ID,
           rosterName: 'coordinator',
           roleKind: 'COORDINATOR',
@@ -265,19 +247,15 @@ describe('Gateway unknown boundary decoders', () => {
           activeSnapshotId: SNAPSHOT_ID,
           attemptEpoch: 1,
           turnsUsed: 2,
-          pingPongPeerId: null,
-          pingPongStreak: 0,
           lastOutputCommitOid: null,
           lastOutputTreeBlake3Hex: null,
           createdAtMs: 1000,
           updatedAtMs: 1500,
         },
       ],
-      subscriptions: [{ channelId: CHANNEL_ID, memberId: MEMBER_ID }],
-      pendingDoorbells: [],
       verificationPanel: {
         panelId: PANEL_ID,
-        swarmRunId: RUN_ID,
+        dagRunId: RUN_ID,
         workspaceId: WS_ID,
         requiredQuorum: 1,
         autoCreated: false,
@@ -293,30 +271,19 @@ describe('Gateway unknown boundary decoders', () => {
     expect(inspection.members[0]?.inflightTargetSeq).toBe(14);
     const member = inspection.members[0];
     if (member === undefined) {
-      throw new Error('expected a decoded Swarm member');
+      throw new Error('expected a decoded DAG-run member');
     }
-    expect(swarmSnapshotFilter(inspection.run, member)).toEqual({
+    expect(dagRunSnapshotFilter(inspection.run, member)).toEqual({
       goalId: RUN_ID,
       dagRevision: 1,
       nodeId: RUN_ID,
       assignmentId: MEMBER_ID,
       attempt: 1,
     });
-    expect(swarmSnapshotFilter({
-      ...inspection.run,
-      mode: {
-        kind: 'DAG_NODE_HYBRID',
-        hybridTarget: {
-          goalId: parseGoalId(GOAL_ID),
-          dagRevision: parseDagRevision(3),
-          nodeId: parseNodeId(NODE_ID),
-          declaredWriteManifestBlake3Hex: parseSha256Hex('c'.repeat(64)),
-        },
-      },
-    }, { ...member, attemptEpoch: 2 })).toEqual({
-      goalId: GOAL_ID,
-      dagRevision: 3,
-      nodeId: NODE_ID,
+    expect(dagRunSnapshotFilter(inspection.run, { ...member, attemptEpoch: 2 })).toEqual({
+      goalId: RUN_ID,
+      dagRevision: 1,
+      nodeId: RUN_ID,
       assignmentId: MEMBER_ID,
       attempt: 2,
     });
@@ -330,7 +297,7 @@ describe('Gateway unknown boundary decoders', () => {
       data: JSON.stringify({
         epoch: 2,
         sequence: 18,
-        kind: 'swarm_board_message_posted',
+        kind: 'dag_run_event_posted',
         resourceId: RUN_ID,
         resourceRevision: 5,
         workspaceId: WS_ID,
@@ -351,7 +318,7 @@ describe('Gateway unknown boundary decoders', () => {
         data: JSON.stringify({
           epoch: 2,
           sequence: 18,
-          kind: 'swarm_run_changed',
+          kind: 'dag_run_changed',
           resourceId: RUN_ID,
           resourceRevision: 5,
           workspaceId: WS_ID,
@@ -444,7 +411,7 @@ describe('Gateway unknown boundary decoders', () => {
     const WORKER_MEMBER_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
     const baseMember = {
       memberId: MEMBER_ID,
-      swarmRunId: RUN_ID,
+      dagRunId: RUN_ID,
       workspaceId: WS_ID,
       rosterName: 'coordinator',
       roleKind: 'COORDINATOR',
@@ -465,8 +432,6 @@ describe('Gateway unknown boundary decoders', () => {
       latestSnapshotAttempt: 1,
       attemptEpoch: 2,
       turnsUsed: 1,
-      pingPongPeerId: null,
-      pingPongStreak: 0,
       lastOutputCommitOid: null,
       lastOutputTreeBlake3Hex: null,
       createdAtMs: 1000,
@@ -474,40 +439,26 @@ describe('Gateway unknown boundary decoders', () => {
     };
     const baseInspection = {
       run: {
-        swarmRunId: RUN_ID,
+        dagRunId: RUN_ID,
         workspaceId: WS_ID,
         title: 'Aborted Wave Run',
-        mode: { kind: 'STANDALONE', hybridTarget: null },
         state: 'ABORTED',
         maxMembers: 4,
         maxSpawnDepth: 2,
         maxTotalTurns: 16,
         totalTurnsUsed: 1,
         requiredVerifierQuorum: 1,
-        allowWorkerAllMention: true,
         baselineCommitOid: 'a'.repeat(40),
         baselineTreeBlake3Hex: 'b'.repeat(64),
         convergedCommitOid: null,
         convergedTreeBlake3Hex: null,
         convergedDiffDigestHex: null,
-        stallNudgeCount: 0,
         settlementRequestId: null,
         revision: 4,
         createdAtMs: 1000,
         updatedAtMs: 2000,
         replayed: false,
       },
-      channels: [
-        {
-          channelId: CHANNEL_ID,
-          swarmRunId: RUN_ID,
-          workspaceId: WS_ID,
-          name: 'main',
-          purpose: 'coordination',
-          createdByMemberId: null,
-          createdAtMs: 1000,
-        },
-      ],
       members: [
         baseMember,
         {
@@ -523,17 +474,15 @@ describe('Gateway unknown boundary decoders', () => {
           turnsUsed: 0,
         },
       ],
-      subscriptions: [],
-      pendingDoorbells: [],
       verificationPanel: null,
       verdicts: [],
     };
 
-    const inspection = decodeSwarmRunInspection(baseInspection);
+    const inspection = decodeDagRunInspection(baseInspection);
     const killedMember = inspection.members[0];
     const idleMember = inspection.members[1];
     if (killedMember === undefined || idleMember === undefined) {
-      throw new Error('expected two decoded Swarm members');
+      throw new Error('expected two decoded DAG-run members');
     }
 
     expect(killedMember.activeSnapshotId).toBeNull();
@@ -542,8 +491,8 @@ describe('Gateway unknown boundary decoders', () => {
     expect(idleMember.latestSnapshotId).toBeNull();
     expect(idleMember.latestSnapshotAttempt).toBeNull();
 
-    const killedView = mapSwarmMemberFromSqlite(inspection.run, killedMember, []);
-    const idleView = mapSwarmMemberFromSqlite(inspection.run, idleMember, []);
+    const killedView = mapDagRunMemberFromSqlite(inspection.run, killedMember, []);
+    const idleView = mapDagRunMemberFromSqlite(inspection.run, idleMember, []);
     expect(killedView.activeSnapshotId).toBeNull();
     expect(killedView.latestSnapshotId).toBe(SNAPSHOT_ID);
     expect(resolveObservableMemberSnapshotId(killedView)).toBe(SNAPSHOT_ID);
@@ -555,7 +504,7 @@ describe('Gateway unknown boundary decoders', () => {
       attempt: 1,
     });
     expect(
-      swarmSnapshotFilter(inspection.run, {
+      dagRunSnapshotFilter(inspection.run, {
         memberId: killedMember.memberId,
         attemptEpoch: 2,
         latestSnapshotAttempt: 1,
@@ -565,7 +514,7 @@ describe('Gateway unknown boundary decoders', () => {
     expect(idleView.snapshotFilter).toBeUndefined();
 
     // Active WORKING turn must still use activeSnapshotId and attemptEpoch over prior latestSnapshotAttempt
-    const workingMember = decodeSwarmRunInspection({
+    const workingMember = decodeDagRunInspection({
       ...baseInspection,
       members: [
         {
@@ -582,7 +531,7 @@ describe('Gateway unknown boundary decoders', () => {
     if (workingMember === undefined) {
       throw new Error('expected decoded working member');
     }
-    const workingView = mapSwarmMemberFromSqlite(inspection.run, workingMember, []);
+    const workingView = mapDagRunMemberFromSqlite(inspection.run, workingMember, []);
     expect(resolveObservableMemberSnapshotId(workingView)).toBe(LIVE_SNAPSHOT_ID);
     expect(workingView.snapshotFilter?.attempt).toBe(2);
     expect(
@@ -598,8 +547,8 @@ describe('Gateway unknown boundary decoders', () => {
       )?.memberId,
     ).toBe(killedView.memberId);
 
-    const abortedSwarmView: SwarmRunView = {
-      swarmRunId: RUN_ID,
+    const abortedDagRunView: DagRunView = {
+      dagRunId: RUN_ID,
       workspaceId: WS_ID,
       title: 'Aborted Wave Run',
       state: 'ABORTED',
@@ -608,7 +557,7 @@ describe('Gateway unknown boundary decoders', () => {
       maxTotalTurns: 16,
       committedSeenWatermark: 1,
       members: [killedView, idleView],
-      messages: [],
+      events: [],
       verdicts: [],
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
@@ -621,7 +570,7 @@ describe('Gateway unknown boundary decoders', () => {
     const projected = projectOrchestrationWaveToDagState({
       dagState: { kind: 'none' },
       activeThreadSummary: {
-        id: `swarm-dag-${RUN_ID}`,
+        id: `dag-run-${RUN_ID}`,
         kind: 'execution',
         workspaceId: WS_ID,
         title: 'Aborted Wave Run',
@@ -631,14 +580,13 @@ describe('Gateway unknown boundary decoders', () => {
         status: 'partial',
         executionMode: 'dag',
         goalId: null,
-        swarmRunId: RUN_ID,
+        dagRunId: RUN_ID,
         favorite: false,
       },
       activeDraftTurn: null,
       resolvedActiveThread: null,
-      swarmRun: abortedSwarmView,
-      swarmHistory: [abortedSwarmView],
-      getSwarmExecutionMode: () => 'dag',
+      dagRun: abortedDagRunView,
+      dagRunHistory: [abortedDagRunView],
       activeWorkspaceId: WS_ID,
     });
     expect(projected).not.toBeNull();
@@ -649,13 +597,13 @@ describe('Gateway unknown boundary decoders', () => {
 
     // Fail-closed decoder checks for malformed latestSnapshotId / latestSnapshotAttempt
     expect(() =>
-      decodeSwarmRunInspection({
+      decodeDagRunInspection({
         ...baseInspection,
         members: [{ ...baseMember, latestSnapshotAttempt: 0 }],
       }),
     ).toThrow(WireDecodeError);
     expect(() =>
-      decodeSwarmRunInspection({
+      decodeDagRunInspection({
         ...baseInspection,
         members: [{ ...baseMember, latestSnapshotId: 'not-a-uuid' }],
       }),

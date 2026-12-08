@@ -9,7 +9,7 @@ import type {
   ApprovalMode,
   CodeDiffFileView,
   DagStateView,
-  SwarmRunView,
+  DagRunView,
   WorkspaceSkillView,
 } from '../../src/renderer/components/types/uiModels';
 import { RightWorkspacePane } from '../../src/renderer/components/workspace/RightWorkspacePane';
@@ -211,7 +211,7 @@ describe('Codex UI core component contracts', () => {
     expect(resumedRenderer.textContent).toContain(`${activeInitialText} + tail chunk`);
   });
 
-  it('renders honest DAG found:false, lineage banner separation, Swarm Board/Members/Graph, and 2-step Settle gate with zero emojis', async () => {
+  it('renders honest DAG found:false, lineage banner separation, DAG run state, and 2-step Settle gate with zero emojis', async () => {
     const user = userEvent.setup();
     const convergeSpy = vi.fn(() => Promise.resolve());
     const settleSpy = vi.fn(() => Promise.resolve());
@@ -260,10 +260,10 @@ describe('Codex UI core component contracts', () => {
       lineage: [{ priorNodeId: 'n0', successorNodeId: 'n2', kind: 'split' }],
     };
 
-    const swarm: SwarmRunView = {
-      swarmRunId: 'swarm-1',
+    const dagRun: DagRunView = {
+      dagRunId: 'dag-run-1',
       workspaceId: 'ws-1',
-      title: 'Parser Swarm',
+      title: 'Parser DAG Run',
       state: 'CANDIDATE_READY',
       requiredVerifierQuorum: 1,
       totalTurnsUsed: 3,
@@ -299,24 +299,26 @@ describe('Codex UI core component contracts', () => {
           turnsUsed: 2,
         },
       ],
-      messages: [
+      events: [
         {
-          messageId: 'msg-1',
-          sequence: 1,
-          authorRosterName: 'coordinator',
+          eventId: 'evt-1',
+          seq: 1,
+          authorKind: 'MEMBER',
+          authorName: 'coordinator',
           recipients: ['author-1'],
           mentionsAll: false,
           body: 'Own parser refactor',
-          submittedAtMs: 1700000000000,
+          createdAtMs: 1700000000000,
         },
         {
-          messageId: 'msg-2',
-          sequence: 2,
-          authorRosterName: 'author-1',
+          eventId: 'evt-2',
+          seq: 2,
+          authorKind: 'MEMBER',
+          authorName: 'author-1',
           recipients: ['coordinator'],
           mentionsAll: false,
           body: 'Candidate ready for review',
-          submittedAtMs: 1700000060000,
+          createdAtMs: 1700000060000,
         },
       ],
       verdicts: [
@@ -352,8 +354,7 @@ describe('Codex UI core component contracts', () => {
         activeTab="dag"
         dagState={missingDag}
         selectedNodeId={null}
-        swarm={swarm}
-        profiles={SAMPLE_PROFILES}
+        dagRun={dagRun}
         diffFiles={diffFiles}
         selectedDiffFilePath="parsers.py"
         branchLabel="worktree/parsers"
@@ -370,9 +371,6 @@ describe('Codex UI core component contracts', () => {
         onClose={() => undefined}
         onSelectTab={() => undefined}
         onSelectDagNode={() => undefined}
-        onSelectMemberSnapshot={() => undefined}
-        onSwitchMemberModel={() => Promise.resolve()}
-        onPostBoardMessage={() => Promise.resolve()}
         onSelectDiffFile={() => undefined}
         onConvergeCandidate={convergeSpy}
         onForgeSettle={settleSpy}
@@ -387,8 +385,7 @@ describe('Codex UI core component contracts', () => {
         activeTab="dag"
         dagState={foundDag}
         selectedNodeId="n2"
-        swarm={swarm}
-        profiles={SAMPLE_PROFILES}
+        dagRun={dagRun}
         diffFiles={diffFiles}
         selectedDiffFilePath="parsers.py"
         branchLabel="worktree/parsers"
@@ -405,9 +402,6 @@ describe('Codex UI core component contracts', () => {
         onClose={() => undefined}
         onSelectTab={() => undefined}
         onSelectDagNode={() => undefined}
-        onSelectMemberSnapshot={() => undefined}
-        onSwitchMemberModel={() => Promise.resolve()}
-        onPostBoardMessage={() => Promise.resolve()}
         onSelectDiffFile={() => undefined}
         onConvergeCandidate={convergeSpy}
         onForgeSettle={settleSpy}
@@ -425,8 +419,7 @@ describe('Codex UI core component contracts', () => {
         activeTab="changes"
         dagState={foundDag}
         selectedNodeId="n2"
-        swarm={swarm}
-        profiles={SAMPLE_PROFILES}
+        dagRun={dagRun}
         diffFiles={diffFiles}
         selectedDiffFilePath="parsers.py"
         branchLabel="worktree/parsers"
@@ -443,9 +436,6 @@ describe('Codex UI core component contracts', () => {
         onClose={() => undefined}
         onSelectTab={() => undefined}
         onSelectDagNode={() => undefined}
-        onSelectMemberSnapshot={() => undefined}
-        onSwitchMemberModel={() => Promise.resolve()}
-        onPostBoardMessage={() => Promise.resolve()}
         onSelectDiffFile={() => undefined}
         onConvergeCandidate={convergeSpy}
         onForgeSettle={settleSpy}

@@ -1,22 +1,21 @@
 import type { ChatLiveStatusView } from '../types/uiModels';
 
-export type SubmissionMode = 'chat' | 'dag' | 'swarm';
+export type SubmissionMode = 'chat' | 'dag';
 
 export interface ActiveSubmissionEntry {
   readonly threadId: string;
   readonly mode: SubmissionMode;
   readonly controller: AbortController;
-  readonly swarmRunId: string | null;
+  readonly dagRunId: string | null;
   readonly goalId: string | null;
 }
 
 export interface ActiveSubmissionMatchTarget {
   readonly threadId?: string | null | undefined;
-  readonly swarmRunId?: string | null | undefined;
   readonly dagRunId?: string | null | undefined;
   readonly goalId?: string | null | undefined;
   readonly threadIds?: ReadonlySet<string> | undefined;
-  readonly swarmRunIds?: ReadonlySet<string> | undefined;
+  readonly dagRunIds?: ReadonlySet<string> | undefined;
 }
 
 export interface ThreadSubmissionSnapshot {
@@ -26,14 +25,9 @@ export interface ThreadSubmissionSnapshot {
 }
 
 export interface DagTargetActiveQuery {
-  readonly activeDagSwarmRunId: string | null;
+  readonly activeLinkedDagRunId: string | null;
   readonly effectiveActiveDagRunId: string | null;
   readonly effectiveDagGoalId: string | null;
-  readonly activeThreadId: string | null;
-}
-
-export interface SwarmTargetActiveQuery {
-  readonly swarmRunId: string | null;
   readonly activeThreadId: string | null;
 }
 
@@ -48,10 +42,13 @@ function matchesGoalOrDagRunId(
   if (dagRunId === undefined || dagRunId === null) {
     return false;
   }
+  if (entry.dagRunId !== null && (entry.dagRunId === dagRunId || `dag-run-${entry.dagRunId}` === dagRunId)) {
+    return true;
+  }
   if (entry.goalId !== null && (entry.goalId === dagRunId || `dag-${entry.goalId}` === dagRunId)) {
     return true;
   }
-  return entry.swarmRunId !== null && `swarm-dag-${entry.swarmRunId}` === dagRunId;
+  return false;
 }
 
 function matchesSubmissionTarget(
@@ -65,16 +62,9 @@ function matchesSubmissionTarget(
     return true;
   }
   if (
-    target.swarmRunId !== undefined &&
-    target.swarmRunId !== null &&
-    entry.swarmRunId === target.swarmRunId
-  ) {
-    return true;
-  }
-  if (
-    target.swarmRunIds !== undefined &&
-    entry.swarmRunId !== null &&
-    target.swarmRunIds.has(entry.swarmRunId)
+    target.dagRunIds !== undefined &&
+    entry.dagRunId !== null &&
+    target.dagRunIds.has(entry.dagRunId)
   ) {
     return true;
   }
@@ -108,7 +98,7 @@ export function resolveUniqueThreadId(
 }
 
 /**
- * Per-thread registry for active prompt submissions (`chat` / `dag` / `swarm`) and live chat status.
+ * Per-thread registry for active prompt submissions (`chat` / `dag`) and live chat status.
  *
  * Isolates in-flight `AbortController` ownership, submitting indicators, studio driving state,
  * and streaming status per `threadId` so concurrent threads and `+` New Chat never block or bleed
@@ -164,16 +154,21 @@ export class ThreadSubmissionRegistry {
     for (const entry of this.entries.values()) {
       if (
         matchesSubmissionTarget(entry, {
-          swarmRunId: query.activeDagSwarmRunId,
-          dagRunId: query.effectiveActiveDagRunId,
+          dagRunId: query.activeLinkedDagRunId ?? query.effectiveActiveDagRunId,
           goalId: query.effectiveDagGoalId,
         })
       ) {
         return true;
       }
       if (
+        query.effectiveActiveDagRunId !== null &&
+        matchesSubmissionTarget(entry, { dagRunId: query.effectiveActiveDagRunId })
+      ) {
+        return true;
+      }
+      if (
         entry.mode === 'dag' &&
-        entry.swarmRunId === null &&
+        entry.dagRunId === null &&
         entry.goalId === null &&
         query.activeThreadId !== null &&
         entry.threadId === query.activeThreadId
@@ -184,22 +179,6 @@ export class ThreadSubmissionRegistry {
     return false;
   }
 
-  public isSwarmTargetActive(query: SwarmTargetActiveQuery): boolean {
-    if (query.swarmRunId !== null) {
-      for (const entry of this.entries.values()) {
-        if (entry.swarmRunId === query.swarmRunId) {
-          return true;
-        }
-      }
-      return false;
-    }
-    if (query.activeThreadId === null) {
-      return false;
-    }
-    const entry = this.entries.get(query.activeThreadId);
-    return entry !== undefined && entry.mode === 'swarm' && entry.swarmRunId === null;
-  }
-
   /**
    * Registers a new active submission for `threadId`.
    * Returns `null` if the same `threadId` already has an in-flight submission.
@@ -207,7 +186,7 @@ export class ThreadSubmissionRegistry {
   public begin(params: {
     readonly threadId: string;
     readonly mode: SubmissionMode;
-    readonly swarmRunId?: string | null | undefined;
+    readonly dagRunId?: string | null | undefined;
     readonly goalId?: string | null | undefined;
   }): AbortController | null {
     if (this.entries.has(params.threadId)) {
@@ -219,7 +198,7 @@ export class ThreadSubmissionRegistry {
       threadId: params.threadId,
       mode: params.mode,
       controller,
-      swarmRunId: params.swarmRunId ?? null,
+      dagRunId: params.dagRunId ?? null,
       goalId: params.goalId ?? null,
     });
     this.entries = nextEntries;
@@ -233,23 +212,23 @@ export class ThreadSubmissionRegistry {
   }
 
   /**
-   * Replaces any active submission matching `threadId` or `swarmRunId` (used for Swarm resume)
+   * Replaces any active submission matching `threadId` or `dagRunId` (used for DAG resume)
    * without disturbing unrelated concurrent threads.
    */
   public replaceForRun(params: {
     readonly threadId: string;
     readonly mode: SubmissionMode;
-    readonly swarmRunId: string;
+    readonly dagRunId: string;
     readonly goalId?: string | null | undefined;
   }): AbortController {
-    this.abortMatching({ threadId: params.threadId, swarmRunId: params.swarmRunId });
+    this.abortMatching({ threadId: params.threadId, dagRunId: params.dagRunId });
     const controller = new AbortController();
     const nextEntries = new Map(this.entries);
     nextEntries.set(params.threadId, {
       threadId: params.threadId,
       mode: params.mode,
       controller,
-      swarmRunId: params.swarmRunId,
+      dagRunId: params.dagRunId,
       goalId: params.goalId ?? null,
     });
     this.entries = nextEntries;
@@ -260,19 +239,19 @@ export class ThreadSubmissionRegistry {
   public bindRunIds(
     threadId: string,
     controller: AbortController,
-    ids: { readonly swarmRunId: string | null; readonly goalId: string | null },
+    ids: { readonly dagRunId: string | null; readonly goalId: string | null },
   ): void {
     const existing = this.entries.get(threadId);
     if (existing === undefined || existing.controller !== controller) {
       return;
     }
-    if (existing.swarmRunId === ids.swarmRunId && existing.goalId === ids.goalId) {
+    if (existing.dagRunId === ids.dagRunId && existing.goalId === ids.goalId) {
       return;
     }
     const nextEntries = new Map(this.entries);
     nextEntries.set(threadId, {
       ...existing,
-      swarmRunId: ids.swarmRunId,
+      dagRunId: ids.dagRunId,
       goalId: ids.goalId,
     });
     this.entries = nextEntries;

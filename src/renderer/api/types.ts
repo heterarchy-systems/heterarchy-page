@@ -24,17 +24,21 @@ import type {
   SnapshotId,
   SseEpoch,
   SseSequence,
-  SwarmBoardSeq,
-  SwarmChannelId,
-  SwarmMemberId,
-  SwarmMessageId,
-  SwarmPanelId,
-  SwarmRevision,
-  SwarmRunId,
-  SwarmVerdictId,
+  DagRunEventId,
+  DagRunEventSeq,
+  DagRunId,
+  DagRunMemberId,
+  DagRunPanelId,
+  DagRunRevision,
+  DagRunVerdictId,
   WorkspaceId,
   WorkspaceRevision,
 } from '../../shared/ids';
+import type {
+  ExecutionPlanKind,
+  OrchestrationRunState,
+  StaffingPolicyKind,
+} from '../../shared/executionContracts';
 import type {
   AgentProfile,
   CliEngine,
@@ -48,11 +52,13 @@ import type {
 export type {
   AgentProfile,
   CliEngine,
+  ExecutionPlanKind,
   ExecutionPreference,
   ProfileCreationOrigin,
   ProfileLifecycleState,
   ProfileMutationKind,
   ProfileProviderFamily,
+  StaffingPolicyKind,
 };
 
 // --- Shared Scalar & Envelope Literals ---
@@ -86,27 +92,20 @@ export type LaunchUnknownReason =
   | 'OWNERSHIP_MISMATCH'
   | 'FORCED_TERMINATION';
 
-export type SwarmRunModeKind = 'STANDALONE' | 'DAG_NODE_HYBRID';
-export type SwarmRunState = 'ACTIVE' | 'CONVERGING' | 'CANDIDATE_READY' | 'SETTLED' | 'ABORTED';
-export type SwarmRoleKind = 'COORDINATOR' | 'WORKER' | 'HELPER' | 'VERIFIER' | 'MONITOR';
-export type SwarmWorkspaceMode = 'INHERIT' | 'SHARE' | 'BRANCH';
-export type SwarmMemberState =
+export type DagRunState = OrchestrationRunState;
+export type DagRunRoleKind = 'COORDINATOR' | 'WORKER' | 'HELPER' | 'VERIFIER' | 'MONITOR';
+export type DagRunWorkspaceMode = 'INHERIT' | 'SHARE' | 'BRANCH';
+export type DagRunMemberState =
   | 'WAITING'
   | 'WAKE_QUEUED'
   | 'WORKING'
   | 'SUSPENDED_QUOTA'
   | 'STOPPED'
   | 'KILLED';
-export type SwarmDoorbellReason =
-  | 'DIRECT_MENTION'
-  | 'CHANNEL_MENTION'
-  | 'ALL_MENTION'
-  | 'SYSTEM_STALL'
-  | 'SYSTEM_LIVELOCK'
-  | 'MANUAL_WAKE';
-export type SwarmPanelSeatKind = 'AUTHOR' | 'VERIFIER';
-export type SwarmVerdictOutcome = 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES';
-export type SwarmConvergenceTarget = 'CANDIDATE_READY' | 'SETTLED';
+export type DagRunEventAuthorKind = 'MEMBER' | 'SYSTEM';
+export type DagRunPanelSeatKind = 'AUTHOR' | 'VERIFIER';
+export type DagRunVerdictOutcome = 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES';
+export type DagRunConvergenceTarget = 'CANDIDATE_READY' | 'SETTLED';
 
 export type RealtimeEventKind =
   | 'agent_state_changed'
@@ -125,12 +124,10 @@ export type RealtimeEventKind =
   | 'reviewer_assignment_changed'
   | 'reviewer_verdict_recorded'
   | 'execution_snapshot_committed'
-  | 'swarm_run_changed'
-  | 'swarm_channel_changed'
-  | 'swarm_member_state_changed'
-  | 'swarm_board_message_posted'
-  | 'swarm_verdict_recorded'
-  | 'swarm_stall_evaluated'
+  | 'dag_run_changed'
+  | 'dag_run_member_state_changed'
+  | 'dag_run_event_posted'
+  | 'dag_run_verdict_recorded'
   | 'settlement_projected';
 
 export type RealtimeResyncUnitReason =
@@ -457,14 +454,9 @@ export interface ForgeDagSettleResult {
   readonly deleted_paths: readonly string[];
 }
 
-export interface ForgeSwarmSettlementReceipt {
+export interface ForgeDagRunSettlementReceipt {
   readonly settlement_id: SettlementId;
-  readonly swarm_run_id: SwarmRunId;
-  readonly target: {
-    readonly kind: 'standalone_swarm' | 'dag_node_hybrid';
-    readonly goal_id?: GoalId;
-    readonly node_id?: NodeId;
-  };
+  readonly dag_run_id: DagRunId;
   readonly state: SettlementJournalState;
   readonly settled_at_ms: number;
   readonly baseline_commit_oid: string;
@@ -477,17 +469,17 @@ export interface ForgeSwarmSettlementReceipt {
   readonly deleted_paths: readonly string[];
 }
 
-export interface ForgeSwarmSettledOutboxEntry {
+export interface ForgeDagRunSettledOutboxEntry {
   readonly sequence: ForgeOutboxSequence;
   readonly migration_id: MigrationId;
   readonly destination_id: string;
   readonly workspace_id: WorkspaceId;
   readonly fact: {
-    readonly kind: 'swarm_settled';
+    readonly kind: 'dag_run_settled';
     readonly settlement_id: SettlementId;
     readonly workspace_id: WorkspaceId;
     readonly activity_id: ActivityId | null;
-    readonly swarm_run_id: SwarmRunId;
+    readonly dag_run_id: DagRunId;
     readonly settled_file_count: number;
     readonly settled_tree_digest: string;
     readonly converged_diff_digest: string;
@@ -497,11 +489,11 @@ export interface ForgeSwarmSettledOutboxEntry {
   };
 }
 
-export interface ForgeSwarmSettlementGetResult {
+export interface ForgeDagRunSettlementGetResult {
   readonly workspace_id: WorkspaceId;
-  readonly swarm_run_id: SwarmRunId;
-  readonly receipt: ForgeSwarmSettlementReceipt | null;
-  readonly outbox_entry: ForgeSwarmSettledOutboxEntry | null;
+  readonly dag_run_id: DagRunId;
+  readonly receipt: ForgeDagRunSettlementReceipt | null;
+  readonly outbox_entry: ForgeDagRunSettledOutboxEntry | null;
 }
 
 export interface ForgeErrorDetails {
@@ -540,16 +532,6 @@ export interface RegisterWorkspaceScopeRequest {
   };
 }
 
-export interface SwarmRunMode {
-  readonly kind: SwarmRunModeKind;
-  readonly hybridTarget: {
-    readonly goalId: GoalId;
-    readonly dagRevision: DagRevision;
-    readonly nodeId: NodeId;
-    readonly declaredWriteManifestBlake3Hex: Sha256Hex;
-  } | null;
-}
-
 export type ComposerSlotRole = 'COORDINATOR' | 'WORKER' | 'VERIFIER' | 'LEADER_CANDIDATE';
 
 export type ComposerApprovalMode = 'ask_for_approval' | 'approve_for_me' | 'full_access';
@@ -570,7 +552,7 @@ export interface ComposerAgentSlotSpec {
   readonly allowSubagents?: boolean | undefined;
 }
 
-export interface SwarmWorkspaceQueryScope {
+export interface DagRunWorkspaceQueryScope {
   readonly workspaceId: WorkspaceId;
   readonly locationId: LocationId;
   readonly locationRevision: LocationRevision;
@@ -578,129 +560,96 @@ export interface SwarmWorkspaceQueryScope {
   readonly locator: string;
 }
 
-export interface CreateSwarmRunRequest {
+export interface ForgeCreateDagRunRequest {
   readonly requestId: RequestId;
   readonly title: string;
-  readonly mode: SwarmRunMode;
   readonly maxMembers: number;
   readonly maxSpawnDepth: number;
   readonly maxTotalTurns: number;
   readonly requiredVerifierQuorum: number;
-  readonly allowWorkerAllMention: boolean;
-  readonly baselineCommitOid: string;
-  readonly baselineTreeBlake3Hex: string;
-  readonly scope: SwarmWorkspaceQueryScope | null;
-  readonly excludedModels?: readonly string[] | undefined;
-}
-
-export interface CreateSwarmRunResponse {
-  readonly run: SwarmRun;
-  readonly mainChannel: SwarmChannel;
-}
-
-export interface ForgeCreateSwarmRunRequest {
-  readonly requestId: RequestId;
-  readonly title: string;
-  readonly mode: SwarmRunMode;
-  readonly maxMembers: number;
-  readonly maxSpawnDepth: number;
-  readonly maxTotalTurns: number;
-  readonly requiredVerifierQuorum: number;
-  readonly allowWorkerAllMention: boolean;
-  readonly scope: SwarmWorkspaceQueryScope;
+  readonly scope: DagRunWorkspaceQueryScope;
   readonly forgeSessionId: string;
-  readonly baselineMemberId: SwarmMemberId;
+  readonly baselineMemberId: DagRunMemberId;
   readonly excludedModels?: readonly string[] | undefined;
+  readonly staffingPolicy?: StaffingPolicyKind | undefined;
 }
 
-export interface SwarmPrincipalIdentity {
+export interface DagRunPrincipalIdentity {
   readonly kind: ForgePrincipalKind;
   readonly id: string;
 }
 
-export interface ForgeCreateSwarmRunResponse {
-  readonly run: SwarmRun;
-  readonly mainChannel: SwarmChannel;
-  readonly principal: SwarmPrincipalIdentity;
+export interface ForgeCreateDagRunResponse {
+  readonly run: DagRun;
+  readonly principal: DagRunPrincipalIdentity;
 }
 
-export interface SwarmRun {
-  readonly swarmRunId: SwarmRunId;
+export interface DagRun {
+  readonly dagRunId: DagRunId;
   readonly workspaceId: WorkspaceId;
   readonly title: string;
-  readonly mode: SwarmRunMode;
-  readonly state: SwarmRunState;
+  readonly state: DagRunState;
   readonly maxMembers: number;
   readonly maxSpawnDepth: number;
   readonly maxTotalTurns: number;
   readonly totalTurnsUsed: number;
   readonly requiredVerifierQuorum: number;
-  readonly allowWorkerAllMention: boolean;
   readonly baselineCommitOid: string;
   readonly baselineTreeBlake3Hex: string;
   readonly convergedCommitOid: string | null;
   readonly convergedTreeBlake3Hex: string | null;
   readonly convergedDiffDigestHex: string | null;
-  readonly stallNudgeCount: number;
   readonly settlementRequestId: RequestId | null;
-  readonly revision: SwarmRevision;
+  readonly revision: DagRunRevision;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
   readonly replayed: boolean;
   readonly excludedModels?: readonly string[] | undefined;
+  readonly executionPlan?: ExecutionPlanKind | undefined;
+  readonly staffingPolicy?: StaffingPolicyKind | undefined;
+  readonly teamId?: string | null | undefined;
 }
 
-export interface SwarmChannel {
-  readonly channelId: SwarmChannelId;
-  readonly swarmRunId: SwarmRunId;
-  readonly workspaceId: WorkspaceId;
-  readonly name: string;
-  readonly purpose: string | null;
-  readonly createdByMemberId: SwarmMemberId | null;
-  readonly createdAtMs: number;
-}
-
-export interface SwarmMember {
-  readonly memberId: SwarmMemberId;
-  readonly swarmRunId: SwarmRunId;
+export interface DagRunMember {
+  readonly memberId: DagRunMemberId;
+  readonly dagRunId: DagRunId;
   readonly workspaceId: WorkspaceId;
   readonly rosterName: string;
-  readonly roleKind: SwarmRoleKind;
-  readonly parentMemberId: SwarmMemberId | null;
+  readonly roleKind: DagRunRoleKind;
+  readonly parentMemberId: DagRunMemberId | null;
   readonly spawnDepth: number;
-  readonly workspaceMode: SwarmWorkspaceMode;
+  readonly workspaceMode: DagRunWorkspaceMode;
   readonly worktreePath: string | null;
-  readonly memberState: SwarmMemberState;
+  readonly memberState: DagRunMemberState;
   readonly identity: {
     readonly profileId: ProfileId;
     readonly participantId: string;
-    readonly principal: SwarmPrincipalIdentity;
+    readonly principal: DagRunPrincipalIdentity;
   };
   readonly executionPreference?: ExecutionPreference | null | undefined;
-  readonly committedSeenSeq: SwarmBoardSeq;
-  readonly inflightTargetSeq: SwarmBoardSeq;
+  readonly committedSeenSeq: DagRunEventSeq;
+  readonly inflightTargetSeq: DagRunEventSeq;
+  readonly queuedWakeSeq?: DagRunEventSeq | undefined;
   readonly activeSnapshotId: SnapshotId | null;
   readonly latestSnapshotId?: SnapshotId | null | undefined;
   readonly latestSnapshotAttempt?: number | null | undefined;
   readonly attemptEpoch: number;
   readonly turnsUsed: number;
-  readonly pingPongPeerId: SwarmMemberId | null;
-  readonly pingPongStreak: number;
   readonly lastOutputCommitOid: string | null;
   readonly lastOutputTreeBlake3Hex: string | null;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
 }
 
-export type SwarmRoleKindInput = 'coordinator' | 'worker' | 'helper' | 'verifier' | 'monitor';
-export type SwarmWorkspaceModeInput = 'inherit' | 'share' | 'branch';
+export type DagRunRoleKindInput = 'coordinator' | 'worker' | 'helper' | 'verifier' | 'monitor';
+export type DagRunWorkspaceModeInput = 'inherit' | 'share' | 'branch';
 
-export interface AddSwarmMemberRequest {
-  readonly memberId: SwarmMemberId;
+export interface AddDagRunMemberRequest {
+  readonly memberId: DagRunMemberId;
   readonly rosterName: string;
-  readonly roleKind: SwarmRoleKindInput;
-  readonly parentMemberId: SwarmMemberId | null;
-  readonly workspaceMode: SwarmWorkspaceModeInput;
+  readonly roleKind: DagRunRoleKindInput;
+  readonly parentMemberId: DagRunMemberId | null;
+  readonly workspaceMode: DagRunWorkspaceModeInput;
   readonly worktreePath: string | null;
   readonly identity: {
     readonly profileId: ProfileId;
@@ -710,28 +659,27 @@ export interface AddSwarmMemberRequest {
       readonly id: string;
     };
   };
-  readonly initialChannels: readonly string[];
 }
 
-export interface SwarmExecutionPermissions {
+export interface DagRunExecutionPermissions {
   readonly allowWorkspaceWrite: boolean;
   readonly allowLocalShell: boolean;
   readonly allowNetwork: boolean;
 }
 
-export interface SwarmExecutionTimeouts {
+export interface DagRunExecutionTimeouts {
   readonly startupTimeoutMs: number;
   readonly executionTimeoutMs: number;
   readonly terminationGraceMs: number;
 }
 
-export interface SwarmMcpGrant {
+export interface DagRunMcpGrant {
   readonly tokenId: string;
   readonly issuedAtMs: number;
   readonly expiresAtMs: number;
 }
 
-export interface DispatchSwarmTurnRequest {
+export interface DispatchDagRunTurnRequest {
   readonly snapshotRequestId: RequestId;
   readonly snapshotId: SnapshotId;
   readonly activityId: ActivityId;
@@ -739,9 +687,9 @@ export interface DispatchSwarmTurnRequest {
   readonly leaseId: string;
   readonly leaseRevision: number;
   readonly leaseExpiresAtMs: number;
-  readonly mcpGrant: SwarmMcpGrant | null;
-  readonly permissions: SwarmExecutionPermissions;
-  readonly timeouts: SwarmExecutionTimeouts;
+  readonly mcpGrant: DagRunMcpGrant | null;
+  readonly permissions: DagRunExecutionPermissions;
+  readonly timeouts: DagRunExecutionTimeouts;
   readonly dispatchedAtMs: number | null;
   readonly cleanExitOutputCommitOid: string | null;
   readonly cleanExitOutputTreeBlake3Hex: string | null;
@@ -749,7 +697,7 @@ export interface DispatchSwarmTurnRequest {
   readonly allowSubagents?: boolean | undefined;
 }
 
-export interface ForgeDispatchSwarmTurnRequest {
+export interface ForgeDispatchDagRunTurnRequest {
   readonly scope: ForgeWorkspaceScope;
   readonly writerLeaseId: string;
   readonly expectedLeaseRevision: number;
@@ -761,7 +709,7 @@ export interface ForgeDispatchSwarmTurnRequest {
   readonly allowSubagents?: boolean | undefined;
 }
 
-export interface SwarmExecutionSnapshot {
+export interface DagRunExecutionSnapshot {
   readonly snapshotId: SnapshotId;
   readonly workspaceId: WorkspaceId;
   readonly goalId: GoalId;
@@ -780,28 +728,28 @@ export interface SwarmExecutionSnapshot {
   readonly leaseId: string;
   readonly leaseRevision: number;
   readonly leaseExpiresAtMs: number;
-  readonly mcpGrant: SwarmMcpGrant | null;
-  readonly permissions: SwarmExecutionPermissions;
-  readonly timeouts: SwarmExecutionTimeouts;
+  readonly mcpGrant: DagRunMcpGrant | null;
+  readonly permissions: DagRunExecutionPermissions;
+  readonly timeouts: DagRunExecutionTimeouts;
   readonly committedAtMs: number;
 }
 
-export interface SwarmProcessOwnership {
+export interface DagRunProcessOwnership {
   readonly pid: number;
   readonly pgid: number;
   readonly startTime: string;
   readonly bootId: string;
 }
 
-export interface SwarmLaunchLedgerState {
+export interface DagRunLaunchLedgerState {
   readonly status: LaunchLedgerStatus;
-  readonly ownership: SwarmProcessOwnership | null;
+  readonly ownership: DagRunProcessOwnership | null;
   readonly exitCode: number | null;
   readonly unknownReason: LaunchUnknownReason | null;
   readonly observedAtMs: number | null;
 }
 
-export interface SwarmLaunchLedgerRecord {
+export interface DagRunLaunchLedgerRecord {
   readonly snapshotId: SnapshotId;
   readonly workspaceId: WorkspaceId;
   readonly goalId: GoalId;
@@ -809,149 +757,126 @@ export interface SwarmLaunchLedgerRecord {
   readonly nodeId: NodeId;
   readonly assignmentId: AssignmentId;
   readonly attempt: number;
-  readonly state: SwarmLaunchLedgerState;
+  readonly state: DagRunLaunchLedgerState;
   readonly revision: number;
   readonly updatedAtMs: number;
 }
 
-export interface SwarmWakeupBatch {
-  readonly swarmRunId: SwarmRunId;
-  readonly member: SwarmMember;
+export interface DagRunClaimedTurnBatch {
+  readonly dagRunId: DagRunId;
+  readonly member: DagRunMember;
   readonly snapshotId: SnapshotId;
-  readonly committedSeenSeq: SwarmBoardSeq;
-  readonly inflightTargetSeq: SwarmBoardSeq;
-  readonly messages: readonly SwarmBoardMessage[];
+  readonly committedSeenSeq: DagRunEventSeq;
+  readonly inflightTargetSeq: DagRunEventSeq;
+  readonly events: readonly DagRunEvent[];
   readonly totalBodyBytes: number;
 }
 
-export interface SwarmDispatchSupervision {
+export interface DagRunDispatchSupervision {
   readonly status: string;
-  readonly ledger: SwarmLaunchLedgerRecord;
+  readonly ledger: DagRunLaunchLedgerRecord;
   readonly exitCode: number | null;
   readonly termination: string | null;
   readonly unknownReason: LaunchUnknownReason | null;
 }
 
-export interface SwarmDispatchDisposition {
+export interface DagRunDispatchDisposition {
   readonly kind: string;
-  readonly member: SwarmMember;
+  readonly member: DagRunMember;
   readonly exitCode: number | null;
   readonly timedOut: boolean;
 }
 
-export interface SwarmDispatchTurnResponse {
-  readonly wakeupBatch: SwarmWakeupBatch;
-  readonly committedSnapshot: SwarmExecutionSnapshot;
-  readonly supervision: SwarmDispatchSupervision;
-  readonly disposition: SwarmDispatchDisposition;
+export interface DagRunDispatchTurnResponse {
+  readonly claimedBatch: DagRunClaimedTurnBatch;
+  readonly committedSnapshot: DagRunExecutionSnapshot;
+  readonly supervision: DagRunDispatchSupervision;
+  readonly disposition: DagRunDispatchDisposition;
   readonly usedParentSpawnerSlot: boolean;
 }
 
-export interface SwarmBoardMessage {
-  readonly messageId: SwarmMessageId;
+export interface DagRunEvent {
+  readonly eventId: DagRunEventId;
   readonly workspaceId: WorkspaceId;
-  readonly sequence: SwarmBoardSeq;
-  readonly swarmRunId: SwarmRunId;
-  readonly channelId: SwarmChannelId;
-  readonly channelName: string;
-  readonly authorMemberId: SwarmMemberId | null;
-  readonly authorRosterName: string;
+  readonly dagRunId: DagRunId;
+  readonly seq: DagRunEventSeq;
+  readonly authorKind: DagRunEventAuthorKind;
+  readonly authorMemberId: DagRunMemberId | null;
+  readonly authorName: string;
   readonly authorEpoch: number | null;
   readonly body: string;
-  readonly submittedAtMs: number;
+  readonly createdAtMs: number;
 }
 
-export interface SwarmVerificationPanel {
-  readonly panelId: SwarmPanelId;
-  readonly swarmRunId: SwarmRunId;
+export interface DagRunVerificationPanel {
+  readonly panelId: DagRunPanelId;
+  readonly dagRunId: DagRunId;
   readonly workspaceId: WorkspaceId;
   readonly requiredQuorum: number;
   readonly autoCreated: boolean;
   readonly seats: readonly {
-    readonly memberId: SwarmMemberId;
-    readonly seatKind: SwarmPanelSeatKind;
+    readonly memberId: DagRunMemberId;
+    readonly seatKind: DagRunPanelSeatKind;
     readonly assignedAtMs: number;
   }[];
   readonly createdAtMs: number;
   readonly replayed: boolean;
 }
 
-export interface RecordSwarmVerdictRequest {
-  readonly requestId: string;
-  readonly panelId: SwarmPanelId | null;
-  readonly verifierMemberId: SwarmMemberId;
-  readonly outcome: SwarmVerdictOutcome;
-  readonly reviewedDiffDigestHex: string;
-  readonly rationale: string;
-}
-
-export interface SwarmVerdict {
-  readonly verdictId: SwarmVerdictId;
+export interface DagRunVerdict {
+  readonly verdictId: DagRunVerdictId;
   readonly requestId: RequestId;
-  readonly panelId: SwarmPanelId;
-  readonly swarmRunId: SwarmRunId;
-  readonly verifierMemberId: SwarmMemberId;
-  readonly outcome: SwarmVerdictOutcome;
+  readonly panelId: DagRunPanelId;
+  readonly dagRunId: DagRunId;
+  readonly verifierMemberId: DagRunMemberId;
+  readonly outcome: DagRunVerdictOutcome;
   readonly reviewedDiffDigestHex: string;
   readonly rationale: string;
   readonly recordedAtMs: number;
   readonly replayed: boolean;
 }
 
-export interface SwarmConvergenceGate {
-  readonly panelId: SwarmPanelId;
-  readonly swarmRunId: SwarmRunId;
+export interface DagRunConvergenceGate {
+  readonly panelId: DagRunPanelId;
+  readonly dagRunId: DagRunId;
   readonly convergedDiffDigestHex: string;
   readonly requiredQuorum: number;
-  readonly acceptedVerdicts: readonly SwarmVerdict[];
+  readonly acceptedVerdicts: readonly DagRunVerdict[];
 }
 
-export type * from './swarmDriverTypes';
-import type { SwarmDriverStatus, SwarmTerminalDisposition } from './swarmDriverTypes';
+export type * from './dagRunDriverTypes';
+import type { DagRunDriverStatus, DagRunTerminalDisposition } from './dagRunDriverTypes';
 
-export interface SwarmRunInspection {
-  readonly run: SwarmRun;
-  readonly channels: readonly SwarmChannel[];
-  readonly members: readonly SwarmMember[];
-  readonly subscriptions: readonly {
-    readonly channelId: SwarmChannelId;
-    readonly memberId: SwarmMemberId;
-  }[];
-  readonly pendingDoorbells: readonly {
-    readonly swarmRunId: SwarmRunId;
-    readonly targetMemberId: SwarmMemberId;
-    readonly sequence: number;
-    readonly reason: SwarmDoorbellReason;
-    readonly enqueuedAtMs: number;
-  }[];
-  readonly verificationPanel: SwarmVerificationPanel | null;
-  readonly verdicts: readonly SwarmVerdict[];
-  readonly driverStatus?: SwarmDriverStatus | undefined;
-  readonly terminalDisposition?: SwarmTerminalDisposition | null | undefined;
+export interface DagRunInspection {
+  readonly run: DagRun;
+  readonly members: readonly DagRunMember[];
+  readonly verificationPanel: DagRunVerificationPanel | null;
+  readonly verdicts: readonly DagRunVerdict[];
+  readonly driverStatus?: DagRunDriverStatus | undefined;
+  readonly terminalDisposition?: DagRunTerminalDisposition | null | undefined;
   readonly terminalSummary?: string | null | undefined;
 }
 
-export interface SwarmBoardPage {
-  readonly messages: readonly SwarmBoardMessage[];
-  readonly nextAfterSequence: SwarmBoardSeq | null;
+export interface DagRunEventsPage {
+  readonly events: readonly DagRunEvent[];
+  readonly nextAfterSeq: DagRunEventSeq | null;
   readonly hasMore: boolean;
 }
 
-export interface PostSwarmMessageRequest {
-  readonly messageId: SwarmMessageId;
-  readonly channelId: SwarmChannelId | null;
-  readonly authorMemberId: SwarmMemberId | null;
+export interface PostDagRunEventRequest {
+  readonly eventId: DagRunEventId;
+  readonly authorMemberId?: DagRunMemberId | null | undefined;
   readonly body: string;
 }
 
-export interface PostSwarmMessageResponse {
-  readonly message: SwarmBoardMessage;
-  readonly wokenMemberIds: readonly SwarmMemberId[];
-  readonly coalescedDoorbellMemberIds: readonly SwarmMemberId[];
+export interface PostDagRunEventResponse {
+  readonly event: DagRunEvent;
+  readonly wokenMemberIds: readonly DagRunMemberId[];
+  readonly coalescedWakeMemberIds: readonly DagRunMemberId[];
   readonly replayed: boolean;
 }
 
-export interface SwitchSwarmMemberModelRequest {
+export interface SwitchDagRunMemberModelRequest {
   readonly newProfileId: ProfileId | null;
   readonly requestId: RequestId | null;
   readonly profileId: ProfileId | null;
@@ -959,58 +884,17 @@ export interface SwitchSwarmMemberModelRequest {
   readonly newPreference: ExecutionPreference | null;
 }
 
-export interface SwarmModelSwitchResponse {
-  readonly member: SwarmMember;
+export interface DagRunModelSwitchResponse {
+  readonly member: DagRunMember;
   readonly profileId: ProfileId;
   readonly profileRevision: ProfileRevision;
   readonly resolvedPreference: ExecutionPreference;
 }
 
-export interface ConvergeSwarmResponse {
-  readonly run: SwarmRun;
+export interface ConvergeDagRunResponse {
+  readonly run: DagRun;
   readonly settled: boolean;
-  readonly gate: SwarmConvergenceGate | null;
-}
-
-export interface ForgeConvergeSwarmRequest {
-  readonly requestId: RequestId;
-  readonly sessionId: string;
-  readonly candidateMemberIds: readonly SwarmMemberId[];
-  readonly stageCandidateOnly: boolean;
-}
-
-export interface ForgeConvergeSwarmResponse {
-  readonly run: SwarmRun;
-  readonly changedFiles: readonly string[];
-  readonly gate: SwarmConvergenceGate | null;
-}
-
-export interface ForgeSettleSwarmRequest {
-  readonly requestId: RequestId;
-  readonly sessionId: string;
-  readonly activityId: ActivityId | null;
-  readonly coordinatorAgentId: string;
-  readonly outboxMigrationId: MigrationId | null;
-  readonly outboxAfterSequence: ForgeOutboxSequence | null;
-  readonly purgeEphemeral: boolean;
-}
-
-export interface SyncAutonomyOutboxResponse {
-  readonly appliedCount: number;
-  readonly dagSettledCount: number;
-  readonly swarmSettledCount: number;
-  readonly lastSequence: ForgeOutboxSequence;
-}
-
-export interface ForgeSettleSwarmResponse {
-  readonly run: SwarmRun;
-  readonly gate: SwarmConvergenceGate;
-  readonly settlementId: SettlementId;
-  readonly settledFileCount: number;
-  readonly settledAtMs: number;
-  readonly outboxSequence: ForgeOutboxSequence | null;
-  readonly outboxSync: SyncAutonomyOutboxResponse | null;
-  readonly purgedEphemeral: boolean;
+  readonly gate: DagRunConvergenceGate | null;
 }
 
 // --- Mixed Composition Contracts ---
@@ -1041,11 +925,11 @@ export interface MixedDagGovernanceResponse {
   readonly governance: DagSettlementGovernance;
 }
 
-export interface MixedSwarmOverviewResponse {
+export interface MixedDagRunOverviewResponse {
   readonly workspaceId: WorkspaceId;
-  readonly swarmRunId: SwarmRunId;
-  readonly forgeSettlement: ForgeSwarmSettlementGetResult;
-  readonly orchestration: SwarmRunInspection;
+  readonly dagRunId: DagRunId;
+  readonly forgeSettlement: ForgeDagRunSettlementGetResult;
+  readonly orchestration: DagRunInspection;
 }
 
 // --- Realtime SSE Contracts ---
@@ -1244,7 +1128,7 @@ export type {
   ScheduledOccurrenceStatus,
   ScheduledPendingRun,
   ScheduledPendingRunsResponse,
-  ScheduledSwarmConfig,
+  ScheduledDagConfig,
   ScheduledTrigger,
   SchedulesResponse,
 } from './scheduledTypes';
@@ -1377,7 +1261,7 @@ export interface ConsoleChatDeleteResponse {
   readonly deletedMessages: number;
 }
 
-export type ConsoleItemMetaKind = 'thread' | 'dag' | 'swarm' | 'workspace';
+export type ConsoleItemMetaKind = 'thread' | 'dag' | 'workspace';
 
 export interface ConsoleItemMeta {
   readonly itemKind: ConsoleItemMetaKind;
@@ -1521,6 +1405,7 @@ export type CliLoginState = 'logged_in' | 'logged_out' | 'unknown';
 export interface CliToolStatus {
   readonly tool: CliToolKey;
   readonly displayName: string;
+  readonly enabled: boolean;
   readonly configuredPath: string | null;
   readonly effectivePath: string | null;
   readonly source: CliPathSource;
@@ -1597,161 +1482,36 @@ export type {
   UpdateConsoleRuntimeSettingsRequest,
 } from './runtimeSettingsHelpers';
 
-// --- Organization & Governance (`/diagnostics/console/governance*`) ---
+// --- Organization Ledger (`/orchestrations/workspaces/{workspace_id}/{teams,leadership,work-credits}*`) ---
 
-export interface GovernanceMemberSpec {
-  readonly agentId: string;
-  readonly displayName: string;
-  readonly model: string;
-  readonly role: string;
-  readonly tenureMinutes: number;
-  readonly performancePct: number;
-}
-
-export interface GovernanceMember extends GovernanceMemberSpec {
-  readonly voterEligible: boolean;
-  readonly eligibilityReason: string;
-}
-
-export interface GovernanceTeam {
-  readonly teamId: string;
-  readonly workspaceId: string;
-  readonly name: string;
-  readonly mission: string;
-  readonly autoFormThresholdN: number;
-  readonly orchestrationAgentId: string;
-  readonly orchestrationAgentName: string;
-  readonly leaderAgentId: string | null;
-  readonly leaderAgentName: string | null;
-  readonly leaderElectedAtMs: number | null;
-  readonly status: string;
-  readonly members: readonly GovernanceMember[];
-  readonly createdAtMs: number;
-  readonly updatedAtMs: number;
-}
-
-export interface GovernanceCandidate {
-  readonly candidateId: string;
-  readonly displayName: string;
-  readonly model: string;
-  readonly manifesto: string;
-  readonly tenureMinutes: number;
-  readonly performancePct: number;
-  readonly yesVotes: number;
-  readonly noVotes: number;
-  readonly abstainVotes: number;
-}
-
-export interface GovernanceBallot {
-  readonly ballotId: string;
-  readonly voterId: string;
-  readonly voterName: string;
-  readonly candidateId: string;
-  readonly choice: string;
-  readonly rationale: string;
-  readonly castAtMs: number;
-}
-
-export interface GovernanceElection {
-  readonly electionId: string;
-  readonly teamId: string;
-  readonly teamName: string;
-  readonly workspaceId: string;
-  readonly scopeKind: string;
-  readonly state: string;
-  readonly openedAtMs: number;
-  readonly deadlineMs: number;
-  readonly resolvedAtMs: number | null;
-  readonly slaWithin5mMet: boolean | null;
-  readonly electorateDigestSha256: string;
-  readonly electorateSize: number;
-  readonly quorumRequired: number;
-  readonly candidates: readonly GovernanceCandidate[];
-  readonly ballots: readonly GovernanceBallot[];
-  readonly winnerAgentId: string | null;
-  readonly winnerAgentName: string | null;
-}
-
-export interface GovernanceProposalVote {
-  readonly voteId: string;
-  readonly voterId: string;
-  readonly voterName: string;
-  readonly verdict: string;
-  readonly rationale: string;
-  readonly castAtMs: number;
-}
-
-export interface GovernanceProposal {
-  readonly proposalId: string;
-  readonly workspaceId: string;
-  readonly teamId: string | null;
-  readonly title: string;
-  readonly description: string;
-  readonly category: string;
-  readonly state: string;
-  readonly quorumRequired: number;
-  readonly passCount: number;
-  readonly warnCount: number;
-  readonly blockCount: number;
-  readonly votes: readonly GovernanceProposalVote[];
-  readonly createdAtMs: number;
-}
-
-export interface OrganizationGovernanceResponse {
-  readonly workspaceId: string;
-  readonly autoFormThresholdN: number;
-  readonly electionSlaMs: number;
-  readonly voterTenureThresholdMs: number;
-  readonly voterPerformanceThresholdPct: number;
-  readonly teams: readonly GovernanceTeam[];
-  readonly elections: readonly GovernanceElection[];
-  readonly proposals: readonly GovernanceProposal[];
-  readonly excludedModels?: readonly string[] | undefined;
-}
-
-export interface CreateGovernanceTeamRequest {
-  readonly workspaceId: string;
-  readonly name: string;
-  readonly mission: string;
-  readonly autoFormThresholdN: number;
-  readonly orchestrationAgentName: string;
-  readonly orchestratorModel?: string | undefined;
-  readonly memberSpecs: readonly GovernanceMemberSpec[];
-  readonly triggerLeaderElection: boolean;
-  readonly excludedModels?: readonly string[] | undefined;
-}
-
-export interface StartGovernanceElectionRequest {
-  readonly workspaceId: string;
-  readonly teamId: string;
-  readonly candidateIds: readonly string[];
-}
-
-export interface CastElectionVoteRequest {
-  readonly workspaceId: string;
-  readonly voterId: string;
-  readonly voterName: string;
-  readonly candidateId: string;
-  readonly choice: 'YES' | 'NO' | 'ABSTAIN';
-  readonly rationale: string;
-}
-
-export interface CreateGovernanceProposalRequest {
-  readonly workspaceId: string;
-  readonly teamId: string | null;
-  readonly title: string;
-  readonly description: string;
-  readonly category: string;
-  readonly quorumRequired: number;
-}
-
-export interface CastProposalVoteRequest {
-  readonly workspaceId: string;
-  readonly voterId: string;
-  readonly voterName: string;
-  readonly verdict: 'PASS' | 'WARN' | 'BLOCK';
-  readonly rationale: string;
-}
+export type {
+  OperatorLeadershipMutationResponse,
+  OperatorLeadershipScopeRequest,
+  OrganizationElectionWire,
+  OrganizationLeadershipQueryOptions,
+  OrganizationLeadershipReceipt,
+  OrganizationLeadershipState,
+  OrganizationLeadershipViewResponse,
+  OrganizationLeadershipWire,
+  OrganizationLedgerSnapshot,
+  OrganizationReviewHistoryEntry,
+  OrganizationReviewHistoryPage,
+  OrganizationScopedTeamMemberWire,
+  OrganizationScopedTeamWire,
+  OrganizationTeamCreatorRecord,
+  OrganizationTeamLedgerView,
+  OrganizationTeamMemberRecord,
+  OrganizationTeamMemberView,
+  OrganizationTeamMembersPageResponse,
+  OrganizationTeamMutationWire,
+  OrganizationTeamPageResponse,
+  OrganizationTeamRecord,
+  OrganizationWorkspaceScope,
+  RetireOrganizationTeamRequest,
+  RetireOrganizationTeamResponse,
+  WorkCreditScoreSnapshot,
+  WorkCreditSubjectScore,
+} from './organizationLedgerTypes';
 
 export type DiscussionSessionStatus = 'running' | 'completed' | 'partial' | 'unavailable';
 export type DiscussionStepStatus = 'pending' | 'running' | 'completed' | 'stopped' | 'failed';
@@ -1759,7 +1519,7 @@ import type { DiscussionAppliedPersona, DiscussionAppliedPersonas, DiscussionCon
 import type { DiscussionCompactionItem, DiscussionHarnessContextBudgets, DiscussionInterventionKind, DiscussionInterventionLifecycle, DiscussionMultipartySessionFields, DiscussionParticipantSpecInput, DiscussionPauseResolutionAction, DiscussionReferenceScopeInput, ParticipantModelSwapInput } from './discussionMultipartyTypes';
 export type { DiscussionAppliedPersona, DiscussionAppliedPersonas, DiscussionContextPreset, DiscussionCoreParticipantRole, DiscussionDebaterRole, DiscussionExtraDebaterRole, DiscussionHarnessRole, DiscussionModelsSpec, DiscussionRequestedPersonas, DiscussionRole, DiscussionRound1Mode, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness };
 export type * from './discussionMultipartyTypes';
-export type DiscussionHandoffRecommendedMode = 'dag' | 'swarm';
+export type DiscussionHandoffRecommendedMode = 'dag';
 export type DiscussionCitationKind = 'file' | 'url';
 
 export interface DiscussionAdrReceipt {

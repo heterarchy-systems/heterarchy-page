@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { isOrganizationRealtimeEvent } from '../../src/renderer/stores/realtimeSyncStore';
+import { WireDecodeError } from '../../src/shared/decode';
+import { CanonicalRpcMethod } from '../../src/shared/executionContracts';
 import {
+  createRequestId,
   parseActivityId,
   parseAssignmentId,
   parseDagRevision,
@@ -7,12 +11,14 @@ import {
   parseLocationId,
   parseLocationRevision,
   parseNodeId,
+  parseScopeRevision,
   parseSettlementId,
   parseSnapshotId,
-  parseSwarmRunId,
+  parseDagRunId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
+import { decodeDagRun } from '../../src/renderer/api/decoders';
 import {
   GatewayClient,
   type GatewayHttpError,
@@ -20,6 +26,10 @@ import {
   resolveBrowserGatewayClientOptions,
   resolveDesktopGatewayClientSwap,
 } from '../../src/renderer/api/gatewayClient';
+import {
+  fetchLocationWorkspacesWithFallback,
+  synthesizeRegisteredForgeScope,
+} from '../../src/renderer/api/dagRunScopeRecovery';
 import {
   IncrementalSseParser,
   MAX_SSE_BUFFER_BYTES,
@@ -355,7 +365,7 @@ describe('GatewayClient route contracts and error classification', () => {
     });
   });
 
-  it('calls mixed governance-overview, mixed swarm overview, forge dag settle, and workspace events SSE', async () => {
+  it('calls mixed governance-overview, forge dag settle, and workspace events SSE', async () => {
     const seenUrls: string[] = [];
     const seenHeaders: Headers[] = [];
     const encoder = new TextEncoder();
@@ -437,7 +447,7 @@ describe('GatewayClient route contracts and error classification', () => {
                 `event: state_changed\nid: 2:9\ndata: ${JSON.stringify({
                   epoch: 2,
                   sequence: 9,
-                  kind: 'swarm_run_changed',
+                  kind: 'dag_run_changed',
                   resourceId: NODE_ID,
                   resourceRevision: 3,
                   workspaceId: WS_ID,
@@ -570,8 +580,8 @@ describe('GatewayClient route contracts and error classification', () => {
     });
   });
 
-  it('uses an AxiosInstance for REST calls and aborts Swarm runs via POST /swarms/{id}/abort', async () => {
-    const swarmRunId = parseSwarmRunId('99999999-9999-4999-8999-999999999999');
+  it('uses an AxiosInstance for REST calls and aborts DAG runs via POST /dag-runs/{id}/abort', async () => {
+    const dagRunId = parseDagRunId('99999999-9999-4999-8999-999999999999');
     let capturedUrl = '';
     let capturedMethod = '';
 
@@ -583,23 +593,20 @@ describe('GatewayClient route contracts and error classification', () => {
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              swarmRunId,
+              dagRunId,
               workspaceId: WS_ID,
-              title: 'Swarm Run to Abort',
-              mode: { kind: 'STANDALONE', hybridTarget: null },
+              title: 'DAG Run to Abort',
               state: 'ABORTED',
               maxMembers: 8,
               maxSpawnDepth: 3,
               maxTotalTurns: 16,
               totalTurnsUsed: 2,
               requiredVerifierQuorum: 1,
-              allowWorkerAllMention: false,
               baselineCommitOid: 'a'.repeat(40),
               baselineTreeBlake3Hex: 'b'.repeat(64),
               convergedCommitOid: null,
               convergedTreeBlake3Hex: null,
               convergedDiffDigestHex: null,
-              stallNudgeCount: 0,
               settlementRequestId: null,
               revision: 2,
               createdAtMs: 1700000000000,
@@ -615,11 +622,378 @@ describe('GatewayClient route contracts and error classification', () => {
     expect(typeof client.axiosInstance.request).toBe('function');
     expect(client.axiosInstance.defaults.baseURL).toBe('https://gateway.example.com');
 
-    const abortedRun = await client.abortSwarmRun(WS_ID, swarmRunId);
+    const abortedRun = await client.abortDagRun(WS_ID, dagRunId);
     expect(capturedMethod).toBe('POST');
     expect(capturedUrl).toBe(
-      `https://gateway.example.com/orchestrations/workspaces/${WS_ID}/swarms/${swarmRunId}/abort`,
+      `https://gateway.example.com/orchestrations/workspaces/${WS_ID}/dag-runs/${dagRunId}/abort`,
     );
     expect(abortedRun.state).toBe('ABORTED');
+  });
+
+  it('routes all 8 organization ledger endpoints with orchestration auth, fail-closed CAS guards, and SSE refresh predicates', async () => {
+    const teamId = '33333333-3333-4333-8333-333333333333';
+    const locId = parseLocationId('77777777-7777-4777-8777-777777777777');
+    const requestId = createRequestId();
+    const seen: { method: string; url: string; auth: string | null; body: unknown }[] = [];
+
+    const scope = {
+      workspaceId: WS_ID,
+      locationId: locId,
+      locationRevision: parseLocationRevision(1),
+      workspaceRevision: parseWorkspaceRevision(2),
+      locator: 'v1:location:1:workspace',
+    };
+
+    const client = new GatewayClient({
+      baseUrl: 'https://gateway.example.com',
+      getAuth: () => ({ orchestrationToken: 'orch-op-token' }),
+      fetchImpl: (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const headers = new Headers(init?.headers);
+        const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
+        seen.push({
+          method: init?.method ?? 'GET',
+          url,
+          auth: headers.get('authorization'),
+          body,
+        });
+        if (url.endsWith('/teams?limit=64')) {
+          return Promise.resolve(new Response(JSON.stringify({ items: [], truncated: false }), { status: 200 }));
+        }
+        if (url.endsWith(`/teams/${teamId}/members?limit=64`)) {
+          return Promise.resolve(new Response(JSON.stringify({ items: [], truncated: false }), { status: 200 }));
+        }
+        if (url.endsWith(`/teams/${teamId}/retire`)) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                scope,
+                requestId,
+                teamId,
+                mutation: {
+                  team: {
+                    teamId,
+                    workspaceId: WS_ID,
+                    name: 'Core',
+                    purpose: 'Ops',
+                    state: 'retired',
+                    revision: 4,
+                    createdBy: {
+                      key: 'operator',
+                      displayName: 'Operator',
+                      participationId: null,
+                      profileId: null,
+                      participantId: null,
+                      sessionId: null,
+                    },
+                    createdAtMs: 10,
+                    updatedAtMs: 20,
+                    formedAtMs: 15,
+                  },
+                  membership: null,
+                  initialMembers: [],
+                  created: false,
+                  replayed: false,
+                },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.includes('/leadership?')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ leadership: null, reviewHistory: { entries: [], nextCursor: null } }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.endsWith('/leadership/failover') || url.endsWith('/leadership/vacate')) {
+          const nextState = url.endsWith('/failover') ? 'failover_required' : 'vacant';
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                record: {
+                  workspaceId: WS_ID,
+                  activityId: null,
+                  teamId,
+                  state: nextState,
+                  leaderParticipantId: null,
+                  leadershipRevision: 5,
+                  stabilizationUntilMs: null,
+                  updatedAtMs: 30,
+                },
+                leadership: null,
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: WS_ID,
+              teamId: url.includes('team-scores') ? teamId : null,
+              windowMs: 604_800_000,
+              perSubject: [],
+              totalCredits: 10,
+              subjectArithmeticMean: 5,
+              subjectMeanRemainderNumerator: 0,
+              meanSubjectCount: 2,
+              subjectTotalCredits: 10,
+              unattributedCount: 0,
+              fulfillmentCompleted: 2,
+              fulfillmentEvaluated: 3,
+            }),
+            { status: 200 },
+          ),
+        );
+      },
+    });
+
+    await client.listOrganizationTeams(WS_ID, 64);
+    await client.listOrganizationTeamMembers(WS_ID, teamId, 64);
+    await client.retireOrganizationTeam(WS_ID, teamId, {
+      scope,
+      requestId,
+      teamId,
+      expectedTeamRevision: 3,
+    });
+    await client.getOrganizationLeadership(WS_ID, { teamId, limit: 32 });
+    const failover = await client.failoverOrganizationLeadership(WS_ID, {
+      scope,
+      teamId,
+      expectedLeadershipRevision: 4,
+    });
+    const vacate = await client.vacateOrganizationLeadership(WS_ID, {
+      teamId,
+      expectedLeadershipRevision: 5,
+    });
+    const wsCredits = await client.getWorkspaceWorkCreditScores(WS_ID);
+    const teamCredits = await client.getTeamWorkCreditScores(WS_ID, teamId);
+
+    expect(failover.record.state).toBe('failover_required');
+    expect(vacate.record.state).toBe('vacant');
+    expect(wsCredits.totalCredits).toBe(10);
+    expect(teamCredits.teamId).toBe(teamId);
+    expect(seen.every((entry) => entry.auth === 'Bearer orch-op-token')).toBe(true);
+    expect(seen.map((entry) => `${entry.method} ${new URL(entry.url).pathname}${new URL(entry.url).search}`)).toEqual([
+      `GET /orchestrations/workspaces/${WS_ID}/teams?limit=64`,
+      `GET /orchestrations/workspaces/${WS_ID}/teams/${teamId}/members?limit=64`,
+      `POST /orchestrations/workspaces/${WS_ID}/teams/${teamId}/retire`,
+      `GET /orchestrations/workspaces/${WS_ID}/leadership?teamId=${teamId}&limit=32`,
+      `POST /orchestrations/workspaces/${WS_ID}/leadership/failover`,
+      `POST /orchestrations/workspaces/${WS_ID}/leadership/vacate`,
+      `GET /orchestrations/workspaces/${WS_ID}/work-credits/scores`,
+      `GET /orchestrations/workspaces/${WS_ID}/work-credits/team-scores?teamId=${teamId}`,
+    ]);
+    expect(seen[2]?.body).toEqual({ scope, requestId, teamId, expectedTeamRevision: 3 });
+    expect(seen[4]?.body).toEqual({ scope, teamId, expectedLeadershipRevision: 4 });
+    expect(seen[5]?.body).toEqual({ teamId, expectedLeadershipRevision: 5 });
+
+    // Fail-closed validation boundaries
+    await expect(
+      client.failoverOrganizationLeadership(WS_ID, { teamId, expectedLeadershipRevision: 0 }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      client.retireOrganizationTeam(WS_ID, teamId, {
+        scope,
+        requestId,
+        teamId: 'other-team',
+        expectedTeamRevision: 1,
+      }),
+    ).rejects.toThrow(WireDecodeError);
+
+    // SSE organization refresh predicates
+    expect(isOrganizationRealtimeEvent('leadership_changed')).toBe(true);
+    expect(isOrganizationRealtimeEvent('team_changed')).toBe(true);
+    expect(isOrganizationRealtimeEvent('membership_changed')).toBe(true);
+    expect(isOrganizationRealtimeEvent('settlement_projected')).toBe(true);
+    expect(isOrganizationRealtimeEvent('agent_state_changed')).toBe(false);
+    expect(isOrganizationRealtimeEvent('dag_run_event_posted')).toBe(false);
+  });
+
+  it('discovers Forge workspaces via workspace.scope_snapshot, falls back only on 404/405 or absent method, and filters ghost Orchestration scopes', async () => {
+    const locId = parseLocationId('77777777-7777-4777-8777-777777777777');
+    const locRev = parseLocationRevision(2);
+    const ghostWsId = parseWorkspaceId('99999999-9999-4999-8999-999999999999');
+    const liveEntry = {
+      workspace_id: WS_ID,
+      display_name: 'repo-root',
+      workspace_revision: 3,
+      locator: `hf1:${locId}:2:cmVwby1yb290`,
+    };
+    const forgeOk = (entries: readonly unknown[]): Response =>
+      new Response(
+        JSON.stringify({
+          forge_api: 1,
+          request_id: '66666666-6666-4666-8666-666666666666',
+          ok: true,
+          result: { entries },
+        }),
+        { status: 200 },
+      );
+
+    // 1. Primary path uses POST /forges/workspaces/scope-snapshot with CanonicalRpcMethod.WORKSPACE_SCOPE_SNAPSHOT.
+    const primarySeen: { path: string; op: unknown; auth: string | null }[] = [];
+    const primaryClient = new GatewayClient({
+      baseUrl: 'https://gateway.example.com',
+      getAuth: () => ({ forgeToken: 'forge-tok' }),
+      fetchImpl: (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const parsed: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+        const op = typeof parsed === 'object' && parsed !== null && 'op' in parsed ? parsed.op : undefined;
+        primarySeen.push({ path: new URL(url).pathname, op, auth: new Headers(init?.headers).get('authorization') });
+        return Promise.resolve(forgeOk([liveEntry]));
+      },
+    });
+    const liveList = await fetchLocationWorkspacesWithFallback(primaryClient, locId, locRev);
+    expect(liveList).toHaveLength(1);
+    expect(primarySeen).toEqual([
+      {
+        path: '/forges/workspaces/scope-snapshot',
+        op: CanonicalRpcMethod.WORKSPACE_SCOPE_SNAPSHOT,
+        auth: 'Bearer forge-tok',
+      },
+    ]);
+
+    // 2. Fallback to /forges/workspaces/list ONLY on 404 or 405; non-404/405 errors fail closed.
+    for (const status of [404, 405] as const) {
+      const seenPaths: string[] = [];
+      const fallbackClient = new GatewayClient({
+        baseUrl: 'https://gateway.example.com',
+        fetchImpl: (input) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          const pathname = new URL(url).pathname;
+          seenPaths.push(pathname);
+          if (pathname === '/forges/workspaces/scope-snapshot') {
+            return Promise.resolve(
+              new Response(JSON.stringify({ code: 'NOT_FOUND', message: 'unsupported' }), { status }),
+            );
+          }
+          return Promise.resolve(forgeOk([liveEntry]));
+        },
+      });
+      const recovered = await fetchLocationWorkspacesWithFallback(fallbackClient, locId, locRev);
+      expect(recovered).toHaveLength(1);
+      expect(seenPaths).toEqual(['/forges/workspaces/scope-snapshot', '/forges/workspaces/list']);
+    }
+
+    const failClosedPaths: string[] = [];
+    const failingClient = new GatewayClient({
+      baseUrl: 'https://gateway.example.com',
+      fetchImpl: (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        failClosedPaths.push(new URL(url).pathname);
+        return Promise.resolve(
+          new Response(JSON.stringify({ code: 'UPSTREAM_ERROR', message: 'boom' }), { status: 500 }),
+        );
+      },
+    });
+    await expect(fetchLocationWorkspacesWithFallback(failingClient, locId, locRev)).rejects.toMatchObject({
+      status: 500,
+      code: 'UPSTREAM_ERROR',
+    });
+    expect(failClosedPaths).toEqual(['/forges/workspaces/scope-snapshot']);
+
+    // 3. Mock client omitting listForgeWorkspaceScopeSnapshot falls back cleanly to listForgeWorkspaces.
+    const legacyMockResult = await fetchLocationWorkspacesWithFallback(
+      { listForgeWorkspaces: () => Promise.resolve(liveList) },
+      locId,
+      locRev,
+    );
+    expect(legacyMockResult).toEqual(liveList);
+
+    // 4. Ghost Orchestration scope filtering: drop synthesized scope when absent from enabled location snapshot.
+    const enabledLocations = [
+      { location_id: locId, display_name: 'root', revision: locRev, state: 'enabled' as const },
+    ];
+    const ghostScope = {
+      workspaceId: ghostWsId,
+      revision: parseScopeRevision(1),
+      locationId: locId,
+      locationRevision: locRev,
+      workspaceRevision: parseWorkspaceRevision(1),
+      locator: `hf1:${locId}:2:Z2hvc3Q`,
+      generation: 1,
+      active: true,
+      updatedAtMs: 1_000,
+      replayed: false,
+    };
+    const liveScope = { ...ghostScope, workspaceId: WS_ID, locator: liveEntry.locator };
+    const snapshotMap = new Map<string, typeof liveList>([[locId, liveList]]);
+
+    expect(synthesizeRegisteredForgeScope(ghostScope, enabledLocations, snapshotMap)).toBeNull();
+    expect(synthesizeRegisteredForgeScope(liveScope, enabledLocations, snapshotMap)).not.toBeNull();
+    expect(synthesizeRegisteredForgeScope(ghostScope, [], snapshotMap)).not.toBeNull();
+    expect(synthesizeRegisteredForgeScope(ghostScope, enabledLocations, new Map())).not.toBeNull();
+  });
+
+  it('decodes optional DagRun executionPlan and staffingPolicy with backward, null, and fail-closed enum compatibility', () => {
+    const baseWire = {
+      dagRunId: parseDagRunId('55555555-5555-4555-8555-555555555555'),
+      workspaceId: WS_ID,
+      title: 'Contract Run',
+      state: 'ACTIVE',
+      maxMembers: 4,
+      maxSpawnDepth: 2,
+      maxTotalTurns: 20,
+      totalTurnsUsed: 1,
+      requiredVerifierQuorum: 1,
+      baselineCommitOid: 'a'.repeat(40),
+      baselineTreeBlake3Hex: 'b'.repeat(64),
+      convergedCommitOid: null,
+      convergedTreeBlake3Hex: null,
+      convergedDiffDigestHex: null,
+      settlementRequestId: null,
+      revision: 1,
+      createdAtMs: 1_000,
+      updatedAtMs: 2_000,
+      replayed: false,
+    };
+
+    const legacy = decodeDagRun(baseWire, 'dagRun.run');
+    expect(legacy.executionPlan).toBeUndefined();
+    expect(legacy.staffingPolicy).toBeUndefined();
+
+    const nullableWire = decodeDagRun(
+      { ...baseWire, executionPlan: null, staffingPolicy: null },
+      'dagRun.run',
+    );
+    expect(nullableWire.executionPlan).toBeUndefined();
+    expect(nullableWire.staffingPolicy).toBeUndefined();
+
+    const graphAuto = decodeDagRun(
+      { ...baseWire, executionPlan: 'GRAPH', staffingPolicy: 'AUTO' },
+      'dagRun.run',
+    );
+    expect(graphAuto.executionPlan).toBe('GRAPH');
+    expect(graphAuto.staffingPolicy).toBe('AUTO');
+
+    const graphManual = decodeDagRun(
+      { ...baseWire, executionPlan: 'GRAPH', staffingPolicy: 'MANUAL' },
+      'dagRun.run',
+    );
+    expect(graphManual.executionPlan).toBe('GRAPH');
+    expect(graphManual.staffingPolicy).toBe('MANUAL');
+
+    expect(() =>
+      decodeDagRun({ ...baseWire, executionPlan: 'BOARD' }, 'dagRun.run'),
+    ).toThrow(WireDecodeError);
+    expect(() =>
+      decodeDagRun({ ...baseWire, executionPlan: 'UNKNOWN_PLAN' }, 'dagRun.run'),
+    ).toThrow(WireDecodeError);
+    expect(() =>
+      decodeDagRun({ ...baseWire, staffingPolicy: 'HYBRID' }, 'dagRun.run'),
+    ).toThrow(WireDecodeError);
+
+    // Extended lifecycle states decode cleanly; unknown states still fail closed.
+    const replan = decodeDagRun({ ...baseWire, state: 'REPLAN_REQUESTED' }, 'dagRun.run');
+    expect(replan.state).toBe('REPLAN_REQUESTED');
+    const humanReview = decodeDagRun({ ...baseWire, state: 'HUMAN_REVIEW' }, 'dagRun.run');
+    expect(humanReview.state).toBe('HUMAN_REVIEW');
+    expect(() =>
+      decodeDagRun({ ...baseWire, state: 'PAUSED_UNKNOWN' }, 'dagRun.run'),
+    ).toThrow(WireDecodeError);
   });
 });

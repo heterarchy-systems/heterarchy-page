@@ -335,7 +335,7 @@ const DAEMON_LOGS: DaemonLogsResponse = {
       logPath: '/tmp/logs/orchestration.log',
       available: true,
       sizeBytes: 10,
-      lines: ['boot ok', 'broker config synced', 'swarm idle'],
+      lines: ['boot ok', 'broker config synced', 'dag-run idle'],
     },
     {
       service: 'runner',

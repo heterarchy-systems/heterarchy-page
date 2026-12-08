@@ -9,7 +9,6 @@ import {
 } from '../../src/renderer/components/center/FloatingComposer';
 import { DiscussionEffectCallout } from '../../src/renderer/components/center/ModelEffectVisuals';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
-import { SwarmStudioCanvasView } from '../../src/renderer/components/center/SwarmStudioCanvasView';
 import {
   EXECUTION_AGENT_COUNT_OPTIONS,
   autoAssignAgentSlots,
@@ -448,12 +447,10 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
     render(renderComposer({ onDelegateFullAccess, onSelectionChange }));
 
-    // Verify DAG + Swarm mode button is removed (strict Swarm vs DAG separation)
+    // Verify composer execution mode bar exposes Chat and DAG only
     const modeBar = screen.getByTestId('composer-execution-mode-bar');
     expect(modeBar.textContent).toContain('일반 대화');
     expect(modeBar.textContent).toContain('DAG 모드');
-    expect(modeBar.textContent).toContain('Swarm 모드');
-    expect(modeBar.textContent).not.toContain('DAG + Swarm');
     expect(screen.queryByTestId('execution-agent-count-selector')).toBeNull();
 
     // Switching to DAG mode reveals the bounded CLI role-turn selector.
@@ -465,16 +462,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     await user.click(screen.getByTestId('agent-count-option-5'));
     expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
       'Forge DAG 노드 · 에이전트 5명',
-    );
-
-    // Switching to Swarm mode shows its independent max-agent budget.
-    await user.click(screen.getByRole('button', { name: 'Swarm 모드' }));
-    expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
-      '최대 4명 · 자율 편성',
-    );
-    await user.click(screen.getByTestId('agent-count-option-6'));
-    expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
-      '최대 6명 · 자율 편성',
     );
     await user.click(screen.getByRole('button', { name: '일반 대화' }));
     expect(screen.queryByTestId('execution-agent-count-selector')).toBeNull();
@@ -647,7 +634,7 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(activeShield.textContent).toContain('전체 액세스');
   });
 
-  it('replaces raw Forge Lease/DAG UUID & BLAKE3 fieldsets with 1..12 Per-Agent Slot Configurator, Codex/AGY separated excluded model filter, and Heterarchy DAG / Swarm harness badges', async () => {
+  it('replaces raw Forge Lease/DAG UUID & BLAKE3 fieldsets with 1..12 Per-Agent Slot Configurator, Codex/AGY separated excluded model filter, and Heterarchy DAG harness badges', async () => {
     const user = userEvent.setup();
     const onChangeExcludedModelIds = vi.fn();
     const onChangeAgentSlots = vi.fn();
@@ -668,7 +655,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(container.textContent).not.toContain('실행 중인 Forge DAG 노드');
     expect(container.textContent).not.toContain('쓰기 매니페스트 BLAKE3');
     expect(container.textContent).not.toContain('oh-my-hermes');
-    expect(container.textContent).not.toContain('Antigravity Swarm');
 
     // 1..12 agent count options are rendered
     expect(EXECUTION_AGENT_COUNT_OPTIONS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
@@ -708,7 +694,7 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     );
   });
 
-  it('validates Heterarchy DAG WAW/RAW/WAR/Cycle hazards, computes Swarm verifier quorum, and embeds excluded models into DAG and Swarm harness prompts', () => {
+  it('validates Heterarchy DAG WAW/RAW/WAR/Cycle hazards, computes DAG verifier quorum, and embeds excluded models into DAG harness prompts', () => {
     const slots = buildDefaultAgentSlots(6, 'gpt-6.2-astra', 'ultra', ['gpt-6.2-astra']);
     expect(slots).toHaveLength(6);
     // Excluded model 'gpt-6.2-astra' is skipped across all 6 slots
@@ -775,33 +761,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(screen.queryByTestId('dag-studio-agent-config-bar')).toBeNull();
     expect(emptyDagContainer.querySelector('.max-w-6xl')).toBeNull();
     expect(emptyDagContainer.querySelector('.max-w-none')).not.toBeNull();
-
-    cleanup();
-
-    const { container: emptySwarmContainer } = render(
-      <SwarmStudioCanvasView
-        swarm={null}
-        swarmHistory={[]}
-        profiles={[]}
-        mutationsLocked={false}
-        selectedMemberName={null}
-        memberStream={null}
-        onSelectSwarmRun={() => undefined}
-        onSelectMember={() => undefined}
-        onSwitchMemberModel={() => Promise.resolve()}
-        onPostBoardMessage={() => Promise.resolve()}
-        onBackToConversation={() => undefined}
-      />,
-    );
-
-    expect(screen.getByTestId('swarm-studio-empty-state').textContent).toContain(
-      '활성 Swarm 실행이 없습니다',
-    );
-    expect(screen.queryByTestId('swarm-studio-agent-config-bar')).toBeNull();
-    expect(screen.queryByTestId('swarm-studio-coordinator-card')).toBeNull();
-    expect(emptySwarmContainer.textContent).not.toContain('Coordinator 모델을 선택해주세요');
-    expect(emptySwarmContainer.querySelector('.max-w-6xl')).toBeNull();
-    expect(emptySwarmContainer.querySelector('.max-w-none')).not.toBeNull();
 
     cleanup();
 
@@ -921,13 +880,13 @@ it('shows the execution-flow example only in DAG mode and replays it on reentry'
   await user.click(screen.getByTestId('agent-count-option-4'));
   expect(screen.getByRole('figure', { name: previewName })).toBe(preview);
 
-  await user.click(screen.getByRole('button', { name: 'Swarm 모드' }));
+  await user.click(screen.getByRole('button', { name: '일반 대화' }));
   expect(screen.queryByRole('figure', { name: previewName })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
   expect(screen.getByRole('figure', { name: previewName })).not.toBe(preview);
 });
 
-it('auto-selects role-matched models in DAG and presents Swarm collaborator rally + Coordinator-only ModelEffectPicker (no Fast Mode) on Swarm mode click', async () => {
+it('auto-selects role-matched models in DAG and presents Coordinator-only ModelEffectPicker in DAG auto mode', async () => {
     const user = userEvent.setup();
     render(renderComposer());
 
@@ -974,34 +933,6 @@ it('auto-selects role-matched models in DAG and presents Swarm collaborator rall
     await user.selectOptions(screen.getByTestId<HTMLSelectElement>('composer-slot-model-2'), 'gemini-4-carbon');
     expect(screen.getByTestId('composer-slot-auto-toggle-2').getAttribute('aria-pressed')).toBe('false');
 
-    // Click Swarm mode -> dyes the composer boxes emerald-green + panoramic 6-agent Swarm collaboration stage + Coordinator-only Model & Effect Picker (no Fast Mode)
-    await user.click(screen.getByRole('button', { name: 'Swarm 모드' }));
-    const swarmBar = screen.getByTestId('composer-agent-slots-bar');
-    expect(swarmBar.getAttribute('data-mode-motion')).toBe('swarm');
-    expect(swarmBar.closest('form')?.getAttribute('data-swarm')).toBe('true');
-    expect(screen.getByTestId('swarm-collaboration-stage').className).toContain(
-      'swarm-emerald-stage-card',
-    );
-    expect(swarmBar.querySelectorAll('[data-swarm-runner]').length).toBe(6);
-    expect(screen.getByTestId('composer-swarm-coordinator-card').textContent).toContain(
-      'Coordinator 모델을 선택해주세요',
-    );
-    expect(screen.queryByTestId('composer-agent-slot-1')).toBeNull();
-    expect(screen.queryByTestId('fast-mode-toggle')).toBeNull();
-    expect(screen.queryByTestId('swarm-coordinator-fast-mode-toggle')).toBeNull();
-
-    // Reused enlarged ModelEffectPicker works for Coordinator model + effect selection (Fast Mode hidden inside popover)
-    await user.click(screen.getByTestId('swarm-coordinator-model-effect-trigger'));
-    expect(screen.getByTestId('swarm-coordinator-model-effect-popover')).not.toBeNull();
-    expect(screen.queryByTestId('swarm-coordinator-fast-mode-toggle-popover')).toBeNull();
-    await user.click(screen.getByTestId('swarm-coordinator-open-model-picker-list'));
-    await user.click(screen.getByRole('button', { name: 'AGY' }));
-    await user.click(screen.getByRole('button', { name: /Gemini 4 Hydrogen/ }));
-    await user.click(screen.getByRole('button', { name: 'Extra High' }));
-    expect(screen.getByTestId('swarm-coordinator-model-effect-trigger').textContent).toContain(
-      'Gemini 4 Hydrogen · Extra High',
-    );
-
     // Direct helper verification: autoAssignAgentSlots respects excluded models
     const autoAssigned = autoAssignAgentSlots(
       buildDefaultAgentSlots(4, 'gpt-6.2-astra', 'high'),
@@ -1030,13 +961,11 @@ it('auto-selects role-matched models in DAG and presents Swarm collaborator rall
 
     rerender(
       renderComposer({
-        executionMode: 'swarm',
-        swarmAgentCount: 5,
+        executionMode: 'chat',
       }),
     );
 
-    expect(screen.getByTestId('swarm-rally-budget-pill').textContent).toContain('최대 5명 자율 편성');
-    expect(screen.queryByTestId('composer-agent-slot-5')).toBeNull();
+    expect(screen.queryByTestId('composer-agent-slot-2')).toBeNull();
 
     rerender(
       renderComposer({

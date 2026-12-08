@@ -1,12 +1,12 @@
 import { isPlainRecord } from '../../shared/decode';
 import {
+  parseDagRunId,
   parseNodeId,
   parseSnapshotId,
-  parseSwarmRunId,
   parseWorkspaceId,
+  type DagRunId,
   type NodeId,
   type SnapshotId,
-  type SwarmRunId,
   type WorkspaceId,
 } from '../../shared/ids';
 import type { ExecutionSnapshotFilterParams } from './types';
@@ -22,12 +22,12 @@ export function tryParseWorkspaceId(raw: string | null | undefined): WorkspaceId
   }
 }
 
-export function tryParseSwarmRunId(raw: string | null | undefined): SwarmRunId | null {
+export function tryParseDagRunId(raw: string | null | undefined): DagRunId | null {
   if (raw === undefined || raw === null || raw.trim().length === 0) {
     return null;
   }
   try {
-    return parseSwarmRunId(raw);
+    return parseDagRunId(raw);
   } catch {
     return null;
   }
@@ -57,8 +57,8 @@ export function tryParseNodeId(raw: string | null | undefined): NodeId | null {
 
 export type PurgeExecutionSnapshotsRequest =
   | { readonly snapshotIds: readonly SnapshotId[] }
-  | { readonly swarmRunId: SwarmRunId }
-  | { readonly snapshotIds: readonly SnapshotId[]; readonly swarmRunId: SwarmRunId };
+  | { readonly dagRunId: DagRunId }
+  | { readonly snapshotIds: readonly SnapshotId[]; readonly dagRunId: DagRunId };
 
 export interface PurgeExecutionSnapshotsResponse {
   readonly purgedCount: number;
@@ -160,21 +160,21 @@ export async function readPersistedSnapshotOutputText(params: {
 
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
-export function purgeSwarmRunSnapshotsFireAndForget(params: {
+export function purgeDagRunSnapshotsFireAndForget(params: {
   readonly client: SnapshotPurgeClient;
   readonly workspaceId: string | null | undefined;
-  readonly swarmRunId: string | null | undefined;
+  readonly dagRunId: string | null | undefined;
 }): void {
   if (typeof params.client.purgeExecutionSnapshots !== 'function') {
     return;
   }
   const workspaceId = tryParseWorkspaceId(params.workspaceId);
-  const swarmRunId = tryParseSwarmRunId(params.swarmRunId);
-  if (workspaceId === null || swarmRunId === null || swarmRunId === NIL_UUID) {
+  const dagRunId = tryParseDagRunId(params.dagRunId);
+  if (workspaceId === null || dagRunId === null || dagRunId === NIL_UUID) {
     return;
   }
   void params.client
-    .purgeExecutionSnapshots(workspaceId, { swarmRunId })
+    .purgeExecutionSnapshots(workspaceId, { dagRunId })
     .catch(() => undefined);
 }
 

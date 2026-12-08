@@ -1,12 +1,12 @@
-import { extractDedicatedWorkerSliceFromProse } from '../../api/swarmWorkerBriefIsolation';
+import { extractDedicatedWorkerSliceFromProse } from '../../api/dagRunWorkerBriefIsolation';
 import { i18n } from '../../i18n';
 import type {
   ApprovalMode,
   DagNodeView,
+  DagRunEventView,
+  DagRunMemberView,
+  DagRunView,
   StreamDisplayState,
-  SwarmBoardMessageView,
-  SwarmMemberView,
-  SwarmRunView,
 } from '../types/uiModels';
 import type { ComposerAgentSlotSpec } from './orchestrationPromptBuilders';
 import type { EffectiveDagNodeStatus } from './DagStudioStageGraph';
@@ -93,7 +93,7 @@ function stripLeadingMentionLine(body: string, handle: string): string {
 }
 
 function collectChunkedDirectBrief(
-  ordered: readonly SwarmBoardMessageView[],
+  ordered: readonly DagRunEventView[],
   endIndex: number,
   handle: string,
   totalChunks: number,
@@ -114,20 +114,20 @@ function collectChunkedDirectBrief(
 }
 
 /**
- * Extracts full multi-line `@<rosterName>\n<brief>` task briefs posted on `#main`
+ * Extracts full multi-line `@<rosterName>\n<brief>` task briefs posted in DAG-run events
  * (including multi-chunk `[실행 계획 컨텍스트 k/N]` wakeup sequences).
  */
-export function extractDirectBriefsFromBoardMessages(
-  messages: readonly SwarmBoardMessageView[],
+export function extractDirectBriefsFromRunEvents(
+  events: readonly DagRunEventView[],
 ): ReadonlyMap<string, string> {
   const briefs = new Map<string, string>();
-  const ordered = messages.slice().sort((a, b) => a.sequence - b.sequence);
+  const ordered = events.slice().sort((a, b) => a.seq - b.seq);
   for (let idx = 0; idx < ordered.length; idx += 1) {
-    const msg = ordered[idx];
-    if (msg === undefined || msg.authorRosterName === 'operator') {
+    const evt = ordered[idx];
+    if (evt === undefined || evt.authorKind === 'SYSTEM' || evt.authorName === 'operator') {
       continue;
     }
-    const directMatch = DIRECT_HEADER_RE.exec(msg.body.trim());
+    const directMatch = DIRECT_HEADER_RE.exec(evt.body.trim());
     if (directMatch === null) {
       continue;
     }
@@ -136,7 +136,7 @@ export function extractDirectBriefsFromBoardMessages(
     if (handle === undefined || bodyAfterHeader.length === 0) {
       continue;
     }
-    if (msg.authorRosterName.toLowerCase() === handle.toLowerCase()) {
+    if (evt.authorName.toLowerCase() === handle.toLowerCase()) {
       continue;
     }
     const chunkMatch = CHUNK_MARKER_RE.exec(bodyAfterHeader);
@@ -152,56 +152,57 @@ export function extractDirectBriefsFromBoardMessages(
   return briefs;
 }
 
-function formatMessageTargetLabel(msg: SwarmBoardMessageView): string {
-  if (msg.mentionsAll) {
+function formatEventTargetLabel(evt: DagRunEventView): string {
+  if (evt.mentionsAll) {
     return '@all';
   }
-  if (msg.recipients.length > 0) {
-    return msg.recipients.map((r) => `@${r}`).join(', ');
+  if (evt.recipients.length > 0) {
+    return evt.recipients.map((r) => `@${r}`).join(', ');
   }
-  return '#main';
+  return 'run';
 }
 
-function isMessageRelevantWhenUnclaimed(
-  msg: SwarmBoardMessageView,
+function isEventRelevantWhenUnclaimed(
+  evt: DagRunEventView,
   handle: string,
   role: SubagentRoleKind,
 ): boolean {
   const handleLower = handle.toLowerCase();
-  if (msg.authorRosterName.toLowerCase() === handleLower) {
+  if (evt.authorName.toLowerCase() === handleLower) {
     return false;
   }
   if (
-    msg.mentionsAll ||
-    msg.recipients.some((r) => r.toLowerCase() === handleLower)
+    evt.mentionsAll ||
+    evt.recipients.some((r) => r.toLowerCase() === handleLower)
   ) {
     return true;
   }
-  if (role === 'COORDINATOR' && msg.authorRosterName === 'operator') {
+  const isOperatorOrSystem = evt.authorKind === 'SYSTEM' || evt.authorName === 'operator';
+  if (role === 'COORDINATOR' && isOperatorOrSystem) {
     return true;
   }
-  if (msg.recipients.length === 0) {
-    return msg.authorRosterName === 'operator' || msg.authorRosterName === 'coordinator';
+  if (evt.recipients.length === 0) {
+    return isOperatorOrSystem || evt.authorName === 'coordinator';
   }
   return false;
 }
 
 function isExclusivelyForOtherPeer(params: {
-  readonly msg: SwarmBoardMessageView;
+  readonly evt: DagRunEventView;
   readonly handleLower: string;
   readonly role: SubagentRoleKind;
   readonly hasDirectSelfBrief: boolean;
   readonly runHasAllBroadcast: boolean;
 }): boolean {
-  const { msg, handleLower, role, hasDirectSelfBrief, runHasAllBroadcast } = params;
-  if (msg.mentionsAll) {
+  const { evt, handleLower, role, hasDirectSelfBrief, runHasAllBroadcast } = params;
+  if (evt.mentionsAll) {
     return false;
   }
-  if (msg.recipients.some((r) => r.toLowerCase() === handleLower)) {
+  if (evt.recipients.some((r) => r.toLowerCase() === handleLower)) {
     return false;
   }
-  if (msg.recipients.length > 0) {
-    const onlyCoordinator = msg.recipients.every((r) => r.toLowerCase() === 'coordinator');
+  if (evt.recipients.length > 0) {
+    const onlyCoordinator = evt.recipients.every((r) => r.toLowerCase() === 'coordinator');
     if (onlyCoordinator) {
       return role !== 'COORDINATOR' && hasDirectSelfBrief;
     }
@@ -210,38 +211,40 @@ function isExclusivelyForOtherPeer(params: {
   // Multi-chunk operator prompts put `@coordinator` only on the final chunk; exclude preceding
   // operator chunks for downstream workers once dedicated `@worker-*` briefs exist.
   const isOperatorPost =
-    msg.authorRosterName === 'operator' || msg.authorRosterName.trim().length === 0;
+    evt.authorKind === 'SYSTEM' ||
+    evt.authorName === 'operator' ||
+    evt.authorName.trim().length === 0;
   if (isOperatorPost && role === 'WORKER' && hasDirectSelfBrief && !runHasAllBroadcast) {
     return true;
   }
   return false;
 }
 
-function selectMemberBoardWindow(
-  swarm: SwarmRunView,
-  member: SwarmMemberView,
+function selectMemberEventWindow(
+  dagRun: DagRunView,
+  member: DagRunMemberView,
   role: SubagentRoleKind,
 ): {
   readonly messages: readonly NodePromptMessageItem[];
   readonly seqWindowLabel: string | null;
 } {
-  const ordered = swarm.messages.slice().sort((a, b) => a.sequence - b.sequence);
+  const ordered = dagRun.events.slice().sort((a, b) => a.seq - b.seq);
   const handleLower = member.rosterName.toLowerCase();
   const isWorking =
     member.memberState === 'WORKING' && member.inflightTargetSeq > member.committedSeenSeq;
   const hasCommittedHistory = !isWorking && member.committedSeenSeq > 0;
   const hasDirectSelfBrief = ordered.some(
-    (msg) => !msg.mentionsAll && msg.recipients.some((r) => r.toLowerCase() === handleLower),
+    (evt) => !evt.mentionsAll && evt.recipients.some((r) => r.toLowerCase() === handleLower),
   );
-  const runHasAllBroadcast = ordered.some((msg) => msg.mentionsAll);
+  const runHasAllBroadcast = ordered.some((evt) => evt.mentionsAll);
 
-  const filtered = ordered.filter((msg) => {
-    if (msg.authorRosterName.toLowerCase() === handleLower) {
+  const filtered = ordered.filter((evt) => {
+    if (evt.authorName.toLowerCase() === handleLower) {
       return false;
     }
     if (
       isExclusivelyForOtherPeer({
-        msg,
+        evt,
         handleLower,
         role,
         hasDirectSelfBrief,
@@ -251,21 +254,21 @@ function selectMemberBoardWindow(
       return false;
     }
     if (isWorking) {
-      return msg.sequence > member.committedSeenSeq && msg.sequence <= member.inflightTargetSeq;
+      return evt.seq > member.committedSeenSeq && evt.seq <= member.inflightTargetSeq;
     }
     if (hasCommittedHistory) {
-      return msg.sequence <= member.committedSeenSeq;
+      return evt.seq <= member.committedSeenSeq;
     }
-    return isMessageRelevantWhenUnclaimed(msg, member.rosterName, role);
+    return isEventRelevantWhenUnclaimed(evt, member.rosterName, role);
   });
 
-  const items: NodePromptMessageItem[] = filtered.map((msg) => ({
-    sequence: msg.sequence,
-    authorRosterName: msg.authorRosterName || 'operator',
-    targetLabel: formatMessageTargetLabel(msg),
-    body: msg.body,
+  const items: NodePromptMessageItem[] = filtered.map((evt) => ({
+    sequence: evt.seq,
+    authorRosterName: evt.authorName || 'operator',
+    targetLabel: formatEventTargetLabel(evt),
+    body: evt.body,
     isDirectMention:
-      msg.mentionsAll || msg.recipients.some((r) => r.toLowerCase() === handleLower),
+      evt.mentionsAll || evt.recipients.some((r) => r.toLowerCase() === handleLower),
   }));
 
   if (isWorking) {
@@ -303,11 +306,11 @@ function assembleCliPromptEnvelope(params: {
     params;
   const headerSeq = seqWindowLabel ?? 'pending';
   const lines: string[] = [
-    `Swarm wakeup delta for ${rosterLabel} (role=${role}, ${headerSeq}):`,
+    `DAG wakeup delta for ${rosterLabel} (role=${role}, ${headerSeq}):`,
   ];
   if (wakeupMessages.length > 0) {
     for (const msg of wakeupMessages) {
-      lines.push(`[#${String(msg.sequence)} #main:@${msg.authorRosterName}] ${msg.body}`);
+      lines.push(`[#${String(msg.sequence)} @${msg.authorRosterName}] ${msg.body}`);
     }
   } else {
     lines.push(`[Assigned Node Brief]\n${assignedBrief}`);
@@ -321,7 +324,7 @@ function assembleCliPromptEnvelope(params: {
 
 function resolveDagDeliveryPhase(
   nodeStatus: EffectiveDagNodeStatus,
-  member: SwarmMemberView | undefined,
+  member: DagRunMemberView | undefined,
 ): NodePromptDeliveryPhase {
   if (nodeStatus === 'running' || member?.memberState === 'WORKING') {
     return 'executing';
@@ -357,23 +360,23 @@ function findMatchingSlot(
 }
 
 function resolveWorkerProseFallbackBrief(
-  linkedSwarm: SwarmRunView | null | undefined,
+  linkedDagRun: DagRunView | null | undefined,
   handle: string | null,
   role: SubagentRoleKind,
 ): string | undefined {
-  if (role !== 'WORKER' || handle === null || linkedSwarm === null || linkedSwarm === undefined) {
+  if (role !== 'WORKER' || handle === null || linkedDagRun === null || linkedDagRun === undefined) {
     return undefined;
   }
-  const coordMsg = linkedSwarm.messages
-    .filter((m) => m.authorRosterName === 'coordinator')
+  const coordEvt = linkedDagRun.events
+    .filter((m) => m.authorName === 'coordinator')
     .at(-1);
-  if (coordMsg === undefined) {
+  if (coordEvt === undefined) {
     return undefined;
   }
-  const siblings = linkedSwarm.members
+  const siblings = linkedDagRun.members
     .filter((m) => (m.roleKind === 'WORKER' || m.roleKind === 'HELPER') && m.rosterName !== handle)
     .map((m) => m.rosterName);
-  return extractDedicatedWorkerSliceFromProse(coordMsg.body, handle, siblings) ?? undefined;
+  return extractDedicatedWorkerSliceFromProse(coordEvt.body, handle, siblings) ?? undefined;
 }
 
 function resolveDagAssignedBrief(params: {
@@ -408,7 +411,7 @@ export function resolveDagNodeDispatchedPrompt(params: {
   readonly modelSubtitle: string | null;
   readonly approvalMode?: ApprovalMode | undefined;
   readonly agentSlots?: readonly ComposerAgentSlotSpec[] | undefined;
-  readonly linkedSwarm?: SwarmRunView | null | undefined;
+  readonly linkedDagRun?: DagRunView | null | undefined;
 }): NodeDispatchedPromptView {
   const {
     node,
@@ -418,13 +421,13 @@ export function resolveDagNodeDispatchedPrompt(params: {
     modelSubtitle,
     approvalMode,
     agentSlots,
-    linkedSwarm,
+    linkedDagRun,
   } = params;
   const parsedHandle = extractRosterHandleFromTitle(node.title);
   const matchedMember =
-    linkedSwarm?.members.find((m) => m.memberId === node.nodeId) ??
+    linkedDagRun?.members.find((m) => m.memberId === node.nodeId) ??
     (parsedHandle !== null
-      ? linkedSwarm?.members.find(
+      ? linkedDagRun?.members.find(
           (m) => m.rosterName.toLowerCase() === parsedHandle.toLowerCase(),
         )
       : undefined);
@@ -432,20 +435,20 @@ export function resolveDagNodeDispatchedPrompt(params: {
   const handle = matchedMember?.rosterName ?? parsedHandle;
   const rosterLabel = handle !== null ? `@${handle}` : node.title;
   const directBriefs =
-    linkedSwarm !== null && linkedSwarm !== undefined
-      ? extractDirectBriefsFromBoardMessages(linkedSwarm.messages)
+    linkedDagRun !== null && linkedDagRun !== undefined
+      ? extractDirectBriefsFromRunEvents(linkedDagRun.events)
       : new Map<string, string>();
   const directBrief = handle !== null ? directBriefs.get(handle) : undefined;
   const slot = findMatchingSlot(agentSlots, handle, node.ordinal);
 
   const windowResult =
-    linkedSwarm !== null && linkedSwarm !== undefined && matchedMember !== undefined
-      ? selectMemberBoardWindow(linkedSwarm, matchedMember, nodeRole)
+    linkedDagRun !== null && linkedDagRun !== undefined && matchedMember !== undefined
+      ? selectMemberEventWindow(linkedDagRun, matchedMember, nodeRole)
       : { messages: [], seqWindowLabel: null };
 
   const assignedBrief = resolveDagAssignedBrief({
     directBrief,
-    proseSliceBrief: resolveWorkerProseFallbackBrief(linkedSwarm, handle, nodeRole),
+    proseSliceBrief: resolveWorkerProseFallbackBrief(linkedDagRun, handle, nodeRole),
     slot,
     nodeObjective: node.objective,
     wakeupMessages: windowResult.messages,
@@ -477,70 +480,6 @@ export function resolveDagNodeDispatchedPrompt(params: {
     approvalLabel: formatApprovalLabel(approvalMode),
     subagentPolicyLabel,
     deliveryPhase: resolveDagDeliveryPhase(nodeStatus, matchedMember),
-    seqWindowLabel: windowResult.seqWindowLabel,
-    assignedBrief,
-    wakeupMessages: windowResult.messages,
-    assembledPromptText,
-    byteLength: utf8Encoder.encode(assembledPromptText).byteLength,
-  };
-}
-
-function mapSwarmRoleToSubagentRole(roleKind: SwarmMemberView['roleKind']): SubagentRoleKind {
-  if (roleKind === 'COORDINATOR') {
-    return 'COORDINATOR';
-  }
-  return roleKind === 'VERIFIER' || roleKind === 'MONITOR' ? 'VERIFIER' : 'WORKER';
-}
-
-export function resolveSwarmMemberDispatchedPrompt(params: {
-  readonly swarm: SwarmRunView;
-  readonly member: SwarmMemberView;
-  readonly allowSubagents: boolean | undefined;
-  readonly approvalMode?: ApprovalMode | undefined;
-  readonly agentSlots?: readonly ComposerAgentSlotSpec[] | undefined;
-}): NodeDispatchedPromptView {
-  const { swarm, member, allowSubagents = false, approvalMode, agentSlots } = params;
-  const role = mapSwarmRoleToSubagentRole(member.roleKind);
-  const rosterLabel = `@${member.rosterName}`;
-  const directBriefs = extractDirectBriefsFromBoardMessages(swarm.messages);
-  const directBrief = directBriefs.get(member.rosterName);
-  const slot = agentSlots?.find(
-    (s) => s.rosterName.toLowerCase() === member.rosterName.toLowerCase(),
-  );
-  const windowResult = selectMemberBoardWindow(swarm, member, role);
-
-  const fallbackObjective =
-    slot?.objective?.trim() ??
-    (windowResult.messages.length > 0
-      ? windowResult.messages.map((m) => m.body).join('\n\n')
-      : `${rosterLabel} 담당 작업 수행`);
-  const assignedBrief =
-    directBrief !== undefined && directBrief.length > 0 ? directBrief : fallbackObjective;
-
-  const subagentPolicyLabel = formatSubagentPolicyLabel(role, allowSubagents);
-  const assembledPromptText = assembleCliPromptEnvelope({
-    rosterLabel,
-    role,
-    subagentPolicyLabel,
-    seqWindowLabel: windowResult.seqWindowLabel,
-    assignedBrief,
-    wakeupMessages: windowResult.messages,
-  });
-
-  const deliveryPhase: NodePromptDeliveryPhase =
-    member.memberState === 'WORKING'
-      ? 'executing'
-      : member.turnsUsed > 0 || member.committedSeenSeq > 0
-        ? 'delivered'
-        : 'queued';
-
-  return {
-    rosterLabel,
-    roleLabel: member.roleKind,
-    modelLabel: member.modelLabel !== '미확인 모델' ? member.modelLabel : null,
-    approvalLabel: formatApprovalLabel(approvalMode),
-    subagentPolicyLabel,
-    deliveryPhase,
     seqWindowLabel: windowResult.seqWindowLabel,
     assignedBrief,
     wakeupMessages: windowResult.messages,
@@ -596,7 +535,10 @@ export function normalizeStreamForPane(params: {
 }
 
 export function mapMemberRoleToSubagentRole(
-  roleKind: SwarmMemberView['roleKind'],
+  roleKind: DagRunMemberView['roleKind'],
 ): SubagentRoleKind {
-  return mapSwarmRoleToSubagentRole(roleKind);
+  if (roleKind === 'COORDINATOR') {
+    return 'COORDINATOR';
+  }
+  return roleKind === 'VERIFIER' || roleKind === 'MONITOR' ? 'VERIFIER' : 'WORKER';
 }

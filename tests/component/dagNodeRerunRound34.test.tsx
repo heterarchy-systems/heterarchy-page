@@ -3,22 +3,21 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  parseDagRunEventSeq,
+  parseDagRunId,
+  parseDagRunMemberId,
+  parseDagRunRevision,
   parseLocationId,
   parseLocationRevision,
   parseProfileId,
   parseScopeRevision,
   parseSnapshotId,
-  parseSwarmBoardSeq,
-  parseSwarmChannelId,
-  parseSwarmMemberId,
-  parseSwarmRevision,
-  parseSwarmRunId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { runComposerSwarm } from '../../src/renderer/api/runComposerSwarm';
-import type { ConsoleLaunchSwarmRequest, SwarmMember, SwarmRun } from '../../src/renderer/api/types';
+import { runComposerDag } from '../../src/renderer/api/runComposerDag';
+import type { ConsoleLaunchDagRunRequest, DagRun, DagRunMember } from '../../src/renderer/api/types';
 import {
   buildPriorContextAndOutputsForReusedNodes,
   computeDagNodeRerunPlan,
@@ -280,52 +279,48 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
     expect(settled.priorWaveContext).not.toContain('Objective completed');
   });
 
-  it('forwards startFromWaveIndex, priorWaveContext, and reusedRosterNames to launchSwarmRun and emits reused snapshots before settlement', async () => {
+  it('forwards startFromWaveIndex, priorWaveContext, and reusedRosterNames to launchConsoleDagRun and emits reused snapshots before settlement', async () => {
     const workspaceId = parseWorkspaceId('0195b000-0000-7000-8000-000000000100');
     const locationId = parseLocationId('0195b000-0000-7000-8000-000000000101');
-    const swarmRunId = parseSwarmRunId('0195b000-0000-7000-8000-000000000200');
-    const channelId = parseSwarmChannelId('0195b000-0000-7000-8000-000000000209');
-    const coordId = parseSwarmMemberId('0195b000-0000-7000-8000-000000000201');
-    const w1Id = parseSwarmMemberId('0195b000-0000-7000-8000-000000000202');
-    const w2Id = parseSwarmMemberId('0195b000-0000-7000-8000-000000000203');
-    const verId = parseSwarmMemberId('0195b000-0000-7000-8000-000000000204');
+    const dagRunId = parseDagRunId('0195b000-0000-7000-8000-000000000200');
+    const coordId = parseDagRunMemberId('0195b000-0000-7000-8000-000000000201');
+    const w1Id = parseDagRunMemberId('0195b000-0000-7000-8000-000000000202');
+    const w2Id = parseDagRunMemberId('0195b000-0000-7000-8000-000000000203');
+    const verId = parseDagRunMemberId('0195b000-0000-7000-8000-000000000204');
     const snapW2 = parseSnapshotId('0195b000-0000-7000-8000-000000000303');
     const snapVer = parseSnapshotId('0195b000-0000-7000-8000-000000000304');
 
-    const run: SwarmRun = {
-      swarmRunId,
+    const run: DagRun = {
+      dagRunId,
       workspaceId,
       title: 'DAG Node Rerun Test',
-      mode: { kind: 'STANDALONE', hybridTarget: null },
       state: 'ACTIVE',
       maxMembers: 4,
       maxSpawnDepth: 2,
       maxTotalTurns: 12,
       totalTurnsUsed: 0,
       requiredVerifierQuorum: 1,
-      allowWorkerAllMention: false,
       baselineCommitOid: 'a'.repeat(40),
       baselineTreeBlake3Hex: 'b'.repeat(64),
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      stallNudgeCount: 0,
       settlementRequestId: null,
-      revision: parseSwarmRevision(1),
+      revision: parseDagRunRevision(1),
       createdAtMs: 1_700_000_000_000,
       updatedAtMs: 1_700_000_000_000,
       replayed: false,
     };
-    const settledRun: SwarmRun = { ...run, state: 'SETTLED', revision: parseSwarmRevision(2) };
+    const settledRun: DagRun = { ...run, state: 'SETTLED', revision: parseDagRunRevision(2) };
     const makeWireMember = (
-      memberId: SwarmMember['memberId'],
+      memberId: DagRunMember['memberId'],
       rosterName: string,
-      roleKind: SwarmMember['roleKind'],
+      roleKind: DagRunMember['roleKind'],
       turnsUsed: number,
-      latestSnapshotId: SwarmMember['latestSnapshotId'] = null,
-    ): SwarmMember => ({
+      latestSnapshotId: DagRunMember['latestSnapshotId'] = null,
+    ): DagRunMember => ({
       memberId,
-      swarmRunId,
+      dagRunId,
       workspaceId,
       rosterName,
       roleKind,
@@ -339,15 +334,13 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
         participantId: '0195b000-0000-7000-8000-000000000502',
         principal: { kind: 'direct_token', id: '0195b000-0000-7000-8000-000000000502' },
       },
-      committedSeenSeq: parseSwarmBoardSeq(turnsUsed),
-      inflightTargetSeq: parseSwarmBoardSeq(turnsUsed),
+      committedSeenSeq: parseDagRunEventSeq(turnsUsed),
+      inflightTargetSeq: parseDagRunEventSeq(turnsUsed),
       activeSnapshotId: null,
       latestSnapshotId,
       latestSnapshotAttempt: latestSnapshotId !== null ? 1 : null,
       attemptEpoch: 1,
       turnsUsed,
-      pingPongPeerId: null,
-      pingPongStreak: 0,
       lastOutputCommitOid: null,
       lastOutputTreeBlake3Hex: null,
       createdAtMs: 1_700_000_000_000,
@@ -395,20 +388,11 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
       },
       activities: [],
     });
-    let capturedLaunch: ConsoleLaunchSwarmRequest | undefined;
-    vi.spyOn(client, 'launchConsoleSwarmRun').mockImplementation((_ws, req) => {
+    let capturedLaunch: ConsoleLaunchDagRunRequest | undefined;
+    vi.spyOn(client, 'launchConsoleDagRun').mockImplementation((_ws, req) => {
       capturedLaunch = req;
       return Promise.resolve({
         run,
-        mainChannel: {
-          channelId,
-          swarmRunId,
-          workspaceId,
-          name: 'main',
-          purpose: null,
-          createdByMemberId: null,
-          createdAtMs: 1_700_000_000_000,
-        },
         members: initialMembers,
         driverStatus: 'RUNNING',
         replayed: false,
@@ -421,12 +405,9 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
         },
       });
     });
-    vi.spyOn(client, 'inspectSwarmRun').mockResolvedValue({
+    vi.spyOn(client, 'inspectDagRun').mockResolvedValue({
       run: settledRun,
-      channels: [],
       members: settledMembers,
-      subscriptions: [],
-      pendingDoorbells: [],
       verificationPanel: null,
       verdicts: [],
       driverStatus: 'IDLE',
@@ -435,8 +416,8 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
 
     const reused: string[] = [];
     const snapshots: string[] = [];
-    const settledRuns: SwarmRun[] = [];
-    await runComposerSwarm({
+    const settledRuns: DagRun[] = [];
+    await runComposerDag({
       client,
       scope: {
         workspace_id: workspaceId,
@@ -455,7 +436,6 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
         updatedAtMs: 1_700_000_000_000,
         replayed: false,
       },
-      mode: { kind: 'STANDALONE', hybridTarget: null },
       count: 4,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',

@@ -8,18 +8,17 @@ import {
   parseNodeId,
   parseScopeRevision,
   parseSnapshotId,
-  parseSwarmChannelId,
-  parseSwarmMemberId,
-  parseSwarmRevision,
-  parseSwarmRunId,
+  parseDagRunMemberId,
+  parseDagRunRevision,
+  parseDagRunId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { runComposerSwarm } from '../../src/renderer/api/runComposerSwarm';
+import { runComposerDag } from '../../src/renderer/api/runComposerDag';
 import {
   purgeSnapshotIdsFireAndForget,
-  purgeSwarmRunSnapshotsFireAndForget,
+  purgeDagRunSnapshotsFireAndForget,
 } from '../../src/renderer/api/snapshotOutputHelpers';
 import { buildPriorContextAndOutputsForReusedNodes } from '../../src/renderer/components/center/dagNodeRerunPlan';
 import {
@@ -41,7 +40,7 @@ import {
 import type {
   DagNodeView,
   DagStateView,
-  SwarmRunView,
+  DagRunView,
 } from '../../src/renderer/components/types/uiModels';
 
 describe('parseSubagentStream', () => {
@@ -63,8 +62,8 @@ describe('parseSubagentStream', () => {
       'Second continuation paragraph',
       "[SUBAGENT_PLAN:agy:sub-1] read_file: 'src/renderer/App.tsx'",
       '[SUBAGENT_RESPONSE:agy:sub-1] Found 2 dispatch paths:',
-      '- dispatchForgeSwarmTurn',
-      '- dispatchSwarmTurn',
+      '- dispatchForgeDagRunTurn',
+      '- dispatchDagRunTurn',
       '[SUBAGENT_RESULT:agy:sub-1] status=completed :: 2 dispatch paths verified',
       '[SUBAGENT_INIT:codex] id=sub-2 type=worker model=gpt-6-luna :: UI 슬라이스 구현',
       "[SUBAGENT_PLAN:codex:sub-2] edit_file: 'src/renderer/components/center/AgentStreamWithSubagentsPane.tsx'",
@@ -85,7 +84,7 @@ describe('parseSubagentStream', () => {
     );
     expect(parsed.mainStreamText).not.toContain('SUBAGENT_');
     expect(parsed.mainStreamText).not.toContain('Second continuation paragraph');
-    expect(parsed.mainStreamText).not.toContain('- dispatchForgeSwarmTurn');
+    expect(parsed.mainStreamText).not.toContain('- dispatchForgeDagRunTurn');
 
     expect(parsed.activeSubagentCount).toBe(1);
     expect(parsed.subagents.map((s) => s.id)).toEqual(['sub-1', 'sub-2', 'sub-3']);
@@ -105,8 +104,8 @@ describe('parseSubagentStream', () => {
         'Second continuation paragraph',
         "[PLAN:agy] read_file: 'src/renderer/App.tsx'",
         '[RESPONSE:agy] Found 2 dispatch paths:',
-        '- dispatchForgeSwarmTurn',
-        '- dispatchSwarmTurn',
+        '- dispatchForgeDagRunTurn',
+        '- dispatchDagRunTurn',
         '[RESULT:agy] status=completed thinking_tokens=0 :: 2 dispatch paths verified',
       ].join('\n'),
     });
@@ -237,12 +236,11 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     expect(merged[1]?.effect).toBe('xhigh');
   });
 
-  it('forwards explicit allowSubagents on agentSlots in launchSwarmRun payload', async () => {
+  it('forwards explicit allowSubagents on agentSlots in launchConsoleDagRun payload', async () => {
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
     const locId = parseLocationId('22222222-2222-4222-8222-222222222222');
-    const runId = parseSwarmRunId('33333333-3333-4333-8333-333333333333');
-    const channelId = parseSwarmChannelId('44444444-4444-4444-8444-444444444444');
-    const memberId = parseSwarmMemberId('55555555-5555-4555-8555-555555555555');
+    const runId = parseDagRunId('33333333-3333-4333-8333-333333333333');
+    const memberId = parseDagRunMemberId('55555555-5555-4555-8555-555555555555');
     const launchedPayloads: unknown[] = [];
 
     const slotsWithCoordEnabled = buildDefaultAgentSlots(2, 'gpt-6.2-astra', 'high').map((slot) =>
@@ -267,48 +265,36 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
             ),
           );
         }
-        if (url.endsWith(`/diagnostics/console/workspaces/${wsId}/swarms/launch`)) {
+        if (url.endsWith(`/diagnostics/console/workspaces/${wsId}/dag-runs/launch`)) {
           launchedPayloads.push(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
           return Promise.resolve(
             new Response(
               JSON.stringify({
                 run: {
-                  swarmRunId: runId,
+                  dagRunId: runId,
                   workspaceId: wsId,
                   title: 'Allow subagents test',
-                  mode: { kind: 'STANDALONE', hybridTarget: null },
                   state: 'SETTLED',
                   maxMembers: 2,
                   maxSpawnDepth: 2,
                   maxTotalTurns: 8,
                   totalTurnsUsed: 1,
                   requiredVerifierQuorum: 1,
-                  allowWorkerAllMention: false,
                   baselineCommitOid: 'a'.repeat(40),
                   baselineTreeBlake3Hex: 'b'.repeat(64),
                   convergedCommitOid: null,
                   convergedTreeBlake3Hex: null,
                   convergedDiffDigestHex: null,
-                  stallNudgeCount: 0,
                   settlementRequestId: null,
-                  revision: parseSwarmRevision(1),
+                  revision: parseDagRunRevision(1),
                   createdAtMs: 1_000,
                   updatedAtMs: 1_000,
                   replayed: false,
                 },
-                mainChannel: {
-                  channelId,
-                  swarmRunId: runId,
-                  workspaceId: wsId,
-                  name: 'main',
-                  purpose: null,
-                  createdByMemberId: null,
-                  createdAtMs: 1_000,
-                },
                 members: [
                   {
                     memberId,
-                    swarmRunId: runId,
+                    dagRunId: runId,
                     workspaceId: wsId,
                     rosterName: 'coordinator',
                     roleKind: 'COORDINATOR',
@@ -327,8 +313,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
                     activeSnapshotId: null,
                     attemptEpoch: 1,
                     turnsUsed: 1,
-                    pingPongPeerId: null,
-                    pingPongStreak: 0,
                     lastOutputCommitOid: null,
                     lastOutputTreeBlake3Hex: null,
                     createdAtMs: 1_000,
@@ -349,11 +333,11 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
             ),
           );
         }
-        return Promise.resolve(new Response(JSON.stringify({ messages: [], nextAfterSequence: null, hasMore: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        return Promise.resolve(new Response(JSON.stringify({ events: [], nextAfterSeq: null, hasMore: false }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
       },
     });
 
-    await runComposerSwarm({
+    await runComposerDag({
       client,
       scope: {
         workspace_id: wsId,
@@ -372,7 +356,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
         updatedAtMs: 1_000,
         replayed: false,
       },
-      mode: { kind: 'STANDALONE', hybridTarget: null },
       count: 2,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -403,7 +386,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
   it('projects live 3-Wave DAG even when Forge dagState is found and thread has goalId, reconciling WORKING member to running', () => {
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
     const goalId = parseGoalId('22222222-2222-4222-8222-222222222222');
-    const runId = parseSwarmRunId('33333333-3333-4333-8333-333333333333');
+    const runId = parseDagRunId('33333333-3333-4333-8333-333333333333');
     const coordId = parseNodeId('44444444-4444-4444-8444-444444444444');
     const workerId = parseNodeId('55555555-5555-4555-8555-555555555555');
     const coordSnap = parseSnapshotId('66666666-6666-4666-8666-666666666666');
@@ -433,8 +416,8 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       lineage: [],
     };
 
-    const liveSwarm: SwarmRunView = {
-      swarmRunId: runId,
+    const liveDagRun: DagRunView = {
+      dagRunId: runId,
       workspaceId: wsId,
       title: 'Live 3-Wave DAG',
       state: 'ACTIVE',
@@ -481,7 +464,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
           turnsUsed: 0,
         },
       ],
-      messages: [],
+      events: [],
       verdicts: [],
     };
 
@@ -496,14 +479,14 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
         branchName: 'main',
         status: 'running',
         goalId,
-        swarmRunId: runId,
+        dagRunId: runId,
         executionMode: 'dag',
       },
       activeDraftTurn: {
         title: 'Live 3-Wave DAG',
         executionMode: 'dag',
         goalId,
-        swarmRunId: runId,
+        dagRunId: runId,
         messages: [
           {
             id: 'msg-dag-card',
@@ -516,7 +499,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
               goalId,
               title: 'Live 3-Wave DAG',
               agentCount: 2,
-              topologyLabelKey: 'swarm.liveSync.dagTopology',
+              topologyLabelKey: 'dag.liveSync.dagTopology',
               modelLabel: 'gemini-4-carbon',
               effectLabel: 'High',
               state: 'ACTIVE',
@@ -543,9 +526,8 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
         ],
       },
       resolvedActiveThread: null,
-      swarmRun: liveSwarm,
-      swarmHistory: [liveSwarm],
-      getSwarmExecutionMode: () => 'dag',
+      dagRun: liveDagRun,
+      dagRunHistory: [liveDagRun],
       activeWorkspaceId: wsId,
     });
 
@@ -692,15 +674,15 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
 
   it('fetches persisted upstream snapshot output from offset 0 during post-restart stage retry', async () => {
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-    const runId = parseSwarmRunId('22222222-2222-4222-8222-222222222222');
+    const runId = parseDagRunId('22222222-2222-4222-8222-222222222222');
     const goalId = parseGoalId('22222222-2222-4222-8222-222222222222');
     const coordId = parseNodeId('33333333-3333-4333-8333-333333333333');
     const workerId = parseNodeId('44444444-4444-4444-8444-444444444444');
     const snapId = parseSnapshotId('55555555-5555-4555-8555-555555555555');
     const assignId = parseAssignmentId('66666666-6666-4666-8666-666666666666');
 
-    const authoritativeSwarm: SwarmRunView = {
-      swarmRunId: runId,
+    const authoritativeDagRun: DagRunView = {
+      dagRunId: runId,
       workspaceId: wsId,
       title: 'Post-Restart Retry DAG',
       state: 'ACTIVE',
@@ -753,7 +735,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
           turnsUsed: 0,
         },
       ],
-      messages: [],
+      events: [],
       verdicts: [],
     };
 
@@ -777,7 +759,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
         },
       },
       workspaceId: wsId,
-      authoritativeSwarm,
+      authoritativeDagRun,
       effectiveDagState: { kind: 'none' },
       projectedWaveDag: null,
       streamSnapshot: { entries: new Map(), nodeBindings: new Map(), version: 0 },
@@ -813,7 +795,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
 
   it('calls POST /orchestrations/workspaces/{workspaceId}/execution-snapshots/purge with exact strict variants', async () => {
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-    const runId = parseSwarmRunId('22222222-2222-4222-8222-222222222222');
+    const runId = parseDagRunId('22222222-2222-4222-8222-222222222222');
     const snapA = parseSnapshotId('33333333-3333-4333-8333-333333333333');
     const calls: { readonly url: string; readonly method: string; readonly body: string }[] = [];
 
@@ -834,21 +816,21 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       },
     });
 
-    const resp = await client.purgeExecutionSnapshots(wsId, { swarmRunId: runId });
+    const resp = await client.purgeExecutionSnapshots(wsId, { dagRunId: runId });
     expect(resp).toEqual({ purgedCount: 2 });
     expect(calls[0]).toEqual({
       url: `http://127.0.0.1:7979/orchestrations/workspaces/${wsId}/execution-snapshots/purge`,
       method: 'POST',
-      body: JSON.stringify({ swarmRunId: runId }),
+      body: JSON.stringify({ dagRunId: runId }),
     });
 
     const spyPurge = vi.fn(() => Promise.resolve({ purgedCount: 1 }));
-    purgeSwarmRunSnapshotsFireAndForget({
+    purgeDagRunSnapshotsFireAndForget({
       client: { purgeExecutionSnapshots: spyPurge },
       workspaceId: wsId,
-      swarmRunId: runId,
+      dagRunId: runId,
     });
-    expect(spyPurge).toHaveBeenCalledWith(wsId, { swarmRunId: runId });
+    expect(spyPurge).toHaveBeenCalledWith(wsId, { dagRunId: runId });
 
     purgeSnapshotIdsFireAndForget({
       client: { purgeExecutionSnapshots: spyPurge },

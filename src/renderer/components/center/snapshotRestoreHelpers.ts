@@ -7,21 +7,18 @@ import {
   tryParseWorkspaceId,
   type SnapshotOutputStreamReader,
 } from '../../api/snapshotOutputHelpers';
-import {
-  pickPreferredObservableMember,
-  resolveObservableMemberSnapshotId,
-} from '../../api/swarmSnapshot';
+import { resolveObservableMemberSnapshotId } from '../../api/dagRunSnapshot';
 import type { ExecutionSnapshotFilterParams } from '../../api/types';
 import type { StreamBufferStore, StreamStoreSnapshot } from '../../stores/streamBufferStore';
 import type {
   DagEdgeView,
   DagNodeView,
   DagRunHistoryItem,
+  DagRunMemberView,
+  DagRunView,
   DagStateView,
-  SwarmMemberView,
-  SwarmRunView,
 } from '../types/uiModels';
-import { collectStreamTextByNodeId } from './dagSwarmAuthority';
+import { collectStreamTextByNodeId } from './dagRunAuthority';
 import {
   computeDagNodeRerunPlan,
   settleRerunPlanAgainstOutputs,
@@ -39,7 +36,7 @@ function readNodeBufferText(snapshot: StreamStoreSnapshot, nodeId: NodeId): stri
 }
 
 function resolveAuthoritativeNodesAndEdges(params: {
-  readonly authoritativeSwarm: SwarmRunView;
+  readonly authoritativeDagRun: DagRunView;
   readonly effectiveDagState: DagStateView;
   readonly projectedWaveDag: ProjectedWaveDagResult | null;
 }): {
@@ -49,7 +46,7 @@ function resolveAuthoritativeNodesAndEdges(params: {
 } {
   if (
     params.projectedWaveDag !== null &&
-    params.projectedWaveDag.swarmRunId === params.authoritativeSwarm.swarmRunId
+    params.projectedWaveDag.dagRunId === params.authoritativeDagRun.dagRunId
   ) {
     return {
       nodes: params.projectedWaveDag.dagState.nodes,
@@ -62,10 +59,9 @@ function resolveAuthoritativeNodesAndEdges(params: {
     activeThreadSummary: null,
     activeDraftTurn: null,
     resolvedActiveThread: null,
-    swarmRun: params.authoritativeSwarm,
-    swarmHistory: [params.authoritativeSwarm],
-    getSwarmExecutionMode: () => 'dag',
-    activeWorkspaceId: params.authoritativeSwarm.workspaceId,
+    dagRun: params.authoritativeDagRun,
+    dagRunHistory: [params.authoritativeDagRun],
+    activeWorkspaceId: params.authoritativeDagRun.workspaceId,
   });
   if (freshlyProjected !== null) {
     return {
@@ -172,7 +168,7 @@ export function buildInMemoryNodeRerunContext(params: {
 export async function fetchAndBuildNodeRerunContextForRetry(params: {
   readonly client: SnapshotOutputStreamReader;
   readonly workspaceId: WorkspaceId;
-  readonly authoritativeSwarm: SwarmRunView;
+  readonly authoritativeDagRun: DagRunView;
   readonly effectiveDagState: DagStateView;
   readonly projectedWaveDag: ProjectedWaveDagResult | null;
   readonly streamSnapshot: StreamStoreSnapshot;
@@ -219,8 +215,8 @@ export async function fetchAndBuildNodeRerunContextForRetry(params: {
     }),
   );
 
-  const memberById = new Map<string, SwarmMemberView>(
-    params.authoritativeSwarm.members.map((member) => [member.memberId, member]),
+  const memberById = new Map<string, DagRunMemberView>(
+    params.authoritativeDagRun.members.map((member) => [member.memberId, member]),
   );
 
   const fetches: Promise<void>[] = [];
@@ -276,11 +272,11 @@ export interface RestorableSnapshotTarget {
   readonly nodeId?: NodeId | undefined;
 }
 
-function findMatchingSwarmMemberForNode(
+function findMatchingDagRunMemberForNode(
   nodeId: string,
-  swarmRuns: readonly SwarmRunView[],
-): { readonly member: SwarmMemberView; readonly workspaceId: string } | null {
-  for (const run of swarmRuns) {
+  dagRuns: readonly DagRunView[],
+): { readonly member: DagRunMemberView; readonly workspaceId: string } | null {
+  for (const run of dagRuns) {
     const found = run.members.find((member) => member.memberId === nodeId);
     if (found !== undefined) {
       return { member: found, workspaceId: run.workspaceId };
@@ -290,20 +286,20 @@ function findMatchingSwarmMemberForNode(
 }
 
 /**
- * Resolves a persisted snapshot stream target for a DAG node or Swarm member so selecting
+ * Resolves a persisted snapshot stream target for a DAG node so selecting
  * or auto-focusing any completed/failed node after app restart restores its stream from disk.
  */
 export function resolveRestorableDagNodeTarget(params: {
   readonly nodeId: string | null;
   readonly projectedWaveDag: ProjectedWaveDagResult | null;
-  readonly swarmRuns: readonly SwarmRunView[];
+  readonly dagRuns: readonly DagRunView[];
   readonly fallbackWorkspaceId: string | null | undefined;
 }): RestorableSnapshotTarget | null {
   if (params.nodeId === null) {
     return null;
   }
   const meta = params.projectedWaveDag?.memberByNodeId.get(params.nodeId);
-  const matched = findMatchingSwarmMemberForNode(params.nodeId, params.swarmRuns);
+  const matched = findMatchingDagRunMemberForNode(params.nodeId, params.dagRuns);
   const rawSnapshotId =
     resolveObservableMemberSnapshotId(matched?.member) ?? meta?.snapshotId ?? null;
   const filter = matched?.member.snapshotFilter ?? meta?.snapshotFilter;
@@ -323,8 +319,8 @@ export function resolveRestorableDagNodeTarget(params: {
   };
 }
 
-export function resolveRestorableSwarmMemberTarget(params: {
-  readonly member: SwarmMemberView | null;
+export function resolveRestorableDagRunMemberTarget(params: {
+  readonly member: DagRunMemberView | null;
   readonly runWorkspaceId: string | null | undefined;
   readonly fallbackWorkspaceId: string | null | undefined;
 }): RestorableSnapshotTarget | null {
@@ -375,79 +371,52 @@ export function collectForgeDagSnapshotIds(
   return ids;
 }
 
-export function resolveWorkspaceIdForSwarmRun(
-  targetSwarmRunId: string,
-  swarmRun: SwarmRunView | null,
-  swarmHistory: readonly SwarmRunView[],
+export function resolveWorkspaceIdForDagRun(
+  targetDagRunId: string,
+  dagRun: DagRunView | null,
+  dagRunHistory: readonly DagRunView[],
   fallbackWorkspaceId: string | null | undefined,
 ): string | null {
-  if (swarmRun?.swarmRunId === targetSwarmRunId) {
-    return swarmRun.workspaceId;
+  if (dagRun?.dagRunId === targetDagRunId) {
+    return dagRun.workspaceId;
   }
-  const found = swarmHistory.find((item) => item.swarmRunId === targetSwarmRunId);
+  const found = dagRunHistory.find((item) => item.dagRunId === targetDagRunId);
   return found?.workspaceId ?? fallbackWorkspaceId ?? null;
 }
 
 /**
- * Restores a persisted snapshot stream from offset `0` when DAG Studio or Swarm Studio
- * is open after app restart and the focused node/member is not yet cached in `streamStore`.
+ * Restores a persisted snapshot stream from offset `0` when DAG Studio
+ * is open after app restart and the focused node is not yet cached in `streamStore`.
  */
 export function restoreStudioSnapshotIfMissing(params: {
   readonly dagStudioOpen: boolean;
-  readonly swarmStudioOpen: boolean;
   readonly gatewayOnline: boolean;
   readonly studioSelectedNode: DagNodeView | null;
   readonly projectedWaveDag: ProjectedWaveDagResult | null;
-  readonly swarmRun: SwarmRunView | null;
-  readonly swarmHistory: readonly SwarmRunView[];
-  readonly nativeSwarmRun: SwarmRunView | null;
-  readonly selectedSwarmMemberId: string | null;
+  readonly dagRun: DagRunView | null;
+  readonly dagRunHistory: readonly DagRunView[];
   readonly activeWorkspaceId: string | null | undefined;
   readonly streamStore: StreamBufferStore;
   readonly client: GatewayClient;
 }): void {
-  if (!params.gatewayOnline) {
+  if (!params.gatewayOnline || !params.dagStudioOpen || params.studioSelectedNode === null) {
     return;
   }
-  if (params.dagStudioOpen && params.studioSelectedNode !== null) {
-    const allSwarmRuns =
-      params.swarmRun !== null ? [params.swarmRun, ...params.swarmHistory] : params.swarmHistory;
-    const target = resolveRestorableDagNodeTarget({
-      nodeId: params.studioSelectedNode.nodeId,
-      projectedWaveDag: params.projectedWaveDag,
-      swarmRuns: allSwarmRuns,
-      fallbackWorkspaceId: params.activeWorkspaceId,
+  const allDagRuns =
+    params.dagRun !== null ? [params.dagRun, ...params.dagRunHistory] : params.dagRunHistory;
+  const target = resolveRestorableDagNodeTarget({
+    nodeId: params.studioSelectedNode.nodeId,
+    projectedWaveDag: params.projectedWaveDag,
+    dagRuns: allDagRuns,
+    fallbackWorkspaceId: params.activeWorkspaceId,
+  });
+  if (target !== null) {
+    params.streamStore.ensureStream({
+      client: params.client,
+      workspaceId: target.workspaceId,
+      snapshotId: target.snapshotId,
+      filter: target.filter,
+      ...(target.nodeId !== undefined ? { nodeId: target.nodeId } : {}),
     });
-    if (target !== null) {
-      params.streamStore.ensureStream({
-        client: params.client,
-        workspaceId: target.workspaceId,
-        snapshotId: target.snapshotId,
-        filter: target.filter,
-        ...(target.nodeId !== undefined ? { nodeId: target.nodeId } : {}),
-      });
-    }
-    return;
-  }
-  if (params.swarmStudioOpen && params.nativeSwarmRun !== null) {
-    const member =
-      pickPreferredObservableMember(
-        params.nativeSwarmRun.members,
-        (m) => resolveObservableMemberSnapshotId(m) !== null && m.snapshotFilter !== undefined,
-        params.selectedSwarmMemberId,
-      ) ?? null;
-    const target = resolveRestorableSwarmMemberTarget({
-      member,
-      runWorkspaceId: params.nativeSwarmRun.workspaceId,
-      fallbackWorkspaceId: params.activeWorkspaceId,
-    });
-    if (target !== null) {
-      params.streamStore.ensureStream({
-        client: params.client,
-        workspaceId: target.workspaceId,
-        snapshotId: target.snapshotId,
-        filter: target.filter,
-      });
-    }
   }
 }

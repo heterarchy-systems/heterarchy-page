@@ -1,4 +1,4 @@
-import type { ForgeWorkspaceScope, SwarmRunMode } from './types';
+import type { ForgeWorkspaceScope } from './types';
 import type { ConsoleChatRequest, CreateDiscussionSessionRequest } from './types';
 
 export interface ScheduledJobItem {
@@ -24,7 +24,7 @@ export type ScheduledTrigger =
   | { readonly kind: 'once'; readonly runAtMs: number; readonly timezone: string }
   | { readonly kind: 'cron'; readonly cronExpression: string; readonly timezone: string };
 
-export type ScheduledExecutionKind = 'chat' | 'discussion' | 'swarm';
+export type ScheduledExecutionKind = 'chat' | 'discussion' | 'dag';
 export type ScheduledOccurrenceStatus =
   | 'queued'
   | 'waiting_executor'
@@ -62,14 +62,13 @@ export interface ScheduledComposerAgentSlotSpec {
   readonly allowSubagents: boolean | null;
 }
 
-export interface ScheduledSwarmConfig {
+export interface ScheduledDagConfig {
   readonly scope: ForgeWorkspaceScope;
   readonly authority: {
     readonly writer_lease_id: string;
     readonly expected_lease_revision: number;
     readonly participant_id: string;
   } | null;
-  readonly mode: SwarmRunMode;
   readonly count: number;
   readonly provider: 'codex' | 'agy' | 'claude';
   readonly model_id: string;
@@ -86,7 +85,7 @@ export interface ScheduledSwarmConfig {
 export type ScheduledAction =
   | { readonly kind: 'chat'; readonly request: ConsoleChatRequest }
   | { readonly kind: 'discussion'; readonly request: CreateDiscussionSessionRequest }
-  | { readonly kind: 'swarm'; readonly request: ScheduledSwarmConfig };
+  | { readonly kind: 'dag'; readonly request: ScheduledDagConfig };
 
 export interface ScheduledPendingRun {
   readonly occurrence: ScheduledOccurrence;

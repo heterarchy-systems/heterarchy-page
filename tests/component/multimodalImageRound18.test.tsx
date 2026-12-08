@@ -13,7 +13,7 @@ import type {
 import { DiscussionRoom, type DiscussionRoomClient } from '../../src/renderer/components/center/DiscussionRoom';
 import { MarkdownContent } from '../../src/renderer/components/common/MarkdownContent';
 import {
-  appendSwarmImagePathsNote,
+  appendDagImagePathsNote,
   detectImageMagicMediaType,
   validateAndReadAttachedImages,
 } from '../../src/renderer/components/common/imageAttachments';
@@ -240,12 +240,12 @@ describe('Round 18 Multimodal Image Support (Magic-Byte Validation, Paste, Uploa
     expect(sanitizeMarkdownImageSrc('file:///etc/passwd')).toBeNull();
     expect(sanitizeMarkdownImageSrc('data:image/svg+xml;base64,PHN2Zz4=')).toBeNull();
 
-    // Swarm/DAG local path instruction helper
-    const swarmNote = appendSwarmImagePathsNote('미션 실행', [
+    // DAG local path instruction helper
+    const dagNote = appendDagImagePathsNote('미션 실행', [
       '/Users/tester/.heterarchy/runtime/media/a1b2.png',
     ]);
-    expect(swarmNote).toContain('[첨부 이미지 로컬 경로 — 비전/read_file 도구로 직접 확인하세요]');
-    expect(swarmNote).toContain('- /Users/tester/.heterarchy/runtime/media/a1b2.png');
+    expect(dagNote).toContain('[첨부 이미지 로컬 경로 — 비전/read_file 도구로 직접 확인하세요]');
+    expect(dagNote).toContain('- /Users/tester/.heterarchy/runtime/media/a1b2.png');
   });
 
   it('pastes Cmd+V screenshots in FloatingComposer without breaking text paste, uploads via POST /diagnostics/console/media, forwards image_paths in 일반 대화, and opens lightbox', async () => {

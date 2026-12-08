@@ -28,7 +28,6 @@ import {
   PlusIcon,
   SearchIcon,
   StarIcon,
-  SwarmNodesIcon,
   TrashIcon,
 } from '../icons/MonolineIcons';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
@@ -366,14 +365,6 @@ function renderExecutionThreadIcon(thread: ThreadSummary): ReactElement {
       />
     );
   }
-  if (thread.executionMode === 'swarm') {
-    return (
-      <SwarmNodesIcon
-        className="w-3.5 h-3.5 text-[var(--debate-lavender-accent)] shrink-0"
-        active={thread.status === 'running'}
-      />
-    );
-  }
   return <PlanCheckIcon className="w-3.5 h-3.5 text-[var(--debate-butter-accent)] shrink-0" />;
 }
 
@@ -434,8 +425,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
   const isFavorite = thread.favorite === true;
   const isExecution = isExecutionThread(thread);
   const displayTitle = formatThreadDisplayTitle(thread, isBranchChild);
-  const executionBadge =
-    thread.executionMode === 'dag' ? 'DAG' : thread.executionMode === 'swarm' ? 'Swarm' : null;
+  const executionBadge = thread.executionMode === 'dag' ? 'DAG' : null;
   const showPulseDot = thread.status === 'running' || (isBranchChild && thread.unread);
   const { rowIndent: rowIndentClass, editPad: editRowPadClass, textTone: rowTextToneClass } =
     resolveSidebarThreadLayout(section, isBranchChild, depth, isSelected);
@@ -597,11 +587,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
               {executionBadge !== null ? (
                 <span
                   data-testid={`thread-execution-badge-${thread.id}`}
-                  className={
-                    thread.executionMode === 'dag'
-                      ? 'rounded-full border border-[var(--debate-sage-border)] bg-[var(--debate-sage-bg)] px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium text-[var(--debate-sage-ink)]'
-                      : 'rounded-full border border-[var(--debate-lavender-border)] bg-[var(--debate-lavender-bg)] px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium text-[var(--debate-lavender-ink)]'
-                  }
+                  className="rounded-full border border-[var(--debate-sage-border)] bg-[var(--debate-sage-bg)] px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium text-[var(--debate-sage-ink)]"
                 >
                   {executionBadge}
                 </span>

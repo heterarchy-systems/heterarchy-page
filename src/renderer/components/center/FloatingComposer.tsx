@@ -13,7 +13,7 @@ import { Command } from 'cmdk';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { motion, useReducedMotion } from 'motion/react';
-import type { ComposerDagTarget, ComposerSwarmAuthority } from '../../api/runComposerSwarm';
+import type { ComposerDagTarget, ComposerDagAuthority } from '../../api/runComposerDag';
 import { ComposerAgentSlotRow } from './ComposerAgentSlotRow';
 import { ComposerDocumentAttachmentsBar } from './ComposerDocumentAttachmentsBar';
 import {
@@ -40,11 +40,7 @@ import {
   ModelEffectPicker,
   type ElectricBoltIconProps,
 } from './ModelEffectPicker';
-import { SwarmCollaborationStage } from './SwarmCollaborationStage';
-import {
-  ComposerPromptTextarea,
-  SwarmCoordinatorCard,
-} from './SwarmComposerControls';
+import { ComposerPromptTextarea } from './ComposerPromptTextarea';
 import { SubagentPolicyToggle } from './SubagentPolicyToggle';
 import type { SkillPackageItem } from '../../api/types';
 import {
@@ -56,7 +52,6 @@ import {
   PlusIcon,
   ShieldIcon,
   StopSquareIcon,
-  SwarmNodesIcon,
 } from '../icons/MonolineIcons';
 import type {
   AgentProfileView,
@@ -65,7 +60,6 @@ import type {
   WorkspaceSkillView,
 } from '../types/uiModels';
 import {
-  formatNativeEffectTitle,
   useModelCatalog,
   type BenchmarkModelSpec,
   type ModelProviderFamilyTab,
@@ -95,7 +89,7 @@ import { UiMockupPillToggle } from './UiMockupPillToggle';
 export { ElectricBoltIcon, type ElectricBoltIconProps };
 export type { BenchmarkModelSpec, ModelProviderFamilyTab };
 
-export type ComposerExecutionMode = 'chat' | 'dag' | 'swarm';
+export type ComposerExecutionMode = 'chat' | 'dag';
 
 export interface FloatingComposerProps {
   readonly draftText: string;
@@ -107,9 +101,8 @@ export interface FloatingComposerProps {
   readonly modelMode?: ExecutionModelModeControl | undefined;
   readonly modelAvailability?: ReadonlyMap<string, ModelAvailability> | undefined;
   readonly dagAgentCount?: number | undefined;
-  readonly swarmAgentCount?: number | undefined;
-  readonly swarmAuthority?: ComposerSwarmAuthority | undefined;
-  readonly onSwarmAuthorityChange?: ((authority: ComposerSwarmAuthority) => void) | undefined;
+  readonly dagAuthority?: ComposerDagAuthority | undefined;
+  readonly onDagAuthorityChange?: ((authority: ComposerDagAuthority) => void) | undefined;
   readonly dagTarget?: ComposerDagTarget | undefined;
   readonly onDagTargetChange?: ((target: ComposerDagTarget) => void) | undefined;
   readonly excludedModelIds?: readonly string[] | undefined;
@@ -131,7 +124,6 @@ export interface FloatingComposerProps {
   readonly onDelegateFullAccess?: (() => void) | undefined;
   readonly onChangeExecutionMode?: ((mode: ComposerExecutionMode) => void) | undefined;
   readonly onChangeDagAgentCount?: ((count: number) => void) | undefined;
-  readonly onChangeSwarmAgentCount?: ((count: number) => void) | undefined;
   readonly onSelectProfile: (profileId: string) => void;
   readonly onAttachSkill: (skillId: string) => void;
   readonly onRemoveSkill: (skillId: string) => void;
@@ -163,7 +155,6 @@ function buildSlashActions(t: TFunction): readonly ComposerSlashAction[] {
       description: t('composer.actions.attachDescription'),
     },
     { id: 'action:plan', command: 'plan', label: '/plan (/dag)', description: t('composer.actions.planDescription') },
-    { id: 'action:swarm', command: 'swarm', label: '/swarm', description: t('composer.actions.swarmDescription') },
     { id: 'action:clear', command: 'clear', label: '/clear', description: t('composer.actions.clearDescription') },
   ];
 }
@@ -285,7 +276,6 @@ function FloatingComposerImpl({
   modelMode,
   modelAvailability,
   dagAgentCount: dagAgentCountProp,
-  swarmAgentCount: swarmAgentCountProp,
   excludedModelIds: excludedModelIdsProp,
   onChangeExcludedModelIds,
   agentSlots: agentSlotsProp,
@@ -304,7 +294,6 @@ function FloatingComposerImpl({
   onDelegateFullAccess,
   onChangeExecutionMode,
   onChangeDagAgentCount,
-  onChangeSwarmAgentCount,
   onSelectProfile,
   onAttachSkill,
   onRemoveSkill,
@@ -330,9 +319,6 @@ function FloatingComposerImpl({
   const [internalDagAgentCount, setInternalDagAgentCount] = useState<number>(
     dagAgentCountProp ?? 3,
   );
-  const [internalSwarmAgentCount, setInternalSwarmAgentCount] = useState<number>(
-    swarmAgentCountProp ?? 4,
-  );
   const [internalUiMockups, setInternalUiMockups] = useState(false);
   const executionMode = executionModeProp ?? internalExecutionMode;
   const effectiveUiMockups = enableUiMockupsProp ?? internalUiMockups;
@@ -344,8 +330,7 @@ function FloatingComposerImpl({
     }
   };
   const dagAgentCount = dagAgentCountProp ?? internalDagAgentCount;
-  const swarmAgentCount = swarmAgentCountProp ?? internalSwarmAgentCount;
-  const activeAgentCount = executionMode === 'dag' ? dagAgentCount : swarmAgentCount;
+  const activeAgentCount = dagAgentCount;
 
   const modelCatalog = useModelCatalog();
   const catalogLoaded = modelCatalog.loaded;
@@ -431,13 +416,12 @@ function FloatingComposerImpl({
   const handleSelectExecutionMode = (nextMode: ComposerExecutionMode): void => {
     setInternalExecutionMode(nextMode);
     onChangeExecutionMode?.(nextMode);
-    if (nextMode === 'dag' || nextMode === 'swarm') {
+    if (nextMode === 'dag') {
       if (nextMode !== executionMode) setModeBurstKey((prev) => prev + 1);
       if (onChangeAgentSlots !== undefined) return;
-      const targetCount = nextMode === 'dag' ? dagAgentCount : swarmAgentCount;
       const reconciled = reconcileAgentSlots(
         agentSlotsProp ?? internalAgentSlots,
-        targetCount,
+        dagAgentCount,
         activeModel.id,
         activeEffect,
         effectiveExcludedModelIds,
@@ -500,9 +484,6 @@ function FloatingComposerImpl({
     if (executionMode === 'dag') {
       setInternalDagAgentCount(count);
       onChangeDagAgentCount?.(count);
-    } else if (executionMode === 'swarm') {
-      setInternalSwarmAgentCount(count);
-      onChangeSwarmAgentCount?.(count);
     }
     const nextSlots = reconcileAgentSlots(
       effectiveAgentSlots,
@@ -685,7 +666,7 @@ function FloatingComposerImpl({
   };
 
   const isUltraActive = activeEffect === 'ultra';
-  const supportsFastMode = activeModel.supportsFastMode && executionMode !== 'swarm';
+  const supportsFastMode = activeModel.supportsFastMode;
   const effectiveFastMode = supportsFastMode && fastMode;
   const isPendingFullAccessWarning = pendingFullAccessTrigger !== null;
   const allowedBenchmarkModels = modelCatalog.models.filter(
@@ -741,9 +722,7 @@ function FloatingComposerImpl({
       ...prev,
       [activeModel.id]: activeModel.defaultEffect,
     }));
-    if (executionMode !== 'swarm') {
-      resetFastModeState();
-    }
+    resetFastModeState();
   };
 
   const handleApproveFullAccessModal = (): void => {
@@ -1191,7 +1170,6 @@ function FloatingComposerImpl({
                 [
                   { id: 'chat', label: t('composer.mode.chat') },
                   { id: 'dag', label: t('composer.mode.dag') },
-                  { id: 'swarm', label: t('composer.mode.swarm') },
                 ] as const
               ).map((m) => {
                 const active = executionMode === m.id;
@@ -1201,7 +1179,6 @@ function FloatingComposerImpl({
                     type="button"
                     aria-pressed={active}
                     data-execution-mode={m.id}
-                  data-swarm-theme={m.id === 'swarm' ? modelModeValue ?? 'mixed' : undefined}
                     onClick={() => {
                       handleSelectExecutionMode(m.id);
                     }}
@@ -1224,13 +1201,6 @@ function FloatingComposerImpl({
                           burstKey={active ? modeBurstKey : 0}
                         />
                       ) : null}
-                      {m.id === 'swarm' ? (
-                        <SwarmNodesIcon
-                          className="w-3.5 h-3.5 shrink-0"
-                          active={active}
-                          burstKey={active ? modeBurstKey : 0}
-                        />
-                      ) : null}
                       <span>{m.label}</span>
                     </span>
                   </button>
@@ -1247,34 +1217,23 @@ function FloatingComposerImpl({
               >
                 <ExecutionModelModePicker
                   {...modelMode}
-                  scope={executionMode === 'dag' ? 'DAG' : 'Swarm'}
+                  scope="DAG"
                   disabled={mutationsLocked || isSubmitting}
                 />
               </motion.div>
             ) : null}
 
-            {executionMode === 'dag' || executionMode === 'swarm' ? (
+            {executionMode === 'dag' ? (
               <motion.div
                 key={`agent-count-${executionMode}-${String(modeBurstKey)}`}
                 data-testid="execution-agent-count-selector"
-              data-swarm-theme={executionMode === 'swarm' ? modelModeValue ?? 'mixed' : undefined}
                 initial={reduceMotion ? false : { opacity: 0, y: 3 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-                className={
-                  executionMode === 'swarm'
-                    ? 'swarm-emerald-subbox inline-flex flex-wrap items-center gap-1.5 px-2.5 py-0.5 rounded-xl border shrink-0'
-                    : 'inline-flex flex-wrap items-center gap-1.5 px-2 py-0.5 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] shrink-0'
-                }
+                className="inline-flex flex-wrap items-center gap-1.5 px-2 py-0.5 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] shrink-0"
               >
-                <span
-                  className={
-                    executionMode === 'swarm'
-                    ? 'text-[11px] font-semibold text-[var(--swarm-ink)] whitespace-nowrap'
-                      : 'text-[11px] font-semibold text-[var(--muted-foreground)] whitespace-nowrap'
-                  }
-                >
-                  {t(executionMode === 'dag' ? 'composer.dagAgents' : 'composer.maxAgents')}
+                <span className="text-[11px] font-semibold text-[var(--muted-foreground)] whitespace-nowrap">
+                  {t('composer.dagAgents')}
                 </span>
                 <div className="inline-flex flex-wrap items-center gap-0.5">
                   {EXECUTION_AGENT_COUNT_OPTIONS.map((count) => {
@@ -1290,11 +1249,9 @@ function FloatingComposerImpl({
                           handleSelectAgentCount(count);
                         }}
                         className={
-                          isSelectedCount && executionMode === 'swarm'
-                          ? 'px-1.5 py-0.5 rounded-lg bg-[var(--swarm-ink)] text-[var(--primary-foreground)] text-[11px] font-bold tabular-nums transition-colors duration-150 motion-reduce:transition-none'
-                            : isSelectedCount
-                              ? 'px-1.5 py-0.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold tabular-nums transition-colors duration-150'
-                              : 'px-1.5 py-0.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] text-[11px] font-medium tabular-nums transition-colors duration-150'
+                          isSelectedCount
+                            ? 'px-1.5 py-0.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] text-[11px] font-bold tabular-nums transition-colors duration-150'
+                            : 'px-1.5 py-0.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] text-[11px] font-medium tabular-nums transition-colors duration-150'
                         }
                       >
                         {t('composer.agentCount', { count })}
@@ -1304,13 +1261,9 @@ function FloatingComposerImpl({
                 </div>
                 <span
                   data-testid="agent-count-topology-summary"
-                  className={
-                    executionMode === 'swarm'
-                      ? 'px-1.5 py-0.5 rounded-lg bg-[var(--card)]/85 font-mono text-[11px] font-semibold text-[var(--swarm-ink)] whitespace-nowrap'
-                      : 'px-1.5 py-0.5 rounded-lg bg-[var(--secondary)] font-mono text-[11px] text-[var(--foreground)] whitespace-nowrap'
-                  }
+                  className="px-1.5 py-0.5 rounded-lg bg-[var(--secondary)] font-mono text-[11px] text-[var(--foreground)] whitespace-nowrap"
                 >
-                  {formatAgentCountTopologySummary(executionMode, activeAgentCount)}
+                  {formatAgentCountTopologySummary(activeAgentCount)}
                 </span>
               </motion.div>
             ) : null}
@@ -1330,9 +1283,6 @@ function FloatingComposerImpl({
         </div>
 
         <form
-          key={executionMode === 'swarm' ? `swarm-form-${String(modeBurstKey)}` : 'default-form'}
-          data-swarm={executionMode === 'swarm' ? 'true' : 'false'}
-        data-swarm-theme={executionMode === 'swarm' ? modelModeValue ?? 'mixed' : undefined}
           onSubmit={(event) => {
             void handleSubmit(event);
           }}
@@ -1345,105 +1295,6 @@ function FloatingComposerImpl({
         >
           {modelMode !== undefined && allowedBenchmarkModels.length === 0 ? (
             <p role="status" className="text-xs text-[var(--error)]">{t('composer.noAllowedModels')}</p>
-          ) : null}
-        {/* Swarm preview and coordinator selection */}
-          {executionMode === 'swarm' ? (
-            <motion.div
-              key={`composer-slots-bar-swarm-${String(modeBurstKey)}`}
-              data-testid="composer-agent-slots-bar"
-              data-mode-motion="swarm"
-              initial={reduceMotion ? false : { opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-              className="space-y-2.5"
-            >
-              <SwarmCollaborationStage
-                maxAgents={swarmAgentCount}
-                mode={modelModeValue}
-                burstKey={modeBurstKey}
-                rightAction={
-                  <div className="inline-flex items-center gap-1.5">
-                    <span
-                      data-testid="composer-swarm-quorum-badge"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--card)]/90 border border-[var(--swarm-border)] text-[var(--swarm-ink)] font-mono text-[11px] font-semibold"
-                    >
-                      <SwarmNodesIcon
-                        className="w-3.5 h-3.5 shrink-0"
-                        active
-                        burstKey={modeBurstKey}
-                      />
-                      <span>{t('composer.swarmBoardBadge')}</span>
-                    </span>
-
-                    <button
-                      type="button"
-                      data-testid="composer-excluded-models-toggle"
-                      aria-expanded={excludedModelsPanelOpen}
-                      onClick={() => {
-                        setExcludedModelsPanelOpen((prev) => !prev);
-                      }}
-                      className={
-                        manualExclusions.length > 0
-                          ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--error)]/40 bg-[var(--error-soft)] text-[11px] font-semibold text-[var(--error)] transition-colors duration-150'
-                          : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--swarm-border)] bg-[var(--card)]/90 hover:bg-[var(--card)] text-[11px] text-[var(--foreground)] transition-colors duration-150'
-                      }
-                    >
-                      <span>{t('composer.excludedModels', { count: manualExclusions.length })}</span>
-                      <ChevronDownIcon className="w-3 h-3 shrink-0" />
-                    </button>
-                  </div>
-                }
-              />
-
-              <SwarmCoordinatorCard
-                swarmAgentCount={swarmAgentCount}
-                activeModel={activeModel}
-                activeEffect={activeEffect}
-                allowedModels={allowedBenchmarkModels}
-                modelAvailability={modelAvailability}
-                coordinatorAllowSubagents={effectiveAgentSlots[0]?.allowSubagents === true}
-                suspendOutsideDismiss={isPendingFullAccessWarning}
-                disabled={mutationsLocked || isSubmitting}
-                onToggleCoordinatorSubagents={() => {
-                  handleToggleSlotSubagents(effectiveAgentSlots[0]?.slotIndex ?? 1);
-                }}
-                onSelectModel={handleSelectBenchmarkModel}
-                onRequestEffectChange={handleRequestEffectChange}
-                onResetEffect={handleResetModelEffect}
-                onPopoverClose={() => {
-                  setPendingFullAccessTrigger(null);
-                }}
-              />
-
-              {excludedModelsPanelOpen ? (
-                <motion.div
-                  data-testid="composer-excluded-models-panel"
-                  initial={{ opacity: 0, y: -4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  className="p-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
-                    <span>{t('composer.excludedSwarmHint')}</span>
-                    <span className="tabular-nums shrink-0">
-                      {t('composer.allowedCount', { allowed: allowedBenchmarkModels.length, total: modelCatalog.models.length })}
-                    </span>
-                  </div>
-                  <ExcludedModelsPicker
-                    excludedModelIds={effectiveExcludedModelIds}
-                    lockedExcludedModelIds={lockedExclusions}
-                    onToggleModel={(model) => {
-                      handleToggleExcludedModel(model.id);
-                    }}
-                    chipTestIdPrefix="composer-exclude-model-"
-                    groupTestIdPrefix="composer-excluded-models-group"
-                    disabled={mutationsLocked || isSubmitting}
-                    variant="compact"
-                    surfaceTone="sidebar"
-                  />
-                </motion.div>
-              ) : null}
-            </motion.div>
           ) : null}
 
           {/* DAG Mode: 1..12 Per-Agent Slot & Excluded Model Configurator + Heterarchy DAG Harness Badge */}
@@ -1686,7 +1537,6 @@ function FloatingComposerImpl({
             value={draftText}
             executionMode={executionMode}
             activeAgentCount={activeAgentCount}
-            swarmAgentCount={swarmAgentCount}
             onChange={(nextValue) => {
               setDismissedForText(null);
               onChangeDraftText(nextValue);
@@ -1789,17 +1639,12 @@ function FloatingComposerImpl({
                     testIdPrefix=""
                   />
                 </>
-              ) : executionMode === 'swarm' ? (
-                <span className="font-mono text-[11px] text-[var(--muted-foreground)] whitespace-nowrap">
-                  Coordinator · {activeModel.displayName} ({formatNativeEffectTitle(activeEffect)})
-                </span>
               ) : null}
 
               <ComposerSubmitOrStopButton
                 isSubmitting={isSubmitting}
                 canSubmit={canSubmit}
                 catalogLoaded={catalogLoaded}
-                executionMode={executionMode}
                 onCancelSubmit={onCancelSubmit}
                 stopLabel={t('composer.stop')}
                 sendLabel={t('composer.send')}
@@ -1817,7 +1662,6 @@ function ComposerSubmitOrStopButton({
   isSubmitting,
   canSubmit,
   catalogLoaded,
-  executionMode,
   onCancelSubmit,
   stopLabel,
   sendLabel,
@@ -1826,7 +1670,6 @@ function ComposerSubmitOrStopButton({
   readonly isSubmitting: boolean;
   readonly canSubmit: boolean;
   readonly catalogLoaded: boolean;
-  readonly executionMode: ComposerExecutionMode;
   readonly onCancelSubmit: (() => void) | undefined;
   readonly stopLabel: string;
   readonly sendLabel: string;
@@ -1852,11 +1695,7 @@ function ComposerSubmitOrStopButton({
       disabled={!canSubmit}
       aria-label={sendLabel}
       title={catalogLoaded ? undefined : catalogLoadingTitle}
-      className={
-        executionMode === 'swarm'
-          ? 'w-7 h-7 rounded-full bg-[var(--swarm-ink)] text-[var(--primary-foreground)] flex items-center justify-center disabled:opacity-35 hover:opacity-90 transition-colors duration-150 motion-reduce:transition-none'
-          : 'w-7 h-7 rounded-full bg-[var(--foreground)] text-[var(--background)] flex items-center justify-center disabled:opacity-35 hover:opacity-90 transition-opacity duration-150'
-      }
+      className="w-7 h-7 rounded-full bg-[var(--foreground)] text-[var(--background)] flex items-center justify-center disabled:opacity-35 hover:opacity-90 transition-opacity duration-150"
     >
       <ArrowUpIcon className="w-4 h-4" />
     </button>

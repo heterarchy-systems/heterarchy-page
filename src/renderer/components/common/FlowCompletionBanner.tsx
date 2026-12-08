@@ -5,7 +5,7 @@ import { MarkdownContent } from './MarkdownContent';
 
 export interface FlowCompletionBannerProps {
   readonly testId: string;
-  readonly mode: 'swarm' | 'dag';
+  readonly mode?: 'dag' | undefined;
   readonly metricsLabel: string;
   readonly deliverableAuthor?: string | null | undefined;
   readonly deliverableSeq?: number | null | undefined;
@@ -17,7 +17,6 @@ export interface FlowCompletionBannerProps {
 
 export function FlowCompletionBanner({
   testId,
-  mode,
   metricsLabel,
   deliverableAuthor,
   deliverableSeq,
@@ -30,7 +29,7 @@ export function FlowCompletionBanner({
   const [expanded, setExpanded] = useState<boolean>(true);
   const trimmedSummary = deliverableSummary?.trim() ?? '';
   const hasSummary = trimmedSummary.length > 0;
-  const titleText = t(mode === 'dag' ? 'swarm.completion.dagTitle' : 'swarm.completion.swarmTitle');
+  const titleText = t('dag.completion.dagTitle');
 
   return (
     <div
@@ -65,14 +64,14 @@ export function FlowCompletionBanner({
             onClick={onOpenConversation}
             className="cursor-pointer rounded-full bg-[var(--foreground)] px-3 py-1 text-[11px] font-semibold text-[var(--background)] transition-opacity hover:opacity-90"
           >
-            {t('swarm.completion.viewInThread')}
+            {t('dag.completion.viewInThread')}
           </button>
 
           {hasSummary ? (
             <button
               type="button"
               aria-expanded={expanded}
-              aria-label={t(expanded ? 'swarm.completion.collapseSummaryAria' : 'swarm.completion.expandSummaryAria')}
+              aria-label={t(expanded ? 'dag.completion.collapseSummaryAria' : 'dag.completion.expandSummaryAria')}
               onClick={() => {
                 setExpanded((prev) => !prev);
               }}
@@ -90,7 +89,7 @@ export function FlowCompletionBanner({
         <div className="rounded-xl border border-[var(--card-border)] bg-[var(--card)]/95 px-3.5 py-2.5 space-y-1">
           <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)]">
             <span className="font-semibold text-[var(--success)]">
-              {t('swarm.completion.deliverableSummary')}
+              {t('dag.completion.deliverableSummary')}
               {deliverableAuthor != null && deliverableAuthor.length > 0
                 ? ` · @${deliverableAuthor}`
                 : ''}

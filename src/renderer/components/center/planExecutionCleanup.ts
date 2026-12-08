@@ -1,13 +1,14 @@
-import { parseSwarmRunId, parseWorkspaceId, type WorkspaceId } from '../../../shared/ids';
+import { isDagRunOpenState } from '../../../shared/executionContracts';
+import { parseDagRunId, parseWorkspaceId, type WorkspaceId } from '../../../shared/ids';
 import type { GatewayClient } from '../../api/gatewayClient';
-import { purgeSwarmRunSnapshotsFireAndForget } from '../../api/snapshotOutputHelpers';
+import { purgeDagRunSnapshotsFireAndForget } from '../../api/snapshotOutputHelpers';
 import type { ConsoleItemMeta, DiscussionPlanHistoryItem } from '../../api/types';
-import type { SwarmRunView, ThreadSummary } from '../types/uiModels';
+import type { DagRunView, ThreadSummary } from '../types/uiModels';
 import type { ThreadSubmissionRegistry } from './threadSubmissionRegistry';
 
 export interface DeleteAbortCleanupClient {
-  readonly abortSwarmRun?:
-    | ((workspaceId: WorkspaceId, swarmRunId: ReturnType<typeof parseSwarmRunId>) => Promise<unknown>)
+  readonly abortDagRun?:
+    | ((workspaceId: WorkspaceId, dagRunId: ReturnType<typeof parseDagRunId>) => Promise<unknown>)
     | undefined;
   readonly purgeExecutionSnapshots?: GatewayClient['purgeExecutionSnapshots'] | undefined;
 }
@@ -15,8 +16,8 @@ export interface DeleteAbortCleanupClient {
 export interface ReplaceableDraftThread {
   readonly threadId: string;
   readonly parentThreadId?: string | undefined;
-  readonly executionMode?: 'dag' | 'swarm' | undefined;
-  readonly swarmRunId?: string | null | undefined;
+  readonly executionMode?: 'dag' | undefined;
+  readonly dagRunId?: string | null | undefined;
 }
 
 export interface SessionWithPlanHistory {
@@ -24,9 +25,9 @@ export interface SessionWithPlanHistory {
   readonly planHistory?: readonly DiscussionPlanHistoryItem[] | undefined;
 }
 
-function tryParseSwarmRunId(raw: string): ReturnType<typeof parseSwarmRunId> | null {
+function tryParseDagRunId(raw: string): ReturnType<typeof parseDagRunId> | null {
   try {
-    return parseSwarmRunId(raw);
+    return parseDagRunId(raw);
   } catch {
     return null;
   }
@@ -61,7 +62,7 @@ export function clearPlanLaunchesInSessions<TSession extends SessionWithPlanHist
 function isMatchingDraftExecution(
   draft: ReplaceableDraftThread,
   sessionId: string,
-  swarmRunIds: ReadonlySet<string>,
+  dagRunIds: ReadonlySet<string>,
   threadIds: ReadonlySet<string>,
 ): boolean {
   if (draft.executionMode === undefined) {
@@ -71,16 +72,16 @@ function isMatchingDraftExecution(
     return true;
   }
   return (
-    draft.swarmRunId !== undefined &&
-    draft.swarmRunId !== null &&
-    swarmRunIds.has(draft.swarmRunId)
+    draft.dagRunId !== undefined &&
+    draft.dagRunId !== null &&
+    dagRunIds.has(draft.dagRunId)
   );
 }
 
 function isMatchingWorkspaceExecution(
   thread: ThreadSummary,
   sessionId: string,
-  swarmRunIds: ReadonlySet<string>,
+  dagRunIds: ReadonlySet<string>,
   threadIds: ReadonlySet<string>,
 ): boolean {
   if (thread.kind !== 'execution') {
@@ -89,7 +90,7 @@ function isMatchingWorkspaceExecution(
   if (thread.parentThreadId === sessionId || threadIds.has(thread.id)) {
     return true;
   }
-  return thread.swarmRunId !== null && swarmRunIds.has(thread.swarmRunId);
+  return thread.dagRunId !== null && dagRunIds.has(thread.dagRunId);
 }
 
 export function collectPriorSessionExecutionIds(params: {
@@ -99,15 +100,15 @@ export function collectPriorSessionExecutionIds(params: {
   readonly draftThreads: readonly ReplaceableDraftThread[];
   readonly threadsByWorkspace: ReadonlyMap<string, readonly ThreadSummary[]>;
 }): {
-  readonly swarmRunIds: ReadonlySet<string>;
+  readonly dagRunIds: ReadonlySet<string>;
   readonly threadIds: ReadonlySet<string>;
 } {
-  const swarmRunIds = new Set<string>();
+  const dagRunIds = new Set<string>();
   const threadIds = new Set<string>(params.explicitThreadIds);
 
   for (const rawId of params.explicitRunIds) {
-    if (tryParseSwarmRunId(rawId) !== null) {
-      swarmRunIds.add(rawId);
+    if (tryParseDagRunId(rawId) !== null) {
+      dagRunIds.add(rawId);
       threadIds.add(`exec-${rawId}`);
     } else {
       threadIds.add(rawId);
@@ -115,55 +116,54 @@ export function collectPriorSessionExecutionIds(params: {
   }
 
   for (const draft of params.draftThreads) {
-    if (!isMatchingDraftExecution(draft, params.sessionId, swarmRunIds, threadIds)) {
+    if (!isMatchingDraftExecution(draft, params.sessionId, dagRunIds, threadIds)) {
       continue;
     }
     threadIds.add(draft.threadId);
-    if (draft.swarmRunId !== undefined && draft.swarmRunId !== null) {
-      swarmRunIds.add(draft.swarmRunId);
-      threadIds.add(`exec-${draft.swarmRunId}`);
+    if (draft.dagRunId !== undefined && draft.dagRunId !== null) {
+      dagRunIds.add(draft.dagRunId);
+      threadIds.add(`exec-${draft.dagRunId}`);
     }
   }
 
   for (const list of params.threadsByWorkspace.values()) {
     for (const thread of list) {
-      if (!isMatchingWorkspaceExecution(thread, params.sessionId, swarmRunIds, threadIds)) {
+      if (!isMatchingWorkspaceExecution(thread, params.sessionId, dagRunIds, threadIds)) {
         continue;
       }
       threadIds.add(thread.id);
-      if (thread.swarmRunId !== null) {
-        swarmRunIds.add(thread.swarmRunId);
+      if (thread.dagRunId !== null) {
+        dagRunIds.add(thread.dagRunId);
       }
     }
   }
 
-  return { swarmRunIds, threadIds };
+  return { dagRunIds, threadIds };
 }
 
-async function abortLiveSwarmRuns(params: {
+async function abortLiveDagRuns(params: {
   readonly client: DeleteAbortCleanupClient;
   readonly workspaceId: WorkspaceId;
-  readonly swarmRunIds: ReadonlySet<string>;
-  readonly swarmHistory: readonly SwarmRunView[];
-  readonly swarmRun: SwarmRunView | null;
+  readonly dagRunIds: ReadonlySet<string>;
+  readonly dagRunHistory: readonly DagRunView[];
+  readonly dagRun: DagRunView | null;
 }): Promise<void> {
-  if (typeof params.client.abortSwarmRun !== 'function') {
+  if (typeof params.client.abortDagRun !== 'function') {
     return;
   }
   const abortPromises: Promise<unknown>[] = [];
-  for (const rid of params.swarmRunIds) {
-    const parsedRunId = tryParseSwarmRunId(rid);
+  for (const rid of params.dagRunIds) {
+    const parsedRunId = tryParseDagRunId(rid);
     if (parsedRunId === null) {
       continue;
     }
     const matched =
-      (params.swarmRun?.swarmRunId === rid ? params.swarmRun : undefined) ??
-      params.swarmHistory.find((item) => item.swarmRunId === rid);
-    const maybeLive =
-      matched === undefined || matched.state === 'ACTIVE' || matched.state === 'CONVERGING';
+      (params.dagRun?.dagRunId === rid ? params.dagRun : undefined) ??
+      params.dagRunHistory.find((item) => item.dagRunId === rid);
+    const maybeLive = matched === undefined || isDagRunOpenState(matched.state);
     if (maybeLive) {
       abortPromises.push(
-        params.client.abortSwarmRun(params.workspaceId, parsedRunId).catch(() => undefined),
+        params.client.abortDagRun(params.workspaceId, parsedRunId).catch(() => undefined),
       );
     }
   }
@@ -176,11 +176,10 @@ function persistDeletedItemEntry(params: {
   readonly client: GatewayClient;
   readonly gatewayOnline: boolean;
   readonly metaByKey: Map<string, ConsoleItemMeta>;
-  readonly itemKind: 'swarm' | 'thread';
+  readonly itemKind: 'dag' | 'thread';
   readonly itemId: string;
   readonly fallbackWorkspaceId: string;
   readonly parentSessionId: string;
-  readonly executionMode: 'dag' | 'swarm';
   readonly nowMs: number;
 }): void {
   const key = `${params.itemKind}:${params.itemId}`;
@@ -195,7 +194,7 @@ function persistDeletedItemEntry(params: {
     isDeleted: true,
     updatedAtMs: params.nowMs,
     parent_item_id: oldMeta?.parent_item_id ?? params.parentSessionId,
-    execution_mode: params.executionMode,
+    execution_mode: 'dag',
   });
   if (params.gatewayOnline && typeof params.client.upsertConsoleItemMetadata === 'function') {
     void params.client
@@ -204,7 +203,7 @@ function persistDeletedItemEntry(params: {
         itemId: params.itemId,
         workspaceId: resolvedWorkspaceId,
         isDeleted: true,
-        execution_mode: params.executionMode,
+        execution_mode: 'dag',
       })
       .catch(() => undefined);
   }
@@ -215,45 +214,43 @@ export async function abortAndPersistDeletedExecutions(params: {
   readonly workspaceId: WorkspaceId | null;
   readonly gatewayOnline: boolean;
   readonly parentSessionId: string;
-  readonly executionMode: 'dag' | 'swarm';
-  readonly swarmRunIds: ReadonlySet<string>;
+  readonly dagRunIds: ReadonlySet<string>;
   readonly threadIds: ReadonlySet<string>;
-  readonly swarmHistory: readonly SwarmRunView[];
-  readonly swarmRun: SwarmRunView | null;
+  readonly dagRunHistory: readonly DagRunView[];
+  readonly dagRun: DagRunView | null;
   readonly metaByKey: Map<string, ConsoleItemMeta>;
-  readonly dismissedSwarmRunIds: Set<string>;
+  readonly dismissedDagRunIds: Set<string>;
   readonly dismissedThreadIds: Set<string>;
   readonly nowMs: number;
 }): Promise<void> {
   for (const tid of params.threadIds) {
     params.dismissedThreadIds.add(tid);
   }
-  for (const rid of params.swarmRunIds) {
-    params.dismissedSwarmRunIds.add(rid);
+  for (const rid of params.dagRunIds) {
+    params.dismissedDagRunIds.add(rid);
     params.dismissedThreadIds.add(`exec-${rid}`);
   }
 
   if (params.gatewayOnline && params.workspaceId !== null) {
-    await abortLiveSwarmRuns({
+    await abortLiveDagRuns({
       client: params.client,
       workspaceId: params.workspaceId,
-      swarmRunIds: params.swarmRunIds,
-      swarmHistory: params.swarmHistory,
-      swarmRun: params.swarmRun,
+      dagRunIds: params.dagRunIds,
+      dagRunHistory: params.dagRunHistory,
+      dagRun: params.dagRun,
     });
   }
 
   const fallbackWorkspaceId = params.workspaceId ?? '';
-  for (const rid of params.swarmRunIds) {
+  for (const rid of params.dagRunIds) {
     persistDeletedItemEntry({
       client: params.client,
       gatewayOnline: params.gatewayOnline,
       metaByKey: params.metaByKey,
-      itemKind: 'swarm',
+      itemKind: 'dag',
       itemId: rid,
       fallbackWorkspaceId,
       parentSessionId: params.parentSessionId,
-      executionMode: params.executionMode,
       nowMs: params.nowMs,
     });
   }
@@ -266,7 +263,6 @@ export async function abortAndPersistDeletedExecutions(params: {
       itemId: tid,
       fallbackWorkspaceId,
       parentSessionId: params.parentSessionId,
-      executionMode: params.executionMode,
       nowMs: params.nowMs,
     });
   }
@@ -274,19 +270,19 @@ export async function abortAndPersistDeletedExecutions(params: {
 
 export function pruneDraftThreadsByRemovedIds<TDraft extends ReplaceableDraftThread>(
   drafts: readonly TDraft[],
-  swarmRunIds: ReadonlySet<string>,
+  dagRunIds: ReadonlySet<string>,
   threadIds: ReadonlySet<string>,
 ): readonly TDraft[] {
   return drafts.filter(
     (d) =>
       !threadIds.has(d.threadId) &&
-      !(d.swarmRunId !== undefined && d.swarmRunId !== null && swarmRunIds.has(d.swarmRunId)),
+      !(d.dagRunId !== undefined && d.dagRunId !== null && dagRunIds.has(d.dagRunId)),
   );
 }
 
 export function pruneWorkspaceThreadsByRemovedIds(
   prev: ReadonlyMap<string, readonly ThreadSummary[]>,
-  swarmRunIds: ReadonlySet<string>,
+  dagRunIds: ReadonlySet<string>,
   threadIds: ReadonlySet<string>,
 ): Map<string, readonly ThreadSummary[]> {
   const next = new Map(prev);
@@ -294,7 +290,7 @@ export function pruneWorkspaceThreadsByRemovedIds(
     next.set(
       wsId,
       list.filter(
-        (t) => !threadIds.has(t.id) && !(t.swarmRunId !== null && swarmRunIds.has(t.swarmRunId)),
+        (t) => !threadIds.has(t.id) && !(t.dagRunId !== null && dagRunIds.has(t.dagRunId)),
       ),
     );
   }
@@ -313,38 +309,38 @@ function tryParseWorkspaceId(raw: string | null | undefined): WorkspaceId | null
 }
 
 /**
- * Aborts any matching local execution controller synchronously, awaits backend `abortSwarmRun`
+ * Aborts any matching local execution controller synchronously, awaits backend `abortDagRun`
  * for live runs (`ACTIVE`/`CONVERGING`), and only then purges execution snapshots.
  */
-export async function abortSwarmRunBeforeDeleteAndPurge(params: {
+export async function abortOrchestrationDagRunBeforeDeleteAndPurge(params: {
   readonly client: DeleteAbortCleanupClient;
   readonly workspaceId: string | null | undefined;
   readonly gatewayOnline: boolean;
-  readonly swarmRunId: string | null | undefined;
+  readonly dagRunId: string | null | undefined;
   readonly threadId?: string | null | undefined;
-  readonly swarmHistory: readonly SwarmRunView[];
-  readonly swarmRun: SwarmRunView | null;
+  readonly dagRunHistory: readonly DagRunView[];
+  readonly dagRun: DagRunView | null;
   readonly submissionRegistry: ThreadSubmissionRegistry;
   readonly purgeSnapshots?: () => void;
 }): Promise<void> {
   params.submissionRegistry.abortMatching({
     threadId: params.threadId,
-    swarmRunId: params.swarmRunId,
+    dagRunId: params.dagRunId,
   });
 
   const parsedWorkspaceId = tryParseWorkspaceId(params.workspaceId);
   if (
     params.gatewayOnline &&
     parsedWorkspaceId !== null &&
-    params.swarmRunId !== undefined &&
-    params.swarmRunId !== null
+    params.dagRunId !== undefined &&
+    params.dagRunId !== null
   ) {
-    await abortLiveSwarmRuns({
+    await abortLiveDagRuns({
       client: params.client,
       workspaceId: parsedWorkspaceId,
-      swarmRunIds: new Set([params.swarmRunId]),
-      swarmHistory: params.swarmHistory,
-      swarmRun: params.swarmRun,
+      dagRunIds: new Set([params.dagRunId]),
+      dagRunHistory: params.dagRunHistory,
+      dagRun: params.dagRun,
     });
   }
 
@@ -352,44 +348,44 @@ export async function abortSwarmRunBeforeDeleteAndPurge(params: {
     params.purgeSnapshots();
     return;
   }
-  purgeSwarmRunSnapshotsFireAndForget({
+  purgeDagRunSnapshotsFireAndForget({
     client: params.client,
     workspaceId: params.workspaceId,
-    swarmRunId: params.swarmRunId,
+    dagRunId: params.dagRunId,
   });
 }
 
 /**
- * Aborts any matching local Forge DAG submission (and linked hybrid Swarm run if active)
- * before purging snapshot artifacts for the deleted DAG run.
+ * Aborts any matching local Forge Goal DAG submission (and linked DAG run if active)
+ * before purging snapshot artifacts for the deleted Forge DAG item.
  */
-export async function abortDagRunBeforeDeleteAndPurge(params: {
+export async function abortForgeDagBeforeDeleteAndPurge(params: {
   readonly client: DeleteAbortCleanupClient;
   readonly workspaceId: string | null | undefined;
   readonly gatewayOnline: boolean;
   readonly dagRunId: string;
-  readonly swarmHistory: readonly SwarmRunView[];
-  readonly swarmRun: SwarmRunView | null;
+  readonly dagRunHistory: readonly DagRunView[];
+  readonly dagRun: DagRunView | null;
   readonly submissionRegistry: ThreadSubmissionRegistry;
   readonly purgeSnapshots: () => void;
 }): Promise<void> {
   const abortedEntries = params.submissionRegistry.abortMatching({
     dagRunId: params.dagRunId,
   });
-  const matchedHybridRunIds = new Set<string>();
+  const matchedRunIds = new Set<string>();
   for (const entry of abortedEntries) {
-    if (entry.swarmRunId !== null) {
-      matchedHybridRunIds.add(entry.swarmRunId);
+    if (entry.dagRunId !== null) {
+      matchedRunIds.add(entry.dagRunId);
     }
   }
   const parsedWorkspaceId = tryParseWorkspaceId(params.workspaceId);
-  if (params.gatewayOnline && parsedWorkspaceId !== null && matchedHybridRunIds.size > 0) {
-    await abortLiveSwarmRuns({
+  if (params.gatewayOnline && parsedWorkspaceId !== null && matchedRunIds.size > 0) {
+    await abortLiveDagRuns({
       client: params.client,
       workspaceId: parsedWorkspaceId,
-      swarmRunIds: matchedHybridRunIds,
-      swarmHistory: params.swarmHistory,
-      swarmRun: params.swarmRun,
+      dagRunIds: matchedRunIds,
+      dagRunHistory: params.dagRunHistory,
+      dagRun: params.dagRun,
     });
   }
   params.purgeSnapshots();

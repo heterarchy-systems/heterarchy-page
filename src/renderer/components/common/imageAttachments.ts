@@ -363,7 +363,7 @@ export function extractUploadedImagePaths(
   return uploaded.map((item) => item.stagedPath).filter((path) => path.trim().length > 0);
 }
 
-export function appendSwarmImagePathsNote(prompt: string, imagePaths: readonly string[]): string {
+export function appendDagImagePathsNote(prompt: string, imagePaths: readonly string[]): string {
   if (imagePaths.length === 0) {
     return prompt;
   }

@@ -3,27 +3,26 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isPlainRecord } from '../../src/shared/decode';
 import {
+  parseDagRunEventSeq,
+  parseDagRunId,
+  parseDagRunMemberId,
+  parseDagRunRevision,
   parseLocationId,
   parseLocationRevision,
   parseProfileId,
   parseScopeRevision,
   parseSnapshotId,
-  parseSwarmBoardSeq,
-  parseSwarmChannelId,
-  parseSwarmMemberId,
-  parseSwarmRevision,
-  parseSwarmRunId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { runComposerSwarm } from '../../src/renderer/api/runComposerSwarm';
+import { runComposerDag } from '../../src/renderer/api/runComposerDag';
 import type {
+  DagRun,
+  DagRunMember,
   DiscussionPlanHandoffResponse,
   ForgeWorkspaceScope,
   RegisteredWorkspaceScope,
-  SwarmMember,
-  SwarmRun,
 } from '../../src/renderer/api/types';
 import {
   DiscussionHandoffPanel,
@@ -34,13 +33,12 @@ import {
   isDagCoordinatorAutonomousSlots,
   resolveNativeRunAutonomousFlags,
 } from '../../src/renderer/components/center/dagNodeSubagentSlots';
-import { buildDagRetryLaunchPlan } from '../../src/renderer/components/center/dagSwarmAuthority';
+import { buildDagRetryLaunchPlan } from '../../src/renderer/components/center/dagRunAuthority';
 import {
-  extractPromptFromDagBoardMessages,
-  isDagExecutionSwarmRun,
+  extractPromptFromDagRunEvents,
   projectOrchestrationWaveToDagState,
 } from '../../src/renderer/components/center/waveDagProjection';
-import type { SwarmRunView } from '../../src/renderer/components/types/uiModels';
+import type { DagRunView } from '../../src/renderer/components/types/uiModels';
 
 afterEach(() => {
   cleanup();
@@ -48,11 +46,10 @@ afterEach(() => {
 
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const LOCATION_ID = parseLocationId('22222222-2222-4222-8222-222222222222');
-const RUN_ID = parseSwarmRunId('33333333-3333-4333-8333-333333333333');
-const CHANNEL_ID = parseSwarmChannelId('44444444-4444-4444-8444-444444444444');
-const COORD_ID = parseSwarmMemberId('55555555-5555-4555-8555-555555555501');
-const WORKER_ID = parseSwarmMemberId('55555555-5555-4555-8555-555555555502');
-const VERIFIER_ID = parseSwarmMemberId('55555555-5555-4555-8555-555555555503');
+const RUN_ID = parseDagRunId('33333333-3333-4333-8333-333333333333');
+const COORD_ID = parseDagRunMemberId('55555555-5555-4555-8555-555555555501');
+const WORKER_ID = parseDagRunMemberId('55555555-5555-4555-8555-555555555502');
+const VERIFIER_ID = parseDagRunMemberId('55555555-5555-4555-8555-555555555503');
 const SNAP_COORD = parseSnapshotId('66666666-6666-4666-8666-666666666601');
 const SNAP_WORKER = parseSnapshotId('66666666-6666-4666-8666-666666666602');
 const SNAP_VERIFIER = parseSnapshotId('66666666-6666-4666-8666-666666666603');
@@ -95,19 +92,19 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function makeWireMember(
-  memberId: SwarmMember['memberId'],
+  memberId: DagRunMember['memberId'],
   rosterName: string,
-  roleKind: SwarmMember['roleKind'],
-  memberState: SwarmMember['memberState'],
+  roleKind: DagRunMember['roleKind'],
+  memberState: DagRunMember['memberState'],
   turnsUsed: number,
-  activeSnapshotId: SwarmMember['activeSnapshotId'],
-  latestSnapshotId: SwarmMember['latestSnapshotId'],
+  activeSnapshotId: DagRunMember['activeSnapshotId'],
+  latestSnapshotId: DagRunMember['latestSnapshotId'],
   model: string,
   provider: 'codex' | 'agy' | 'claude',
-): SwarmMember {
+): DagRunMember {
   return {
     memberId,
-    swarmRunId: RUN_ID,
+    dagRunId: RUN_ID,
     workspaceId: WORKSPACE_ID,
     rosterName,
     roleKind,
@@ -128,15 +125,13 @@ function makeWireMember(
       capabilities: [],
       rolePromptDigestHex: null,
     },
-    committedSeenSeq: parseSwarmBoardSeq(turnsUsed),
-    inflightTargetSeq: parseSwarmBoardSeq(turnsUsed),
+    committedSeenSeq: parseDagRunEventSeq(turnsUsed),
+    inflightTargetSeq: parseDagRunEventSeq(turnsUsed),
     activeSnapshotId,
     latestSnapshotId,
     latestSnapshotAttempt: latestSnapshotId !== null ? 1 : null,
     attemptEpoch: 1,
     turnsUsed,
-    pingPongPeerId: null,
-    pingPongStreak: 0,
     lastOutputCommitOid: null,
     lastOutputTreeBlake3Hex: null,
     createdAtMs: 1_000,
@@ -145,30 +140,27 @@ function makeWireMember(
 }
 
 describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel defaults', () => {
-  it('launches autonomous 3-Wave DAG via single POST .../swarms/launch and passively observes Stage 1 -> Stage 2/3 expansion -> SETTLED', async () => {
+  it('launches autonomous 3-Wave DAG via single POST .../dag-runs/launch and passively observes Stage 1 -> Stage 2/3 expansion -> SETTLED', async () => {
     const httpCalls: { readonly method: string; readonly path: string; readonly body: unknown }[] = [];
     let inspectCount = 0;
 
-    const baseRun: SwarmRun = {
-      swarmRunId: RUN_ID,
+    const baseRun: DagRun = {
+      dagRunId: RUN_ID,
       workspaceId: WORKSPACE_ID,
       title: 'Implement disjoint API and UI modules',
-      mode: { kind: 'STANDALONE', hybridTarget: null },
       state: 'ACTIVE',
       maxMembers: 4,
       maxSpawnDepth: 2,
       maxTotalTurns: 16,
       totalTurnsUsed: 0,
       requiredVerifierQuorum: 1,
-      allowWorkerAllMention: false,
       baselineCommitOid: 'a'.repeat(40),
       baselineTreeBlake3Hex: 'b'.repeat(64),
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      stallNudgeCount: 0,
       settlementRequestId: null,
-      revision: parseSwarmRevision(1),
+      revision: parseDagRunRevision(1),
       excludedModels: [...EIGHT_OF_TWELVE_EXCLUSIONS],
       createdAtMs: 1_000,
       updatedAtMs: 1_000,
@@ -207,20 +199,11 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
             }),
           );
         }
-        if (path === `/diagnostics/console/workspaces/${WORKSPACE_ID}/swarms/launch`) {
+        if (path === `/diagnostics/console/workspaces/${WORKSPACE_ID}/dag-runs/launch`) {
           return Promise.resolve(
             jsonResponse(
               {
                 run: baseRun,
-                mainChannel: {
-                  channelId: CHANNEL_ID,
-                  swarmRunId: RUN_ID,
-                  workspaceId: WORKSPACE_ID,
-                  name: 'main',
-                  purpose: null,
-                  createdByMemberId: null,
-                  createdAtMs: 1_000,
-                },
                 members: [
                   makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WORKING', 0, SNAP_COORD, null, 'gpt-6.2-astra', 'codex'),
                 ],
@@ -238,20 +221,17 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
             ),
           );
         }
-        if (path === `/orchestrations/workspaces/${WORKSPACE_ID}/swarms/${RUN_ID}` && method === 'GET') {
+        if (path === `/orchestrations/workspaces/${WORKSPACE_ID}/dag-runs/${RUN_ID}` && method === 'GET') {
           inspectCount += 1;
           if (inspectCount === 1) {
             return Promise.resolve(
               jsonResponse({
-                run: { ...baseRun, totalTurnsUsed: 1, revision: parseSwarmRevision(2) },
-                channels: [],
+                run: { ...baseRun, totalTurnsUsed: 1, revision: parseDagRunRevision(2) },
                 members: [
                   makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WAITING', 1, null, SNAP_COORD, 'gpt-6.2-astra', 'codex'),
                   makeWireMember(WORKER_ID, 'worker-1', 'WORKER', 'WORKING', 0, SNAP_WORKER, null, 'gpt-6-luna', 'codex'),
                   makeWireMember(VERIFIER_ID, 'verifier-1', 'VERIFIER', 'WAITING', 0, null, null, 'gpt-6.2-sol', 'codex'),
                 ],
-                subscriptions: [],
-                pendingDoorbells: [],
                 verificationPanel: null,
                 verdicts: [],
                 driverStatus: 'RUNNING',
@@ -260,15 +240,12 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
           }
           return Promise.resolve(
             jsonResponse({
-              run: { ...baseRun, state: 'SETTLED', totalTurnsUsed: 3, revision: parseSwarmRevision(3) },
-              channels: [],
+              run: { ...baseRun, state: 'SETTLED', totalTurnsUsed: 3, revision: parseDagRunRevision(3) },
               members: [
                 makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WAITING', 1, null, SNAP_COORD, 'gpt-6.2-astra', 'codex'),
                 makeWireMember(WORKER_ID, 'worker-1', 'WORKER', 'WAITING', 1, null, SNAP_WORKER, 'gpt-6-luna', 'codex'),
                 makeWireMember(VERIFIER_ID, 'verifier-1', 'VERIFIER', 'WAITING', 1, null, SNAP_VERIFIER, 'gpt-6.2-sol', 'codex'),
               ],
-              subscriptions: [],
-              pendingDoorbells: [],
               verificationPanel: null,
               verdicts: [],
               driverStatus: 'IDLE',
@@ -276,20 +253,19 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
             }),
           );
         }
-        return Promise.resolve(jsonResponse({ messages: [], nextAfterSequence: null, hasMore: false }));
+        return Promise.resolve(jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }));
       },
     });
 
-    const runHistory: { readonly state: SwarmRun['state']; readonly rosters: readonly string[] }[] = [];
+    const runHistory: { readonly state: DagRun['state']; readonly rosters: readonly string[] }[] = [];
     const seenSnapshots: string[] = [];
     const seenOutcomes: string[] = [];
     const dispositions: string[] = [];
 
-    await runComposerSwarm({
+    await runComposerDag({
       client,
       scope: SCOPE,
       registeredScope: REGISTERED_SCOPE,
-      mode: { kind: 'STANDALONE', hybridTarget: null },
       count: 4,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -318,7 +294,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       },
     });
 
-    const launchCall = httpCalls.find((c) => c.path.endsWith('/swarms/launch'));
+    const launchCall = httpCalls.find((c) => c.path.endsWith('/dag-runs/launch'));
     expect(launchCall?.method).toBe('POST');
     expect(isPlainRecord(launchCall?.body) ? launchCall.body : null).toMatchObject({
       stagedDagWaves: true,
@@ -345,8 +321,8 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
   });
 
   it('keeps 1-node autonomous Stage 1 DAG pending during recruitment and preserves maxMembers + autonomousCoordinator on Stage 1 retry', () => {
-    const stage1OnlySwarm: SwarmRunView = {
-      swarmRunId: RUN_ID,
+    const stage1OnlyDagRun: DagRunView = {
+      dagRunId: RUN_ID,
       workspaceId: WORKSPACE_ID,
       title: 'Autonomous Stage 1 Retry Check',
       state: 'ACTIVE',
@@ -377,11 +353,12 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
           turnsUsed: 1,
         },
       ],
-      messages: [
+      events: [
         {
-          messageId: 'msg-1',
-          sequence: 1,
-          authorRosterName: 'operator',
+          eventId: 'evt-1',
+          seq: 1,
+          authorKind: 'SYSTEM',
+          authorName: 'operator',
           recipients: ['coordinator'],
           mentionsAll: false,
           body: [
@@ -391,7 +368,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
             '[HETERARCHY DAG HARNESS CONTRACT] Autonomous 3-Wave Pipeline:',
             '- Stage 1 (@coordinator, read-only): analyze scope.',
           ].join('\n'),
-          submittedAtMs: 1_000,
+          createdAtMs: 1_000,
         },
       ],
       verdicts: [],
@@ -410,41 +387,38 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       activeDraftTurn: {
         title: 'Autonomous Stage 1 Retry Check',
         executionMode: 'dag',
-        swarmRunId: RUN_ID,
+        dagRunId: RUN_ID,
         awaitingReply: true,
       },
       resolvedActiveThread: null,
-      swarmRun: stage1OnlySwarm,
-      swarmHistory: [stage1OnlySwarm],
-      getSwarmExecutionMode: () => 'dag',
+      dagRun: stage1OnlyDagRun,
+      dagRunHistory: [stage1OnlyDagRun],
       activeWorkspaceId: WORKSPACE_ID,
     });
     expect(midRunProjected?.dagRunItem.state).toBe('ACTIVE');
     expect(midRunProjected?.dagProgress.canonical.status).toBe('pending');
 
-    const recoveredPrompt = extractPromptFromDagBoardMessages(stage1OnlySwarm.messages);
+    const recoveredPrompt = extractPromptFromDagRunEvents(stage1OnlyDagRun.events);
     expect(recoveredPrompt).toBe('Implement disjoint API and UI modules');
 
     expect(
-      isDagExecutionSwarmRun({
-        ...stage1OnlySwarm,
-        messages: [
-          {
-            messageId: 'msg-retry',
-            sequence: 1,
-            authorRosterName: 'operator',
-            recipients: [],
-            mentionsAll: true,
-            body: '@all\nImplement disjoint API and UI modules\n\n[PRIOR VERIFIED STAGE CONTEXT — RESUMING FROM STAGE 2]\nStage 1 verified',
-            submittedAtMs: 2_000,
-          },
-        ],
-      }),
-    ).toBe(true);
+      extractPromptFromDagRunEvents([
+        {
+          eventId: 'evt-retry',
+          seq: 1,
+          authorKind: 'SYSTEM',
+          authorName: 'operator',
+          recipients: [],
+          mentionsAll: true,
+          body: '@all\nImplement disjoint API and UI modules\n\n[PRIOR VERIFIED STAGE CONTEXT — RESUMING FROM STAGE 2]\nStage 1 verified',
+          createdAtMs: 2_000,
+        },
+      ]),
+    ).toBe('Implement disjoint API and UI modules');
 
     const retryPlan = buildDagRetryLaunchPlan({
       targetRunId: RUN_ID,
-      authoritativeSwarm: stage1OnlySwarm,
+      authoritativeDagRun: stage1OnlyDagRun,
       slots: [
         {
           slotIndex: 0,
@@ -456,8 +430,8 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
           selectionMode: 'manual',
         },
       ],
-      boardPrompt: recoveredPrompt,
-      existingSwarmMeta: undefined,
+      eventsPrompt: recoveredPrompt,
+      existingDagMeta: undefined,
       existingExecMeta: undefined,
       discussionSessions: [],
       activeThreadParentId: undefined,
@@ -477,8 +451,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     expect(retryPlan.prompt).toBe('Implement disjoint API and UI modules');
     expect(
       resolveNativeRunAutonomousFlags({
-        mode: 'dag',
-        swarmModeKind: 'STANDALONE',
+        hasExplicitDagTarget: false,
         startFromWaveIndex: 0,
         effectiveRunSlots: [
           {
@@ -510,20 +483,16 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       planTitle: 'Coordinator 자율 편성 DAG 계획',
       planPrompt: '## 실행 목표\n- 하위 Wave 전문가 모델을 자율 편성합니다.',
       recommendedMode: 'dag',
-      citedPaths: ['src/renderer/api/runComposerSwarm.ts'],
+      citedPaths: ['src/renderer/api/runComposerDag.ts'],
       generatedAtMs: 1_795_000_010_000,
     };
 
     const defaults: DiscussionHandoffDefaults = {
       dagModelMode: 'mixed',
-      swarmModelMode: 'mixed',
       dagAgentCount: 4,
-      swarmAgentCount: 4,
       worktreeIsolated: true,
       dagExcludedModelIds: [...EIGHT_OF_TWELVE_EXCLUSIONS],
-      swarmExcludedModelIds: [],
       dagAgentSlots: [],
-      swarmAgentSlots: [],
       approvalMode: 'approve_for_me',
       selectedProfileId: null,
     };
@@ -585,8 +554,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
 
     expect(
       resolveNativeRunAutonomousFlags({
-        mode: 'dag',
-        swarmModeKind: 'STANDALONE',
+        hasExplicitDagTarget: false,
         startFromWaveIndex: undefined,
         effectiveRunSlots: payload.agentSlots,
         count: payload.agentCount,
@@ -595,8 +563,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
 
     expect(
       resolveNativeRunAutonomousFlags({
-        mode: 'dag',
-        swarmModeKind: 'STANDALONE',
+        hasExplicitDagTarget: false,
         startFromWaveIndex: 1,
         effectiveRunSlots: payload.agentSlots,
         count: payload.agentCount,

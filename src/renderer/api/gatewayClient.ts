@@ -7,20 +7,21 @@
 
 import { AxiosHeaders, type AxiosInstance, type AxiosResponse } from 'axios';
 import { parseJsonText, WireDecodeError } from '../../shared/decode';
+import { CanonicalRpcMethod } from '../../shared/executionContracts';
 import {
   createRequestId,
+  type DagRunId,
+  type DagRunMemberId,
   type GoalId,
   type LocationId,
   type LocationRevision,
   type ProfileId,
   type ProfileRevision,
   type SnapshotId,
-  type SwarmMemberId,
-  type SwarmRunId,
   type WorkspaceId,
 } from '../../shared/ids';
 import {
-  decodeAddSwarmMemberResponse,
+  decodeAddDagRunMemberResponse,
   decodeAgentProfileById,
   decodeAgentProfileList,
   decodeBatchDeleteConsoleProjectsResponse,
@@ -38,7 +39,6 @@ import {
   decodeConsoleProjectsResponse,
   decodeCommitDiscussionAdrResponse,
   decodeCreateProfileResponse,
-  decodeCreateSwarmRunResponse,
   decodeDiscussionAdrDraftResponse,
   decodeDiscussionDeleteResponse,
   decodeDiscussionHarnessTemplate,
@@ -57,43 +57,56 @@ import {
   decodeEnsureConsoleProjectScopeResponse,
   decodeVerifyDiscussionCitationsResponse,
   decodeOAuthMcpStatusResponse,
-  decodeOrganizationGovernanceResponse,
   decodeRetireProfileResponse,
-  decodeConvergeSwarmResponse,
+  decodeConvergeDagRunResponse,
   decodeDaemonLogsResponse,
   decodeForgeActivityListEnvelope,
-  decodeForgeConvergeSwarmResponse,
-  decodeForgeCreateSwarmRunResponse,
+  decodeForgeCreateDagRunResponse,
   decodeForgeDagProgressResponse,
   decodeForgeDagCurrentEnvelope,
   decodeForgeDagSettleEnvelope,
   decodeForgeGoalListResponse,
   decodeForgeLocationList,
-  decodeForgeSettleSwarmResponse,
   decodeForgeWorkspaceList,
   decodeForgeWriterLeaseGetEnvelope,
   decodeHealthzResponse,
-  decodeLaunchSwarmRunResponse,
+  decodeLaunchDagRunResponse,
   decodeMcpConnectionsResponse,
   decodeMixedDagGovernanceResponse,
-  decodeMixedSwarmOverviewResponse,
+  decodeMixedDagRunOverviewResponse,
   decodeOrchestrationSseFrame,
   decodeOutputStreamFrame,
-  decodePostSwarmMessageResponse,
+  decodePostDagRunEventResponse,
   decodeRegisteredWorkspaceScope,
   decodeSkillPackagesResponse,
-  decodeSwarmBoardPage,
-  decodeSwarmDispatchReceipt,
-  decodeSwarmDriverControlResponse,
-  decodeSwarmModelSwitchResponse,
-  decodeSwarmRun,
-  decodeSwarmRunInspection,
-  decodeSwarmRunList,
-  decodeSwarmVerdict,
+  decodeDagRunDispatchReceipt,
+  decodeDagRunDriverControlResponse,
+  decodeDagRunEventsPage,
+  decodeDagRunInspection,
+  decodeDagRunList,
+  decodeDagRunModelSwitchResponse,
+  decodeDagRun,
   decodeWorkspaceScopeList,
   decodeWorkspaceSkillsResponse,
 } from './decoders';
-import { decodeConsoleLaunchSwarmResponse } from './consoleSwarmLaunchDecoders';
+import { decodeConsoleLaunchDagRunResponse } from './consoleDagRunLaunchDecoders';
+import {
+  decodeOperatorLeadershipMutationResponse,
+  decodeOrganizationLeadershipViewResponse,
+  decodeOrganizationTeamMembersPageResponse,
+  decodeOrganizationTeamPageResponse,
+  decodeRetireOrganizationTeamResponse,
+  decodeWorkCreditScoreSnapshot,
+} from './organizationLedgerDecoders';
+import {
+  buildOperatorLeadershipWireBody,
+  buildOrganizationLeadershipPath,
+  buildOrganizationTeamMembersPath,
+  buildOrganizationTeamsPath,
+  buildRetireOrganizationTeamWireBody,
+  buildTeamWorkCreditsPath,
+  buildWorkspaceWorkCreditsPath,
+} from './organizationLedgerWire';
 import { readSseFrames } from './sseParser';
 import {
   decodePendingScheduledRuns,
@@ -122,15 +135,13 @@ import {
 } from '../config/modelCatalogDecode';
 import type {
   AgentProfile,
-  AddSwarmMemberRequest,
+  AddDagRunMemberRequest,
   BatchDeleteConsoleProjectsResponse,
   BrokerSettingsRequest,
   BrokerSettingsResponse,
   CliSettingsResponse,
   CliQuotasResponse,
   CliToolKey,
-  CastElectionVoteRequest,
-  CastProposalVoteRequest,
   CommitDiscussionAdrRequest,
   CommitDiscussionAdrResponse,
   ConsoleChatDeleteResponse,
@@ -138,8 +149,8 @@ import type {
   ConsoleChatRequest,
   ConsoleChatResponse,
   ConsoleItemMetaListResponse,
-  ConsoleLaunchSwarmRequest,
-  ConsoleLaunchSwarmResponse,
+  ConsoleLaunchDagRunRequest,
+  ConsoleLaunchDagRunResponse,
   ConsoleMediaUploadItemRequest,
   ConsoleMediaUploadResponse,
   ConsoleNotificationItem,
@@ -153,18 +164,21 @@ import type {
   PublishConsoleNotificationRequest,
   UpsertConsoleItemMetaRequest,
   UpsertConsoleProjectRequest,
-  CreateGovernanceProposalRequest,
-  CreateGovernanceTeamRequest,
   CreateProfileRequest,
   CreateProfileResponse,
-  CreateSwarmRunRequest,
-  CreateSwarmRunResponse,
-  DispatchSwarmTurnRequest,
+  DispatchDagRunTurnRequest,
   OAuthMcpStatusResponse,
-  OrganizationGovernanceResponse,
+  OperatorLeadershipMutationResponse,
+  OperatorLeadershipScopeRequest,
+  OrganizationLeadershipQueryOptions,
+  OrganizationLeadershipViewResponse,
+  OrganizationTeamMembersPageResponse,
+  OrganizationTeamPageResponse,
+  RetireOrganizationTeamRequest,
+  RetireOrganizationTeamResponse,
   RetireProfileResponse,
-  StartGovernanceElectionRequest,
-  ConvergeSwarmResponse,
+  WorkCreditScoreSnapshot,
+  ConvergeDagRunResponse,
   CreateScheduleRequest,
 ScheduledClaimResponse,
 ScheduledOccurrence,
@@ -202,10 +216,8 @@ ScheduledPendingRunsResponse,
   ForgeActivityListResult,
   ForgeDagProgressRequest,
   ForgeDagProgressResponse,
-  ForgeConvergeSwarmRequest,
-  ForgeConvergeSwarmResponse,
-  ForgeCreateSwarmRunRequest,
-  ForgeCreateSwarmRunResponse,
+  ForgeCreateDagRunRequest,
+  ForgeCreateDagRunResponse,
   ForgeDagCurrentResult,
   ForgeDagSettleRequestPayload,
   ForgeDagSettleResult,
@@ -213,39 +225,35 @@ ScheduledPendingRunsResponse,
   ForgeGoalListRequest,
   ForgeGoalListResponse,
   ForgeLocationEntry,
-  ForgeSettleSwarmRequest,
-  ForgeSettleSwarmResponse,
   ForgeWorkspaceEntry,
   ForgeWorkspaceScope,
-  ForgeDispatchSwarmTurnRequest,
+  ForgeDispatchDagRunTurnRequest,
   ForgeWriterLeaseGetRequest,
   ForgeWriterLeaseGetResult,
   HealthzResponse,
-  LaunchSwarmRunRequest,
-  LaunchSwarmRunResponse,
+  LaunchDagRunRequest,
+  LaunchDagRunResponse,
   McpConnectionsResponse,
   MixedDagGovernanceResponse,
-  MixedSwarmOverviewResponse,
+  MixedDagRunOverviewResponse,
   OrchestrationSseMessage,
   OutputStreamFrame,
-  PauseSwarmRunRequest,
-  PostSwarmMessageRequest,
-  PostSwarmMessageResponse,
+  PauseDagRunRequest,
+  PostDagRunEventRequest,
+  PostDagRunEventResponse,
   RegisterWorkspaceScopeRequest,
   RegisteredWorkspaceScope,
-  RecordSwarmVerdictRequest,
-  ResumeSwarmRunRequest,
+  ResumeDagRunRequest,
   SchedulesResponse,
   SkillPackagesResponse,
-  SwarmBoardPage,
-  SwarmDispatchTurnResponse,
-  SwarmDriverControlResponse,
-  SwarmMember,
-  SwarmModelSwitchResponse,
-  SwarmRun,
-  SwarmRunInspection,
-  SwarmVerdict,
-  SwitchSwarmMemberModelRequest,
+  DagRun,
+  DagRunDispatchTurnResponse,
+  DagRunDriverControlResponse,
+  DagRunEventsPage,
+  DagRunInspection,
+  DagRunMember,
+  DagRunModelSwitchResponse,
+  SwitchDagRunMemberModelRequest,
   UpdateDiscussionSessionRequest,
   UpsertMcpConnectionRequest,
   UpsertSkillPackageRequest,
@@ -893,6 +901,21 @@ return decodeScheduledOccurrence(raw);
     return decodeCliSettingsResponse(raw);
   }
 
+  public async updateCliEnabled(
+    tool: CliToolKey,
+    enabled: boolean,
+    signal?: AbortSignal,
+  ): Promise<CliSettingsResponse> {
+    const raw = await this.requestJson(
+      'POST',
+      '/diagnostics/console/cli/enabled',
+      'none',
+      { tool, enabled },
+      signal,
+    );
+    return decodeCliSettingsResponse(raw);
+  }
+
   public async getOAuthMcpStatus(signal?: AbortSignal): Promise<OAuthMcpStatusResponse> {
     const raw = await this.requestJson(
       'GET',
@@ -1287,172 +1310,92 @@ return decodeScheduledOccurrence(raw);
     }
   }
 
-  // --- Organization & Governance ---
+  // --- Organization Ledger (`/orchestrations/workspaces/{workspace_id}/*`) ---
 
-  public async getGovernance(
-    workspaceId: string,
+  public async listOrganizationTeams(
+    workspaceId: WorkspaceId,
+    limit = 64,
     signal?: AbortSignal,
-  ): Promise<OrganizationGovernanceResponse> {
-    const raw = await this.requestJson(
-      'GET',
-      `/diagnostics/console/governance?workspace_id=${encodeURIComponent(workspaceId)}`,
-      'none',
-      undefined,
-      signal,
-    );
-    return decodeOrganizationGovernanceResponse(raw);
+  ): Promise<OrganizationTeamPageResponse> {
+    const path = buildOrganizationTeamsPath(workspaceId, limit);
+    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
+    return decodeOrganizationTeamPageResponse(raw, workspaceId);
   }
 
-  public async createGovernanceTeam(
-    request: CreateGovernanceTeamRequest,
-    signal?: AbortSignal,
-  ): Promise<OrganizationGovernanceResponse> {
-    const wireBody = {
-      workspace_id: request.workspaceId,
-      name: request.name,
-      mission: request.mission,
-      auto_form_threshold_n: request.autoFormThresholdN,
-      orchestration_agent_name: request.orchestrationAgentName,
-      ...(request.orchestratorModel !== undefined
-        ? { orchestrator_model: request.orchestratorModel }
-        : {}),
-      member_specs: request.memberSpecs.map((spec) => ({
-        agent_id: spec.agentId,
-        display_name: spec.displayName,
-        model: spec.model,
-        role: spec.role === 'LEADER_CANDIDATE' ? 'LEADER' : spec.role,
-        tenure_minutes: spec.tenureMinutes,
-        performance_pct: spec.performancePct,
-      })),
-      trigger_leader_election: request.triggerLeaderElection,
-      ...(request.excludedModels !== undefined
-        ? { excluded_models: request.excludedModels }
-        : {}),
-    };
-    const raw = await this.requestJson(
-      'POST',
-      '/diagnostics/console/governance/teams',
-      'none',
-      wireBody,
-      signal,
-    );
-    return decodeOrganizationGovernanceResponse(raw);
-  }
-
-  public async deleteGovernanceTeam(
-    workspaceId: string,
+  public async listOrganizationTeamMembers(
+    workspaceId: WorkspaceId,
     teamId: string,
+    limit = 64,
     signal?: AbortSignal,
-  ): Promise<OrganizationGovernanceResponse> {
-    const raw = await this.requestJson(
-      'DELETE',
-      `/diagnostics/console/governance/teams/${encodeURIComponent(teamId)}?workspace_id=${encodeURIComponent(workspaceId)}`,
-      'none',
-      undefined,
-      signal,
-    );
-    return decodeOrganizationGovernanceResponse(raw);
+  ): Promise<OrganizationTeamMembersPageResponse> {
+    const path = buildOrganizationTeamMembersPath(workspaceId, teamId, limit);
+    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
+    return decodeOrganizationTeamMembersPageResponse(raw);
   }
 
-  public async startGovernanceElection(
-    request: StartGovernanceElectionRequest,
+  public async retireOrganizationTeam(
+    workspaceId: WorkspaceId,
+    teamId: string,
+    request: RetireOrganizationTeamRequest,
     signal?: AbortSignal,
-  ): Promise<OrganizationGovernanceResponse> {
-    const wireBody = {
-      workspace_id: request.workspaceId,
-      team_id: request.teamId,
-      candidate_ids: request.candidateIds,
-    };
-    const raw = await this.requestJson(
-      'POST',
-      '/diagnostics/console/governance/elections',
-      'none',
-      wireBody,
-      signal,
-    );
-    return decodeOrganizationGovernanceResponse(raw);
+  ): Promise<RetireOrganizationTeamResponse> {
+    const body = buildRetireOrganizationTeamWireBody(workspaceId, teamId, request);
+    const path = `/orchestrations/workspaces/${workspaceId}/teams/${encodeURIComponent(teamId)}/retire`;
+    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
+    return decodeRetireOrganizationTeamResponse(raw, workspaceId, teamId);
   }
 
-  public async castElectionVote(
-    electionId: string,
-    request: CastElectionVoteRequest,
+  public async getOrganizationLeadership(
+    workspaceId: WorkspaceId,
+    options: OrganizationLeadershipQueryOptions = {},
     signal?: AbortSignal,
-  ): Promise<OrganizationGovernanceResponse> {
-    const wireBody = {
-      workspace_id: request.workspaceId,
-      voter_id: request.voterId,
-      voter_name: request.voterName,
-      candidate_id: request.candidateId,
-      choice: request.choice,
-      rationale: request.rationale,
-    };
-    const raw = await this.requestJson(
-      'POST',
-      `/diagnostics/console/governance/elections/${encodeURIComponent(electionId)}/vote`,
-      'none',
-      wireBody,
-      signal,
-    );
-    return decodeOrganizationGovernanceResponse(raw);
+  ): Promise<OrganizationLeadershipViewResponse> {
+    const path = buildOrganizationLeadershipPath(workspaceId, options);
+    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
+    return decodeOrganizationLeadershipViewResponse(raw, workspaceId);
   }
 
-  public async autoSimulateElection(
-    workspaceId: string,
-    electionId: string,
+  public async failoverOrganizationLeadership(
+    workspaceId: WorkspaceId,
+    request: OperatorLeadershipScopeRequest,
     signal?: AbortSignal,
-  ): Promise<OrganizationGovernanceResponse> {
-    const raw = await this.requestJson(
-      'POST',
-      `/diagnostics/console/governance/elections/${encodeURIComponent(electionId)}/auto-simulate`,
-      'none',
-      { workspace_id: workspaceId },
-      signal,
-    );
-    return decodeOrganizationGovernanceResponse(raw);
+  ): Promise<OperatorLeadershipMutationResponse> {
+    const body = buildOperatorLeadershipWireBody(workspaceId, 'failover', request);
+    const path = `/orchestrations/workspaces/${workspaceId}/leadership/failover`;
+    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
+    return decodeOperatorLeadershipMutationResponse(raw, workspaceId);
   }
 
-  public async createGovernanceProposal(
-    request: CreateGovernanceProposalRequest,
+  public async vacateOrganizationLeadership(
+    workspaceId: WorkspaceId,
+    request: OperatorLeadershipScopeRequest,
     signal?: AbortSignal,
-  ): Promise<OrganizationGovernanceResponse> {
-    const wireBody = {
-      workspace_id: request.workspaceId,
-      team_id: request.teamId,
-      title: request.title,
-      description: request.description,
-      category: request.category,
-      quorum_required: request.quorumRequired,
-    };
-    const raw = await this.requestJson(
-      'POST',
-      '/diagnostics/console/governance/proposals',
-      'none',
-      wireBody,
-      signal,
-    );
-    return decodeOrganizationGovernanceResponse(raw);
+  ): Promise<OperatorLeadershipMutationResponse> {
+    const body = buildOperatorLeadershipWireBody(workspaceId, 'vacate', request);
+    const path = `/orchestrations/workspaces/${workspaceId}/leadership/vacate`;
+    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
+    return decodeOperatorLeadershipMutationResponse(raw, workspaceId);
   }
 
-  public async castProposalVote(
-    proposalId: string,
-    request: CastProposalVoteRequest,
+  public async getWorkspaceWorkCreditScores(
+    workspaceId: WorkspaceId,
+    nowMs?: number,
     signal?: AbortSignal,
-  ): Promise<OrganizationGovernanceResponse> {
-    const wireBody = {
-      workspace_id: request.workspaceId,
-      voter_id: request.voterId,
-      voter_name: request.voterName,
-      verdict: request.verdict,
-      rationale: request.rationale,
-    };
-    const raw = await this.requestJson(
-      'POST',
-      `/diagnostics/console/governance/proposals/${encodeURIComponent(proposalId)}/vote`,
-      'none',
-      wireBody,
-      signal,
-    );
-    return decodeOrganizationGovernanceResponse(raw);
+  ): Promise<WorkCreditScoreSnapshot> {
+    const path = buildWorkspaceWorkCreditsPath(workspaceId, nowMs);
+    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
+    return decodeWorkCreditScoreSnapshot(raw, workspaceId);
+  }
+
+  public async getTeamWorkCreditScores(
+    workspaceId: WorkspaceId,
+    teamId: string,
+    nowMs?: number,
+    signal?: AbortSignal,
+  ): Promise<WorkCreditScoreSnapshot> {
+    const path = buildTeamWorkCreditsPath(workspaceId, teamId, nowMs);
+    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
+    return decodeWorkCreditScoreSnapshot(raw, workspaceId);
   }
 
   // --- Console Notifications (Redis Pub/Sub + 3-Day TTL) ---
@@ -1584,11 +1527,35 @@ return decodeScheduledOccurrence(raw);
     const body = {
       forge_api: 1,
       request_id: createRequestId(),
-      op: 'location.list',
+      op: CanonicalRpcMethod.LOCATION_LIST,
       payload: {},
     };
     const raw = await this.requestJson('POST', '/forges/locations/list', 'forge', body, signal);
     return decodeForgeLocationList(raw);
+  }
+
+  public async listForgeWorkspaceScopeSnapshot(
+    locationId: LocationId,
+    expectedRevision: LocationRevision,
+    signal?: AbortSignal,
+  ): Promise<readonly ForgeWorkspaceEntry[]> {
+    const body = {
+      forge_api: 1,
+      request_id: createRequestId(),
+      op: CanonicalRpcMethod.WORKSPACE_SCOPE_SNAPSHOT,
+      payload: {
+        location_id: locationId,
+        expected_revision: expectedRevision,
+      },
+    };
+    const raw = await this.requestJson(
+      'POST',
+      '/forges/workspaces/scope-snapshot',
+      'forge',
+      body,
+      signal,
+    );
+    return decodeForgeWorkspaceList(raw);
   }
 
   public async listForgeWorkspaces(
@@ -1599,7 +1566,7 @@ return decodeScheduledOccurrence(raw);
     const body = {
       forge_api: 1,
       request_id: createRequestId(),
-      op: 'workspace.list',
+      op: CanonicalRpcMethod.WORKSPACE_LIST_LEGACY,
       payload: {
         location_id: locationId,
         expected_revision: expectedRevision,
@@ -1626,7 +1593,7 @@ return decodeScheduledOccurrence(raw);
     const body = {
       forge_api: 1,
       request_id: createRequestId(),
-      op: 'activity.list',
+      op: CanonicalRpcMethod.ACTIVITY_LIST,
       payload: requestPayload,
     };
     const raw = await this.requestJson('POST', '/forges/activities/list', 'forge', body, signal);
@@ -1720,7 +1687,7 @@ return decodeScheduledOccurrence(raw);
     const body = {
       forge_api: 1,
       request_id: createRequestId(),
-      op: 'writer_lease.get',
+      op: CanonicalRpcMethod.WRITER_LEASE_GET,
       payload: {
         scope: request.scope,
         writer_lease_id: request.writerLeaseId,
@@ -1803,256 +1770,226 @@ return decodeScheduledOccurrence(raw);
     return decodeRegisteredWorkspaceScope(raw, 'orchestration.registerScope');
   }
 
-  // --- Orchestration Native Swarm Endpoints ---
+  // --- Orchestration DAG Run Endpoints ---
 
-  public async createSwarmRun(
+  public async forgeCreateDagRun(
     workspaceId: WorkspaceId,
-    request: CreateSwarmRunRequest,
+    request: ForgeCreateDagRunRequest,
     signal?: AbortSignal,
-  ): Promise<CreateSwarmRunResponse> {
-    if (request.scope !== null && request.scope.workspaceId !== workspaceId) {
-      throw new WireDecodeError(
-        'orchestration.swarm.create.scope.workspaceId',
-        'does not match the requested Workspace path',
-      );
-    }
-    const raw = await this.requestJson(
-      'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms`,
-      'orchestration',
-      request,
-      signal,
-    );
-    return decodeCreateSwarmRunResponse(raw, workspaceId);
-  }
-
-  public async forgeCreateSwarmRun(
-    workspaceId: WorkspaceId,
-    request: ForgeCreateSwarmRunRequest,
-    signal?: AbortSignal,
-  ): Promise<ForgeCreateSwarmRunResponse> {
+  ): Promise<ForgeCreateDagRunResponse> {
     if (request.scope.workspaceId !== workspaceId) {
-      throw new WireDecodeError('orchestration.swarm.forgeCreate.scope.workspaceId', 'does not match the requested Workspace path');
+      throw new WireDecodeError('orchestration.dagRun.forgeCreate.scope.workspaceId', 'does not match the requested Workspace path');
     }
-    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/forge-create`, 'orchestration', request, signal);
-    return decodeForgeCreateSwarmRunResponse(raw, workspaceId);
+    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/forge-create`, 'orchestration', request, signal);
+    return decodeForgeCreateDagRunResponse(raw, workspaceId);
   }
 
-  public async launchConsoleSwarmRun(
+  public async launchConsoleDagRun(
     workspaceId: WorkspaceId,
-    request: ConsoleLaunchSwarmRequest,
+    request: ConsoleLaunchDagRunRequest,
     signal?: AbortSignal,
-  ): Promise<ConsoleLaunchSwarmResponse> {
+  ): Promise<ConsoleLaunchDagRunResponse> {
     if (request.scope.workspace_id !== workspaceId) {
-      throw new WireDecodeError('console.swarm.launch.scope.workspace_id', 'does not match the requested Workspace path');
+      throw new WireDecodeError('console.dagRun.launch.scope.workspace_id', 'does not match the requested Workspace path');
     }
-    const raw = await this.requestJson('POST', `/diagnostics/console/workspaces/${workspaceId}/swarms/launch`, 'none', request, signal);
-    return decodeConsoleLaunchSwarmResponse(raw, workspaceId);
+    const { teamId, ...restRequest } = request;
+    const trimmedTeamId = typeof teamId === 'string' ? teamId.trim() : '';
+    const wireRequest =
+      trimmedTeamId.length > 0 ? { ...restRequest, teamId: trimmedTeamId } : restRequest;
+    const raw = await this.requestJson('POST', `/diagnostics/console/workspaces/${workspaceId}/dag-runs/launch`, 'none', wireRequest, signal);
+    return decodeConsoleLaunchDagRunResponse(raw, workspaceId);
   }
 
-  public async launchSwarmRun(
+  public async launchDagRun(
     workspaceId: WorkspaceId,
-    request: LaunchSwarmRunRequest,
+    request: LaunchDagRunRequest,
     signal?: AbortSignal,
-  ): Promise<LaunchSwarmRunResponse> {
+  ): Promise<LaunchDagRunResponse> {
     if (request.scope !== undefined && request.scope.workspaceId !== workspaceId) {
-      throw new WireDecodeError('orchestration.swarm.launch.scope.workspaceId', 'does not match the requested Workspace path');
+      throw new WireDecodeError('orchestration.dagRun.launch.scope.workspaceId', 'does not match the requested Workspace path');
     }
-    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/launch`, 'orchestration', request, signal);
-    return decodeLaunchSwarmRunResponse(raw, workspaceId);
+    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/launch`, 'orchestration', request, signal);
+    return decodeLaunchDagRunResponse(raw, workspaceId);
   }
 
-  public async pauseSwarmRun(
+  public async pauseDagRun(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    request: PauseSwarmRunRequest = {},
+    dagRunId: DagRunId,
+    request: PauseDagRunRequest = {},
     signal?: AbortSignal,
-  ): Promise<SwarmDriverControlResponse> {
-    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/pause`, 'orchestration', request, signal);
-    return decodeSwarmDriverControlResponse(raw, { workspaceId, swarmRunId, path: 'orchestration.swarm.pause' });
+  ): Promise<DagRunDriverControlResponse> {
+    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/pause`, 'orchestration', request, signal);
+    return decodeDagRunDriverControlResponse(raw, { workspaceId, dagRunId, path: 'orchestration.dagRun.pause' });
   }
 
-  public async resumeSwarmRun(
+  public async resumeDagRun(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    request: ResumeSwarmRunRequest,
+    dagRunId: DagRunId,
+    request: ResumeDagRunRequest,
     signal?: AbortSignal,
-  ): Promise<SwarmDriverControlResponse> {
-    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/resume`, 'orchestration', request, signal);
-    return decodeSwarmDriverControlResponse(raw, { workspaceId, swarmRunId, path: 'orchestration.swarm.resume' });
+  ): Promise<DagRunDriverControlResponse> {
+    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/resume`, 'orchestration', request, signal);
+    return decodeDagRunDriverControlResponse(raw, { workspaceId, dagRunId, path: 'orchestration.dagRun.resume' });
   }
 
-  public async addSwarmMember(
+  public async addDagRunMember(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    request: AddSwarmMemberRequest,
+    dagRunId: DagRunId,
+    request: AddDagRunMemberRequest,
     signal?: AbortSignal,
-  ): Promise<SwarmMember> {
+  ): Promise<DagRunMember> {
     const raw = await this.requestJson(
       'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/members`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/members`,
       'orchestration',
       request,
       signal,
     );
-    return decodeAddSwarmMemberResponse(raw, {
+    return decodeAddDagRunMemberResponse(raw, {
       workspaceId,
-      swarmRunId,
+      dagRunId,
       memberId: request.memberId,
     });
   }
 
-  public async dispatchSwarmTurn(
+  public async dispatchDagRunTurn(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    memberId: SwarmMemberId,
-    request: DispatchSwarmTurnRequest,
+    dagRunId: DagRunId,
+    memberId: DagRunMemberId,
+    request: DispatchDagRunTurnRequest,
     signal?: AbortSignal,
-  ): Promise<SwarmDispatchTurnResponse> {
+  ): Promise<DagRunDispatchTurnResponse> {
     const raw = await this.requestJson(
       'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/members/${memberId}/turns/dispatch`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/members/${memberId}/turns/dispatch`,
       'orchestration',
       request,
       signal,
     );
-    return decodeSwarmDispatchReceipt(raw, {
+    return decodeDagRunDispatchReceipt(raw, {
       workspaceId,
-      swarmRunId,
+      dagRunId,
       memberId,
       snapshotId: request.snapshotId,
       activityId: request.activityId,
     });
   }
 
-  public async dispatchForgeSwarmTurn(
+  public async dispatchForgeDagRunTurn(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    memberId: SwarmMemberId,
-    request: ForgeDispatchSwarmTurnRequest,
+    dagRunId: DagRunId,
+    memberId: DagRunMemberId,
+    request: ForgeDispatchDagRunTurnRequest,
     signal?: AbortSignal,
-  ): Promise<SwarmDispatchTurnResponse> {
+  ): Promise<DagRunDispatchTurnResponse> {
     if (request.scope.workspace_id !== workspaceId) {
       throw new WireDecodeError(
-        'mixed.swarm.forgeDispatch.scope.workspace_id',
+        'mixed.dagRun.forgeDispatch.scope.workspace_id',
         'does not match the requested Workspace path',
       );
     }
     const raw = await this.requestJson(
       'POST',
-      `/mixed/workspaces/${workspaceId}/swarms/${swarmRunId}/members/${memberId}/forge-dispatch`,
+      `/mixed/workspaces/${workspaceId}/dag-runs/${dagRunId}/members/${memberId}/forge-dispatch`,
       'mixed',
       request,
       signal,
     );
-    return decodeSwarmDispatchReceipt(raw, {
+    return decodeDagRunDispatchReceipt(raw, {
       workspaceId,
-      swarmRunId,
+      dagRunId,
       memberId,
       snapshotId: request.snapshotId,
       activityId: null,
     });
   }
 
-  public async listSwarmRuns(
+  public async listDagRuns(
     workspaceId: WorkspaceId,
     limit?: number,
     signal?: AbortSignal,
-  ): Promise<readonly SwarmRun[]> {
+  ): Promise<readonly DagRun[]> {
     const query = limit !== undefined ? `?limit=${String(limit)}` : '';
     const raw = await this.requestJson(
       'GET',
-      `/orchestrations/workspaces/${workspaceId}/swarms${query}`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs${query}`,
       'orchestration',
       undefined,
       signal,
     );
-    return decodeSwarmRunList(raw);
+    return decodeDagRunList(raw);
   }
 
-  public async inspectSwarmRun(
+  public async inspectDagRun(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
+    dagRunId: DagRunId,
     signal?: AbortSignal,
-  ): Promise<SwarmRunInspection> {
+  ): Promise<DagRunInspection> {
     const raw = await this.requestJson(
       'GET',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}`,
       'orchestration',
       undefined,
       signal,
     );
-    return decodeSwarmRunInspection(raw);
+    return decodeDagRunInspection(raw);
   }
 
-  public async listSwarmMessages(
+  public async listDagRunEvents(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    params: { readonly sinceSequence?: number; readonly channelId?: string; readonly limit?: number } = {},
+    dagRunId: DagRunId,
+    params: { readonly afterSeq?: number; readonly limit?: number } = {},
     signal?: AbortSignal,
-  ): Promise<SwarmBoardPage> {
+  ): Promise<DagRunEventsPage> {
     const search = new URLSearchParams();
-    if (params.sinceSequence !== undefined) {
-      search.set('sinceSequence', String(params.sinceSequence));
-    }
-    if (params.channelId !== undefined) {
-      search.set('channelId', params.channelId);
+    if (params.afterSeq !== undefined) {
+      search.set('afterSeq', String(params.afterSeq));
     }
     if (params.limit !== undefined) {
       search.set('limit', String(params.limit));
     }
     const qs = search.toString();
-    const path = `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/messages${qs.length > 0 ? `?${qs}` : ''}`;
+    const path = `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/events${qs.length > 0 ? `?${qs}` : ''}`;
     const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
-    return decodeSwarmBoardPage(raw);
+    return decodeDagRunEventsPage(raw);
   }
 
-  public async postSwarmMessage(
+  public async postDagRunEvent(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    request: PostSwarmMessageRequest,
+    dagRunId: DagRunId,
+    request: PostDagRunEventRequest,
     signal?: AbortSignal,
-  ): Promise<PostSwarmMessageResponse> {
+  ): Promise<PostDagRunEventResponse> {
     const raw = await this.requestJson(
       'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/messages`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/events`,
       'orchestration',
       request,
       signal,
     );
-    return decodePostSwarmMessageResponse(raw);
+    return decodePostDagRunEventResponse(raw);
   }
 
-  public async switchSwarmMemberModel(
+  public async switchDagRunMemberModel(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    memberId: SwarmMemberId,
-    request: SwitchSwarmMemberModelRequest,
+    dagRunId: DagRunId,
+    memberId: DagRunMemberId,
+    request: SwitchDagRunMemberModelRequest,
     signal?: AbortSignal,
-  ): Promise<SwarmModelSwitchResponse> {
+  ): Promise<DagRunModelSwitchResponse> {
     const raw = await this.requestJson(
       'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/members/${memberId}/model-switch`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/members/${memberId}/model-switch`,
       'orchestration',
       request,
       signal,
     );
-    return decodeSwarmModelSwitchResponse(raw);
+    return decodeDagRunModelSwitchResponse(raw);
   }
 
-  public async recordSwarmVerdict(
+  public async convergeDagRun(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    request: RecordSwarmVerdictRequest,
-    signal?: AbortSignal,
-  ): Promise<SwarmVerdict> {
-    const raw = await this.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/verdicts`, 'orchestration', request, signal);
-    return decodeSwarmVerdict(raw, 'orchestration.swarm.recordVerdict');
-  }
-
-  public async convergeSwarmRun(
-    workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
+    dagRunId: DagRunId,
     request: {
       readonly requestId: string;
       readonly convergedCommitOid: string;
@@ -2062,78 +1999,46 @@ return decodeScheduledOccurrence(raw);
       readonly stageCandidateOnly: boolean;
     },
     signal?: AbortSignal,
-  ): Promise<ConvergeSwarmResponse> {
+  ): Promise<ConvergeDagRunResponse> {
     const raw = await this.requestJson(
       'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/converge`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/converge`,
       'orchestration',
       request,
       signal,
     );
-    return decodeConvergeSwarmResponse(raw);
+    return decodeConvergeDagRunResponse(raw);
   }
 
-  public async settleSwarmRun(
+  public async settleDagRun(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
+    dagRunId: DagRunId,
     requestId: string,
     signal?: AbortSignal,
-  ): Promise<ConvergeSwarmResponse> {
+  ): Promise<ConvergeDagRunResponse> {
     const raw = await this.requestJson(
       'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/settle`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/settle`,
       'orchestration',
       { requestId },
       signal,
     );
-    return decodeConvergeSwarmResponse(raw);
+    return decodeConvergeDagRunResponse(raw);
   }
 
-  public async abortSwarmRun(
+  public async abortDagRun(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
+    dagRunId: DagRunId,
     signal?: AbortSignal,
-  ): Promise<SwarmRun> {
+  ): Promise<DagRun> {
     const raw = await this.requestJson(
       'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/abort`,
+      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/abort`,
       'orchestration',
       {},
       signal,
     );
-    return decodeSwarmRun(raw, 'orchestration.swarm.abort');
-  }
-
-  public async forgeConvergeSwarmRun(
-    workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    request: ForgeConvergeSwarmRequest,
-    signal?: AbortSignal,
-  ): Promise<ForgeConvergeSwarmResponse> {
-    const raw = await this.requestJson(
-      'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/forge-converge`,
-      'orchestration',
-      request,
-      signal,
-    );
-    return decodeForgeConvergeSwarmResponse(raw);
-  }
-
-  public async forgeSettleSwarmRun(
-    workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
-    request: ForgeSettleSwarmRequest,
-    signal?: AbortSignal,
-  ): Promise<ForgeSettleSwarmResponse> {
-    const raw = await this.requestJson(
-      'POST',
-      `/orchestrations/workspaces/${workspaceId}/swarms/${swarmRunId}/forge-settle`,
-      'orchestration',
-      request,
-      signal,
-    );
-    return decodeForgeSettleSwarmResponse(raw);
+    return decodeDagRun(raw, 'orchestration.dagRun.abort');
   }
 
   // --- Mixed BFF Endpoints ---
@@ -2170,19 +2075,19 @@ return decodeScheduledOccurrence(raw);
     return decodeMixedDagGovernanceResponse(raw);
   }
 
-  public async fetchSwarmOverview(
+  public async fetchDagRunOverview(
     workspaceId: WorkspaceId,
-    swarmRunId: SwarmRunId,
+    dagRunId: DagRunId,
     scope: {
       readonly workspaceRevision: number;
       readonly locationId: LocationId;
       readonly expectedRevision: number;
       readonly relativeRoot: string;
-      readonly runState?: 'ACTIVE' | 'CONVERGING' | 'CANDIDATE_READY' | 'SETTLED' | 'ABORTED';
+      readonly runState?: DagRun['state'];
       readonly settledOnly?: boolean;
     },
     signal?: AbortSignal,
-  ): Promise<MixedSwarmOverviewResponse> {
+  ): Promise<MixedDagRunOverviewResponse> {
     const search = new URLSearchParams({
       forge_request_id: createRequestId(),
       workspace_revision: String(scope.workspaceRevision),
@@ -2198,12 +2103,12 @@ return decodeScheduledOccurrence(raw);
     }
     const raw = await this.requestJson(
       'GET',
-      `/mixed/workspaces/${workspaceId}/swarms/${swarmRunId}/overview?${search.toString()}`,
+      `/mixed/workspaces/${workspaceId}/dag-runs/${dagRunId}/overview?${search.toString()}`,
       'mixed',
       undefined,
       signal,
     );
-    return decodeMixedSwarmOverviewResponse(raw);
+    return decodeMixedDagRunOverviewResponse(raw);
   }
 
   public async fetchWorkspaceSkills(

@@ -3,13 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { runComposerSwarm } from '../../src/renderer/api/runComposerSwarm';
+import { runComposerDag } from '../../src/renderer/api/runComposerDag';
 import type { ForgeWorkspaceScope, RegisteredWorkspaceScope } from '../../src/renderer/api/types';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import {
   parseActivityId,
   parseAssignmentId,
+  parseDagRunEventId,
+  parseDagRunEventSeq,
+  parseDagRunId,
+  parseDagRunMemberId,
   parseGoalId,
   parseLocationId,
   parseLocationRevision,
@@ -18,11 +22,6 @@ import {
   parseProfileRevision,
   parseRequestId,
   parseScopeRevision,
-  parseSwarmBoardSeq,
-  parseSwarmChannelId,
-  parseSwarmMemberId,
-  parseSwarmMessageId,
-  parseSwarmRunId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
@@ -34,8 +33,7 @@ import type {
 
 const PROJECT_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
 const LOCATION_ID = parseLocationId('10fa7019-aa41-4e67-a4a0-8095873028c8');
-const RUN_ID = parseSwarmRunId('22222222-2222-4222-8222-222222222222');
-const CHANNEL_ID = parseSwarmChannelId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+const RUN_ID = parseDagRunId('22222222-2222-4222-8222-222222222222');
 const PROFILE_ID = parseProfileId('55555555-5555-4555-8555-555555555555');
 const ACTIVITY_ID = parseActivityId('88888888-8888-4888-8888-888888888888');
 const REQUEST_ID = parseRequestId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
@@ -189,7 +187,7 @@ function makeCliSettingsWire(): unknown {
 }
 
 function makeMemberWire(params: {
-  readonly swarmRunId?: string | undefined;
+  readonly dagRunId?: string | undefined;
   readonly memberId: string;
   readonly rosterName: string;
   readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER';
@@ -202,7 +200,7 @@ function makeMemberWire(params: {
 }): unknown {
   return {
     memberId: params.memberId,
-    swarmRunId: params.swarmRunId ?? RUN_ID,
+    dagRunId: params.dagRunId ?? RUN_ID,
     workspaceId: PROJECT_ID,
     rosterName: params.rosterName,
     roleKind: params.roleKind,
@@ -227,8 +225,6 @@ function makeMemberWire(params: {
       : {}),
     attemptEpoch: params.attemptEpoch,
     turnsUsed: params.turnsUsed,
-    pingPongPeerId: null,
-    pingPongStreak: 0,
     lastOutputCommitOid: null,
     lastOutputTreeBlake3Hex: null,
     createdAtMs: 1_795_000_000_000,
@@ -237,7 +233,7 @@ function makeMemberWire(params: {
 }
 
 function makeDispatchReceiptWire(params: {
-  readonly swarmRunId?: string | undefined;
+  readonly dagRunId?: string | undefined;
   readonly memberId: string;
   readonly rosterName: string;
   readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER';
@@ -249,9 +245,9 @@ function makeDispatchReceiptWire(params: {
   readonly effect: string;
   readonly worktreePath: string;
 }): unknown {
-  const effectiveRunId = params.swarmRunId ?? RUN_ID;
+  const effectiveRunId = params.dagRunId ?? RUN_ID;
   const memberWire = makeMemberWire({
-    swarmRunId: effectiveRunId,
+    dagRunId: effectiveRunId,
     memberId: params.memberId,
     rosterName: params.rosterName,
     roleKind: params.roleKind,
@@ -262,13 +258,13 @@ function makeDispatchReceiptWire(params: {
     turnsUsed: 1,
   });
   return {
-    wakeupBatch: {
-      swarmRunId: effectiveRunId,
+    claimedBatch: {
+      dagRunId: effectiveRunId,
       member: memberWire,
       snapshotId: params.snapshotId,
-      committedSeenSeq: parseSwarmBoardSeq(0),
-      inflightTargetSeq: parseSwarmBoardSeq(1),
-      messages: [],
+      committedSeenSeq: parseDagRunEventSeq(0),
+      inflightTargetSeq: parseDagRunEventSeq(1),
+      events: [],
       totalBodyBytes: 0,
     },
     committedSnapshot: {
@@ -427,7 +423,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         if (url.endsWith('/orchestrations/profiles?limit=64')) {
           return Promise.resolve(jsonResponse([makeProfileWire('codex', 'gpt-6.2-astra', 'high')]));
         }
-        if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+        if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
           const rec = parseJsonRecord(rawBody);
           const worktree = readStr(rec, 'workspaceHostPath');
           recordedWorktreePaths.push(worktree);
@@ -439,10 +435,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
               ),
             );
           }
-          const coordId = parseSwarmMemberId('11111111-1111-4111-8111-111111111101');
-          const w1Id = parseSwarmMemberId('11111111-1111-4111-8111-111111111102');
-          const w2Id = parseSwarmMemberId('11111111-1111-4111-8111-111111111103');
-          const verId = parseSwarmMemberId('11111111-1111-4111-8111-111111111104');
+          const coordId = parseDagRunMemberId('11111111-1111-4111-8111-111111111101');
+          const w1Id = parseDagRunMemberId('11111111-1111-4111-8111-111111111102');
+          const w2Id = parseDagRunMemberId('11111111-1111-4111-8111-111111111103');
+          const verId = parseDagRunMemberId('11111111-1111-4111-8111-111111111104');
           members.set(coordId, { memberId: coordId, rosterName: 'coordinator', roleKind: 'COORDINATOR' });
           members.set(w1Id, { memberId: w1Id, rosterName: 'worker-1', roleKind: 'WORKER' });
           members.set(w2Id, { memberId: w2Id, rosterName: 'worker-2', roleKind: 'WORKER' });
@@ -452,37 +448,28 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             jsonResponse(
               {
                 run: {
-                  swarmRunId: RUN_ID,
+                  dagRunId: RUN_ID,
                   workspaceId: PROJECT_ID,
                   title: '3-Wave DAG test',
-                  mode: { kind: 'STANDALONE', hybridTarget: null },
+                  
                   state: 'ACTIVE',
                   maxMembers: 4,
                   maxSpawnDepth: 0,
                   maxTotalTurns: 4,
                   totalTurnsUsed: 0,
                   requiredVerifierQuorum: 1,
-                  allowWorkerAllMention: false,
+                  
                   baselineCommitOid: 'a'.repeat(40),
                   baselineTreeBlake3Hex: 'b'.repeat(64),
                   convergedCommitOid: null,
                   convergedTreeBlake3Hex: null,
                   convergedDiffDigestHex: null,
-                  stallNudgeCount: 0,
+                  
                   settlementRequestId: null,
                   revision: 1,
                   createdAtMs: 1_795_000_000_000,
                   updatedAtMs: 1_795_000_000_000,
                   replayed: false,
-                },
-                mainChannel: {
-                  channelId: CHANNEL_ID,
-                  swarmRunId: RUN_ID,
-                  workspaceId: PROJECT_ID,
-                  name: 'main',
-                  purpose: null,
-                  createdByMemberId: null,
-                  createdAtMs: 1_795_000_000_000,
                 },
                 members: Array.from(members.values()).map((m) =>
                   makeMemberWire({
@@ -511,35 +498,35 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             ),
           );
         }
-        if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
+        if (url.endsWith(`/dag-runs/${RUN_ID}`) && method === 'GET') {
           return wave1Gate.promise.then(() => {
             dispatchOrder.push('worker-1', 'worker-2', 'verifier-1');
             return jsonResponse({
               run: {
-                swarmRunId: RUN_ID,
+                dagRunId: RUN_ID,
                 workspaceId: PROJECT_ID,
                 title: '3-Wave DAG test',
-                mode: { kind: 'STANDALONE', hybridTarget: null },
+                
                 state: 'SETTLED',
                 maxMembers: 4,
                 maxSpawnDepth: 0,
                 maxTotalTurns: 4,
                 totalTurnsUsed: 4,
                 requiredVerifierQuorum: 1,
-                allowWorkerAllMention: false,
+                
                 baselineCommitOid: 'a'.repeat(40),
                 baselineTreeBlake3Hex: 'b'.repeat(64),
                 convergedCommitOid: null,
                 convergedTreeBlake3Hex: null,
                 convergedDiffDigestHex: null,
-                stallNudgeCount: 0,
+                
                 settlementRequestId: null,
                 revision: 2,
                 createdAtMs: 1_795_000_000_000,
                 updatedAtMs: 1_795_000_001_000,
                 replayed: false,
               },
-              channels: [],
+              
               members: Array.from(members.values()).map((m) =>
                 makeMemberWire({
                   memberId: m.memberId,
@@ -552,8 +539,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
                   turnsUsed: 1,
                 }),
               ),
-              subscriptions: [],
-              pendingDoorbells: [],
+              
+              
               verificationPanel: null,
               verdicts: [],
               driverStatus: 'IDLE',
@@ -561,48 +548,39 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             });
           });
         }
-        if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
+        if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
           return Promise.resolve(
             jsonResponse({
               run: {
-                swarmRunId: RUN_ID,
+                dagRunId: RUN_ID,
                 workspaceId: PROJECT_ID,
                 title: '3-Wave DAG test',
-                mode: { kind: 'STANDALONE', hybridTarget: null },
+                
                 state: 'ACTIVE',
                 maxMembers: 4,
                 maxSpawnDepth: 0,
                 maxTotalTurns: 4,
                 totalTurnsUsed: 0,
                 requiredVerifierQuorum: 1,
-                allowWorkerAllMention: false,
+                
                 baselineCommitOid: 'a'.repeat(40),
                 baselineTreeBlake3Hex: 'b'.repeat(64),
                 convergedCommitOid: null,
                 convergedTreeBlake3Hex: null,
                 convergedDiffDigestHex: null,
-                stallNudgeCount: 0,
+                
                 settlementRequestId: null,
                 revision: 1,
                 createdAtMs: 1_795_000_000_000,
                 updatedAtMs: 1_795_000_000_000,
                 replayed: false,
               },
-              mainChannel: {
-                channelId: CHANNEL_ID,
-                swarmRunId: RUN_ID,
-                workspaceId: PROJECT_ID,
-                name: 'main',
-                purpose: null,
-                createdByMemberId: null,
-                createdAtMs: 1_795_000_000_000,
-              },
             }),
           );
         }
-        if (url.endsWith(`/swarms/${RUN_ID}/members`) && method === 'POST') {
+        if (url.endsWith(`/dag-runs/${RUN_ID}/members`) && method === 'POST') {
           const rec = parseJsonRecord(rawBody);
-          const memberId = parseSwarmMemberId(readStr(rec, 'memberId'));
+          const memberId = parseDagRunMemberId(readStr(rec, 'memberId'));
           const rosterName = readStr(rec, 'rosterName');
           const rawRole = readStr(rec, 'roleKind');
           const roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER' =
@@ -623,25 +601,24 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             ),
           );
         }
-        if (url.endsWith(`/swarms/${RUN_ID}/messages`) && method === 'POST') {
+        if (url.endsWith(`/dag-runs/${RUN_ID}/events`) && method === 'POST') {
           const rec = parseJsonRecord(rawBody);
           return Promise.resolve(
             jsonResponse({
-              message: {
-                messageId: parseSwarmMessageId(readStr(rec, 'messageId')),
+              event: {
+                eventId: parseDagRunEventId(readStr(rec, 'eventId') || '99999999-9999-4999-8999-999999999999'),
                 workspaceId: PROJECT_ID,
-                sequence: parseSwarmBoardSeq(1),
-                swarmRunId: RUN_ID,
-                channelId: CHANNEL_ID,
-                channelName: 'main',
+                dagRunId: RUN_ID,
+                seq: parseDagRunEventSeq(1),
+                authorKind: 'SYSTEM',
                 authorMemberId: null,
-                authorRosterName: 'operator',
+                authorName: 'operator',
                 authorEpoch: null,
                 body: readStr(rec, 'body'),
-                submittedAtMs: 1_795_000_000_000,
+                createdAtMs: 1_795_000_000_000,
               },
               wokenMemberIds: Array.from(members.keys()),
-              coalescedDoorbellMemberIds: [],
+              coalescedWakeMemberIds: [],
               replayed: false,
             }),
           );
@@ -704,11 +681,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     });
 
     const controller = new AbortController();
-    const runPromise = runComposerSwarm({
+    const runPromise = runComposerDag({
       client,
       scope,
       registeredScope,
-      mode: { kind: 'STANDALONE', hybridTarget: null },
       count: 4,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -753,11 +729,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     outcomes.length = 0;
     members.clear();
     await expect(
-      runComposerSwarm({
+      runComposerDag({
         client,
         scope,
         registeredScope,
-        mode: { kind: 'STANDALONE', hybridTarget: null },
         count: 3,
         provider: 'codex',
         modelId: 'gpt-6.2-astra',
@@ -908,13 +883,13 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           }),
         );
       }
-      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
         const rec = parseJsonRecord(rawBody);
         dispatchWorktrees.push(readStr(rec, 'workspaceHostPath'));
-        const coordId = parseSwarmMemberId('11111111-1111-4111-8111-111111111201');
-        const w1Id = parseSwarmMemberId('11111111-1111-4111-8111-111111111202');
-        const w2Id = parseSwarmMemberId('11111111-1111-4111-8111-111111111203');
-        const verId = parseSwarmMemberId('11111111-1111-4111-8111-111111111204');
+        const coordId = parseDagRunMemberId('11111111-1111-4111-8111-111111111201');
+        const w1Id = parseDagRunMemberId('11111111-1111-4111-8111-111111111202');
+        const w2Id = parseDagRunMemberId('11111111-1111-4111-8111-111111111203');
+        const verId = parseDagRunMemberId('11111111-1111-4111-8111-111111111204');
         const coordSnap = '77777777-7777-4777-8777-777777777201';
         const w1Snap = '77777777-7777-4777-8777-777777777202';
         const w2Snap = '77777777-7777-4777-8777-777777777203';
@@ -946,37 +921,28 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           jsonResponse(
             {
               run: {
-                swarmRunId: RUN_ID,
+                dagRunId: RUN_ID,
                 workspaceId: PROJECT_ID,
                 title: 'Live 3-Wave DAG Studio Verification',
-                mode: { kind: 'STANDALONE', hybridTarget: null },
+                
                 state: 'ACTIVE',
                 maxMembers: 4,
                 maxSpawnDepth: 0,
                 maxTotalTurns: 4,
                 totalTurnsUsed: 0,
                 requiredVerifierQuorum: 1,
-                allowWorkerAllMention: false,
+                
                 baselineCommitOid: 'a'.repeat(40),
                 baselineTreeBlake3Hex: 'b'.repeat(64),
                 convergedCommitOid: null,
                 convergedTreeBlake3Hex: null,
                 convergedDiffDigestHex: null,
-                stallNudgeCount: 0,
+                
                 settlementRequestId: null,
                 revision: 1,
                 createdAtMs: 1_795_000_000_000,
                 updatedAtMs: 1_795_000_000_000,
                 replayed: false,
-              },
-              mainChannel: {
-                channelId: CHANNEL_ID,
-                swarmRunId: RUN_ID,
-                workspaceId: PROJECT_ID,
-                name: 'main',
-                purpose: null,
-                createdByMemberId: null,
-                createdAtMs: 1_795_000_000_000,
               },
               members: Array.from(createdMembers.values()).map((m) =>
                 makeMemberWire({
@@ -1004,49 +970,40 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           ),
         );
       }
-      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
+      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             run: {
-              swarmRunId: RUN_ID,
+              dagRunId: RUN_ID,
               workspaceId: PROJECT_ID,
               title: 'Live 3-Wave DAG Studio Verification',
-              mode: { kind: 'STANDALONE', hybridTarget: null },
+              
               state: 'ACTIVE',
               maxMembers: 4,
               maxSpawnDepth: 0,
               maxTotalTurns: 4,
               totalTurnsUsed: 0,
               requiredVerifierQuorum: 1,
-              allowWorkerAllMention: false,
+              
               baselineCommitOid: 'a'.repeat(40),
               baselineTreeBlake3Hex: 'b'.repeat(64),
               convergedCommitOid: null,
               convergedTreeBlake3Hex: null,
               convergedDiffDigestHex: null,
-              stallNudgeCount: 0,
+              
               settlementRequestId: null,
               revision: 1,
               createdAtMs: 1_795_000_000_000,
               updatedAtMs: 1_795_000_000_000,
               replayed: false,
             },
-            mainChannel: {
-              channelId: CHANNEL_ID,
-              swarmRunId: RUN_ID,
-              workspaceId: PROJECT_ID,
-              name: 'main',
-              purpose: null,
-              createdByMemberId: null,
-              createdAtMs: 1_795_000_000_000,
-            },
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}/members`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${RUN_ID}/members`) && method === 'POST') {
         const rec = parseJsonRecord(rawBody);
         const identity = parseJsonRecord(JSON.stringify(rec.identity ?? {}));
-        const memberId = parseSwarmMemberId(readStr(rec, 'memberId'));
+        const memberId = parseDagRunMemberId(readStr(rec, 'memberId'));
         const rosterName = readStr(rec, 'rosterName');
         const rawRole = readStr(rec, 'roleKind');
         const roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER' =
@@ -1075,59 +1032,58 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           ),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}/messages`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${RUN_ID}/events`) && method === 'POST') {
         const rec = parseJsonRecord(rawBody);
         return Promise.resolve(
           jsonResponse({
-            message: {
-              messageId: parseSwarmMessageId(readStr(rec, 'messageId')),
+            event: {
+              eventId: parseDagRunEventId(readStr(rec, 'eventId') || '99999999-9999-4999-8999-999999999999'),
               workspaceId: PROJECT_ID,
-              sequence: parseSwarmBoardSeq(1),
-              swarmRunId: RUN_ID,
-              channelId: CHANNEL_ID,
-              channelName: 'main',
+              dagRunId: RUN_ID,
+              seq: parseDagRunEventSeq(1),
+              authorKind: 'SYSTEM',
               authorMemberId: null,
-              authorRosterName: 'operator',
+              authorName: 'operator',
               authorEpoch: null,
               body: readStr(rec, 'body'),
-              submittedAtMs: 1_795_000_000_000,
+              createdAtMs: 1_795_000_000_000,
             },
             wokenMemberIds: Array.from(createdMembers.keys()),
-            coalescedDoorbellMemberIds: [],
+            coalescedWakeMemberIds: [],
             replayed: false,
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
+      if (url.endsWith(`/dag-runs/${RUN_ID}`) && method === 'GET') {
         const completedCount = Array.from(createdMembers.values()).filter((m) => m.turnsUsed > 0).length;
         const allSettled = createdMembers.size === 4 && completedCount === 4;
         return Promise.resolve(
           jsonResponse({
             run: {
-              swarmRunId: RUN_ID,
+              dagRunId: RUN_ID,
               workspaceId: PROJECT_ID,
               title: 'Live 3-Wave DAG Studio Verification',
-              mode: { kind: 'STANDALONE', hybridTarget: null },
+              
               state: allSettled ? 'SETTLED' : 'ACTIVE',
               maxMembers: 4,
               maxSpawnDepth: 0,
               maxTotalTurns: 4,
               totalTurnsUsed: completedCount,
               requiredVerifierQuorum: 1,
-              allowWorkerAllMention: false,
+              
               baselineCommitOid: 'a'.repeat(40),
               baselineTreeBlake3Hex: 'b'.repeat(64),
               convergedCommitOid: null,
               convergedTreeBlake3Hex: null,
               convergedDiffDigestHex: null,
-              stallNudgeCount: 0,
+              
               settlementRequestId: null,
               revision: allSettled ? 3 : 2,
               createdAtMs: 1_795_000_000_000,
               updatedAtMs: 1_795_000_001_000,
               replayed: false,
             },
-            channels: [],
+            
             members: Array.from(createdMembers.values()).map((m) =>
               makeMemberWire({
                 memberId: m.memberId,
@@ -1141,8 +1097,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
                 turnsUsed: m.turnsUsed,
               }),
             ),
-            subscriptions: [],
-            pendingDoorbells: [],
+            
+            
             verificationPanel: null,
             verdicts: [],
             driverStatus: allSettled ? 'IDLE' : 'RUNNING',
@@ -1150,8 +1106,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}/messages?limit=128`) && method === 'GET') {
-        return Promise.resolve(jsonResponse({ messages: [], nextAfterSequence: null, hasMore: false }));
+      if (url.includes(`/dag-runs/${RUN_ID}/events`) && method === 'GET') {
+        return Promise.resolve(jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }));
       }
       if (url.endsWith('/turns/dispatch') && method === 'POST') {
         const rec = parseJsonRecord(rawBody);
@@ -1310,7 +1266,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       ).toBe('verified');
     });
 
-    // Absolute hostPath was forwarded on launchSwarmRun
+    // Absolute hostPath was forwarded on launchConsoleDagRun
     expect(dispatchWorktrees).toEqual([HOST_PATH]);
 
     // KPI cards reflect 4 / 4 Verified & SETTLED
@@ -1330,10 +1286,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
   it('opens DagStudioCanvasView with 3-Wave DAG nodes and member snapshot stream when clicking a persisted child DAG branch in ProjectSidebar', async () => {
     const user = userEvent.setup();
     const DISCUSSION_ID = 'disc-parent-3wave';
-    const COORD_ID = parseSwarmMemberId('11111111-1111-4111-8111-111111111111');
-    const WORKER_1_ID = parseSwarmMemberId('22222222-2222-4222-8222-222222222221');
-    const WORKER_2_ID = parseSwarmMemberId('22222222-2222-4222-8222-222222222223');
-    const VERIFIER_ID = parseSwarmMemberId('33333333-3333-4333-8333-333333333331');
+    const COORD_ID = parseDagRunMemberId('11111111-1111-4111-8111-111111111111');
+    const WORKER_1_ID = parseDagRunMemberId('22222222-2222-4222-8222-222222222221');
+    const WORKER_2_ID = parseDagRunMemberId('22222222-2222-4222-8222-222222222223');
+    const VERIFIER_ID = parseDagRunMemberId('33333333-3333-4333-8333-333333333331');
     const SNAP_COORD = '77777777-7777-4777-8777-777777777771';
     const SNAP_W1 = '77777777-7777-4777-8777-777777777772';
 
@@ -1381,23 +1337,23 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     ];
 
     const runWire = {
-      swarmRunId: RUN_ID,
+      dagRunId: RUN_ID,
       workspaceId: PROJECT_ID,
       title: '3-Wave 자식 DAG 브랜치 실행',
-      mode: { kind: 'STANDALONE', hybridTarget: null },
+      
       state: 'SETTLED',
       maxMembers: 4,
       maxSpawnDepth: 0,
       maxTotalTurns: 4,
       totalTurnsUsed: 4,
       requiredVerifierQuorum: 1,
-      allowWorkerAllMention: false,
+      
       baselineCommitOid: 'a'.repeat(40),
       baselineTreeBlake3Hex: 'b'.repeat(64),
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      stallNudgeCount: 0,
+      
       settlementRequestId: null,
       revision: 3,
       createdAtMs: 1_795_000_000_000,
@@ -1470,7 +1426,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           jsonResponse({
             items: [
               {
-                item_kind: 'swarm',
+                item_kind: 'dag',
                 item_id: RUN_ID,
                 workspace_id: PROJECT_ID,
                 custom_title: '3-Wave 자식 DAG 브랜치 실행',
@@ -1528,47 +1484,46 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       if (url.endsWith('/diagnostics/console/discussion/personas')) {
         return Promise.resolve(jsonResponse({ personas: [] }));
       }
-      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`)) {
+      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`)) {
         return Promise.resolve(jsonResponse({ runs: [runWire] }));
       }
-      if (url.endsWith(`/swarms/${RUN_ID}/messages?limit=128`)) {
+      if (url.includes(`/dag-runs/${RUN_ID}/events`)) {
         return Promise.resolve(
           jsonResponse({
-            messages: [
+            events: [
               {
-                messageId: parseSwarmMessageId('99999999-9999-4999-8999-999999999999'),
+                eventId: parseDagRunEventId('99999999-9999-4999-8999-999999999999'),
                 workspaceId: PROJECT_ID,
-                sequence: parseSwarmBoardSeq(1),
-                swarmRunId: RUN_ID,
-                channelId: CHANNEL_ID,
-                channelName: 'main',
+                dagRunId: RUN_ID,
+                seq: parseDagRunEventSeq(1),
+                authorKind: 'SYSTEM',
                 authorMemberId: null,
-                authorRosterName: 'operator',
+                authorName: 'operator',
                 authorEpoch: null,
                 body: '@all\ncoordinator: 설계 조율\nworker-1: 핵심 구현\nworker-2: 테스트 보강\nverifier-1: 최종 검증',
-                submittedAtMs: 1_795_000_000_000,
+                createdAtMs: 1_795_000_000_000,
               },
             ],
-            nextAfterSequence: null,
+            nextAfterSeq: null,
             hasMore: false,
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}`)) {
+      if (url.endsWith(`/dag-runs/${RUN_ID}`)) {
         return Promise.resolve(
           jsonResponse({
             run: runWire,
-            channels: [],
+            
             members: membersWire,
-            subscriptions: [],
-            pendingDoorbells: [],
+            
+            
             verificationPanel: null,
             verdicts: [
               {
                 verdictId: 'aaaaaaaa-1111-4111-8111-111111111111',
                 requestId: REQUEST_ID,
                 panelId: 'aaaaaaaa-2222-4222-8222-222222222222',
-                swarmRunId: RUN_ID,
+                dagRunId: RUN_ID,
                 verifierMemberId: VERIFIER_ID,
                 outcome: 'ACCEPTED',
                 rationale: 'All checks passed',
@@ -1669,12 +1624,12 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
   it('restarts a failed persisted mixed-model DAG run in-place without reverting to all-GPT or header title prompt', async () => {
     const user = userEvent.setup();
-    const FAILED_RUN_ID = parseSwarmRunId('87f4c908-51b7-5b5b-9891-f7eb2e4f7317');
-    const RESTARTED_RUN_ID = parseSwarmRunId('99f4c908-51b7-5b5b-9891-f7eb2e4f9999');
+    const FAILED_RUN_ID = parseDagRunId('87f4c908-51b7-5b5b-9891-f7eb2e4f7317');
+    const RESTARTED_RUN_ID = parseDagRunId('99f4c908-51b7-5b5b-9891-f7eb2e4f9999');
     const DISCUSSION_ID = 'disc-01a20898-180b-75e2-b353-72a511e80d0e';
-    const COORD_ID = parseSwarmMemberId('f3a6c471-b3f1-461d-9041-5539f7e360b3');
-    const WORKER_ID = parseSwarmMemberId('ef43c23f-3376-4511-856d-13c40c96c4c8');
-    const VERIFIER_ID = parseSwarmMemberId('da78dc57-e75f-4612-990c-321a02530d52');
+    const COORD_ID = parseDagRunMemberId('f3a6c471-b3f1-461d-9041-5539f7e360b3');
+    const WORKER_ID = parseDagRunMemberId('ef43c23f-3376-4511-856d-13c40c96c4c8');
+    const VERIFIER_ID = parseDagRunMemberId('da78dc57-e75f-4612-990c-321a02530d52');
     const PROF_CARBON = parseProfileId('01a20b91-fa92-7d70-b684-027573f6915f');
     const PROF_NEON = parseProfileId('01a20b91-face-7eb2-8e0e-c2df4038561c');
     const PROF_ASTRA = parseProfileId('01a20b8f-b964-70d2-bcfa-58c940ae2271');
@@ -1692,7 +1647,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     ];
 
     const makeRunMemberWire = (
-      swarmRunId: string,
+      dagRunId: string,
       memberId: string,
       rosterName: string,
       roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER',
@@ -1700,7 +1655,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       memberState: 'KILLED' | 'WAITING',
     ): unknown => ({
       memberId,
-      swarmRunId,
+      dagRunId,
       workspaceId: PROJECT_ID,
       rosterName,
       roleKind,
@@ -1719,8 +1674,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       activeSnapshotId: null,
       attemptEpoch: 0,
       turnsUsed: 0,
-      pingPongPeerId: null,
-      pingPongStreak: 0,
+      
+      
       lastOutputCommitOid: null,
       lastOutputTreeBlake3Hex: null,
       createdAtMs: 1_795_490_446_109,
@@ -1728,23 +1683,23 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     });
 
     const failedRunWire = {
-      swarmRunId: FAILED_RUN_ID,
+      dagRunId: FAILED_RUN_ID,
       workspaceId: PROJECT_ID,
       title: '# 목표와 실행 범위',
-      mode: { kind: 'STANDALONE', hybridTarget: null },
+      
       state: 'ABORTED',
       maxMembers: 3,
       maxSpawnDepth: 0,
       maxTotalTurns: 6,
       totalTurnsUsed: 2,
       requiredVerifierQuorum: 1,
-      allowWorkerAllMention: false,
+      
       baselineCommitOid: 'a'.repeat(40),
       baselineTreeBlake3Hex: 'b'.repeat(64),
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      stallNudgeCount: 0,
+      
       settlementRequestId: null,
       revision: 2,
       createdAtMs: 1_795_490_446_109,
@@ -1754,7 +1709,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
     const restartedRunWire = {
       ...failedRunWire,
-      swarmRunId: RESTARTED_RUN_ID,
+      dagRunId: RESTARTED_RUN_ID,
       state: 'ACTIVE',
       maxTotalTurns: 12,
       totalTurnsUsed: 0,
@@ -1762,16 +1717,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       createdAtMs: 1_795_494_500_000,
       updatedAtMs: 1_795_494_500_000,
     };
-
-    const mainChannelWire = (swarmRunId: string): unknown => ({
-      channelId: CHANNEL_ID,
-      workspaceId: PROJECT_ID,
-      swarmRunId,
-      name: 'main',
-      purpose: null,
-      createdByMemberId: null,
-      createdAtMs: 1_795_490_446_109,
-    });
 
     const restartFetch: typeof fetch = vi.fn<typeof fetch>((input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -1860,7 +1805,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           jsonResponse({
             items: [
               {
-                item_kind: 'swarm',
+                item_kind: 'dag',
                 item_id: FAILED_RUN_ID,
                 workspace_id: PROJECT_ID,
                 custom_title: '회차별 토론 종료 확정과 부재중 알림 복구',
@@ -1937,68 +1882,64 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       if (url.includes('/orchestrations/profiles')) {
         return Promise.resolve(jsonResponse(profilesPayload));
       }
-      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`) && method === 'GET') {
+      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`) && method === 'GET') {
         return Promise.resolve(jsonResponse({ runs: [failedRunWire] }));
       }
-      if (url.endsWith(`/swarms/${FAILED_RUN_ID}`) && method === 'GET') {
+      if (url.endsWith(`/dag-runs/${FAILED_RUN_ID}`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
             run: failedRunWire,
-            channels: [],
+            
             members: [
               makeRunMemberWire(FAILED_RUN_ID, COORD_ID, 'coordinator', 'COORDINATOR', PROF_CARBON, 'KILLED'),
               makeRunMemberWire(FAILED_RUN_ID, WORKER_ID, 'worker-1', 'WORKER', PROF_NEON, 'KILLED'),
               makeRunMemberWire(FAILED_RUN_ID, VERIFIER_ID, 'verifier-1', 'VERIFIER', PROF_ASTRA, 'KILLED'),
             ],
-            subscriptions: [],
-            pendingDoorbells: [],
+            
+            
             verificationPanel: null,
             verdicts: [],
           }),
         );
       }
-      if (url.includes(`/swarms/${FAILED_RUN_ID}/messages`) && method === 'GET') {
+      if (url.includes(`/dag-runs/${FAILED_RUN_ID}/events`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
-            messages: [
+            events: [
               {
-                messageId: parseSwarmMessageId('77777777-7777-4777-8777-777777777777'),
+                eventId: parseDagRunEventId('77777777-7777-4777-8777-777777777777'),
                 workspaceId: PROJECT_ID,
-                swarmRunId: FAILED_RUN_ID,
-                channelId: CHANNEL_ID,
-                channelName: 'main',
-                sequence: parseSwarmBoardSeq(1),
+                dagRunId: FAILED_RUN_ID,
+                seq: parseDagRunEventSeq(1),
+                authorKind: 'SYSTEM',
                 authorMemberId: null,
-                authorRosterName: 'operator',
+                authorName: 'operator',
                 authorEpoch: null,
                 body: `@all\ncoordinator: Decompose task waves/slices, enforce disjoint write_files, and gate settlement.\nworker-1: Execute isolated slice\nverifier-1: Independently verify GateProof\nReturn your findings as your CLI response.\n\n${ORIGINAL_PLAN_PROMPT}`,
-                submittedAtMs: 1_795_490_446_200,
+                createdAtMs: 1_795_490_446_200,
               },
             ],
-            nextAfterSequence: null,
+            nextAfterSeq: null,
             hasMore: false,
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RESTARTED_RUN_ID}`) && method === 'GET') {
+      if (url.endsWith(`/dag-runs/${RESTARTED_RUN_ID}`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
             run: restartedRunWire,
-            channels: [],
             members: [],
-            subscriptions: [],
-            pendingDoorbells: [],
             verificationPanel: null,
             verdicts: [],
           }),
         );
       }
-      if (url.includes(`/swarms/${RESTARTED_RUN_ID}/messages`) && method === 'GET') {
+      if (url.includes(`/dag-runs/${RESTARTED_RUN_ID}/events`) && method === 'GET') {
         return Promise.resolve(
-          jsonResponse({ messages: [], nextAfterSequence: null, hasMore: false }),
+          jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }),
         );
       }
-      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
         const rec = parseJsonRecord(bodyStr);
         postedBodies.push(readStr(rec, 'prompt'));
         const slots = Array.isArray(rec.agentSlots) ? rec.agentSlots : [];
@@ -2022,7 +1963,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           jsonResponse(
             {
               run: { ...restartedRunWire, state: 'SETTLED' },
-              mainChannel: mainChannelWire(RESTARTED_RUN_ID),
               members: [
                 makeRunMemberWire(RESTARTED_RUN_ID, COORD_ID, 'coordinator', 'COORDINATOR', PROF_CARBON, 'WAITING'),
                 makeRunMemberWire(RESTARTED_RUN_ID, WORKER_ID, 'worker-1', 'WORKER', PROF_NEON, 'WAITING'),
@@ -2042,19 +1982,18 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           ),
         );
       }
-      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
+      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
         return Promise.resolve(
           jsonResponse(
             {
               run: restartedRunWire,
-              mainChannel: mainChannelWire(RESTARTED_RUN_ID),
               replayed: false,
             },
             201,
           ),
         );
       }
-      if (url.endsWith(`/swarms/${RESTARTED_RUN_ID}/members`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${RESTARTED_RUN_ID}/members`) && method === 'POST') {
         const rec = parseJsonRecord(bodyStr);
         const identityRec =
           typeof rec.identity === 'object' && rec.identity !== null && !Array.isArray(rec.identity)
@@ -2085,28 +2024,27 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           ),
         );
       }
-      if (url.endsWith(`/swarms/${RESTARTED_RUN_ID}/messages`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${RESTARTED_RUN_ID}/events`) && method === 'POST') {
         const rec = parseJsonRecord(bodyStr);
         const body = readStr(rec, 'body');
         postedBodies.push(body);
         return Promise.resolve(
           jsonResponse(
             {
-              message: {
-                messageId: parseSwarmMessageId('77777777-7777-4777-8777-777777777788'),
+              event: {
+                eventId: parseDagRunEventId('77777777-7777-4777-8777-777777777788'),
                 workspaceId: PROJECT_ID,
-                swarmRunId: RESTARTED_RUN_ID,
-                channelId: CHANNEL_ID,
-                channelName: 'main',
-                sequence: parseSwarmBoardSeq(1),
+                dagRunId: RESTARTED_RUN_ID,
+                seq: parseDagRunEventSeq(1),
+                authorKind: 'SYSTEM',
                 authorMemberId: null,
-                authorRosterName: 'operator',
+                authorName: 'operator',
                 authorEpoch: null,
                 body,
-                submittedAtMs: 1_795_494_500_100,
+                createdAtMs: 1_795_494_500_100,
               },
               wokenMemberIds: [],
-              coalescedDoorbellMemberIds: [],
+              coalescedWakeMemberIds: [],
               replayed: false,
             },
             201,
@@ -2181,13 +2119,13 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     // Must retire superseded failed run in-place and keep parentThreadId attached
     expect(
       upsertedMeta.some(
-        (m) => m.item_kind === 'swarm' && m.item_id === FAILED_RUN_ID && m.is_deleted === true,
+        (m) => m.item_kind === 'dag' && m.item_id === FAILED_RUN_ID && m.is_deleted === true,
       ),
     ).toBe(true);
     expect(
       upsertedMeta.some(
         (m) =>
-          m.item_kind === 'swarm' &&
+          m.item_kind === 'dag' &&
           m.item_id === RESTARTED_RUN_ID &&
           m.parent_item_id === DISCUSSION_ID &&
           m.execution_mode === 'dag',
@@ -2196,13 +2134,13 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     expect(screen.getByTestId('dag-studio-canvas-view')).toBeTruthy();
   });
 
-  it('pauses backend Swarm run via /pause without aborting, preserves per-node SQLite executionPreference across exit/reload, and resumes from paused stage without memory refs or carbon-high stamping', async () => {
+  it('pauses backend DAG run via /pause without aborting, preserves per-node SQLite executionPreference across exit/reload, and resumes from paused stage without memory refs or carbon-high stamping', async () => {
     const user = userEvent.setup();
-    const LIVE_RUN_ID = parseSwarmRunId('4ae48862-51b7-4b5b-9891-f7eb2e4f7317');
-    const RESUMED_RUN_ID = parseSwarmRunId('8e7687b2-51b7-4b5b-9891-f7eb2e4f9999');
-    const COORD_ID = parseSwarmMemberId('11111111-2222-4333-8444-111111111111');
-    const WORKER_ID = parseSwarmMemberId('22222222-2222-4333-8444-222222222222');
-    const VERIFIER_ID = parseSwarmMemberId('33333333-2222-4333-8444-333333333333');
+    const LIVE_RUN_ID = parseDagRunId('4ae48862-51b7-4b5b-9891-f7eb2e4f7317');
+    const RESUMED_RUN_ID = parseDagRunId('8e7687b2-51b7-4b5b-9891-f7eb2e4f9999');
+    const COORD_ID = parseDagRunMemberId('11111111-2222-4333-8444-111111111111');
+    const WORKER_ID = parseDagRunMemberId('22222222-2222-4333-8444-222222222222');
+    const VERIFIER_ID = parseDagRunMemberId('33333333-2222-4333-8444-333333333333');
     const PROF_CARBON_MED = parseProfileId('aaaa1111-1111-4111-8111-111111111111');
     const PROF_NEON_EXTRA = parseProfileId('bbbb2222-2222-4222-8222-222222222222');
     const PROF_ASTRA_HIGH = parseProfileId('cccc3333-3333-4333-8333-333333333333');
@@ -2242,23 +2180,23 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     };
 
     const makeLiveRunWire = (): unknown => ({
-      swarmRunId: LIVE_RUN_ID,
+      dagRunId: LIVE_RUN_ID,
       workspaceId: PROJECT_ID,
       title: 'Pause & SQLite Stage 2 Resume',
-      mode: { kind: 'STANDALONE', hybridTarget: null },
+      
       state: liveRunState,
       maxMembers: 3,
       maxSpawnDepth: 0,
       maxTotalTurns: 12,
       totalTurnsUsed: 1,
       requiredVerifierQuorum: 1,
-      allowWorkerAllMention: false,
+      
       baselineCommitOid: 'a'.repeat(40),
       baselineTreeBlake3Hex: 'b'.repeat(64),
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      stallNudgeCount: 0,
+      
       settlementRequestId: null,
       revision: liveRunState === 'ABORTED' ? 3 : 2,
       createdAtMs: 1_795_490_446_109,
@@ -2269,7 +2207,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     const makeLiveMembersWire = (): readonly unknown[] => [
       {
         memberId: COORD_ID,
-        swarmRunId: LIVE_RUN_ID,
+        dagRunId: LIVE_RUN_ID,
         workspaceId: PROJECT_ID,
         rosterName: 'coordinator',
         roleKind: 'COORDINATOR',
@@ -2289,8 +2227,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         activeSnapshotId: null,
         attemptEpoch: 1,
         turnsUsed: 1,
-        pingPongPeerId: null,
-        pingPongStreak: 0,
+        
+        
         lastOutputCommitOid: null,
         lastOutputTreeBlake3Hex: null,
         createdAtMs: 1_795_490_446_109,
@@ -2300,7 +2238,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         // Intentionally omit wire executionPreference (null) while listProfiles(64) returns []
         // to prove pagination-proof single-profile lookup via GET /orchestrations/profiles/{profile_id}.
         memberId: WORKER_ID,
-        swarmRunId: LIVE_RUN_ID,
+        dagRunId: LIVE_RUN_ID,
         workspaceId: PROJECT_ID,
         rosterName: 'worker-1',
         roleKind: 'WORKER',
@@ -2325,8 +2263,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         activeSnapshotId: null,
         attemptEpoch: 1,
         turnsUsed: 0,
-        pingPongPeerId: null,
-        pingPongStreak: 0,
+        
+        
         lastOutputCommitOid: null,
         lastOutputTreeBlake3Hex: null,
         createdAtMs: 1_795_490_446_109,
@@ -2334,7 +2272,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       },
       {
         memberId: VERIFIER_ID,
-        swarmRunId: LIVE_RUN_ID,
+        dagRunId: LIVE_RUN_ID,
         workspaceId: PROJECT_ID,
         rosterName: 'verifier-1',
         roleKind: 'VERIFIER',
@@ -2354,8 +2292,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         activeSnapshotId: null,
         attemptEpoch: 0,
         turnsUsed: 0,
-        pingPongPeerId: null,
-        pingPongStreak: 0,
+        
+        
         lastOutputCommitOid: null,
         lastOutputTreeBlake3Hex: null,
         createdAtMs: 1_795_490_446_109,
@@ -2364,23 +2302,23 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     ];
 
     const resumedRunWire = {
-      swarmRunId: RESUMED_RUN_ID,
+      dagRunId: RESUMED_RUN_ID,
       workspaceId: PROJECT_ID,
       title: 'Pause & SQLite Stage 2 Resume',
-      mode: { kind: 'STANDALONE', hybridTarget: null },
+      
       state: 'ACTIVE',
       maxMembers: 3,
       maxSpawnDepth: 0,
       maxTotalTurns: 12,
       totalTurnsUsed: 0,
       requiredVerifierQuorum: 1,
-      allowWorkerAllMention: false,
+      
       baselineCommitOid: 'a'.repeat(40),
       baselineTreeBlake3Hex: 'b'.repeat(64),
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      stallNudgeCount: 0,
+      
       settlementRequestId: null,
       revision: 1,
       createdAtMs: 1_795_495_000_000,
@@ -2533,7 +2471,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             jsonResponse({
               items: [
                 {
-                  item_kind: 'swarm',
+                  item_kind: 'dag',
                   item_id: LIVE_RUN_ID,
                   workspace_id: PROJECT_ID,
                   custom_title: 'Pause & SQLite Stage 2 Resume',
@@ -2577,10 +2515,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             }),
           );
         }
-        if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`) && method === 'GET') {
+        if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`) && method === 'GET') {
           return Promise.resolve(jsonResponse({ runs: [makeLiveRunWire()] }));
         }
-        if (url.endsWith(`/swarms/${LIVE_RUN_ID}/pause`) && method === 'POST') {
+        if (url.endsWith(`/dag-runs/${LIVE_RUN_ID}/pause`) && method === 'POST') {
           pauseCalls.push(LIVE_RUN_ID);
           liveDriverStatus = 'PAUSED';
           return Promise.resolve(
@@ -2592,49 +2530,48 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             }),
           );
         }
-        if (url.endsWith(`/swarms/${LIVE_RUN_ID}/abort`) && method === 'POST') {
+        if (url.endsWith(`/dag-runs/${LIVE_RUN_ID}/abort`) && method === 'POST') {
           abortCalls.push(LIVE_RUN_ID);
           liveRunState = 'ABORTED';
           return Promise.resolve(jsonResponse(makeLiveRunWire()));
         }
-        if (url.endsWith(`/swarms/${LIVE_RUN_ID}`) && method === 'GET') {
+        if (url.endsWith(`/dag-runs/${LIVE_RUN_ID}`) && method === 'GET') {
           return Promise.resolve(
             jsonResponse({
               run: makeLiveRunWire(),
-              channels: [],
+              
               members: makeLiveMembersWire(),
-              subscriptions: [],
-              pendingDoorbells: [],
+              
+              
               verificationPanel: null,
               verdicts: [],
               driverStatus: liveDriverStatus,
             }),
           );
         }
-        if (url.includes(`/swarms/${LIVE_RUN_ID}/messages`) && method === 'GET') {
+        if (url.includes(`/dag-runs/${LIVE_RUN_ID}/events`) && method === 'GET') {
           return Promise.resolve(
             jsonResponse({
-              messages: [
+              events: [
                 {
-                  messageId: parseSwarmMessageId('77777777-1111-4777-8777-777777777777'),
+                  eventId: parseDagRunEventId('77777777-1111-4777-8777-777777777777'),
                   workspaceId: PROJECT_ID,
-                  swarmRunId: LIVE_RUN_ID,
-                  channelId: CHANNEL_ID,
-                  channelName: 'main',
-                  sequence: parseSwarmBoardSeq(1),
+                  dagRunId: LIVE_RUN_ID,
+                  seq: parseDagRunEventSeq(1),
+                  authorKind: 'SYSTEM',
                   authorMemberId: null,
-                  authorRosterName: 'operator',
+                  authorName: 'operator',
                   authorEpoch: null,
                   body: liveBoardBody,
-                  submittedAtMs: 1_795_490_446_200,
+                  createdAtMs: 1_795_490_446_200,
                 },
               ],
-              nextAfterSequence: null,
+              nextAfterSeq: null,
               hasMore: false,
             }),
           );
         }
-        if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
+        if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
           const rec = parseJsonRecord(bodyStr);
           const slots = Array.isArray(rec.agentSlots) ? rec.agentSlots : [];
           for (const rawSlot of slots) {
@@ -2654,18 +2591,9 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             jsonResponse(
               {
                 run: { ...resumedRunWire, state: 'SETTLED' },
-                mainChannel: {
-                  channelId: CHANNEL_ID,
-                  workspaceId: PROJECT_ID,
-                  swarmRunId: RESUMED_RUN_ID,
-                  name: 'main',
-                  purpose: null,
-                  createdByMemberId: null,
-                  createdAtMs: 1_795_495_000_000,
-                },
                 members: makeLiveMembersWire().map((raw) => ({
                   ...(typeof raw === 'object' && raw !== null ? raw : {}),
-                  swarmRunId: RESUMED_RUN_ID,
+                  dagRunId: RESUMED_RUN_ID,
                   memberState: 'WAITING',
                   turnsUsed: 1,
                 })),
@@ -2683,26 +2611,17 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             ),
           );
         }
-        if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
+        if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
           return Promise.resolve(
             jsonResponse(
               {
                 run: resumedRunWire,
-                mainChannel: {
-                  channelId: CHANNEL_ID,
-                  workspaceId: PROJECT_ID,
-                  swarmRunId: RESUMED_RUN_ID,
-                  name: 'main',
-                  purpose: null,
-                  createdByMemberId: null,
-                  createdAtMs: 1_795_495_000_000,
-                },
               },
               201,
             ),
           );
         }
-        if (url.endsWith(`/swarms/${RESUMED_RUN_ID}/members`) && method === 'POST') {
+        if (url.endsWith(`/dag-runs/${RESUMED_RUN_ID}/members`) && method === 'POST') {
           const rec = parseJsonRecord(bodyStr);
           const identityRec = parseJsonRecord(JSON.stringify(rec.identity ?? {}));
           const memberId = readStr(rec, 'memberId');
@@ -2722,7 +2641,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             jsonResponse(
               {
                 memberId,
-                swarmRunId: RESUMED_RUN_ID,
+                dagRunId: RESUMED_RUN_ID,
                 workspaceId: PROJECT_ID,
                 rosterName,
                 roleKind,
@@ -2751,8 +2670,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
                 activeSnapshotId: null,
                 attemptEpoch: 0,
                 turnsUsed: 0,
-                pingPongPeerId: null,
-                pingPongStreak: 0,
+                
+                
                 lastOutputCommitOid: null,
                 lastOutputTreeBlake3Hex: null,
                 createdAtMs: 1_795_495_000_000,
@@ -2762,48 +2681,44 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             ),
           );
         }
-        if (url.endsWith(`/swarms/${RESUMED_RUN_ID}/messages`) && method === 'POST') {
+        if (url.endsWith(`/dag-runs/${RESUMED_RUN_ID}/events`) && method === 'POST') {
           const rec = parseJsonRecord(bodyStr);
           return Promise.resolve(
             jsonResponse(
               {
-                message: {
-                  messageId: parseSwarmMessageId(readStr(rec, 'messageId')),
+                event: {
+                  eventId: parseDagRunEventId(readStr(rec, 'eventId') || '77777777-1111-4777-8777-777777777788'),
                   workspaceId: PROJECT_ID,
-                  swarmRunId: RESUMED_RUN_ID,
-                  channelId: CHANNEL_ID,
-                  channelName: 'main',
-                  sequence: parseSwarmBoardSeq(1),
+                  dagRunId: RESUMED_RUN_ID,
+                  seq: parseDagRunEventSeq(1),
+                  authorKind: 'SYSTEM',
                   authorMemberId: null,
-                  authorRosterName: 'operator',
+                  authorName: 'operator',
                   authorEpoch: null,
                   body: readStr(rec, 'body'),
-                  submittedAtMs: 1_795_495_000_100,
+                  createdAtMs: 1_795_495_000_100,
                 },
                 wokenMemberIds: Array.from(resumedMembersById.keys()),
-                coalescedDoorbellMemberIds: [],
+                coalescedWakeMemberIds: [],
                 replayed: false,
               },
               201,
             ),
           );
         }
-        if (url.endsWith(`/swarms/${RESUMED_RUN_ID}`) && method === 'GET') {
+        if (url.endsWith(`/dag-runs/${RESUMED_RUN_ID}`) && method === 'GET') {
           return Promise.resolve(
             jsonResponse({
               run: resumedRunWire,
-              channels: [],
               members: [],
-              subscriptions: [],
-              pendingDoorbells: [],
               verificationPanel: null,
               verdicts: [],
             }),
           );
         }
-        if (url.includes(`/swarms/${RESUMED_RUN_ID}/messages`) && method === 'GET') {
+        if (url.includes(`/dag-runs/${RESUMED_RUN_ID}/events`) && method === 'GET') {
           return Promise.resolve(
-            jsonResponse({ messages: [], nextAfterSequence: null, hasMore: false }),
+            jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }),
           );
         }
         if (url.endsWith('/turns/dispatch') && method === 'POST') {
@@ -2818,7 +2733,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           return Promise.resolve(
             jsonResponse(
               makeDispatchReceiptWire({
-                swarmRunId: RESUMED_RUN_ID,
+                dagRunId: RESUMED_RUN_ID,
                 memberId,
                 rosterName: member.rosterName,
                 roleKind: member.roleKind,
@@ -2942,30 +2857,30 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
   it('fails closed on stage retry when SQLite member profile resolution fails while preserving paused UI state', async () => {
     const user = userEvent.setup();
-    const BROKEN_RUN_ID = parseSwarmRunId('99998888-51b7-4b5b-9891-f7eb2e4f7317');
-    const COORD_ID = parseSwarmMemberId('aaaa0001-2222-4333-8444-111111111111');
+    const BROKEN_RUN_ID = parseDagRunId('99998888-51b7-4b5b-9891-f7eb2e4f7317');
+    const COORD_ID = parseDagRunMemberId('aaaa0001-2222-4333-8444-111111111111');
     const MISSING_PROFILE_ID = parseProfileId('eeee9999-9999-4999-8999-999999999999');
-    let createSwarmPostCount = 0;
+    let createDagRunPostCount = 0;
     let brokenRunState: 'ACTIVE' | 'ABORTED' = 'ACTIVE';
 
     const makeBrokenRunWire = (): unknown => ({
-      swarmRunId: BROKEN_RUN_ID,
+      dagRunId: BROKEN_RUN_ID,
       workspaceId: PROJECT_ID,
       title: 'Unresolved Profile Fail-Closed Test',
-      mode: { kind: 'STANDALONE', hybridTarget: null },
+      
       state: brokenRunState,
       maxMembers: 1,
       maxSpawnDepth: 0,
       maxTotalTurns: 4,
       totalTurnsUsed: 0,
       requiredVerifierQuorum: 1,
-      allowWorkerAllMention: false,
+      
       baselineCommitOid: 'a'.repeat(40),
       baselineTreeBlake3Hex: 'b'.repeat(64),
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      stallNudgeCount: 0,
+      
       settlementRequestId: null,
       revision: brokenRunState === 'ABORTED' ? 3 : 2,
       createdAtMs: 1_795_490_446_109,
@@ -3089,7 +3004,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           jsonResponse({
             items: [
               {
-                item_kind: 'swarm',
+                item_kind: 'dag',
                 item_id: BROKEN_RUN_ID,
                 workspace_id: PROJECT_ID,
                 custom_title: 'Unresolved Profile Fail-Closed Test',
@@ -3109,10 +3024,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       if (url.endsWith(`/orchestrations/profiles/${MISSING_PROFILE_ID}`)) {
         return Promise.resolve(jsonResponse({ code: 'NOT_FOUND', message: 'Profile deleted' }, 404));
       }
-      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`) && method === 'GET') {
+      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`) && method === 'GET') {
         return Promise.resolve(jsonResponse({ runs: [makeBrokenRunWire()] }));
       }
-      if (url.endsWith(`/swarms/${BROKEN_RUN_ID}/pause`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${BROKEN_RUN_ID}/pause`) && method === 'POST') {
         return Promise.resolve(
           jsonResponse({
             run: makeBrokenRunWire(),
@@ -3121,19 +3036,19 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           }),
         );
       }
-      if (url.endsWith(`/swarms/${BROKEN_RUN_ID}/abort`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${BROKEN_RUN_ID}/abort`) && method === 'POST') {
         brokenRunState = 'ABORTED';
         return Promise.resolve(jsonResponse(makeBrokenRunWire()));
       }
-      if (url.endsWith(`/swarms/${BROKEN_RUN_ID}`) && method === 'GET') {
+      if (url.endsWith(`/dag-runs/${BROKEN_RUN_ID}`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
             run: makeBrokenRunWire(),
-            channels: [],
+            
             members: [
               {
                 memberId: COORD_ID,
-                swarmRunId: BROKEN_RUN_ID,
+                dagRunId: BROKEN_RUN_ID,
                 workspaceId: PROJECT_ID,
                 rosterName: 'coordinator',
                 roleKind: 'COORDINATOR',
@@ -3153,50 +3068,49 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
                 activeSnapshotId: null,
                 attemptEpoch: 0,
                 turnsUsed: 0,
-                pingPongPeerId: null,
-                pingPongStreak: 0,
+                
+                
                 lastOutputCommitOid: null,
                 lastOutputTreeBlake3Hex: null,
                 createdAtMs: 1_795_490_446_109,
                 updatedAtMs: 1_795_490_469_343,
               },
             ],
-            subscriptions: [],
-            pendingDoorbells: [],
+            
+            
             verificationPanel: null,
             verdicts: [],
           }),
         );
       }
-      if (url.includes(`/swarms/${BROKEN_RUN_ID}/messages`) && method === 'GET') {
+      if (url.includes(`/dag-runs/${BROKEN_RUN_ID}/events`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
-            messages: [
+            events: [
               {
-                messageId: parseSwarmMessageId('77777777-2222-4777-8777-777777777777'),
+                eventId: parseDagRunEventId('77777777-2222-4777-8777-777777777777'),
                 workspaceId: PROJECT_ID,
-                swarmRunId: BROKEN_RUN_ID,
-                channelId: CHANNEL_ID,
-                channelName: 'main',
-                sequence: parseSwarmBoardSeq(1),
+                dagRunId: BROKEN_RUN_ID,
+                seq: parseDagRunEventSeq(1),
+                authorKind: 'SYSTEM',
                 authorMemberId: null,
-                authorRosterName: 'operator',
+                authorName: 'operator',
                 authorEpoch: null,
                 body: '@all\ncoordinator: Plan\nReturn your findings as your CLI response.\n\nOriginal prompt',
-                submittedAtMs: 1_795_490_446_200,
+                createdAtMs: 1_795_490_446_200,
               },
             ],
-            nextAfterSequence: null,
+            nextAfterSeq: null,
             hasMore: false,
           }),
         );
       }
       if (
-        (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) ||
-          url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`)) &&
+        (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) ||
+          url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`)) &&
         method === 'POST'
       ) {
-        createSwarmPostCount += 1;
+        createDagRunPostCount += 1;
         return Promise.resolve(jsonResponse({}, 500));
       }
       if (url.endsWith('/diagnostics/console/notifications')) {
@@ -3236,7 +3150,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
     const banner = await within(studio).findByTestId('dag-gate-error-banner');
     expect(banner.textContent).toContain('기본 모델로 임의 대체하지 않습니다');
-    expect(createSwarmPostCount).toBe(0);
+    expect(createDagRunPostCount).toBe(0);
     // Paused UI state MUST remain intact when retry fails closed (never flips to `강제 종료됨`)
     expect(within(studio).getByTestId('dag-overall-verdict-pill').textContent).toContain('일시 중단됨');
     expect(within(studio).getByTestId('dag-retry-from-stage-button').textContent).toContain(

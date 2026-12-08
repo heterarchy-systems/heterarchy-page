@@ -4,17 +4,16 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
-import { SwarmStudioCanvasView } from '../../src/renderer/components/center/SwarmStudioCanvasView';
-import { extractDedicatedWorkerSliceFromProse } from '../../src/renderer/api/swarmWorkerBriefIsolation';
+import { extractDedicatedWorkerSliceFromProse } from '../../src/renderer/api/dagRunWorkerBriefIsolation';
 import {
   projectOrchestrationWaveToDagState,
-  reconstructDagAgentSlotsFromSwarm,
+  reconstructDagAgentSlotsFromDagRun,
 } from '../../src/renderer/components/center/waveDagProjection';
 import type {
   AgentProfileView,
-  SwarmBoardMessageView,
-  SwarmMemberView,
-  SwarmRunView,
+  DagRunEventView,
+  DagRunMemberView,
+  DagRunView,
 } from '../../src/renderer/components/types/uiModels';
 
 afterEach(() => {
@@ -81,10 +80,10 @@ function makeProfiles(): readonly AgentProfileView[] {
   ];
 }
 
-function makeThreeWaveSwarmFixture(params: {
+function makeThreeWaveDagRunFixture(params: {
   readonly worker1Working: boolean;
   readonly coordinatorFailedFirstTurn?: boolean;
-}): SwarmRunView {
+}): DagRunView {
   const worker1Brief = [
     'OWNED_FILES: crates/gateway-http/src/routes.rs, crates/gateway-http/src/error.rs',
     '- Preserve 409 conflict wire payload on duplicate host_path registration.',
@@ -98,32 +97,35 @@ function makeThreeWaveSwarmFixture(params: {
     'Verify disjoint OWNED_FILES compliance and zero wire regressions across Stage 2 commits.',
   ].join('\n');
 
-  const messages: readonly SwarmBoardMessageView[] = [
+  const events: readonly DagRunEventView[] = [
     {
-      messageId: 'msg-1',
-      sequence: 1,
-      authorRosterName: 'operator',
+      eventId: 'evt-1',
+      seq: 1,
+      authorKind: 'SYSTEM',
+      authorName: 'operator',
       recipients: [],
       mentionsAll: false,
       body: '[실행 계획 컨텍스트 1/2]\nheterarchy-gateway 하네스 정합 리팩토링 전체 실행 계획 본문 1부',
-      submittedAtMs: 1_000,
+      createdAtMs: 1_000,
     },
     {
-      messageId: 'msg-2',
-      sequence: 2,
-      authorRosterName: 'operator',
+      eventId: 'evt-2',
+      seq: 2,
+      authorKind: 'SYSTEM',
+      authorName: 'operator',
       recipients: ['coordinator'],
       mentionsAll: false,
       body: '@coordinator\n\n[실행 계획 컨텍스트 2/2]\n실패 계약을 먼저 고정한 뒤 경계·DI를 강화한다.\n\n[HETERARCHY DAG HARNESS CONTRACT] Autonomous 3-Wave Pipeline:\n- Stage 1 (@coordinator, read-only): decompose disjoint worker slices.',
-      submittedAtMs: 1_010,
+      createdAtMs: 1_010,
     },
     ...(params.coordinatorFailedFirstTurn === true
       ? []
       : [
           {
-            messageId: 'msg-3',
-            sequence: 3,
-            authorRosterName: 'coordinator',
+            eventId: 'evt-3',
+            seq: 3,
+            authorKind: 'MEMBER' as const,
+            authorName: 'coordinator',
             recipients: [],
             mentionsAll: false,
             body: [
@@ -134,39 +136,42 @@ function makeThreeWaveSwarmFixture(params: {
               '## Stage 1 Architecture Decomposition',
               '- Partitioned HTTP error contract vs registry store.',
             ].join('\n'),
-            submittedAtMs: 2_000,
+            createdAtMs: 2_000,
           },
           {
-            messageId: 'msg-4',
-            sequence: 4,
-            authorRosterName: 'coordinator',
+            eventId: 'evt-4',
+            seq: 4,
+            authorKind: 'MEMBER' as const,
+            authorName: 'coordinator',
             recipients: ['worker-1'],
             mentionsAll: false,
             body: `@worker-1\n${worker1Brief}`,
-            submittedAtMs: 2_010,
+            createdAtMs: 2_010,
           },
           {
-            messageId: 'msg-5',
-            sequence: 5,
-            authorRosterName: 'coordinator',
+            eventId: 'evt-5',
+            seq: 5,
+            authorKind: 'MEMBER' as const,
+            authorName: 'coordinator',
             recipients: ['worker-2'],
             mentionsAll: false,
             body: `@worker-2\n${worker2Brief}`,
-            submittedAtMs: 2_020,
+            createdAtMs: 2_020,
           },
           {
-            messageId: 'msg-6',
-            sequence: 6,
-            authorRosterName: 'coordinator',
+            eventId: 'evt-6',
+            seq: 6,
+            authorKind: 'MEMBER' as const,
+            authorName: 'coordinator',
             recipients: ['verifier-1'],
             mentionsAll: false,
             body: `@verifier-1\n${verifierBrief}`,
-            submittedAtMs: 2_030,
+            createdAtMs: 2_030,
           },
         ]),
   ];
 
-  const members: readonly SwarmMemberView[] =
+  const members: readonly DagRunMemberView[] =
     params.coordinatorFailedFirstTurn === true
       ? [
           {
@@ -259,7 +264,7 @@ function makeThreeWaveSwarmFixture(params: {
         ];
 
   return {
-    swarmRunId: RUN_ID,
+    dagRunId: RUN_ID,
     workspaceId: WORKSPACE_ID,
     title: '3-Wave DAG',
     state: 'ACTIVE',
@@ -269,7 +274,7 @@ function makeThreeWaveSwarmFixture(params: {
     maxTotalTurns: 16,
     committedSeenWatermark: 2,
     members,
-    messages,
+    events,
     verdicts: [],
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
@@ -280,17 +285,17 @@ function makeThreeWaveSwarmFixture(params: {
   };
 }
 
-describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio', () => {
+describe('Per-node dispatched prompt visibility across DAG Studio', () => {
   it('displays the exact in-flight wakeup window and full multi-line OWNED_FILES brief for a RUNNING DAG node even before first stream bytes arrive', async () => {
     const user = userEvent.setup();
-    const swarm = makeThreeWaveSwarmFixture({ worker1Working: true });
+    const dagRun = makeThreeWaveDagRunFixture({ worker1Working: true });
     const projected = projectOrchestrationWaveToDagState({
       dagState: { kind: 'none' },
       activeThreadSummary: {
         id: 'thread-dag-1',
         workspaceId: WORKSPACE_ID,
         goalId: null,
-        swarmRunId: RUN_ID,
+        dagRunId: RUN_ID,
         executionMode: 'dag',
         title: 'heterarchy-gateway 리팩토링',
         relativeAge: 'now',
@@ -299,9 +304,8 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
       },
       activeDraftTurn: null,
       resolvedActiveThread: null,
-      swarmRun: swarm,
-      swarmHistory: [swarm],
-      getSwarmExecutionMode: () => 'dag',
+      dagRun,
+      dagRunHistory: [dagRun],
       activeWorkspaceId: WORKSPACE_ID,
     });
     expect(projected).not.toBeNull();
@@ -317,7 +321,7 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
           activeDagRunId={verifiedProjected.dagRunItem.dagRunId}
           selectedNodeId={selectedId}
           dagProgress={verifiedProjected.dagProgress}
-          linkedSwarm={verifiedProjected.matchedSwarm}
+          linkedDagRun={verifiedProjected.matchedDagRun}
           stream={null}
           approvalMode="full_access"
           isProjectedWaveRun={true}
@@ -362,8 +366,8 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
     // Switch to Raw CLI envelope view -> shows exact wakeup header, sequence range, and policy
     await user.click(within(execScreen).getByTestId('node-prompt-mode-raw'));
     const rawText = within(execScreen).getByTestId('node-prompt-raw-text').textContent;
-    expect(rawText).toContain('Swarm wakeup delta for @worker-1 (role=WORKER, seq 3..=4):');
-    expect(rawText).toContain('[#4 #main:@coordinator] @worker-1');
+    expect(rawText).toContain('DAG wakeup delta for @worker-1 (role=WORKER, seq 3..=4):');
+    expect(rawText).toContain('[#4 @coordinator] @worker-1');
     expect(rawText).not.toContain('crates/gateway-registry/src/store.rs\n- Isolate SQLite');
 
     // Switching to @coordinator resets back to Main tab cleanly, and opening Prompt tab shows multi-chunk operator prompt
@@ -389,7 +393,7 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
 
   it('preserves full multi-chunk prompt visibility when @coordinator fails on turn 1 (committedSeenSeq=0) and preserves multi-line worker briefs on slot reconstruction', async () => {
     const user = userEvent.setup();
-    const failedCoordSwarm = makeThreeWaveSwarmFixture({
+    const failedCoordDagRun = makeThreeWaveDagRunFixture({
       worker1Working: false,
       coordinatorFailedFirstTurn: true,
     });
@@ -399,7 +403,7 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
         id: 'thread-dag-failed',
         workspaceId: WORKSPACE_ID,
         goalId: null,
-        swarmRunId: RUN_ID,
+        dagRunId: RUN_ID,
         executionMode: 'dag',
         title: '실패한 Stage 1 점검',
         relativeAge: 'now',
@@ -408,9 +412,8 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
       },
       activeDraftTurn: null,
       resolvedActiveThread: null,
-      swarmRun: failedCoordSwarm,
-      swarmHistory: [failedCoordSwarm],
-      getSwarmExecutionMode: () => 'dag',
+      dagRun: failedCoordDagRun,
+      dagRunHistory: [failedCoordDagRun],
       activeWorkspaceId: WORKSPACE_ID,
     });
     expect(projected).not.toBeNull();
@@ -423,7 +426,7 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
         activeDagRunId={projected.dagRunItem.dagRunId}
         selectedNodeId={COORD_ID}
         dagProgress={projected.dagProgress}
-        linkedSwarm={projected.matchedSwarm}
+        linkedDagRun={projected.matchedDagRun}
         stream={null}
         onSelectDagRun={() => undefined}
         onSelectNode={() => undefined}
@@ -440,48 +443,15 @@ describe('Per-node dispatched prompt visibility across DAG Studio & Swarm Studio
       '실패 계약을 먼저 고정한 뒤 경계·DI를 강화한다.',
     );
 
-    // Verify reconstructDagAgentSlotsFromSwarm preserves full multi-line @worker-1 OWNED_FILES brief
-    const fullSwarm = makeThreeWaveSwarmFixture({ worker1Working: false });
-    const reconstructed = reconstructDagAgentSlotsFromSwarm(fullSwarm, makeProfiles());
+    // Verify reconstructDagAgentSlotsFromDagRun preserves full multi-line @worker-1 OWNED_FILES brief
+    const fullDagRun = makeThreeWaveDagRunFixture({ worker1Working: false });
+    const reconstructed = reconstructDagAgentSlotsFromDagRun(fullDagRun, makeProfiles());
     const worker1Slot = reconstructed.find((s) => s.rosterName === 'worker-1');
     expect(worker1Slot?.objective).toContain(
       'Preserve 409 conflict wire payload on duplicate host_path registration.',
     );
     expect(worker1Slot?.modelId).toBe('gpt-6-luna');
     expect(worker1Slot?.effect).toBe('max');
-  });
-
-  it('exposes the Dispatched Prompt tab for Swarm Studio members even while awaiting live stream output', async () => {
-    const user = userEvent.setup();
-    const swarm = makeThreeWaveSwarmFixture({ worker1Working: true });
-
-    render(
-      <SwarmStudioCanvasView
-        swarm={swarm}
-        swarmHistory={[swarm]}
-        profiles={makeProfiles()}
-        mutationsLocked={false}
-        selectedMemberName="worker-1"
-        memberStream={null}
-        approvalMode="full_access"
-        onSelectSwarmRun={() => undefined}
-        onSelectMember={() => undefined}
-        onSwitchMemberModel={() => Promise.resolve()}
-        onPostBoardMessage={() => Promise.resolve()}
-        onBackToConversation={() => undefined}
-      />,
-    );
-
-    expect(screen.getByTestId('stream-empty-main-placeholder').textContent).toContain(
-      '@worker-1 에이전트의 실시간 출력 스트림을 대기 중입니다.',
-    );
-    await user.click(screen.getByTestId('stream-tab-prompt'));
-    expect(screen.getByTestId('node-prompt-delivery-badge')).toHaveTextContent(
-      '현재 실행 중인 입력 프롬프트',
-    );
-    expect(screen.getByTestId('node-prompt-assigned-brief').textContent).toContain(
-      'OWNED_FILES: crates/gateway-http/src/routes.rs, crates/gateway-http/src/error.rs',
-    );
   });
 
   it('extracts disjoint worker slices from @coordinator prose tables and bullets for UI prompt inspection', () => {

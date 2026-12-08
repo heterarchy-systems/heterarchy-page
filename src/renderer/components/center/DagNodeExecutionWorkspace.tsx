@@ -4,8 +4,8 @@ import { PlayIcon } from '../icons/MonolineIcons';
 import type {
   ApprovalMode,
   DagNodeView,
+  DagRunView,
   StreamDisplayState,
-  SwarmRunView,
 } from '../types/uiModels';
 import type { ComposerAgentSlotSpec } from './orchestrationPromptBuilders';
 import { AgentStreamWithSubagentsPane } from './AgentStreamWithSubagentsPane';
@@ -24,7 +24,7 @@ export interface DagNodeExecutionWorkspaceProps {
   readonly stageCount: number;
   readonly nodeTitleById: ReadonlyMap<string, string>;
   readonly stream: StreamDisplayState | null;
-  readonly linkedSwarm?: SwarmRunView | null | undefined;
+  readonly linkedDagRun?: DagRunView | null | undefined;
   readonly agentSlots?: readonly ComposerAgentSlotSpec[] | undefined;
   readonly approvalMode?: ApprovalMode | undefined;
   readonly isPaused: boolean;
@@ -241,7 +241,7 @@ export function DagNodeExecutionWorkspace({
   stageCount,
   nodeTitleById,
   stream,
-  linkedSwarm,
+  linkedDagRun,
   agentSlots,
   approvalMode,
   isPaused,
@@ -289,7 +289,7 @@ export function DagNodeExecutionWorkspace({
     modelSubtitle,
     approvalMode,
     agentSlots,
-    linkedSwarm,
+    linkedDagRun,
   });
   const handleToggleSubagents =
     toggleSelectedNodeSubagents === undefined

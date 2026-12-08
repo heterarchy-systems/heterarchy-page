@@ -9,14 +9,11 @@ import { CloseIcon } from '../icons/MonolineIcons';
 import { useTranslation } from 'react-i18next';
 import { CodeChangesTab } from './CodeChangesTab';
 import { PlanDagTab } from './PlanDagTab';
-import { SwarmLiveTab } from './SwarmLiveTab';
 import type {
-  AgentProfileView,
   CodeDiffFileView,
   DagRunHistoryItem,
+  DagRunView,
   DagStateView,
-  SwarmMemberView,
-  SwarmRunView,
   TechnicalFooterMeta,
   WorkspaceTabId,
 } from '../types/uiModels';
@@ -28,9 +25,7 @@ export interface RightWorkspacePaneProps {
   readonly dagHistory?: readonly DagRunHistoryItem[] | undefined;
   readonly activeDagRunId?: string | null | undefined;
   readonly selectedNodeId: string | null;
-  readonly swarm: SwarmRunView | null;
-  readonly swarmHistory?: readonly SwarmRunView[] | undefined;
-  readonly profiles: readonly AgentProfileView[];
+  readonly dagRun: DagRunView | null;
   readonly diffFiles: readonly CodeDiffFileView[];
   readonly selectedDiffFilePath: string | null;
   readonly branchLabel: string;
@@ -42,18 +37,10 @@ export interface RightWorkspacePaneProps {
   readonly onClose: () => void;
   readonly onSelectTab: (tab: WorkspaceTabId) => void;
   readonly onSelectDagNode: (nodeId: string) => void;
-  readonly onSelectSwarmRun?: ((swarmRunId: string) => void) | undefined;
-  readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
   readonly onOpenDagRun?: ((dagRunId: string, goalId: string) => void) | undefined;
   readonly onToggleFavoriteDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onRenameDagRun?: ((dagRunId: string, newTitle: string) => void) | undefined;
   readonly onDeleteDagRun?: ((dagRunId: string) => void) | undefined;
-  readonly onToggleFavoriteSwarmRun?: ((swarmRunId: string) => void) | undefined;
-  readonly onRenameSwarmRun?: ((swarmRunId: string, newTitle: string) => void) | undefined;
-  readonly onDeleteSwarmRun?: ((swarmRunId: string) => void) | undefined;
-  readonly onSelectMemberSnapshot: (member: SwarmMemberView) => void;
-  readonly onSwitchMemberModel: (memberId: string, newProfileId: string) => Promise<void>;
-  readonly onPostBoardMessage: (body: string) => Promise<void>;
   readonly onSelectDiffFile: (filePath: string) => void;
   readonly onConvergeCandidate: () => Promise<void>;
   readonly onForgeSettle: () => Promise<void>;
@@ -72,9 +59,7 @@ function RightWorkspacePaneImpl({
   dagHistory = [],
   activeDagRunId,
   selectedNodeId,
-  swarm,
-  swarmHistory = [],
-  profiles,
+  dagRun,
   diffFiles,
   selectedDiffFilePath,
   branchLabel,
@@ -86,18 +71,10 @@ function RightWorkspacePaneImpl({
   onClose,
   onSelectTab,
   onSelectDagNode,
-  onSelectSwarmRun,
-  onOpenSwarmStudioForRun,
   onOpenDagRun,
   onToggleFavoriteDagRun,
   onRenameDagRun,
   onDeleteDagRun,
-  onToggleFavoriteSwarmRun,
-  onRenameSwarmRun,
-  onDeleteSwarmRun,
-  onSelectMemberSnapshot,
-  onSwitchMemberModel,
-  onPostBoardMessage,
   onSelectDiffFile,
   onConvergeCandidate,
   onForgeSettle,
@@ -192,22 +169,6 @@ function RightWorkspacePaneImpl({
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'swarm'}
-              onClick={() => {
-                onSelectTab('swarm');
-              }}
-              className={
-                activeTab === 'swarm'
-                  ? 'px-2.5 py-1 rounded-lg bg-[var(--secondary)] text-[var(--foreground)] text-xs font-medium transition-colors duration-150'
-                  : 'px-2.5 py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium transition-colors duration-150'
-              }
-            >
-              {t('workspacePane.swarmLive')}
-            </button>
-
-            <button
-              type="button"
-              role="tab"
               aria-selected={activeTab === 'changes'}
               onClick={() => {
                 onSelectTab('changes');
@@ -261,28 +222,11 @@ function RightWorkspacePaneImpl({
             />
           ) : null}
 
-          {activeTab === 'swarm' ? (
-            <SwarmLiveTab
-              swarm={swarm}
-              swarmHistory={swarmHistory}
-              profiles={profiles}
-              mutationsLocked={mutationsLocked}
-              onSelectSwarmRun={onSelectSwarmRun}
-              onOpenSwarmStudioForRun={onOpenSwarmStudioForRun}
-              onToggleFavoriteSwarmRun={onToggleFavoriteSwarmRun}
-              onRenameSwarmRun={onRenameSwarmRun}
-              onDeleteSwarmRun={onDeleteSwarmRun}
-              onSelectMemberSnapshot={onSelectMemberSnapshot}
-              onSwitchMemberModel={onSwitchMemberModel}
-              onPostBoardMessage={onPostBoardMessage}
-            />
-          ) : null}
-
           {activeTab === 'changes' ? (
             <CodeChangesTab
               files={diffFiles}
               selectedFilePath={selectedDiffFilePath}
-              swarm={swarm}
+              dagRun={dagRun}
               branchLabel={branchLabel}
               mutationsLocked={mutationsLocked}
               isConverging={isConverging}

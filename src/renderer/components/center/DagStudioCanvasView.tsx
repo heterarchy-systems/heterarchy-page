@@ -30,14 +30,14 @@ import type {
   ApprovalMode,
   DagNodeView,
   DagRunHistoryItem,
+  DagRunView,
   DagStateView,
   StreamDisplayState,
-  SwarmRunView,
 } from '../types/uiModels';
 import { ApprovalModePill } from '../common/ApprovalModePill';
 import { FlowCompletionBanner } from '../common/FlowCompletionBanner';
 import { formatElapsedDuration } from '../workspace/runListFormat';
-import { extractCleanSwarmBoardSummary } from './executionFlowCompletion';
+import { extractCleanDagRunSummary } from './executionFlowCompletion';
 import type { ComposerAgentSlotSpec } from './orchestrationPromptBuilders';
 import { DagNodeExecutionWorkspace } from './DagNodeExecutionWorkspace';
 import {
@@ -64,8 +64,8 @@ export interface DagStudioCanvasViewProps {
   readonly dagProgressError?: string | null | undefined;
   readonly gateError?: string | null | undefined;
   readonly onRefreshDagProgress?: (() => void) | undefined;
-  /** Optional backing Swarm view for projected-wave DAG board/prompt context. */
-  readonly linkedSwarm?: SwarmRunView | null | undefined;
+  /** Optional backing DAG run view for projected-wave DAG event/prompt context. */
+  readonly linkedDagRun?: DagRunView | null | undefined;
   readonly stream: StreamDisplayState | null;
   readonly dagAgentCount?: number | undefined;
   readonly onChangeDagAgentCount?: ((count: number) => void) | undefined;
@@ -469,7 +469,7 @@ function buildDagNodeSubagentsToggleHandler(params: {
 
 function DagCompletedBannerSection({
   isFlowCompleted,
-  linkedSwarm,
+  linkedDagRun,
   stageCount,
   verifiedNodes,
   totalNodes,
@@ -477,7 +477,7 @@ function DagCompletedBannerSection({
   onOpenConversation,
 }: {
   readonly isFlowCompleted: boolean;
-  readonly linkedSwarm: SwarmRunView | null | undefined;
+  readonly linkedDagRun: DagRunView | null | undefined;
   readonly stageCount: number;
   readonly verifiedNodes: number;
   readonly totalNodes: number;
@@ -488,7 +488,7 @@ function DagCompletedBannerSection({
   if (!isFlowCompleted || totalNodes === 0) {
     return null;
   }
-  const summary = extractCleanSwarmBoardSummary(linkedSwarm);
+  const summary = extractCleanDagRunSummary(linkedDagRun);
   return (
     <FlowCompletionBanner
       testId="dag-flow-completed-banner"
@@ -522,7 +522,7 @@ export function DagStudioCanvasView({
   dagProgressError = null,
   gateError = null,
   onRefreshDagProgress,
-  linkedSwarm = null,
+  linkedDagRun = null,
   stream,
   agentSlots,
   onChangeAgentSlots,
@@ -640,7 +640,7 @@ export function DagStudioCanvasView({
     currentDagRun?.dagRunId ?? (activeGoalId !== null ? `dag-${activeGoalId}` : 'dag-default');
 
   const isProjectedWaveRun =
-    Boolean(isProjectedWaveRunProp) || currentDagRun?.dagRunId.startsWith('swarm-dag-') === true;
+    Boolean(isProjectedWaveRunProp) || currentDagRun?.dagRunId.startsWith('dag-run-') === true;
 
   const nodes: readonly DagNodeView[] = preferLiveDagState
     ? dagState.nodes
@@ -738,6 +738,7 @@ export function DagStudioCanvasView({
       isProjectedWaveRun,
       isDispatchingWave,
       currentRunState: currentDagRun?.state ?? null,
+      linkedDagRunState: linkedDagRun?.state,
       totalNodes: nodes.length,
       verifiedNodes,
       runningNodes,
@@ -1218,7 +1219,7 @@ export function DagStudioCanvasView({
 
         <DagCompletedBannerSection
           isFlowCompleted={isFlowCompleted}
-          linkedSwarm={linkedSwarm}
+          linkedDagRun={linkedDagRun}
           stageCount={layers.length}
           verifiedNodes={verifiedNodes}
           totalNodes={nodes.length}
@@ -1435,7 +1436,7 @@ export function DagStudioCanvasView({
                 stageCount={layers.length}
                 nodeTitleById={nodeTitleById}
                 stream={stream}
-                linkedSwarm={linkedSwarm}
+                linkedDagRun={linkedDagRun}
                 agentSlots={agentSlots}
                 approvalMode={approvalMode}
                 isPaused={isPaused}

@@ -1,4 +1,4 @@
-import type { SwarmTerminalDisposition } from '../../api/types';
+import type { DagRunTerminalDisposition } from '../../api/types';
 import { triggerDesktopNotification } from '../../api/desktopNotifications';
 import { i18n } from '../../i18n';
 import type { ThreadSummary } from '../types/uiModels';
@@ -6,21 +6,19 @@ import type { ThreadSummary } from '../types/uiModels';
 const CHAT_LONG_TURN_NOTIFICATION_MS = 15_000;
 
 export function notifyExecutionOutcome(params: {
-  readonly mode: 'dag' | 'swarm';
-  readonly disposition: SwarmTerminalDisposition | 'FAILED' | 'ABORTED';
+  readonly disposition: DagRunTerminalDisposition | 'FAILED' | 'ABORTED';
   readonly title: string;
   readonly targetThreadId: string;
   readonly runId: string | null;
 }): void {
-  const modeLabel = params.mode === 'dag' ? 'DAG' : 'Swarm';
   const dedupeSeed = params.runId ?? params.targetThreadId;
   if (params.disposition === 'ABORTED') {
     return;
   }
   if (params.disposition === 'DELIVERED') {
     void triggerDesktopNotification(
-      i18n.t(params.mode === 'dag' ? 'notifications.dagCompletedTitle' : 'notifications.swarmCompletedTitle'),
-      i18n.t('notifications.executionCompletedBody', { title: params.title, mode: modeLabel }),
+      i18n.t('notifications.dagCompletedTitle'),
+      i18n.t('notifications.executionCompletedBody', { title: params.title, mode: 'DAG' }),
       {
         category: 'plan',
         tone: 'success',
@@ -103,7 +101,7 @@ export function findThreadSummaryByNotificationTarget(params: {
     const exact = list.find(
       (item) =>
         item.id === trimmed ||
-        (item.swarmRunId !== null && item.swarmRunId === runIdCandidate),
+        (item.dagRunId !== null && item.dagRunId === runIdCandidate),
     );
     if (exact !== undefined) {
       return exact;

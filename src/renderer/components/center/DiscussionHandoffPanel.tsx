@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { FullAccessConfirmModal } from '../common/FullAccessConfirmModal';
@@ -24,7 +24,6 @@ import { TW_BTN_PRIMARY } from '../../styles/twTokens';
 import { MarkdownContent } from '../common/MarkdownContent';
 import {
   AlertIcon,
-  AntigravityBadgeIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   AutoSparkIcon,
@@ -40,7 +39,6 @@ import {
   PlanCheckIcon,
   PlayIcon,
   RefreshIcon,
-  SwarmNodesIcon,
 } from '../icons/MonolineIcons';
 import type { AgentProfileView, ApprovalMode, WorkspaceSkillView } from '../types/uiModels';
 import {
@@ -85,7 +83,7 @@ export type DiscussionHandoffStage = 'planning_review' | 'execution_setup';
 export interface DiscussionPlannedExecutionPayload {
   readonly sessionId: string;
   readonly planId?: string | undefined;
-  readonly executionMode: 'dag' | 'swarm';
+  readonly executionMode: 'dag';
   readonly modelMode: ExecutionModelMode;
   readonly agentCount: number;
   readonly worktreeIsolated: boolean;
@@ -103,14 +101,10 @@ export interface DiscussionPlannedExecutionPayload {
 
 export interface DiscussionHandoffDefaults {
   readonly dagModelMode: ExecutionModelMode;
-  readonly swarmModelMode: ExecutionModelMode;
   readonly dagAgentCount: number;
-  readonly swarmAgentCount: number;
   readonly worktreeIsolated: boolean;
   readonly dagExcludedModelIds: readonly string[];
-  readonly swarmExcludedModelIds: readonly string[];
   readonly dagAgentSlots: readonly ComposerAgentSlotSpec[];
-  readonly swarmAgentSlots: readonly ComposerAgentSlotSpec[];
   readonly approvalMode: ApprovalMode;
   readonly selectedProfileId: string | null;
 }
@@ -119,17 +113,13 @@ export interface DiscussionHandoffLocalSnapshot {
   readonly draftKey: string;
   readonly editedPrompt: string;
   readonly additionalInstructions: string;
-  readonly executionMode: 'dag' | 'swarm';
+  readonly executionMode: 'dag';
   readonly dagModelMode: ExecutionModelMode;
-  readonly swarmModelMode: ExecutionModelMode;
   readonly dagAgentCount: number;
-  readonly swarmAgentCount: number;
   readonly worktreeIsolated: boolean;
   readonly approvalMode: ApprovalMode;
   readonly dagExcludedModelIds: readonly string[];
-  readonly swarmExcludedModelIds: readonly string[];
   readonly dagAgentSlots: readonly ComposerAgentSlotSpec[];
-  readonly swarmAgentSlots: readonly ComposerAgentSlotSpec[];
   readonly equippedSkillIds: readonly string[];
   readonly selection: ComposerSelection;
   readonly traceExpanded: boolean;
@@ -148,7 +138,7 @@ export interface DiscussionPlanHistoryEntry {
   readonly planId: string;
   readonly planTitle: string;
   readonly planPrompt: string;
-  readonly recommendedMode: 'dag' | 'swarm';
+  readonly recommendedMode: 'dag';
   readonly moderatorModel: string;
   readonly generatedAtMs: number;
   readonly launches?: readonly DiscussionPlanLaunchRecord[] | undefined;
@@ -237,7 +227,6 @@ function HandoffPanelBody({
   const { t } = useTranslation();
   const modelCatalog = useModelCatalog();
   const reduceMotion = useReducedMotion() === true;
-  const execModePillId = useId();
   const draftKey = `${sessionId}:${activePlanId ?? planDraft.planId ?? ''}:${String(planDraft.generatedAtMs)}`;
   const saved =
     persistedState !== null && persistedState.draftKey === draftKey ? persistedState : null;
@@ -262,20 +251,12 @@ function HandoffPanelBody({
   const [additionalInstructions, setAdditionalInstructions] = useState(
     () => saved?.additionalInstructions ?? '',
   );
-  const [executionMode, setExecutionMode] = useState<'dag' | 'swarm'>(
-    () => saved?.executionMode ?? planDraft.recommendedMode,
-  );
+  const executionMode = 'dag' as const;
   const [dagModelMode, setDagModelMode] = useState<ExecutionModelMode>(
     () => saved?.dagModelMode ?? defaults.dagModelMode,
   );
-  const [swarmModelMode, setSwarmModelMode] = useState<ExecutionModelMode>(
-    () => saved?.swarmModelMode ?? defaults.swarmModelMode,
-  );
   const [dagAgentCount, setDagAgentCount] = useState<number>(
     () => saved?.dagAgentCount ?? defaults.dagAgentCount,
-  );
-  const [swarmAgentCount, setSwarmAgentCount] = useState<number>(
-    () => saved?.swarmAgentCount ?? defaults.swarmAgentCount,
   );
   const [worktreeIsolated, setWorktreeIsolated] = useState<boolean>(
     () => saved?.worktreeIsolated ?? defaults.worktreeIsolated,
@@ -294,18 +275,12 @@ function HandoffPanelBody({
   const [dagExcludedModelIds, setDagExcludedModelIds] = useState<readonly string[]>(
     () => saved?.dagExcludedModelIds ?? defaults.dagExcludedModelIds,
   );
-  const [swarmExcludedModelIds, setSwarmExcludedModelIds] = useState<readonly string[]>(
-    () => saved?.swarmExcludedModelIds ?? defaults.swarmExcludedModelIds,
-  );
   const [dagAgentSlots, setDagAgentSlots] = useState<readonly ComposerAgentSlotSpec[]>(() =>
     resolveInitialCoordinatorLedDagSlots({
       savedSlots: saved?.dagAgentSlots, defaultSlots: defaults.dagAgentSlots,
       count: defaults.dagAgentCount, excludedModelIds: defaults.dagExcludedModelIds,
       catalog: modelCatalog,
     }),
-  );
-  const [swarmAgentSlots, setSwarmAgentSlots] = useState<readonly ComposerAgentSlotSpec[]>(
-    () => saved?.swarmAgentSlots ?? defaults.swarmAgentSlots,
   );
   const [equippedSkillIds, setEquippedSkillIds] = useState<readonly string[]>(
     () => saved?.equippedSkillIds ?? attachedSkillIds,
@@ -316,10 +291,7 @@ function HandoffPanelBody({
     if (saved?.selection !== undefined) {
       return saved.selection;
     }
-    const seedSlot =
-      (planDraft.recommendedMode === 'dag'
-        ? defaults.dagAgentSlots[0]
-        : defaults.swarmAgentSlots[0]) ?? defaults.dagAgentSlots[0];
+    const seedSlot = defaults.dagAgentSlots[0];
     if (seedSlot !== undefined) {
       return {
         modelId: seedSlot.modelId,
@@ -344,17 +316,13 @@ function HandoffPanelBody({
       draftKey,
       editedPrompt: patch.editedPrompt ?? editedPrompt,
       additionalInstructions: patch.additionalInstructions ?? additionalInstructions,
-      executionMode: patch.executionMode ?? executionMode,
+      executionMode: 'dag',
       dagModelMode: patch.dagModelMode ?? dagModelMode,
-      swarmModelMode: patch.swarmModelMode ?? swarmModelMode,
       dagAgentCount: patch.dagAgentCount ?? dagAgentCount,
-      swarmAgentCount: patch.swarmAgentCount ?? swarmAgentCount,
       worktreeIsolated: patch.worktreeIsolated ?? worktreeIsolated,
       approvalMode: patch.approvalMode ?? approvalMode,
       dagExcludedModelIds: patch.dagExcludedModelIds ?? dagExcludedModelIds,
-      swarmExcludedModelIds: patch.swarmExcludedModelIds ?? swarmExcludedModelIds,
       dagAgentSlots: patch.dagAgentSlots ?? dagAgentSlots,
-      swarmAgentSlots: patch.swarmAgentSlots ?? swarmAgentSlots,
       equippedSkillIds: patch.equippedSkillIds ?? equippedSkillIds,
       selection: patch.selection ?? selection,
       traceExpanded: patch.traceExpanded ?? traceExpanded,
@@ -363,11 +331,10 @@ function HandoffPanelBody({
     });
   };
 
-  const activeModelMode = executionMode === 'dag' ? dagModelMode : swarmModelMode;
-  const activeManualExclusions =
-    executionMode === 'dag' ? dagExcludedModelIds : swarmExcludedModelIds;
-  const activeAgentCount = executionMode === 'dag' ? dagAgentCount : swarmAgentCount;
-  const rawActiveSlots = executionMode === 'dag' ? dagAgentSlots : swarmAgentSlots;
+  const activeModelMode = dagModelMode;
+  const activeManualExclusions = dagExcludedModelIds;
+  const activeAgentCount = dagAgentCount;
+  const rawActiveSlots = dagAgentSlots;
 
   const lockedExclusions = useMemo(
     () => executionModelExclusions(activeModelMode, []),
@@ -409,21 +376,11 @@ function HandoffPanelBody({
   const allSlotsAuto = isDagCoordinatorAutonomousSlots(reconciledSlots);
 
   const commitModeSlots = (
-    mode: 'dag' | 'swarm',
+    _mode: 'dag',
     nextSlots: readonly ComposerAgentSlotSpec[],
   ): void => {
-    if (mode === 'dag') {
-      setDagAgentSlots(nextSlots);
-      emitSnapshot({ dagAgentSlots: nextSlots });
-    } else {
-      setSwarmAgentSlots(nextSlots);
-      emitSnapshot({ swarmAgentSlots: nextSlots });
-    }
-  };
-
-  const handleSelectExecutionMode = (nextMode: 'dag' | 'swarm'): void => {
-    setExecutionMode(nextMode);
-    emitSnapshot({ executionMode: nextMode });
+    setDagAgentSlots(nextSlots);
+    emitSnapshot({ dagAgentSlots: nextSlots });
   };
 
   const handleSelectModelMode = (nextModelMode: ExecutionModelMode): void => {
@@ -450,23 +407,13 @@ function HandoffPanelBody({
       nextEffectiveExclusions,
     );
     setSelection(nextSelection);
-    if (executionMode === 'dag') {
-      setDagModelMode(nextModelMode);
-      setDagAgentSlots(nextSlots);
-      emitSnapshot({
-        dagModelMode: nextModelMode,
-        dagAgentSlots: nextSlots,
-        selection: nextSelection,
-      });
-    } else {
-      setSwarmModelMode(nextModelMode);
-      setSwarmAgentSlots(nextSlots);
-      emitSnapshot({
-        swarmModelMode: nextModelMode,
-        swarmAgentSlots: nextSlots,
-        selection: nextSelection,
-      });
-    }
+    setDagModelMode(nextModelMode);
+    setDagAgentSlots(nextSlots);
+    emitSnapshot({
+      dagModelMode: nextModelMode,
+      dagAgentSlots: nextSlots,
+      selection: nextSelection,
+    });
   };
 
   const handleSelectAgentCount = (count: number): void => {
@@ -477,15 +424,9 @@ function HandoffPanelBody({
       activeEffect,
       effectiveExcludedModelIds,
     );
-    if (executionMode === 'dag') {
-      setDagAgentCount(count);
-      setDagAgentSlots(nextSlots);
-      emitSnapshot({ dagAgentCount: count, dagAgentSlots: nextSlots });
-    } else {
-      setSwarmAgentCount(count);
-      setSwarmAgentSlots(nextSlots);
-      emitSnapshot({ swarmAgentCount: count, swarmAgentSlots: nextSlots });
-    }
+    setDagAgentCount(count);
+    setDagAgentSlots(nextSlots);
+    emitSnapshot({ dagAgentCount: count, dagAgentSlots: nextSlots });
   };
 
   const handleCycleApproval = (): void => {
@@ -541,23 +482,13 @@ function HandoffPanelBody({
       nextEffective,
     );
     setSelection(nextSelection);
-    if (executionMode === 'dag') {
-      setDagExcludedModelIds(nextManual);
-      setDagAgentSlots(nextSlots);
-      emitSnapshot({
-        dagExcludedModelIds: nextManual,
-        dagAgentSlots: nextSlots,
-        selection: nextSelection,
-      });
-    } else {
-      setSwarmExcludedModelIds(nextManual);
-      setSwarmAgentSlots(nextSlots);
-      emitSnapshot({
-        swarmExcludedModelIds: nextManual,
-        swarmAgentSlots: nextSlots,
-        selection: nextSelection,
-      });
-    }
+    setDagExcludedModelIds(nextManual);
+    setDagAgentSlots(nextSlots);
+    emitSnapshot({
+      dagExcludedModelIds: nextManual,
+      dagAgentSlots: nextSlots,
+      selection: nextSelection,
+    });
   };
 
   const handleAllowAllModels = (): void => {
@@ -577,23 +508,13 @@ function HandoffPanelBody({
       lockedExclusions,
     );
     setSelection(nextSelection);
-    if (executionMode === 'dag') {
-      setDagExcludedModelIds([]);
-      setDagAgentSlots(nextSlots);
-      emitSnapshot({
-        dagExcludedModelIds: [],
-        dagAgentSlots: nextSlots,
-        selection: nextSelection,
-      });
-    } else {
-      setSwarmExcludedModelIds([]);
-      setSwarmAgentSlots(nextSlots);
-      emitSnapshot({
-        swarmExcludedModelIds: [],
-        swarmAgentSlots: nextSlots,
-        selection: nextSelection,
-      });
-    }
+    setDagExcludedModelIds([]);
+    setDagAgentSlots(nextSlots);
+    emitSnapshot({
+      dagExcludedModelIds: [],
+      dagAgentSlots: nextSlots,
+      selection: nextSelection,
+    });
   };
 
   const handleToggleAutoAssignAllSlots = (): void => {
@@ -752,8 +673,7 @@ function HandoffPanelBody({
   );
 
   const handleSelectCoordinatorModel = (model: BenchmarkModelSpec): void => {
-    const baseEffect = executionMode === 'dag' ? dagCoordinatorEffect : selection.effect;
-    const clampedEffect = clampModelEffect(model, baseEffect);
+    const clampedEffect = clampModelEffect(model, dagCoordinatorEffect);
     const nextSelection: ComposerSelection = {
       ...selection,
       modelId: model.id,
@@ -761,54 +681,45 @@ function HandoffPanelBody({
       effect: clampedEffect,
     };
     setSelection(nextSelection);
-    if (executionMode === 'dag') {
-      const targetIndex = dagCoordinatorSlot?.slotIndex ?? 1;
-      const nextSlots = reconciledSlots.map((slot): ComposerAgentSlotSpec =>
-        slot.slotIndex === targetIndex
-          ? {
-              ...slot,
-              provider: model.provider,
-              modelId: model.id,
-              effect: clampedEffect,
-              selectionMode: 'manual',
-              selectionReason: undefined,
-            }
-          : slot,
-      );
-      setDagAgentSlots(nextSlots);
-      emitSnapshot({ dagAgentSlots: nextSlots, selection: nextSelection });
-      return;
-    }
-    emitSnapshot({ selection: nextSelection });
+    const targetIndex = dagCoordinatorSlot?.slotIndex ?? 1;
+    const nextSlots = reconciledSlots.map((slot): ComposerAgentSlotSpec =>
+      slot.slotIndex === targetIndex
+        ? {
+            ...slot,
+            provider: model.provider,
+            modelId: model.id,
+            effect: clampedEffect,
+            selectionMode: 'manual',
+            selectionReason: undefined,
+          }
+        : slot,
+    );
+    setDagAgentSlots(nextSlots);
+    emitSnapshot({ dagAgentSlots: nextSlots, selection: nextSelection });
   };
 
   const handleSelectCoordinatorEffect = (nextEffect: string): void => {
-    const targetModel = executionMode === 'dag' ? dagCoordinatorModel : activeModel;
-    const clampedEffect = clampModelEffect(targetModel, nextEffect);
+    const clampedEffect = clampModelEffect(dagCoordinatorModel, nextEffect);
     const nextSelection: ComposerSelection = {
       ...selection,
-      modelId: targetModel.id,
-      provider: targetModel.provider,
+      modelId: dagCoordinatorModel.id,
+      provider: dagCoordinatorModel.provider,
       effect: clampedEffect,
     };
     setSelection(nextSelection);
-    if (executionMode === 'dag') {
-      const targetIndex = dagCoordinatorSlot?.slotIndex ?? 1;
-      const nextSlots = reconciledSlots.map((slot): ComposerAgentSlotSpec =>
-        slot.slotIndex === targetIndex
-          ? {
-              ...slot,
-              effect: clampedEffect,
-              selectionMode: 'manual',
-              selectionReason: undefined,
-            }
-          : slot,
-      );
-      setDagAgentSlots(nextSlots);
-      emitSnapshot({ dagAgentSlots: nextSlots, selection: nextSelection });
-      return;
-    }
-    emitSnapshot({ selection: nextSelection });
+    const targetIndex = dagCoordinatorSlot?.slotIndex ?? 1;
+    const nextSlots = reconciledSlots.map((slot): ComposerAgentSlotSpec =>
+      slot.slotIndex === targetIndex
+        ? {
+            ...slot,
+            effect: clampedEffect,
+            selectionMode: 'manual',
+            selectionReason: undefined,
+          }
+        : slot,
+    );
+    setDagAgentSlots(nextSlots);
+    emitSnapshot({ dagAgentSlots: nextSlots, selection: nextSelection });
   };
 
   const executePlannedLaunch = async (guard: PlanRerunGuardState | null): Promise<void> => {
@@ -825,20 +736,12 @@ function HandoffPanelBody({
     setLaunching(true);
     setLaunchError(null);
     const resolvedPlanId = activePlanId ?? planDraft.planId ?? undefined;
-    const effectiveLaunchSelection: ComposerSelection =
-      executionMode === 'dag'
-        ? {
-            ...selection,
-            modelId: dagCoordinatorModel.id,
-            provider: dagCoordinatorModel.provider,
-            effect: dagCoordinatorEffect,
-          }
-        : {
-            ...selection,
-            modelId: activeModel.id,
-            provider: activeModel.provider,
-            effect: activeEffect,
-          };
+    const effectiveLaunchSelection: ComposerSelection = {
+      ...selection,
+      modelId: dagCoordinatorModel.id,
+      provider: dagCoordinatorModel.provider,
+      effect: dagCoordinatorEffect,
+    };
     try {
       await onLaunchPlannedExecution({
         sessionId,
@@ -947,7 +850,7 @@ function HandoffPanelBody({
                 {t(stage === 'planning_review' ? 'discussionOutcome.handoff.reviewTitle' : 'discussionOutcome.handoff.setupTitle')}
               </h3>
               <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px] font-medium text-[var(--foreground)]">
-                {t(planDraft.recommendedMode === 'dag' ? 'discussionOutcome.handoff.recommendedDag' : 'discussionOutcome.handoff.recommendedSwarm')}
+                {t('discussionOutcome.handoff.recommendedDag')}
               </span>
               <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
                 {planDraft.moderatorModel}
@@ -1331,59 +1234,19 @@ function HandoffPanelBody({
             >
               {/* Row 1: Sleek Frameless Inline Execution Strip */}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-y border-[var(--border)]/60 py-3">
-                {/* Segmented Mode Toggle: DAG vs Swarm */}
+                {/* DAG Execution Mode Pill */}
                 <div
                   role="group"
                   aria-label={t('discussionOutcome.handoff.execModeAria')}
                   className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--secondary)]/80 p-0.5"
                 >
-                  {(
-                    [
-                      { id: 'dag', labelKey: 'discussionOutcome.handoff.execModeDag' },
-                      { id: 'swarm', labelKey: 'discussionOutcome.handoff.execModeSwarm' },
-                    ] as const
-                  ).map((modeOpt) => {
-                    const isSelected = executionMode === modeOpt.id;
-                    return (
-                      <button
-                        key={modeOpt.id}
-                        type="button"
-                        aria-pressed={isSelected}
-                        data-execution-mode={modeOpt.id}
-                        disabled={launching}
-                        onClick={() => {
-                          handleSelectExecutionMode(modeOpt.id);
-                        }}
-                        className={`relative isolate inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors duration-150 ${
-                          isSelected
-                            ? 'text-[var(--primary-foreground)]'
-                            : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                        }`}
-                      >
-                        {isSelected ? (
-                          <motion.span
-                            {...(reduceMotion ? {} : { layoutId: execModePillId })}
-                            initial={false}
-                            transition={{ type: 'spring', stiffness: 380, damping: 34 }}
-                            aria-hidden="true"
-                            className="absolute inset-0 rounded-full bg-[var(--foreground)]"
-                          />
-                        ) : null}
-                        {modeOpt.id === 'dag' ? (
-                          <GitBranchIcon
-                            className="relative z-10 size-3.5 shrink-0"
-                            active={isSelected}
-                          />
-                        ) : (
-                          <SwarmNodesIcon
-                            className="relative z-10 size-3.5 shrink-0"
-                            active={isSelected}
-                          />
-                        )}
-                        <span className="relative z-10">{t(modeOpt.labelKey)}</span>
-                      </button>
-                    );
-                  })}
+                  <span
+                    data-execution-mode="dag"
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--foreground)] px-3 py-1 text-xs font-semibold text-[var(--primary-foreground)]"
+                  >
+                    <GitBranchIcon className="size-3.5 shrink-0" active />
+                    <span>{t('discussionOutcome.handoff.execModeDag')}</span>
+                  </span>
                 </div>
 
                 {/* Model Mode Pills */}
@@ -1411,10 +1274,7 @@ function HandoffPanelBody({
                       >
                         <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-0.5">
                           {EXECUTION_MODE_FAMILIES[pill.value].map((family) => {
-                            const Icon =
-                              executionMode === 'swarm' && family === 'gemini'
-                                ? AntigravityBadgeIcon
-                                : FAMILY_ICON_MAP[family];
+                            const Icon = FAMILY_ICON_MAP[family];
                             return <Icon key={family} className="size-3 shrink-0" />;
                           })}
                         </span>
@@ -1470,36 +1330,34 @@ function HandoffPanelBody({
                   <span>{t('discussionOutcome.handoff.worktreeIsolation')}</span>
                 </label>
 
-                {/* DAG-only Collapsible Slot Detail Settings Toggle */}
-                {executionMode === 'dag' ? (
-                  <button
-                    type="button"
-                    data-testid="discussion-handoff-slots-toggle"
-                    aria-expanded={slotsExpanded}
-                    onClick={() => {
-                      const next = !slotsExpanded;
-                      setSlotsExpanded(next);
-                      emitSnapshot({ slotsExpanded: next });
-                    }}
-                    className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-                  >
-                    <span>{t('discussionOutcome.handoff.slotSettings')}</span>
-                    <span className="font-mono tabular-nums">({String(reconciledSlots.length)})</span>
-                    <ChevronDownIcon
-                      className={`size-3 shrink-0 transition-transform duration-150 ${
-                        slotsExpanded ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                ) : null}
+                {/* Collapsible Slot Detail Settings Toggle */}
+                <button
+                  type="button"
+                  data-testid="discussion-handoff-slots-toggle"
+                  aria-expanded={slotsExpanded}
+                  onClick={() => {
+                    const next = !slotsExpanded;
+                    setSlotsExpanded(next);
+                    emitSnapshot({ slotsExpanded: next });
+                  }}
+                  className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                >
+                  <span>{t('discussionOutcome.handoff.slotSettings')}</span>
+                  <span className="font-mono tabular-nums">({String(reconciledSlots.length)})</span>
+                  <ChevronDownIcon
+                    className={`size-3 shrink-0 transition-transform duration-150 ${
+                      slotsExpanded ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
               </div>
 
               {/* Always-visible Coordinator Model & Allowed Model Pool Strip */}
               <HandoffCoordinatorAndPoolBar
                 executionMode={executionMode}
                 agentCount={activeAgentCount}
-                coordinatorModel={executionMode === 'dag' ? dagCoordinatorModel : activeModel}
-                coordinatorEffect={executionMode === 'dag' ? dagCoordinatorEffect : activeEffect}
+                coordinatorModel={dagCoordinatorModel}
+                coordinatorEffect={dagCoordinatorEffect}
                 allowedModels={allowedBenchmarkModels}
                 unlockedPoolCount={unlockedPoolCount}
                 manualExclusionCount={activeManualExclusions.length}
@@ -1551,8 +1409,8 @@ function HandoffPanelBody({
                 />
               ) : null}
 
-              {/* DAG-only Collapsible Per-Slot Role & Model Assignment */}
-              {executionMode === 'dag' && slotsExpanded ? (
+              {/* Collapsible Per-Slot Role & Model Assignment */}
+              {slotsExpanded ? (
                 <HandoffDagSlotsPanel
                   slots={reconciledSlots}
                   allowedModels={allowedBenchmarkModels}
@@ -1585,8 +1443,7 @@ function HandoffPanelBody({
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                      {activeWorkspaceName ?? modelCatalog.defaultModel.provider} ·{' '}
-                      {executionMode === 'dag' ? 'DAG' : 'Swarm'} · {t('discussionOutcome.handoff.agentCount', { count: activeAgentCount })}
+                      {activeWorkspaceName ?? modelCatalog.defaultModel.provider} · DAG · {t('discussionOutcome.handoff.agentCount', { count: activeAgentCount })}
                     </span>
                     <div
                       role="group"

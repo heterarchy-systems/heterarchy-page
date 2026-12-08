@@ -2,8 +2,8 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  parseSwarmRevision,
-  parseSwarmRunId,
+  parseDagRunId,
+  parseDagRunRevision,
   parseWorkspaceId,
 } from '../../src/shared/ids';
 import App from '../../src/renderer/App';
@@ -13,15 +13,15 @@ import type {
   ConsoleChatLiveEvent,
   ConsoleChatRequest,
   ConsoleChatResponse,
-  SwarmRun,
-  SwarmRunInspection,
+  DagRun,
+  DagRunInspection,
 } from '../../src/renderer/api/types';
 import { dispatchConsoleChatWithLiveStatus } from '../../src/renderer/components/center/chatThreadIsolation';
-import { executeSwarmRunShutdown } from '../../src/renderer/components/center/executionRunControl';
+import { executeDagRunShutdown } from '../../src/renderer/components/center/executionRunControl';
 import { CoalescedWorkspaceRefresher } from '../../src/renderer/components/center/realtimeWorkspaceSync';
 import type { DraftThreadTurn } from '../../src/renderer/components/center/scheduledNavigation';
 import { ThreadSubmissionRegistry } from '../../src/renderer/components/center/threadSubmissionRegistry';
-import type { SwarmRunView } from '../../src/renderer/components/types/uiModels';
+import type { DagRunView } from '../../src/renderer/components/types/uiModels';
 import {
   NotificationCenterStore,
   type NotificationPubSubTransport,
@@ -73,30 +73,27 @@ function makeChatResponse(threadId: string, reply: string): ConsoleChatResponse 
   };
 }
 
-function makeAbortedSwarmRun(
+function makeAbortedDagRun(
   wsId: ReturnType<typeof parseWorkspaceId>,
-  runId: ReturnType<typeof parseSwarmRunId>,
-): SwarmRun {
+  runId: ReturnType<typeof parseDagRunId>,
+): DagRun {
   return {
-    swarmRunId: runId,
+    dagRunId: runId,
     workspaceId: wsId,
-    title: 'Swarm A',
+    title: 'DAG Run A',
     state: 'ABORTED',
-    mode: { kind: 'STANDALONE', hybridTarget: null },
     maxMembers: 4,
     maxSpawnDepth: 2,
     maxTotalTurns: 24,
     totalTurnsUsed: 1,
     requiredVerifierQuorum: 1,
-    allowWorkerAllMention: true,
     baselineCommitOid: 'a'.repeat(40),
     baselineTreeBlake3Hex: 'b'.repeat(64),
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
     convergedDiffDigestHex: null,
-    stallNudgeCount: 0,
     settlementRequestId: null,
-    revision: parseSwarmRevision(2),
+    revision: parseDagRunRevision(2),
     createdAtMs: 1,
     updatedAtMs: 2,
     replayed: false,
@@ -109,7 +106,7 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     vi.useRealTimers();
   });
 
-  it('unlocks + New Chat, DAG/Swarm controls, and concurrent submissions while another thread is actively streaming', async () => {
+  it('unlocks + New Chat, DAG controls, and concurrent submissions while another thread is actively streaming', async () => {
     const user = userEvent.setup();
     const pendingByThread = new Map<string, PendingChatStream>();
     const submittedThreads: string[] = [];
@@ -183,20 +180,8 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     expect(screen.queryByTestId('composer-stop-button')).toBeNull();
     expect(screen.queryByText(/Thread A live preview token/)).toBeNull();
 
-    // Bug B fixed: Both header studio toggles and DAG/Swarm composer controls MUST be unlocked
+    // Bug B fixed: Header studio toggle and DAG composer controls MUST be unlocked
     expect(screen.getByTestId('header-toggle-dag-studio')).toBeDefined();
-    expect(screen.getByTestId('header-toggle-swarm-studio')).toBeDefined();
-    const swarmModeBtn = document.querySelector<HTMLButtonElement>(
-      'button[data-execution-mode="swarm"]',
-    );
-    expect(swarmModeBtn).not.toBeNull();
-    if (swarmModeBtn !== null) {
-      await user.click(swarmModeBtn);
-    }
-    const swarmModelGroup = screen.getByRole('group', { name: /Swarm/i });
-    const swarmModelButtons = Array.from(swarmModelGroup.querySelectorAll('button'));
-    expect(swarmModelButtons.length).toBeGreaterThanOrEqual(4);
-    expect(swarmModelButtons.every((btn) => !btn.disabled)).toBe(true);
 
     const dagModeBtn = document.querySelector<HTMLButtonElement>(
       'button[data-execution-mode="dag"]',
@@ -252,12 +237,12 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     });
   });
 
-  it('executeSwarmRunShutdown aborts only the matching local controller and clears draft submitting state even when aborted', async () => {
+  it('executeDagRunShutdown aborts only the matching local controller and clears draft submitting state even when aborted', async () => {
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-    const runA = parseSwarmRunId('22222222-2222-4222-8222-222222222222');
+    const runA = parseDagRunId('22222222-2222-4222-8222-222222222222');
     const registry = new ThreadSubmissionRegistry();
 
-    const ctrlA = registry.begin({ threadId: 'thread-swarm-a', mode: 'swarm', swarmRunId: runA });
+    const ctrlA = registry.begin({ threadId: 'thread-dag-a', mode: 'dag', dagRunId: runA });
     const ctrlB = registry.begin({ threadId: 'thread-chat-b', mode: 'chat' });
     expect(ctrlA).not.toBeNull();
     expect(ctrlB).not.toBeNull();
@@ -269,15 +254,15 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
 
     let drafts: readonly DraftThreadTurn[] = [
       {
-        threadId: 'thread-swarm-a',
+        threadId: 'thread-dag-a',
         workspaceId: wsId,
-        title: 'Swarm A',
+        title: 'DAG Run A',
         promptText: 'run a',
         attachedSkillIds: [],
         assistantIntro: '',
         microActions: [],
-        executionMode: 'swarm',
-        swarmRunId: runA,
+        executionMode: 'dag',
+        dagRunId: runA,
         awaitingReply: true,
         messages: [
           {
@@ -286,11 +271,11 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
             content: 'run a',
             orchestrationCard: {
               kind: 'native_run',
-              mode: 'swarm',
+              mode: 'dag',
               runId: runA,
-              title: 'Swarm A',
+              title: 'DAG Run A',
               agentCount: 2,
-              topologyLabelKey: 'swarm.liveSync.swarmTopology',
+              topologyLabelKey: 'dag.liveSync.dagTopology',
               modelLabel: 'gpt-5.4',
               effectLabel: 'high',
               state: 'ACTIVE',
@@ -312,37 +297,34 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
       },
     ];
 
-    const abortedRun = makeAbortedSwarmRun(wsId, runA);
+    const abortedRun = makeAbortedDagRun(wsId, runA);
     const client = new GatewayClient({
       fetchImpl: () => Promise.resolve(new Response('{}', { status: 200 })),
     });
-    vi.spyOn(client, 'abortSwarmRun').mockResolvedValue(abortedRun);
-    const inspection: SwarmRunInspection = {
+    vi.spyOn(client, 'abortDagRun').mockResolvedValue(abortedRun);
+    const inspection: DagRunInspection = {
       run: abortedRun,
-      channels: [],
       members: [],
-      subscriptions: [],
-      pendingDoorbells: [],
       verificationPanel: null,
       verdicts: [],
     };
-    vi.spyOn(client, 'inspectSwarmRun').mockResolvedValue(inspection);
-    vi.spyOn(client, 'listSwarmMessages').mockResolvedValue({
-      messages: [],
-      nextAfterSequence: null,
+    vi.spyOn(client, 'inspectDagRun').mockResolvedValue(inspection);
+    vi.spyOn(client, 'listDagRunEvents').mockResolvedValue({
+      events: [],
+      nextAfterSeq: null,
       hasMore: false,
     });
 
-    const outcome = await executeSwarmRunShutdown({
-      targetSwarmRunId: runA,
+    const outcome = await executeDagRunShutdown({
+      targetDagRunId: runA,
       workspaceId: wsId,
       gatewayOnline: true,
       client,
       submissionRegistry: registry,
       knownProfiles: () => [],
       refreshProfiles: () => Promise.resolve([]),
-      mapInspection: (insp): SwarmRunView => ({
-        swarmRunId: insp.run.swarmRunId,
+      mapInspection: (insp): DagRunView => ({
+        dagRunId: insp.run.dagRunId,
         workspaceId: insp.run.workspaceId,
         title: insp.run.title,
         state: insp.run.state,
@@ -351,7 +333,7 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
         maxTotalTurns: insp.run.maxTotalTurns,
         committedSeenWatermark: 0,
         members: [],
-        messages: [],
+        events: [],
         verdicts: [],
         convergedCommitOid: null,
         convergedTreeBlake3Hex: null,
@@ -363,14 +345,14 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
       setDraftThreads: (updater) => {
         drafts = updater(drafts);
       },
-      onUpsertSwarmRun: () => undefined,
+      onUpsertDagRun: () => undefined,
       onGateError: () => undefined,
       onReloadWorkspace: () => undefined,
     });
 
     expect(outcome).toEqual({ kind: 'confirmed_aborted' });
     expect(ctrlA?.signal.aborted).toBe(true);
-    expect(registry.isThreadSubmitting('thread-swarm-a')).toBe(false);
+    expect(registry.isThreadSubmitting('thread-dag-a')).toBe(false);
     expect(drafts[0]?.awaitingReply).toBe(false);
     expect(drafts[0]?.messages?.[0]?.orchestrationCard?.state).toBe('ABORTED');
 
@@ -381,16 +363,16 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     expect(drafts[1]?.awaitingReply).toBe(true);
 
     // Calling complete() in finally after abort is safe and never clobbers a restarted controller.
-    const restartedCtrlA = registry.begin({ threadId: 'thread-swarm-a', mode: 'swarm' });
+    const restartedCtrlA = registry.begin({ threadId: 'thread-dag-a', mode: 'dag' });
     expect(restartedCtrlA).not.toBeNull();
     if (ctrlA !== null) {
-      expect(registry.complete('thread-swarm-a', ctrlA)).toBe(false);
+      expect(registry.complete('thread-dag-a', ctrlA)).toBe(false);
     }
-    expect(registry.isThreadSubmitting('thread-swarm-a')).toBe(true);
+    expect(registry.isThreadSubmitting('thread-dag-a')).toBe(true);
     if (restartedCtrlA !== null) {
-      expect(registry.complete('thread-swarm-a', restartedCtrlA)).toBe(true);
+      expect(registry.complete('thread-dag-a', restartedCtrlA)).toBe(true);
     }
-    expect(registry.isThreadSubmitting('thread-swarm-a')).toBe(false);
+    expect(registry.isThreadSubmitting('thread-dag-a')).toBe(false);
   });
 
   it('isolates per-thread liveChatStatus during concurrent chat streams', async () => {

@@ -12,7 +12,7 @@ Primary users are individual developers, founders, researchers, and technical op
 
 ## Product Purpose
 
-Heterarchy is the operational console for directing, inspecting, and auditing multi-polar AI agent workflows—structured multi-party deliberation (with debaters, backstage research scouts, and neutral moderation), autonomous Goal DAG execution, collaborative Swarm boards, and recurring scheduled runs—against real workspaces. Success means operators can reach grounded decisions and verified code or research outcomes without losing visibility into authority, budgets, or factual evidence.
+Heterarchy is the operational console for directing, inspecting, and auditing multi-polar AI agent workflows—structured multi-party deliberation (with debaters, backstage research scouts, and neutral moderation), autonomous Goal DAG execution, multi-wave DAG orchestration runs, and recurring scheduled runs—against real workspaces. Success means operators can reach grounded decisions and verified code or research outcomes without losing visibility into authority, budgets, or factual evidence.
 
 ## Positioning
 
@@ -40,7 +40,7 @@ Unlike single-stream chat wrappers or opaque autonomous loops, Heterarchy separa
 
 ## Evidence on Hand
 
-- Production Electron/React console implementation under `src/` (`DiscussionRoom`, `PersonaManagementWorkbench`, `SettingsView`, DAG wave canvas, Swarm overview, scheduled runs, notification center, and runtime environment settings).
+- Production Electron/React console implementation under `src/` (`DiscussionRoom`, `PersonaManagementWorkbench`, `SettingsView`, DAG wave canvas, DAG execution studio, scheduled runs, notification center, and runtime environment settings).
 - Automated verification suite under `tests/unit/` and `tests/component/` plus mechanical architecture verifier (`scripts/verify-architecture.mjs`).
 - External customer testimonials, commercial pricing tiers, SLA guarantees, and multi-tenant cloud claims do not exist and must not be fabricated.
 

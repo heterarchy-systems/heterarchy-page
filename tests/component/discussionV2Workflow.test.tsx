@@ -952,7 +952,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       moderatorModel: 'gpt-6.2-sol',
       planTitle: '캐시 워커 분리 구현 계획',
       planPrompt: '1. CacheAdapter 인터페이스 분리\n2. Redis TTL 워커 추가',
-      recommendedMode: 'swarm',
+      recommendedMode: 'dag',
       citedPaths: ['src/cache.ts'],
       generatedAtMs: 1_700_000_010_000,
     };
@@ -1015,7 +1015,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     });
     const launchPayload = launchSpy.mock.calls[0]?.[0];
     expect(launchPayload?.sessionId).toBe('disc-root-1');
-    expect(launchPayload?.executionMode).toBe('swarm');
+    expect(launchPayload?.executionMode).toBe('dag');
     expect(launchPayload?.promptText).toContain('3. 통합 테스트 검증');
 
     // Full <App> integration: Fork modal creates branch session in ProjectSidebar & Handoff switches to Thread + RightWorkspacePane.
@@ -1147,7 +1147,8 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     await waitFor(() => {
       expect(screen.getByTestId('discussion-stage-container').hidden).toBe(true);
     });
-    expect(screen.getByRole('tab', { name: 'Swarm 실시간', selected: true })).toBeTruthy();
+    await user.click(screen.getByTestId('header-toggle-workspace-pane'));
+    expect(screen.getByRole('tab', { name: /계획 · DAG/, selected: true })).toBeTruthy();
   });
 
   it('displays live in-app toast on test notification even without OS banner support, persists history next to Heterarchy, and deep-links to discussion sessions', async () => {

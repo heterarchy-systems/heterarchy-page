@@ -2,12 +2,12 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckIcon } from '../icons/MonolineIcons';
 import { TW_CARD } from '../../styles/twTokens';
-import type { CodeDiffFileView, SwarmRunView } from '../types/uiModels';
+import type { CodeDiffFileView, DagRunView } from '../types/uiModels';
 
 export interface CodeChangesTabProps {
   readonly files: readonly CodeDiffFileView[];
   readonly selectedFilePath: string | null;
-  readonly swarm: SwarmRunView | null;
+  readonly dagRun: DagRunView | null;
   readonly branchLabel: string;
   readonly mutationsLocked: boolean;
   readonly isConverging: boolean;
@@ -40,11 +40,11 @@ function changeBadgeLetter(kind: CodeDiffFileView['changeKind']): string {
   }
 }
 
-/** Tab 3: File diff viewer + explicit 2-step Converge Candidate -> Forge Settle gate. */
+/** Tab 2: File diff viewer + explicit 2-step Converge Candidate -> Forge Settle gate. */
 export function CodeChangesTab({
   files,
   selectedFilePath,
-  swarm,
+  dagRun,
   branchLabel,
   mutationsLocked,
   isConverging,
@@ -59,22 +59,20 @@ export function CodeChangesTab({
   const totalDeleted = files.reduce((acc, f) => acc + f.deletedLines, 0);
   const activeFile = files.find((f) => f.filePath === selectedFilePath) ?? files.at(0);
 
-  const acceptedCount = swarm?.verdicts.filter((v) => v.outcome === 'ACCEPTED').length ?? 0;
-  const requiredQuorum = swarm?.requiredVerifierQuorum ?? 1;
-  const quorumMet = swarm !== null && acceptedCount >= requiredQuorum;
-  const isCandidateReady = swarm?.state === 'CANDIDATE_READY';
-  const isSettled = swarm?.state === 'SETTLED';
+  const acceptedCount = dagRun?.verdicts.filter((v) => v.outcome === 'ACCEPTED').length ?? 0;
+  const requiredQuorum = dagRun?.requiredVerifierQuorum ?? 1;
+  const quorumMet = dagRun !== null && acceptedCount >= requiredQuorum;
+  const isCandidateReady = dagRun?.state === 'CANDIDATE_READY';
+  const isSettled = dagRun?.state === 'SETTLED';
 
   const canConverge =
-    swarm !== null &&
+    dagRun !== null &&
     !mutationsLocked &&
     !isConverging &&
-    !isSettled &&
-    !isCandidateReady &&
-    swarm.state !== 'ABORTED';
+    (dagRun.state === 'ACTIVE' || dagRun.state === 'CONVERGING');
 
   const canSettle =
-    swarm !== null &&
+    dagRun !== null &&
     !mutationsLocked &&
     !isSettling &&
     isCandidateReady &&
@@ -98,7 +96,7 @@ export function CodeChangesTab({
         <div className="flex items-center justify-between gap-2 text-xs">
           <span className="font-medium text-[var(--foreground)]">{t('codeChanges.gateTitle')}</span>
           <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-[var(--foreground)]">
-            {swarm !== null ? swarm.state : 'NO_SWARM'}
+            {dagRun !== null ? dagRun.state : 'NO_DAG_RUN'}
           </span>
         </div>
 
@@ -106,8 +104,8 @@ export function CodeChangesTab({
           <span className={quorumMet ? 'text-[var(--success)] tabular-nums' : 'tabular-nums'}>
             Quorum: {acceptedCount}/{requiredQuorum} ACCEPTED
           </span>
-          {swarm?.outboxSequence !== null && swarm?.outboxSequence !== undefined ? (
-            <span className="text-[var(--success)] tabular-nums">Outbox #{swarm.outboxSequence}</span>
+          {dagRun?.outboxSequence !== null && dagRun?.outboxSequence !== undefined ? (
+            <span className="text-[var(--success)] tabular-nums">Outbox #{dagRun.outboxSequence}</span>
           ) : null}
         </div>
 
@@ -115,9 +113,9 @@ export function CodeChangesTab({
           <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-2.5 py-2 space-y-0.5">
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="font-semibold text-[var(--foreground)]">{t('codeChanges.stage1Title')}</span>
-              {swarm?.convergedCommitOid !== null && swarm?.convergedCommitOid !== undefined ? (
+              {dagRun?.convergedCommitOid !== null && dagRun?.convergedCommitOid !== undefined ? (
                 <span className="font-mono text-[var(--link)] shrink-0">
-                  {swarm.convergedCommitOid.slice(0, 10)}
+                  {dagRun.convergedCommitOid.slice(0, 10)}
                 </span>
               ) : null}
             </div>
@@ -129,9 +127,9 @@ export function CodeChangesTab({
           <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-2.5 py-2 space-y-0.5">
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="font-semibold text-[var(--foreground)]">{t('codeChanges.stage2Title')}</span>
-              {swarm?.settlementId !== null && swarm?.settlementId !== undefined ? (
+              {dagRun?.settlementId !== null && dagRun?.settlementId !== undefined ? (
                 <span className="font-mono text-[var(--success)] shrink-0">
-                  {t('codeChanges.settledFiles', { id: swarm.settlementId.slice(0, 10), count: swarm.settledFileCount ?? 0 })}
+                  {t('codeChanges.settledFiles', { id: dagRun.settlementId.slice(0, 10), count: dagRun.settledFileCount ?? 0 })}
                 </span>
               ) : null}
             </div>

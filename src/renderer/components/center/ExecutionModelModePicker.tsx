@@ -6,7 +6,7 @@ import {
   type ExecutionModelFamily,
   type ExecutionModelMode,
 } from '../../config/executionModelMode';
-import { AntigravityBadgeIcon, ClaudeBadgeIcon, CodexBadgeIcon, GeminiBadgeIcon } from '../icons/MonolineIcons';
+import { ClaudeBadgeIcon, CodexBadgeIcon, GeminiBadgeIcon } from '../icons/MonolineIcons';
 
 const OPTIONS: readonly ExecutionModelMode[] = ['gpt', 'gemini', 'claude', 'mixed'];
 
@@ -22,18 +22,17 @@ export interface ExecutionModelModeControl {
 }
 
 interface ExecutionModelModePickerProps extends ExecutionModelModeControl {
-  readonly scope: 'DAG' | 'Swarm';
+  readonly scope?: 'DAG' | undefined;
   readonly disabled?: boolean | undefined;
 }
 
 export function ExecutionModelModePicker({
   value,
   onChange,
-  scope,
+  scope = 'DAG',
   disabled = false,
 }: ExecutionModelModePickerProps): ReactElement {
   const [feedback, setFeedback] = useState<{ mode: ExecutionModelMode; revision: number } | null>(null);
-  const isSwarm = scope === 'Swarm';
   const selectionId = useId();
   const reduceMotion = useReducedMotion();
   const { t } = useTranslation();
@@ -51,7 +50,6 @@ export function ExecutionModelModePicker({
               key={mode}
               type="button"
               aria-pressed={selected}
-              data-swarm-theme={isSwarm ? mode : undefined}
               disabled={disabled}
               title={mode === 'mixed' ? t('discussionSetup.executionMode.mixedTitle') : label}
               className="execution-mode-choice relative isolate inline-flex rounded-lg px-2.5 py-1 text-xs font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--link)] disabled:opacity-50"
@@ -79,7 +77,7 @@ export function ExecutionModelModePicker({
                   }}
                 >
                   {EXECUTION_MODE_FAMILIES[mode].map((family) => {
-                    const Icon = isSwarm && family === 'gemini' ? AntigravityBadgeIcon : FAMILY_ICONS[family];
+                    const Icon = FAMILY_ICONS[family];
                     return <Icon key={family} className="size-3.5" />;
                   })}
                 </span>

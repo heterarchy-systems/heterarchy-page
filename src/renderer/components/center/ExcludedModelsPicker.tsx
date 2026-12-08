@@ -44,7 +44,7 @@ const PROVIDER_GROUP_META: readonly {
 
 /**
  * Provider-separated (Codex / AGY / Claude Code) excluded-model selector shared across
- * FloatingComposer, DAG Studio, Swarm Studio, CEO Onboarding Wizard, and CEO Operations Dashboard.
+ * FloatingComposer, DAG Studio, CEO Onboarding Wizard, and CEO Operations Dashboard.
  */
 export function ExcludedModelsPicker({
   excludedModelIds,

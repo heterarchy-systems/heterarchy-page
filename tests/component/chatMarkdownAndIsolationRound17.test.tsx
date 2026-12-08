@@ -218,7 +218,7 @@ describe('Round 17 Markdown rendering, .md composer attachments, and hermetic Ïù
       activeBufferEntry: staleEntry,
       selectedDagNode: staleNode,
       dagState: staleDagState,
-      swarmRun: null,
+      dagRun: null,
       liveChatStatus: {
         threadId: 'other-thread-id',
         view: { actionLabel: 'ÎèÑÍµ¨ Ïã§Ìñâ Ï§ë', detail: 'wrong thread', textPreview: 'leak' },
@@ -233,7 +233,7 @@ describe('Round 17 Markdown rendering, .md composer attachments, and hermetic Ïù
     expect(isolatedView.inlineProgress).toBeNull();
     expect(isolatedView.liveChatStatus).toBeNull();
 
-    // Round 35: in-thread chat follow-ups reuse an active DAG/Swarm draft thread
+    // Round 35: in-thread chat follow-ups reuse an active DAG draft thread
     // unless forceNewThread is explicitly requested; native runs still never reuse pure chat drafts.
     const dagDraft: Parameters<typeof canReuseActiveDraftTurn>[0]['activeDraftTurn'] = {
       threadId: 'dag-thread-1',
@@ -302,7 +302,6 @@ describe('Round 17 Markdown rendering, .md composer attachments, and hermetic Ïù
           })}
           onOpenFileDiff={noop}
           onOpenDagTab={noop}
-          onOpenSwarmTab={noop}
         />
 
         <StreamCatchupRenderer

@@ -30,8 +30,8 @@ export interface DraftThreadTurn {
   readonly awaitingReply?: boolean | undefined;
   readonly favorite?: boolean | undefined;
   readonly parentThreadId?: string | undefined;
-  readonly executionMode?: 'dag' | 'swarm' | undefined;
-  readonly swarmRunId?: string | null | undefined;
+  readonly executionMode?: 'dag' | undefined;
+  readonly dagRunId?: string | null | undefined;
   readonly goalId?: string | null | undefined;
 }
 
@@ -108,22 +108,21 @@ function buildScheduledThreadSummary(
     branchName: 'main',
   };
   if (job.action.kind === 'discussion') {
-    return { ...common, id: occurrence.executionId, swarmRunId: null, kind: 'discussion' };
+    return { ...common, id: occurrence.executionId, dagRunId: null, kind: 'discussion' };
   }
-  if (job.action.kind === 'swarm') {
-    const mode = job.action.request.staged_dag_waves ? 'dag' : 'swarm';
+  if (job.action.kind === 'dag') {
     return {
       ...common,
-      id: `${mode === 'dag' ? 'swarm-dag' : 'swarm'}-${occurrence.executionId}`,
-      swarmRunId: occurrence.executionId,
+      id: `dag-run-${occurrence.executionId}`,
+      dagRunId: occurrence.executionId,
       kind: 'execution',
-      executionMode: mode,
+      executionMode: 'dag',
     };
   }
   return {
     ...common,
     id: job.action.request.threadId,
-    swarmRunId: null,
+    dagRunId: null,
     kind: 'chat',
   };
 }

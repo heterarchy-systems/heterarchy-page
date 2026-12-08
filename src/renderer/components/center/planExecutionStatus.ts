@@ -1,13 +1,13 @@
 import {
+  classifyDagRunLifecycle,
   classifyDraftExecutionLifecycle,
-  classifySwarmRunLifecycle,
-  threadStatusToSwarmLifecycle,
-  type SwarmLifecycleState,
-} from '../../api/swarmLifecycleAuthority';
-import type { ChatTurnMessageView, SwarmRunView, ThreadSummary } from '../types/uiModels';
-import { deriveSwarmMemberWaveStatus } from './waveDagProjection';
+  threadStatusToDagRunLifecycle,
+  type DagRunLifecycleState,
+} from '../../api/dagRunLifecycleAuthority';
+import type { ChatTurnMessageView, DagRunView, ThreadSummary } from '../types/uiModels';
+import { deriveDagRunMemberWaveStatus } from './waveDagProjection';
 
-export type PlanExecutionLifecycleState = SwarmLifecycleState;
+export type PlanExecutionLifecycleState = DagRunLifecycleState;
 
 export interface PlanLaunchHint {
   readonly runId: string;
@@ -19,14 +19,14 @@ export interface PlanLaunchHint {
 export interface PlanHistoryBadgeInput {
   readonly planId: string;
   readonly planTitle: string;
-  readonly recommendedMode: 'dag' | 'swarm';
+  readonly recommendedMode: 'dag';
   readonly launches?: readonly PlanLaunchHint[] | undefined;
 }
 
 export interface PlanExecutionStatusSummary {
   readonly runId: string;
   readonly threadId?: string | undefined;
-  readonly executionMode: 'dag' | 'swarm';
+  readonly executionMode: 'dag';
   readonly state: PlanExecutionLifecycleState;
   readonly title: string;
 }
@@ -35,9 +35,9 @@ export interface PlanExecutionDraftHint {
   readonly threadId: string;
   readonly title: string;
   readonly awaitingReply?: boolean | undefined;
-  readonly executionMode?: 'dag' | 'swarm' | undefined;
+  readonly executionMode?: 'dag' | undefined;
   readonly parentThreadId?: string | undefined;
-  readonly swarmRunId?: string | null | undefined;
+  readonly dagRunId?: string | null | undefined;
   readonly messages?: readonly ChatTurnMessageView[] | undefined;
 }
 
@@ -50,19 +50,15 @@ export interface PlanRerunGuardState {
   readonly kind: 'running' | 'past_record';
   readonly runIds: readonly string[];
   readonly threadIds: readonly string[];
-  readonly executionMode: 'dag' | 'swarm';
+  readonly executionMode: 'dag';
 }
 
-interface SwarmStateEntry {
-  readonly run: SwarmRunView;
+interface DagRunStateEntry {
+  readonly run: DagRunView;
   readonly state: PlanExecutionLifecycleState;
 }
 
-export function normalizePlanExecutionMode(rawMode: string | undefined): 'dag' | 'swarm' {
-  return rawMode?.trim().toLowerCase() === 'swarm' ? 'swarm' : 'dag';
-}
-
-/** i18n key for the plan execution badge; render with `t(key, { mode: planExecutionModeLabel(mode) })`. */
+/** i18n key for the plan execution badge; render with `t(key, { mode: planExecutionModeLabel() })`. */
 export const PLAN_EXECUTION_BADGE_KEYS = {
   running: 'dag.planHistory.badgeRunning',
   completed: 'dag.planHistory.badgeCompleted',
@@ -71,23 +67,23 @@ export const PLAN_EXECUTION_BADGE_KEYS = {
   terminated: 'dag.planHistory.badgeTerminated',
 } as const satisfies Record<PlanExecutionLifecycleState, string>;
 
-export function planExecutionModeLabel(executionMode: 'dag' | 'swarm'): string {
-  return executionMode === 'swarm' ? 'Swarm' : 'DAG';
+export function planExecutionModeLabel(): string {
+  return 'DAG';
 }
 
-export function deriveSwarmRunLifecycleState(
-  swarm: SwarmRunView,
+export function deriveDagRunLifecycleState(
+  dagRun: DagRunView,
   pausedRunIds: ReadonlySet<string>,
 ): PlanExecutionLifecycleState {
-  return classifySwarmRunLifecycle({
-    state: swarm.state,
-    members: swarm.members,
-    messages: swarm.messages,
-    driverStatus: swarm.driverStatus,
-    terminalDisposition: swarm.terminalDisposition,
-    paused: pausedRunIds.has(swarm.swarmRunId),
-    hasFailedMember: swarm.members.some((member) => {
-      const status = deriveSwarmMemberWaveStatus(member, swarm);
+  return classifyDagRunLifecycle({
+    state: dagRun.state,
+    members: dagRun.members,
+    events: dagRun.events,
+    driverStatus: dagRun.driverStatus,
+    terminalDisposition: dagRun.terminalDisposition,
+    paused: pausedRunIds.has(dagRun.dagRunId),
+    hasFailedMember: dagRun.members.some((member) => {
+      const status = deriveDagRunMemberWaveStatus(member, dagRun);
       return status === 'FAILED' || status === 'UNKNOWN';
     }),
   });
@@ -111,20 +107,20 @@ function appendParentSummary(
   }
 }
 
-function collectSwarmStatesById(
-  swarmHistory: readonly SwarmRunView[],
-  swarmRun: SwarmRunView | null,
+function collectDagRunStatesById(
+  dagRunHistory: readonly DagRunView[],
+  dagRun: DagRunView | null,
   pausedRunIds: readonly string[],
-): Map<string, SwarmStateEntry> {
+): Map<string, DagRunStateEntry> {
   const pausedSet = new Set(pausedRunIds);
-  const byId = new Map<string, SwarmStateEntry>();
-  for (const run of swarmHistory) {
-    byId.set(run.swarmRunId, { run, state: deriveSwarmRunLifecycleState(run, pausedSet) });
+  const byId = new Map<string, DagRunStateEntry>();
+  for (const run of dagRunHistory) {
+    byId.set(run.dagRunId, { run, state: deriveDagRunLifecycleState(run, pausedSet) });
   }
-  if (swarmRun !== null && !byId.has(swarmRun.swarmRunId)) {
-    byId.set(swarmRun.swarmRunId, {
-      run: swarmRun,
-      state: deriveSwarmRunLifecycleState(swarmRun, pausedSet),
+  if (dagRun !== null && !byId.has(dagRun.dagRunId)) {
+    byId.set(dagRun.dagRunId, {
+      run: dagRun,
+      state: deriveDagRunLifecycleState(dagRun, pausedSet),
     });
   }
   return byId;
@@ -132,7 +128,7 @@ function collectSwarmStatesById(
 
 function indexDraftExecutions(
   draftThreads: readonly PlanExecutionDraftHint[],
-  swarmStateById: ReadonlyMap<string, SwarmStateEntry>,
+  dagRunStateById: ReadonlyMap<string, DagRunStateEntry>,
   byRunId: Map<string, PlanExecutionStatusSummary>,
   byParent: Map<string, PlanExecutionStatusSummary[]>,
 ): void {
@@ -140,14 +136,14 @@ function indexDraftExecutions(
     if (draft.executionMode === undefined) {
       continue;
     }
-    const swarmId = draft.swarmRunId ?? undefined;
-    const matchedSwarm = swarmId !== undefined ? swarmStateById.get(swarmId)?.state : undefined;
-    const state = classifyDraftExecutionLifecycle(draft, matchedSwarm);
-    const runKey = swarmId ?? draft.threadId;
+    const runId = draft.dagRunId ?? undefined;
+    const matchedRun = runId !== undefined ? dagRunStateById.get(runId)?.state : undefined;
+    const state = classifyDraftExecutionLifecycle(draft, matchedRun);
+    const runKey = runId ?? draft.threadId;
     const summary: PlanExecutionStatusSummary = {
       runId: runKey,
       threadId: draft.threadId,
-      executionMode: draft.executionMode,
+      executionMode: 'dag',
       state,
       title: draft.title,
     };
@@ -158,56 +154,55 @@ function indexDraftExecutions(
 
 function indexWorkspaceThreadExecutions(
   threadsByWorkspace: ReadonlyMap<string, readonly ThreadSummary[]>,
-  swarmStateById: ReadonlyMap<string, SwarmStateEntry>,
+  dagRunStateById: ReadonlyMap<string, DagRunStateEntry>,
   byRunId: Map<string, PlanExecutionStatusSummary>,
   byParent: Map<string, PlanExecutionStatusSummary[]>,
 ): void {
   for (const threadList of threadsByWorkspace.values()) {
     for (const thread of threadList) {
-      if (thread.kind !== 'execution' || thread.swarmRunId === null) {
+      if (thread.kind !== 'execution' || thread.dagRunId === null) {
         continue;
       }
-      const existing = byRunId.get(thread.swarmRunId);
+      const existing = byRunId.get(thread.dagRunId);
       if (existing !== undefined) {
         appendParentSummary(byParent, thread.parentThreadId, existing);
         continue;
       }
-      const mode = normalizePlanExecutionMode(thread.executionMode);
       const fallbackState: PlanExecutionLifecycleState =
-        thread.status === undefined ? 'incomplete' : threadStatusToSwarmLifecycle(thread.status);
-      const state = swarmStateById.get(thread.swarmRunId)?.state ?? fallbackState;
+        thread.status === undefined ? 'incomplete' : threadStatusToDagRunLifecycle(thread.status);
+      const state = dagRunStateById.get(thread.dagRunId)?.state ?? fallbackState;
       const summary: PlanExecutionStatusSummary = {
-        runId: thread.swarmRunId,
+        runId: thread.dagRunId,
         threadId: thread.id,
-        executionMode: mode,
+        executionMode: 'dag',
         state,
         title: thread.title,
       };
-      byRunId.set(thread.swarmRunId, summary);
+      byRunId.set(thread.dagRunId, summary);
       appendParentSummary(byParent, thread.parentThreadId, summary);
     }
   }
 }
 
 export function buildPlanExecutionStatusIndex(params: {
-  readonly swarmHistory: readonly SwarmRunView[];
-  readonly swarmRun: SwarmRunView | null;
+  readonly dagRunHistory: readonly DagRunView[];
+  readonly dagRun: DagRunView | null;
   readonly draftThreads: readonly PlanExecutionDraftHint[];
   readonly threadsByWorkspace: ReadonlyMap<string, readonly ThreadSummary[]>;
   readonly pausedRunIds: readonly string[];
 }): PlanExecutionStatusIndex {
-  const swarmStateById = collectSwarmStatesById(
-    params.swarmHistory,
-    params.swarmRun,
+  const dagRunStateById = collectDagRunStatesById(
+    params.dagRunHistory,
+    params.dagRun,
     params.pausedRunIds,
   );
   const byRunId = new Map<string, PlanExecutionStatusSummary>();
   const byParent = new Map<string, PlanExecutionStatusSummary[]>();
 
-  indexDraftExecutions(params.draftThreads, swarmStateById, byRunId, byParent);
-  indexWorkspaceThreadExecutions(params.threadsByWorkspace, swarmStateById, byRunId, byParent);
+  indexDraftExecutions(params.draftThreads, dagRunStateById, byRunId, byParent);
+  indexWorkspaceThreadExecutions(params.threadsByWorkspace, dagRunStateById, byRunId, byParent);
 
-  for (const [runId, { run, state }] of swarmStateById.entries()) {
+  for (const [runId, { run, state }] of dagRunStateById.entries()) {
     if (!byRunId.has(runId)) {
       byRunId.set(runId, {
         runId,
@@ -231,13 +226,11 @@ function findLiveBadgeFromLaunches(
     if (known === undefined) {
       continue;
     }
-    const mode = normalizePlanExecutionMode(launch.executionMode);
-    const aligned: PlanExecutionStatusSummary = { ...known, executionMode: mode };
-    if (aligned.state === 'running') {
-      return aligned;
+    if (known.state === 'running') {
+      return known;
     }
     if (firstKnown === null) {
-      firstKnown = aligned;
+      firstKnown = known;
     }
   }
   return firstKnown;
@@ -271,10 +264,9 @@ export function resolvePlanHistoryEntryBadge(params: {
   if (latestLaunch === undefined) {
     return null;
   }
-  const fallbackMode = normalizePlanExecutionMode(latestLaunch.executionMode);
   return {
     runId: latestLaunch.runId,
-    executionMode: fallbackMode,
+    executionMode: 'dag',
     state: 'terminated',
     title: latestLaunch.title,
   };
@@ -283,10 +275,10 @@ export function resolvePlanHistoryEntryBadge(params: {
 export function resolvePlanRerunGuard(params: {
   readonly sessionId: string;
   readonly targetPlan: PlanHistoryBadgeInput | null;
-  readonly requestedMode: 'dag' | 'swarm';
+  readonly requestedMode?: 'dag' | undefined;
   readonly index?: PlanExecutionStatusIndex | undefined;
 }): PlanRerunGuardState | null {
-  const { sessionId, targetPlan, requestedMode, index } = params;
+  const { sessionId, targetPlan, index } = params;
   const runIdSet = new Set<string>();
   const threadIdSet = new Set<string>();
   let hasRunning = false;
@@ -320,6 +312,6 @@ export function resolvePlanRerunGuard(params: {
     kind: hasRunning ? 'running' : 'past_record',
     runIds: Array.from(runIdSet),
     threadIds: Array.from(threadIdSet),
-    executionMode: requestedMode,
+    executionMode: 'dag',
   };
 }

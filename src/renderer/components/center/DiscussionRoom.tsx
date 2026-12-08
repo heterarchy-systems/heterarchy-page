@@ -13,7 +13,6 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { triggerDesktopNotification } from '../../api/desktopNotifications';
 import { notifyCompletedDiscussion } from './discussionCompletionNotifications';
-import { GatewayHttpError } from '../../api/gatewayClient';
 import {
   defaultDiscussionPersonaAssignmentsStore,
   useDiscussionPersonaAssignments,
@@ -56,7 +55,6 @@ import {
   type ModelAvailability,
 } from '../../config/modelAvailability';
 import {
-  findBenchmarkModelByIdOrName,
   formatNativeEffectTitle,
   useModelCatalog,
   type BenchmarkModelSpec,
@@ -131,6 +129,21 @@ import {
 } from './discussionStopHelpers';
 import { createDefaultDiscussionAssistants, resolveAssistantsOrDefault, spreadOptionalAssistants, updateSeatAssistantCount, updateSeatAssistantEffect, updateSeatAssistantModel, updateSeatAssistantSkills, type DiscussionAssistantCount, type DiscussionAssistantsMap, type DiscussionDebaterRole } from './discussionAssistantConfig';
 import { addNextExtraSeatBundle, buildActiveSeatSkillsMap, buildRequestedPersonasForActiveSeats, collectBlockedSeats, getActiveDebaterRoles, getActiveExtraDebaterRoles, mergePackDebaterSkills, normalizeActiveEffects, removeAndCompactExtraSeatBundle, replaceBlockedSeats, resolveRound1ModeOrDefault, resolveSeatEffectFromMap, resolveSeatModelFromMap, seatIdToRole, type DiscussionCoreSeatId, type DiscussionEffectsMap, type DiscussionModelsMap, type DiscussionSeatProfileIdsMap } from './discussionRoundtableSeats';
+import {
+  applyCompletedPlanToMeta,
+  applyPlanHandoffStreamFrame,
+  applyRestoredPlanHistoryToMeta,
+  buildCompletedPlanHandoff,
+  createInitialPlanningProgress,
+  DiscussionPlanHandoffRegistry,
+  executePlanHandoffRequest,
+  mergePlanHistoryItem,
+  planHistoryItemToDraft,
+  resolveRestoredPlanHandoffState,
+  resolveSnapshotPlanDraft,
+  type CompletedPlanHandoff,
+  type RestoredPlanHandoffViewState,
+} from './discussionPlanHandoffRegistry';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import {
   collectLiveActivities,
@@ -172,14 +185,10 @@ export type {
 
 const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagModelMode: 'mixed',
-  swarmModelMode: 'mixed',
   dagAgentCount: 3,
-  swarmAgentCount: 3,
   worktreeIsolated: true,
   dagExcludedModelIds: [],
-  swarmExcludedModelIds: [],
   dagAgentSlots: [],
-  swarmAgentSlots: [],
   approvalMode: 'approve_for_me',
   selectedProfileId: null,
 };
@@ -411,61 +420,8 @@ function mergeStepActivities(
   return merged;
 }
 
-function isHttpNotFoundError(error: unknown): boolean {
-  if (error instanceof GatewayHttpError) {
-    return error.status === 404;
-  }
-  return typeof error === 'object' && error !== null && 'status' in error && error.status === 404;
-}
-
-function mergePlanningLiveEvent(
-  events: readonly ConsoleChatLiveEvent[],
-  incoming: ConsoleChatLiveEvent,
-): readonly ConsoleChatLiveEvent[] {
-  const existingIndex = events.findIndex(
-    (ev) => ev.sequence === incoming.sequence && ev.eventType === incoming.eventType,
-  );
-  if (existingIndex !== -1) {
-    const updated = [...events];
-    updated[existingIndex] = incoming;
-    return updated.slice(-40);
-  }
-  return [...events, incoming].slice(-40);
-}
-
 function deriveDiscussionTitle(goalText: string): string {
   return deriveConciseDiscussionTitle(undefined, goalText).title;
-}
-
-function planHistoryItemToDraft(
-  sessionId: string,
-  item: DiscussionPlanHistoryItem,
-): DiscussionPlanHandoffResponse {
-  return {
-    sessionId,
-    planId: item.planId,
-    moderatorModel: item.moderatorModel,
-    planTitle: item.planTitle,
-    planPrompt: item.planPrompt,
-    recommendedMode: item.recommendedMode,
-    citedPaths: item.citedPaths,
-    generatedAtMs: item.generatedAtMs,
-  };
-}
-
-function selectNewestPlanHistoryItem(
-  history: readonly DiscussionPlanHistoryItem[] | undefined,
-): DiscussionPlanHistoryItem | null {
-  if (history === undefined || history.length === 0) {
-    return null;
-  }
-  let newest: DiscussionPlanHistoryItem | null = null;
-  for (const entry of history) {
-    if (newest === null || entry.generatedAtMs >= newest.generatedAtMs) {
-      newest = entry;
-    }
-  }
-  return newest;
 }
 
 function buildArenaIntegratedPanelProps(input: {
@@ -665,8 +621,10 @@ function DiscussionRoomImpl({
 
   const viewerStreamAbortRef = useRef<AbortController | null>(null);
   const activeStreamSessionRef = useRef<string | null>(null);
-  const planningAbortRef = useRef<AbortController | null>(null);
-  const planningRunNonceRef = useRef(0);
+  const planHandoffRegistryRef = useRef<DiscussionPlanHandoffRegistry>(
+    new DiscussionPlanHandoffRegistry(),
+  );
+  const handoffErrorRef = useRef<string | null>(null);
   const adrDraftAbortRef = useRef<AbortController | null>(null);
   const adrDraftNonceRef = useRef(0);
   const stepActivitiesRef = useRef<Map<number, readonly DiscussionReasoningEntry[]>>(new Map());
@@ -783,9 +741,6 @@ function DiscussionRoomImpl({
   }
 
   function resetOverlayModals(): void {
-    planningRunNonceRef.current += 1;
-    planningAbortRef.current?.abort();
-    planningAbortRef.current = null;
     adrDraftNonceRef.current += 1;
     adrDraftAbortRef.current?.abort();
     adrDraftAbortRef.current = null;
@@ -808,11 +763,24 @@ function DiscussionRoomImpl({
     setActivePlanId(null);
     setHandoffLocalSnapshot(null);
     setHandoffStage('planning_review');
+    handoffErrorRef.current = null;
     setHandoffError(null);
     setSnippetDrawerOpen(false);
     setSnippetError(null);
     setSnippetData(null);
     setScrollTargetRequest(null);
+  }
+
+  function applyRestoredPlanViewState(restored: RestoredPlanHandoffViewState): void {
+    setPlanDraft(restored.planDraft);
+    setActivePlanId(restored.activePlanId);
+    setPlanningTrace(restored.planningTrace);
+    setHandoffStage(restored.handoffStage);
+    setPlanningBusy(restored.planningBusy);
+    setPlanningProgress(restored.planningProgress);
+    setPostConclusionMode(restored.postConclusionMode);
+    handoffErrorRef.current = restored.handoffError;
+    setHandoffError(restored.handoffError);
   }
 
   function buildStepActivitiesMap(
@@ -915,22 +883,27 @@ function DiscussionRoomImpl({
     const request = sessionToRequest(session);
     const steps = sessionToStepSpecs(session.steps);
     const turns = sessionToTurns(session, buildStepActivitiesMap(session));
-    const v2 = extractV2MetaFromResponse(session);
+    const completedPlan = planHandoffRegistryRef.current.getCompleted(session.sessionId);
+    const v2 = applyCompletedPlanToMeta(extractV2MetaFromResponse(session), completedPlan);
 
     activeSessionIdRef.current = session.sessionId;
     pendingRequestIdRef.current = null;
-    activeSessionMetaRef.current = extractActiveMetaFromResponse(session);
+    activeSessionMetaRef.current = applyCompletedPlanToMeta(
+      extractActiveMetaFromResponse(session),
+      completedPlan,
+    );
     setQueuedInterventionCount(session.pendingInterventionsCount);
     setContextPreset(resolveDiscussionContextPreset(session.contextPreset));
 
-    const newestHistoryPlan = selectNewestPlanHistoryItem(session.planHistory);
+    const snapshotPlan = resolveSnapshotPlanDraft(session.sessionId, v2.planHistory, completedPlan);
     if (
-      newestHistoryPlan !== null &&
+      snapshotPlan !== null &&
       planDraftRef.current === null &&
       dismissedPlanSessionRef.current !== session.sessionId
     ) {
-      setPlanDraft(planHistoryItemToDraft(session.sessionId, newestHistoryPlan));
-      setActivePlanId(newestHistoryPlan.planId);
+      setPlanDraft(snapshotPlan.draft);
+      setActivePlanId(snapshotPlan.planId);
+      setPlanningTrace(snapshotPlan.trace);
       setPostConclusionMode((prev) => prev ?? 'planning');
     }
 
@@ -1098,14 +1071,16 @@ function DiscussionRoomImpl({
     }
   }
 
-  useEffect(() => () => {
-    viewerStreamAbortRef.current?.abort();
-    viewerStreamAbortRef.current = null;
-    activeStreamSessionRef.current = null;
-    planningAbortRef.current?.abort();
-    planningAbortRef.current = null;
-    adrDraftAbortRef.current?.abort();
-    adrDraftAbortRef.current = null;
+  useEffect(() => {
+    const planHandoffRegistry = planHandoffRegistryRef.current;
+    return () => {
+      viewerStreamAbortRef.current?.abort();
+      viewerStreamAbortRef.current = null;
+      activeStreamSessionRef.current = null;
+      planHandoffRegistry.cancelAll();
+      adrDraftAbortRef.current?.abort();
+      adrDraftAbortRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -1451,6 +1426,8 @@ function DiscussionRoomImpl({
       detachViewerStream();
       stepActivitiesRef.current.clear();
       dismissedPlanSessionRef.current = null;
+      const sameSessionPriorError =
+        activeSessionIdRef.current === session.sessionId ? handoffErrorRef.current : null;
       resetOverlayModals();
       setQueuedInterventionCount(0);
       setCopyMessage('');
@@ -1461,14 +1438,21 @@ function DiscussionRoomImpl({
         sessionId: session.sessionId,
         status: session.status,
       };
-      activeSessionMetaRef.current = { ...session };
-      const v2Meta: DiscussionSessionV2Meta = extractV2MetaFromSnapshot(session);
-      const restoredNewestPlan = selectNewestPlanHistoryItem(session.planHistory);
-      if (restoredNewestPlan !== null) {
-        setPlanDraft(planHistoryItemToDraft(session.sessionId, restoredNewestPlan));
-        setActivePlanId(restoredNewestPlan.planId);
-        setPostConclusionMode('planning');
-      }
+      const restoredPlan = resolveRestoredPlanHandoffState(
+        planHandoffRegistryRef.current,
+        session.sessionId,
+        session.planHistory,
+        sameSessionPriorError,
+      );
+      activeSessionMetaRef.current = applyRestoredPlanHistoryToMeta(
+        { ...session },
+        restoredPlan.planHistory,
+      );
+      const v2Meta: DiscussionSessionV2Meta = applyRestoredPlanHistoryToMeta(
+        extractV2MetaFromSnapshot(session),
+        restoredPlan.planHistory,
+      );
+      applyRestoredPlanViewState(restoredPlan);
       setGoal(session.goal);
       setModels(session.models); setEffects(session.effects); setAssistants(resolveAssistantsOrDefault(session.assistants)); setRound1Mode(resolveRound1ModeOrDefault(session.round1Mode));
       setAttachedSkillIds(session.attachedSkillIds);
@@ -2290,11 +2274,13 @@ function DiscussionRoomImpl({
   }
 
   function handleCancelPlanHandoff(): void {
-    planningRunNonceRef.current += 1;
-    planningAbortRef.current?.abort();
-    planningAbortRef.current = null;
+    const sessionId = activeSessionIdRef.current;
+    if (sessionId !== null) {
+      planHandoffRegistryRef.current.cancel(sessionId);
+    }
     setPlanningBusy(false);
     setPlanningProgress(null);
+    handoffErrorRef.current = null;
     setHandoffError(null);
     setCopyMessage('');
     if (planDraft === null) {
@@ -2302,25 +2288,53 @@ function DiscussionRoomImpl({
     }
   }
 
+  function applyForegroundPlanCompletion(
+    sessionId: string,
+    completed: CompletedPlanHandoff,
+  ): void {
+    dismissedPlanSessionRef.current = null;
+    setPlanningTrace(completed.trace);
+    setPlanDraft(completed.draft);
+    setActivePlanId(completed.resolvedPlanId);
+    setState((previous) => {
+      if (previous.kind === 'idle' || previous.sessionId !== sessionId) {
+        return previous;
+      }
+      const nextHistory = mergePlanHistoryItem(previous.v2?.planHistory, completed.historyItem);
+      if (nextHistory === previous.v2?.planHistory) {
+        return previous;
+      }
+      activeSessionMetaRef.current = {
+        ...activeSessionMetaRef.current,
+        planHistory: nextHistory,
+      };
+      return {
+        ...previous,
+        v2: {
+          ...previous.v2,
+          planHistory: nextHistory,
+        },
+      };
+    });
+    setHandoffLocalSnapshot(null);
+    setHandoffStage('planning_review');
+    setPlanningBusy(false);
+    setPlanningProgress(null);
+  }
+
   async function handleRequestPlanHandoff(additionalInstructions?: string): Promise<void> {
     const sessionId = activeSessionIdRef.current;
     const client = discussionClient;
+    const registry = planHandoffRegistryRef.current;
     if (
       sessionId === null ||
       client === undefined ||
       (client.streamPlanHandoff === undefined && client.planHandoff === undefined) ||
-      planningBusy
+      registry.getInFlight(sessionId) !== undefined
     ) {
       return;
     }
 
-    const runNonce = planningRunNonceRef.current + 1;
-    planningRunNonceRef.current = runNonce;
-    planningAbortRef.current?.abort();
-    const controller = new AbortController();
-    planningAbortRef.current = controller;
-
-    const clientStartedAtMs = Date.now();
     const fallbackModerator =
       state.kind === 'idle' ? models.moderator : state.request.models.moderator;
     const fallbackModeratorEffect = clampModelEffect(
@@ -2332,193 +2346,62 @@ function DiscussionRoomImpl({
     const trimmedExtra = additionalInstructions?.trim() ?? '';
     const requestPayload: PlanDiscussionHandoffRequest | undefined =
       trimmedExtra.length > 0 ? { additionalInstructions: trimmedExtra } : undefined;
-
-    let latestProgress: DiscussionPlanningProgress = {
-      startedAtMs: clientStartedAtMs,
-      clientStartedAtMs,
-      elapsedMs: 0,
+    const initialProgress = createInitialPlanningProgress({
+      startedAtMs: Date.now(),
       moderatorModelId: fallbackModerator.id,
       moderatorModelName: fallbackModerator.displayName,
       effect: fallbackModeratorEffect,
       turnCount: allTurns.length,
-      citedPaths: [],
-      promptChars: 0,
-      liveEvents: [],
-      latestActionKind: 'lifecycle',
-      latestActionLabel: t('discussionRoom.room.planStreamConnecting'),
-      latestDetail: null,
-      latestReasoning: null,
-      latestDraftPreview: null,
-    };
+      connectingLabel: t('discussionRoom.room.planStreamConnecting'),
+    });
 
-    const isStillActiveRun = (): boolean =>
-      !controller.signal.aborted &&
-      planningRunNonceRef.current === runNonce &&
-      activeSessionIdRef.current === sessionId;
-
+    const run = registry.start(sessionId, initialProgress);
     setPostConclusionMode('planning');
     setPlanningBusy(true);
-    setPlanningProgress(latestProgress);
+    setPlanningProgress(run.latestProgress);
+    handoffErrorRef.current = null;
     setHandoffError(null);
     setCopyMessage('');
 
     const onFrame = (frame: DiscussionPlanHandoffStreamFrame): void => {
-      if (!isStillActiveRun()) {
+      if (frame.kind !== 'started' && frame.kind !== 'live_event') {
         return;
       }
-      if (frame.kind === 'started') {
-        const matchedModel = findBenchmarkModelByIdOrName(frame.data.moderatorModel);
-        latestProgress = {
-          ...latestProgress,
-          startedAtMs:
-            frame.data.startedAtMs > 0 ? frame.data.startedAtMs : latestProgress.startedAtMs,
-          moderatorModelId: frame.data.moderatorModel,
-          moderatorModelName: matchedModel?.displayName ?? frame.data.moderatorModel,
-          effect:
-            frame.data.effect.trim().length > 0 ? frame.data.effect : latestProgress.effect,
-          turnCount: frame.data.turnCount,
-          citedPaths: frame.data.citedPaths,
-          promptChars: frame.data.promptChars,
-        };
-        setPlanningProgress(latestProgress);
-        return;
-      }
-      if (frame.kind === 'live_event') {
-        const ev = frame.data.event;
-        const nextReasoning =
-          ev.reasoningSummary !== null && ev.reasoningSummary.trim().length > 0
-            ? ev.reasoningSummary
-            : latestProgress.latestReasoning;
-        const nextDraftPreview =
-          ev.textPreview !== null && ev.textPreview.trim().length > 0
-            ? ev.textPreview
-            : latestProgress.latestDraftPreview;
-        latestProgress = {
-          ...latestProgress,
-          elapsedMs: Math.max(latestProgress.elapsedMs, frame.data.elapsedMs),
-          liveEvents: mergePlanningLiveEvent(latestProgress.liveEvents, ev),
-          latestActionKind: ev.actionKind,
-          latestActionLabel: ev.actionLabel,
-          latestDetail: ev.detail,
-          latestReasoning: nextReasoning,
-          latestDraftPreview: nextDraftPreview,
-        };
-        setPlanningProgress(latestProgress);
+      const updated = registry.updateProgress(sessionId, run.runNonce, (current) =>
+        applyPlanHandoffStreamFrame(current, frame),
+      );
+      if (updated !== null && activeSessionIdRef.current === sessionId) {
+        setPlanningProgress(updated);
       }
     };
 
     try {
-      let generated: DiscussionPlanHandoffResponse;
-      let usedStream = false;
-
-      if (client.streamPlanHandoff !== undefined) {
-        try {
-          usedStream = true;
-          generated = await client.streamPlanHandoff(
-            sessionId,
-            requestPayload,
-            onFrame,
-            controller.signal,
-          );
-        } catch (streamError: unknown) {
-          if (!isStillActiveRun()) {
-            return;
-          }
-          if (isHttpNotFoundError(streamError) && client.planHandoff !== undefined) {
-            usedStream = false;
-            generated = await client.planHandoff(
-              sessionId,
-              requestPayload,
-              controller.signal,
-            );
-          } else {
-            throw streamError;
-          }
-        }
-      } else if (client.planHandoff !== undefined) {
-        generated = await client.planHandoff(
-          sessionId,
-          requestPayload,
-          controller.signal,
-        );
-      } else {
-        return;
-      }
-
-      if (!isStillActiveRun()) {
-        return;
-      }
-
-      const resolvedModelLabel =
-        findBenchmarkModelByIdOrName(generated.moderatorModel)?.displayName ??
-        (latestProgress.moderatorModelName.trim().length > 0
-          ? latestProgress.moderatorModelName
-          : generated.moderatorModel);
-
-      if (usedStream) {
-        setPlanningTrace({
-          durationMs: Math.max(Date.now() - clientStartedAtMs, latestProgress.elapsedMs),
-          moderatorModel: resolvedModelLabel,
-          effect: latestProgress.effect,
-          reasoningSummary: latestProgress.latestReasoning,
-          liveEvents: latestProgress.liveEvents,
-          citedPathsCount:
-            latestProgress.citedPaths.length > 0
-              ? latestProgress.citedPaths.length
-              : generated.citedPaths.length,
-          citedPaths:
-            latestProgress.citedPaths.length > 0
-              ? latestProgress.citedPaths
-              : generated.citedPaths,
-          promptChars: latestProgress.promptChars,
-        });
-      } else {
-        setPlanningTrace(null);
-      }
-
-      dismissedPlanSessionRef.current = null;
-      const resolvedPlanId =
-        generated.planId ?? `plan-${String(generated.generatedAtMs)}-${sessionId.slice(0, 8)}`;
-      setPlanDraft(generated);
-      setActivePlanId(resolvedPlanId);
-      setState((previous) => {
-        if (previous.kind === 'idle' || previous.sessionId !== sessionId) {
-          return previous;
-        }
-        const existingHistory = previous.v2?.planHistory ?? [];
-        const alreadyStored = existingHistory.some((item) => item.planId === resolvedPlanId);
-        if (alreadyStored) {
-          return previous;
-        }
-        const newHistoryEntry: DiscussionPlanHistoryItem = {
-          planId: resolvedPlanId,
-          planTitle: generated.planTitle,
-          planPrompt: generated.planPrompt,
-          recommendedMode: generated.recommendedMode,
-          moderatorModel: generated.moderatorModel,
-          citedPaths: generated.citedPaths,
-          generatedAtMs: generated.generatedAtMs,
-          launches: [],
-        };
-        const nextHistory = [newHistoryEntry, ...existingHistory];
-        activeSessionMetaRef.current = {
-          ...activeSessionMetaRef.current,
-          planHistory: nextHistory,
-        };
-        return {
-          ...previous,
-          v2: {
-            ...previous.v2,
-            planHistory: nextHistory,
-          },
-        };
+      const executed = await executePlanHandoffRequest({
+        client,
+        sessionId,
+        requestPayload,
+        onFrame,
+        signal: run.controller.signal,
+        isStillActiveRun: () => registry.isActiveRun(sessionId, run.runNonce),
       });
-      setHandoffLocalSnapshot(null);
-      setHandoffStage('planning_review');
+      if (executed === null || !registry.isActiveRun(sessionId, run.runNonce)) {
+        return;
+      }
+      const latestProgress = registry.getInFlight(sessionId)?.latestProgress ?? initialProgress;
+      const completed = buildCompletedPlanHandoff({
+        sessionId,
+        generated: executed.response,
+        usedStream: executed.usedStream,
+        clientStartedAtMs: run.clientStartedAtMs,
+        latestProgress,
+      });
+      if (!registry.complete(sessionId, run.runNonce, completed)) {
+        return;
+      }
       if (additionalInstructions === undefined) {
         void triggerDesktopNotification(
           t('discussionRoom.room.planReadyTitle'),
-          t('discussionRoom.room.planReadyBody', { title: generated.planTitle }),
+          t('discussionRoom.room.planReadyBody', { title: completed.draft.planTitle }),
           {
             category: 'plan',
             tone: 'success',
@@ -2526,21 +2409,37 @@ function DiscussionRoomImpl({
           },
         );
       }
+      if (activeSessionIdRef.current !== sessionId) {
+        return;
+      }
+      applyForegroundPlanCompletion(sessionId, completed);
     } catch (error: unknown) {
-      if (!isStillActiveRun()) {
+      if (!registry.isActiveRun(sessionId, run.runNonce)) {
         return;
       }
       const message =
         error instanceof Error && error.message.trim().length > 0
           ? error.message
           : t('discussionRoom.errors.planDraftFailed');
+      if (!registry.fail(sessionId, run.runNonce, message)) {
+        return;
+      }
+      if (activeSessionIdRef.current !== sessionId) {
+        return;
+      }
+      registry.takeFailed(sessionId);
+      handoffErrorRef.current = message;
       setHandoffError(message);
       setCopyMessage(message);
+      setPlanningBusy(false);
+      setPlanningProgress(null);
     } finally {
-      if (planningAbortRef.current === controller) {
-        planningAbortRef.current = null;
-        setPlanningBusy(false);
-        setPlanningProgress(null);
+      if (registry.isActiveRun(sessionId, run.runNonce)) {
+        registry.cancel(sessionId);
+        if (activeSessionIdRef.current === sessionId) {
+          setPlanningBusy(false);
+          setPlanningProgress(null);
+        }
       }
     }
   }
@@ -3139,12 +3038,14 @@ function DiscussionRoomImpl({
                     }}
                     onDismiss={() => {
                       dismissedPlanSessionRef.current = stateSessionId;
+                      planHandoffRegistryRef.current.clearCompleted(stateSessionId);
                       handleCancelPlanHandoff();
                       setPlanningTrace(null);
                       setPlanDraft(null);
                       setActivePlanId(null);
                       setHandoffLocalSnapshot(null);
                       setHandoffStage('planning_review');
+                      handoffErrorRef.current = null;
                       setHandoffError(null);
                       setPostConclusionMode((prev) => (prev === 'planning' ? null : prev));
                     }}

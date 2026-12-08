@@ -1,24 +1,29 @@
-import { createRequestId, parseSwarmRunId, type SnapshotId, type WorkspaceId } from '../../../shared/ids';
+import { isDagRunInProgressState } from '../../../shared/executionContracts';
+import { createRequestId, parseDagRunId, type SnapshotId, type WorkspaceId } from '../../../shared/ids';
 import type { GatewayClient } from '../../api/gatewayClient';
 import { tryParseSnapshotId } from '../../api/snapshotOutputHelpers';
-import { resolveObservableMemberSnapshotId } from '../../api/swarmSnapshot';
+import { resolveObservableMemberSnapshotId } from '../../api/dagRunSnapshot';
 import type {
+  DagRunEvent,
+  DagRunInspection,
   SkillPackagesResponse,
-  SwarmBoardMessage,
-  SwarmRunInspection,
 } from '../../api/types';
 import { i18n } from '../../i18n';
 import type {
   AgentProfileView,
   ChatOrchestrationCardView,
-  SwarmMemberView,
-  SwarmRunView,
+  DagRunMemberView,
+  DagRunView,
   WorkspaceSkillView,
 } from '../types/uiModels';
-import { resolveAuthoritativeProfilesForMembers } from './dagSwarmAuthority';
+import { resolveAuthoritativeProfilesForMembers } from './dagRunAuthority';
 import type { DraftThreadTurn } from './scheduledNavigation';
-import type { SwarmShutdownOutcome } from './SwarmStudioCanvasView';
 import type { ThreadSubmissionRegistry } from './threadSubmissionRegistry';
+
+export type DagRunShutdownOutcome =
+  | { readonly kind: 'confirmed_aborted' }
+  | { readonly kind: 'still_active'; readonly message: string }
+  | { readonly kind: 'unconfirmed'; readonly message: string };
 
 export function markAbortedThreadsInDrafts(
   prev: readonly DraftThreadTurn[],
@@ -31,7 +36,7 @@ export function markAbortedThreadsInDrafts(
   return prev.map((draft) => {
     const matchesThread = targetThreadIds.has(draft.threadId);
     const matchesRun =
-      targetRunId !== undefined && targetRunId !== null && draft.swarmRunId === targetRunId;
+      targetRunId !== undefined && targetRunId !== null && draft.dagRunId === targetRunId;
     if (!matchesThread && !matchesRun) {
       return draft;
     }
@@ -67,7 +72,7 @@ export function cancelActiveSubmissionRun(params: {
   readonly setDraftThreads: (
     updater: (prev: readonly DraftThreadTurn[]) => readonly DraftThreadTurn[],
   ) => void;
-  readonly onShutdownSwarmRun: (runId: string) => void;
+  readonly onShutdownDagRun: (runId: string) => void;
 }): void {
   const threadId = params.targetThreadId;
   if (threadId === null) {
@@ -79,15 +84,15 @@ export function cancelActiveSubmissionRun(params: {
     markAbortedThreadsInDrafts(
       prev,
       new Set([threadId]),
-      removed?.swarmRunId ?? null,
+      removed?.dagRunId ?? null,
     ),
   );
-  if (removed?.swarmRunId !== undefined && removed.swarmRunId !== null) {
-    params.onShutdownSwarmRun(removed.swarmRunId);
+  if (removed?.dagRunId !== undefined && removed.dagRunId !== null) {
+    params.onShutdownDagRun(removed.dagRunId);
   }
 }
 
-export function collectSwarmRunSnapshotIds(run: SwarmRunView | undefined): readonly SnapshotId[] {
+export function collectDagRunSnapshotIds(run: DagRunView | undefined): readonly SnapshotId[] {
   if (run === undefined) {
     return [];
   }
@@ -133,7 +138,6 @@ export function mergeComposerSkillDirectory(
 export function pauseScopedSubmissionRuns(params: {
   readonly submissionRegistry: ThreadSubmissionRegistry;
   readonly target: {
-    readonly swarmRunId?: string | null | undefined;
     readonly dagRunId?: string | null | undefined;
     readonly goalId?: string | null | undefined;
     readonly threadId?: string | null | undefined;
@@ -148,20 +152,20 @@ export function pauseScopedSubmissionRuns(params: {
   }
   const abortedThreadIds = new Set(abortedEntries.map((entry) => entry.threadId));
   params.setDraftThreads((prev) =>
-    markAbortedThreadsInDrafts(prev, abortedThreadIds, params.target.swarmRunId ?? null),
+    markAbortedThreadsInDrafts(prev, abortedThreadIds, params.target.dagRunId ?? null),
   );
 }
 
 /**
- * Auto-binds live snapshot output streams for every `WORKING` member of active Swarm runs,
+ * Auto-binds live snapshot output streams for every `WORKING` member of active DAG runs,
  * so live streaming resumes seamlessly across SSE updates and app reload/reopen mid-run.
  */
-export function bindWorkingSwarmMemberStreams(
-  runs: readonly (SwarmRunView | null | undefined)[],
-  openMemberStream: (member: SwarmMemberView) => void,
+export function bindWorkingDagRunMemberStreams(
+  runs: readonly (DagRunView | null | undefined)[],
+  openMemberStream: (member: DagRunMemberView) => void,
 ): void {
   for (const run of runs) {
-    if (run === null || run === undefined || (run.state !== 'ACTIVE' && run.state !== 'CONVERGING')) {
+    if (run === null || run === undefined || !isDagRunInProgressState(run.state)) {
       continue;
     }
     for (const member of run.members) {
@@ -176,10 +180,9 @@ export function bindWorkingSwarmMemberStreams(
   }
 }
 
-export interface ExecuteSwarmRunPauseParams {
-  readonly targetSwarmRunId: string | null;
+export interface ExecuteDagRunPauseParams {
+  readonly targetDagRunId: string | null;
   readonly pauseTarget: {
-    readonly swarmRunId?: string | null | undefined;
     readonly dagRunId?: string | null | undefined;
     readonly goalId?: string | null | undefined;
     readonly threadId?: string | null | undefined;
@@ -200,10 +203,10 @@ export interface ExecuteSwarmRunPauseParams {
 }
 
 /**
- * Detaches any local passive watcher for the target run and sends `pauseSwarmRun`
- * to the backend Autonomous Swarm Driver so the run stays `ACTIVE` with `driverStatus: 'PAUSED'`.
+ * Detaches any local passive watcher for the target run and sends `pauseDagRun`
+ * to the backend Autonomous DAG-Run Driver so the run stays `ACTIVE` with `driverStatus: 'PAUSED'`.
  */
-export async function executeSwarmRunPause(params: ExecuteSwarmRunPauseParams): Promise<void> {
+export async function executeDagRunPause(params: ExecuteDagRunPauseParams): Promise<void> {
   pauseScopedSubmissionRuns({
     submissionRegistry: params.submissionRegistry,
     target: params.pauseTarget,
@@ -213,20 +216,20 @@ export async function executeSwarmRunPause(params: ExecuteSwarmRunPauseParams): 
   if (pauseKey !== null) {
     params.setPausedRunIds((prev) => (prev.includes(pauseKey) ? prev : [...prev, pauseKey]));
   }
-  if (params.targetSwarmRunId === null || params.workspaceId === null || !params.gatewayOnline) {
+  if (params.targetDagRunId === null || params.workspaceId === null || !params.gatewayOnline) {
     return;
   }
-  let parsedRunId: ReturnType<typeof parseSwarmRunId>;
+  let parsedRunId: ReturnType<typeof parseDagRunId>;
   try {
-    parsedRunId = parseSwarmRunId(params.targetSwarmRunId);
+    parsedRunId = parseDagRunId(params.targetDagRunId);
   } catch {
     return;
   }
-  if (typeof params.client.pauseSwarmRun !== 'function') {
+  if (typeof params.client.pauseDagRun !== 'function') {
     return;
   }
   try {
-    await params.client.pauseSwarmRun(params.workspaceId, parsedRunId, {
+    await params.client.pauseDagRun(params.workspaceId, parsedRunId, {
       requestId: createRequestId(),
     });
     params.onRefreshRun(parsedRunId);
@@ -239,8 +242,8 @@ export async function executeSwarmRunPause(params: ExecuteSwarmRunPauseParams): 
   }
 }
 
-export interface ExecuteSwarmRunShutdownParams {
-  readonly targetSwarmRunId: string;
+export interface ExecuteDagRunShutdownParams {
+  readonly targetDagRunId: string;
   readonly workspaceId: WorkspaceId | null;
   readonly gatewayOnline: boolean;
   readonly client: GatewayClient;
@@ -248,32 +251,32 @@ export interface ExecuteSwarmRunShutdownParams {
   readonly knownProfiles: () => readonly AgentProfileView[];
   readonly refreshProfiles: () => Promise<readonly AgentProfileView[]>;
   readonly mapInspection: (
-    inspection: SwarmRunInspection,
-    boardMessages: readonly SwarmBoardMessage[],
+    inspection: DagRunInspection,
+    events: readonly DagRunEvent[],
     profiles: readonly AgentProfileView[],
-  ) => SwarmRunView;
+  ) => DagRunView;
   readonly setDraftThreads: (
     updater: (prev: readonly DraftThreadTurn[]) => readonly DraftThreadTurn[],
   ) => void;
-  readonly onUpsertSwarmRun: (mapped: SwarmRunView) => void;
+  readonly onUpsertDagRun: (mapped: DagRunView) => void;
   readonly onGateError: (message: string | null) => void;
   readonly onReloadWorkspace: () => void;
 }
 
 /**
- * Synchronously aborts any local submission controller driving `targetSwarmRunId`,
- * sends backend `abortSwarmRun`, and reconciles against authoritative server readback.
+ * Synchronously aborts any local submission controller driving `targetDagRunId`,
+ * sends backend `abortDagRun`, and reconciles against authoritative server readback.
  */
-export async function executeSwarmRunShutdown(
-  params: ExecuteSwarmRunShutdownParams,
-): Promise<SwarmShutdownOutcome> {
+export async function executeDagRunShutdown(
+  params: ExecuteDagRunShutdownParams,
+): Promise<DagRunShutdownOutcome> {
   const abortedEntries = params.submissionRegistry.abortMatching({
-    swarmRunId: params.targetSwarmRunId,
+    dagRunId: params.targetDagRunId,
   });
   if (abortedEntries.length > 0) {
     const abortedThreadIds = new Set(abortedEntries.map((entry) => entry.threadId));
     params.setDraftThreads((prev) =>
-      markAbortedThreadsInDrafts(prev, abortedThreadIds, params.targetSwarmRunId),
+      markAbortedThreadsInDrafts(prev, abortedThreadIds, params.targetDagRunId),
     );
   }
 
@@ -284,10 +287,10 @@ export async function executeSwarmRunShutdown(
     };
   }
 
-  const parsedRunId = parseSwarmRunId(params.targetSwarmRunId);
+  const parsedRunId = parseDagRunId(params.targetDagRunId);
   let abortErrorMessage: string | null = null;
   try {
-    await params.client.abortSwarmRun(params.workspaceId, parsedRunId);
+    await params.client.abortDagRun(params.workspaceId, parsedRunId);
   } catch (error: unknown) {
     abortErrorMessage =
       error instanceof Error && error.message.trim().length > 0
@@ -304,18 +307,18 @@ export async function executeSwarmRunShutdown(
 }
 
 async function reconcileShutdownReadback(
-  params: ExecuteSwarmRunShutdownParams & {
+  params: ExecuteDagRunShutdownParams & {
     readonly workspaceId: WorkspaceId;
-    readonly parsedRunId: ReturnType<typeof parseSwarmRunId>;
+    readonly parsedRunId: ReturnType<typeof parseDagRunId>;
     readonly abortErrorMessage: string | null;
   },
-): Promise<SwarmShutdownOutcome> {
+): Promise<DagRunShutdownOutcome> {
   try {
-    const [inspection, board] = await Promise.all([
-      params.client.inspectSwarmRun(params.workspaceId, params.parsedRunId),
+    const [inspection, eventsPage] = await Promise.all([
+      params.client.inspectDagRun(params.workspaceId, params.parsedRunId),
       params.client
-        .listSwarmMessages(params.workspaceId, params.parsedRunId, { limit: 128 })
-        .catch(() => ({ messages: [] })),
+        .listDagRunEvents(params.workspaceId, params.parsedRunId, { limit: 128 })
+        .catch(() => ({ events: [], nextAfterSeq: null, hasMore: false })),
     ]);
     const effectiveProfiles = await resolveAuthoritativeProfilesForMembers({
       client: params.client,
@@ -323,16 +326,16 @@ async function reconcileShutdownReadback(
       knownProfiles: params.knownProfiles(),
       refreshProfiles: params.refreshProfiles,
     });
-    const mapped = params.mapInspection(inspection, board.messages, effectiveProfiles);
-    params.onUpsertSwarmRun(mapped);
+    const mapped = params.mapInspection(inspection, eventsPage.events, effectiveProfiles);
+    params.onUpsertDagRun(mapped);
 
     const confirmed =
       inspection.run.state === 'ABORTED' &&
-      inspection.run.swarmRunId === params.targetSwarmRunId &&
+      inspection.run.dagRunId === params.targetDagRunId &&
       inspection.run.workspaceId === params.workspaceId;
     if (confirmed) {
       params.setDraftThreads((prev) =>
-        markAbortedThreadsInDrafts(prev, new Set(), params.targetSwarmRunId),
+        markAbortedThreadsInDrafts(prev, new Set(), params.targetDagRunId),
       );
       params.onGateError(null);
       params.onReloadWorkspace();
@@ -366,26 +369,26 @@ async function reconcileShutdownReadback(
   }
 }
 
-export async function dispatchSwarmUserDecision(params: {
+export async function dispatchDagUserDecision(params: {
   readonly formattedMessage: string;
-  readonly swarmRun: SwarmRunView | null;
-  readonly canResumeWorkspaceSwarm: boolean;
-  readonly postBoardMessage: (body: string) => Promise<void>;
-  readonly resumeSwarmRun: (runId: string) => Promise<void>;
+  readonly dagRun: DagRunView | null;
+  readonly canResumeWorkspaceDagRun: boolean;
+  readonly postDagRunEvent: (body: string) => Promise<void>;
+  readonly resumeDagRun: (runId: string) => Promise<void>;
   readonly submitChatFollowup: (message: string) => Promise<void>;
 }): Promise<void> {
-  const run = params.swarmRun;
+  const run = params.dagRun;
   const hasWorkingMember =
     run !== null &&
     run.members.some((m) => m.memberState === 'WORKING' || m.memberState === 'WAKE_QUEUED');
   if (
-    params.canResumeWorkspaceSwarm &&
+    params.canResumeWorkspaceDagRun &&
     run !== null &&
-    run.state === 'ACTIVE' &&
+    (run.state === 'ACTIVE' || run.state === 'HUMAN_REVIEW' || run.state === 'REPLAN_REQUESTED') &&
     !hasWorkingMember
   ) {
-    await params.postBoardMessage(params.formattedMessage);
-    await params.resumeSwarmRun(run.swarmRunId);
+    await params.postDagRunEvent(params.formattedMessage);
+    await params.resumeDagRun(run.dagRunId);
     return;
   }
   await params.submitChatFollowup(params.formattedMessage);

@@ -23,10 +23,21 @@ import {
   WireDecodeError,
 } from '../../shared/decode';
 import {
+  decodeOptionalDagRunExecutionContractFields,
+  ORCHESTRATION_RUN_STATES,
+} from '../../shared/executionContracts';
+import {
   parseActivityId,
   parseAssignmentId,
   parseCommitOid,
   parseDagRevision,
+  parseDagRunEventId,
+  parseDagRunEventSeq,
+  parseDagRunId,
+  parseDagRunMemberId,
+  parseDagRunPanelId,
+  parseDagRunRevision,
+  parseDagRunVerdictId,
   parseForgeOutboxSequence,
   parseGoalId,
   parseLocationId,
@@ -44,23 +55,15 @@ import {
   parseSseCursorString,
   parseSseEpoch,
   parseSseSequence,
-  parseSwarmBoardSeq,
-  parseSwarmChannelId,
-  parseSwarmMemberId,
-  parseSwarmMessageId,
-  parseSwarmPanelId,
-  parseSwarmRevision,
-  parseSwarmRunId,
-  parseSwarmVerdictId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../shared/ids';
 import type {
   ActivityId,
+  DagRunId,
+  DagRunMemberId,
   GoalId,
   SnapshotId,
-  SwarmMemberId,
-  SwarmRunId,
   WorkspaceId,
 } from '../../shared/ids';
 import type { RawSseFrame } from './sseParser';
@@ -131,7 +134,6 @@ import type {
   ConsoleNotificationTone,
   CommitDiscussionAdrResponse,
   CreateProfileResponse,
-  CreateSwarmRunResponse,
   DiscussionActiveStepRecord,
   DiscussionAdaptiveStepTemplate,
   DiscussionAdrDraftResponse,
@@ -183,18 +185,10 @@ import type {
   DiscussionTurnRecord,
   EnsureConsoleProjectScopeResponse,
   VerifyDiscussionCitationsResponse,
-  GovernanceBallot,
-  GovernanceCandidate,
-  GovernanceElection,
-  GovernanceMember,
-  GovernanceProposal,
-  GovernanceProposalVote,
-  GovernanceTeam,
   OAuthMcpStatusResponse,
-  OrganizationGovernanceResponse,
   RetireProfileResponse,
   ClientSkillItem,
-  ConvergeSwarmResponse,
+  ConvergeDagRunResponse,
   DaemonLogFileSnapshot,
   DaemonLogsResponse,
   DaemonTraceEvent,
@@ -213,7 +207,6 @@ import type {
   ForgeActivityProjection,
   ForgeActivityState,
   ForgeCanonicalDagStatus,
-  ForgeConvergeSwarmResponse,
   ForgeDagCurrentResult,
   ForgeDagEdge,
   ForgeDagLineage,
@@ -229,7 +222,7 @@ import type {
   ForgeErrorDetails,
   ForgeLocationEntry,
   ForgePrincipalKind,
-  ForgeCreateSwarmRunResponse,
+  ForgeCreateDagRunResponse,
   ForgeWriterLeaseBlockingReason,
   ForgeWriterLeaseGetRequest,
   ForgeWriterLeaseGetResult,
@@ -238,10 +231,9 @@ import type {
   ForgeWriterLeaseScopeKind,
   ForgeWriterLeaseState,
   ForgeWriterLeaseStatus,
-  ForgeSettleSwarmResponse,
-  ForgeSwarmSettledOutboxEntry,
-  ForgeSwarmSettlementGetResult,
-  ForgeSwarmSettlementReceipt,
+  ForgeDagRunSettledOutboxEntry,
+  ForgeDagRunSettlementGetResult,
+  ForgeDagRunSettlementReceipt,
   ForgeWorkspaceEntry,
   ForgeWorkspaceScope,
   HealthzResponse,
@@ -249,52 +241,49 @@ import type {
   LaunchUnknownReason,
   LocationState,
   MixedDagGovernanceResponse,
-  MixedSwarmOverviewResponse,
-  LaunchSwarmRunResponse,
+  MixedDagRunOverviewResponse,
+  LaunchDagRunResponse,
   OrchestrationRealtimeEvent,
   OrchestrationResyncNotice,
   OrchestrationSseMessage,
   OutputStreamFrame,
-  PostSwarmMessageResponse,
+  PostDagRunEventResponse,
   RealtimeEventKind,
   RealtimeResyncReason,
   RealtimeResyncUnitReason,
   RegisteredWorkspaceScope,
   SettlementJournalState,
-  SwarmBoardMessage,
-  SwarmBoardPage,
-  SwarmChannel,
-  SwarmConvergenceGate,
-  SwarmDispatchDisposition,
-  SwarmDispatchTurnResponse,
-  SwarmDispatchSupervision,
-  SwarmDoorbellReason,
-  SwarmDriverControlResponse,
-  SwarmDriverStatus,
-  SwarmExecutionPermissions,
-  SwarmExecutionSnapshot,
-  SwarmExecutionTimeouts,
-  SwarmLaunchLedgerRecord,
-  SwarmLaunchLedgerState,
-  SwarmMember,
-  SwarmMemberState,
-  SwarmMcpGrant,
-  SwarmModelSwitchResponse,
-  SwarmPanelSeatKind,
-  SwarmPrincipalIdentity,
-  SwarmProcessOwnership,
-  SwarmRoleKind,
-  SwarmRun,
-  SwarmWakeupBatch,
-  SwarmRunInspection,
-  SwarmRunModeKind,
-  SwarmRunState,
-  SwarmTerminalDisposition,
-  SwarmVerdict,
-  SwarmVerdictOutcome,
-  SwarmVerificationPanel,
-  SwarmWorkspaceMode,
-  SyncAutonomyOutboxResponse,
+  DagRun,
+  DagRunClaimedTurnBatch,
+  DagRunConvergenceGate,
+  DagRunDispatchDisposition,
+  DagRunDispatchSupervision,
+  DagRunDispatchTurnResponse,
+  DagRunDriverControlResponse,
+  DagRunDriverStatus,
+  DagRunEvent,
+  DagRunEventAuthorKind,
+  DagRunEventsPage,
+  DagRunExecutionPermissions,
+  DagRunExecutionSnapshot,
+  DagRunExecutionTimeouts,
+  DagRunInspection,
+  DagRunLaunchLedgerRecord,
+  DagRunLaunchLedgerState,
+  DagRunMcpGrant,
+  DagRunMember,
+  DagRunMemberState,
+  DagRunModelSwitchResponse,
+  DagRunPanelSeatKind,
+  DagRunPrincipalIdentity,
+  DagRunProcessOwnership,
+  DagRunRoleKind,
+  DagRunState,
+  DagRunTerminalDisposition,
+  DagRunVerdict,
+  DagRunVerdictOutcome,
+  DagRunVerificationPanel,
+  DagRunWorkspaceMode,
   WorkspaceSkillMetadata,
   WorkspaceSkillScope,
   WorkspaceSkillsResponse,
@@ -386,23 +375,16 @@ const LAUNCH_UNKNOWN_REASONS: readonly LaunchUnknownReason[] = [
   'OWNERSHIP_MISMATCH',
   'FORCED_TERMINATION',
 ];
-const SWARM_RUN_MODE_KINDS: readonly SwarmRunModeKind[] = ['STANDALONE', 'DAG_NODE_HYBRID'];
-const SWARM_RUN_STATES: readonly SwarmRunState[] = [
-  'ACTIVE',
-  'CONVERGING',
-  'CANDIDATE_READY',
-  'SETTLED',
-  'ABORTED',
-];
-const SWARM_ROLE_KINDS: readonly SwarmRoleKind[] = [
+const DAG_RUN_STATES: readonly DagRunState[] = ORCHESTRATION_RUN_STATES;
+const DAG_RUN_ROLE_KINDS: readonly DagRunRoleKind[] = [
   'COORDINATOR',
   'WORKER',
   'HELPER',
   'VERIFIER',
   'MONITOR',
 ];
-const SWARM_WORKSPACE_MODES: readonly SwarmWorkspaceMode[] = ['INHERIT', 'SHARE', 'BRANCH'];
-const SWARM_MEMBER_STATES: readonly SwarmMemberState[] = [
+const DAG_RUN_WORKSPACE_MODES: readonly DagRunWorkspaceMode[] = ['INHERIT', 'SHARE', 'BRANCH'];
+const DAG_RUN_MEMBER_STATES: readonly DagRunMemberState[] = [
   'WAITING',
   'WAKE_QUEUED',
   'WORKING',
@@ -410,22 +392,15 @@ const SWARM_MEMBER_STATES: readonly SwarmMemberState[] = [
   'STOPPED',
   'KILLED',
 ];
-const SWARM_DOORBELL_REASONS: readonly SwarmDoorbellReason[] = [
-  'DIRECT_MENTION',
-  'CHANNEL_MENTION',
-  'ALL_MENTION',
-  'SYSTEM_STALL',
-  'SYSTEM_LIVELOCK',
-  'MANUAL_WAKE',
-];
-const SWARM_PANEL_SEAT_KINDS: readonly SwarmPanelSeatKind[] = ['AUTHOR', 'VERIFIER'];
-const SWARM_VERDICT_OUTCOMES: readonly SwarmVerdictOutcome[] = [
+const DAG_RUN_EVENT_AUTHOR_KINDS: readonly DagRunEventAuthorKind[] = ['MEMBER', 'SYSTEM'];
+const DAG_RUN_PANEL_SEAT_KINDS: readonly DagRunPanelSeatKind[] = ['AUTHOR', 'VERIFIER'];
+const DAG_RUN_VERDICT_OUTCOMES: readonly DagRunVerdictOutcome[] = [
   'ACCEPTED',
   'REJECTED',
   'NEEDS_CHANGES',
 ];
-const SWARM_DRIVER_STATUSES: readonly SwarmDriverStatus[] = ['RUNNING', 'PAUSED', 'IDLE'];
-const SWARM_TERMINAL_DISPOSITIONS: readonly SwarmTerminalDisposition[] = [
+const DAG_RUN_DRIVER_STATUSES: readonly DagRunDriverStatus[] = ['RUNNING', 'PAUSED', 'IDLE'];
+const DAG_RUN_TERMINAL_DISPOSITIONS: readonly DagRunTerminalDisposition[] = [
   'DELIVERED',
   'NEEDS_USER_DECISION',
   'HOLD_UNRESOLVED',
@@ -447,12 +422,10 @@ const REALTIME_EVENT_KINDS: readonly RealtimeEventKind[] = [
   'reviewer_assignment_changed',
   'reviewer_verdict_recorded',
   'execution_snapshot_committed',
-  'swarm_run_changed',
-  'swarm_channel_changed',
-  'swarm_member_state_changed',
-  'swarm_board_message_posted',
-  'swarm_verdict_recorded',
-  'swarm_stall_evaluated',
+  'dag_run_changed',
+  'dag_run_member_state_changed',
+  'dag_run_event_posted',
+  'dag_run_verdict_recorded',
   'settlement_projected',
 ];
 const REALTIME_RESYNC_REASONS: readonly RealtimeResyncUnitReason[] = [
@@ -1334,42 +1307,18 @@ export function decodeWorkspaceScopeList(value: unknown): readonly RegisteredWor
   return decodeArray(value, 'orchestration.scopes', decodeRegisteredWorkspaceScope);
 }
 
-// --- Swarm Decoders ---
+// --- DAG Run Decoders ---
 
-export function decodeSwarmRun(value: unknown, path: string): SwarmRun {
+export function decodeDagRun(value: unknown, path: string): DagRun {
   const rec = expectRecord(value, path);
-  const modeRec = expectRecord(requireField(rec, 'mode', path), `${path}.mode`);
-  const modeKind = expectEnum(
-    requireField(modeRec, 'kind', `${path}.mode`),
-    `${path}.mode.kind`,
-    SWARM_RUN_MODE_KINDS,
-  );
-  const hybridTargetRaw = requireField(modeRec, 'hybridTarget', `${path}.mode`);
-  const hybridTarget = expectNullable(hybridTargetRaw, `${path}.mode.hybridTarget`, (raw, p) => {
-    const targetRec = expectRecord(raw, p);
-    return {
-      goalId: parseGoalId(requireField(targetRec, 'goalId', p), `${p}.goalId`),
-      dagRevision: parseDagRevision(
-        requireField(targetRec, 'dagRevision', p),
-        `${p}.dagRevision`,
-      ),
-      nodeId: parseNodeId(requireField(targetRec, 'nodeId', p), `${p}.nodeId`),
-      declaredWriteManifestBlake3Hex: parseSha256Hex(
-        requireField(targetRec, 'declaredWriteManifestBlake3Hex', p),
-        `${p}.declaredWriteManifestBlake3Hex`,
-      ),
-    };
-  });
-
   return {
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
+    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
     workspaceId: parseWorkspaceId(
       requireField(rec, 'workspaceId', path),
       `${path}.workspaceId`,
     ),
     title: expectString(requireField(rec, 'title', path), `${path}.title`),
-    mode: { kind: modeKind, hybridTarget },
-    state: expectEnum(requireField(rec, 'state', path), `${path}.state`, SWARM_RUN_STATES),
+    state: expectEnum(requireField(rec, 'state', path), `${path}.state`, DAG_RUN_STATES),
     maxMembers: expectInteger(requireField(rec, 'maxMembers', path), `${path}.maxMembers`, {
       min: 1,
     }),
@@ -1392,10 +1341,6 @@ export function decodeSwarmRun(value: unknown, path: string): SwarmRun {
       requireField(rec, 'requiredVerifierQuorum', path),
       `${path}.requiredVerifierQuorum`,
       { min: 1 },
-    ),
-    allowWorkerAllMention: expectBoolean(
-      requireField(rec, 'allowWorkerAllMention', path),
-      `${path}.allowWorkerAllMention`,
     ),
     baselineCommitOid: expectString(
       requireField(rec, 'baselineCommitOid', path),
@@ -1420,17 +1365,12 @@ export function decodeSwarmRun(value: unknown, path: string): SwarmRun {
       `${path}.convergedDiffDigestHex`,
       expectString,
     ),
-    stallNudgeCount: expectInteger(
-      requireField(rec, 'stallNudgeCount', path),
-      `${path}.stallNudgeCount`,
-      { min: 0 },
-    ),
     settlementRequestId: expectNullable(
       requireField(rec, 'settlementRequestId', path),
       `${path}.settlementRequestId`,
       (v, p) => parseRequestId(v, p),
     ),
-    revision: parseSwarmRevision(requireField(rec, 'revision', path), `${path}.revision`),
+    revision: parseDagRunRevision(requireField(rec, 'revision', path), `${path}.revision`),
     createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`),
     updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`),
     replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
@@ -1440,15 +1380,19 @@ export function decodeSwarmRun(value: unknown, path: string): SwarmRun {
       );
       return excludedModels !== undefined ? { excludedModels } : {};
     })(),
+    ...decodeOptionalDagRunExecutionContractFields(rec, path),
+    teamId:
+      expectOptionalField(rec, 'teamId', path, (v, p) => expectNullable(v, p, expectString)) ??
+      null,
   };
 }
 
-export function decodeSwarmRunList(value: unknown): readonly SwarmRun[] {
-  const rec = expectRecord(value, 'swarm.runs');
-  return decodeArray(requireField(rec, 'runs', 'swarm.runs'), 'swarm.runs.runs', decodeSwarmRun);
+export function decodeDagRunList(value: unknown): readonly DagRun[] {
+  const rec = expectRecord(value, 'dagRun.runs');
+  return decodeArray(requireField(rec, 'runs', 'dagRun.runs'), 'dagRun.runs.runs', decodeDagRun);
 }
 
-function decodeSwarmMember(value: unknown, path: string): SwarmMember {
+function decodeDagRunMember(value: unknown, path: string): DagRunMember {
   const rec = expectRecord(value, path);
   const idRec = expectRecord(requireField(rec, 'identity', path), `${path}.identity`);
   const principalRec = expectRecord(
@@ -1458,6 +1402,9 @@ function decodeSwarmMember(value: unknown, path: string): SwarmMember {
   const executionPreference = expectOptionalField(rec, 'executionPreference', path, (v, p) =>
     expectNullable(v, p, decodeExecutionPreference),
   );
+  const queuedWakeSeq = expectOptionalField(rec, 'queuedWakeSeq', path, (v, p) =>
+    parseDagRunEventSeq(v, p),
+  );
   const latestSnapshotId = expectOptionalField(rec, 'latestSnapshotId', path, (v, p) =>
     expectNullable(v, p, (sv, sp) => parseSnapshotId(sv, sp)),
   );
@@ -1466,8 +1413,8 @@ function decodeSwarmMember(value: unknown, path: string): SwarmMember {
   );
 
   return {
-    memberId: parseSwarmMemberId(requireField(rec, 'memberId', path), `${path}.memberId`),
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
+    memberId: parseDagRunMemberId(requireField(rec, 'memberId', path), `${path}.memberId`),
+    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
     workspaceId: parseWorkspaceId(
       requireField(rec, 'workspaceId', path),
       `${path}.workspaceId`,
@@ -1476,12 +1423,12 @@ function decodeSwarmMember(value: unknown, path: string): SwarmMember {
     roleKind: expectEnum(
       requireField(rec, 'roleKind', path),
       `${path}.roleKind`,
-      SWARM_ROLE_KINDS,
+      DAG_RUN_ROLE_KINDS,
     ),
     parentMemberId: expectNullable(
       requireField(rec, 'parentMemberId', path),
       `${path}.parentMemberId`,
-      (v, p) => parseSwarmMemberId(v, p),
+      (v, p) => parseDagRunMemberId(v, p),
     ),
     spawnDepth: expectInteger(requireField(rec, 'spawnDepth', path), `${path}.spawnDepth`, {
       min: 0,
@@ -1490,7 +1437,7 @@ function decodeSwarmMember(value: unknown, path: string): SwarmMember {
     workspaceMode: expectEnum(
       requireField(rec, 'workspaceMode', path),
       `${path}.workspaceMode`,
-      SWARM_WORKSPACE_MODES,
+      DAG_RUN_WORKSPACE_MODES,
     ),
     worktreePath: expectNullable(
       requireField(rec, 'worktreePath', path),
@@ -1500,7 +1447,7 @@ function decodeSwarmMember(value: unknown, path: string): SwarmMember {
     memberState: expectEnum(
       requireField(rec, 'memberState', path),
       `${path}.memberState`,
-      SWARM_MEMBER_STATES,
+      DAG_RUN_MEMBER_STATES,
     ),
     identity: {
       profileId: parseProfileId(
@@ -1524,14 +1471,15 @@ function decodeSwarmMember(value: unknown, path: string): SwarmMember {
       },
     },
     ...(executionPreference !== undefined ? { executionPreference } : {}),
-    committedSeenSeq: parseSwarmBoardSeq(
+    committedSeenSeq: parseDagRunEventSeq(
       requireField(rec, 'committedSeenSeq', path),
       `${path}.committedSeenSeq`,
     ),
-    inflightTargetSeq: parseSwarmBoardSeq(
+    inflightTargetSeq: parseDagRunEventSeq(
       requireField(rec, 'inflightTargetSeq', path),
       `${path}.inflightTargetSeq`,
     ),
+    ...(queuedWakeSeq !== undefined ? { queuedWakeSeq } : {}),
     activeSnapshotId: expectNullable(
       requireField(rec, 'activeSnapshotId', path),
       `${path}.activeSnapshotId`,
@@ -1545,16 +1493,6 @@ function decodeSwarmMember(value: unknown, path: string): SwarmMember {
     turnsUsed: expectInteger(requireField(rec, 'turnsUsed', path), `${path}.turnsUsed`, {
       min: 0,
     }),
-    pingPongPeerId: expectNullable(
-      requireField(rec, 'pingPongPeerId', path),
-      `${path}.pingPongPeerId`,
-      (v, p) => parseSwarmMemberId(v, p),
-    ),
-    pingPongStreak: expectInteger(
-      requireField(rec, 'pingPongStreak', path),
-      `${path}.pingPongStreak`,
-      { min: 0 },
-    ),
     lastOutputCommitOid: expectNullable(
       requireField(rec, 'lastOutputCommitOid', path),
       `${path}.lastOutputCommitOid`,
@@ -1570,24 +1508,7 @@ function decodeSwarmMember(value: unknown, path: string): SwarmMember {
   };
 }
 
-function decodeSwarmChannel(value: unknown, path: string): SwarmChannel {
-  const rec = expectRecord(value, path);
-  return {
-    channelId: parseSwarmChannelId(requireField(rec, 'channelId', path), `${path}.channelId`),
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
-    workspaceId: parseWorkspaceId(requireField(rec, 'workspaceId', path), `${path}.workspaceId`),
-    name: expectString(requireField(rec, 'name', path), `${path}.name`),
-    purpose: expectNullable(requireField(rec, 'purpose', path), `${path}.purpose`, expectString),
-    createdByMemberId: expectNullable(
-      requireField(rec, 'createdByMemberId', path),
-      `${path}.createdByMemberId`,
-      (raw, p) => parseSwarmMemberId(raw, p),
-    ),
-    createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`),
-  };
-}
-
-function decodeSwarmPrincipalIdentity(value: unknown, path: string): SwarmPrincipalIdentity {
+function decodeDagRunPrincipalIdentity(value: unknown, path: string): DagRunPrincipalIdentity {
   const rec = expectRecord(value, path);
   return {
     kind: expectEnum(
@@ -1599,115 +1520,83 @@ function decodeSwarmPrincipalIdentity(value: unknown, path: string): SwarmPrinci
   };
 }
 
-export function decodeCreateSwarmRunResponse(
-  value: unknown,
-  expectedWorkspaceId?: WorkspaceId,
-): CreateSwarmRunResponse {
-  const path = 'orchestration.swarm.create';
-  const rec = expectRecord(value, path);
-  const run = decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`);
-  const mainChannel = decodeSwarmChannel(
-    requireField(rec, 'mainChannel', path),
-    `${path}.mainChannel`,
-  );
-  if (expectedWorkspaceId !== undefined) {
-    requireCorrelation(run.workspaceId, expectedWorkspaceId, `${path}.run.workspaceId`);
-    requireCorrelation(
-      mainChannel.workspaceId,
-      expectedWorkspaceId,
-      `${path}.mainChannel.workspaceId`,
-    );
-  }
-  requireCorrelation(mainChannel.swarmRunId, run.swarmRunId, `${path}.mainChannel.swarmRunId`);
-  return { run, mainChannel };
-}
-
-export function decodeForgeCreateSwarmRunResponse(
+export function decodeForgeCreateDagRunResponse(
   value: unknown,
   expectedWorkspaceId: WorkspaceId,
-): ForgeCreateSwarmRunResponse {
-  const path = 'orchestration.swarm.forgeCreate';
+): ForgeCreateDagRunResponse {
+  const path = 'orchestration.dagRun.forgeCreate';
   const rec = expectRecord(value, path);
-  const run = decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`);
-  const mainChannel = decodeSwarmChannel(
-    requireField(rec, 'mainChannel', path),
-    `${path}.mainChannel`,
-  );
-  const principal = decodeSwarmPrincipalIdentity(
+  const run = decodeDagRun(requireField(rec, 'run', path), `${path}.run`);
+  const principal = decodeDagRunPrincipalIdentity(
     requireField(rec, 'principal', path),
     `${path}.principal`,
   );
   requireCorrelation(run.workspaceId, expectedWorkspaceId, `${path}.run.workspaceId`);
-  requireCorrelation(mainChannel.workspaceId, expectedWorkspaceId, `${path}.mainChannel.workspaceId`);
-  requireCorrelation(mainChannel.swarmRunId, run.swarmRunId, `${path}.mainChannel.swarmRunId`);
-  return { run, mainChannel, principal };
+  return { run, principal };
 }
 
-export function decodeAddSwarmMemberResponse(
+export function decodeAddDagRunMemberResponse(
   value: unknown,
   expected: {
     readonly workspaceId: WorkspaceId;
-    readonly swarmRunId: SwarmRunId;
-    readonly memberId: SwarmMemberId;
+    readonly dagRunId: DagRunId;
+    readonly memberId: DagRunMemberId;
   },
-): SwarmMember {
-  const path = 'orchestration.swarm.addMember';
-  const member = decodeSwarmMember(value, path);
+): DagRunMember {
+  const path = 'orchestration.dagRun.addMember';
+  const member = decodeDagRunMember(value, path);
   requireCorrelation(member.workspaceId, expected.workspaceId, `${path}.workspaceId`);
-  requireCorrelation(member.swarmRunId, expected.swarmRunId, `${path}.swarmRunId`);
+  requireCorrelation(member.dagRunId, expected.dagRunId, `${path}.dagRunId`);
   requireCorrelation(member.memberId, expected.memberId, `${path}.memberId`);
   return member;
 }
 
-export function decodeSwarmBoardMessage(value: unknown, path: string): SwarmBoardMessage {
+export function decodeDagRunEvent(value: unknown, path: string): DagRunEvent {
   const rec = expectRecord(value, path);
   return {
-    messageId: parseSwarmMessageId(requireField(rec, 'messageId', path), `${path}.messageId`),
+    eventId: parseDagRunEventId(requireField(rec, 'eventId', path), `${path}.eventId`),
     workspaceId: parseWorkspaceId(
       requireField(rec, 'workspaceId', path),
       `${path}.workspaceId`,
     ),
-    sequence: parseSwarmBoardSeq(requireField(rec, 'sequence', path), `${path}.sequence`),
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
-    channelId: parseSwarmChannelId(requireField(rec, 'channelId', path), `${path}.channelId`),
-    channelName: expectString(requireField(rec, 'channelName', path), `${path}.channelName`),
+    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
+    seq: parseDagRunEventSeq(requireField(rec, 'seq', path), `${path}.seq`),
+    authorKind: expectEnum(
+      requireField(rec, 'authorKind', path),
+      `${path}.authorKind`,
+      DAG_RUN_EVENT_AUTHOR_KINDS,
+    ),
     authorMemberId: expectNullable(
       requireField(rec, 'authorMemberId', path),
       `${path}.authorMemberId`,
-      (v, p) => parseSwarmMemberId(v, p),
+      (v, p) => parseDagRunMemberId(v, p),
     ),
-    authorRosterName: expectString(
-      requireField(rec, 'authorRosterName', path),
-      `${path}.authorRosterName`,
-    ),
+    authorName: expectString(requireField(rec, 'authorName', path), `${path}.authorName`),
     authorEpoch: expectNullable(
       requireField(rec, 'authorEpoch', path),
       `${path}.authorEpoch`,
       (v, p) => expectInteger(v, p, { min: 0 }),
     ),
     body: expectString(requireField(rec, 'body', path), `${path}.body`),
-    submittedAtMs: expectInteger(
-      requireField(rec, 'submittedAtMs', path),
-      `${path}.submittedAtMs`,
-    ),
+    createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`),
   };
 }
 
-export function decodeSwarmVerdict(value: unknown, path: string): SwarmVerdict {
+export function decodeDagRunVerdict(value: unknown, path: string): DagRunVerdict {
   const rec = expectRecord(value, path);
   return {
-    verdictId: parseSwarmVerdictId(requireField(rec, 'verdictId', path), `${path}.verdictId`),
+    verdictId: parseDagRunVerdictId(requireField(rec, 'verdictId', path), `${path}.verdictId`),
     requestId: parseRequestId(requireField(rec, 'requestId', path), `${path}.requestId`),
-    panelId: parseSwarmPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
-    verifierMemberId: parseSwarmMemberId(
+    panelId: parseDagRunPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
+    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
+    verifierMemberId: parseDagRunMemberId(
       requireField(rec, 'verifierMemberId', path),
       `${path}.verifierMemberId`,
     ),
     outcome: expectEnum(
       requireField(rec, 'outcome', path),
       `${path}.outcome`,
-      SWARM_VERDICT_OUTCOMES,
+      DAG_RUN_VERDICT_OUTCOMES,
     ),
     reviewedDiffDigestHex: expectString(
       requireField(rec, 'reviewedDiffDigestHex', path),
@@ -1719,11 +1608,11 @@ export function decodeSwarmVerdict(value: unknown, path: string): SwarmVerdict {
   };
 }
 
-function decodeSwarmVerificationPanel(value: unknown, path: string): SwarmVerificationPanel {
+function decodeDagRunVerificationPanel(value: unknown, path: string): DagRunVerificationPanel {
   const rec = expectRecord(value, path);
   return {
-    panelId: parseSwarmPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
+    panelId: parseDagRunPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
+    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
     workspaceId: parseWorkspaceId(
       requireField(rec, 'workspaceId', path),
       `${path}.workspaceId`,
@@ -1737,11 +1626,11 @@ function decodeSwarmVerificationPanel(value: unknown, path: string): SwarmVerifi
     seats: decodeArray(requireField(rec, 'seats', path), `${path}.seats`, (raw, p) => {
       const seat = expectRecord(raw, p);
       return {
-        memberId: parseSwarmMemberId(requireField(seat, 'memberId', p), `${p}.memberId`),
+        memberId: parseDagRunMemberId(requireField(seat, 'memberId', p), `${p}.memberId`),
         seatKind: expectEnum(
           requireField(seat, 'seatKind', p),
           `${p}.seatKind`,
-          SWARM_PANEL_SEAT_KINDS,
+          DAG_RUN_PANEL_SEAT_KINDS,
         ),
         assignedAtMs: expectInteger(
           requireField(seat, 'assignedAtMs', p),
@@ -1754,11 +1643,11 @@ function decodeSwarmVerificationPanel(value: unknown, path: string): SwarmVerifi
   };
 }
 
-function decodeSwarmConvergenceGate(value: unknown, path: string): SwarmConvergenceGate {
+function decodeDagRunConvergenceGate(value: unknown, path: string): DagRunConvergenceGate {
   const rec = expectRecord(value, path);
   return {
-    panelId: parseSwarmPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
+    panelId: parseDagRunPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
+    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
     convergedDiffDigestHex: expectString(
       requireField(rec, 'convergedDiffDigestHex', path),
       `${path}.convergedDiffDigestHex`,
@@ -1771,7 +1660,7 @@ function decodeSwarmConvergenceGate(value: unknown, path: string): SwarmConverge
     acceptedVerdicts: decodeArray(
       requireField(rec, 'acceptedVerdicts', path),
       `${path}.acceptedVerdicts`,
-      decodeSwarmVerdict,
+      decodeDagRunVerdict,
     ),
   };
 }
@@ -1779,9 +1668,9 @@ function decodeSwarmConvergenceGate(value: unknown, path: string): SwarmConverge
 function decodeOptionalDriverStatus(
   rec: Record<string, unknown>,
   path: string,
-): SwarmDriverStatus | undefined {
+): DagRunDriverStatus | undefined {
   const raw = expectOptionalField(rec, 'driverStatus', path, (v, p) =>
-    expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, SWARM_DRIVER_STATUSES)),
+    expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, DAG_RUN_DRIVER_STATUSES)),
   );
   return raw ?? undefined;
 }
@@ -1789,9 +1678,9 @@ function decodeOptionalDriverStatus(
 function decodeOptionalTerminalDisposition(
   rec: Record<string, unknown>,
   path: string,
-): SwarmTerminalDisposition | null | undefined {
+): DagRunTerminalDisposition | null | undefined {
   return expectOptionalField(rec, 'terminalDisposition', path, (v, p) =>
-    expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, SWARM_TERMINAL_DISPOSITIONS)),
+    expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, DAG_RUN_TERMINAL_DISPOSITIONS)),
   );
 }
 
@@ -1804,49 +1693,46 @@ function decodeOptionalTerminalSummary(
   );
 }
 
-export function decodeLaunchSwarmRunResponse(
+export function decodeLaunchDagRunResponse(
   value: unknown,
   expectedWorkspaceId?: WorkspaceId,
-): LaunchSwarmRunResponse {
-  const path = 'orchestration.swarm.launch';
+): LaunchDagRunResponse {
+  const path = 'orchestration.dagRun.launch';
   const rec = expectRecord(value, path);
-  const run = decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`);
-  const mainChannel = decodeSwarmChannel(requireField(rec, 'mainChannel', path), `${path}.mainChannel`);
-  const members = decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeSwarmMember);
-  const driverStatus = expectEnum(requireField(rec, 'driverStatus', path), `${path}.driverStatus`, SWARM_DRIVER_STATUSES);
+  const run = decodeDagRun(requireField(rec, 'run', path), `${path}.run`);
+  const members = decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeDagRunMember);
+  const driverStatus = expectEnum(requireField(rec, 'driverStatus', path), `${path}.driverStatus`, DAG_RUN_DRIVER_STATUSES);
   const replayed = expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`);
   if (expectedWorkspaceId !== undefined) {
     requireCorrelation(run.workspaceId, expectedWorkspaceId, `${path}.run.workspaceId`);
-    requireCorrelation(mainChannel.workspaceId, expectedWorkspaceId, `${path}.mainChannel.workspaceId`);
   }
-  requireCorrelation(mainChannel.swarmRunId, run.swarmRunId, `${path}.mainChannel.swarmRunId`);
   for (let i = 0; i < members.length; i += 1) {
     const member = members[i];
     if (member !== undefined) {
-      requireCorrelation(member.swarmRunId, run.swarmRunId, `${path}.members[${String(i)}].swarmRunId`);
+      requireCorrelation(member.dagRunId, run.dagRunId, `${path}.members[${String(i)}].dagRunId`);
       requireCorrelation(member.workspaceId, run.workspaceId, `${path}.members[${String(i)}].workspaceId`);
     }
   }
-  return { run, mainChannel, members, driverStatus, replayed };
+  return { run, members, driverStatus, replayed };
 }
 
-export function decodeSwarmDriverControlResponse(
+export function decodeDagRunDriverControlResponse(
   value: unknown,
-  expected: { readonly workspaceId: WorkspaceId; readonly swarmRunId: SwarmRunId; readonly path: string },
-): SwarmDriverControlResponse {
-  const { workspaceId, swarmRunId, path } = expected;
+  expected: { readonly workspaceId: WorkspaceId; readonly dagRunId: DagRunId; readonly path: string },
+): DagRunDriverControlResponse {
+  const { workspaceId, dagRunId, path } = expected;
   const rec = expectRecord(value, path);
-  const run = decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`);
-  const members = decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeSwarmMember);
-  const driverStatus = expectEnum(requireField(rec, 'driverStatus', path), `${path}.driverStatus`, SWARM_DRIVER_STATUSES);
+  const run = decodeDagRun(requireField(rec, 'run', path), `${path}.run`);
+  const members = decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeDagRunMember);
+  const driverStatus = expectEnum(requireField(rec, 'driverStatus', path), `${path}.driverStatus`, DAG_RUN_DRIVER_STATUSES);
   const terminalDisposition = decodeOptionalTerminalDisposition(rec, path);
   const terminalSummary = decodeOptionalTerminalSummary(rec, path);
   requireCorrelation(run.workspaceId, workspaceId, `${path}.run.workspaceId`);
-  requireCorrelation(run.swarmRunId, swarmRunId, `${path}.run.swarmRunId`);
+  requireCorrelation(run.dagRunId, dagRunId, `${path}.run.dagRunId`);
   for (let i = 0; i < members.length; i += 1) {
     const member = members[i];
     if (member !== undefined) {
-      requireCorrelation(member.swarmRunId, swarmRunId, `${path}.members[${String(i)}].swarmRunId`);
+      requireCorrelation(member.dagRunId, dagRunId, `${path}.members[${String(i)}].dagRunId`);
     }
   }
   return {
@@ -1858,60 +1744,23 @@ export function decodeSwarmDriverControlResponse(
   };
 }
 
-export function decodeSwarmRunInspection(value: unknown, path = 'swarm.inspection'): SwarmRunInspection {
+export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection'): DagRunInspection {
   const rec = expectRecord(value, path);
   const driverStatus = decodeOptionalDriverStatus(rec, path);
   const terminalDisposition = decodeOptionalTerminalDisposition(rec, path);
   const terminalSummary = decodeOptionalTerminalSummary(rec, path);
   return {
-    run: decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`),
-    channels: decodeArray(
-      requireField(rec, 'channels', path),
-      `${path}.channels`,
-      decodeSwarmChannel,
-    ),
-    members: decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeSwarmMember),
-    subscriptions: decodeArray(
-      requireField(rec, 'subscriptions', path),
-      `${path}.subscriptions`,
-      (raw, p) => {
-        const sub = expectRecord(raw, p);
-        return {
-          channelId: parseSwarmChannelId(requireField(sub, 'channelId', p), `${p}.channelId`),
-          memberId: parseSwarmMemberId(requireField(sub, 'memberId', p), `${p}.memberId`),
-        };
-      },
-    ),
-    pendingDoorbells: decodeArray(
-      requireField(rec, 'pendingDoorbells', path),
-      `${path}.pendingDoorbells`,
-      (raw, p) => {
-        const db = expectRecord(raw, p);
-        return {
-          swarmRunId: parseSwarmRunId(requireField(db, 'swarmRunId', p), `${p}.swarmRunId`),
-          targetMemberId: parseSwarmMemberId(
-            requireField(db, 'targetMemberId', p),
-            `${p}.targetMemberId`,
-          ),
-          sequence: expectInteger(requireField(db, 'sequence', p), `${p}.sequence`, { min: 0 }),
-          reason: expectEnum(
-            requireField(db, 'reason', p),
-            `${p}.reason`,
-            SWARM_DOORBELL_REASONS,
-          ),
-          enqueuedAtMs: expectInteger(requireField(db, 'enqueuedAtMs', p), `${p}.enqueuedAtMs`),
-        };
-      },
-    ),
+    run: decodeDagRun(requireField(rec, 'run', path), `${path}.run`),
+    members: decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeDagRunMember),
     verificationPanel: expectNullable(
       requireField(rec, 'verificationPanel', path),
       `${path}.verificationPanel`,
-      decodeSwarmVerificationPanel,
+      decodeDagRunVerificationPanel,
     ),
     verdicts: decodeArray(
       requireField(rec, 'verdicts', path),
       `${path}.verdicts`,
-      decodeSwarmVerdict,
+      decodeDagRunVerdict,
     ),
     ...(driverStatus !== undefined ? { driverStatus } : {}),
     ...(terminalDisposition !== undefined ? { terminalDisposition } : {}),
@@ -1919,10 +1768,10 @@ export function decodeSwarmRunInspection(value: unknown, path = 'swarm.inspectio
   };
 }
 
-function decodeSwarmExecutionPermissions(
+function decodeDagRunExecutionPermissions(
   value: unknown,
   path: string,
-): SwarmExecutionPermissions {
+): DagRunExecutionPermissions {
   const rec = expectRecord(value, path);
   return {
     allowWorkspaceWrite: expectBoolean(
@@ -1940,7 +1789,7 @@ function decodeSwarmExecutionPermissions(
   };
 }
 
-function decodeSwarmExecutionTimeouts(value: unknown, path: string): SwarmExecutionTimeouts {
+function decodeDagRunExecutionTimeouts(value: unknown, path: string): DagRunExecutionTimeouts {
   const rec = expectRecord(value, path);
   return {
     startupTimeoutMs: expectInteger(
@@ -1961,7 +1810,7 @@ function decodeSwarmExecutionTimeouts(value: unknown, path: string): SwarmExecut
   };
 }
 
-function decodeSwarmMcpGrant(value: unknown, path: string): SwarmMcpGrant {
+function decodeDagRunMcpGrant(value: unknown, path: string): DagRunMcpGrant {
   const rec = expectRecord(value, path);
   return {
     tokenId: expectNonEmptyString(requireField(rec, 'tokenId', path), `${path}.tokenId`),
@@ -1974,7 +1823,7 @@ function decodeSwarmMcpGrant(value: unknown, path: string): SwarmMcpGrant {
   };
 }
 
-function decodeSwarmExecutionSnapshot(value: unknown, path: string): SwarmExecutionSnapshot {
+function decodeDagRunExecutionSnapshot(value: unknown, path: string): DagRunExecutionSnapshot {
   const rec = expectRecord(value, path);
   return {
     snapshotId: parseSnapshotId(requireField(rec, 'snapshotId', path), `${path}.snapshotId`),
@@ -2029,13 +1878,13 @@ function decodeSwarmExecutionSnapshot(value: unknown, path: string): SwarmExecut
     mcpGrant: expectNullable(
       requireField(rec, 'mcpGrant', path),
       `${path}.mcpGrant`,
-      decodeSwarmMcpGrant,
+      decodeDagRunMcpGrant,
     ),
-    permissions: decodeSwarmExecutionPermissions(
+    permissions: decodeDagRunExecutionPermissions(
       requireField(rec, 'permissions', path),
       `${path}.permissions`,
     ),
-    timeouts: decodeSwarmExecutionTimeouts(
+    timeouts: decodeDagRunExecutionTimeouts(
       requireField(rec, 'timeouts', path),
       `${path}.timeouts`,
     ),
@@ -2047,7 +1896,7 @@ function decodeSwarmExecutionSnapshot(value: unknown, path: string): SwarmExecut
   };
 }
 
-function decodeSwarmProcessOwnership(value: unknown, path: string): SwarmProcessOwnership {
+function decodeDagRunProcessOwnership(value: unknown, path: string): DagRunProcessOwnership {
   const rec = expectRecord(value, path);
   return {
     pid: expectInteger(requireField(rec, 'pid', path), `${path}.pid`, { min: 0 }),
@@ -2057,14 +1906,14 @@ function decodeSwarmProcessOwnership(value: unknown, path: string): SwarmProcess
   };
 }
 
-function decodeSwarmLaunchLedgerState(value: unknown, path: string): SwarmLaunchLedgerState {
+function decodeDagRunLaunchLedgerState(value: unknown, path: string): DagRunLaunchLedgerState {
   const rec = expectRecord(value, path);
   return {
     status: expectEnum(requireField(rec, 'status', path), `${path}.status`, LAUNCH_LEDGER_STATUSES),
     ownership: expectNullable(
       requireField(rec, 'ownership', path),
       `${path}.ownership`,
-      decodeSwarmProcessOwnership,
+      decodeDagRunProcessOwnership,
     ),
     exitCode: expectNullable(
       requireField(rec, 'exitCode', path),
@@ -2084,7 +1933,7 @@ function decodeSwarmLaunchLedgerState(value: unknown, path: string): SwarmLaunch
   };
 }
 
-function decodeSwarmLaunchLedgerRecord(value: unknown, path: string): SwarmLaunchLedgerRecord {
+function decodeDagRunLaunchLedgerRecord(value: unknown, path: string): DagRunLaunchLedgerRecord {
   const rec = expectRecord(value, path);
   return {
     snapshotId: parseSnapshotId(requireField(rec, 'snapshotId', path), `${path}.snapshotId`),
@@ -2100,7 +1949,7 @@ function decodeSwarmLaunchLedgerRecord(value: unknown, path: string): SwarmLaunc
       `${path}.assignmentId`,
     ),
     attempt: expectInteger(requireField(rec, 'attempt', path), `${path}.attempt`, { min: 0 }),
-    state: decodeSwarmLaunchLedgerState(requireField(rec, 'state', path), `${path}.state`),
+    state: decodeDagRunLaunchLedgerState(requireField(rec, 'state', path), `${path}.state`),
     revision: expectInteger(requireField(rec, 'revision', path), `${path}.revision`, { min: 1 }),
     updatedAtMs: expectInteger(
       requireField(rec, 'updatedAtMs', path),
@@ -2110,11 +1959,11 @@ function decodeSwarmLaunchLedgerRecord(value: unknown, path: string): SwarmLaunc
   };
 }
 
-function decodeSwarmDispatchSupervision(value: unknown, path: string): SwarmDispatchSupervision {
+function decodeDagRunDispatchSupervision(value: unknown, path: string): DagRunDispatchSupervision {
   const rec = expectRecord(value, path);
   return {
     status: expectNonEmptyString(requireField(rec, 'status', path), `${path}.status`),
-    ledger: decodeSwarmLaunchLedgerRecord(requireField(rec, 'ledger', path), `${path}.ledger`),
+    ledger: decodeDagRunLaunchLedgerRecord(requireField(rec, 'ledger', path), `${path}.ledger`),
     exitCode: expectNullable(
       requireField(rec, 'exitCode', path),
       `${path}.exitCode`,
@@ -2133,14 +1982,14 @@ function decodeSwarmDispatchSupervision(value: unknown, path: string): SwarmDisp
   };
 }
 
-function decodeSwarmDispatchDisposition(
+function decodeDagRunDispatchDisposition(
   value: unknown,
   path: string,
-): SwarmDispatchDisposition {
+): DagRunDispatchDisposition {
   const rec = expectRecord(value, path);
   return {
     kind: expectNonEmptyString(requireField(rec, 'kind', path), `${path}.kind`),
-    member: decodeSwarmMember(requireField(rec, 'member', path), `${path}.member`),
+    member: decodeDagRunMember(requireField(rec, 'member', path), `${path}.member`),
     exitCode: expectNullable(
       requireField(rec, 'exitCode', path),
       `${path}.exitCode`,
@@ -2150,24 +1999,24 @@ function decodeSwarmDispatchDisposition(
   };
 }
 
-function decodeSwarmWakeupBatch(value: unknown, path: string): SwarmWakeupBatch {
+function decodeDagRunClaimedTurnBatch(value: unknown, path: string): DagRunClaimedTurnBatch {
   const rec = expectRecord(value, path);
   return {
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
-    member: decodeSwarmMember(requireField(rec, 'member', path), `${path}.member`),
+    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
+    member: decodeDagRunMember(requireField(rec, 'member', path), `${path}.member`),
     snapshotId: parseSnapshotId(requireField(rec, 'snapshotId', path), `${path}.snapshotId`),
-    committedSeenSeq: parseSwarmBoardSeq(
+    committedSeenSeq: parseDagRunEventSeq(
       requireField(rec, 'committedSeenSeq', path),
       `${path}.committedSeenSeq`,
     ),
-    inflightTargetSeq: parseSwarmBoardSeq(
+    inflightTargetSeq: parseDagRunEventSeq(
       requireField(rec, 'inflightTargetSeq', path),
       `${path}.inflightTargetSeq`,
     ),
-    messages: decodeArray(
-      requireField(rec, 'messages', path),
-      `${path}.messages`,
-      decodeSwarmBoardMessage,
+    events: decodeArray(
+      requireField(rec, 'events', path),
+      `${path}.events`,
+      decodeDagRunEvent,
     ),
     totalBodyBytes: expectInteger(
       requireField(rec, 'totalBodyBytes', path),
@@ -2177,36 +2026,36 @@ function decodeSwarmWakeupBatch(value: unknown, path: string): SwarmWakeupBatch 
   };
 }
 
-export function decodeSwarmDispatchReceipt(
+export function decodeDagRunDispatchReceipt(
   value: unknown,
   expected: {
     readonly workspaceId: WorkspaceId;
-    readonly swarmRunId: SwarmRunId;
-    readonly memberId: SwarmMemberId;
+    readonly dagRunId: DagRunId;
+    readonly memberId: DagRunMemberId;
     readonly snapshotId: SnapshotId;
     readonly activityId: ActivityId | null;
   },
-): SwarmDispatchTurnResponse {
-  const path = 'orchestration.swarm.dispatch';
+): DagRunDispatchTurnResponse {
+  const path = 'orchestration.dagRun.dispatch';
   const rec = expectRecord(value, path);
-  const wakeupBatch = decodeSwarmWakeupBatch(
-    requireField(rec, 'wakeupBatch', path),
-    `${path}.wakeupBatch`,
+  const claimedBatch = decodeDagRunClaimedTurnBatch(
+    requireField(rec, 'claimedBatch', path),
+    `${path}.claimedBatch`,
   );
-  const committedSnapshot = decodeSwarmExecutionSnapshot(
+  const committedSnapshot = decodeDagRunExecutionSnapshot(
     requireField(rec, 'committedSnapshot', path),
     `${path}.committedSnapshot`,
   );
-  const supervision = decodeSwarmDispatchSupervision(
+  const supervision = decodeDagRunDispatchSupervision(
     requireField(rec, 'supervision', path),
     `${path}.supervision`,
   );
-  const disposition = decodeSwarmDispatchDisposition(
+  const disposition = decodeDagRunDispatchDisposition(
     requireField(rec, 'disposition', path),
     `${path}.disposition`,
   );
   const result = {
-    wakeupBatch,
+    claimedBatch,
     committedSnapshot,
     supervision,
     disposition,
@@ -2216,8 +2065,8 @@ export function decodeSwarmDispatchReceipt(
     ),
   };
 
-  requireCorrelation(wakeupBatch.swarmRunId, expected.swarmRunId, `${path}.wakeupBatch.swarmRunId`);
-  requireCorrelation(wakeupBatch.snapshotId, expected.snapshotId, `${path}.wakeupBatch.snapshotId`);
+  requireCorrelation(claimedBatch.dagRunId, expected.dagRunId, `${path}.claimedBatch.dagRunId`);
+  requireCorrelation(claimedBatch.snapshotId, expected.snapshotId, `${path}.claimedBatch.snapshotId`);
   requireCorrelation(committedSnapshot.snapshotId, expected.snapshotId, `${path}.committedSnapshot.snapshotId`);
   requireCorrelation(committedSnapshot.workspaceId, expected.workspaceId, `${path}.committedSnapshot.workspaceId`);
   if (expected.activityId !== null) {
@@ -2229,17 +2078,17 @@ export function decodeSwarmDispatchReceipt(
   }
 
   for (const [member, memberPath] of [
-    [wakeupBatch.member, `${path}.wakeupBatch.member`],
+    [claimedBatch.member, `${path}.claimedBatch.member`],
     [disposition.member, `${path}.disposition.member`],
   ] as const) {
     requireCorrelation(member.workspaceId, expected.workspaceId, `${memberPath}.workspaceId`);
-    requireCorrelation(member.swarmRunId, expected.swarmRunId, `${memberPath}.swarmRunId`);
+    requireCorrelation(member.dagRunId, expected.dagRunId, `${memberPath}.dagRunId`);
     requireCorrelation(member.memberId, expected.memberId, `${memberPath}.memberId`);
   }
-  for (const [index, message] of wakeupBatch.messages.entries()) {
-    const messagePath = `${path}.wakeupBatch.messages[${String(index)}]`;
-    requireCorrelation(message.workspaceId, expected.workspaceId, `${messagePath}.workspaceId`);
-    requireCorrelation(message.swarmRunId, expected.swarmRunId, `${messagePath}.swarmRunId`);
+  for (const [index, event] of claimedBatch.events.entries()) {
+    const eventPath = `${path}.claimedBatch.events[${String(index)}]`;
+    requireCorrelation(event.workspaceId, expected.workspaceId, `${eventPath}.workspaceId`);
+    requireCorrelation(event.dagRunId, expected.dagRunId, `${eventPath}.dagRunId`);
   }
 
   const ledger = supervision.ledger;
@@ -2253,48 +2102,48 @@ export function decodeSwarmDispatchReceipt(
   return result;
 }
 
-export function decodeSwarmBoardPage(value: unknown): SwarmBoardPage {
-  const path = 'swarm.boardPage';
+export function decodeDagRunEventsPage(value: unknown): DagRunEventsPage {
+  const path = 'dagRun.eventsPage';
   const rec = expectRecord(value, path);
   return {
-    messages: decodeArray(
-      requireField(rec, 'messages', path),
-      `${path}.messages`,
-      decodeSwarmBoardMessage,
+    events: decodeArray(
+      requireField(rec, 'events', path),
+      `${path}.events`,
+      decodeDagRunEvent,
     ),
-    nextAfterSequence: expectNullable(
-      requireField(rec, 'nextAfterSequence', path),
-      `${path}.nextAfterSequence`,
-      (v, p) => parseSwarmBoardSeq(v, p),
+    nextAfterSeq: expectNullable(
+      requireField(rec, 'nextAfterSeq', path),
+      `${path}.nextAfterSeq`,
+      (v, p) => parseDagRunEventSeq(v, p),
     ),
     hasMore: expectBoolean(requireField(rec, 'hasMore', path), `${path}.hasMore`),
   };
 }
 
-export function decodePostSwarmMessageResponse(value: unknown): PostSwarmMessageResponse {
-  const path = 'swarm.postMessage';
+export function decodePostDagRunEventResponse(value: unknown): PostDagRunEventResponse {
+  const path = 'dagRun.postEvent';
   const rec = expectRecord(value, path);
   return {
-    message: decodeSwarmBoardMessage(requireField(rec, 'message', path), `${path}.message`),
+    event: decodeDagRunEvent(requireField(rec, 'event', path), `${path}.event`),
     wokenMemberIds: decodeArray(
       requireField(rec, 'wokenMemberIds', path),
       `${path}.wokenMemberIds`,
-      (v, p) => parseSwarmMemberId(v, p),
+      (v, p) => parseDagRunMemberId(v, p),
     ),
-    coalescedDoorbellMemberIds: decodeArray(
-      requireField(rec, 'coalescedDoorbellMemberIds', path),
-      `${path}.coalescedDoorbellMemberIds`,
-      (v, p) => parseSwarmMemberId(v, p),
+    coalescedWakeMemberIds: decodeArray(
+      requireField(rec, 'coalescedWakeMemberIds', path),
+      `${path}.coalescedWakeMemberIds`,
+      (v, p) => parseDagRunMemberId(v, p),
     ),
     replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
   };
 }
 
-export function decodeSwarmModelSwitchResponse(value: unknown): SwarmModelSwitchResponse {
-  const path = 'swarm.modelSwitch';
+export function decodeDagRunModelSwitchResponse(value: unknown): DagRunModelSwitchResponse {
+  const path = 'dagRun.modelSwitch';
   const rec = expectRecord(value, path);
   return {
-    member: decodeSwarmMember(requireField(rec, 'member', path), `${path}.member`),
+    member: decodeDagRunMember(requireField(rec, 'member', path), `${path}.member`),
     profileId: parseProfileId(requireField(rec, 'profileId', path), `${path}.profileId`),
     profileRevision: parseProfileRevision(
       requireField(rec, 'profileRevision', path),
@@ -2307,90 +2156,16 @@ export function decodeSwarmModelSwitchResponse(value: unknown): SwarmModelSwitch
   };
 }
 
-export function decodeConvergeSwarmResponse(value: unknown): ConvergeSwarmResponse {
-  const path = 'swarm.converge';
+export function decodeConvergeDagRunResponse(value: unknown): ConvergeDagRunResponse {
+  const path = 'dagRun.converge';
   const rec = expectRecord(value, path);
   return {
-    run: decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`),
+    run: decodeDagRun(requireField(rec, 'run', path), `${path}.run`),
     settled: expectBoolean(requireField(rec, 'settled', path), `${path}.settled`),
     gate: expectNullable(
       requireField(rec, 'gate', path),
       `${path}.gate`,
-      decodeSwarmConvergenceGate,
-    ),
-  };
-}
-
-export function decodeForgeConvergeSwarmResponse(value: unknown): ForgeConvergeSwarmResponse {
-  const path = 'swarm.forgeConverge';
-  const rec = expectRecord(value, path);
-  return {
-    run: decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`),
-    changedFiles: decodeArray(
-      requireField(rec, 'changedFiles', path),
-      `${path}.changedFiles`,
-      expectString,
-    ),
-    gate: expectNullable(
-      requireField(rec, 'gate', path),
-      `${path}.gate`,
-      decodeSwarmConvergenceGate,
-    ),
-  };
-}
-
-function decodeSyncAutonomyOutboxResponse(value: unknown, path: string): SyncAutonomyOutboxResponse {
-  const rec = expectRecord(value, path);
-  return {
-    appliedCount: expectInteger(requireField(rec, 'appliedCount', path), `${path}.appliedCount`, {
-      min: 0,
-    }),
-    dagSettledCount: expectInteger(
-      requireField(rec, 'dagSettledCount', path),
-      `${path}.dagSettledCount`,
-      { min: 0 },
-    ),
-    swarmSettledCount: expectInteger(
-      requireField(rec, 'swarmSettledCount', path),
-      `${path}.swarmSettledCount`,
-      { min: 0 },
-    ),
-    lastSequence: parseForgeOutboxSequence(
-      requireField(rec, 'lastSequence', path),
-      `${path}.lastSequence`,
-    ),
-  };
-}
-
-export function decodeForgeSettleSwarmResponse(value: unknown): ForgeSettleSwarmResponse {
-  const path = 'swarm.forgeSettle';
-  const rec = expectRecord(value, path);
-  return {
-    run: decodeSwarmRun(requireField(rec, 'run', path), `${path}.run`),
-    gate: decodeSwarmConvergenceGate(requireField(rec, 'gate', path), `${path}.gate`),
-    settlementId: parseSettlementId(
-      requireField(rec, 'settlementId', path),
-      `${path}.settlementId`,
-    ),
-    settledFileCount: expectInteger(
-      requireField(rec, 'settledFileCount', path),
-      `${path}.settledFileCount`,
-      { min: 0 },
-    ),
-    settledAtMs: expectInteger(requireField(rec, 'settledAtMs', path), `${path}.settledAtMs`),
-    outboxSequence: expectNullable(
-      requireField(rec, 'outboxSequence', path),
-      `${path}.outboxSequence`,
-      (v, p) => parseForgeOutboxSequence(v, p),
-    ),
-    outboxSync: expectNullable(
-      requireField(rec, 'outboxSync', path),
-      `${path}.outboxSync`,
-      decodeSyncAutonomyOutboxResponse,
-    ),
-    purgedEphemeral: expectBoolean(
-      requireField(rec, 'purgedEphemeral', path),
-      `${path}.purgedEphemeral`,
+      decodeDagRunConvergenceGate,
     ),
   };
 }
@@ -2486,38 +2261,20 @@ export function decodeMixedDagGovernanceResponse(value: unknown): MixedDagGovern
   };
 }
 
-function decodeForgeSwarmSettlementReceipt(
+function decodeForgeDagRunSettlementReceipt(
   value: unknown,
   path: string,
-): ForgeSwarmSettlementReceipt {
+): ForgeDagRunSettlementReceipt {
   const rec = expectRecord(value, path);
-  const targetRec = expectRecord(requireField(rec, 'target', path), `${path}.target`);
-  const targetKind = expectEnum(
-    requireField(targetRec, 'kind', `${path}.target`),
-    `${path}.target.kind`,
-    ['standalone_swarm', 'dag_node_hybrid'] as const,
-  );
-  const goalId = expectOptionalField(targetRec, 'goal_id', `${path}.target`, (v, p) =>
-    parseGoalId(v, p),
-  );
-  const nodeId = expectOptionalField(targetRec, 'node_id', `${path}.target`, (v, p) =>
-    parseNodeId(v, p),
-  );
-
   return {
     settlement_id: parseSettlementId(
       requireField(rec, 'settlement_id', path),
       `${path}.settlement_id`,
     ),
-    swarm_run_id: parseSwarmRunId(
-      requireField(rec, 'swarm_run_id', path),
-      `${path}.swarm_run_id`,
+    dag_run_id: parseDagRunId(
+      requireField(rec, 'dag_run_id', path),
+      `${path}.dag_run_id`,
     ),
-    target: {
-      kind: targetKind,
-      ...(goalId !== undefined ? { goal_id: goalId } : {}),
-      ...(nodeId !== undefined ? { node_id: nodeId } : {}),
-    },
     state: expectEnum(
       requireField(rec, 'state', path),
       `${path}.state`,
@@ -2562,15 +2319,15 @@ function decodeForgeSwarmSettlementReceipt(
   };
 }
 
-function decodeForgeSwarmSettledOutboxEntry(
+function decodeForgeDagRunSettledOutboxEntry(
   value: unknown,
   path: string,
-): ForgeSwarmSettledOutboxEntry {
+): ForgeDagRunSettledOutboxEntry {
   const rec = expectRecord(value, path);
   const factRec = expectRecord(requireField(rec, 'fact', path), `${path}.fact`);
   const factKind = expectString(requireField(factRec, 'kind', `${path}.fact`), `${path}.fact.kind`);
-  if (factKind !== 'swarm_settled') {
-    throw new WireDecodeError(`${path}.fact.kind`, `expected "swarm_settled", got "${factKind}"`);
+  if (factKind !== 'dag_run_settled') {
+    throw new WireDecodeError(`${path}.fact.kind`, `expected "dag_run_settled", got "${factKind}"`);
   }
 
   return {
@@ -2588,7 +2345,7 @@ function decodeForgeSwarmSettledOutboxEntry(
       `${path}.workspace_id`,
     ),
     fact: {
-      kind: 'swarm_settled',
+      kind: 'dag_run_settled',
       settlement_id: parseSettlementId(
         requireField(factRec, 'settlement_id', `${path}.fact`),
         `${path}.fact.settlement_id`,
@@ -2602,9 +2359,9 @@ function decodeForgeSwarmSettledOutboxEntry(
         `${path}.fact.activity_id`,
         (v, p) => parseActivityId(v, p),
       ),
-      swarm_run_id: parseSwarmRunId(
-        requireField(factRec, 'swarm_run_id', `${path}.fact`),
-        `${path}.fact.swarm_run_id`,
+      dag_run_id: parseDagRunId(
+        requireField(factRec, 'dag_run_id', `${path}.fact`),
+        `${path}.fact.dag_run_id`,
       ),
       settled_file_count: expectInteger(
         requireField(factRec, 'settled_file_count', `${path}.fact`),
@@ -2636,7 +2393,7 @@ function decodeForgeSwarmSettledOutboxEntry(
   };
 }
 
-function decodeForgeSwarmSettlementGet(value: unknown, path: string): ForgeSwarmSettlementGetResult {
+function decodeForgeDagRunSettlementGet(value: unknown, path: string): ForgeDagRunSettlementGetResult {
   return decodeForgeEnvelope(value, path, (res, resPath) => {
     const rec = expectRecord(res, resPath);
     return {
@@ -2644,38 +2401,38 @@ function decodeForgeSwarmSettlementGet(value: unknown, path: string): ForgeSwarm
         requireField(rec, 'workspace_id', resPath),
         `${resPath}.workspace_id`,
       ),
-      swarm_run_id: parseSwarmRunId(
-        requireField(rec, 'swarm_run_id', resPath),
-        `${resPath}.swarm_run_id`,
+      dag_run_id: parseDagRunId(
+        requireField(rec, 'dag_run_id', resPath),
+        `${resPath}.dag_run_id`,
       ),
       receipt: expectNullable(
         requireField(rec, 'receipt', resPath),
         `${resPath}.receipt`,
-        decodeForgeSwarmSettlementReceipt,
+        decodeForgeDagRunSettlementReceipt,
       ),
       outbox_entry: expectNullable(
         requireField(rec, 'outbox_entry', resPath),
         `${resPath}.outbox_entry`,
-        decodeForgeSwarmSettledOutboxEntry,
+        decodeForgeDagRunSettledOutboxEntry,
       ),
     };
   });
 }
 
-export function decodeMixedSwarmOverviewResponse(value: unknown): MixedSwarmOverviewResponse {
-  const path = 'mixed.swarmOverview';
+export function decodeMixedDagRunOverviewResponse(value: unknown): MixedDagRunOverviewResponse {
+  const path = 'mixed.dagRunOverview';
   const rec = expectRecord(value, path);
   return {
     workspaceId: parseWorkspaceId(
       requireField(rec, 'workspaceId', path),
       `${path}.workspaceId`,
     ),
-    swarmRunId: parseSwarmRunId(requireField(rec, 'swarmRunId', path), `${path}.swarmRunId`),
-    forgeSettlement: decodeForgeSwarmSettlementGet(
+    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
+    forgeSettlement: decodeForgeDagRunSettlementGet(
       requireField(rec, 'forge', path),
       `${path}.forge`,
     ),
-    orchestration: decodeSwarmRunInspection(
+    orchestration: decodeDagRunInspection(
       requireField(rec, 'orchestration', path),
       `${path}.orchestration`,
     ),
@@ -3249,7 +3006,7 @@ export function decodeConsoleChatDeleteResponse(value: unknown): ConsoleChatDele
   };
 }
 
-const CONSOLE_ITEM_META_KINDS = ['thread', 'dag', 'swarm', 'workspace'] as const;
+const CONSOLE_ITEM_META_KINDS = ['thread', 'dag', 'workspace'] as const;
 
 function decodeConsoleItemMeta(value: unknown, path: string): ConsoleItemMeta {
   const rec = expectRecord(value, path);
@@ -3470,6 +3227,7 @@ function decodeCliToolStatus(value: unknown, path: string): CliToolStatus {
   return {
     tool,
     displayName: expectString(requireField(rec, 'display_name', path), `${path}.display_name`),
+    enabled: expectOptionalField(rec, 'enabled', path, expectBoolean) ?? true,
     configuredPath: expectNullable(
       requireField(rec, 'configured_path', path),
       `${path}.configured_path`,
@@ -3649,179 +3407,6 @@ export function decodeOAuthMcpStatusResponse(value: unknown): OAuthMcpStatusResp
   };
 }
 
-// --- Organization & Governance ---
-
-function decodeGovernanceMember(value: unknown, path: string): GovernanceMember {
-  const rec = expectRecord(value, path);
-  return {
-    agentId: expectString(requireField(rec, 'agent_id', path), `${path}.agent_id`),
-    displayName: expectString(requireField(rec, 'display_name', path), `${path}.display_name`),
-    model: expectString(requireField(rec, 'model', path), `${path}.model`),
-    role: expectString(requireField(rec, 'role', path), `${path}.role`),
-    tenureMinutes: expectNumber(
-      requireField(rec, 'tenure_minutes', path),
-      `${path}.tenure_minutes`,
-    ),
-    performancePct: expectNumber(
-      requireField(rec, 'performance_pct', path),
-      `${path}.performance_pct`,
-    ),
-    voterEligible: expectBoolean(
-      requireField(rec, 'voter_eligible', path),
-      `${path}.voter_eligible`,
-    ),
-    eligibilityReason: expectString(
-      requireField(rec, 'eligibility_reason', path),
-      `${path}.eligibility_reason`,
-    ),
-  };
-}
-
-function decodeGovernanceTeam(value: unknown, path: string): GovernanceTeam {
-  const rec = expectRecord(value, path);
-  return {
-    teamId: expectString(requireField(rec, 'team_id', path), `${path}.team_id`),
-    workspaceId: expectString(requireField(rec, 'workspace_id', path), `${path}.workspace_id`),
-    name: expectString(requireField(rec, 'name', path), `${path}.name`),
-    mission: expectString(requireField(rec, 'mission', path), `${path}.mission`),
-    autoFormThresholdN: expectNumber(
-      requireField(rec, 'auto_form_threshold_n', path),
-      `${path}.auto_form_threshold_n`,
-    ),
-    orchestrationAgentId: expectString(
-      requireField(rec, 'orchestration_agent_id', path),
-      `${path}.orchestration_agent_id`,
-    ),
-    orchestrationAgentName: expectString(
-      requireField(rec, 'orchestration_agent_name', path),
-      `${path}.orchestration_agent_name`,
-    ),
-    leaderAgentId: readNullableField(rec, 'leader_agent_id', path, expectString),
-    leaderAgentName: readNullableField(rec, 'leader_agent_name', path, expectString),
-    leaderElectedAtMs: readNullableField(rec, 'leader_elected_at_ms', path, expectNumber),
-    status: expectString(requireField(rec, 'status', path), `${path}.status`),
-    members: decodeArray(
-      requireField(rec, 'members', path),
-      `${path}.members`,
-      decodeGovernanceMember,
-    ),
-    createdAtMs: expectNumber(requireField(rec, 'created_at_ms', path), `${path}.created_at_ms`),
-    updatedAtMs: expectNumber(requireField(rec, 'updated_at_ms', path), `${path}.updated_at_ms`),
-  };
-}
-
-function decodeGovernanceCandidate(value: unknown, path: string): GovernanceCandidate {
-  const rec = expectRecord(value, path);
-  return {
-    candidateId: expectString(requireField(rec, 'candidate_id', path), `${path}.candidate_id`),
-    displayName: expectString(requireField(rec, 'display_name', path), `${path}.display_name`),
-    model: expectString(requireField(rec, 'model', path), `${path}.model`),
-    manifesto: expectString(requireField(rec, 'manifesto', path), `${path}.manifesto`),
-    tenureMinutes: expectNumber(
-      requireField(rec, 'tenure_minutes', path),
-      `${path}.tenure_minutes`,
-    ),
-    performancePct: expectNumber(
-      requireField(rec, 'performance_pct', path),
-      `${path}.performance_pct`,
-    ),
-    yesVotes: expectNumber(requireField(rec, 'yes_votes', path), `${path}.yes_votes`),
-    noVotes: expectNumber(requireField(rec, 'no_votes', path), `${path}.no_votes`),
-    abstainVotes: expectNumber(requireField(rec, 'abstain_votes', path), `${path}.abstain_votes`),
-  };
-}
-
-function decodeGovernanceBallot(value: unknown, path: string): GovernanceBallot {
-  const rec = expectRecord(value, path);
-  return {
-    ballotId: expectString(requireField(rec, 'ballot_id', path), `${path}.ballot_id`),
-    voterId: expectString(requireField(rec, 'voter_id', path), `${path}.voter_id`),
-    voterName: expectString(requireField(rec, 'voter_name', path), `${path}.voter_name`),
-    candidateId: expectString(requireField(rec, 'candidate_id', path), `${path}.candidate_id`),
-    choice: expectString(requireField(rec, 'choice', path), `${path}.choice`),
-    rationale: expectString(requireField(rec, 'rationale', path), `${path}.rationale`),
-    castAtMs: expectNumber(requireField(rec, 'cast_at_ms', path), `${path}.cast_at_ms`),
-  };
-}
-
-function decodeGovernanceElection(value: unknown, path: string): GovernanceElection {
-  const rec = expectRecord(value, path);
-  return {
-    electionId: expectString(requireField(rec, 'election_id', path), `${path}.election_id`),
-    teamId: expectString(requireField(rec, 'team_id', path), `${path}.team_id`),
-    teamName: expectString(requireField(rec, 'team_name', path), `${path}.team_name`),
-    workspaceId: expectString(requireField(rec, 'workspace_id', path), `${path}.workspace_id`),
-    scopeKind: expectString(requireField(rec, 'scope_kind', path), `${path}.scope_kind`),
-    state: expectString(requireField(rec, 'state', path), `${path}.state`),
-    openedAtMs: expectNumber(requireField(rec, 'opened_at_ms', path), `${path}.opened_at_ms`),
-    deadlineMs: expectNumber(requireField(rec, 'deadline_ms', path), `${path}.deadline_ms`),
-    resolvedAtMs: readNullableField(rec, 'resolved_at_ms', path, expectNumber),
-    slaWithin5mMet: readNullableField(rec, 'sla_within_5m_met', path, expectBoolean),
-    electorateDigestSha256: expectString(
-      requireField(rec, 'electorate_digest_sha256', path),
-      `${path}.electorate_digest_sha256`,
-    ),
-    electorateSize: expectNumber(
-      requireField(rec, 'electorate_size', path),
-      `${path}.electorate_size`,
-    ),
-    quorumRequired: expectNumber(
-      requireField(rec, 'quorum_required', path),
-      `${path}.quorum_required`,
-    ),
-    candidates: decodeArray(
-      requireField(rec, 'candidates', path),
-      `${path}.candidates`,
-      decodeGovernanceCandidate,
-    ),
-    ballots: decodeArray(
-      requireField(rec, 'ballots', path),
-      `${path}.ballots`,
-      decodeGovernanceBallot,
-    ),
-    winnerAgentId: readNullableField(rec, 'winner_agent_id', path, expectString),
-    winnerAgentName: readNullableField(rec, 'winner_agent_name', path, expectString),
-  };
-}
-
-function decodeGovernanceProposalVote(value: unknown, path: string): GovernanceProposalVote {
-  const rec = expectRecord(value, path);
-  return {
-    voteId: expectString(requireField(rec, 'vote_id', path), `${path}.vote_id`),
-    voterId: expectString(requireField(rec, 'voter_id', path), `${path}.voter_id`),
-    voterName: expectString(requireField(rec, 'voter_name', path), `${path}.voter_name`),
-    verdict: expectString(requireField(rec, 'verdict', path), `${path}.verdict`),
-    rationale: expectString(requireField(rec, 'rationale', path), `${path}.rationale`),
-    castAtMs: expectNumber(requireField(rec, 'cast_at_ms', path), `${path}.cast_at_ms`),
-  };
-}
-
-function decodeGovernanceProposal(value: unknown, path: string): GovernanceProposal {
-  const rec = expectRecord(value, path);
-  return {
-    proposalId: expectString(requireField(rec, 'proposal_id', path), `${path}.proposal_id`),
-    workspaceId: expectString(requireField(rec, 'workspace_id', path), `${path}.workspace_id`),
-    teamId: readNullableField(rec, 'team_id', path, expectString),
-    title: expectString(requireField(rec, 'title', path), `${path}.title`),
-    description: expectString(requireField(rec, 'description', path), `${path}.description`),
-    category: expectString(requireField(rec, 'category', path), `${path}.category`),
-    state: expectString(requireField(rec, 'state', path), `${path}.state`),
-    quorumRequired: expectNumber(
-      requireField(rec, 'quorum_required', path),
-      `${path}.quorum_required`,
-    ),
-    passCount: expectNumber(requireField(rec, 'pass_count', path), `${path}.pass_count`),
-    warnCount: expectNumber(requireField(rec, 'warn_count', path), `${path}.warn_count`),
-    blockCount: expectNumber(requireField(rec, 'block_count', path), `${path}.block_count`),
-    votes: decodeArray(
-      requireField(rec, 'votes', path),
-      `${path}.votes`,
-      decodeGovernanceProposalVote,
-    ),
-    createdAtMs: expectNumber(requireField(rec, 'created_at_ms', path), `${path}.created_at_ms`),
-  };
-}
-
 const DISCUSSION_HARNESS_ROLES: readonly DiscussionHarnessRole[] = ['a', 'moderator', 'b', 'c', 'd', 'e'];
 const DISCUSSION_ROLES: readonly DiscussionRole[] = ['a', 'moderator', 'b', 'c', 'd', 'e', 'human'];
 const DISCUSSION_SESSION_STATUSES: readonly DiscussionSessionStatus[] = [
@@ -3838,7 +3423,7 @@ const DISCUSSION_STEP_STATUSES: readonly DiscussionStepStatus[] = [
   'failed',
 ];
 const DISCUSSION_SEAT_PROVIDERS: readonly DiscussionSeatProvider[] = ['codex', 'agy', 'claude'];
-const DISCUSSION_HANDOFF_MODES: readonly DiscussionHandoffRecommendedMode[] = ['dag', 'swarm'];
+const DISCUSSION_HANDOFF_MODES: readonly DiscussionHandoffRecommendedMode[] = ['dag'];
 const DISCUSSION_CITATION_KINDS: readonly DiscussionCitationKind[] = ['file', 'url'];
 const DISCUSSION_COMPACTION_SOURCES: readonly DiscussionCompactionSource[] = ['auto', 'moderator'];
 
@@ -5003,43 +4588,14 @@ export function decodeDiscussionPlanHandoffStreamFrame(
   return null;
 }
 
-export function decodeOrganizationGovernanceResponse(
-  value: unknown,
-): OrganizationGovernanceResponse {
-  const path = 'diagnostics.governance';
-  const rec = expectRecord(value, path);
-  return {
-    workspaceId: expectString(requireField(rec, 'workspace_id', path), `${path}.workspace_id`),
-    autoFormThresholdN: expectNumber(
-      requireField(rec, 'auto_form_threshold_n', path),
-      `${path}.auto_form_threshold_n`,
-    ),
-    electionSlaMs: expectNumber(requireField(rec, 'election_sla_ms', path), `${path}.election_sla_ms`),
-    voterTenureThresholdMs: expectNumber(
-      requireField(rec, 'voter_tenure_threshold_ms', path),
-      `${path}.voter_tenure_threshold_ms`,
-    ),
-    voterPerformanceThresholdPct: expectNumber(
-      requireField(rec, 'voter_performance_threshold_pct', path),
-      `${path}.voter_performance_threshold_pct`,
-    ),
-    teams: decodeArray(requireField(rec, 'teams', path), `${path}.teams`, decodeGovernanceTeam),
-    elections: decodeArray(
-      requireField(rec, 'elections', path),
-      `${path}.elections`,
-      decodeGovernanceElection,
-    ),
-    proposals: decodeArray(
-      requireField(rec, 'proposals', path),
-      `${path}.proposals`,
-      decodeGovernanceProposal,
-    ),
-    ...(() => {
-      const excludedModels = expectOptionalField(rec, 'excluded_models', path, decodeStringList);
-      return excludedModels !== undefined ? { excludedModels } : {};
-    })(),
-  };
-}
+export {
+  decodeOperatorLeadershipMutationResponse,
+  decodeOrganizationLeadershipViewResponse,
+  decodeOrganizationTeamMembersPageResponse,
+  decodeOrganizationTeamPageResponse,
+  decodeRetireOrganizationTeamResponse,
+  decodeWorkCreditScoreSnapshot,
+} from './organizationLedgerDecoders';
 
 const CONSOLE_NOTIFICATION_CATEGORIES = [
   'discussion',

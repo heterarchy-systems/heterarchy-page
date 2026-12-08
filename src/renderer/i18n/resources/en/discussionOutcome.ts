@@ -184,8 +184,6 @@ export const enDiscussionOutcome = {
   },
   handoffExec: {
     modelChipAria: 'Use model {{model}}',
-    poolHintSwarm:
-      'Within the selected model pool, the Coordinator assigns the workers and verifiers the task needs.',
     poolHintDag:
       'Within the selected model pool, the Coordinator sets roles, models and reasoning effort for downstream waves.',
     restoreAll: 'Restore all',
@@ -201,10 +199,8 @@ export const enDiscussionOutcome = {
       'Set the role, model and reasoning effort of each DAG stage slot, or assign them automatically by role.',
     autoAllOn: 'Auto select by role: on',
     autoAll: 'Auto select by role',
-    pickerAriaSwarm: 'Select Swarm Coordinator model and reasoning level',
     pickerAriaDag: 'Select DAG Coordinator model and reasoning level',
     coordinatorModel: 'Coordinator model',
-    staffingSwarm: 'Assigns workers and verifiers, up to {{count}} agents',
     staffingDag: 'Coordinator staffs downstream stages, up to {{count}} agents',
     coordinatorSubagentsAria: 'Allow Coordinator subagents',
     poolToggle: 'Models to use ({{allowed}}/{{total}})',
@@ -253,9 +249,8 @@ export const enDiscussionOutcome = {
     regenPreparing: 'Preparing to regenerate the plan',
     aria: 'Implementation plan and execution handoff',
     reviewTitle: 'Review and approve the implementation plan',
-    setupTitle: 'Execution setup · DAG / Swarm',
+    setupTitle: 'Execution setup · DAG',
     recommendedDag: 'DAG recommended',
-    recommendedSwarm: 'Swarm recommended',
     traceToggle: 'Show moderator planning · {{seconds}}s · {{count}} actions',
     closeAria: 'Close implementation plan panel',
     traceStats: 'Took {{seconds}}s · {{count}} cited paths',
@@ -275,7 +270,6 @@ export const enDiscussionOutcome = {
     approvePlan: 'Set up execution with this plan',
     execModeAria: 'Select execution mode',
     execModeDag: 'DAG mode',
-    execModeSwarm: 'Swarm mode',
     modelPoolAria: 'Execution model pool',
     agentCountAria: 'Select agent count',
     agentCount: '{{count}} agents',

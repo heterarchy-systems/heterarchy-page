@@ -9,12 +9,8 @@ import {
   requireField,
 } from '../../shared/decode';
 import {
-  parseGoalId,
-  parseDagRevision,
   parseLocationId,
   parseLocationRevision,
-  parseNodeId,
-  parseSha256Hex,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../shared/ids';
@@ -34,14 +30,14 @@ import type {
   ScheduledOccurrenceStatus,
   ScheduledPendingRun,
   ScheduledPendingRunsResponse,
-  ScheduledSwarmConfig,
+  ScheduledDagConfig,
   ScheduledTrigger,
   ScheduledJobItem,
   SchedulesResponse,
 } from './types';
 
 const TRIGGER_KINDS = ['once', 'cron'] as const;
-const ACTION_KINDS = ['chat', 'discussion', 'swarm'] as const;
+const ACTION_KINDS = ['chat', 'discussion', 'dag'] as const;
 const OCCURRENCE_STATUSES: readonly ScheduledOccurrenceStatus[] = [
   'queued',
   'waiting_executor',
@@ -56,10 +52,9 @@ const OCCURRENCE_STATUSES: readonly ScheduledOccurrenceStatus[] = [
 ];
 const CHAT_APPROVAL_MODES = ['read-only', 'workspace-write', 'full-access'] as const;
 const DISCUSSION_PROVIDERS: readonly ('codex' | 'agy' | 'claude')[] = ['codex', 'agy', 'claude'];
-const SWARM_ROLES = ['COORDINATOR', 'WORKER', 'VERIFIER', 'LEADER_CANDIDATE'] as const;
-const SWARM_SELECTION_MODES = ['auto', 'manual'] as const;
-const SWARM_APPROVAL_MODES = ['ask_for_approval', 'approve_for_me', 'full_access'] as const;
-const SWARM_MODE_KINDS = ['STANDALONE', 'DAG_NODE_HYBRID'] as const;
+const DAG_ROLES = ['COORDINATOR', 'WORKER', 'VERIFIER', 'LEADER_CANDIDATE'] as const;
+const DAG_SELECTION_MODES = ['auto', 'manual'] as const;
+const DAG_APPROVAL_MODES = ['ask_for_approval', 'approve_for_me', 'full_access'] as const;
 
 function readAlias<T>(
   rec: Record<string, unknown>,
@@ -296,10 +291,10 @@ function decodeForgeScope(value: unknown, path: string): ForgeWorkspaceScope {
   };
 }
 
-function decodeSwarmAuthority(
+function decodeDagAuthority(
   value: unknown,
   path: string,
-): NonNullable<ScheduledSwarmConfig['authority']> {
+): NonNullable<ScheduledDagConfig['authority']> {
   const authority = expectRecord(value, path);
   return {
     writer_lease_id: readAlias(
@@ -326,46 +321,17 @@ function decodeSwarmAuthority(
   };
 }
 
-function decodeSwarmConfig(value: unknown, path: string): ScheduledSwarmConfig {
+function decodeDagConfig(value: unknown, path: string): ScheduledDagConfig {
   const rec = expectRecord(value, path);
   const authorityRaw = Object.hasOwn(rec, 'authority') ? rec.authority : null;
   const authority =
     authorityRaw === null || authorityRaw === undefined
       ? null
-      : decodeSwarmAuthority(authorityRaw, `${path}.authority`);
-  const mode = expectRecord(requireField(rec, 'mode', path), `${path}.mode`);
-  const targetValue = Object.hasOwn(mode, 'hybridTarget') ? mode.hybridTarget : mode.hybrid_target;
-  const hybridTarget = targetValue === null
-    ? null
-    : (() => {
-        const target = expectRecord(targetValue, `${path}.mode.hybridTarget`);
-        return {
-          goalId: parseGoalId(readAlias(target, 'goal_id', 'goalId', `${path}.mode.hybridTarget`, expectString)),
-          dagRevision: parseDagRevision(
-            readAlias(target, 'dag_revision', 'dagRevision', `${path}.mode.hybridTarget`, expectInteger),
-          ),
-          nodeId: parseNodeId(readAlias(target, 'node_id', 'nodeId', `${path}.mode.hybridTarget`, expectString)),
-          declaredWriteManifestBlake3Hex: parseSha256Hex(
-            readAlias(
-              target,
-              'declared_write_manifest_blake3_hex',
-              'declaredWriteManifestBlake3Hex',
-              `${path}.mode.hybridTarget`,
-              expectString,
-            ),
-          ),
-        };
-      })();
-  const modeKind = expectEnum(
-    requireField(mode, 'kind', `${path}.mode`),
-    `${path}.mode.kind`,
-    SWARM_MODE_KINDS,
-  );
+      : decodeDagAuthority(authorityRaw, `${path}.authority`);
   const slotsRaw = readAlias(rec, 'agent_slots', 'agentSlots', path, (inner) => inner);
   return {
     scope: decodeForgeScope(requireField(rec, 'scope', path), `${path}.scope`),
     authority,
-    mode: { kind: modeKind, hybridTarget },
     count: expectInteger(requireField(rec, 'count', path), `${path}.count`, { min: 1, max: 12 }),
     provider: expectEnum(requireField(rec, 'provider', path), `${path}.provider`, DISCUSSION_PROVIDERS),
     model_id: readAlias(rec, 'model_id', 'modelId', path, expectString),
@@ -376,14 +342,14 @@ function decodeSwarmConfig(value: unknown, path: string): ScheduledSwarmConfig {
       'approval_mode',
       'approvalMode',
       path,
-      (inner, innerPath) => expectEnum(inner, innerPath, SWARM_APPROVAL_MODES),
+      (inner, innerPath) => expectEnum(inner, innerPath, DAG_APPROVAL_MODES),
     ),
     agent_slots: decodeArray(slotsRaw, `${path}.agent_slots`, (inner, innerPath) => {
       const slot = expectRecord(inner, innerPath);
       return {
         slotIndex: readAlias(slot, 'slot_index', 'slotIndex', innerPath, expectInteger),
         rosterName: readAlias(slot, 'roster_name', 'rosterName', innerPath, expectString),
-        role: expectEnum(requireField(slot, 'role', innerPath), `${innerPath}.role`, SWARM_ROLES),
+        role: expectEnum(requireField(slot, 'role', innerPath), `${innerPath}.role`, DAG_ROLES),
         provider: expectEnum(
           requireField(slot, 'provider', innerPath),
           `${innerPath}.provider`,
@@ -396,7 +362,7 @@ function decodeSwarmConfig(value: unknown, path: string): ScheduledSwarmConfig {
           'selection_mode',
           'selectionMode',
           innerPath,
-          (modeValue, modePath) => expectEnum(modeValue, modePath, SWARM_SELECTION_MODES),
+          (modeValue, modePath) => expectEnum(modeValue, modePath, DAG_SELECTION_MODES),
         ),
         selectionReason: readNullableAlias(
           slot,
@@ -455,7 +421,7 @@ function decodeAction(value: unknown, path: string): ScheduledAction {
   if (kind === 'discussion') {
     return { kind, request: decodeDiscussionRequest(request, `${path}.request`) };
   }
-  return { kind, request: decodeSwarmConfig(request, `${path}.request`) };
+  return { kind, request: decodeDagConfig(request, `${path}.request`) };
 }
 
 function decodePendingRun(value: unknown, path: string): ScheduledPendingRun {

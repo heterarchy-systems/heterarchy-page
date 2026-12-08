@@ -126,7 +126,7 @@ export function PlanHistoryStrip({
                     {entry.planTitle}
                   </span>
                   <span className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
-                    {entry.recommendedMode === 'dag' ? 'DAG' : 'Swarm'}
+                    DAG
                   </span>
                   <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
                     {entry.moderatorModel} · {formatPlanHistoryTimestamp(entry.generatedAtMs)}
@@ -146,7 +146,7 @@ export function PlanHistoryStrip({
                       ) : null}
                       <span>
                         {t(PLAN_EXECUTION_BADGE_KEYS[statusBadge.state], {
-                          mode: planExecutionModeLabel(statusBadge.executionMode),
+                          mode: planExecutionModeLabel(),
                         })}
                       </span>
                     </span>

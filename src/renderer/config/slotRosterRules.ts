@@ -1,4 +1,4 @@
-import type { AddSwarmMemberRequest, ComposerAgentSlotSpec, ComposerSlotRole } from '../api/types';
+import type { AddDagRunMemberRequest, ComposerAgentSlotSpec, ComposerSlotRole } from '../api/types';
 
 const CANONICAL_ROLE_HANDLE_RE = /^(coordinator|worker|verifier|leader|team-lead|lead)(-\d+)?$/i;
 
@@ -119,7 +119,7 @@ export function alignExistingSlotsForTargetCount(
 
 /**
  * Updates one slot's role in UI state. Because Orchestration SQLite enforces at most one
- * `COORDINATOR` per Swarm run (`ops_swarm_members_coordinator_idx`), assigning `COORDINATOR`
+ * `COORDINATOR` per DAG run (`ops_dag_run_members_coordinator_idx`), assigning `COORDINATOR`
  * to `targetSlotIndex` demotes any previous `COORDINATOR` slot to `WORKER`.
  */
 export function applySlotRoleUpdate(
@@ -148,19 +148,19 @@ export function applySlotRoleUpdate(
   });
 }
 
-export function normalizeSwarmRosterEntry(params: {
+export function normalizeDagRunRosterEntry(params: {
   readonly slotRole: ComposerSlotRole;
   readonly rawRosterName: string;
   readonly index: number;
   readonly total: number;
-  readonly roleCounts: Record<AddSwarmMemberRequest['roleKind'], number>;
+  readonly roleCounts: Record<AddDagRunMemberRequest['roleKind'], number>;
   readonly usedNames: Set<string>;
 }): {
-  readonly role: AddSwarmMemberRequest['roleKind'];
+  readonly role: AddDagRunMemberRequest['roleKind'];
   readonly rosterName: string;
 } {
   const { slotRole, rawRosterName, index, total, roleCounts, usedNames } = params;
-  let role: AddSwarmMemberRequest['roleKind'] = 'worker';
+  let role: AddDagRunMemberRequest['roleKind'] = 'worker';
   if (slotRole === 'COORDINATOR') {
     role = roleCounts.coordinator === 0 ? 'coordinator' : 'worker';
   } else if (slotRole === 'VERIFIER') {

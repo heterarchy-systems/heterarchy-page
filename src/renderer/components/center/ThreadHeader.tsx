@@ -12,7 +12,6 @@ export interface ThreadHeaderProps {
   readonly sidebarOpen?: boolean | undefined;
   readonly workspacePaneOpen: boolean;
   readonly dagStudioOpen?: boolean | undefined;
-  readonly swarmStudioOpen?: boolean | undefined;
   readonly workspaceToggleLabel?: string | undefined;
   readonly workspaceBadgeCount?: number | undefined;
   readonly onToggleSidebar?: (() => void) | undefined;
@@ -20,7 +19,6 @@ export interface ThreadHeaderProps {
     | ((sessionId: string, targetTurnSeq?: number) => void)
     | undefined;
   readonly onToggleDagStudio?: (() => void) | undefined;
-  readonly onToggleSwarmStudio?: (() => void) | undefined;
   readonly onToggleWorkspacePane?: (() => void) | undefined;
 }
 
@@ -30,13 +28,11 @@ export function ThreadHeader({
   sidebarOpen = true,
   workspacePaneOpen,
   dagStudioOpen = false,
-  swarmStudioOpen = false,
   workspaceToggleLabel,
   workspaceBadgeCount,
   onToggleSidebar,
   onSelectNotificationSession,
   onToggleDagStudio,
-  onToggleSwarmStudio,
   onToggleWorkspacePane,
 }: ThreadHeaderProps): ReactElement {
   const { t } = useTranslation();
@@ -78,22 +74,6 @@ export function ThreadHeader({
             }
           >
             <span>{dagStudioOpen ? t('header.backToThread') : t('header.dagStudio')}</span>
-          </button>
-        ) : null}
-
-        {onToggleSwarmStudio !== undefined ? (
-          <button
-            type="button"
-            onClick={onToggleSwarmStudio}
-            aria-pressed={swarmStudioOpen}
-            data-testid="header-toggle-swarm-studio"
-            className={
-              swarmStudioOpen
-                ? 'inline-flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150'
-                : 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
-            }
-          >
-            <span>{swarmStudioOpen ? t('header.backToThread') : t('header.swarmStudio')}</span>
           </button>
         ) : null}
 

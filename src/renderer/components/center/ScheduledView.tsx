@@ -5,7 +5,7 @@ import { createRequestId } from '../../../shared/ids';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
-} from '../../api/runComposerSwarm';
+} from '../../api/runComposerDag';
 import type {
   CreateScheduleRequest,
   ForgeWorkspaceScope,
@@ -28,7 +28,6 @@ import {
   PlusIcon,
   RefreshIcon,
   ScheduledIcon,
-  SwarmNodesIcon,
 } from '../icons/MonolineIcons';
 
 export interface ScheduledViewProps {
@@ -41,9 +40,9 @@ export interface ScheduledViewProps {
   readonly skillPackages: readonly SkillPackageItem[];
   readonly defaultSelection: ScheduledModelSelection;
   readonly defaultChatApprovalMode: ApprovalMode;
-  readonly defaultSwarmApprovalMode: ComposerApprovalMode;
-  readonly defaultSwarmCount: number;
-  readonly defaultSwarmSlots: readonly ComposerAgentSlotSpec[];
+  readonly defaultDagApprovalMode: ComposerApprovalMode;
+  readonly defaultDagCount: number;
+  readonly defaultDagSlots: readonly ComposerAgentSlotSpec[];
   readonly excludedModelIds: readonly string[];
   readonly onRefreshSchedules?: (() => Promise<void>) | undefined;
   readonly onCreateSchedule: (request: CreateScheduleRequest) => Promise<void>;
@@ -58,8 +57,8 @@ export interface ScheduledViewProps {
 function actionName(action: ScheduledJobItem['action'], t: TFunction): string {
   if (action === null) return t('admin.scheduled.kindNeedsSetup');
   if (action.kind === 'discussion') return t('admin.scheduled.kindDiscussion');
-  if (action.kind === 'swarm') {
-    return action.request.staged_dag_waves ? 'DAG (3-Wave)' : 'Swarm';
+  if (action.kind === 'dag') {
+    return 'DAG (3-Wave)';
   }
   return t('admin.scheduled.kindChat');
 }
@@ -67,10 +66,8 @@ function actionName(action: ScheduledJobItem['action'], t: TFunction): string {
 function ActionBadgeIcon({ action }: { readonly action: ScheduledJobItem['action'] }): ReactElement | null {
   if (action === null) return null;
   if (action.kind === 'discussion') return <DiscussionIcon className="w-3 h-3" />;
-  if (action.kind === 'swarm') {
-    return action.request.staged_dag_waves
-      ? <GitBranchIcon className="w-3 h-3" />
-      : <SwarmNodesIcon className="w-3 h-3" />;
+  if (action.kind === 'dag') {
+    return <GitBranchIcon className="w-3 h-3" />;
   }
   return <NewChatPencilIcon className="w-3 h-3" />;
 }
@@ -152,10 +149,10 @@ interface ScheduledJobCardProps {
   readonly onOpenOccurrence?: ((job: ScheduledJobItem, occurrence: ScheduledOccurrence) => void) | undefined;
 }
 
-function swarmPolicyKey(
+function dagPolicyKey(
   action: ScheduledJobItem['action'],
 ): 'admin.scheduled.policyWriteLease' | 'admin.scheduled.policyReadOnly' | null {
-  if (action === null || action.kind !== 'swarm') return null;
+  if (action === null || action.kind !== 'dag') return null;
   const writeMode =
     action.request.approval_mode === 'approve_for_me' ||
     action.request.approval_mode === 'full_access';
@@ -226,7 +223,7 @@ function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
   const { job, busy } = props;
   const runDisabled =
     busy || !props.gatewayOnline || !job.enabled || job.action === null || job.trigger === null;
-  const policyKey = swarmPolicyKey(job.action);
+  const policyKey = dagPolicyKey(job.action);
   return (
     <article className="p-4 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -392,9 +389,9 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
             skillPackages={props.skillPackages}
             defaultSelection={props.defaultSelection}
             defaultChatApprovalMode={props.defaultChatApprovalMode}
-            defaultSwarmApprovalMode={props.defaultSwarmApprovalMode}
-            defaultSwarmCount={props.defaultSwarmCount}
-            defaultSwarmSlots={props.defaultSwarmSlots}
+            defaultDagApprovalMode={props.defaultDagApprovalMode}
+            defaultDagCount={props.defaultDagCount}
+            defaultDagSlots={props.defaultDagSlots}
             excludedModelIds={props.excludedModelIds}
             onCreateSchedule={props.onCreateSchedule}
             onClose={() => setCreateOpen(false)}

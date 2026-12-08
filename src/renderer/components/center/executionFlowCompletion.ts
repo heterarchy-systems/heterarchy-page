@@ -1,9 +1,9 @@
 import {
-  classifySwarmRunLifecycle,
-  isSwarmMemberActivelyWorking,
-  isSwarmRunCompletedState,
-  swarmLifecycleToCardState,
-} from '../../api/swarmLifecycleAuthority';
+  classifyDagRunLifecycle,
+  dagRunLifecycleToCardState,
+  isDagRunCompletedState,
+  isDagRunMemberActivelyWorking,
+} from '../../api/dagRunLifecycleAuthority';
 import { i18n } from '../../i18n';
 import type {
   ActiveThreadView,
@@ -11,18 +11,17 @@ import type {
   ChatTurnMessageView,
   CodeDiffFileView,
   DagNodeView,
+  DagRunEventView,
+  DagRunMemberView,
+  DagRunView,
   DagStateView,
   StreamDisplayState,
-  SwarmBoardMessageView,
-  SwarmMemberView,
-  SwarmRunView,
   ThreadMicroAction,
   ThreadSummary,
 } from '../types/uiModels';
 import {
   extractCleanResponseFromStreamText,
-  extractPromptFromDagBoardMessages,
-  isDagExecutionSwarmRun,
+  extractPromptFromDagRunEvents,
   projectOrchestrationWaveToDagState,
   type ProjectedWaveDagResult,
 } from './waveDagProjection';
@@ -35,41 +34,41 @@ export interface CleanFlowDeliverableSummary {
   readonly summaryText: string;
 }
 
-function cleanBoardMessageBody(rawBody: string): string {
+function cleanEventBody(rawBody: string): string {
   const withoutHeader = rawBody.trim().replace(LEADING_MENTION_OR_DONE_RE, '').trim();
   const extracted = extractCleanResponseFromStreamText(withoutHeader);
   const candidate = extracted.length > 0 ? extracted : withoutHeader;
   return candidate.replace(LEADING_MENTION_OR_DONE_RE, '').trim();
 }
 
-function isOperatorBootstrapPost(msg: SwarmBoardMessageView, firstSeq: number | undefined): boolean {
-  if (msg.authorRosterName === 'operator' || msg.authorRosterName.trim().length === 0) {
+function isOperatorBootstrapPost(evt: DagRunEventView, firstSeq: number | undefined): boolean {
+  if (evt.authorKind === 'SYSTEM' || evt.authorName === 'operator' || evt.authorName.trim().length === 0) {
     return true;
   }
-  return msg.sequence === firstSeq && msg.body.trimStart().startsWith('@coordinator');
+  return evt.seq === firstSeq && evt.body.trimStart().startsWith('@coordinator');
 }
 
 /**
- * Extracts the cleanest final synthesis/verdict deliverable from a completed Swarm/DAG board,
+ * Extracts the cleanest final synthesis/verdict deliverable from a completed DAG run,
  * preferring `@coordinator`'s closing synthesis and falling back to `@verifier-*` or latest post.
  */
-export function extractCleanSwarmBoardSummary(
-  swarm: SwarmRunView | null | undefined,
+export function extractCleanDagRunSummary(
+  dagRun: DagRunView | null | undefined,
 ): CleanFlowDeliverableSummary | null {
-  if (swarm == null) {
+  if (dagRun == null) {
     return null;
   }
-  const serverSummary = swarm.terminalSummary?.trim() ?? '';
+  const serverSummary = dagRun.terminalSummary?.trim() ?? '';
   if (serverSummary.length > 0) {
     const coordRoster =
-      swarm.members.find((m) => m.roleKind === 'COORDINATOR')?.rosterName ?? 'coordinator';
-    const latestCoordSeq = swarm.messages.reduce(
-      (maxSeq, msg) =>
-        msg.authorRosterName === coordRoster && msg.sequence > maxSeq ? msg.sequence : maxSeq,
+      dagRun.members.find((m) => m.roleKind === 'COORDINATOR')?.rosterName ?? 'coordinator';
+    const latestCoordSeq = dagRun.events.reduce(
+      (maxSeq, evt) =>
+        evt.authorName === coordRoster && evt.seq > maxSeq ? evt.seq : maxSeq,
       0,
     );
-    const fallbackSeq = swarm.messages.reduce(
-      (maxSeq, msg) => (msg.sequence > maxSeq ? msg.sequence : maxSeq),
+    const fallbackSeq = dagRun.events.reduce(
+      (maxSeq, evt) => (evt.seq > maxSeq ? evt.seq : maxSeq),
       0,
     );
     return {
@@ -78,45 +77,45 @@ export function extractCleanSwarmBoardSummary(
       summaryText: serverSummary,
     };
   }
-  if (swarm.messages.length === 0) {
+  if (dagRun.events.length === 0) {
     return null;
   }
-  const ordered = [...swarm.messages].sort((a, b) => a.sequence - b.sequence);
-  const firstSeq = ordered[0]?.sequence;
+  const ordered = [...dagRun.events].sort((a, b) => a.seq - b.seq);
+  const firstSeq = ordered[0]?.seq;
   const candidates = ordered
-    .filter((msg) => !isOperatorBootstrapPost(msg, firstSeq))
+    .filter((evt) => !isOperatorBootstrapPost(evt, firstSeq))
     .reverse();
 
   const preferred =
     candidates.find(
-      (msg) =>
-        msg.authorRosterName === 'coordinator' && cleanBoardMessageBody(msg.body).length > 0,
+      (evt) =>
+        evt.authorName === 'coordinator' && cleanEventBody(evt.body).length > 0,
     ) ??
     candidates.find(
-      (msg) =>
-        msg.authorRosterName.startsWith('verifier') && cleanBoardMessageBody(msg.body).length > 0,
+      (evt) =>
+        evt.authorName.startsWith('verifier') && cleanEventBody(evt.body).length > 0,
     ) ??
-    candidates.find((msg) => cleanBoardMessageBody(msg.body).length > 0);
+    candidates.find((evt) => cleanEventBody(evt.body).length > 0);
 
   if (preferred === undefined) {
     return null;
   }
-  const summaryText = cleanBoardMessageBody(preferred.body);
+  const summaryText = cleanEventBody(preferred.body);
   if (summaryText.length === 0) {
     return null;
   }
   return {
-    author: preferred.authorRosterName,
-    sequence: preferred.sequence,
+    author: preferred.authorName,
+    sequence: preferred.seq,
     summaryText,
   };
 }
 
-function mapSwarmMemberToCardAgentStatus(
-  member: SwarmMemberView,
-  runState: SwarmRunView['state'],
+function mapDagRunMemberToCardAgentStatus(
+  member: DagRunMemberView,
+  runState: DagRunView['state'],
 ): ChatOrchestrationCardView['agents'][number]['status'] {
-  if (isSwarmRunCompletedState(runState)) {
+  if (isDagRunCompletedState(runState)) {
     if (member.memberState === 'KILLED' || member.memberState === 'SUSPENDED_QUOTA') {
       return 'FAILED';
     }
@@ -125,45 +124,44 @@ function mapSwarmMemberToCardAgentStatus(
   if (runState === 'ABORTED' || member.memberState === 'KILLED') {
     return member.turnsUsed > 0 ? 'DONE' : 'FAILED';
   }
-  if (isSwarmMemberActivelyWorking(member.memberState)) {
+  if (isDagRunMemberActivelyWorking(member.memberState)) {
     return 'ACTIVE';
   }
   return member.turnsUsed > 0 ? 'DONE' : 'WAITING';
 }
 
 function buildHydratedOrchestrationCard(
-  swarm: SwarmRunView,
-  mode: 'dag' | 'swarm',
+  dagRun: DagRunView,
   cardState: ChatOrchestrationCardView['state'],
 ): ChatOrchestrationCardView {
-  const coordModel = swarm.members.find((m) => m.roleKind === 'COORDINATOR')?.modelLabel ?? '';
-  const boardPreview = swarm.messages
+  const coordModel = dagRun.members.find((m) => m.roleKind === 'COORDINATOR')?.modelLabel ?? '';
+  const boardPreview = dagRun.events
     .slice(-4)
-    .map((msg) => ({
-      sequence: msg.sequence,
-      author: msg.authorRosterName,
-      target: msg.mentionsAll ? '@all' : (msg.recipients[0] ?? '#main'),
-      text: cleanBoardMessageBody(msg.body).slice(0, 140),
+    .map((evt) => ({
+      sequence: evt.seq,
+      author: evt.authorName,
+      target: evt.mentionsAll ? '@all' : (evt.recipients[0] ?? 'run'),
+      text: cleanEventBody(evt.body).slice(0, 140),
     }))
     .filter((entry) => entry.text.length > 0);
 
   return {
     kind: 'native_run',
-    mode,
-    runId: swarm.swarmRunId,
-    title: swarm.title,
-    agentCount: swarm.members.length,
-    topologyLabelKey: mode === 'dag' ? 'swarm.completion.dagTopology' : 'swarm.completion.swarmTopology',
+    mode: 'dag',
+    runId: dagRun.dagRunId,
+    title: dagRun.title,
+    agentCount: dagRun.members.length,
+    topologyLabelKey: 'dag.completion.dagTopology',
     modelLabel: coordModel,
     effectLabel: '',
     state: cardState,
-    agents: swarm.members.map((member) => ({
+    agents: dagRun.members.map((member) => ({
       agentId: member.memberId,
       handle: `@${member.rosterName}`,
       roleBadge: member.roleKind,
-      stageLabel: mode === 'dag' ? member.roleKind : 'Swarm',
-      objective: i18n.t('swarm.completion.memberObjective', { mode: member.workspaceMode, turns: member.turnsUsed }),
-      status: mapSwarmMemberToCardAgentStatus(member, swarm.state),
+      stageLabel: member.roleKind,
+      objective: i18n.t('dag.completion.memberObjective', { mode: member.workspaceMode, turns: member.turnsUsed }),
+      status: mapDagRunMemberToCardAgentStatus(member, dagRun.state),
       modelLabel: member.modelLabel,
     })),
     ...(boardPreview.length > 0 ? { boardPreview } : {}),
@@ -172,54 +170,46 @@ function buildHydratedOrchestrationCard(
 
 /**
  * Reconstructs a rich `ActiveThreadView` (including `ChatOrchestrationCard` and final
- * assistant deliverable summary) when viewing a Swarm or DAG thread after app reload.
+ * assistant deliverable summary) when viewing a DAG execution thread after app reload.
  */
-function buildFallbackSwarmActiveThread(params: {
-  readonly swarmRun: SwarmRunView;
+function buildFallbackDagRunActiveThread(params: {
+  readonly dagRun: DagRunView;
   readonly microActions: readonly ThreadMicroAction[];
   readonly stream: StreamDisplayState;
-  readonly getSwarmExecutionMode: (runId: string) => 'dag' | 'swarm' | null;
 }): ActiveThreadView {
-  const { swarmRun, microActions, stream, getSwarmExecutionMode } = params;
-  const mode: 'dag' | 'swarm' = isDagExecutionSwarmRun(swarmRun, getSwarmExecutionMode)
-    ? 'dag'
-    : 'swarm';
-  const cardState = swarmLifecycleToCardState(
-    classifySwarmRunLifecycle({
-      state: swarmRun.state,
-      members: swarmRun.members,
-      messages: swarmRun.messages,
-      driverStatus: swarmRun.driverStatus,
-      terminalDisposition: swarmRun.terminalDisposition,
+  const { dagRun, microActions, stream } = params;
+  const cardState = dagRunLifecycleToCardState(
+    classifyDagRunLifecycle({
+      state: dagRun.state,
+      members: dagRun.members,
+      events: dagRun.events,
+      driverStatus: dagRun.driverStatus,
+      terminalDisposition: dagRun.terminalDisposition,
     }),
   );
   const isCompleted = cardState === 'COMPLETED';
   const unsettledDisposition =
     cardState === 'NEEDS_DECISION' || cardState === 'HOLD' ? cardState : null;
-  const promptText = extractPromptFromDagBoardMessages(swarmRun.messages) ?? swarmRun.title;
+  const promptText = extractPromptFromDagRunEvents(dagRun.events) ?? dagRun.title;
   const summary =
-    isCompleted || unsettledDisposition !== null ? extractCleanSwarmBoardSummary(swarmRun) : null;
+    isCompleted || unsettledDisposition !== null ? extractCleanDagRunSummary(dagRun) : null;
   const messages: ChatTurnMessageView[] = [
     {
-      id: `hydrated-user-${swarmRun.swarmRunId}`,
+      id: `hydrated-user-${dagRun.dagRunId}`,
       role: 'user',
       content: promptText,
-      executionModeBadge: i18n.t(
-        mode === 'dag' ? 'swarm.completion.dagModeBadge' : 'swarm.completion.swarmModeBadge',
-      ),
-      orchestrationCard: buildHydratedOrchestrationCard(swarmRun, mode, cardState),
+      executionModeBadge: i18n.t('dag.completion.dagModeBadge'),
+      orchestrationCard: buildHydratedOrchestrationCard(dagRun, cardState),
     },
   ];
   if (summary !== null) {
     const finalLabelKey = isCompleted
-      ? mode === 'dag'
-        ? 'swarm.completion.dagFinalLabel'
-        : 'swarm.completion.swarmFinalLabel'
+      ? 'dag.completion.dagFinalLabel'
       : unsettledDisposition === 'NEEDS_DECISION'
         ? 'chat.card.needsDecision'
         : 'chat.card.hold';
     messages.push({
-      id: `hydrated-final-${swarmRun.swarmRunId}`,
+      id: `hydrated-final-${dagRun.dagRunId}`,
       role: 'assistant',
       speakerLabel: `@${summary.author} · #${String(summary.sequence)}`,
       executionStatus: isCompleted ? 'completed' : 'unknown',
@@ -227,14 +217,14 @@ function buildFallbackSwarmActiveThread(params: {
       content: summary.summaryText,
     });
   }
-  const totalMembers = Math.max(1, swarmRun.members.length);
+  const totalMembers = Math.max(1, dagRun.members.length);
   const doneMembers = isCompleted
-    ? swarmRun.members.length
-    : swarmRun.members.filter((m) => m.turnsUsed > 0).length;
+    ? dagRun.members.length
+    : dagRun.members.filter((m) => m.turnsUsed > 0).length;
 
   return {
-    threadId: swarmRun.swarmRunId,
-    title: swarmRun.title,
+    threadId: dagRun.dagRunId,
+    title: dagRun.title,
     promptText,
     attachedSkillIds: [],
     assistantIntro: '',
@@ -246,22 +236,21 @@ function buildFallbackSwarmActiveThread(params: {
       totalSteps: totalMembers,
       activeWorkers: isCompleted
         ? 0
-        : swarmRun.members.filter((m) => m.memberState === 'WORKING').length,
-      activeVerifiers: swarmRun.members.filter((m) => m.roleKind === 'VERIFIER').length,
-      swarmState: isCompleted ? 'COMPLETED' : (unsettledDisposition ?? swarmRun.state),
+        : dagRun.members.filter((m) => m.memberState === 'WORKING').length,
+      activeVerifiers: dagRun.members.filter((m) => m.roleKind === 'VERIFIER').length,
+      runState: isCompleted ? 'COMPLETED' : (unsettledDisposition ?? dagRun.state),
     },
   };
 }
 
 export function buildFallbackExecutionActiveThread(params: {
-  readonly swarmRun: SwarmRunView | null;
+  readonly dagRun: DagRunView | null;
   readonly dagState: DagStateView;
   readonly selectedDagNode: DagNodeView | null;
   readonly diffFiles: readonly CodeDiffFileView[];
   readonly stream: StreamDisplayState;
-  readonly getSwarmExecutionMode: (runId: string) => 'dag' | 'swarm' | null;
 }): ActiveThreadView {
-  const { swarmRun, dagState, selectedDagNode, diffFiles, stream, getSwarmExecutionMode } = params;
+  const { dagRun, dagState, selectedDagNode, diffFiles, stream } = params;
   const microActions = diffFiles.map((file) => ({
     id: `diff:${file.filePath}`,
     kind: 'edited' as const,
@@ -270,12 +259,11 @@ export function buildFallbackExecutionActiveThread(params: {
     deletedLines: file.deletedLines,
   }));
 
-  if (swarmRun !== null) {
-    return buildFallbackSwarmActiveThread({
-      swarmRun,
+  if (dagRun !== null) {
+    return buildFallbackDagRunActiveThread({
+      dagRun,
       microActions,
       stream,
-      getSwarmExecutionMode,
     });
   }
 
@@ -287,13 +275,13 @@ export function buildFallbackExecutionActiveThread(params: {
 
   return {
     threadId: 'goal-thread',
-    title: i18n.t('swarm.completion.goalThreadTitle'),
-    promptText: selectedDagNode?.objective ?? i18n.t('swarm.completion.goalExecution'),
+    title: i18n.t('dag.completion.goalThreadTitle'),
+    promptText: selectedDagNode?.objective ?? i18n.t('dag.completion.goalExecution'),
     attachedSkillIds: [],
     assistantIntro:
       dagState.kind === 'found'
-        ? i18n.t('swarm.completion.goalRevisionLoaded', { revision: dagState.dagRevision })
-        : i18n.t('swarm.completion.goalExecutionLoaded'),
+        ? i18n.t('dag.completion.goalRevisionLoaded', { revision: dagState.dagRevision })
+        : i18n.t('dag.completion.goalExecutionLoaded'),
     microActions,
     stream,
     inlineProgress: {
@@ -301,55 +289,52 @@ export function buildFallbackExecutionActiveThread(params: {
       totalSteps: totalNodes,
       activeWorkers: 0,
       activeVerifiers: 0,
-      swarmState: completedNodes > 0 && completedNodes === totalNodes ? 'COMPLETED' : null,
+      runState: completedNodes > 0 && completedNodes === totalNodes ? 'COMPLETED' : null,
     },
   };
 }
 
 /**
- * Ensures selecting any `swarm-dag-*` item in DAG Studio resolves its authoritative
- * projected 3-Wave `DagStateView` and `ForgeDagProgressResponse` from `swarmHistory`.
+ * Ensures selecting any `dag-run-*` item in DAG Studio resolves its authoritative
+ * projected 3-Wave `DagStateView` and `ForgeDagProgressResponse` from `dagRunHistory`.
  */
 export function resolveSelectedProjectedWaveDag(params: {
   readonly primaryProjected: ProjectedWaveDagResult | null;
   readonly activeDagRunId: string | null;
-  readonly swarmHistory: readonly SwarmRunView[];
+  readonly dagRunHistory: readonly DagRunView[];
   readonly activeThreadSummary: ThreadSummary | null;
-  readonly getSwarmExecutionMode: (runId: string) => 'dag' | 'swarm' | null;
   readonly activeWorkspaceId: string | null;
 }): ProjectedWaveDagResult | null {
   const {
     primaryProjected,
     activeDagRunId,
-    swarmHistory,
+    dagRunHistory,
     activeThreadSummary,
-    getSwarmExecutionMode,
     activeWorkspaceId,
   } = params;
   if (
     activeDagRunId === null ||
-    !activeDagRunId.startsWith('swarm-dag-') ||
+    !activeDagRunId.startsWith('dag-run-') ||
     primaryProjected?.dagRunItem.dagRunId === activeDagRunId
   ) {
     return primaryProjected;
   }
-  const targetSwarmId = activeDagRunId.slice('swarm-dag-'.length);
-  const targetSwarm = swarmHistory.find((run) => run.swarmRunId === targetSwarmId) ?? null;
-  if (targetSwarm === null) {
+  const targetDagRunId = activeDagRunId.slice('dag-run-'.length);
+  const targetDagRun = dagRunHistory.find((run) => run.dagRunId === targetDagRunId) ?? null;
+  if (targetDagRun === null) {
     return primaryProjected;
   }
   return (
     projectOrchestrationWaveToDagState({
       dagState: { kind: 'none' },
       activeThreadSummary:
-        activeThreadSummary?.swarmRunId === targetSwarmId ? activeThreadSummary : null,
+        activeThreadSummary?.dagRunId === targetDagRunId ? activeThreadSummary : null,
       activeDraftTurn: null,
       resolvedActiveThread: null,
-      swarmRun: targetSwarm,
-      swarmHistory,
-      getSwarmExecutionMode,
+      dagRun: targetDagRun,
+      dagRunHistory,
       activeWorkspaceId:
-        targetSwarm.workspaceId.length > 0 ? targetSwarm.workspaceId : activeWorkspaceId,
+        targetDagRun.workspaceId.length > 0 ? targetDagRun.workspaceId : activeWorkspaceId,
     }) ?? primaryProjected
   );
 }

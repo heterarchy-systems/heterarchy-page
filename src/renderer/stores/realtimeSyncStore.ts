@@ -1,7 +1,7 @@
 /**
  * Stateful Orchestration SSE synchronization store.
  *
- * Strictly owns the SSE `(epoch, sequence)` cursor space (separate from Swarm `#seq`
+ * Strictly owns the SSE `(epoch, sequence)` cursor space (separate from DAG-run `#seq`
  * and Forge Outbox `sequence`), enforces mutation locking on `resync_required`,
  * and guarantees deterministic `AbortController` cleanup.
  */
@@ -592,14 +592,21 @@ export class RealtimeSyncStore {
   }
 }
 
-export function isSwarmRealtimeEvent(kind: RealtimeEventKind): boolean {
+export function isDagRunRealtimeEvent(kind: RealtimeEventKind): boolean {
   return (
-    kind === 'swarm_run_changed' ||
-    kind === 'swarm_channel_changed' ||
-    kind === 'swarm_member_state_changed' ||
-    kind === 'swarm_board_message_posted' ||
-    kind === 'swarm_verdict_recorded' ||
-    kind === 'swarm_stall_evaluated' ||
+    kind === 'dag_run_changed' ||
+    kind === 'dag_run_member_state_changed' ||
+    kind === 'dag_run_event_posted' ||
+    kind === 'dag_run_verdict_recorded' ||
+    kind === 'settlement_projected'
+  );
+}
+
+export function isOrganizationRealtimeEvent(kind: RealtimeEventKind): boolean {
+  return (
+    kind === 'leadership_changed' ||
+    kind === 'team_changed' ||
+    kind === 'membership_changed' ||
     kind === 'settlement_projected'
   );
 }

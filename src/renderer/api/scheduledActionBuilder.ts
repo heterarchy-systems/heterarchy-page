@@ -8,8 +8,8 @@ import { i18n } from '../i18n';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
-  ComposerSwarmAuthority,
-} from './runComposerSwarm';
+  ComposerDagAuthority,
+} from './runComposerDag';
 import type {
   ConsoleChatApprovalMode,
   ConsoleChatRequest,
@@ -62,10 +62,10 @@ export interface ScheduledActionBuildInput {
   readonly effect: string;
   readonly fastMode: boolean;
   readonly chatApprovalMode: ConsoleChatApprovalMode;
-  readonly swarmApprovalMode: ComposerApprovalMode;
-  readonly swarmCount: number;
-  readonly swarmSlots: readonly ComposerAgentSlotSpec[];
-  readonly swarmAuthority?: ComposerSwarmAuthority | null | undefined;
+  readonly dagApprovalMode: ComposerApprovalMode;
+  readonly dagCount: number;
+  readonly dagSlots: readonly ComposerAgentSlotSpec[];
+  readonly dagAuthority?: ComposerDagAuthority | null | undefined;
   readonly excludedModelIds: readonly string[];
   readonly stagedDagWaves?: boolean | undefined;
   readonly discussionMaxRounds?: number | undefined;
@@ -187,8 +187,8 @@ export function isNonNilScheduledUuid(value: string): boolean {
   return CANONICAL_UUID_PATTERN.test(cleaned) && cleaned !== NIL_UUID;
 }
 
-function resolveOptionalSwarmAuthority(
-  authority: ComposerSwarmAuthority | null | undefined,
+function resolveOptionalDagAuthority(
+  authority: ComposerDagAuthority | null | undefined,
 ): {
   readonly writer_lease_id: string;
   readonly expected_lease_revision: number;
@@ -231,27 +231,26 @@ export function buildScheduledAction(input: ScheduledActionBuildInput): Schedule
   if (input.workspaceScope === null) {
     throw new Error(i18n.t('admin.scheduleErrors.workspaceRequired'));
   }
-  const authority = resolveOptionalSwarmAuthority(input.swarmAuthority);
-  const agentSlots = input.swarmSlots.length > 0
-    ? input.swarmSlots.map(serializeSlot)
+  const authority = resolveOptionalDagAuthority(input.dagAuthority);
+  const agentSlots = input.dagSlots.length > 0
+    ? input.dagSlots.map(serializeSlot)
     : [defaultCoordinatorSlot(input)];
   return {
     kind: input.kind,
     request: {
       scope: input.workspaceScope,
       authority,
-      mode: { kind: 'STANDALONE', hybridTarget: null },
-      count: input.swarmCount,
+      count: input.dagCount,
       provider: input.provider,
       model_id: input.modelId,
       effect: input.effect,
       prompt: input.prompt,
-      approval_mode: input.swarmApprovalMode,
+      approval_mode: input.dagApprovalMode,
       agent_slots: agentSlots,
       excluded_model_ids: [...input.excludedModelIds],
       workspace_host_path: input.workspacePath,
-      staged_dag_waves: input.stagedDagWaves === true,
-      autonomous_coordinator: input.swarmSlots.length === 0,
+      staged_dag_waves: input.stagedDagWaves ?? true,
+      autonomous_coordinator: input.dagSlots.length === 0,
     },
   };
 }

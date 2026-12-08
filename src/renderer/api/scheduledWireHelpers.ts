@@ -35,13 +35,12 @@ function buildScheduledChatRequestWire(
   };
 }
 
-function buildScheduledSwarmRequestWire(
-  request: Extract<ScheduledAction, { readonly kind: 'swarm' }>['request'],
+function buildScheduledDagRequestWire(
+  request: Extract<ScheduledAction, { readonly kind: 'dag' }>['request'],
 ): Record<string, unknown> {
   return {
     scope: request.scope,
     authority: request.authority,
-    mode: request.mode,
     count: request.count,
     provider: request.provider,
     model_id: request.model_id,
@@ -78,7 +77,7 @@ export function buildScheduledActionWire(action: ScheduledAction): Record<string
       request: buildCreateDiscussionWireBody(action.request),
     };
   }
-  return { kind: action.kind, request: buildScheduledSwarmRequestWire(action.request) };
+  return { kind: action.kind, request: buildScheduledDagRequestWire(action.request) };
 }
 
 export function buildCreateScheduleWireBody(request: CreateScheduleRequest): Record<string, unknown> {

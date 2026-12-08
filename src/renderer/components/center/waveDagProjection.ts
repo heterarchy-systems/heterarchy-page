@@ -1,3 +1,4 @@
+import { isDagRunInProgressState } from '../../../shared/executionContracts';
 import {
   parseActivityId,
   parseGoalId,
@@ -8,18 +9,18 @@ import {
   type NodeId,
   type WorkspaceId,
 } from '../../../shared/ids';
-import { resolveObservableMemberSnapshotId } from '../../api/swarmSnapshot';
+import { resolveObservableMemberSnapshotId } from '../../api/dagRunSnapshot';
 import {
   buildIsolatedSlotObjectivesMap,
-  resolveLinkedSwarmForDagStudio,
-} from '../../api/swarmWorkerBriefIsolation';
+  resolveLinkedDagRunForDagStudio,
+} from '../../api/dagRunWorkerBriefIsolation';
 
-export { resolveLinkedSwarmForDagStudio };
+export { resolveLinkedDagRunForDagStudio };
 import {
   isSingleCoordinatorAwaitingDownstream,
   resolveProjectedDagCompletionStates,
 } from './dagNodeSubagentSlots';
-import { extractDirectBriefsFromBoardMessages } from './nodeDispatchedPrompt';
+import { extractDirectBriefsFromRunEvents } from './nodeDispatchedPrompt';
 import { parseSubagentStream } from './subagentStreamParser';
 import type {
   ComposerAgentSlotSpec,
@@ -40,19 +41,17 @@ import type {
   ChatTurnMessageView,
   DagEdgeView,
   DagNodeView,
+  DagRunEventView,
   DagRunHistoryItem,
+  DagRunMemberView,
+  DagRunView,
   DagStateView,
-  SwarmBoardMessageView,
-  SwarmMemberView,
-  SwarmRunView,
   ThreadSummary,
 } from '../types/uiModels';
 
-/** Board-body marker emitted by 3-Wave standalone DAG runs. */
+/** Event-body marker emitted by 3-Wave standalone DAG runs. */
 export const DAG_WAVE_BOARD_MARKER =
   'Decompose task waves/slices, enforce disjoint write_files';
-
-const DAG_HARNESS_CONTRACT_MARKER = '[HETERARCHY DAG HARNESS CONTRACT]';
 
 export type WaveRoleKind = 'COORDINATOR' | 'WORKER' | 'VERIFIER';
 export type WaveMemberStatus = 'WAITING' | 'ACTIVE' | 'DONE' | 'FAILED' | 'UNKNOWN';
@@ -72,16 +71,16 @@ export interface ProjectedWaveDagResult {
   readonly dagState: Extract<DagStateView, { readonly kind: 'found' }>;
   readonly dagProgress: ForgeDagProgressResponse;
   readonly dagRunItem: DagRunHistoryItem;
-  readonly swarmRunId: string;
-  readonly matchedSwarm: SwarmRunView | null;
+  readonly dagRunId: string;
+  readonly matchedDagRun: DagRunView | null;
   readonly memberByNodeId: ReadonlyMap<string, WaveProjectedMemberMeta>;
 }
 
 export interface WaveDraftTurnInput {
   readonly title: string;
   readonly messages?: readonly ChatTurnMessageView[] | undefined;
-  readonly executionMode?: 'dag' | 'swarm' | undefined;
-  readonly swarmRunId?: string | null | undefined;
+  readonly executionMode?: 'dag' | undefined;
+  readonly dagRunId?: string | null | undefined;
   readonly goalId?: string | null | undefined;
   readonly awaitingReply?: boolean | undefined;
 }
@@ -155,12 +154,12 @@ function waveRoleDefaultObjective(roleKind: WaveRoleKind): string {
   }
 }
 
-function parseObjectivesFromBoardMessages(
-  messages: readonly SwarmBoardMessageView[],
+function parseObjectivesFromRunEvents(
+  events: readonly DagRunEventView[],
 ): ReadonlyMap<string, string> {
   const objectives = new Map<string, string>();
-  for (const msg of messages) {
-    for (const rawLine of msg.body.split(/\r?\n/)) {
+  for (const evt of events) {
+    for (const rawLine of evt.body.split(/\r?\n/)) {
       const match = /^([a-z0-9_-]+):\s+(.+)$/i.exec(rawLine.trim());
       if (match !== null) {
         const handle = match[1];
@@ -174,15 +173,15 @@ function parseObjectivesFromBoardMessages(
   return objectives;
 }
 
-function parseMemberOutputsFromBoardMessages(
-  messages: readonly SwarmBoardMessageView[],
+function parseMemberOutputsFromRunEvents(
+  events: readonly DagRunEventView[],
 ): ReadonlyMap<string, string> {
   const outputs = new Map<string, string>();
-  const ordered = messages.slice().sort((a, b) => a.sequence - b.sequence);
-  for (const msg of ordered) {
-    const author = msg.authorRosterName.trim();
-    const body = msg.body.trim();
-    if (author.length > 0 && author !== 'operator' && body.length > 0) {
+  const ordered = events.slice().sort((a, b) => a.seq - b.seq);
+  for (const evt of ordered) {
+    const author = evt.authorName.trim();
+    const body = evt.body.trim();
+    if (evt.authorKind !== 'SYSTEM' && author.length > 0 && author !== 'operator' && body.length > 0) {
       outputs.set(author, body);
     }
   }
@@ -192,8 +191,7 @@ function parseMemberOutputsFromBoardMessages(
 const CONTEXT_CHUNK_HEADER_RE = /\[실행 계획 컨텍스트\s+\d+\/\d+\]\r?\n?/;
 const WAKEUP_SENTINEL = 'Return your findings as your CLI response.';
 const PRIOR_STAGE_MARKER = '\n\n[PRIOR VERIFIED STAGE CONTEXT — RESUMING FROM STAGE ';
-const PRIOR_STAGE_HEADER_PREFIX = '[PRIOR VERIFIED STAGE CONTEXT — RESUMING FROM STAGE ';
-const PRIOR_SWARM_MARKER = '\n\n[PRIOR CONTEXT]\n';
+const PRIOR_CONTEXT_MARKER = '\n\n[PRIOR CONTEXT]\n';
 const AUTONOMOUS_DAG_BRIEF_SUFFIX_MARKER =
   '\n[HETERARCHY DAG HARNESS CONTRACT] Autonomous 3-Wave Pipeline:';
 
@@ -204,37 +202,37 @@ function stripMarkerSuffix(text: string, marker: string): string {
 
 function stripTrailingPriorStageContext(prompt: string): string {
   const withoutStage = stripMarkerSuffix(prompt, PRIOR_STAGE_MARKER);
-  const withoutSwarm = stripMarkerSuffix(withoutStage, PRIOR_SWARM_MARKER);
-  return stripMarkerSuffix(withoutSwarm, AUTONOMOUS_DAG_BRIEF_SUFFIX_MARKER).trim();
+  const withoutPrior = stripMarkerSuffix(withoutStage, PRIOR_CONTEXT_MARKER);
+  return stripMarkerSuffix(withoutPrior, AUTONOMOUS_DAG_BRIEF_SUFFIX_MARKER).trim();
 }
 
 /**
- * Recovers the original user/plan execution prompt from persisted Swarm/DAG board messages
+ * Recovers the original user/plan execution prompt from persisted DAG-run events
  * (handling both single-message wakeup headers and multi-chunk `[실행 계획 컨텍스트 k/N]` posts)
  * so restarting a failed DAG stage after app reload never falls back to a short header title.
  */
-export function extractPromptFromDagBoardMessages(
-  messages: readonly SwarmBoardMessageView[],
+export function extractPromptFromDagRunEvents(
+  events: readonly DagRunEventView[],
 ): string | null {
-  if (messages.length === 0) {
+  if (events.length === 0) {
     return null;
   }
-  const initialMessages = messages.filter(
-    (msg) => msg.authorRosterName === 'operator' || msg.authorRosterName.length === 0,
+  const initialEvents = events.filter(
+    (evt) => evt.authorKind === 'SYSTEM' || evt.authorName === 'operator' || evt.authorName.length === 0,
   );
-  const candidates = (initialMessages.length > 0 ? initialMessages : messages)
+  const candidates = (initialEvents.length > 0 ? initialEvents : events)
     .slice()
-    .sort((a, b) => a.sequence - b.sequence);
+    .sort((a, b) => a.seq - b.seq);
 
-  const hasChunkMarkers = candidates.some((msg) => CONTEXT_CHUNK_HEADER_RE.test(msg.body));
+  const hasChunkMarkers = candidates.some((evt) => CONTEXT_CHUNK_HEADER_RE.test(evt.body));
   if (hasChunkMarkers) {
     const slices: string[] = [];
-    for (const msg of candidates) {
-      const match = CONTEXT_CHUNK_HEADER_RE.exec(msg.body);
+    for (const evt of candidates) {
+      const match = CONTEXT_CHUNK_HEADER_RE.exec(evt.body);
       if (match === null) {
         continue;
       }
-      const afterMarker = msg.body.slice(match.index + match[0].length);
+      const afterMarker = evt.body.slice(match.index + match[0].length);
       if (afterMarker.length > 0) {
         slices.push(afterMarker);
       }
@@ -252,9 +250,10 @@ export function extractPromptFromDagBoardMessages(
     return afterSentinel.length > 0 ? afterSentinel : null;
   }
 
-  if (firstBody.startsWith('@coordinator\n')) {
-    const afterCoord = stripTrailingPriorStageContext(firstBody.slice('@coordinator\n'.length));
-    return afterCoord.length > 0 ? afterCoord : null;
+  const mentionMatch = /^@(?:coordinator|all)\r?\n/.exec(firstBody);
+  if (mentionMatch !== null) {
+    const afterMention = stripTrailingPriorStageContext(firstBody.slice(mentionMatch[0].length));
+    return afterMention.length > 0 ? afterMention : null;
   }
 
   const cleaned = stripTrailingPriorStageContext(firstBody);
@@ -294,7 +293,7 @@ function inferCliEngineForModel(
   return 'codex';
 }
 
-function mapMemberRoleKindToSlotRole(roleKind: SwarmMemberView['roleKind']): ComposerSlotRole {
+function mapMemberRoleKindToSlotRole(roleKind: DagRunMemberView['roleKind']): ComposerSlotRole {
   if (roleKind === 'COORDINATOR') {
     return 'COORDINATOR';
   }
@@ -302,7 +301,7 @@ function mapMemberRoleKindToSlotRole(roleKind: SwarmMemberView['roleKind']): Com
 }
 
 function resolveAuthoritativeEffect(
-  member: SwarmMemberView,
+  member: DagRunMemberView,
   matchedProfile: AgentProfileView | undefined,
   modelId: string,
 ): string | null {
@@ -322,7 +321,7 @@ function resolveAuthoritativeEffect(
 }
 
 function resolveAuthoritativeSlotForMember(
-  member: SwarmMemberView,
+  member: DagRunMemberView,
   profiles: readonly AgentProfileView[],
   objectives: ReadonlyMap<string, string>,
   slotIndex: number,
@@ -354,26 +353,26 @@ function resolveAuthoritativeSlotForMember(
 
 /**
  * Reconstructs the exact per-node `ComposerAgentSlotSpec` array (`@coordinator`, `@worker-*`,
- * `@verifier-*`) from authoritative SQLite `SwarmRunView` member preferences and resolved
+ * `@verifier-*`) from authoritative SQLite `DagRunView` member preferences and resolved
  * `AgentProfileView` records. Fails closed (returns `[]`) if any member's SQLite model or
  * reasoning preference cannot be resolved so retries never fall back to global defaults.
  */
-export function reconstructDagAgentSlotsFromSwarm(
-  swarm: SwarmRunView,
+export function reconstructDagAgentSlotsFromDagRun(
+  dagRun: DagRunView,
   profiles: readonly AgentProfileView[],
 ): readonly ComposerAgentSlotSpec[] {
-  if (swarm.members.length === 0) {
+  if (dagRun.members.length === 0) {
     return [];
   }
   const objectives = buildIsolatedSlotObjectivesMap({
-    swarm,
-    summaryObjectives: parseObjectivesFromBoardMessages(swarm.messages),
-    directBriefs: extractDirectBriefsFromBoardMessages(swarm.messages),
-    coordinatorProse: parseMemberOutputsFromBoardMessages(swarm.messages).get('coordinator') ?? '',
+    dagRun,
+    summaryObjectives: parseObjectivesFromRunEvents(dagRun.events),
+    directBriefs: extractDirectBriefsFromRunEvents(dagRun.events),
+    coordinatorProse: parseMemberOutputsFromRunEvents(dagRun.events).get('coordinator') ?? '',
   });
-  const roleOrder = (role: SwarmMemberView['roleKind']): number =>
+  const roleOrder = (role: DagRunMemberView['roleKind']): number =>
     role === 'COORDINATOR' ? 0 : role === 'WORKER' ? 1 : 2;
-  const orderedMembers = swarm.members
+  const orderedMembers = dagRun.members
     .map((member, index) => ({ member, index }))
     .sort((a, b) => {
       const roleDiff = roleOrder(a.member.roleKind) - roleOrder(b.member.roleKind);
@@ -392,42 +391,7 @@ export function reconstructDagAgentSlotsFromSwarm(
   return slots;
 }
 
-/**
- * Returns true when a `SwarmRunView` actually backs a 3-Wave standalone DAG execution,
- * checking explicit execution-mode metadata first and falling back to the canonical
- * 3-Wave DAG board markers so DAG runs never leak into Swarm Studio before metadata loads.
- */
-export function isDagExecutionSwarmRun(
-  run: SwarmRunView,
-  getExecutionMode?: (runId: string) => 'dag' | 'swarm' | null,
-): boolean {
-  const recordedMode = getExecutionMode?.(run.swarmRunId) ?? null;
-  if (recordedMode === 'dag') {
-    return true;
-  }
-  if (recordedMode === 'swarm') {
-    return false;
-  }
-  return run.messages.some(
-    (msg) =>
-      msg.body.includes(DAG_WAVE_BOARD_MARKER) ||
-      msg.body.includes(DAG_HARNESS_CONTRACT_MARKER) ||
-      msg.body.includes(PRIOR_STAGE_HEADER_PREFIX),
-  );
-}
-
-/**
- * Strictly filters out any `SwarmRunView` belonging to a DAG execution so
- * Swarm Studio only lists and displays true Native Swarm runs.
- */
-export function filterNativeSwarmRunsOnly(
-  runs: readonly SwarmRunView[],
-  getExecutionMode?: (runId: string) => 'dag' | 'swarm' | null,
-): readonly SwarmRunView[] {
-  return runs.filter((run) => !isDagExecutionSwarmRun(run, getExecutionMode));
-}
-
-function isMemberTurnCommitted(member: SwarmMemberView): boolean {
+function isMemberTurnCommitted(member: DagRunMemberView): boolean {
   return (
     member.committedSeenSeq > 0 &&
     member.committedSeenSeq >= member.inflightTargetSeq &&
@@ -435,7 +399,7 @@ function isMemberTurnCommitted(member: SwarmMemberView): boolean {
   );
 }
 
-function isMemberActiveInWave(member: SwarmMemberView, isRunLive: boolean): boolean {
+function isMemberActiveInWave(member: DagRunMemberView, isRunLive: boolean): boolean {
   if (member.memberState === 'WORKING') {
     return true;
   }
@@ -448,15 +412,15 @@ function isMemberActiveInWave(member: SwarmMemberView, isRunLive: boolean): bool
 }
 
 function isMemberFailedInWave(
-  member: SwarmMemberView,
-  swarm: SwarmRunView,
+  member: DagRunMemberView,
+  dagRun: DagRunView,
   verdictOutcome: string | undefined,
   isRunLive: boolean,
 ): boolean {
   if (
     member.memberState === 'KILLED' ||
     member.memberState === 'SUSPENDED_QUOTA' ||
-    swarm.state === 'ABORTED' ||
+    dagRun.state === 'ABORTED' ||
     verdictOutcome === 'REJECTED'
   ) {
     return true;
@@ -469,8 +433,8 @@ function isMemberFailedInWave(
   );
 }
 
-function isMemberCompletedInWave(member: SwarmMemberView, swarm: SwarmRunView): boolean {
-  if (swarm.state === 'SETTLED' || swarm.state === 'CANDIDATE_READY') {
+function isMemberCompletedInWave(member: DagRunMemberView, dagRun: DagRunView): boolean {
+  if (dagRun.state === 'SETTLED' || dagRun.state === 'CANDIDATE_READY') {
     return true;
   }
   if (member.memberState !== 'WAKE_QUEUED' && member.turnsUsed > 0) {
@@ -479,15 +443,15 @@ function isMemberCompletedInWave(member: SwarmMemberView, swarm: SwarmRunView): 
   return member.committedSeenSeq > 0 && member.committedSeenSeq >= member.inflightTargetSeq;
 }
 
-export function deriveSwarmMemberWaveStatus(
-  member: SwarmMemberView,
-  swarm: SwarmRunView,
+export function deriveDagRunMemberWaveStatus(
+  member: DagRunMemberView,
+  dagRun: DagRunView,
 ): WaveMemberStatus {
-  const isRunLive = swarm.state === 'ACTIVE' || swarm.state === 'CONVERGING';
+  const isRunLive = isDagRunInProgressState(dagRun.state);
   if (isMemberActiveInWave(member, isRunLive)) {
     return 'ACTIVE';
   }
-  const verdictOutcome = swarm.verdicts.find((v) => v.verifierMemberId === member.memberId)?.outcome;
+  const verdictOutcome = dagRun.verdicts.find((v) => v.verifierMemberId === member.memberId)?.outcome;
   if (
     verdictOutcome === 'ACCEPTED' ||
     (verdictOutcome !== 'REJECTED' &&
@@ -496,10 +460,10 @@ export function deriveSwarmMemberWaveStatus(
   ) {
     return 'DONE';
   }
-  if (isMemberFailedInWave(member, swarm, verdictOutcome, isRunLive)) {
+  if (isMemberFailedInWave(member, dagRun, verdictOutcome, isRunLive)) {
     return 'FAILED';
   }
-  if (isMemberCompletedInWave(member, swarm)) {
+  if (isMemberCompletedInWave(member, dagRun)) {
     return 'DONE';
   }
   return member.memberState === 'STOPPED' ? 'UNKNOWN' : 'WAITING';
@@ -618,7 +582,7 @@ interface NormalizedWaveMember {
 }
 
 function resolveAuthoritativeMemberModelLabel(
-  member: SwarmMemberView | undefined,
+  member: DagRunMemberView | undefined,
   fallbackLabel?: string,
 ): string | undefined {
   if (member !== undefined) {
@@ -633,14 +597,14 @@ function resolveAuthoritativeMemberModelLabel(
 
 function reconcileAgentCardWaveStatus(
   agentStatus: WaveMemberStatus,
-  matchedMember: SwarmMemberView | undefined,
-  matchedSwarm: SwarmRunView | null,
+  matchedMember: DagRunMemberView | undefined,
+  matchedDagRun: DagRunView | null,
 ): WaveMemberStatus {
-  if (matchedSwarm === null || matchedMember === undefined) {
+  if (matchedDagRun === null || matchedMember === undefined) {
     return agentStatus;
   }
-  const liveStatus = deriveSwarmMemberWaveStatus(matchedMember, matchedSwarm);
-  if (matchedSwarm.state === 'ABORTED') {
+  const liveStatus = deriveDagRunMemberWaveStatus(matchedMember, matchedDagRun);
+  if (matchedDagRun.state === 'ABORTED') {
     return agentStatus === 'DONE' ? 'DONE' : liveStatus;
   }
   if (liveStatus === 'ACTIVE' || liveStatus === 'DONE' || liveStatus === 'FAILED') {
@@ -657,7 +621,7 @@ function findLatestDagOrchestrationCard(
   }
   for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
     const candidate = messages[idx]?.orchestrationCard;
-    if (candidate !== undefined && candidate.mode === 'dag' && candidate.agents.length > 0) {
+    if (candidate !== undefined && candidate.agents.length > 0) {
       return candidate;
     }
   }
@@ -669,8 +633,7 @@ function hasExplicitWaveDagIntent(params: {
   readonly activeDraftTurn: WaveDraftTurnInput | null;
   readonly activeThreadSummary: ThreadSummary | null;
   readonly targetRunId: string | null;
-  readonly matchedSwarm: SwarmRunView | null;
-  readonly getSwarmExecutionMode: (runId: string) => 'dag' | 'swarm' | null;
+  readonly matchedDagRun: DagRunView | null;
 }): boolean {
   if (
     params.dagCard !== undefined ||
@@ -679,26 +642,23 @@ function hasExplicitWaveDagIntent(params: {
   ) {
     return true;
   }
-  return (
-    params.targetRunId !== null &&
-    params.matchedSwarm !== null &&
-    isDagExecutionSwarmRun(params.matchedSwarm, params.getSwarmExecutionMode)
-  );
+  return params.targetRunId !== null && params.matchedDagRun !== null;
 }
 
 function normalizeProjectedWaveMembers(
   dagCard: ChatOrchestrationCardView | undefined,
-  matchedSwarm: SwarmRunView | null,
+  matchedDagRun: DagRunView | null,
 ): readonly NormalizedWaveMember[] {
   const normalizedMembers: NormalizedWaveMember[] = [];
-  const boardOutputs =
-    matchedSwarm !== null
-      ? parseMemberOutputsFromBoardMessages(matchedSwarm.messages)
+  const runOutputs =
+    matchedDagRun !== null
+      ? parseMemberOutputsFromRunEvents(matchedDagRun.events)
       : new Map<string, string>();
   if (dagCard !== undefined && dagCard.agents.length > 0) {
     for (const agent of dagCard.agents) {
-      const matchedMember = matchedSwarm?.members.find((m) => m.memberId === agent.agentId);
-      const status = reconcileAgentCardWaveStatus(agent.status, matchedMember, matchedSwarm);
+      const matchedMember = matchedDagRun?.members.find((m) => m.memberId === agent.agentId);
+      const status = reconcileAgentCardWaveStatus(agent.status, matchedMember, matchedDagRun);
+      const cleanHandle = agent.handle.replace(/^@/, '');
       normalizedMembers.push({
         memberId: agent.agentId,
         handle: agent.handle,
@@ -708,27 +668,26 @@ function normalizeProjectedWaveMembers(
         status,
         snapshotId: agent.snapshotId ?? resolveObservableMemberSnapshotId(matchedMember),
         snapshotFilter: matchedMember?.snapshotFilter,
-        output: agent.output ?? boardOutputs.get(agent.handle),
+        output: agent.output ?? runOutputs.get(agent.handle) ?? runOutputs.get(cleanHandle),
         detail: agent.detail,
       });
     }
     return normalizedMembers;
   }
-  if (matchedSwarm !== null) {
-    const boardObjectives = parseObjectivesFromBoardMessages(matchedSwarm.messages);
-    for (const member of matchedSwarm.members) {
+  if (matchedDagRun !== null) {
+    const runObjectives = parseObjectivesFromRunEvents(matchedDagRun.events);
+    for (const member of matchedDagRun.members) {
       const roleKind = normalizeWaveRoleKind(member.roleKind);
       normalizedMembers.push({
         memberId: member.memberId,
         handle: member.rosterName,
         roleKind,
-        objective:
-          boardObjectives.get(member.rosterName) ?? waveRoleDefaultObjective(roleKind),
+        objective: runObjectives.get(member.rosterName) ?? waveRoleDefaultObjective(roleKind),
         modelLabel: resolveAuthoritativeMemberModelLabel(member),
-        status: deriveSwarmMemberWaveStatus(member, matchedSwarm),
+        status: deriveDagRunMemberWaveStatus(member, matchedDagRun),
         snapshotId: resolveObservableMemberSnapshotId(member),
         snapshotFilter: member.snapshotFilter,
-        output: boardOutputs.get(member.rosterName),
+        output: runOutputs.get(member.rosterName),
         detail: undefined,
       });
     }
@@ -741,9 +700,8 @@ export function projectOrchestrationWaveToDagState(params: {
   readonly activeThreadSummary: ThreadSummary | null;
   readonly activeDraftTurn: WaveDraftTurnInput | null;
   readonly resolvedActiveThread: ActiveThreadView | null;
-  readonly swarmRun: SwarmRunView | null;
-  readonly swarmHistory: readonly SwarmRunView[];
-  readonly getSwarmExecutionMode: (runId: string) => 'dag' | 'swarm' | null;
+  readonly dagRun: DagRunView | null;
+  readonly dagRunHistory: readonly DagRunView[];
   readonly activeWorkspaceId: string | null;
 }): ProjectedWaveDagResult | null {
   const {
@@ -751,9 +709,8 @@ export function projectOrchestrationWaveToDagState(params: {
     activeThreadSummary,
     activeDraftTurn,
     resolvedActiveThread,
-    swarmRun,
-    swarmHistory,
-    getSwarmExecutionMode,
+    dagRun,
+    dagRunHistory,
     activeWorkspaceId,
   } = params;
 
@@ -761,16 +718,13 @@ export function projectOrchestrationWaveToDagState(params: {
   const dagCard = findLatestDagOrchestrationCard(messagesToInspect);
 
   const targetRunId =
-    dagCard?.runId ?? activeDraftTurn?.swarmRunId ?? activeThreadSummary?.swarmRunId ?? null;
-  const matchedSwarm =
+    dagCard?.runId ?? activeDraftTurn?.dagRunId ?? activeThreadSummary?.dagRunId ?? null;
+  const matchedDagRun =
     targetRunId !== null
-      ? (swarmHistory.find((r) => r.swarmRunId === targetRunId) ??
-        (swarmRun?.swarmRunId === targetRunId ? swarmRun : null))
-      : activeThreadSummary === null &&
-          activeDraftTurn === null &&
-          swarmRun !== null &&
-          isDagExecutionSwarmRun(swarmRun, getSwarmExecutionMode)
-        ? swarmRun
+      ? (dagRunHistory.find((r) => r.dagRunId === targetRunId) ??
+        (dagRun?.dagRunId === targetRunId ? dagRun : null))
+      : activeThreadSummary === null && activeDraftTurn === null && dagRun !== null
+        ? dagRun
         : null;
 
   if (
@@ -780,25 +734,17 @@ export function projectOrchestrationWaveToDagState(params: {
       activeDraftTurn,
       activeThreadSummary,
       targetRunId,
-      matchedSwarm,
-      getSwarmExecutionMode,
+      matchedDagRun,
     })
   ) {
     return null;
   }
 
-  const isDagModeSwarm =
-    matchedSwarm !== null &&
-    (dagCard !== undefined ||
-      activeDraftTurn?.executionMode === 'dag' ||
-      activeThreadSummary?.executionMode === 'dag' ||
-      isDagExecutionSwarmRun(matchedSwarm, getSwarmExecutionMode));
-
-  if (dagCard === undefined && (!isDagModeSwarm || matchedSwarm.members.length === 0)) {
+  if (dagCard === undefined && (matchedDagRun === null || matchedDagRun.members.length === 0)) {
     return null;
   }
 
-  const normalizedMembers = normalizeProjectedWaveMembers(dagCard, matchedSwarm);
+  const normalizedMembers = normalizeProjectedWaveMembers(dagCard, matchedDagRun);
 
   if (normalizedMembers.length === 0) {
     return null;
@@ -810,13 +756,13 @@ export function projectOrchestrationWaveToDagState(params: {
     normalizedMembers.filter((m) => m.roleKind === 'VERIFIER'),
   ].filter((wave) => wave.length > 0);
 
-  const runId = dagCard?.runId ?? matchedSwarm?.swarmRunId ?? deterministicWaveUuid('11111111', 0);
+  const runId = dagCard?.runId ?? matchedDagRun?.dagRunId ?? deterministicWaveUuid('11111111', 0);
   const resolvedGoalId =
     safeParseGoalId(dagCard?.goalId ?? '') ??
     safeParseGoalId(runId) ??
     parseGoalId(deterministicWaveUuid('22222222', 0));
   const resolvedWorkspaceId =
-    safeParseWorkspaceId(matchedSwarm?.workspaceId ?? activeWorkspaceId ?? '') ??
+    safeParseWorkspaceId(matchedDagRun?.workspaceId ?? activeWorkspaceId ?? '') ??
     parseWorkspaceId(deterministicWaveUuid('33333333', 0));
   const resolvedActivityId =
     safeParseActivityId(runId) ?? parseActivityId(deterministicWaveUuid('44444444', 0));
@@ -923,10 +869,10 @@ export function projectOrchestrationWaveToDagState(params: {
       normalizedMembers,
       awaitingReply: activeDraftTurn?.awaitingReply,
       dagCardState: dagCard?.state,
-      matchedSwarm,
+      matchedDagRun,
     }),
     dagCardState: dagCard?.state,
-    matchedSwarmState: matchedSwarm?.state,
+    matchedDagRunState: matchedDagRun?.state,
   });
 
   const projectedDagState: Extract<DagStateView, { readonly kind: 'found' }> = {
@@ -957,25 +903,25 @@ export function projectOrchestrationWaveToDagState(params: {
     activeThreadSummary?.title ??
     activeDraftTurn?.title ??
     dagCard?.title ??
-    matchedSwarm?.title ??
+    matchedDagRun?.title ??
     '3-Wave DAG 실행';
 
   const resolvedEndedAtMs =
-    matchedSwarm?.endedAtMs ??
+    matchedDagRun?.endedAtMs ??
     (runItemState !== 'ACTIVE'
-      ? (matchedSwarm?.messages.at(-1)?.submittedAtMs ??
+      ? (matchedDagRun?.events.at(-1)?.createdAtMs ??
         messagesToInspect?.at(-1)?.createdAtMs ??
-        matchedSwarm?.timestampMs)
+        matchedDagRun?.timestampMs)
       : undefined);
   const projectedHistoryItem: DagRunHistoryItem = {
-    dagRunId: `swarm-dag-${runId}`,
+    dagRunId: `dag-run-${runId}`,
     goalId: resolvedGoalId,
     title: resolvedTitle,
     dagRevision: 1,
     state: runItemState,
     updatedAtLabel: runItemState === 'ACTIVE' ? 'running' : 'done',
-    ...(matchedSwarm?.timestampMs !== undefined
-      ? { timestampMs: matchedSwarm.timestampMs }
+    ...(matchedDagRun?.timestampMs !== undefined
+      ? { timestampMs: matchedDagRun.timestampMs }
       : firstMessageCreatedAtMs !== undefined
         ? { timestampMs: firstMessageCreatedAtMs }
         : {}),
@@ -989,21 +935,19 @@ export function projectOrchestrationWaveToDagState(params: {
     dagState: projectedDagState,
     dagProgress: projectedDagProgress,
     dagRunItem: projectedHistoryItem,
-    swarmRunId: runId,
-    matchedSwarm,
+    dagRunId: runId,
+    matchedDagRun,
     memberByNodeId,
   };
 }
 
 export function buildEffectiveDagHistory(params: {
   readonly projectedWaveDag: ProjectedWaveDagResult | null;
-  readonly swarmHistory: readonly SwarmRunView[];
+  readonly dagRunHistory: readonly DagRunView[];
   readonly dagHistory: readonly DagRunHistoryItem[];
-  readonly getSwarmExecutionMode: (runId: string) => 'dag' | 'swarm' | null;
   readonly activeWorkspaceId: string | null;
 }): readonly DagRunHistoryItem[] {
-  const { projectedWaveDag, swarmHistory, dagHistory, getSwarmExecutionMode, activeWorkspaceId } =
-    params;
+  const { projectedWaveDag, dagRunHistory, dagHistory, activeWorkspaceId } = params;
   const merged: DagRunHistoryItem[] = [];
   const seenIds = new Set<string>();
 
@@ -1012,9 +956,9 @@ export function buildEffectiveDagHistory(params: {
     seenIds.add(projectedWaveDag.dagRunItem.dagRunId);
   }
 
-  for (const run of swarmHistory) {
-    const candidateId = `swarm-dag-${run.swarmRunId}`;
-    if (seenIds.has(candidateId) || !isDagExecutionSwarmRun(run, getSwarmExecutionMode)) {
+  for (const run of dagRunHistory) {
+    const candidateId = `dag-run-${run.dagRunId}`;
+    if (seenIds.has(candidateId)) {
       continue;
     }
     const projected = projectOrchestrationWaveToDagState({
@@ -1022,9 +966,8 @@ export function buildEffectiveDagHistory(params: {
       activeThreadSummary: null,
       activeDraftTurn: null,
       resolvedActiveThread: null,
-      swarmRun: run,
-      swarmHistory,
-      getSwarmExecutionMode,
+      dagRun: run,
+      dagRunHistory,
       activeWorkspaceId: run.workspaceId.length > 0 ? run.workspaceId : activeWorkspaceId,
     });
     if (projected !== null && !seenIds.has(projected.dagRunItem.dagRunId)) {

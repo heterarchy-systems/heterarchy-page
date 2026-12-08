@@ -5,7 +5,6 @@ import { enDiscussionOutcome } from './en/discussionOutcome';
 import { enDiscussionSetup } from './en/discussionSetup';
 import { enOrganization } from './en/organization';
 import { enDag } from './en/dag';
-import { enSwarm } from './en/swarm';
 import { enAdmin } from './en/admin';
 import type { LocaleShape } from './types';
 
@@ -21,7 +20,6 @@ export const en = {
   discussionSetup: enDiscussionSetup,
   organization: enOrganization,
   dag: enDag,
-  swarm: enSwarm,
   admin: enAdmin,
 };
 

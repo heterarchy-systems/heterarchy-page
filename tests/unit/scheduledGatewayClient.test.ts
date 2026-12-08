@@ -123,7 +123,7 @@ describe('GatewayClient scheduled execution routes', () => {
     expect(report).toEqual(OCCURRENCE);
   });
 
-  it('serializes the Swarm lease revision as a strict JSON integer', async () => {
+  it('serializes the DAG lease revision as a strict JSON integer', async () => {
     const requestBodies: string[] = [];
     const client = new GatewayClient({
       baseUrl: 'http://127.0.0.1:7979',
@@ -139,7 +139,7 @@ describe('GatewayClient scheduled execution routes', () => {
       },
     });
     await client.createSchedule({
-      title: 'Workspace swarm',
+      title: 'Workspace DAG',
       workspaceId: parseWorkspaceId('11111111-1111-4111-8111-111111111111'),
       workspaceName: 'Project',
       promptText: 'Inspect the project.',
@@ -148,7 +148,7 @@ describe('GatewayClient scheduled execution routes', () => {
       skillPackageId: null,
       trigger: { kind: 'cron', cronExpression: '0 22 * * *', timezone: 'Asia/Seoul' },
       action: {
-        kind: 'swarm',
+        kind: 'dag',
         request: {
           scope: {
             workspace_id: parseWorkspaceId('11111111-1111-4111-8111-111111111111'),
@@ -164,7 +164,6 @@ describe('GatewayClient scheduled execution routes', () => {
             expected_lease_revision: 5,
             participant_id: '44444444-4444-4444-8444-444444444444',
           },
-          mode: { kind: 'STANDALONE', hybridTarget: null },
           count: 3,
           provider: 'codex',
           model_id: 'gpt-6.2-astra',
@@ -174,7 +173,7 @@ describe('GatewayClient scheduled execution routes', () => {
           agent_slots: [],
           excluded_model_ids: [],
           workspace_host_path: '/workspace/project',
-          staged_dag_waves: false,
+          staged_dag_waves: true,
           autonomous_coordinator: true,
         },
       },
@@ -188,7 +187,7 @@ describe('GatewayClient scheduled execution routes', () => {
     }
     const request = parsed.action.request;
     if (!isPlainRecord(request) || !isPlainRecord(request.authority)) {
-      throw new Error('Expected Swarm authority object');
+      throw new Error('Expected DAG authority object');
     }
     expect(request.authority.expected_lease_revision).toBe(5);
     expect(typeof request.authority.expected_lease_revision).toBe('number');

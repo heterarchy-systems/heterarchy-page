@@ -16,11 +16,7 @@ import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type { ForgeDagProgressResponse } from '../../src/renderer/api/types';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
-import {
-  SwarmStudioCanvasView,
-  type SwarmShutdownOutcome,
-} from '../../src/renderer/components/center/SwarmStudioCanvasView';
-import type { DagStateView, SwarmRunView } from '../../src/renderer/components/types/uiModels';
+import type { DagStateView } from '../../src/renderer/components/types/uiModels';
 
 afterEach(() => {
   cleanup();
@@ -115,62 +111,6 @@ function makeDagProgress(params: {
       unknown: countOf('unknown'),
     },
     canonical: { status: params.canonical },
-  };
-}
-
-function activeSwarmWithWorkingMembers(
-  state: SwarmRunView['state'] = 'ACTIVE',
-  memberState: SwarmRunView['members'][number]['memberState'] = 'WORKING',
-): SwarmRunView {
-  return {
-    swarmRunId: '0195a000-0000-7000-8000-000000000099',
-    workspaceId: WS_ID,
-    title: 'Swarm Verification Run',
-    state,
-    requiredVerifierQuorum: 1,
-    totalTurnsUsed: 1,
-    maxTotalTurns: 8,
-    committedSeenWatermark: 1,
-    timestampMs: Date.now() - 30_000,
-    ...(state === 'ABORTED' ? { endedAtMs: Date.now() } : {}),
-    members: [
-      {
-        memberId: '0195a000-0000-7000-8000-0000000000a1',
-        rosterName: 'worker-1',
-        roleKind: 'WORKER',
-        memberState,
-        modelLabel: 'gpt-5.4-high',
-        workspaceMode: 'SHARE',
-        worktreePath: null,
-        profileId: '0195a000-0000-7000-8000-0000000000b1',
-        committedSeenSeq: 1,
-        inflightTargetSeq: 1,
-        activeSnapshotId: null,
-        turnsUsed: 1,
-      },
-      {
-        memberId: '0195a000-0000-7000-8000-0000000000a2',
-        rosterName: 'verifier-1',
-        roleKind: 'VERIFIER',
-        memberState: state === 'ABORTED' ? 'STOPPED' : 'WAITING',
-        modelLabel: 'gemini-4-hydrogen',
-        workspaceMode: 'INHERIT',
-        worktreePath: null,
-        profileId: '0195a000-0000-7000-8000-0000000000b2',
-        committedSeenSeq: 1,
-        inflightTargetSeq: 1,
-        activeSnapshotId: null,
-        turnsUsed: 0,
-      },
-    ],
-    messages: [],
-    verdicts: [],
-    convergedCommitOid: null,
-    convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
-    settlementId: null,
-    settledFileCount: null,
-    outboxSequence: null,
   };
 }
 
@@ -329,162 +269,6 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
   });
 });
 
-describe('Swarm Studio server-confirmed Shutdown contract', () => {
-  it('shows 종료 요청 중, preserves WORKING members, blocks duplicate clicks, and confirms only on ABORTED readback', async () => {
-    const user = userEvent.setup();
-    const deferred: { resolve: ((outcome: SwarmShutdownOutcome) => void) | null } = {
-      resolve: null,
-    };
-    const onShutdownSwarmRun = vi.fn(
-      () =>
-        new Promise<SwarmShutdownOutcome>((resolve) => {
-          deferred.resolve = resolve;
-        }),
-    );
-
-    const activeRun = activeSwarmWithWorkingMembers('ACTIVE', 'WORKING');
-    const { rerender } = render(
-      <SwarmStudioCanvasView
-        swarm={activeRun}
-        swarmHistory={[activeRun]}
-        profiles={[]}
-        mutationsLocked={false}
-        selectedMemberName={null}
-        memberStream={null}
-        onSelectSwarmRun={vi.fn()}
-        onSelectMember={vi.fn()}
-        onSwitchMemberModel={vi.fn()}
-        onPostBoardMessage={vi.fn()}
-        onShutdownSwarmRun={onShutdownSwarmRun}
-        onBackToConversation={vi.fn()}
-      />,
-    );
-
-    // Switch embedded SwarmLiveTab to Members to observe memberState directly
-    await user.click(screen.getByRole('button', { name: /Members/i }));
-    expect(screen.getByTestId('swarm-roster-member-worker-1').textContent).toContain('작업 중');
-
-    const shutdownButton = screen.getByTestId('swarm-shutdown-button');
-    await user.click(shutdownButton);
-
-    // Immediately shows requesting state, disables button, NEVER flips member to STOPPED prematurely
-    expect(screen.getByTestId('swarm-shutdown-pending-badge').textContent).toContain('종료 요청 중');
-    expect(screen.queryByTestId('swarm-shutdown-status-badge')).toBeNull();
-    expect(shutdownButton.hasAttribute('disabled')).toBe(true);
-    expect(screen.getByTestId('swarm-roster-member-worker-1').textContent).toContain('작업 중');
-    for (const row of screen.getAllByTestId(/^swarm-roster-member-/)) {
-      expect(row.textContent).not.toContain('중지');
-    }
-
-    // Duplicate click while in-flight is ignored
-    await user.click(shutdownButton);
-    expect(onShutdownSwarmRun).toHaveBeenCalledTimes(1);
-
-    // Server confirms ABORTED with STOPPED members
-    deferred.resolve?.({ kind: 'confirmed_aborted' });
-    const abortedRun = activeSwarmWithWorkingMembers('ABORTED', 'STOPPED');
-    rerender(
-      <SwarmStudioCanvasView
-        swarm={abortedRun}
-        swarmHistory={[abortedRun]}
-        profiles={[]}
-        mutationsLocked={false}
-        selectedMemberName={null}
-        memberStream={null}
-        onSelectSwarmRun={vi.fn()}
-        onSelectMember={vi.fn()}
-        onSwitchMemberModel={vi.fn()}
-        onPostBoardMessage={vi.fn()}
-        onShutdownSwarmRun={onShutdownSwarmRun}
-        onBackToConversation={vi.fn()}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.queryByTestId('swarm-shutdown-pending-badge')).toBeNull();
-    });
-    expect(screen.getByTestId('swarm-shutdown-status-badge').textContent).toContain('SHUTDOWN 완료');
-    expect(screen.getByTestId('swarm-roster-member-worker-1').textContent).toContain('중지');
-  });
-
-  it('recovers to real ACTIVE server state with error banner when shutdown request fails', async () => {
-    const user = userEvent.setup();
-    const onShutdownSwarmRun = vi.fn(
-      (): Promise<SwarmShutdownOutcome> =>
-        Promise.resolve({
-          kind: 'still_active',
-          message: '종료 요청 실패 (HTTP 500) — 서버 재조회 결과 현재 상태: ACTIVE',
-        }),
-    );
-
-    const activeRun = activeSwarmWithWorkingMembers('ACTIVE', 'WORKING');
-    render(
-      <SwarmStudioCanvasView
-        swarm={activeRun}
-        swarmHistory={[activeRun]}
-        profiles={[]}
-        mutationsLocked={false}
-        selectedMemberName={null}
-        memberStream={null}
-        onSelectSwarmRun={vi.fn()}
-        onSelectMember={vi.fn()}
-        onSwitchMemberModel={vi.fn()}
-        onPostBoardMessage={vi.fn()}
-        onShutdownSwarmRun={onShutdownSwarmRun}
-        onBackToConversation={vi.fn()}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: /Members/i }));
-    await user.click(screen.getByTestId('swarm-shutdown-button'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('swarm-shutdown-error-banner').textContent).toContain('HTTP 500');
-    });
-    expect(screen.queryByTestId('swarm-shutdown-pending-badge')).toBeNull();
-    expect(screen.queryByTestId('swarm-shutdown-status-badge')).toBeNull();
-    expect(screen.getByTestId('swarm-shutdown-button').hasAttribute('disabled')).toBe(false);
-    expect(screen.getByTestId('swarm-roster-member-worker-1').textContent).toContain('작업 중');
-    for (const row of screen.getAllByTestId(/^swarm-roster-member-/)) {
-      expect(row.textContent).not.toContain('중지');
-    }
-  });
-
-  it('keeps finished-member status perceivable without repeating a visible pill on a completed run', () => {
-    const settledRun = activeSwarmWithWorkingMembers('SETTLED', 'SUSPENDED_QUOTA');
-    render(
-      <SwarmStudioCanvasView
-        swarm={settledRun}
-        swarmHistory={[settledRun]}
-        profiles={[]}
-        mutationsLocked={false}
-        selectedMemberName={null}
-        memberStream={null}
-        onSelectSwarmRun={vi.fn()}
-        onSelectMember={vi.fn()}
-        onSwitchMemberModel={vi.fn()}
-        onPostBoardMessage={vi.fn()}
-        onShutdownSwarmRun={vi.fn()}
-        onBackToConversation={vi.fn()}
-      />,
-    );
-
-    // Idle WAITING member of a settled run: state stays in the accessible name, the visible pill is dropped.
-    const finishedRow = screen.getByTestId('swarm-roster-member-verifier-1');
-    expect(within(finishedRow).getByText('완료').classList.contains('sr-only')).toBe(true);
-    // Abnormal states keep their visible pill.
-    const quotaRow = screen.getByTestId('swarm-roster-member-worker-1');
-    expect(within(quotaRow).getByText('한도 대기').classList.contains('sr-only')).toBe(false);
-    expect(screen.getByTestId('swarm-flow-completed-banner').textContent).not.toMatch(/COMPLETED/);
-    // A quota-suspended member is held, not done: it sits under the waiting group and is not counted as finished.
-    const waitingGroup = screen.getByText('대기 · 토큰 소모 없음').closest('div.space-y-1\\.5');
-    expect(waitingGroup).not.toBeNull();
-    expect(waitingGroup?.contains(quotaRow)).toBe(true);
-    expect(waitingGroup?.contains(finishedRow)).toBe(false);
-    expect(screen.getByText('전체 플로우 완료 · 에이전트 1/2')).toBeTruthy();
-  });
-});
-
 function createStubBridge(): HeterarchyDesktopBridge {
   const appInfo: DesktopAppInfo = {
     appName: 'Heterarchy',
@@ -512,8 +296,6 @@ function createStubBridge(): HeterarchyDesktopBridge {
 
 describe('App-level mock-server HTTP recovery and refresh contracts', () => {
   const LOC_ID = '0195a000-0000-7000-8000-000000000010';
-  const SWARM_ID = '0195a000-0000-7000-8000-000000000099';
-  const MEMBER_ID = '0195a000-0000-7000-8000-0000000000a1';
   const PROFILE_ID = '0195a000-0000-7000-8000-0000000000b1';
   const REQ_ID = '0195a000-0000-7000-8000-0000000000c1';
   const NOW = 1_760_000_000_000;
@@ -541,69 +323,9 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
   });
 
   function createMockGatewayClient(options: {
-    readonly swarmStateRef: { current: 'ACTIVE' | 'ABORTED' };
-    readonly abortMode: 'lost_after_server_abort' | 'http_500_stays_active';
     readonly dagStageRef?: { current: 'stopped' | 'settled' };
-    readonly includeSwarmRun?: boolean;
-  }): { readonly client: GatewayClient; readonly abortCalls: { count: number } } {
-    const abortCalls = { count: 0 };
-    const includeSwarm = options.includeSwarmRun ?? true;
+  }): { readonly client: GatewayClient } {
     const locator = `v1:${LOC_ID}:1:demo-ws`;
-    const makeRunPayload = (state: 'ACTIVE' | 'ABORTED'): Record<string, unknown> => ({
-      swarmRunId: SWARM_ID,
-      workspaceId: WS_ID,
-      title: 'Live Mock Swarm',
-      mode: { kind: 'STANDALONE', hybridTarget: null },
-      state,
-      maxMembers: 8,
-      maxSpawnDepth: 3,
-      maxTotalTurns: 16,
-      totalTurnsUsed: 1,
-      requiredVerifierQuorum: 1,
-      allowWorkerAllMention: false,
-      baselineCommitOid: 'a'.repeat(40),
-      baselineTreeBlake3Hex: 'b'.repeat(64),
-      convergedCommitOid: null,
-      convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
-      stallNudgeCount: 0,
-      settlementRequestId: null,
-      revision: state === 'ABORTED' ? 3 : 2,
-      createdAtMs: NOW - 15_000,
-      updatedAtMs: NOW,
-      replayed: false,
-    });
-    const makeMemberPayload = (state: 'ACTIVE' | 'ABORTED'): Record<string, unknown> => ({
-      memberId: MEMBER_ID,
-      swarmRunId: SWARM_ID,
-      workspaceId: WS_ID,
-      rosterName: 'worker-1',
-      roleKind: 'WORKER',
-      spawnDepth: 1,
-      parentMemberId: null,
-      workspaceMode: 'SHARE',
-      worktreePath: null,
-      memberState: state === 'ABORTED' ? 'STOPPED' : 'WORKING',
-      identity: {
-        profileId: PROFILE_ID,
-        participantId: 'participant-worker-1',
-        principal: {
-          kind: 'trusted_stdio',
-          id: 'trusted-stdio',
-        },
-      },
-      committedSeenSeq: 1,
-      inflightTargetSeq: 1,
-      activeSnapshotId: null,
-      attemptEpoch: 1,
-      turnsUsed: 1,
-      pingPongPeerId: null,
-      pingPongStreak: 0,
-      lastOutputCommitOid: null,
-      lastOutputTreeBlake3Hex: null,
-      createdAtMs: NOW - 15_000,
-      updatedAtMs: NOW,
-    });
 
     const jsonResponse = (body: unknown, status = 200): Response =>
       new Response(JSON.stringify(body), {
@@ -696,56 +418,11 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
           }),
         );
       }
-      if (pathname === `/orchestrations/workspaces/${WS_ID}/swarms` && method === 'GET') {
+      if (pathname === `/orchestrations/workspaces/${WS_ID}/dag-runs` && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
-            runs: includeSwarm ? [makeRunPayload(options.swarmStateRef.current)] : [],
+            runs: [],
           }),
-        );
-      }
-      if (pathname === `/orchestrations/workspaces/${WS_ID}/swarms/${SWARM_ID}` && method === 'GET') {
-        const st = options.swarmStateRef.current;
-        return Promise.resolve(
-          jsonResponse({
-            run: makeRunPayload(st),
-            channels: [],
-            members: [makeMemberPayload(st)],
-            subscriptions: [],
-            pendingDoorbells: [],
-            verificationPanel: null,
-            verdicts: [],
-          }),
-        );
-      }
-      if (pathname === `/orchestrations/workspaces/${WS_ID}/swarms/${SWARM_ID}/messages`) {
-        return Promise.resolve(
-          jsonResponse({
-            messages: [],
-            hasMore: false,
-            nextAfterSequence: null,
-          }),
-        );
-      }
-      if (
-        pathname === `/orchestrations/workspaces/${WS_ID}/swarms/${SWARM_ID}/abort` &&
-        method === 'POST'
-      ) {
-        abortCalls.count += 1;
-        if (options.abortMode === 'lost_after_server_abort') {
-          options.swarmStateRef.current = 'ABORTED';
-          return Promise.reject(new TypeError('network connection dropped after server commit'));
-        }
-        return Promise.resolve(
-          jsonResponse(
-            {
-              error: {
-                code: 'INTERNAL',
-                message: 'Transient upstream failure during abort',
-                retryable: true,
-              },
-            },
-            500,
-          ),
         );
       }
       if (pathname === '/forges/activities/list') {
@@ -887,76 +564,14 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
         baseUrl: 'http://127.0.0.1:7979',
         fetchImpl,
       }),
-      abortCalls,
     };
   }
-
-  it('recovers Swarm Studio to confirmed ABORTED via server readback when abort response is lost after server commit', async () => {
-    const user = userEvent.setup();
-    const swarmStateRef: { current: 'ACTIVE' | 'ABORTED' } = { current: 'ACTIVE' };
-    const { client, abortCalls } = createMockGatewayClient({
-      swarmStateRef,
-      abortMode: 'lost_after_server_abort',
-    });
-
-    const { unmount } = render(<App desktopBridge={createStubBridge()} client={client} />);
-    await user.click(await screen.findByTestId('header-toggle-swarm-studio'));
-    const studio = await screen.findByTestId('swarm-studio-canvas-view');
-    const shutdownBtn = await within(studio).findByTestId('swarm-shutdown-button');
-
-    await user.click(shutdownBtn);
-
-    await waitFor(() => {
-      expect(within(studio).getByTestId('swarm-shutdown-status-badge').textContent).toContain(
-        'SHUTDOWN 완료',
-      );
-    });
-    expect(abortCalls.count).toBe(1);
-
-    // Remount (refresh) shows identical server-confirmed ABORTED state
-    unmount();
-    render(<App desktopBridge={createStubBridge()} client={client} />);
-    await user.click(await screen.findByTestId('header-toggle-swarm-studio'));
-    const reloadedStudio = await screen.findByTestId('swarm-studio-canvas-view');
-    await waitFor(() => {
-      expect(within(reloadedStudio).getByTestId('swarm-shutdown-status-badge').textContent).toContain(
-        'SHUTDOWN 완료',
-      );
-    });
-  });
-
-  it('recovers Swarm Studio to real ACTIVE state with error banner when abort HTTP request fails', async () => {
-    const user = userEvent.setup();
-    const swarmStateRef: { current: 'ACTIVE' | 'ABORTED' } = { current: 'ACTIVE' };
-    const { client } = createMockGatewayClient({
-      swarmStateRef,
-      abortMode: 'http_500_stays_active',
-    });
-
-    render(<App desktopBridge={createStubBridge()} client={client} />);
-    await user.click(await screen.findByTestId('header-toggle-swarm-studio'));
-    const studio = await screen.findByTestId('swarm-studio-canvas-view');
-    await user.click(await within(studio).findByTestId('swarm-shutdown-button'));
-
-    await waitFor(() => {
-      expect(within(studio).getByTestId('swarm-shutdown-error-banner').textContent).toContain(
-        'ACTIVE',
-      );
-    });
-    expect(within(studio).queryByTestId('swarm-shutdown-status-badge')).toBeNull();
-    expect(within(studio).getByTestId('swarm-shutdown-button').hasAttribute('disabled')).toBe(
-      false,
-    );
-  });
 
   it('hydrates standalone Forge DAG Stopped/Verified and DAG-level Settled states and survives refresh', async () => {
     const user = userEvent.setup();
     const dagStageRef: { current: 'stopped' | 'settled' } = { current: 'stopped' };
     const { client } = createMockGatewayClient({
-      swarmStateRef: { current: 'ACTIVE' },
-      abortMode: 'http_500_stays_active',
       dagStageRef,
-      includeSwarmRun: false,
     });
 
     const { unmount } = render(<App desktopBridge={createStubBridge()} client={client} />);

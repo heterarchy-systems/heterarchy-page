@@ -13,40 +13,12 @@ import {
   type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
 import { buildPriorContextAndOutputsForReusedNodes } from '../../src/renderer/components/center/dagNodeRerunPlan';
-import {
-  DAG_WAVE_BOARD_MARKER,
-  filterNativeSwarmRunsOnly,
-} from '../../src/renderer/components/center/waveDagProjection';
 import { SidebarNotificationBell } from '../../src/renderer/components/common/NotificationCenterUi';
-import type { SwarmRunView } from '../../src/renderer/components/types/uiModels';
 import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import { NotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
 
 const TEST_WORKSPACE_ID = parseWorkspaceId('00000000-0000-4000-8000-000000000101');
-
-function makeSwarmRunView(overrides: Partial<SwarmRunView> = {}): SwarmRunView {
-  return {
-    swarmRunId: overrides.swarmRunId ?? 'run-native-1',
-    workspaceId: overrides.workspaceId ?? TEST_WORKSPACE_ID,
-    title: overrides.title ?? 'Native Swarm Run',
-    state: overrides.state ?? 'ACTIVE',
-    requiredVerifierQuorum: overrides.requiredVerifierQuorum ?? 1,
-    totalTurnsUsed: overrides.totalTurnsUsed ?? 0,
-    maxTotalTurns: overrides.maxTotalTurns ?? 12,
-    committedSeenWatermark: overrides.committedSeenWatermark ?? 0,
-    members: overrides.members ?? [],
-    messages: overrides.messages ?? [],
-    verdicts: overrides.verdicts ?? [],
-    convergedCommitOid: overrides.convergedCommitOid ?? null,
-    convergedTreeBlake3Hex: overrides.convergedTreeBlake3Hex ?? null,
-    convergedDiffDigestHex: overrides.convergedDiffDigestHex ?? null,
-    settlementId: overrides.settlementId ?? null,
-    settledFileCount: overrides.settledFileCount ?? null,
-    outboxSequence: overrides.outboxSequence ?? null,
-    ...(overrides.timestampMs !== undefined ? { timestampMs: overrides.timestampMs } : {}),
-  };
-}
 
 function makeHarnessTemplate(): DiscussionHarnessTemplate {
   return {
@@ -194,48 +166,7 @@ describe('Studio overhaul & Discussion/Notification v4 contracts', () => {
     window.localStorage.clear();
   });
 
-  it('strictly excludes DAG runs (by executionMode or board marker) from Swarm Studio and builds prior wave context', () => {
-    const dagByMeta = makeSwarmRunView({
-      swarmRunId: 'run-dag-meta',
-      title: 'DAG via metadata',
-    });
-    const dagByMarker = makeSwarmRunView({
-      swarmRunId: 'run-dag-marker',
-      title: 'DAG without metadata yet',
-      messages: [
-        {
-          messageId: 'm-1',
-          sequence: 1,
-          authorRosterName: 'user',
-          recipients: ['coordinator'],
-          mentionsAll: false,
-          body: `Implement auth\n${DAG_WAVE_BOARD_MARKER}\n`,
-          submittedAtMs: 1_700_000_000_000,
-        },
-      ],
-    });
-    const nativeSwarm = makeSwarmRunView({
-      swarmRunId: 'run-swarm-native',
-      title: 'True Swarm Collaboration',
-      messages: [
-        {
-          messageId: 'm-2',
-          sequence: 1,
-          authorRosterName: 'user',
-          recipients: ['coordinator'],
-          mentionsAll: false,
-          body: '@coordinator\nCollaborate on design review',
-          submittedAtMs: 1_700_000_000_000,
-        },
-      ],
-    });
-
-    const filtered = filterNativeSwarmRunsOnly(
-      [dagByMeta, dagByMarker, nativeSwarm],
-      (runId) => (runId === 'run-dag-meta' ? 'dag' : null),
-    );
-    expect(filtered.map((run) => run.swarmRunId)).toEqual(['run-swarm-native']);
-
+  it('builds prior wave context strictly for reused completed DAG stage nodes', () => {
     const { priorWaveContext: priorContext } = buildPriorContextAndOutputsForReusedNodes({
       nodes: [
         {

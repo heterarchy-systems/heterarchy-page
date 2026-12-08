@@ -5,7 +5,6 @@ import { koDiscussionOutcome } from './ko/discussionOutcome';
 import { koDiscussionSetup } from './ko/discussionSetup';
 import { koOrganization } from './ko/organization';
 import { koDag } from './ko/dag';
-import { koSwarm } from './ko/swarm';
 import { koAdmin } from './ko/admin';
 import type { LocaleResource } from './en';
 
@@ -18,6 +17,5 @@ export const ko: LocaleResource = {
   discussionSetup: koDiscussionSetup,
   organization: koOrganization,
   dag: koDag,
-  swarm: koSwarm,
   admin: koAdmin,
 };

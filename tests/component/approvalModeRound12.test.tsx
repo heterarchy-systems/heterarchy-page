@@ -19,9 +19,9 @@ import {
   type DiscussionHandoffDefaults,
 } from '../../src/renderer/components/center/DiscussionHandoffPanel';
 import { FloatingComposer } from '../../src/renderer/components/center/FloatingComposer';
-import { buildDagRetryLaunchPlan } from '../../src/renderer/components/center/dagSwarmAuthority';
+import { buildDagRetryLaunchPlan } from '../../src/renderer/components/center/dagRunAuthority';
 import { buildAutoAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
-import type { ApprovalMode, SwarmRunView } from '../../src/renderer/components/types/uiModels';
+import type { ApprovalMode, DagRunView } from '../../src/renderer/components/types/uiModels';
 
 function resetApprovalStorage(): void {
   window.localStorage.removeItem(APPROVAL_MODE_STORAGE_KEY);
@@ -32,14 +32,10 @@ function makeHandoffDefaults(approvalMode: ApprovalMode): DiscussionHandoffDefau
   const slots = buildAutoAgentSlots(3, []);
   return {
     dagModelMode: 'mixed',
-    swarmModelMode: 'mixed',
     dagAgentCount: 3,
-    swarmAgentCount: 4,
     worktreeIsolated: true,
     dagExcludedModelIds: [],
-    swarmExcludedModelIds: [],
     dagAgentSlots: slots,
-    swarmAgentSlots: slots,
     approvalMode,
     selectedProfileId: null,
   };
@@ -52,7 +48,7 @@ function makePlanDraft(): DiscussionPlanHandoffResponse {
     moderatorModel: 'claude-opus-5-5',
     planTitle: 'Round 12 Approval Test Plan',
     planPrompt: 'Implement approval fixes cleanly.',
-    recommendedMode: 'swarm',
+    recommendedMode: 'dag',
     citedPaths: [],
     generatedAtMs: 1_732_700_000_000,
   };
@@ -252,8 +248,8 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
     saveRunApprovalMode('run-retry-full', 'full_access');
     expect(resolveRunApprovalMode('run-retry-full', 'approve_for_me')).toBe('full_access');
 
-    const authoritativeSwarm: SwarmRunView = {
-      swarmRunId: 'run-retry-full',
+    const authoritativeDagRun: DagRunView = {
+      dagRunId: 'run-retry-full',
       workspaceId: 'ws-1',
       title: 'Full Access DAG',
       state: 'ACTIVE',
@@ -262,7 +258,7 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
       maxTotalTurns: 12,
       committedSeenWatermark: 1,
       members: [],
-      messages: [],
+      events: [],
       verdicts: [],
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
@@ -274,10 +270,10 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
     };
     const retryPlan = buildDagRetryLaunchPlan({
       targetRunId: 'run-retry-full',
-      authoritativeSwarm,
+      authoritativeDagRun,
       slots: buildAutoAgentSlots(3, []),
-      boardPrompt: 'Run cargo test on SSD',
-      existingSwarmMeta: undefined,
+      eventsPrompt: 'Run cargo test on SSD',
+      existingDagMeta: undefined,
       existingExecMeta: undefined,
       discussionSessions: [],
       activeThreadParentId: undefined,

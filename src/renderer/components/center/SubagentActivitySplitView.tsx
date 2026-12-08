@@ -14,7 +14,7 @@ import type {
 } from './subagentStreamParser';
 
 interface SubagentStatusPresentation {
-  readonly labelKey: 'swarm.subagents.statusCompleted' | 'swarm.subagents.statusFailed' | 'swarm.subagents.statusRunning';
+  readonly labelKey: 'dag.subagents.statusCompleted' | 'dag.subagents.statusFailed' | 'dag.subagents.statusRunning';
   readonly dotClass: string;
   readonly pillClass: string;
 }
@@ -22,20 +22,20 @@ interface SubagentStatusPresentation {
 function statusPresentation(status: SubagentActivityStatus): SubagentStatusPresentation {
   if (status === 'completed') {
     return {
-      labelKey: 'swarm.subagents.statusCompleted',
+      labelKey: 'dag.subagents.statusCompleted',
       dotClass: 'bg-[var(--success)]',
       pillClass: 'bg-[var(--success-soft)] text-[var(--success)]',
     };
   }
   if (status === 'failed') {
     return {
-      labelKey: 'swarm.subagents.statusFailed',
+      labelKey: 'dag.subagents.statusFailed',
       dotClass: 'bg-[var(--error)]',
       pillClass: 'bg-[var(--error-soft)] text-[var(--error)]',
     };
   }
   return {
-    labelKey: 'swarm.subagents.statusRunning',
+    labelKey: 'dag.subagents.statusRunning',
     dotClass: 'bg-[var(--link)]',
     pillClass: 'bg-[var(--link-soft)] text-[var(--link)]',
   };
@@ -47,12 +47,12 @@ function resolveBannerHeadline(
   activeCount: number,
 ): string {
   if (activeCount > 0) {
-    return t('swarm.subagents.bannerActive', { active: activeCount });
+    return t('dag.subagents.bannerActive', { active: activeCount });
   }
   if (totalCount > 0) {
-    return t('swarm.subagents.bannerRecorded', { total: totalCount });
+    return t('dag.subagents.bannerRecorded', { total: totalCount });
   }
-  return t('swarm.subagents.bannerNone');
+  return t('dag.subagents.bannerNone');
 }
 
 function SubagentListCard({
@@ -118,7 +118,7 @@ function SubagentListCard({
             {subagent.status === 'completed' ? <CheckIcon className="size-2.5 shrink-0" /> : null}
             <span>{t(statusUi.labelKey)}</span>
           </span>
-          <span className="text-[var(--muted-foreground)]">{t('swarm.subagents.steps', { steps: subagent.stepCount })}</span>
+          <span className="text-[var(--muted-foreground)]">{t('dag.subagents.steps', { steps: subagent.stepCount })}</span>
         </span>
       </span>
     </button>
@@ -143,10 +143,10 @@ function SubagentEmptyState({
         <SubagentBranchIcon className="size-4" />
       </span>
       <p className="text-xs font-semibold text-[var(--foreground)]">
-        {t(isDisabled ? 'swarm.subagents.emptyDisabledTitle' : 'swarm.subagents.emptyTitle')}
+        {t(isDisabled ? 'dag.subagents.emptyDisabledTitle' : 'dag.subagents.emptyTitle')}
       </p>
       <p className="max-w-md text-xs leading-relaxed text-[var(--muted-foreground)]">
-        {t(isDisabled ? 'swarm.subagents.emptyDisabledBody' : 'swarm.subagents.emptyBody')}
+        {t(isDisabled ? 'dag.subagents.emptyDisabledBody' : 'dag.subagents.emptyBody')}
       </p>
       <span className="rounded-lg bg-[var(--secondary)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
         {formatSubagentBoundaryNote(nodeRole)}
@@ -203,7 +203,7 @@ export function SubagentActivitySplitView({
           </span>
           {activeSubagentCount > 0 && subagents.length > activeSubagentCount ? (
             <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-              {t('swarm.subagents.totalSuffix', { total: subagents.length })}
+              {t('dag.subagents.totalSuffix', { total: subagents.length })}
             </span>
           ) : null}
         </div>
@@ -219,7 +219,7 @@ export function SubagentActivitySplitView({
           <div
             data-testid="subagent-list"
             role="list"
-            aria-label={t('swarm.subagents.listAria')}
+            aria-label={t('dag.subagents.listAria')}
             className="codex-scroll max-h-[28rem] space-y-2 overflow-y-auto pr-1"
           >
             {subagents.map((subagent) => (
@@ -241,7 +241,7 @@ export function SubagentActivitySplitView({
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--card-border)] pb-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="rounded-lg bg-[var(--secondary)] px-2 py-0.5 text-[11px] font-semibold text-[var(--foreground)]">
-                  {t('swarm.subagents.workView')}
+                  {t('dag.subagents.workView')}
                 </span>
                 <span className="truncate text-xs font-semibold text-[var(--foreground)]">
                   {selected.role}

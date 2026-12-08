@@ -6,23 +6,23 @@ import type { DraftThreadTurn } from './scheduledNavigation';
 const MAX_CONTEXT_HANDOFF_CHARS = 7_500;
 
 function resolvePromotedExecutionMode(
-  summaryMode: 'dag' | 'swarm' | undefined,
-  swarmMeta: ConsoleItemMeta | undefined,
+  summaryMode: 'dag' | undefined,
+  dagMeta: ConsoleItemMeta | undefined,
   threadMeta: ConsoleItemMeta | undefined,
-): 'dag' | 'swarm' | undefined {
+): 'dag' | undefined {
   if (summaryMode !== undefined) {
     return summaryMode;
   }
-  const metaMode = swarmMeta?.execution_mode ?? threadMeta?.execution_mode;
-  return metaMode === 'dag' || metaMode === 'swarm' ? metaMode : undefined;
+  const metaMode = dagMeta?.execution_mode ?? threadMeta?.execution_mode;
+  return metaMode === 'dag' ? 'dag' : undefined;
 }
 
 function resolvePromotedParentThreadId(
   summaryParent: string | undefined,
   threadMeta: ConsoleItemMeta | undefined,
-  swarmMeta: ConsoleItemMeta | undefined,
+  dagMeta: ConsoleItemMeta | undefined,
 ): string | undefined {
-  const candidate = summaryParent ?? threadMeta?.parent_item_id ?? swarmMeta?.parent_item_id;
+  const candidate = summaryParent ?? threadMeta?.parent_item_id ?? dagMeta?.parent_item_id;
   return candidate ?? undefined;
 }
 
@@ -52,20 +52,20 @@ export function promoteResolvedThreadToDraftTurn(params: {
   const { resolvedActiveThread, activeThreadSummary, consoleItemMetaByKey, fallbackWorkspaceId } =
     params;
   const threadId = activeThreadSummary?.id ?? resolvedActiveThread.threadId;
-  const swarmRunId =
-    activeThreadSummary?.swarmRunId ??
+  const dagRunId =
+    activeThreadSummary?.dagRunId ??
     (threadId.startsWith('exec-') ? threadId.slice('exec-'.length) : null);
   const threadMeta = consoleItemMetaByKey.get(`thread:${threadId}`);
-  const swarmMeta =
-    swarmRunId !== null ? consoleItemMetaByKey.get(`swarm:${swarmRunId}`) : undefined;
+  const dagMeta =
+    dagRunId !== null ? consoleItemMetaByKey.get(`dag:${dagRunId}`) : undefined;
   const parentThreadId = resolvePromotedParentThreadId(
     activeThreadSummary?.parentThreadId,
     threadMeta,
-    swarmMeta,
+    dagMeta,
   );
   const executionMode = resolvePromotedExecutionMode(
     activeThreadSummary?.executionMode,
-    swarmMeta,
+    dagMeta,
     threadMeta,
   );
   const summaryWs = activeThreadSummary?.workspaceId;
@@ -84,7 +84,7 @@ export function promoteResolvedThreadToDraftTurn(params: {
     ...(parentThreadId !== undefined ? { parentThreadId } : {}),
     ...(executionMode !== undefined ? { executionMode } : {}),
     ...(activeThreadSummary?.favorite === true ? { favorite: true } : {}),
-    swarmRunId,
+    dagRunId,
     goalId: activeThreadSummary?.goalId ?? null,
   };
 }
@@ -98,11 +98,11 @@ function clampContextSnippet(text: string, maxChars: number): string {
 }
 
 /**
- * When sending the first `일반 대화` follow-up inside a Swarm/DAG execution thread,
- * prepends a bounded summary of the prior Swarm/DAG prompt and latest Coordinator/Verifier
+ * When sending the first `일반 대화` follow-up inside a DAG execution thread,
+ * prepends a bounded summary of the prior DAG prompt and latest Coordinator/Verifier
  * result so Gateway's stateless console_chat has full context without altering the user bubble.
  */
-export function buildInThreadSwarmFollowupMessage(params: {
+export function buildInThreadDagFollowupMessage(params: {
   readonly userContent: string;
   readonly priorDraft: DraftThreadTurn | null;
 }): string {
@@ -112,7 +112,7 @@ export function buildInThreadSwarmFollowupMessage(params: {
   }
   const isExecutionThread =
     priorDraft.executionMode !== undefined ||
-    (priorDraft.swarmRunId !== undefined && priorDraft.swarmRunId !== null);
+    (priorDraft.dagRunId !== undefined && priorDraft.dagRunId !== null);
   if (!isExecutionThread) {
     return userContent;
   }
@@ -139,7 +139,7 @@ export function buildInThreadSwarmFollowupMessage(params: {
   const reportSnippet =
     latestReport !== undefined ? clampContextSnippet(latestReport.content, 5_000) : '';
 
-  const contextParts: string[] = ['[이전 Swarm/DAG 실행 결과 컨텍스트]'];
+  const contextParts: string[] = ['[이전 DAG 실행 결과 컨텍스트]'];
   if (originalPrompt.length > 0) {
     contextParts.push(`원래 지시:\n${originalPrompt}`);
   }
@@ -207,7 +207,7 @@ export function applySubmittedUserMessageToDrafts(params: {
   readonly attachedSkillIds: readonly string[];
   readonly userMessage: ChatTurnMessageView;
   readonly parentThreadId?: string | undefined;
-  readonly executionMode?: 'dag' | 'swarm' | undefined;
+  readonly executionMode?: 'dag' | undefined;
 }): readonly DraftThreadTurn[] {
   const { previous, reusableTurn, promotedDraft, threadId, userMessage } = params;
   if (reusableTurn !== null) {
@@ -238,7 +238,7 @@ export function applySubmittedUserMessageToDrafts(params: {
     awaitingReply: true,
     ...(params.parentThreadId !== undefined ? { parentThreadId: params.parentThreadId } : {}),
     ...(params.executionMode !== undefined ? { executionMode: params.executionMode } : {}),
-    swarmRunId: null,
+    dagRunId: null,
     goalId: null,
   };
   return [freshDraft, ...previous];

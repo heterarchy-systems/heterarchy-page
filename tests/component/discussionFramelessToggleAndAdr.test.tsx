@@ -364,8 +364,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
       within(execStage).getByTestId('discussion-handoff-slots-toggle').getAttribute('aria-expanded'),
     ).toBe('false');
 
-    // Configure Swarm + GPT 전용 + 5인 + Worktree off, then toggle back to Memory and back to Planning -> preserved!
-    await user.click(within(execStage).getByRole('button', { name: 'Swarm 모드' }));
+    // Configure GPT 전용 + 5인, then toggle back to Memory and back to Planning -> preserved!
     await user.click(within(execStage).getByRole('button', { name: 'GPT 전용' }));
     await user.click(within(execStage).getByTestId('agent-count-option-5'));
 
@@ -378,9 +377,6 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
 
     await user.click(planningBtn);
     const resumedExecStage = await screen.findByTestId('discussion-handoff-execution-stage');
-    expect(
-      within(resumedExecStage).getByRole('button', { name: 'Swarm 모드' }).getAttribute('aria-pressed'),
-    ).toBe('true');
     expect(
       within(resumedExecStage).getByRole('button', { name: 'GPT 전용' }).getAttribute('aria-pressed'),
     ).toBe('true');
@@ -396,7 +392,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
     expect(launchSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionId: 'disc-frameless-1',
-        executionMode: 'swarm',
+        executionMode: 'dag',
         modelMode: 'gpt',
         agentCount: 5,
       }),
@@ -603,7 +599,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
     expect(adrPreview.textContent).not.toContain('"markdownBody"');
   });
 
-  it('separates Swarm vs DAG handoff controls, exposes Coordinator & positive allowed-model pool upfront, and syncs Coordinator across modes', async () => {
+  it('exposes DAG handoff Coordinator & positive allowed-model pool upfront and syncs Coordinator with Slot 1', async () => {
     const launchSpy = vi.fn<(payload: DiscussionPlannedExecutionPayload) => Promise<void>>(() =>
       Promise.resolve(),
     );
@@ -637,7 +633,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
       />,
     );
 
-    const user = await startCompletedDiscussion('Swarm vs DAG Coordinator 분리 검증');
+    const user = await startCompletedDiscussion('DAG Coordinator 동기화 검증');
     await user.click(screen.getByTestId('discussion-start-planning-button'));
     const planStage = await screen.findByTestId('discussion-handoff-planning-stage');
     await user.click(within(planStage).getByTestId('discussion-handoff-approve-plan-button'));
@@ -653,7 +649,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
     const poolToggle = within(coordStrip).getByTestId('discussion-handoff-model-pool-toggle');
     expect(poolToggle.textContent).toContain('사용할 모델');
 
-    // 2) In DAG mode, expanding slots and setting #01 @coordinator to Gemini 4 Carbon syncs Coordinator across DAG -> Swarm switch
+    // 2) Expanding slots and setting #01 @coordinator to Gemini 4 Carbon syncs Coordinator bar trigger
     await user.click(within(execStage).getByTestId('discussion-handoff-slots-toggle'));
     const slot1Select = within(execStage).getByLabelText<HTMLSelectElement>('Slot 1 모델');
     await user.selectOptions(slot1Select, 'gemini-4-carbon');
@@ -661,16 +657,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
       within(coordStrip).getByTestId('handoff-dag-coordinator-model-effect-trigger').textContent,
     ).toContain('Gemini 4 Carbon');
 
-    // 3) Switching to Swarm mode removes misleading #01..#0N slot toggle/panel while preserving Gemini 4 Carbon Coordinator
-    await user.click(within(execStage).getByRole('button', { name: 'Swarm 모드' }));
-    expect(within(execStage).queryByTestId('discussion-handoff-slots-toggle')).toBeNull();
-    expect(within(execStage).queryByTestId('discussion-handoff-slots-panel')).toBeNull();
-    expect(within(execStage).queryByTestId('handoff-slot-row-1')).toBeNull();
-    expect(
-      within(execStage).getByTestId('handoff-exec-model-effect-trigger').textContent,
-    ).toContain('Gemini 4 Carbon');
-
-    // 4) Positive '사용할 모델' pool lets user uncheck specific models and passes excludedModelIds + Carbon Coordinator on launch
+    // 3) Positive '사용할 모델' pool lets user uncheck specific models and passes excludedModelIds + Carbon Coordinator on launch
     await user.click(within(execStage).getByTestId('discussion-handoff-model-pool-toggle'));
     const poolPanel = within(execStage).getByTestId('discussion-handoff-model-pool-panel');
     const solChip = within(poolPanel).getByTestId('handoff-allow-model-gpt-6.2-sol');
@@ -683,7 +670,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
       expect(launchSpy).toHaveBeenCalledTimes(1);
     });
     const launchedPayload = launchSpy.mock.calls[0]?.[0];
-    expect(launchedPayload?.executionMode).toBe('swarm');
+    expect(launchedPayload?.executionMode).toBe('dag');
     expect(launchedPayload?.excludedModelIds).toEqual(['gpt-6.2-sol']);
     expect(launchedPayload?.selection.modelId).toBe('gemini-4-carbon');
     expect(launchedPayload?.selection.provider).toBe('agy');

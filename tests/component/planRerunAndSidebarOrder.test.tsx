@@ -26,8 +26,8 @@ import {
   type ComposerAgentSlotSpec,
 } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import { projectOrchestrationWaveToDagState } from '../../src/renderer/components/center/waveDagProjection';
-import { normalizeSwarmRosterEntry } from '../../src/renderer/config/slotRosterRules';
-import type { SwarmRunView } from '../../src/renderer/components/types/uiModels';
+import { normalizeDagRunRosterEntry } from '../../src/renderer/config/slotRosterRules';
+import type { DagRunView } from '../../src/renderer/components/types/uiModels';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
@@ -42,14 +42,10 @@ const HOST_PATH = '/workspace/herterarchy';
 
 const HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagModelMode: 'mixed',
-  swarmModelMode: 'mixed',
   dagAgentCount: 3,
-  swarmAgentCount: 3,
   worktreeIsolated: true,
   dagExcludedModelIds: [],
-  swarmExcludedModelIds: [],
   dagAgentSlots: [],
-  swarmAgentSlots: [],
   approvalMode: 'approve_for_me',
   selectedProfileId: null,
 };
@@ -228,14 +224,14 @@ function toSummary(session: DiscussionSessionResponse): DiscussionSessionSummary
   };
 }
 
-function makeSwarmRunView(
-  swarmRunId: string,
-  state: SwarmRunView['state'],
+function makeDagRunView(
+  dagRunId: string,
+  state: DagRunView['state'],
   memberState: 'WORKING' | 'WAITING' | 'STOPPED',
   turnsUsed: number,
-): SwarmRunView {
+): DagRunView {
   return {
-    swarmRunId,
+    dagRunId,
     workspaceId: WORKSPACE_ID,
     title: '회차별 토론 종료 확정과 부재중 알림 복구',
     state,
@@ -259,7 +255,7 @@ function makeSwarmRunView(
         turnsUsed,
       },
     ],
-    messages: [],
+    events: [],
     verdicts: [],
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
@@ -332,8 +328,8 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
 
   it('collapses 6 historical launches into 1 accurate status badge (진행 중 / 완료 / 종료됨)', () => {
     const runningIndex: PlanExecutionStatusIndex = buildPlanExecutionStatusIndex({
-      swarmHistory: [makeSwarmRunView('run-6', 'ACTIVE', 'WORKING', 0)],
-      swarmRun: null,
+      dagRunHistory: [makeDagRunView('run-6', 'ACTIVE', 'WORKING', 0)],
+      dagRun: null,
       draftThreads: [],
       threadsByWorkspace: new Map(),
       pausedRunIds: [],
@@ -371,8 +367,8 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     expect(runningBadge.getAttribute('data-execution-state')).toBe('running');
 
     const completedIndex = buildPlanExecutionStatusIndex({
-      swarmHistory: [makeSwarmRunView('run-6', 'SETTLED', 'WAITING', 1)],
-      swarmRun: null,
+      dagRunHistory: [makeDagRunView('run-6', 'SETTLED', 'WAITING', 1)],
+      dagRun: null,
       draftThreads: [],
       threadsByWorkspace: new Map(),
       pausedRunIds: [],
@@ -406,8 +402,8 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     expect(completedBadge.getAttribute('data-execution-state')).toBe('completed');
 
     const terminatedIndex = buildPlanExecutionStatusIndex({
-      swarmHistory: [makeSwarmRunView('run-6', 'ABORTED', 'STOPPED', 0)],
-      swarmRun: null,
+      dagRunHistory: [makeDagRunView('run-6', 'ABORTED', 'STOPPED', 0)],
+      dagRun: null,
       draftThreads: [],
       threadsByWorkspace: new Map(),
       pausedRunIds: [],
@@ -448,8 +444,8 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     );
 
     const runningIndex = buildPlanExecutionStatusIndex({
-      swarmHistory: [makeSwarmRunView('run-6', 'ACTIVE', 'WORKING', 0)],
-      swarmRun: null,
+      dagRunHistory: [makeDagRunView('run-6', 'ACTIVE', 'WORKING', 0)],
+      dagRun: null,
       draftThreads: [],
       threadsByWorkspace: new Map(),
       pausedRunIds: [],
@@ -492,8 +488,8 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
 
     // 2) Past execution record -> warns that prior record exists and will be erased on rerun
     const finishedIndex = buildPlanExecutionStatusIndex({
-      swarmHistory: [makeSwarmRunView('run-6', 'SETTLED', 'WAITING', 1)],
-      swarmRun: null,
+      dagRunHistory: [makeDagRunView('run-6', 'SETTLED', 'WAITING', 1)],
+      dagRun: null,
       draftThreads: [],
       threadsByWorkspace: new Map(),
       pausedRunIds: [],
@@ -714,7 +710,7 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     const wireUsed = new Set<string>();
     const wireEntries = applySlotRoleUpdate(collidingManualFourSlots, 2, 'COORDINATOR').map(
       (slot, index, arr) =>
-        normalizeSwarmRosterEntry({
+        normalizeDagRunRosterEntry({
           slotRole: slot.role,
           rawRosterName: slot.rosterName,
           index,
@@ -728,8 +724,8 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     expect(new Set(wireEntries.map((e) => e.rosterName)).size).toBe(4);
 
     // 4) DAG wave projection builds all 4 DAG nodes (Stage 1: 1, Stage 2: 1, Stage 3: 2)
-    const swarmWithFourMembers: SwarmRunView = {
-      ...makeSwarmRunView('run-4nodes', 'ACTIVE', 'WAITING', 0),
+    const dagRunWithFourMembers: DagRunView = {
+      ...makeDagRunView('run-4nodes', 'ACTIVE', 'WAITING', 0),
       members: repairedFourSlots.map((slot, idx) => ({
         memberId: `${String(idx + 1).repeat(8)}-1111-4111-8111-111111111111`,
         rosterName: slot.rosterName,
@@ -751,7 +747,7 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         id: 'exec-run-4nodes',
         workspaceId: WORKSPACE_ID,
         goalId: null,
-        swarmRunId: 'run-4nodes',
+        dagRunId: 'run-4nodes',
         kind: 'execution',
         executionMode: 'dag',
         status: 'running',
@@ -762,9 +758,8 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
       },
       activeDraftTurn: null,
       resolvedActiveThread: null,
-      swarmRun: swarmWithFourMembers,
-      swarmHistory: [swarmWithFourMembers],
-      getSwarmExecutionMode: () => 'dag',
+      dagRun: dagRunWithFourMembers,
+      dagRunHistory: [dagRunWithFourMembers],
       activeWorkspaceId: WORKSPACE_ID,
     });
     expect(projected?.dagState.nodes).toHaveLength(4);

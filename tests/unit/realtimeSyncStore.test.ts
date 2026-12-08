@@ -33,7 +33,7 @@ describe('RealtimeSyncStore', () => {
         event: {
           epoch: parseSseEpoch(1),
           sequence: parseSseSequence(10),
-          kind: 'swarm_run_changed',
+          kind: 'dag_run_changed',
           resourceId: RESOURCE_ID,
           resourceRevision: 2,
           workspaceId: WS_ID,
@@ -54,7 +54,7 @@ describe('RealtimeSyncStore', () => {
         event: {
           epoch: parseSseEpoch(1),
           sequence: parseSseSequence(10),
-          kind: 'swarm_run_changed',
+          kind: 'dag_run_changed',
           resourceId: RESOURCE_ID,
           resourceRevision: 2,
           workspaceId: WS_ID,
@@ -66,7 +66,7 @@ describe('RealtimeSyncStore', () => {
       },
     );
     expect(duplicate).toBe('duplicate');
-    expect(receivedKinds).toEqual(['swarm_run_changed']);
+    expect(receivedKinds).toEqual(['dag_run_changed']);
 
     // Epoch shift triggers resync_required mutation lock rather than accepting out-of-epoch gap.
     const epochJump = store.applySseMessage({
@@ -232,7 +232,7 @@ describe('RealtimeSyncStore', () => {
         `event: state_changed\nid: 4:22\ndata: ${JSON.stringify({
           epoch: 4,
           sequence: 22,
-          kind: 'swarm_board_message_posted',
+          kind: 'dag_run_event_posted',
           resourceId: RESOURCE_ID,
           resourceRevision: 8,
           workspaceId: WS_ID,
@@ -245,7 +245,7 @@ describe('RealtimeSyncStore', () => {
       await flushMicrotasks();
     }
 
-    expect(deliveredEvents).toEqual(['4:22:swarm_board_message_posted']);
+    expect(deliveredEvents).toEqual(['4:22:dag_run_event_posted']);
     expect(store.getSnapshot().lastCursor).toEqual({ epoch: 4, sequence: 22 });
 
     dispose();
@@ -567,7 +567,7 @@ describe('RealtimeSyncStore', () => {
         event: {
           epoch: parseSseEpoch(1),
           sequence: parseSseSequence(1),
-          kind: 'swarm_run_changed',
+          kind: 'dag_run_changed',
           resourceId: RESOURCE_ID,
           resourceRevision: 1,
           workspaceId: foreignWs,

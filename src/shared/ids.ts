@@ -51,12 +51,11 @@ declare const WorkspaceIdBrand: unique symbol;
 declare const LocationIdBrand: unique symbol;
 declare const GoalIdBrand: unique symbol;
 declare const NodeIdBrand: unique symbol;
-declare const SwarmRunIdBrand: unique symbol;
-declare const SwarmChannelIdBrand: unique symbol;
-declare const SwarmMemberIdBrand: unique symbol;
-declare const SwarmMessageIdBrand: unique symbol;
-declare const SwarmPanelIdBrand: unique symbol;
-declare const SwarmVerdictIdBrand: unique symbol;
+declare const DagRunIdBrand: unique symbol;
+declare const DagRunMemberIdBrand: unique symbol;
+declare const DagRunEventIdBrand: unique symbol;
+declare const DagRunPanelIdBrand: unique symbol;
+declare const DagRunVerdictIdBrand: unique symbol;
 declare const SnapshotIdBrand: unique symbol;
 declare const ProfileIdBrand: unique symbol;
 declare const ActivityIdBrand: unique symbol;
@@ -69,12 +68,11 @@ export type WorkspaceId = string & { readonly [WorkspaceIdBrand]: true };
 export type LocationId = string & { readonly [LocationIdBrand]: true };
 export type GoalId = string & { readonly [GoalIdBrand]: true };
 export type NodeId = string & { readonly [NodeIdBrand]: true };
-export type SwarmRunId = string & { readonly [SwarmRunIdBrand]: true };
-export type SwarmChannelId = string & { readonly [SwarmChannelIdBrand]: true };
-export type SwarmMemberId = string & { readonly [SwarmMemberIdBrand]: true };
-export type SwarmMessageId = string & { readonly [SwarmMessageIdBrand]: true };
-export type SwarmPanelId = string & { readonly [SwarmPanelIdBrand]: true };
-export type SwarmVerdictId = string & { readonly [SwarmVerdictIdBrand]: true };
+export type DagRunId = string & { readonly [DagRunIdBrand]: true };
+export type DagRunMemberId = string & { readonly [DagRunMemberIdBrand]: true };
+export type DagRunEventId = string & { readonly [DagRunEventIdBrand]: true };
+export type DagRunPanelId = string & { readonly [DagRunPanelIdBrand]: true };
+export type DagRunVerdictId = string & { readonly [DagRunVerdictIdBrand]: true };
 export type SnapshotId = string & { readonly [SnapshotIdBrand]: true };
 export type ProfileId = string & { readonly [ProfileIdBrand]: true };
 export type ActivityId = string & { readonly [ActivityIdBrand]: true };
@@ -95,23 +93,20 @@ export function parseGoalId(value: unknown, field = 'GoalId'): GoalId {
 export function parseNodeId(value: unknown, field = 'NodeId'): NodeId {
   return assertUuidString(value, field, false) as NodeId;
 }
-export function parseSwarmRunId(value: unknown, field = 'SwarmRunId'): SwarmRunId {
-  return assertUuidString(value, field, false) as SwarmRunId;
+export function parseDagRunId(value: unknown, field = 'DagRunId'): DagRunId {
+  return assertUuidString(value, field, false) as DagRunId;
 }
-export function parseSwarmChannelId(value: unknown, field = 'SwarmChannelId'): SwarmChannelId {
-  return assertUuidString(value, field, false) as SwarmChannelId;
+export function parseDagRunMemberId(value: unknown, field = 'DagRunMemberId'): DagRunMemberId {
+  return assertUuidString(value, field, false) as DagRunMemberId;
 }
-export function parseSwarmMemberId(value: unknown, field = 'SwarmMemberId'): SwarmMemberId {
-  return assertUuidString(value, field, false) as SwarmMemberId;
+export function parseDagRunEventId(value: unknown, field = 'DagRunEventId'): DagRunEventId {
+  return assertUuidString(value, field, false) as DagRunEventId;
 }
-export function parseSwarmMessageId(value: unknown, field = 'SwarmMessageId'): SwarmMessageId {
-  return assertUuidString(value, field, false) as SwarmMessageId;
+export function parseDagRunPanelId(value: unknown, field = 'DagRunPanelId'): DagRunPanelId {
+  return assertUuidString(value, field, false) as DagRunPanelId;
 }
-export function parseSwarmPanelId(value: unknown, field = 'SwarmPanelId'): SwarmPanelId {
-  return assertUuidString(value, field, false) as SwarmPanelId;
-}
-export function parseSwarmVerdictId(value: unknown, field = 'SwarmVerdictId'): SwarmVerdictId {
-  return assertUuidString(value, field, false) as SwarmVerdictId;
+export function parseDagRunVerdictId(value: unknown, field = 'DagRunVerdictId'): DagRunVerdictId {
+  return assertUuidString(value, field, false) as DagRunVerdictId;
 }
 export function parseSnapshotId(value: unknown, field = 'SnapshotId'): SnapshotId {
   return assertUuidString(value, field, false) as SnapshotId;
@@ -214,18 +209,18 @@ export function formatSseCursor(cursor: SseCursor): string {
   return `${String(cursor.epoch)}:${String(cursor.sequence)}`;
 }
 
-// 2. Swarm Board Sequence Space: #seq & 2-Phase Watermark (committedSeenSeq / inflightTargetSeq)
-declare const SwarmBoardSeqBrand: unique symbol;
+// 2. DAG Run Event Sequence Space: #seq & 2-Phase Watermark (committedSeenSeq / inflightTargetSeq)
+declare const DagRunEventSeqBrand: unique symbol;
 
-export type SwarmBoardSeq = number & { readonly [SwarmBoardSeqBrand]: true };
+export type DagRunEventSeq = number & { readonly [DagRunEventSeqBrand]: true };
 
-export interface SwarmMemberWatermark {
-  readonly committedSeenSeq: SwarmBoardSeq;
-  readonly inflightTargetSeq: SwarmBoardSeq;
+export interface DagRunMemberWatermark {
+  readonly committedSeenSeq: DagRunEventSeq;
+  readonly inflightTargetSeq: DagRunEventSeq;
 }
 
-export function parseSwarmBoardSeq(value: unknown, field = 'SwarmBoardSeq'): SwarmBoardSeq {
-  return assertNonNegativeSafeInt(value, field, 0) as SwarmBoardSeq;
+export function parseDagRunEventSeq(value: unknown, field = 'DagRunEventSeq'): DagRunEventSeq {
+  return assertNonNegativeSafeInt(value, field, 0) as DagRunEventSeq;
 }
 
 // 3. Forge Outbox Sequence Space: monotonic outbox log sequence
@@ -246,14 +241,14 @@ declare const DagRevisionBrand: unique symbol;
 declare const LocationRevisionBrand: unique symbol;
 declare const WorkspaceRevisionBrand: unique symbol;
 declare const ProfileRevisionBrand: unique symbol;
-declare const SwarmRevisionBrand: unique symbol;
+declare const DagRunRevisionBrand: unique symbol;
 declare const ScopeRevisionBrand: unique symbol;
 
 export type DagRevision = number & { readonly [DagRevisionBrand]: true };
 export type LocationRevision = number & { readonly [LocationRevisionBrand]: true };
 export type WorkspaceRevision = number & { readonly [WorkspaceRevisionBrand]: true };
 export type ProfileRevision = number & { readonly [ProfileRevisionBrand]: true };
-export type SwarmRevision = number & { readonly [SwarmRevisionBrand]: true };
+export type DagRunRevision = number & { readonly [DagRunRevisionBrand]: true };
 export type ScopeRevision = number & { readonly [ScopeRevisionBrand]: true };
 
 export function parseDagRevision(value: unknown, field = 'DagRevision'): DagRevision {
@@ -275,8 +270,8 @@ export function parseProfileRevision(value: unknown, field = 'ProfileRevision'):
   return assertNonNegativeSafeInt(value, field, 1) as ProfileRevision;
 }
 
-export function parseSwarmRevision(value: unknown, field = 'SwarmRevision'): SwarmRevision {
-  return assertNonNegativeSafeInt(value, field, 1) as SwarmRevision;
+export function parseDagRunRevision(value: unknown, field = 'DagRunRevision'): DagRunRevision {
+  return assertNonNegativeSafeInt(value, field, 1) as DagRunRevision;
 }
 
 export function parseScopeRevision(value: unknown, field = 'ScopeRevision'): ScopeRevision {

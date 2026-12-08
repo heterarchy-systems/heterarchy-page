@@ -1,55 +1,51 @@
 import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CreateGovernanceTeamRequest, GovernanceMemberSpec } from '../../api/types';
-import { CloseIcon, PlusIcon } from '../icons/MonolineIcons';
+import { CloseIcon, PlusIcon, ShieldIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView } from '../types/uiModels';
+import { MAX_TEAM_MEMBERS_CAP, formatErrorText } from './organizationLedgerUi';
 
-export type TeamBuilderRequest = Omit<CreateGovernanceTeamRequest, 'workspaceId'>;
+export type TeamDraftMemberRole = 'WORKER' | 'VERIFIER' | 'LEADER_CANDIDATE';
+
+export interface TeamDraftMemberSpec {
+  readonly profileId: string;
+  readonly displayName: string;
+  readonly model: string;
+  readonly role: TeamDraftMemberRole;
+}
+
+export interface TeamBuilderRequest {
+  readonly name: string;
+  readonly purpose: string;
+  readonly orchestrationAgentName: string;
+  readonly members: readonly TeamDraftMemberSpec[];
+}
 
 export interface TeamBuilderFormProps {
   readonly profiles: readonly AgentProfileView[];
-  readonly onSubmit: (request: TeamBuilderRequest) => void | Promise<void>;
+  readonly onSubmit?: ((request: TeamBuilderRequest) => void | Promise<void>) | undefined;
   readonly onCancel?: (() => void) | undefined;
   readonly submitLabel?: string | undefined;
   readonly excludedModelIds?: readonly string[] | undefined;
 }
 
-type MemberRole = 'WORKER' | 'VERIFIER' | 'LEADER_CANDIDATE';
-
 const MEMBER_ROLES = [
   { value: 'WORKER', labelKey: 'organization.teamBuilder.roleWorker' },
   { value: 'VERIFIER', labelKey: 'organization.teamBuilder.roleVerifier' },
   { value: 'LEADER_CANDIDATE', labelKey: 'organization.teamBuilder.roleLeaderCandidate' },
-] as const satisfies readonly { readonly value: MemberRole; readonly labelKey: string }[];
-
-interface MemberDraft {
-  readonly role: MemberRole;
-  readonly tenureMinutes: string;
-  readonly performancePct: string;
-}
-
-const DEFAULT_MEMBER_DRAFT: MemberDraft = { role: 'WORKER', tenureMinutes: '0', performancePct: '0' };
+] as const satisfies readonly { readonly value: TeamDraftMemberRole; readonly labelKey: string }[];
 
 const INPUT_CLASS =
   'w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]';
 
-function isMemberRole(value: string): value is MemberRole {
+function isMemberRole(value: string): value is TeamDraftMemberRole {
   return value === 'WORKER' || value === 'VERIFIER' || value === 'LEADER_CANDIDATE';
 }
 
-function toNonNegativeNumber(raw: string, max: number): number {
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return 0;
-  }
-  return Math.min(parsed, max);
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** Reusable Team Builder form producing a CreateGovernanceTeamRequest (without workspaceId). */
+/**
+ * Roster draft & live-session guidance form for Week-1 Organization MVP.
+ * Durable team formation is anchored by live Forge/Orchestration agent execution sessions;
+ * manual fake tenure/performance inputs are omitted by design.
+ */
 export function TeamBuilderForm({
   profiles,
   onSubmit,
@@ -73,88 +69,90 @@ export function TeamBuilderForm({
     [excludedSet, profiles],
   );
   const [name, setName] = useState('');
-  const [mission, setMission] = useState('');
-  const [thresholdN, setThresholdN] = useState('3');
+  const [purpose, setPurpose] = useState('');
   const [orchestrationProfileId, setOrchestrationProfileId] = useState('');
   const [leaderHintProfileId, setLeaderHintProfileId] = useState('');
-  const [selected, setSelected] = useState<ReadonlyMap<string, MemberDraft>>(new Map());
-  const [triggerLeaderElection, setTriggerLeaderElection] = useState(false);
+  const [selectedRoles, setSelectedRoles] = useState<ReadonlyMap<string, TeamDraftMemberRole>>(
+    () => new Map(),
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const toggleMember = (profileId: string): void => {
-    setSelected((prev) => {
+    setSelectedRoles((prev) => {
       const next = new Map(prev);
       if (next.has(profileId)) {
         next.delete(profileId);
-      } else {
-        next.set(profileId, DEFAULT_MEMBER_DRAFT);
+      } else if (next.size < MAX_TEAM_MEMBERS_CAP) {
+        next.set(profileId, 'WORKER');
       }
       return next;
     });
   };
 
-  const patchMember = (profileId: string, patch: Partial<MemberDraft>): void => {
-    setSelected((prev) => {
-      const current = prev.get(profileId);
-      if (current === undefined) {
+  const setMemberRole = (profileId: string, role: TeamDraftMemberRole): void => {
+    setSelectedRoles((prev) => {
+      if (!prev.has(profileId)) {
         return prev;
       }
       const next = new Map(prev);
-      next.set(profileId, { ...current, ...patch });
+      next.set(profileId, role);
       return next;
     });
   };
 
   const orchestrationProfile = activeProfiles.find((p) => p.profileId === orchestrationProfileId);
   const canSubmit =
-    name.trim().length > 0 && orchestrationProfile !== undefined && selected.size > 0 && !isSubmitting;
+    onSubmit !== undefined &&
+    name.trim().length > 0 &&
+    orchestrationProfile !== undefined &&
+    selectedRoles.size > 0 &&
+    !isSubmitting;
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (orchestrationProfile === undefined || name.trim().length === 0 || selected.size === 0) {
+    if (
+      onSubmit === undefined ||
+      orchestrationProfile === undefined ||
+      name.trim().length === 0 ||
+      selectedRoles.size === 0
+    ) {
       return;
     }
-    const memberSpecs: GovernanceMemberSpec[] = [];
+    const members: TeamDraftMemberSpec[] = [];
     for (const profile of activeProfiles) {
-      const draft = selected.get(profile.profileId);
-      if (draft === undefined) {
+      const role = selectedRoles.get(profile.profileId);
+      if (role === undefined) {
         continue;
       }
-      memberSpecs.push({
-        agentId: profile.profileId,
+      members.push({
+        profileId: profile.profileId,
         displayName: profile.displayName,
         model: profile.preferredModel ?? 'default',
-        role: profile.profileId === leaderHintProfileId ? 'LEADER_CANDIDATE' : draft.role,
-        tenureMinutes: toNonNegativeNumber(draft.tenureMinutes, 1_000_000),
-        performancePct: toNonNegativeNumber(draft.performancePct, 100),
+        role: profile.profileId === leaderHintProfileId ? 'LEADER_CANDIDATE' : role,
       });
     }
-    const threshold = Math.max(1, Math.floor(toNonNegativeNumber(thresholdN, 1000)));
     setIsSubmitting(true);
     setSubmitError(null);
     try {
       await onSubmit({
         name: name.trim(),
-        mission: mission.trim(),
-        autoFormThresholdN: threshold,
+        purpose: purpose.trim(),
         orchestrationAgentName: orchestrationProfile.displayName,
-        memberSpecs,
-        triggerLeaderElection,
+        members,
       });
       setName('');
-      setMission('');
-      setSelected(new Map());
+      setPurpose('');
+      setSelectedRoles(new Map());
       setLeaderHintProfileId('');
-      setTriggerLeaderElection(false);
     } catch (error: unknown) {
-      setSubmitError(errorText(error));
+      setSubmitError(formatErrorText(error));
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const selectedProfiles = activeProfiles.filter((p) => selected.has(p.profileId));
+  const selectedProfiles = activeProfiles.filter((p) => selectedRoles.has(p.profileId));
 
   return (
     <form
@@ -162,49 +160,43 @@ export function TeamBuilderForm({
       onSubmit={(event) => void handleSubmit(event)}
       className="space-y-4"
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <label htmlFor="team-builder-name" className="text-xs font-medium text-[var(--foreground)]">
-            {t('organization.teamBuilder.name')}
-          </label>
-          <input
-            id="team-builder-name"
-            type="text"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-            placeholder={t('organization.teamBuilder.namePlaceholder')}
-            className={INPUT_CLASS}
-          />
-        </div>
-        <div className="space-y-1">
-          <label htmlFor="team-builder-threshold" className="text-xs font-medium text-[var(--foreground)]">
-            {t('organization.teamBuilder.threshold')}
-          </label>
-          <input
-            id="team-builder-threshold"
-            type="number"
-            min={1}
-            value={thresholdN}
-            onChange={(event) => {
-              setThresholdN(event.target.value);
-            }}
-            className={INPUT_CLASS}
-          />
-        </div>
+      <div
+        data-testid="team-builder-session-anchor-notice"
+        className="flex items-start gap-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3.5 py-3 text-xs text-[var(--muted-foreground)] leading-relaxed"
+      >
+        <ShieldIcon className="w-4 h-4 text-[var(--foreground)] shrink-0 mt-0.5" />
+        <p>{t('organization.teamBuilder.sessionAnchorNotice', { max: MAX_TEAM_MEMBERS_CAP })}</p>
       </div>
 
       <div className="space-y-1">
-        <label htmlFor="team-builder-mission" className="text-xs font-medium text-[var(--foreground)]">
+        <label htmlFor="team-builder-name" className="text-xs font-medium text-[var(--foreground)]">
+          {t('organization.teamBuilder.name')}
+        </label>
+        <input
+          id="team-builder-name"
+          type="text"
+          value={name}
+          onChange={(event) => {
+            setName(event.target.value);
+          }}
+          placeholder={t('organization.teamBuilder.namePlaceholder')}
+          className={INPUT_CLASS}
+        />
+      </div>
+
+      <div className="space-y-1">
+        <label
+          htmlFor="team-builder-mission"
+          className="text-xs font-medium text-[var(--foreground)]"
+        >
           {t('organization.teamBuilder.mission')}
         </label>
         <textarea
           id="team-builder-mission"
-          value={mission}
+          value={purpose}
           rows={2}
           onChange={(event) => {
-            setMission(event.target.value);
+            setPurpose(event.target.value);
           }}
           placeholder={t('organization.teamBuilder.missionPlaceholder')}
           className={`${INPUT_CLASS} resize-none`}
@@ -213,7 +205,10 @@ export function TeamBuilderForm({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label htmlFor="team-builder-orchestrator" className="text-xs font-medium text-[var(--foreground)]">
+          <label
+            htmlFor="team-builder-orchestrator"
+            className="text-xs font-medium text-[var(--foreground)]"
+          >
             {t('organization.teamBuilder.orchestrator')}
           </label>
           <select
@@ -233,7 +228,10 @@ export function TeamBuilderForm({
           </select>
         </div>
         <div className="space-y-1">
-          <label htmlFor="team-builder-leader-hint" className="text-xs font-medium text-[var(--foreground)]">
+          <label
+            htmlFor="team-builder-leader-hint"
+            className="text-xs font-medium text-[var(--foreground)]"
+          >
             {t('organization.teamBuilder.leaderHint')}
           </label>
           <select
@@ -256,7 +254,10 @@ export function TeamBuilderForm({
 
       <fieldset className="space-y-2">
         <legend className="text-xs font-medium text-[var(--foreground)]">
-          {t('organization.teamBuilder.members', { n: selected.size })}
+          {t('organization.teamBuilder.members', {
+            n: selectedRoles.size,
+            max: MAX_TEAM_MEMBERS_CAP,
+          })}
         </legend>
         {activeProfiles.length === 0 ? (
           <p className="text-xs text-[var(--muted-foreground)] rounded-xl border border-dashed border-[var(--border)] px-3 py-3">
@@ -265,8 +266,9 @@ export function TeamBuilderForm({
         ) : (
           <ul className="space-y-1.5">
             {activeProfiles.map((profile) => {
-              const draft = selected.get(profile.profileId);
-              const isChecked = draft !== undefined;
+              const role = selectedRoles.get(profile.profileId);
+              const isChecked = role !== undefined;
+              const capReached = !isChecked && selectedRoles.size >= MAX_TEAM_MEMBERS_CAP;
               return (
                 <li
                   key={profile.profileId}
@@ -278,7 +280,10 @@ export function TeamBuilderForm({
                         type="checkbox"
                         className="accent-[var(--foreground)]"
                         checked={isChecked}
-                        aria-label={t('organization.teamBuilder.selectMember', { name: profile.displayName })}
+                        disabled={capReached}
+                        aria-label={t('organization.teamBuilder.selectMember', {
+                          name: profile.displayName,
+                        })}
                         onChange={() => {
                           toggleMember(profile.profileId);
                         }}
@@ -290,53 +295,26 @@ export function TeamBuilderForm({
                         {profile.preferredModel ?? t('organization.teamBuilder.defaultModel')}
                       </span>
                     </label>
-                    {draft !== undefined ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <select
-                          aria-label={t('organization.teamBuilder.roleAria', { name: profile.displayName })}
-                          value={draft.role}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            if (isMemberRole(value)) {
-                              patchMember(profile.profileId, { role: value });
-                            }
-                          }}
-                          className="px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs"
-                        >
-                          {MEMBER_ROLES.map((role) => (
-                            <option key={role.value} value={role.value}>
-                              {t(role.labelKey)}
-                            </option>
-                          ))}
-                        </select>
-                        <label className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
-                          {t('organization.teamBuilder.tenure')}
-                          <input
-                            type="number"
-                            min={0}
-                            aria-label={t('organization.teamBuilder.tenureAria', { name: profile.displayName })}
-                            value={draft.tenureMinutes}
-                            onChange={(event) => {
-                              patchMember(profile.profileId, { tenureMinutes: event.target.value });
-                            }}
-                            className="w-16 px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]"
-                          />
-                        </label>
-                        <label className="flex items-center gap-1 text-[11px] text-[var(--muted-foreground)]">
-                          {t('organization.teamBuilder.performance')}
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            aria-label={t('organization.teamBuilder.performanceAria', { name: profile.displayName })}
-                            value={draft.performancePct}
-                            onChange={(event) => {
-                              patchMember(profile.profileId, { performancePct: event.target.value });
-                            }}
-                            className="w-16 px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]"
-                          />
-                        </label>
-                      </div>
+                    {role !== undefined ? (
+                      <select
+                        aria-label={t('organization.teamBuilder.roleAria', {
+                          name: profile.displayName,
+                        })}
+                        value={role}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          if (isMemberRole(value)) {
+                            setMemberRole(profile.profileId, value);
+                          }
+                        }}
+                        className="px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs"
+                      >
+                        {MEMBER_ROLES.map((item) => (
+                          <option key={item.value} value={item.value}>
+                            {t(item.labelKey)}
+                          </option>
+                        ))}
+                      </select>
                     ) : null}
                   </div>
                 </li>
@@ -345,18 +323,6 @@ export function TeamBuilderForm({
           </ul>
         )}
       </fieldset>
-
-      <label className="flex items-center gap-2 text-xs text-[var(--foreground)] cursor-pointer">
-        <input
-          type="checkbox"
-          className="accent-[var(--foreground)]"
-          checked={triggerLeaderElection}
-          onChange={(event) => {
-            setTriggerLeaderElection(event.target.checked);
-          }}
-        />
-        <span>{t('organization.teamBuilder.triggerElection')}</span>
-      </label>
 
       {submitError !== null ? (
         <div
@@ -378,14 +344,20 @@ export function TeamBuilderForm({
             <span>{t('common.cancel')}</span>
           </button>
         ) : null}
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45 transition-opacity duration-150"
-        >
-          <PlusIcon className="w-3.5 h-3.5" />
-          <span>{isSubmitting ? t('organization.teamBuilder.submitting') : (submitLabel ?? t('organization.teamBuilder.submit'))}</span>
-        </button>
+        {onSubmit !== undefined ? (
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45 transition-opacity duration-150"
+          >
+            <PlusIcon className="w-3.5 h-3.5" />
+            <span>
+              {isSubmitting
+                ? t('organization.teamBuilder.submitting')
+                : (submitLabel ?? t('organization.teamBuilder.submit'))}
+            </span>
+          </button>
+        ) : null}
       </div>
     </form>
   );

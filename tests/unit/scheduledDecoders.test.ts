@@ -138,11 +138,11 @@ describe('Scheduled response decoders', () => {
     expect(coalesced.schedules[0]?.lastOccurrence?.status).toBe('skipped');
   });
 
-  it('preserves a valid standalone Swarm mode with an explicit null hybrid target', () => {
+  it('decodes a DAG schedule action with optional pinned or null authority', () => {
     const response = decodeSchedulesResponse({
       schedules: [{
-        schedule_id: 'sched-swarm',
-        title: 'Workspace swarm',
+        schedule_id: 'sched-dag',
+        title: 'Workspace DAG',
         workspace_id: '11111111-1111-4111-8111-111111111111',
         workspace_name: 'Project',
         prompt_text: 'Inspect the project.',
@@ -155,7 +155,7 @@ describe('Scheduled response decoders', () => {
         created_at_ms: 1_700_000_000_000,
         trigger: { kind: 'cron', cron_expression: '0 22 * * *', timezone: 'Asia/Seoul' },
         action: {
-          kind: 'swarm',
+          kind: 'dag',
           request: {
             scope: {
               workspace_id: '11111111-1111-4111-8111-111111111111',
@@ -171,7 +171,6 @@ describe('Scheduled response decoders', () => {
               expected_lease_revision: 5,
               participant_id: '44444444-4444-4444-8444-444444444444',
             },
-            mode: { kind: 'STANDALONE', hybridTarget: null },
             count: 3,
             provider: 'codex',
             model_id: 'gpt-6.2-astra',
@@ -193,7 +192,7 @@ describe('Scheduled response decoders', () => {
             }],
             excluded_model_ids: [],
             workspace_host_path: null,
-            staged_dag_waves: false,
+            staged_dag_waves: true,
             autonomous_coordinator: true,
           },
         },
@@ -203,15 +202,15 @@ describe('Scheduled response decoders', () => {
     });
 
     const action = response.schedules[0]?.action;
-    expect(action?.kind).toBe('swarm');
-    if (action?.kind !== 'swarm') throw new Error('Expected Swarm action');
-    expect(action.request.mode).toEqual({ kind: 'STANDALONE', hybridTarget: null });
+    expect(action?.kind).toBe('dag');
+    if (action?.kind !== 'dag') throw new Error('Expected DAG action');
+    expect(action.request.staged_dag_waves).toBe(true);
     expect(action.request.authority?.expected_lease_revision).toBe(5);
 
     const leaseFreeResponse = decodeSchedulesResponse({
       schedules: [{
-        schedule_id: 'sched-swarm-ro',
-        title: 'Lease-free Swarm',
+        schedule_id: 'sched-dag-ro',
+        title: 'Lease-free DAG',
         workspace_id: '11111111-1111-4111-8111-111111111111',
         workspace_name: 'Project',
         prompt_text: 'Inspect read-only.',
@@ -224,7 +223,7 @@ describe('Scheduled response decoders', () => {
         created_at_ms: 1_700_000_000_000,
         trigger: { kind: 'cron', cron_expression: '0 22 * * *', timezone: 'Asia/Seoul' },
         action: {
-          kind: 'swarm',
+          kind: 'dag',
           request: {
             ...action.request,
             authority: null,
@@ -236,7 +235,7 @@ describe('Scheduled response decoders', () => {
       }],
     });
     const roAction = leaseFreeResponse.schedules[0]?.action;
-    if (roAction?.kind !== 'swarm') throw new Error('Expected lease-free Swarm action');
+    if (roAction?.kind !== 'dag') throw new Error('Expected lease-free DAG action');
     expect(roAction.request.authority).toBeNull();
   });
 
@@ -256,7 +255,6 @@ describe('Scheduled response decoders', () => {
         expected_lease_revision: 5,
         participant_id: '44444444-4444-4444-8444-444444444444',
       },
-      mode: { kind: 'STANDALONE', hybridTarget: null },
       count: 3,
       provider: 'codex',
       model_id: 'gpt-6.2-astra',
@@ -266,13 +264,13 @@ describe('Scheduled response decoders', () => {
       agent_slots: [],
       excluded_model_ids: [],
       workspace_host_path: null,
-      staged_dag_waves: false,
+      staged_dag_waves: true,
       autonomous_coordinator: true,
     };
     expect(() => decodeSchedulesResponse({
       schedules: [{
-        schedule_id: 'sched-swarm',
-        title: 'Workspace swarm',
+        schedule_id: 'sched-dag',
+        title: 'Workspace DAG',
         workspace_id: '11111111-1111-4111-8111-111111111111',
         workspace_name: 'Project',
         prompt_text: 'Inspect the project.',
@@ -284,7 +282,7 @@ describe('Scheduled response decoders', () => {
         last_run_status: null,
         created_at_ms: 1_700_000_000_000,
         trigger: { kind: 'cron', cron_expression: '0 22 * * *', timezone: 'Asia/Seoul' },
-        action: { kind: 'swarm', request: {
+        action: { kind: 'dag', request: {
           ...valid,
           authority: { ...valid.authority, expected_lease_revision: '5' },
         } },

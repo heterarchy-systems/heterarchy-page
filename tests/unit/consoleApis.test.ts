@@ -6,8 +6,15 @@ import {
   decodeConsoleChatResponse,
   decodeConsoleItemMetaListResponse,
   decodeOAuthMcpStatusResponse,
-  decodeOrganizationGovernanceResponse,
+  decodeOperatorLeadershipMutationResponse,
+  decodeOrganizationLeadershipViewResponse,
+  decodeOrganizationTeamMembersPageResponse,
+  decodeOrganizationTeamPageResponse,
+  decodeRetireOrganizationTeamResponse,
+  decodeWorkCreditScoreSnapshot,
 } from '../../src/renderer/api/decoders';
+import { loadOrganizationLedger } from '../../src/renderer/api/organizationLedgerLoader';
+import { parseWorkspaceId } from '../../src/shared/ids';
 import { WireDecodeError } from '../../src/shared/decode';
 
 interface Captured {
@@ -31,76 +38,14 @@ function makeClient(responseJson: unknown): { client: GatewayClient; calls: Capt
   return { client: new GatewayClient({ baseUrl: 'https://gw.test', fetchImpl }), calls };
 }
 
-const GOVERNANCE_WIRE = {
-  workspace_id: 'ws-1',
-  auto_form_threshold_n: 3,
-  election_sla_ms: 300000,
-  voter_tenure_threshold_ms: 3600000,
-  voter_performance_threshold_pct: 30,
-  teams: [
-    {
-      team_id: 't1',
-      workspace_id: 'ws-1',
-      name: 'Core',
-      mission: 'ship',
-      auto_form_threshold_n: 3,
-      orchestration_agent_id: 'o1',
-      orchestration_agent_name: 'Astra',
-      leader_agent_id: null,
-      leader_agent_name: null,
-      leader_elected_at_ms: null,
-      status: 'forming',
-      members: [
-        {
-          agent_id: 'a1',
-          display_name: 'Luna',
-          model: 'gpt',
-          role: 'WORKER',
-          tenure_minutes: 75,
-          performance_pct: 42.5,
-          voter_eligible: true,
-          eligibility_reason: 'tenure >= 60m',
-        },
-      ],
-      created_at_ms: 1,
-      updated_at_ms: 2,
-    },
-  ],
-  elections: [
-    {
-      election_id: 'e1',
-      team_id: 't1',
-      team_name: 'Core',
-      workspace_id: 'ws-1',
-      scope_kind: 'team_leader',
-      state: 'open',
-      opened_at_ms: 10,
-      deadline_ms: 310010,
-      resolved_at_ms: null,
-      sla_within_5m_met: null,
-      electorate_digest_sha256: 'a'.repeat(64),
-      electorate_size: 1,
-      quorum_required: 1,
-      candidates: [
-        {
-          candidate_id: 'a1',
-          display_name: 'Luna',
-          manifesto: 'lead',
-          model: 'gpt',
-          tenure_minutes: 75,
-          performance_pct: 42.5,
-          yes_votes: 0,
-          no_votes: 0,
-          abstain_votes: 0,
-        },
-      ],
-      ballots: [],
-      winner_agent_id: null,
-      winner_agent_name: null,
-    },
-  ],
-  proposals: [],
-};
+const ORG_WS_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
+const ORG_OTHER_WS_ID = parseWorkspaceId('99999999-9999-4999-8999-999999999999');
+const ORG_LOC_ID = '22222222-2222-4222-8222-222222222222';
+const ORG_TEAM_ID = '33333333-3333-4333-8333-333333333333';
+const ORG_PARTICIPATION_ID = '44444444-4444-4444-8444-444444444444';
+const ORG_PROFILE_ID = '55555555-5555-4555-8555-555555555555';
+const ORG_ELECTION_ID = '66666666-6666-4666-8666-666666666666';
+const ORG_REQ_ID = '77777777-7777-4777-8777-777777777777';
 
 describe('console API decoders', () => {
   it('decodes chat responses and rejects malformed ones', () => {
@@ -193,15 +138,7 @@ expect(legacy.errorCode).toBeNull();
     expect(oauth.mcpTools).toEqual(['alexandria.search']);
   });
 
-  it('decodes governance snapshots with nullable leader and election fields', () => {
-    const gov = decodeOrganizationGovernanceResponse(GOVERNANCE_WIRE);
-    expect(gov.teams[0]?.leaderAgentId).toBeNull();
-    expect(gov.teams[0]?.members[0]?.performancePct).toBe(42.5);
-    expect(gov.elections[0]?.resolvedAtMs).toBeNull();
-    expect(gov.elections[0]?.slaWithin5mMet).toBeNull();
-  });
-
-  it('decodes live gateway single_node broker mode, numeric node_id, and ELECTED election state', () => {
+  it('decodes live gateway single_node broker mode and numeric node_id', () => {
     const broker = decodeBrokerSettingsResponse({
       mode: 'single_node',
       broker_address: '127.0.0.1:8811',
@@ -225,24 +162,188 @@ expect(legacy.errorCode).toBeNull();
     });
     expect(broker.mode).toBe('single');
     expect(broker.nodes[0]?.nodeId).toBe('node-1');
+  });
 
-    const electedWire = {
-      ...GOVERNANCE_WIRE,
-      elections: [
+  it('decodes organization ledger wire contracts and rejects correlation or enum mismatches', () => {
+    const teams = decodeOrganizationTeamPageResponse(
+      {
+        items: [
+          {
+            teamId: ORG_TEAM_ID,
+            workspaceId: ORG_WS_ID,
+            name: 'Core',
+            purpose: 'Ship verified contracts',
+            state: 'active',
+            revision: 3,
+            createdAtMs: 100,
+            updatedAtMs: 200,
+            formedAtMs: 150,
+          },
+        ],
+        truncated: false,
+      },
+      ORG_WS_ID,
+    );
+    expect(teams.items[0]?.revision).toBe(3);
+    expect(() =>
+      decodeOrganizationTeamPageResponse({ items: [teams.items[0]], truncated: false }, ORG_OTHER_WS_ID),
+    ).toThrow(WireDecodeError);
+
+    const members = decodeOrganizationTeamMembersPageResponse({
+      items: [
         {
-          ...GOVERNANCE_WIRE.elections[0],
-          state: 'ELECTED',
-          resolved_at_ms: 50_000,
-          sla_within_5m_met: true,
-          winner_agent_id: 'a1',
-          winner_agent_name: 'Luna',
+          participationId: ORG_PARTICIPATION_ID,
+          profileId: ORG_PROFILE_ID,
+          role: 'VERIFIER',
+          state: 'active',
+          revision: 2,
+          joinedAtMs: 120,
+          leftAtMs: null,
         },
       ],
-    };
-    const gov = decodeOrganizationGovernanceResponse(electedWire);
-    expect(gov.elections[0]?.state).toBe('ELECTED');
-    expect(gov.elections[0]?.slaWithin5mMet).toBe(true);
-    expect(gov.elections[0]?.winnerAgentName).toBe('Luna');
+      truncated: false,
+    });
+    expect(members.items[0]?.role).toBe('VERIFIER');
+
+    const leadership = decodeOrganizationLeadershipViewResponse(
+      {
+        leadership: {
+          workspaceId: ORG_WS_ID,
+          activityId: null,
+          teamId: ORG_TEAM_ID,
+          state: 'stabilizing',
+          leadershipRevision: 5,
+          leaderParticipationId: ORG_PARTICIPATION_ID,
+          leaderProfileId: ORG_PROFILE_ID,
+          leaderParticipantId: ORG_PARTICIPATION_ID,
+          leaderDisplayName: 'Luna',
+          stabilizationUntilMs: 5000,
+          updatedAtMs: 3000,
+          currentElection: {
+            electionId: ORG_ELECTION_ID,
+            state: 'electing',
+            ballotDeadlineMs: 9000,
+            deadlinePassed: false,
+            electorateSize: 4,
+            castYes: 2,
+            castNo: 0,
+            castAbstain: 1,
+          },
+        },
+        reviewHistory: {
+          entries: [
+            {
+              requestId: ORG_REQ_ID,
+              electionId: ORG_ELECTION_ID,
+              createdAtMs: 2500,
+              reasonPreview: 'review motion',
+              phase: 'ballot_open',
+            },
+          ],
+          nextCursor: null,
+        },
+      },
+      ORG_WS_ID,
+    );
+    expect(leadership.leadership?.state).toBe('stabilizing');
+    expect(leadership.leadership?.currentElection?.castYes).toBe(2);
+    expect(() =>
+      decodeOrganizationLeadershipViewResponse(
+        {
+          leadership: { ...leadership.leadership, state: 'bogus_state' },
+          reviewHistory: { entries: [], nextCursor: null },
+        },
+        ORG_WS_ID,
+      ),
+    ).toThrow(WireDecodeError);
+
+    const mutation = decodeOperatorLeadershipMutationResponse(
+      {
+        record: {
+          workspaceId: ORG_WS_ID,
+          activityId: null,
+          teamId: ORG_TEAM_ID,
+          state: 'failover_required',
+          leaderParticipantId: ORG_PARTICIPATION_ID,
+          leadershipRevision: 6,
+          stabilizationUntilMs: null,
+          updatedAtMs: 4000,
+        },
+        leadership: null,
+      },
+      ORG_WS_ID,
+    );
+    expect(mutation.record.state).toBe('failover_required');
+
+    const retired = decodeRetireOrganizationTeamResponse(
+      {
+        scope: {
+          workspaceId: ORG_WS_ID,
+          locationId: ORG_LOC_ID,
+          locationRevision: 1,
+          workspaceRevision: 2,
+          locator: 'v1:loc:1:ws',
+        },
+        requestId: ORG_REQ_ID,
+        teamId: ORG_TEAM_ID,
+        mutation: {
+          team: {
+            teamId: ORG_TEAM_ID,
+            workspaceId: ORG_WS_ID,
+            name: 'Core',
+            purpose: 'Ship verified contracts',
+            state: 'retired',
+            revision: 4,
+            createdBy: {
+              key: 'operator',
+              displayName: 'Operator',
+              participationId: null,
+              profileId: null,
+              participantId: null,
+              sessionId: null,
+            },
+            createdAtMs: 100,
+            updatedAtMs: 500,
+            formedAtMs: 150,
+          },
+          membership: null,
+          initialMembers: [],
+          created: false,
+          replayed: false,
+        },
+      },
+      ORG_WS_ID,
+      ORG_TEAM_ID,
+    );
+    expect(retired.mutation.team.state).toBe('retired');
+
+    const credits = decodeWorkCreditScoreSnapshot(
+      {
+        workspaceId: ORG_WS_ID,
+        teamId: null,
+        windowMs: 604_800_000,
+        perSubject: [
+          {
+            kind: 'profile',
+            subjectId: ORG_PROFILE_ID,
+            profileId: ORG_PROFILE_ID,
+            sourceParticipantCount: 2,
+            totalCredits: 15,
+            entryCount: 3,
+          },
+        ],
+        totalCredits: 15,
+        subjectArithmeticMean: 7,
+        subjectMeanRemainderNumerator: 1,
+        meanSubjectCount: 2,
+        subjectTotalCredits: 15,
+        unattributedCount: 0,
+        fulfillmentCompleted: 4,
+        fulfillmentEvaluated: 5,
+      },
+      ORG_WS_ID,
+    );
+    expect(credits.fulfillmentCompleted).toBe(4);
   });
 });
 
@@ -290,33 +391,113 @@ describe('GatewayClient console endpoints', () => {
     });
   });
 
-  it('routes governance calls to the diagnostics paths', async () => {
-    const { client, calls } = makeClient(GOVERNANCE_WIRE);
-    await client.getGovernance('ws 1');
-    await client.deleteGovernanceTeam('ws-1', 't1');
-    await client.autoSimulateElection('ws-1', 'e1');
-    await client.castElectionVote('e1', {
-      workspaceId: 'ws-1',
-      voterId: 'a1',
-      voterName: 'Luna',
-      candidateId: 'a1',
-      choice: 'YES',
-      rationale: 'ok',
+  it('loads empty non-canonical ledger for draft workspaces without HTTP calls and projects live teams for canonical UUIDs', async () => {
+    const seenPaths: string[] = [];
+    const fetchImpl: typeof fetch = (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const parsed = new URL(url);
+      seenPaths.push(`${parsed.pathname}${parsed.search}`);
+      if (parsed.pathname.endsWith('/teams')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [
+                {
+                  teamId: ORG_TEAM_ID,
+                  workspaceId: ORG_WS_ID,
+                  name: 'Core',
+                  purpose: 'Verify contracts',
+                  state: 'active',
+                  revision: 2,
+                  createdAtMs: 100,
+                  updatedAtMs: 200,
+                  formedAtMs: 150,
+                },
+              ],
+              truncated: false,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (parsed.pathname.endsWith('/members')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              items: [
+                {
+                  participationId: ORG_PARTICIPATION_ID,
+                  profileId: ORG_PROFILE_ID,
+                  role: 'WORKER',
+                  state: 'active',
+                  revision: 1,
+                  joinedAtMs: 110,
+                  leftAtMs: null,
+                },
+              ],
+              truncated: false,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (parsed.pathname.endsWith('/leadership')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              leadership: null,
+              reviewHistory: { entries: [], nextCursor: null },
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            workspaceId: ORG_WS_ID,
+            teamId: parsed.searchParams.get('teamId'),
+            windowMs: 604_800_000,
+            perSubject: [],
+            totalCredits: 0,
+            subjectArithmeticMean: 0,
+            subjectMeanRemainderNumerator: 0,
+            meanSubjectCount: 0,
+            subjectTotalCredits: 0,
+            unattributedCount: 0,
+            fulfillmentCompleted: 0,
+            fulfillmentEvaluated: 0,
+          }),
+          { status: 200 },
+        ),
+      );
+    };
+    const client = new GatewayClient({ baseUrl: 'https://gw.test', fetchImpl });
+
+    const draftLedger = await loadOrganizationLedger({
+      client,
+      workspaceId: 'local-draft-1',
     });
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
-      'GET https://gw.test/diagnostics/console/governance?workspace_id=ws%201',
-      'DELETE https://gw.test/diagnostics/console/governance/teams/t1?workspace_id=ws-1',
-      'POST https://gw.test/diagnostics/console/governance/elections/e1/auto-simulate',
-      'POST https://gw.test/diagnostics/console/governance/elections/e1/vote',
-    ]);
-    expect(calls[3]?.body).toEqual({
-      workspace_id: 'ws-1',
-      voter_id: 'a1',
-      voter_name: 'Luna',
-      candidate_id: 'a1',
-      choice: 'YES',
-      rationale: 'ok',
+    expect(draftLedger.workspaceCanonical).toBe(false);
+    expect(draftLedger.teams).toEqual([]);
+    expect(seenPaths).toEqual([]);
+
+    const liveLedger = await loadOrganizationLedger({
+      client,
+      workspaceId: ORG_WS_ID,
+      profiles: [{ profileId: ORG_PROFILE_ID, displayName: 'Luna Worker', preferredModel: 'gpt-6-luna' }],
     });
+    expect(liveLedger.workspaceCanonical).toBe(true);
+    expect(liveLedger.teams).toHaveLength(1);
+    expect(liveLedger.teams[0]?.activeMembers[0]?.displayName).toBe('Luna Worker');
+    expect(seenPaths).toContain(`/orchestrations/workspaces/${ORG_WS_ID}/teams?limit=64`);
+    expect(seenPaths).toContain(
+      `/orchestrations/workspaces/${ORG_WS_ID}/teams/${ORG_TEAM_ID}/members?limit=64`,
+    );
+    expect(seenPaths).toContain(`/orchestrations/workspaces/${ORG_WS_ID}/work-credits/scores`);
+    expect(seenPaths).toContain(
+      `/orchestrations/workspaces/${ORG_WS_ID}/work-credits/team-scores?teamId=${ORG_TEAM_ID}`,
+    );
   });
 
   it('posts an empty body for broker probe and maps single_node + integer node_id + LEADER role on mutations', async () => {
@@ -365,29 +546,6 @@ describe('GatewayClient console endpoints', () => {
       tls_enabled: false,
       quorum_size: 1,
       fencing_epoch: 2,
-    });
-
-    const teamClient = makeClient(GOVERNANCE_WIRE);
-    await teamClient.client.createGovernanceTeam({
-      workspaceId: 'ws-1',
-      name: 'Core',
-      mission: 'ship',
-      autoFormThresholdN: 3,
-      orchestrationAgentName: 'Astra',
-      memberSpecs: [
-        {
-          agentId: 'a1',
-          displayName: 'Luna',
-          model: 'gpt',
-          role: 'LEADER_CANDIDATE',
-          tenureMinutes: 80,
-          performancePct: 50,
-        },
-      ],
-      triggerLeaderElection: true,
-    });
-    expect(teamClient.calls[0]?.body).toMatchObject({
-      member_specs: [expect.objectContaining({ role: 'LEADER' })],
     });
   });
 

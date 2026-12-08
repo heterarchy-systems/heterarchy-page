@@ -18,17 +18,16 @@ import {
   IdentityParseError,
   parseActivityId,
   parseAssignmentId,
+  parseDagRunEventId,
+  parseDagRunEventSeq,
+  parseDagRunId,
+  parseDagRunMemberId,
   parseGoalId,
   parseLocationId,
   parseNodeId,
   parseProfileId,
   parseProfileRevision,
   parseRequestId,
-  parseSwarmBoardSeq,
-  parseSwarmChannelId,
-  parseSwarmMemberId,
-  parseSwarmMessageId,
-  parseSwarmRunId,
   parseWorkspaceId,
 } from '../../src/shared/ids';
 import type { DesktopAppInfo, HeterarchyDesktopBridge, TerminalCapabilityStatus } from '../../src/shared/ipc';
@@ -39,8 +38,7 @@ afterEach(() => {
 
 const PROJECT_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
 const LOCATION_ID = parseLocationId('10fa7019-aa41-4e67-a4a0-8095873028c8');
-const RUN_ID = parseSwarmRunId('22222222-2222-4222-8222-222222222222');
-const CHANNEL_ID = parseSwarmChannelId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+const RUN_ID = parseDagRunId('22222222-2222-4222-8222-222222222222');
 const PROFILE_ID = parseProfileId('55555555-5555-4555-8555-555555555555');
 const ACTIVITY_ID = parseActivityId('88888888-8888-4888-8888-888888888888');
 const GOAL_ID = parseGoalId('33333333-3333-4333-8333-333333333333');
@@ -321,25 +319,22 @@ function makeCliSettingsWire(): unknown {
   };
 }
 
-function makeSwarmRunWire(state: 'ACTIVE' | 'SETTLED' = 'ACTIVE'): Record<string, unknown> {
+function makeDagRunWire(state: 'ACTIVE' | 'SETTLED' = 'ACTIVE'): Record<string, unknown> {
   return {
-    swarmRunId: RUN_ID,
+    dagRunId: RUN_ID,
     workspaceId: PROJECT_ID,
     title: 'Planned DAG execution',
-    mode: { kind: 'STANDALONE', hybridTarget: null },
     state,
     maxMembers: 3,
     maxSpawnDepth: 0,
     maxTotalTurns: 3,
     totalTurnsUsed: 0,
     requiredVerifierQuorum: 1,
-    allowWorkerAllMention: false,
     baselineCommitOid: 'a'.repeat(40),
     baselineTreeBlake3Hex: 'b'.repeat(64),
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
     convergedDiffDigestHex: null,
-    stallNudgeCount: 0,
     settlementRequestId: null,
     revision: 1,
     createdAtMs: 1_795_000_000_000,
@@ -498,7 +493,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
   it('auto-provisions Console Project scope on DAG launch, preserves hostPath, and opens DagStudioCanvasView directly', async () => {
     const user = userEvent.setup();
     let ensureScopeAttempts = 0;
-    const createSwarmCalls: string[] = [];
+    const createDagRunCalls: string[] = [];
     const dispatchCalls: string[] = [];
     const chatPayloads: unknown[] = [];
     const createdMembers = new Map<
@@ -643,27 +638,18 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
           }),
         );
       }
-      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
-        createSwarmCalls.push(url);
+      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
+        createDagRunCalls.push(url);
         dispatchCalls.push(url);
-        const coordId = parseSwarmMemberId('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1');
+        const coordId = parseDagRunMemberId('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1');
         return Promise.resolve(
           jsonResponse(
             {
-              run: makeSwarmRunWire('SETTLED'),
-              mainChannel: {
-                channelId: CHANNEL_ID,
-                swarmRunId: RUN_ID,
-                workspaceId: PROJECT_ID,
-                name: 'main',
-                purpose: null,
-                createdByMemberId: null,
-                createdAtMs: 1_795_000_000_000,
-              },
+              run: makeDagRunWire('SETTLED'),
               members: [
                 {
                   memberId: coordId,
-                  swarmRunId: RUN_ID,
+                  dagRunId: RUN_ID,
                   workspaceId: PROJECT_ID,
                   rosterName: 'coordinator',
                   roleKind: 'COORDINATOR',
@@ -682,8 +668,6 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
                   activeSnapshotId: null,
                   attemptEpoch: 1,
                   turnsUsed: 1,
-                  pingPongPeerId: null,
-                  pingPongStreak: 0,
                   lastOutputCommitOid: null,
                   lastOutputTreeBlake3Hex: null,
                   createdAtMs: 1_795_000_000_000,
@@ -704,14 +688,16 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
           ),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
+      if (url.includes(`/dag-runs/${RUN_ID}/events`) && method === 'GET') {
+        return Promise.resolve(
+          jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }),
+        );
+      }
+      if (url.endsWith(`/dag-runs/${RUN_ID}`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
-            run: makeSwarmRunWire('SETTLED'),
-            channels: [],
+            run: makeDagRunWire('SETTLED'),
             members: [],
-            subscriptions: [],
-            pendingDoorbells: [],
             verificationPanel: null,
             verdicts: [],
             driverStatus: 'IDLE',
@@ -719,37 +705,28 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
           }),
         );
       }
-      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
-        createSwarmCalls.push(url);
+      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
+        createDagRunCalls.push(url);
         return Promise.resolve(
           jsonResponse({
-            run: makeSwarmRunWire(),
-            mainChannel: {
-              channelId: CHANNEL_ID,
-              swarmRunId: RUN_ID,
-              workspaceId: PROJECT_ID,
-              name: 'main',
-              purpose: null,
-              createdByMemberId: null,
-              createdAtMs: 1_795_000_000_000,
-            },
+            run: makeDagRunWire(),
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}/members`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${RUN_ID}/members`) && method === 'POST') {
         const parsed: unknown = JSON.parse(rawBody || '{}');
         const rec: Record<string, unknown> =
           typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
             ? Object.fromEntries(Object.entries(parsed))
             : {};
-        const memberId = parseSwarmMemberId(readStringField(rec, 'memberId') || globalThis.crypto.randomUUID());
+        const memberId = parseDagRunMemberId(readStringField(rec, 'memberId') || globalThis.crypto.randomUUID());
         const rosterName = readStringField(rec, 'rosterName') || 'worker-1';
         const roleKind = readStringField(rec, 'roleKind') || 'worker';
         createdMembers.set(memberId, { memberId, rosterName, roleKind });
         return Promise.resolve(
           jsonResponse({
             memberId,
-            swarmRunId: RUN_ID,
+            dagRunId: RUN_ID,
             workspaceId: PROJECT_ID,
             rosterName,
             roleKind: roleKind === 'coordinator' ? 'COORDINATOR' : roleKind === 'verifier' ? 'VERIFIER' : 'WORKER',
@@ -768,8 +745,6 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
             activeSnapshotId: null,
             attemptEpoch: 0,
             turnsUsed: 0,
-            pingPongPeerId: null,
-            pingPongStreak: 0,
             lastOutputCommitOid: null,
             lastOutputTreeBlake3Hex: null,
             createdAtMs: 1_795_000_000_000,
@@ -777,7 +752,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}/messages`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${RUN_ID}/events`) && method === 'POST') {
         const parsed: unknown = JSON.parse(rawBody || '{}');
         const rec: Record<string, unknown> =
           typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
@@ -785,21 +760,20 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
             : {};
         return Promise.resolve(
           jsonResponse({
-            message: {
-              messageId: parseSwarmMessageId(readStringField(rec, 'messageId') || globalThis.crypto.randomUUID()),
+            event: {
+              eventId: parseDagRunEventId(readStringField(rec, 'eventId') || globalThis.crypto.randomUUID()),
               workspaceId: PROJECT_ID,
-              sequence: parseSwarmBoardSeq(1),
-              swarmRunId: RUN_ID,
-              channelId: CHANNEL_ID,
-              channelName: 'main',
+              dagRunId: RUN_ID,
+              seq: parseDagRunEventSeq(1),
+              authorKind: 'SYSTEM',
               authorMemberId: null,
-              authorRosterName: 'operator',
+              authorName: 'operator',
               authorEpoch: null,
               body: readStringField(rec, 'body'),
-              submittedAtMs: 1_795_000_000_000,
+              createdAtMs: 1_795_000_000_000,
             },
             wokenMemberIds: Array.from(createdMembers.keys()),
-            coalescedDoorbellMemberIds: [],
+            coalescedWakeMemberIds: [],
             replayed: false,
           }),
         );
@@ -817,7 +791,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
         const role = member?.roleKind === 'coordinator' ? 'COORDINATOR' : member?.roleKind === 'verifier' ? 'VERIFIER' : 'WORKER';
         const memberWire = {
           memberId: memberId || globalThis.crypto.randomUUID(),
-          swarmRunId: RUN_ID,
+          dagRunId: RUN_ID,
           workspaceId: PROJECT_ID,
           rosterName: member?.rosterName ?? 'worker-1',
           roleKind: role,
@@ -836,8 +810,6 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
           activeSnapshotId: null,
           attemptEpoch: 2,
           turnsUsed: 1,
-          pingPongPeerId: null,
-          pingPongStreak: 0,
           lastOutputCommitOid: null,
           lastOutputTreeBlake3Hex: null,
           createdAtMs: 1_795_000_000_000,
@@ -845,13 +817,13 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
         };
         return Promise.resolve(
           jsonResponse({
-            wakeupBatch: {
-              swarmRunId: RUN_ID,
+            claimedBatch: {
+              dagRunId: RUN_ID,
               member: memberWire,
               snapshotId,
-              committedSeenSeq: parseSwarmBoardSeq(0),
-              inflightTargetSeq: parseSwarmBoardSeq(1),
-              messages: [],
+              committedSeenSeq: parseDagRunEventSeq(0),
+              inflightTargetSeq: parseDagRunEventSeq(1),
+              events: [],
               totalBodyBytes: 0,
             },
             committedSnapshot: {
@@ -990,9 +962,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
     const planStage = await within(room).findByTestId('discussion-handoff-planning-stage');
     await user.click(within(planStage).getByTestId('discussion-handoff-approve-plan-button'));
     const execStage = await within(room).findByTestId('discussion-handoff-execution-stage');
-    expect(
-      within(execStage).getByRole('button', { name: 'DAG 모드' }).getAttribute('aria-pressed'),
-    ).toBe('true');
+    expect(within(execStage).getByTestId('discussion-handoff-coordinator-strip')).toBeTruthy();
 
     await user.click(within(execStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
 
@@ -1001,10 +971,10 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
     expect(dagStudio).toBeTruthy();
     expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
 
-    // Auto-provisioned Console Project scope on demand & dispatched runComposerSwarm without error
+    // Auto-provisioned Console Project scope on demand & dispatched runComposerDag without error
     await waitFor(() => {
       expect(ensureScopeAttempts).toBe(2);
-      expect(createSwarmCalls).toHaveLength(1);
+      expect(createDagRunCalls).toHaveLength(1);
       expect(dispatchCalls.length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.queryByText('Gateway에 등록된 워크스페이스를 선택하세요.')).toBeNull();

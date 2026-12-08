@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
-} from '../../api/runComposerSwarm';
+} from '../../api/runComposerDag';
 import {
   SCHEDULE_DISCUSSION_MAX_ROUNDS,
   buildScheduledAction,
@@ -32,9 +32,9 @@ export interface ScheduledCreateFormProps {
   readonly skillPackages: readonly SkillPackageItem[];
   readonly defaultSelection: ScheduledModelSelection;
   readonly defaultChatApprovalMode: ApprovalMode;
-  readonly defaultSwarmApprovalMode: ComposerApprovalMode;
-  readonly defaultSwarmCount: number;
-  readonly defaultSwarmSlots: readonly ComposerAgentSlotSpec[];
+  readonly defaultDagApprovalMode: ComposerApprovalMode;
+  readonly defaultDagCount: number;
+  readonly defaultDagSlots: readonly ComposerAgentSlotSpec[];
   readonly excludedModelIds: readonly string[];
   readonly onCreateSchedule: (request: CreateScheduleRequest) => Promise<void>;
   readonly onClose: () => void;
@@ -49,14 +49,14 @@ function localTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
-function saveLabelKey(kind: ScheduledExecutionKind, stagedDagWaves: boolean) {
+function saveLabelKey(kind: ScheduledExecutionKind) {
   if (kind === 'discussion') return 'admin.scheduledForm.saveDiscussion' as const;
-  if (kind === 'swarm') return stagedDagWaves ? 'admin.scheduledForm.saveDag' as const : 'admin.scheduledForm.saveSwarm' as const;
+  if (kind === 'dag') return 'admin.scheduledForm.saveDag' as const;
   return 'admin.scheduledForm.saveChat' as const;
 }
 
 function readActionKind(value: string): ScheduledExecutionKind {
-  if (value === 'discussion' || value === 'swarm') return value;
+  if (value === 'discussion' || value === 'dag') return value;
   return 'chat';
 }
 
@@ -113,8 +113,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
   const [weekday, setWeekday] = useState(1);
   const [runAtLocal, setRunAtLocal] = useState(defaultLocalDateTime);
   const [skillPackageId, setSkillPackageId] = useState('');
-  const [stagedDagWaves, setStagedDagWaves] = useState(false);
-  const [swarmWriteAccess, setSwarmWriteAccess] = useState(false);
+  const [dagWriteAccess, setDagWriteAccess] = useState(false);
   const [discussionMaxRounds, setDiscussionMaxRounds] = useState(SCHEDULE_DISCUSSION_MAX_ROUNDS);
   const [discussionEnableWebSearch, setDiscussionEnableWebSearch] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -126,7 +125,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
     const cleanedTitle = title.trim();
     const cleanedPrompt = prompt.trim();
     if (cleanedTitle.length === 0 || cleanedPrompt.length === 0) return;
-    if (kind === 'swarm' && props.activeWorkspaceScope === null) {
+    if (kind === 'dag' && props.activeWorkspaceScope === null) {
       setError(t('admin.scheduleErrors.workspaceRequired'));
       return;
     }
@@ -146,8 +145,8 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
 
     const resolvedWorkspaceName =
       props.activeWorkspaceName.trim().length > 0 ? props.activeWorkspaceName.trim() : 'Personal';
-    const resolvedSwarmApproval: ComposerApprovalMode = swarmWriteAccess
-      ? props.defaultSwarmApprovalMode === 'full_access'
+    const resolvedDagApproval: ComposerApprovalMode = dagWriteAccess
+      ? props.defaultDagApprovalMode === 'full_access'
         ? 'full_access'
         : 'approve_for_me'
       : 'ask_for_approval';
@@ -171,12 +170,12 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         effect: props.defaultSelection.effect,
         fastMode: props.defaultSelection.fastMode,
         chatApprovalMode: resolveChatApproval(props.defaultChatApprovalMode),
-        swarmApprovalMode: resolvedSwarmApproval,
-        swarmCount: Math.max(1, Math.min(12, Math.trunc(props.defaultSwarmCount))),
-        swarmSlots: props.defaultSwarmSlots,
-        swarmAuthority: null,
+        dagApprovalMode: resolvedDagApproval,
+        dagCount: Math.max(1, Math.min(12, Math.trunc(props.defaultDagCount))),
+        dagSlots: props.defaultDagSlots,
+        dagAuthority: null,
         excludedModelIds: props.excludedModelIds,
-        stagedDagWaves,
+        stagedDagWaves: true,
         discussionMaxRounds,
         discussionEnableWebSearch,
       });
@@ -237,7 +236,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
           >
             <option value="chat">{t('admin.scheduledForm.kindChat')}</option>
             <option value="discussion">{t('admin.scheduledForm.kindDiscussion')}</option>
-            <option value="swarm">{t('admin.scheduledForm.kindSwarm')}</option>
+            <option value="dag">{t('admin.scheduledForm.kindDag')}</option>
           </select>
         </label>
         <ScheduledTriggerFields
@@ -260,17 +259,15 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         skillPackageId={skillPackageId}
         onSkillPackageChange={setSkillPackageId}
         workspaceScopeReady={props.activeWorkspaceScope !== null}
-        stagedDagWaves={stagedDagWaves}
-        onStagedDagWavesChange={setStagedDagWaves}
-        swarmWriteAccess={swarmWriteAccess}
-        onSwarmWriteAccessChange={setSwarmWriteAccess}
+        dagWriteAccess={dagWriteAccess}
+        onDagWriteAccessChange={setDagWriteAccess}
         discussionMaxRounds={discussionMaxRounds}
         onDiscussionMaxRoundsChange={setDiscussionMaxRounds}
         discussionEnableWebSearch={discussionEnableWebSearch}
         onDiscussionEnableWebSearchChange={setDiscussionEnableWebSearch}
       />
       <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-        {t(kind === 'discussion' ? 'admin.scheduledForm.promptDiscussion' : kind === 'swarm' ? 'admin.scheduledForm.promptSwarm' : 'admin.scheduledForm.promptChat')}
+        {t(kind === 'discussion' ? 'admin.scheduledForm.promptDiscussion' : kind === 'dag' ? 'admin.scheduledForm.promptDag' : 'admin.scheduledForm.promptChat')}
         <textarea
           required
           value={prompt}
@@ -294,10 +291,10 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
             isSubmitting ||
             title.trim().length === 0 ||
             prompt.trim().length === 0 ||
-            (kind === 'swarm' && props.activeWorkspaceScope === null)
+            (kind === 'dag' && props.activeWorkspaceScope === null)
           }
           className="px-4 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-45"
-        >{isSubmitting ? t('admin.scheduledForm.saving') : t(saveLabelKey(kind, stagedDagWaves))}</button>
+        >{isSubmitting ? t('admin.scheduledForm.saving') : t(saveLabelKey(kind))}</button>
       </div>
     </form>
   );

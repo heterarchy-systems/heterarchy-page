@@ -547,7 +547,7 @@ describe('Discussion v2 decoders & GatewayClient boundaries', () => {
             moderatorModel: 'gpt-6.2-sol',
             planTitle: '구현 계획',
             planPrompt: '단계별 구현',
-            recommendedMode: 'swarm',
+            recommendedMode: 'dag',
             citedPaths: ['src/main/index.ts#L1-L20'],
             generatedAtMs: 500,
           },
@@ -692,7 +692,7 @@ describe('Discussion v2 decoders & GatewayClient boundaries', () => {
     expect(forked.forkedFromTurnSeq).toBe(2);
 
     const plan = await client.planDiscussionHandoff('disc-branch-2');
-    expect(decodeDiscussionPlanHandoffResponse(plan).recommendedMode).toBe('swarm');
+    expect(decodeDiscussionPlanHandoffResponse(plan).recommendedMode).toBe('dag');
 
     const adrDraft = await client.createDiscussionAdrDraft('disc-branch-2', { projectSlug: 'page' });
     expect(decodeDiscussionAdrDraftResponse(adrDraft).approvalToken).toBe('adr-tok-123');

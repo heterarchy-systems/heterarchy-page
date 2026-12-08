@@ -27,9 +27,9 @@ function formProps(
       fastMode: false,
     },
     defaultChatApprovalMode: 'ask_for_approval',
-    defaultSwarmApprovalMode: 'ask_for_approval',
-    defaultSwarmCount: 3,
-    defaultSwarmSlots: [],
+    defaultDagApprovalMode: 'ask_for_approval',
+    defaultDagCount: 3,
+    defaultDagSlots: [],
     excludedModelIds: [],
     onCreateSchedule,
     onClose: vi.fn(),
@@ -69,20 +69,20 @@ describe('ScheduledCreateForm', () => {
     expect(action.request.enableWebSearch).toBe(true);
   });
 
-  it('blocks Swarm scheduling only when no registered workspace is selected and requires zero manual UUIDs', async () => {
+  it('blocks DAG scheduling only when no registered workspace is selected and requires zero manual UUIDs', async () => {
     const user = userEvent.setup();
     const onCreateSchedule = vi.fn<(request: CreateScheduleRequest) => Promise<void>>().mockResolvedValue(undefined);
     const { container } = render(<ScheduledCreateForm {...formProps(onCreateSchedule)} />);
 
-    await user.selectOptions(screen.getByLabelText('실행 방식'), 'swarm');
+    await user.selectOptions(screen.getByLabelText('실행 방식'), 'dag');
 
-    expect(screen.getByText('등록된 Heterarchy 워크스페이스를 선택해야 Swarm을 예약할 수 있습니다.')).toBeTruthy();
+    expect(screen.getByText('등록된 Heterarchy 워크스페이스를 선택해야 DAG 작업을 예약할 수 있습니다.')).toBeTruthy();
     expect(container.textContent).not.toContain('Forge Writer Lease ID');
-    expect(screen.getByRole('button', { name: 'Swarm 예약 저장' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'DAG 예약 저장' }).hasAttribute('disabled')).toBe(true);
     expect(onCreateSchedule).not.toHaveBeenCalled();
   });
 
-  it('saves lease-free read-only Swarm schedules directly when a registered workspace is active', async () => {
+  it('saves lease-free read-only DAG schedules directly when a registered workspace is active', async () => {
     const user = userEvent.setup();
     const onCreateSchedule = vi.fn<(request: CreateScheduleRequest) => Promise<void>>().mockResolvedValue(undefined);
     const scope = {
@@ -102,19 +102,19 @@ describe('ScheduledCreateForm', () => {
       updatedAtMs: 1,
     }]} />);
 
-    await user.type(screen.getByLabelText('예약 이름'), 'Workspace swarm');
-    await user.selectOptions(screen.getByLabelText('실행 방식'), 'swarm');
+    await user.type(screen.getByLabelText('예약 이름'), 'Workspace dag');
+    await user.selectOptions(screen.getByLabelText('실행 방식'), 'dag');
     await user.selectOptions(screen.getByLabelText('스킬 패키지'), 'code_core_skills');
-    await user.type(screen.getByLabelText('Swarm 작업 지시'), 'Review the next milestone.');
-    await user.click(screen.getByRole('button', { name: 'Swarm 예약 저장' }));
+    await user.type(screen.getByLabelText('DAG 작업 지시'), 'Review the next milestone.');
+    await user.click(screen.getByRole('button', { name: 'DAG 예약 저장' }));
 
     await waitFor(() => expect(onCreateSchedule).toHaveBeenCalledTimes(1));
     const saved = onCreateSchedule.mock.calls[0]?.[0];
     expect(saved?.workspaceId).toBe(scope.workspace_id);
     expect(saved?.skillPackageId).toBe('code_core_skills');
     const action = saved?.action;
-    expect(action?.kind).toBe('swarm');
-    if (action?.kind !== 'swarm') throw new Error('Expected Swarm action');
+    expect(action?.kind).toBe('dag');
+    if (action?.kind !== 'dag') throw new Error('Expected DAG action');
     expect(action.request.scope).toEqual(scope);
     expect(action.request.authority).toBeNull();
     expect(action.request.approval_mode).toBe('ask_for_approval');
@@ -141,16 +141,16 @@ describe('ScheduledCreateForm', () => {
     );
 
     await user.type(screen.getByLabelText('예약 이름'), 'Staged DAG schedule');
-    await user.selectOptions(screen.getByLabelText('실행 방식'), 'swarm');
-    await user.click(screen.getByRole('button', { name: '단계형 DAG (3-Wave)' }));
+    await user.selectOptions(screen.getByLabelText('실행 방식'), 'dag');
+    expect(screen.getByText('단계형 DAG (3-Wave)')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: '단기 쓰기 Lease 자동 발급·반납' }));
-    await user.type(screen.getByLabelText('Swarm 작업 지시'), 'Run 3-wave verification.');
+    await user.type(screen.getByLabelText('DAG 작업 지시'), 'Run 3-wave verification.');
     await user.click(screen.getByRole('button', { name: 'DAG 예약 저장' }));
 
     await waitFor(() => expect(onCreateSchedule).toHaveBeenCalledTimes(1));
     const saved = onCreateSchedule.mock.calls[0]?.[0];
     expect(saved?.workspaceName).toBe('Personal');
-    if (saved?.action.kind !== 'swarm') throw new Error('Expected Swarm/DAG action');
+    if (saved?.action.kind !== 'dag') throw new Error('Expected DAG action');
     expect(saved.action.request.staged_dag_waves).toBe(true);
     expect(saved.action.request.authority).toBeNull();
     expect(saved.action.request.approval_mode).toBe('approve_for_me');

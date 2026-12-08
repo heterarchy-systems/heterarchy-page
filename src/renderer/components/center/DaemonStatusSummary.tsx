@@ -56,7 +56,7 @@ export function DaemonStatusSummary({ gatewayHealth, gatewayUrl, logDirectory }:
               </span>
             </div>
             <div className="text-xs font-semibold font-mono text-[var(--foreground)]">
-              Swarm · Autonomy · SSE
+              DAG · Autonomy · SSE
             </div>
             <div className="text-[11px] font-mono text-[var(--muted-foreground)] leading-relaxed break-all">
               {t('admin.daemonSummary.logDir')} {logDirectory ?? '~/.heterarchy/runtime/logs'}

@@ -14,6 +14,10 @@ import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import {
   parseActivityId,
   parseAssignmentId,
+  parseDagRunEventId,
+  parseDagRunEventSeq,
+  parseDagRunId,
+  parseDagRunMemberId,
   parseGoalId,
   parseLocationId,
   parseNodeId,
@@ -21,11 +25,6 @@ import {
   parseProfileRevision,
   parseRequestId,
   parseScopeRevision,
-  parseSwarmBoardSeq,
-  parseSwarmChannelId,
-  parseSwarmMemberId,
-  parseSwarmMessageId,
-  parseSwarmRunId,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
@@ -41,9 +40,8 @@ afterEach(() => {
 
 const PROJECT_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
 const LOCATION_ID = parseLocationId('10fa7019-aa41-4e67-a4a0-8095873028c8');
-const RUN_ID = parseSwarmRunId('22222222-2222-4222-8222-222222222222');
-const SWARM_CHILD_RUN_ID = parseSwarmRunId('66666666-6666-4666-8666-666666666666');
-const CHANNEL_ID = parseSwarmChannelId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+const RUN_ID = parseDagRunId('22222222-2222-4222-8222-222222222222');
+const DAG_CHILD_2_RUN_ID = parseDagRunId('66666666-6666-4666-8666-666666666666');
 const PROFILE_ID = parseProfileId('55555555-5555-4555-8555-555555555555');
 const ACTIVITY_ID = parseActivityId('88888888-8888-4888-8888-888888888888');
 const GOAL_ID = parseGoalId('33333333-3333-4333-8333-333333333333');
@@ -373,39 +371,25 @@ function makeCliSettingsWire(): unknown {
   };
 }
 
-function makeSwarmRunWire(
-  swarmRunId: string = RUN_ID,
-  options: { readonly hybridGoalId?: string | null; readonly title?: string } = {},
+function makeDagRunWire(
+  dagRunId: string = RUN_ID,
+  options: { readonly title?: string } = {},
 ): Record<string, unknown> {
   return {
-    swarmRunId,
+    dagRunId,
     workspaceId: PROJECT_ID,
     title: options.title ?? '# 목표와 출시 범위 데몬 재시작',
-    mode:
-      options.hybridGoalId !== undefined && options.hybridGoalId !== null
-        ? {
-            kind: 'DAG_NODE_HYBRID',
-            hybridTarget: {
-              goalId: options.hybridGoalId,
-              dagRevision: 1,
-              nodeId: NODE_ID,
-              declaredWriteManifestBlake3Hex: 'c'.repeat(64),
-            },
-          }
-        : { kind: 'STANDALONE', hybridTarget: null },
     state: 'ACTIVE',
     maxMembers: 3,
     maxSpawnDepth: 0,
     maxTotalTurns: 3,
     totalTurnsUsed: 0,
     requiredVerifierQuorum: 1,
-    allowWorkerAllMention: false,
     baselineCommitOid: 'a'.repeat(40),
     baselineTreeBlake3Hex: 'b'.repeat(64),
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
     convergedDiffDigestHex: null,
-    stallNudgeCount: 0,
     settlementRequestId: null,
     revision: 1,
     createdAtMs: 1_795_000_000_000,
@@ -432,7 +416,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
     const decoded = decodeConsoleItemMetaListResponse({
       items: [
         {
-          item_kind: 'swarm',
+          item_kind: 'dag',
           item_id: RUN_ID,
           workspace_id: PROJECT_ID,
           custom_title: PLAN_TITLE,
@@ -470,7 +454,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
     });
 
     await client.upsertConsoleItemMetadata({
-      itemKind: 'swarm',
+      itemKind: 'dag',
       itemId: RUN_ID,
       workspaceId: PROJECT_ID,
       customTitle: PLAN_TITLE,
@@ -478,13 +462,13 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       execution_mode: 'dag',
     });
     await client.upsertConsoleItemMetadata({
-      itemKind: 'swarm',
+      itemKind: 'dag',
       itemId: RUN_ID,
       isFavorite: true,
     });
 
     expect(capturedBodies[0]).toEqual({
-      item_kind: 'swarm',
+      item_kind: 'dag',
       item_id: RUN_ID,
       workspace_id: PROJECT_ID,
       custom_title: PLAN_TITLE,
@@ -492,7 +476,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       execution_mode: 'dag',
     });
     expect(capturedBodies[1]).toEqual({
-      item_kind: 'swarm',
+      item_kind: 'dag',
       item_id: RUN_ID,
       is_favorite: true,
     });
@@ -508,7 +492,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       { readonly memberId: string; readonly rosterName: string; readonly roleKind: string }
     >();
     const completedDiscussion = makeCompletedDiscussion(PROJECT_ID, HOST_PATH);
-    let currentSwarmRuns: unknown[] = [];
+    let currentDagRuns: unknown[] = [];
 
     const gatewayFetch: typeof fetch = vi.fn<typeof fetch>((input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -568,7 +552,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           jsonResponse({
             items: [
               {
-                item_kind: readStringField(body, 'item_kind') || 'swarm',
+                item_kind: readStringField(body, 'item_kind') || 'dag',
                 item_id: readStringField(body, 'item_id') || RUN_ID,
                 workspace_id: PROJECT_ID,
                 custom_title: readStringField(body, 'custom_title') || null,
@@ -669,30 +653,21 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           }),
         );
       }
-      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`)) {
-        return Promise.resolve(jsonResponse({ runs: currentSwarmRuns }));
+      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`)) {
+        return Promise.resolve(jsonResponse({ runs: currentDagRuns }));
       }
-      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/swarms/launch`) && method === 'POST') {
-        const wireRun = { ...makeSwarmRunWire(RUN_ID), state: 'SETTLED' as const };
-        currentSwarmRuns = [wireRun];
-        const coordId = parseSwarmMemberId('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1');
+      if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
+        const wireRun = { ...makeDagRunWire(RUN_ID), state: 'SETTLED' as const };
+        currentDagRuns = [wireRun];
+        const coordId = parseDagRunMemberId('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1');
         return Promise.resolve(
           jsonResponse(
             {
               run: wireRun,
-              mainChannel: {
-                channelId: CHANNEL_ID,
-                swarmRunId: RUN_ID,
-                workspaceId: PROJECT_ID,
-                name: 'main',
-                purpose: null,
-                createdByMemberId: null,
-                createdAtMs: 1_795_000_000_000,
-              },
               members: [
                 {
                   memberId: coordId,
-                  swarmRunId: RUN_ID,
+                  dagRunId: RUN_ID,
                   workspaceId: PROJECT_ID,
                   rosterName: 'coordinator',
                   roleKind: 'COORDINATOR',
@@ -711,8 +686,6 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
                   activeSnapshotId: null,
                   attemptEpoch: 1,
                   turnsUsed: 1,
-                  pingPongPeerId: null,
-                  pingPongStreak: 0,
                   lastOutputCommitOid: null,
                   lastOutputTreeBlake3Hex: null,
                   createdAtMs: 1_795_000_000_000,
@@ -733,15 +706,17 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           ),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}`) && method === 'GET') {
-        const wireRun = currentSwarmRuns[0] ?? makeSwarmRunWire(RUN_ID);
+      if (url.includes(`/dag-runs/${RUN_ID}/events`) && method === 'GET') {
+        return Promise.resolve(
+          jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }),
+        );
+      }
+      if (url.endsWith(`/dag-runs/${RUN_ID}`) && method === 'GET') {
+        const wireRun = currentDagRuns[0] ?? makeDagRunWire(RUN_ID);
         return Promise.resolve(
           jsonResponse({
             run: wireRun,
-            channels: [],
             members: [],
-            subscriptions: [],
-            pendingDoorbells: [],
             verificationPanel: null,
             verdicts: [],
             driverStatus: 'IDLE',
@@ -749,27 +724,18 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           }),
         );
       }
-      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/swarms`) && method === 'POST') {
-        const wireRun = makeSwarmRunWire(RUN_ID);
-        currentSwarmRuns = [wireRun];
+      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
+        const wireRun = makeDagRunWire(RUN_ID);
+        currentDagRuns = [wireRun];
         return Promise.resolve(
           jsonResponse({
             run: wireRun,
-            mainChannel: {
-              channelId: CHANNEL_ID,
-              swarmRunId: RUN_ID,
-              workspaceId: PROJECT_ID,
-              name: 'main',
-              purpose: null,
-              createdByMemberId: null,
-              createdAtMs: 1_795_000_000_000,
-            },
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}/members`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${RUN_ID}/members`) && method === 'POST') {
         const rec = parseJsonRecord(rawBody);
-        const memberId = parseSwarmMemberId(
+        const memberId = parseDagRunMemberId(
           readStringField(rec, 'memberId') || globalThis.crypto.randomUUID(),
         );
         const rosterName = readStringField(rec, 'rosterName') || 'worker-1';
@@ -778,7 +744,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
         return Promise.resolve(
           jsonResponse({
             memberId,
-            swarmRunId: RUN_ID,
+            dagRunId: RUN_ID,
             workspaceId: PROJECT_ID,
             rosterName,
             roleKind:
@@ -802,8 +768,6 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
             activeSnapshotId: null,
             attemptEpoch: 0,
             turnsUsed: 0,
-            pingPongPeerId: null,
-            pingPongStreak: 0,
             lastOutputCommitOid: null,
             lastOutputTreeBlake3Hex: null,
             createdAtMs: 1_795_000_000_000,
@@ -811,27 +775,26 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           }),
         );
       }
-      if (url.endsWith(`/swarms/${RUN_ID}/messages`) && method === 'POST') {
+      if (url.endsWith(`/dag-runs/${RUN_ID}/events`) && method === 'POST') {
         const rec = parseJsonRecord(rawBody);
         return Promise.resolve(
           jsonResponse({
-            message: {
-              messageId: parseSwarmMessageId(
-                readStringField(rec, 'messageId') || globalThis.crypto.randomUUID(),
+            event: {
+              eventId: parseDagRunEventId(
+                readStringField(rec, 'eventId') || globalThis.crypto.randomUUID(),
               ),
               workspaceId: PROJECT_ID,
-              sequence: parseSwarmBoardSeq(1),
-              swarmRunId: RUN_ID,
-              channelId: CHANNEL_ID,
-              channelName: 'main',
+              dagRunId: RUN_ID,
+              seq: parseDagRunEventSeq(1),
+              authorKind: 'SYSTEM',
               authorMemberId: null,
-              authorRosterName: 'operator',
+              authorName: 'operator',
               authorEpoch: null,
               body: readStringField(rec, 'body'),
-              submittedAtMs: 1_795_000_000_000,
+              createdAtMs: 1_795_000_000_000,
             },
             wokenMemberIds: Array.from(createdMembers.keys()),
-            coalescedDoorbellMemberIds: [],
+            coalescedWakeMemberIds: [],
             replayed: false,
           }),
         );
@@ -849,7 +812,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
               : 'WORKER';
         const memberWire = {
           memberId: memberId || globalThis.crypto.randomUUID(),
-          swarmRunId: RUN_ID,
+          dagRunId: RUN_ID,
           workspaceId: PROJECT_ID,
           rosterName: member?.rosterName ?? 'worker-1',
           roleKind: role,
@@ -868,8 +831,6 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           activeSnapshotId: null,
           attemptEpoch: 2,
           turnsUsed: 1,
-          pingPongPeerId: null,
-          pingPongStreak: 0,
           lastOutputCommitOid: null,
           lastOutputTreeBlake3Hex: null,
           createdAtMs: 1_795_000_000_000,
@@ -877,13 +838,13 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
         };
         return Promise.resolve(
           jsonResponse({
-            wakeupBatch: {
-              swarmRunId: RUN_ID,
+            claimedBatch: {
+              dagRunId: RUN_ID,
               member: memberWire,
               snapshotId,
-              committedSeenSeq: parseSwarmBoardSeq(0),
-              inflightTargetSeq: parseSwarmBoardSeq(1),
-              messages: [],
+              committedSeenSeq: parseDagRunEventSeq(0),
+              inflightTargetSeq: parseDagRunEventSeq(1),
+              events: [],
               totalBodyBytes: 0,
             },
             committedSnapshot: {
@@ -1027,7 +988,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       expect(
         metadataUpserts.some(
           (payload) =>
-            payload.item_kind === 'swarm' &&
+            payload.item_kind === 'dag' &&
             payload.item_id === RUN_ID &&
             payload.parent_item_id === DISCUSSION_ID &&
             payload.execution_mode === 'dag' &&
@@ -1052,12 +1013,12 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
     expect(screen.getByTestId('discussion-stage-container').hidden).toBe(true);
   });
 
-  it('durably restores nested child DAG & Swarm execution rooms under Discussion A on fresh mount', async () => {
+  it('durably restores multiple nested child DAG execution rooms under Discussion A on fresh mount', async () => {
     const user = userEvent.setup();
     const persistedDiscussion = makeCompletedDiscussion(null, HOST_PATH);
     const metadataItems = [
       {
-        item_kind: 'swarm',
+        item_kind: 'dag',
         item_id: RUN_ID,
         workspace_id: PROJECT_ID,
         custom_title: PLAN_TITLE,
@@ -1068,15 +1029,15 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
         execution_mode: 'dag',
       },
       {
-        item_kind: 'swarm',
-        item_id: SWARM_CHILD_RUN_ID,
+        item_kind: 'dag',
+        item_id: DAG_CHILD_2_RUN_ID,
         workspace_id: PROJECT_ID,
-        custom_title: 'Swarm 병렬 구현 방',
+        custom_title: '2차 병렬 검증 방',
         is_favorite: false,
         is_deleted: false,
         updated_at_ms: 1_795_000_001_000,
         parent_item_id: DISCUSSION_ID,
-        execution_mode: 'swarm',
+        execution_mode: 'dag',
       },
     ];
     const upsertedPatches: Array<Record<string, unknown>> = [];
@@ -1153,33 +1114,27 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       if (url.endsWith('/diagnostics/console/discussion/personas')) {
         return Promise.resolve(jsonResponse({ personas: [] }));
       }
-      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/swarms?`)) {
+      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`)) {
         return Promise.resolve(
           jsonResponse({
             runs: [
-              makeSwarmRunWire(RUN_ID, { hybridGoalId: GOAL_ID }),
-              makeSwarmRunWire(SWARM_CHILD_RUN_ID, { title: 'raw prompt title' }),
+              makeDagRunWire(RUN_ID),
+              makeDagRunWire(DAG_CHILD_2_RUN_ID, { title: 'raw prompt title' }),
             ],
           }),
         );
       }
-      if (url.includes(`/swarms/${RUN_ID}/messages`) || url.includes(`/swarms/${SWARM_CHILD_RUN_ID}/messages`)) {
+      if (url.includes(`/dag-runs/${RUN_ID}/events`) || url.includes(`/dag-runs/${DAG_CHILD_2_RUN_ID}/events`)) {
         return Promise.resolve(
-          jsonResponse({ messages: [], nextAfterSequence: null, hasMore: false }),
+          jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }),
         );
       }
-      if (url.includes(`/swarms/${RUN_ID}`) || url.includes(`/swarms/${SWARM_CHILD_RUN_ID}`)) {
-        const targetId = url.includes(RUN_ID) ? RUN_ID : SWARM_CHILD_RUN_ID;
+      if (url.includes(`/dag-runs/${RUN_ID}`) || url.includes(`/dag-runs/${DAG_CHILD_2_RUN_ID}`)) {
+        const targetId = url.includes(RUN_ID) ? RUN_ID : DAG_CHILD_2_RUN_ID;
         return Promise.resolve(
           jsonResponse({
-            run: makeSwarmRunWire(
-              targetId,
-              targetId === RUN_ID ? { hybridGoalId: GOAL_ID } : {},
-            ),
-            channels: [],
+            run: makeDagRunWire(targetId),
             members: [],
-            subscriptions: [],
-            pendingDoorbells: [],
             verificationPanel: null,
             verdicts: [],
           }),
@@ -1245,8 +1200,8 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
     const dagChildRow = await within(sidebar).findByTestId(
       `sidebar-project-thread-exec-${RUN_ID}`,
     );
-    const swarmChildRow = await within(sidebar).findByTestId(
-      `sidebar-project-thread-exec-${SWARM_CHILD_RUN_ID}`,
+    const dagChild2Row = await within(sidebar).findByTestId(
+      `sidebar-project-thread-exec-${DAG_CHILD_2_RUN_ID}`,
     );
 
     // No conv-${PROJECT_ID} fallback row created when all runs are parented
@@ -1260,30 +1215,29 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
     );
     expect(dagChildRow.previousElementSibling).toBe(parentRow);
 
-    expect(swarmChildRow.getAttribute('data-parent-thread-id')).toBe(DISCUSSION_ID);
-    expect(swarmChildRow.getAttribute('data-thread-branch')).toBe('true');
-    expect(swarmChildRow.textContent).toContain('Swarm 병렬 구현 방');
+    expect(dagChild2Row.getAttribute('data-parent-thread-id')).toBe(DISCUSSION_ID);
+    expect(dagChild2Row.getAttribute('data-thread-branch')).toBe('true');
+    expect(dagChild2Row.textContent).toContain('2차 병렬 검증 방');
     expect(
-      within(swarmChildRow).getByTestId(`thread-execution-badge-exec-${SWARM_CHILD_RUN_ID}`)
+      within(dagChild2Row).getByTestId(`thread-execution-badge-exec-${DAG_CHILD_2_RUN_ID}`)
         .textContent,
-    ).toBe('Swarm');
-    expect(swarmChildRow.previousElementSibling).toBe(dagChildRow);
+    ).toBe('DAG');
+    expect(dagChild2Row.previousElementSibling).toBe(dagChildRow);
 
-    // Clicking restored DAG child opens DagStudioCanvasView; clicking Swarm child opens SwarmStudioCanvasView; clicking parent opens DiscussionArenaView
+    // Clicking restored DAG children opens DagStudioCanvasView; clicking parent opens DiscussionArenaView
     await user.click(within(dagChildRow).getByRole('button', { name: new RegExp(PLAN_TITLE) }));
     expect(await screen.findByTestId('dag-studio-canvas-view')).toBeTruthy();
 
     await user.click(
-      within(swarmChildRow).getByRole('button', { name: /Swarm 병렬 구현 방/ }),
+      within(dagChild2Row).getByRole('button', { name: /2차 병렬 검증 방/ }),
     );
-    expect(await screen.findByTestId('swarm-studio-canvas-view')).toBeTruthy();
-    expect(screen.queryByTestId('dag-studio-canvas-view')).toBeNull();
+    expect(await screen.findByTestId('dag-studio-canvas-view')).toBeTruthy();
 
     await user.click(
       within(parentRow).getByRole('button', { name: /heterarchy-orchestration 캐시 경계 토론/ }),
     );
     await waitFor(() => {
-      expect(screen.queryByTestId('swarm-studio-canvas-view')).toBeNull();
+      expect(screen.queryByTestId('dag-studio-canvas-view')).toBeNull();
       expect(screen.getByTestId('discussion-arena-view')).toBeTruthy();
     });
 
@@ -1293,7 +1247,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       expect(
         upsertedPatches.some(
           (patch) =>
-            patch.item_kind === 'swarm' &&
+            patch.item_kind === 'dag' &&
             patch.item_id === RUN_ID &&
             patch.is_favorite === true &&
             patch.parent_item_id === DISCUSSION_ID &&

@@ -84,7 +84,6 @@ export interface ModelEffectPickerProps {
   readonly suspendOutsideDismiss?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly size?: ModelEffectPickerSize | undefined;
-  readonly tone?: 'default' | 'emerald' | undefined;
   readonly popoverPlacement?: ModelEffectPopoverPlacement | undefined;
   readonly testIdPrefix?: string | undefined;
   readonly triggerAriaLabel?: string | undefined;
@@ -92,7 +91,7 @@ export interface ModelEffectPickerProps {
 
 /**
  * Reusable Model & Native Effect Pill + Popover (Codex / AGY tabs + continuous effect slider).
- * Supports `size="lg"` and `allowFastMode={false}` for Swarm Coordinator selection.
+ * Supports `size="lg"` and `allowFastMode={false}` for DAG Coordinator selection.
  */
 export function ModelEffectPicker({
   activeModel,
@@ -111,7 +110,6 @@ export function ModelEffectPicker({
   suspendOutsideDismiss = false,
   disabled = false,
   size = 'md',
-  tone = 'default',
   popoverPlacement = 'top-right',
   testIdPrefix = '',
   triggerAriaLabel,
@@ -203,11 +201,9 @@ export function ModelEffectPicker({
   );
 
   const triggerClass =
-    size === 'lg' && tone === 'emerald'
-      ? 'swarm-emerald-trigger-pill ultra-trigger-pill extra-trigger-pill max-trigger-pill inline-flex items-center gap-2 px-4 py-2 rounded-full hover:opacity-95 border text-sm font-medium text-[var(--foreground)] whitespace-nowrap shrink-0 transition-all duration-150 disabled:opacity-50'
-      : size === 'lg'
-        ? 'ultra-trigger-pill extra-trigger-pill max-trigger-pill inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--sidebar)] hover:bg-[var(--secondary)] border border-[var(--border)] text-sm font-medium text-[var(--foreground)] whitespace-nowrap shrink-0 shadow-[var(--shadow-composer)] transition-colors duration-150 disabled:opacity-50'
-        : 'ultra-trigger-pill extra-trigger-pill max-trigger-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--sidebar)] hover:bg-[var(--secondary)] border border-[var(--card-border)] text-xs font-medium text-[var(--foreground)] whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50';
+    size === 'lg'
+      ? 'ultra-trigger-pill extra-trigger-pill max-trigger-pill inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--sidebar)] hover:bg-[var(--secondary)] border border-[var(--border)] text-sm font-medium text-[var(--foreground)] whitespace-nowrap shrink-0 shadow-[var(--shadow-composer)] transition-colors duration-150 disabled:opacity-50'
+      : 'ultra-trigger-pill extra-trigger-pill max-trigger-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--sidebar)] hover:bg-[var(--secondary)] border border-[var(--card-border)] text-xs font-medium text-[var(--foreground)] whitespace-nowrap shrink-0 transition-colors duration-150 disabled:opacity-50';
 
   return (
     <div ref={containerRef} className="inline-flex items-center gap-2.5 relative">

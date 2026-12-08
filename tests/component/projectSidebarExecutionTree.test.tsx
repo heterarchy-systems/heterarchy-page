@@ -14,7 +14,7 @@ function makeDiscussionThread(
   return {
     workspaceId: 'ws-1',
     goalId: null,
-    swarmRunId: null,
+    dagRunId: null,
     kind: 'discussion',
     status: 'completed',
     relativeAge: '토론',
@@ -31,7 +31,7 @@ function makeExecutionThread(
   return {
     workspaceId: 'ws-1',
     goalId: 'goal-1',
-    swarmRunId: 'swarm-1',
+    dagRunId: 'dag-run-1',
     kind: 'execution',
     status: 'running',
     relativeAge: 'now',
@@ -43,14 +43,10 @@ function makeExecutionThread(
 
 const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagModelMode: 'mixed',
-  swarmModelMode: 'mixed',
   dagAgentCount: 3,
-  swarmAgentCount: 4,
   worktreeIsolated: false,
   dagExcludedModelIds: [],
-  swarmExcludedModelIds: [],
   dagAgentSlots: [],
-  swarmAgentSlots: [],
   approvalMode: 'approve_for_me',
   selectedProfileId: null,
 };
@@ -61,7 +57,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
     vi.restoreAllMocks();
   });
 
-  it('nests DAG and Swarm execution rooms under parent Discussion A with tee/elbow connectors, clean titles, and badges', () => {
+  it('nests multiple DAG execution rooms under parent Discussion A with tee/elbow connectors, clean titles, and badges', () => {
     const parentA = makeDiscussionThread({
       id: 'disc-A',
       title: 'heterarchy-orchestration 설계 토론',
@@ -76,10 +72,10 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
       unread: true,
       relativeAge: 'now',
     });
-    const childSwarm = makeExecutionThread({
-      id: 'exec-swarm-1',
+    const childDag2 = makeExecutionThread({
+      id: 'exec-dag-2',
       parentThreadId: 'disc-A',
-      executionMode: 'swarm',
+      executionMode: 'dag',
       title: '병렬 워커 정착 구현',
       status: 'completed',
       unread: false,
@@ -109,7 +105,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
             workspaceRevision: 0,
             locationRevision: 0,
             isLocalDraft: true,
-            threads: [childDag, parentA, childSwarm, childFork, siblingB],
+            threads: [childDag, parentA, childDag2, childFork, siblingB],
           },
         ]}
         expandedWorkspaceIds={['ws-1']}
@@ -130,7 +126,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
       'sidebar-project-thread-disc-A',
       'sidebar-project-thread-exec-dag-1',
-      'sidebar-project-thread-exec-swarm-1',
+      'sidebar-project-thread-exec-dag-2',
       'sidebar-project-thread-disc-A-fork-1',
       'sidebar-project-thread-disc-B',
     ]);
@@ -150,16 +146,16 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
     expect(screen.getByTestId('thread-execution-badge-exec-dag-1').textContent).toBe('DAG');
     expect(screen.getByTestId('thread-pulse-dot-exec-dag-1')).toBeTruthy();
 
-    const swarmRow = screen.getByTestId('sidebar-project-thread-exec-swarm-1');
-    expect(swarmRow.getAttribute('data-thread-branch')).toBe('true');
-    expect(swarmRow.getAttribute('data-parent-thread-id')).toBe('disc-A');
+    const dagRow2 = screen.getByTestId('sidebar-project-thread-exec-dag-2');
+    expect(dagRow2.getAttribute('data-thread-branch')).toBe('true');
+    expect(dagRow2.getAttribute('data-parent-thread-id')).toBe('disc-A');
     expect(
-      swarmRow.querySelector('[data-tree-connector]')?.getAttribute('data-tree-connector'),
+      dagRow2.querySelector('[data-tree-connector]')?.getAttribute('data-tree-connector'),
     ).toBe('tee');
-    expect(swarmRow.textContent).toContain('병렬 워커 정착 구현');
-    expect(swarmRow.textContent).not.toContain('Branch ');
-    expect(screen.getByTestId('thread-execution-badge-exec-swarm-1').textContent).toBe('Swarm');
-    expect(screen.queryByTestId('thread-pulse-dot-exec-swarm-1')).toBeNull();
+    expect(dagRow2.textContent).toContain('병렬 워커 정착 구현');
+    expect(dagRow2.textContent).not.toContain('Branch ');
+    expect(screen.getByTestId('thread-execution-badge-exec-dag-2').textContent).toBe('DAG');
+    expect(screen.queryByTestId('thread-pulse-dot-exec-dag-2')).toBeNull();
 
     const forkRow = screen.getByTestId('sidebar-project-thread-disc-A-fork-1');
     expect(forkRow.getAttribute('data-thread-branch')).toBe('true');
@@ -241,10 +237,10 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
       executionMode: 'dag',
       title: '캐시 경계 리팩토링 계획',
     });
-    const childSwarm = makeExecutionThread({
-      id: 'exec-swarm-1',
+    const childDag2 = makeExecutionThread({
+      id: 'exec-dag-2',
       parentThreadId: 'disc-A',
-      executionMode: 'swarm',
+      executionMode: 'dag',
       title: '모놀리스 분리 구현',
     });
     const unrelatedB = makeDiscussionThread({
@@ -264,7 +260,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
             workspaceRevision: 0,
             locationRevision: 0,
             isLocalDraft: true,
-            threads: [parentA, childDag, childSwarm, unrelatedB],
+            threads: [parentA, childDag, childDag2, unrelatedB],
           },
         ]}
         expandedWorkspaceIds={['ws-1']}
@@ -292,22 +288,22 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
     expect(matchedDagRow.querySelector('[data-tree-connector]')?.getAttribute('data-tree-connector')).toBe(
       'elbow',
     );
-    expect(screen.queryByTestId('sidebar-project-thread-exec-swarm-1')).toBeNull();
+    expect(screen.queryByTestId('sidebar-project-thread-exec-dag-2')).toBeNull();
     expect(screen.queryByTestId('sidebar-project-thread-disc-B')).toBeNull();
 
-    // 2) Matching executionMode ('swarm') keeps ancestor parent A visible
+    // 2) Matching executionMode ('dag') keeps ancestor parent A and both DAG execution children visible
     await user.clear(filterInput);
-    await user.type(filterInput, 'swarm');
+    await user.type(filterInput, 'dag');
     expect(screen.getByTestId('sidebar-project-thread-disc-A')).toBeTruthy();
-    expect(screen.getByTestId('sidebar-project-thread-exec-swarm-1')).toBeTruthy();
-    expect(screen.queryByTestId('sidebar-project-thread-exec-dag-1')).toBeNull();
+    expect(screen.getByTestId('sidebar-project-thread-exec-dag-1')).toBeTruthy();
+    expect(screen.getByTestId('sidebar-project-thread-exec-dag-2')).toBeTruthy();
 
     // 3) Matching parent A title includes both child implementation rooms beneath A
     await user.clear(filterInput);
     await user.type(filterInput, '게이트웨이');
     expect(screen.getByTestId('sidebar-project-thread-disc-A')).toBeTruthy();
     expect(screen.getByTestId('sidebar-project-thread-exec-dag-1')).toBeTruthy();
-    expect(screen.getByTestId('sidebar-project-thread-exec-swarm-1')).toBeTruthy();
+    expect(screen.getByTestId('sidebar-project-thread-exec-dag-2')).toBeTruthy();
     expect(screen.queryByTestId('sidebar-project-thread-disc-B')).toBeNull();
   });
 

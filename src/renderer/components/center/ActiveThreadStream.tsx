@@ -4,13 +4,13 @@ import { useTranslation } from 'react-i18next';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { sanitizeLiveStreamPreview } from '../common/liveStreamPreview';
 import {
-  extractSwarmUserDecision,
-  stripSwarmUserDecisionFence,
-} from '../common/swarmUserDecisionUtils';
+  extractDagUserDecision,
+  stripDagUserDecisionFence,
+} from '../common/dagUserDecisionUtils';
 import { ChatMessageBody } from './ChatMessageBody';
 import { StreamCatchupRenderer } from './StreamCatchupRenderer';
-import { SwarmUserDecisionCard } from './SwarmUserDecisionCard';
-import { swarmProgressStateLabelKey } from '../common/swarmStateLabels';
+import { DagUserDecisionCard } from './DagUserDecisionCard';
+import { dagRunProgressStateLabelKey } from '../common/dagRunStateLabels';
 import type {
   ActiveThreadView,
   ChatLiveStatusView,
@@ -51,12 +51,9 @@ export interface ActiveThreadStreamProps {
   readonly thread: ActiveThreadView;
   readonly onOpenFileDiff: (filePath: string) => void;
   readonly onOpenDagTab: () => void;
-  readonly onOpenSwarmTab: () => void;
   readonly onOpenDagStudioForRun?: ((goalOrRunId: string) => void) | undefined;
-  readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
-  readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
-  readonly onSubmitSwarmUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
+  readonly onSubmitDagUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
 }
 
 function renderMicroAction(
@@ -115,22 +112,15 @@ function formatChatMeta(message: ChatTurnMessageView): string {
 function ChatOrchestrationCard({
   card,
   onOpenDagTab,
-  onOpenSwarmTab,
   onOpenDagStudioForRun,
-  onOpenSwarmStudioForRun,
   onShutdownDagRun,
-  onShutdownSwarmRun,
 }: {
   readonly card: ChatOrchestrationCardView;
   readonly onOpenDagTab: () => void;
-  readonly onOpenSwarmTab: () => void;
   readonly onOpenDagStudioForRun?: ((goalOrRunId: string) => void) | undefined;
-  readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
-  readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
 }): ReactElement {
   const { t } = useTranslation();
-  const isDag = card.mode === 'dag';
   const isAborted = card.state === 'ABORTED';
   const isCompletedCard = card.state === 'COMPLETED';
   const isActiveRun = card.state === 'ACTIVE';
@@ -157,14 +147,8 @@ function ChatOrchestrationCard({
       {/* Card Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--card-border)]">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span
-            className={
-              isDag
-                ? 'px-2 py-0.5 rounded-md bg-[var(--link-soft)] font-mono text-[10px] font-bold text-[var(--link)]'
-                : 'px-2 py-0.5 rounded-md bg-[#8b5cf6]/12 font-mono text-[10px] font-bold text-[#6d28d9]'
-            }
-          >
-            {isDag ? 'FORGE DAG NODE' : 'SWARM COLLABORATION'}
+          <span className="px-2 py-0.5 rounded-md bg-[var(--link-soft)] font-mono text-[10px] font-bold text-[var(--link)]">
+            FORGE DAG NODE
           </span>
           <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-[11px] font-semibold text-[var(--foreground)]">
             {t('chat.card.agentsDeployed', { count: card.agentCount, topology: t(card.topologyLabelKey) })}
@@ -249,100 +233,44 @@ function ChatOrchestrationCard({
         })}
       </div>
 
-      {/* Swarm Shared Message Board Preview (only in Swarm Mode) */}
-      {!isDag && card.boardPreview !== undefined && card.boardPreview.length > 0 ? (
-        <div
-          data-testid="chat-orchestration-board-preview"
-          className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3 py-2.5 space-y-1.5"
-        >
-          <div className="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
-            <span className="font-semibold text-[var(--foreground)]">
-              {t('chat.card.boardTitle')}
-            </span>
-            <span>{t('chat.card.boardCount', { count: card.boardPreview.length })}</span>
-          </div>
-          <div className="space-y-1">
-            {card.boardPreview.map((post) => (
-              <div
-                key={post.sequence}
-                className="text-[11px] leading-snug text-[var(--muted-foreground)] font-mono truncate"
-              >
-                <span className="text-[var(--foreground)] font-bold">
-                  #{post.sequence} @{post.author}
-                </span>{' '}
-                <span className="text-[var(--link)]">-&gt; {post.target}</span>:{' '}
-                <span className="font-sans text-[var(--foreground)]/90">{post.text}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
       {/* Card Action Buttons */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div className="flex flex-wrap items-center gap-2">
-          {isDag ? (
-            <button
-              type="button"
-              data-testid="chat-card-open-dag-studio"
-              onClick={() => {
-                if (onOpenDagStudioForRun !== undefined) {
-                  onOpenDagStudioForRun(card.goalId ?? card.runId);
-                } else {
-                  onOpenDagTab();
-                }
-              }}
-              className="px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold hover:opacity-90 transition-opacity duration-150"
-            >
-              {t('chat.card.openDagStudio')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid="chat-card-open-swarm-studio"
-              onClick={() => {
-                if (onOpenSwarmStudioForRun !== undefined) {
-                  onOpenSwarmStudioForRun(card.runId);
-                } else {
-                  onOpenSwarmTab();
-                }
-              }}
-              className="px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold hover:opacity-90 transition-opacity duration-150"
-            >
-              {t('chat.card.openSwarmStudio')}
-            </button>
-          )}
+          <button
+            type="button"
+            data-testid="chat-card-open-dag-studio"
+            onClick={() => {
+              if (onOpenDagStudioForRun !== undefined) {
+                onOpenDagStudioForRun(card.goalId ?? card.runId);
+              } else {
+                onOpenDagTab();
+              }
+            }}
+            className="px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-semibold hover:opacity-90 transition-opacity duration-150"
+          >
+            {t('chat.card.openDagStudio')}
+          </button>
 
           <button
             type="button"
             data-testid="chat-card-open-right-pane"
-            onClick={() => {
-              if (isDag) {
-                onOpenDagTab();
-              } else {
-                onOpenSwarmTab();
-              }
-            }}
+            onClick={onOpenDagTab}
             className="px-2.5 py-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
           >
-            {t('chat.card.openRightPane', { tab: isDag ? 'Plan / DAG' : 'Swarm · Live' })}
+            {t('chat.card.openRightPane', { tab: 'Plan / DAG' })}
           </button>
         </div>
 
-        {isActiveRun && (isDag ? onShutdownDagRun !== undefined : onShutdownSwarmRun !== undefined) ? (
+        {isActiveRun && onShutdownDagRun !== undefined ? (
           <button
             type="button"
             data-testid="chat-card-shutdown-run"
             onClick={() => {
-              if (isDag) {
-                onShutdownDagRun?.(card.runId);
-              } else {
-                onShutdownSwarmRun?.(card.runId);
-              }
+              onShutdownDagRun(card.runId);
             }}
             className="px-2.5 py-1.5 rounded-xl border border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)] text-xs font-semibold hover:opacity-90 transition-opacity duration-150"
           >
-            {t(isDag ? 'chat.card.stopHybrid' : 'chat.card.stopSwarm')}
+            {t('chat.card.stopDag')}
           </button>
         ) : null}
       </div>
@@ -395,31 +323,25 @@ function AssistantChatBubble({
   isLatestAssistant,
   awaitingReply,
   onOpenDagTab,
-  onOpenSwarmTab,
   onOpenDagStudioForRun,
-  onOpenSwarmStudioForRun,
   onShutdownDagRun,
-  onShutdownSwarmRun,
-  onSubmitSwarmUserDecision,
+  onSubmitDagUserDecision,
 }: {
   readonly message: ChatTurnMessageView;
   readonly isLatestAssistant: boolean;
   readonly awaitingReply: boolean;
   readonly onOpenDagTab: () => void;
-  readonly onOpenSwarmTab: () => void;
   readonly onOpenDagStudioForRun?: ((goalOrRunId: string) => void) | undefined;
-  readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
-  readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
-  readonly onSubmitSwarmUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
+  readonly onSubmitDagUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
 }): ReactElement {
   const meta = formatChatMeta(message);
   const userDecision =
-    isLatestAssistant && !awaitingReply && onSubmitSwarmUserDecision !== undefined
-      ? extractSwarmUserDecision(message.content)
+    isLatestAssistant && !awaitingReply && onSubmitDagUserDecision !== undefined
+      ? extractDagUserDecision(message.content)
       : null;
   const renderedContent =
-    userDecision !== null ? stripSwarmUserDecisionFence(message.content) : message.content;
+    userDecision !== null ? stripDagUserDecisionFence(message.content) : message.content;
   const showExecStatus =
     message.executionStatus !== undefined || message.executionStatusLabel !== undefined;
   const statusLine = `${message.executionStatusLabel ?? `CLI ${(message.executionStatus ?? 'unknown').toUpperCase()}`}${message.executionErrorCode !== undefined ? ` · ${message.executionErrorCode}` : ''}`;
@@ -436,8 +358,8 @@ function AssistantChatBubble({
         </p>
       ) : null}
       {renderedContent.length > 0 ? <MarkdownContent text={renderedContent} /> : null}
-      {userDecision !== null && onSubmitSwarmUserDecision !== undefined ? (
-        <SwarmUserDecisionCard payload={userDecision} onSubmitDecision={onSubmitSwarmUserDecision} />
+      {userDecision !== null && onSubmitDagUserDecision !== undefined ? (
+        <DagUserDecisionCard payload={userDecision} onSubmitDecision={onSubmitDagUserDecision} />
       ) : null}
       <AssistantExecutionMetaDetails
         reasoningSummary={message.reasoningSummary}
@@ -447,11 +369,8 @@ function AssistantChatBubble({
         <ChatOrchestrationCard
           card={message.orchestrationCard}
           onOpenDagTab={onOpenDagTab}
-          onOpenSwarmTab={onOpenSwarmTab}
           onOpenDagStudioForRun={onOpenDagStudioForRun}
-          onOpenSwarmStudioForRun={onOpenSwarmStudioForRun}
           onShutdownDagRun={onShutdownDagRun}
-          onShutdownSwarmRun={onShutdownSwarmRun}
         />
       ) : null}
       {meta.length > 0 ? (
@@ -466,12 +385,9 @@ function ChatBubble(props: {
   readonly isLatestAssistant: boolean;
   readonly awaitingReply: boolean;
   readonly onOpenDagTab: () => void;
-  readonly onOpenSwarmTab: () => void;
   readonly onOpenDagStudioForRun?: ((goalOrRunId: string) => void) | undefined;
-  readonly onOpenSwarmStudioForRun?: ((swarmRunId: string) => void) | undefined;
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
-  readonly onShutdownSwarmRun?: ((swarmRunId: string) => void) | undefined;
-  readonly onSubmitSwarmUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
+  readonly onSubmitDagUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
 }): ReactElement {
   const { message } = props;
   if (message.role !== 'user') {
@@ -503,11 +419,8 @@ function ChatBubble(props: {
         <ChatOrchestrationCard
           card={message.orchestrationCard}
           onOpenDagTab={props.onOpenDagTab}
-          onOpenSwarmTab={props.onOpenSwarmTab}
           onOpenDagStudioForRun={props.onOpenDagStudioForRun}
-          onOpenSwarmStudioForRun={props.onOpenSwarmStudioForRun}
           onShutdownDagRun={props.onShutdownDagRun}
-          onShutdownSwarmRun={props.onShutdownSwarmRun}
         />
       ) : null}
     </div>
@@ -552,29 +465,28 @@ function ThinkingIndicator({
 function InlineThreadProgressFooter({
   progress,
   onOpenDagTab,
-  onOpenSwarmTab,
 }: {
   readonly progress: NonNullable<ActiveThreadView['inlineProgress']>;
   readonly onOpenDagTab: () => void;
-  readonly onOpenSwarmTab: () => void;
 }): ReactElement {
   const { t } = useTranslation();
   const isFlowDone =
-    progress.swarmState === 'COMPLETED' ||
-    progress.swarmState === 'SETTLED' ||
-    progress.swarmState === 'CANDIDATE_READY';
-  const isNeedsDecision = progress.swarmState === 'NEEDS_DECISION';
-  const isHold = progress.swarmState === 'HOLD';
+    progress.runState === 'COMPLETED' ||
+    progress.runState === 'SETTLED' ||
+    progress.runState === 'CANDIDATE_READY';
+  const isNeedsDecision =
+    progress.runState === 'NEEDS_DECISION' || progress.runState === 'HUMAN_REVIEW';
+  const isHold = progress.runState === 'HOLD';
   const titleText = isFlowDone
     ? t('chat.progress.allDone', { done: progress.completedSteps, total: progress.totalSteps })
     : isNeedsDecision
-      ? t('chat.progress.needsDecision')
+      ? t('chat.progress.needsDecision', { done: progress.completedSteps, total: progress.totalSteps })
       : isHold
         ? t('chat.progress.hold')
         : t('chat.progress.step', { done: progress.completedSteps, total: progress.totalSteps });
   const detailText =
-    progress.swarmState !== null
-      ? t('chat.progress.swarm', { state: t(swarmProgressStateLabelKey(progress.swarmState)), workers: progress.activeWorkers, verifiers: progress.activeVerifiers })
+    progress.runState !== null
+      ? t('chat.progress.dagRun', { state: t(dagRunProgressStateLabelKey(progress.runState)), workers: progress.activeWorkers, verifiers: progress.activeVerifiers })
       : t('chat.progress.dagAvailable');
   const dotClass = isFlowDone
     ? 'bg-[var(--success)]'
@@ -601,16 +513,6 @@ function InlineThreadProgressFooter({
         >
           {t('chat.progress.viewDag')}
         </button>
-        <span className="text-[var(--muted-foreground)]" aria-hidden="true">
-          /
-        </span>
-        <button
-          type="button"
-          onClick={onOpenSwarmTab}
-          className="text-[var(--link)] hover:underline font-medium"
-        >
-          {t('chat.progress.viewSwarm')}
-        </button>
       </div>
     </div>
   );
@@ -621,12 +523,9 @@ function ActiveThreadStreamImpl({
   thread,
   onOpenFileDiff,
   onOpenDagTab,
-  onOpenSwarmTab,
   onOpenDagStudioForRun,
-  onOpenSwarmStudioForRun,
   onShutdownDagRun,
-  onShutdownSwarmRun,
-  onSubmitSwarmUserDecision,
+  onSubmitDagUserDecision,
 }: ActiveThreadStreamProps): ReactElement {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLElement | null>(null);
@@ -670,12 +569,9 @@ function ActiveThreadStreamImpl({
                 isLatestAssistant={index === lastAssistantIndex}
                 awaitingReply={awaitingReply}
                 onOpenDagTab={onOpenDagTab}
-                onOpenSwarmTab={onOpenSwarmTab}
                 onOpenDagStudioForRun={onOpenDagStudioForRun}
-                onOpenSwarmStudioForRun={onOpenSwarmStudioForRun}
                 onShutdownDagRun={onShutdownDagRun}
-                onShutdownSwarmRun={onShutdownSwarmRun}
-                onSubmitSwarmUserDecision={onSubmitSwarmUserDecision}
+                onSubmitDagUserDecision={onSubmitDagUserDecision}
               />
             ))}
             {awaitingReply ? <ThinkingIndicator liveStatus={thread.liveChatStatus} /> : null}
@@ -718,7 +614,6 @@ function ActiveThreadStreamImpl({
             <InlineThreadProgressFooter
               progress={thread.inlineProgress}
               onOpenDagTab={onOpenDagTab}
-              onOpenSwarmTab={onOpenSwarmTab}
             />
           ) : null}
         </div>

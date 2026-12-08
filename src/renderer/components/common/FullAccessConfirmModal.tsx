@@ -96,7 +96,7 @@ export interface FullAccessConfirmModalProps {
 
 /**
  * Shared Codex-benchmarked "전체 액세스를 켤까요?" confirmation dialog used across
- * FloatingComposer, Discussion Handoff, DAG Studio, and Swarm Studio.
+ * FloatingComposer, Discussion Handoff, and DAG Studio.
  */
 export function FullAccessConfirmModal({
   open,

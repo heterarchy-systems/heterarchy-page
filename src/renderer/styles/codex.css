@@ -24,9 +24,7 @@
   color: var(--muted-foreground);
   transition:
     color 180ms ease-out,
-    background-color 180ms ease-out,
-    --swarm-ink 380ms cubic-bezier(0.22, 0.72, 0.22, 1),
-    --swarm-accent 380ms cubic-bezier(0.22, 0.72, 0.22, 1);
+    background-color 180ms ease-out;
 }
 
 .execution-mode-choice[aria-pressed="false"]:hover:enabled {
@@ -47,15 +45,6 @@
 
 [data-execution-mode="chat"] > .execution-mode-highlight {
   color: var(--foreground);
-}
-
-[data-swarm-theme] > .execution-mode-highlight {
-  color: var(--swarm-ink);
-  background: linear-gradient(120deg, var(--swarm-ink), color-mix(in srgb, var(--swarm-ink) 76%, var(--swarm-accent)));
-}
-
-[data-swarm-theme="gemini"] > .execution-mode-highlight {
-  background: linear-gradient(120deg, #15544b, var(--swarm-ink) 52%, #633e70);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -93,59 +82,6 @@
     transparent 1px
   );
   background-size: 18px 18px;
-}
-
-.swarm-studio-scrubber {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  border-radius: 9999px;
-  background: linear-gradient(
-    to right,
-    var(--link) 0%,
-    var(--link) var(--scrubber-pct, 100%),
-    color-mix(in srgb, var(--border) 82%, transparent) var(--scrubber-pct, 100%),
-    color-mix(in srgb, var(--border) 82%, transparent) 100%
-  );
-  outline: none;
-  cursor: pointer;
-}
-
-.swarm-studio-scrubber:focus-visible {
-  outline: 2px solid var(--link);
-  outline-offset: 4px;
-}
-
-.swarm-studio-scrubber::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: var(--card);
-  border: 2px solid var(--foreground);
-  box-shadow: 0 1px 3px rgba(20, 20, 23, 0.22);
-  transition: transform 140ms ease, border-color 140ms ease;
-}
-
-.swarm-studio-scrubber::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
-  border-color: var(--link);
-}
-
-.swarm-studio-scrubber::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 9999px;
-  background: var(--card);
-  border: 2px solid var(--foreground);
-  box-shadow: 0 1px 3px rgba(20, 20, 23, 0.22);
-  transition: transform 140ms ease, border-color 140ms ease;
-}
-
-.swarm-studio-scrubber::-moz-range-thumb:hover {
-  transform: scale(1.12);
-  border-color: var(--link);
 }
 
 :root {
@@ -1801,32 +1737,16 @@ body,
 }
 
 /* ---------------------------------------------------------------------------
-   Heterarchy DAG & Swarm Mode Choreography:
+   Heterarchy DAG Mode Choreography:
    - DAG Mode: directed topological wave sweep & sequential node cascade
-   - Swarm Mode: synchronized 4-node mesh bloom & radial quorum pulse
    --------------------------------------------------------------------------- */
-.dag-flow-icon,
-.swarm-mesh-icon {
+.dag-flow-icon {
   overflow: visible;
 }
 
 .dag-flow-node {
   transform-box: fill-box;
   transform-origin: center;
-}
-
-.swarm-mesh-node {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.swarm-mesh-ring {
-  opacity: 0;
-  stroke-width: 1.1;
-  transform-box: fill-box;
-  transform-origin: center;
-  transform: scale(0.55);
-  pointer-events: none;
 }
 
 @keyframes dag-edge-trace {
@@ -1857,48 +1777,6 @@ body,
   }
 }
 
-@keyframes swarm-node-sync-bloom {
-  0% {
-    transform: scale(0.76);
-    opacity: 0.55;
-  }
-  50% {
-    transform: scale(1.18);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-@keyframes swarm-ring-pulse {
-  0% {
-    opacity: 0;
-    transform: scale(0.5);
-  }
-  30% {
-    opacity: 0.55;
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.38);
-  }
-}
-
-@keyframes swarm-link-sync {
-  0% {
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    opacity: 0.3;
-  }
-  100% {
-    stroke-dasharray: 1;
-    stroke-dashoffset: 0;
-    opacity: 1;
-  }
-}
-
 @keyframes dag-wave-bar-sweep {
   0% {
     transform: translateX(-100%) scaleX(0.45);
@@ -1913,20 +1791,6 @@ body,
   100% {
     transform: translateX(100%) scaleX(0.85);
     opacity: 0;
-  }
-}
-
-@keyframes swarm-mesh-border-bloom {
-  0% {
- box-shadow: 0 0 0 0 color-mix(in srgb, var(--swarm-accent) 30%, transparent);
-  }
-  45% {
-    box-shadow:
- 0 0 0 2px color-mix(in srgb, var(--swarm-accent) 24%, transparent),
- 0 8px 20px -12px color-mix(in srgb, var(--swarm-accent) 45%, transparent);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
   }
 }
 
@@ -1948,24 +1812,6 @@ body,
 
 .dag-flow-icon[data-active="true"][data-burst="true"] .dag-flow-node-3 {
   animation: dag-node-wave-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) 190ms 1 both;
-}
-
-.swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-ring {
-  animation: swarm-ring-pulse 560ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
-}
-
-.swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-link {
-  animation: swarm-link-sync 280ms cubic-bezier(0.22, 1, 0.36, 1) 60ms 1 both;
-}
-
-.swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-node-1,
-.swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-node-4 {
-  animation: swarm-node-sync-bloom 360ms cubic-bezier(0.22, 1, 0.36, 1) 20ms 1 both;
-}
-
-.swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-node-2,
-.swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-node-3 {
-  animation: swarm-node-sync-bloom 360ms cubic-bezier(0.22, 1, 0.36, 1) 100ms 1 both;
 }
 
 .dag-mode-wave-surface {
@@ -2040,249 +1886,12 @@ body,
   40% { fill: color-mix(in srgb, var(--link) 24%, var(--card)); }
 }
 
-.swarm-mode-mesh-surface {
-  animation: swarm-mesh-border-bloom 620ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
-}
-
-/* Swarm model-mode palette. Registered colors interpolate without repainting layout. */
-@property --swarm-ink {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #065f46;
-}
-
-@property --swarm-accent {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #059669;
-}
-
-@property --swarm-border {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #10b981;
-}
-
-@property --swarm-tint {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #ecfdf5;
-}
-
-@property --swarm-wash-one {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #d1fae5;
-}
-
-@property --swarm-wash-two {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #ecfdf5;
-}
-
-@property --swarm-wash-three {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #ccfbf1;
-}
-
-@property --swarm-wash-four {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #f0fdf4;
-}
-
-:root {
-  --swarm-deep: #065f46;
-  --swarm-emerald: #059669;
-  --swarm-vivid: #10b981;
-  --swarm-mint: #34d399;
-  --swarm-ink: #065f46;
-  --swarm-accent: #059669;
-  --swarm-border: #10b981;
-  --swarm-tint: #ecfdf5;
-  --swarm-wash-one: #d1fae5;
-  --swarm-wash-two: #ecfdf5;
-  --swarm-wash-three: #ccfbf1;
-  --swarm-wash-four: #f0fdf4;
-}
-
-[data-swarm-theme="gpt"] {
-  --swarm-ink: #3730a3;
-  --swarm-accent: #4f46e5;
-  --swarm-border: #818cf8;
-  --swarm-tint: #eef2ff;
-  --swarm-wash-one: #ddd1fc;
-  --swarm-wash-two: #cfddfb;
-  --swarm-wash-three: #cddafb;
-  --swarm-wash-four: #f5f3ff;
-}
-
-[data-swarm-theme="gemini"] {
-  --swarm-ink: #1d4ed8;
-  --swarm-accent: #3186ff;
-  --swarm-border: #22c55e;
-  --swarm-tint: #eff6ff;
-  --swarm-wash-one: #beece0;
-  --swarm-wash-two: #f8cfd4;
-  --swarm-wash-three: #c3ddff;
-  --swarm-wash-four: #e0e7ff;
-}
-
-[data-swarm-theme="claude"] {
-  --swarm-ink: #9a3412;
-  --swarm-accent: #d97757;
-  --swarm-border: #e58968;
-  --swarm-tint: #fff7ed;
-  --swarm-wash-one: #f8c3a9;
-  --swarm-wash-two: #ffe1c5;
-  --swarm-wash-three: #f9d2bd;
-  --swarm-wash-four: #fff7ed;
-}
-
-[data-swarm-theme="mixed"] {
-  --swarm-ink: #065f46;
-  --swarm-accent: #059669;
-  --swarm-border: #10b981;
-  --swarm-tint: #ecfdf5;
-  --swarm-wash-one: #bdeedb;
-  --swarm-wash-two: #ecfdf5;
-  --swarm-wash-three: #bcf4e6;
-  --swarm-wash-four: #f0fdf4;
-}
-
-@keyframes swarm-provider-creep-dye {
-  from {
-    background-position: 38% 36%;
-  }
-  to {
-    background-position: 0% 0%;
-  }
-}
-
-@keyframes swarm-wordmark-dye {
-  0%, 100% { background-position: 100% 50%; }
-  50% { background-position: 0% 50%; }
-}
-
-@keyframes swarm-collab-packet {
-  0% { stroke-dashoffset: 1; opacity: 0; }
-  16%, 84% { opacity: 1; }
-  100% { stroke-dashoffset: 0; opacity: 0; }
-}
-
-@keyframes swarm-agent-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2.2px); }
-}
-
-.composer-form-surface,
-.swarm-mode-mesh-surface,
-.swarm-emerald-subbox,
-.swarm-emerald-stage-card,
-.swarm-emerald-coordinator-box,
-.swarm-emerald-trigger-pill {
+.composer-form-surface {
   transition:
-    --swarm-ink 420ms cubic-bezier(0.16, 1, 0.3, 1),
-    --swarm-accent 420ms cubic-bezier(0.16, 1, 0.3, 1),
-    --swarm-border 420ms cubic-bezier(0.16, 1, 0.3, 1),
-    --swarm-tint 420ms cubic-bezier(0.16, 1, 0.3, 1),
-    --swarm-wash-one 480ms cubic-bezier(0.22, 0.72, 0.22, 1),
-    --swarm-wash-two 480ms cubic-bezier(0.22, 0.72, 0.22, 1),
-    --swarm-wash-three 480ms cubic-bezier(0.22, 0.72, 0.22, 1),
-    --swarm-wash-four 480ms cubic-bezier(0.22, 0.72, 0.22, 1),
     background-color 260ms cubic-bezier(0.16, 1, 0.3, 1),
     border-color 260ms cubic-bezier(0.16, 1, 0.3, 1),
     box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
     color 180ms ease-out;
-}
-
-.composer-form-surface[data-swarm="true"] {
-  background-image: linear-gradient(
-    128deg,
-    var(--swarm-wash-one) 0%,
-    var(--swarm-wash-two) 32%,
-    var(--swarm-wash-three) 64%,
-    var(--swarm-wash-four) 100%
-  );
-  background-size: 220% 220%;
-  border-color: color-mix(in srgb, var(--swarm-border) 62%, transparent);
-  box-shadow: 0 10px 26px -12px color-mix(in srgb, var(--swarm-accent) 38%, transparent);
-  animation: swarm-provider-creep-dye 580ms cubic-bezier(0.16, 1, 0.3, 1) 1 both;
-}
-
-.swarm-emerald-subbox {
-  background: linear-gradient(135deg, var(--swarm-wash-two), var(--swarm-wash-one));
-  border-color: color-mix(in srgb, var(--swarm-border) 48%, transparent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
-}
-
-.swarm-emerald-stage-card {
-  background:
-    radial-gradient(
-      circle at 88% 0%,
-      color-mix(in srgb, var(--swarm-wash-two) 82%, transparent) 0%,
-      transparent 48%
-    ),
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--swarm-ink) 10%, transparent) 0%,
-      color-mix(in srgb, var(--swarm-wash-one) 78%, transparent) 50%,
-      color-mix(in srgb, var(--swarm-wash-three) 62%, transparent) 100%
-    );
-  border-color: color-mix(in srgb, var(--swarm-border) 52%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.7),
-    0 8px 22px -12px color-mix(in srgb, var(--swarm-accent) 38%, transparent);
-}
-
-.swarm-emerald-coordinator-box {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.94), var(--swarm-tint));
-  border-color: color-mix(in srgb, var(--swarm-border) 45%, transparent);
-  box-shadow: 0 2px 10px -4px color-mix(in srgb, var(--swarm-accent) 20%, transparent);
-}
-
-.swarm-emerald-wordmark {
-  background: linear-gradient(
-    90deg,
-    var(--swarm-ink) 0%,
-    color-mix(in srgb, var(--swarm-ink) 58%, var(--swarm-accent)) 34%,
-    color-mix(in srgb, var(--swarm-ink) 72%, var(--swarm-border)) 66%,
-    var(--swarm-ink) 100%
-  );
-  background-size: 220% auto;
-  color: var(--swarm-ink);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: swarm-wordmark-dye 3s ease-in-out infinite;
-}
-
-.swarm-emerald-trigger-pill {
-  border-color: color-mix(in srgb, var(--swarm-border) 58%, transparent);
-  background: linear-gradient(135deg, #ffffff, var(--swarm-tint));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--swarm-border) 20%, transparent),
-    0 4px 12px -4px color-mix(in srgb, var(--swarm-accent) 28%, transparent);
-}
-
-.swarm-collab-packet-a {
-  stroke-dasharray: 0.15 1;
-  animation: swarm-collab-packet 2s cubic-bezier(0.4, 0, 0.2, 1) 480ms infinite;
-}
-
-.swarm-collab-packet-b {
-  stroke-dasharray: 0.15 1;
-  animation: swarm-collab-packet 2.3s cubic-bezier(0.4, 0, 0.2, 1) 860ms reverse infinite;
-}
-
-.swarm-agent-idle-bob {
-  animation: swarm-agent-bob 2.4s ease-in-out 560ms infinite;
-}
-
-.swarm-agent-idle-bob-alt {
-  animation: swarm-agent-bob 2.7s ease-in-out 920ms infinite;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2541,11 +2150,6 @@ body,
   .ceo-card-cascade,
   .full-access-shield-pill,
   .composer-form-surface,
-  .swarm-mode-mesh-surface,
-  .swarm-emerald-subbox,
-  .swarm-emerald-stage-card,
-  .swarm-emerald-coordinator-box,
-  .swarm-emerald-trigger-pill,
   .execution-mode-choice,
   .web-search-pill,
   .web-search-switch-track,
@@ -2581,23 +2185,9 @@ body,
   .dag-flow-icon[data-active="true"][data-burst="true"] .dag-flow-node-1,
   .dag-flow-icon[data-active="true"][data-burst="true"] .dag-flow-node-2,
   .dag-flow-icon[data-active="true"][data-burst="true"] .dag-flow-node-3,
-  .swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-ring,
-  .swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-link,
-  .swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-node-1,
-  .swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-node-2,
-  .swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-node-3,
-  .swarm-mesh-icon[data-active="true"][data-burst="true"] .swarm-mesh-node-4,
   .dag-mode-wave-surface::before,
   .dag-preview-signal,
   .dag-preview-node,
-  .swarm-mode-mesh-surface,
-  .composer-form-surface[data-swarm="true"],
-  .swarm-emerald-subbox,
-  .swarm-emerald-wordmark,
-  .swarm-collab-packet-a,
-  .swarm-collab-packet-b,
-  .swarm-agent-idle-bob,
-  .swarm-agent-idle-bob-alt,
   .debate-live-signal,
   .debate-live-signal-fast,
   .debate-live-signal-reverse,

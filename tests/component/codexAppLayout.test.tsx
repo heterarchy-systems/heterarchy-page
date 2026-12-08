@@ -205,61 +205,28 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(within(studio).queryByTestId('dag-shutdown-button')).toBeNull();
   });
 
-  it('keeps DAG and Swarm model modes separate across Composer and Studio', async () => {
+  it('preserves DAG model mode across Composer and Studio', async () => {
     const user = userEvent.setup();
     render(<App desktopBridge={createStubBridge()} initialCenterView="empty" skipInitialFetch />);
 
     const executionBar = within(screen.getByTestId('composer-execution-mode-bar'));
-    const swarmSwitch = executionBar.getByRole('button', { name: 'Swarm 모드' });
     expect(executionBar.queryByRole('group', { name: /다음 실행 모델 모드/ })).toBeNull();
     await user.click(executionBar.getByRole('button', { name: 'DAG 모드' }));
     const dag = executionBar.getByRole('group', { name: 'DAG 다음 실행 모델 모드' });
-    expect(dag.parentElement?.previousElementSibling).toBe(swarmSwitch.parentElement);
-    await user.click(within(dag).getByRole('button', { name: 'Claude 전용' }));
-    expect(within(dag).getByRole('button', { name: 'Claude 전용' }).getAttribute('aria-pressed')).toBe('true');
-
-    await user.click(swarmSwitch);
-    const swarm = executionBar.getByRole('group', { name: 'Swarm 다음 실행 모델 모드' });
-    expect(swarm.parentElement?.previousElementSibling).toBe(swarmSwitch.parentElement);
-    const stage = screen.getByTestId('swarm-collaboration-stage');
-    const firstRunner = stage.querySelector('[data-swarm-runner]');
-    await user.click(swarmSwitch);
-    expect(screen.getByTestId('swarm-collaboration-stage')).toBe(stage);
-    expect(within(swarm).getByRole('button', { name: '혼합' }).getAttribute('aria-pressed')).toBe('true');
-    expect(stage.querySelectorAll('[data-swarm-agent-icon="mixed"]')).toHaveLength(6);
-    await user.click(within(swarm).getByRole('button', { name: 'GPT 전용' }));
-    expect(within(stage).getByText('GPT Swarm')).toBeTruthy();
-    expect(stage.querySelectorAll('[data-swarm-agent-icon="gpt"]')).toHaveLength(6);
+    await user.click(within(dag).getByRole('button', { name: 'GPT 전용' }));
     await user.click(screen.getByTestId('composer-excluded-models-toggle'));
     expect(screen.getByRole<HTMLButtonElement>('button', { name: '모델 제외 Gemini 4 Hydrogen' }).disabled).toBe(true);
     await user.click(screen.getByTestId('composer-excluded-models-toggle'));
 
-    for (const { button, theme, title } of [
-      { button: 'Gemini 전용', theme: 'gemini', title: 'Gemini Swarm' },
-      { button: 'Claude 전용', theme: 'claude', title: 'Claude Swarm' },
-      { button: '혼합', theme: 'mixed', title: 'Swarm' },
-    ]) {
-      await user.click(within(swarm).getByRole('button', { name: button }));
-      expect(stage.getAttribute('data-swarm-theme')).toBe(theme);
-      expect(stage.closest('form')?.getAttribute('data-swarm-theme')).toBe(theme);
-      expect(within(stage).getByText(title)).toBeTruthy();
-      expect(stage.querySelectorAll('[data-swarm-agent-icon="' + theme + '"]')).toHaveLength(6);
-      expect(stage.querySelector('[data-swarm-runner]')).toBe(firstRunner);
-    }
-
-    await user.click(within(swarm).getByRole('button', { name: 'Gemini 전용' }));
-    await user.click(screen.getByTestId('header-toggle-swarm-studio'));
-    const swarmStudio = within(screen.getByTestId('swarm-studio-canvas-view'));
-    expect(swarmStudio.getByTestId('swarm-studio-empty-state')).toBeTruthy();
-    expect(swarmStudio.queryByTestId('swarm-collaboration-stage')).toBeNull();
-    expect(swarmStudio.queryByTestId('swarm-studio-agent-config-bar')).toBeNull();
+    await user.click(within(dag).getByRole('button', { name: 'Claude 전용' }));
+    expect(within(dag).getByRole('button', { name: 'Claude 전용' }).getAttribute('aria-pressed')).toBe('true');
 
     await user.click(screen.getByTestId('header-toggle-dag-studio'));
     const studio = screen.getByTestId('dag-studio-canvas-view');
     expect(within(studio).queryByRole('group', { name: 'DAG 다음 실행 모델 모드' })).toBeNull();
     expect(within(studio).queryByTestId('dag-studio-agent-config-bar')).toBeNull();
 
-    // Returning to conversation preserves independent DAG ('Claude 전용') and Swarm ('Gemini 전용') modes in FloatingComposer
+    // Returning to conversation preserves DAG ('Claude 전용') mode in FloatingComposer
     await user.click(within(studio).getByRole('button', { name: '대화 스레드로 돌아가기' }));
     const restoredDagGroup = screen.getByRole('group', { name: 'DAG 다음 실행 모델 모드' });
     expect(within(restoredDagGroup).getByRole('button', { name: 'Claude 전용' }).getAttribute('aria-pressed')).toBe('true');
@@ -885,7 +852,7 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(within(restoredRoom).getByText('실제 분석 응답 #6')).toBeTruthy();
   });
 
-  it('starts with Right Workspace Pane collapsed on New chat and Skills, and auto-opens on Edited file / DAG / Swarm triggers', async () => {
+  it('starts with Right Workspace Pane collapsed on New chat and Skills, and auto-opens on Edited file / DAG triggers', async () => {
     const user = userEvent.setup();
     const skills: readonly WorkspaceSkillView[] = [
       {
@@ -928,7 +895,7 @@ describe('Codex Desktop 4-column App integration', () => {
         totalSteps: 2,
         activeWorkers: 1,
         activeVerifiers: 1,
-        swarmState: 'ACTIVE',
+        runState: 'ACTIVE',
       },
     };
 
@@ -959,7 +926,7 @@ describe('Codex Desktop 4-column App integration', () => {
 
     cleanup();
 
-    // Now render an active thread (no auto-opened DAG/Swarm initially) and trigger via Edited file + DAG 보기
+    // Now render an active thread (no auto-opened DAG initially) and trigger via Edited file + DAG 보기
     render(
       <App
         desktopBridge={createStubBridge()}
@@ -1463,7 +1430,7 @@ describe('Codex Desktop 4-column App integration', () => {
           turnSeq: 2,
           role: 'b',
           model: 'gpt-6.1-terra',
-          text: '반론 근거로 [OMH README](https://github.com/rlaope/oh-my-hermes#readme) 및 `crates/forge-domain/src/swarm.rs`를 인용합니다.',
+          text: '반론 근거로 [OMH README](https://github.com/rlaope/oh-my-hermes#readme) 및 `crates/forge-domain/src/dag_run.rs`를 인용합니다.',
           reasoningSummary: null,
           jobId: 'turn-done-b',
           roundIndex: 1,
@@ -1476,7 +1443,7 @@ describe('Codex Desktop 4-column App integration', () => {
           turnSeq: 3,
           role: 'moderator',
           model: 'gpt-6.2-sol',
-          text: '### 중재 최종 권고\n\n- **1순위**: Swarm 메시지 소비 판정 점검 ([실행 기록](/Users/dev/gpt-continuity.md:34))\n  - 재전달 조건 명시',
+          text: '### 중재 최종 권고\n\n- **1순위**: DAG 이벤트 소비 판정 점검 ([실행 기록](/Users/dev/gpt-continuity.md:34))\n  - 재전달 조건 명시',
           reasoningSummary: null,
           jobId: 'turn-done-2',
           roundIndex: 2,
@@ -1502,7 +1469,7 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.getAllByTestId('markdown-file-reference')[0]?.textContent).toContain('#L1-L69');
     expect(screen.getByRole('table').textContent).toContain('병합본 목표 검증 우선 도입');
     expect(screen.getByRole('region', { name: '토론 결론' }).textContent).toContain(
-      'Swarm 메시지 소비 판정 점검',
+      'DAG 이벤트 소비 판정 점검',
     );
 
     // Verify bottom cited-sources list is replaced with compact right-panel pointer hint

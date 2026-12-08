@@ -46,7 +46,7 @@ export function ThreadExecutionStatusBadge({
   readonly isExecution: boolean;
 }): ReactElement | null {
   const { t } = useTranslation();
-  if (!isExecution && thread.swarmRunId === null) {
+  if (!isExecution && thread.dagRunId === null) {
     return null;
   }
   if (thread.status === 'completed') {

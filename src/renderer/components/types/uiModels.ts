@@ -1,8 +1,6 @@
 import type { SnapshotId } from '../../../shared/ids';
 
-export type WorkspaceTabId = 'dag' | 'swarm' | 'changes';
-
-export type SwarmSubTabId = 'board' | 'members' | 'graph';
+export type WorkspaceTabId = 'dag' | 'changes';
 
 export type ApprovalMode = 'approve_for_me' | 'ask_for_approval' | 'full_access';
 
@@ -12,9 +10,9 @@ export interface ThreadSummary {
   readonly id: string;
   readonly workspaceId: string;
   readonly goalId: string | null;
-  readonly swarmRunId: string | null;
+  readonly dagRunId: string | null;
   readonly kind?: 'chat' | 'discussion' | 'execution' | undefined;
-  readonly executionMode?: 'dag' | 'swarm' | undefined;
+  readonly executionMode?: 'dag' | undefined;
   readonly status?:
     | 'running'
     | 'completed'
@@ -115,8 +113,8 @@ export interface ThreadInlineProgress {
   readonly totalSteps: number;
   readonly activeWorkers: number;
   readonly activeVerifiers: number;
-  /** Live Swarm run state, or display terminal state (`COMPLETED` / `NEEDS_DECISION` / `HOLD`). */
-  readonly swarmState: SwarmRunStateValue | 'COMPLETED' | 'NEEDS_DECISION' | 'HOLD' | null;
+  /** Live DAG run state, or display terminal state (`COMPLETED` / `NEEDS_DECISION` / `HOLD`). */
+  readonly runState: DagRunStateValue | 'COMPLETED' | 'NEEDS_DECISION' | 'HOLD' | null;
 }
 
 export interface ChatOrchestrationAgentView {
@@ -146,14 +144,12 @@ export interface ChatOrchestrationBoardPreviewItem {
 }
 
 export type OrchestrationTopologyLabelKey =
-  | 'swarm.liveSync.dagTopology'
-  | 'swarm.liveSync.swarmTopology'
-  | 'swarm.completion.dagTopology'
-  | 'swarm.completion.swarmTopology';
+  | 'dag.liveSync.dagTopology'
+  | 'dag.completion.dagTopology';
 
 export interface ChatOrchestrationCardView {
 readonly kind?: 'native_run' | undefined;
-  readonly mode: 'dag' | 'swarm';
+  readonly mode: 'dag';
   readonly runId: string;
   readonly goalId?: string | undefined;
   readonly title: string;
@@ -296,14 +292,9 @@ export interface DagRunHistoryItem {
   readonly lineage: readonly DagLineageView[];
 }
 
-export type SwarmRunStateValue =
-  | 'ACTIVE'
-  | 'CONVERGING'
-  | 'CANDIDATE_READY'
-  | 'SETTLED'
-  | 'ABORTED';
+export type DagRunStateValue = OrchestrationRunState;
 
-export type SwarmMemberStateValue =
+export type DagRunMemberStateValue =
   | 'WAITING'
   | 'WAKE_QUEUED'
   | 'WORKING'
@@ -311,17 +302,17 @@ export type SwarmMemberStateValue =
   | 'STOPPED'
   | 'KILLED';
 
-export type SwarmRoleKindValue = 'COORDINATOR' | 'WORKER' | 'HELPER' | 'VERIFIER' | 'MONITOR';
+export type DagRunRoleKindValue = 'COORDINATOR' | 'WORKER' | 'HELPER' | 'VERIFIER' | 'MONITOR';
 
-export type SwarmWorkspaceModeValue = 'INHERIT' | 'SHARE' | 'BRANCH';
+export type DagRunWorkspaceModeValue = 'INHERIT' | 'SHARE' | 'BRANCH';
 
-export interface SwarmMemberView {
+export interface DagRunMemberView {
   readonly memberId: string;
   readonly rosterName: string;
-  readonly roleKind: SwarmRoleKindValue;
-  readonly workspaceMode: SwarmWorkspaceModeValue;
+  readonly roleKind: DagRunRoleKindValue;
+  readonly workspaceMode: DagRunWorkspaceModeValue;
   readonly worktreePath: string | null;
-  readonly memberState: SwarmMemberStateValue;
+  readonly memberState: DagRunMemberStateValue;
   readonly profileId: string;
   readonly cliEngine?: 'codex' | 'agy' | 'claude' | undefined;
   readonly preferredModel?: string | null | undefined;
@@ -335,17 +326,18 @@ export interface SwarmMemberView {
   readonly turnsUsed: number;
 }
 
-export interface SwarmBoardMessageView {
-  readonly messageId: string;
-  readonly sequence: number;
-  readonly authorRosterName: string;
+export interface DagRunEventView {
+  readonly eventId: string;
+  readonly seq: number;
+  readonly authorKind: 'MEMBER' | 'SYSTEM';
+  readonly authorName: string;
   readonly recipients: readonly string[];
   readonly mentionsAll: boolean;
   readonly body: string;
-  readonly submittedAtMs: number;
+  readonly createdAtMs: number;
 }
 
-export interface SwarmVerdictView {
+export interface DagRunVerdictView {
   readonly verdictId: string;
   readonly verifierMemberId: string;
   readonly outcome: 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES';
@@ -353,33 +345,36 @@ export interface SwarmVerdictView {
   readonly reviewedDiffDigestHex: string;
 }
 
-export interface SwarmRunView {
+export interface DagRunView {
   readonly excludedModelIds?: readonly string[] | undefined;
   readonly maxMembers?: number | undefined;
   readonly maxSpawnDepth?: number | undefined;
-  readonly swarmRunId: string;
+  readonly dagRunId: string;
   readonly workspaceId: string;
+  readonly teamId?: string | null | undefined;
   readonly title: string;
-  readonly state: SwarmRunStateValue;
-  readonly driverStatus?: SwarmDriverStatus | undefined;
-  readonly terminalDisposition?: SwarmTerminalDisposition | null | undefined;
+  readonly state: DagRunStateValue;
+  readonly executionPlan?: ExecutionPlanKind | undefined;
+  readonly staffingPolicy?: StaffingPolicyKind | undefined;
+  readonly driverStatus?: DagRunDriverStatus | undefined;
+  readonly terminalDisposition?: DagRunTerminalDisposition | null | undefined;
   readonly terminalSummary?: string | null | undefined;
   readonly requiredVerifierQuorum: number;
   readonly totalTurnsUsed: number;
   readonly maxTotalTurns: number;
   readonly committedSeenWatermark: number;
-  readonly members: readonly SwarmMemberView[];
-  readonly messages: readonly SwarmBoardMessageView[];
-  readonly verdicts: readonly SwarmVerdictView[];
+  readonly members: readonly DagRunMemberView[];
+  readonly events: readonly DagRunEventView[];
+  readonly verdicts: readonly DagRunVerdictView[];
   readonly convergedCommitOid: string | null;
   readonly convergedTreeBlake3Hex: string | null;
   readonly convergedDiffDigestHex: string | null;
   readonly settlementId: string | null;
   readonly settledFileCount: number | null;
   readonly outboxSequence: number | null;
-  /** Epoch milliseconds when this swarm run was submitted / started. */
+  /** Epoch milliseconds when this DAG run was submitted / started. */
   readonly timestampMs?: number | undefined;
-  /** Epoch milliseconds when this swarm run settled or was shut down. */
+  /** Epoch milliseconds when this DAG run settled or was shut down. */
   readonly endedAtMs?: number | undefined;
   readonly favorite?: boolean | undefined;
 }
@@ -404,8 +399,13 @@ export interface TechnicalFooterMeta {
   readonly sseSequence: number | null;
 }
 import type {
+  ExecutionPlanKind,
+  OrchestrationRunState,
+  StaffingPolicyKind,
+} from '../../../shared/executionContracts';
+import type {
+  DagRunDriverStatus,
+  DagRunTerminalDisposition,
   ExecutionSnapshotFilterParams,
-  SwarmDriverStatus,
-  SwarmTerminalDisposition,
 } from '../../api/types';
 

@@ -404,9 +404,9 @@ describe('Model catalog unification & reactive hydration contracts', () => {
       effect: 'high',
       fastMode: false,
       chatApprovalMode: 'workspace-write',
-      swarmApprovalMode: 'approve_for_me',
-      swarmCount: 3,
-      swarmSlots: [],
+      dagApprovalMode: 'approve_for_me',
+      dagCount: 3,
+      dagSlots: [],
       excludedModelIds: [],
     });
     expect(action.kind).toBe('discussion');
@@ -430,9 +430,9 @@ describe('Model catalog unification & reactive hydration contracts', () => {
         effect: 'high',
         fastMode: false,
         chatApprovalMode: 'workspace-write',
-        swarmApprovalMode: 'approve_for_me',
-        swarmCount: 3,
-        swarmSlots: [],
+        dagApprovalMode: 'approve_for_me',
+        dagCount: 3,
+        dagSlots: [],
         excludedModelIds: [],
       }),
     ).toThrow();
@@ -615,14 +615,10 @@ describe('Model catalog unification & reactive hydration contracts', () => {
         profiles={[]}
         defaults={{
           dagModelMode: 'mixed',
-          swarmModelMode: 'mixed',
           dagAgentCount: 3,
-          swarmAgentCount: 3,
           worktreeIsolated: true,
           dagExcludedModelIds: [],
-          swarmExcludedModelIds: [],
           dagAgentSlots: [],
-          swarmAgentSlots: [],
           approvalMode: 'approve_for_me',
           selectedProfileId: null,
         }}

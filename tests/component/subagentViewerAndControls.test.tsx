@@ -263,14 +263,14 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
     expect(onRetry).toHaveBeenCalledWith(1, WORKER_ID);
   });
 
-  it('keeps swarm-dag-* runs in projected wave mode even when isProjectedWaveRun prop is false', () => {
+  it('keeps dag-run-* runs in projected wave mode even when isProjectedWaveRun prop is false', () => {
     const dagState = makeThreeStageDagState();
     render(
       <DagStudioCanvasView
         dagState={dagState}
         dagHistory={[
           {
-            dagRunId: 'swarm-dag-live-1',
+            dagRunId: 'dag-run-live-1',
             goalId: GOAL_ID,
             title: '3-Wave DAG Run',
             state: 'ACTIVE',
@@ -282,7 +282,7 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
             lineage: [],
           },
         ]}
-        activeDagRunId="swarm-dag-live-1"
+        activeDagRunId="dag-run-live-1"
         selectedNodeId={COORD_ID}
         stream={null}
         isProjectedWaveRun={false}
@@ -318,7 +318,7 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
     render(
       <div>
         <HandoffCoordinatorAndPoolBar
-          executionMode="swarm"
+          executionMode="dag"
           agentCount={4}
           coordinatorModel={defaultModel}
           coordinatorEffect={defaultModel.defaultEffect}

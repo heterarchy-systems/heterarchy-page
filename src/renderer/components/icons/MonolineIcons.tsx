@@ -437,36 +437,6 @@ export interface OrchestrationModeIconProps extends MonolineIconProps {
   readonly burstKey?: number | undefined;
 }
 
-export function SwarmNodesIcon({
-  className,
-  active = false,
-  burstKey = 0,
-}: OrchestrationModeIconProps): ReactElement {
-  return (
-    <svg
-      key={burstKey > 0 ? `swarm-mesh-${String(burstKey)}` : undefined}
-      className={`swarm-mesh-icon ${iconClass(className)}`}
-      data-active={active ? 'true' : 'false'}
-      data-burst={burstKey > 0 ? 'true' : 'false'}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.45}
-      aria-hidden="true"
-    >
-      <circle className="swarm-mesh-ring" cx="8" cy="8" r="5.4" />
-      <path className="swarm-mesh-link swarm-mesh-link-1" pathLength={1} d="M6.5 4.75h3" />
-      <path className="swarm-mesh-link swarm-mesh-link-2" pathLength={1} d="M4.75 6.5v3" />
-      <path className="swarm-mesh-link swarm-mesh-link-3" pathLength={1} d="M11.25 6.5v3" />
-      <path className="swarm-mesh-link swarm-mesh-link-4" pathLength={1} d="M6.5 11.25h3" />
-      <circle className="swarm-mesh-node swarm-mesh-node-1" cx="4.75" cy="4.75" r="1.75" />
-      <circle className="swarm-mesh-node swarm-mesh-node-2" cx="11.25" cy="4.75" r="1.75" />
-      <circle className="swarm-mesh-node swarm-mesh-node-3" cx="4.75" cy="11.25" r="1.75" />
-      <circle className="swarm-mesh-node swarm-mesh-node-4" cx="11.25" cy="11.25" r="1.75" />
-    </svg>
-  );
-}
-
 export function GitBranchIcon({
   className,
   active = false,

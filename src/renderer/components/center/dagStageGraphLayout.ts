@@ -1,5 +1,5 @@
 import type { ForgeDashboardDagNodeStatus } from '../../api/types';
-import type { DagNodeView } from '../types/uiModels';
+import type { DagNodeView, DagRunStateValue } from '../types/uiModels';
 
 export type EffectiveDagNodeStatus = ForgeDashboardDagNodeStatus | 'cancelled';
 
@@ -267,7 +267,9 @@ export type DagInlineRunStatusKey =
   | 'dag.runStatus.failedRetryable'
   | 'dag.runStatus.awaitingNextStage'
   | 'dag.runStatus.running'
-  | 'dag.runStatus.idle';
+  | 'dag.runStatus.idle'
+  | 'dag.state.replanRequested'
+  | 'dag.state.humanReview';
 
 interface DagInlineRunStatus {
   readonly labelKey: DagInlineRunStatusKey;
@@ -339,15 +341,22 @@ function resolveInlineDagRunStatus(params: {
   readonly isAwaitingWaveResume: boolean;
   readonly isRunActive: boolean;
   readonly failedNodes: number;
+  readonly linkedDagRunState?: DagRunStateValue | null | undefined;
 }): DagInlineRunStatus {
   if (params.isRunAborted) {
     return { labelKey: 'dag.runStatus.aborted', badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]' };
+  }
+  if (params.linkedDagRunState === 'HUMAN_REVIEW') {
+    return { labelKey: 'dag.state.humanReview', badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
   }
   if (params.isPaused) {
     return { labelKey: 'dag.runStatus.paused', badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
   }
   if (params.isFlowCompleted) {
     return { labelKey: 'dag.runStatus.completed', badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]' };
+  }
+  if (params.linkedDagRunState === 'REPLAN_REQUESTED') {
+    return { labelKey: 'dag.state.replanRequested', badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]' };
   }
   if (params.failedNodes > 0 && !params.isRunActive) {
     return { labelKey: 'dag.runStatus.failedRetryable', badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]' };
@@ -361,6 +370,31 @@ function resolveInlineDagRunStatus(params: {
   return { labelKey: 'dag.runStatus.idle', badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]' };
 }
 
+function computeIsDagFlowCompleted(params: {
+  readonly isRunAborted: boolean;
+  readonly isPaused: boolean;
+  readonly isHumanReview: boolean;
+  readonly isReplanRequested: boolean;
+  readonly isSettled: boolean;
+  readonly currentRunState: 'ACTIVE' | 'COMPLETED' | 'ABORTED' | null;
+  readonly totalNodes: number;
+  readonly verifiedNodes: number;
+  readonly failedNodes: number;
+}): boolean {
+  if (params.isRunAborted || params.isPaused || params.isHumanReview || params.isReplanRequested) {
+    return false;
+  }
+  if (params.isSettled) {
+    return true;
+  }
+  return (
+    params.currentRunState === 'COMPLETED' &&
+    params.totalNodes > 0 &&
+    params.verifiedNodes === params.totalNodes &&
+    params.failedNodes === 0
+  );
+}
+
 export function resolveDagRunExecutionState(params: {
   readonly isRunAborted: boolean;
   readonly isPaused: boolean;
@@ -368,6 +402,7 @@ export function resolveDagRunExecutionState(params: {
   readonly isProjectedWaveRun: boolean;
   readonly isDispatchingWave?: boolean | undefined;
   readonly currentRunState: 'ACTIVE' | 'COMPLETED' | 'ABORTED' | null;
+  readonly linkedDagRunState?: DagRunStateValue | null | undefined;
   readonly totalNodes: number;
   readonly verifiedNodes: number;
   readonly runningNodes: number;
@@ -376,28 +411,35 @@ export function resolveDagRunExecutionState(params: {
   readonly layers: readonly (readonly DagNodeView[])[];
   readonly statusOf: (node: DagNodeView) => EffectiveDagNodeStatus;
 }): DagRetryAndActivityState {
-  const isFlowCompleted =
-    !params.isRunAborted &&
-    !params.isPaused &&
-    (params.isSettled ||
-      (params.currentRunState === 'COMPLETED' &&
-        params.totalNodes > 0 &&
-        params.verifiedNodes === params.totalNodes &&
-        params.failedNodes === 0));
-  const isBlockedFromActive = params.isRunAborted || params.isPaused || isFlowCompleted;
-  const haltedNodes = params.failedNodes + params.stoppedNodes;
-  const isAwaitingWaveResume = computeIsAwaitingWaveResume({
-    isProjectedWaveRun: params.isProjectedWaveRun,
-    isDispatchingWave: params.isDispatchingWave,
-    isBlockedFromActive,
+  const isHumanReview = params.linkedDagRunState === 'HUMAN_REVIEW';
+  const isReplanRequested = params.linkedDagRunState === 'REPLAN_REQUESTED';
+  const isFlowCompleted = computeIsDagFlowCompleted({
+    isRunAborted: params.isRunAborted,
+    isPaused: params.isPaused,
+    isHumanReview,
+    isReplanRequested,
+    isSettled: params.isSettled,
     currentRunState: params.currentRunState,
     totalNodes: params.totalNodes,
     verifiedNodes: params.verifiedNodes,
-    runningNodes: params.runningNodes,
-    haltedNodes,
+    failedNodes: params.failedNodes,
   });
+  const isBlockedFromActive = params.isRunAborted || params.isPaused || isHumanReview || isFlowCompleted;
+  const haltedNodes = params.failedNodes + params.stoppedNodes;
+  const isAwaitingWaveResume =
+    isHumanReview ||
+    computeIsAwaitingWaveResume({
+      isProjectedWaveRun: params.isProjectedWaveRun,
+      isDispatchingWave: params.isDispatchingWave,
+      isBlockedFromActive,
+      currentRunState: params.currentRunState,
+      totalNodes: params.totalNodes,
+      verifiedNodes: params.verifiedNodes,
+      runningNodes: params.runningNodes,
+      haltedNodes,
+    });
 
-  const isLiveState = params.currentRunState === 'ACTIVE' || params.runningNodes > 0;
+  const isLiveState = params.currentRunState === 'ACTIVE' || params.runningNodes > 0 || isReplanRequested;
   const isRunActive = !isBlockedFromActive && !isAwaitingWaveResume && isLiveState;
   const canResumePending = params.isPaused || isAwaitingWaveResume;
   const shouldResolveRetry = canResumePending || (!isRunActive && haltedNodes > 0);
@@ -412,6 +454,7 @@ export function resolveDagRunExecutionState(params: {
     isAwaitingWaveResume,
     isRunActive,
     failedNodes: params.failedNodes,
+    linkedDagRunState: params.linkedDagRunState,
   });
 
   return { isRunActive, isFlowCompleted, isAwaitingWaveResume, retryTarget, inlineRunStatus };
