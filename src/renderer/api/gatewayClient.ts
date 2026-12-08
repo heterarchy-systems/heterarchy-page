@@ -119,6 +119,9 @@ import type {
 import { decodeOrganizationMissionDetail, decodeOrganizationMissionList, decodeOrganizationMissionMutation } from './organizationMissionDecoders';
 import type { MissionCommand, OrganizationMission, OrganizationMissionList, OrganizationMissionMutationResponse } from './organizationMissionTypes';
 import { missionCommandRequest, organizationMissionPath, organizationMissionsPath } from './organizationMissionWire';
+import { decodeOrganizationGovernanceMutation, decodeOrganizationMotionDetail, decodeOrganizationTeamGovernance } from './organizationGovernanceDecoders';
+import type { GovernanceCommand, OrganizationGovernanceMutationResponse, OrganizationMotion, OrganizationTeamGovernance } from './organizationGovernanceTypes';
+import { governanceCommandRequest, organizationGovernancePath, organizationMotionPath } from './organizationGovernanceWire';
 import { readSseFrames } from './sseParser';
 import {
   decodeDiscussionScheduleHandoffResponse,
@@ -1367,6 +1370,25 @@ requestId: string,
     const { path, body, missionId } = missionCommandRequest(organizationId, teamId, command);
     const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
     return decodeOrganizationMissionMutation(raw, { organizationId, teamId, missionId });
+  }
+
+  // --- Team governance (`…/teams/{teamId}/governance*`, Organization slice 3) ---
+
+  public async getOrganizationTeamGovernance(organizationId: string, teamId: string, signal?: AbortSignal): Promise<OrganizationTeamGovernance> {
+    const raw = await this.requestJson('GET', organizationGovernancePath(organizationId, teamId), 'orchestration', undefined, signal);
+    return decodeOrganizationTeamGovernance(raw, teamId);
+  }
+
+  public async getOrganizationMotion(organizationId: string, teamId: string, motionId: string, signal?: AbortSignal): Promise<OrganizationMotion> {
+    const raw = await this.requestJson('GET', organizationMotionPath(organizationId, teamId, motionId), 'orchestration', undefined, signal);
+    return decodeOrganizationMotionDetail(raw, { organizationId, teamId, motionId });
+  }
+
+  /** One of the four governance POSTs; the response carries the whole motion and the team's leadership. */
+  public async sendOrganizationGovernanceCommand(organizationId: string, teamId: string, command: GovernanceCommand, signal?: AbortSignal): Promise<OrganizationGovernanceMutationResponse> {
+    const { path, body, motionId } = governanceCommandRequest(organizationId, teamId, command);
+    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
+    return decodeOrganizationGovernanceMutation(raw, { organizationId, teamId, motionId });
   }
 
   // --- Console Notifications (Redis Pub/Sub + 3-Day TTL) ---

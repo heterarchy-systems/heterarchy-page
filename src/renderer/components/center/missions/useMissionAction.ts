@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { describeMissionError, isCommittedButUnconfirmed } from './missionErrors';
@@ -11,8 +12,13 @@ export interface MissionActionState {
   readonly retry: () => void;
 }
 
-/** Busy/error state of one form's mission action; "Try again" resends the same action (same ids). */
-export function useMissionAction(): MissionActionState {
+/**
+ * Busy/error state of one form's mission action; "Try again" resends the same action (same ids).
+ * `describe` maps a failure to its message (mission codes by default; governance passes its own).
+ */
+export function useMissionAction(
+  describe: (t: TFunction, error: unknown) => string = describeMissionError,
+): MissionActionState {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +36,7 @@ export function useMissionAction(): MissionActionState {
         onDone?.();
       })
       .catch((failure: unknown) => {
-        setError(describeMissionError(t, failure));
+        setError(describe(t, failure));
         setUnconfirmed(isCommittedButUnconfirmed(failure));
       })
       .finally(() => {

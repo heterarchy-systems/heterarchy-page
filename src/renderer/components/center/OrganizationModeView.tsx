@@ -16,6 +16,7 @@ import { OrganizationCapacityStrip } from './OrganizationCapacityStrip';
 import { OrganizationLeadershipTab } from './OrganizationLeadershipTab';
 import { describeOrganizationError } from './organizationLedgerUi';
 import { OrganizationMissionsTab } from './missions/OrganizationMissionsTab';
+import { OrganizationGovernanceTab } from './governance/OrganizationGovernanceTab';
 import type { TeamLaunchDagRequest } from './organizationTeamExecution';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import type { OrganizationTeamActions } from './OrganizationTeamCard';
@@ -38,12 +39,13 @@ export interface OrganizationModeViewProps {
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
 }
 
-type OrganizationTab = 'teams' | 'leadership' | 'missions';
+type OrganizationTab = 'teams' | 'leadership' | 'missions' | 'governance';
 
 const TABS = [
   { id: 'teams', labelKey: 'organization.view.tabTeams' },
   { id: 'leadership', labelKey: 'organization.view.tabLeadership' },
   { id: 'missions', labelKey: 'organizationMission.tab' },
+  { id: 'governance', labelKey: 'organizationGovernance.tab' },
 ] as const satisfies readonly { readonly id: OrganizationTab; readonly labelKey: string }[];
 
 function CreatedNotice({ onFormTeam }: { readonly onFormTeam: () => void }): ReactElement {
@@ -189,6 +191,17 @@ function OrganizationTabPanel(props: {
   const { tab, ledger, readOnly } = props;
   if (tab === 'teams') return <OrganizationTeamsTab ledger={ledger} readOnly={readOnly} {...props.teamsTab} />;
   if (tab === 'leadership') return <OrganizationLeadershipTab ledger={ledger} profiles={props.teamsTab.profiles} />;
+  if (tab === 'governance') {
+    return (
+      <OrganizationGovernanceTab
+        ledger={ledger}
+        profiles={props.teamsTab.profiles}
+        access={props.controller.governance}
+        readOnly={readOnly}
+        refreshTick={props.refreshTick}
+      />
+    );
+  }
   return (
     <OrganizationMissionsTab
       ledger={ledger}

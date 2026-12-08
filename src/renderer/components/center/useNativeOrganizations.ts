@@ -11,12 +11,14 @@ import type {
   NativeTeamLeadership,
 } from '../../api/nativeOrganizationTypes';
 import { OrganizationMissionCommands } from '../../api/organizationMissionCommands';
+import { OrganizationGovernanceCommands } from '../../api/organizationGovernanceCommands';
 import { nativeOrganizationFailureCode } from '../../api/nativeOrganizationWire';
 import {
   loadPersistedOrganizationId,
   savePersistedOrganizationId,
 } from '../../api/organizationSelectionStorage';
 import type { OrganizationMissionAccess } from './missions/useTeamMissions';
+import type { OrganizationGovernanceAccess } from './governance/useTeamGovernance';
 
 export interface OrganizationLoadFailure {
   readonly cause: unknown;
@@ -42,6 +44,7 @@ export interface NativeOrganizationsController {
   ) => Promise<void>;
   readonly retireTeam: (teamId: string, expectedTeamRevision: number) => Promise<void>;
   readonly missions: OrganizationMissionAccess;
+  readonly governance: OrganizationGovernanceAccess;
 }
 
 type NativeOrganizationClient = Pick<
@@ -54,6 +57,9 @@ type NativeOrganizationClient = Pick<
   | 'listOrganizationMissions'
   | 'getOrganizationMission'
   | 'sendOrganizationMissionCommand'
+  | 'getOrganizationTeamGovernance'
+  | 'getOrganizationMotion'
+  | 'sendOrganizationGovernanceCommand'
 >;
 
 function resolveSelection(
@@ -97,6 +103,7 @@ export function useNativeOrganizations(client: NativeOrganizationClient): Native
   const lifetimeRef = useRef<AbortController | null>(null);
   const commands = useMemo(() => new NativeOrganizationCommands(client), [client]);
   const missionCommands = useMemo(() => new OrganizationMissionCommands(client), [client]);
+  const governanceCommands = useMemo(() => new OrganizationGovernanceCommands(client), [client]);
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -168,7 +175,7 @@ export function useNativeOrganizations(client: NativeOrganizationClient): Native
 
   const signal = (): AbortSignal | undefined => lifetimeRef.current?.signal;
 
-  /** A newer leadership returned by a mission command: shown at once, then the ledger is reloaded. */
+  /** A newer leadership returned by a mission or governance command: shown at once, then the ledger is reloaded. */
   const applyTeamLeadership = (teamId: string, leadership: NativeTeamLeadership): void => {
     const current = ledger?.teams.find((entry) => entry.team.teamId === teamId)?.leadership;
     if (current === undefined || current.revision >= leadership.revision) return;
@@ -203,5 +210,6 @@ export function useNativeOrganizations(client: NativeOrganizationClient): Native
       await afterTeamMutation(commands.retireTeam(requireSelected(), teamId, input, signal()));
     },
     missions: { reader: client, commands: missionCommands, applyTeamLeadership },
+    governance: { reader: client, commands: governanceCommands, applyTeamLeadership },
   };
 }
