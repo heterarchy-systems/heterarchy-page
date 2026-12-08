@@ -47,6 +47,19 @@ export function resolveMemberName(
   return resolveProfileName(profiles, member.profileId, member.displayName);
 }
 
+/**
+ * Debaters a scheduled discussion of this team would seat. The ACTIVE leader moderates and so is not a
+ * debater; a team without an active leader is moderated by the Orchestrator, who is never a member.
+ */
+export function scheduledDiscussionDebaterCount(entry: NativeOrganizationTeam): number {
+  const { leadership, members } = entry;
+  if (leadership.state !== 'ACTIVE') return members.length;
+  return members.filter((member) => member.profileId !== leadership.leaderProfileId).length;
+}
+
+/** A scheduled discussion is blocked by the gateway until it has at least this many debaters. */
+export const SCHEDULED_DISCUSSION_MIN_DEBATERS = 2;
+
 /** Profiles that already hold a home team in this organization (members of a non-retired team). */
 export function homeTeamProfileIds(ledger: NativeOrganizationLedger): ReadonlySet<string> {
   const ids = new Set<string>();

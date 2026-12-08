@@ -166,15 +166,17 @@ function resolveSelectedTeamBinding(
   selectedTeamId: string,
   organizationTeams: readonly OrganizationTeamOption[],
   defaultTeamPreset: { readonly teamId: string; readonly teamName: string } | null,
-): { readonly teamId: string | null; readonly teamName: string | null } {
+): Pick<CreateScheduleRequest, 'teamId' | 'teamName' | 'organizationId'> {
   const cleaned = selectedTeamId.trim();
-  if (cleaned.length === 0) return { teamId: null, teamName: null };
+  if (cleaned.length === 0) return { teamId: null, teamName: null, organizationId: null };
   const matched = organizationTeams.find((team) => team.teamId === cleaned);
-  if (matched !== undefined) return { teamId: matched.teamId, teamName: matched.name };
-  if (defaultTeamPreset !== null && defaultTeamPreset.teamId === cleaned) {
-    return { teamId: defaultTeamPreset.teamId, teamName: defaultTeamPreset.teamName };
+  if (matched !== undefined) {
+    return { teamId: matched.teamId, teamName: matched.name, organizationId: matched.organizationId };
   }
-  return { teamId: cleaned, teamName: null };
+  if (defaultTeamPreset !== null && defaultTeamPreset.teamId === cleaned) {
+    return { teamId: defaultTeamPreset.teamId, teamName: defaultTeamPreset.teamName, organizationId: null };
+  }
+  return { teamId: cleaned, teamName: null, organizationId: null };
 }
 
 export function buildHandoffCreateScheduleRequest(
@@ -208,7 +210,7 @@ export function buildHandoffCreateScheduleRequest(
   const rawWsPath = params.activeWorkspacePath?.trim() ?? '';
   const workspacePath = rawWsPath.length > 0 ? rawWsPath : null;
   const selection = resolveHandoffSelection(params.defaultSelection, params.fallbackModel);
-  const { teamId, teamName } = resolveSelectedTeamBinding(
+  const teamBinding = resolveSelectedTeamBinding(
     values.selectedTeamId,
     params.organizationTeams,
     params.defaultTeamPreset,
@@ -249,8 +251,7 @@ export function buildHandoffCreateScheduleRequest(
         skillPackageId: null,
         trigger: triggerBuilt.trigger,
         action,
-        teamId,
-        teamName,
+        ...teamBinding,
         createdByKind: 'discussion_handoff',
         sourceSessionId: params.sessionId,
         injectPriorSummary: values.injectPriorSummary,

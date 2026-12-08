@@ -22,9 +22,9 @@ import {
   ScheduledIcon,
 } from '../icons/MonolineIcons';
 import type { ApprovalMode } from '../types/uiModels';
-import type { OrganizationTeamOption } from './organizationTeamExecution';
 import { ScheduledCeoApprovalQueue } from './ScheduledCeoApprovalQueue';
 import { ScheduledCreateForm } from './ScheduledCreateForm';
+import type { ScheduleOrganizationSource, ScheduleTeamTarget } from './scheduledFormHelpers';
 import { ScheduledJobCard } from './ScheduledJobCard';
 
 export interface ScheduledViewProps {
@@ -35,8 +35,9 @@ export interface ScheduledViewProps {
   readonly activeWorkspaceScope: ForgeWorkspaceScope | null;
   readonly schedules: readonly ScheduledJobItem[];
   readonly skillPackages: readonly SkillPackageItem[];
-  readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
-  readonly initialCreateTeamId?: string | null | undefined;
+  readonly organizationSource?: ScheduleOrganizationSource | undefined;
+  /** Opens the create form preselected with this organization team (from a team card). */
+  readonly initialCreateTarget?: ScheduleTeamTarget | null | undefined;
   readonly defaultSelection: ScheduledModelSelection;
   readonly defaultChatApprovalMode: ApprovalMode;
   readonly defaultDagApprovalMode: ComposerApprovalMode;
@@ -68,16 +69,14 @@ export interface ScheduledViewProps {
 
 type FormModalState =
   | { readonly mode: 'closed' }
-  | { readonly mode: 'create'; readonly initialTeamId: string | null }
+  | { readonly mode: 'create'; readonly initialTarget: ScheduleTeamTarget | null }
   | { readonly mode: 'edit'; readonly job: ScheduledJobItem };
 
 export function ScheduledView(props: ScheduledViewProps): ReactElement {
   const { t } = useTranslation();
   const [formState, setFormState] = useState<FormModalState>(() =>
-    props.initialCreateTeamId !== undefined &&
-    props.initialCreateTeamId !== null &&
-    props.initialCreateTeamId.length > 0
-      ? { mode: 'create', initialTeamId: props.initialCreateTeamId }
+    props.initialCreateTarget !== undefined && props.initialCreateTarget !== null
+      ? { mode: 'create', initialTarget: props.initialCreateTarget }
       : { mode: 'closed' },
   );
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
@@ -190,7 +189,7 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
               type="button"
               onClick={() => {
                 setFormState((prev) =>
-                  prev.mode === 'create' ? { mode: 'closed' } : { mode: 'create', initialTeamId: null },
+                  prev.mode === 'create' ? { mode: 'closed' } : { mode: 'create', initialTarget: null },
                 );
                 setError(null);
               }}
@@ -217,6 +216,7 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
               setFormState({ mode: 'edit', job });
               setError(null);
             }}
+            targetDirectory={props.organizationSource}
           />
         ) : null}
 
@@ -225,15 +225,15 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
             key={
               formState.mode === 'edit'
                 ? `edit:${formState.job.scheduleId}:${String(formState.job.updatedAtMs)}`
-                : `create:${formState.initialTeamId ?? 'general'}`
+                : `create:${formState.initialTarget?.teamId ?? 'general'}`
             }
             activeWorkspaceId={props.activeWorkspaceId}
             activeWorkspaceName={props.activeWorkspaceName}
             activeWorkspacePath={props.activeWorkspacePath}
             activeWorkspaceScope={props.activeWorkspaceScope}
             skillPackages={props.skillPackages}
-            organizationTeams={props.organizationTeams}
-            initialTeamId={formState.mode === 'create' ? formState.initialTeamId : null}
+            organizationSource={props.organizationSource}
+            initialTarget={formState.mode === 'create' ? formState.initialTarget : null}
             editingJob={formState.mode === 'edit' ? formState.job : null}
             defaultSelection={props.defaultSelection}
             defaultChatApprovalMode={props.defaultChatApprovalMode}
@@ -275,6 +275,7 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
                 job={job}
                 busy={busyScheduleId === job.scheduleId}
                 gatewayOnline={props.gatewayOnline}
+                targetDirectory={props.organizationSource}
                 onRunNow={(target) =>
                   void runMutation(target.scheduleId, t('admin.scheduled.runFailed'), () =>
                     props.onRunScheduleNow(target.scheduleId, createRequestId()),

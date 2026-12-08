@@ -11,7 +11,7 @@ import {
   ExternalLinkIcon,
 } from '../icons/MonolineIcons';
 import { OccurrenceStatusBadge } from './ScheduledBadges';
-import { formatScheduledTime } from './scheduledViewHelpers';
+import { describeOccurrenceError, formatScheduledTime } from './scheduledViewHelpers';
 
 export interface ScheduledOccurrenceHistoryProps {
   readonly job: ScheduledJobItem;
@@ -116,8 +116,8 @@ export function ScheduledOccurrenceHistory(
           ) : null}
 
           {occurrence.error !== null && occurrence.error.trim().length > 0 ? (
-            <p className="text-xs text-[var(--error)] leading-relaxed break-words">
-              {occurrence.error}
+            <p className="text-xs text-[var(--error)] leading-relaxed break-words" title={occurrence.error}>
+              {describeOccurrenceError(occurrence.error, t)}
             </p>
           ) : null}
         </div>

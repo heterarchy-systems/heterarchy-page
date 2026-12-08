@@ -1,11 +1,13 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
+import type { ScheduledJobItem } from '../../api/types';
 import { TW_BTN_PRIMARY, TW_CARD } from '../../styles/twTokens';
 import { OrganizationHierarchyIcon, PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView } from '../types/uiModels';
 import { teamCreateBlock, type TeamCreateBlock } from './organizationLedgerUi';
 import { OrganizationTeamCard, type OrganizationTeamActions } from './OrganizationTeamCard';
+import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import type { OrganizationProjectOption } from './TeamDagLaunchForm';
 
 export interface OrganizationTeamsTabProps {
@@ -17,6 +19,8 @@ export interface OrganizationTeamsTabProps {
   readonly actions: OrganizationTeamActions;
   readonly onOpenBuilder: () => void;
   readonly onOpenCreateProject: () => void;
+  readonly schedules?: readonly ScheduledJobItem[] | undefined;
+  readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
 }
 
 const BLOCK_MESSAGE_KEYS = {
@@ -35,6 +39,8 @@ export function OrganizationTeamsTab({
   actions,
   onOpenBuilder,
   onOpenCreateProject,
+  schedules,
+  onScheduleTeam,
 }: OrganizationTeamsTabProps): ReactElement {
   const { t } = useTranslation();
   const block = readOnly ? null : teamCreateBlock(ledger, profiles);
@@ -99,6 +105,8 @@ export function OrganizationTeamsTab({
           readOnly={readOnly}
           actions={actions}
           onOpenCreateProject={onOpenCreateProject}
+          schedules={schedules}
+          onScheduleTeam={onScheduleTeam}
         />
       ))}
     </div>

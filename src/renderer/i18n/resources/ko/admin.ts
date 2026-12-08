@@ -38,7 +38,6 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     enable: '활성화',
     edit: '편집',
     delete: '삭제',
-    updateFailed: '예약 변경 사항을 저장하지 못했습니다.',
     approvalFailed: 'CEO 결재 처리를 완료하지 못했습니다.',
     resolveFailed: '실행 상태 정리를 완료하지 못했습니다.',
     originAgentMcp: '팀 자율',
@@ -57,6 +56,18 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     ceoApprove: '승인',
     ceoReject: '반려',
     ceoDefaultReason: '무인 실행 전 CEO 검토 및 결재가 필요한 자율 스케줄입니다.',
+    organizationTeam: '조직 팀',
+    blockedReason: {
+      teamRetired: '이 팀은 해체되었습니다. 예약을 수정해 다른 팀을 고르거나 예약을 삭제하세요.',
+      teamMissing: '이 팀을 조직에서 찾을 수 없습니다. 예약을 수정해 다른 팀을 고르세요.',
+      teamEmpty: '이 팀에 구성원이 없습니다. 조직 화면에서 구성원을 추가하세요.',
+      rosterInsufficient:
+        '토론에는 진행자를 빼고 토론자가 2명 이상 필요합니다. 조직 화면에서 팀에 구성원을 추가하세요.',
+      profileUnresolved:
+        '이 팀에 모델이 설정되지 않은 에이전트가 있습니다. 에이전트 프로필에서 해당 프로필의 모델을 설정하세요.',
+      organizationUnreadable:
+        '조직 정보를 읽지 못했습니다. 조직이 아직 있는지, 게이트웨이가 실행 중인지 확인한 뒤 다시 실행하세요.',
+    },
     status: {
       waiting: '백엔드 실행 대기',
       skipped: '이전 실행 미완료로 건너뜀',
@@ -91,10 +102,14 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     updateChat: '대화 예약 수정',
     updateDiscussion: '토론 예약 수정',
     updateDag: 'DAG 예약 수정',
-    teamLabel: '소속 조직 팀',
-    noTeam: '팀 미지정 (워크스페이스 공통)',
+    organizationLabel: '조직',
+    chooseOrganization: '조직 선택',
+    teamLabel: '팀',
+    noTeam: '팀 없음',
     teamConveneHint:
-      '실행 시점에 해당 팀의 현직 리더와 활성 멤버가 동적으로 소집됩니다.',
+      '실행 시점의 팀 구성으로 실행됩니다. 토론은 팀 리더가 진행하고, 리더가 없으면 오케스트레이터가 진행합니다.',
+    teamDebatersShort:
+      '진행자를 빼고 토론자가 {{min}}명 이상이 될 때까지 이 팀의 예약 토론은 차단됩니다. 지금은 {{count}}명입니다. 조직 화면에서 구성원을 추가하세요.',
     injectPriorSummaryLabel: '이전 실행 결과 요약 이어받기',
     injectPriorSummaryHint:
       '직전 회차 실행 결론 요약을 다음 회차 프롬프트에 자동 주입해 연속성을 유지합니다.',
@@ -110,7 +125,7 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     writeLeaseHint:
       '실행 시점에 단독 쓰기 잠금과 단기 Lease를 자동 발급하고 완료 즉시 반납합니다. 다른 세션이 점유 중이면 안전하게 차단됩니다.',
     readOnlyHint: '수동 Lease UUID 입력 없이 백엔드 데몬이 안전하게 읽기 전용으로 실행합니다.',
-    workspaceRequired: '등록된 Heterarchy 워크스페이스를 선택해야 DAG 작업을 예약할 수 있습니다.',
+    workspaceRequired: 'DAG 실행은 프로젝트 안에서 작업하므로 프로젝트가 필요합니다. 먼저 사이드바에서 프로젝트를 선택하세요.',
     maxRounds: '최대 라운드',
     rounds: '라운드',
     webSearchOn: '웹 검색 허용',
@@ -158,7 +173,7 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     discussionModelMissing: '토론 모델 카탈로그에서 {{modelId}}를 찾을 수 없습니다.',
     leaseIncomplete: '고정 Writer Lease를 지정할 때는 유효한 UUID와 revision을 모두 입력해야 합니다.',
     leaseRevision: 'DAG 예약에는 양의 정수 Writer Lease revision이 필요합니다.',
-    workspaceRequired: 'DAG 예약에는 등록된 Heterarchy 워크스페이스가 필요합니다.',
+    workspaceRequired: 'DAG 예약에는 작업할 프로젝트가 필요합니다. 먼저 사이드바에서 프로젝트를 선택하세요.',
     checkHourInterval: '유효한 시간 간격(2, 3, 4, 6, 8, 12시간)을 선택하세요.',
     invalidCron: '올바른 5필드 Cron 표현식(분 시 일 월 요일)을 입력하세요.',
   },

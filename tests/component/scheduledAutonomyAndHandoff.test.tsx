@@ -35,6 +35,7 @@ function makeJob(overrides: Partial<ScheduledJobItem>): ScheduledJobItem {
     updatedAtMs: 1_700_000_000_000,
     teamId: 'team-1',
     teamName: 'Quant Research Team',
+    organizationId: null,
     createdByKind: 'user',
     sourceSessionId: null,
     approvalState: 'approved',

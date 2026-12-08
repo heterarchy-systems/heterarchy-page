@@ -22,15 +22,19 @@ import { ScheduledOccurrenceHistory } from './ScheduledOccurrenceHistory';
 import {
   actionName,
   dagPolicyKey,
+  describeOccurrenceError,
   formatScheduledTime,
   formatTrigger,
   scheduleIndicatorDotClass,
+  type ScheduleTargetDirectory,
 } from './scheduledViewHelpers';
 
 export interface ScheduledJobCardProps {
   readonly job: ScheduledJobItem;
   readonly busy: boolean;
   readonly gatewayOnline: boolean;
+  /** Loaded organization data for naming a native team target. */
+  readonly targetDirectory?: ScheduleTargetDirectory | undefined;
   readonly onRunNow: (job: ScheduledJobItem) => void;
   readonly onToggle: (job: ScheduledJobItem) => void;
   readonly onEdit: (job: ScheduledJobItem) => void;
@@ -105,7 +109,9 @@ function ScheduledJobFooter({
               )
             ) : null}
             {occurrence.error !== null ? (
-              <span className="text-[var(--error)]">· {occurrence.error}</span>
+              <span className="text-[var(--error)]" title={occurrence.error}>
+                · {describeOccurrenceError(occurrence.error, t)}
+              </span>
             ) : null}
           </>
         ) : job.lastRunStatus !== null ? (
@@ -182,7 +188,7 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
                 {t(policyKey)}
               </span>
             ) : null}
-            <ScheduleOriginAndTeamBadges job={job} />
+            <ScheduleOriginAndTeamBadges job={job} targetDirectory={props.targetDirectory} />
             <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
               {formatTrigger(job, t)}
             </span>

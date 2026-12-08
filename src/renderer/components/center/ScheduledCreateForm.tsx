@@ -19,8 +19,8 @@ import type {
 } from '../../api/types';
 import { CloseIcon } from '../icons/MonolineIcons';
 import type { ApprovalMode } from '../types/uiModels';
-import type { OrganizationTeamOption } from './organizationTeamExecution';
 import { ScheduledActionDetails } from './ScheduledActionDetails';
+import { ScheduledTeamTargetFields } from './ScheduledTeamTargetFields';
 import { ScheduledTriggerFields } from './ScheduledTriggerFields';
 import {
   buildScheduleFrequencyLabel,
@@ -28,10 +28,12 @@ import {
   deriveInitialScheduleFormState,
   localTimezone,
   readActionKind,
-  resolveFormTeamChoices,
   saveLabelKey,
   submitScheduleFormPayload,
+  type ScheduleOrganizationSource,
+  type ScheduleTeamTarget,
 } from './scheduledFormHelpers';
+import { useScheduleTeamTarget } from './useScheduleTeamTarget';
 
 export interface ScheduledCreateFormProps {
   readonly activeWorkspaceId: string | null;
@@ -39,8 +41,10 @@ export interface ScheduledCreateFormProps {
   readonly activeWorkspacePath: string | null;
   readonly activeWorkspaceScope: ForgeWorkspaceScope | null;
   readonly skillPackages: readonly SkillPackageItem[];
-  readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
-  readonly initialTeamId?: string | null | undefined;
+  /** Organizations and the loaded ledger; absent means no organization team is offered. */
+  readonly organizationSource?: ScheduleOrganizationSource | undefined;
+  /** Organization team to preselect when creating, e.g. from a team card. */
+  readonly initialTarget?: ScheduleTeamTarget | null | undefined;
   readonly editingJob?: ScheduledJobItem | null | undefined;
   readonly defaultSelection: ScheduledModelSelection;
   readonly defaultChatApprovalMode: ApprovalMode;
@@ -59,8 +63,8 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
   const { t } = useTranslation();
   const isEditing = props.editingJob !== null && props.editingJob !== undefined;
   const initial = useMemo(
-    () => deriveInitialScheduleFormState(props.editingJob, props.initialTeamId),
-    [props.editingJob, props.initialTeamId],
+    () => deriveInitialScheduleFormState(props.editingJob, props.initialTarget),
+    [props.editingJob, props.initialTarget],
   );
   const [title, setTitle] = useState(initial.title);
   const [prompt, setPrompt] = useState(initial.prompt);
@@ -78,15 +82,14 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
   const [discussionEnableWebSearch, setDiscussionEnableWebSearch] = useState(
     initial.discussionEnableWebSearch,
   );
-  const [selectedTeamId, setSelectedTeamId] = useState(initial.selectedTeamId);
+  const target = useScheduleTeamTarget(props.organizationSource, props.editingJob, {
+    organizationId: initial.selectedOrganizationId,
+    teamId: initial.selectedTeamId,
+  });
   const [injectPriorSummary, setInjectPriorSummary] = useState(initial.injectPriorSummary);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timezone = props.editingJob?.trigger?.timezone ?? localTimezone();
-  const teamChoices = useMemo(
-    () => resolveFormTeamChoices(props.organizationTeams ?? [], props.editingJob),
-    [props.organizationTeams, props.editingJob],
-  );
   const effectiveDagScope =
     props.activeWorkspaceScope ??
     (props.editingJob?.action?.kind === 'dag' ? props.editingJob.action.request.scope : null);
@@ -139,7 +142,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         defaultDagCount: props.defaultDagCount,
         defaultDagSlots: props.defaultDagSlots,
         excludedModelIds: props.excludedModelIds,
-        teamChoices,
+        teamChoices: target.teamChoices,
         title: cleanedTitle,
         prompt: cleanedPrompt,
         kind,
@@ -149,7 +152,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         dagWriteAccess,
         discussionMaxRounds,
         discussionEnableWebSearch,
-        selectedTeamId,
+        selectedTeamId: target.teamId,
         injectPriorSummary,
         onCreateSchedule: props.onCreateSchedule,
         onUpdateSchedule: props.onUpdateSchedule,
@@ -225,6 +228,15 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       <p className="text-xs text-[var(--muted-foreground)]">
         {t('admin.scheduledForm.timezone')} <span className="font-mono">{timezone}</span>
       </p>
+      <ScheduledTeamTargetFields
+        kind={kind}
+        organizations={target.organizationChoices}
+        organizationId={target.organizationId}
+        onOrganizationChange={target.onOrganizationChange}
+        teamChoices={target.teamChoices}
+        teamId={target.teamId}
+        onTeamChange={target.onTeamChange}
+      />
       <ScheduledActionDetails
         kind={kind}
         skillPackages={props.skillPackages}
@@ -237,9 +249,6 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         onDiscussionMaxRoundsChange={setDiscussionMaxRounds}
         discussionEnableWebSearch={discussionEnableWebSearch}
         onDiscussionEnableWebSearchChange={setDiscussionEnableWebSearch}
-        teamChoices={teamChoices}
-        selectedTeamId={selectedTeamId}
-        onSelectedTeamIdChange={setSelectedTeamId}
         injectPriorSummary={injectPriorSummary}
         onInjectPriorSummaryChange={setInjectPriorSummary}
       />

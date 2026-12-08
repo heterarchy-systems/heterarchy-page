@@ -81,6 +81,21 @@ export function buildScheduledActionWire(action: ScheduledAction): Record<string
   return { kind: action.kind, request: buildScheduledDagRequestWire(action.request) };
 }
 
+/**
+ * Team target of a schedule. `organization_id` makes the team a native Organization team and is only
+ * meaningful with `team_id`; the gateway rejects it alone, so it is refused here before sending.
+ */
+function buildScheduleTeamTargetWire(
+  request: Pick<CreateScheduleRequest, 'teamId' | 'teamName' | 'organizationId'>,
+): Record<string, unknown> {
+  const teamId = request.teamId ?? null;
+  const organizationId = request.organizationId ?? null;
+  if (organizationId !== null && teamId === null) {
+    throw new Error('A schedule that targets an organization must also name the team.');
+  }
+  return { team_id: teamId, team_name: request.teamName ?? null, organization_id: organizationId };
+}
+
 export function buildCreateScheduleWireBody(request: CreateScheduleRequest): Record<string, unknown> {
   return {
     title: request.title,
@@ -90,8 +105,7 @@ export function buildCreateScheduleWireBody(request: CreateScheduleRequest): Rec
     skill_package_id: request.skillPackageId,
     trigger: buildScheduledTriggerWire(request.trigger),
     action: buildScheduledActionWire(request.action),
-    team_id: request.teamId ?? null,
-    team_name: request.teamName ?? null,
+    ...buildScheduleTeamTargetWire(request),
     created_by_kind: request.createdByKind ?? 'user',
     source_session_id: request.sourceSessionId ?? null,
     inject_prior_summary: request.injectPriorSummary ?? true,
@@ -109,8 +123,7 @@ export function buildUpdateScheduleWireBody(request: UpdateScheduleRequest): Rec
     skill_package_id: request.skillPackageId,
     trigger: buildScheduledTriggerWire(request.trigger),
     action: buildScheduledActionWire(request.action),
-    team_id: request.teamId ?? null,
-    team_name: request.teamName ?? null,
+    ...buildScheduleTeamTargetWire(request),
     inject_prior_summary: request.injectPriorSummary ?? true,
     enabled: request.enabled ?? true,
   };

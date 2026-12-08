@@ -224,4 +224,110 @@ describe('GatewayClient scheduled execution and discussion handoff routes', () =
     expect(request.authority.expected_lease_revision).toBe(5);
     expect(typeof request.authority.expected_lease_revision).toBe('number');
   });
+
+  it('sends a native organization team target as team_id plus organization_id, and never organization_id alone', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const client = new GatewayClient({
+      baseUrl: 'http://127.0.0.1:7979',
+      fetchImpl: (_input, init) => {
+        if (typeof init?.body === 'string') {
+          const parsed = parseJsonText(init.body, 'schedule body');
+          if (isPlainRecord(parsed)) bodies.push(parsed);
+        }
+        return Promise.resolve(new Response(JSON.stringify({ schedules: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }));
+      },
+    });
+    const organizationId = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
+    const teamId = '1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b';
+    const base = {
+      title: 'Weekly review council',
+      workspaceId: null,
+      workspaceName: 'Personal',
+      skillPackageId: null,
+      trigger: { kind: 'cron' as const, cronExpression: '0 9 * * 1', timezone: 'Asia/Seoul' },
+      action: {
+        kind: 'chat' as const,
+        request: {
+          threadId: 'thread-native',
+          workspaceId: null,
+          workspaceName: 'Personal',
+          workspacePath: null,
+          message: 'Review open contracts.',
+          modelId: 'gpt-6.2-astra',
+          provider: 'codex',
+          effect: 'high',
+          fastMode: false,
+          enableWebSearch: false,
+          attachedSkills: [],
+          approval_mode: 'read-only' as const,
+        },
+      },
+    };
+
+    await client.createSchedule({
+      ...base,
+      promptText: 'Review open contracts.',
+      cronExpression: '0 9 * * 1',
+      frequencyLabel: '매주 월요일 09:00',
+      teamId,
+      teamName: 'Review team',
+      organizationId,
+    });
+    await client.updateSchedule('sched-native', {
+      ...base,
+      frequencyLabel: '매주 월요일 09:00',
+      teamId,
+      teamName: 'Review team',
+      organizationId,
+    });
+
+    const [createBody, updateBody] = bodies;
+    expect(Object.keys(createBody ?? {}).sort()).toEqual([
+      'action',
+      'created_by_kind',
+      'escalation_reason',
+      'frequency_label',
+      'inject_prior_summary',
+      'organization_id',
+      'requires_ceo_approval',
+      'skill_package_id',
+      'source_session_id',
+      'team_id',
+      'team_name',
+      'title',
+      'trigger',
+      'workspace_id',
+      'workspace_name',
+    ]);
+    expect(Object.keys(updateBody ?? {}).sort()).toEqual([
+      'action',
+      'enabled',
+      'frequency_label',
+      'inject_prior_summary',
+      'organization_id',
+      'skill_package_id',
+      'team_id',
+      'team_name',
+      'title',
+      'trigger',
+      'workspace_id',
+      'workspace_name',
+    ]);
+    for (const body of [createBody, updateBody]) {
+      expect(body).toMatchObject({ team_id: teamId, team_name: 'Review team', organization_id: organizationId });
+    }
+
+    await expect(
+      client.updateSchedule('sched-native', {
+        ...base,
+        frequencyLabel: '매주 월요일 09:00',
+        teamId: null,
+        organizationId,
+      }),
+    ).rejects.toThrow('must also name the team');
+    expect(bodies).toHaveLength(2);
+  });
 });

@@ -92,6 +92,12 @@ export const enOrganization = {
     runDag: 'Run DAG',
     runNeedsMembers: 'Add a member before running a DAG.',
   },
+  schedules: {
+    none: 'No schedules',
+    count: 'Schedules: {{count}}',
+    nextRun: 'next {{time}}',
+    scheduleTeam: 'Schedule this team',
+  },
   launch: {
     promptLabel: 'Task for {{name}}',
     promptPlaceholder: 'Describe what this team should do',

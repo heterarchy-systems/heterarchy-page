@@ -165,6 +165,29 @@ function decodeOccurrence(value: unknown, path: string): ScheduledOccurrence {
   };
 }
 
+/** A native Organization target always names its team; `organization_id` alone is a malformed schedule. */
+function decodeScheduleTeamTarget(
+  rec: Record<string, unknown>,
+  path: string,
+): Pick<ScheduledJobItem, 'teamId' | 'teamName' | 'organizationId'> {
+  const teamId = readOptionalNullableAlias(rec, 'team_id', 'teamId', path, expectString);
+  const organizationId = readOptionalNullableAlias(
+    rec,
+    'organization_id',
+    'organizationId',
+    path,
+    expectString,
+  );
+  if (organizationId !== null && teamId === null) {
+    throw new WireDecodeError(`${path}.organization_id`, 'requires team_id');
+  }
+  return {
+    teamId,
+    teamName: readOptionalNullableAlias(rec, 'team_name', 'teamName', path, expectString),
+    organizationId,
+  };
+}
+
 function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
   const rec = expectRecord(value, path);
   const trigger = readNullableAlias(rec, 'trigger', 'trigger', path, decodeTrigger);
@@ -205,8 +228,7 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       createdAtMs,
       expectInteger,
     ),
-    teamId: readOptionalNullableAlias(rec, 'team_id', 'teamId', path, expectString),
-    teamName: readOptionalNullableAlias(rec, 'team_name', 'teamName', path, expectString),
+    ...decodeScheduleTeamTarget(rec, path),
     createdByKind: readOptionalAlias(
       rec,
       'created_by_kind',

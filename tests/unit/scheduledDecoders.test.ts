@@ -318,6 +318,7 @@ describe('Scheduled response decoders', () => {
     expect(legacyJob?.updatedAtMs).toBe(1_700_000_000_000);
     expect(legacyJob?.teamId).toBeNull();
     expect(legacyJob?.teamName).toBeNull();
+    expect(legacyJob?.organizationId).toBeNull();
     expect(legacyJob?.createdByKind).toBe('user');
     expect(legacyJob?.sourceSessionId).toBeNull();
     expect(legacyJob?.approvalState).toBe('approved');
@@ -396,6 +397,40 @@ describe('Scheduled response decoders', () => {
         }],
       }),
     ).toThrow(WireDecodeError);
+  });
+
+  it('reads a native organization team target and rejects organization_id without team_id', () => {
+    const nativeJob = {
+      schedule_id: 'sched-native',
+      title: 'Weekly review council',
+      workspace_id: null,
+      workspace_name: 'Personal',
+      prompt_text: 'Review open contracts.',
+      cron_expression: '0 9 * * 1',
+      frequency_label: '매주 월요일 09:00',
+      skill_package_id: null,
+      enabled: true,
+      last_run_at_ms: null,
+      last_run_status: null,
+      created_at_ms: 1_700_000_000_000,
+      team_id: '1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b',
+      team_name: 'Review team',
+      organization_id: '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a',
+      trigger: { kind: 'cron', cron_expression: '0 9 * * 1', timezone: 'Asia/Seoul' },
+      action: chatAction,
+      next_run_at_ms: null,
+      last_occurrence: null,
+    };
+    const decoded = decodeSchedulesResponse({ schedules: [nativeJob] }).schedules[0];
+    expect(decoded?.organizationId).toBe('0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a');
+    expect(decoded?.teamId).toBe('1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b');
+
+    expect(() =>
+      decodeSchedulesResponse({ schedules: [{ ...nativeJob, team_id: null }] }),
+    ).toThrow(WireDecodeError);
+    expect(() =>
+      decodeSchedulesResponse({ schedules: [{ ...nativeJob, team_id: null }] }),
+    ).toThrow(/organization_id: requires team_id/);
   });
 
   it('enforces DiscussionScheduleHandoffResponse trigger and CEO escalation invariants', () => {

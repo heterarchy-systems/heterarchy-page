@@ -94,6 +94,12 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     runDag: 'DAG 실행',
     runNeedsMembers: 'DAG를 실행하려면 먼저 구성원을 추가하세요.',
   },
+  schedules: {
+    none: '예약 없음',
+    count: '예약 {{count}}개',
+    nextRun: '다음 실행 {{time}}',
+    scheduleTeam: '이 팀 예약하기',
+  },
   launch: {
     promptLabel: '{{name}} 팀에 맡길 작업',
     promptPlaceholder: '이 팀이 할 일을 설명하세요',

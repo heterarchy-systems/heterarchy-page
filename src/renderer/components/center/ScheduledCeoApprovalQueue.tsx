@@ -14,7 +14,7 @@ import {
   ActionBadgeIcon,
   ScheduleOriginAndTeamBadges,
 } from './ScheduledBadges';
-import { actionName, formatTrigger } from './scheduledViewHelpers';
+import { actionName, formatTrigger, type ScheduleTargetDirectory } from './scheduledViewHelpers';
 
 export interface ScheduledCeoApprovalQueueProps {
   readonly pendingSchedules: readonly ScheduledJobItem[];
@@ -22,6 +22,7 @@ export interface ScheduledCeoApprovalQueueProps {
   readonly gatewayOnline: boolean;
   readonly onDecideApproval: (scheduleId: string, decision: ScheduleApprovalDecision) => void;
   readonly onEditSchedule: (job: ScheduledJobItem) => void;
+  readonly targetDirectory?: ScheduleTargetDirectory | undefined;
 }
 
 export function ScheduledCeoApprovalQueue(
@@ -71,7 +72,11 @@ export function ScheduledCeoApprovalQueue(
                       <ActionBadgeIcon action={job.action} />
                       <span>{actionName(job.action, t)}</span>
                     </span>
-                    <ScheduleOriginAndTeamBadges job={job} showApprovalBadge={false} />
+                    <ScheduleOriginAndTeamBadges
+                      job={job}
+                      targetDirectory={props.targetDirectory}
+                      showApprovalBadge={false}
+                    />
                     <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
                       {formatTrigger(job, t)}
                     </span>

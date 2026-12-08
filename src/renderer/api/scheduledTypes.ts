@@ -22,6 +22,8 @@ export interface ScheduledJobItem {
   readonly updatedAtMs: number;
   readonly teamId: string | null;
   readonly teamName: string | null;
+  /** Native Organization owning `teamId`; null for no team or a legacy workspace team. Never set without `teamId`. */
+  readonly organizationId: string | null;
   readonly createdByKind: ScheduleCreatorKind;
   readonly sourceSessionId: string | null;
   readonly approvalState: ScheduleApprovalState;
@@ -148,6 +150,8 @@ export interface CreateScheduleRequest {
   readonly action: ScheduledAction;
   readonly teamId?: string | null | undefined;
   readonly teamName?: string | null | undefined;
+  /** Native Organization of `teamId`; sent only together with `teamId`. */
+  readonly organizationId?: string | null | undefined;
   readonly createdByKind?: ScheduleCreatorKind | undefined;
   readonly sourceSessionId?: string | null | undefined;
   readonly injectPriorSummary?: boolean | undefined;
@@ -165,6 +169,8 @@ export interface UpdateScheduleRequest {
   readonly action: ScheduledAction;
   readonly teamId?: string | null | undefined;
   readonly teamName?: string | null | undefined;
+  /** Native Organization of `teamId`; sent only together with `teamId`. */
+  readonly organizationId?: string | null | undefined;
   readonly injectPriorSummary?: boolean | undefined;
   readonly enabled?: boolean | undefined;
 }

@@ -6,7 +6,9 @@ import type {
   ScheduledJobItem,
   UpdateScheduleRequest,
 } from '../../src/renderer/api/types';
+import { decodeNativeOrganization, decodeNativeOrganizationLedger } from '../../src/renderer/api/nativeOrganizationDecoders';
 import { parseLocationId, parseLocationRevision, parseWorkspaceId, parseWorkspaceRevision } from '../../src/shared/ids';
+import { ORG_ID, TEAM_ID, ledgerWire, organizationWire } from '../fixtures/nativeOrganizationWire';
 import {
   ScheduledCreateForm,
   type ScheduledCreateFormProps,
@@ -80,7 +82,7 @@ describe('ScheduledCreateForm', () => {
 
     await user.selectOptions(screen.getByLabelText('실행 방식'), 'dag');
 
-    expect(screen.getByText('등록된 Heterarchy 워크스페이스를 선택해야 DAG 작업을 예약할 수 있습니다.')).toBeTruthy();
+    expect(screen.getByText(/DAG 실행은 프로젝트 안에서 작업하므로 프로젝트가 필요합니다/)).toBeTruthy();
     expect(container.textContent).not.toContain('Forge Writer Lease ID');
     expect(screen.getByRole('button', { name: 'DAG 예약 저장' }).hasAttribute('disabled')).toBe(true);
     expect(onCreateSchedule).not.toHaveBeenCalled();
@@ -166,23 +168,18 @@ describe('ScheduledCreateForm', () => {
     render(
       <ScheduledCreateForm
         {...formProps(onCreateSchedule)}
-        organizationTeams={[
-          {
-            organizationId: 'org-alpha',
-            teamId: 'team-alpha',
-            name: 'Quant Alpha Team',
-            activeMemberCount: 4,
-            launchable: true,
-          },
-        ]}
+        organizationSource={{
+          organizations: [decodeNativeOrganization(organizationWire(), 'organization')],
+          ledger: decodeNativeOrganizationLedger(ledgerWire(), ORG_ID),
+          selectedOrganizationId: ORG_ID,
+          selectOrganization: vi.fn(),
+        }}
       />,
     );
 
     await user.type(screen.getByLabelText('예약 이름'), '팀 평일 스탠드업');
-    await user.selectOptions(screen.getByLabelText('소속 조직 팀'), 'team-alpha');
-    expect(
-      screen.getByText('실행 시점에 해당 팀의 현직 리더와 활성 멤버가 동적으로 소집됩니다.'),
-    ).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText('팀'), TEAM_ID);
+    expect(screen.getByText(/실행 시점의 팀 구성으로 실행됩니다/)).toBeTruthy();
 
     // Test custom 5-field cron rejection then valid weekday cron
     await user.selectOptions(screen.getByLabelText('반복 주기'), 'custom');
@@ -201,8 +198,9 @@ describe('ScheduledCreateForm', () => {
 
     await waitFor(() => expect(onCreateSchedule).toHaveBeenCalledTimes(1));
     const created = onCreateSchedule.mock.calls[0]?.[0];
-    expect(created?.teamId).toBe('team-alpha');
-    expect(created?.teamName).toBe('Quant Alpha Team');
+    expect(created?.teamId).toBe(TEAM_ID);
+    expect(created?.teamName).toBe('Review team');
+    expect(created?.organizationId).toBe(ORG_ID);
     expect(created?.injectPriorSummary).toBe(false);
     expect(created?.frequencyLabel).toBe('평일(월~금) 09:30');
     if (created?.trigger.kind !== 'cron') throw new Error('Expected cron trigger');
@@ -230,6 +228,7 @@ describe('ScheduledCreateForm', () => {
       updatedAtMs: 1_700_000_000_000,
       teamId: 'team-retired',
       teamName: 'Legacy Research Team',
+      organizationId: null,
       createdByKind: 'agent_mcp',
       sourceSessionId: null,
       approvalState: 'pending_ceo_approval',
@@ -262,6 +261,7 @@ describe('ScheduledCreateForm', () => {
     expect(updatePayload?.title).toBe('수정된 4시간 점검');
     expect(updatePayload?.teamId).toBe('team-retired');
     expect(updatePayload?.teamName).toBe('Legacy Research Team');
+    expect(updatePayload?.organizationId).toBeNull();
     expect(updatePayload?.frequencyLabel).toBe('매 4시간마다');
     if (updatePayload?.trigger.kind !== 'cron') throw new Error('Expected cron trigger');
     expect(updatePayload.trigger.cronExpression).toBe('0 */4 * * *');

@@ -36,7 +36,6 @@ export const enAdmin = {
     enable: 'Enable',
     edit: 'Edit',
     delete: 'Delete',
-    updateFailed: 'Could not save schedule changes.',
     approvalFailed: 'Could not process CEO approval.',
     resolveFailed: 'Could not resolve the run status.',
     originAgentMcp: 'Team autonomous',
@@ -44,6 +43,18 @@ export const enAdmin = {
     approvalPendingBadge: 'Awaiting CEO approval',
     approvalRejectedBadge: 'Rejected',
     priorSummaryBadge: 'Prior summary',
+    organizationTeam: 'Organization team',
+    blockedReason: {
+      teamRetired: 'This team was retired. Edit the schedule to pick another team, or delete it.',
+      teamMissing: 'This team is no longer in its organization. Edit the schedule to pick another team.',
+      teamEmpty: 'This team has no members. Add members on the Organization screen.',
+      rosterInsufficient:
+        'A discussion needs at least 2 debaters besides the moderator. Add members to the team on the Organization screen.',
+      profileUnresolved:
+        'An agent on this team has no model set. Set a model on its agent profile in Agent Profiles.',
+      organizationUnreadable:
+        'The organization could not be read. Check that it still exists and the gateway is running, then run again.',
+    },
     historyToggle: 'Run history ({{n}})',
     historyNeedsCheck: 'Needs status check',
     resolveLabel: 'Resolve status:',
@@ -90,10 +101,14 @@ export const enAdmin = {
     updateChat: 'Update chat schedule',
     updateDiscussion: 'Update discussion schedule',
     updateDag: 'Update DAG schedule',
-    teamLabel: 'Organization team',
-    noTeam: 'No team bound (workspace general)',
+    organizationLabel: 'Organization',
+    chooseOrganization: 'Choose an organization',
+    teamLabel: 'Team',
+    noTeam: 'No team',
     teamConveneHint:
-      'The live team leader and active members will be dynamically convened at run time.',
+      'Runs with the team as it is at run time. Its leader moderates discussions, or the Orchestrator if the team has no leader.',
+    teamDebatersShort:
+      'Scheduled discussions for this team will be blocked until it has {{min}} debaters besides the moderator. It has {{count}} now. Add members on the Organization screen.',
     injectPriorSummaryLabel: 'Carry forward prior run summary',
     injectPriorSummaryHint:
       'Injects the previous run conclusion into the next scheduled execution for continuity.',
@@ -109,7 +124,7 @@ export const enAdmin = {
     writeLeaseHint:
       'Issues an exclusive write lock and a short-term lease at run time and returns them as soon as it finishes. If another session holds the workspace, the run is safely blocked.',
     readOnlyHint: 'The backend daemon runs it safely as read-only, with no manual lease UUID.',
-    workspaceRequired: 'Select a registered Heterarchy workspace to schedule a DAG run.',
+    workspaceRequired: 'A DAG run works inside a project, so it needs one. Select a project in the sidebar first.',
     maxRounds: 'Max rounds',
     rounds: 'Rounds',
     webSearchOn: 'Web search on',
@@ -158,7 +173,7 @@ export const enAdmin = {
     discussionModelMissing: 'Model {{modelId}} is not in the discussion model catalog.',
     leaseIncomplete: 'A pinned writer lease needs both a valid UUID and a revision.',
     leaseRevision: 'A DAG schedule needs a positive integer writer lease revision.',
-    workspaceRequired: 'A DAG schedule needs a registered Heterarchy workspace.',
+    workspaceRequired: 'A DAG schedule needs a project to work in. Select a project in the sidebar first.',
     checkHourInterval: 'Select a valid hour interval (2, 3, 4, 6, 8, or 12).',
     invalidCron: 'Enter a valid 5-field cron expression (minute hour day month weekday).',
   },

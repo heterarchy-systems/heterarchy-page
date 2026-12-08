@@ -76,7 +76,7 @@ describe('Scheduled action configuration', () => {
       dagCount: 3,
       dagSlots: [],
       excludedModelIds: [],
-    })).toThrow('등록된 Heterarchy 워크스페이스');
+    })).toThrow('작업할 프로젝트가 필요합니다');
 
     const scope = {
       workspace_id: parseWorkspaceId('11111111-1111-4111-8111-111111111111'),

@@ -20,9 +20,11 @@ import type {
   ScheduledTrigger,
   UpdateScheduleRequest,
 } from '../../api/types';
+import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
 import { i18n } from '../../i18n';
 import type { ApprovalMode } from '../types/uiModels';
-import type { OrganizationTeamOption } from './organizationTeamExecution';
+import { isRetiredTeam, scheduledDiscussionDebaterCount } from './organizationLedgerUi';
+import type { NativeOrganizationsController } from './useNativeOrganizations';
 
 const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'] as const;
 
@@ -147,9 +149,22 @@ export interface InitialScheduleFormState {
   readonly dagWriteAccess: boolean;
   readonly discussionMaxRounds: number;
   readonly discussionEnableWebSearch: boolean;
+  readonly selectedOrganizationId: string;
   readonly selectedTeamId: string;
   readonly injectPriorSummary: boolean;
 }
+
+/** A native Organization team a schedule can target. */
+export interface ScheduleTeamTarget {
+  readonly organizationId: string;
+  readonly teamId: string;
+}
+
+/** The Organization screen's data owner, read by the schedule form to offer organization teams. */
+export type ScheduleOrganizationSource = Pick<
+  NativeOrganizationsController,
+  'organizations' | 'ledger' | 'selectedOrganizationId' | 'selectOrganization'
+>;
 
 function readInitialActionFlags(job: ScheduledJobItem | null | undefined): {
   readonly kind: ScheduledExecutionKind | null;
@@ -228,46 +243,58 @@ function readInitialTriggerFields(trigger: ScheduledTrigger | null): {
   };
 }
 
-function readInitialJobMeta(
-  editingJob: ScheduledJobItem | null | undefined,
-  initialTeamId: string | null | undefined,
-  fallbackKind: ScheduledExecutionKind | null,
-): {
+interface InitialJobMeta {
   readonly title: string;
   readonly prompt: string;
   readonly kind: ScheduledExecutionKind;
   readonly skillPackageId: string;
+  readonly selectedOrganizationId: string;
   readonly selectedTeamId: string;
   readonly injectPriorSummary: boolean;
-} {
-  const defaultTeam = initialTeamId ?? '';
+}
+
+/** A new schedule opened for a team (e.g. from a team card) starts as a team discussion. */
+function readNewJobMeta(
+  initialTarget: ScheduleTeamTarget | null,
+  fallbackKind: ScheduledExecutionKind | null,
+): InitialJobMeta {
+  return {
+    title: '',
+    prompt: '',
+    kind: fallbackKind ?? (initialTarget !== null ? 'discussion' : 'chat'),
+    skillPackageId: '',
+    selectedOrganizationId: initialTarget?.organizationId ?? '',
+    selectedTeamId: initialTarget?.teamId ?? '',
+    injectPriorSummary: true,
+  };
+}
+
+function readInitialJobMeta(
+  editingJob: ScheduledJobItem | null | undefined,
+  initialTarget: ScheduleTeamTarget | null | undefined,
+  fallbackKind: ScheduledExecutionKind | null,
+): InitialJobMeta {
   if (editingJob === null || editingJob === undefined) {
-    return {
-      title: '',
-      prompt: '',
-      kind: fallbackKind ?? (defaultTeam.length > 0 ? 'discussion' : 'chat'),
-      skillPackageId: '',
-      selectedTeamId: defaultTeam,
-      injectPriorSummary: true,
-    };
+    return readNewJobMeta(initialTarget ?? null, fallbackKind);
   }
   return {
     title: editingJob.title,
     prompt: editingJob.promptText,
     kind: fallbackKind ?? 'chat',
     skillPackageId: editingJob.skillPackageId ?? '',
-    selectedTeamId: editingJob.teamId ?? defaultTeam,
+    selectedOrganizationId: editingJob.organizationId ?? '',
+    selectedTeamId: editingJob.teamId ?? '',
     injectPriorSummary: editingJob.injectPriorSummary,
   };
 }
 
 export function deriveInitialScheduleFormState(
   editingJob: ScheduledJobItem | null | undefined,
-  initialTeamId: string | null | undefined,
+  initialTarget: ScheduleTeamTarget | null | undefined,
 ): InitialScheduleFormState {
   const actionFlags = readInitialActionFlags(editingJob);
   const triggerFields = readInitialTriggerFields(editingJob?.trigger ?? null);
-  const meta = readInitialJobMeta(editingJob, initialTeamId, actionFlags.kind);
+  const meta = readInitialJobMeta(editingJob, initialTarget, actionFlags.kind);
   return {
     ...meta,
     triggerKind: triggerFields.triggerKind,
@@ -284,30 +311,76 @@ export function deriveInitialScheduleFormState(
 }
 
 export interface ScheduleFormTeamChoice {
+  /** Null only for a legacy workspace team kept from the schedule being edited. */
+  readonly organizationId: string | null;
   readonly teamId: string;
   readonly name: string;
+  /** Debaters a scheduled discussion would seat, or null when the team is not in the loaded ledger. */
+  readonly discussionDebaters: number | null;
 }
 
+/**
+ * Teams the form offers: the active teams of `organizationId` from its loaded ledger (retired teams are
+ * not offered), plus the team of the schedule being edited so saving never drops its current target.
+ */
 export function resolveFormTeamChoices(
-  organizationTeams: readonly OrganizationTeamOption[],
+  ledger: NativeOrganizationLedger | null,
+  organizationId: string,
   editingJob: ScheduledJobItem | null | undefined,
 ): readonly ScheduleFormTeamChoice[] {
-  const choices: ScheduleFormTeamChoice[] = organizationTeams.map((team) => ({
-    teamId: team.teamId,
-    name: team.name,
-  }));
-  const existingTeamId = editingJob?.teamId ?? null;
-  if (
-    existingTeamId !== null &&
-    existingTeamId.length > 0 &&
-    !choices.some((item) => item.teamId === existingTeamId)
-  ) {
-    choices.push({
-      teamId: existingTeamId,
-      name: editingJob?.teamName ?? existingTeamId,
-    });
+  const choices = ledgerTeamChoices(ledger, organizationId);
+  const existing = existingJobTeamChoice(editingJob, organizationId);
+  if (existing !== null && !choices.some((item) => item.teamId === existing.teamId)) {
+    return [...choices, existing];
   }
   return choices;
+}
+
+function ledgerTeamChoices(
+  ledger: NativeOrganizationLedger | null,
+  organizationId: string,
+): readonly ScheduleFormTeamChoice[] {
+  if (
+    ledger === null ||
+    ledger.organization.organizationId !== organizationId ||
+    ledger.organization.state !== 'ACTIVE'
+  ) {
+    return [];
+  }
+  return ledger.teams
+    .filter((entry) => !isRetiredTeam(entry))
+    .map((entry) => ({
+      organizationId,
+      teamId: entry.team.teamId,
+      name: entry.team.name,
+      discussionDebaters: scheduledDiscussionDebaterCount(entry),
+    }));
+}
+
+/** The edited schedule's own team, listed while its organization (or no organization, if legacy) is shown. */
+function existingJobTeamChoice(
+  editingJob: ScheduledJobItem | null | undefined,
+  organizationId: string,
+): ScheduleFormTeamChoice | null {
+  if (editingJob === null || editingJob === undefined || editingJob.teamId === null) return null;
+  const jobOrganizationId = editingJob.organizationId;
+  if (jobOrganizationId !== null && jobOrganizationId !== organizationId) return null;
+  return {
+    organizationId: jobOrganizationId,
+    teamId: editingJob.teamId,
+    name: editingJob.teamName ?? editingJob.teamId,
+    discussionDebaters: null,
+  };
+}
+
+/** Team target fields for a request: all null when no offered team is selected. */
+function selectedTeamTarget(
+  choices: readonly ScheduleFormTeamChoice[],
+  selectedTeamId: string,
+): Pick<CreateScheduleRequest, 'teamId' | 'teamName' | 'organizationId'> {
+  const matched = choices.find((item) => item.teamId === selectedTeamId.trim());
+  if (matched === undefined) return { teamId: null, teamName: null, organizationId: null };
+  return { teamId: matched.teamId, teamName: matched.name, organizationId: matched.organizationId };
 }
 
 export interface SubmitScheduleFormContext {
@@ -355,9 +428,7 @@ function resolveWorkspaceTarget(ctx: SubmitScheduleFormContext): {
 
 export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext): Promise<void> {
   const { workspaceId, workspaceName } = resolveWorkspaceTarget(ctx);
-  const matchedTeam = ctx.teamChoices.find((item) => item.teamId === ctx.selectedTeamId.trim());
-  const teamId = matchedTeam?.teamId ?? null;
-  const teamName = matchedTeam?.name ?? null;
+  const teamTarget = selectedTeamTarget(ctx.teamChoices, ctx.selectedTeamId);
   const selectedPackage = ctx.skillPackageId.trim().length > 0 ? ctx.skillPackageId : null;
   const action = buildScheduledAction({
     kind: ctx.kind,
@@ -390,8 +461,7 @@ export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext):
       skillPackageId: selectedPackage,
       trigger: ctx.trigger,
       action,
-      teamId,
-      teamName,
+      ...teamTarget,
       injectPriorSummary: ctx.injectPriorSummary,
       enabled: true,
     });
@@ -408,8 +478,7 @@ export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext):
     skillPackageId: selectedPackage,
     trigger: ctx.trigger,
     action,
-    teamId,
-    teamName,
+    ...teamTarget,
     createdByKind: 'user',
     injectPriorSummary: ctx.injectPriorSummary,
   });

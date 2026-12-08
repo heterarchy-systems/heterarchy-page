@@ -89,6 +89,7 @@ import {
   extractNativeTeamOptions,
   type TeamLaunchDagRequest,
 } from './components/center/organizationTeamExecution';
+import type { ScheduleTeamTarget } from './components/center/scheduledFormHelpers';
 import { useModelCatalogAutoSync } from './api/modelCatalogBootstrap';
 import { useModelCatalog } from './config/modelCatalog';
 import { EmptyStarterCanvas } from './components/center/EmptyStarterCanvas';
@@ -347,6 +348,7 @@ export default function App(props: AppProps = {}): ReactElement {
   const [dagExcludedModelIds, setDagExcludedModelIds] = useState<readonly string[]>([]);
   const [selectedDagTeamId, setSelectedDagTeamId] = useState<string | null>(null);
   const [scheduledViewNonce, setScheduledViewNonce] = useState(0);
+  const [pendingScheduleTarget, setPendingScheduleTarget] = useState<ScheduleTeamTarget | null>(null);
   const [dagAgentSlots, setDagAgentSlots] = useState<readonly ComposerAgentSlotSpec[]>([]);
   const [dagAuthority, setDagAuthority] = useState<ComposerDagAuthority>({
     writerLeaseId: '',
@@ -676,6 +678,7 @@ export default function App(props: AppProps = {}): ReactElement {
   ]);
 
   const handleSelectRailView = (view: RailDestination): void => {
+    setPendingScheduleTarget(null);
     setDagStudioOpen(false);
     setCenterView(view);
     setViewHistory((prev) => {
@@ -692,7 +695,12 @@ export default function App(props: AppProps = {}): ReactElement {
       void settingsCtrl.runtimeSettingsState.refresh();
       if (gatewayHealth === 'online') void discussionCtrl.refreshDiscussionPersonas();
     }
-    if (view === 'organization' && props.skipInitialFetch !== true && gatewayHealth === 'online') {
+    // The Scheduled view names organization teams and offers them as schedule targets.
+    if (
+      (view === 'organization' || view === 'scheduled') &&
+      props.skipInitialFetch !== true &&
+      gatewayHealth === 'online'
+    ) {
       void nativeOrganizations.refresh();
     }
     if ((view === 'skills' || view === 'scheduled') && props.skipInitialFetch !== true) {
@@ -1736,6 +1744,11 @@ export default function App(props: AppProps = {}): ReactElement {
     setScheduledViewNonce((prev) => prev + 1);
   };
 
+  const handleOpenScheduledViewForTeam = (target: ScheduleTeamTarget): void => {
+    handleOpenScheduledView();
+    setPendingScheduleTarget(target);
+  };
+
   const handleDecideScheduleApproval = async (
     scheduleId: string,
     decision: ScheduleApprovalDecision,
@@ -2158,6 +2171,8 @@ export default function App(props: AppProps = {}): ReactElement {
               defaultProjectId={activeWorkspace?.isLocalDraft === false ? activeWorkspace.workspaceId : null}
               onOpenCreateProject={handleOpenCreateProject}
               onLaunchTeamDag={handleLaunchOrganizationTeamDag}
+              schedules={settingsCtrl.schedules}
+              onScheduleTeam={handleOpenScheduledViewForTeam}
             />
           ) : null}
 
@@ -2222,6 +2237,8 @@ export default function App(props: AppProps = {}): ReactElement {
               activeWorkspaceScope={scheduledWorkspaceScope(activeWorkspace)}
               schedules={settingsCtrl.schedules}
               skillPackages={settingsCtrl.skillPackages}
+              organizationSource={nativeOrganizations}
+              initialCreateTarget={pendingScheduleTarget}
               defaultSelection={composerSelection}
               defaultChatApprovalMode={approvalMode}
               defaultDagApprovalMode={approvalMode}

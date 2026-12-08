@@ -15,7 +15,9 @@ import {
 } from '../icons/MonolineIcons';
 import {
   OCCURRENCE_STATUS_KEYS,
+  describeScheduleTeamTarget,
   occurrenceBadgeClasses,
+  type ScheduleTargetDirectory,
 } from './scheduledViewHelpers';
 
 export function ActionBadgeIcon({
@@ -52,13 +54,15 @@ export function OccurrenceStatusBadge({
 
 export function ScheduleOriginAndTeamBadges({
   job,
+  targetDirectory,
   showApprovalBadge = true,
 }: {
   readonly job: ScheduledJobItem;
+  readonly targetDirectory?: ScheduleTargetDirectory | undefined;
   readonly showApprovalBadge?: boolean | undefined;
 }): ReactElement {
   const { t } = useTranslation();
-  const teamLabel = job.teamName ?? job.teamId;
+  const teamLabel = describeScheduleTeamTarget(job, targetDirectory, t);
 
   return (
     <>

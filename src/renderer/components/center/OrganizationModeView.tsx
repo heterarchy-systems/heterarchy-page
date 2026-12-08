@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CreateOrganizationInput } from '../../api/nativeOrganizationCommands';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
+import type { ScheduledJobItem } from '../../api/types';
 import {
   TW_BTN_PRIMARY,
   TW_BTN_SECONDARY,
@@ -15,6 +16,7 @@ import { OrganizationCapacityStrip } from './OrganizationCapacityStrip';
 import { OrganizationLeadershipTab } from './OrganizationLeadershipTab';
 import { describeOrganizationError } from './organizationLedgerUi';
 import type { TeamLaunchDagRequest } from './organizationTeamExecution';
+import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import type { OrganizationTeamActions } from './OrganizationTeamCard';
 import { OrganizationTeamsTab } from './OrganizationTeamsTab';
 import type { OrganizationProjectOption } from './TeamDagLaunchForm';
@@ -29,6 +31,10 @@ export interface OrganizationModeViewProps {
   readonly defaultProjectId: string | null;
   readonly onOpenCreateProject: () => void;
   readonly onLaunchTeamDag: (request: TeamLaunchDagRequest) => Promise<void>;
+  /** Schedules, to show what already runs as each team. */
+  readonly schedules?: readonly ScheduledJobItem[] | undefined;
+  /** Opens the Scheduled view's create form for a team. */
+  readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
 }
 
 type OrganizationTab = 'teams' | 'leadership';
@@ -176,6 +182,8 @@ export function OrganizationModeView({
   defaultProjectId,
   onOpenCreateProject,
   onLaunchTeamDag,
+  schedules,
+  onScheduleTeam,
 }: OrganizationModeViewProps): ReactElement {
   const { t } = useTranslation();
   const [creating, setCreating] = useState(false);
@@ -273,6 +281,8 @@ export function OrganizationModeView({
                   actions={actions}
                   onOpenBuilder={() => { setBuilderOpen(true); }}
                   onOpenCreateProject={onOpenCreateProject}
+                  schedules={schedules}
+                  onScheduleTeam={onScheduleTeam}
                 />
               ) : (
                 <OrganizationLeadershipTab ledger={ledger} profiles={profiles} />

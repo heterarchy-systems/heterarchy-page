@@ -4,6 +4,7 @@ import type {
   NativeOrganizationLedger,
   NativeOrganizationTeam,
 } from '../../api/nativeOrganizationTypes';
+import type { ScheduledJobItem } from '../../api/types';
 import {
   TW_BTN_CANCEL_PILL,
   TW_BTN_DANGER_CONFIRM_PILL,
@@ -26,8 +27,10 @@ import {
 } from './organizationLedgerUi';
 import { OrganizationTeamMemberList } from './OrganizationTeamMemberList';
 import type { TeamLaunchDagRequest } from './organizationTeamExecution';
+import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import { TeamDagLaunchForm, type OrganizationProjectOption } from './TeamDagLaunchForm';
 import { TeamMemberAddForm } from './TeamMemberAddForm';
+import { TeamScheduleSummary } from './TeamScheduleSummary';
 
 export interface OrganizationTeamActions {
   readonly addMember: (
@@ -51,6 +54,8 @@ export interface OrganizationTeamCardProps {
   readonly readOnly: boolean;
   readonly actions: OrganizationTeamActions;
   readonly onOpenCreateProject: () => void;
+  readonly schedules?: readonly ScheduledJobItem[] | undefined;
+  readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
 }
 
 type CardPanel = 'none' | 'add' | 'launch';
@@ -153,6 +158,8 @@ export function OrganizationTeamCard({
   readOnly,
   actions,
   onOpenCreateProject,
+  schedules,
+  onScheduleTeam,
 }: OrganizationTeamCardProps): ReactElement {
   const { t } = useTranslation();
   const [panel, setPanel] = useState<CardPanel>('none');
@@ -221,6 +228,13 @@ export function OrganizationTeamCard({
           </div>
         ) : null}
       </header>
+
+      <TeamScheduleSummary
+        organizationId={ledger.organization.organizationId}
+        teamId={team.teamId}
+        schedules={schedules}
+        onScheduleTeam={editable ? onScheduleTeam : undefined}
+      />
 
       {error !== null ? (
         <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]">

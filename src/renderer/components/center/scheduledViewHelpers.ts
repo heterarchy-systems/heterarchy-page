@@ -3,6 +3,10 @@ import type {
   ScheduledJobItem,
   ScheduledOccurrenceStatus,
 } from '../../api/types';
+import type { NativeOrganizationsController } from './useNativeOrganizations';
+
+/** Loaded organization data used to name a schedule's native team target. */
+export type ScheduleTargetDirectory = Pick<NativeOrganizationsController, 'organizations' | 'ledger'>;
 
 export const OCCURRENCE_STATUS_KEYS = {
   queued: 'admin.scheduled.status.waiting',
@@ -75,4 +79,64 @@ export function scheduleIndicatorDotClass(job: ScheduledJobItem): string {
   if (job.approvalState === 'pending_ceo_approval') return 'bg-[var(--warning)]';
   if (job.approvalState === 'rejected') return 'bg-[var(--error)]';
   return job.enabled ? 'bg-[var(--success)]' : 'bg-[var(--border)]';
+}
+
+/**
+ * Label of a schedule's team target: "Organization / Team" for a native team whose organization is
+ * loaded, a neutral "Organization team" otherwise, and the stored name for a legacy workspace team.
+ */
+export function describeScheduleTeamTarget(
+  job: ScheduledJobItem,
+  directory: ScheduleTargetDirectory | undefined,
+  t: TFunction,
+): string | null {
+  if (job.teamId === null) return null;
+  if (job.organizationId === null) return job.teamName ?? job.teamId;
+  const organizationName = loadedOrganizationName(directory, job.organizationId);
+  const teamName = loadedTeamName(directory, job.organizationId, job.teamId) ?? job.teamName;
+  if (organizationName === null || teamName === null) return t('admin.scheduled.organizationTeam');
+  return `${organizationName} / ${teamName}`;
+}
+
+function loadedOrganizationName(
+  directory: ScheduleTargetDirectory | undefined,
+  organizationId: string,
+): string | null {
+  const organization = directory?.organizations?.find((item) => item.organizationId === organizationId);
+  return organization?.displayName ?? null;
+}
+
+function loadedTeamName(
+  directory: ScheduleTargetDirectory | undefined,
+  organizationId: string,
+  teamId: string,
+): string | null {
+  const ledger = directory?.ledger ?? null;
+  if (ledger === null || ledger.organization.organizationId !== organizationId) return null;
+  return ledger.teams.find((entry) => entry.team.teamId === teamId)?.team.name ?? null;
+}
+
+const BLOCKED_REASON_KEYS = {
+  blocked_team_retired: 'admin.scheduled.blockedReason.teamRetired',
+  blocked_team_missing: 'admin.scheduled.blockedReason.teamMissing',
+  blocked_team_empty: 'admin.scheduled.blockedReason.teamEmpty',
+  blocked_team_roster_insufficient: 'admin.scheduled.blockedReason.rosterInsufficient',
+  blocked_team_profile_unresolved: 'admin.scheduled.blockedReason.profileUnresolved',
+  blocked_org_ledger: 'admin.scheduled.blockedReason.organizationUnreadable',
+} as const;
+
+type BlockedReasonCode = keyof typeof BLOCKED_REASON_KEYS;
+
+function isBlockedReasonCode(code: string): code is BlockedReasonCode {
+  return Object.hasOwn(BLOCKED_REASON_KEYS, code);
+}
+
+/**
+ * Occurrence error as the user should read it. A native team run the gateway blocked reports
+ * `blocked_<reason>: <detail>`; known reasons say what to change, anything else is shown as sent.
+ */
+export function describeOccurrenceError(error: string, t: TFunction): string {
+  const code = /^(blocked_[a-z_]+)/.exec(error.trim())?.[1];
+  if (code === undefined || !isBlockedReasonCode(code)) return error;
+  return t(BLOCKED_REASON_KEYS[code]);
 }
