@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CreateOrganizationInput } from '../../api/nativeOrganizationCommands';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
@@ -15,10 +15,11 @@ import { CreateOrganizationFlow } from './CreateOrganizationFlow';
 import { OrganizationCapacityStrip } from './OrganizationCapacityStrip';
 import { OrganizationLeadershipTab } from './OrganizationLeadershipTab';
 import { describeOrganizationError } from './organizationLedgerUi';
+import { OrganizationMissionsTab } from './missions/OrganizationMissionsTab';
 import type { TeamLaunchDagRequest } from './organizationTeamExecution';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import type { OrganizationTeamActions } from './OrganizationTeamCard';
-import { OrganizationTeamsTab } from './OrganizationTeamsTab';
+import { OrganizationTeamsTab, type OrganizationTeamsTabProps } from './OrganizationTeamsTab';
 import type { OrganizationProjectOption } from './TeamDagLaunchForm';
 import { TeamBuilderForm } from './TeamBuilderForm';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
@@ -37,11 +38,12 @@ export interface OrganizationModeViewProps {
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
 }
 
-type OrganizationTab = 'teams' | 'leadership';
+type OrganizationTab = 'teams' | 'leadership' | 'missions';
 
 const TABS = [
   { id: 'teams', labelKey: 'organization.view.tabTeams' },
   { id: 'leadership', labelKey: 'organization.view.tabLeadership' },
+  { id: 'missions', labelKey: 'organizationMission.tab' },
 ] as const satisfies readonly { readonly id: OrganizationTab; readonly labelKey: string }[];
 
 function CreatedNotice({ onFormTeam }: { readonly onFormTeam: () => void }): ReactElement {
@@ -127,11 +129,13 @@ function OrganizationViewHeader({
   showOrganizationControls,
   onSelect,
   onNew,
+  onRefresh,
 }: {
   readonly controller: NativeOrganizationsController;
   readonly showOrganizationControls: boolean;
   readonly onSelect: (organizationId: string) => void;
   readonly onNew: () => void;
+  readonly onRefresh: () => void;
 }): ReactElement {
   const { t } = useTranslation();
   const { organizations, loading, selectedOrganizationId } = controller;
@@ -159,7 +163,7 @@ function OrganizationViewHeader({
             ))}
           </select>
         ) : null}
-        <button type="button" onClick={() => void controller.refresh()} disabled={loading} className={TW_BTN_SECONDARY}>
+        <button type="button" onClick={onRefresh} disabled={loading} className={TW_BTN_SECONDARY}>
           <RefreshIcon className="w-3.5 h-3.5" />
           <span>{t(loading ? 'common.loading' : 'common.refresh')}</span>
         </button>
@@ -172,6 +176,124 @@ function OrganizationViewHeader({
       </div>
     </header>
   );
+}
+
+function OrganizationTabPanel(props: {
+  readonly tab: OrganizationTab;
+  readonly ledger: NativeOrganizationLedger;
+  readonly readOnly: boolean;
+  readonly refreshTick: number;
+  readonly controller: NativeOrganizationsController;
+  readonly teamsTab: Omit<OrganizationTeamsTabProps, 'ledger' | 'readOnly'>;
+}): ReactElement {
+  const { tab, ledger, readOnly } = props;
+  if (tab === 'teams') return <OrganizationTeamsTab ledger={ledger} readOnly={readOnly} {...props.teamsTab} />;
+  if (tab === 'leadership') return <OrganizationLeadershipTab ledger={ledger} profiles={props.teamsTab.profiles} />;
+  return (
+    <OrganizationMissionsTab
+      ledger={ledger}
+      profiles={props.teamsTab.profiles}
+      access={props.controller.missions}
+      readOnly={readOnly}
+      refreshTick={props.refreshTick}
+    />
+  );
+}
+
+function OrganizationLoadNotices({ controller }: { readonly controller: NativeOrganizationsController }): ReactElement {
+  const { t } = useTranslation();
+  const { organizations, loading, failure } = controller;
+  return (
+    <>
+      {failure !== null ? (
+        <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]">
+          <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span>{t('organization.view.loadFailed', { reason: describeOrganizationError(t, failure.cause) })}</span>
+        </div>
+      ) : null}
+      {organizations === null && loading ? (
+        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.loading')}</p>
+      ) : null}
+    </>
+  );
+}
+
+function OrganizationLedgerSection(props: {
+  readonly ledger: NativeOrganizationLedger;
+  readonly profiles: readonly AgentProfileView[];
+  readonly readOnly: boolean;
+  readonly justCreated: boolean;
+  readonly tab: OrganizationTab;
+  readonly onTab: (tab: OrganizationTab) => void;
+  readonly onFormTeam: () => void;
+  readonly children: ReactNode;
+}): ReactElement {
+  const { t } = useTranslation();
+  const { ledger, tab } = props;
+  return (
+    <div className="space-y-5">
+      {props.justCreated && ledger.teams.length === 0 ? <CreatedNotice onFormTeam={props.onFormTeam} /> : null}
+      {props.readOnly ? (
+        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.archivedNotice')}</p>
+      ) : null}
+      <OrganizationCapacityStrip ledger={ledger} profiles={props.profiles} />
+      <div role="tablist" aria-label={t('organization.view.tabsAria')} className="flex flex-wrap items-center gap-1 border-b border-[var(--card-border)]">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            id={`org-tab-${item.id}`}
+            aria-selected={tab === item.id}
+            aria-controls={`org-panel-${item.id}`}
+            onClick={() => { props.onTab(item.id); }}
+            className={
+              tab === item.id
+                ? 'px-3.5 py-2 text-xs font-semibold text-[var(--foreground)] border-b-2 border-[var(--foreground)] -mb-px'
+                : 'px-3.5 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] border-b-2 border-transparent -mb-px transition-colors duration-150'
+            }
+          >
+            {t(item.labelKey)}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`org-panel-${tab}`} aria-labelledby={`org-tab-${tab}`}>
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+/** The team builder, while open on an organization that can change. */
+function TeamBuilderHost(props: {
+  readonly open: boolean;
+  readonly ledger: NativeOrganizationLedger | null;
+  readonly readOnly: boolean;
+  readonly profiles: readonly AgentProfileView[];
+  readonly onSubmit: OrganizationModeViewProps['organizations']['createTeam'];
+  readonly onClose: () => void;
+}): ReactElement | null {
+  if (!props.open || props.ledger === null || props.readOnly) return null;
+  return <TeamBuilderDialog ledger={props.ledger} profiles={props.profiles} onSubmit={props.onSubmit} onClose={props.onClose} />;
+}
+
+/** The create flow while creating, else the empty-state invitation when there is no organization. */
+function OrganizationCreateArea(props: {
+  readonly creating: boolean;
+  readonly organizationCount: number | null;
+  readonly profiles: readonly AgentProfileView[];
+  readonly onCreate: (input: CreateOrganizationInput) => Promise<void>;
+  readonly onStart: () => void;
+  readonly onCancel: () => void;
+}): ReactElement | null {
+  const { creating, organizationCount } = props;
+  if (creating) {
+    const canCancel = organizationCount !== null && organizationCount > 0;
+    return (
+      <CreateOrganizationFlow profiles={props.profiles} onCreate={props.onCreate} onCancel={canCancel ? props.onCancel : undefined} />
+    );
+  }
+  return organizationCount === 0 ? <EmptyOrganizations onCreate={props.onStart} /> : null;
 }
 
 /** Organization screen: native organizations, independent of the sidebar project. */
@@ -190,10 +312,10 @@ export function OrganizationModeView({
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [tab, setTab] = useState<OrganizationTab>('teams');
-  const { organizations, ledger, loading, failure } = controller;
+  const [refreshTick, setRefreshTick] = useState(0);
+  const { organizations, ledger } = controller;
   const readOnly = ledger?.organization.state !== 'ACTIVE';
   const hasOrganizations = organizations !== null && organizations.length > 0;
-  const showEmpty = !creating && organizations !== null && organizations.length === 0;
   const actions: OrganizationTeamActions = {
     addMember: controller.addMember,
     removeMember: controller.removeMember,
@@ -219,87 +341,62 @@ export function OrganizationModeView({
             controller.selectOrganization(organizationId);
           }}
           onNew={() => { setCreating(true); }}
+          onRefresh={() => {
+            void controller.refresh();
+            setRefreshTick((tick) => tick + 1);
+          }}
         />
 
-        {failure !== null ? (
-          <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]">
-            <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>{t('organization.view.loadFailed', { reason: describeOrganizationError(t, failure.cause) })}</span>
-          </div>
-        ) : null}
+        <OrganizationLoadNotices controller={controller} />
 
-        {organizations === null && loading ? (
-          <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.loading')}</p>
-        ) : null}
-
-        {creating ? (
-          <CreateOrganizationFlow
-            profiles={profiles}
-            onCreate={handleCreate}
-            onCancel={hasOrganizations ? () => { setCreating(false); } : undefined}
-          />
-        ) : null}
-        {showEmpty ? <EmptyOrganizations onCreate={() => { setCreating(true); }} /> : null}
+        <OrganizationCreateArea
+          creating={creating}
+          organizationCount={organizations?.length ?? null}
+          profiles={profiles}
+          onCreate={handleCreate}
+          onStart={() => { setCreating(true); }}
+          onCancel={() => { setCreating(false); }}
+        />
 
         {!creating && ledger !== null ? (
-          <div className="space-y-5">
-            {createdId === ledger.organization.organizationId && ledger.teams.length === 0 ? (
-              <CreatedNotice onFormTeam={() => { setBuilderOpen(true); }} />
-            ) : null}
-            {readOnly ? (
-              <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.archivedNotice')}</p>
-            ) : null}
-            <OrganizationCapacityStrip ledger={ledger} profiles={profiles} />
-            <div role="tablist" aria-label={t('organization.view.tabsAria')} className="flex flex-wrap items-center gap-1 border-b border-[var(--card-border)]">
-              {TABS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  id={`org-tab-${item.id}`}
-                  aria-selected={tab === item.id}
-                  aria-controls={`org-panel-${item.id}`}
-                  onClick={() => { setTab(item.id); }}
-                  className={
-                    tab === item.id
-                      ? 'px-3.5 py-2 text-xs font-semibold text-[var(--foreground)] border-b-2 border-[var(--foreground)] -mb-px'
-                      : 'px-3.5 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] border-b-2 border-transparent -mb-px transition-colors duration-150'
-                  }
-                >
-                  {t(item.labelKey)}
-                </button>
-              ))}
-            </div>
-            <div role="tabpanel" id={`org-panel-${tab}`} aria-labelledby={`org-tab-${tab}`}>
-              {tab === 'teams' ? (
-                <OrganizationTeamsTab
-                  ledger={ledger}
-                  profiles={profiles}
-                  projects={projects}
-                  defaultProjectId={defaultProjectId}
-                  readOnly={readOnly}
-                  actions={actions}
-                  onOpenBuilder={() => { setBuilderOpen(true); }}
-                  onOpenCreateProject={onOpenCreateProject}
-                  schedules={schedules}
-                  onScheduleTeam={onScheduleTeam}
-                />
-              ) : (
-                <OrganizationLeadershipTab ledger={ledger} profiles={profiles} />
-              )}
-            </div>
-          </div>
+          <OrganizationLedgerSection
+            ledger={ledger}
+            profiles={profiles}
+            readOnly={readOnly}
+            justCreated={createdId === ledger.organization.organizationId}
+            tab={tab}
+            onTab={setTab}
+            onFormTeam={() => { setBuilderOpen(true); }}
+          >
+            <OrganizationTabPanel
+              tab={tab}
+              ledger={ledger}
+              readOnly={readOnly}
+              refreshTick={refreshTick}
+              controller={controller}
+              teamsTab={{
+                profiles,
+                projects,
+                defaultProjectId,
+                actions,
+                onOpenBuilder: () => { setBuilderOpen(true); },
+                onOpenCreateProject,
+                schedules,
+                onScheduleTeam,
+              }}
+            />
+          </OrganizationLedgerSection>
         ) : null}
       </div>
 
-      {builderOpen && ledger !== null && !readOnly ? (
-        <TeamBuilderDialog
-          ledger={ledger}
-          profiles={profiles}
-          onSubmit={controller.createTeam}
-          onClose={() => { setBuilderOpen(false); }}
-        />
-      ) : null}
+      <TeamBuilderHost
+        open={builderOpen}
+        ledger={ledger}
+        readOnly={readOnly}
+        profiles={profiles}
+        onSubmit={controller.createTeam}
+        onClose={() => { setBuilderOpen(false); }}
+      />
     </section>
   );
 }

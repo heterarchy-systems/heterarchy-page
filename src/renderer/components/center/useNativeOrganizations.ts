@@ -8,12 +8,15 @@ import {
 import type {
   NativeOrganization,
   NativeOrganizationLedger,
+  NativeTeamLeadership,
 } from '../../api/nativeOrganizationTypes';
+import { OrganizationMissionCommands } from '../../api/organizationMissionCommands';
 import { nativeOrganizationFailureCode } from '../../api/nativeOrganizationWire';
 import {
   loadPersistedOrganizationId,
   savePersistedOrganizationId,
 } from '../../api/organizationSelectionStorage';
+import type { OrganizationMissionAccess } from './missions/useTeamMissions';
 
 export interface OrganizationLoadFailure {
   readonly cause: unknown;
@@ -38,6 +41,7 @@ export interface NativeOrganizationsController {
     input: { readonly expectedTeamRevision: number; readonly participationId: string },
   ) => Promise<void>;
   readonly retireTeam: (teamId: string, expectedTeamRevision: number) => Promise<void>;
+  readonly missions: OrganizationMissionAccess;
 }
 
 type NativeOrganizationClient = Pick<
@@ -47,6 +51,9 @@ type NativeOrganizationClient = Pick<
   | 'createNativeOrganization'
   | 'createNativeTeam'
   | 'mutateNativeTeam'
+  | 'listOrganizationMissions'
+  | 'getOrganizationMission'
+  | 'sendOrganizationMissionCommand'
 >;
 
 function resolveSelection(
@@ -58,6 +65,18 @@ function resolveSelection(
   }
   const firstActive = organizations.find((org) => org.state === 'ACTIVE') ?? organizations[0];
   return firstActive?.organizationId ?? null;
+}
+
+/** The ledger with one team's leadership replaced. */
+function withTeamLeadership(
+  ledger: NativeOrganizationLedger,
+  teamId: string,
+  leadership: NativeTeamLeadership,
+): NativeOrganizationLedger {
+  return {
+    ...ledger,
+    teams: ledger.teams.map((entry) => (entry.team.teamId === teamId ? { ...entry, leadership } : entry)),
+  };
 }
 
 /**
@@ -77,6 +96,7 @@ export function useNativeOrganizations(client: NativeOrganizationClient): Native
   const loadControllerRef = useRef<AbortController | null>(null);
   const lifetimeRef = useRef<AbortController | null>(null);
   const commands = useMemo(() => new NativeOrganizationCommands(client), [client]);
+  const missionCommands = useMemo(() => new OrganizationMissionCommands(client), [client]);
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -148,6 +168,14 @@ export function useNativeOrganizations(client: NativeOrganizationClient): Native
 
   const signal = (): AbortSignal | undefined => lifetimeRef.current?.signal;
 
+  /** A newer leadership returned by a mission command: shown at once, then the ledger is reloaded. */
+  const applyTeamLeadership = (teamId: string, leadership: NativeTeamLeadership): void => {
+    const current = ledger?.teams.find((entry) => entry.team.teamId === teamId)?.leadership;
+    if (current === undefined || current.revision >= leadership.revision) return;
+    setLedger((previous) => (previous === null ? null : withTeamLeadership(previous, teamId, leadership)));
+    void refresh();
+  };
+
   return {
     organizations,
     selectedOrganizationId,
@@ -174,5 +202,6 @@ export function useNativeOrganizations(client: NativeOrganizationClient): Native
       const input = { expectedTeamRevision };
       await afterTeamMutation(commands.retireTeam(requireSelected(), teamId, input, signal()));
     },
+    missions: { reader: client, commands: missionCommands, applyTeamLeadership },
   };
 }

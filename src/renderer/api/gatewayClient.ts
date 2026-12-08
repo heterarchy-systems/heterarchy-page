@@ -116,6 +116,9 @@ import type {
   RemoveNativeTeamMemberRequest,
   RetireNativeTeamRequest,
 } from './nativeOrganizationTypes';
+import { decodeOrganizationMissionDetail, decodeOrganizationMissionList, decodeOrganizationMissionMutation } from './organizationMissionDecoders';
+import type { MissionCommand, OrganizationMission, OrganizationMissionList, OrganizationMissionMutationResponse } from './organizationMissionTypes';
+import { missionCommandRequest, organizationMissionPath, organizationMissionsPath } from './organizationMissionWire';
 import { readSseFrames } from './sseParser';
 import {
   decodeDiscussionScheduleHandoffResponse,
@@ -1345,6 +1348,25 @@ requestId: string,
     const path = organizationTeamActionPath(organizationId, teamId, action);
     const raw = await this.requestJson('POST', path, 'orchestration', request, signal);
     return decodeNativeTeamMutationResponse(raw, organizationId, teamId);
+  }
+
+  // --- Organization missions (`…/teams/{teamId}/missions*`, Organization slice 2) ---
+
+  public async listOrganizationMissions(organizationId: string, teamId: string, signal?: AbortSignal): Promise<OrganizationMissionList> {
+    const raw = await this.requestJson('GET', organizationMissionsPath(organizationId, teamId), 'orchestration', undefined, signal);
+    return decodeOrganizationMissionList(raw, teamId);
+  }
+
+  public async getOrganizationMission(organizationId: string, teamId: string, missionId: string, signal?: AbortSignal): Promise<OrganizationMission> {
+    const raw = await this.requestJson('GET', organizationMissionPath(organizationId, teamId, missionId), 'orchestration', undefined, signal);
+    return decodeOrganizationMissionDetail(raw, { organizationId, teamId, missionId });
+  }
+
+  /** One of the ten mission POSTs; the response carries the whole mission and the team's leadership. */
+  public async sendOrganizationMissionCommand(organizationId: string, teamId: string, command: MissionCommand, signal?: AbortSignal): Promise<OrganizationMissionMutationResponse> {
+    const { path, body, missionId } = missionCommandRequest(organizationId, teamId, command);
+    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
+    return decodeOrganizationMissionMutation(raw, { organizationId, teamId, missionId });
   }
 
   // --- Console Notifications (Redis Pub/Sub + 3-Day TTL) ---

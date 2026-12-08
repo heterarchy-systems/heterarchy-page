@@ -38,13 +38,13 @@ const LEADERSHIP_BASES: readonly NativeTeamLeadershipBasis[] = [
   'VACATED',
 ];
 
-type FieldDecoder<T> = (value: unknown, path: string) => T;
+export type FieldDecoder<T> = (value: unknown, path: string) => T;
 
-function field<T>(rec: Record<string, unknown>, key: string, path: string, decode: FieldDecoder<T>): T {
+export function field<T>(rec: Record<string, unknown>, key: string, path: string, decode: FieldDecoder<T>): T {
   return decode(requireField(rec, key, path), `${path}.${key}`);
 }
 
-function nullableField<T>(
+export function nullableField<T>(
   rec: Record<string, unknown>,
   key: string,
   path: string,
@@ -53,7 +53,7 @@ function nullableField<T>(
   return expectNullable(requireField(rec, key, path), `${path}.${key}`, decode);
 }
 
-function expectUuid(value: unknown, path: string): string {
+export function expectUuid(value: unknown, path: string): string {
   const raw = expectString(value, path);
   if (!UUID_PATTERN.test(raw)) {
     throw new WireDecodeError(path, 'expected canonical UUID');
@@ -151,7 +151,7 @@ function decodeCapacity(value: unknown, path: string): NativeOrganizationCapacit
   };
 }
 
-function decodeLeadership(value: unknown, path: string): NativeTeamLeadership {
+export function decodeLeadership(value: unknown, path: string): NativeTeamLeadership {
   const rec = expectRecord(value, path);
   const state = field(rec, 'state', path, (v, p) => expectEnum(v, p, LEADERSHIP_STATES));
   const leaderParticipationId = nullableField(rec, 'leaderParticipationId', path, expectUuid);
