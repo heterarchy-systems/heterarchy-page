@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CreateScheduleRequest } from '../../src/renderer/api/types';
+import type {
+  CreateScheduleRequest,
+  ScheduledJobItem,
+  UpdateScheduleRequest,
+} from '../../src/renderer/api/types';
 import { parseLocationId, parseLocationRevision, parseWorkspaceId, parseWorkspaceRevision } from '../../src/shared/ids';
 import {
   ScheduledCreateForm,
@@ -154,5 +158,111 @@ describe('ScheduledCreateForm', () => {
     expect(saved.action.request.staged_dag_waves).toBe(true);
     expect(saved.action.request.authority).toBeNull();
     expect(saved.action.request.approval_mode).toBe('approve_for_me');
+  });
+
+  it('supports team binding, prior summary toggle, weekday/custom 5-field cron validation, and editing existing schedules', async () => {
+    const user = userEvent.setup();
+    const onCreateSchedule = vi.fn<(request: CreateScheduleRequest) => Promise<void>>().mockResolvedValue(undefined);
+    render(
+      <ScheduledCreateForm
+        {...formProps(onCreateSchedule)}
+        organizationTeams={[
+          {
+            teamId: 'team-alpha',
+            name: 'Quant Alpha Team',
+            activeMemberCount: 4,
+            hasConfirmedLeader: true,
+          },
+        ]}
+      />,
+    );
+
+    await user.type(screen.getByLabelText('예약 이름'), '팀 평일 스탠드업');
+    await user.selectOptions(screen.getByLabelText('소속 조직 팀'), 'team-alpha');
+    expect(
+      screen.getByText('실행 시점에 해당 팀의 현직 리더와 활성 멤버가 동적으로 소집됩니다.'),
+    ).toBeTruthy();
+
+    // Test custom 5-field cron rejection then valid weekday cron
+    await user.selectOptions(screen.getByLabelText('반복 주기'), 'custom');
+    const cronInput = screen.getByLabelText(/5필드 Cron 표현식/);
+    await user.clear(cronInput);
+    await user.type(cronInput, '60 9 * * *');
+    await user.type(screen.getByLabelText('대화 메시지'), '오늘 실험 리스크 점검');
+    await user.click(screen.getByRole('button', { name: '대화 예약 저장' }));
+    expect(onCreateSchedule).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/올바른 5필드 Cron 표현식/).length).toBeGreaterThan(0);
+
+    await user.selectOptions(screen.getByLabelText('반복 주기'), 'weekdays');
+    fireEvent.change(screen.getByLabelText('실행 시각'), { target: { value: '09:30' } });
+    await user.click(screen.getByLabelText(/이전 실행 결과 요약 이어받기/));
+    await user.click(screen.getByRole('button', { name: '대화 예약 저장' }));
+
+    await waitFor(() => expect(onCreateSchedule).toHaveBeenCalledTimes(1));
+    const created = onCreateSchedule.mock.calls[0]?.[0];
+    expect(created?.teamId).toBe('team-alpha');
+    expect(created?.teamName).toBe('Quant Alpha Team');
+    expect(created?.injectPriorSummary).toBe(false);
+    expect(created?.frequencyLabel).toBe('평일(월~금) 09:30');
+    if (created?.trigger.kind !== 'cron') throw new Error('Expected cron trigger');
+    expect(created.trigger.cronExpression).toBe('30 9 * * 1-5');
+
+    cleanup();
+
+    // Edit existing schedule via onUpdateSchedule
+    const onUpdateSchedule = vi
+      .fn<(scheduleId: string, request: UpdateScheduleRequest) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    const existingJob: ScheduledJobItem = {
+      scheduleId: 'sched-existing',
+      title: '기존 6시간 점검',
+      workspaceId: '11111111-1111-4111-8111-111111111111',
+      workspaceName: 'Herterarchy',
+      promptText: '기존 점검 프롬프트',
+      cronExpression: '0 */6 * * *',
+      frequencyLabel: '매 6시간마다',
+      skillPackageId: null,
+      enabled: true,
+      lastRunAtMs: null,
+      lastRunStatus: null,
+      createdAtMs: 1_700_000_000_000,
+      updatedAtMs: 1_700_000_000_000,
+      teamId: 'team-retired',
+      teamName: 'Legacy Research Team',
+      createdByKind: 'agent_mcp',
+      sourceSessionId: null,
+      approvalState: 'pending_ceo_approval',
+      escalationReason: '점검 필요',
+      injectPriorSummary: true,
+      trigger: { kind: 'cron', cronExpression: '0 */6 * * *', timezone: 'Asia/Seoul' },
+      action: null,
+      nextRunAtMs: null,
+      lastOccurrence: null,
+      recentOccurrences: [],
+    };
+
+    render(
+      <ScheduledCreateForm
+        {...formProps(onCreateSchedule)}
+        editingJob={existingJob}
+        onUpdateSchedule={onUpdateSchedule}
+      />,
+    );
+
+    const nameInput = screen.getByLabelText('예약 이름');
+    await user.clear(nameInput);
+    await user.type(nameInput, '수정된 4시간 점검');
+    await user.selectOptions(screen.getByLabelText('시간 간격'), '4');
+    await user.click(screen.getByRole('button', { name: '대화 예약 수정' }));
+
+    await waitFor(() => expect(onUpdateSchedule).toHaveBeenCalledTimes(1));
+    const [updatedId, updatePayload] = onUpdateSchedule.mock.calls[0] ?? [];
+    expect(updatedId).toBe('sched-existing');
+    expect(updatePayload?.title).toBe('수정된 4시간 점검');
+    expect(updatePayload?.teamId).toBe('team-retired');
+    expect(updatePayload?.teamName).toBe('Legacy Research Team');
+    expect(updatePayload?.frequencyLabel).toBe('매 4시간마다');
+    if (updatePayload?.trigger.kind !== 'cron') throw new Error('Expected cron trigger');
+    expect(updatePayload.trigger.cronExpression).toBe('0 */4 * * *');
   });
 });

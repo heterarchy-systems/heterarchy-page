@@ -298,6 +298,7 @@ const CLI_SETTINGS: CliSettingsResponse = {
     {
       tool: 'codex',
       displayName: 'Codex CLI',
+      enabled: true,
       configuredPath: null,
       effectivePath: '/opt/homebrew/bin/codex',
       source: 'login_shell',
@@ -312,6 +313,7 @@ const CLI_SETTINGS: CliSettingsResponse = {
     {
       tool: 'agy',
       displayName: 'Antigravity CLI (agy)',
+      enabled: true,
       configuredPath: null,
       effectivePath: null,
       source: 'not_found',

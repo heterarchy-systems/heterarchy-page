@@ -325,6 +325,12 @@ export const enDiscussionSetup = {
     excludeAria: 'Exclude model {{model}}',
     excluded: 'Excluded',
     allowed: 'Allowed',
+    providerCheckboxAria: 'Include all {{provider}} models',
+    excludeProviderTitle: 'Click to exclude all {{provider}} models',
+    includeProviderTitle: 'Click to allow all {{provider}} models',
+    minOneProviderGuard: 'At least one agent/model must remain allowed.',
+    providerDisabledBadge: 'Disabled',
+    providerDisabledTitle: '{{provider}} CLI is disabled or unavailable.',
   },
   executionMode: {
     gpt: 'GPT only',
@@ -334,6 +340,7 @@ export const enDiscussionSetup = {
     groupAria: '{{scope}} next run model mode',
     nextRunModel: 'Next run model',
     mixedTitle: 'Allows GPT, Gemini and Claude',
+    modeUnavailableTitle: '{{mode}} is unavailable because its CLI is disabled or out of quota.',
   },
   modelEffect: {
     triggerAria: 'Select reasoning level',

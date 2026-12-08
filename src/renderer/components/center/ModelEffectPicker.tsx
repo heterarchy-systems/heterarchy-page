@@ -407,6 +407,10 @@ export function ModelEffectPicker({
                 >
                   {MODEL_PROVIDER_TABS.map((tab) => {
                     const isTabActive = providerTab === tab.id;
+                    const tabModels = allowedModels.filter((m) => m.provider === tab.id);
+                    const tabAllBlocked =
+                      tabModels.length > 0 &&
+                      tabModels.every((m) => modelAvailability?.get(m.id)?.usable === false);
                     return (
                       <button
                         key={tab.id}
@@ -418,7 +422,9 @@ export function ModelEffectPicker({
                         className={
                           isTabActive
                             ? 'px-2.5 py-0.5 rounded-lg bg-[var(--foreground)] text-[var(--background)] text-[11px] font-semibold transition-colors duration-150'
-                            : 'px-2.5 py-0.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-[11px] font-medium transition-colors duration-150'
+                            : tabAllBlocked
+                              ? 'px-2.5 py-0.5 rounded-lg text-[var(--muted-foreground)]/60 line-through hover:text-[var(--foreground)] text-[11px] font-medium transition-colors duration-150'
+                              : 'px-2.5 py-0.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-[11px] font-medium transition-colors duration-150'
                         }
                       >
                         {tab.label}

@@ -52,11 +52,8 @@ function resolveEffectiveSelection(
   runExclusions: readonly string[],
   baseSelection: ComposerSelectionState,
 ): ComposerSelectionState {
-  if (
-    selectedMode === null ||
-    (isExecutionModelModeAllowed(selectedMode, baseSelection.modelId) &&
-      !isModelExcluded(baseSelection.modelId, runExclusions))
-  ) {
+  const modeOk = selectedMode === null || isExecutionModelModeAllowed(selectedMode, baseSelection.modelId);
+  if (modeOk && !isModelExcluded(baseSelection.modelId, runExclusions)) {
     return baseSelection;
   }
   const model = resolveAllowedBenchmarkModel(baseSelection.modelId, runExclusions);
@@ -74,10 +71,16 @@ function resolveSubmissionModelConfig(
 } {
   const selectedMode =
     submission.kind === 'native' ? (overrides?.modelMode ?? deps.dagModelMode) : null;
+  const unavailableExclusions = deps.unavailableModelIds ?? [];
   const runExclusions =
     selectedMode === null
-      ? []
-      : executionModelExclusions(selectedMode, overrides?.excludedModelIds ?? deps.dagExcludedModelIds);
+      ? unavailableExclusions
+      : Array.from(
+          new Set([
+            ...executionModelExclusions(selectedMode, overrides?.excludedModelIds ?? deps.dagExcludedModelIds),
+            ...unavailableExclusions,
+          ]),
+        );
   const effectiveAgentSlots =
     submission.kind === 'native' ? (overrides?.agentSlots ?? deps.dagAgentSlots) : undefined;
   const coordinatorSlot = effectiveAgentSlots?.[0];

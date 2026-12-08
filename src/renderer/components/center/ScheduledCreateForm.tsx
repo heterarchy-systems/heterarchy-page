@@ -1,28 +1,37 @@
-import { useState, type ReactElement, type SubmitEvent } from 'react';
+import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
 } from '../../api/runComposerDag';
-import {
-  SCHEDULE_DISCUSSION_MAX_ROUNDS,
-  buildScheduledAction,
-  buildScheduledCronExpression,
+import type {
+  ScheduledCadence,
+  ScheduledEveryNHours,
+  ScheduledModelSelection,
 } from '../../api/scheduledActionBuilder';
-import type { ScheduledCadence, ScheduledModelSelection } from '../../api/scheduledActionBuilder';
 import type {
   CreateScheduleRequest,
   ForgeWorkspaceScope,
-  SkillPackageItem,
   ScheduledExecutionKind,
-  ScheduledTrigger,
+  ScheduledJobItem,
+  SkillPackageItem,
+  UpdateScheduleRequest,
 } from '../../api/types';
-import type { ApprovalMode } from '../types/uiModels';
 import { CloseIcon } from '../icons/MonolineIcons';
+import type { ApprovalMode } from '../types/uiModels';
+import type { OrganizationTeamOption } from './organizationTeamExecution';
 import { ScheduledActionDetails } from './ScheduledActionDetails';
 import { ScheduledTriggerFields } from './ScheduledTriggerFields';
-
-const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+import {
+  buildScheduleFrequencyLabel,
+  buildSelectedScheduleTrigger,
+  deriveInitialScheduleFormState,
+  localTimezone,
+  readActionKind,
+  resolveFormTeamChoices,
+  saveLabelKey,
+  submitScheduleFormPayload,
+} from './scheduledFormHelpers';
 
 export interface ScheduledCreateFormProps {
   readonly activeWorkspaceId: string | null;
@@ -30,6 +39,9 @@ export interface ScheduledCreateFormProps {
   readonly activeWorkspacePath: string | null;
   readonly activeWorkspaceScope: ForgeWorkspaceScope | null;
   readonly skillPackages: readonly SkillPackageItem[];
+  readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
+  readonly initialTeamId?: string | null | undefined;
+  readonly editingJob?: ScheduledJobItem | null | undefined;
   readonly defaultSelection: ScheduledModelSelection;
   readonly defaultChatApprovalMode: ApprovalMode;
   readonly defaultDagApprovalMode: ComposerApprovalMode;
@@ -37,158 +49,110 @@ export interface ScheduledCreateFormProps {
   readonly defaultDagSlots: readonly ComposerAgentSlotSpec[];
   readonly excludedModelIds: readonly string[];
   readonly onCreateSchedule: (request: CreateScheduleRequest) => Promise<void>;
+  readonly onUpdateSchedule?:
+    | ((scheduleId: string, request: UpdateScheduleRequest) => Promise<void>)
+    | undefined;
   readonly onClose: () => void;
-}
-
-function defaultLocalDateTime(): string {
-  const local = new Date(Date.now() + 60_000 - new Date().getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-}
-
-function localTimezone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-}
-
-function saveLabelKey(kind: ScheduledExecutionKind) {
-  if (kind === 'discussion') return 'admin.scheduledForm.saveDiscussion' as const;
-  if (kind === 'dag') return 'admin.scheduledForm.saveDag' as const;
-  return 'admin.scheduledForm.saveChat' as const;
-}
-
-function readActionKind(value: string): ScheduledExecutionKind {
-  if (value === 'discussion' || value === 'dag') return value;
-  return 'chat';
-}
-
-function resolveChatApproval(mode: ApprovalMode): 'full-access' | 'workspace-write' | 'read-only' {
-  if (mode === 'full_access') return 'full-access';
-  if (mode === 'approve_for_me') return 'workspace-write';
-  return 'read-only';
-}
-
-// Persisted as the schedule's frequencyLabel, so it keeps the canonical Korean wording.
-function cadenceLabel(
-  trigger: ScheduledTrigger,
-  cadence: ScheduledCadence,
-  localTime: string,
-  weekday: number,
-): string {
-  if (trigger.kind === 'once') return `한 번 · ${new Date(trigger.runAtMs).toLocaleString()}`;
-  if (cadence === 'daily') return `매일 ${localTime}`;
-  if (cadence === 'weekly') return `매주 ${WEEKDAYS[weekday] ?? '요일'} ${localTime}`;
-  if (cadence === 'every_30_minutes') return '매 30분마다';
-  return '매시간 정각';
-}
-
-function buildSelectedTrigger(
-  triggerKind: 'once' | 'cron',
-  runAtLocal: string,
-  cadence: ScheduledCadence,
-  cronTime: string,
-  weekday: number,
-  timezone: string,
-): ScheduledTrigger | 'admin.scheduledForm.runAtInPast' {
-  if (triggerKind === 'once') {
-    const runAtMs = new Date(runAtLocal).getTime();
-    if (!Number.isFinite(runAtMs) || runAtMs <= Date.now()) {
-      return 'admin.scheduledForm.runAtInPast';
-    }
-    return { kind: 'once', runAtMs, timezone };
-  }
-  return {
-    kind: 'cron',
-    cronExpression: buildScheduledCronExpression(cadence, cronTime, weekday),
-    timezone,
-  };
 }
 
 export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactElement {
   const { t } = useTranslation();
-  const [title, setTitle] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [kind, setKind] = useState<ScheduledExecutionKind>('chat');
-  const [triggerKind, setTriggerKind] = useState<'once' | 'cron'>('cron');
-  const [cadence, setCadence] = useState<ScheduledCadence>('daily');
-  const [cronTime, setCronTime] = useState('09:00');
-  const [weekday, setWeekday] = useState(1);
-  const [runAtLocal, setRunAtLocal] = useState(defaultLocalDateTime);
-  const [skillPackageId, setSkillPackageId] = useState('');
-  const [dagWriteAccess, setDagWriteAccess] = useState(false);
-  const [discussionMaxRounds, setDiscussionMaxRounds] = useState(SCHEDULE_DISCUSSION_MAX_ROUNDS);
-  const [discussionEnableWebSearch, setDiscussionEnableWebSearch] = useState(false);
+  const isEditing = props.editingJob !== null && props.editingJob !== undefined;
+  const initial = useMemo(
+    () => deriveInitialScheduleFormState(props.editingJob, props.initialTeamId),
+    [props.editingJob, props.initialTeamId],
+  );
+  const [title, setTitle] = useState(initial.title);
+  const [prompt, setPrompt] = useState(initial.prompt);
+  const [kind, setKind] = useState<ScheduledExecutionKind>(initial.kind);
+  const [triggerKind, setTriggerKind] = useState<'once' | 'cron'>(initial.triggerKind);
+  const [cadence, setCadence] = useState<ScheduledCadence>(initial.cadence);
+  const [cronTime, setCronTime] = useState(initial.cronTime);
+  const [weekday, setWeekday] = useState(initial.weekday);
+  const [everyNHours, setEveryNHours] = useState<ScheduledEveryNHours>(initial.everyNHours);
+  const [customCron, setCustomCron] = useState(initial.customCron);
+  const [runAtLocal, setRunAtLocal] = useState(initial.runAtLocal);
+  const [skillPackageId, setSkillPackageId] = useState(initial.skillPackageId);
+  const [dagWriteAccess, setDagWriteAccess] = useState(initial.dagWriteAccess);
+  const [discussionMaxRounds, setDiscussionMaxRounds] = useState(initial.discussionMaxRounds);
+  const [discussionEnableWebSearch, setDiscussionEnableWebSearch] = useState(
+    initial.discussionEnableWebSearch,
+  );
+  const [selectedTeamId, setSelectedTeamId] = useState(initial.selectedTeamId);
+  const [injectPriorSummary, setInjectPriorSummary] = useState(initial.injectPriorSummary);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const timezone = localTimezone();
+  const timezone = props.editingJob?.trigger?.timezone ?? localTimezone();
+  const teamChoices = useMemo(
+    () => resolveFormTeamChoices(props.organizationTeams ?? [], props.editingJob),
+    [props.organizationTeams, props.editingJob],
+  );
+  const effectiveDagScope =
+    props.activeWorkspaceScope ??
+    (props.editingJob?.action?.kind === 'dag' ? props.editingJob.action.request.scope : null);
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     const cleanedTitle = title.trim();
     const cleanedPrompt = prompt.trim();
     if (cleanedTitle.length === 0 || cleanedPrompt.length === 0) return;
-    if (kind === 'dag' && props.activeWorkspaceScope === null) {
+    if (kind === 'dag' && effectiveDagScope === null) {
       setError(t('admin.scheduleErrors.workspaceRequired'));
       return;
     }
 
-    const triggerOrError = buildSelectedTrigger(
+    const triggerResult = buildSelectedScheduleTrigger({
       triggerKind,
       runAtLocal,
       cadence,
       cronTime,
       weekday,
+      everyNHours,
+      customCron,
       timezone,
-    );
-    if (typeof triggerOrError === 'string') {
-      setError(t(triggerOrError));
+    });
+    if (!triggerResult.ok) {
+      setError(triggerResult.message);
       return;
     }
 
-    const resolvedWorkspaceName =
-      props.activeWorkspaceName.trim().length > 0 ? props.activeWorkspaceName.trim() : 'Personal';
-    const resolvedDagApproval: ComposerApprovalMode = dagWriteAccess
-      ? props.defaultDagApprovalMode === 'full_access'
-        ? 'full_access'
-        : 'approve_for_me'
-      : 'ask_for_approval';
+    const frequencyLabel = buildScheduleFrequencyLabel(
+      triggerResult.trigger,
+      cadence,
+      cronTime,
+      weekday,
+      everyNHours,
+    );
 
     setIsSubmitting(true);
     setError(null);
     try {
-      const selectedPackage = skillPackageId.trim().length > 0 ? skillPackageId : null;
-      const action = buildScheduledAction({
-        kind,
-        prompt: cleanedPrompt,
-        workspaceId: props.activeWorkspaceId,
-        workspaceName: resolvedWorkspaceName,
-        workspacePath: props.activeWorkspacePath,
-        workspaceScope: props.activeWorkspaceScope,
-        modelId: props.defaultSelection.modelId,
-        provider:
-          props.defaultSelection.provider === 'agy' || props.defaultSelection.provider === 'claude'
-            ? props.defaultSelection.provider
-            : 'codex',
-        effect: props.defaultSelection.effect,
-        fastMode: props.defaultSelection.fastMode,
-        chatApprovalMode: resolveChatApproval(props.defaultChatApprovalMode),
-        dagApprovalMode: resolvedDagApproval,
-        dagCount: Math.max(1, Math.min(12, Math.trunc(props.defaultDagCount))),
-        dagSlots: props.defaultDagSlots,
-        dagAuthority: null,
+      await submitScheduleFormPayload({
+        editingJob: props.editingJob,
+        activeWorkspaceId: props.activeWorkspaceId,
+        activeWorkspaceName: props.activeWorkspaceName,
+        activeWorkspacePath: props.activeWorkspacePath,
+        effectiveDagScope,
+        defaultSelection: props.defaultSelection,
+        defaultChatApprovalMode: props.defaultChatApprovalMode,
+        defaultDagApprovalMode: props.defaultDagApprovalMode,
+        defaultDagCount: props.defaultDagCount,
+        defaultDagSlots: props.defaultDagSlots,
         excludedModelIds: props.excludedModelIds,
-        stagedDagWaves: true,
+        teamChoices,
+        title: cleanedTitle,
+        prompt: cleanedPrompt,
+        kind,
+        trigger: triggerResult.trigger,
+        frequencyLabel,
+        skillPackageId,
+        dagWriteAccess,
         discussionMaxRounds,
         discussionEnableWebSearch,
-      });
-      await props.onCreateSchedule({
-        title: cleanedTitle,
-        workspaceId: props.activeWorkspaceId,
-        workspaceName: resolvedWorkspaceName,
-        promptText: cleanedPrompt,
-        cronExpression: triggerOrError.kind === 'cron' ? triggerOrError.cronExpression : 'once',
-        frequencyLabel: cadenceLabel(triggerOrError, cadence, cronTime, weekday),
-        skillPackageId: selectedPackage,
-        trigger: triggerOrError,
-        action,
+        selectedTeamId,
+        injectPriorSummary,
+        onCreateSchedule: props.onCreateSchedule,
+        onUpdateSchedule: props.onUpdateSchedule,
       });
       props.onClose();
     } catch (submitError: unknown) {
@@ -205,7 +169,9 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       data-testid="scheduled-create-form"
     >
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.scheduledForm.title')}</h3>
+        <h3 className="text-sm font-semibold text-[var(--foreground)]">
+          {t(isEditing ? 'admin.scheduledForm.editTitle' : 'admin.scheduledForm.title')}
+        </h3>
         <button
           type="button"
           onClick={props.onClose}
@@ -250,23 +216,34 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
           onCronTimeChange={setCronTime}
           weekday={weekday}
           onWeekdayChange={setWeekday}
+          everyNHours={everyNHours}
+          onEveryNHoursChange={setEveryNHours}
+          customCron={customCron}
+          onCustomCronChange={setCustomCron}
         />
       </div>
-      <p className="text-xs text-[var(--muted-foreground)]">{t('admin.scheduledForm.timezone')} <span className="font-mono">{timezone}</span></p>
+      <p className="text-xs text-[var(--muted-foreground)]">
+        {t('admin.scheduledForm.timezone')} <span className="font-mono">{timezone}</span>
+      </p>
       <ScheduledActionDetails
         kind={kind}
         skillPackages={props.skillPackages}
         skillPackageId={skillPackageId}
         onSkillPackageChange={setSkillPackageId}
-        workspaceScopeReady={props.activeWorkspaceScope !== null}
+        workspaceScopeReady={effectiveDagScope !== null}
         dagWriteAccess={dagWriteAccess}
         onDagWriteAccessChange={setDagWriteAccess}
         discussionMaxRounds={discussionMaxRounds}
         onDiscussionMaxRoundsChange={setDiscussionMaxRounds}
         discussionEnableWebSearch={discussionEnableWebSearch}
         onDiscussionEnableWebSearchChange={setDiscussionEnableWebSearch}
+        teamChoices={teamChoices}
+        selectedTeamId={selectedTeamId}
+        onSelectedTeamIdChange={setSelectedTeamId}
+        injectPriorSummary={injectPriorSummary}
+        onInjectPriorSummaryChange={setInjectPriorSummary}
       />
-      <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
+      <label className="space-y-1 text-xs font-medium text-[var(--foreground)] block">
         {t(kind === 'discussion' ? 'admin.scheduledForm.promptDiscussion' : kind === 'dag' ? 'admin.scheduledForm.promptDag' : 'admin.scheduledForm.promptChat')}
         <textarea
           required
@@ -291,10 +268,10 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
             isSubmitting ||
             title.trim().length === 0 ||
             prompt.trim().length === 0 ||
-            (kind === 'dag' && props.activeWorkspaceScope === null)
+            (kind === 'dag' && effectiveDagScope === null)
           }
           className="px-4 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-45"
-        >{isSubmitting ? t('admin.scheduledForm.saving') : t(saveLabelKey(kind))}</button>
+        >{isSubmitting ? t('admin.scheduledForm.saving') : t(saveLabelKey(kind, isEditing))}</button>
       </div>
     </form>
   );

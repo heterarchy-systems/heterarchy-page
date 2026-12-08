@@ -82,6 +82,9 @@ export interface SettingsViewProps {
   readonly onSaveCliPath?:
     | ((tool: CliToolKey, path: string | null) => void | Promise<void>)
     | undefined;
+  readonly onToggleCliEnabled?:
+    | ((tool: CliToolKey, enabled: boolean) => void | Promise<void>)
+    | undefined;
   readonly initialSection?: SettingsSectionId | undefined;
   readonly sectionNonce?: number | undefined;
   readonly profiles?: readonly AgentProfileView[] | undefined;
@@ -1076,6 +1079,7 @@ export function SettingsView({
   cliError,
   onRefreshCli,
   onSaveCliPath,
+  onToggleCliEnabled,
   initialSection,
   sectionNonce,
   profiles = [],
@@ -1378,6 +1382,7 @@ export function SettingsView({
               error={cliError}
               onRefresh={onRefreshCli}
               onSavePath={onSaveCliPath}
+              onToggleEnabled={onToggleCliEnabled}
             />
           </div>
         ) : null}

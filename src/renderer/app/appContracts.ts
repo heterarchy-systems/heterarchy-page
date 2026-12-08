@@ -55,6 +55,7 @@ export interface ChatTurnSubmissionOverrides {
   readonly autonomousCoordinator?: boolean | undefined;
   readonly inheritedFavorite?: boolean | undefined;
   readonly planId?: string | undefined;
+  readonly teamId?: string | null | undefined;
   readonly imagePaths?: readonly string[] | undefined;
 }
 
@@ -98,13 +99,13 @@ export function isAborted(signal: AbortSignal | undefined): boolean {
 export function isCliAvailabilityError(error: unknown, reason: string): boolean {
   if (
     error instanceof GatewayHttpError &&
-    /^(INVALID_CLI_EXECUTABLE|CLI_UNAVAILABLE|CLI_NOT_FOUND|CLI_AUTH_REQUIRED|CLI_LOGIN_REQUIRED|CLI_PROVIDER_NOT_READY)$/i.test(
+    /^(INVALID_CLI_EXECUTABLE|CLI_UNAVAILABLE|CLI_NOT_FOUND|CLI_AUTH_REQUIRED|CLI_LOGIN_REQUIRED|CLI_PROVIDER_NOT_READY|CLI_PROVIDER_DISABLED)$/i.test(
       error.code,
     )
   ) {
     return true;
   }
-  return /CLI\s*연결|실행\s*경로와\s*로그인|실행\s*파일을\s*확인|CLI_UNAVAILABLE|INVALID_CLI_EXECUTABLE|CLI_PROVIDER_NOT_READY/i.test(
+  return /CLI\s*연결|실행\s*경로와\s*로그인|실행\s*파일을\s*확인|CLI_UNAVAILABLE|INVALID_CLI_EXECUTABLE|CLI_PROVIDER_NOT_READY|CLI_PROVIDER_DISABLED/i.test(
     reason,
   );
 }

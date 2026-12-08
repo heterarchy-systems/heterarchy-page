@@ -7,21 +7,9 @@ import {
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import type { ScheduledOccurrence } from '../../src/renderer/api/types';
 
-const OCCURRENCE: ScheduledOccurrence = {
-  occurrenceId: 'occ-1',
-  scheduleId: 'sched-1',
-  status: 'blocked',
-  dueAtMs: 1_800_000_000_000,
-  updatedAtMs: 1_800_000_000_001,
-  executionKind: 'chat',
-  executionId: null,
-  error: 'Chat CLI is unavailable.',
-};
-
-describe('GatewayClient scheduled execution routes', () => {
-  it('sends immutable action and trigger config and uses stable occurrence IDs for run, claim, and report', async () => {
+describe('GatewayClient scheduled execution and discussion handoff routes', () => {
+  it('serializes create, update, approval, occurrence resolution, and discussion schedule handoff contracts', async () => {
     const requests: { readonly path: string; readonly method: string; readonly body: string | null }[] = [];
     const fetchImpl: typeof fetch = (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -32,20 +20,22 @@ describe('GatewayClient scheduled execution routes', () => {
         body: typeof init?.body === 'string' ? init.body : null,
       });
       let response: unknown = { schedules: [] };
-      if (path.endsWith('/schedule-runs/pending')) response = { runs: [] };
-      if (path.endsWith('/claim')) {
-        response = { claimed: false, occurrence: null, claim_token: null, action: null };
-      }
-      if (path.endsWith('/report')) {
+      if (path.endsWith('/schedule-handoff')) {
         response = {
-          occurrence_id: OCCURRENCE.occurrenceId,
-          schedule_id: OCCURRENCE.scheduleId,
-          status: OCCURRENCE.status,
-          due_at_ms: OCCURRENCE.dueAtMs,
-          updated_at_ms: OCCURRENCE.updatedAtMs,
-          execution_kind: OCCURRENCE.executionKind,
-          execution_id: OCCURRENCE.executionId,
-          error: OCCURRENCE.error,
+          sessionId: 'disc-42',
+          moderatorModel: 'gpt-6.2-astra',
+          scheduleTitle: '주간 리서치 전략 정기 토론',
+          recommendedActionKind: 'discussion',
+          triggerKind: 'cron',
+          cronExpression: '0 9 * * 1',
+          offsetMinutes: null,
+          agendaPrompt: '직전 회차 합의 사항 이행 여부를 점검한다.',
+          discussionMaxRounds: 3,
+          dagWriteAccess: false,
+          injectPriorSummary: true,
+          requiresCeoApproval: true,
+          escalationReason: '자본 한도 조정 검토 포함',
+          generatedAtMs: 1_800_000_000_000,
         };
       }
       return Promise.resolve(new Response(JSON.stringify(response), {
@@ -55,72 +45,114 @@ describe('GatewayClient scheduled execution routes', () => {
     };
     const client = new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl });
 
-    await client.createSchedule({
-      title: 'Daily discussion',
-      workspaceId: null,
-      workspaceName: 'Personal',
-      promptText: 'Discuss a milestone.',
-      cronExpression: '0 22 * * *',
-      frequencyLabel: '매일 22:00',
-      skillPackageId: null,
-      trigger: { kind: 'cron', cronExpression: '0 22 * * *', timezone: 'Asia/Seoul' },
-      action: {
-        kind: 'chat',
-        request: {
-          threadId: 'thread-1',
-          workspaceId: null,
-          workspaceName: 'Personal',
-          workspacePath: null,
-          message: 'Discuss a milestone.',
-          modelId: 'gpt-6.2-astra',
-          provider: 'codex',
-          effect: 'high',
-          fastMode: false,
-          enableWebSearch: false,
-          attachedSkills: [],
-          approval_mode: 'read-only',
-        },
+    const chatAction = {
+      kind: 'chat' as const,
+      request: {
+        threadId: 'thread-1',
+        workspaceId: null,
+        workspaceName: 'Personal',
+        workspacePath: null,
+        message: 'Discuss a milestone.',
+        modelId: 'gpt-6.2-astra',
+        provider: 'codex',
+        effect: 'high',
+        fastMode: false,
+        enableWebSearch: false,
+        attachedSkills: [],
+        approval_mode: 'read-only' as const,
       },
-    });
-    await client.runScheduleNow('sched-1', '11111111-1111-4111-8111-111111111111');
-    await client.fetchPendingScheduledRuns();
-    const claim = await client.claimScheduledRun('occ-1', '22222222-2222-4222-8222-222222222222');
-    const report = await client.reportScheduledRun('occ-1', {
-      claimToken: 'claim-token',
-      status: 'blocked',
-      executionId: null,
-      error: 'Chat CLI is unavailable.',
+    };
+
+    await client.createSchedule({
+      title: 'Team weekly sync',
+      workspaceId: 'ws-1',
+      workspaceName: 'Herterarchy',
+      promptText: 'Discuss a milestone.',
+      cronExpression: '0 9 * * 1-5',
+      frequencyLabel: '평일(월~금) 09:00',
+      skillPackageId: null,
+      trigger: { kind: 'cron', cronExpression: '0 9 * * 1-5', timezone: 'Asia/Seoul' },
+      action: chatAction,
+      teamId: 'team-quant',
+      teamName: 'Quant Research Team',
+      createdByKind: 'discussion_handoff',
+      sourceSessionId: 'disc-42',
+      injectPriorSummary: true,
+      requiresCeoApproval: true,
+      escalationReason: '자본 한도 변경 점검',
     });
 
-    expect(requests.map((request) => request.path)).toEqual([
-      '/diagnostics/console/schedules',
-      '/diagnostics/console/schedules/sched-1/run-now',
-      '/diagnostics/console/schedule-runs/pending',
-      '/diagnostics/console/schedule-runs/occ-1/claim',
-      '/diagnostics/console/schedule-runs/occ-1/report',
+    await client.updateSchedule('sched-1', {
+      title: 'Updated team sync',
+      workspaceId: 'ws-1',
+      workspaceName: 'Herterarchy',
+      frequencyLabel: '매 4시간마다',
+      skillPackageId: null,
+      trigger: { kind: 'cron', cronExpression: '0 */4 * * *', timezone: 'Asia/Seoul' },
+      action: chatAction,
+      teamId: 'team-quant',
+      teamName: 'Quant Research Team',
+      injectPriorSummary: false,
+      enabled: true,
+    });
+
+    await client.decideScheduleApproval('sched-1', 'approve');
+    await client.resolveScheduleOccurrence('occ-1', 'mark_completed', 'Verified manual output');
+    await client.runScheduleNow('sched-1', '11111111-1111-4111-8111-111111111111');
+    const handoff = await client.createScheduleHandoff('disc-42', {
+      additionalInstructions: '평일 오전 기준으로 제안해줘',
+    });
+
+    expect(requests.map((req) => `${req.method} ${req.path}`)).toEqual([
+      'POST /diagnostics/console/schedules',
+      'PUT /diagnostics/console/schedules/sched-1',
+      'POST /diagnostics/console/schedules/sched-1/approval',
+      'POST /diagnostics/console/schedule-runs/occ-1/resolve',
+      'POST /diagnostics/console/schedules/sched-1/run-now',
+      'POST /diagnostics/console/discussions/disc-42/schedule-handoff',
     ]);
-    const createBody: unknown = JSON.parse(requests[0]?.body ?? '{}');
+
+    const createBody: unknown = parseJsonText(requests[0]?.body ?? '{}', 'create');
     expect(createBody).toMatchObject({
-      trigger: { kind: 'cron', cron_expression: '0 22 * * *', timezone: 'Asia/Seoul' },
-      action: { kind: 'chat', request: { thread_id: 'thread-1', workspace_id: null } },
+      title: 'Team weekly sync',
+      workspace_id: 'ws-1',
+      workspace_name: 'Herterarchy',
+      frequency_label: '평일(월~금) 09:00',
+      team_id: 'team-quant',
+      team_name: 'Quant Research Team',
+      created_by_kind: 'discussion_handoff',
+      source_session_id: 'disc-42',
+      inject_prior_summary: true,
+      requires_ceo_approval: true,
+      escalation_reason: '자본 한도 변경 점검',
+      trigger: { kind: 'cron', cron_expression: '0 9 * * 1-5', timezone: 'Asia/Seoul' },
     });
     expect(createBody).not.toHaveProperty('prompt_text');
     expect(createBody).not.toHaveProperty('cron_expression');
-    expect(createBody).not.toHaveProperty('frequency_label');
-    expect(JSON.parse(requests[1]?.body ?? '{}')).toEqual({
+
+    const updateBody: unknown = parseJsonText(requests[1]?.body ?? '{}', 'update');
+    expect(updateBody).toMatchObject({
+      title: 'Updated team sync',
+      frequency_label: '매 4시간마다',
+      team_id: 'team-quant',
+      team_name: 'Quant Research Team',
+      inject_prior_summary: false,
+      enabled: true,
+    });
+
+    expect(parseJsonText(requests[2]?.body ?? '{}', 'approval')).toEqual({ decision: 'approve' });
+    expect(parseJsonText(requests[3]?.body ?? '{}', 'resolve')).toEqual({
+      resolution: 'mark_completed',
+      note: 'Verified manual output',
+    });
+    expect(parseJsonText(requests[4]?.body ?? '{}', 'runNow')).toEqual({
       request_id: '11111111-1111-4111-8111-111111111111',
     });
-    expect(JSON.parse(requests[3]?.body ?? '{}')).toEqual({
-      executor_id: '22222222-2222-4222-8222-222222222222',
+    expect(parseJsonText(requests[5]?.body ?? '{}', 'handoff')).toEqual({
+      additionalInstructions: '평일 오전 기준으로 제안해줘',
     });
-    expect(JSON.parse(requests[4]?.body ?? '{}')).toEqual({
-      claim_token: 'claim-token',
-      status: 'blocked',
-      execution_id: null,
-      error: 'Chat CLI is unavailable.',
-    });
-    expect(claim.claimed).toBe(false);
-    expect(report).toEqual(OCCURRENCE);
+    expect(handoff.scheduleTitle).toBe('주간 리서치 전략 정기 토론');
+    expect(handoff.requiresCeoApproval).toBe(true);
   });
 
   it('serializes the DAG lease revision as a strict JSON integer', async () => {

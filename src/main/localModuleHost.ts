@@ -1,10 +1,11 @@
 import { execFile, spawn } from 'node:child_process';
 import { access, realpath } from 'node:fs/promises';
+import { get as httpGet } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { expectInteger, expectRecord, isPlainRecord } from '../shared/decode';
+import { expectInteger, expectRecord, isPlainRecord, parseJsonText } from '../shared/decode';
 import type { LocalModuleId, LocalModuleStatus } from '../shared/localModules';
 import type { LocalModuleHost } from './localModuleController';
 
@@ -83,14 +84,36 @@ async function managedPid(module: 'gateway' | 'orchestration'): Promise<number |
   return match?.[1] === undefined ? null : Number(match[1]);
 }
 
+const MAX_HEALTH_BODY_BYTES = 64 * 1024;
+
+function loopbackGet(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = httpGet(url, { timeout: timeoutMs }, (res) => {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      res.on('data', (chunk: Buffer) => {
+        total += chunk.byteLength;
+        if (total > MAX_HEALTH_BODY_BYTES) {
+          req.destroy(new Error('health payload exceeded limit'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.on('end', () => {
+        resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') });
+      });
+      res.on('error', reject);
+    });
+    req.on('timeout', () => { req.destroy(new Error('timeout')); });
+    req.on('error', reject);
+  });
+}
+
 async function healthy(module: LocalModuleId): Promise<boolean> {
   try {
     const path = module === 'orchestration' ? '/health' : '/healthz';
-    const response = await fetch(`http://127.0.0.1:${String(PORTS[module])}${path}`, {
-      signal: AbortSignal.timeout(1_000), redirect: 'error',
-    });
-    await response.body?.cancel();
-    return response.ok;
+    const response = await loopbackGet(`http://127.0.0.1:${String(PORTS[module])}${path}`, 1_000);
+    return response.status >= 200 && response.status < 300;
   } catch { return false; }
 }
 
@@ -107,9 +130,9 @@ async function inspect(module: LocalModuleId): Promise<LocalModuleStatus> {
 
 async function assertIdle(): Promise<void> {
   try {
-    const response = await fetch('http://127.0.0.1:8800/healthz', { signal: AbortSignal.timeout(2_000), redirect: 'error' });
-    if (!response.ok) throw new Error('unavailable');
-    const raw: unknown = await response.json();
+    const response = await loopbackGet('http://127.0.0.1:8800/healthz', 2_000);
+    if (response.status < 200 || response.status >= 300) throw new Error('unavailable');
+    const raw = parseJsonText(response.body, 'runner.health');
     const record = expectRecord(raw, 'runner.health');
     const count = expectInteger(record.active_runs, 'runner.active_runs', { min: 0 });
     if (count > 0) throw new Error('실행 중인 에이전트 작업이 있습니다. 작업을 마친 뒤 재기동하세요.');

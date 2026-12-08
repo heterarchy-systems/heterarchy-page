@@ -8,6 +8,7 @@ import type {
   CreateDiscussionAdrDraftRequest,
   CreateDiscussionCompactionRequest,
   CreateDiscussionSessionRequest,
+  CreateScheduleRequest,
   DiscussionActiveStepRecord,
   DiscussionAdrDraftResponse,
   DiscussionAdrReceipt,
@@ -42,6 +43,7 @@ import type {
   DiscussionRequestedPersonas,
   DiscussionRole,
   DiscussionRound1Mode,
+  DiscussionScheduleHandoffResponse,
   DiscussionSeatSpec,
   DiscussionSessionResponse,
   DiscussionSourceSnippetResponse,
@@ -55,6 +57,8 @@ import type {
   PlanDiscussionHandoffRequest,
   ReadDiscussionSourceSnippetRequest,
   ResumeDiscussionSessionRequest,
+  ScheduleDiscussionHandoffRequest,
+  SchedulesResponse,
   SubmitDiscussionInterventionOptions,
   UpsertModeratorSystemPromptRequest,
   VerifyDiscussionCitationsRequest,
@@ -136,11 +140,13 @@ export type {
   DiscussionPlanLaunchRecord,
   DiscussionRequestedPersonas,
   DiscussionRole,
+  DiscussionScheduleHandoffResponse,
   DiscussionSourceSnippetResponse,
   ForkDiscussionSessionRequest,
   PlanDiscussionHandoffRequest,
   ReadDiscussionSourceSnippetRequest,
   ResumeDiscussionSessionRequest,
+  ScheduleDiscussionHandoffRequest,
   VerifyDiscussionCitationsRequest,
   VerifyDiscussionCitationsResponse,
 };
@@ -322,6 +328,16 @@ export interface DiscussionRoomClient {
         signal?: AbortSignal,
       ) => Promise<DiscussionPlanHandoffResponse>)
     | undefined;
+  readonly createScheduleHandoff?:
+    | ((
+        sessionId: string,
+        request?: ScheduleDiscussionHandoffRequest,
+        signal?: AbortSignal,
+      ) => Promise<DiscussionScheduleHandoffResponse>)
+    | undefined;
+  readonly createSchedule?:
+    | ((request: CreateScheduleRequest, signal?: AbortSignal) => Promise<SchedulesResponse>)
+    | undefined;
   readonly createAdrDraft?:
     | ((
         sessionId: string,
@@ -412,6 +428,17 @@ export function createDiscussionRoomClient(client: GatewayClient): DiscussionRoo
       ? {
           streamPlanHandoff: (sessionId, request, onFrame, signal) =>
             client.streamDiscussionPlanHandoff(sessionId, request ?? {}, onFrame, signal),
+        }
+      : {}),
+    ...(typeof client.createScheduleHandoff === 'function'
+      ? {
+          createScheduleHandoff: (sessionId, request, signal) =>
+            client.createScheduleHandoff(sessionId, request, signal),
+        }
+      : {}),
+    ...(typeof client.createSchedule === 'function'
+      ? {
+          createSchedule: (request, signal) => client.createSchedule(request, signal),
         }
       : {}),
     createAdrDraft: (sessionId, request, signal) =>

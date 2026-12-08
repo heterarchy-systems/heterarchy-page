@@ -2,11 +2,17 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import type { GatewayClient } from '../../api/gatewayClient';
-import type { OrganizationLedgerSnapshot } from '../../api/types';
+import type {
+  OrganizationLedgerSnapshot,
+  ScheduleApprovalDecision,
+  ScheduledJobItem,
+} from '../../api/types';
 import type { RealtimeSyncStore } from '../../stores/realtimeSyncStore';
 import {
   formatNativeEffectTitle,
   useModelCatalog,
+  type BenchmarkModelSpec,
+  type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 import {
   TW_BTN_CANCEL_PILL,
@@ -31,7 +37,10 @@ import type {
   CeoPermissionLevel,
 } from './CeoOnboardingWizard';
 import { CeoDagProgressPanel } from './CeoDagProgressPanel';
+import { CeoScheduleApprovalAlertBar } from './CeoScheduleApprovalAlertBar';
 import { ExcludedModelsPicker } from './ExcludedModelsPicker';
+import { computeProviderExclusionBatch } from './excludedModelBatch';
+import { isModelExcluded } from './orchestrationPromptBuilders';
 
 export interface CeoOperationsDashboardProps {
   readonly client: GatewayClient;
@@ -41,12 +50,78 @@ export interface CeoOperationsDashboardProps {
   readonly ledger: OrganizationLedgerSnapshot | null;
   readonly activeMissionConfig: CeoMissionLaunchPayload | null;
   readonly excludedModelIds: readonly string[];
+  readonly lockedExcludedModelIds?: readonly string[] | undefined;
   readonly permissionLevel: CeoPermissionLevel;
   readonly executionMode: CeoMissionExecutionMode;
   readonly onChangeExcludedModelIds: (nextExcludedIds: readonly string[]) => void;
   readonly onChangePermissionLevel: (nextLevel: CeoPermissionLevel) => void;
   readonly onReopenWizard: (step?: 1 | 2 | 3 | 4) => void;
   readonly onOpenTeamBuilderModal: () => void;
+  readonly schedules?: readonly ScheduledJobItem[] | undefined;
+  readonly onDecideScheduleApproval?: (
+    (scheduleId: string, decision: ScheduleApprovalDecision) => Promise<void>
+  ) | undefined;
+  readonly onOpenScheduledView?: (() => void) | undefined;
+}
+
+function CeoFullAccessConfirmModal({
+  open,
+  onCancel,
+  onConfirm,
+}: {
+  readonly open: boolean;
+  readonly onCancel: () => void;
+  readonly onConfirm: () => void;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (!open) return null;
+  return (
+    <div className={TW_MODAL_BACKDROP}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('organization.permission.confirmTitle')}
+        className={`${TW_MODAL_SURFACE} max-w-md space-y-4`}
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-[#7c3aed]/15 text-[#7c3aed] flex items-center justify-center shrink-0">
+            <ShieldIcon className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--foreground)]">
+              {t('organization.permission.confirmTitle')}
+            </h3>
+            <p className="text-xs text-[var(--muted-foreground)]">
+              {t('organization.dashboard.fullAccessDesc')}
+            </p>
+          </div>
+        </div>
+
+        <div className={TW_MODAL_GROUP_LIST}>
+          <div className="px-3.5 py-2.5 text-xs text-[var(--foreground)]">
+            {t('organization.dashboard.fullAccessRisk')}
+          </div>
+          <div className="px-3.5 py-2.5 text-xs text-[var(--muted-foreground)] border-t border-[var(--card-border)]">
+            {t('organization.dashboard.fullAccessPolicy')}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-2">
+          <button type="button" onClick={onCancel} className={TW_BTN_CANCEL_PILL}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            data-testid="ceo-confirm-full-access-btn"
+            onClick={onConfirm}
+            className={TW_BTN_DANGER_CONFIRM_PILL}
+          >
+            {t('organization.dashboard.confirmFullAccess')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function CeoOperationsDashboard({
@@ -57,18 +132,28 @@ export function CeoOperationsDashboard({
   ledger,
   activeMissionConfig,
   excludedModelIds,
+  lockedExcludedModelIds = [],
   permissionLevel,
   onChangeExcludedModelIds,
   onChangePermissionLevel,
   onReopenWizard,
   onOpenTeamBuilderModal,
+  schedules,
+  onDecideScheduleApproval,
+  onOpenScheduledView,
 }: CeoOperationsDashboardProps): ReactElement {
   const { t } = useTranslation();
   const modelCatalog = useModelCatalog();
+  const effectiveExcludedModelIds = useMemo(
+    () => Array.from(new Set([...excludedModelIds, ...lockedExcludedModelIds])),
+    [excludedModelIds, lockedExcludedModelIds],
+  );
   const allowedModels = useMemo(() => {
-    const filtered = modelCatalog.models.filter((model) => !excludedModelIds.includes(model.id));
+    const filtered = modelCatalog.models.filter(
+      (model) => !isModelExcluded(model.id, effectiveExcludedModelIds),
+    );
     return filtered.length > 0 ? filtered : [modelCatalog.defaultModel];
-  }, [modelCatalog.models, modelCatalog.defaultModel, excludedModelIds]);
+  }, [modelCatalog.models, modelCatalog.defaultModel, effectiveExcludedModelIds]);
 
   const teams = useMemo(() => ledger?.teams ?? [], [ledger]);
 
@@ -115,15 +200,41 @@ export function CeoOperationsDashboard({
   const [pendingFullAccessConfirm, setPendingFullAccessConfirm] = useState(false);
 
   const handleToggleExcludedModel = (modelId: string): void => {
-    const isExcluded = excludedModelIds.includes(modelId);
-    if (isExcluded) {
-      onChangeExcludedModelIds(excludedModelIds.filter((id) => id !== modelId));
+    if (isModelExcluded(modelId, lockedExcludedModelIds)) {
       return;
     }
-    if (!modelCatalog.loaded || excludedModelIds.length >= modelCatalog.models.length - 1) {
+    const isExcluded = isModelExcluded(modelId, excludedModelIds);
+    if (isExcluded) {
+      onChangeExcludedModelIds(
+        excludedModelIds.filter((id) => id.trim().toLowerCase() !== modelId.trim().toLowerCase()),
+      );
+      return;
+    }
+    const remainingAllowed = modelCatalog.models.filter(
+      (model) => !isModelExcluded(model.id, [...effectiveExcludedModelIds, modelId]),
+    );
+    if (!modelCatalog.loaded || remainingAllowed.length === 0) {
       return;
     }
     onChangeExcludedModelIds([...excludedModelIds, modelId]);
+  };
+
+  const handleToggleExcludedProvider = (
+    _provider: ModelProviderFamilyTab,
+    nextExclude: boolean,
+    providerModels: readonly BenchmarkModelSpec[],
+  ): void => {
+    if (!modelCatalog.loaded) return;
+    const batch = computeProviderExclusionBatch({
+      allModels: modelCatalog.models,
+      currentManualExclusions: excludedModelIds,
+      lockedExcludedModelIds,
+      providerModels,
+      nextExclude,
+    });
+    if (batch.changed && !batch.blockedByMinOne) {
+      onChangeExcludedModelIds(batch.nextManualExclusions);
+    }
   };
 
   const handleSelectPermission = (nextLevel: CeoPermissionLevel): void => {
@@ -150,6 +261,12 @@ export function CeoOperationsDashboard({
       transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
       className="space-y-4"
     >
+      <CeoScheduleApprovalAlertBar
+        schedules={schedules}
+        onDecideScheduleApproval={onDecideScheduleApproval}
+        onOpenScheduledView={onOpenScheduledView}
+      />
+
       {/* Zone A: Executive Command Header */}
       <section
         aria-label={t('organization.dashboard.aria')}
@@ -350,10 +467,12 @@ export function CeoOperationsDashboard({
                   </span>
                 </div>
                 <ExcludedModelsPicker
-                  excludedModelIds={excludedModelIds}
+                  excludedModelIds={effectiveExcludedModelIds}
+                  lockedExcludedModelIds={lockedExcludedModelIds}
                   onToggleModel={(model) => {
                     handleToggleExcludedModel(model.id);
                   }}
+                  onToggleProvider={handleToggleExcludedProvider}
                   chipTestIdPrefix="ceo-runtime-exclude-chip-"
                   groupTestIdPrefix="ceo-excluded-models-group"
                   variant="cards"
@@ -372,61 +491,16 @@ export function CeoOperationsDashboard({
         workspaceId={workspaceId}
       />
 
-      {/* Full Access Purple Shield Confirmation Modal (Identical for Codex and Antigravity) */}
-      {pendingFullAccessConfirm ? (
-        <div className={TW_MODAL_BACKDROP}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('organization.permission.confirmTitle')}
-            className={`${TW_MODAL_SURFACE} max-w-md space-y-4`}
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[#7c3aed]/15 text-[#7c3aed] flex items-center justify-center shrink-0">
-                <ShieldIcon className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organization.permission.confirmTitle')}</h3>
-                <p className="text-xs text-[var(--muted-foreground)]">
-                  {t('organization.dashboard.fullAccessDesc')}
-                </p>
-              </div>
-            </div>
-
-            <div className={TW_MODAL_GROUP_LIST}>
-              <div className="px-3.5 py-2.5 text-xs text-[var(--foreground)]">
-                {t('organization.dashboard.fullAccessRisk')}
-              </div>
-              <div className="px-3.5 py-2.5 text-xs text-[var(--muted-foreground)] border-t border-[var(--card-border)]">
-                {t('organization.dashboard.fullAccessPolicy')}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setPendingFullAccessConfirm(false);
-                }}
-                className={TW_BTN_CANCEL_PILL}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="ceo-confirm-full-access-btn"
-                onClick={() => {
-                  onChangePermissionLevel('full-access');
-                  setPendingFullAccessConfirm(false);
-                }}
-                className={TW_BTN_DANGER_CONFIRM_PILL}
-              >
-                {t('organization.dashboard.confirmFullAccess')}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <CeoFullAccessConfirmModal
+        open={pendingFullAccessConfirm}
+        onCancel={() => {
+          setPendingFullAccessConfirm(false);
+        }}
+        onConfirm={() => {
+          onChangePermissionLevel('full-access');
+          setPendingFullAccessConfirm(false);
+        }}
+      />
     </motion.div>
   );
 }

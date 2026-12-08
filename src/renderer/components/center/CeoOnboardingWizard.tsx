@@ -41,7 +41,8 @@ import {
   inferProjectDisplayName,
 } from '../sidebar/projectUniqueness';
 import { ExcludedModelsPicker } from './ExcludedModelsPicker';
-import { recommendModelForSlotRole } from './orchestrationPromptBuilders';
+import { computeProviderExclusionBatch } from './excludedModelBatch';
+import { isModelExcluded, recommendModelForSlotRole } from './orchestrationPromptBuilders';
 
 export type CeoSlotRole = 'COORDINATOR' | 'LEADER_CANDIDATE' | 'WORKER' | 'VERIFIER';
 
@@ -92,6 +93,7 @@ export interface CeoOnboardingWizardProps {
   readonly workspaces?: readonly CeoWorkspaceOption[] | undefined;
   readonly initialStep?: 1 | 2 | 3 | 4 | undefined;
   readonly excludedModelIds: readonly string[];
+  readonly lockedExcludedModelIds?: readonly string[] | undefined;
   readonly permissionLevel: CeoPermissionLevel;
   readonly executionMode?: CeoMissionExecutionMode | undefined;
   readonly nativePickerAvailable?: boolean | undefined;
@@ -420,6 +422,7 @@ export function CeoOnboardingWizard({
   workspaces = [],
   initialStep,
   excludedModelIds,
+  lockedExcludedModelIds = [],
   permissionLevel,
   executionMode: initialExecutionMode = 'dag',
   nativePickerAvailable = true,
@@ -449,9 +452,13 @@ export function CeoOnboardingWizard({
 
   // Step 2 state: Workspace Orchestrator & capability-validated native effect
   const modelCatalog = useModelCatalog();
+  const effectiveExcludedModelIds = useMemo(
+    () => Array.from(new Set([...excludedModelIds, ...lockedExcludedModelIds])),
+    [excludedModelIds, lockedExcludedModelIds],
+  );
   const allowedModels = useMemo(
-    () => pickAllowedModels(excludedModelIds, modelCatalog),
-    [excludedModelIds, modelCatalog],
+    () => pickAllowedModels(effectiveExcludedModelIds, modelCatalog),
+    [effectiveExcludedModelIds, modelCatalog],
   );
   const [orchProviderTab, setOrchProviderTab] = useState<ModelProviderFamilyTab>('codex');
   const [orchestratorModelId, setOrchestratorModelId] = useState<string | null>(null);
@@ -469,15 +476,15 @@ export function CeoOnboardingWizard({
   // Step 3 state: Agent Count (1..12), Per-Slot preferences, and Excluded Model auto-reassignment notice
   const [agentCount, setAgentCount] = useState<number>(3);
   const [rawSlots, setRawSlots] = useState<readonly CeoAgentSlotConfig[]>(() =>
-    resolveInitialCeoSlots(excludedModelIds, modelCatalog),
+    resolveInitialCeoSlots(effectiveExcludedModelIds, modelCatalog),
   );
   const [batchModelId, setBatchModelId] = useState<string | null>(null);
   const effectiveBatchModelId = resolveBatchModelId(batchModelId, allowedModels, modelCatalog);
   const [exclusionNotice, setExclusionNotice] = useState<string | null>(null);
 
   const agentSlots = useMemo(
-    () => buildCeoAgentSlots(agentCount, excludedModelIds, modelCatalog, rawSlots),
-    [agentCount, excludedModelIds, modelCatalog, rawSlots],
+    () => buildCeoAgentSlots(agentCount, effectiveExcludedModelIds, modelCatalog, rawSlots),
+    [agentCount, effectiveExcludedModelIds, modelCatalog, rawSlots],
   );
 
   // Step 4 state: Mission Prompt, Team Name, Execution Mode (DAG), Permission Level & Full Access Modal
@@ -585,6 +592,9 @@ export function CeoOnboardingWizard({
   };
 
   const handleToggleExcludedModel = (model: BenchmarkModelSpec): void => {
+    if (isModelExcluded(model.id, lockedExcludedModelIds)) {
+      return;
+    }
     const isCurrentlyExcluded = excludedModelIds.some(
       (id) => id.toLowerCase() === model.id.toLowerCase(),
     );
@@ -594,25 +604,74 @@ export function CeoOnboardingWizard({
       setExclusionNotice(null);
       return;
     }
-    if (!modelCatalog.loaded || excludedModelIds.length >= modelCatalog.models.length - 1) {
+    const nextCandidateEffective = Array.from(
+      new Set([...excludedModelIds, model.id, ...lockedExcludedModelIds]),
+    );
+    const remainingCount = modelCatalog.models.filter(
+      (item) => !isModelExcluded(item.id, nextCandidateEffective),
+    ).length;
+    if (!modelCatalog.loaded || remainingCount === 0) {
       setExclusionNotice(t('organization.wizard.minOneModel'));
       return;
     }
     const nextExcluded = [...excludedModelIds, model.id];
     onChangeExcludedModelIds(nextExcluded);
-    const nextAllowed = pickAllowedModels(nextExcluded, modelCatalog);
+    const nextAllowed = pickAllowedModels(nextCandidateEffective, modelCatalog);
     const fallback = nextAllowed[0] ?? modelCatalog.defaultModel;
     const affectedSlots = agentSlots.filter((s) => s.modelId === model.id).length;
     if (activeOrchestratorModel.id === model.id) {
       setOrchestratorModelId(fallback.id);
       setRawOrchestratorEffect(fallback.defaultEffect);
     }
-    setRawSlots((prev) => buildCeoAgentSlots(agentCount, nextExcluded, modelCatalog, prev, fallback.id));
+    setRawSlots((prev) =>
+      buildCeoAgentSlots(agentCount, nextCandidateEffective, modelCatalog, prev, fallback.id),
+    );
     if (affectedSlots > 0 || activeOrchestratorModel.id === model.id) {
       setExclusionNotice(t('organization.wizard.modelReassigned', { model: model.displayName, fallback: fallback.displayName }));
     } else {
       setExclusionNotice(t('organization.wizard.modelBlocked', { model: model.displayName }));
     }
+  };
+
+  const handleToggleExcludedProvider = (
+    provider: ModelProviderFamilyTab,
+    nextExclude: boolean,
+    providerModels: readonly BenchmarkModelSpec[],
+  ): void => {
+    if (!modelCatalog.loaded) return;
+    const batch = computeProviderExclusionBatch({
+      allModels: modelCatalog.models,
+      currentManualExclusions: excludedModelIds,
+      lockedExcludedModelIds,
+      providerModels,
+      nextExclude,
+    });
+    if (batch.blockedByMinOne) {
+      setExclusionNotice(t('organization.wizard.minOneModel'));
+      return;
+    }
+    if (!batch.changed) return;
+    onChangeExcludedModelIds(batch.nextManualExclusions);
+    const nextEffective = Array.from(
+      new Set([...batch.nextManualExclusions, ...lockedExcludedModelIds]),
+    );
+    const providerLabel = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude Code' : 'AGY';
+    if (!nextExclude) {
+      setExclusionNotice(t('organization.wizard.providerAllowed', { provider: providerLabel }));
+      return;
+    }
+    const nextAllowed = pickAllowedModels(nextEffective, modelCatalog);
+    const fallback = nextAllowed[0] ?? modelCatalog.defaultModel;
+    if (isModelExcluded(activeOrchestratorModel.id, nextEffective)) {
+      setOrchestratorModelId(fallback.id);
+      setRawOrchestratorEffect(fallback.defaultEffect);
+    }
+    setRawSlots((prev) =>
+      buildCeoAgentSlots(agentCount, nextEffective, modelCatalog, prev, fallback.id),
+    );
+    setExclusionNotice(
+      t('organization.wizard.providerBlocked', { provider: providerLabel, fallback: fallback.displayName }),
+    );
   };
 
   const handleChangeAgentCount = (nextCount: number): void => {
@@ -1273,7 +1332,7 @@ export function CeoOnboardingWizard({
                   <span className="text-xs font-semibold text-[var(--foreground)]">{t('organization.wizard.excludeTitle')}</span>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full bg-[var(--card)] border border-[var(--card-border)] text-[11px] font-semibold text-[var(--foreground)]">
-                  {t('organization.wizard.excludeCount', { blocked: excludedModelIds.length, allowed: allowedModels.length })}
+                  {t('organization.wizard.excludeCount', { blocked: effectiveExcludedModelIds.length, allowed: allowedModels.length })}
                 </span>
               </div>
 
@@ -1291,8 +1350,10 @@ export function CeoOnboardingWizard({
 
               <div className="pt-1">
                 <ExcludedModelsPicker
-                  excludedModelIds={excludedModelIds}
+                  excludedModelIds={effectiveExcludedModelIds}
+                  lockedExcludedModelIds={lockedExcludedModelIds}
                   onToggleModel={handleToggleExcludedModel}
+                  onToggleProvider={handleToggleExcludedProvider}
                   chipTestIdPrefix="exclude-model-chip-"
                   groupTestIdPrefix="onboarding-excluded-models-group"
                   variant="detailed"

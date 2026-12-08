@@ -1,34 +1,31 @@
-import { useState, type ReactElement } from 'react';
-import type { TFunction } from 'i18next';
+import { useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createRequestId } from '../../../shared/ids';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
 } from '../../api/runComposerDag';
+import type { ScheduledModelSelection } from '../../api/scheduledActionBuilder';
 import type {
   CreateScheduleRequest,
   ForgeWorkspaceScope,
-  ScheduledOccurrence,
-  ScheduledOccurrenceStatus,
+  ScheduleApprovalDecision,
+  ScheduleOccurrenceResolution,
   ScheduledJobItem,
+  ScheduledOccurrence,
   SkillPackageItem,
+  UpdateScheduleRequest,
 } from '../../api/types';
-import type { ScheduledModelSelection } from '../../api/scheduledActionBuilder';
-import type { ApprovalMode } from '../types/uiModels';
-import { ScheduledCreateForm } from './ScheduledCreateForm';
 import {
-  AlertIcon,
-  CheckIcon,
-  DiscussionIcon,
-  ExternalLinkIcon,
-  GitBranchIcon,
-  NewChatPencilIcon,
-  PlayIcon,
   PlusIcon,
   RefreshIcon,
   ScheduledIcon,
 } from '../icons/MonolineIcons';
+import type { ApprovalMode } from '../types/uiModels';
+import type { OrganizationTeamOption } from './organizationTeamExecution';
+import { ScheduledCeoApprovalQueue } from './ScheduledCeoApprovalQueue';
+import { ScheduledCreateForm } from './ScheduledCreateForm';
+import { ScheduledJobCard } from './ScheduledJobCard';
 
 export interface ScheduledViewProps {
   readonly gatewayOnline: boolean;
@@ -38,6 +35,8 @@ export interface ScheduledViewProps {
   readonly activeWorkspaceScope: ForgeWorkspaceScope | null;
   readonly schedules: readonly ScheduledJobItem[];
   readonly skillPackages: readonly SkillPackageItem[];
+  readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
+  readonly initialCreateTeamId?: string | null | undefined;
   readonly defaultSelection: ScheduledModelSelection;
   readonly defaultChatApprovalMode: ApprovalMode;
   readonly defaultDagApprovalMode: ComposerApprovalMode;
@@ -46,6 +45,19 @@ export interface ScheduledViewProps {
   readonly excludedModelIds: readonly string[];
   readonly onRefreshSchedules?: (() => Promise<void>) | undefined;
   readonly onCreateSchedule: (request: CreateScheduleRequest) => Promise<void>;
+  readonly onUpdateSchedule?: (
+    (scheduleId: string, request: UpdateScheduleRequest) => Promise<void>
+  ) | undefined;
+  readonly onDecideScheduleApproval?: (
+    (scheduleId: string, decision: ScheduleApprovalDecision) => Promise<void>
+  ) | undefined;
+  readonly onResolveScheduleOccurrence?: (
+    (
+      occurrenceId: string,
+      resolution: ScheduleOccurrenceResolution,
+      note?: string | null,
+    ) => Promise<void>
+  ) | undefined;
   readonly onToggleSchedule: (scheduleId: string, enabled: boolean) => Promise<void>;
   readonly onRunScheduleNow: (scheduleId: string, requestId: string) => Promise<void>;
   readonly onDeleteSchedule: (scheduleId: string) => Promise<void>;
@@ -54,246 +66,35 @@ export interface ScheduledViewProps {
   ) | undefined;
 }
 
-function actionName(action: ScheduledJobItem['action'], t: TFunction): string {
-  if (action === null) return t('admin.scheduled.kindNeedsSetup');
-  if (action.kind === 'discussion') return t('admin.scheduled.kindDiscussion');
-  if (action.kind === 'dag') {
-    return 'DAG (3-Wave)';
-  }
-  return t('admin.scheduled.kindChat');
-}
-
-function ActionBadgeIcon({ action }: { readonly action: ScheduledJobItem['action'] }): ReactElement | null {
-  if (action === null) return null;
-  if (action.kind === 'discussion') return <DiscussionIcon className="w-3 h-3" />;
-  if (action.kind === 'dag') {
-    return <GitBranchIcon className="w-3 h-3" />;
-  }
-  return <NewChatPencilIcon className="w-3 h-3" />;
-}
-
-const OCCURRENCE_STATUS_KEYS = {
-  queued: 'admin.scheduled.status.waiting',
-  waiting_executor: 'admin.scheduled.status.waiting',
-  skipped: 'admin.scheduled.status.skipped',
-  blocked: 'admin.scheduled.status.blocked',
-  dispatching: 'admin.scheduled.status.dispatching',
-  run_created: 'admin.scheduled.status.runCreated',
-  running: 'admin.scheduled.status.running',
-  completed: 'admin.scheduled.status.completed',
-  failed: 'admin.scheduled.status.failed',
-  dispatch_unknown: 'admin.scheduled.status.dispatchUnknown',
-} as const satisfies Readonly<Record<ScheduledOccurrenceStatus, string>>;
-
-function occurrenceBadgeClasses(status: ScheduledOccurrenceStatus): string {
-  if (status === 'completed') {
-    return 'bg-[var(--success)]/12 text-[var(--success)] border-[var(--success)]/30';
-  }
-  if (status === 'running' || status === 'run_created' || status === 'dispatching') {
-    return 'bg-[var(--link)]/12 text-[var(--link)] border-[var(--link)]/30';
-  }
-  if (status === 'waiting_executor' || status === 'queued') {
-    return 'bg-[var(--warning)]/12 text-[var(--warning)] border-[var(--warning)]/30';
-  }
-  if (status === 'failed' || status === 'blocked' || status === 'dispatch_unknown') {
-    return 'bg-[var(--error)]/12 text-[var(--error)] border-[var(--error)]/30';
-  }
-  return 'bg-[var(--secondary)] text-[var(--muted-foreground)] border-[var(--card-border)]';
-}
-
-function OccurrenceStatusBadge({ occurrence }: { readonly occurrence: ScheduledOccurrence }): ReactElement {
-  const { t } = useTranslation();
-  const isError =
-    occurrence.status === 'failed' ||
-    occurrence.status === 'blocked' ||
-    occurrence.status === 'dispatch_unknown';
-  return (
-    <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 border rounded-lg text-[11px] font-medium ${occurrenceBadgeClasses(occurrence.status)}`}
-    >
-      {occurrence.status === 'completed' ? <CheckIcon className="w-3 h-3 shrink-0" /> : null}
-      {isError ? <AlertIcon className="w-3 h-3 shrink-0" /> : null}
-      <span>{t(OCCURRENCE_STATUS_KEYS[occurrence.status])}</span>
-    </span>
-  );
-}
-
-function formatTrigger(job: ScheduledJobItem, t: TFunction): string {
-  if (job.trigger === null) return t('admin.scheduled.legacyNeedsSetup');
-  if (job.trigger.kind === 'once') {
-    const time = new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: job.trigger.timezone,
-    }).format(job.trigger.runAtMs);
-    return t('admin.scheduled.onceAt', { time, timezone: job.trigger.timezone });
-  }
-  return `${job.frequencyLabel} · ${job.trigger.timezone}`;
-}
-
-function formatScheduledTime(timestamp: number, timezone: string | null): string {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    ...(timezone !== null ? { timeZone: timezone } : {}),
-  }).format(timestamp);
-}
-
-interface ScheduledJobCardProps {
-  readonly job: ScheduledJobItem;
-  readonly busy: boolean;
-  readonly gatewayOnline: boolean;
-  readonly onRunNow: (job: ScheduledJobItem) => void;
-  readonly onToggle: (job: ScheduledJobItem) => void;
-  readonly onDelete: (job: ScheduledJobItem) => void;
-  readonly onOpenOccurrence?: ((job: ScheduledJobItem, occurrence: ScheduledOccurrence) => void) | undefined;
-}
-
-function dagPolicyKey(
-  action: ScheduledJobItem['action'],
-): 'admin.scheduled.policyWriteLease' | 'admin.scheduled.policyReadOnly' | null {
-  if (action === null || action.kind !== 'dag') return null;
-  const writeMode =
-    action.request.approval_mode === 'approve_for_me' ||
-    action.request.approval_mode === 'full_access';
-  return writeMode ? 'admin.scheduled.policyWriteLease' : 'admin.scheduled.policyReadOnly';
-}
-
-function ScheduledJobFooter({
-  job,
-  onOpenOccurrence,
-}: {
-  readonly job: ScheduledJobItem;
-  readonly onOpenOccurrence?: ((job: ScheduledJobItem, occurrence: ScheduledOccurrence) => void) | undefined;
-}): ReactElement {
-  const { t } = useTranslation();
-  const occurrence = job.lastOccurrence;
-  const tz = job.trigger?.timezone ?? null;
-  const nextRunText =
-    job.enabled && job.nextRunAtMs !== null
-      ? t('admin.scheduled.nextRun', { time: formatScheduledTime(job.nextRunAtMs, tz) })
-      : null;
-
-  return (
-    <div className="pt-2.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
-      <div className="flex flex-wrap items-center gap-2">
-        <span>{t('admin.scheduled.workspaceLabel')} <strong className="font-medium text-[var(--foreground)]">{job.workspaceName}</strong></span>
-        {nextRunText !== null ? (
-          <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
-            · {nextRunText}
-          </span>
-        ) : null}
-      </div>
-      {occurrence !== null ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <OccurrenceStatusBadge occurrence={occurrence} />
-          <span className="font-mono text-[11px] tabular-nums">
-            {formatScheduledTime(occurrence.dueAtMs, tz)}
-          </span>
-          {occurrence.executionId !== null ? (
-            onOpenOccurrence !== undefined ? (
-              <button
-                type="button"
-                onClick={() => onOpenOccurrence(job, occurrence)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--secondary)] hover:opacity-85 text-[11px] text-[var(--link)]"
-              >
-                <span>{t('admin.scheduled.openResult')}</span>
-                <span className="font-mono underline underline-offset-2">{occurrence.executionId.slice(0, 12)}</span>
-                <ExternalLinkIcon className="w-3 h-3 shrink-0" />
-              </button>
-            ) : (
-              <span className="font-mono text-[11px]">{occurrence.executionId}</span>
-            )
-          ) : null}
-          {occurrence.error !== null ? (
-            <span className="text-[var(--error)]">· {occurrence.error}</span>
-          ) : null}
-        </div>
-      ) : job.lastRunStatus !== null ? (
-        <span>{t('admin.scheduled.lastRunStatus', { status: job.lastRunStatus })}</span>
-      ) : nextRunText === null ? (
-        <span>{t('admin.scheduled.noRunsYet')}</span>
-      ) : null}
-    </div>
-  );
-}
-
-function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
-  const { t } = useTranslation();
-  const { job, busy } = props;
-  const runDisabled =
-    busy || !props.gatewayOnline || !job.enabled || job.action === null || job.trigger === null;
-  const policyKey = dagPolicyKey(job.action);
-  return (
-    <article className="p-4 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span
-              aria-hidden="true"
-              className={`w-2 h-2 rounded-full shrink-0 ${job.enabled ? 'bg-[var(--success)]' : 'bg-[var(--border)]'}`}
-            />
-            <span className="text-sm font-semibold text-[var(--foreground)]">{job.title}</span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)]">
-              <ActionBadgeIcon action={job.action} />
-              <span>{actionName(job.action, t)}</span>
-            </span>
-            {policyKey !== null ? (
-              <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-[11px] font-medium text-[var(--muted-foreground)]">
-                {t(policyKey)}
-              </span>
-            ) : null}
-            <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
-              {formatTrigger(job, t)}
-            </span>
-            {job.skillPackageId !== null ? (
-              <span className="px-2 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] font-mono text-[11px] text-[var(--link)]">
-                ${job.skillPackageId}
-              </span>
-            ) : null}
-          </div>
-          <p className="text-xs text-[var(--muted-foreground)] leading-relaxed break-words">{job.promptText}</p>
-        </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={runDisabled}
-            onClick={() => props.onRunNow(job)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
-          >
-            <PlayIcon className="w-3 h-3" />
-            <span>{busy ? t('admin.scheduled.queuing') : t('admin.scheduled.runNow')}</span>
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => props.onToggle(job)}
-            className="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
-          >
-            {job.enabled ? t('admin.scheduled.pauseNewRuns') : t('admin.scheduled.enable')}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => props.onDelete(job)}
-            className="px-2 py-1.5 rounded-xl text-xs text-[var(--muted-foreground)] hover:text-[var(--error)] disabled:opacity-45"
-          >
-            {t('admin.scheduled.delete')}
-          </button>
-        </div>
-      </div>
-      <ScheduledJobFooter job={job} onOpenOccurrence={props.onOpenOccurrence} />
-    </article>
-  );
-}
+type FormModalState =
+  | { readonly mode: 'closed' }
+  | { readonly mode: 'create'; readonly initialTeamId: string | null }
+  | { readonly mode: 'edit'; readonly job: ScheduledJobItem };
 
 export function ScheduledView(props: ScheduledViewProps): ReactElement {
   const { t } = useTranslation();
-  const [createOpen, setCreateOpen] = useState(false);
+  const [formState, setFormState] = useState<FormModalState>(() =>
+    props.initialCreateTeamId !== undefined &&
+    props.initialCreateTeamId !== null &&
+    props.initialCreateTeamId.length > 0
+      ? { mode: 'create', initialTeamId: props.initialCreateTeamId }
+      : { mode: 'closed' },
+  );
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const activeCount = props.schedules.filter((schedule) => schedule.enabled).length;
+
+  const activeCount = useMemo(
+    () => props.schedules.filter((schedule) => schedule.enabled).length,
+    [props.schedules],
+  );
+  const pendingApprovalSchedules = useMemo(
+    () =>
+      props.schedules.filter(
+        (schedule) => schedule.approvalState === 'pending_ceo_approval',
+      ),
+    [props.schedules],
+  );
 
   const runMutation = async (
     scheduleId: string,
@@ -318,28 +119,41 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
     try {
       await props.onRefreshSchedules();
     } catch (refreshError: unknown) {
-      setError(refreshError instanceof Error ? refreshError.message : t('admin.scheduled.refreshFailed'));
+      setError(
+        refreshError instanceof Error
+          ? refreshError.message
+          : t('admin.scheduled.refreshFailed'),
+      );
     } finally {
       setRefreshing(false);
     }
   };
 
   return (
-    <section aria-label={t('admin.scheduled.aria')} className="flex-1 overflow-y-auto codex-scroll px-8 py-8">
+    <section
+      aria-label={t('admin.scheduled.aria')}
+      className="flex-1 overflow-y-auto codex-scroll px-8 py-8"
+    >
       <div className="w-full space-y-6">
         <div className="pb-3 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.scheduledTitle')}</h2>
+            <h2 className="text-base font-semibold text-[var(--foreground)]">
+              {t('pages.scheduledTitle')}
+            </h2>
             <p className="text-xs text-[var(--muted-foreground)] mt-0.5">
               {t('admin.scheduled.subtitle')}{' '}
-              {props.activeWorkspaceName.trim().length > 0
-                ? <span>{props.activeWorkspaceName}</span>
-                : <span>{t('admin.scheduled.allWorkspaces')}</span>}
+              {props.activeWorkspaceName.trim().length > 0 ? (
+                <span>{props.activeWorkspaceName}</span>
+              ) : (
+                <span>{t('admin.scheduled.allWorkspaces')}</span>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2.5 py-1 rounded-full bg-[var(--secondary)] text-xs tabular-nums text-[var(--muted-foreground)]">
-              {props.gatewayOnline ? t('admin.scheduled.activeCount', { n: activeCount }) : t('admin.scheduled.gatewayDisconnected')}
+              {props.gatewayOnline
+                ? t('admin.scheduled.activeCount', { n: activeCount })
+                : t('admin.scheduled.gatewayDisconnected')}
             </span>
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs ${
@@ -354,7 +168,11 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
                   props.gatewayOnline ? 'bg-[var(--success)]' : 'bg-[var(--muted-foreground)]'
                 }`}
               />
-              <span>{props.gatewayOnline ? t('admin.scheduled.daemonUnattended') : t('admin.scheduled.gatewayWaiting')}</span>
+              <span>
+                {props.gatewayOnline
+                  ? t('admin.scheduled.daemonUnattended')
+                  : t('admin.scheduled.gatewayWaiting')}
+              </span>
             </span>
             {props.onRefreshSchedules !== undefined ? (
               <button
@@ -370,7 +188,12 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
             ) : null}
             <button
               type="button"
-              onClick={() => { setCreateOpen((previous) => !previous); setError(null); }}
+              onClick={() => {
+                setFormState((prev) =>
+                  prev.mode === 'create' ? { mode: 'closed' } : { mode: 'create', initialTeamId: null },
+                );
+                setError(null);
+              }}
               disabled={!props.gatewayOnline}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
             >
@@ -380,13 +203,38 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
           </div>
         </div>
 
-        {createOpen ? (
+        {props.onDecideScheduleApproval !== undefined ? (
+          <ScheduledCeoApprovalQueue
+            pendingSchedules={pendingApprovalSchedules}
+            busyScheduleId={busyScheduleId}
+            gatewayOnline={props.gatewayOnline}
+            onDecideApproval={(scheduleId, decision) =>
+              void runMutation(scheduleId, t('admin.scheduled.approvalFailed'), async () => {
+                await props.onDecideScheduleApproval?.(scheduleId, decision);
+              })
+            }
+            onEditSchedule={(job) => {
+              setFormState({ mode: 'edit', job });
+              setError(null);
+            }}
+          />
+        ) : null}
+
+        {formState.mode !== 'closed' ? (
           <ScheduledCreateForm
+            key={
+              formState.mode === 'edit'
+                ? `edit:${formState.job.scheduleId}:${String(formState.job.updatedAtMs)}`
+                : `create:${formState.initialTeamId ?? 'general'}`
+            }
             activeWorkspaceId={props.activeWorkspaceId}
             activeWorkspaceName={props.activeWorkspaceName}
             activeWorkspacePath={props.activeWorkspacePath}
             activeWorkspaceScope={props.activeWorkspaceScope}
             skillPackages={props.skillPackages}
+            organizationTeams={props.organizationTeams}
+            initialTeamId={formState.mode === 'create' ? formState.initialTeamId : null}
+            editingJob={formState.mode === 'edit' ? formState.job : null}
             defaultSelection={props.defaultSelection}
             defaultChatApprovalMode={props.defaultChatApprovalMode}
             defaultDagApprovalMode={props.defaultDagApprovalMode}
@@ -394,12 +242,15 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
             defaultDagSlots={props.defaultDagSlots}
             excludedModelIds={props.excludedModelIds}
             onCreateSchedule={props.onCreateSchedule}
-            onClose={() => setCreateOpen(false)}
+            onUpdateSchedule={props.onUpdateSchedule}
+            onClose={() => setFormState({ mode: 'closed' })}
           />
         ) : null}
 
         {error !== null ? (
-          <p role="alert" className="text-xs text-[var(--error)]">{error}</p>
+          <p role="alert" className="text-xs text-[var(--error)]">
+            {error}
+          </p>
         ) : null}
 
         {props.schedules.length === 0 ? (
@@ -408,8 +259,12 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
               <ScheduledIcon className="w-4 h-4" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-sm font-medium text-[var(--foreground)]">{t('admin.scheduled.emptyTitle')}</h3>
-              <p className="text-xs text-[var(--muted-foreground)] max-w-md mx-auto">{t('admin.scheduled.emptyBody')}</p>
+              <h3 className="text-sm font-medium text-[var(--foreground)]">
+                {t('admin.scheduled.emptyTitle')}
+              </h3>
+              <p className="text-xs text-[var(--muted-foreground)] max-w-md mx-auto">
+                {t('admin.scheduled.emptyBody')}
+              </p>
             </div>
           </div>
         ) : (
@@ -430,12 +285,28 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
                     props.onToggleSchedule(target.scheduleId, !target.enabled),
                   )
                 }
+                onEdit={(target) => {
+                  setFormState({ mode: 'edit', job: target });
+                  setError(null);
+                }}
                 onDelete={(target) =>
                   void runMutation(target.scheduleId, t('admin.scheduled.deleteFailed'), () =>
                     props.onDeleteSchedule(target.scheduleId),
                   )
                 }
                 onOpenOccurrence={props.onOpenOccurrence}
+                onResolveOccurrence={
+                  props.onResolveScheduleOccurrence !== undefined
+                    ? (occurrenceId, resolution) =>
+                        void runMutation(job.scheduleId, t('admin.scheduled.resolveFailed'), async () => {
+                          await props.onResolveScheduleOccurrence?.(
+                            occurrenceId,
+                            resolution,
+                            null,
+                          );
+                        })
+                    : undefined
+                }
               />
             ))}
           </div>

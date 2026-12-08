@@ -19,6 +19,7 @@ import {
 } from '../../stores/discussionPersonaAssignmentsStore';
 import type {
   CliSettingsResponse,
+  CliToolKey,
   DiscussionAdrDraftResponse,
   DiscussionAdrReceipt,
   DiscussionAppliedPersonas,
@@ -52,6 +53,7 @@ import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import {
   buildModelAvailabilityMap,
   buildQuotaGroupSummaries,
+  collectDisabledCliProviders,
   type ModelAvailability,
 } from '../../config/modelAvailability';
 import {
@@ -97,10 +99,17 @@ import type {
   DiscussionPlanningProgress,
   DiscussionPlanningTrace,
 } from './DiscussionLivePlanningInspector';
+import type { ScheduledModelSelection } from '../../api/scheduledActionBuilder';
+import type {
+  CreateScheduleRequest,
+  ForgeWorkspaceScope,
+  ScheduledJobItem,
+} from '../../api/types';
 import {
   DiscussionLongTermMemoryFlow,
   type AdrDraftEditsSnapshot,
 } from './DiscussionLongTermMemoryFlow';
+import { useDiscussionScheduleHandoff } from './useDiscussionScheduleHandoff';
 import { DiscussionForkModal, DiscussionSourcePreviewDrawer } from './DiscussionModals';
 import { DiscussionCouncilSetupView } from './DiscussionCouncilSetupView';
 import { UiMockupPillToggle } from './UiMockupPillToggle';
@@ -128,7 +137,8 @@ import {
   resolveEffectiveDiscussionStartedAtMs,
 } from './discussionStopHelpers';
 import { createDefaultDiscussionAssistants, resolveAssistantsOrDefault, spreadOptionalAssistants, updateSeatAssistantCount, updateSeatAssistantEffect, updateSeatAssistantModel, updateSeatAssistantSkills, type DiscussionAssistantCount, type DiscussionAssistantsMap, type DiscussionDebaterRole } from './discussionAssistantConfig';
-import { addNextExtraSeatBundle, buildActiveSeatSkillsMap, buildRequestedPersonasForActiveSeats, collectBlockedSeats, getActiveDebaterRoles, getActiveExtraDebaterRoles, mergePackDebaterSkills, normalizeActiveEffects, removeAndCompactExtraSeatBundle, replaceBlockedSeats, resolveRound1ModeOrDefault, resolveSeatEffectFromMap, resolveSeatModelFromMap, seatIdToRole, type DiscussionCoreSeatId, type DiscussionEffectsMap, type DiscussionModelsMap, type DiscussionSeatProfileIdsMap } from './discussionRoundtableSeats';
+import { addNextExtraSeatBundle, buildActiveSeatSkillsMap, buildRequestedPersonasForActiveSeats, collectBlockedSeats, formatActiveModelsKey, getActiveDebaterRoles, getActiveExtraDebaterRoles, mergePackDebaterSkills, normalizeActiveEffects, removeAndCompactExtraSeatBundle, replaceBlockedSeats, replaceDisabledCliSeats, resolveInitialDiscussionSeats, resolveRound1ModeOrDefault, resolveSeatEffectFromMap, resolveSeatModelFromMap, seatIdToRole, type DiscussionCoreSeatId, type DiscussionEffectsMap, type DiscussionModelsMap, type DiscussionSeatProfileIdsMap } from './discussionRoundtableSeats';
+import type { OrganizationTeamOption, TeamDiscussionPreset } from './organizationTeamExecution';
 import {
   applyCompletedPlanToMeta,
   applyPlanHandoffStreamFrame,
@@ -199,6 +209,57 @@ function buildDefaultDiscussionEffects(catalog: ModelCatalogSnapshot): Discussio
     moderator: catalog.discussionSeatDefaults.moderator.defaultEffect,
     b: catalog.discussionSeatDefaults.b.defaultEffect,
   };
+}
+
+function useAutoReplaceDisabledCliDefaultSeats(params: {
+  readonly isIdle: boolean;
+  readonly userCustomizedSeatsRef: { readonly current: boolean };
+  readonly disabledProviders: ReadonlySet<CliToolKey>;
+  readonly models: DiscussionModelsMap;
+  readonly effects: DiscussionEffectsMap;
+  readonly catalogModels: readonly BenchmarkModelSpec[];
+  readonly availabilityMap: ReadonlyMap<string, ModelAvailability>;
+  readonly setModels: (next: DiscussionModelsMap) => void;
+  readonly setEffects: (next: DiscussionEffectsMap) => void;
+}): void {
+  const {
+    isIdle,
+    userCustomizedSeatsRef,
+    disabledProviders,
+    models,
+    effects,
+    catalogModels,
+    availabilityMap,
+    setModels,
+    setEffects,
+  } = params;
+  useEffect(() => {
+    if (!isIdle || userCustomizedSeatsRef.current || disabledProviders.size === 0) {
+      return;
+    }
+    const replaced = replaceDisabledCliSeats(
+      models,
+      effects,
+      catalogModels,
+      availabilityMap,
+      disabledProviders,
+    );
+    if (formatActiveModelsKey(replaced.models) === formatActiveModelsKey(models)) {
+      return;
+    }
+    setModels(replaced.models);
+    setEffects(replaced.effects);
+  }, [
+    isIdle,
+    userCustomizedSeatsRef,
+    disabledProviders,
+    models,
+    effects,
+    catalogModels,
+    availabilityMap,
+    setModels,
+    setEffects,
+  ]);
 }
 
 const DEFAULT_SEAT_PROFILE_IDS: DiscussionSeatProfileIdsMap = { a: null, moderator: null, b: null };
@@ -287,6 +348,7 @@ export interface DiscussionSessionSnapshot extends DiscussionMultipartySessionFi
 
 export interface DiscussionRoomHandle {
   readonly restoreSession: (session: DiscussionSessionSnapshot) => void;
+  readonly applyTeamDiscussionPreset?: ((preset: TeamDiscussionPreset) => void) | undefined;
   readonly scrollToTurnSeq?: ((turnSeq: number) => void) | undefined;
   readonly updateCompactions?:
     | ((sessionId: string, compactions: readonly DiscussionCompactionItem[]) => void)
@@ -307,6 +369,12 @@ export interface DiscussionRoomProps {
   readonly activeWorkspaceId?: string | null | undefined;
   readonly activeWorkspaceName?: string | null | undefined;
   readonly activeWorkspacePath?: string | null | undefined;
+  readonly activeWorkspaceScope?: ForgeWorkspaceScope | null | undefined;
+  readonly scheduleDefaultSelection?: ScheduledModelSelection | undefined;
+  readonly onCreateSchedule?:
+    | ((request: CreateScheduleRequest) => Promise<readonly ScheduledJobItem[] | undefined>)
+    | undefined;
+  readonly onOpenScheduledView?: (() => void) | undefined;
   readonly newSessionNonce?: number | undefined;
   readonly controllerRef?: Ref<DiscussionRoomHandle> | undefined;
   readonly onSessionChange?: ((snapshot: DiscussionSessionSnapshot) => void) | undefined;
@@ -328,6 +396,7 @@ export interface DiscussionRoomProps {
   readonly quotaUsage?: CliQuotaUsage | undefined;
   readonly cliSettings?: CliSettingsResponse | null | undefined;
   readonly modelAvailability?: ReadonlyMap<string, ModelAvailability> | undefined;
+  readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
   readonly onRefreshAvailability?: (() => void) | undefined;
   readonly discussionClient?: DiscussionRoomClient | undefined;
   readonly focusTurnSeq?: number | null | undefined;
@@ -424,6 +493,12 @@ function deriveDiscussionTitle(goalText: string): string {
   return deriveConciseDiscussionTitle(undefined, goalText).title;
 }
 
+function resolveStateStoppedByUser(state: DiscussionState): boolean | undefined {
+  if (state.kind === 'unavailable') return state.stoppedByUser;
+  if (state.kind === 'result') return state.result.stoppedByUser;
+  return undefined;
+}
+
 function buildArenaIntegratedPanelProps(input: {
   readonly requestMaxRounds: number | undefined;
   readonly effectiveMaxRounds: number;
@@ -469,6 +544,10 @@ function DiscussionRoomImpl({
   activeWorkspaceId = null,
   activeWorkspaceName = null,
   activeWorkspacePath = null,
+  activeWorkspaceScope = null,
+  scheduleDefaultSelection,
+  onCreateSchedule,
+  onOpenScheduledView,
   newSessionNonce = 0,
   controllerRef,
   onSessionChange,
@@ -488,6 +567,7 @@ function DiscussionRoomImpl({
   quotaUsage,
   cliSettings = null,
   modelAvailability,
+  organizationTeams = [],
   onRefreshAvailability,
   discussionClient,
   focusTurnSeq = null,
@@ -504,9 +584,37 @@ function DiscussionRoomImpl({
   const modelCatalog = useModelCatalog();
   const uiLocale = currentLocale();
   const reduceMotion = useReducedMotion() === true;
+  const resolvedAvailabilityMap = useMemo(
+    () =>
+      modelAvailability ??
+      buildModelAvailabilityMap(
+        modelCatalog.models,
+        quotaUsage?.data ?? null,
+        cliSettings,
+        uiLocale,
+      ),
+    [modelAvailability, modelCatalog.models, quotaUsage?.data, cliSettings, uiLocale],
+  );
+  const disabledCliProviders = useMemo(
+    () => collectDisabledCliProviders(cliSettings),
+    [cliSettings],
+  );
   const [goal, setGoal] = useState('');
-  const [models, setModels] = useState<DiscussionModelsMap>(() => modelCatalog.discussionSeatDefaults);
-  const [effects, setEffects] = useState<DiscussionEffectsMap>(() => buildDefaultDiscussionEffects(modelCatalog));
+  const [models, setModels] = useState<DiscussionModelsMap>(
+    () =>
+      resolveInitialDiscussionSeats(modelCatalog, resolvedAvailabilityMap, disabledCliProviders)
+        .models,
+  );
+  const [effects, setEffects] = useState<DiscussionEffectsMap>(
+    () =>
+      resolveInitialDiscussionSeats(modelCatalog, resolvedAvailabilityMap, disabledCliProviders)
+        .effects,
+  );
+  const [activeTeamPreset, setActiveTeamPreset] = useState<{
+    readonly teamId: string;
+    readonly teamName: string;
+  } | null>(null);
+  const userCustomizedSeatsRef = useRef(false);
   const [seatProfileIds, setSeatProfileIds] = useState<DiscussionSeatProfileIdsMap>(DEFAULT_SEAT_PROFILE_IDS);
   const [assistants, setAssistants] = useState<DiscussionAssistantsMap>(() =>
     createDefaultDiscussionAssistants(undefined, modelCatalog),
@@ -655,17 +763,6 @@ function DiscussionRoomImpl({
   const running = state.kind === 'running';
   const isArenaMode = state.kind !== 'idle';
 
-  const resolvedAvailabilityMap = useMemo(
-    () =>
-      modelAvailability ??
-      buildModelAvailabilityMap(
-        modelCatalog.models,
-        quotaUsage?.data ?? null,
-        cliSettings,
-        uiLocale,
-      ),
-    [modelAvailability, modelCatalog.models, quotaUsage?.data, cliSettings, uiLocale],
-  );
   const quotaSummaries = useMemo(
     () => buildQuotaGroupSummaries(quotaUsage?.data ?? null, cliSettings, uiLocale),
     [quotaUsage?.data, cliSettings, uiLocale],
@@ -680,6 +777,18 @@ function DiscussionRoomImpl({
     [models, resolvedAvailabilityMap, t],
   );
   const hasBlockedSeats = blockedSeats.length > 0;
+
+  useAutoReplaceDisabledCliDefaultSeats({
+    isIdle: state.kind === 'idle',
+    userCustomizedSeatsRef,
+    disabledProviders: disabledCliProviders,
+    models,
+    effects,
+    catalogModels: modelCatalog.models,
+    availabilityMap: resolvedAvailabilityMap,
+    setModels,
+    setEffects,
+  });
   const result = state.kind === 'result' ? state.result : null;
   const allTurns = useMemo(
     () => (state.kind === 'running' ? state.turns : (result?.turns ?? [])),
@@ -1190,6 +1299,23 @@ function DiscussionRoomImpl({
   const stateUnavailableStoppedByUser =
     state.kind === 'unavailable' ? state.stoppedByUser : undefined;
   const stateRoundCounter = state.kind === 'idle' ? 2 : state.roundCounter;
+  const scheduleHandoff = useDiscussionScheduleHandoff({
+    sessionId: stateSessionId,
+    running,
+    stateRequest,
+    fallbackModels: models,
+    activeWorkspaceId,
+    activeWorkspaceName,
+    activeWorkspacePath,
+    activeWorkspaceScope,
+    organizationTeams,
+    activeTeamPreset,
+    handoffDefaults,
+    scheduleDefaultSelection,
+    discussionClient,
+    onCreateSchedule,
+    onOpenScheduledView,
+  });
 
   useEffect(() => {
     if (
@@ -1332,11 +1458,28 @@ function DiscussionRoomImpl({
     setGoal('');
     setCopyMessage('');
     setSkillPopoverManualOpen(false);
+    setActiveTeamPreset(null);
+    userCustomizedSeatsRef.current = false;
     setState({ kind: 'idle' });
     requestAnimationFrame(() => goalInput.current?.focus());
   }, [newSessionNonce]);
 
   useImperativeHandle(controllerRef, () => ({
+    applyTeamDiscussionPreset: (preset: TeamDiscussionPreset): void => {
+      detachViewerStream();
+      activeSessionIdRef.current = null;
+      pendingRequestIdRef.current = null;
+      previousSessionStatusRef.current = null;
+      activeSessionMetaRef.current = {};
+      stepActivitiesRef.current.clear();
+      resetOverlayModals();
+      userCustomizedSeatsRef.current = true;
+      setModels(preset.models);
+      setEffects(preset.effects);
+      setActiveTeamPreset({ teamId: preset.teamId, teamName: preset.teamName });
+      setState({ kind: 'idle' });
+      requestAnimationFrame(() => goalInput.current?.focus());
+    },
     scrollToTurnSeq: (turnSeq: number): void => {
       setScrollTargetRequest((prev) => ({
         turnSeq,
@@ -1455,6 +1598,7 @@ function DiscussionRoomImpl({
       applyRestoredPlanViewState(restoredPlan);
       setGoal(session.goal);
       setModels(session.models); setEffects(session.effects); setAssistants(resolveAssistantsOrDefault(session.assistants)); setRound1Mode(resolveRound1ModeOrDefault(session.round1Mode));
+      userCustomizedSeatsRef.current = true;
       setAttachedSkillIds(session.attachedSkillIds);
       if (session.presetId !== undefined) {
         setSelectedPresetId(session.presetId);
@@ -1620,6 +1764,7 @@ function DiscussionRoomImpl({
   const trimmedWorkspacePath = effectiveWorkspacePath?.trim() ?? '';
 
   function handleChangeSeatModel(role: DiscussionParticipantRole, nextModel: BenchmarkModelSpec): void {
+    userCustomizedSeatsRef.current = true;
     setModels((previous) => ({ ...previous, [role]: nextModel }));
     setEffects((previous) => ({ ...previous, [role]: nextModel.defaultEffect }));
     setSeatProfileIds((previous) => ({ ...previous, [role]: null }));
@@ -1636,6 +1781,7 @@ function DiscussionRoomImpl({
     nextModel: BenchmarkModelSpec,
     nextEffect: string,
   ): void {
+    userCustomizedSeatsRef.current = true;
     setModels((previous) => ({ ...previous, [role]: nextModel }));
     setEffects((previous) => ({ ...previous, [role]: clampModelEffect(nextModel, nextEffect) }));
     setSeatProfileIds((previous) => ({ ...previous, [role]: profileId }));
@@ -1647,6 +1793,7 @@ function DiscussionRoomImpl({
     const binding = resolvePersonaDefaultBinding(persona, profiles, resolvedAvailabilityMap);
     const role = seatIdToRole(seatId);
     if (binding === null || role === null) return;
+    userCustomizedSeatsRef.current = true;
     setModels((prev) => ({ ...prev, [role]: binding.model }));
     setEffects((prev) => ({ ...prev, [role]: binding.effect }));
     setSeatProfileIds((prev) => ({ ...prev, [role]: binding.profileId }));
@@ -1674,6 +1821,7 @@ function DiscussionRoomImpl({
     defaultDiscussionPersonaAssignmentsStore.applyTriadPersona(triad, effectivePersonas);
     if (isDeselecting) return;
     const applied = resolveExactPackApplication({ pack: triad, catalog: effectivePersonas, profiles, currentModels: models, currentEffects: effects, currentSeatProfileIds: seatProfileIds, currentAssistants: assistants });
+    userCustomizedSeatsRef.current = true;
     setModels(applied.models); setEffects(applied.effects); setSeatProfileIds(applied.seatProfileIds); setAssistants(applied.assistants);
     setDebaterSkills((prev) => mergePackDebaterSkills(prev, applied));
     if (applied.moderatorSkillIds !== null) defaultDiscussionPersonaAssignmentsStore.setModeratorSkills(applied.moderatorSkillIds);
@@ -2917,6 +3065,7 @@ function DiscussionRoomImpl({
               allSessions={allSessions}
               compactionBusy={compactionBusy}
               externalRightTabRequest={externalRightTabRequest}
+              {...scheduleHandoff.arenaProps}
               {...buildArenaIntegratedPanelProps({
                 requestMaxRounds: state.request.maxRounds,
                 effectiveMaxRounds,
@@ -2942,13 +3091,7 @@ function DiscussionRoomImpl({
               conclusion={conclusion}
               result={result}
               unavailableMessage={state.kind === 'unavailable' ? state.message : null}
-              stoppedByUser={
-                state.kind === 'unavailable'
-                  ? state.stoppedByUser
-                  : state.kind === 'result'
-                    ? state.result.stoppedByUser
-                    : undefined
-              }
+              stoppedByUser={resolveStateStoppedByUser(state)}
               requestId={state.request.requestId}
               totalElapsedLabel={totalElapsedLabel}
               activeStepElapsedLabel={activeStepElapsedLabel}
@@ -3013,6 +3156,8 @@ function DiscussionRoomImpl({
                     profiles={profiles}
                     modelAvailability={resolvedAvailabilityMap}
                     defaults={handoffDefaults}
+                    organizationTeams={organizationTeams}
+                    defaultTeamId={activeTeamPreset?.teamId ?? null}
                     planningProgress={planningProgress}
                     planningTrace={planningTrace}
                     persistedState={handoffLocalSnapshot}

@@ -1,6 +1,11 @@
 import type { ForgeWorkspaceScope } from './types';
 import type { ConsoleChatRequest, CreateDiscussionSessionRequest } from './types';
 
+export type ScheduleCreatorKind = 'user' | 'agent_mcp' | 'discussion_handoff';
+export type ScheduleApprovalState = 'approved' | 'pending_ceo_approval' | 'rejected';
+export type ScheduleApprovalDecision = 'approve' | 'reject';
+export type ScheduleOccurrenceResolution = 'mark_failed' | 'mark_completed';
+
 export interface ScheduledJobItem {
   readonly scheduleId: string;
   readonly title: string;
@@ -14,10 +19,19 @@ export interface ScheduledJobItem {
   readonly lastRunAtMs: number | null;
   readonly lastRunStatus: string | null;
   readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly teamId: string | null;
+  readonly teamName: string | null;
+  readonly createdByKind: ScheduleCreatorKind;
+  readonly sourceSessionId: string | null;
+  readonly approvalState: ScheduleApprovalState;
+  readonly escalationReason: string | null;
+  readonly injectPriorSummary: boolean;
   readonly trigger: ScheduledTrigger | null;
   readonly action: ScheduledAction | null;
   readonly nextRunAtMs: number | null;
   readonly lastOccurrence: ScheduledOccurrence | null;
+  readonly recentOccurrences: readonly ScheduledOccurrence[];
 }
 
 export type ScheduledTrigger =
@@ -46,6 +60,7 @@ export interface ScheduledOccurrence {
   readonly executionKind: ScheduledExecutionKind;
   readonly executionId: string | null;
   readonly error: string | null;
+  readonly resultSummary: string | null;
 }
 
 export interface ScheduledComposerAgentSlotSpec {
@@ -131,4 +146,46 @@ export interface CreateScheduleRequest {
   readonly skillPackageId: string | null;
   readonly trigger: ScheduledTrigger;
   readonly action: ScheduledAction;
+  readonly teamId?: string | null | undefined;
+  readonly teamName?: string | null | undefined;
+  readonly createdByKind?: ScheduleCreatorKind | undefined;
+  readonly sourceSessionId?: string | null | undefined;
+  readonly injectPriorSummary?: boolean | undefined;
+  readonly requiresCeoApproval?: boolean | undefined;
+  readonly escalationReason?: string | null | undefined;
+}
+
+export interface UpdateScheduleRequest {
+  readonly title: string;
+  readonly workspaceId: string | null;
+  readonly workspaceName: string;
+  readonly frequencyLabel?: string | null | undefined;
+  readonly skillPackageId: string | null;
+  readonly trigger: ScheduledTrigger;
+  readonly action: ScheduledAction;
+  readonly teamId?: string | null | undefined;
+  readonly teamName?: string | null | undefined;
+  readonly injectPriorSummary?: boolean | undefined;
+  readonly enabled?: boolean | undefined;
+}
+
+export interface ScheduleDiscussionHandoffRequest {
+  readonly additionalInstructions?: string | null | undefined;
+}
+
+export interface DiscussionScheduleHandoffResponse {
+  readonly sessionId: string;
+  readonly moderatorModel: string;
+  readonly scheduleTitle: string;
+  readonly recommendedActionKind: ScheduledExecutionKind;
+  readonly triggerKind: 'once' | 'cron';
+  readonly cronExpression: string | null;
+  readonly offsetMinutes: number | null;
+  readonly agendaPrompt: string;
+  readonly discussionMaxRounds: number;
+  readonly dagWriteAccess: boolean;
+  readonly injectPriorSummary: boolean;
+  readonly requiresCeoApproval: boolean;
+  readonly escalationReason: string | null;
+  readonly generatedAtMs: number;
 }

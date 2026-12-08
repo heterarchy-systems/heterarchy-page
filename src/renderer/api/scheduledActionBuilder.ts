@@ -10,6 +10,16 @@ import type {
   ComposerApprovalMode,
   ComposerDagAuthority,
 } from './runComposerDag';
+import {
+  EVERY_N_HOURS_OPTIONS,
+  isValidFiveFieldCronExpression,
+  normalizeFiveFieldCronExpression,
+  parseCronExpressionToFormState,
+  parseEveryNHoursOption,
+  type ParsedCronFormState,
+  type ScheduledCadence,
+  type ScheduledEveryNHours,
+} from './scheduledCronHelpers';
 import type {
   ConsoleChatApprovalMode,
   ConsoleChatRequest,
@@ -20,6 +30,17 @@ import type {
   ScheduledExecutionKind,
 } from './types';
 
+export {
+  EVERY_N_HOURS_OPTIONS,
+  isValidFiveFieldCronExpression,
+  normalizeFiveFieldCronExpression,
+  parseCronExpressionToFormState,
+  parseEveryNHoursOption,
+  type ParsedCronFormState,
+  type ScheduledCadence,
+  type ScheduledEveryNHours,
+};
+
 export const SCHEDULE_DISCUSSION_MAX_ROUNDS = 3;
 
 export function getScheduleDiscussionModelIds(
@@ -29,21 +50,50 @@ export function getScheduleDiscussionModelIds(
   return [a.id, moderator.id, b.id];
 }
 
-export type ScheduledCadence = 'every_30_minutes' | 'hourly' | 'daily' | 'weekly';
+export interface BuildScheduledCronOptions {
+  readonly everyNHours?: number | undefined;
+  readonly customCron?: string | undefined;
+}
 
-export function buildScheduledCronExpression(
-  cadence: ScheduledCadence,
-  localTime: string,
-  weekday: number,
-): string {
-  if (cadence === 'every_30_minutes') return '*/30 * * * *';
-  if (cadence === 'hourly') return '0 * * * *';
+function parseScheduledLocalClock(localTime: string): { readonly hour: number; readonly minute: number } {
   const match = /^(\d{2}):(\d{2})$/.exec(localTime);
   if (match === null) throw new Error(i18n.t('admin.scheduleErrors.checkTime'));
   const hour = Number(match[1]);
   const minute = Number(match[2]);
   if (hour > 23 || minute > 59) throw new Error(i18n.t('admin.scheduleErrors.checkTime'));
+  return { hour, minute };
+}
+
+function buildCustomOrIntervalCron(
+  cadence: 'every_n_hours' | 'custom',
+  options?: BuildScheduledCronOptions,
+): string {
+  if (cadence === 'every_n_hours') {
+    const rawHours = options !== undefined && options.everyNHours !== undefined ? options.everyNHours : 0;
+    const parsedN = parseEveryNHoursOption(rawHours);
+    if (parsedN === null) throw new Error(i18n.t('admin.scheduleErrors.checkHourInterval'));
+    return `0 */${String(parsedN)} * * *`;
+  }
+  const rawCustom = options !== undefined && options.customCron !== undefined ? options.customCron : '';
+  const normalized = normalizeFiveFieldCronExpression(rawCustom);
+  if (normalized === null) throw new Error(i18n.t('admin.scheduleErrors.invalidCron'));
+  return normalized;
+}
+
+export function buildScheduledCronExpression(
+  cadence: ScheduledCadence,
+  localTime: string,
+  weekday: number,
+  options?: BuildScheduledCronOptions,
+): string {
+  if (cadence === 'every_30_minutes') return '*/30 * * * *';
+  if (cadence === 'hourly') return '0 * * * *';
+  if (cadence === 'every_n_hours' || cadence === 'custom') {
+    return buildCustomOrIntervalCron(cadence, options);
+  }
+  const { hour, minute } = parseScheduledLocalClock(localTime);
   if (cadence === 'daily') return `${String(minute)} ${String(hour)} * * *`;
+  if (cadence === 'weekdays') return `${String(minute)} ${String(hour)} * * 1-5`;
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
     throw new Error(i18n.t('admin.scheduleErrors.checkWeekday'));
   }

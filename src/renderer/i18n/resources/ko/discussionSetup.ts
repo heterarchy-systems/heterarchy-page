@@ -325,6 +325,12 @@ export const koDiscussionSetup: LocaleShape<typeof enDiscussionSetup> = {
     excludeAria: '모델 제외 {{model}}',
     excluded: '제외됨',
     allowed: '허용',
+    providerCheckboxAria: '{{provider}} 전체 모델 허용/제외',
+    excludeProviderTitle: '클릭하면 {{provider}} 모델을 모두 제외합니다',
+    includeProviderTitle: '클릭하면 {{provider}} 모델을 모두 허용합니다',
+    minOneProviderGuard: '최소 1개 에이전트/모델은 허용되어야 합니다',
+    providerDisabledBadge: '사용 안함',
+    providerDisabledTitle: '{{provider}} CLI가 비활성화되었거나 사용할 수 없습니다.',
   },
   executionMode: {
     gpt: 'GPT 전용',
@@ -334,6 +340,7 @@ export const koDiscussionSetup: LocaleShape<typeof enDiscussionSetup> = {
     groupAria: '{{scope}} 다음 실행 모델 모드',
     nextRunModel: '다음 실행 모델',
     mixedTitle: 'GPT, Gemini, Claude 허용',
+    modeUnavailableTitle: '{{mode}} CLI가 비활성화되었거나 사용할 수 없어 선택할 수 없습니다.',
   },
   modelEffect: {
     triggerAria: '추론 수준 선택',

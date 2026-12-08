@@ -92,6 +92,8 @@ export interface ChatTurnExecutionDeps {
   readonly composerSelection: ComposerSelectionState;
   readonly dagModelMode: ExecutionModelMode;
   readonly dagExcludedModelIds: readonly string[];
+  readonly unavailableModelIds?: readonly string[] | undefined;
+  readonly selectedDagTeamId?: string | null | undefined;
   readonly dagAgentSlots: readonly ComposerAgentSlotSpec[];
   readonly dagAuthority: ComposerDagAuthority;
   readonly dagTarget: ComposerDagTarget;
@@ -574,6 +576,7 @@ export async function runNativeOrchestrationSubmission(params: {
       priorWaveContext: overrides?.priorWaveContext,
       reusedRosterNames: overrides?.reusedRosterNames,
       reusedOutputsByRosterName: overrides?.reusedOutputsByRosterName,
+      teamId: overrides?.teamId !== undefined ? overrides.teamId : deps.selectedDagTeamId,
       prompt: launch.composedPrompt,
       signal: ctx.controller.signal,
       observer: buildNativeDagRunObserver({

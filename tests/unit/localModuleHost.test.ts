@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { EventEmitter } from 'node:events';
+import type { ClientRequest, IncomingMessage } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,13 +10,35 @@ import type { LocalModuleStatus } from '../../src/shared/localModules';
 const mocks = vi.hoisted(() => ({
   execute: vi.fn<(program: string, args: readonly string[]) => Promise<{ stdout: string }>>(),
   spawn: vi.fn(),
+  httpGet: vi.fn(),
 }));
 vi.mock('node:child_process', async () => {
   const { promisify } = await import('node:util');
   return { execFile: Object.assign(vi.fn(), { [promisify.custom]: mocks.execute }), spawn: mocks.spawn };
 });
+vi.mock('node:http', () => ({ get: mocks.httpGet }));
 vi.mock('node:fs/promises', () => ({ access: () => Promise.resolve(), realpath: (path: string) => Promise.resolve(path) }));
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); mocks.execute.mockReset(); mocks.spawn.mockReset(); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  mocks.execute.mockReset();
+  mocks.spawn.mockReset();
+  mocks.httpGet.mockReset();
+});
+
+function mockHttpResponse(statusCode: number, body: string): void {
+  mocks.httpGet.mockImplementation((_url: string, _opts: unknown, cb: (res: IncomingMessage) => void) => {
+    const req = Object.assign(new EventEmitter(), { destroy: vi.fn() }) as unknown as ClientRequest;
+    const res = Object.assign(new EventEmitter(), { statusCode }) as unknown as IncomingMessage;
+    queueMicrotask(() => {
+      cb(res);
+      res.emit('data', Buffer.from(body, 'utf8'));
+      res.emit('end');
+    });
+    return req;
+  });
+}
 
 const previous: LocalModuleStatus = { module: 'forge', available: true, healthy: true, restarting: false, pid: 321, reason: '' };
 const binary = join(homedir(), '.heterarchy/runtime/bin/forge-backend');
@@ -50,7 +74,7 @@ describe('Native local module host', () => {
 
   it('requires the healthy HTTP listener to belong to the replacement service', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('ok'))));
+    mockHttpResponse(200, 'ok');
     mocks.execute.mockImplementation((program, args) => {
       if (program.endsWith('launchctl')) return Promise.resolve({ stdout: '\tpid = 456\n' });
       if (program.endsWith('lsof')) return Promise.resolve({ stdout: '999\n' });
@@ -61,5 +85,18 @@ describe('Native local module host', () => {
     const rejection = expect(result).rejects.toThrow('새 프로세스');
     await vi.advanceTimersByTimeAsync(31_000);
     await rejection;
+  });
+
+  it('probes Runner healthz via raw node:http without browser Sec-Fetch headers and blocks active runs', async () => {
+    mockHttpResponse(200, JSON.stringify({ status: 'alive', active_runs: 0 }));
+    await expect(localModuleHost.assertIdle('runner')).resolves.toBeUndefined();
+    expect(mocks.httpGet).toHaveBeenCalledWith(
+      'http://127.0.0.1:8800/healthz',
+      expect.objectContaining({ timeout: 2000 }),
+      expect.any(Function),
+    );
+
+    mockHttpResponse(200, JSON.stringify({ status: 'alive', active_runs: 2 }));
+    await expect(localModuleHost.assertIdle('runner')).rejects.toThrow('실행 중인 에이전트 작업이 있습니다.');
   });
 });

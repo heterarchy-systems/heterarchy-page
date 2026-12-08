@@ -22,6 +22,7 @@ import {
   FolderClosedIcon,
   GitBranchForkIcon,
   PlanCheckIcon,
+  ScheduledIcon,
   SearchIcon,
   ShieldIcon,
   SkillsLayersIcon,
@@ -52,7 +53,7 @@ export interface DiscussionStepLiveTrace {
   readonly latestActionLabel: string | null;
 }
 
-export type DiscussionPostConclusionMode = 'planning' | 'memory';
+export type DiscussionPostConclusionMode = 'planning' | 'memory' | 'schedule';
 
 function LiveActionIcon({
   actionKind,
@@ -291,25 +292,33 @@ function ConclusionPostActionsBar({
   canRun,
   canShowPlanningSegment,
   canShowMemorySegment,
+  canShowScheduleSegment = false,
   hasPlanContent,
   hasMemoryContent,
+  hasScheduleContent = false,
+  scheduleSaved = false,
   effectivePostMode,
   onSelectPlanning,
   onSelectMemory,
+  onSelectSchedule,
 }: {
   readonly adrReceipt: DiscussionAdrReceipt | null;
   readonly running: boolean;
   readonly canRun: boolean;
   readonly canShowPlanningSegment: boolean;
   readonly canShowMemorySegment: boolean;
+  readonly canShowScheduleSegment?: boolean | undefined;
   readonly hasPlanContent: boolean;
   readonly hasMemoryContent: boolean;
+  readonly hasScheduleContent?: boolean | undefined;
+  readonly scheduleSaved?: boolean | undefined;
   readonly effectivePostMode: DiscussionPostConclusionMode | null;
   readonly onSelectPlanning: () => void;
   readonly onSelectMemory: () => void;
+  readonly onSelectSchedule?: (() => void) | undefined;
 }): ReactElement | null {
   const { t } = useTranslation();
-  if (!canShowPlanningSegment && !canShowMemorySegment) {
+  if (!canShowPlanningSegment && !canShowMemorySegment && !canShowScheduleSegment) {
     return null;
   }
   return (
@@ -375,8 +384,63 @@ function ConclusionPostActionsBar({
             ) : null}
           </button>
         ) : null}
+
+        <ConclusionScheduleSegmentButton
+          visible={canShowScheduleSegment}
+          active={effectivePostMode === 'schedule'}
+          disabled={running || (!canRun && !hasScheduleContent)}
+          saved={scheduleSaved}
+          onSelect={onSelectSchedule}
+        />
       </div>
     </div>
+  );
+}
+
+function ConclusionScheduleSegmentButton({
+  visible,
+  active,
+  disabled,
+  saved,
+  onSelect,
+}: {
+  readonly visible: boolean;
+  readonly active: boolean;
+  readonly disabled: boolean;
+  readonly saved: boolean;
+  readonly onSelect: (() => void) | undefined;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (!visible || onSelect === undefined) return null;
+  return (
+    <button
+      type="button"
+      data-testid="discussion-schedule-handoff-button"
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onSelect}
+      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+        active
+          ? 'bg-[var(--foreground)] text-[var(--primary-foreground)]'
+          : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+      }`}
+    >
+      <ScheduledIcon className="size-3.5 shrink-0" />
+      <span>{t('discussionArena.trace.scheduleSegment')}</span>
+      {saved ? (
+        <span
+          data-testid="discussion-schedule-saved-badge"
+          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+            active
+              ? 'bg-[var(--background)]/15 text-[var(--primary-foreground)]'
+              : 'bg-[var(--success-soft)] text-[var(--success)]'
+          }`}
+        >
+          <CheckIcon className="size-3 shrink-0" />
+          <span>{t('discussionArena.trace.scheduleSaved')}</span>
+        </span>
+      ) : null}
+    </button>
   );
 }
 
@@ -392,11 +456,15 @@ export function DiscussionConclusionSection({
   reduceMotion,
   canShowPlanningSegment,
   canShowMemorySegment,
+  canShowScheduleSegment = false,
   hasPlanContent,
   hasMemoryContent,
+  hasScheduleContent = false,
+  scheduleSaved = false,
   effectivePostMode,
   onSelectPlanning,
   onSelectMemory,
+  onSelectSchedule,
   onExportMarkdown,
   onOpenFullTurn,
   onOpenForkModal,
@@ -412,11 +480,15 @@ export function DiscussionConclusionSection({
   readonly reduceMotion: boolean;
   readonly canShowPlanningSegment: boolean;
   readonly canShowMemorySegment: boolean;
+  readonly canShowScheduleSegment?: boolean | undefined;
   readonly hasPlanContent: boolean;
   readonly hasMemoryContent: boolean;
+  readonly hasScheduleContent?: boolean | undefined;
+  readonly scheduleSaved?: boolean | undefined;
   readonly effectivePostMode: DiscussionPostConclusionMode | null;
   readonly onSelectPlanning: () => void;
   readonly onSelectMemory: () => void;
+  readonly onSelectSchedule?: (() => void) | undefined;
   readonly onExportMarkdown: () => void;
   readonly onOpenFullTurn: (turnSeq: number) => void;
   readonly onOpenForkModal?: ((upToTurnSeq: number) => void) | undefined;
@@ -519,11 +591,15 @@ export function DiscussionConclusionSection({
         canRun={canRun}
         canShowPlanningSegment={canShowPlanningSegment}
         canShowMemorySegment={canShowMemorySegment}
+        canShowScheduleSegment={canShowScheduleSegment}
         hasPlanContent={hasPlanContent}
         hasMemoryContent={hasMemoryContent}
+        hasScheduleContent={hasScheduleContent}
+        scheduleSaved={scheduleSaved}
         effectivePostMode={effectivePostMode}
         onSelectPlanning={onSelectPlanning}
         onSelectMemory={onSelectMemory}
+        onSelectSchedule={onSelectSchedule}
       />
     </motion.section>
   );

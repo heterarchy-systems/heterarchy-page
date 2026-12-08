@@ -399,6 +399,19 @@ function useCliRuntimeAndLogsController(params: {
     }
   };
 
+  const handleToggleCliEnabled = async (tool: CliToolKey, enabled: boolean): Promise<void> => {
+    setCliBusy(true);
+    setCliError(null);
+    try {
+      setCliSettings(await client.updateCliEnabled(tool, enabled));
+      quotaUsage.refresh(true);
+    } catch (error: unknown) {
+      setCliError(error instanceof Error ? error.message : t('errors.updateCliEnabled'));
+    } finally {
+      setCliBusy(false);
+    }
+  };
+
   const runtimeSettingsState = useConsoleRuntimeSettings({
     client,
     injectedClient: params.injectedClient,
@@ -446,6 +459,7 @@ function useCliRuntimeAndLogsController(params: {
     runtimeSettingsState,
     refreshCliSettings,
     handleSaveCliPath,
+    handleToggleCliEnabled,
   };
 }
 

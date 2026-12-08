@@ -6,6 +6,10 @@ import type {
 } from '../api/types';
 import type { TFunction } from 'i18next';
 import { i18n, type AppLocale } from '../i18n';
+import {
+  isExecutionModelModeAllowed,
+  type ExecutionModelMode,
+} from './executionModelMode';
 import type { BenchmarkModelSpec } from './modelCatalog';
 import {
   findCliToolStatus,
@@ -143,6 +147,19 @@ function evaluateModelQuotaState(
   const label = groupDisplayName(group);
   const cliTool = findCliToolStatus(cliSettings, provider);
 
+  if (cliTool !== null && !cliTool.enabled) {
+    return {
+      status: 'unavailable',
+      usable: false,
+      group,
+      remainingPct: null,
+      resetsAtSec: null,
+      badgeLabel: text.t('availability.cliDisabled'),
+      resetLabel: null,
+      reasonText: text.t('availability.reasonCliDisabled', { tool: cliTool.displayName }),
+    };
+  }
+
   if (cliTool !== null && !cliTool.executableValid) {
     return {
       status: 'unavailable',
@@ -263,8 +280,14 @@ function makeCliSummaryUnavailable(
   text: AvailabilityText,
   group: QuotaSummaryGroup,
   label: string,
-  reason: 'cli' | 'login',
+  reason: 'disabled' | 'cli' | 'login',
 ): QuotaGroupSummary {
+  const badgeKey =
+    reason === 'disabled'
+      ? 'availability.cliDisabled'
+      : reason === 'cli'
+        ? 'availability.cliDisconnected'
+        : 'availability.loginRequired';
   return {
     group,
     label,
@@ -272,7 +295,7 @@ function makeCliSummaryUnavailable(
     usable: false,
     remainingPct: null,
     resetsAtSec: null,
-    badgeLabel: text.t(reason === 'cli' ? 'availability.cliDisconnected' : 'availability.loginRequired'),
+    badgeLabel: text.t(badgeKey),
     resetLabel: null,
   };
 }
@@ -299,6 +322,9 @@ function checkCliSummaryPreconditions(
   quotaState: string | undefined,
 ): QuotaGroupSummary | null {
   const cliTool = findCliToolStatus(cliSettings, toolKey);
+  if (cliTool !== null && !cliTool.enabled) {
+    return makeCliSummaryUnavailable(text, group, label, 'disabled');
+  }
   if (cliTool !== null && !cliTool.executableValid) {
     return makeCliSummaryUnavailable(text, group, label, 'cli');
   }
@@ -536,4 +562,58 @@ export function pickReplacementUsableModel(
     return rightPct - leftPct;
   });
   return sorted[0] ?? null;
+}
+
+export function collectDisabledCliProviders(
+  cliSettings: CliSettingsResponse | null | undefined,
+): ReadonlySet<CliToolKey> {
+  if (cliSettings === null || cliSettings === undefined) {
+    return new Set();
+  }
+  const disabled = new Set<CliToolKey>();
+  for (const tool of cliSettings.tools) {
+    if (!tool.enabled) {
+      disabled.add(tool.tool);
+    }
+  }
+  return disabled;
+}
+
+export function collectUnavailableModelIds(
+  models: readonly BenchmarkModelSpec[],
+  availabilityMap: ReadonlyMap<string, ModelAvailability> | null | undefined,
+): readonly string[] {
+  if (availabilityMap === null || availabilityMap === undefined || availabilityMap.size === 0) {
+    return [];
+  }
+  return models
+    .filter((model) => availabilityMap.get(model.id)?.usable === false)
+    .map((model) => model.id);
+}
+
+const ALL_EXECUTION_MODEL_MODES: readonly ExecutionModelMode[] = ['gpt', 'gemini', 'claude', 'mixed'];
+
+export function collectUnavailableExecutionModelModes(
+  models: readonly BenchmarkModelSpec[],
+  availabilityMap: ReadonlyMap<string, ModelAvailability> | null | undefined,
+): ReadonlySet<ExecutionModelMode> {
+  if (
+    models.length === 0 ||
+    availabilityMap === null ||
+    availabilityMap === undefined ||
+    availabilityMap.size === 0
+  ) {
+    return new Set();
+  }
+  const unavailable = new Set<ExecutionModelMode>();
+  for (const mode of ALL_EXECUTION_MODEL_MODES) {
+    const modeModels = models.filter((model) => isExecutionModelModeAllowed(mode, model.id));
+    if (
+      modeModels.length > 0 &&
+      modeModels.every((model) => availabilityMap.get(model.id)?.usable === false)
+    ) {
+      unavailable.add(mode);
+    }
+  }
+  return unavailable;
 }

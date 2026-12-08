@@ -2818,7 +2818,10 @@ export function decodeSkillPackagesResponse(value: unknown): SkillPackagesRespon
   };
 }
 
-export { decodeSchedulesResponse } from './scheduledDecoders';
+export {
+  decodeDiscussionScheduleHandoffResponse,
+  decodeSchedulesResponse,
+} from './scheduledDecoders';
 
 // --- Console Chat ---
 

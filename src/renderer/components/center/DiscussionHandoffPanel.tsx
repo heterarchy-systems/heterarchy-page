@@ -10,7 +10,11 @@ import {
   type ExecutionModelFamily,
   type ExecutionModelMode,
 } from '../../config/executionModelMode';
-import type { ModelAvailability } from '../../config/modelAvailability';
+import {
+  collectUnavailableExecutionModelModes,
+  collectUnavailableModelIds,
+  type ModelAvailability,
+} from '../../config/modelAvailability';
 import {
   formatNativeEffectTitle,
   useModelCatalog,
@@ -46,6 +50,8 @@ import {
   HandoffCoordinatorAndPoolBar,
   HandoffDagSlotsPanel,
 } from './DiscussionHandoffExecutionControls';
+import { computeProviderExclusionBatch } from './excludedModelBatch';
+import type { OrganizationTeamOption } from './organizationTeamExecution';
 import {
   DiscussionLivePlanningInspector,
   PlanningActionKindIcon,
@@ -94,6 +100,7 @@ export interface DiscussionPlannedExecutionPayload {
   readonly approvalMode?: ApprovalMode | undefined;
   readonly promptText: string;
   readonly planTitle?: string | undefined;
+  readonly teamId?: string | null | undefined;
   readonly replaceExistingExecution?: boolean | undefined;
   readonly replaceRunIds?: readonly string[] | undefined;
   readonly replaceThreadIds?: readonly string[] | undefined;
@@ -124,6 +131,7 @@ export interface DiscussionHandoffLocalSnapshot {
   readonly selection: ComposerSelection;
   readonly traceExpanded: boolean;
   readonly slotsExpanded: boolean;
+  readonly teamId?: string | null | undefined;
   readonly planViewMode?: 'preview' | 'edit' | undefined;
 }
 
@@ -158,6 +166,8 @@ export interface DiscussionHandoffPanelProps {
   readonly modelAvailability?: ReadonlyMap<string, ModelAvailability> | undefined;
   readonly mutationsLocked?: boolean | undefined;
   readonly defaults: DiscussionHandoffDefaults;
+  readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
+  readonly defaultTeamId?: string | null | undefined;
   readonly planningProgress?: DiscussionPlanningProgress | null | undefined;
   readonly planningTrace?: DiscussionPlanningTrace | null | undefined;
   readonly persistedState?: DiscussionHandoffLocalSnapshot | null | undefined;
@@ -181,6 +191,53 @@ function buildDefaultHandoffSelection(catalog: ModelCatalogSnapshot): ComposerSe
     effect: catalog.defaultModel.defaultEffect,
     fastMode: false,
   };
+}
+
+function HandoffTeamStaffingSelect({
+  teams,
+  selectedTeamId,
+  disabled,
+  onChange,
+}: {
+  readonly teams: readonly OrganizationTeamOption[];
+  readonly selectedTeamId: string | null;
+  readonly disabled: boolean;
+  readonly onChange: (nextTeamId: string | null) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <label
+      data-testid="handoff-team-staffing-control"
+      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--card-border)] bg-[var(--sidebar)] px-2.5 py-0.5 text-[11px]"
+    >
+      <span className="font-medium text-[var(--muted-foreground)]">
+        {t('discussionOutcome.handoffExec.teamStaffingLabel')}
+      </span>
+      <select
+        data-testid="handoff-team-staffing-select"
+        aria-label={t('discussionOutcome.handoffExec.teamStaffingAria')}
+        value={selectedTeamId ?? ''}
+        disabled={disabled}
+        onChange={(event) => {
+          const next = event.target.value.trim();
+          onChange(next.length > 0 ? next : null);
+        }}
+        className="bg-transparent font-medium text-[var(--foreground)] focus:outline-none disabled:opacity-50"
+      >
+        <option value="">{t('discussionOutcome.handoffExec.teamStaffingAuto')}</option>
+        {teams.map((team) => {
+          const eligible = team.activeMemberCount > 0 && team.hasConfirmedLeader;
+          return (
+            <option key={team.teamId} value={team.teamId} disabled={!eligible}>
+              {eligible
+                ? t('composer.teamStaffingMembers', { name: team.name, count: team.activeMemberCount })
+                : t('composer.teamStaffingNeedsLeader', { name: team.name })}
+            </option>
+          );
+        })}
+      </select>
+    </label>
+  );
 }
 
 const COMPACT_AGENT_COUNTS = [2, 3, 4, 5, 6, 7, 8] as const;
@@ -209,6 +266,8 @@ function HandoffPanelBody({
   modelAvailability,
   mutationsLocked = false,
   defaults,
+  organizationTeams = [],
+  defaultTeamId = null,
   planningProgress = null,
   planningTrace = null,
   persistedState = null,
@@ -306,6 +365,9 @@ function HandoffPanelBody({
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [traceExpanded, setTraceExpanded] = useState(() => saved?.traceExpanded ?? false);
   const [slotsExpanded, setSlotsExpanded] = useState(() => saved?.slotsExpanded ?? false);
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(
+    () => saved?.teamId ?? defaultTeamId ?? null,
+  );
   const [modelPoolExpanded, setModelPoolExpanded] = useState(false);
   const [pendingRerunGuard, setPendingRerunGuard] = useState<PlanRerunGuardState | null>(null);
 
@@ -327,6 +389,7 @@ function HandoffPanelBody({
       selection: patch.selection ?? selection,
       traceExpanded: patch.traceExpanded ?? traceExpanded,
       slotsExpanded: patch.slotsExpanded ?? slotsExpanded,
+      teamId: patch.teamId !== undefined ? patch.teamId : selectedTeamId,
       planViewMode: patch.planViewMode ?? planViewMode,
     });
   };
@@ -336,12 +399,20 @@ function HandoffPanelBody({
   const activeAgentCount = dagAgentCount;
   const rawActiveSlots = dagAgentSlots;
 
+  const unavailableExclusions = useMemo(
+    () => collectUnavailableModelIds(modelCatalog.models, modelAvailability),
+    [modelCatalog.models, modelAvailability],
+  );
+  const unavailableModes = useMemo(
+    () => collectUnavailableExecutionModelModes(modelCatalog.models, modelAvailability),
+    [modelCatalog.models, modelAvailability],
+  );
   const lockedExclusions = useMemo(
-    () => executionModelExclusions(activeModelMode, []),
-    [activeModelMode],
+    () => Array.from(new Set([...executionModelExclusions(activeModelMode, []), ...unavailableExclusions])),
+    [activeModelMode, unavailableExclusions],
   );
   const effectiveExcludedModelIds = useMemo(
-    () => [...activeManualExclusions, ...lockedExclusions],
+    () => Array.from(new Set([...activeManualExclusions, ...lockedExclusions])),
     [activeManualExclusions, lockedExclusions],
   );
 
@@ -384,8 +455,10 @@ function HandoffPanelBody({
   };
 
   const handleSelectModelMode = (nextModelMode: ExecutionModelMode): void => {
-    const nextLocked = executionModelExclusions(nextModelMode, []);
-    const nextEffectiveExclusions = [...activeManualExclusions, ...nextLocked];
+    const nextLocked = Array.from(
+      new Set([...executionModelExclusions(nextModelMode, []), ...unavailableExclusions]),
+    );
+    const nextEffectiveExclusions = Array.from(new Set([...activeManualExclusions, ...nextLocked]));
     const resolvedCoord = resolveCoordinatorSelectionForExclusions(
       selection.modelId,
       selection.effect,
@@ -479,6 +552,49 @@ function HandoffPanelBody({
       activeAgentCount,
       nextModel.id,
       nextEffect,
+      nextEffective,
+    );
+    setSelection(nextSelection);
+    setDagExcludedModelIds(nextManual);
+    setDagAgentSlots(nextSlots);
+    emitSnapshot({
+      dagExcludedModelIds: nextManual,
+      dagAgentSlots: nextSlots,
+      selection: nextSelection,
+    });
+  };
+
+  const handleToggleProviderModels = (modelIds: readonly string[], include: boolean): void => {
+    const idSet = new Set(modelIds.map((id) => id.trim().toLowerCase()));
+    const targetModels = modelCatalog.models.filter((m) => idSet.has(m.id.trim().toLowerCase()));
+    const batch = computeProviderExclusionBatch({
+      allModels: modelCatalog.models,
+      currentManualExclusions: activeManualExclusions,
+      lockedExcludedModelIds: lockedExclusions,
+      providerModels: targetModels,
+      nextExclude: !include,
+    });
+    if (!batch.changed || batch.blockedByMinOne) {
+      return;
+    }
+    const nextManual = batch.nextManualExclusions;
+    const nextEffective = Array.from(new Set([...nextManual, ...lockedExclusions]));
+    const resolvedCoord = resolveCoordinatorSelectionForExclusions(
+      selection.modelId,
+      selection.effect,
+      nextEffective,
+    );
+    const nextSelection: ComposerSelection = {
+      ...selection,
+      modelId: resolvedCoord.model.id,
+      provider: resolvedCoord.model.provider,
+      effect: resolvedCoord.effect,
+    };
+    const nextSlots = reconcileAgentSlots(
+      reconciledSlots,
+      activeAgentCount,
+      resolvedCoord.model.id,
+      resolvedCoord.effect,
       nextEffective,
     );
     setSelection(nextSelection);
@@ -750,13 +866,14 @@ function HandoffPanelBody({
         modelMode: activeModelMode,
         agentCount: activeAgentCount,
         worktreeIsolated,
-        excludedModelIds: activeManualExclusions,
+        excludedModelIds: Array.from(new Set([...activeManualExclusions, ...unavailableExclusions])),
         agentSlots: reconciledSlots,
         equippedSkillIds,
         selection: effectiveLaunchSelection,
         approvalMode,
         promptText: trimmedPrompt,
         planTitle: resolvedPlanTitle,
+        ...(selectedTeamId !== null ? { teamId: selectedTeamId } : {}),
         ...(guard !== null
           ? {
               replaceExistingExecution: true,
@@ -1257,16 +1374,24 @@ function HandoffPanelBody({
                 >
                   {MODEL_MODE_PILLS.map((pill) => {
                     const selected = activeModelMode === pill.value;
+                    const pillUnavailable = unavailableModes.has(pill.value);
                     return (
                       <button
                         key={pill.value}
                         type="button"
                         aria-pressed={selected}
-                        disabled={launching}
+                        disabled={launching || pillUnavailable}
+                        title={
+                          pillUnavailable
+                            ? t('discussionSetup.executionMode.modeUnavailableTitle', {
+                                mode: t(pill.labelKey),
+                              })
+                            : undefined
+                        }
                         onClick={() => {
                           handleSelectModelMode(pill.value);
                         }}
-                        className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 ${
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${
                           selected
                             ? 'bg-[var(--secondary)] font-semibold text-[var(--foreground)]'
                             : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)]/60 hover:text-[var(--foreground)]'
@@ -1283,6 +1408,18 @@ function HandoffPanelBody({
                     );
                   })}
                 </div>
+
+                {organizationTeams.length > 0 ? (
+                  <HandoffTeamStaffingSelect
+                    teams={organizationTeams}
+                    selectedTeamId={selectedTeamId}
+                    disabled={mutationsLocked || launching}
+                    onChange={(nextTeamId) => {
+                      setSelectedTeamId(nextTeamId);
+                      emitSnapshot({ teamId: nextTeamId });
+                    }}
+                  />
+                ) : null}
 
                 {/* Agent Count Pills (2..8인) */}
                 <div
@@ -1405,6 +1542,7 @@ function HandoffPanelBody({
                   manualExclusionCount={activeManualExclusions.length}
                   disabled={mutationsLocked || launching}
                   onToggleModel={handleToggleExcludedModel}
+                  onToggleProviderModels={handleToggleProviderModels}
                   onAllowAllModels={handleAllowAllModels}
                 />
               ) : null}

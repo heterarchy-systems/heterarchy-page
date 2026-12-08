@@ -208,6 +208,7 @@ describe('modelAvailability', () => {
         {
           tool: 'codex',
           displayName: 'Codex CLI',
+          enabled: true,
           configuredPath: null,
           effectivePath: '/usr/local/bin/codex',
           source: 'path',
@@ -222,6 +223,7 @@ describe('modelAvailability', () => {
         {
           tool: 'agy',
           displayName: 'Antigravity CLI (agy)',
+          enabled: true,
           configuredPath: null,
           effectivePath: null,
           source: 'not_found',
@@ -236,6 +238,7 @@ describe('modelAvailability', () => {
         {
           tool: 'claude',
           displayName: 'Claude Code CLI (claude)',
+          enabled: true,
           configuredPath: null,
           effectivePath: null,
           source: 'not_found',

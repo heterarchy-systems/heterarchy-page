@@ -109,12 +109,13 @@ import {
 } from './organizationLedgerWire';
 import { readSseFrames } from './sseParser';
 import {
-  decodePendingScheduledRuns,
-  decodeScheduledClaim,
-  decodeScheduledOccurrence,
+  decodeDiscussionScheduleHandoffResponse,
   decodeSchedulesResponse,
 } from './scheduledDecoders';
-import { buildCreateScheduleWireBody } from './scheduledWireHelpers';
+import {
+  buildCreateScheduleWireBody,
+  buildUpdateScheduleWireBody,
+} from './scheduledWireHelpers';
 import {
   buildCreateDiscussionWireBody,
   buildDiscussionInterventionWireBody,
@@ -180,10 +181,11 @@ import type {
   WorkCreditScoreSnapshot,
   ConvergeDagRunResponse,
   CreateScheduleRequest,
-ScheduledClaimResponse,
-ScheduledOccurrence,
-ScheduledOccurrenceReportRequest,
-ScheduledPendingRunsResponse,
+  DiscussionScheduleHandoffResponse,
+  ScheduleApprovalDecision,
+  ScheduleDiscussionHandoffRequest,
+  ScheduleOccurrenceResolution,
+  UpdateScheduleRequest,
   DaemonLogsResponse,
   DiscussionAdrDraftResponse,
   DiscussionDeleteResponse,
@@ -478,53 +480,33 @@ requestId: string,
     return decodeSchedulesResponse(raw);
   }
 
-public async fetchPendingScheduledRuns(
-signal?: AbortSignal,
-): Promise<ScheduledPendingRunsResponse> {
-const raw = await this.requestJson(
-'GET',
-'/diagnostics/console/schedule-runs/pending',
-'none',
-undefined,
-signal,
-);
-return decodePendingScheduledRuns(raw);
-}
+  public async updateSchedule(
+    scheduleId: string,
+    request: UpdateScheduleRequest,
+    signal?: AbortSignal,
+  ): Promise<SchedulesResponse> {
+    const raw = await this.requestJson('PUT', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`, 'none', buildUpdateScheduleWireBody(request), signal);
+    return decodeSchedulesResponse(raw);
+  }
 
-public async claimScheduledRun(
-occurrenceId: string,
-executorId: string,
-signal?: AbortSignal,
-): Promise<ScheduledClaimResponse> {
-const raw = await this.requestJson(
-'POST',
-`/diagnostics/console/schedule-runs/${encodeURIComponent(occurrenceId)}/claim`,
-'none',
-{ executor_id: executorId },
-signal,
-);
-return decodeScheduledClaim(raw);
-}
+  public async decideScheduleApproval(
+    scheduleId: string,
+    decision: ScheduleApprovalDecision,
+    signal?: AbortSignal,
+  ): Promise<SchedulesResponse> {
+    const raw = await this.requestJson('POST', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/approval`, 'none', { decision }, signal);
+    return decodeSchedulesResponse(raw);
+  }
 
-public async reportScheduledRun(
-occurrenceId: string,
-request: ScheduledOccurrenceReportRequest,
-signal?: AbortSignal,
-): Promise<ScheduledOccurrence> {
-const raw = await this.requestJson(
-'POST',
-`/diagnostics/console/schedule-runs/${encodeURIComponent(occurrenceId)}/report`,
-'none',
-{
-claim_token: request.claimToken,
-status: request.status,
-execution_id: request.executionId,
-error: request.error,
-},
-signal,
-);
-return decodeScheduledOccurrence(raw);
-}
+  public async resolveScheduleOccurrence(
+    occurrenceId: string,
+    resolution: ScheduleOccurrenceResolution,
+    note: string | null = null,
+    signal?: AbortSignal,
+  ): Promise<SchedulesResponse> {
+    const raw = await this.requestJson('POST', `/diagnostics/console/schedule-runs/${encodeURIComponent(occurrenceId)}/resolve`, 'none', { resolution, note }, signal);
+    return decodeSchedulesResponse(raw);
+  }
 
   public async deleteSchedule(
     scheduleId: string,
@@ -1125,6 +1107,15 @@ return decodeScheduledOccurrence(raw);
       signal,
     );
     return decodeDiscussionPlanHandoffResponse(raw);
+  }
+
+  public async createScheduleHandoff(
+    sessionId: string,
+    request: ScheduleDiscussionHandoffRequest = {},
+    signal?: AbortSignal,
+  ): Promise<DiscussionScheduleHandoffResponse> {
+    const raw = await this.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/schedule-handoff`, 'none', { additionalInstructions: request.additionalInstructions ?? null }, signal);
+    return decodeDiscussionScheduleHandoffResponse(raw);
   }
 
   public async streamDiscussionPlanHandoff(

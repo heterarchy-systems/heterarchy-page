@@ -1118,6 +1118,12 @@ export interface UpsertSkillPackageRequest {
 
 export type {
   CreateScheduleRequest,
+  DiscussionScheduleHandoffResponse,
+  ScheduleApprovalDecision,
+  ScheduleApprovalState,
+  ScheduleCreatorKind,
+  ScheduleDiscussionHandoffRequest,
+  ScheduleOccurrenceResolution,
   ScheduledAction,
   ScheduledClaimResponse,
   ScheduledComposerAgentSlotSpec,
@@ -1131,6 +1137,7 @@ export type {
   ScheduledDagConfig,
   ScheduledTrigger,
   SchedulesResponse,
+  UpdateScheduleRequest,
 } from './scheduledTypes';
 
 // --- Console Chat (`/diagnostics/console/chat`) ---

@@ -1,4 +1,5 @@
 import type {
+  CliToolKey,
   DiscussionDebaterRole,
   DiscussionExtraDebaterRole,
   DiscussionHarnessRole,
@@ -449,6 +450,76 @@ export function replaceBlockedSeats(
     }
   }
   return { models: nextModels, effects: nextEffects };
+}
+
+export function replaceDisabledCliSeats(
+  models: DiscussionModelsMap,
+  effects: DiscussionEffectsMap,
+  catalogModels: readonly BenchmarkModelSpec[],
+  availabilityMap: ReadonlyMap<string, ModelAvailability>,
+  disabledProviders: ReadonlySet<CliToolKey>,
+): { readonly models: DiscussionModelsMap; readonly effects: DiscussionEffectsMap } {
+  if (disabledProviders.size === 0) {
+    return { models, effects };
+  }
+  const nextModels: {
+    a: BenchmarkModelSpec;
+    moderator: BenchmarkModelSpec;
+    b: BenchmarkModelSpec;
+    c?: BenchmarkModelSpec | undefined;
+    d?: BenchmarkModelSpec | undefined;
+    e?: BenchmarkModelSpec | undefined;
+  } = { ...models };
+  const nextEffects: {
+    a: string;
+    moderator: string;
+    b: string;
+    c?: string | undefined;
+    d?: string | undefined;
+    e?: string | undefined;
+  } = { ...effects };
+  const activeRoles = getActiveParticipantRoles(models);
+  for (const role of activeRoles) {
+    const currentModel = nextModels[role];
+    if (currentModel === undefined || !disabledProviders.has(currentModel.provider)) {
+      continue;
+    }
+    const excludeIds = new Set<string>();
+    for (const other of activeRoles) {
+      if (other !== role && other !== 'moderator' && role !== 'moderator') {
+        const otherModel = nextModels[other];
+        if (otherModel !== undefined) {
+          excludeIds.add(otherModel.id);
+        }
+      }
+    }
+    const replacement = pickReplacementUsableModel(catalogModels, availabilityMap, excludeIds);
+    if (replacement !== null) {
+      nextModels[role] = replacement;
+      nextEffects[role] = replacement.defaultEffect;
+    }
+  }
+  return { models: nextModels, effects: nextEffects };
+}
+
+export function resolveInitialDiscussionSeats(
+  catalog: ModelCatalogSnapshot,
+  availabilityMap: ReadonlyMap<string, ModelAvailability>,
+  disabledProviders: ReadonlySet<CliToolKey>,
+): { readonly models: DiscussionModelsMap; readonly effects: DiscussionEffectsMap } {
+  const defaultModels: DiscussionModelsMap = catalog.discussionSeatDefaults;
+  const defaultEffects: DiscussionEffectsMap = {
+    a: defaultModels.a.defaultEffect,
+    moderator: defaultModels.moderator.defaultEffect,
+    b: defaultModels.b.defaultEffect,
+  };
+  return replaceDisabledCliSeats(
+    defaultModels,
+    defaultEffects,
+    catalog.models,
+    availabilityMap,
+    disabledProviders,
+  );
 }
 
 export function buildActiveSeatSkillsMap(

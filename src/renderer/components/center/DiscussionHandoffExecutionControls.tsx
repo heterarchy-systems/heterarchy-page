@@ -75,12 +75,15 @@ export interface HandoffAllowedModelsPanelProps {
   readonly manualExclusionCount: number;
   readonly disabled: boolean;
   readonly onToggleModel: (modelId: string) => void;
+  readonly onToggleProviderModels?:
+    | ((modelIds: readonly string[], include: boolean) => void)
+    | undefined;
   readonly onAllowAllModels: () => void;
 }
 
 export function HandoffAllowedModelsPanel({
   effectiveExcludedModelIds, lockedExcludedModelIds,
-  manualExclusionCount, disabled, onToggleModel, onAllowAllModels,
+  manualExclusionCount, disabled, onToggleModel, onToggleProviderModels, onAllowAllModels,
 }: HandoffAllowedModelsPanelProps): ReactElement {
   const { t } = useTranslation();
   const modelCatalog = useModelCatalog();
@@ -92,10 +95,11 @@ export function HandoffAllowedModelsPanel({
       })),
     [modelCatalog.models],
   );
-  const visibleGroups = providerPoolGroups.filter((group) =>
-    group.models.some((m) => !isModelExcluded(m.id, lockedExcludedModelIds)),
+  const totalEnabledCount = useMemo(
+    () =>
+      modelCatalog.models.filter((m) => !isModelExcluded(m.id, effectiveExcludedModelIds)).length,
+    [modelCatalog.models, effectiveExcludedModelIds],
   );
-  const groupsToRender = visibleGroups.length > 0 ? visibleGroups : providerPoolGroups;
 
   return (
     <div data-testid="discussion-handoff-model-pool-panel" className="space-y-2.5 border-b border-[var(--border)]/50 pb-3">
@@ -116,21 +120,75 @@ export function HandoffAllowedModelsPanel({
         ) : null}
       </div>
 
-      <div
-        className={`grid grid-cols-1 gap-2.5 ${groupsToRender.length >= 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}
-      >
-        {groupsToRender.map((group) => {
+      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+        {providerPoolGroups.map((group) => {
           const unlockedModels = group.models.filter((m) => !isModelExcluded(m.id, lockedExcludedModelIds));
+          const allLocked = group.models.length > 0 && unlockedModels.length === 0;
           const enabledCount = unlockedModels.filter((m) => !isModelExcluded(m.id, effectiveExcludedModelIds)).length;
+          const checked = !allLocked && enabledCount > 0;
+          const indeterminate = !allLocked && enabledCount > 0 && enabledCount < unlockedModels.length;
+          const wouldLeaveZeroAllowed = enabledCount > 0 && totalEnabledCount - enabledCount <= 0;
+          const checkboxDisabled = disabled || allLocked || (checked && wouldLeaveZeroAllowed);
+          const checkboxTitle = allLocked
+            ? t('discussionOutcome.handoffExec.providerDisabledTitle', { provider: group.label })
+            : checked && wouldLeaveZeroAllowed
+              ? t('discussionOutcome.handoffExec.minOneProviderGuard')
+              : t(
+                  checked
+                    ? 'discussionOutcome.handoffExec.excludeProviderTitle'
+                    : 'discussionOutcome.handoffExec.includeProviderTitle',
+                  { provider: group.label },
+                );
+
+          const handleToggleProvider = (): void => {
+            if (checkboxDisabled) return;
+            const include = !checked;
+            if (onToggleProviderModels !== undefined) {
+              onToggleProviderModels(
+                unlockedModels.map((m) => m.id),
+                include,
+              );
+              return;
+            }
+            for (const model of unlockedModels) {
+              const currentlyIncluded = !isModelExcluded(model.id, effectiveExcludedModelIds);
+              if (include !== currentlyIncluded) {
+                onToggleModel(model.id);
+              }
+            }
+          };
 
           return (
             <div
               key={group.provider}
               data-testid={`handoff-allowed-models-group-${group.provider}`}
-              className="space-y-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-2.5"
+              className={`space-y-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-2.5 ${allLocked ? 'opacity-70' : ''}`}
             >
               <div className="flex items-center justify-between gap-2 border-b border-[var(--card-border)] pb-1.5">
-                <div className="inline-flex min-w-0 items-center gap-1.5">
+                <label
+                  title={checkboxTitle}
+                  className={`inline-flex min-w-0 items-center gap-1.5 select-none ${
+                    checkboxDisabled ? 'cursor-not-allowed' : 'cursor-pointer'
+                  }`}
+                >
+                  <input
+                    ref={(element) => {
+                      if (element !== null) {
+                        element.indeterminate = indeterminate;
+                      }
+                    }}
+                    type="checkbox"
+                    data-testid={`handoff-provider-checkbox-${group.provider}`}
+                    checked={checked}
+                    aria-checked={indeterminate ? 'mixed' : checked}
+                    aria-label={t('discussionOutcome.handoffExec.providerCheckboxAria', {
+                      provider: group.label,
+                    })}
+                    disabled={checkboxDisabled}
+                    title={checkboxTitle}
+                    onChange={handleToggleProvider}
+                    className="accent-[var(--foreground)] shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                  />
                   {group.provider === 'codex' ? (
                     <CodexBadgeIcon className="size-3.5 shrink-0 text-[var(--foreground)]" />
                   ) : group.provider === 'claude' ? (
@@ -138,11 +196,20 @@ export function HandoffAllowedModelsPanel({
                   ) : (
                     <AntigravityBadgeIcon className="size-3.5 shrink-0 text-[var(--foreground)]" />
                   )}
-                  <span className="font-mono text-[11px] font-semibold text-[var(--foreground)]">{group.label}</span>
-                </div>
-                <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                  {t('discussionOutcome.handoffExec.groupUsage', { enabled: enabledCount, total: unlockedModels.length })}
-                </span>
+                  <span className="font-mono text-[11px] font-semibold text-[var(--foreground)] truncate">{group.label}</span>
+                </label>
+                {allLocked ? (
+                  <span
+                    data-testid={`handoff-provider-disabled-${group.provider}`}
+                    className="px-1.5 py-0.5 rounded-lg bg-[var(--secondary)] text-[11px] font-semibold text-[var(--muted-foreground)] shrink-0"
+                  >
+                    {t('discussionOutcome.handoffExec.providerDisabledBadge')}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums shrink-0">
+                    {t('discussionOutcome.handoffExec.groupUsage', { enabled: enabledCount, total: unlockedModels.length })}
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-wrap gap-1.5">

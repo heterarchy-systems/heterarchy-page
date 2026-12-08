@@ -29,10 +29,12 @@ import type { ConsoleMediaUploader } from '../common/imageAttachments';
 import { toggleSlotSubagentsByIndex } from './dagNodeSubagentSlots';
 import { DagExecutionPreview } from './DagExecutionPreview';
 import { ExcludedModelsPicker } from './ExcludedModelsPicker';
+import { computeProviderExclusionBatch } from './excludedModelBatch';
 import {
   ExecutionModelModePicker,
   type ExecutionModelModeControl,
 } from './ExecutionModelModePicker';
+import type { OrganizationTeamOption } from './organizationTeamExecution';
 import { executionModelExclusions } from '../../config/executionModelMode';
 import { resolveCoordinatorSelectionForExclusions } from '../../config/modelPromptSanitizer';
 import {
@@ -64,7 +66,11 @@ import {
   type BenchmarkModelSpec,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
-import type { ModelAvailability } from '../../config/modelAvailability';
+import {
+  collectUnavailableExecutionModelModes,
+  collectUnavailableModelIds,
+  type ModelAvailability,
+} from '../../config/modelAvailability';
 import {
   EXECUTION_AGENT_COUNT_OPTIONS,
   applySlotRoleUpdate,
@@ -105,6 +111,9 @@ export interface FloatingComposerProps {
   readonly onDagAuthorityChange?: ((authority: ComposerDagAuthority) => void) | undefined;
   readonly dagTarget?: ComposerDagTarget | undefined;
   readonly onDagTargetChange?: ((target: ComposerDagTarget) => void) | undefined;
+  readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
+  readonly selectedTeamId?: string | null | undefined;
+  readonly onChangeSelectedTeamId?: ((teamId: string | null) => void) | undefined;
   readonly excludedModelIds?: readonly string[] | undefined;
   readonly onChangeExcludedModelIds?: ((next: readonly string[]) => void) | undefined;
   readonly agentSlots?: readonly ComposerAgentSlotSpec[] | undefined;
@@ -263,7 +272,54 @@ function canSubmitComposerPrompt(params: {
   if (!params.catalogLoaded || params.mutationsLocked || params.isSubmitting || !params.hasContent) {
     return false;
   }
-  return !params.hasModelMode || params.allowedModelCount > 0;
+  return params.allowedModelCount > 0;
+}
+
+function ComposerTeamStaffingSelect({
+  teams,
+  selectedTeamId,
+  disabled,
+  onChange,
+}: {
+  readonly teams: readonly OrganizationTeamOption[];
+  readonly selectedTeamId: string | null;
+  readonly disabled: boolean;
+  readonly onChange: ((teamId: string | null) => void) | undefined;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <label
+      data-testid="composer-team-staffing-control"
+      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xl bg-[var(--sidebar)] border border-[var(--card-border)] shrink-0"
+    >
+      <span className="text-[11px] font-semibold text-[var(--muted-foreground)] whitespace-nowrap">
+        {t('composer.teamStaffingLabel')}
+      </span>
+      <select
+        data-testid="composer-team-staffing-select"
+        aria-label={t('composer.teamStaffingAria')}
+        value={selectedTeamId ?? ''}
+        disabled={disabled || onChange === undefined}
+        onChange={(event) => {
+          const next = event.target.value.trim();
+          onChange?.(next.length > 0 ? next : null);
+        }}
+        className="bg-transparent text-[11px] font-medium text-[var(--foreground)] focus:outline-none disabled:opacity-50"
+      >
+        <option value="">{t('composer.teamStaffingAuto')}</option>
+        {teams.map((team) => {
+          const eligible = team.activeMemberCount > 0 && team.hasConfirmedLeader;
+          return (
+            <option key={team.teamId} value={team.teamId} disabled={!eligible}>
+              {eligible
+                ? t('composer.teamStaffingMembers', { name: team.name, count: team.activeMemberCount })
+                : t('composer.teamStaffingNeedsLeader', { name: team.name })}
+            </option>
+          );
+        })}
+      </select>
+    </label>
+  );
 }
 
 function FloatingComposerImpl({
@@ -276,6 +332,9 @@ function FloatingComposerImpl({
   modelMode,
   modelAvailability,
   dagAgentCount: dagAgentCountProp,
+  organizationTeams = [],
+  selectedTeamId = null,
+  onChangeSelectedTeamId,
   excludedModelIds: excludedModelIdsProp,
   onChangeExcludedModelIds,
   agentSlots: agentSlotsProp,
@@ -348,12 +407,28 @@ function FloatingComposerImpl({
   const [internalExcludedModelIds, setInternalExcludedModelIds] = useState<readonly string[]>([]);
   const manualExclusions = excludedModelIdsProp ?? internalExcludedModelIds;
   const modelModeValue = modelMode?.value;
-  const lockedExclusions = useMemo(
-    () => modelModeValue === undefined ? [] : executionModelExclusions(modelModeValue, []),
+  const modeLockedExclusions = useMemo(
+    () => (modelModeValue === undefined ? [] : executionModelExclusions(modelModeValue, [])),
     [modelModeValue],
   );
+  const unavailableExclusions = useMemo(
+    () => collectUnavailableModelIds(modelCatalog.models, modelAvailability),
+    [modelCatalog.models, modelAvailability],
+  );
+  const unavailableModes = useMemo(
+    () => collectUnavailableExecutionModelModes(modelCatalog.models, modelAvailability),
+    [modelCatalog.models, modelAvailability],
+  );
+  const lockedExclusions = useMemo(
+    () => Array.from(new Set([...modeLockedExclusions, ...unavailableExclusions])),
+    [modeLockedExclusions, unavailableExclusions],
+  );
+  const nonAvailabilityExclusions = useMemo(
+    () => [...manualExclusions, ...modeLockedExclusions],
+    [manualExclusions, modeLockedExclusions],
+  );
   const effectiveExcludedModelIds = useMemo(
-    () => [...manualExclusions, ...lockedExclusions],
+    () => Array.from(new Set([...manualExclusions, ...lockedExclusions])),
     [manualExclusions, lockedExclusions],
   );
   const [excludedModelsPanelOpen, setExcludedModelsPanelOpen] = useState(false);
@@ -495,31 +570,13 @@ function FloatingComposerImpl({
     commitAgentSlots(nextSlots);
   };
 
-  const handleToggleExcludedModel = (targetModelId: string): void => {
-    if (!catalogLoaded || isModelExcluded(targetModelId, lockedExclusions)) return;
-    const currentlyExcluded = isModelExcluded(targetModelId, effectiveExcludedModelIds);
-    let nextExcluded: readonly string[];
-    if (currentlyExcluded) {
-      nextExcluded = manualExclusions.filter(
-        (item) => item.trim().toLowerCase() !== targetModelId.trim().toLowerCase(),
-      );
-    } else {
-      const candidateExcluded = [...manualExclusions, targetModelId];
-      const remainingAllowed = modelCatalog.models.filter(
-        (m) => !isModelExcluded(m.id, [...candidateExcluded, ...lockedExclusions]),
-      );
-      if (remainingAllowed.length === 0) {
-        return;
-      }
-      nextExcluded = candidateExcluded;
-    }
-
+  const commitManualExclusions = (nextExcluded: readonly string[]): void => {
     if (excludedModelIdsProp === undefined) {
       setInternalExcludedModelIds(nextExcluded);
     }
     onChangeExcludedModelIds?.(nextExcluded);
 
-    const nextEffectiveExclusions = [...nextExcluded, ...lockedExclusions];
+    const nextEffectiveExclusions = Array.from(new Set([...nextExcluded, ...lockedExclusions]));
     const nextActiveModel = resolveAllowedBenchmarkModel(
       effectiveSelectedModelId,
       nextEffectiveExclusions,
@@ -541,6 +598,45 @@ function FloatingComposerImpl({
       modelCatalog,
     );
     commitAgentSlots(nextSlots);
+  };
+
+  const handleToggleExcludedModel = (targetModelId: string): void => {
+    if (!catalogLoaded || isModelExcluded(targetModelId, lockedExclusions)) return;
+    const currentlyExcluded = isModelExcluded(targetModelId, effectiveExcludedModelIds);
+    let nextExcluded: readonly string[];
+    if (currentlyExcluded) {
+      nextExcluded = manualExclusions.filter(
+        (item) => item.trim().toLowerCase() !== targetModelId.trim().toLowerCase(),
+      );
+    } else {
+      const candidateExcluded = [...manualExclusions, targetModelId];
+      const remainingAllowed = modelCatalog.models.filter(
+        (m) => !isModelExcluded(m.id, [...candidateExcluded, ...lockedExclusions]),
+      );
+      if (remainingAllowed.length === 0) {
+        return;
+      }
+      nextExcluded = candidateExcluded;
+    }
+    commitManualExclusions(nextExcluded);
+  };
+
+  const handleToggleExcludedProvider = (
+    _provider: ModelProviderFamilyTab,
+    nextExclude: boolean,
+    providerModels: readonly BenchmarkModelSpec[],
+  ): void => {
+    if (!catalogLoaded) return;
+    const batch = computeProviderExclusionBatch({
+      allModels: modelCatalog.models,
+      currentManualExclusions: manualExclusions,
+      lockedExcludedModelIds: lockedExclusions,
+      providerModels,
+      nextExclude,
+    });
+    if (batch.changed && !batch.blockedByMinOne) {
+      commitManualExclusions(batch.nextManualExclusions);
+    }
   };
 
   const handleUpdateSlotRole = (slotIndex: number, nextRole: ComposerSlotRole): void => {
@@ -671,6 +767,9 @@ function FloatingComposerImpl({
   const isPendingFullAccessWarning = pendingFullAccessTrigger !== null;
   const allowedBenchmarkModels = modelCatalog.models.filter(
     (m) => !isModelExcluded(m.id, effectiveExcludedModelIds),
+  );
+  const pickerCandidateModels = modelCatalog.models.filter(
+    (m) => !isModelExcluded(m.id, nonAvailabilityExclusions),
   );
 
   // Single source of truth: parent `approvalMode` prop always governs the shield state
@@ -1219,6 +1318,7 @@ function FloatingComposerImpl({
                   {...modelMode}
                   scope="DAG"
                   disabled={mutationsLocked || isSubmitting}
+                  disabledModes={unavailableModes}
                 />
               </motion.div>
             ) : null}
@@ -1266,6 +1366,15 @@ function FloatingComposerImpl({
                   {formatAgentCountTopologySummary(activeAgentCount)}
                 </span>
               </motion.div>
+            ) : null}
+
+            {executionMode === 'dag' && organizationTeams.length > 0 ? (
+              <ComposerTeamStaffingSelect
+                teams={organizationTeams}
+                selectedTeamId={selectedTeamId}
+                disabled={mutationsLocked || isSubmitting}
+                onChange={onChangeSelectedTeamId}
+              />
             ) : null}
 
             <label className="inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap shrink-0">
@@ -1389,6 +1498,7 @@ function FloatingComposerImpl({
                     onToggleModel={(model) => {
                       handleToggleExcludedModel(model.id);
                     }}
+                    onToggleProvider={handleToggleExcludedProvider}
                     chipTestIdPrefix="composer-exclude-model-"
                     groupTestIdPrefix="composer-excluded-models-group"
                     disabled={mutationsLocked || isSubmitting}
@@ -1449,7 +1559,7 @@ function FloatingComposerImpl({
                         <ModelEffectPicker
                           activeModel={dagCoordinatorModel}
                           activeEffect={dagCoordinatorEffect}
-                          allowedModels={allowedBenchmarkModels}
+                          allowedModels={pickerCandidateModels}
                           modelAvailability={modelAvailability}
                           allowFastMode={false}
                           size="lg"
@@ -1620,7 +1730,7 @@ function FloatingComposerImpl({
                   <ModelEffectPicker
                     activeModel={activeModel}
                     activeEffect={activeEffect}
-                    allowedModels={allowedBenchmarkModels}
+                    allowedModels={pickerCandidateModels}
                     modelAvailability={modelAvailability}
                     allowFastMode
                     fastMode={fastMode}

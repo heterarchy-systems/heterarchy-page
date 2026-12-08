@@ -156,6 +156,8 @@ export interface DiscussionArenaViewProps {
   readonly adrCommitBusy?: boolean | undefined;
   readonly hasPlanDraft?: boolean | undefined;
   readonly hasAdrDraft?: boolean | undefined;
+  readonly hasScheduleContent?: boolean | undefined;
+  readonly scheduleSaved?: boolean | undefined;
   readonly handoffError?: string | null | undefined;
   readonly postConclusionMode?: DiscussionPostConclusionMode | null | undefined;
   readonly onSelectPostConclusionMode?: ((mode: DiscussionPostConclusionMode) => void) | undefined;
@@ -169,6 +171,7 @@ export interface DiscussionArenaViewProps {
   readonly lastInterventionReceipt?: DiscussionInterventionReceipt | null | undefined;
   readonly handoffSection?: ReactNode;
   readonly memorySection?: ReactNode;
+  readonly scheduleSection?: ReactNode;
   readonly onBackToSetup: () => void;
   readonly onStopDiscussion: () => void;
   readonly onRestartDiscussion: () => void;
@@ -192,6 +195,7 @@ export interface DiscussionArenaViewProps {
   readonly onRequestPlanHandoff?: (() => void) | undefined;
   readonly onCancelPlanHandoff?: (() => void) | undefined;
   readonly onRequestAdrDraft?: (() => void) | undefined;
+  readonly onRequestScheduleHandoff?: (() => void) | undefined;
   readonly onOpenSourcesSidebar?: (() => void) | undefined;
   readonly onSelectSession?: ((sessionId: string) => void) | undefined;
   readonly onCreateCompaction?:
@@ -261,6 +265,20 @@ function isEditableEventTarget(target: EventTarget | null): boolean {
   }
   const tag = target.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function resolveArenaPostConclusionMode(params: {
+  readonly controlledMode: DiscussionPostConclusionMode | null | undefined;
+  readonly internalMode: DiscussionPostConclusionMode | null;
+  readonly planningBusy: boolean;
+  readonly hasHandoffSection: boolean;
+  readonly adrBusy: boolean;
+}): DiscussionPostConclusionMode | null {
+  if (params.controlledMode !== undefined) return params.controlledMode;
+  if (params.internalMode !== null) return params.internalMode;
+  if (params.planningBusy || params.hasHandoffSection) return 'planning';
+  if (params.adrBusy) return 'memory';
+  return null;
 }
 
 function ArenaErrorAlertCard(props: {
@@ -576,6 +594,9 @@ export function DiscussionArenaView({
   lastInterventionReceipt = null,
   handoffSection,
   memorySection,
+  scheduleSection,
+  hasScheduleContent = false,
+  scheduleSaved = false,
   onBackToSetup,
   onStopDiscussion,
   onRestartDiscussion,
@@ -591,6 +612,7 @@ export function DiscussionArenaView({
   onRequestPlanHandoff,
   onCancelPlanHandoff,
   onRequestAdrDraft,
+  onRequestScheduleHandoff,
   onOpenSourcesSidebar,
   onSelectSession,
   onCreateCompaction,
@@ -929,35 +951,41 @@ export function DiscussionArenaView({
     hasAdrDraft || adrDraftBusy || adrCommitBusy || adrReceipt !== null;
   const canShowPlanningSegment = onRequestPlanHandoff !== undefined || hasPlanContent;
   const canShowMemorySegment = onRequestAdrDraft !== undefined || hasMemoryContent;
-  const effectivePostMode: DiscussionPostConclusionMode | null =
-    postConclusionMode !== undefined
-      ? postConclusionMode
-      : (internalPostMode ??
-        (planningBusy || handoffSection !== undefined
-          ? 'planning'
-          : adrDraftBusy || adrCommitBusy
-            ? 'memory'
-            : null));
+  const canShowScheduleSegment = onRequestScheduleHandoff !== undefined || hasScheduleContent;
+  const effectivePostMode = resolveArenaPostConclusionMode({
+    controlledMode: postConclusionMode,
+    internalMode: internalPostMode,
+    planningBusy,
+    hasHandoffSection: handoffSection !== undefined,
+    adrBusy: adrDraftBusy || adrCommitBusy,
+  });
+
+  const selectPostMode = (mode: DiscussionPostConclusionMode): void => {
+    if (onSelectPostConclusionMode !== undefined) {
+      onSelectPostConclusionMode(mode);
+    } else {
+      setInternalPostMode(mode);
+    }
+  };
 
   const handleSelectPlanningSegment = (): void => {
-    if (onSelectPostConclusionMode !== undefined) {
-      onSelectPostConclusionMode('planning');
-    } else {
-      setInternalPostMode('planning');
-    }
+    selectPostMode('planning');
     if (!hasPlanContent) {
       onRequestPlanHandoff?.();
     }
   };
 
   const handleSelectMemorySegment = (): void => {
-    if (onSelectPostConclusionMode !== undefined) {
-      onSelectPostConclusionMode('memory');
-    } else {
-      setInternalPostMode('memory');
-    }
+    selectPostMode('memory');
     if (!hasAdrDraft && !adrDraftBusy && adrReceipt === null) {
       onRequestAdrDraft?.();
+    }
+  };
+
+  const handleSelectScheduleSegment = (): void => {
+    selectPostMode('schedule');
+    if (!hasScheduleContent) {
+      onRequestScheduleHandoff?.();
     }
   };
 
@@ -1285,11 +1313,15 @@ export function DiscussionArenaView({
                     reduceMotion={reduceMotion}
                     canShowPlanningSegment={canShowPlanningSegment}
                     canShowMemorySegment={canShowMemorySegment}
+                    canShowScheduleSegment={canShowScheduleSegment}
                     hasPlanContent={hasPlanContent}
                     hasMemoryContent={hasMemoryContent}
+                    hasScheduleContent={hasScheduleContent}
+                    scheduleSaved={scheduleSaved}
                     effectivePostMode={effectivePostMode}
                     onSelectPlanning={handleSelectPlanningSegment}
                     onSelectMemory={handleSelectMemorySegment}
+                    onSelectSchedule={handleSelectScheduleSegment}
                     onExportMarkdown={handleExportMarkdown}
                     onOpenFullTurn={handleOpenFullTurn}
                     onOpenForkModal={onOpenForkModal}
@@ -1320,6 +1352,8 @@ export function DiscussionArenaView({
                   </div>
                 ) : effectivePostMode === 'memory' && memorySection !== undefined ? (
                   <div data-testid="discussion-post-conclusion-memory-pane">{memorySection}</div>
+                ) : effectivePostMode === 'schedule' && scheduleSection !== undefined ? (
+                  <div data-testid="discussion-post-conclusion-schedule-pane">{scheduleSection}</div>
                 ) : null}
 
                 {!running && turns.length > 0 && citationSummary.totalSourceCount > 0 ? (

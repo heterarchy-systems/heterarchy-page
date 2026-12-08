@@ -1,0 +1,258 @@
+import { useState, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import type {
+  ScheduleOccurrenceResolution,
+  ScheduledJobItem,
+  ScheduledOccurrence,
+} from '../../api/types';
+import {
+  AlertIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  EditPencilIcon,
+  ExternalLinkIcon,
+  PlayIcon,
+} from '../icons/MonolineIcons';
+import {
+  ActionBadgeIcon,
+  OccurrenceStatusBadge,
+  ScheduleOriginAndTeamBadges,
+} from './ScheduledBadges';
+import { ScheduledOccurrenceHistory } from './ScheduledOccurrenceHistory';
+import {
+  actionName,
+  dagPolicyKey,
+  formatScheduledTime,
+  formatTrigger,
+  scheduleIndicatorDotClass,
+} from './scheduledViewHelpers';
+
+export interface ScheduledJobCardProps {
+  readonly job: ScheduledJobItem;
+  readonly busy: boolean;
+  readonly gatewayOnline: boolean;
+  readonly onRunNow: (job: ScheduledJobItem) => void;
+  readonly onToggle: (job: ScheduledJobItem) => void;
+  readonly onEdit: (job: ScheduledJobItem) => void;
+  readonly onDelete: (job: ScheduledJobItem) => void;
+  readonly onOpenOccurrence?: (
+    (job: ScheduledJobItem, occurrence: ScheduledOccurrence) => void
+  ) | undefined;
+  readonly onResolveOccurrence?: (
+    (occurrenceId: string, resolution: ScheduleOccurrenceResolution) => void
+  ) | undefined;
+}
+
+function ScheduledJobFooter({
+  job,
+  historyExpanded,
+  hasDispatchUnknown,
+  onToggleHistory,
+  onOpenOccurrence,
+}: {
+  readonly job: ScheduledJobItem;
+  readonly historyExpanded: boolean;
+  readonly hasDispatchUnknown: boolean;
+  readonly onToggleHistory: () => void;
+  readonly onOpenOccurrence?: (
+    (job: ScheduledJobItem, occurrence: ScheduledOccurrence) => void
+  ) | undefined;
+}): ReactElement {
+  const { t } = useTranslation();
+  const occurrence = job.lastOccurrence;
+  const tz = job.trigger?.timezone ?? null;
+  const nextRunText =
+    job.enabled && job.nextRunAtMs !== null
+      ? t('admin.scheduled.nextRun', { time: formatScheduledTime(job.nextRunAtMs, tz) })
+      : null;
+
+  return (
+    <div className="pt-2.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>
+          {t('admin.scheduled.workspaceLabel')}{' '}
+          <strong className="font-medium text-[var(--foreground)]">{job.workspaceName}</strong>
+        </span>
+        {nextRunText !== null ? (
+          <span className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
+            · {nextRunText}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {occurrence !== null ? (
+          <>
+            <OccurrenceStatusBadge occurrence={occurrence} />
+            <span className="font-mono text-[11px] tabular-nums">
+              {formatScheduledTime(occurrence.dueAtMs, tz)}
+            </span>
+            {occurrence.executionId !== null ? (
+              onOpenOccurrence !== undefined ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenOccurrence(job, occurrence)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--secondary)] hover:opacity-85 text-[11px] text-[var(--link)]"
+                >
+                  <span>{t('admin.scheduled.openResult')}</span>
+                  <span className="font-mono underline underline-offset-2">
+                    {occurrence.executionId.slice(0, 12)}
+                  </span>
+                  <ExternalLinkIcon className="w-3 h-3 shrink-0" />
+                </button>
+              ) : (
+                <span className="font-mono text-[11px]">{occurrence.executionId}</span>
+              )
+            ) : null}
+            {occurrence.error !== null ? (
+              <span className="text-[var(--error)]">· {occurrence.error}</span>
+            ) : null}
+          </>
+        ) : job.lastRunStatus !== null ? (
+          <span>{t('admin.scheduled.lastRunStatus', { status: job.lastRunStatus })}</span>
+        ) : nextRunText === null ? (
+          <span>{t('admin.scheduled.noRunsYet')}</span>
+        ) : null}
+
+        {job.recentOccurrences.length > 0 ? (
+          <button
+            type="button"
+            data-testid={`schedule-history-toggle-${job.scheduleId}`}
+            aria-expanded={historyExpanded}
+            onClick={onToggleHistory}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] text-[11px] font-medium text-[var(--foreground)]"
+          >
+            {historyExpanded ? (
+              <ChevronDownIcon className="w-3 h-3 shrink-0" />
+            ) : (
+              <ChevronRightIcon className="w-3 h-3 shrink-0" />
+            )}
+            <span>{t('admin.scheduled.historyToggle', { n: job.recentOccurrences.length })}</span>
+            {hasDispatchUnknown ? (
+              <span className="inline-flex items-center gap-0.5 text-[var(--error)] font-semibold">
+                <AlertIcon className="w-3 h-3 shrink-0" />
+                <span>{t('admin.scheduled.historyNeedsCheck')}</span>
+              </span>
+            ) : null}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
+  const { t } = useTranslation();
+  const { job, busy } = props;
+  const hasDispatchUnknown = job.recentOccurrences.some(
+    (occ) => occ.status === 'dispatch_unknown',
+  );
+  const [manualToggleOpen, setManualToggleOpen] = useState<boolean | null>(null);
+  const historyExpanded = manualToggleOpen ?? hasDispatchUnknown;
+  const runDisabled =
+    busy ||
+    !props.gatewayOnline ||
+    !job.enabled ||
+    job.approvalState !== 'approved' ||
+    job.action === null ||
+    job.trigger === null;
+  const toggleDisabled =
+    busy || !props.gatewayOnline || (!job.enabled && job.approvalState !== 'approved');
+  const policyKey = dagPolicyKey(job.action);
+
+  return (
+    <article
+      data-testid={`scheduled-job-card-${job.scheduleId}`}
+      className="p-4 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] space-y-3"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-1 min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span
+              aria-hidden="true"
+              className={`w-2 h-2 rounded-full shrink-0 ${scheduleIndicatorDotClass(job)}`}
+            />
+            <span className="text-sm font-semibold text-[var(--foreground)]">{job.title}</span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)]">
+              <ActionBadgeIcon action={job.action} />
+              <span>{actionName(job.action, t)}</span>
+            </span>
+            {policyKey !== null ? (
+              <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-[11px] font-medium text-[var(--muted-foreground)]">
+                {t(policyKey)}
+              </span>
+            ) : null}
+            <ScheduleOriginAndTeamBadges job={job} />
+            <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
+              {formatTrigger(job, t)}
+            </span>
+            {job.skillPackageId !== null ? (
+              <span className="px-2 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] font-mono text-[11px] text-[var(--link)]">
+                ${job.skillPackageId}
+              </span>
+            ) : null}
+          </div>
+          <p className="text-xs text-[var(--muted-foreground)] leading-relaxed break-words">
+            {job.promptText}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            disabled={runDisabled}
+            onClick={() => props.onRunNow(job)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
+          >
+            <PlayIcon className="w-3 h-3" />
+            <span>{busy ? t('admin.scheduled.queuing') : t('admin.scheduled.runNow')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={toggleDisabled}
+            onClick={() => props.onToggle(job)}
+            className="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
+          >
+            {job.enabled ? t('admin.scheduled.pauseNewRuns') : t('admin.scheduled.enable')}
+          </button>
+          <button
+            type="button"
+            data-testid={`schedule-edit-${job.scheduleId}`}
+            disabled={busy || !props.gatewayOnline}
+            onClick={() => props.onEdit(job)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
+          >
+            <EditPencilIcon className="w-3 h-3" />
+            <span>{t('admin.scheduled.edit')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => props.onDelete(job)}
+            className="px-2 py-1.5 rounded-xl text-xs text-[var(--muted-foreground)] hover:text-[var(--error)] disabled:opacity-45"
+          >
+            {t('admin.scheduled.delete')}
+          </button>
+        </div>
+      </div>
+
+      <ScheduledJobFooter
+        job={job}
+        historyExpanded={historyExpanded}
+        hasDispatchUnknown={hasDispatchUnknown}
+        onToggleHistory={() => setManualToggleOpen(!historyExpanded)}
+        onOpenOccurrence={props.onOpenOccurrence}
+      />
+
+      {historyExpanded ? (
+        <ScheduledOccurrenceHistory
+          job={job}
+          busy={busy}
+          gatewayOnline={props.gatewayOnline}
+          onOpenOccurrence={props.onOpenOccurrence}
+          onResolveOccurrence={props.onResolveOccurrence}
+        />
+      ) : null}
+    </article>
+  );
+}

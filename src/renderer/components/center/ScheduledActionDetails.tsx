@@ -6,7 +6,8 @@ import {
 } from '../../api/scheduledActionBuilder';
 import { useModelCatalog } from '../../config/modelCatalog';
 import type { SkillPackageItem, ScheduledExecutionKind } from '../../api/types';
-import { GitBranchIcon } from '../icons/MonolineIcons';
+import { GitBranchIcon, OrganizationHierarchyIcon } from '../icons/MonolineIcons';
+import type { ScheduleFormTeamChoice } from './scheduledFormHelpers';
 
 const ROUND_OPTIONS = [2, 3, 4, 5, 6] as const;
 
@@ -22,6 +23,11 @@ export interface ScheduledActionDetailsProps {
   readonly onDiscussionMaxRoundsChange: (rounds: number) => void;
   readonly discussionEnableWebSearch: boolean;
   readonly onDiscussionEnableWebSearchChange: (enabled: boolean) => void;
+  readonly teamChoices?: readonly ScheduleFormTeamChoice[] | undefined;
+  readonly selectedTeamId?: string | undefined;
+  readonly onSelectedTeamIdChange?: ((teamId: string) => void) | undefined;
+  readonly injectPriorSummary?: boolean | undefined;
+  readonly onInjectPriorSummaryChange?: ((enabled: boolean) => void) | undefined;
 }
 
 function DagExecutionPolicySection(props: ScheduledActionDetailsProps): ReactElement {
@@ -126,25 +132,76 @@ function DiscussionScheduleSection(props: ScheduledActionDetailsProps): ReactEle
 
 export function ScheduledActionDetails(props: ScheduledActionDetailsProps): ReactElement {
   const { t } = useTranslation();
+  const teamChoices = props.teamChoices ?? [];
+  const selectedTeamId = props.selectedTeamId ?? '';
+  const injectPriorSummary = props.injectPriorSummary ?? true;
+
   return (
-    <>
-      <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-        {t('admin.scheduledDetails.skillPackage')}
-        <select
-          value={props.skillPackageId}
-          onChange={(event) => props.onSkillPackageChange(event.target.value)}
-          className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
-        >
-          <option value="">{t('admin.scheduledDetails.noPackage')}</option>
-          {props.skillPackages.map((item) => (
-            <option key={item.packageId} value={item.packageId}>
-              ${item.packageId} · {item.displayName}
-            </option>
-          ))}
-        </select>
-      </label>
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
+          {t('admin.scheduledDetails.skillPackage')}
+          <select
+            value={props.skillPackageId}
+            onChange={(event) => props.onSkillPackageChange(event.target.value)}
+            className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
+          >
+            <option value="">{t('admin.scheduledDetails.noPackage')}</option>
+            {props.skillPackages.map((item) => (
+              <option key={item.packageId} value={item.packageId}>
+                ${item.packageId} · {item.displayName}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {props.onSelectedTeamIdChange !== undefined ? (
+          <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
+            {t('admin.scheduledForm.teamLabel')}
+            <select
+              value={selectedTeamId}
+              onChange={(event) => props.onSelectedTeamIdChange?.(event.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
+            >
+              <option value="">{t('admin.scheduledForm.noTeam')}</option>
+              {teamChoices.map((team) => (
+                <option key={team.teamId} value={team.teamId}>
+                  {team.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+      </div>
+
+      {selectedTeamId.length > 0 ? (
+        <p className="flex items-center gap-1.5 text-xs text-[var(--link)]">
+          <OrganizationHierarchyIcon className="w-3.5 h-3.5 shrink-0" />
+          <span>{t('admin.scheduledForm.teamConveneHint')}</span>
+        </p>
+      ) : null}
+
+      {props.onInjectPriorSummaryChange !== undefined ? (
+        <label className="flex items-start gap-2.5 p-3 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/70 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={injectPriorSummary}
+            onChange={(event) => props.onInjectPriorSummaryChange?.(event.target.checked)}
+            className="mt-0.5 rounded border-[var(--border)]"
+          />
+          <span className="space-y-0.5">
+            <span className="block text-xs font-medium text-[var(--foreground)]">
+              {t('admin.scheduledForm.injectPriorSummaryLabel')}
+            </span>
+            <span className="block text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+              {t('admin.scheduledForm.injectPriorSummaryHint')}
+            </span>
+          </span>
+        </label>
+      ) : null}
+
       {props.kind === 'dag' ? <DagExecutionPolicySection {...props} /> : null}
       {props.kind === 'discussion' ? <DiscussionScheduleSection {...props} /> : null}
-    </>
+    </div>
   );
 }

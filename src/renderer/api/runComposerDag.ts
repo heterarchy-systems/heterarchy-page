@@ -407,7 +407,6 @@ function buildConsoleLaunchWaveFields(params: {
   readonly startFromWaveIndex: number | undefined;
   readonly priorWaveContext: string | undefined;
   readonly reusedRosterNames: ReadonlySet<string> | undefined;
-  readonly teamId?: string | null | undefined;
 }): Pick<
   ConsoleLaunchDagRunRequest,
   'workspaceHostPath' | 'startFromWaveIndex' | 'priorWaveContext' | 'reusedRosterNames'

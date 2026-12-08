@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CloseIcon, PlusIcon, ShieldIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView } from '../types/uiModels';
+import { isModelExcluded } from './orchestrationPromptBuilders';
 import { MAX_TEAM_MEMBERS_CAP, formatErrorText } from './organizationLedgerUi';
 
 export type TeamDraftMemberRole = 'WORKER' | 'VERIFIER' | 'LEADER_CANDIDATE';
@@ -54,19 +55,21 @@ export function TeamBuilderForm({
   excludedModelIds = [],
 }: TeamBuilderFormProps): ReactElement {
   const { t } = useTranslation();
-  const excludedSet = useMemo(() => new Set(excludedModelIds), [excludedModelIds]);
   const activeProfiles = useMemo(
     () =>
       profiles.filter((profile) => {
         if (profile.lifecycleState.toLowerCase() === 'retired') {
           return false;
         }
-        if (profile.preferredModel !== null && excludedSet.has(profile.preferredModel)) {
+        if (
+          profile.preferredModel !== null &&
+          isModelExcluded(profile.preferredModel, excludedModelIds)
+        ) {
           return false;
         }
         return true;
       }),
-    [excludedSet, profiles],
+    [excludedModelIds, profiles],
   );
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');

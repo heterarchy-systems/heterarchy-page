@@ -15,6 +15,7 @@ export interface CliConnectionCardProps {
   readonly error: string | null | undefined;
   readonly onRefresh?: (() => void | Promise<void>) | undefined;
   readonly onSavePath?: ((tool: CliToolKey, path: string | null) => void | Promise<void>) | undefined;
+  readonly onToggleEnabled?: ((tool: CliToolKey, enabled: boolean) => void | Promise<void>) | undefined;
 }
 
 const SOURCE_LABEL_KEYS = {
@@ -43,33 +44,97 @@ function loginBadgeClass(state: CliLoginState): string {
   }
 }
 
-function CliToolRow({
+function cliStatusDotClass(enabled: boolean, found: boolean): string {
+  if (!enabled) {
+    return 'w-2 h-2 rounded-full bg-[var(--muted-foreground)]/50 shrink-0';
+  }
+  return found
+    ? 'w-2 h-2 rounded-full bg-[var(--success)] shrink-0'
+    : 'w-2 h-2 rounded-full bg-[var(--error)] shrink-0';
+}
+
+function cliPathPlaceholder(tool: CliToolKey): string {
+  if (tool === 'codex') return '/opt/homebrew/bin/codex';
+  if (tool === 'claude') return '~/.local/bin/claude';
+  return '/path/to/agy';
+}
+
+function CliEnabledTogglePill({
   status,
   busy,
-  onSavePath,
+  isLastEnabled,
+  onToggleEnabled,
 }: {
   readonly status: CliToolStatus;
   readonly busy: boolean;
+  readonly isLastEnabled: boolean;
+  readonly onToggleEnabled: CliConnectionCardProps['onToggleEnabled'];
+}): ReactElement {
+  const { t } = useTranslation();
+  const toggleDisabled = busy || onToggleEnabled === undefined || isLastEnabled;
+  const toggleTitle = isLastEnabled
+    ? t('admin.cliConnection.lastEnabledGuard')
+    : t('admin.cliConnection.toggleEnabledTitle', { tool: status.displayName });
+
+  return (
+    <label
+      title={toggleTitle}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-mono text-[11px] font-medium select-none transition-colors duration-150 ${
+        status.enabled
+          ? 'border-[var(--success)]/35 bg-[var(--success-soft)] text-[var(--success)]'
+          : 'border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)]'
+      } ${toggleDisabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+    >
+      <input
+        type="checkbox"
+        data-testid={`cli-enabled-toggle-${status.tool}`}
+        checked={status.enabled}
+        disabled={toggleDisabled}
+        title={toggleTitle}
+        aria-label={t('admin.cliConnection.toggleEnabledAria', { tool: status.displayName })}
+        onChange={(event) => {
+          void onToggleEnabled?.(status.tool, event.target.checked);
+        }}
+        className="accent-[var(--foreground)] cursor-pointer disabled:cursor-not-allowed"
+      />
+      <span data-testid={`cli-enabled-badge-${status.tool}`}>
+        {t(status.enabled ? 'admin.cliConnection.enabledBadge' : 'admin.cliConnection.disabledBadge')}
+      </span>
+    </label>
+  );
+}
+
+function CliToolRow({
+  status,
+  busy,
+  isLastEnabled,
+  onSavePath,
+  onToggleEnabled,
+}: {
+  readonly status: CliToolStatus;
+  readonly busy: boolean;
+  readonly isLastEnabled: boolean;
   readonly onSavePath: CliConnectionCardProps['onSavePath'];
+  readonly onToggleEnabled: CliConnectionCardProps['onToggleEnabled'];
 }): ReactElement {
   const { t } = useTranslation();
   const [draftPath, setDraftPath] = useState(status.configuredPath ?? '');
-  const found = status.executableValid;
   const trimmed = draftPath.trim();
 
   return (
     <div
       data-testid={`cli-tool-${status.tool}`}
-      className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-4 space-y-3"
+      data-enabled={status.enabled ? 'true' : 'false'}
+      className={
+        status.enabled
+          ? 'rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-4 space-y-3 transition-opacity duration-150'
+          : 'rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/55 opacity-75 p-4 space-y-3 transition-opacity duration-150'
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className={
-              found
-                ? 'w-2 h-2 rounded-full bg-[var(--success)] shrink-0'
-                : 'w-2 h-2 rounded-full bg-[var(--error)] shrink-0'
-            }
+            className={cliStatusDotClass(status.enabled, status.executableValid)}
             aria-hidden="true"
           />
           <span className="text-sm font-semibold text-[var(--foreground)]">{status.displayName}</span>
@@ -80,7 +145,7 @@ function CliToolRow({
             {t(SOURCE_LABEL_KEYS[status.source])}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {status.version !== null ? (
             <span className="px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-[11px] text-[var(--foreground)]">
               {status.version}
@@ -89,8 +154,23 @@ function CliToolRow({
           <span data-testid={`cli-login-${status.tool}`} className={loginBadgeClass(status.loginState)}>
             {t(LOGIN_LABEL_KEYS[status.loginState])}
           </span>
+          <CliEnabledTogglePill
+            status={status}
+            busy={busy}
+            isLastEnabled={isLastEnabled}
+            onToggleEnabled={onToggleEnabled}
+          />
         </div>
       </div>
+
+      {!status.enabled ? (
+        <div
+          data-testid={`cli-disabled-notice-${status.tool}`}
+          className="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)]/70 text-[11px] text-[var(--muted-foreground)]"
+        >
+          {t('admin.cliConnection.disabledNotice')}
+        </div>
+      ) : null}
 
       <div className="space-y-1 text-[11px] text-[var(--muted-foreground)]">
         <div className="break-all">
@@ -119,13 +199,7 @@ function CliToolRow({
             onChange={(event) => {
               setDraftPath(event.target.value);
             }}
-            placeholder={
-              status.tool === 'codex'
-                ? '/opt/homebrew/bin/codex'
-                : status.tool === 'claude'
-                  ? '~/.local/bin/claude'
-                  : '/path/to/agy'
-            }
+            placeholder={cliPathPlaceholder(status.tool)}
             className="flex-1 min-w-48 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
           />
           <button
@@ -199,8 +273,10 @@ export function CliConnectionCard({
   error,
   onRefresh,
   onSavePath,
+  onToggleEnabled,
 }: CliConnectionCardProps): ReactElement {
   const { t } = useTranslation();
+  const enabledToolCount = settings?.tools.filter((tool) => tool.enabled).length ?? 0;
   return (
     <div
       data-testid="cli-connection-card"
@@ -249,7 +325,9 @@ export function CliConnectionCard({
               key={`${tool.tool}-${tool.configuredPath ?? ''}-${tool.effectivePath ?? ''}`}
               status={tool}
               busy={busy}
+              isLastEnabled={tool.enabled && enabledToolCount <= 1}
               onSavePath={onSavePath}
+              onToggleEnabled={onToggleEnabled}
             />
           ))}
         </div>

@@ -366,6 +366,7 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
         {
           tool: 'codex',
           displayName: 'Codex',
+          enabled: true,
           configuredPath: null,
           effectivePath: '/usr/bin/codex',
           source: 'path',

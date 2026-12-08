@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
-import type { OrganizationLedgerSnapshot } from '../../api/types';
+import type {
+  OrganizationLedgerSnapshot,
+  OrganizationTeamLedgerView,
+  ScheduleApprovalDecision,
+  ScheduledJobItem,
+} from '../../api/types';
 import type { GatewayClient } from '../../api/gatewayClient';
+import {
+  collectUnavailableModelIds,
+  type ModelAvailability,
+} from '../../config/modelAvailability';
+import { useModelCatalog } from '../../config/modelCatalog';
 import type { RealtimeSyncStore } from '../../stores/realtimeSyncStore';
 import {
   AlertIcon,
@@ -25,6 +35,7 @@ import {
 import { CeoOperationsDashboard } from './CeoOperationsDashboard';
 import { OrganizationLeadershipTab } from './OrganizationLeadershipTab';
 import { OrganizationTeamsTab } from './OrganizationTeamsTab';
+import type { TeamLaunchDagRequest } from './organizationTeamExecution';
 import {
   MAX_TEAMS_CAP,
   MAX_TEAM_MEMBERS_CAP,
@@ -59,6 +70,7 @@ export interface OrganizationModeViewProps {
   ) => ActionResult;
   readonly workspaces?: readonly CeoWorkspaceOption[] | undefined;
   readonly excludedModelIds?: readonly string[] | undefined;
+  readonly modelAvailability?: ReadonlyMap<string, ModelAvailability> | undefined;
   readonly onChangeExcludedModelIds?: ((nextExcludedIds: readonly string[]) => void) | undefined;
   readonly permissionLevel?: CeoPermissionLevel | undefined;
   readonly onChangePermissionLevel?: ((nextLevel: CeoPermissionLevel) => void) | undefined;
@@ -69,7 +81,15 @@ export interface OrganizationModeViewProps {
     | ((input: { readonly displayName: string; readonly hostPath: string }) => Promise<void>)
     | undefined;
   readonly onLaunchMission?: ((payload: CeoMissionLaunchPayload) => Promise<void> | void) | undefined;
+  readonly onLaunchTeamDag?: ((request: TeamLaunchDagRequest) => ActionResult) | undefined;
+  readonly onStartTeamDiscussion?: ((entry: OrganizationTeamLedgerView) => void) | undefined;
   readonly nativePickerAvailable?: boolean | undefined;
+  readonly schedules?: readonly ScheduledJobItem[] | undefined;
+  readonly onDecideScheduleApproval?: (
+    (scheduleId: string, decision: ScheduleApprovalDecision) => Promise<void>
+  ) | undefined;
+  readonly onOpenScheduledView?: (() => void) | undefined;
+  readonly onOpenTeamSchedule?: ((teamId: string) => void) | undefined;
 }
 
 type OrganizationTab = 'teams' | 'election';
@@ -79,6 +99,21 @@ const TABS = [
   { id: 'teams', labelKey: 'organization.view.tabTeams' },
   { id: 'election', labelKey: 'organization.view.tabElection' },
 ] as const satisfies readonly { readonly id: OrganizationTab; readonly labelKey: string }[];
+
+function filterWorkspaceOrganizationSchedules(
+  schedules: readonly ScheduledJobItem[] | undefined,
+  workspaceId: string | null,
+  ledger: OrganizationLedgerSnapshot | null,
+): readonly ScheduledJobItem[] {
+  if (schedules === undefined || schedules.length === 0) return [];
+  if (workspaceId === null) return schedules;
+  const workspaceTeamIds = new Set(ledger?.teams.map((entry) => entry.team.teamId) ?? []);
+  return schedules.filter(
+    (item) =>
+      item.workspaceId === workspaceId ||
+      (item.teamId !== null && workspaceTeamIds.has(item.teamId)),
+  );
+}
 
 function HardCapsStatusStrip({
   ledger,
@@ -321,6 +356,7 @@ export function OrganizationModeView({
   onVacateLeadership,
   workspaces,
   excludedModelIds: controlledExcludedModelIds,
+  modelAvailability,
   onChangeExcludedModelIds,
   permissionLevel: controlledPermissionLevel,
   onChangePermissionLevel,
@@ -329,9 +365,16 @@ export function OrganizationModeView({
   onPickDirectory,
   onCreateProject,
   onLaunchMission,
+  onLaunchTeamDag,
+  onStartTeamDiscussion,
   nativePickerAvailable = true,
+  schedules,
+  onDecideScheduleApproval,
+  onOpenScheduledView,
+  onOpenTeamSchedule,
 }: OrganizationModeViewProps): ReactElement {
   const { t } = useTranslation();
+  const modelCatalog = useModelCatalog();
   const realtimeState = useSyncExternalStore(realtimeStore.subscribe, realtimeStore.getSnapshot);
   const [tab, setTab] = useState<OrganizationTab>('teams');
   const [builderOpen, setBuilderOpen] = useState(false);
@@ -348,6 +391,18 @@ export function OrganizationModeView({
   const [wizardModeOverride, setWizardModeOverride] = useState<'wizard' | 'dashboard' | null>(null);
 
   const effectiveExcludedModelIds = controlledExcludedModelIds ?? localExcludedModelIds;
+  const lockedExcludedModelIds = useMemo(
+    () => collectUnavailableModelIds(modelCatalog.models, modelAvailability),
+    [modelCatalog.models, modelAvailability],
+  );
+  const combinedExcludedModelIds = useMemo(
+    () => Array.from(new Set([...effectiveExcludedModelIds, ...lockedExcludedModelIds])),
+    [effectiveExcludedModelIds, lockedExcludedModelIds],
+  );
+  const workspaceSchedules = useMemo(
+    () => filterWorkspaceOrganizationSchedules(schedules, workspaceId, ledger),
+    [schedules, workspaceId, ledger],
+  );
   const effectivePermissionLevel = controlledPermissionLevel ?? localPermissionLevel;
 
   const handleExcludedModelIdsChange = (nextExcludedIds: readonly string[]): void => {
@@ -489,6 +544,7 @@ export function OrganizationModeView({
                 workspaces={workspaces}
                 initialStep={wizardInitialStep}
                 excludedModelIds={effectiveExcludedModelIds}
+                lockedExcludedModelIds={lockedExcludedModelIds}
                 permissionLevel={effectivePermissionLevel}
                 executionMode={executionMode}
                 nativePickerAvailable={nativePickerAvailable}
@@ -523,6 +579,7 @@ export function OrganizationModeView({
                 ledger={ledger}
                 activeMissionConfig={activeMissionConfig}
                 excludedModelIds={effectiveExcludedModelIds}
+                lockedExcludedModelIds={lockedExcludedModelIds}
                 permissionLevel={effectivePermissionLevel}
                 executionMode={activeMissionConfig?.executionMode ?? executionMode}
                 onChangeExcludedModelIds={handleExcludedModelIdsChange}
@@ -534,6 +591,9 @@ export function OrganizationModeView({
                 onOpenTeamBuilderModal={() => {
                   setBuilderOpen(true);
                 }}
+                schedules={workspaceSchedules}
+                onDecideScheduleApproval={onDecideScheduleApproval}
+                onOpenScheduledView={onOpenScheduledView}
               />
             </motion.div>
           )}
@@ -617,6 +677,10 @@ export function OrganizationModeView({
               onOpenBuilder={() => {
                 setBuilderOpen(true);
               }}
+              onLaunchTeamDag={onLaunchTeamDag}
+              onStartTeamDiscussion={onStartTeamDiscussion}
+              schedules={workspaceSchedules}
+              onOpenTeamSchedule={onOpenTeamSchedule}
             />
           ) : (
             <OrganizationLeadershipTab
@@ -660,7 +724,7 @@ export function OrganizationModeView({
             </div>
             <TeamBuilderForm
               profiles={profiles}
-              excludedModelIds={effectiveExcludedModelIds}
+              excludedModelIds={combinedExcludedModelIds}
               onCancel={() => {
                 setBuilderOpen(false);
               }}

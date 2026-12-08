@@ -2,18 +2,61 @@ import { describe, expect, it } from 'vitest';
 import {
   buildScheduledCronExpression,
   buildScheduledAction,
+  parseCronExpressionToFormState,
 } from '../../src/renderer/api/scheduledActionBuilder';
 import { parseLocationId, parseLocationRevision, parseWorkspaceId, parseWorkspaceRevision } from '../../src/shared/ids';
 
 describe('Scheduled action configuration', () => {
-  it('builds a daily cron from the selected local time', () => {
+  it('builds daily, weekday, every-N-hours, and custom 5-field crons and round-trips to form state', () => {
+    expect(buildScheduledCronExpression('every_30_minutes', '09:00', 1)).toBe('*/30 * * * *');
+    expect(buildScheduledCronExpression('hourly', '09:00', 1)).toBe('0 * * * *');
+    expect(buildScheduledCronExpression('every_n_hours', '09:00', 1, { everyNHours: 4 })).toBe(
+      '0 */4 * * *',
+    );
     expect(buildScheduledCronExpression('daily', '22:00', 1)).toBe('0 22 * * *');
+    expect(buildScheduledCronExpression('weekdays', '09:30', 1)).toBe('30 9 * * 1-5');
     expect(buildScheduledCronExpression('weekly', '07:45', 1)).toBe('45 7 * * 1');
+    expect(
+      buildScheduledCronExpression('custom', '09:00', 1, {
+        customCron: '  15  10  1,15  *  1-5  ',
+      }),
+    ).toBe('15 10 1,15 * 1-5');
+
+    expect(parseCronExpressionToFormState('0 */6 * * *')).toMatchObject({
+      cadence: 'every_n_hours',
+      everyNHours: 6,
+    });
+    expect(parseCronExpressionToFormState('30 9 * * 1-5')).toMatchObject({
+      cadence: 'weekdays',
+      cronTime: '09:30',
+    });
+    expect(parseCronExpressionToFormState('15 10 1,15 * 1-5')).toMatchObject({
+      cadence: 'custom',
+      customCron: '15 10 1,15 * 1-5',
+    });
   });
 
-  it('rejects malformed time and weekday values', () => {
+  it('rejects malformed time, weekday, hour intervals, and invalid 5-field custom cron syntax', () => {
     expect(() => buildScheduledCronExpression('daily', '25:00', 1)).toThrow('실행 시각');
     expect(() => buildScheduledCronExpression('weekly', '07:45', 7)).toThrow('요일');
+    expect(() =>
+      buildScheduledCronExpression('every_n_hours', '09:00', 1, { everyNHours: 5 }),
+    ).toThrow('시간 간격');
+    for (const badCron of [
+      '0 0 9 * * *',
+      '60 9 * * *',
+      '0 24 * * *',
+      '0 9 0 * *',
+      '0 9 * 13 *',
+      '0 9 * * 8',
+      '0 9 * * 5-1',
+      '*/0 * * * *',
+      '0 9 * * MON',
+    ]) {
+      expect(() =>
+        buildScheduledCronExpression('custom', '09:00', 1, { customCron: badCron }),
+      ).toThrow('5필드 Cron');
+    }
   });
 
   it('builds lease-free DAG schedules by default and validates optional pinned leases', () => {

@@ -24,6 +24,7 @@ export interface ExecutionModelModeControl {
 interface ExecutionModelModePickerProps extends ExecutionModelModeControl {
   readonly scope?: 'DAG' | undefined;
   readonly disabled?: boolean | undefined;
+  readonly disabledModes?: ReadonlySet<ExecutionModelMode> | undefined;
 }
 
 export function ExecutionModelModePicker({
@@ -31,6 +32,7 @@ export function ExecutionModelModePicker({
   onChange,
   scope = 'DAG',
   disabled = false,
+  disabledModes,
 }: ExecutionModelModePickerProps): ReactElement {
   const [feedback, setFeedback] = useState<{ mode: ExecutionModelMode; revision: number } | null>(null);
   const selectionId = useId();
@@ -45,13 +47,19 @@ export function ExecutionModelModePicker({
           const label = t(`discussionSetup.executionMode.${mode}`);
           const selected = mode === value;
           const play = selected && feedback?.mode === mode;
+          const modeUnavailable = disabledModes?.has(mode) === true;
+          const buttonTitle = modeUnavailable
+            ? t('discussionSetup.executionMode.modeUnavailableTitle', { mode: label })
+            : mode === 'mixed'
+              ? t('discussionSetup.executionMode.mixedTitle')
+              : label;
           return (
             <button
               key={mode}
               type="button"
               aria-pressed={selected}
-              disabled={disabled}
-              title={mode === 'mixed' ? t('discussionSetup.executionMode.mixedTitle') : label}
+              disabled={disabled || modeUnavailable}
+              title={buttonTitle}
               className="execution-mode-choice relative isolate inline-flex rounded-lg px-2.5 py-1 text-xs font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[var(--link)] disabled:opacity-50"
               onClick={() => {
                 setFeedback((previous) => ({ mode, revision: (previous?.revision ?? 0) + 1 }));

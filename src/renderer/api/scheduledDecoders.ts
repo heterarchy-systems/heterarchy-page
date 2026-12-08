@@ -1,4 +1,5 @@
 import {
+  WireDecodeError,
   decodeArray,
   expectBoolean,
   expectEnum,
@@ -6,6 +7,7 @@ import {
   expectNullable,
   expectRecord,
   expectString,
+  hasOwnField,
   requireField,
 } from '../../shared/decode';
 import {
@@ -18,12 +20,16 @@ import {
   decodeDiscussionRound1Mode,
   decodeOptionalExtraSeatFields,
 } from './discussionCatalogDecoders';
+import { normalizeFiveFieldCronExpression } from './scheduledCronHelpers';
 import type {
   CreateDiscussionSessionRequest,
   ConsoleChatRequest,
   DiscussionModelsSpec,
+  DiscussionScheduleHandoffResponse,
   DiscussionSeatSpec,
   ForgeWorkspaceScope,
+  ScheduleApprovalState,
+  ScheduleCreatorKind,
   ScheduledAction,
   ScheduledClaimResponse,
   ScheduledOccurrence,
@@ -38,6 +44,12 @@ import type {
 
 const TRIGGER_KINDS = ['once', 'cron'] as const;
 const ACTION_KINDS = ['chat', 'discussion', 'dag'] as const;
+const CREATOR_KINDS: readonly ScheduleCreatorKind[] = ['user', 'agent_mcp', 'discussion_handoff'];
+const APPROVAL_STATES: readonly ScheduleApprovalState[] = [
+  'approved',
+  'pending_ceo_approval',
+  'rejected',
+];
 const OCCURRENCE_STATUSES: readonly ScheduledOccurrenceStatus[] = [
   'queued',
   'waiting_executor',
@@ -79,6 +91,33 @@ function readNullableAlias<T>(
   );
 }
 
+function readOptionalAlias<T>(
+  rec: Record<string, unknown>,
+  snake: string,
+  camel: string,
+  path: string,
+  fallback: T,
+  decode: (value: unknown, fieldPath: string) => T,
+): T {
+  const key = hasOwnField(rec, snake) ? snake : hasOwnField(rec, camel) ? camel : null;
+  if (key === null || rec[key] === undefined) {
+    return fallback;
+  }
+  return decode(rec[key], `${path}.${key}`);
+}
+
+function readOptionalNullableAlias<T>(
+  rec: Record<string, unknown>,
+  snake: string,
+  camel: string,
+  path: string,
+  decode: (value: unknown, fieldPath: string) => T,
+): T | null {
+  return readOptionalAlias(rec, snake, camel, path, null, (value, fieldPath) =>
+    expectNullable(value, fieldPath, decode),
+  );
+}
+
 function decodeTrigger(value: unknown, path: string): ScheduledTrigger {
   const rec = expectRecord(value, path);
   const kind = expectEnum(requireField(rec, 'kind', path), `${path}.kind`, TRIGGER_KINDS);
@@ -116,6 +155,13 @@ function decodeOccurrence(value: unknown, path: string): ScheduledOccurrence {
     ),
     executionId: readNullableAlias(rec, 'execution_id', 'executionId', path, expectString),
     error: readNullableAlias(rec, 'error', 'error', path, expectString),
+    resultSummary: readOptionalNullableAlias(
+      rec,
+      'result_summary',
+      'resultSummary',
+      path,
+      expectString,
+    ),
   };
 }
 
@@ -123,6 +169,15 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
   const rec = expectRecord(value, path);
   const trigger = readNullableAlias(rec, 'trigger', 'trigger', path, decodeTrigger);
   const action = readNullableAlias(rec, 'action', 'action', path, decodeAction);
+  const createdAtMs = readAlias(rec, 'created_at_ms', 'createdAtMs', path, expectInteger);
+  const lastOccurrence = readNullableAlias(
+    rec,
+    'last_occurrence',
+    'lastOccurrence',
+    path,
+    decodeOccurrence,
+  );
+  const fallbackRecent = lastOccurrence !== null ? [lastOccurrence] : [];
   return {
     scheduleId: readAlias(rec, 'schedule_id', 'scheduleId', path, expectString),
     title: expectString(requireField(rec, 'title', path), `${path}.title`),
@@ -141,16 +196,66 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
     enabled: expectBoolean(requireField(rec, 'enabled', path), `${path}.enabled`),
     lastRunAtMs: readNullableAlias(rec, 'last_run_at_ms', 'lastRunAtMs', path, expectInteger),
     lastRunStatus: readNullableAlias(rec, 'last_run_status', 'lastRunStatus', path, expectString),
-    createdAtMs: readAlias(rec, 'created_at_ms', 'createdAtMs', path, expectInteger),
+    createdAtMs,
+    updatedAtMs: readOptionalAlias(
+      rec,
+      'updated_at_ms',
+      'updatedAtMs',
+      path,
+      createdAtMs,
+      expectInteger,
+    ),
+    teamId: readOptionalNullableAlias(rec, 'team_id', 'teamId', path, expectString),
+    teamName: readOptionalNullableAlias(rec, 'team_name', 'teamName', path, expectString),
+    createdByKind: readOptionalAlias(
+      rec,
+      'created_by_kind',
+      'createdByKind',
+      path,
+      'user',
+      (inner, innerPath) => expectEnum(inner, innerPath, CREATOR_KINDS),
+    ),
+    sourceSessionId: readOptionalNullableAlias(
+      rec,
+      'source_session_id',
+      'sourceSessionId',
+      path,
+      expectString,
+    ),
+    approvalState: readOptionalAlias(
+      rec,
+      'approval_state',
+      'approvalState',
+      path,
+      'approved',
+      (inner, innerPath) => expectEnum(inner, innerPath, APPROVAL_STATES),
+    ),
+    escalationReason: readOptionalNullableAlias(
+      rec,
+      'escalation_reason',
+      'escalationReason',
+      path,
+      expectString,
+    ),
+    injectPriorSummary: readOptionalAlias(
+      rec,
+      'inject_prior_summary',
+      'injectPriorSummary',
+      path,
+      true,
+      expectBoolean,
+    ),
     trigger,
     action,
     nextRunAtMs: readNullableAlias(rec, 'next_run_at_ms', 'nextRunAtMs', path, expectInteger),
-    lastOccurrence: readNullableAlias(
+    lastOccurrence,
+    recentOccurrences: readOptionalAlias(
       rec,
-      'last_occurrence',
-      'lastOccurrence',
+      'recent_occurrences',
+      'recentOccurrences',
       path,
-      decodeOccurrence,
+      fallbackRecent,
+      (inner, innerPath) => decodeArray(inner, innerPath, decodeOccurrence),
     ),
   };
 }
@@ -492,4 +597,109 @@ export function decodeScheduledClaim(value: unknown): ScheduledClaimResponse {
 
 export function decodeScheduledOccurrence(value: unknown): ScheduledOccurrence {
   return decodeOccurrence(value, 'console.scheduleRuns.occurrence');
+}
+
+function expectTrimmedBoundedString(
+  value: unknown,
+  path: string,
+  maxChars: number,
+): string {
+  const trimmed = expectString(value, path).trim();
+  if (trimmed.length === 0 || trimmed.length > maxChars) {
+    throw new WireDecodeError(path, `expected non-empty string <= ${String(maxChars)} chars`);
+  }
+  return trimmed;
+}
+
+function decodeHandoffTriggerFields(
+  rec: Record<string, unknown>,
+  triggerKind: 'once' | 'cron',
+  path: string,
+): { readonly cronExpression: string | null; readonly offsetMinutes: number | null } {
+  const rawCron = readNullableAlias(rec, 'cron_expression', 'cronExpression', path, expectString);
+  const offsetMinutes = readNullableAlias(
+    rec,
+    'offset_minutes',
+    'offsetMinutes',
+    path,
+    (inner, innerPath) => expectInteger(inner, innerPath, { min: 5, max: 43200 }),
+  );
+  if (triggerKind === 'cron') {
+    const normalizedCron = rawCron !== null ? normalizeFiveFieldCronExpression(rawCron) : null;
+    if (normalizedCron === null || offsetMinutes !== null) {
+      throw new WireDecodeError(path, 'cron handoff requires valid 5-field cronExpression and null offsetMinutes');
+    }
+    return { cronExpression: normalizedCron, offsetMinutes: null };
+  }
+  if (offsetMinutes === null || rawCron !== null) {
+    throw new WireDecodeError(path, 'once handoff requires offsetMinutes (5..43200) and null cronExpression');
+  }
+  return { cronExpression: null, offsetMinutes };
+}
+
+export function decodeDiscussionScheduleHandoffResponse(
+  value: unknown,
+): DiscussionScheduleHandoffResponse {
+  const path = 'console.discussions.scheduleHandoff';
+  const rec = expectRecord(value, path);
+  const triggerKind = readAlias(rec, 'trigger_kind', 'triggerKind', path, (inner, innerPath) =>
+    expectEnum(inner, innerPath, TRIGGER_KINDS),
+  );
+  const { cronExpression, offsetMinutes } = decodeHandoffTriggerFields(rec, triggerKind, path);
+  const requiresCeoApproval = readAlias(
+    rec,
+    'requires_ceo_approval',
+    'requiresCeoApproval',
+    path,
+    expectBoolean,
+  );
+  const rawEscalation = readNullableAlias(
+    rec,
+    'escalation_reason',
+    'escalationReason',
+    path,
+    expectString,
+  );
+  const escalationReason = rawEscalation !== null ? rawEscalation.trim() || null : null;
+  if (requiresCeoApproval && escalationReason === null) {
+    throw new WireDecodeError(`${path}.escalationReason`, 'required when requiresCeoApproval is true');
+  }
+  return {
+    sessionId: readAlias(rec, 'session_id', 'sessionId', path, expectString),
+    moderatorModel: readAlias(rec, 'moderator_model', 'moderatorModel', path, expectString),
+    scheduleTitle: readAlias(rec, 'schedule_title', 'scheduleTitle', path, (inner, innerPath) =>
+      expectTrimmedBoundedString(inner, innerPath, 160),
+    ),
+    recommendedActionKind: readAlias(
+      rec,
+      'recommended_action_kind',
+      'recommendedActionKind',
+      path,
+      (inner, innerPath) => expectEnum(inner, innerPath, ACTION_KINDS),
+    ),
+    triggerKind,
+    cronExpression,
+    offsetMinutes,
+    agendaPrompt: readAlias(rec, 'agenda_prompt', 'agendaPrompt', path, (inner, innerPath) =>
+      expectTrimmedBoundedString(inner, innerPath, 4000),
+    ),
+    discussionMaxRounds: readAlias(
+      rec,
+      'discussion_max_rounds',
+      'discussionMaxRounds',
+      path,
+      (inner, innerPath) => expectInteger(inner, innerPath, { min: 2, max: 6 }),
+    ),
+    dagWriteAccess: readAlias(rec, 'dag_write_access', 'dagWriteAccess', path, expectBoolean),
+    injectPriorSummary: readAlias(
+      rec,
+      'inject_prior_summary',
+      'injectPriorSummary',
+      path,
+      expectBoolean,
+    ),
+    requiresCeoApproval,
+    escalationReason,
+    generatedAtMs: readAlias(rec, 'generated_at_ms', 'generatedAtMs', path, expectInteger),
+  };
 }

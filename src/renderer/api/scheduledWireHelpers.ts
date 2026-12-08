@@ -3,6 +3,7 @@ import type {
   CreateScheduleRequest,
   ScheduledAction,
   ScheduledTrigger,
+  UpdateScheduleRequest,
 } from './types';
 
 export function buildScheduledTriggerWire(trigger: ScheduledTrigger): Record<string, unknown> {
@@ -85,8 +86,32 @@ export function buildCreateScheduleWireBody(request: CreateScheduleRequest): Rec
     title: request.title,
     workspace_id: request.workspaceId,
     workspace_name: request.workspaceName,
+    frequency_label: request.frequencyLabel,
     skill_package_id: request.skillPackageId,
     trigger: buildScheduledTriggerWire(request.trigger),
     action: buildScheduledActionWire(request.action),
+    team_id: request.teamId ?? null,
+    team_name: request.teamName ?? null,
+    created_by_kind: request.createdByKind ?? 'user',
+    source_session_id: request.sourceSessionId ?? null,
+    inject_prior_summary: request.injectPriorSummary ?? true,
+    requires_ceo_approval: request.requiresCeoApproval ?? false,
+    escalation_reason: request.escalationReason ?? null,
+  };
+}
+
+export function buildUpdateScheduleWireBody(request: UpdateScheduleRequest): Record<string, unknown> {
+  return {
+    title: request.title,
+    workspace_id: request.workspaceId,
+    workspace_name: request.workspaceName,
+    frequency_label: request.frequencyLabel ?? null,
+    skill_package_id: request.skillPackageId,
+    trigger: buildScheduledTriggerWire(request.trigger),
+    action: buildScheduledActionWire(request.action),
+    team_id: request.teamId ?? null,
+    team_name: request.teamName ?? null,
+    inject_prior_summary: request.injectPriorSummary ?? true,
+    enabled: request.enabled ?? true,
   };
 }

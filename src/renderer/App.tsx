@@ -30,7 +30,10 @@ import type {
   CreateScheduleRequest,
   ForgeDagProgressResponse,
   OrchestrationRealtimeEvent,
+  ScheduleApprovalDecision,
+  ScheduleOccurrenceResolution,
   SkillPackageItem,
+  UpdateScheduleRequest,
   UpsertMcpConnectionRequest,
   UpsertSkillPackageRequest,
 } from './api/types';
@@ -78,7 +81,15 @@ import {
 import { resolveActiveLinkedDagRunId } from './components/center/dagRunAuthority';
 import { detectPromptExecutionMode } from './components/center/orchestrationPromptBuilders';
 import type { ExecutionModelMode } from './config/executionModelMode';
-import { buildModelAvailabilityMap } from './config/modelAvailability';
+import {
+  buildModelAvailabilityMap,
+  collectUnavailableModelIds,
+} from './config/modelAvailability';
+import {
+  extractActiveOrganizationTeamOptions,
+  resolveTeamDiscussionPreset,
+  type TeamLaunchDagRequest,
+} from './components/center/organizationTeamExecution';
 import { useModelCatalogAutoSync } from './api/modelCatalogBootstrap';
 import { useModelCatalog } from './config/modelCatalog';
 import { EmptyStarterCanvas } from './components/center/EmptyStarterCanvas';
@@ -335,6 +346,11 @@ export default function App(props: AppProps = {}): ReactElement {
   const [excludedModelIds, setExcludedModelIds] = useState<readonly string[]>([]);
   const [dagModelMode, setDagModelMode] = useState<ExecutionModelMode>('mixed');
   const [dagExcludedModelIds, setDagExcludedModelIds] = useState<readonly string[]>([]);
+  const [selectedDagTeamId, setSelectedDagTeamId] = useState<string | null>(null);
+  const [pendingScheduleTeamTarget, setPendingScheduleTeamTarget] = useState<{
+    readonly teamId: string | null;
+    readonly nonce: number;
+  }>({ teamId: null, nonce: 0 });
   const [dagAgentSlots, setDagAgentSlots] = useState<readonly ComposerAgentSlotSpec[]>([]);
   const [dagAuthority, setDagAuthority] = useState<ComposerDagAuthority>({
     writerLeaseId: '',
@@ -409,6 +425,33 @@ export default function App(props: AppProps = {}): ReactElement {
     activeRegisteredScope: activeWorkspace?.registeredScope ?? null,
     profilesRef: settingsCtrl.profilesRef,
   });
+
+  const modelCatalog = useModelCatalog();
+  const modelCatalogSync = useModelCatalogAutoSync({
+    client,
+    gatewayHealth,
+    skipInitialFetch: props.skipInitialFetch,
+    loaded: modelCatalog.loaded,
+  });
+  const modelAvailability = useMemo(
+    () =>
+      buildModelAvailabilityMap(
+        modelCatalog.models,
+        quotaUsage.data,
+        settingsCtrl.cliSettings,
+        uiLocale,
+      ),
+    [modelCatalog.models, quotaUsage.data, settingsCtrl.cliSettings, uiLocale],
+  );
+  const activeOrganizationTeams = useMemo(
+    () => extractActiveOrganizationTeamOptions(organization.ledger),
+    [organization.ledger],
+  );
+  const effectiveSelectedDagTeamId =
+    selectedDagTeamId !== null &&
+    activeOrganizationTeams.some((team) => team.teamId === selectedDagTeamId)
+      ? selectedDagTeamId
+      : null;
 
   const loadForgeDagForWorkspace = async (
     workspace: WorkspaceRecord,
@@ -664,6 +707,7 @@ export default function App(props: AppProps = {}): ReactElement {
   ]);
 
   const handleSelectRailView = (view: RailDestination): void => {
+    setPendingScheduleTeamTarget((prev) => ({ teamId: null, nonce: prev.nonce }));
     setDagStudioOpen(false);
     setCenterView(view);
     setViewHistory((prev) => {
@@ -1325,6 +1369,8 @@ export default function App(props: AppProps = {}): ReactElement {
         composerSelection,
         dagModelMode,
         dagExcludedModelIds,
+        unavailableModelIds: collectUnavailableModelIds(modelCatalog.models, modelAvailability),
+        selectedDagTeamId: effectiveSelectedDagTeamId,
         dagAgentSlots,
         dagAuthority,
         dagTarget,
@@ -1702,23 +1748,53 @@ export default function App(props: AppProps = {}): ReactElement {
     });
   };
 
-  const modelCatalog = useModelCatalog();
-  const modelCatalogSync = useModelCatalogAutoSync({
-    client,
-    gatewayHealth,
-    skipInitialFetch: props.skipInitialFetch,
-    loaded: modelCatalog.loaded,
-  });
-  const modelAvailability = useMemo(
-    () =>
-      buildModelAvailabilityMap(
-        modelCatalog.models,
-        quotaUsage.data,
-        settingsCtrl.cliSettings,
-        uiLocale,
-      ),
-    [modelCatalog.models, quotaUsage.data, settingsCtrl.cliSettings, uiLocale],
-  );
+  const handleLaunchOrganizationTeamDag = async (
+    request: TeamLaunchDagRequest,
+  ): Promise<void> => {
+    setSelectedDagTeamId(request.teamId);
+    setExecutionMode('dag');
+    const desiredCount = Math.max(2, Math.min(12, request.activeMemberCount + 1));
+    await handleSubmitChatTurn(
+      request.prompt,
+      { kind: 'native', mode: 'dag', count: desiredCount },
+      {
+        forceNewThread: true,
+        openStudio: true,
+        teamId: request.teamId,
+        preferredTitle: `${request.teamName} · ${request.prompt.slice(0, 36)}`,
+      },
+    );
+  };
+
+  const handleStartOrganizationTeamDiscussion = (
+    entry: NonNullable<typeof organization.ledger>['teams'][number],
+  ): void => {
+    if (organization.ledger === null) return;
+    const preset = resolveTeamDiscussionPreset({
+      entry,
+      ledger: organization.ledger,
+      profiles: settingsCtrl.profiles,
+      catalog: modelCatalog,
+      availabilityMap: modelAvailability,
+    });
+    setSelectedDagTeamId(entry.team.teamId);
+    handleSelectRailView('discussion');
+    discussionCtrl.discussionRoomRef.current?.applyTeamDiscussionPreset?.(preset);
+  };
+
+  const handleOpenScheduledViewForTeam = (teamId: string | null): void => {
+    handleSelectRailView('scheduled');
+    setPendingScheduleTeamTarget((prev) => ({ teamId, nonce: prev.nonce + 1 }));
+  };
+
+  const handleDecideScheduleApproval = async (
+    scheduleId: string,
+    decision: ScheduleApprovalDecision,
+  ): Promise<void> => {
+    settingsCtrl.setSchedules(
+      (await client.decideScheduleApproval(scheduleId, decision)).schedules,
+    );
+  };
 
   const rightPaneFooterMeta = useMemo(
     () => ({
@@ -2157,6 +2233,7 @@ export default function App(props: AppProps = {}): ReactElement {
                 isLocalDraft: ws.isLocalDraft,
               }))}
               excludedModelIds={excludedModelIds}
+              modelAvailability={modelAvailability}
               onChangeExcludedModelIds={setExcludedModelIds}
               permissionLevel={
                 approvalMode === 'full_access'
@@ -2188,6 +2265,12 @@ export default function App(props: AppProps = {}): ReactElement {
                 return desktopBridge.pickDirectory();
               }}
               onCreateProject={handleCreateProject}
+              onLaunchTeamDag={handleLaunchOrganizationTeamDag}
+              onStartTeamDiscussion={handleStartOrganizationTeamDiscussion}
+              schedules={settingsCtrl.schedules}
+              onDecideScheduleApproval={handleDecideScheduleApproval}
+              onOpenScheduledView={() => handleOpenScheduledViewForTeam(null)}
+              onOpenTeamSchedule={(teamId) => handleOpenScheduledViewForTeam(teamId)}
               onLaunchMission={(payload) => {
                 setExcludedModelIds(payload.excludedModelIds);
                 setExecutionMode('dag');
@@ -2219,6 +2302,14 @@ export default function App(props: AppProps = {}): ReactElement {
             activeWorkspaceId={activeWorkspace?.workspaceId ?? null}
             activeWorkspaceName={activeWorkspace?.displayName ?? null}
             activeWorkspacePath={resolveWorkspaceHostPath(activeWorkspace)}
+            activeWorkspaceScope={scheduledWorkspaceScope(activeWorkspace)}
+            scheduleDefaultSelection={composerSelection}
+            onCreateSchedule={async (req: CreateScheduleRequest) => {
+              const nextSchedules = (await client.createSchedule(req)).schedules;
+              settingsCtrl.setSchedules(nextSchedules);
+              return nextSchedules;
+            }}
+            onOpenScheduledView={() => handleOpenScheduledViewForTeam(null)}
             newSessionNonce={discussionCtrl.discussionSessionNonce}
             controllerRef={discussionCtrl.discussionRoomRef}
             onSessionChange={handleDiscussionSessionChangeStable}
@@ -2238,6 +2329,7 @@ export default function App(props: AppProps = {}): ReactElement {
             quotaUsage={quotaUsage}
             cliSettings={settingsCtrl.cliSettings}
             modelAvailability={modelAvailability}
+            organizationTeams={activeOrganizationTeams}
             onRefreshAvailability={
               gatewayHealth === 'online' ? handleRefreshDiscussionAvailability : undefined
             }
@@ -2259,6 +2351,7 @@ export default function App(props: AppProps = {}): ReactElement {
 
           {centerView === 'scheduled' ? (
             <ScheduledView
+              key={`scheduled:${String(pendingScheduleTeamTarget.nonce)}`}
               gatewayOnline={gatewayHealth === 'online'}
               activeWorkspaceId={activeWorkspace?.workspaceId ?? null}
               activeWorkspaceName={activeWorkspace?.displayName ?? ''}
@@ -2266,6 +2359,8 @@ export default function App(props: AppProps = {}): ReactElement {
               activeWorkspaceScope={scheduledWorkspaceScope(activeWorkspace)}
               schedules={settingsCtrl.schedules}
               skillPackages={settingsCtrl.skillPackages}
+              organizationTeams={activeOrganizationTeams}
+              initialCreateTeamId={pendingScheduleTeamTarget.teamId}
               defaultSelection={composerSelection}
               defaultChatApprovalMode={approvalMode}
               defaultDagApprovalMode={approvalMode}
@@ -2277,6 +2372,22 @@ export default function App(props: AppProps = {}): ReactElement {
               }}
               onCreateSchedule={async (req: CreateScheduleRequest) => {
                 settingsCtrl.setSchedules((await client.createSchedule(req)).schedules);
+              }}
+              onUpdateSchedule={async (scheduleId: string, req: UpdateScheduleRequest) => {
+                settingsCtrl.setSchedules(
+                  (await client.updateSchedule(scheduleId, req)).schedules,
+                );
+              }}
+              onDecideScheduleApproval={handleDecideScheduleApproval}
+              onResolveScheduleOccurrence={async (
+                occurrenceId: string,
+                resolution: ScheduleOccurrenceResolution,
+                note?: string | null,
+              ) => {
+                settingsCtrl.setSchedules(
+                  (await client.resolveScheduleOccurrence(occurrenceId, resolution, note ?? null))
+                    .schedules,
+                );
               }}
               onToggleSchedule={async (scheduleId: string, enabled: boolean) => {
                 settingsCtrl.setSchedules((await client.toggleSchedule(scheduleId, enabled)).schedules);
@@ -2340,6 +2451,7 @@ export default function App(props: AppProps = {}): ReactElement {
                 void settingsCtrl.refreshCliSettings();
               }}
               onSaveCliPath={settingsCtrl.handleSaveCliPath}
+              onToggleCliEnabled={settingsCtrl.handleToggleCliEnabled}
               initialSection={discussionCtrl.settingsInitialSection}
               sectionNonce={discussionCtrl.settingsSectionNonce}
               profiles={settingsCtrl.profiles}
@@ -2496,6 +2608,9 @@ export default function App(props: AppProps = {}): ReactElement {
             onDagAuthorityChange={setDagAuthority}
             dagTarget={dagTarget}
             onDagTargetChange={setDagTarget}
+            organizationTeams={activeOrganizationTeams}
+            selectedTeamId={effectiveSelectedDagTeamId}
+            onChangeSelectedTeamId={setSelectedDagTeamId}
             modelMode={
               executionMode === 'dag'
                 ? { value: dagModelMode, onChange: setDagModelMode }
@@ -2524,6 +2639,14 @@ export default function App(props: AppProps = {}): ReactElement {
             onDelegateFullAccess={handleDelegateFullAccessStable}
             onChangeExecutionMode={(mode) => {
               setExecutionMode(mode);
+              if (
+                mode === 'dag' &&
+                organization.ledger === null &&
+                props.skipInitialFetch !== true &&
+                gatewayHealth === 'online'
+              ) {
+                void organization.refresh(activeWorkspaceId);
+              }
             }}
             onChangeDagAgentCount={setDagAgentCount}
             onSelectProfile={handleSelectProfileStable}
