@@ -32,7 +32,6 @@ import {
   PlayIcon,
   PlusIcon,
   ShieldIcon,
-  SwarmNodesIcon,
 } from '../icons/MonolineIcons';
 import { ONBOARDING_PROVIDER_TABS } from '../../config/providerMeta';
 import { ProviderBadgeIcon } from '../common/ProviderBadgeIcon';
@@ -48,7 +47,7 @@ export type CeoSlotRole = 'COORDINATOR' | 'LEADER_CANDIDATE' | 'WORKER' | 'VERIF
 
 export type CeoPermissionLevel = 'read-only' | 'workspace-write' | 'full-access';
 
-export type CeoMissionExecutionMode = 'dag' | 'swarm';
+export type CeoMissionExecutionMode = 'dag';
 
 export interface CeoAgentSlotConfig {
   readonly slotIndex: number;
@@ -422,7 +421,7 @@ export function CeoOnboardingWizard({
   initialStep,
   excludedModelIds,
   permissionLevel,
-  executionMode: initialExecutionMode = 'swarm',
+  executionMode: initialExecutionMode = 'dag',
   nativePickerAvailable = true,
   onChangeExcludedModelIds,
   onChangePermissionLevel,
@@ -481,7 +480,7 @@ export function CeoOnboardingWizard({
     [agentCount, excludedModelIds, modelCatalog, rawSlots],
   );
 
-  // Step 4 state: Mission Prompt, Team Name, Execution Mode (DAG / Swarm), Permission Level & Full Access Modal
+  // Step 4 state: Mission Prompt, Team Name, Execution Mode (DAG), Permission Level & Full Access Modal
   const [teamName, setTeamName] = useState<string>('');
   const [missionPrompt, setMissionPrompt] = useState<string>('');
   const [executionMode, setExecutionMode] = useState<CeoMissionExecutionMode>(initialExecutionMode);
@@ -1312,7 +1311,6 @@ export function CeoOnboardingWizard({
                   <div className="text-xs font-semibold text-[var(--foreground)]">{t('organization.wizard.countTitle')}</div>
                   <div className="text-[11px] text-[var(--muted-foreground)]">
                     {t('organization.wizard.countSummary', { n: agentCount, quorum: verifierQuorum })}
-                    {agentCount > 8 ? t('organization.wizard.countSplit') : ''}
                   </div>
                 </div>
 
@@ -1603,62 +1601,30 @@ export function CeoOnboardingWizard({
             {/* Execution Mode Selector */}
             <div
               data-testid="onboarding-execution-mode-selector"
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+              className="grid grid-cols-1 gap-3"
             >
               <button
                 type="button"
                 data-testid="onboarding-mode-dag"
-                aria-pressed={executionMode === 'dag'}
+                aria-pressed={true}
                 onClick={() => {
                   setExecutionMode('dag');
                   setModeBurstKey((prev) => prev + 1);
                 }}
-                className={
-                  executionMode === 'dag'
-                    ? 'dag-mode-wave-surface text-left p-3.5 rounded-2xl border-2 border-[var(--link)] bg-[var(--card)] space-y-1.5 transition-colors duration-150'
-                    : 'text-left p-3.5 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] space-y-1.5 transition-colors duration-150'
-                }
+                className="dag-mode-wave-surface text-left p-3.5 rounded-2xl border-2 border-[var(--link)] bg-[var(--card)] space-y-1.5 transition-colors duration-150"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
                     <GitBranchIcon
                       className="w-4 h-4 text-[var(--link)]"
-                      active={executionMode === 'dag'}
-                      burstKey={executionMode === 'dag' ? modeBurstKey : 0}
+                      active
+                      burstKey={modeBurstKey}
                     />
                     <span>{t('organization.wizard.dagTitle')}</span>
                   </span>
-                  {executionMode === 'dag' ? <CheckIcon className="w-4 h-4 text-[var(--link)]" /> : null}
+                  <CheckIcon className="w-4 h-4 text-[var(--link)]" />
                 </div>
                 <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.wizard.dagDesc')}</p>
-              </button>
-
-              <button
-                type="button"
-                data-testid="onboarding-mode-swarm"
-                aria-pressed={executionMode === 'swarm'}
-                onClick={() => {
-                  setExecutionMode('swarm');
-                  setModeBurstKey((prev) => prev + 1);
-                }}
-                className={
-                  executionMode === 'swarm'
-                    ? 'swarm-mode-mesh-surface text-left p-3.5 rounded-2xl border-2 border-[var(--success)] bg-[var(--card)] space-y-1.5 transition-colors duration-150'
-                    : 'text-left p-3.5 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] hover:bg-[var(--secondary)] space-y-1.5 transition-colors duration-150'
-                }
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
-                    <SwarmNodesIcon
-                      className="w-4 h-4 text-[var(--success)]"
-                      active={executionMode === 'swarm'}
-                      burstKey={executionMode === 'swarm' ? modeBurstKey : 0}
-                    />
-                    <span>{t('organization.wizard.swarmTitle')}</span>
-                  </span>
-                  {executionMode === 'swarm' ? <CheckIcon className="w-4 h-4 text-[var(--success)]" /> : null}
-                </div>
-                <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.wizard.swarmDesc')}</p>
               </button>
             </div>
 

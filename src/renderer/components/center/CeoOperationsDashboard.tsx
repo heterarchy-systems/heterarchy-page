@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import type { GatewayClient } from '../../api/gatewayClient';
-import type { OrganizationGovernanceResponse } from '../../api/types';
+import type { OrganizationLedgerSnapshot } from '../../api/types';
 import type { RealtimeSyncStore } from '../../stores/realtimeSyncStore';
 import {
   formatNativeEffectTitle,
@@ -24,7 +24,6 @@ import {
   GitBranchIcon,
   RefreshIcon,
   ShieldIcon,
-  SwarmNodesIcon,
 } from '../icons/MonolineIcons';
 import type {
   CeoMissionExecutionMode,
@@ -39,7 +38,7 @@ export interface CeoOperationsDashboardProps {
   readonly realtimeStore: RealtimeSyncStore;
   readonly workspaceId: string | null;
   readonly workspaceName: string;
-  readonly governance: OrganizationGovernanceResponse | null;
+  readonly ledger: OrganizationLedgerSnapshot | null;
   readonly activeMissionConfig: CeoMissionLaunchPayload | null;
   readonly excludedModelIds: readonly string[];
   readonly permissionLevel: CeoPermissionLevel;
@@ -55,11 +54,10 @@ export function CeoOperationsDashboard({
   realtimeStore,
   workspaceId,
   workspaceName,
-  governance,
+  ledger,
   activeMissionConfig,
   excludedModelIds,
   permissionLevel,
-  executionMode,
   onChangeExcludedModelIds,
   onChangePermissionLevel,
   onReopenWizard,
@@ -72,7 +70,7 @@ export function CeoOperationsDashboard({
     return filtered.length > 0 ? filtered : [modelCatalog.defaultModel];
   }, [modelCatalog.models, modelCatalog.defaultModel, excludedModelIds]);
 
-  const teams = useMemo(() => governance?.teams ?? [], [governance]);
+  const teams = useMemo(() => ledger?.teams ?? [], [ledger]);
 
   const orchestratorInfo = useMemo(() => {
     if (activeMissionConfig !== null) {
@@ -90,7 +88,7 @@ export function CeoOperationsDashboard({
         effect,
       };
     }
-    const configuredName = teams[0]?.orchestrationAgentName;
+    const configuredName = ledger?.workspaceLeadership?.leaderDisplayName ?? undefined;
     const fallbackModel = allowedModels[0] ?? modelCatalog.defaultModel;
     return {
       name:
@@ -101,17 +99,18 @@ export function CeoOperationsDashboard({
       provider: fallbackModel.provider,
       effect: fallbackModel.defaultEffect,
     };
-  }, [activeMissionConfig, allowedModels, modelCatalog.defaultModel, teams]);
+  }, [activeMissionConfig, allowedModels, ledger?.workspaceLeadership?.leaderDisplayName, modelCatalog.defaultModel]);
 
   const activeMissionSummary = useMemo(() => {
     if (activeMissionConfig !== null && activeMissionConfig.missionPrompt.trim().length > 0) {
       return activeMissionConfig.missionPrompt;
     }
-    return teams.find((team) => team.mission.trim().length > 0)?.mission ?? t('organization.dashboard.noMission');
+    return (
+      teams.find((entry) => entry.team.purpose.trim().length > 0)?.team.purpose ??
+      t('organization.dashboard.noMission')
+    );
   }, [activeMissionConfig, teams, t]);
 
-  const activeExecutionMode: CeoMissionExecutionMode =
-    activeMissionConfig?.executionMode ?? executionMode;
   const [excludedDrawerOpen, setExcludedDrawerOpen] = useState(false);
   const [pendingFullAccessConfirm, setPendingFullAccessConfirm] = useState(false);
 
@@ -177,12 +176,8 @@ export function CeoOperationsDashboard({
                 {t('organization.dashboard.workspaceTag', { name: workspaceName })}
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--link-soft)] text-[var(--link)] font-mono text-[11px] font-medium">
-                {activeExecutionMode === 'dag' ? (
-                  <GitBranchIcon className="w-3.5 h-3.5" />
-                ) : (
-                  <SwarmNodesIcon className="w-3.5 h-3.5" />
-                )}
-                <span>{t(activeExecutionMode === 'dag' ? 'organization.dashboard.modeDag' : 'organization.dashboard.modeSwarm')}</span>
+                <GitBranchIcon className="w-3.5 h-3.5" />
+                <span>{t('organization.dashboard.modeDag')}</span>
               </span>
             </div>
 

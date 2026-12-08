@@ -12,10 +12,9 @@ import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import { useTranslation } from 'react-i18next';
 import type {
   CliEngine,
-  CreateGovernanceTeamRequest,
   CreateProfileRequest,
   ExecutionPreference,
-  OrganizationGovernanceResponse,
+  OrganizationLedgerSnapshot,
 } from '../../api/types';
 import {
   AntigravityBadgeIcon,
@@ -51,11 +50,11 @@ export interface AgentProfilesViewProps {
       ) => void | Promise<void>)
     | undefined;
   readonly onRecoverBrokerOwner?: (() => void | Promise<void>) | undefined;
-  readonly governance?: OrganizationGovernanceResponse | null | undefined;
-  readonly onCreateTeam?:
-    | ((req: Omit<CreateGovernanceTeamRequest, 'workspaceId'>) => void | Promise<void>)
+  readonly organizationLedger?: OrganizationLedgerSnapshot | null | undefined;
+  readonly workspaceScopeAvailable?: boolean | undefined;
+  readonly onRetireTeam?:
+    | ((teamId: string, expectedTeamRevision: number) => void | Promise<void>)
     | undefined;
-  readonly onDeleteTeam?: ((teamId: string) => void | Promise<void>) | undefined;
 }
 
 type ProfilesTab = 'profiles' | 'teams';
@@ -312,9 +311,9 @@ export function AgentProfilesView({
   onRetireProfile,
   onRetireProfiles,
   onRecoverBrokerOwner,
-  governance = null,
-  onCreateTeam,
-  onDeleteTeam,
+  organizationLedger = null,
+  workspaceScopeAvailable = false,
+  onRetireTeam,
 }: AgentProfilesViewProps): ReactElement {
   const { t } = useTranslation();
   const [tab, setTab] = useState<ProfilesTab>('profiles');
@@ -802,50 +801,61 @@ export function AgentProfilesView({
           )
         ) : (
           <div className="space-y-5">
-            {governance === null || governance.teams.length === 0 ? (
+            {organizationLedger === null || organizationLedger.teams.length === 0 ? (
               <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-6 text-center space-y-1">
                 <div className="text-sm font-medium text-[var(--foreground)]">{t('admin.profiles.noTeams')}</div>
                 <p className="text-xs text-[var(--muted-foreground)]">{t('admin.profiles.noTeamsHint')}</p>
               </div>
             ) : (
               <ul className="space-y-3">
-                {governance.teams.map((team) => (
+                {organizationLedger.teams.map((entry) => (
                   <li
-                    key={team.teamId}
+                    key={entry.team.teamId}
                     className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4 space-y-2"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-0.5 min-w-0">
                         <div className="text-sm font-semibold text-[var(--foreground)] truncate">
-                          {team.name}
+                          {entry.team.name}
                         </div>
-                        {team.mission.length > 0 ? (
-                          <p className="text-xs text-[var(--muted-foreground)]">{team.mission}</p>
+                        {entry.team.purpose.length > 0 ? (
+                          <p className="text-xs text-[var(--muted-foreground)]">{entry.team.purpose}</p>
                         ) : null}
                         <div className="text-[11px] text-[var(--muted-foreground)]">
-                          {t('admin.profiles.teamSummary', { orchestrator: team.orchestrationAgentName, leader: team.leaderAgentName ?? t('admin.profiles.leaderPending'), members: team.members.length })}
+                          {t('admin.profiles.teamSummary', {
+                            orchestrator:
+                              organizationLedger.workspaceLeadership?.leaderDisplayName ??
+                              t('admin.profiles.leaderPending'),
+                            leader:
+                              entry.leadership?.leaderDisplayName ?? t('admin.profiles.leaderPending'),
+                            members: entry.activeMembers.length,
+                          })}
                         </div>
                       </div>
-                      {onDeleteTeam !== undefined ? (
+                      {onRetireTeam !== undefined ? (
                         <button
                           type="button"
-                          aria-label={t('admin.profiles.deleteTeamAria', { name: team.name })}
+                          disabled={
+                            !workspaceScopeAvailable ||
+                            entry.team.state.toLowerCase() === 'retired'
+                          }
+                          aria-label={t('admin.profiles.deleteTeamAria', { name: entry.team.name })}
                           onClick={() => {
-                            void guarded(() => onDeleteTeam(team.teamId));
+                            void guarded(() => onRetireTeam(entry.team.teamId, entry.team.revision));
                           }}
-                          className="px-2.5 py-1 rounded-full border border-[var(--card-border)] text-xs font-medium text-[var(--error)] hover:bg-[var(--error-soft)] transition-colors duration-150 shrink-0"
+                          className="px-2.5 py-1 rounded-full border border-[var(--card-border)] text-xs font-medium text-[var(--error)] hover:bg-[var(--error-soft)] disabled:opacity-45 transition-colors duration-150 shrink-0"
                         >
                           {t('admin.profiles.deleteTeam')}
                         </button>
                       ) : null}
                     </div>
                     <div className="flex flex-wrap gap-1">
-                      {team.members.map((member) => (
+                      {entry.members.map((member) => (
                         <span
-                          key={member.agentId}
+                          key={member.participationId}
                           className="px-1.5 py-0.5 rounded bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]"
                         >
-                          {member.displayName} · {member.role}
+                          {member.displayName} · {member.role ?? member.state}
                         </span>
                       ))}
                     </div>
@@ -854,15 +864,13 @@ export function AgentProfilesView({
               </ul>
             )}
 
-            {onCreateTeam !== undefined ? (
-              <section
-                aria-label={t('admin.profiles.teamBuilder')}
-                className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4"
-              >
-                <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.profiles.teamBuilder')}</h3>
-                <TeamBuilderForm profiles={profiles} onSubmit={onCreateTeam} />
-              </section>
-            ) : null}
+            <section
+              aria-label={t('admin.profiles.teamBuilder')}
+              className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4"
+            >
+              <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.profiles.teamBuilder')}</h3>
+              <TeamBuilderForm profiles={profiles} />
+            </section>
           </div>
         )}
       </div>
