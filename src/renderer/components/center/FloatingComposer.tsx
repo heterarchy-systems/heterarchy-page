@@ -27,6 +27,13 @@ import {
 } from './composerDocumentAttachments';
 import type { ConsoleMediaUploader } from '../common/imageAttachments';
 import { toggleSlotSubagentsByIndex } from './dagNodeSubagentSlots';
+import { AcceptanceCriteriaEditor } from './AcceptanceCriteriaEditor';
+import {
+  EMPTY_ACCEPTANCE_CRITERIA_DRAFT,
+  draftLaunchAcceptance,
+  evaluateAcceptanceDraft,
+  withLaunchAcceptanceMeta,
+} from './acceptanceCriteriaDraft';
 import { DagExecutionPreview } from './DagExecutionPreview';
 import { ExcludedModelsPicker } from './ExcludedModelsPicker';
 import { computeProviderExclusionBatch } from './excludedModelBatch';
@@ -268,11 +275,12 @@ function canSubmitComposerPrompt(params: {
   readonly hasModelMode: boolean;
   readonly allowedModelCount: number;
   readonly hasContent: boolean;
+  readonly launchOptionsInvalid: boolean;
 }): boolean {
   if (!params.catalogLoaded || params.mutationsLocked || params.isSubmitting || !params.hasContent) {
     return false;
   }
-  return params.allowedModelCount > 0;
+  return params.allowedModelCount > 0 && !params.launchOptionsInvalid;
 }
 
 function ComposerTeamStaffingSelect({
@@ -433,6 +441,7 @@ function FloatingComposerImpl({
   );
   const [excludedModelsPanelOpen, setExcludedModelsPanelOpen] = useState(false);
   const [slotsPanelOpen, setSlotsPanelOpen] = useState(true);
+  const [acceptanceDraft, setAcceptanceDraft] = useState(EMPTY_ACCEPTANCE_CRITERIA_DRAFT);
   const [modeBurstKey, setModeBurstKey] = useState(0);
   const reduceMotion = useReducedMotion();
   const modeSelectionId = useId();
@@ -1054,6 +1063,9 @@ function FloatingComposerImpl({
     documentFileInputRef,
   );
 
+  const acceptanceResolution = evaluateAcceptanceDraft(acceptanceDraft).resolution;
+  const acceptanceBlocksSubmit = executionMode === 'dag' && acceptanceResolution.kind === 'invalid';
+
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (!catalogLoaded || mutationsLocked || isSubmitting || (modelMode !== undefined && allowedBenchmarkModels.length === 0)) {
@@ -1069,15 +1081,22 @@ function FloatingComposerImpl({
     ) {
       return;
     }
+    if (acceptanceBlocksSubmit) return;
     setManualOpen(false);
     await submitComposerWithAttachments(
       draftText,
       documentAttachments,
-      createChatUiMockupSubmitCallback(
-        executionMode,
-        effectiveUiMockups,
-        draftText,
-        onSubmitPrompt,
+      withLaunchAcceptanceMeta(
+        createChatUiMockupSubmitCallback(
+          executionMode,
+          effectiveUiMockups,
+          draftText,
+          onSubmitPrompt,
+        ),
+        executionMode === 'dag' ? draftLaunchAcceptance(acceptanceResolution) : undefined,
+        () => {
+          setAcceptanceDraft(EMPTY_ACCEPTANCE_CRITERIA_DRAFT);
+        },
       ),
       onUploadMedia,
     );
@@ -1095,6 +1114,7 @@ function FloatingComposerImpl({
       documentAttachments.items,
       documentAttachments.images,
     ),
+    launchOptionsInvalid: acceptanceBlocksSubmit,
   });
 
   const dagHazardCheck = validateDagFileHazards(
@@ -1599,6 +1619,13 @@ function FloatingComposerImpl({
                   )}
                 </div>
               ) : null}
+
+              <AcceptanceCriteriaEditor
+                draft={acceptanceDraft}
+                onChange={setAcceptanceDraft}
+                disabled={mutationsLocked || isSubmitting}
+                testIdPrefix="composer-acceptance"
+              />
             </motion.div>
           ) : null}
 

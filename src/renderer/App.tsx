@@ -151,6 +151,7 @@ import { StreamBufferStore } from './stores/streamBufferStore';
 import {
   CENTER_VIEW_TITLE_KEYS,
   DEFAULT_COMPOSER_SELECTION,
+  buildComposerSubmitOverrides,
   isRightPaneEligibleView,
   readBufferForNodeFromSnapshot,
   safeParseNodeId,
@@ -1413,11 +1414,9 @@ export default function App(props: AppProps = {}): ReactElement {
     if (trimmed.length === 0 && equippedSkillIds.length === 0 && !hasImages) return;
     const detected = detectPromptExecutionMode(trimmed, executionMode);
     const mode = detected.mode;
-    const imageOverrides: ChatTurnSubmissionOverrides | undefined = hasImages
-      ? { imagePaths }
-      : undefined;
+    const submitOverrides = buildComposerSubmitOverrides(meta);
     if (mode === 'chat') {
-      await handleSubmitChatTurn(trimmed, { kind: 'chat' }, imageOverrides);
+      await handleSubmitChatTurn(trimmed, { kind: 'chat' }, submitOverrides);
       return;
     }
     if (mode !== executionMode) setExecutionMode(mode);
@@ -1425,7 +1424,7 @@ export default function App(props: AppProps = {}): ReactElement {
     if (detected.requestedAgentCount !== null) {
       setDagAgentCount(detected.requestedAgentCount);
     }
-    await handleSubmitChatTurn(trimmed, { kind: 'native', mode: 'dag', count }, imageOverrides);
+    await handleSubmitChatTurn(trimmed, { kind: 'native', mode: 'dag', count }, submitOverrides);
   };
 
   const handleCancelActiveSubmission = (): void => {
@@ -1761,6 +1760,7 @@ export default function App(props: AppProps = {}): ReactElement {
         forceNewThread: true,
         openStudio: true,
         teamId: request.teamId,
+        launchAcceptance: request.launchAcceptance,
         preferredTitle: `${request.teamName} · ${request.prompt.slice(0, 36)}`,
       },
     );

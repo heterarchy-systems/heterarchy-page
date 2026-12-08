@@ -7,6 +7,7 @@ import {
   type SnapshotId,
 } from '../../shared/ids';
 import { resolveRunApprovalMode } from '../api/approvalModeStorage';
+import { carryForwardLaunchAcceptance } from '../api/dagRunAcceptanceCriteria';
 import type { GatewayClient } from '../api/gatewayClient';
 import { executeStudioDagResume } from '../api/resumeComposerDag';
 import type { ComposerAgentSlotSpec } from '../api/runComposerDag';
@@ -109,6 +110,7 @@ function retryUnboundDagStage(deps: RetryStageDeps, clearDagPause: () => void): 
     return;
   }
   clearDagPause();
+  // No DagRun record backs this retry, so there are no inspected acceptance criteria to carry.
   void deps.handleSubmitChatTurn(
     fallbackPrompt,
     { kind: 'native', mode: 'dag', count: deps.dagAgentCount },
@@ -262,6 +264,7 @@ export async function retryFromStageAction(deps: RetryStageDeps): Promise<void> 
       forceNewThread: true,
       openStudio: true,
       autonomousCoordinator: planResult.autonomousCoordinator,
+      launchAcceptance: carryForwardLaunchAcceptance(authResult.dagRun.acceptanceCriteria),
       ...buildNodeRerunSubmissionFields(rerunCtx),
     },
   );

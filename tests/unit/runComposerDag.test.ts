@@ -194,6 +194,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
                 makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WAITING', 1, null, SNAP_1),
                 makeWireMember(WORKER_ID, 'worker-1', 'WORKER', 'WAITING', 1, null, null),
               ],
+              acceptanceCriteria: [],
               verificationPanel: null,
               verdicts: [],
               driverStatus: 'IDLE',
@@ -342,6 +343,26 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         observer: noopObserver,
       }),
     ).rejects.toThrow();
+    await expect(
+      runComposerDag({
+        client,
+        scope: SCOPE,
+        count: 2,
+        provider: 'codex',
+        modelId: 'gpt-6.2-astra',
+        effect: 'high',
+        prompt: 'Duplicate criterion ids',
+        launchAcceptance: {
+          criteria: [
+            { id: 'tests-pass', text: 'Unit tests pass' },
+            { id: 'tests-pass', text: 'Integration tests pass' },
+          ],
+          captureBaseline: false,
+        },
+        signal: new AbortController().signal,
+        observer: noopObserver,
+      }),
+    ).rejects.toThrow(/tests-pass/);
     expect(callIndex).toBe(0);
 
     await expect(
@@ -475,6 +496,10 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         },
       ],
       prompt: rawJsonEnvelope,
+      launchAcceptance: {
+        criteria: [{ id: 'module-a-tests', text: 'Module A unit tests pass' }],
+        captureBaseline: true,
+      },
       signal: new AbortController().signal,
       observer: {
         onCreateRequested: () => undefined,
@@ -487,6 +512,8 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     expect(launchedBodies).toHaveLength(1);
     expect(launchedBodies[0]).toMatchObject({
       prompt: rawJsonEnvelope,
+      acceptanceCriteria: [{ id: 'module-a-tests', text: 'Module A unit tests pass' }],
+      captureBaseline: true,
       authority: {
         writerLeaseId: LEASE_ID,
         expectedLeaseRevision: 3,
@@ -938,9 +965,14 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         modelId: 'gpt-6.2-astra',
         effect: 'high',
         prompt: `Launch GRAPH/${row.expectedPolicy}`,
+        ...(row.stagedDagWaves ? {} : { launchAcceptance: { criteria: [], captureBaseline: true } }),
         signal: new AbortController().signal,
         observer: noopObserver,
       });
+    }
+    for (const body of capturedBodies) {
+      expect(Object.keys(body)).not.toContain('acceptanceCriteria');
+      expect(Object.keys(body)).not.toContain('captureBaseline');
     }
     expect(
       capturedBodies.map((body) => ({

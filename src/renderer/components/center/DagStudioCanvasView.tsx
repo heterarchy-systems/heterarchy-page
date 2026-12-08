@@ -39,6 +39,7 @@ import { FlowCompletionBanner } from '../common/FlowCompletionBanner';
 import { formatElapsedDuration } from '../workspace/runListFormat';
 import { extractCleanDagRunSummary } from './executionFlowCompletion';
 import type { ComposerAgentSlotSpec } from './orchestrationPromptBuilders';
+import { DagRunAcceptanceLedger } from './DagRunAcceptanceLedger';
 import { DagNodeExecutionWorkspace } from './DagNodeExecutionWorkspace';
 import {
   resolveDagNodeSubagentInfo,
@@ -1226,6 +1227,8 @@ export function DagStudioCanvasView({
           elapsedFormatted={elapsedFormatted}
           onOpenConversation={onBackToConversation}
         />
+
+        <DagRunAcceptanceLedger run={linkedDagRun} />
 
         {/* Empty State (No DAG run selected yet): clean prompt without duplicate configurator */}
         {nodes.length === 0 ? (

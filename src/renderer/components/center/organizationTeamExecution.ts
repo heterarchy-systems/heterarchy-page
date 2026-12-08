@@ -1,4 +1,5 @@
 import type {
+  DagRunLaunchAcceptance,
   OrganizationLeadershipWire,
   OrganizationLedgerSnapshot,
   OrganizationTeamLedgerView,
@@ -31,6 +32,7 @@ export interface TeamLaunchDagRequest {
   readonly teamName: string;
   readonly prompt: string;
   readonly activeMemberCount: number;
+  readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
 }
 
 export interface TeamExecutionRoleMapping {

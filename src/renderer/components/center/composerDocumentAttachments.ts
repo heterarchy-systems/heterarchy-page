@@ -7,6 +7,7 @@ import {
   type DragEvent,
   type RefObject,
 } from 'react';
+import type { DagRunLaunchAcceptance } from '../../api/types';
 import { i18n } from '../../i18n';
 import {
   ALLOWED_IMAGE_ACCEPT,
@@ -136,6 +137,8 @@ export function mergeExpandedAttachmentIntoDraft(
 
 export interface ComposerSubmitMeta {
   readonly imagePaths?: readonly string[] | undefined;
+  /** Validated DAG launch acceptance criteria; only attached by the composer's DAG mode. */
+  readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
 }
 
 export function utf8ByteCount(text: string): number {

@@ -577,6 +577,7 @@ export async function runNativeOrchestrationSubmission(params: {
       reusedRosterNames: overrides?.reusedRosterNames,
       reusedOutputsByRosterName: overrides?.reusedOutputsByRosterName,
       teamId: overrides?.teamId !== undefined ? overrides.teamId : deps.selectedDagTeamId,
+      launchAcceptance: overrides?.launchAcceptance,
       prompt: launch.composedPrompt,
       signal: ctx.controller.signal,
       observer: buildNativeDagRunObserver({

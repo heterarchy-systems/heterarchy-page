@@ -8,7 +8,12 @@ import {
 } from '../../shared/ids';
 import { GatewayHttpError } from '../api/gatewayClient';
 import type { ComposerAgentSlotSpec } from '../api/runComposerDag';
-import type { ForgeWorkspaceScope, RegisteredWorkspaceScope } from '../api/types';
+import type {
+  DagRunLaunchAcceptance,
+  ForgeWorkspaceScope,
+  RegisteredWorkspaceScope,
+} from '../api/types';
+import type { ComposerSubmitMeta } from '../components/center/composerDocumentAttachments';
 import type { RailDestination } from '../components/rail/LeftIconRail';
 import type { ApprovalMode, ThreadSummary } from '../components/types/uiModels';
 import type { ExecutionModelMode } from '../config/executionModelMode';
@@ -57,6 +62,23 @@ export interface ChatTurnSubmissionOverrides {
   readonly planId?: string | undefined;
   readonly teamId?: string | null | undefined;
   readonly imagePaths?: readonly string[] | undefined;
+  /** Validated acceptance criteria for a DAG launch; omitted means the launch carries none. */
+  readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
+}
+
+/** Maps composer submit meta (images, DAG launch acceptance) to submission overrides. */
+export function buildComposerSubmitOverrides(
+  meta: ComposerSubmitMeta | undefined,
+): ChatTurnSubmissionOverrides | undefined {
+  const imagePaths = meta?.imagePaths ?? [];
+  const launchAcceptance = meta?.launchAcceptance;
+  if (imagePaths.length === 0 && launchAcceptance === undefined) {
+    return undefined;
+  }
+  return {
+    ...(imagePaths.length > 0 ? { imagePaths } : {}),
+    ...(launchAcceptance !== undefined ? { launchAcceptance } : {}),
+  };
 }
 
 export const DEFAULT_COMPOSER_SELECTION: ComposerSelectionState = {

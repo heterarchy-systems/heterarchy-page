@@ -717,6 +717,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           jsonResponse({
             run: wireRun,
             members: [],
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
             driverStatus: 'IDLE',
@@ -1135,6 +1136,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           jsonResponse({
             run: makeDagRunWire(targetId),
             members: [],
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
           }),

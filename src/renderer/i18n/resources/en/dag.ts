@@ -331,6 +331,47 @@ export const enDag = {
   liveSync: {
     dagTopology: 'Forge DAG node · DAG run',
   },
+  acceptance: {
+    title: 'Acceptance criteria',
+    toggleCount: 'Acceptance criteria · {{count}}',
+    toggleInvalid: 'Acceptance criteria · check entries',
+    hint: "Conditions the Verifier must see met in a final check. If any isn't, the run is held instead of delivered.",
+    textLabel: 'Criterion {{index}}',
+    textPlaceholder: 'e.g. All unit tests pass',
+    idLabel: 'ID for criterion {{index}}',
+    add: 'Add criterion',
+    removeAria: 'Remove criterion {{index}}',
+    capReached: 'You can add up to {{max}} criteria.',
+    captureBaseline: 'Record existing failures first',
+    captureBaselineHint:
+      "Before work starts, the Verifier notes what already fails so it isn't blamed on this run.",
+    captureBaselineNeedsCriterion: 'Add a criterion to use this.',
+    errors: {
+      idRequired: 'Add a short ID.',
+      idFormat:
+        'Use up to 32 lowercase letters, numbers or hyphens, starting with a letter or number.',
+      idDuplicate: 'Another criterion already uses this ID.',
+      textRequired: 'Describe what must be true.',
+      textTooLong: 'Keep it to {{max}} characters (now {{count}}).',
+      textMultiline: 'Keep it to one line.',
+    },
+    tooMany: 'A run can have up to {{max}} acceptance criteria.',
+    invalidLaunch: 'Acceptance criterion "{{id}}" is not valid. Check its ID and text.',
+    ledgerAria: 'Acceptance criteria results',
+    summary: '{{met}} of {{total}} met',
+    heldReason:
+      "On hold: {{count}} of {{total}} criteria haven't passed. The run isn't delivered until the Verifier sees every one met.",
+    notCheckedNote: "Not checked means the Verifier didn't confirm it. It doesn't count as passed.",
+    status: {
+      PENDING: 'Waiting',
+      MET: 'Met',
+      UNMET: 'Not met',
+      UNOBSERVED: 'Not checked',
+    },
+    evidence: 'Evidence',
+    showMore: 'Show more',
+    showLess: 'Show less',
+  },
   authority: {
     serverReadFailed: 'Could not read DAG run state from server.',
     runLoadFailed: 'Could not load DAG run from server ({{detail}}).',

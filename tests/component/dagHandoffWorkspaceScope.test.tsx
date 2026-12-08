@@ -698,6 +698,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
           jsonResponse({
             run: makeDagRunWire('SETTLED'),
             members: [],
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
             driverStatus: 'IDLE',

@@ -253,6 +253,7 @@ describe('Gateway unknown boundary decoders', () => {
           updatedAtMs: 1500,
         },
       ],
+      acceptanceCriteria: [],
       verificationPanel: {
         panelId: PANEL_ID,
         dagRunId: RUN_ID,
@@ -287,6 +288,58 @@ describe('Gateway unknown boundary decoders', () => {
       assignmentId: MEMBER_ID,
       attempt: 2,
     });
+  });
+
+  it('decodes the required acceptanceCriteria ledger and rejects unknown statuses or missing fields', () => {
+    const wireInspection = {
+      run: {
+        dagRunId: RUN_ID,
+        workspaceId: WS_ID,
+        title: 'Criteria Run',
+        state: 'ACTIVE',
+        maxMembers: 3,
+        maxSpawnDepth: 1,
+        maxTotalTurns: 9,
+        totalTurnsUsed: 0,
+        requiredVerifierQuorum: 1,
+        baselineCommitOid: 'a'.repeat(40),
+        baselineTreeBlake3Hex: 'b'.repeat(64),
+        convergedCommitOid: null,
+        convergedTreeBlake3Hex: null,
+        convergedDiffDigestHex: null,
+        settlementRequestId: null,
+        revision: 1,
+        createdAtMs: 1000,
+        updatedAtMs: 1000,
+        replayed: false,
+      },
+      members: [],
+      verificationPanel: null,
+      verdicts: [],
+    };
+    const criteria = [
+      { id: 'tests-pass', text: 'All unit tests pass', status: 'MET', evidence: '507 passed' },
+      { id: 'lint-clean', text: 'Lint is clean', status: 'UNOBSERVED', evidence: null },
+    ];
+
+    expect(
+      decodeDagRunInspection({ ...wireInspection, acceptanceCriteria: criteria }).acceptanceCriteria,
+    ).toEqual(criteria);
+    expect(() => decodeDagRunInspection(wireInspection)).toThrow(
+      /at dagRun\.inspection\.acceptanceCriteria: missing required field/,
+    );
+    expect(() =>
+      decodeDagRunInspection({
+        ...wireInspection,
+        acceptanceCriteria: [{ ...criteria[0], status: 'PASSED' }],
+      }),
+    ).toThrow(/acceptanceCriteria\[0\]\.status: unexpected enum value "PASSED"/);
+    expect(() =>
+      decodeDagRunInspection({
+        ...wireInspection,
+        acceptanceCriteria: [{ id: 'tests-pass', text: 'All unit tests pass', status: 'PENDING' }],
+      }),
+    ).toThrow(/acceptanceCriteria\[0\]\.evidence: missing required field/);
   });
 
   it('decodes Orchestration SSE state_changed and resync_required frames and validates cursor parity', () => {
@@ -474,6 +527,7 @@ describe('Gateway unknown boundary decoders', () => {
           turnsUsed: 0,
         },
       ],
+      acceptanceCriteria: [],
       verificationPanel: null,
       verdicts: [],
     };

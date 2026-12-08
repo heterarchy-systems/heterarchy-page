@@ -30,6 +30,31 @@ export type DagRunTerminalDisposition =
   | 'NEEDS_USER_DECISION'
   | 'HOLD_UNRESOLVED';
 
+/** Launch-side acceptance criterion: a checkable condition the Verifier must observe as met. */
+export interface DagRunAcceptanceCriterionInput {
+  readonly id: string;
+  readonly text: string;
+}
+
+/**
+ * Validated acceptance settings for one DAG run launch. `captureBaseline` asks the Verifier to
+ * record pre-existing failures before work starts; it is only meaningful with at least one criterion.
+ */
+export interface DagRunLaunchAcceptance {
+  readonly criteria: readonly DagRunAcceptanceCriterionInput[];
+  readonly captureBaseline: boolean;
+}
+
+/** `UNOBSERVED` means the Verifier did not check the criterion; it is not a pass. */
+export type DagRunAcceptanceCriterionStatus = 'PENDING' | 'MET' | 'UNMET' | 'UNOBSERVED';
+
+export interface DagRunAcceptanceCriterion {
+  readonly id: string;
+  readonly text: string;
+  readonly status: DagRunAcceptanceCriterionStatus;
+  readonly evidence: string | null;
+}
+
 export type LaunchDagRunAgentSlotRole = 'COORDINATOR' | 'WORKER' | 'VERIFIER' | 'HELPER';
 
 export interface LaunchDagRunAgentSlot {
@@ -65,6 +90,8 @@ export interface LaunchDagRunRequest {
   readonly priorWaveContext?: string | undefined;
   readonly reusedRosterNames?: readonly string[] | undefined;
   readonly teamId?: string | null | undefined;
+  readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterionInput[] | undefined;
+  readonly captureBaseline?: boolean | undefined;
 }
 
 export interface LaunchDagRunResponse {
@@ -152,6 +179,8 @@ export interface ConsoleLaunchDagRunRequest {
   readonly priorWaveContext?: string | null | undefined;
   readonly reusedRosterNames?: readonly string[] | null | undefined;
   readonly teamId?: string | null | undefined;
+  readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterionInput[] | undefined;
+  readonly captureBaseline?: boolean | undefined;
 }
 
 export interface ConsoleLaunchDagRunResponse {

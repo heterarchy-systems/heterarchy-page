@@ -189,6 +189,7 @@ describe('DAG-run driver decoders & GatewayClient control endpoints', () => {
     const inspWithNulls = decodeDagRunInspection({
       run,
       members: [coord],
+      acceptanceCriteria: [],
       verificationPanel: null,
       verdicts: [],
       driverStatus: null,
@@ -200,6 +201,7 @@ describe('DAG-run driver decoders & GatewayClient control endpoints', () => {
     const inspWithValues = decodeDagRunInspection({
       run,
       members: [coord],
+      acceptanceCriteria: [],
       verificationPanel: null,
       verdicts: [],
       driverStatus: 'IDLE',
@@ -282,6 +284,7 @@ describe('Thin autonomous DAG-run launcher & non-destructive passive observation
               makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WAITING', 1, null, SNAP_COORD),
               makeWireMember(WORKER_ID, 'worker-1', 'WORKER', 'WORKING', 0, SNAP_WORKER),
             ],
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
             driverStatus: 'RUNNING',

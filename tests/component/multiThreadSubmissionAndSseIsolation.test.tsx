@@ -305,6 +305,7 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     const inspection: DagRunInspection = {
       run: abortedRun,
       members: [],
+      acceptanceCriteria: [],
       verificationPanel: null,
       verdicts: [],
     };

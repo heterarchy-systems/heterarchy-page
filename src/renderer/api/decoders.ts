@@ -66,6 +66,7 @@ import type {
   SnapshotId,
   WorkspaceId,
 } from '../../shared/ids';
+import { decodeDagRunAcceptanceCriteria } from './dagRunAcceptanceCriteria';
 import type { RawSseFrame } from './sseParser';
 import {
   decodeAgentProfile,
@@ -1765,6 +1766,7 @@ export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection
     ...(driverStatus !== undefined ? { driverStatus } : {}),
     ...(terminalDisposition !== undefined ? { terminalDisposition } : {}),
     ...(terminalSummary !== undefined ? { terminalSummary } : {}),
+    acceptanceCriteria: decodeDagRunAcceptanceCriteria(rec, path),
   };
 }
 

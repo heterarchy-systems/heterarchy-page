@@ -20,6 +20,10 @@ import { isExcludedBenchmarkModelId } from '../config/modelCatalog';
 import { i18n } from '../i18n';
 import type { GatewayClient } from './gatewayClient';
 import { GatewayHttpError } from './gatewayErrors';
+import {
+  buildAcceptanceLaunchFields,
+  type AcceptanceLaunchFields,
+} from './dagRunAcceptanceCriteria';
 import { refreshLaunchScopeOnce } from './dagRunScopeRecovery';
 import {
   mapWireMemberToComposerMember,
@@ -39,6 +43,7 @@ import type {
   ConsoleLaunchDagTargetInput,
   ConsoleLaunchRegisteredScopeInput,
   DagRunExecutionPermissions,
+  DagRunLaunchAcceptance,
   ForgeWorkspaceScope,
   RegisteredWorkspaceScope,
 } from './types';
@@ -97,6 +102,7 @@ export interface ComposerDagParams {
   readonly reusedOutputsByRosterName?: ReadonlyMap<string, string> | undefined;
   readonly autonomousCoordinator?: boolean | undefined;
   readonly teamId?: string | null | undefined;
+  readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
   readonly pollIntervalMs?: number | undefined;
 }
 
@@ -444,6 +450,7 @@ interface BaseConsoleLaunchPayloadInput {
   readonly priorWaveContext: string | undefined;
   readonly reusedRosterNames: ReadonlySet<string> | undefined;
   readonly teamId?: string | null | undefined;
+  readonly acceptanceFields: AcceptanceLaunchFields;
 }
 
 function buildConsoleLaunchPayload(
@@ -478,6 +485,7 @@ function buildConsoleLaunchPayload(
     ...(params.launchSlots !== undefined ? { agentSlots: params.launchSlots } : {}),
     ...(normalizedExcluded.length > 0 ? { excludedModelIds: normalizedExcluded } : {}),
     ...buildConsoleLaunchWaveFields(params),
+    ...params.acceptanceFields,
   };
 }
 
@@ -573,6 +581,7 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     reusedOutputsByRosterName,
     autonomousCoordinator = false,
     teamId,
+    launchAcceptance,
     pollIntervalMs,
   } = params;
   const workspaceId = scope.workspace_id;
@@ -589,6 +598,7 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     autonomousCoordinator,
     approvalMode,
   });
+  const acceptanceFields = buildAcceptanceLaunchFields(launchAcceptance);
 
   const baseLaunchInput: BaseConsoleLaunchPayloadInput = {
     prompt: params.prompt,
@@ -610,6 +620,7 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     priorWaveContext,
     reusedRosterNames,
     teamId,
+    acceptanceFields,
   };
 
   observer.onCreateRequested();

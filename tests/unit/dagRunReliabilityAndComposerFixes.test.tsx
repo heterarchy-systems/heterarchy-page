@@ -300,6 +300,7 @@ describe('DAG composer subagent toggle, pause/resume driver controls, and canRes
             JSON.stringify({
               run: makeWireRun('SETTLED'),
               members: [makeWireWorker('WAITING', 2, null, SNAP_1)],
+              acceptanceCriteria: [],
               verificationPanel: null,
               verdicts: [],
               driverStatus: 'IDLE',

@@ -170,6 +170,7 @@ export function mapDagRunInspection(
     state: inspection.run.state,
     ...pickDagRunExecutionContractFields(inspection.run),
     ...pickInspectionOptionalDriverFields(inspection),
+    acceptanceCriteria: inspection.acceptanceCriteria,
     requiredVerifierQuorum: inspection.run.requiredVerifierQuorum,
     totalTurnsUsed: inspection.run.totalTurnsUsed,
     maxTotalTurns: inspection.run.maxTotalTurns,

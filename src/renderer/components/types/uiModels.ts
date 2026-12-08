@@ -359,6 +359,8 @@ export interface DagRunView {
   readonly driverStatus?: DagRunDriverStatus | undefined;
   readonly terminalDisposition?: DagRunTerminalDisposition | null | undefined;
   readonly terminalSummary?: string | null | undefined;
+  /** Inspection-authoritative criteria ledger; `[]` when the run has none. */
+  readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterion[] | undefined;
   readonly requiredVerifierQuorum: number;
   readonly totalTurnsUsed: number;
   readonly maxTotalTurns: number;
@@ -404,6 +406,7 @@ import type {
   StaffingPolicyKind,
 } from '../../../shared/executionContracts';
 import type {
+  DagRunAcceptanceCriterion,
   DagRunDriverStatus,
   DagRunTerminalDisposition,
   ExecutionSnapshotFilterParams,

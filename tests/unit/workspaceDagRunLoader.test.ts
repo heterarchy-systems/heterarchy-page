@@ -97,6 +97,7 @@ function makeInspection(run: DagRun): DagRunInspection {
   return {
     run,
     members: [],
+    acceptanceCriteria: [],
     verificationPanel: null,
     verdicts: [],
   };

@@ -1,6 +1,7 @@
 import { useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
+  DagRunLaunchAcceptance,
   OrganizationLedgerSnapshot,
   OrganizationTeamLedgerView,
   OrganizationTeamMemberView,
@@ -27,6 +28,12 @@ import {
   type TeamExecutionRoleMapping,
   type TeamLaunchDagRequest,
 } from './organizationTeamExecution';
+import { AcceptanceCriteriaEditor } from './AcceptanceCriteriaEditor';
+import {
+  EMPTY_ACCEPTANCE_CRITERIA_DRAFT,
+  draftLaunchAcceptance,
+  evaluateAcceptanceDraft,
+} from './acceptanceCriteriaDraft';
 import { OrganizationWorkCreditSummary } from './OrganizationWorkCreditSummary';
 import { TeamSchedulesStrip } from './TeamSchedulesStrip';
 
@@ -192,17 +199,20 @@ function TeamInlineDagPromptForm({
   readonly teamName: string;
   readonly defaultPrompt: string;
   readonly busy: boolean;
-  readonly onSubmit: (prompt: string) => void;
+  readonly onSubmit: (prompt: string, launchAcceptance: DagRunLaunchAcceptance | undefined) => void;
   readonly onCancel: () => void;
 }): ReactElement {
   const { t } = useTranslation();
   const [prompt, setPrompt] = useState(defaultPrompt);
+  const [acceptanceDraft, setAcceptanceDraft] = useState(EMPTY_ACCEPTANCE_CRITERIA_DRAFT);
+  const acceptanceResolution = evaluateAcceptanceDraft(acceptanceDraft).resolution;
   const trimmed = prompt.trim();
+  const submitBlocked = busy || trimmed.length === 0 || acceptanceResolution.kind === 'invalid';
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    if (trimmed.length === 0 || busy) return;
-    onSubmit(trimmed);
+    if (submitBlocked) return;
+    onSubmit(trimmed, draftLaunchAcceptance(acceptanceResolution));
   };
 
   return (
@@ -229,6 +239,12 @@ function TeamInlineDagPromptForm({
         placeholder={t('organization.team.launchDagPromptPlaceholder')}
         className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
       />
+      <AcceptanceCriteriaEditor
+        draft={acceptanceDraft}
+        onChange={setAcceptanceDraft}
+        disabled={busy}
+        testIdPrefix={`org-team-acceptance-${teamId}`}
+      />
       <div className="flex items-center justify-end gap-2">
         <button
           type="button"
@@ -241,7 +257,7 @@ function TeamInlineDagPromptForm({
         <button
           type="submit"
           data-testid={`org-team-dag-submit-${teamId}`}
-          disabled={busy || trimmed.length === 0}
+          disabled={submitBlocked}
           className={TW_BTN_PRIMARY}
         >
           <GitBranchIcon className="w-3.5 h-3.5" />
@@ -473,13 +489,14 @@ function TeamLedgerCard({
           onCancel={() => {
             setDagPromptOpen(false);
           }}
-          onSubmit={(prompt) => {
+          onSubmit={(prompt, launchAcceptance) => {
             void run(launchDagKey, async () => {
               await onLaunchTeamDag({
                 teamId: team.teamId,
                 teamName: team.name,
                 prompt,
                 activeMemberCount: activeMembers.length,
+                ...(launchAcceptance !== undefined ? { launchAcceptance } : {}),
               });
               setDagPromptOpen(false);
             });

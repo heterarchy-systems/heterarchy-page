@@ -541,6 +541,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
               ),
               
               
+              acceptanceCriteria: [],
               verificationPanel: null,
               verdicts: [],
               driverStatus: 'IDLE',
@@ -1099,6 +1100,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             ),
             
             
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
             driverStatus: allSettled ? 'IDLE' : 'RUNNING',
@@ -1517,6 +1519,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             members: membersWire,
             
             
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [
               {
@@ -1897,6 +1900,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             ],
             
             
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
           }),
@@ -1929,6 +1933,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           jsonResponse({
             run: restartedRunWire,
             members: [],
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
           }),
@@ -2543,6 +2548,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
               members: makeLiveMembersWire(),
               
               
+              acceptanceCriteria: [],
               verificationPanel: null,
               verdicts: [],
               driverStatus: liveDriverStatus,
@@ -2711,6 +2717,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             jsonResponse({
               run: resumedRunWire,
               members: [],
+              acceptanceCriteria: [],
               verificationPanel: null,
               verdicts: [],
             }),
@@ -3078,6 +3085,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             ],
             
             
+            acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
           }),

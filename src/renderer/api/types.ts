@@ -845,7 +845,11 @@ export interface DagRunConvergenceGate {
 }
 
 export type * from './dagRunDriverTypes';
-import type { DagRunDriverStatus, DagRunTerminalDisposition } from './dagRunDriverTypes';
+import type {
+  DagRunAcceptanceCriterion,
+  DagRunDriverStatus,
+  DagRunTerminalDisposition,
+} from './dagRunDriverTypes';
 
 export interface DagRunInspection {
   readonly run: DagRun;
@@ -855,6 +859,7 @@ export interface DagRunInspection {
   readonly driverStatus?: DagRunDriverStatus | undefined;
   readonly terminalDisposition?: DagRunTerminalDisposition | null | undefined;
   readonly terminalSummary?: string | null | undefined;
+  readonly acceptanceCriteria: readonly DagRunAcceptanceCriterion[];
 }
 
 export interface DagRunEventsPage {

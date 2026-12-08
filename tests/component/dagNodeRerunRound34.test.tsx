@@ -409,6 +409,7 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
     vi.spyOn(client, 'inspectDagRun').mockResolvedValue({
       run: settledRun,
       members: settledMembers,
+      acceptanceCriteria: [],
       verificationPanel: null,
       verdicts: [],
       driverStatus: 'IDLE',
