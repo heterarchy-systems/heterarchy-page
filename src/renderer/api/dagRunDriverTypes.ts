@@ -90,6 +90,7 @@ export interface LaunchDagRunRequest {
   readonly priorWaveContext?: string | undefined;
   readonly reusedRosterNames?: readonly string[] | undefined;
   readonly teamId?: string | null | undefined;
+  readonly organizationId?: string | null | undefined;
   readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterionInput[] | undefined;
   readonly captureBaseline?: boolean | undefined;
 }
@@ -179,6 +180,7 @@ export interface ConsoleLaunchDagRunRequest {
   readonly priorWaveContext?: string | null | undefined;
   readonly reusedRosterNames?: readonly string[] | null | undefined;
   readonly teamId?: string | null | undefined;
+  readonly organizationId?: string | null | undefined;
   readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterionInput[] | undefined;
   readonly captureBaseline?: boolean | undefined;
 }

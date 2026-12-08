@@ -128,7 +128,7 @@ export const koCore: LocaleShape<typeof enCore> = {
     teamStaffingAuto: '자동',
     teamStaffingAria: 'DAG 실행에 배정할 조직 팀 선택',
     teamStaffingMembers: '{{name}} ({{count}}명)',
-    teamStaffingNeedsLeader: '{{name}} (리더 미확정)',
+    teamStaffingNeedsMembers: '{{name}} (구성원 없음)',
     maxAgents: '최대 에이전트',
     agentCountAria: 'CLI 역할 턴 {{count}}개 선택',
     agentCount: '{{count}}명',
@@ -184,8 +184,6 @@ export const koCore: LocaleShape<typeof enCore> = {
     profilesAria: '에이전트 프로필',
     profilesTitle: '에이전트 프로필',
     profilesSubtitle: 'Astra · Luna · Sol 레인에 연결된 Orchestration 실행 프로필입니다.',
-    profilesTabAgents: '에이전트 목록',
-    profilesTabTeams: '팀 구성',
     profilesAddAgent: '+ 에이전트 추가',
     profilesSelectMode: '다중 선택',
     profilesSelectDone: '선택 완료',
@@ -193,7 +191,7 @@ export const koCore: LocaleShape<typeof enCore> = {
     profilesEmpty: 'Orchestration에 등록된 프로필이 없습니다',
     profilesEmptyHint:
       'Orchestration에 에이전트 프로필을 등록하면 모델과 추론 기본값을 고를 수 있어요.',
-    organizationTitle: '조직 · 거버넌스',
+    organizationTitle: '조직',
   },
   settings: {
     aria: '설정과 데몬 로그',

@@ -1,0 +1,159 @@
+import type { RequestId, WorkspaceId } from '../../shared/ids';
+
+/**
+ * Native Organization wire shapes (Organization slice 1, Gateway BFF `/orchestrations/organizations*`).
+ * A native Organization is not a Forge Workspace and needs no project.
+ */
+
+/** Creator provenance persisted with an Orchestration Team (`TeamCreatorWire`). */
+export interface OrganizationTeamCreatorRecord {
+  readonly key: string;
+  readonly displayName: string;
+  readonly participationId: string | null;
+  readonly profileId: string | null;
+  readonly participantId: string | null;
+  readonly sessionId: string | null;
+}
+
+/** Orchestration `TeamWire`. For a native Organization `workspaceId` carries the organizationId. */
+export interface OrganizationTeamRecord {
+  readonly teamId: string;
+  readonly workspaceId: WorkspaceId;
+  readonly name: string;
+  readonly purpose: string;
+  /** Existing lowercase TeamWire serialization (contract v1.1). */
+  readonly state: 'active' | 'retired';
+  readonly revision: number;
+  readonly createdBy: OrganizationTeamCreatorRecord;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly formedAtMs: number | null;
+}
+
+/** Orchestration `TeamMemberWire`; native ledgers carry only currently joined members. */
+export interface OrganizationTeamMemberRecord {
+  readonly workspaceId: WorkspaceId;
+  readonly teamId: string;
+  readonly participationId: string;
+  readonly profileId: string | null;
+  readonly displayName: string | null;
+  readonly role: string | null;
+  readonly state: 'joined';
+  readonly revision: number;
+  readonly joinedAtMs: number;
+  readonly leftAtMs: number | null;
+}
+
+export type NativeOrganizationState = 'ACTIVE' | 'ARCHIVED';
+
+export interface NativeOrganizationOrchestrator {
+  readonly profileId: string;
+  readonly participationId: string;
+  readonly displayName: string | null;
+}
+
+export interface NativeOrganization {
+  readonly organizationId: string;
+  readonly displayName: string;
+  readonly purpose: string;
+  readonly state: NativeOrganizationState;
+  readonly revision: number;
+  readonly orchestrator: NativeOrganizationOrchestrator;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export interface NativeOrganizationCapacity {
+  readonly teamsUsed: number;
+  readonly teamsLimit: number;
+  readonly agentsUsed: number;
+  readonly agentsLimit: number;
+  readonly teamMembersLimit: number;
+}
+
+export type NativeTeamLeadershipState = 'LEADERLESS' | 'ACTIVE';
+
+export type NativeTeamLeadershipBasis =
+  | 'CREATED'
+  | 'MERIT_SELECTED'
+  | 'RECALLED'
+  | 'SUCCESSOR'
+  | 'VACATED';
+
+export interface NativeTeamLeadership {
+  readonly state: NativeTeamLeadershipState;
+  readonly leaderParticipationId: string | null;
+  readonly leaderProfileId: string | null;
+  readonly revision: number;
+  readonly basis: NativeTeamLeadershipBasis;
+  readonly updatedAtMs: number;
+}
+
+export interface NativeOrganizationTeam {
+  readonly team: OrganizationTeamRecord;
+  readonly maxMembers: number;
+  readonly leadership: NativeTeamLeadership;
+  readonly members: readonly OrganizationTeamMemberRecord[];
+}
+
+export interface NativeOrganizationList {
+  readonly organizations: readonly NativeOrganization[];
+}
+
+export interface NativeOrganizationLedger {
+  readonly organization: NativeOrganization;
+  readonly capacity: NativeOrganizationCapacity;
+  readonly teams: readonly NativeOrganizationTeam[];
+}
+
+export interface CreateNativeOrganizationRequest {
+  readonly requestId: RequestId;
+  readonly organizationId: string;
+  readonly displayName: string;
+  readonly purpose: string;
+  readonly orchestratorProfileId: string;
+}
+
+export interface CreateNativeOrganizationResponse {
+  readonly organization: NativeOrganization;
+  readonly replayed: boolean;
+}
+
+export interface NativeTeamMemberInput {
+  readonly profileId: string;
+  readonly role: string | null;
+}
+
+export interface CreateNativeTeamRequest {
+  readonly requestId: RequestId;
+  readonly teamId: string;
+  readonly name: string;
+  readonly purpose: string;
+  readonly maxMembers: number;
+  readonly members: readonly NativeTeamMemberInput[];
+}
+
+export interface AddNativeTeamMemberRequest {
+  readonly requestId: RequestId;
+  readonly expectedTeamRevision: number;
+  readonly profileId: string;
+  readonly role: string | null;
+}
+
+export interface RemoveNativeTeamMemberRequest {
+  readonly requestId: RequestId;
+  readonly expectedTeamRevision: number;
+  readonly participationId: string;
+}
+
+export interface RetireNativeTeamRequest {
+  readonly requestId: RequestId;
+  readonly expectedTeamRevision: number;
+}
+
+/** Shared response of team create / member add / member remove / retire. */
+export interface NativeTeamMutationResponse {
+  readonly team: NativeOrganizationTeam;
+  readonly capacity: NativeOrganizationCapacity;
+  readonly replayed: boolean;
+}

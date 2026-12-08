@@ -1,0 +1,249 @@
+import {
+  WireDecodeError,
+  decodeArray,
+  expectBoolean,
+  expectEnum,
+  expectInteger,
+  expectNonEmptyString,
+  expectNullable,
+  expectRecord,
+  expectString,
+  requireField,
+} from '../../shared/decode';
+import { parseWorkspaceId } from '../../shared/ids';
+import type {
+  CreateNativeOrganizationResponse,
+  NativeOrganization,
+  NativeOrganizationCapacity,
+  NativeOrganizationLedger,
+  NativeOrganizationList,
+  NativeOrganizationOrchestrator,
+  NativeOrganizationTeam,
+  NativeTeamLeadership,
+  NativeTeamLeadershipBasis,
+  NativeTeamLeadershipState,
+  NativeTeamMutationResponse,
+  OrganizationTeamCreatorRecord,
+  OrganizationTeamMemberRecord,
+  OrganizationTeamRecord,
+} from './nativeOrganizationTypes';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LEADERSHIP_STATES: readonly NativeTeamLeadershipState[] = ['LEADERLESS', 'ACTIVE'];
+const LEADERSHIP_BASES: readonly NativeTeamLeadershipBasis[] = [
+  'CREATED',
+  'MERIT_SELECTED',
+  'RECALLED',
+  'SUCCESSOR',
+  'VACATED',
+];
+
+type FieldDecoder<T> = (value: unknown, path: string) => T;
+
+function field<T>(rec: Record<string, unknown>, key: string, path: string, decode: FieldDecoder<T>): T {
+  return decode(requireField(rec, key, path), `${path}.${key}`);
+}
+
+function nullableField<T>(
+  rec: Record<string, unknown>,
+  key: string,
+  path: string,
+  decode: FieldDecoder<T>,
+): T | null {
+  return expectNullable(requireField(rec, key, path), `${path}.${key}`, decode);
+}
+
+function expectUuid(value: unknown, path: string): string {
+  const raw = expectString(value, path);
+  if (!UUID_PATTERN.test(raw)) {
+    throw new WireDecodeError(path, 'expected canonical UUID');
+  }
+  return raw.toLowerCase();
+}
+
+const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
+const revisionInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
+
+function decodeTeamCreator(value: unknown, path: string): OrganizationTeamCreatorRecord {
+  const rec = expectRecord(value, path);
+  return {
+    key: field(rec, 'key', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectString),
+    participationId: nullableField(rec, 'participationId', path, expectNonEmptyString),
+    profileId: nullableField(rec, 'profileId', path, expectNonEmptyString),
+    participantId: nullableField(rec, 'participantId', path, expectNonEmptyString),
+    sessionId: nullableField(rec, 'sessionId', path, expectNonEmptyString),
+  };
+}
+
+// The nested TeamWire / TeamMemberWire keep their lowercase serialization (contract v1.1).
+const TEAM_STATES = ['active', 'retired'] as const;
+const JOINED_MEMBER_STATES = ['joined'] as const;
+
+/** Decodes the Orchestration `TeamWire` (team record with creator provenance). */
+export function decodeOrganizationTeamWire(value: unknown, path: string): OrganizationTeamRecord {
+  const rec = expectRecord(value, path);
+  return {
+    teamId: field(rec, 'teamId', path, expectNonEmptyString),
+    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
+    name: field(rec, 'name', path, expectString),
+    purpose: field(rec, 'purpose', path, expectString),
+    state: field(rec, 'state', path, (v, p) => expectEnum(v, p, TEAM_STATES)),
+    revision: field(rec, 'revision', path, nonNegativeInt),
+    createdBy: field(rec, 'createdBy', path, decodeTeamCreator),
+    createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
+    formedAtMs: nullableField(rec, 'formedAtMs', path, nonNegativeInt),
+  };
+}
+
+/** Decodes the Orchestration `TeamMemberWire`. */
+export function decodeOrganizationTeamMemberWire(
+  value: unknown,
+  path: string,
+): OrganizationTeamMemberRecord {
+  const rec = expectRecord(value, path);
+  return {
+    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
+    teamId: field(rec, 'teamId', path, expectNonEmptyString),
+    participationId: field(rec, 'participationId', path, expectNonEmptyString),
+    profileId: nullableField(rec, 'profileId', path, expectNonEmptyString),
+    displayName: nullableField(rec, 'displayName', path, expectString),
+    role: nullableField(rec, 'role', path, expectString),
+    state: field(rec, 'state', path, (v, p) => expectEnum(v, p, JOINED_MEMBER_STATES)),
+    revision: field(rec, 'revision', path, nonNegativeInt),
+    joinedAtMs: field(rec, 'joinedAtMs', path, nonNegativeInt),
+    leftAtMs: nullableField(rec, 'leftAtMs', path, nonNegativeInt),
+  };
+}
+
+function decodeOrchestrator(value: unknown, path: string): NativeOrganizationOrchestrator {
+  const rec = expectRecord(value, path);
+  return {
+    profileId: field(rec, 'profileId', path, expectUuid),
+    participationId: field(rec, 'participationId', path, expectUuid),
+    displayName: nullableField(rec, 'displayName', path, expectString),
+  };
+}
+
+export function decodeNativeOrganization(value: unknown, path: string): NativeOrganization {
+  const rec = expectRecord(value, path);
+  return {
+    organizationId: field(rec, 'organizationId', path, expectUuid),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
+    purpose: field(rec, 'purpose', path, expectString),
+    state: field(rec, 'state', path, (v, p) => expectEnum(v, p, ['ACTIVE', 'ARCHIVED'] as const)),
+    revision: field(rec, 'revision', path, revisionInt),
+    orchestrator: field(rec, 'orchestrator', path, decodeOrchestrator),
+    createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
+  };
+}
+
+function decodeCapacity(value: unknown, path: string): NativeOrganizationCapacity {
+  const rec = expectRecord(value, path);
+  return {
+    teamsUsed: field(rec, 'teamsUsed', path, nonNegativeInt),
+    teamsLimit: field(rec, 'teamsLimit', path, revisionInt),
+    agentsUsed: field(rec, 'agentsUsed', path, nonNegativeInt),
+    agentsLimit: field(rec, 'agentsLimit', path, revisionInt),
+    teamMembersLimit: field(rec, 'teamMembersLimit', path, revisionInt),
+  };
+}
+
+function decodeLeadership(value: unknown, path: string): NativeTeamLeadership {
+  const rec = expectRecord(value, path);
+  const state = field(rec, 'state', path, (v, p) => expectEnum(v, p, LEADERSHIP_STATES));
+  const leaderParticipationId = nullableField(rec, 'leaderParticipationId', path, expectUuid);
+  const leaderProfileId = nullableField(rec, 'leaderProfileId', path, expectUuid);
+  const leaderless = state === 'LEADERLESS';
+  if ((leaderParticipationId === null) !== leaderless || (leaderProfileId === null) !== leaderless) {
+    throw new WireDecodeError(path, 'leader ids must both be null exactly when LEADERLESS');
+  }
+  return {
+    state,
+    leaderParticipationId,
+    leaderProfileId,
+    revision: field(rec, 'revision', path, revisionInt),
+    basis: field(rec, 'basis', path, (v, p) => expectEnum(v, p, LEADERSHIP_BASES)),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
+  };
+}
+
+function decodeOrganizationTeam(
+  value: unknown,
+  path: string,
+  organizationId?: string,
+): NativeOrganizationTeam {
+  const rec = expectRecord(value, path);
+  const team = field(rec, 'team', path, decodeOrganizationTeamWire);
+  if (organizationId !== undefined && team.workspaceId !== organizationId) {
+    throw new WireDecodeError(`${path}.team.workspaceId`, `expected organizationId ${organizationId}`);
+  }
+  return {
+    team,
+    maxMembers: field(rec, 'maxMembers', path, (v, p) => expectInteger(v, p, { min: 2, max: 8 })),
+    leadership: field(rec, 'leadership', path, decodeLeadership),
+    members: field(rec, 'members', path, (v, p) => decodeArray(v, p, decodeOrganizationTeamMemberWire)),
+  };
+}
+
+export function decodeNativeOrganizationList(value: unknown): NativeOrganizationList {
+  const path = 'orchestration.organizations';
+  const rec = expectRecord(value, path);
+  return {
+    organizations: field(rec, 'organizations', path, (v, p) =>
+      decodeArray(v, p, decodeNativeOrganization),
+    ),
+  };
+}
+
+export function decodeNativeOrganizationLedger(
+  value: unknown,
+  expectedOrganizationId: string,
+): NativeOrganizationLedger {
+  const path = 'orchestration.organizationLedger';
+  const rec = expectRecord(value, path);
+  const organization = field(rec, 'organization', path, decodeNativeOrganization);
+  if (organization.organizationId !== expectedOrganizationId) {
+    throw new WireDecodeError(`${path}.organization.organizationId`, 'does not match the requested organization');
+  }
+  return {
+    organization,
+    capacity: field(rec, 'capacity', path, decodeCapacity),
+    teams: field(rec, 'teams', path, (v, p) =>
+      decodeArray(v, p, (item, itemPath) => decodeOrganizationTeam(item, itemPath, expectedOrganizationId)),
+    ),
+  };
+}
+
+export function decodeCreateNativeOrganizationResponse(
+  value: unknown,
+  expectedOrganizationId: string,
+): CreateNativeOrganizationResponse {
+  const path = 'orchestration.organizationCreate';
+  const rec = expectRecord(value, path);
+  const organization = field(rec, 'organization', path, decodeNativeOrganization);
+  if (organization.organizationId !== expectedOrganizationId) {
+    throw new WireDecodeError(`${path}.organization.organizationId`, 'does not match the requested organization');
+  }
+  return { organization, replayed: field(rec, 'replayed', path, expectBoolean) };
+}
+
+export function decodeNativeTeamMutationResponse(
+  value: unknown,
+  expectedOrganizationId: string,
+  expectedTeamId: string,
+): NativeTeamMutationResponse {
+  const path = 'orchestration.organizationTeamMutation';
+  const rec = expectRecord(value, path);
+  const team = field(rec, 'team', path, (v, p) => decodeOrganizationTeam(v, p, expectedOrganizationId));
+  if (team.team.teamId !== expectedTeamId) {
+    throw new WireDecodeError(`${path}.team.team.teamId`, 'does not match the requested team');
+  }
+  return {
+    team,
+    capacity: field(rec, 'capacity', path, decodeCapacity),
+    replayed: field(rec, 'replayed', path, expectBoolean),
+  };
+}

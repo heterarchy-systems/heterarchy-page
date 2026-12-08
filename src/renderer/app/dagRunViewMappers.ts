@@ -166,6 +166,7 @@ export function mapDagRunInspection(
     dagRunId: inspection.run.dagRunId,
     workspaceId: inspection.run.workspaceId,
     teamId: inspection.run.teamId ?? null,
+    organizationId: inspection.run.organizationId ?? null,
     title: inspection.run.title,
     state: inspection.run.state,
     ...pickDagRunExecutionContractFields(inspection.run),

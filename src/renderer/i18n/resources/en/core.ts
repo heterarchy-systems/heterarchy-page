@@ -126,7 +126,7 @@ export const enCore = {
     teamStaffingAuto: 'Auto',
     teamStaffingAria: 'Select Organization Team for DAG staffing',
     teamStaffingMembers: '{{name}} ({{count}} members)',
-    teamStaffingNeedsLeader: '{{name}} (leader required)',
+    teamStaffingNeedsMembers: '{{name}} (no members)',
     maxAgents: 'Max agents',
     agentCountAria: 'Select {{count}} CLI role turns',
     agentCount: '{{count}}',
@@ -182,8 +182,6 @@ export const enCore = {
     profilesAria: 'Agent profiles',
     profilesTitle: 'Agent Profiles',
     profilesSubtitle: 'Orchestration-managed execution profiles bound to Astra, Luna, and Sol lanes.',
-    profilesTabAgents: 'Agents',
-    profilesTabTeams: 'Teams',
     profilesAddAgent: '+ Add agent',
     profilesSelectMode: 'Select',
     profilesSelectDone: 'Done',
@@ -191,7 +189,7 @@ export const enCore = {
     profilesEmpty: 'No profiles returned by Orchestration',
     profilesEmptyHint:
       'Register an Agent Profile in Orchestration to select its model and reasoning defaults.',
-    organizationTitle: 'Organization & Governance',
+    organizationTitle: 'Organizations',
   },
   settings: {
     aria: 'Settings and daemon logs',

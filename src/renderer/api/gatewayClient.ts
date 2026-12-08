@@ -91,22 +91,31 @@ import {
 } from './decoders';
 import { decodeConsoleLaunchDagRunResponse } from './consoleDagRunLaunchDecoders';
 import {
-  decodeOperatorLeadershipMutationResponse,
-  decodeOrganizationLeadershipViewResponse,
-  decodeOrganizationTeamMembersPageResponse,
-  decodeOrganizationTeamPageResponse,
-  decodeRetireOrganizationTeamResponse,
-  decodeWorkCreditScoreSnapshot,
-} from './organizationLedgerDecoders';
+  decodeCreateNativeOrganizationResponse,
+  decodeNativeOrganizationLedger,
+  decodeNativeOrganizationList,
+  decodeNativeTeamMutationResponse,
+} from './nativeOrganizationDecoders';
 import {
-  buildOperatorLeadershipWireBody,
-  buildOrganizationLeadershipPath,
-  buildOrganizationTeamMembersPath,
-  buildOrganizationTeamsPath,
-  buildRetireOrganizationTeamWireBody,
-  buildTeamWorkCreditsPath,
-  buildWorkspaceWorkCreditsPath,
-} from './organizationLedgerWire';
+  NATIVE_ORGANIZATIONS_PATH,
+  assertExpectedTeamRevision,
+  assertNativeTeamCreateBody,
+  organizationLedgerPath,
+  organizationTeamActionPath,
+  organizationTeamsPath,
+  type NativeTeamAction,
+} from './nativeOrganizationWire';
+import type {
+  AddNativeTeamMemberRequest,
+  CreateNativeOrganizationRequest,
+  CreateNativeOrganizationResponse,
+  CreateNativeTeamRequest,
+  NativeOrganizationLedger,
+  NativeOrganizationList,
+  NativeTeamMutationResponse,
+  RemoveNativeTeamMemberRequest,
+  RetireNativeTeamRequest,
+} from './nativeOrganizationTypes';
 import { readSseFrames } from './sseParser';
 import {
   decodeDiscussionScheduleHandoffResponse,
@@ -169,16 +178,7 @@ import type {
   CreateProfileResponse,
   DispatchDagRunTurnRequest,
   OAuthMcpStatusResponse,
-  OperatorLeadershipMutationResponse,
-  OperatorLeadershipScopeRequest,
-  OrganizationLeadershipQueryOptions,
-  OrganizationLeadershipViewResponse,
-  OrganizationTeamMembersPageResponse,
-  OrganizationTeamPageResponse,
-  RetireOrganizationTeamRequest,
-  RetireOrganizationTeamResponse,
   RetireProfileResponse,
-  WorkCreditScoreSnapshot,
   ConvergeDagRunResponse,
   CreateScheduleRequest,
   DiscussionScheduleHandoffResponse,
@@ -1301,92 +1301,50 @@ requestId: string,
     }
   }
 
-  // --- Organization Ledger (`/orchestrations/workspaces/{workspace_id}/*`) ---
+  // --- Native Organizations (`/orchestrations/organizations*`, Organization slice 1) ---
 
-  public async listOrganizationTeams(
-    workspaceId: WorkspaceId,
-    limit = 64,
-    signal?: AbortSignal,
-  ): Promise<OrganizationTeamPageResponse> {
-    const path = buildOrganizationTeamsPath(workspaceId, limit);
-    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
-    return decodeOrganizationTeamPageResponse(raw, workspaceId);
+  public async listNativeOrganizations(signal?: AbortSignal): Promise<NativeOrganizationList> {
+    const raw = await this.requestJson('GET', NATIVE_ORGANIZATIONS_PATH, 'orchestration', undefined, signal);
+    return decodeNativeOrganizationList(raw);
   }
 
-  public async listOrganizationTeamMembers(
-    workspaceId: WorkspaceId,
+  public async createNativeOrganization(
+    request: CreateNativeOrganizationRequest,
+    signal?: AbortSignal,
+  ): Promise<CreateNativeOrganizationResponse> {
+    const raw = await this.requestJson('POST', NATIVE_ORGANIZATIONS_PATH, 'orchestration', request, signal);
+    return decodeCreateNativeOrganizationResponse(raw, request.organizationId);
+  }
+
+  public async getNativeOrganizationLedger(
+    organizationId: string,
+    signal?: AbortSignal,
+  ): Promise<NativeOrganizationLedger> {
+    const raw = await this.requestJson('GET', organizationLedgerPath(organizationId), 'orchestration', undefined, signal);
+    return decodeNativeOrganizationLedger(raw, organizationId);
+  }
+
+  public async createNativeTeam(
+    organizationId: string,
+    request: CreateNativeTeamRequest,
+    signal?: AbortSignal,
+  ): Promise<NativeTeamMutationResponse> {
+    assertNativeTeamCreateBody(request);
+    const raw = await this.requestJson('POST', organizationTeamsPath(organizationId), 'orchestration', request, signal);
+    return decodeNativeTeamMutationResponse(raw, organizationId, request.teamId);
+  }
+
+  public async mutateNativeTeam(
+    organizationId: string,
     teamId: string,
-    limit = 64,
+    action: NativeTeamAction,
+    request: AddNativeTeamMemberRequest | RemoveNativeTeamMemberRequest | RetireNativeTeamRequest,
     signal?: AbortSignal,
-  ): Promise<OrganizationTeamMembersPageResponse> {
-    const path = buildOrganizationTeamMembersPath(workspaceId, teamId, limit);
-    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
-    return decodeOrganizationTeamMembersPageResponse(raw);
-  }
-
-  public async retireOrganizationTeam(
-    workspaceId: WorkspaceId,
-    teamId: string,
-    request: RetireOrganizationTeamRequest,
-    signal?: AbortSignal,
-  ): Promise<RetireOrganizationTeamResponse> {
-    const body = buildRetireOrganizationTeamWireBody(workspaceId, teamId, request);
-    const path = `/orchestrations/workspaces/${workspaceId}/teams/${encodeURIComponent(teamId)}/retire`;
-    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
-    return decodeRetireOrganizationTeamResponse(raw, workspaceId, teamId);
-  }
-
-  public async getOrganizationLeadership(
-    workspaceId: WorkspaceId,
-    options: OrganizationLeadershipQueryOptions = {},
-    signal?: AbortSignal,
-  ): Promise<OrganizationLeadershipViewResponse> {
-    const path = buildOrganizationLeadershipPath(workspaceId, options);
-    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
-    return decodeOrganizationLeadershipViewResponse(raw, workspaceId);
-  }
-
-  public async failoverOrganizationLeadership(
-    workspaceId: WorkspaceId,
-    request: OperatorLeadershipScopeRequest,
-    signal?: AbortSignal,
-  ): Promise<OperatorLeadershipMutationResponse> {
-    const body = buildOperatorLeadershipWireBody(workspaceId, 'failover', request);
-    const path = `/orchestrations/workspaces/${workspaceId}/leadership/failover`;
-    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
-    return decodeOperatorLeadershipMutationResponse(raw, workspaceId);
-  }
-
-  public async vacateOrganizationLeadership(
-    workspaceId: WorkspaceId,
-    request: OperatorLeadershipScopeRequest,
-    signal?: AbortSignal,
-  ): Promise<OperatorLeadershipMutationResponse> {
-    const body = buildOperatorLeadershipWireBody(workspaceId, 'vacate', request);
-    const path = `/orchestrations/workspaces/${workspaceId}/leadership/vacate`;
-    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
-    return decodeOperatorLeadershipMutationResponse(raw, workspaceId);
-  }
-
-  public async getWorkspaceWorkCreditScores(
-    workspaceId: WorkspaceId,
-    nowMs?: number,
-    signal?: AbortSignal,
-  ): Promise<WorkCreditScoreSnapshot> {
-    const path = buildWorkspaceWorkCreditsPath(workspaceId, nowMs);
-    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
-    return decodeWorkCreditScoreSnapshot(raw, workspaceId);
-  }
-
-  public async getTeamWorkCreditScores(
-    workspaceId: WorkspaceId,
-    teamId: string,
-    nowMs?: number,
-    signal?: AbortSignal,
-  ): Promise<WorkCreditScoreSnapshot> {
-    const path = buildTeamWorkCreditsPath(workspaceId, teamId, nowMs);
-    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
-    return decodeWorkCreditScoreSnapshot(raw, workspaceId);
+  ): Promise<NativeTeamMutationResponse> {
+    assertExpectedTeamRevision(request.expectedTeamRevision);
+    const path = organizationTeamActionPath(organizationId, teamId, action);
+    const raw = await this.requestJson('POST', path, 'orchestration', request, signal);
+    return decodeNativeTeamMutationResponse(raw, organizationId, teamId);
   }
 
   // --- Console Notifications (Redis Pub/Sub + 3-Day TTL) ---
@@ -1783,10 +1741,14 @@ requestId: string,
     if (request.scope.workspace_id !== workspaceId) {
       throw new WireDecodeError('console.dagRun.launch.scope.workspace_id', 'does not match the requested Workspace path');
     }
-    const { teamId, ...restRequest } = request;
+    const { teamId, organizationId, ...restRequest } = request;
     const trimmedTeamId = typeof teamId === 'string' ? teamId.trim() : '';
-    const wireRequest =
-      trimmedTeamId.length > 0 ? { ...restRequest, teamId: trimmedTeamId } : restRequest;
+    const trimmedOrganizationId = trimmedTeamId.length > 0 && typeof organizationId === 'string' ? organizationId.trim() : '';
+    const wireRequest = {
+      ...restRequest,
+      ...(trimmedTeamId.length > 0 ? { teamId: trimmedTeamId } : {}),
+      ...(trimmedOrganizationId.length > 0 ? { organizationId: trimmedOrganizationId } : {}),
+    };
     const raw = await this.requestJson('POST', `/diagnostics/console/workspaces/${workspaceId}/dag-runs/launch`, 'none', wireRequest, signal);
     return decodeConsoleLaunchDagRunResponse(raw, workspaceId);
   }

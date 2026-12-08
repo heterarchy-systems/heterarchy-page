@@ -602,15 +602,6 @@ export function isDagRunRealtimeEvent(kind: RealtimeEventKind): boolean {
   );
 }
 
-export function isOrganizationRealtimeEvent(kind: RealtimeEventKind): boolean {
-  return (
-    kind === 'leadership_changed' ||
-    kind === 'team_changed' ||
-    kind === 'membership_changed' ||
-    kind === 'settlement_projected'
-  );
-}
-
 export function isDagOrGovernanceRealtimeEvent(kind: RealtimeEventKind): boolean {
   return (
     kind === 'workspace_scope_changed' ||

@@ -1,29 +1,21 @@
 import { useState, type ReactElement } from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
   CliSettingsResponse,
   CliToolKey,
-  OrganizationLedgerSnapshot,
-  OrganizationTeamLedgerView,
 } from '../../src/renderer/api/types';
 import { CliConnectionCard } from '../../src/renderer/components/center/CliConnectionCard';
 import { DiscussionHandoffPanel } from '../../src/renderer/components/center/DiscussionHandoffPanel';
 import { DiscussionRoom } from '../../src/renderer/components/center/DiscussionRoom';
 import { FloatingComposer } from '../../src/renderer/components/center/FloatingComposer';
-import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
-import type { TeamLaunchDagRequest } from '../../src/renderer/components/center/organizationTeamExecution';
-import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
 import { buildModelAvailabilityMap } from '../../src/renderer/config/modelAvailability';
 import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { parseWorkspaceId } from '../../src/shared/ids';
 
-const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const TEAM_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const LEADERLESS_TEAM_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const EMPTY_TEAM_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const ORGANIZATION_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 function makeCliSettings(enabledMap: Readonly<Record<CliToolKey, boolean>>): CliSettingsResponse {
   return {
@@ -107,16 +99,18 @@ function StatefulDagComposerHarness({
       onChangeExcludedModelIds={setExcludedModelIds}
       organizationTeams={[
         {
+          organizationId: ORGANIZATION_ID,
           teamId: TEAM_ID,
           name: 'Core Platform',
           activeMemberCount: 3,
-          hasConfirmedLeader: true,
+          launchable: true,
         },
         {
-          teamId: LEADERLESS_TEAM_ID,
+          organizationId: ORGANIZATION_ID,
+          teamId: EMPTY_TEAM_ID,
           name: 'Unseated Unit',
-          activeMemberCount: 2,
-          hasConfirmedLeader: false,
+          activeMemberCount: 0,
+          launchable: false,
         },
       ]}
       selectedTeamId={selectedTeamId}
@@ -368,220 +362,5 @@ describe('CLI disable toggle, 1-click provider checkboxes, and Organization Team
     await user.click(agyCb);
     expect(agyCb.checked).toBe(true);
     expect(claudeCb.disabled).toBe(false);
-  });
-
-  it('renders Organization Team role mapping, launches Team DAG with teamId, guards leaderless teams, and triggers Team Discussion', async () => {
-    const user = userEvent.setup();
-    const onLaunchTeamDag = vi.fn<(req: TeamLaunchDagRequest) => Promise<void>>(() =>
-      Promise.resolve(),
-    );
-    const onStartTeamDiscussion = vi.fn<(entry: OrganizationTeamLedgerView) => void>();
-
-    const profiles: readonly AgentProfileView[] = [
-      {
-        profileId: 'prof-leader',
-        stableName: 'astra-lead',
-        displayName: 'Astra Lead',
-        providerFamily: 'claude',
-        preferredModel: 'claude-opus-5-5',
-        preferredReasoning: 'high',
-        lifecycleState: 'ACTIVE',
-        baseCapabilities: [],
-        revision: 1,
-      },
-      {
-        profileId: 'prof-worker',
-        stableName: 'luna-worker',
-        displayName: 'Luna Worker',
-        providerFamily: 'agy',
-        preferredModel: 'gemini-4-hydrogen',
-        preferredReasoning: 'high',
-        lifecycleState: 'ACTIVE',
-        baseCapabilities: [],
-        revision: 1,
-      },
-      {
-        profileId: 'prof-verifier',
-        stableName: 'sol-verifier',
-        displayName: 'Sol Verifier',
-        providerFamily: 'claude',
-        preferredModel: 'claude-sonnet-5-5',
-        preferredReasoning: 'high',
-        lifecycleState: 'ACTIVE',
-        baseCapabilities: [],
-        revision: 1,
-      },
-    ];
-
-    const activeTeamEntry: OrganizationTeamLedgerView = {
-      team: {
-        teamId: TEAM_ID,
-        workspaceId: WORKSPACE_ID,
-        name: 'Core Platform',
-        purpose: 'Harden execution contracts',
-        state: 'active',
-        revision: 3,
-        createdAtMs: 1_000,
-        updatedAtMs: 2_000,
-        formedAtMs: 1_200,
-      },
-      members: [
-        {
-          participationId: 'part-leader',
-          profileId: 'prof-leader',
-          role: 'leader',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1_000,
-          leftAtMs: null,
-          displayName: 'Astra Lead',
-          preferredModel: 'claude-opus-5-5',
-        },
-        {
-          participationId: 'part-worker',
-          profileId: 'prof-worker',
-          role: 'worker',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1_100,
-          leftAtMs: null,
-          displayName: 'Luna Worker',
-          preferredModel: 'gemini-4-hydrogen',
-        },
-      ],
-      activeMembers: [
-        {
-          participationId: 'part-leader',
-          profileId: 'prof-leader',
-          role: 'leader',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1_000,
-          leftAtMs: null,
-          displayName: 'Astra Lead',
-          preferredModel: 'claude-opus-5-5',
-        },
-        {
-          participationId: 'part-worker',
-          profileId: 'prof-worker',
-          role: 'worker',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1_100,
-          leftAtMs: null,
-          displayName: 'Luna Worker',
-          preferredModel: 'gemini-4-hydrogen',
-        },
-      ],
-      membersTruncated: false,
-      leadership: {
-        workspaceId: WORKSPACE_ID,
-        activityId: null,
-        teamId: TEAM_ID,
-        state: 'active',
-        leadershipRevision: 5,
-        leaderParticipationId: 'part-leader',
-        leaderProfileId: 'prof-leader',
-        leaderParticipantId: 'part-leader',
-        leaderDisplayName: 'Astra Lead',
-        stabilizationUntilMs: null,
-        updatedAtMs: 2_000,
-        currentElection: null,
-      },
-      reviewHistory: { entries: [], nextCursor: null },
-      workCredits: null,
-    };
-
-    const leaderlessTeamEntry: OrganizationTeamLedgerView = {
-      team: {
-        teamId: LEADERLESS_TEAM_ID,
-        workspaceId: WORKSPACE_ID,
-        name: 'Leaderless Unit',
-        purpose: 'Awaiting election',
-        state: 'active',
-        revision: 1,
-        createdAtMs: 1_000,
-        updatedAtMs: 2_000,
-        formedAtMs: 1_200,
-      },
-      members: activeTeamEntry.members,
-      activeMembers: activeTeamEntry.activeMembers,
-      membersTruncated: false,
-      leadership: null,
-      reviewHistory: { entries: [], nextCursor: null },
-      workCredits: null,
-    };
-
-    const ledger: OrganizationLedgerSnapshot = {
-      workspaceId: WORKSPACE_ID,
-      workspaceCanonical: true,
-      teams: [activeTeamEntry, leaderlessTeamEntry],
-      teamsTruncated: false,
-      workspaceLeadership: null,
-      workspaceReviewHistory: { entries: [], nextCursor: null },
-      workspaceWorkCredits: null,
-      loadedAtMs: 2_000,
-    };
-
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: () =>
-        Promise.resolve(
-          new Response(JSON.stringify([]), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          }),
-        ),
-      getAuth: () => ({}),
-    });
-
-    render(
-      <OrganizationModeView
-        client={client}
-        realtimeStore={new RealtimeSyncStore()}
-        workspaceName="heterarchy-page"
-        workspaceId={WORKSPACE_ID}
-        workspaceScopeAvailable
-        ledger={ledger}
-        loading={false}
-        error={null}
-        profiles={profiles}
-        onRefresh={() => undefined}
-        onRetireTeam={() => undefined}
-        onFailoverLeadership={() => undefined}
-        onVacateLeadership={() => undefined}
-        onLaunchTeamDag={onLaunchTeamDag}
-        onStartTeamDiscussion={onStartTeamDiscussion}
-      />,
-    );
-
-    const mappingStrip = screen.getByTestId(`org-team-role-mapping-${TEAM_ID}`);
-    expect(within(mappingStrip).getByText(/Astra Lead/)).toBeTruthy();
-    expect(within(mappingStrip).getByText(/Luna Worker/)).toBeTruthy();
-    expect(within(mappingStrip).getByText(/Sol Verifier/)).toBeTruthy();
-
-    // Leaderless team cannot launch DAG
-    const leaderlessBtn = screen.getByTestId<HTMLButtonElement>(
-      `org-launch-team-dag-${LEADERLESS_TEAM_ID}`,
-    );
-    expect(leaderlessBtn.disabled).toBe(true);
-    expect(leaderlessBtn.title).toContain('리더');
-
-    // Active led team opens inline DAG launcher and submits teamId + prompt
-    await user.click(screen.getByTestId(`org-launch-team-dag-${TEAM_ID}`));
-    const promptInput = screen.getByTestId<HTMLTextAreaElement>(`org-team-dag-prompt-${TEAM_ID}`);
-    fireEvent.change(promptInput, { target: { value: 'Run team verification wave' } });
-    await user.click(screen.getByTestId(`org-team-dag-submit-${TEAM_ID}`));
-
-    expect(onLaunchTeamDag).toHaveBeenCalledWith({
-      teamId: TEAM_ID,
-      teamName: 'Core Platform',
-      prompt: 'Run team verification wave',
-      activeMemberCount: 2,
-    });
-
-    // Team discussion action passes the team entry
-    await user.click(screen.getByTestId(`org-start-team-discussion-${TEAM_ID}`));
-    expect(onStartTeamDiscussion).toHaveBeenCalledWith(activeTeamEntry);
   });
 });

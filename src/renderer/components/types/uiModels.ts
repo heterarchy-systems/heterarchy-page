@@ -352,6 +352,7 @@ export interface DagRunView {
   readonly dagRunId: string;
   readonly workspaceId: string;
   readonly teamId?: string | null | undefined;
+  readonly organizationId?: string | null | undefined;
   readonly title: string;
   readonly state: DagRunStateValue;
   readonly executionPlan?: ExecutionPlanKind | undefined;

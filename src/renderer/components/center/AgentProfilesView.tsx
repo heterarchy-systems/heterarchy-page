@@ -14,7 +14,6 @@ import type {
   CliEngine,
   CreateProfileRequest,
   ExecutionPreference,
-  OrganizationLedgerSnapshot,
 } from '../../api/types';
 import {
   AntigravityBadgeIcon,
@@ -27,7 +26,6 @@ import {
 import { isRetiredBenchmarkModelId } from '../../config/modelCatalog';
 import { TW_CARD, TW_INPUT } from '../../styles/twTokens';
 import type { AgentProfileView } from '../types/uiModels';
-import { TeamBuilderForm } from './TeamBuilderForm';
 
 export interface AgentProfileViewItem extends AgentProfileView {
   readonly executionPreference?: ExecutionPreference | null | undefined;
@@ -50,14 +48,7 @@ export interface AgentProfilesViewProps {
       ) => void | Promise<void>)
     | undefined;
   readonly onRecoverBrokerOwner?: (() => void | Promise<void>) | undefined;
-  readonly organizationLedger?: OrganizationLedgerSnapshot | null | undefined;
-  readonly workspaceScopeAvailable?: boolean | undefined;
-  readonly onRetireTeam?:
-    | ((teamId: string, expectedTeamRevision: number) => void | Promise<void>)
-    | undefined;
 }
-
-type ProfilesTab = 'profiles' | 'teams';
 
 interface ResolvedExecutionSummary {
   readonly cliEngine: CliEngine;
@@ -311,12 +302,8 @@ export function AgentProfilesView({
   onRetireProfile,
   onRetireProfiles,
   onRecoverBrokerOwner,
-  organizationLedger = null,
-  workspaceScopeAvailable = false,
-  onRetireTeam,
 }: AgentProfilesViewProps): ReactElement {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<ProfilesTab>('profiles');
   const [addOpen, setAddOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
@@ -488,7 +475,7 @@ export function AgentProfilesView({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {tab === 'profiles' && canDeleteProfiles && visibleProfiles.length > 0 ? (
+            {canDeleteProfiles && visibleProfiles.length > 0 ? (
               <button
                 type="button"
                 data-testid="toggle-profile-select-mode"
@@ -523,32 +510,6 @@ export function AgentProfilesView({
               {isLoading ? t('common.loading') : t('common.refresh')}
             </button>
           </div>
-        </div>
-
-        <div role="tablist" aria-label={t('admin.profiles.tabsAria')} className="flex items-center gap-1 border-b border-[var(--card-border)]">
-          {(
-            [
-              { id: 'profiles', label: t('pages.profilesTabAgents') },
-              { id: 'teams', label: t('pages.profilesTabTeams') },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.id}
-              onClick={() => {
-                setTab(item.id);
-              }}
-              className={
-                tab === item.id
-                  ? 'px-3.5 py-2 text-xs font-semibold text-[var(--foreground)] border-b-2 border-[var(--foreground)] -mb-px'
-                  : 'px-3.5 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] border-b-2 border-transparent -mb-px transition-colors duration-150'
-              }
-            >
-              {item.label}
-            </button>
-          ))}
         </div>
 
         {errorMessage !== null ? (
@@ -594,7 +555,7 @@ export function AgentProfilesView({
           </div>
         ) : null}
 
-        {tab === 'profiles' && selectMode ? (
+        {selectMode ? (
           <div
             data-testid="profile-bulk-toolbar"
             className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
@@ -647,8 +608,7 @@ export function AgentProfilesView({
           </div>
         ) : null}
 
-        {tab === 'profiles' ? (
-          visibleProfiles.length === 0 ? (
+        {visibleProfiles.length === 0 ? (
             <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-6 text-center space-y-2">
               <div className="w-9 h-9 mx-auto rounded-xl bg-[var(--secondary)] flex items-center justify-center text-[var(--muted-foreground)]">
                 <ProfilesIcon className="w-4 h-4" />
@@ -798,81 +758,7 @@ export function AgentProfilesView({
                 );
               })}
             </div>
-          )
-        ) : (
-          <div className="space-y-5">
-            {organizationLedger === null || organizationLedger.teams.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-6 text-center space-y-1">
-                <div className="text-sm font-medium text-[var(--foreground)]">{t('admin.profiles.noTeams')}</div>
-                <p className="text-xs text-[var(--muted-foreground)]">{t('admin.profiles.noTeamsHint')}</p>
-              </div>
-            ) : (
-              <ul className="space-y-3">
-                {organizationLedger.teams.map((entry) => (
-                  <li
-                    key={entry.team.teamId}
-                    className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4 space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-sm font-semibold text-[var(--foreground)] truncate">
-                          {entry.team.name}
-                        </div>
-                        {entry.team.purpose.length > 0 ? (
-                          <p className="text-xs text-[var(--muted-foreground)]">{entry.team.purpose}</p>
-                        ) : null}
-                        <div className="text-[11px] text-[var(--muted-foreground)]">
-                          {t('admin.profiles.teamSummary', {
-                            orchestrator:
-                              organizationLedger.workspaceLeadership?.leaderDisplayName ??
-                              t('admin.profiles.leaderPending'),
-                            leader:
-                              entry.leadership?.leaderDisplayName ?? t('admin.profiles.leaderPending'),
-                            members: entry.activeMembers.length,
-                          })}
-                        </div>
-                      </div>
-                      {onRetireTeam !== undefined ? (
-                        <button
-                          type="button"
-                          disabled={
-                            !workspaceScopeAvailable ||
-                            entry.team.state.toLowerCase() === 'retired'
-                          }
-                          aria-label={t('admin.profiles.deleteTeamAria', { name: entry.team.name })}
-                          onClick={() => {
-                            void guarded(() => onRetireTeam(entry.team.teamId, entry.team.revision));
-                          }}
-                          className="px-2.5 py-1 rounded-full border border-[var(--card-border)] text-xs font-medium text-[var(--error)] hover:bg-[var(--error-soft)] disabled:opacity-45 transition-colors duration-150 shrink-0"
-                        >
-                          {t('admin.profiles.deleteTeam')}
-                        </button>
-                      ) : null}
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {entry.members.map((member) => (
-                        <span
-                          key={member.participationId}
-                          className="px-1.5 py-0.5 rounded bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]"
-                        >
-                          {member.displayName} · {member.role ?? member.state}
-                        </span>
-                      ))}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <section
-              aria-label={t('admin.profiles.teamBuilder')}
-              className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4"
-            >
-              <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.profiles.teamBuilder')}</h3>
-              <TeamBuilderForm profiles={profiles} />
-            </section>
-          </div>
-        )}
+          )}
       </div>
 
       {addOpen && onCreateProfile !== undefined ? (

@@ -608,6 +608,7 @@ export interface DagRun {
   readonly executionPlan?: ExecutionPlanKind | undefined;
   readonly staffingPolicy?: StaffingPolicyKind | undefined;
   readonly teamId?: string | null | undefined;
+  readonly organizationId?: string | null | undefined;
 }
 
 export interface DagRunMember {
@@ -1493,37 +1494,6 @@ export type {
   ConsoleRuntimeSettingsResponse,
   UpdateConsoleRuntimeSettingsRequest,
 } from './runtimeSettingsHelpers';
-
-// --- Organization Ledger (`/orchestrations/workspaces/{workspace_id}/{teams,leadership,work-credits}*`) ---
-
-export type {
-  OperatorLeadershipMutationResponse,
-  OperatorLeadershipScopeRequest,
-  OrganizationElectionWire,
-  OrganizationLeadershipQueryOptions,
-  OrganizationLeadershipReceipt,
-  OrganizationLeadershipState,
-  OrganizationLeadershipViewResponse,
-  OrganizationLeadershipWire,
-  OrganizationLedgerSnapshot,
-  OrganizationReviewHistoryEntry,
-  OrganizationReviewHistoryPage,
-  OrganizationScopedTeamMemberWire,
-  OrganizationScopedTeamWire,
-  OrganizationTeamCreatorRecord,
-  OrganizationTeamLedgerView,
-  OrganizationTeamMemberRecord,
-  OrganizationTeamMemberView,
-  OrganizationTeamMembersPageResponse,
-  OrganizationTeamMutationWire,
-  OrganizationTeamPageResponse,
-  OrganizationTeamRecord,
-  OrganizationWorkspaceScope,
-  RetireOrganizationTeamRequest,
-  RetireOrganizationTeamResponse,
-  WorkCreditScoreSnapshot,
-  WorkCreditSubjectScore,
-} from './organizationLedgerTypes';
 
 export type DiscussionSessionStatus = 'running' | 'completed' | 'partial' | 'unavailable';
 export type DiscussionStepStatus = 'pending' | 'running' | 'completed' | 'stopped' | 'failed';

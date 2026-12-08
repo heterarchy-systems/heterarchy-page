@@ -1,8 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { OrganizationLedgerSnapshot } from '../../src/renderer/api/types';
-import { parseWorkspaceId } from '../../src/shared/ids';
 import {
   AgentProfilesView,
   type AgentProfileViewItem,
@@ -35,76 +33,6 @@ const PROFILES: readonly AgentProfileView[] = [
   },
 ];
 
-const WS_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-
-const LEDGER: OrganizationLedgerSnapshot = {
-  workspaceId: WS_ID,
-  workspaceCanonical: true,
-  teamsTruncated: false,
-  workspaceLeadership: {
-    workspaceId: WS_ID,
-    activityId: null,
-    teamId: null,
-    state: 'active',
-    leadershipRevision: 2,
-    leaderParticipationId: 'part-orch',
-    leaderProfileId: 'prof-orch',
-    leaderParticipantId: 'part-orch',
-    leaderDisplayName: 'Astra',
-    stabilizationUntilMs: null,
-    updatedAtMs: 1,
-    currentElection: null,
-  },
-  workspaceReviewHistory: { entries: [], nextCursor: null },
-  workspaceWorkCredits: null,
-  loadedAtMs: 1,
-  teams: [
-    {
-      team: {
-        teamId: 'team-9',
-        workspaceId: WS_ID,
-        name: 'Review Guild',
-        purpose: 'Audit contracts',
-        state: 'active',
-        revision: 3,
-        createdAtMs: 1,
-        updatedAtMs: 1,
-        formedAtMs: 1,
-      },
-      members: [
-        {
-          participationId: 'm1',
-          profileId: 'prof-sol',
-          displayName: 'Member One',
-          preferredModel: 'gpt-6.1-sol',
-          role: 'WORKER',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1,
-          leftAtMs: null,
-        },
-      ],
-      activeMembers: [
-        {
-          participationId: 'm1',
-          profileId: 'prof-sol',
-          displayName: 'Member One',
-          preferredModel: 'gpt-6.1-sol',
-          role: 'WORKER',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1,
-          leftAtMs: null,
-        },
-      ],
-      membersTruncated: false,
-      leadership: null,
-      reviewHistory: { entries: [], nextCursor: null },
-      workCredits: null,
-    },
-  ],
-};
-
 function renderView(overrides: Partial<AgentProfilesViewProps> = {}): AgentProfilesViewProps {
   const props: AgentProfilesViewProps = {
     profiles: PROFILES,
@@ -131,14 +59,6 @@ describe('AgentProfilesView', () => {
     expect(screen.queryByText('Gone Agent')).toBeNull();
     expect(screen.queryByRole('button', { name: '+ 에이전트 추가' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^삭제/ })).toBeNull();
-  });
-
-  it('exposes the two tabs', () => {
-    renderView();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      '에이전트 목록',
-      '팀 구성',
-    ]);
   });
 
   it('still selects a profile from its card', async () => {
@@ -205,35 +125,6 @@ describe('AgentProfilesView', () => {
     renderView({ onRetireProfile: vi.fn(() => Promise.reject(new Error('revision conflict'))) });
     await user.click(screen.getByRole('button', { name: '삭제 Sol Verifier' }));
     expect((await screen.findByRole('alert')).textContent).toContain('revision conflict');
-  });
-
-  it('lists durable ledger teams, retires with revision when scope is ready, and hides fake tenure/performance inputs', async () => {
-    const user = userEvent.setup();
-    const onRetireTeam = vi.fn();
-    renderView({
-      organizationLedger: LEDGER,
-      workspaceScopeAvailable: true,
-      onRetireTeam,
-    });
-    await user.click(screen.getByRole('tab', { name: '팀 구성' }));
-    expect(screen.getByText('Review Guild')).toBeTruthy();
-    expect(screen.getByText('Audit contracts')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: '팀 해산(Retire) Review Guild' }));
-    expect(onRetireTeam).toHaveBeenCalledWith('team-9', 3);
-
-    const builder = screen.getByRole('region', { name: '팀 구성 안내 · Team Builder' });
-    expect(within(builder).queryByText('Gone Agent')).toBeNull();
-    expect(within(builder).getByTestId('team-builder-session-anchor-notice')).toBeTruthy();
-    await user.click(within(builder).getByRole('checkbox', { name: '멤버 선택 Sol Verifier' }));
-    expect(within(builder).queryByLabelText(/근속\(분\)/)).toBeNull();
-    expect(within(builder).queryByLabelText(/성과\(%\)/)).toBeNull();
-  });
-
-  it('renders an empty teams state without organization ledger', async () => {
-    const user = userEvent.setup();
-    renderView();
-    await user.click(screen.getByRole('tab', { name: '팀 구성' }));
-    expect(screen.getByText('결성된 팀이 없습니다')).toBeTruthy();
   });
 
   it('displays ExecutionPreference summary for explicit codex/agy preferences and legacy fallbacks with zero emojis', () => {

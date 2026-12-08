@@ -11,13 +11,8 @@ import {
   normalizeProjectName,
   normalizeProjectPath,
 } from '../../src/renderer/components/sidebar/projectUniqueness';
-import { CeoOnboardingWizard } from '../../src/renderer/components/center/CeoOnboardingWizard';
-import {
-  buildAutoAgentSlots,
-  recommendModelForSlotRole,
-} from '../../src/renderer/components/center/orchestrationPromptBuilders';
 
-describe('Project Duplicate Prevention & Role-Characteristic Auto Slots', () => {
+describe('Project duplicate prevention', () => {
   afterEach(() => {
     cleanup();
   });
@@ -145,103 +140,6 @@ describe('Project Duplicate Prevention & Role-Characteristic Auto Slots', () => 
       displayName: 'heterarchy-unique',
       hostPath: '/Users/dev/brand-new-folder',
     });
-  });
-
-  it('blocks duplicate workspace registration in CeoOnboardingWizard Step 1 and supports Codex/AGY separated exclusions + role auto-selection in Step 3', async () => {
-    const user = userEvent.setup();
-    const onCreateProject = vi.fn().mockResolvedValue(undefined);
-    const onSelectWorkspace = vi.fn();
-    const onChangeExcludedModelIds = vi.fn();
-
-    render(
-      <CeoOnboardingWizard
-        workspaceId="ws-main"
-        workspaceName="heterarchy-page"
-        workspaces={[
-          {
-            workspaceId: 'ws-main',
-            displayName: 'heterarchy-page',
-            locator: '/Users/dev/heterarchy/heterarchy-page',
-          },
-        ]}
-        excludedModelIds={[]}
-        permissionLevel="workspace-write"
-        nativePickerAvailable={false}
-        onChangeExcludedModelIds={onChangeExcludedModelIds}
-        onChangePermissionLevel={() => undefined}
-        onSelectWorkspace={onSelectWorkspace}
-        onCreateProject={onCreateProject}
-        onCompleteOnboarding={() => undefined}
-      />,
-    );
-
-    // Step 1: typing existing path blocks registration & shows duplicate error
-    const folderPathInput = screen.getByLabelText<HTMLInputElement>('로컬 폴더 경로');
-    await user.type(folderPathInput, '/Users/dev/heterarchy/heterarchy-page/');
-    expect(screen.getByTestId('onboarding-duplicate-workspace-error').textContent).toContain(
-      '이미 등록된 경로의 프로젝트입니다',
-    );
-    expect(
-      screen.getByTestId<HTMLButtonElement>('onboarding-register-workspace-btn').disabled,
-    ).toBe(true);
-    expect(onCreateProject).not.toHaveBeenCalled();
-
-    await user.click(screen.getByTestId('onboarding-select-duplicate-workspace-btn'));
-    expect(onSelectWorkspace).toHaveBeenCalledWith('ws-main');
-
-    // Advance to Step 3
-    await user.click(screen.getByTestId('onboarding-next-step-1'));
-    await user.click(screen.getByTestId('onboarding-next-step-2'));
-
-    // Excluded models are separated into Codex and AGY sections
-    const codexGroup = screen.getByTestId('onboarding-excluded-models-group-codex');
-    const agyGroup = screen.getByTestId('onboarding-excluded-models-group-agy');
-    expect(codexGroup.textContent).toContain('Codex');
-    expect(codexGroup.textContent).toContain('GPT-6.2 Sol');
-    expect(codexGroup.textContent).not.toContain('Gemini 4 Hydrogen');
-    expect(agyGroup.textContent).toContain('AGY');
-    expect(agyGroup.textContent).toContain('Gemini 4 Hydrogen');
-    expect(agyGroup.textContent).not.toContain('GPT-6.2 Sol');
-
-    // Auto-select assigns role-matched models across slots
-    await user.click(screen.getByTestId('onboarding-auto-select-slots-btn'));
-    expect(
-      screen.getByTestId('onboarding-auto-select-slots-btn').getAttribute('aria-pressed'),
-    ).toBe('true');
-    expect(screen.getByTestId<HTMLSelectElement>('onboarding-slot-model-0').value).toBe(
-      'gemini-4-neon',
-    );
-    expect(screen.getByTestId<HTMLSelectElement>('onboarding-slot-model-1').value).toBe(
-      'gpt-6-luna',
-    );
-    expect(screen.getByTestId<HTMLSelectElement>('onboarding-slot-model-2').value).toBe(
-      'gpt-6.2-sol',
-    );
-    expect(screen.getByTestId('onboarding-slot-auto-reason-2').textContent).toContain('자동 추천');
-
-    // Changing slot 1 role to VERIFIER re-matches with cross-provider diversity (Gemini 4 Hydrogen)
-    await user.selectOptions(
-      screen.getByTestId<HTMLSelectElement>('onboarding-slot-role-1'),
-      'VERIFIER',
-    );
-    expect(screen.getByTestId<HTMLSelectElement>('onboarding-slot-model-1').value).toBe(
-      'gpt-6.2-sol',
-    );
-    expect(screen.getByTestId<HTMLSelectElement>('onboarding-slot-model-2').value).toBe(
-      'gemini-4-hydrogen',
-    );
-
-    // Direct helper check for multi-slot auto diversity
-    const autoSlots = buildAutoAgentSlots(6, []);
-    expect(autoSlots[0]?.modelId).toBe('gpt-6.2-astra');
-    expect(autoSlots[0]?.effect).toBe('high');
-    const verifierRec2 = recommendModelForSlotRole('VERIFIER', {
-      roleOrdinal: 2,
-      usedModelIds: ['gpt-6.2-sol'],
-      usedProvidersForRole: ['codex'],
-    });
-    expect(verifierRec2.model.provider).toBe('agy');
-    expect(verifierRec2.model.id).toBe('gemini-4-hydrogen');
   });
 
   it('supports Shift+Click range selection, filtered select-all, Escape cancel, and error handling in ProjectSidebar', async () => {

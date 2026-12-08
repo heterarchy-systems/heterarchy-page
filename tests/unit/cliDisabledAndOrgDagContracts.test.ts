@@ -10,16 +10,9 @@ import type {
   CliQuotasResponse,
   CliSettingsResponse,
   ForgeWorkspaceScope,
-  OrganizationLedgerSnapshot,
-  OrganizationTeamLedgerView,
   RegisteredWorkspaceScope,
 } from '../../src/renderer/api/types';
 import { computeProviderExclusionBatch } from '../../src/renderer/components/center/excludedModelBatch';
-import {
-  resolveTeamDiscussionPreset,
-  resolveTeamExecutionRoleMapping,
-} from '../../src/renderer/components/center/organizationTeamExecution';
-import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
 import {
   buildModelAvailabilityMap,
   buildQuotaGroupSummaries,
@@ -38,6 +31,7 @@ import {
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const LOCATION_ID = parseLocationId('22222222-2222-4222-8222-222222222222');
 const TEAM_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const ORGANIZATION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const RUN_ID = '55555555-5555-4555-8555-555555555555';
 
 function makeWireCliTool(
@@ -260,9 +254,11 @@ describe('CLI enable/disable wire contracts and availability precedence', () => 
   });
 });
 
-describe('Organization teamId DAG launch & Team Discussion preset contracts', () => {
-  it('decodes optional teamId on DagRun and forwards teamId on console DAG launch only when non-null', async () => {
-    expect(decodeDagRun(makeWireDagRun({ teamId: TEAM_ID }), 'dagRun').teamId).toBe(TEAM_ID);
+describe('Organization team-staffed DAG launch contracts', () => {
+  it('decodes optional teamId/organizationId on DagRun and forwards organizationId only alongside teamId', async () => {
+    const staffed = decodeDagRun(makeWireDagRun({ teamId: TEAM_ID, organizationId: ORGANIZATION_ID }), 'dagRun');
+    expect([staffed.teamId, staffed.organizationId]).toEqual([TEAM_ID, ORGANIZATION_ID]);
+    expect(decodeDagRun(makeWireDagRun(), 'dagRun').organizationId).toBeNull();
     expect(decodeDagRun(makeWireDagRun({ teamId: null }), 'dagRun').teamId).toBeNull();
     expect(decodeDagRun(makeWireDagRun(), 'dagRun').teamId).toBeNull();
 
@@ -358,6 +354,7 @@ describe('Organization teamId DAG launch & Team Discussion preset contracts', ()
       effect: 'high',
       prompt: 'Execute team DAG',
       teamId: TEAM_ID,
+      organizationId: ORGANIZATION_ID,
       observer,
       signal: controller.signal,
       pollIntervalMs: 5,
@@ -373,180 +370,15 @@ describe('Organization teamId DAG launch & Team Discussion preset contracts', ()
       effect: 'high',
       prompt: 'Execute auto DAG',
       teamId: null,
+      organizationId: ORGANIZATION_ID,
       observer,
       signal: controller.signal,
       pollIntervalMs: 5,
     });
 
     expect(launchedBodies[0]?.teamId).toBe(TEAM_ID);
+    expect(launchedBodies[0]?.organizationId).toBe(ORGANIZATION_ID);
     expect(Object.hasOwn(launchedBodies[1] ?? {}, 'teamId')).toBe(false);
-  });
-
-  it('maps Organization Team roles and Discussion presets while skipping disabled CLI models', () => {
-    const catalog = getModelCatalogSnapshot();
-    const codexDisabledSettings: CliSettingsResponse = {
-      detectedAtMs: 1_700_000_000_000,
-      tools: [
-        {
-          tool: 'codex',
-          displayName: 'Codex CLI',
-          enabled: false,
-          configuredPath: null,
-          effectivePath: '/usr/bin/codex',
-          source: 'path',
-          detectedCandidates: [],
-          executableValid: true,
-          version: '1.0',
-          loginState: 'logged_in',
-          loginDetail: 'ok',
-          jsonStreamMode: 'jsonl',
-          notes: [],
-        },
-      ],
-    };
-    const availability = buildModelAvailabilityMap(catalog.models, null, codexDisabledSettings, 'ko');
-
-    const profiles: readonly AgentProfileView[] = [
-      {
-        profileId: 'prof-leader',
-        stableName: 'astra-lead',
-        displayName: 'Astra Lead',
-        providerFamily: 'codex',
-        preferredModel: 'gpt-6.2-sol',
-        preferredReasoning: 'high',
-        lifecycleState: 'ACTIVE',
-        baseCapabilities: [],
-        revision: 1,
-      },
-      {
-        profileId: 'prof-worker-1',
-        stableName: 'luna-builder',
-        displayName: 'Luna Builder',
-        providerFamily: 'claude',
-        preferredModel: 'claude-sonnet-5-5',
-        preferredReasoning: 'high',
-        lifecycleState: 'ACTIVE',
-        baseCapabilities: [],
-        revision: 1,
-      },
-      {
-        profileId: 'prof-verifier',
-        stableName: 'independent-reviewer',
-        displayName: 'Independent Reviewer',
-        providerFamily: 'agy',
-        preferredModel: 'gemini-4-hydrogen',
-        preferredReasoning: 'high',
-        lifecycleState: 'ACTIVE',
-        baseCapabilities: [],
-        revision: 1,
-      },
-    ];
-    const entry: OrganizationTeamLedgerView = {
-      team: {
-        teamId: TEAM_ID,
-        workspaceId: WORKSPACE_ID,
-        name: 'Core Platform',
-        purpose: 'Ship verified storage changes',
-        state: 'active',
-        revision: 2,
-        createdAtMs: 1_000,
-        updatedAtMs: 2_000,
-        formedAtMs: 1_500,
-      },
-      members: [
-        {
-          participationId: 'part-leader',
-          profileId: 'prof-leader',
-          role: 'leader',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1_000,
-          leftAtMs: null,
-          displayName: 'Astra Lead',
-          preferredModel: 'gpt-6.2-sol',
-        },
-        {
-          participationId: 'part-worker-1',
-          profileId: 'prof-worker-1',
-          role: 'worker',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1_100,
-          leftAtMs: null,
-          displayName: 'Luna Builder',
-          preferredModel: 'claude-sonnet-5-5',
-        },
-      ],
-      activeMembers: [
-        {
-          participationId: 'part-leader',
-          profileId: 'prof-leader',
-          role: 'leader',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1_000,
-          leftAtMs: null,
-          displayName: 'Astra Lead',
-          preferredModel: 'gpt-6.2-sol',
-        },
-        {
-          participationId: 'part-worker-1',
-          profileId: 'prof-worker-1',
-          role: 'worker',
-          state: 'active',
-          revision: 1,
-          joinedAtMs: 1_100,
-          leftAtMs: null,
-          displayName: 'Luna Builder',
-          preferredModel: 'claude-sonnet-5-5',
-        },
-      ],
-      membersTruncated: false,
-      leadership: {
-        workspaceId: WORKSPACE_ID,
-        activityId: null,
-        teamId: TEAM_ID,
-        state: 'active',
-        leadershipRevision: 3,
-        leaderParticipationId: 'part-leader',
-        leaderProfileId: 'prof-leader',
-        leaderParticipantId: 'part-leader',
-        leaderDisplayName: 'Astra Lead',
-        stabilizationUntilMs: null,
-        updatedAtMs: 2_000,
-        currentElection: null,
-      },
-      reviewHistory: { entries: [], nextCursor: null },
-      workCredits: null,
-    };
-    const ledger: OrganizationLedgerSnapshot = {
-      workspaceId: WORKSPACE_ID,
-      workspaceCanonical: true,
-      teams: [entry],
-      teamsTruncated: false,
-      workspaceLeadership: null,
-      workspaceReviewHistory: { entries: [], nextCursor: null },
-      workspaceWorkCredits: null,
-      loadedAtMs: 2_000,
-    };
-
-    const roleMapping = resolveTeamExecutionRoleMapping({ entry, ledger, profiles });
-    expect(roleMapping.coordinatorSource).toBe('team');
-    expect(roleMapping.coordinatorName).toBe('Astra Lead');
-    expect(roleMapping.workers.map((w) => w.displayName)).toEqual(['Luna Builder']);
-    expect(roleMapping.verifierName).toBe('Independent Reviewer');
-    expect(roleMapping.canLaunchDag).toBe(true);
-
-    const preset = resolveTeamDiscussionPreset({
-      entry,
-      ledger,
-      profiles,
-      catalog,
-      availabilityMap: availability,
-    });
-    expect(preset.teamId).toBe(TEAM_ID);
-    expect(preset.models.moderator.provider).not.toBe('codex');
-    expect(preset.models.a.id).toBe('claude-sonnet-5-5');
-    expect(preset.models.b.provider).not.toBe('codex');
+    expect(Object.hasOwn(launchedBodies[1] ?? {}, 'organizationId')).toBe(false);
   });
 });

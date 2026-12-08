@@ -168,10 +168,11 @@ describe('ScheduledCreateForm', () => {
         {...formProps(onCreateSchedule)}
         organizationTeams={[
           {
+            organizationId: 'org-alpha',
             teamId: 'team-alpha',
             name: 'Quant Alpha Team',
             activeMemberCount: 4,
-            hasConfirmedLeader: true,
+            launchable: true,
           },
         ]}
       />,

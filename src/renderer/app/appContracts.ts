@@ -61,6 +61,7 @@ export interface ChatTurnSubmissionOverrides {
   readonly inheritedFavorite?: boolean | undefined;
   readonly planId?: string | undefined;
   readonly teamId?: string | null | undefined;
+  readonly organizationId?: string | null | undefined;
   readonly imagePaths?: readonly string[] | undefined;
   /** Validated acceptance criteria for a DAG launch; omitted means the launch carries none. */
   readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;

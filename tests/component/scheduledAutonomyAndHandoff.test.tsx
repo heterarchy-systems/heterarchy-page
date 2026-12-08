@@ -8,7 +8,6 @@ import type {
   ScheduleOccurrenceResolution,
   ScheduledJobItem,
 } from '../../src/renderer/api/types';
-import { CeoScheduleApprovalAlertBar } from '../../src/renderer/components/center/CeoScheduleApprovalAlertBar';
 import { DiscussionConclusionSection } from '../../src/renderer/components/center/DiscussionArenaLiveTraceCard';
 import { DiscussionScheduleHandoffPanel } from '../../src/renderer/components/center/DiscussionScheduleHandoffPanel';
 import {
@@ -16,7 +15,6 @@ import {
   type HandoffScheduleFormValues,
 } from '../../src/renderer/components/center/discussionScheduleHandoffHelpers';
 import { ScheduledView } from '../../src/renderer/components/center/ScheduledView';
-import { TeamSchedulesStrip } from '../../src/renderer/components/center/TeamSchedulesStrip';
 
 afterEach(() => cleanup());
 
@@ -205,10 +203,11 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
         activeWorkspaceScope: null,
         organizationTeams: [
           {
+            organizationId: 'org-quant',
             teamId: 'team-quant',
             name: 'Quant Research Team',
             activeMemberCount: 4,
-            hasConfirmedLeader: true,
+            launchable: true,
           },
         ],
         defaultTeamPreset: { teamId: 'team-quant', teamName: 'Quant Research Team' },
@@ -241,10 +240,11 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
         workspaceScopeReady={false}
         organizationTeams={[
           {
+            organizationId: 'org-quant',
             teamId: 'team-quant',
             name: 'Quant Research Team',
             activeMemberCount: 4,
-            hasConfirmedLeader: true,
+            launchable: true,
           },
         ]}
         defaultTeamPreset={{ teamId: 'team-quant', teamName: 'Quant Research Team' }}
@@ -301,56 +301,6 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
     expect(screen.getByTestId('discussion-schedule-handoff-receipt').textContent).toContain(
       'CEO 결재 대기열',
     );
-  });
-
-  it('surfaces CEO pending schedule alert bar and team bound schedule reservation controls in Organization Mode', async () => {
-    const user = userEvent.setup();
-    const onDecide = vi
-      .fn<(scheduleId: string, decision: ScheduleApprovalDecision) => Promise<void>>()
-      .mockResolvedValue(undefined);
-    const onOpenScheduledView = vi.fn();
-    const onOpenTeamSchedule = vi.fn();
-
-    const pendingTeamJob = makeJob({
-      scheduleId: 'sched-team-pending',
-      title: '팀 자율 야간 회귀 점검',
-      teamId: 'team-1',
-      teamName: 'Quant Research Team',
-      createdByKind: 'agent_mcp',
-      enabled: false,
-      approvalState: 'pending_ceo_approval',
-      escalationReason: '전체 액세스 권한 요청',
-    });
-
-    render(
-      <div>
-        <CeoScheduleApprovalAlertBar
-          schedules={[pendingTeamJob]}
-          onDecideScheduleApproval={onDecide}
-          onOpenScheduledView={onOpenScheduledView}
-        />
-        <TeamSchedulesStrip
-          teamId="team-1"
-          isRetired={false}
-          schedules={[pendingTeamJob]}
-          onOpenTeamSchedule={onOpenTeamSchedule}
-        />
-      </div>,
-    );
-
-    expect(screen.getByTestId('ceo-schedule-approval-alert')).toBeTruthy();
-    await user.click(screen.getByTestId('ceo-approve-schedule-sched-team-pending'));
-    await waitFor(() =>
-      expect(onDecide).toHaveBeenCalledWith('sched-team-pending', 'approve'),
-    );
-    await user.click(screen.getByTestId('ceo-open-scheduled-view-btn'));
-    expect(onOpenScheduledView).toHaveBeenCalledTimes(1);
-
-    expect(screen.getByTestId('team-schedules-strip-team-1').textContent).toContain(
-      '팀 자율 야간 회귀 점검',
-    );
-    await user.click(screen.getByTestId('team-reserve-schedule-team-1'));
-    expect(onOpenTeamSchedule).toHaveBeenCalledWith('team-1');
   });
 
   it('activates the post-conclusion schedule segment button and shows saved badge after registration', async () => {

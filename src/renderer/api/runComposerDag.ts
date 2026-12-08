@@ -102,6 +102,7 @@ export interface ComposerDagParams {
   readonly reusedOutputsByRosterName?: ReadonlyMap<string, string> | undefined;
   readonly autonomousCoordinator?: boolean | undefined;
   readonly teamId?: string | null | undefined;
+  readonly organizationId?: string | null | undefined;
   readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
   readonly pollIntervalMs?: number | undefined;
 }
@@ -450,6 +451,7 @@ interface BaseConsoleLaunchPayloadInput {
   readonly priorWaveContext: string | undefined;
   readonly reusedRosterNames: ReadonlySet<string> | undefined;
   readonly teamId?: string | null | undefined;
+  readonly organizationId?: string | null | undefined;
   readonly acceptanceFields: AcceptanceLaunchFields;
 }
 
@@ -462,6 +464,7 @@ function buildConsoleLaunchPayload(
 ): ConsoleLaunchDagRunRequest {
   const trimmedTitle = params.title?.trim() ?? '';
   const trimmedTeamId = params.teamId?.trim() ?? '';
+  const trimmedOrganizationId = trimmedTeamId.length > 0 ? (params.organizationId?.trim() ?? '') : '';
   const normalizedExcluded = normalizeNonEmptyStrings(params.excludedModelIds);
 
   return {
@@ -474,6 +477,7 @@ function buildConsoleLaunchPayload(
     effect: params.effect,
     ...(trimmedTitle.length > 0 ? { title: trimmedTitle } : {}),
     ...(trimmedTeamId.length > 0 ? { teamId: trimmedTeamId } : {}),
+    ...(trimmedOrganizationId.length > 0 ? { organizationId: trimmedOrganizationId } : {}),
     ...(params.registeredScope !== undefined ? { registeredScope: params.registeredScope } : {}),
     ...(params.authority !== undefined ? { authority: params.authority } : {}),
     ...(params.dagTarget !== undefined ? { dagTarget: params.dagTarget } : {}),
@@ -581,6 +585,7 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     reusedOutputsByRosterName,
     autonomousCoordinator = false,
     teamId,
+    organizationId,
     launchAcceptance,
     pollIntervalMs,
   } = params;
@@ -620,6 +625,7 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     priorWaveContext,
     reusedRosterNames,
     teamId,
+    organizationId,
     acceptanceFields,
   };
 

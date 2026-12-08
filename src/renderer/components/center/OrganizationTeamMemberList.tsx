@@ -1,0 +1,71 @@
+import type { ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { NativeOrganizationTeam } from '../../api/nativeOrganizationTypes';
+import { CloseIcon } from '../icons/MonolineIcons';
+import type { AgentProfileView } from '../types/uiModels';
+import { resolveMemberName } from './organizationLedgerUi';
+
+export interface OrganizationTeamMemberListProps {
+  readonly entry: NativeOrganizationTeam;
+  readonly profiles: readonly AgentProfileView[];
+  readonly editable: boolean;
+  readonly busy: boolean;
+  readonly onRemove: (participationId: string) => void;
+}
+
+/** Active members of one team, with role labels and the leader badge. */
+export function OrganizationTeamMemberList({
+  entry,
+  profiles,
+  editable,
+  busy,
+  onRemove,
+}: OrganizationTeamMemberListProps): ReactElement {
+  const { t } = useTranslation();
+  const { team, members, leadership, maxMembers } = entry;
+  return (
+    <section className="space-y-1.5">
+      <h4 className="text-[11px] font-medium text-[var(--muted-foreground)]">
+        {t('organization.team.members', { count: members.length, max: maxMembers })}
+      </h4>
+      {members.length === 0 ? (
+        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.team.noMembers')}</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {members.map((member) => {
+            const name = resolveMemberName(profiles, member);
+            return (
+              <li key={member.participationId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-3 py-2">
+                <span className="text-xs font-semibold text-[var(--foreground)]">{name}</span>
+                {member.role !== null && member.role.trim().length > 0 ? (
+                  <span className="px-1.5 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
+                    {member.role}
+                  </span>
+                ) : null}
+                {member.participationId === leadership.leaderParticipationId ? (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--secondary)] text-[var(--foreground)]">
+                    {t('organization.team.leaderBadge')}
+                  </span>
+                ) : null}
+                {editable ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={t('organization.team.removeAria', { member: name, team: team.name })}
+                    onClick={() => {
+                      onRemove(member.participationId);
+                    }}
+                    className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] disabled:opacity-45"
+                  >
+                    <CloseIcon className="w-3 h-3" />
+                    <span>{t('organization.team.remove')}</span>
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

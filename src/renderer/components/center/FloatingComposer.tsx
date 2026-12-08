@@ -316,12 +316,12 @@ function ComposerTeamStaffingSelect({
       >
         <option value="">{t('composer.teamStaffingAuto')}</option>
         {teams.map((team) => {
-          const eligible = team.activeMemberCount > 0 && team.hasConfirmedLeader;
+          const eligible = team.activeMemberCount > 0 && team.launchable;
           return (
             <option key={team.teamId} value={team.teamId} disabled={!eligible}>
               {eligible
                 ? t('composer.teamStaffingMembers', { name: team.name, count: team.activeMemberCount })
-                : t('composer.teamStaffingNeedsLeader', { name: team.name })}
+                : t('composer.teamStaffingNeedsMembers', { name: team.name })}
             </option>
           );
         })}
