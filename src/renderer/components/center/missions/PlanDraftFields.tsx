@@ -1,6 +1,11 @@
 import { useId, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TW_BTN_SECONDARY, TW_FIELD_LABEL, TW_INPUT_COMPACT, TW_SUB_CARD } from '../../../styles/twTokens';
+import {
+  ACCEPTANCE_CRITERIA_MAX_BYTES,
+  PLAN_CHECKPOINT_HORIZON_DAYS,
+  PLAN_OBLIGATIONS_MAX,
+} from '../../../api/organizationMissionWire';
 import { PlusIcon, TrashIcon } from '../../icons/MonolineIcons';
 import type { ParticipantNamer } from './missionPeople';
 import { localTimeZoneName } from './missionPhase';
@@ -20,6 +25,7 @@ const PLAN_ISSUE_KEYS = {
   submissionDeadlinePast: 'organizationMission.plan.errorSubmissionDeadlinePast',
   checkpointRequired: 'organizationMission.plan.errorCheckpointRequired',
   checkpointBeforeDeadline: 'organizationMission.plan.errorCheckpointBeforeDeadline',
+  checkpointTooFar: 'organizationMission.plan.errorCheckpointTooFar',
   obligationsRequired: 'organizationMission.plan.errorObligationsRequired',
   obligationsTooMany: 'organizationMission.plan.errorObligationsTooMany',
   candidateNotAssignee: 'organizationMission.plan.errorCandidateNotAssignee',
@@ -33,6 +39,13 @@ const OBLIGATION_ISSUE_KEYS = {
   criteriaInvalid: 'organizationMission.plan.errorCriteriaInvalid',
 } as const satisfies Record<ObligationIssue, string>;
 
+/** Server bounds quoted by the issue messages. */
+const ISSUE_BOUNDS = {
+  maxObligations: PLAN_OBLIGATIONS_MAX,
+  maxCriteriaBytes: ACCEPTANCE_CRITERIA_MAX_BYTES,
+  horizonDays: PLAN_CHECKPOINT_HORIZON_DAYS,
+} as const;
+
 /** Field-level problems of the plan, shown once the operator has tried to publish. */
 export function PlanIssueList(props: { readonly issues: readonly PlanIssue[]; readonly testId: string }): ReactElement | null {
   const { t } = useTranslation();
@@ -40,7 +53,7 @@ export function PlanIssueList(props: { readonly issues: readonly PlanIssue[]; re
   return (
     <ul data-testid={props.testId} className="space-y-0.5">
       {props.issues.map((issue) => (
-        <li key={issue} className="text-[11px] text-[var(--error)]">{t(PLAN_ISSUE_KEYS[issue])}</li>
+        <li key={issue} className="text-[11px] text-[var(--error)]">{t(PLAN_ISSUE_KEYS[issue], ISSUE_BOUNDS)}</li>
       ))}
     </ul>
   );
@@ -181,7 +194,7 @@ function ObligationRow(props: {
         />
       </label>
       {props.issues.map((issue) => (
-        <p key={issue} className="text-[11px] text-[var(--error)]">{t(OBLIGATION_ISSUE_KEYS[issue])}</p>
+        <p key={issue} className="text-[11px] text-[var(--error)]">{t(OBLIGATION_ISSUE_KEYS[issue], ISSUE_BOUNDS)}</p>
       ))}
     </li>
   );

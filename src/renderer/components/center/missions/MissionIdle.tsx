@@ -41,7 +41,7 @@ function MissionStartForm(props: { readonly onCreate: (purpose: string) => Promi
         />
       </label>
       {purpose.length > 0 && !valid ? (
-        <p className="text-[11px] text-[var(--error)]">{t('organizationMission.start.purposeInvalid')}</p>
+        <p className="text-[11px] text-[var(--error)]">{t('organizationMission.start.purposeInvalid', { max: MISSION_TEXT_MAX_BYTES })}</p>
       ) : null}
       <MissionActionFeedback state={action} />
       <div className="flex justify-end">

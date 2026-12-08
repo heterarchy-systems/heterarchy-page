@@ -70,12 +70,15 @@ export function isMissionDriftFailure(error: unknown): boolean {
   return code !== null && MISSION_DRIFT_CODES.has(code);
 }
 
-export const MISSION_TEXT_MAX_BYTES = 2048;
-export const ACCEPTANCE_CRITERIA_MAX_BYTES = 8192;
+export const MISSION_TEXT_MAX_BYTES = 1024;
+export const ACCEPTANCE_CRITERIA_MAX_BYTES = 2048;
 export const OBLIGATION_WEIGHT_MIN = 1;
 export const OBLIGATION_WEIGHT_MAX = 1_000_000;
-export const PLAN_OBLIGATIONS_MAX = 64;
+export const PLAN_OBLIGATIONS_MAX = 32;
 export const PLAN_CANDIDATES_MAX = 8;
+/** Furthest decision checkpoint (T2) after now that the server accepts. */
+export const PLAN_CHECKPOINT_HORIZON_DAYS = 366;
+export const PLAN_CHECKPOINT_HORIZON_MS = PLAN_CHECKPOINT_HORIZON_DAYS * 24 * 60 * 60 * 1000;
 
 const encoder = new TextEncoder();
 
@@ -83,9 +86,18 @@ export function utf8ByteLength(value: string): number {
   return encoder.encode(value).length;
 }
 
-/** Non-blank text within `maxBytes` UTF-8 bytes (the server's bound). */
+/** ASCII control characters other than tab and newline, which the server rejects. */
+function hasRejectedControl(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if ((code < 0x20 && code !== 0x09 && code !== 0x0a) || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/** Non-blank text within `maxBytes` UTF-8 bytes and free of rejected control characters (the server's bound). */
 export function isBoundedText(value: string, maxBytes: number): boolean {
-  return value.trim().length > 0 && utf8ByteLength(value) <= maxBytes;
+  return value.trim().length > 0 && utf8ByteLength(value) <= maxBytes && !hasRejectedControl(value);
 }
 
 export function isValidObligationWeight(weight: number): boolean {

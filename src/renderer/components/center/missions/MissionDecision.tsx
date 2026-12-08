@@ -68,7 +68,7 @@ function ReplanDialog(props: {
         <span className={TW_FIELD_LABEL}>{t('organizationMission.decision.replanReason')}</span>
         <textarea rows={3} value={reason} onChange={(event) => { setReason(event.target.value); }} className={MISSION_TEXTAREA} />
       </label>
-      {reason.length > 0 && !valid ? <p className="text-[11px] text-[var(--error)]">{t('organizationMission.decision.replanInvalid')}</p> : null}
+      {reason.length > 0 && !valid ? <p className="text-[11px] text-[var(--error)]">{t('organizationMission.decision.replanInvalid', { max: MISSION_TEXT_MAX_BYTES })}</p> : null}
     </MissionConfirmDialog>
   );
 }

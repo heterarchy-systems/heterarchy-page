@@ -50,7 +50,7 @@ export function SubmissionForm(props: {
         <textarea rows={2} value={summary} onChange={(event) => { setSummary(event.target.value); }} className={MISSION_TEXTAREA} />
       </label>
       {late ? <p className="text-[11px] text-[var(--warning)]">{t('organizationMission.work.submissionLateWarning')}</p> : null}
-      {summary.length > 0 && !valid ? <p className="text-[11px] text-[var(--error)]">{t('organizationMission.work.summaryInvalid')}</p> : null}
+      {summary.length > 0 && !valid ? <p className="text-[11px] text-[var(--error)]">{t('organizationMission.work.summaryInvalid', { max: MISSION_TEXT_MAX_BYTES })}</p> : null}
       <MissionActionFeedback state={action} />
       <FormButtons submitLabel={t('organizationMission.work.recordSubmission')} disabled={!valid || action.busy} onCancel={props.onClose} />
     </form>
@@ -177,7 +177,7 @@ export function VerdictForm(props: {
         <textarea rows={2} value={rationale} placeholder={t('organizationMission.work.rationalePlaceholder')} onChange={(event) => { setRationale(event.target.value); }} className={MISSION_TEXTAREA} />
       </label>
       {rationale.length > 0 && !isBoundedText(rationale, MISSION_TEXT_MAX_BYTES) ? (
-        <p className="text-[11px] text-[var(--error)]">{t('organizationMission.work.rationaleInvalid')}</p>
+        <p className="text-[11px] text-[var(--error)]">{t('organizationMission.work.rationaleInvalid', { max: MISSION_TEXT_MAX_BYTES })}</p>
       ) : null}
       <MissionActionFeedback state={action} />
       <FormButtons submitLabel={t('organizationMission.work.recordVerdict')} disabled={!valid || action.busy} onCancel={props.onClose} />

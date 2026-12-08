@@ -3,6 +3,7 @@ import type { MissionPlan } from '../../../api/organizationMissionTypes';
 import {
   ACCEPTANCE_CRITERIA_MAX_BYTES,
   PLAN_CANDIDATES_MAX,
+  PLAN_CHECKPOINT_HORIZON_MS,
   PLAN_OBLIGATIONS_MAX,
   isBoundedText,
   isValidObligationWeight,
@@ -29,6 +30,7 @@ export type PlanIssue =
   | 'submissionDeadlinePast'
   | 'checkpointRequired'
   | 'checkpointBeforeDeadline'
+  | 'checkpointTooFar'
   | 'obligationsRequired'
   | 'obligationsTooMany'
   | 'candidateNotAssignee'
@@ -101,6 +103,7 @@ function timelineIssues(draft: PlanDraft, nowMs: number): readonly PlanIssue[] {
   else if (t1 <= nowMs) issues.push('submissionDeadlinePast');
   if (t2 === null) issues.push('checkpointRequired');
   else if (t1 !== null && t2 < t1) issues.push('checkpointBeforeDeadline');
+  else if (t2 > nowMs + PLAN_CHECKPOINT_HORIZON_MS) issues.push('checkpointTooFar');
   return issues;
 }
 

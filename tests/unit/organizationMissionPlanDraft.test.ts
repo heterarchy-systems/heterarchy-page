@@ -57,6 +57,22 @@ describe('plan draft validation', () => {
     expect(validatePlanDraft(past, CONTEXT).issues).toEqual(['submissionDeadlinePast']);
   });
 
+  it('rejects a decision checkpoint more than 366 days from now, as the server does', () => {
+    const atHorizon = draft({ decisionCheckpoint: '2027-12-11T09:00' });
+    expect(validatePlanDraft(atHorizon, CONTEXT).issues).toEqual([]);
+    const beyond = draft({ decisionCheckpoint: '2027-12-11T09:01' });
+    expect(validatePlanDraft(beyond, CONTEXT).issues).toEqual(['checkpointTooFar']);
+    expect(publishInputFromDraft(beyond, null, CONTEXT)).toBeNull();
+  });
+
+  it('rejects control characters other than tab and newline in the acceptance criteria', () => {
+    const row = (acceptanceCriteria: string) => ({ key: 'x', assigneeParticipationId: MEMBER_A_PARTICIPATION_ID, weight: '1', acceptanceCriteria });
+    const issuesOf = (text: string) =>
+      validatePlanDraft(draft({ obligations: [row(text)], candidateParticipationIds: [] }), CONTEXT).obligationIssues.get('x');
+    expect(issuesOf('Ship\tthe\nrelease')).toBeUndefined();
+    expect(['Ship\u0007', 'Ship\r\n', 'Ship\u007f'].map(issuesOf)).toEqual([['criteriaInvalid'], ['criteriaInvalid'], ['criteriaInvalid']]);
+  });
+
   it('accepts only whole weights from 1 to 1,000,000 and members of the team', () => {
     expect(['1', '1000000'].map(parseWeight)).toEqual([1, 1_000_000]);
     expect(['0', '1000001', '1.5', '-1', '1e3', ''].map(parseWeight)).toEqual([null, null, null, null, null, null]);
