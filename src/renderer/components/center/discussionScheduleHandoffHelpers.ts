@@ -16,7 +16,7 @@ import type {
 import { getModelCatalogSnapshot } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
 import type { ApprovalMode } from '../types/uiModels';
-import type { OrganizationTeamOption } from './organizationTeamExecution';
+import { launchableTeamOptions, type OrganizationTeamOption } from './organizationTeamExecution';
 import {
   buildScheduleFrequencyLabel,
   localTimezone,
@@ -55,7 +55,6 @@ export interface HandoffScheduleFormValues {
 
 export function deriveInitialHandoffFormValues(
   draft: DiscussionScheduleHandoffResponse,
-  defaultTeamId: string | null,
 ): HandoffScheduleFormValues {
   return {
     title: draft.scheduleTitle,
@@ -66,7 +65,7 @@ export function deriveInitialHandoffFormValues(
     agendaPrompt: draft.agendaPrompt,
     discussionMaxRounds: draft.discussionMaxRounds,
     dagWriteAccess: draft.dagWriteAccess,
-    selectedTeamId: defaultTeamId ?? '',
+    selectedTeamId: '',
     injectPriorSummary: draft.injectPriorSummary,
     requiresCeoApproval: draft.requiresCeoApproval,
     escalationReason: draft.escalationReason ?? '',
@@ -81,7 +80,6 @@ export interface BuildHandoffScheduleParams {
   readonly activeWorkspacePath: string | null;
   readonly activeWorkspaceScope: ForgeWorkspaceScope | null;
   readonly organizationTeams: readonly OrganizationTeamOption[];
-  readonly defaultTeamPreset: { readonly teamId: string; readonly teamName: string } | null;
   readonly defaultSelection: ScheduledModelSelection | undefined;
   readonly fallbackModel: {
     readonly modelId: string;
@@ -162,21 +160,18 @@ function resolveHandoffSelection(
   };
 }
 
+/** A team binds only as a native organization team the form still offers; anything else binds no team. */
 function resolveSelectedTeamBinding(
   selectedTeamId: string,
   organizationTeams: readonly OrganizationTeamOption[],
-  defaultTeamPreset: { readonly teamId: string; readonly teamName: string } | null,
 ): Pick<CreateScheduleRequest, 'teamId' | 'teamName' | 'organizationId'> {
   const cleaned = selectedTeamId.trim();
-  if (cleaned.length === 0) return { teamId: null, teamName: null, organizationId: null };
-  const matched = organizationTeams.find((team) => team.teamId === cleaned);
-  if (matched !== undefined) {
-    return { teamId: matched.teamId, teamName: matched.name, organizationId: matched.organizationId };
-  }
-  if (defaultTeamPreset !== null && defaultTeamPreset.teamId === cleaned) {
-    return { teamId: defaultTeamPreset.teamId, teamName: defaultTeamPreset.teamName, organizationId: null };
-  }
-  return { teamId: cleaned, teamName: null, organizationId: null };
+  const matched =
+    cleaned.length > 0
+      ? launchableTeamOptions(organizationTeams).find((team) => team.teamId === cleaned)
+      : undefined;
+  if (matched === undefined) return { teamId: null, teamName: null, organizationId: null };
+  return { teamId: matched.teamId, teamName: matched.name, organizationId: matched.organizationId };
 }
 
 export function buildHandoffCreateScheduleRequest(
@@ -210,11 +205,7 @@ export function buildHandoffCreateScheduleRequest(
   const rawWsPath = params.activeWorkspacePath?.trim() ?? '';
   const workspacePath = rawWsPath.length > 0 ? rawWsPath : null;
   const selection = resolveHandoffSelection(params.defaultSelection, params.fallbackModel);
-  const teamBinding = resolveSelectedTeamBinding(
-    values.selectedTeamId,
-    params.organizationTeams,
-    params.defaultTeamPreset,
-  );
+  const teamBinding = resolveSelectedTeamBinding(values.selectedTeamId, params.organizationTeams);
 
   try {
     const action = buildScheduledAction({

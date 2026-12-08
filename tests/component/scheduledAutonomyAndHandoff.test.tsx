@@ -176,6 +176,22 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
 
   it('reviews and registers a Moderator-synthesized DiscussionScheduleHandoffResponse with team binding and confirmation receipt', async () => {
     const user = userEvent.setup();
+    const organizationTeams = [
+      {
+        organizationId: 'org-quant',
+        teamId: 'team-quant',
+        name: 'Quant Research Team',
+        activeMemberCount: 4,
+        launchable: true,
+      },
+      {
+        organizationId: 'org-quant',
+        teamId: 'team-unseated',
+        name: 'Unseated Team',
+        activeMemberCount: 0,
+        launchable: false,
+      },
+    ];
     const draft: DiscussionScheduleHandoffResponse = {
       sessionId: 'disc-session-7',
       moderatorModel: 'gpt-6.2-astra',
@@ -202,16 +218,7 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
         activeWorkspaceName: 'Herterarchy',
         activeWorkspacePath: '/workspace/herterarchy',
         activeWorkspaceScope: null,
-        organizationTeams: [
-          {
-            organizationId: 'org-quant',
-            teamId: 'team-quant',
-            name: 'Quant Research Team',
-            activeMemberCount: 4,
-            launchable: true,
-          },
-        ],
-        defaultTeamPreset: { teamId: 'team-quant', teamName: 'Quant Research Team' },
+        organizationTeams,
         defaultSelection: {
           modelId: 'gpt-6.2-astra',
           provider: 'codex',
@@ -239,16 +246,7 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
         receipt={null}
         moderatorModelName="GPT-6.2 Astra"
         workspaceScopeReady={false}
-        organizationTeams={[
-          {
-            organizationId: 'org-quant',
-            teamId: 'team-quant',
-            name: 'Quant Research Team',
-            activeMemberCount: 4,
-            launchable: true,
-          },
-        ]}
-        defaultTeamPreset={{ teamId: 'team-quant', teamName: 'Quant Research Team' }}
+        organizationTeams={organizationTeams}
         onRequestSynthesize={vi.fn()}
         onCancelSynthesize={vi.fn()}
         onRegisterSchedule={handleRegister}
@@ -259,6 +257,9 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
     await user.clear(titleInput);
     await user.type(titleInput, '평일 아침 리스크 정기 토론');
     await user.click(screen.getByRole('button', { name: '평일 09:00' }));
+    const teamSelect = screen.getByTestId<HTMLSelectElement>('discussion-schedule-team-select');
+    expect(Array.from(teamSelect.options, (option) => option.value)).toEqual(['', 'team-quant']);
+    await user.selectOptions(teamSelect, 'team-quant');
     await user.click(screen.getByTestId('discussion-schedule-ceo-approval-checkbox'));
     await user.type(
       screen.getByTestId('discussion-schedule-escalation-input'),
@@ -272,6 +273,7 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
     expect(req?.sourceSessionId).toBe('disc-session-7');
     expect(req?.teamId).toBe('team-quant');
     expect(req?.teamName).toBe('Quant Research Team');
+    expect(req?.organizationId).toBe('org-quant');
     expect(req?.injectPriorSummary).toBe(true);
     expect(req?.requiresCeoApproval).toBe(true);
     expect(req?.escalationReason).toBe('전략 리스크 한도 변경 안건 포함');
@@ -293,7 +295,6 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
         moderatorModelName="GPT-6.2 Astra"
         workspaceScopeReady={false}
         organizationTeams={[]}
-        defaultTeamPreset={{ teamId: 'team-quant', teamName: 'Quant Research Team' }}
         onRequestSynthesize={vi.fn()}
         onCancelSynthesize={vi.fn()}
         onRegisterSchedule={handleRegister}
@@ -302,6 +303,8 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
     expect(screen.getByTestId('discussion-schedule-handoff-receipt').textContent).toContain(
       'CEO 결재 대기열',
     );
+    // Without a launchable organization team the form offers no team picker at all.
+    expect(screen.queryByTestId('discussion-schedule-team-select')).toBeNull();
   });
 
   it('activates the post-conclusion schedule segment button and shows saved badge after registration', async () => {

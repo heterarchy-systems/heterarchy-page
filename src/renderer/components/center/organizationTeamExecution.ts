@@ -1,9 +1,5 @@
 import type { DagRunLaunchAcceptance } from '../../api/types';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
-import type {
-  DiscussionEffectsMap,
-  DiscussionModelsMap,
-} from './discussionRoundtableSeats';
 import { isRetiredTeam } from './organizationLedgerUi';
 
 /** One team that can staff a DAG run, as offered by the composer team picker. */
@@ -27,14 +23,6 @@ export interface TeamLaunchDagRequest {
   readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
 }
 
-export interface TeamDiscussionPreset {
-  readonly teamId: string;
-  readonly teamName: string;
-  readonly models: DiscussionModelsMap;
-  readonly effects: DiscussionEffectsMap;
-  readonly goalPlaceholder?: string | undefined;
-}
-
 export function extractNativeTeamOptions(
   ledger: NativeOrganizationLedger | null,
 ): readonly OrganizationTeamOption[] {
@@ -50,4 +38,11 @@ export function extractNativeTeamOptions(
       activeMemberCount: entry.members.length,
       launchable: entry.members.length > 0,
     }));
+}
+
+/** Teams a discussion handoff may target: only teams that can staff a run right now. */
+export function launchableTeamOptions(
+  teams: readonly OrganizationTeamOption[],
+): readonly OrganizationTeamOption[] {
+  return teams.filter((team) => team.launchable && team.activeMemberCount > 0);
 }

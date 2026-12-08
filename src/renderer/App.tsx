@@ -644,6 +644,15 @@ export default function App(props: AppProps = {}): ReactElement {
     return defaultNotificationCenterStore.connectPubSub(client);
   }, [client, gatewayHealth, props.skipInitialFetch]);
 
+  // Discussion handoffs offer the selected organization's teams: load its ledger if nothing has yet.
+  const organizationLedgerLoaded = nativeOrganizations.ledger !== null;
+  const refreshNativeOrganizations = nativeOrganizations.refresh;
+  useEffect(() => {
+    if (centerView !== 'discussion' || organizationLedgerLoaded) return;
+    if (props.skipInitialFetch === true || gatewayHealth !== 'online') return;
+    void refreshNativeOrganizations();
+  }, [centerView, gatewayHealth, organizationLedgerLoaded, props.skipInitialFetch, refreshNativeOrganizations]);
+
   useEffect(() => {
     if (activeWorkspaceId === null || activeWorkspaceIsDraft) {
       workspaceRefresher.cancel();
@@ -2208,6 +2217,7 @@ export default function App(props: AppProps = {}): ReactElement {
             quotaUsage={quotaUsage}
             cliSettings={settingsCtrl.cliSettings}
             modelAvailability={modelAvailability}
+            organizationTeams={activeOrganizationTeams}
             onRefreshAvailability={
               gatewayHealth === 'online' ? handleRefreshDiscussionAvailability : undefined
             }

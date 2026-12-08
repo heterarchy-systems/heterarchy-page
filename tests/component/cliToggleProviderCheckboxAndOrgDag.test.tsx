@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -7,15 +7,73 @@ import type {
   CliToolKey,
 } from '../../src/renderer/api/types';
 import { CliConnectionCard } from '../../src/renderer/components/center/CliConnectionCard';
-import { DiscussionHandoffPanel } from '../../src/renderer/components/center/DiscussionHandoffPanel';
+import {
+  DiscussionHandoffPanel,
+  type DiscussionPlannedExecutionPayload,
+} from '../../src/renderer/components/center/DiscussionHandoffPanel';
 import { DiscussionRoom } from '../../src/renderer/components/center/DiscussionRoom';
 import { FloatingComposer } from '../../src/renderer/components/center/FloatingComposer';
+import type { OrganizationTeamOption } from '../../src/renderer/components/center/organizationTeamExecution';
 import { buildModelAvailabilityMap } from '../../src/renderer/config/modelAvailability';
 import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 
 const TEAM_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const EMPTY_TEAM_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const ORGANIZATION_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+const NATIVE_TEAMS: readonly OrganizationTeamOption[] = [
+  { organizationId: ORGANIZATION_ID, teamId: TEAM_ID, name: 'Core Platform', activeMemberCount: 3, launchable: true },
+  { organizationId: ORGANIZATION_ID, teamId: EMPTY_TEAM_ID, name: 'Unseated Unit', activeMemberCount: 0, launchable: false },
+];
+
+function DiscussionHandoffHarness({
+  organizationTeams,
+  modelAvailability,
+  onLaunch,
+}: {
+  readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
+  readonly modelAvailability?: ReturnType<typeof buildModelAvailabilityMap> | undefined;
+  readonly onLaunch: (payload: DiscussionPlannedExecutionPayload) => Promise<void>;
+}): ReactElement {
+  return (
+    <DiscussionHandoffPanel
+      sessionId="disc-1"
+      planDraft={{
+        sessionId: 'disc-1',
+        planId: 'plan-1',
+        planTitle: 'Implement feature',
+        planPrompt: 'Implement feature safely',
+        recommendedMode: 'dag',
+        moderatorModel: 'claude-sonnet-5-5',
+        generatedAtMs: 1_700_000_000_000,
+        citedPaths: [],
+      }}
+      stage="execution_setup"
+      regenerating={false}
+      errorMessage={null}
+      activeWorkspaceName="heterarchy-page"
+      attachedSkillIds={[]}
+      skills={[]}
+      skillPackages={[]}
+      profiles={[]}
+      modelAvailability={modelAvailability}
+      organizationTeams={organizationTeams}
+      defaults={{
+        dagModelMode: 'mixed',
+        dagAgentCount: 3,
+        worktreeIsolated: true,
+        dagExcludedModelIds: [],
+        dagAgentSlots: [],
+        approvalMode: 'approve_for_me',
+        selectedProfileId: null,
+      }}
+      onChangeStage={() => undefined}
+      onRegeneratePlan={() => Promise.resolve()}
+      onLaunchPlannedExecution={onLaunch}
+      onDismiss={() => undefined}
+    />
+  );
+}
 
 function makeCliSettings(enabledMap: Readonly<Record<CliToolKey, boolean>>): CliSettingsResponse {
   return {
@@ -299,43 +357,7 @@ describe('CLI disable toggle, 1-click provider checkboxes, and Organization Team
     );
     const onLaunch = vi.fn(() => Promise.resolve());
 
-    render(
-      <DiscussionHandoffPanel
-        sessionId="disc-1"
-        planDraft={{
-          sessionId: 'disc-1',
-          planId: 'plan-1',
-          planTitle: 'Implement feature',
-          planPrompt: 'Implement feature safely',
-          recommendedMode: 'dag',
-          moderatorModel: 'claude-sonnet-5-5',
-          generatedAtMs: 1_700_000_000_000,
-          citedPaths: [],
-        }}
-        stage="execution_setup"
-        regenerating={false}
-        errorMessage={null}
-        activeWorkspaceName="heterarchy-page"
-        attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
-        modelAvailability={availability}
-        defaults={{
-          dagModelMode: 'mixed',
-          dagAgentCount: 3,
-          worktreeIsolated: true,
-          dagExcludedModelIds: [],
-          dagAgentSlots: [],
-          approvalMode: 'approve_for_me',
-          selectedProfileId: null,
-        }}
-        onChangeStage={() => undefined}
-        onRegeneratePlan={() => Promise.resolve()}
-        onLaunchPlannedExecution={onLaunch}
-        onDismiss={() => undefined}
-      />,
-    );
+    render(<DiscussionHandoffHarness modelAvailability={availability} onLaunch={onLaunch} />);
 
     await user.click(screen.getByTestId('discussion-handoff-model-pool-toggle'));
 
@@ -362,5 +384,39 @@ describe('CLI disable toggle, 1-click provider checkboxes, and Organization Team
     await user.click(agyCb);
     expect(agyCb.checked).toBe(true);
     expect(claudeCb.disabled).toBe(false);
+  });
+
+  it('offers only launchable native teams in the DAG handoff and launches with organizationId and teamId together', async () => {
+    const user = userEvent.setup();
+    const onLaunch = vi.fn<(payload: DiscussionPlannedExecutionPayload) => Promise<void>>(() =>
+      Promise.resolve(),
+    );
+    const { rerender } = render(
+      <DiscussionHandoffHarness organizationTeams={NATIVE_TEAMS} onLaunch={onLaunch} />,
+    );
+
+    const teamSelect = screen.getByTestId<HTMLSelectElement>('handoff-team-staffing-select');
+    expect(Array.from(teamSelect.options, (option) => option.value)).toEqual(['', TEAM_ID]);
+
+    await user.click(screen.getByTestId('discussion-handoff-launch-button'));
+    await waitFor(() => expect(onLaunch).toHaveBeenCalledTimes(1));
+    expect(Object.hasOwn(onLaunch.mock.calls[0]?.[0] ?? {}, 'team')).toBe(false);
+
+    await user.selectOptions(teamSelect, TEAM_ID);
+    await user.click(screen.getByTestId('discussion-handoff-launch-button'));
+    await waitFor(() => expect(onLaunch).toHaveBeenCalledTimes(2));
+    expect(onLaunch.mock.calls[1]?.[0].team).toEqual({ organizationId: ORGANIZATION_ID, teamId: TEAM_ID });
+
+    // Once the organization offers no launchable team, there is no picker and no team in the launch.
+    rerender(
+      <DiscussionHandoffHarness
+        organizationTeams={NATIVE_TEAMS.filter((team) => !team.launchable)}
+        onLaunch={onLaunch}
+      />,
+    );
+    expect(screen.queryByTestId('handoff-team-staffing-control')).toBeNull();
+    await user.click(screen.getByTestId('discussion-handoff-launch-button'));
+    await waitFor(() => expect(onLaunch).toHaveBeenCalledTimes(3));
+    expect(Object.hasOwn(onLaunch.mock.calls[2]?.[0] ?? {}, 'team')).toBe(false);
   });
 });

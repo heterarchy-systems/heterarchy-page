@@ -264,7 +264,9 @@ export async function launchPlannedExecutionAction(params: {
       openStudio: true,
       parentThreadId: payload.sessionId,
       ...(payload.planId !== undefined ? { planId: payload.planId } : {}),
-      ...(payload.teamId !== undefined ? { teamId: payload.teamId } : {}),
+      ...(payload.team !== undefined
+        ? { teamId: payload.team.teamId, organizationId: payload.team.organizationId }
+        : {}),
       preferredTitle: derivePlannedExecutionTitle(payload.planTitle, payload.promptText),
       targetWorkspace: targetWorkspaceForExecution,
     },

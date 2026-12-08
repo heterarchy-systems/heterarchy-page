@@ -138,7 +138,7 @@ import {
 } from './discussionStopHelpers';
 import { createDefaultDiscussionAssistants, resolveAssistantsOrDefault, spreadOptionalAssistants, updateSeatAssistantCount, updateSeatAssistantEffect, updateSeatAssistantModel, updateSeatAssistantSkills, type DiscussionAssistantCount, type DiscussionAssistantsMap, type DiscussionDebaterRole } from './discussionAssistantConfig';
 import { addNextExtraSeatBundle, buildActiveSeatSkillsMap, buildRequestedPersonasForActiveSeats, collectBlockedSeats, formatActiveModelsKey, getActiveDebaterRoles, getActiveExtraDebaterRoles, mergePackDebaterSkills, normalizeActiveEffects, removeAndCompactExtraSeatBundle, replaceBlockedSeats, replaceDisabledCliSeats, resolveInitialDiscussionSeats, resolveRound1ModeOrDefault, resolveSeatEffectFromMap, resolveSeatModelFromMap, seatIdToRole, type DiscussionCoreSeatId, type DiscussionEffectsMap, type DiscussionModelsMap, type DiscussionSeatProfileIdsMap } from './discussionRoundtableSeats';
-import type { OrganizationTeamOption, TeamDiscussionPreset } from './organizationTeamExecution';
+import type { OrganizationTeamOption } from './organizationTeamExecution';
 import {
   applyCompletedPlanToMeta,
   applyPlanHandoffStreamFrame,
@@ -348,7 +348,6 @@ export interface DiscussionSessionSnapshot extends DiscussionMultipartySessionFi
 
 export interface DiscussionRoomHandle {
   readonly restoreSession: (session: DiscussionSessionSnapshot) => void;
-  readonly applyTeamDiscussionPreset?: ((preset: TeamDiscussionPreset) => void) | undefined;
   readonly scrollToTurnSeq?: ((turnSeq: number) => void) | undefined;
   readonly updateCompactions?:
     | ((sessionId: string, compactions: readonly DiscussionCompactionItem[]) => void)
@@ -610,10 +609,6 @@ function DiscussionRoomImpl({
       resolveInitialDiscussionSeats(modelCatalog, resolvedAvailabilityMap, disabledCliProviders)
         .effects,
   );
-  const [activeTeamPreset, setActiveTeamPreset] = useState<{
-    readonly teamId: string;
-    readonly teamName: string;
-  } | null>(null);
   const userCustomizedSeatsRef = useRef(false);
   const [seatProfileIds, setSeatProfileIds] = useState<DiscussionSeatProfileIdsMap>(DEFAULT_SEAT_PROFILE_IDS);
   const [assistants, setAssistants] = useState<DiscussionAssistantsMap>(() =>
@@ -1309,7 +1304,6 @@ function DiscussionRoomImpl({
     activeWorkspacePath,
     activeWorkspaceScope,
     organizationTeams,
-    activeTeamPreset,
     handoffDefaults,
     scheduleDefaultSelection,
     discussionClient,
@@ -1458,28 +1452,12 @@ function DiscussionRoomImpl({
     setGoal('');
     setCopyMessage('');
     setSkillPopoverManualOpen(false);
-    setActiveTeamPreset(null);
     userCustomizedSeatsRef.current = false;
     setState({ kind: 'idle' });
     requestAnimationFrame(() => goalInput.current?.focus());
   }, [newSessionNonce]);
 
   useImperativeHandle(controllerRef, () => ({
-    applyTeamDiscussionPreset: (preset: TeamDiscussionPreset): void => {
-      detachViewerStream();
-      activeSessionIdRef.current = null;
-      pendingRequestIdRef.current = null;
-      previousSessionStatusRef.current = null;
-      activeSessionMetaRef.current = {};
-      stepActivitiesRef.current.clear();
-      resetOverlayModals();
-      userCustomizedSeatsRef.current = true;
-      setModels(preset.models);
-      setEffects(preset.effects);
-      setActiveTeamPreset({ teamId: preset.teamId, teamName: preset.teamName });
-      setState({ kind: 'idle' });
-      requestAnimationFrame(() => goalInput.current?.focus());
-    },
     scrollToTurnSeq: (turnSeq: number): void => {
       setScrollTargetRequest((prev) => ({
         turnSeq,
@@ -3157,7 +3135,6 @@ function DiscussionRoomImpl({
                     modelAvailability={resolvedAvailabilityMap}
                     defaults={handoffDefaults}
                     organizationTeams={organizationTeams}
-                    defaultTeamId={activeTeamPreset?.teamId ?? null}
                     planningProgress={planningProgress}
                     planningTrace={planningTrace}
                     persistedState={handoffLocalSnapshot}

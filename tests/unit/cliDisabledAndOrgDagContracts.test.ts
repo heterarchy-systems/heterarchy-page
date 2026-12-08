@@ -5,6 +5,8 @@ import {
   decodeDagRun,
 } from '../../src/renderer/api/decoders';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { DEFAULT_COMPOSER_SELECTION } from '../../src/renderer/app/appContracts';
+import { launchPlannedExecutionAction } from '../../src/renderer/app/discussionHandoffActions';
 import { runComposerDag, type ComposerDagRunObserver } from '../../src/renderer/api/runComposerDag';
 import type {
   CliQuotasResponse,
@@ -12,6 +14,7 @@ import type {
   ForgeWorkspaceScope,
   RegisteredWorkspaceScope,
 } from '../../src/renderer/api/types';
+import type { DiscussionPlannedExecutionPayload } from '../../src/renderer/components/center/DiscussionHandoffPanel';
 import { computeProviderExclusionBatch } from '../../src/renderer/components/center/excludedModelBatch';
 import {
   buildModelAvailabilityMap,
@@ -380,5 +383,52 @@ describe('Organization team-staffed DAG launch contracts', () => {
     expect(launchedBodies[0]?.organizationId).toBe(ORGANIZATION_ID);
     expect(Object.hasOwn(launchedBodies[1] ?? {}, 'teamId')).toBe(false);
     expect(Object.hasOwn(launchedBodies[1] ?? {}, 'organizationId')).toBe(false);
+  });
+
+  it('forwards a discussion handoff team as organizationId plus teamId, and an unteamed handoff as neither', async () => {
+    const submitChatTurn = vi.fn(() => Promise.resolve());
+    const launch = (team: DiscussionPlannedExecutionPayload['team']): Promise<void> =>
+      launchPlannedExecutionAction({
+        payload: {
+          sessionId: 'disc-1',
+          executionMode: 'dag',
+          modelMode: 'mixed',
+          agentCount: 3,
+          worktreeIsolated: true,
+          excludedModelIds: [],
+          agentSlots: [],
+          equippedSkillIds: [],
+          selection: DEFAULT_COMPOSER_SELECTION,
+          promptText: 'Implement the plan',
+          ...(team !== undefined ? { team } : {}),
+        },
+        workspaces: [],
+        activeWorkspace: null,
+        activeWorkspaceId: null,
+        discussionSessions: [],
+        setExecutionMode: vi.fn(),
+        setApprovalMode: vi.fn(),
+        setWorktreeIsolated: vi.fn(),
+        setEquippedSkillIds: vi.fn(),
+        setComposerSelection: vi.fn(),
+        setDagModelMode: vi.fn(),
+        setDagAgentCount: vi.fn(),
+        setDagExcludedModelIds: vi.fn(),
+        setDagAgentSlots: vi.fn(),
+        setWorkspaceTab: vi.fn(),
+        setWorkspacePaneOpen: vi.fn(),
+        setActiveWorkspaceId: vi.fn(),
+        setExpandedWorkspaceIds: vi.fn(),
+        resetPriorPlanExecutions: vi.fn(() => Promise.resolve()),
+        submitChatTurn,
+      });
+
+    await launch({ organizationId: ORGANIZATION_ID, teamId: TEAM_ID });
+    await launch(undefined);
+
+    const [teamed, unteamed] = submitChatTurn.mock.calls.map((call: unknown[]) => expectRecord(call[2], 'overrides'));
+    expect([teamed?.organizationId, teamed?.teamId]).toEqual([ORGANIZATION_ID, TEAM_ID]);
+    expect(Object.hasOwn(unteamed ?? {}, 'teamId')).toBe(false);
+    expect(Object.hasOwn(unteamed ?? {}, 'organizationId')).toBe(false);
   });
 });

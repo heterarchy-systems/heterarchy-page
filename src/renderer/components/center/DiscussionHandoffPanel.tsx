@@ -51,7 +51,7 @@ import {
   HandoffDagSlotsPanel,
 } from './DiscussionHandoffExecutionControls';
 import { computeProviderExclusionBatch } from './excludedModelBatch';
-import type { OrganizationTeamOption } from './organizationTeamExecution';
+import { launchableTeamOptions, type OrganizationTeamOption } from './organizationTeamExecution';
 import {
   DiscussionLivePlanningInspector,
   PlanningActionKindIcon,
@@ -100,7 +100,8 @@ export interface DiscussionPlannedExecutionPayload {
   readonly approvalMode?: ApprovalMode | undefined;
   readonly promptText: string;
   readonly planTitle?: string | undefined;
-  readonly teamId?: string | null | undefined;
+  /** The chosen native organization team; absent when the run is staffed automatically. */
+  readonly team?: { readonly organizationId: string; readonly teamId: string } | undefined;
   readonly replaceExistingExecution?: boolean | undefined;
   readonly replaceRunIds?: readonly string[] | undefined;
   readonly replaceThreadIds?: readonly string[] | undefined;
@@ -167,7 +168,6 @@ export interface DiscussionHandoffPanelProps {
   readonly mutationsLocked?: boolean | undefined;
   readonly defaults: DiscussionHandoffDefaults;
   readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
-  readonly defaultTeamId?: string | null | undefined;
   readonly planningProgress?: DiscussionPlanningProgress | null | undefined;
   readonly planningTrace?: DiscussionPlanningTrace | null | undefined;
   readonly persistedState?: DiscussionHandoffLocalSnapshot | null | undefined;
@@ -193,14 +193,32 @@ function buildDefaultHandoffSelection(catalog: ModelCatalogSnapshot): ComposerSe
   };
 }
 
+/**
+ * Native teams the handoff may staff, and the chosen one. A remembered choice that is no longer offered
+ * (another organization selected, team retired or emptied) resolves to no team.
+ */
+function resolveHandoffTeams(
+  teams: readonly OrganizationTeamOption[],
+  selectedTeamId: string | null,
+): {
+  readonly launchable: readonly OrganizationTeamOption[];
+  readonly selected: OrganizationTeamOption | null;
+  readonly target: NonNullable<DiscussionPlannedExecutionPayload['team']> | null;
+} {
+  const launchable = launchableTeamOptions(teams);
+  const selected = launchable.find((team) => team.teamId === selectedTeamId) ?? null;
+  const target = selected === null ? null : { organizationId: selected.organizationId, teamId: selected.teamId };
+  return { launchable, selected, target };
+}
+
 function HandoffTeamStaffingSelect({
   teams,
-  selectedTeamId,
+  selectedTeam,
   disabled,
   onChange,
 }: {
   readonly teams: readonly OrganizationTeamOption[];
-  readonly selectedTeamId: string | null;
+  readonly selectedTeam: OrganizationTeamOption | null;
   readonly disabled: boolean;
   readonly onChange: (nextTeamId: string | null) => void;
 }): ReactElement {
@@ -216,7 +234,7 @@ function HandoffTeamStaffingSelect({
       <select
         data-testid="handoff-team-staffing-select"
         aria-label={t('discussionOutcome.handoffExec.teamStaffingAria')}
-        value={selectedTeamId ?? ''}
+        value={selectedTeam?.teamId ?? ''}
         disabled={disabled}
         onChange={(event) => {
           const next = event.target.value.trim();
@@ -225,16 +243,11 @@ function HandoffTeamStaffingSelect({
         className="bg-transparent font-medium text-[var(--foreground)] focus:outline-none disabled:opacity-50"
       >
         <option value="">{t('discussionOutcome.handoffExec.teamStaffingAuto')}</option>
-        {teams.map((team) => {
-          const eligible = team.activeMemberCount > 0 && team.launchable;
-          return (
-            <option key={team.teamId} value={team.teamId} disabled={!eligible}>
-              {eligible
-                ? t('composer.teamStaffingMembers', { name: team.name, count: team.activeMemberCount })
-                : t('composer.teamStaffingNeedsMembers', { name: team.name })}
-            </option>
-          );
-        })}
+        {teams.map((team) => (
+          <option key={team.teamId} value={team.teamId}>
+            {t('composer.teamStaffingMembers', { name: team.name, count: team.activeMemberCount })}
+          </option>
+        ))}
       </select>
     </label>
   );
@@ -267,7 +280,6 @@ function HandoffPanelBody({
   mutationsLocked = false,
   defaults,
   organizationTeams = [],
-  defaultTeamId = null,
   planningProgress = null,
   planningTrace = null,
   persistedState = null,
@@ -366,8 +378,9 @@ function HandoffPanelBody({
   const [traceExpanded, setTraceExpanded] = useState(() => saved?.traceExpanded ?? false);
   const [slotsExpanded, setSlotsExpanded] = useState(() => saved?.slotsExpanded ?? false);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(
-    () => saved?.teamId ?? defaultTeamId ?? null,
+    () => saved?.teamId ?? null,
   );
+  const handoffTeams = resolveHandoffTeams(organizationTeams, selectedTeamId);
   const [modelPoolExpanded, setModelPoolExpanded] = useState(false);
   const [pendingRerunGuard, setPendingRerunGuard] = useState<PlanRerunGuardState | null>(null);
 
@@ -873,7 +886,7 @@ function HandoffPanelBody({
         approvalMode,
         promptText: trimmedPrompt,
         planTitle: resolvedPlanTitle,
-        ...(selectedTeamId !== null ? { teamId: selectedTeamId } : {}),
+        ...(handoffTeams.target !== null ? { team: handoffTeams.target } : {}),
         ...(guard !== null
           ? {
               replaceExistingExecution: true,
@@ -1409,10 +1422,10 @@ function HandoffPanelBody({
                   })}
                 </div>
 
-                {organizationTeams.length > 0 ? (
+                {handoffTeams.launchable.length > 0 ? (
                   <HandoffTeamStaffingSelect
-                    teams={organizationTeams}
-                    selectedTeamId={selectedTeamId}
+                    teams={handoffTeams.launchable}
+                    selectedTeam={handoffTeams.selected}
                     disabled={mutationsLocked || launching}
                     onChange={(nextTeamId) => {
                       setSelectedTeamId(nextTeamId);

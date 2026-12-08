@@ -23,7 +23,7 @@ import {
   type HandoffScheduleFormValues,
   type ScheduleHandoffReceipt,
 } from './discussionScheduleHandoffHelpers';
-import type { OrganizationTeamOption } from './organizationTeamExecution';
+import { launchableTeamOptions, type OrganizationTeamOption } from './organizationTeamExecution';
 
 const ROUND_OPTIONS = [2, 3, 4, 5, 6] as const;
 
@@ -37,7 +37,6 @@ export interface DiscussionScheduleHandoffPanelProps {
   readonly moderatorModelName: string;
   readonly workspaceScopeReady: boolean;
   readonly organizationTeams: readonly OrganizationTeamOption[];
-  readonly defaultTeamPreset: { readonly teamId: string; readonly teamName: string } | null;
   readonly onRequestSynthesize: (additionalInstructions?: string) => void;
   readonly onCancelSynthesize: () => void;
   readonly onRegisterSchedule: (values: HandoffScheduleFormValues) => Promise<void>;
@@ -59,7 +58,6 @@ export function DiscussionScheduleHandoffSlot(args: {
   readonly moderatorModelName: string;
   readonly workspaceScopeReady: boolean;
   readonly organizationTeams: readonly OrganizationTeamOption[];
-  readonly defaultTeamPreset: { readonly teamId: string; readonly teamName: string } | null;
   readonly onRequestSynthesize: (additionalInstructions?: string) => void;
   readonly onCancelSynthesize: () => void;
   readonly onRegisterSchedule: (values: HandoffScheduleFormValues) => Promise<void>;
@@ -77,7 +75,6 @@ export function DiscussionScheduleHandoffSlot(args: {
       moderatorModelName={args.moderatorModelName}
       workspaceScopeReady={args.workspaceScopeReady}
       organizationTeams={args.organizationTeams}
-      defaultTeamPreset={args.defaultTeamPreset}
       onRequestSynthesize={args.onRequestSynthesize}
       onCancelSynthesize={args.onCancelSynthesize}
       onRegisterSchedule={args.onRegisterSchedule}
@@ -220,7 +217,6 @@ function ScheduleHandoffReviewForm({
   receipt,
   workspaceScopeReady,
   organizationTeams,
-  defaultTeamPreset,
   onRequestSynthesize,
   onRegisterSchedule,
   onOpenScheduledView,
@@ -232,27 +228,18 @@ function ScheduleHandoffReviewForm({
   readonly receipt: ScheduleHandoffReceipt | null;
   readonly workspaceScopeReady: boolean;
   readonly organizationTeams: readonly OrganizationTeamOption[];
-  readonly defaultTeamPreset: { readonly teamId: string; readonly teamName: string } | null;
   readonly onRequestSynthesize: (additionalInstructions?: string) => void;
   readonly onRegisterSchedule: (values: HandoffScheduleFormValues) => Promise<void>;
   readonly onOpenScheduledView?: (() => void) | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const [values, setValues] = useState<HandoffScheduleFormValues>(() =>
-    deriveInitialHandoffFormValues(draft, defaultTeamPreset?.teamId ?? null),
+    deriveInitialHandoffFormValues(draft),
   );
   const [steeringNote, setSteeringNote] = useState('');
 
-  const teamOptions = useMemo(() => {
-    const base = organizationTeams.map((team) => ({ teamId: team.teamId, name: team.name }));
-    if (
-      defaultTeamPreset !== null &&
-      !base.some((item) => item.teamId === defaultTeamPreset.teamId)
-    ) {
-      base.push({ teamId: defaultTeamPreset.teamId, name: defaultTeamPreset.teamName });
-    }
-    return base;
-  }, [organizationTeams, defaultTeamPreset]);
+  const teamOptions = useMemo(() => launchableTeamOptions(organizationTeams), [organizationTeams]);
+  const teamSelected = teamOptions.some((team) => team.teamId === values.selectedTeamId);
 
   const updateValues = (patch: Partial<HandoffScheduleFormValues>): void => {
     setValues((prev) => ({ ...prev, ...patch }));
@@ -353,25 +340,27 @@ function ScheduleHandoffReviewForm({
 
         <ScheduleHandoffTriggerInputs values={values} onChange={updateValues} />
 
-        <label className="space-y-1 text-xs font-medium text-[var(--foreground)] sm:col-span-2">
-          {t('discussionArena.scheduleHandoff.teamLabel')}
-          <select
-            data-testid="discussion-schedule-team-select"
-            value={values.selectedTeamId}
-            onChange={(event) => updateValues({ selectedTeamId: event.target.value })}
-            className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
-          >
-            <option value="">{t('discussionArena.scheduleHandoff.noTeam')}</option>
-            {teamOptions.map((team) => (
-              <option key={team.teamId} value={team.teamId}>
-                {team.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {teamOptions.length > 0 ? (
+          <label className="space-y-1 text-xs font-medium text-[var(--foreground)] sm:col-span-2">
+            {t('discussionArena.scheduleHandoff.teamLabel')}
+            <select
+              data-testid="discussion-schedule-team-select"
+              value={teamSelected ? values.selectedTeamId : ''}
+              onChange={(event) => updateValues({ selectedTeamId: event.target.value })}
+              className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal"
+            >
+              <option value="">{t('discussionArena.scheduleHandoff.noTeam')}</option>
+              {teamOptions.map((team) => (
+                <option key={team.teamId} value={team.teamId}>
+                  {team.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
 
-      {values.selectedTeamId.trim().length > 0 ? (
+      {teamSelected ? (
         <p className="flex items-center gap-1.5 text-xs text-[var(--link)]">
           <OrganizationHierarchyIcon className="size-3.5 shrink-0" />
           <span>{t('discussionArena.scheduleHandoff.teamConveneHint')}</span>
@@ -554,7 +543,7 @@ export function DiscussionScheduleHandoffPanel(
         </div>
       ) : (
         <ScheduleHandoffReviewForm
-          key={`${props.draft.sessionId}:${String(props.draft.generatedAtMs)}:${props.defaultTeamPreset?.teamId ?? ''}`}
+          key={`${props.draft.sessionId}:${String(props.draft.generatedAtMs)}`}
           draft={props.draft}
           draftBusy={props.draftBusy}
           registerBusy={props.registerBusy}
@@ -562,7 +551,6 @@ export function DiscussionScheduleHandoffPanel(
           receipt={props.receipt}
           workspaceScopeReady={props.workspaceScopeReady}
           organizationTeams={props.organizationTeams}
-          defaultTeamPreset={props.defaultTeamPreset}
           onRequestSynthesize={props.onRequestSynthesize}
           onRegisterSchedule={props.onRegisterSchedule}
           onOpenScheduledView={props.onOpenScheduledView}

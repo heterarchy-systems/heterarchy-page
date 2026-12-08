@@ -42,7 +42,6 @@ export interface UseDiscussionScheduleHandoffParams {
   readonly activeWorkspacePath: string | null;
   readonly activeWorkspaceScope: ForgeWorkspaceScope | null;
   readonly organizationTeams: readonly OrganizationTeamOption[];
-  readonly activeTeamPreset: { readonly teamId: string; readonly teamName: string } | null;
   readonly handoffDefaults: DiscussionHandoffDefaults;
   readonly scheduleDefaultSelection: ScheduledModelSelection | undefined;
   readonly discussionClient: DiscussionRoomClient | undefined;
@@ -195,7 +194,6 @@ async function runScheduleRegistration(args: {
     activeWorkspacePath: params.activeWorkspacePath,
     activeWorkspaceScope: params.activeWorkspaceScope,
     organizationTeams: params.organizationTeams,
-    defaultTeamPreset: params.activeTeamPreset,
     defaultSelection: params.scheduleDefaultSelection,
     fallbackModel: {
       modelId: moderator.modelId,
@@ -310,7 +308,6 @@ export function useDiscussionScheduleHandoff(
       moderatorModelName={moderator.displayName}
       workspaceScopeReady={params.activeWorkspaceScope !== null}
       organizationTeams={params.organizationTeams}
-      defaultTeamPreset={params.activeTeamPreset}
       onRequestSynthesize={triggerSynthesize}
       onCancelSynthesize={cancelSynthesize}
       onRegisterSchedule={handleRegister}
