@@ -1,6 +1,6 @@
 import { useId, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { OBLIGATION_STARS_MAX, isLegacyObligationWeight } from '../../../api/organizationMissionWire';
+import { OBLIGATION_STARS_MAX } from '../../../api/organizationMissionWire';
 import { StarIcon } from '../../icons/MonolineIcons';
 
 const STARS = Array.from({ length: OBLIGATION_STARS_MAX }, (_, index) => index + 1);
@@ -44,10 +44,13 @@ export function DifficultyStarsInput(props: {
   );
 }
 
-/** An obligation's difficulty as stars, or a weight from before difficulty stars shown as that weight. */
-export function DifficultyStars({ weight }: { readonly weight: number }): ReactElement {
+/**
+ * An obligation's difficulty as stars. In a plan from before difficulty stars (`legacy`, decided once per
+ * plan) every weight reads as an earlier weight, so one plan never mixes stars and weights.
+ */
+export function DifficultyStars({ weight, legacy }: { readonly weight: number; readonly legacy: boolean }): ReactElement {
   const { t } = useTranslation();
-  if (isLegacyObligationWeight(weight)) {
+  if (legacy) {
     return <span className="text-[11px] font-mono tabular-nums text-[var(--muted-foreground)]">{t('organizationMission.work.legacyWeight', { weight })}</span>;
   }
   return (

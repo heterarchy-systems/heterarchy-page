@@ -61,15 +61,14 @@ export function motionSubjectName(motion: OrganizationMotion, nameOf: Participan
   return motion.incumbentParticipationId === null ? '' : nameOf(motion.incumbentParticipationId, motion.incumbentProfileId);
 }
 
-/** One sentence saying how a closed recall ended, or null while it is open. */
+/** One sentence saying how a closed recall ended; null while it is open (or for a motion that is not a recall). */
 export function motionOutcomeSentence(t: TFunction, motion: OrganizationMotion, nameOf: ParticipantNamer): string | null {
   const { outcome } = motion;
   if (outcome === null) return null;
   if (outcome === 'VOIDED') {
     return motion.voidReason === null ? t(OUTCOME_SHORT_KEYS.VOIDED) : t(VOID_KEYS[motion.voidReason]);
   }
-  if (!isRecallOutcome(outcome)) return t(OUTCOME_SHORT_KEYS[outcome]);
-  return t(RECALL_OUTCOME_KEYS[outcome], { name: motionSubjectName(motion, nameOf) });
+  return isRecallOutcome(outcome) ? t(RECALL_OUTCOME_KEYS[outcome], { name: motionSubjectName(motion, nameOf) }) : null;
 }
 
 /** One-line outcome of a motion in the history list. */

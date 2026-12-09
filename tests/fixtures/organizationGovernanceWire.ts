@@ -321,7 +321,7 @@ export function closedSelectionWire(overrides: Wire = {}): Wire {
     turns: [
       turnWire(TURN_B_ID),
       turnWire(TURN_C_ID, { actor: actor(MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID) }),
-      turnWire(TURN_D_ID, { actor: actor(MEMBER_D_PARTICIPATION_ID, MEMBER_D_PROFILE_ID), state: 'MALFORMED', failureCode: 'REPLY_NOT_PARSED' }),
+      turnWire(TURN_D_ID, { actor: actor(MEMBER_D_PARTICIPATION_ID, MEMBER_D_PROFILE_ID), state: 'MALFORMED', failureCode: 'INVALID_JSON' }),
       turnWire(TURN_VERDICT_ID, {
         subjectKind: 'SUCCESSOR_VERDICT',
         subjectId: TURN_B_ID,

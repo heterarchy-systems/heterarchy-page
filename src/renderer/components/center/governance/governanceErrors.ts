@@ -38,3 +38,11 @@ export function describeGovernanceError(t: TFunction, error: unknown): string {
   if (code !== null) return t(GOVERNANCE_FAILURE_KEYS[code]);
   return describeOrganizationError(t, error);
 }
+
+/** The same, for the successor selection and owner-decision actions, which are not votes. */
+export function describeSuccessionError(t: TFunction, error: unknown): string {
+  const code = organizationGovernanceFailureCode(error);
+  if (code === 'ORGANIZATION_NOT_ACTIVE') return t('organizationGovernance.errors.successionOrganizationNotActive');
+  if (code === 'TEAM_NOT_ACTIVE') return t('organizationGovernance.errors.successionTeamNotActive');
+  return describeGovernanceError(t, error);
+}

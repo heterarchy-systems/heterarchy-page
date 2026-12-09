@@ -72,7 +72,6 @@ const WAITING_REASONS: readonly SuccessorWaiting['reason'][] = ['REOPEN_TIMER', 
 /** Turn states that end with a failure code (and only those carry one). */
 const FAILED_TURN_STATES: ReadonlySet<GovernanceTurnState> = new Set(['MALFORMED', 'FAILED', 'SKIPPED']);
 const UNFINISHED_TURN_STATES: ReadonlySet<GovernanceTurnState> = new Set(['PENDING', 'DISPATCHED']);
-const MAX_CITATIONS = 16;
 
 function enumOf<T extends string>(allowed: readonly T[]): FieldDecoder<T> {
   return (value, path) => expectEnum(value, path, allowed);
@@ -218,7 +217,6 @@ function decodeMember(value: unknown, path: string): SuccessorSelectionMember {
 function decodeSections(value: unknown, path: string): StatementSections {
   const rec = expectRecord(value, path);
   const citations = field(rec, 'citations', path, listOf(expectUuid));
-  check(citations.length <= MAX_CITATIONS, `${path}.citations`, `has more than ${String(MAX_CITATIONS)} entries`);
   return {
     goal: field(rec, 'goal', path, successorText),
     plan: field(rec, 'plan', path, successorText),
@@ -266,7 +264,7 @@ function decodeTurn(value: unknown, path: string): GovernanceTurn {
     subjectKind: field(rec, 'subjectKind', path, enumOf(SUBJECT_KINDS)),
     subjectId: field(rec, 'subjectId', path, expectUuid),
     actor: field(rec, 'actor', path, decodeGovernanceActor),
-    attempt: field(rec, 'attempt', path, (v, p) => expectInteger(v, p, { min: 1, max: 2 })),
+    attempt: field(rec, 'attempt', path, positiveInt),
     state: field(rec, 'state', path, enumOf(TURN_STATES)),
     engine: nullableField(rec, 'engine', path, expectNonEmptyString),
     model: nullableField(rec, 'model', path, expectNonEmptyString),

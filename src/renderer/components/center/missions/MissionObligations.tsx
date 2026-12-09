@@ -112,7 +112,7 @@ function ObligationItem(props: {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="flex-1 min-w-0 text-xs text-[var(--foreground)] leading-relaxed">{obligation.acceptanceCriteria}</p>
         <div className="flex items-center gap-2 shrink-0">
-          <DifficultyStars weight={obligation.weight} />
+          <DifficultyStars weight={obligation.weight} legacy={hasLegacyObligationWeights(view.plan.obligations)} />
           <StatusBadge status={obligation.status} />
         </div>
       </div>

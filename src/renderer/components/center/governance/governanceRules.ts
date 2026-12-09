@@ -91,6 +91,11 @@ export function governanceLive(governance: OrganizationTeamGovernanceState): boo
   return governance.openMotion !== null || governance.openSelection !== null || due;
 }
 
+/** When the server reopens a paused selection by itself (a reopen timer), if it waits on one. */
+export function governanceNextChangeMs(governance: OrganizationTeamGovernanceState): number | null {
+  return governance.successorWaiting?.reopenAtMs ?? null;
+}
+
 /** Remaining time as m:ss (the decision window is minutes long). */
 export function formatCountdown(remainingMs: number): string {
   const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));

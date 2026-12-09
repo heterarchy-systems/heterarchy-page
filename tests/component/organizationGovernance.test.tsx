@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { decodeOrganizationSuccessorSelection } from '../../src/renderer/api/organizationSuccessionDecoders';
+import { SelectionDetail } from '../../src/renderer/components/center/governance/SelectionDetail';
 import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
@@ -31,6 +33,7 @@ import {
   selectionSummaryWire,
 } from '../fixtures/organizationGovernanceWire';
 import { MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID, leadershipWire } from '../fixtures/organizationMissionWire';
+import capture from '../fixtures/successorSelectionCapture.json';
 
 function profile(profileId: string, displayName: string): AgentProfileView {
   return {
@@ -178,12 +181,12 @@ describe('Organization governance: successor selection', () => {
     expect(screen.getByTestId(`selection-member-${MEMBER_A_PARTICIPATION_ID}`).textContent).toContain('리콜된 리더라 이번에는 설 수 없음');
     expect(screen.getByTestId(`statement-${MEMBER_C_PARTICIPATION_ID}`).textContent).toContain('후보를 사양함: I am on another critical task');
     const judgments = screen.getByTestId(`judgments-${MEMBER_B_PARTICIPATION_ID}`);
-    expect(within(judgments).getByText('확인 안 됨')).toBeTruthy();
+    expect(within(judgments).getByText('판정이 없어 충족하지 못한 것으로 처리')).toBeTruthy();
     expect(within(judgments).getByText('근거 없음')).toBeTruthy();
     const tasks = screen.getByRole('region', { name: '에이전트 작업 기록' });
-    expect(tasks.textContent).toContain('시작하지 못함 1회 (마지막: 러너가 사용 중이었음)');
+    expect(tasks.textContent).toContain('시작하지 못한 횟수 1회 (마지막 이유: 러너가 가득 차 있었습니다. 작업은 기다렸다가 다시 시작합니다.)');
     expect(tasks.textContent).toContain('Luna의 진술 검증');
-    expect(tasks.textContent).toContain('오류: REPLY_NOT_PARSED');
+    expect(tasks.textContent).toContain('답의 JSON을 읽을 수 없습니다.');
   });
 
   it('runs the due steps on request and says what they did, without claiming to skip a deadline', async () => {
@@ -204,4 +207,55 @@ describe('Organization governance: successor selection', () => {
     });
     expect(Object.keys(posts(seen, '/successor-selections/advance')[0]?.body ?? {})).toEqual(['requestId']);
   });
+
+  it('asks once more before keeping the Orchestrator, and sends nothing when that is cancelled', async () => {
+    const state = governanceStateWire({ ownerDecision: ownerDecisionWire(), successorStanding: 'OWNER_DECISION_OPEN' });
+    const { client, seen } = fakeGateway({ governance: state }, () => json({ code: 'OWNER_DECISION_NOT_OPEN', message: 'gone' }, 409));
+    const user = await openGovernance(client);
+    const decision = await screen.findByTestId('owner-decision');
+
+    await user.click(within(decision).getByRole('button', { name: '오케스트레이터 유지' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '취소' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(posts(seen, '/resolve')).toHaveLength(0);
+
+    await user.click(within(decision).getByRole('button', { name: '오케스트레이터 유지' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '오케스트레이터 유지' }));
+    await waitFor(() => {
+      expect(posts(seen, '/resolve')).toHaveLength(1);
+    });
+    expect(posts(seen, '/resolve')[0]?.body).toMatchObject({ resolution: 'KEEP_ORCHESTRATOR' });
+  });
 });
+
+describe('A recorded successor selection', () => {
+  it('decodes and renders the live capture: the interrupted first statement, its retry, and why the leader was chosen', () => {
+    const selection = decodeOrganizationSuccessorSelection(
+      { selection: capture },
+      { organizationId: capture.organizationId, teamId: capture.teamId, selectionId: capture.selectionId },
+    );
+    const names = new Map([
+      [capture.members[0]?.participationId, 'Sol'],
+      [capture.members[1]?.participationId, 'Luna'],
+      [capture.members[2]?.participationId, 'Vega'],
+      [capture.verifier.participationId, 'Astra'],
+    ]);
+    const policy = { minAccepted: 5, minHighDifficultyAccepted: 2, highDifficultyStars: 4, minRatePercent: 30, maxStars: 5 };
+    render(<SelectionDetail view={{ selection, nameOf: (id) => names.get(id) ?? '?', policy }} onBack={null} />);
+
+    expect(screen.getByTestId('selection-outcome').textContent).toBe(
+      'Luna이(가) 새 리더로 정해졌습니다. 네 기준을 모두 충족한 후보는 한 명뿐이었습니다.',
+    );
+    expect(screen.getByTestId(`selection-member-${capture.members[2]?.participationId ?? ''}`).textContent).toContain('승인된 일이 5건 미만');
+    const [lost, retry, verdict] = capture.turns;
+    const lostRow = screen.getByTestId(`turn-${lost?.turnId ?? ''}`);
+    expect(lostRow.textContent).toContain('중단됨');
+    expect(lostRow.textContent).toContain('첫 시도였다면 한 번 더 시도합니다.');
+    const retryRow = screen.getByTestId(`turn-${retry?.turnId ?? ''}`);
+    expect(within(retryRow).getAllByRole('cell')[2]?.textContent).toBe('2');
+    expect(retryRow.textContent).toContain('완료');
+    expect(screen.getByTestId(`turn-${verdict?.turnId ?? ''}`).textContent).toContain('Luna의 진술 검증');
+    expect(within(screen.getByTestId(`judgments-${capture.members[1]?.participationId ?? ''}`)).getAllByText('충족')).toHaveLength(4);
+  });
+});
+

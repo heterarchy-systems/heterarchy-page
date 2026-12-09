@@ -6,7 +6,7 @@ import { formatDateTime } from '../organizationLedgerUi';
 import { MissionActionFeedback } from '../missions/MissionActionFeedback';
 import { MissionConfirmDialog } from '../missions/MissionConfirmDialog';
 import { useMissionAction } from '../missions/useMissionAction';
-import { describeGovernanceError } from './governanceErrors';
+import { describeSuccessionError } from './governanceErrors';
 import { DECISION_KIND_KEYS, RESOLUTION_KEYS, resolutionOptions, type ResolutionOption } from './successionText';
 import type { TeamGovernanceActions } from './useTeamGovernance';
 
@@ -22,7 +22,7 @@ export function OwnerDecisionCard(props: {
   readonly actions: TeamGovernanceActions;
 }): ReactElement {
   const { t } = useTranslation();
-  const action = useMissionAction(describeGovernanceError);
+  const action = useMissionAction(describeSuccessionError);
   const [confirming, setConfirming] = useState<ResolutionOption | null>(null);
   const { decision } = props;
   const answer = (option: ResolutionOption): void => {

@@ -12,7 +12,7 @@ import type {
   SuccessorStanding,
 } from '../../../api/organizationSuccessionTypes';
 import { OWNER_RESOLUTIONS } from '../../../api/organizationGovernanceWire';
-import type { MemberVerdict, SelectionResult } from './successionRules';
+import type { MemberVerdict, SelectedBy, SelectionResult } from './successionRules';
 
 export const STANDING_KEYS = {
   NO_QUALIFIED_MEMBER: 'organizationGovernance.succession.standing.NO_QUALIFIED_MEMBER',
@@ -28,13 +28,18 @@ export const PHASE_KEYS = {
   VERIFICATION: 'organizationGovernance.succession.phase.VERIFICATION',
 } as const satisfies Record<SelectionPhase, string>;
 
+export const SELECTED_BY_KEYS = {
+  only: 'organizationGovernance.selection.outcome.selectedOnly',
+  rate: 'organizationGovernance.selection.outcome.selectedByRate',
+  density: 'organizationGovernance.selection.outcome.selectedByDensity',
+} as const satisfies Record<SelectedBy, string>;
+
 export const SELECTION_OUTCOME_KEYS = {
-  SELECTED: 'organizationGovernance.selection.outcome.SELECTED',
   NO_ACCEPTED_CANDIDATE: 'organizationGovernance.selection.outcome.NO_ACCEPTED_CANDIDATE',
   EXACT_TIE: 'organizationGovernance.selection.outcome.EXACT_TIE',
   LEADERSHIP_CHANGED: 'organizationGovernance.selection.outcome.LEADERSHIP_CHANGED',
   TEAM_RETIRED: 'organizationGovernance.selection.outcome.TEAM_RETIRED',
-} as const satisfies Record<SelectionResult, string>;
+} as const satisfies Record<Exclude<SelectionResult, 'SELECTED'>, string>;
 
 export const SELECTION_HISTORY_KEYS = {
   SELECTED: 'organizationGovernance.selectionHistory.outcome.SELECTED',
@@ -111,27 +116,53 @@ export const TURN_STATE_KEYS = {
   CANCELLED: 'organizationGovernance.turns.status.CANCELLED',
 } as const satisfies Record<GovernanceTurnState, string>;
 
-/** Why a run failed or never started, for the codes the runner is known to report; the set stays open. */
+/**
+ * Why a turn's reply was unusable (MALFORMED), why its agent could not be asked (SKIPPED), or why its run
+ * failed or never started, for every code Orchestration and the runner emit. The set stays open: another
+ * runner `CLI_*` code, or any other code, gets a general sentence.
+ */
 const RUN_CODE_KEYS = {
-  CLI_BUSY: 'organizationGovernance.turns.code.CLI_BUSY',
+  REPLY_TOO_LONG: 'organizationGovernance.turns.code.REPLY_TOO_LONG',
+  NOT_ONE_JSON_BLOCK: 'organizationGovernance.turns.code.NOT_ONE_JSON_BLOCK',
+  INVALID_JSON: 'organizationGovernance.turns.code.INVALID_JSON',
+  INVALID_SHAPE: 'organizationGovernance.turns.code.INVALID_SHAPE',
+  TOKEN_MISMATCH: 'organizationGovernance.turns.code.TOKEN_MISMATCH',
+  NO_CRITERION_LINE: 'organizationGovernance.turns.code.NO_CRITERION_LINE',
+  PROFILE_NOT_FOUND: 'organizationGovernance.turns.code.PROFILE_NOT_FOUND',
+  PROFILE_DISABLED: 'organizationGovernance.turns.code.PROFILE_DISABLED',
+  PROFILE_RETIRED: 'organizationGovernance.turns.code.PROFILE_RETIRED',
+  NO_EXECUTION_PREFERENCE: 'organizationGovernance.turns.code.NO_EXECUTION_PREFERENCE',
+  PROVIDER_DISABLED: 'organizationGovernance.turns.code.PROVIDER_DISABLED',
+  MODEL_RETIRED: 'organizationGovernance.turns.code.MODEL_RETIRED',
+  MODEL_EXCLUDED: 'organizationGovernance.turns.code.MODEL_EXCLUDED',
+  MODEL_ENGINE_MISMATCH: 'organizationGovernance.turns.code.MODEL_ENGINE_MISMATCH',
   RUNNER_BUSY: 'organizationGovernance.turns.code.RUNNER_BUSY',
   RUNNER_UNREACHABLE: 'organizationGovernance.turns.code.RUNNER_UNREACHABLE',
   RUNNER_UNAVAILABLE: 'organizationGovernance.turns.code.RUNNER_UNAVAILABLE',
   RUNNER_DISCONNECTED: 'organizationGovernance.turns.code.RUNNER_DISCONNECTED',
   RUNNER_TIMEOUT: 'organizationGovernance.turns.code.RUNNER_TIMEOUT',
+  RUNNER_FAILED: 'organizationGovernance.turns.code.RUNNER_FAILED',
+  RUNNER_REJECTED: 'organizationGovernance.turns.code.RUNNER_REJECTED',
+  CLI_BUSY: 'organizationGovernance.turns.code.CLI_BUSY',
   CLI_OUTPUT_MISSING: 'organizationGovernance.turns.code.CLI_OUTPUT_MISSING',
-  PROFILE_RETIRED: 'organizationGovernance.turns.code.PROFILE_RETIRED',
-  NO_EXECUTION_PREFERENCE: 'organizationGovernance.turns.code.NO_EXECUTION_PREFERENCE',
-  PROVIDER_DISABLED: 'organizationGovernance.turns.code.PROVIDER_DISABLED',
+  CLI_OUTPUT_LIMIT: 'organizationGovernance.turns.code.CLI_OUTPUT_LIMIT',
+  CLI_TIMEOUT: 'organizationGovernance.turns.code.CLI_TIMEOUT',
+  CLI_ROUTE_UNAVAILABLE: 'organizationGovernance.turns.code.CLI_ROUTE_UNAVAILABLE',
+  CLI_NOT_FOUND: 'organizationGovernance.turns.code.CLI_NOT_FOUND',
+  CLI_INVALID_WORKSPACE: 'organizationGovernance.turns.code.CLI_INVALID_WORKSPACE',
+  CLI_FAILED: 'organizationGovernance.turns.code.CLI_FAILED',
+  CLI_CANCELLED: 'organizationGovernance.turns.code.CLI_CANCELLED',
+  CLI_AUTH_REQUIRED: 'organizationGovernance.turns.code.CLI_AUTH_REQUIRED',
 } as const;
 
 function isKnownRunCode(code: string): code is keyof typeof RUN_CODE_KEYS {
   return Object.hasOwn(RUN_CODE_KEYS, code);
 }
 
-/** A run failure or release code in plain words, or the code itself when it is not a known one. */
+/** A turn's failure or release code in plain words; never only the bare code. */
 export function runCodeText(t: TFunction, code: string): string {
-  return isKnownRunCode(code) ? t(RUN_CODE_KEYS[code]) : code;
+  if (isKnownRunCode(code)) return t(RUN_CODE_KEYS[code]);
+  return t(code.startsWith('CLI_') ? 'organizationGovernance.turns.code.otherCli' : 'organizationGovernance.turns.code.other');
 }
 
 export const DECISION_KIND_KEYS = {

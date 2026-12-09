@@ -21,7 +21,7 @@ function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
   return active?.team.teamId ?? null;
 }
 
-/** Governance (recall and successor election), one team at a time, laid out like the Missions tab. */
+/** Governance (leader recall and the system-run successor selection), one team at a time, laid out like the Missions tab. */
 export function OrganizationGovernanceTab(props: OrganizationGovernanceTabProps): ReactElement {
   const { t } = useTranslation();
   const { ledger } = props;

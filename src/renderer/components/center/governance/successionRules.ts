@@ -27,15 +27,31 @@ export function selectionResult(summary: SuccessorSelectionSummary): SelectionRe
   return summary.notSelectedReason ?? summary.voidReason;
 }
 
+/** Which ranking rule chose the selected member: no rival, a higher rate, or, at an equal rate, density. */
+export type SelectedBy = 'only' | 'rate' | 'density';
+
+/** Same difficulty-weighted rate, compared exactly (a/b = c/d as a*d = c*b). */
+function sameRate(left: SuccessorSelectionMember, right: SuccessorSelectionMember): boolean {
+  return left.acceptedWeight * right.assignedWeight === right.acceptedWeight * left.assignedWeight;
+}
+
+export function selectedBy(selection: SuccessorSelection): SelectedBy {
+  const winner = selection.members.find((member) => member.selected);
+  const rivals = selection.members.filter((member) => member.standing === 'ACCEPTED' && !member.selected);
+  if (winner === undefined || rivals.length === 0) return 'only';
+  return rivals.some((rival) => sameRate(rival, winner)) ? 'density' : 'rate';
+}
+
 export interface PhaseClock {
   readonly phase: SelectionPhase;
   /** Null once the phase deadline has passed and the system has yet to move on. */
+  readonly deadlineMs: number;
   readonly remainingMs: number | null;
 }
 
 export function phaseClock(summary: SuccessorSelectionSummary, nowMs: number): PhaseClock {
-  const deadline = summary.phase === 'STATEMENTS' ? summary.statementsDeadlineMs : summary.verificationDeadlineMs;
-  return { phase: summary.phase, remainingMs: nowMs < deadline ? deadline - nowMs : null };
+  const deadlineMs = summary.phase === 'STATEMENTS' ? summary.statementsDeadlineMs : summary.verificationDeadlineMs;
+  return { phase: summary.phase, deadlineMs, remainingMs: nowMs < deadlineMs ? deadlineMs - nowMs : null };
 }
 
 /** What a paused team waits for: the owner's keep, or a reopen time (remaining is null once it has passed). */

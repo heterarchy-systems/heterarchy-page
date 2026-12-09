@@ -14,7 +14,7 @@ import { decodeOrganizationSuccessorSelection } from '../../src/renderer/api/org
 import type { OwnerDecision } from '../../src/renderer/api/organizationSuccessionTypes';
 import { describeGovernanceError } from '../../src/renderer/components/center/governance/governanceErrors';
 import { governanceAvailability, motionToShow, pendingVoters } from '../../src/renderer/components/center/governance/governanceRules';
-import { memberVerdict, waitingStatus } from '../../src/renderer/components/center/governance/successionRules';
+import { memberVerdict } from '../../src/renderer/components/center/governance/successionRules';
 import { resolutionOptions } from '../../src/renderer/components/center/governance/successionText';
 import { i18n } from '../../src/renderer/i18n';
 import { WireDecodeError } from '../../src/shared/decode';
@@ -240,7 +240,7 @@ describe('successor selection decoders', () => {
     expect(invalid).toMatchObject({ state: 'INVALID', invalidReason: 'MALFORMED_REPLY' });
     const verdict = selection.turns.find((turn) => turn.turnId === TURN_VERDICT_ID);
     expect(verdict).toMatchObject({ subjectKind: 'SUCCESSOR_VERDICT', subjectId: TURN_B_ID, releaseCount: 1, lastReleaseCode: 'RUNNER_BUSY' });
-    expect(selection.turns.find((turn) => turn.state === 'MALFORMED')?.failureCode).toBe('REPLY_NOT_PARSED');
+    expect(selection.turns.find((turn) => turn.state === 'MALFORMED')?.failureCode).toBe('INVALID_JSON');
   });
 
   it('rejects statements, turns and outcomes that break the contract', () => {
@@ -290,15 +290,6 @@ describe('successor standing of a member', () => {
   });
 });
 
-describe('what a paused selection waits for', () => {
-  it('counts down to the reopen time, says when it has passed, and has no time when the owner kept the Orchestrator', () => {
-    const timer = { reason: 'REOPEN_TIMER', reopenAtMs: DEADLINE } as const;
-    expect(waitingStatus(timer, DEADLINE - 90_000)).toEqual({ kind: 'timer', reopenAtMs: DEADLINE, remainingMs: 90_000 });
-    expect(waitingStatus(timer, DEADLINE)).toEqual({ kind: 'timer', reopenAtMs: DEADLINE, remainingMs: null });
-    expect(waitingStatus({ reason: 'ORCHESTRATOR_KEPT', reopenAtMs: null }, DEADLINE)).toEqual({ kind: 'kept' });
-  });
-});
-
 describe('owner decision answers', () => {
   const decision = (kind: OwnerDecision['kind']): OwnerDecision => ({
     decisionId: DECISION_ID,
@@ -314,8 +305,6 @@ describe('owner decision answers', () => {
   it('offers only the answers each kind allows, and refuses another before sending', async () => {
     expect(resolutionOptions('SUCCESSOR_SELECTION_STALLED').map((option) => option.resolution)).toEqual(['RETRY', 'KEEP_ORCHESTRATOR']);
     expect(resolutionOptions('VERIFIER_UNAVAILABLE').map((option) => option.resolution)).toEqual(['REINSTATE_VERIFIER', 'KEEP_ORCHESTRATOR']);
-    const keep = resolutionOptions('SUCCESSOR_SELECTION_STALLED')[1]?.consequenceKey;
-    expect(keep).not.toBe(resolutionOptions('VERIFIER_UNAVAILABLE')[1]?.consequenceKey);
 
     const sent: unknown[] = [];
     const commands = new OrganizationGovernanceCommands({

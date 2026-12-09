@@ -43,6 +43,12 @@ export interface TeamGovernanceActions {
   readonly resolveOwnerDecision: (decision: OwnerDecision, resolution: OwnerResolution) => Promise<void>;
 }
 
+/** A detail (the motion or the selection on screen) that could not be read; the rest of the tab still shows. */
+export interface GovernanceDetailFailure {
+  readonly kind: DetailKind;
+  readonly cause: unknown;
+}
+
 export interface TeamGovernanceController {
   readonly state: OrganizationTeamGovernance | null;
   /** The motion on screen: the open recall, or a closed one the operator chose to view. */
@@ -50,10 +56,15 @@ export interface TeamGovernanceController {
   /** The selection on screen: the open one, or a closed one the operator chose to view. */
   readonly selection: SuccessorSelection | null;
   readonly loading: boolean;
+  /** The last governance read failed; cleared by the next successful read. */
   readonly failure: { readonly cause: unknown } | null;
+  readonly detailFailures: readonly GovernanceDetailFailure[];
   /** True after a command failed because the team's governance had moved on and was reloaded. */
   readonly changed: boolean;
+  /** Reads now, replacing any read in flight. */
   readonly refresh: () => Promise<void>;
+  /** Reads unless a read is already in flight (the panel's polling tick). */
+  readonly poll: () => void;
   readonly viewMotion: (motionId: string | null) => void;
   readonly viewSelection: (selectionId: string | null) => void;
   readonly actions: TeamGovernanceActions;
@@ -62,11 +73,8 @@ export interface TeamGovernanceController {
 type Signal = AbortSignal | undefined;
 /** Sends one command, then reloads the governance whether it succeeded or not. */
 type Mutate = <T>(send: (signal: Signal) => Promise<T>) => Promise<T>;
-
-interface Focus {
-  motion: string | null;
-  selection: string | null;
-}
+type DetailKind = 'motion' | 'selection';
+type Focus = Readonly<Record<DetailKind, string | null>>;
 
 interface Shown {
   readonly motion: OrganizationMotion | null;
@@ -84,10 +92,9 @@ function bindActions(
   motion: OrganizationMotion | null,
   mutate: Mutate,
 ): TeamGovernanceActions {
-  const { commands, applyTeamLeadership } = access;
+  const { commands } = access;
   const motionCommand = async (send: (signal: Signal) => Promise<OrganizationGovernanceMutationResponse>): Promise<void> => {
-    const response = await mutate(send);
-    applyTeamLeadership(scope.teamId, response.leadership);
+    await mutate(send);
   };
   return {
     openRecall: (revision) => motionCommand((signal) => commands.openRecall(scope, revision, signal)),
@@ -100,22 +107,103 @@ function bindActions(
   };
 }
 
-/** The recall and the selection to show for a governance read, fetched side by side. */
+type Loaded<T> = { readonly ok: true; readonly value: T | null } | { readonly ok: false; readonly cause: unknown };
+
+async function loadOne<T>(id: string | null, load: (id: string) => Promise<T>): Promise<Loaded<T>> {
+  if (id === null) return { ok: true, value: null };
+  try {
+    return { ok: true, value: await load(id) };
+  } catch (cause: unknown) {
+    return { ok: false, cause };
+  }
+}
+
+interface DetailRead {
+  readonly requested: Focus;
+  readonly motion: Loaded<OrganizationMotion>;
+  readonly selection: Loaded<SuccessorSelection>;
+}
+
+/** The recall and the selection to show for a governance read, fetched side by side; each may fail alone. */
 async function loadShown(
   reader: OrganizationGovernanceReader,
   scope: GovernanceTeamScope,
   next: OrganizationTeamGovernance,
   focus: Focus,
   signal: AbortSignal,
-): Promise<Shown> {
+): Promise<DetailRead> {
   const { organizationId, teamId } = scope;
-  const motionId = motionToShow(next, focus.motion);
-  const selectionId = selectionToShow(next.governance.openSelection, next.selections, focus.selection);
+  const requested: Focus = {
+    motion: motionToShow(next, focus.motion),
+    selection: selectionToShow(next.governance.openSelection, next.selections, focus.selection),
+  };
   const [motion, selection] = await Promise.all([
-    motionId === null ? null : reader.getOrganizationMotion(organizationId, teamId, motionId, signal),
-    selectionId === null ? null : reader.getOrganizationSuccessorSelection(organizationId, teamId, selectionId, signal),
+    loadOne(requested.motion, (id) => reader.getOrganizationMotion(organizationId, teamId, id, signal)),
+    loadOne(requested.selection, (id) => reader.getOrganizationSuccessorSelection(organizationId, teamId, id, signal)),
   ]);
-  return { motion, selection };
+  return { requested, motion, selection };
+}
+
+function shownId(shown: Shown, kind: DetailKind): string | null {
+  return kind === 'motion' ? (shown.motion?.motionId ?? null) : (shown.selection?.selectionId ?? null);
+}
+
+/**
+ * What a detail read leaves on screen. A failed read keeps the same item if it was already shown (a poll
+ * hiccup must not blank it) and drops the focus, so a history item that cannot be read stops being asked for.
+ */
+function applyDetailRead(read: DetailRead, current: Shown): { readonly shown: Shown; readonly focus: Focus; readonly failures: readonly GovernanceDetailFailure[] } {
+  const failures: GovernanceDetailFailure[] = [];
+  const settle = <T,>(kind: DetailKind, loaded: Loaded<T>, previous: T | null): T | null => {
+    if (loaded.ok) return loaded.value;
+    failures.push({ kind, cause: loaded.cause });
+    return shownId(current, kind) === read.requested[kind] ? previous : null;
+  };
+  const motion = settle('motion', read.motion, current.motion);
+  const selection = settle('selection', read.selection, current.selection);
+  return {
+    shown: { motion, selection },
+    focus: {
+      motion: read.motion.ok ? (motion?.motionId ?? null) : null,
+      selection: read.selection.ok ? (selection?.selectionId ?? null) : null,
+    },
+    failures,
+  };
+}
+
+/** A history item that failed stays reported until the operator views something else of its kind. */
+function mergeDetailFailures(
+  current: readonly GovernanceDetailFailure[],
+  requested: Focus,
+  fresh: readonly GovernanceDetailFailure[],
+): readonly GovernanceDetailFailure[] {
+  const kept = current.filter((item) => requested[item.kind] === null && !fresh.some((next) => next.kind === item.kind));
+  return [...kept, ...fresh];
+}
+
+/** Runs commands under the view's lifetime; each is followed by a read, and drift marks the view changed. */
+function useCommands(read: () => Promise<void>): { readonly changed: boolean; readonly mutate: Mutate } {
+  const [changed, setChanged] = useState(false);
+  const lifetimeRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const lifetime = new AbortController();
+    lifetimeRef.current = lifetime;
+    return () => {
+      lifetime.abort();
+    };
+  }, []);
+  const mutate: Mutate = async (send) => {
+    setChanged(false);
+    try {
+      return await send(lifetimeRef.current?.signal);
+    } catch (error: unknown) {
+      if (isGovernanceDriftFailure(error)) setChanged(true);
+      throw error;
+    } finally {
+      await read();
+    }
+  };
+  return { changed, mutate };
 }
 
 interface GovernanceData extends Omit<TeamGovernanceController, 'actions'> {
@@ -127,28 +215,39 @@ function useGovernanceData(access: OrganizationGovernanceAccess, scope: Governan
   const [shown, setShown] = useState<Shown>({ motion: null, selection: null });
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ readonly cause: unknown } | null>(null);
-  const [changed, setChanged] = useState(false);
+  const [detailFailures, setDetailFailures] = useState<readonly GovernanceDetailFailure[]>([]);
   const focusRef = useRef<Focus>({ motion: null, selection: null });
+  const shownRef = useRef<Shown>({ motion: null, selection: null });
   const loadRef = useRef<AbortController | null>(null);
-  const lifetimeRef = useRef<AbortController | null>(null);
+  const applyLeadershipRef = useRef(access.applyTeamLeadership);
   const { reader } = access;
   const { organizationId, teamId } = scope;
 
-  const refresh = useCallback(async (): Promise<void> => {
+  useEffect(() => {
+    applyLeadershipRef.current = access.applyTeamLeadership;
+  });
+
+  const read = useCallback(async (): Promise<void> => {
     loadRef.current?.abort();
     const controller = new AbortController();
     loadRef.current = controller;
+    const superseded = (): boolean => controller.signal.aborted;
     setLoading(true);
-    setFailure(null);
     try {
       const next = await reader.getOrganizationTeamGovernance(organizationId, teamId, controller.signal);
-      const loaded = await loadShown(reader, { organizationId, teamId }, next, focusRef.current, controller.signal);
-      if (controller.signal.aborted) return;
-      focusRef.current = { motion: loaded.motion?.motionId ?? null, selection: loaded.selection?.selectionId ?? null };
+      if (superseded()) return;
       setState(next);
-      setShown(loaded);
+      setFailure(null);
+      applyLeadershipRef.current(teamId, next.leadership);
+      const details = await loadShown(reader, { organizationId, teamId }, next, focusRef.current, controller.signal);
+      if (superseded()) return;
+      const applied = applyDetailRead(details, shownRef.current);
+      focusRef.current = applied.focus;
+      shownRef.current = applied.shown;
+      setShown(applied.shown);
+      setDetailFailures((current) => mergeDetailFailures(current, details.requested, applied.failures));
     } catch (cause: unknown) {
-      if (!controller.signal.aborted) setFailure({ cause });
+      if (!superseded()) setFailure({ cause });
     } finally {
       if (loadRef.current === controller) {
         loadRef.current = null;
@@ -157,31 +256,27 @@ function useGovernanceData(access: OrganizationGovernanceAccess, scope: Governan
     }
   }, [reader, organizationId, teamId]);
 
-  useEffect(() => {
-    const lifetime = new AbortController();
-    lifetimeRef.current = lifetime;
-    return () => {
-      lifetime.abort();
+  const poll = useCallback((): void => {
+    if (loadRef.current === null) void read();
+  }, [read]);
+
+  useEffect(
+    () => () => {
       loadRef.current?.abort();
-    };
-  }, []);
+    },
+    [],
+  );
+  const { changed, mutate } = useCommands(read);
 
-  const mutate: Mutate = async (send) => {
-    setChanged(false);
-    try {
-      return await send(lifetimeRef.current?.signal);
-    } catch (error: unknown) {
-      if (isGovernanceDriftFailure(error)) setChanged(true);
-      throw error;
-    } finally {
-      await refresh();
-    }
-  };
-
-  const view = (kind: keyof Focus, id: string | null): void => {
+  const view = (kind: DetailKind, id: string | null): void => {
     focusRef.current = { ...focusRef.current, [kind]: id };
-    if (id === null) setShown((current) => ({ ...current, [kind]: null }));
-    else void refresh();
+    setDetailFailures((current) => current.filter((item) => item.kind !== kind));
+    if (id !== null) {
+      void read();
+      return;
+    }
+    shownRef.current = { ...shownRef.current, [kind]: null };
+    setShown(shownRef.current);
   };
   const viewMotion = (id: string | null): void => {
     view('motion', id);
@@ -190,13 +285,13 @@ function useGovernanceData(access: OrganizationGovernanceAccess, scope: Governan
     view('selection', id);
   };
 
-  return { state, ...shown, loading, failure, changed, refresh, viewMotion, viewSelection, mutate };
+  return { state, ...shown, loading, failure, detailFailures, changed, refresh: read, poll, viewMotion, viewSelection, mutate };
 }
 
 /**
  * Governance of one team. The view loads it on entering, on the screen's Refresh, after every command
- * (whether it succeeded or failed) and, while a recall or a successor selection is running, on the panel's
- * polling tick. Each recall command response replaces the leadership shown elsewhere; nothing is applied
+ * (whether it succeeded or failed) and, while something runs, on the panel's polling tick. Every read hands
+ * its leadership to the Teams, Leadership and Missions views (newer revisions only); nothing is applied
  * optimistically. A failure meaning the governance moved on sets `changed`.
  */
 export function useTeamGovernance(access: OrganizationGovernanceAccess, scope: GovernanceTeamScope): TeamGovernanceController {

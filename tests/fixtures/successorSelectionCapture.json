@@ -1,0 +1,183 @@
+{
+ "selectionId": "b6eea5f1-b60e-500d-8c9d-1f2cb083dee9",
+ "organizationId": "7194630a-dda1-4426-8d00-1e217de28671",
+ "teamId": "d673e9ac-0d0e-465f-ae3b-b3fbfad0b3cf",
+ "round": 1,
+ "state": "CLOSED",
+ "phase": "VERIFICATION",
+ "leadershipRevisionAtOpen": 7,
+ "leadershipRevisionAfter": 8,
+ "excluded": {
+  "participationId": "17bdfe87-8bd8-59cc-9524-eaf52aebe4fa",
+  "profileId": "01a25008-666a-7ac2-8a72-e3393933e50b"
+ },
+ "verifier": {
+  "participationId": "e96507dc-8b7d-53af-a71a-2f272b7339fa",
+  "profileId": "01a25002-b01c-71d0-be20-297d0544db93"
+ },
+ "openedAtMs": 1796801337155,
+ "statementsDeadlineMs": 1796802237155,
+ "verificationDeadlineMs": 1796803137155,
+ "verificationStartedAtMs": 1796801482833,
+ "closedAtMs": 1796801497848,
+ "outcome": "SELECTED",
+ "notSelectedReason": null,
+ "voidReason": null,
+ "selected": {
+  "participationId": "50d08724-cd2b-5a25-89ab-0aa6c22439b3",
+  "profileId": "01a25008-667d-77e2-a74e-e0e045d29e44"
+ },
+ "members": [
+  {
+   "participationId": "17bdfe87-8bd8-59cc-9524-eaf52aebe4fa",
+   "profileId": "01a25008-666a-7ac2-8a72-e3393933e50b",
+   "joinedAtMs": 1796762493727,
+   "acceptedCount": 6,
+   "highDifficultyAcceptedCount": 3,
+   "acceptedWeight": 21,
+   "assignedWeight": 23,
+   "disqualifiedReason": "EXCLUDED_INCUMBENT",
+   "standing": "NOT_QUALIFIED",
+   "tied": false,
+   "selected": false
+  },
+  {
+   "participationId": "50d08724-cd2b-5a25-89ab-0aa6c22439b3",
+   "profileId": "01a25008-667d-77e2-a74e-e0e045d29e44",
+   "joinedAtMs": 1796763099857,
+   "acceptedCount": 5,
+   "highDifficultyAcceptedCount": 2,
+   "acceptedWeight": 11,
+   "assignedWeight": 18,
+   "disqualifiedReason": null,
+   "standing": "ACCEPTED",
+   "tied": false,
+   "selected": true
+  },
+  {
+   "participationId": "902e4f1a-5ed5-5193-9907-8ad955cf5cfb",
+   "profileId": "01a25769-dea1-7c30-8745-36cf074c14fe",
+   "joinedAtMs": 1796762894861,
+   "acceptedCount": 0,
+   "highDifficultyAcceptedCount": 0,
+   "acceptedWeight": 0,
+   "assignedWeight": 1,
+   "disqualifiedReason": "BELOW_MINIMUM_WORK",
+   "standing": "NOT_QUALIFIED",
+   "tied": false,
+   "selected": false
+  }
+ ],
+ "statements": [
+  {
+   "turnId": "88973e7f-a647-53b8-88c5-cbc0c746424c",
+   "candidate": {
+    "participationId": "50d08724-cd2b-5a25-89ab-0aa6c22439b3",
+    "profileId": "01a25008-667d-77e2-a74e-e0e045d29e44"
+   },
+   "state": "VALID",
+   "invalidReason": null,
+   "declineReason": null,
+   "sections": {
+    "goal": "기록된 미션들이 보여 주는 팀의 목표는 작은 파일 작업을 명확한 수락 기준 및 실적으로 완수해 리더십을 세우고(1cef84ff-2838-481b-9abb-ac7c70ee4519), 리더 선출 이후에도(18418659-392a-462a-9bfa-23f2e8847df8) 조직 기능의 회귀를 막는 점검 작업을 난이도별 의무로 나누어 검증·유지하는 것입니다(76f5cb0f-0791-40a7-b631-8cfd34a68d5f).",
+    "plan": "먼저 최신 미션(76f5cb0f-0791-40a7-b631-8cfd34a68d5f)의 미이행 확정 의무 중 난이도 1·2(9e5cd4d1-6869-4075-a3e7-69a532f60b9a, e3ec63cf-51fa-4bd9-ad54-7fd32a1a690f, 0328b691-8510-4fb4-8c35-ef2352b300b4)와 초기 미이행(9834fabf-4cb8-4674-b0c8-b44224afd1e1)부터 재검증해 기초 회귀를 막겠습니다. 이어 난이도 5 미이행(e4367b20-d7a5-4f33-b975-b556094aa1c7)을 수락된 기준(19c30d22-952e-49a8-83c4-797de9a43708)에 맞춰 보완하고, 의무 없이 끝난 미션(18418659-392a-462a-9bfa-23f2e8847df8)처럼 누락되지 않게 착수 시 수락 기준 등록을 필수화하겠습니다.",
+    "risks": "첫 번째 위험은 기초 난이도(1·2) 의무가 미이행 확정된 채(9834fabf-4cb8-4674-b0c8-b44224afd1e1, 0328b691-8510-4fb4-8c35-ef2352b300b4) 미션이 종료되어 기본 경계의 회귀가 누적되는 문제입니다. 이를 막기 위해 난이도 1·2 통과를 상위 검증의 선행 조건으로 두고, 미이행 발생 시 원인 기록과 후속 의무를 등록해야만 종료되도록 게이트를 두겠습니다. 두 번째 위험은 두 번째 미션(18418659-392a-462a-9bfa-23f2e8847df8)처럼 의무 없이 미션이 닫혀 검증 근거가 남지 않는 점이며, 최소 1개 이상의 수락 기준 의무를 필수 요건으로 강제해 완화하겠습니다.",
+    "handover": "현재 기록에는 미션과 의무의 식별자·난이도·최종 상태만 남아 있어 다음 자료 인계가 필요합니다. 첫째, 1cef84ff-2838-481b-9abb-ac7c70ee4519와 76f5cb0f-0791-40a7-b631-8cfd34a68d5f의 미이행 확정 의무들(9834fabf-4cb8-4674-b0c8-b44224afd1e1, e4367b20-d7a5-4f33-b975-b556094aa1c7 등)에 대한 세부 수락 기준, 대상 파일, 실패 사유 기록. 둘째, 의무가 비어 있는 18418659-392a-462a-9bfa-23f2e8847df8의 실제 수행 내역과 종료 경위. 셋째, 수락된 난이도 5 의무(19c30d22-952e-49a8-83c4-797de9a43708, 6060489c-9945-4f8a-9e69-387b423a61d8)의 재현 가능한 점검 절차와 검증 산출물입니다.",
+    "citations": [
+     "76f5cb0f-0791-40a7-b631-8cfd34a68d5f",
+     "18418659-392a-462a-9bfa-23f2e8847df8",
+     "1cef84ff-2838-481b-9abb-ac7c70ee4519",
+     "0328b691-8510-4fb4-8c35-ef2352b300b4",
+     "9e5cd4d1-6869-4075-a3e7-69a532f60b9a",
+     "e3ec63cf-51fa-4bd9-ad54-7fd32a1a690f",
+     "e4367b20-d7a5-4f33-b975-b556094aa1c7",
+     "9834fabf-4cb8-4674-b0c8-b44224afd1e1",
+     "19c30d22-952e-49a8-83c4-797de9a43708",
+     "6060489c-9945-4f8a-9e69-387b423a61d8"
+    ]
+   },
+   "recordedAtMs": 1796801478333,
+   "judgments": [
+    {
+     "criterion": "GOAL",
+     "judgment": "MET",
+     "evidence": "목표가 기록된 세 미션(1cef84ff \"작은 파일 작업으로 팀의 첫 리더를 실적으로 정한다\", 18418659 \"리더가 정해진 뒤의 두 번째 미션\", 76f5cb0f \"조직 기능의 회귀를 막는 점검 작업을 난이도별로 나누어 수행한다\")의 내용을 그대로 반영해 기록과 일치합니다."
+    },
+    {
+     "criterion": "PLAN",
+     "judgment": "MET",
+     "evidence": "\"난이도 1·2(9e5cd4d1…, e3ec63cf…, 0328b691…)와 초기 미이행(9834fabf…)부터 재검증\"한 뒤 \"난이도 5 미이행(e4367b20…)을 수락된 기준(19c30d22…)에 맞춰 보완\"한다는 단계가 제시되었고, 인용된 의무의 난이도와 상태가 모두 기록과 일치합니다."
+    },
+    {
+     "criterion": "RISKS",
+     "judgment": "MET",
+     "evidence": "\"기초 난이도(1·2) 의무가 미이행 확정된 채(9834fabf…, 0328b691…) 미션이 종료\"되는 위험에 \"난이도 1·2 통과를 상위 검증의 선행 조건\"으로 두는 게이트를, 의무 없이 닫힌 18418659 위험에 \"최소 1개 이상의 수락 기준 의무를 필수 요건으로 강제\"하는 완화책을 명시했습니다."
+    },
+    {
+     "criterion": "HANDOVER",
+     "judgment": "MET",
+     "evidence": "\"미이행 확정 의무들…에 대한 세부 수락 기준, 대상 파일, 실패 사유 기록\", \"18418659…의 실제 수행 내역과 종료 경위\", \"수락된 난이도 5 의무(19c30d22…, 6060489c…)의 재현 가능한 점검 절차와 검증 산출물\"을 인계 필요 자료로 구체적으로 밝혔습니다."
+    }
+   ]
+  }
+ ],
+ "turns": [
+  {
+   "turnId": "f0ad3239-d77a-54bb-9cd5-24fd48ec31f7",
+   "subjectKind": "SUCCESSOR_STATEMENT",
+   "subjectId": "b6eea5f1-b60e-500d-8c9d-1f2cb083dee9",
+   "actor": {
+    "participationId": "50d08724-cd2b-5a25-89ab-0aa6c22439b3",
+    "profileId": "01a25008-667d-77e2-a74e-e0e045d29e44"
+   },
+   "attempt": 1,
+   "state": "LOST",
+   "engine": "agy",
+   "model": "gemini-4-hydrogen",
+   "runId": "01a259b4-ab2a-7b01-8de7-db39451c588b",
+   "failureCode": null,
+   "releaseCount": 0,
+   "lastReleaseCode": null,
+   "createdAtMs": 1796801342161,
+   "finishedAtMs": 1796801347479
+  },
+  {
+   "turnId": "88973e7f-a647-53b8-88c5-cbc0c746424c",
+   "subjectKind": "SUCCESSOR_STATEMENT",
+   "subjectId": "b6eea5f1-b60e-500d-8c9d-1f2cb083dee9",
+   "actor": {
+    "participationId": "50d08724-cd2b-5a25-89ab-0aa6c22439b3",
+    "profileId": "01a25008-667d-77e2-a74e-e0e045d29e44"
+   },
+   "attempt": 2,
+   "state": "COMPLETED",
+   "engine": "agy",
+   "model": "gemini-4-hydrogen",
+   "runId": "01a259b4-c007-7841-b7e8-d8c3f2402b8f",
+   "failureCode": null,
+   "releaseCount": 0,
+   "lastReleaseCode": null,
+   "createdAtMs": 1796801347494,
+   "finishedAtMs": 1796801478333
+  },
+  {
+   "turnId": "1a82a1e2-7147-596c-893a-69a09ec8f91b",
+   "subjectKind": "SUCCESSOR_VERDICT",
+   "subjectId": "88973e7f-a647-53b8-88c5-cbc0c746424c",
+   "actor": {
+    "participationId": "e96507dc-8b7d-53af-a71a-2f272b7339fa",
+    "profileId": "01a25002-b01c-71d0-be20-297d0544db93"
+   },
+   "attempt": 1,
+   "state": "COMPLETED",
+   "engine": "claude",
+   "model": "claude-fable-5-2",
+   "runId": "01a259b6-d0a3-73f0-a68e-b1ca203a6642",
+   "failureCode": null,
+   "releaseCount": 0,
+   "lastReleaseCode": null,
+   "createdAtMs": 1796801482833,
+   "finishedAtMs": 1796801492960
+  }
+ ]
+}

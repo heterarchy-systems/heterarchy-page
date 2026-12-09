@@ -7,8 +7,8 @@ import type { ParticipantNamer } from '../missions/missionPeople';
 import type { SelectionView } from './governanceView';
 import { SelectionStatements } from './SelectionStatements';
 import { SelectionTurns } from './SelectionTurns';
-import { densityText, memberVerdict, ratePercent, selectionResult } from './successionRules';
-import { SELECTION_OUTCOME_KEYS, memberVerdictKey } from './successionText';
+import { densityText, memberVerdict, ratePercent, selectedBy, selectionResult } from './successionRules';
+import { SELECTED_BY_KEYS, SELECTION_OUTCOME_KEYS, memberVerdictKey } from './successionText';
 
 function SelectionTiming({ selection }: { readonly selection: SuccessorSelection }): ReactElement {
   const { t } = useTranslation();
@@ -32,7 +32,7 @@ function SelectionOutcome({ view }: { readonly view: SelectionView }): ReactElem
   const name = selection.selected === null ? '' : view.nameOf(selection.selected.participationId, selection.selected.profileId);
   return (
     <p data-testid="selection-outcome" className="px-3.5 py-3 rounded-xl bg-[var(--secondary)] text-xs font-semibold text-[var(--foreground)] leading-relaxed">
-      {t(SELECTION_OUTCOME_KEYS[result], { name })}
+      {result === 'SELECTED' ? t(SELECTED_BY_KEYS[selectedBy(selection)], { name }) : t(SELECTION_OUTCOME_KEYS[result])}
     </p>
   );
 }

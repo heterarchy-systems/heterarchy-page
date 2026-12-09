@@ -1,4 +1,4 @@
-import { useEffect, type ReactElement } from 'react';
+import { useEffect, useRef, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import type { OrganizationTeamGovernance } from '../../../api/organizationGovernanceTypes';
@@ -8,7 +8,7 @@ import { isRetiredTeam } from '../organizationLedgerUi';
 import { participantNamer, type ParticipantNamer } from '../missions/missionPeople';
 import { useNow } from '../missions/useNow';
 import { describeGovernanceError } from './governanceErrors';
-import { governanceAvailability, governanceLive } from './governanceRules';
+import { governanceAvailability, governanceLive, governanceNextChangeMs } from './governanceRules';
 import type { MotionView } from './governanceView';
 import { GovernanceOverview, MotionHistory, SelectionHistory } from './GovernanceOverview';
 import { GovernanceStart } from './GovernanceStart';
@@ -37,21 +37,35 @@ export interface TeamGovernancePanelProps {
   readonly refreshTick: number;
 }
 
+const DETAIL_FAILED_KEYS = {
+  motion: 'organizationGovernance.view.motionLoadFailed',
+  selection: 'organizationGovernance.view.selectionLoadFailed',
+} as const;
+
+function ErrorNotice({ text }: { readonly text: string }): ReactElement {
+  return (
+    <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]">
+      <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+      <span>{text}</span>
+    </div>
+  );
+}
+
 function PanelNotices({ controller, readOnly, retired }: {
   readonly controller: TeamGovernanceController;
   readonly readOnly: boolean;
   readonly retired: boolean;
 }): ReactElement {
   const { t } = useTranslation();
-  const { failure, changed, loading, state } = controller;
+  const { failure, detailFailures, changed, loading, state } = controller;
   return (
     <>
       {failure !== null ? (
-        <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]">
-          <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>{t('organizationGovernance.view.loadFailed', { reason: describeGovernanceError(t, failure.cause) })}</span>
-        </div>
+        <ErrorNotice text={t('organizationGovernance.view.loadFailed', { reason: describeGovernanceError(t, failure.cause) })} />
       ) : null}
+      {detailFailures.map((item) => (
+        <ErrorNotice key={item.kind} text={t(DETAIL_FAILED_KEYS[item.kind], { reason: describeGovernanceError(t, item.cause) })} />
+      ))}
       {changed ? (
         <p role="status" data-testid="governance-changed" className="px-3.5 py-2.5 rounded-xl bg-[var(--secondary)] text-xs text-[var(--foreground)]">
           {t('organizationGovernance.view.changed')}
@@ -64,15 +78,30 @@ function PanelNotices({ controller, readOnly, retired }: {
   );
 }
 
-/** The clock of the panel; while something is running it ticks every second and reloads the state on a poll slot. */
+/**
+ * The clock of the panel. It loads on entering and on Refresh; while something is running it ticks every
+ * second and polls on each new poll slot (never right after a load). A reopen timer ticks every second too
+ * and polls once its time passes.
+ */
 function useGovernanceClock(controller: TeamGovernanceController, refreshTick: number): number {
-  const { refresh, state } = controller;
+  const { refresh, poll, state } = controller;
   const live = state !== null && governanceLive(state.governance);
-  const nowMs = useNow(live ? OPEN_TICK_MS : IDLE_TICK_MS);
+  const changeMs = state === null ? null : governanceNextChangeMs(state.governance);
+  const nowMs = useNow(live || changeMs !== null ? OPEN_TICK_MS : IDLE_TICK_MS);
   const pollSlot = live ? Math.floor(nowMs / OPEN_POLL_MS) : null;
+  const passed = changeMs !== null && nowMs >= changeMs;
+  const lastSlot = useRef<number | null>(null);
   useEffect(() => {
     void refresh();
-  }, [refresh, refreshTick, pollSlot]);
+  }, [refresh, refreshTick]);
+  useEffect(() => {
+    const previous = lastSlot.current;
+    lastSlot.current = pollSlot;
+    if (pollSlot !== null && previous !== null && pollSlot !== previous) poll();
+  }, [poll, pollSlot]);
+  useEffect(() => {
+    if (passed) poll();
+  }, [poll, passed]);
   return nowMs;
 }
 
@@ -113,7 +142,13 @@ function SuccessionPart(props: BodyProps): ReactElement {
   return (
     <>
       {successionVisible(state.governance) ? (
-        <SuccessionSection governance={state.governance} nowMs={props.nowMs} actionable={!props.readOnly} actions={controller.actions} />
+        <SuccessionSection
+          governance={state.governance}
+          nowMs={props.nowMs}
+          showRule={selection === null}
+          actionable={!props.readOnly}
+          actions={controller.actions}
+        />
       ) : null}
       {selection !== null ? (
         <SelectionDetail

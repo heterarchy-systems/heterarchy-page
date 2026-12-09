@@ -6,7 +6,7 @@ import { TW_BTN_SECONDARY, TW_CARD } from '../../../styles/twTokens';
 import { formatDateTime } from '../organizationLedgerUi';
 import { MissionActionFeedback } from '../missions/MissionActionFeedback';
 import { useMissionAction } from '../missions/useMissionAction';
-import { describeGovernanceError } from './governanceErrors';
+import { describeSuccessionError } from './governanceErrors';
 import { formatCountdown } from './governanceRules';
 import { OwnerDecisionCard } from './OwnerDecisionCard';
 import { phaseClock, waitingStatus } from './successionRules';
@@ -49,8 +49,12 @@ function StandingText({ governance, nowMs }: { readonly governance: Organization
       {clock !== null ? (
         <p className="text-[11px] font-mono tabular-nums text-[var(--muted-foreground)]">
           {clock.remainingMs !== null
-            ? t('organizationGovernance.succession.phaseRemaining', { phase: t(PHASE_KEYS[clock.phase]), remaining: formatCountdown(clock.remainingMs) })
-            : t('organizationGovernance.succession.phaseOverdue', { phase: t(PHASE_KEYS[clock.phase]) })}
+            ? t('organizationGovernance.succession.phaseRemaining', {
+                phase: t(PHASE_KEYS[clock.phase]),
+                time: formatDateTime(clock.deadlineMs),
+                remaining: formatCountdown(clock.remainingMs),
+              })
+            : t('organizationGovernance.succession.phaseOverdue', { phase: t(PHASE_KEYS[clock.phase]), time: formatDateTime(clock.deadlineMs) })}
         </p>
       ) : null}
       {governance.successorWaiting !== null ? <WaitingText waiting={governance.successorWaiting} nowMs={nowMs} /> : null}
@@ -60,7 +64,7 @@ function StandingText({ governance, nowMs }: { readonly governance: Organization
 
 function AdvanceControl({ actions }: { readonly actions: TeamGovernanceActions }): ReactElement {
   const { t } = useTranslation();
-  const action = useMissionAction(describeGovernanceError);
+  const action = useMissionAction(describeSuccessionError);
   const [result, setResult] = useState<SuccessorAdvanceResult | null>(null);
   return (
     <div className="space-y-2">
@@ -89,12 +93,15 @@ function AdvanceControl({ actions }: { readonly actions: TeamGovernanceActions }
 }
 
 /**
- * The team's way to a successor: where it stands in plain words, the open owner decision if any, and
- * "run due steps now". Nobody writes a statement, judgment or result here; the system and the agents do.
+ * The team's way to a successor: where it stands in plain words, the qualification rule when no selection
+ * shows its own, the open owner decision if any, and "run due steps now". Nobody writes a statement,
+ * judgment or result here; the system and the agents do.
  */
 export function SuccessionSection(props: {
   readonly governance: OrganizationTeamGovernanceState;
   readonly nowMs: number;
+  /** No selection detail is on screen, so the section states the qualification rule itself. */
+  readonly showRule: boolean;
   /** The organization is active: due steps can run and decisions can be answered. */
   readonly actionable: boolean;
   readonly actions: TeamGovernanceActions;
@@ -107,8 +114,10 @@ export function SuccessionSection(props: {
       <div className="space-y-1">
         <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organizationGovernance.succession.title')}</h3>
         <StandingText governance={governance} nowMs={props.nowMs} />
-        {governance.successorStanding !== 'NOT_APPLICABLE' ? (
-          <p className="text-[11px] text-[var(--muted-foreground)]">{t('organizationGovernance.succession.orchestratorLeads')}</p>
+        {props.showRule ? (
+          <p data-testid="succession-rule" className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+            {t('organizationGovernance.members.rule', { ...governance.successorPolicy })}
+          </p>
         ) : null}
       </div>
       {decision !== null ? <OwnerDecisionCard decision={decision} actionable={props.actionable} actions={props.actions} /> : null}

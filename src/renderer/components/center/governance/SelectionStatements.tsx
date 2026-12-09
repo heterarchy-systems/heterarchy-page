@@ -39,11 +39,23 @@ function Sections({ sections }: { readonly sections: StatementSections }): React
   );
 }
 
-/** The verifier's judgment per criterion with its evidence; until it acts, waiting, and after the close, unjudged. */
-function Judgments({ statement, open }: { readonly statement: SuccessorStatement; readonly open: boolean }): ReactElement {
+/** Where the selection is, for what an unjudged statement means. */
+type JudgingStage = 'open' | 'voided' | 'closed';
+
+const UNJUDGED_KEYS = {
+  open: 'organizationGovernance.statements.awaiting',
+  voided: 'organizationGovernance.statements.unjudgedVoided',
+  closed: 'organizationGovernance.statements.unjudged',
+} as const satisfies Record<JudgingStage, string>;
+
+/**
+ * The verifier's judgment per criterion with its evidence. With none: waiting while open, never judged when
+ * the selection was voided, and counted as not met once it closed otherwise.
+ */
+function Judgments({ statement, stage }: { readonly statement: SuccessorStatement; readonly stage: JudgingStage }): ReactElement {
   const { t } = useTranslation();
   if (statement.judgments.length === 0) {
-    return <p className="text-[11px] text-[var(--muted-foreground)]">{t(open ? 'organizationGovernance.statements.awaiting' : 'organizationGovernance.statements.unjudged')}</p>;
+    return <p className="text-[11px] text-[var(--muted-foreground)]">{t(UNJUDGED_KEYS[stage])}</p>;
   }
   const ordered = CRITERION_ORDER.flatMap((criterion) => statement.judgments.filter((item) => item.criterion === criterion));
   return (
@@ -63,7 +75,7 @@ function Judgments({ statement, open }: { readonly statement: SuccessorStatement
   );
 }
 
-function StatementBody({ statement, open }: { readonly statement: SuccessorStatement; readonly open: boolean }): ReactElement {
+function StatementBody({ statement, stage }: { readonly statement: SuccessorStatement; readonly stage: JudgingStage }): ReactElement {
   const { t } = useTranslation();
   if (statement.state === 'DECLINED') {
     return <p className="text-xs text-[var(--foreground)]">{t('organizationGovernance.statements.declined', { reason: statement.declineReason ?? '' })}</p>;
@@ -77,7 +89,7 @@ function StatementBody({ statement, open }: { readonly statement: SuccessorState
       <Sections sections={statement.sections} />
       <div className="space-y-1.5">
         <h5 className="text-[11px] font-semibold text-[var(--foreground)]">{t('organizationGovernance.statements.judgments')}</h5>
-        <Judgments statement={statement} open={open} />
+        <Judgments statement={statement} stage={stage} />
       </div>
     </div>
   );
@@ -87,7 +99,7 @@ function StatementBody({ statement, open }: { readonly statement: SuccessorState
 export function SelectionStatements({ view }: { readonly view: SelectionView }): ReactElement {
   const { t } = useTranslation();
   const { selection, nameOf } = view;
-  const open = selection.state === 'OPEN';
+  const stage: JudgingStage = selection.state === 'OPEN' ? 'open' : selection.outcome === 'VOIDED' ? 'voided' : 'closed';
   return (
     <section aria-label={t('organizationGovernance.statements.title')} className={`${TW_CARD} p-5 space-y-3`}>
       <div className="space-y-0.5">
@@ -106,7 +118,7 @@ export function SelectionStatements({ view }: { readonly view: SelectionView }):
                   {t('organizationGovernance.statements.recordedAt', { time: formatDateTime(statement.recordedAtMs) })}
                 </span>
               </div>
-              <StatementBody statement={statement} open={open} />
+              <StatementBody statement={statement} stage={stage} />
             </li>
           ))}
         </ul>

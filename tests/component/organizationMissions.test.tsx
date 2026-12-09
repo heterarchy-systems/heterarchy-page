@@ -269,11 +269,10 @@ describe('Organization missions', () => {
     const user = await openMissions(client);
 
     const obligation = await screen.findByTestId(`obligation-${OBLIGATION_A_ID}`);
-    // A star weight reads as stars; a weight stored before difficulty stars is never drawn as stars.
-    expect(within(obligation).getByRole('img', { name: '난이도 별 5개 중 3개' })).toBeTruthy();
-    const legacy = screen.getByTestId(`obligation-${OBLIGATION_B_ID}`);
-    expect(within(legacy).getByText('이전 방식 비중 12')).toBeTruthy();
-    expect(within(legacy).queryByRole('img', { name: /난이도/ })).toBeNull();
+    // One weight above the star maximum makes the whole plan an earlier-weight plan: no stars anywhere in it.
+    expect(within(obligation).getByText('이전 방식 비중 3')).toBeTruthy();
+    expect(within(screen.getByTestId(`obligation-${OBLIGATION_B_ID}`)).getByText('이전 방식 비중 12')).toBeTruthy();
+    expect(screen.queryByRole('img', { name: /난이도/ })).toBeNull();
     expect(within(obligation).getByText('기한 후')).toBeTruthy();
     await user.click(within(obligation).getByRole('button', { name: '판정 기록' }));
     const form = within(obligation).getByRole('form', { name: '판정 기록' });
