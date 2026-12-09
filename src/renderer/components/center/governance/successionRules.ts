@@ -1,0 +1,107 @@
+import type { OrganizationTeamGovernanceState } from '../../../api/organizationGovernanceTypes';
+import type {
+  GovernanceActor,
+  GovernanceTurn,
+  SelectionNotSelectedReason,
+  SelectionPhase,
+  SelectionVoidReason,
+  SuccessorDisqualifiedReason,
+  SuccessorMemberStanding,
+  SuccessorSelection,
+  SuccessorSelectionMember,
+  SuccessorSelectionSummary,
+  SuccessorStatement,
+  SuccessorWaiting,
+} from '../../../api/organizationSuccessionTypes';
+
+/**
+ * How the successor selection reads on screen. It only explains what the server recorded; the system
+ * decides every qualification, ranking and deadline.
+ */
+
+/** Why a closed selection ended as it did: who was selected, or the reason nobody was. */
+export type SelectionResult = 'SELECTED' | SelectionNotSelectedReason | SelectionVoidReason;
+
+export function selectionResult(summary: SuccessorSelectionSummary): SelectionResult | null {
+  if (summary.outcome === 'SELECTED') return 'SELECTED';
+  return summary.notSelectedReason ?? summary.voidReason;
+}
+
+export interface PhaseClock {
+  readonly phase: SelectionPhase;
+  /** Null once the phase deadline has passed and the system has yet to move on. */
+  readonly remainingMs: number | null;
+}
+
+export function phaseClock(summary: SuccessorSelectionSummary, nowMs: number): PhaseClock {
+  const deadline = summary.phase === 'STATEMENTS' ? summary.statementsDeadlineMs : summary.verificationDeadlineMs;
+  return { phase: summary.phase, remainingMs: nowMs < deadline ? deadline - nowMs : null };
+}
+
+/** What a paused team waits for: the owner's keep, or a reopen time (remaining is null once it has passed). */
+export type WaitingStatus =
+  | { readonly kind: 'kept' }
+  | { readonly kind: 'timer'; readonly reopenAtMs: number; readonly remainingMs: number | null };
+
+export function waitingStatus(waiting: SuccessorWaiting, nowMs: number): WaitingStatus {
+  if (waiting.reason === 'ORCHESTRATOR_KEPT') return { kind: 'kept' };
+  const { reopenAtMs } = waiting;
+  return { kind: 'timer', reopenAtMs, remainingMs: nowMs < reopenAtMs ? reopenAtMs - nowMs : null };
+}
+
+export type MemberVerdict =
+  | { readonly kind: 'qualified' }
+  | { readonly kind: 'disqualified'; readonly reason: SuccessorDisqualifiedReason }
+  | { readonly kind: 'selected' }
+  /** Met every criterion but tied exactly at the top on rate and density. */
+  | { readonly kind: 'tied' }
+  /** Met every criterion, but someone ranked higher on rate, then density. */
+  | { readonly kind: 'outranked' }
+  | { readonly kind: 'standing'; readonly standing: Exclude<SuccessorMemberStanding, 'ACCEPTED'> };
+
+/** Where one member stands: before the decision whether they qualified, after it why they were or were not chosen. */
+export function memberVerdict(member: SuccessorSelectionMember): MemberVerdict {
+  if (member.selected) return { kind: 'selected' };
+  if (member.tied) return { kind: 'tied' };
+  const { standing } = member;
+  if (standing === 'ACCEPTED') return { kind: 'outranked' };
+  if (member.disqualifiedReason !== null) return { kind: 'disqualified', reason: member.disqualifiedReason };
+  return standing === null ? { kind: 'qualified' } : { kind: 'standing', standing };
+}
+
+/** Difficulty-weighted rate as a whole percent, rounded down so it never reads above the recorded figures. */
+export function ratePercent(member: SuccessorSelectionMember): number | null {
+  if (member.assignedWeight === 0) return null;
+  return Math.floor((member.acceptedWeight * 100) / member.assignedWeight);
+}
+
+/** Stars per accepted task, to one decimal. */
+export function densityText(member: SuccessorSelectionMember): string | null {
+  if (member.acceptedCount === 0) return null;
+  return (member.acceptedWeight / member.acceptedCount).toFixed(1);
+}
+
+export function statementOf(selection: SuccessorSelection, participationId: string): SuccessorStatement | null {
+  return selection.statements.find((statement) => statement.candidate.participationId === participationId) ?? null;
+}
+
+/** The candidate a verdict turn judged (its subject is the statement turn), or null for a statement turn. */
+export function verdictCandidate(selection: SuccessorSelection, turn: GovernanceTurn): GovernanceActor | null {
+  if (turn.subjectKind !== 'SUCCESSOR_VERDICT') return null;
+  return selection.statements.find((statement) => statement.turnId === turn.subjectId)?.candidate ?? null;
+}
+
+/** The open selection if there is one, else the closed selection the operator is viewing (if still listed). */
+export function selectionToShow(
+  openSelection: SuccessorSelectionSummary | null,
+  selections: readonly SuccessorSelectionSummary[],
+  viewing: string | null,
+): string | null {
+  if (openSelection !== null) return openSelection.selectionId;
+  return selections.some((summary) => summary.selectionId === viewing) ? viewing : null;
+}
+
+/** Whether the team has anything to show about its successor (a retired team may still close an open selection). */
+export function successionVisible(governance: OrganizationTeamGovernanceState): boolean {
+  return governance.successorStanding !== 'NOT_APPLICABLE' || governance.openSelection !== null;
+}

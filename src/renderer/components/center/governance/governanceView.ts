@@ -1,5 +1,6 @@
 import type { NativeTeamLeadership } from '../../../api/nativeOrganizationTypes';
 import type { OrganizationMotion } from '../../../api/organizationGovernanceTypes';
+import type { SuccessorPolicy, SuccessorSelection } from '../../../api/organizationSuccessionTypes';
 import type { ParticipantNamer } from '../missions/missionPeople';
 import type { TeamGovernanceActions } from './useTeamGovernance';
 
@@ -14,4 +15,12 @@ export interface MotionView {
   /** The organization is active: an open vote can be closed, also on a retired team. */
   readonly closable: boolean;
   readonly actions: TeamGovernanceActions;
+}
+
+/** Everything a selection section needs, resolved once by the panel. */
+export interface SelectionView {
+  readonly selection: SuccessorSelection;
+  readonly nameOf: ParticipantNamer;
+  /** The server's qualification thresholds, for the words that explain a member's standing. */
+  readonly policy: SuccessorPolicy;
 }

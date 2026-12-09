@@ -4,6 +4,8 @@ import type { MissionObligation, MissionVerdict, ObligationStatus } from '../../
 import { TW_BTN_SECONDARY, TW_CARD, TW_SUB_CARD } from '../../../styles/twTokens';
 import { CheckIcon, CloseIcon, ScheduledIcon } from '../../icons/MonolineIcons';
 import { formatDateTime } from '../organizationLedgerUi';
+import { hasLegacyObligationWeights } from '../../../api/organizationMissionWire';
+import { DifficultyStars } from './DifficultyStars';
 import { groupObligationsByMember, isTeamMember, type MemberObligations } from './missionPeople';
 import type { StartedMissionView } from './missionView';
 import { SubmissionForm, VerdictForm } from './ObligationForms';
@@ -110,9 +112,7 @@ function ObligationItem(props: {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="flex-1 min-w-0 text-xs text-[var(--foreground)] leading-relaxed">{obligation.acceptanceCriteria}</p>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[11px] font-mono tabular-nums text-[var(--muted-foreground)]">
-            {t('organizationMission.work.weight', { weight: obligation.weight })}
-          </span>
+          <DifficultyStars weight={obligation.weight} />
           <StatusBadge status={obligation.status} />
         </div>
       </div>
@@ -146,7 +146,7 @@ function MemberGroup({ group, view }: { readonly group: MemberObligations; reado
         </h4>
         {performance !== undefined ? (
           <span className="text-[11px] font-mono tabular-nums text-[var(--muted-foreground)]">
-            {t('organizationMission.work.memberTotals', {
+            {t(hasLegacyObligationWeights(view.plan.obligations) ? 'organizationMission.work.memberTotalsLegacy' : 'organizationMission.work.memberTotals', {
               accepted: performance.acceptedWeight,
               total: performance.obligationWeight,
               pending: performance.pendingWeight,

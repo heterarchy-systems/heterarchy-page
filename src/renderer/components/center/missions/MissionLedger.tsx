@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MissionMemberPerformance } from '../../../api/organizationMissionTypes';
+import { hasLegacyObligationWeights } from '../../../api/organizationMissionWire';
 import { TW_CARD } from '../../../styles/twTokens';
 import { formatDateTime } from '../organizationLedgerUi';
 import { PERFORMANCE_STATE_KEYS, dispositionSummary } from './missionText';
@@ -32,7 +33,7 @@ function LedgerRow({ row, view }: { readonly row: MissionMemberPerformance; read
 }
 
 /**
- * Performance per member as exact weights (accepted / obligation, pending), never a rounded percentage,
+ * Performance per member as exact star totals (accepted / obligation, pending), never a rounded percentage,
  * followed by every recorded decision in order.
  */
 export function MissionLedger({ view }: { readonly view: StartedMissionView }): ReactElement {
@@ -42,7 +43,9 @@ export function MissionLedger({ view }: { readonly view: StartedMissionView }): 
     <section aria-label={t('organizationMission.ledger.title')} className={`${TW_CARD} p-5 space-y-4`}>
       <div className="space-y-0.5">
         <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organizationMission.ledger.title')}</h3>
-        <p className="text-[11px] text-[var(--muted-foreground)]">{t('organizationMission.ledger.hint')}</p>
+        <p className="text-[11px] text-[var(--muted-foreground)]">
+          {t(hasLegacyObligationWeights(view.plan.obligations) ? 'organizationMission.ledger.hintLegacy' : 'organizationMission.ledger.hint')}
+        </p>
       </div>
       {ledger.length === 0 ? (
         <p className="text-xs text-[var(--muted-foreground)]">{t('organizationMission.ledger.empty')}</p>

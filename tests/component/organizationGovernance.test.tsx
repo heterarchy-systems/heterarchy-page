@@ -1,0 +1,207 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
+import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
+import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
+import { expectRecord } from '../../src/shared/decode';
+import {
+  MEMBER_A_PARTICIPATION_ID,
+  MEMBER_A_PROFILE_ID,
+  MEMBER_B_PARTICIPATION_ID,
+  MEMBER_B_PROFILE_ID,
+  ORCH_PROFILE_ID,
+  ORG_ID,
+  TEAM_ID,
+  ledgerWire,
+  memberWire,
+  organizationTeamWire,
+  organizationWire,
+} from '../fixtures/nativeOrganizationWire';
+import {
+  DECISION_ID,
+  SELECTION_ID,
+  SELECTION_OPENED_AT,
+  closedSelectionWire,
+  governanceStateWire,
+  governanceWire,
+  ownerDecisionWire,
+  selectionSummaryWire,
+} from '../fixtures/organizationGovernanceWire';
+import { MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID, leadershipWire } from '../fixtures/organizationMissionWire';
+
+function profile(profileId: string, displayName: string): AgentProfileView {
+  return {
+    profileId,
+    stableName: displayName.toLowerCase(),
+    displayName,
+    providerFamily: 'claude',
+    preferredModel: null,
+    preferredReasoning: null,
+    lifecycleState: 'active',
+    baseCapabilities: [],
+    revision: 1,
+  };
+}
+
+const PROFILES = [profile(ORCH_PROFILE_ID, 'Astra'), profile(MEMBER_A_PROFILE_ID, 'Sol'), profile(MEMBER_B_PROFILE_ID, 'Luna'), profile(MEMBER_C_PROFILE_ID, 'Vega')];
+const MEMBERS = [
+  memberWire(MEMBER_A_PROFILE_ID, MEMBER_A_PARTICIPATION_ID, 'Sol', null),
+  memberWire(MEMBER_B_PROFILE_ID, MEMBER_B_PARTICIPATION_ID, 'Luna', null),
+  memberWire(MEMBER_C_PROFILE_ID, MEMBER_C_PARTICIPATION_ID, 'Vega', null),
+];
+const RECALLED = leadershipWire({ state: 'LEADERLESS', basis: 'RECALLED', revision: 3, leaderParticipationId: null, leaderProfileId: null });
+const G = `/orchestrations/organizations/${ORG_ID}/teams/${TEAM_ID}/governance`;
+const CLOSED_SUMMARY = selectionSummaryWire({
+  state: 'CLOSED',
+  phase: 'VERIFICATION',
+  outcome: 'NOT_SELECTED',
+  notSelectedReason: 'NO_ACCEPTED_CANDIDATE',
+  closedAtMs: SELECTION_OPENED_AT + 120_000,
+});
+
+interface Seen {
+  readonly method: string;
+  readonly path: string;
+  readonly body: Record<string, unknown> | null;
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+/** A gateway with one leaderless team whose governance read is `governance`; POSTs answer with `onPost`. */
+function fakeGateway(governance: Record<string, unknown>, onPost: (request: Seen) => Response): { client: GatewayClient; seen: Seen[] } {
+  const seen: Seen[] = [];
+  const route = (request: Seen): Response => {
+    if (request.path === '/orchestrations/organizations') return json({ organizations: [organizationWire()] });
+    if (request.path.endsWith('/ledger')) {
+      return json(ledgerWire({ teams: [organizationTeamWire({ entry: { members: MEMBERS, leadership: RECALLED } })] }));
+    }
+    if (request.method === 'POST') return onPost(request);
+    if (request.path === G) return json(governanceWire({ leadership: RECALLED, ...governance }));
+    if (request.path === `${G}/successor-selections/${SELECTION_ID}`) return json({ selection: closedSelectionWire() });
+    return json({ code: 'NOT_FOUND', message: request.path }, 404);
+  };
+  const client = new GatewayClient({
+    baseUrl: 'https://gateway.test',
+    getAuth: () => ({ orchestrationToken: 'orch-token' }),
+    fetchImpl: (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const raw = init?.body;
+      const request: Seen = {
+        method: init?.method ?? 'GET',
+        path: new URL(url).pathname,
+        body: typeof raw === 'string' ? expectRecord(JSON.parse(raw), 'body') : null,
+      };
+      seen.push(request);
+      return Promise.resolve(route(request));
+    },
+  });
+  return { client, seen };
+}
+
+function Harness({ client }: { readonly client: GatewayClient }): ReactElement {
+  const organizations = useNativeOrganizations(client);
+  const { refresh } = organizations;
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  return (
+    <OrganizationModeView
+      organizations={organizations}
+      profiles={PROFILES}
+      projects={[]}
+      defaultProjectId={null}
+      onOpenCreateProject={vi.fn()}
+      onLaunchTeamDag={vi.fn(() => Promise.resolve())}
+    />
+  );
+}
+
+async function openGovernance(client: GatewayClient): Promise<ReturnType<typeof userEvent.setup>> {
+  const user = userEvent.setup();
+  render(<Harness client={client} />);
+  await user.click(await screen.findByRole('tab', { name: '거버넌스' }));
+  return user;
+}
+
+const posts = (seen: readonly Seen[], suffix: string): readonly Seen[] =>
+  seen.filter((request) => request.method === 'POST' && request.path.endsWith(suffix));
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(SELECTION_OPENED_AT + 3_600_000);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('Organization governance: successor selection', () => {
+  it('asks the owner only with the answers the decision allows, and shows the refusal of a decision already gone', async () => {
+    const state = governanceStateWire({ ownerDecision: ownerDecisionWire(), successorStanding: 'OWNER_DECISION_OPEN' });
+    const { client, seen } = fakeGateway({ governance: state, selections: [CLOSED_SUMMARY] }, () =>
+      json({ code: 'OWNER_DECISION_NOT_OPEN', message: 'superseded' }, 409),
+    );
+    const user = await openGovernance(client);
+
+    const decision = await screen.findByTestId('owner-decision');
+    expect(screen.getByTestId('succession-standing').textContent).toBe('후임 선출을 이어가려면 결정이 필요합니다.');
+    const answers = within(decision).getAllByRole('button').map((button) => button.textContent);
+    expect(answers).toEqual(['다시 시도', '오케스트레이터 유지']);
+
+    await user.click(within(decision).getByRole('button', { name: '다시 시도' }));
+    expect((await within(decision).findByRole('alert')).textContent).toContain('이미 결정되었거나 더 이상 필요 없는 결정입니다.');
+    expect(await screen.findByTestId('governance-changed')).toBeTruthy();
+    const [resolve] = posts(seen, `/owner-decisions/${DECISION_ID}/resolve`);
+    expect(resolve?.body).toMatchObject({ resolution: 'RETRY' });
+    expect(Object.keys(resolve?.body ?? {}).sort()).toEqual(['requestId', 'resolution']);
+  });
+
+  it('shows a past selection with each statement, the judgments, and the agent tasks including a released one', async () => {
+    const { client } = fakeGateway(
+      {
+        governance: governanceStateWire({ successorStanding: 'WAITING_REOPEN', successorWaiting: { reason: 'ORCHESTRATOR_KEPT', reopenAtMs: null } }),
+        selections: [CLOSED_SUMMARY],
+      },
+      () => json({}, 500),
+    );
+    const user = await openGovernance(client);
+
+    await user.click(await screen.findByRole('button', { name: /1회차 후임 선출 보기/ }));
+    expect((await screen.findByTestId('selection-outcome')).textContent).toBe('아무도 정해지지 않았습니다. 네 기준을 모두 충족한 후보가 없었습니다.');
+    expect(screen.getByTestId(`selection-member-${MEMBER_A_PARTICIPATION_ID}`).textContent).toContain('리콜된 리더라 이번에는 설 수 없음');
+    expect(screen.getByTestId(`statement-${MEMBER_C_PARTICIPATION_ID}`).textContent).toContain('후보를 사양함: I am on another critical task');
+    const judgments = screen.getByTestId(`judgments-${MEMBER_B_PARTICIPATION_ID}`);
+    expect(within(judgments).getByText('확인 안 됨')).toBeTruthy();
+    expect(within(judgments).getByText('근거 없음')).toBeTruthy();
+    const tasks = screen.getByRole('region', { name: '에이전트 작업 기록' });
+    expect(tasks.textContent).toContain('시작하지 못함 1회 (마지막: 러너가 사용 중이었음)');
+    expect(tasks.textContent).toContain('Luna의 진술 검증');
+    expect(tasks.textContent).toContain('오류: REPLY_NOT_PARSED');
+  });
+
+  it('runs the due steps on request and says what they did, without claiming to skip a deadline', async () => {
+    const { client, seen } = fakeGateway({ governance: governanceStateWire({ successorStanding: 'SELECTION_DUE' }) }, (request) =>
+      json({
+        advance: { requestId: request.body?.requestId, openedSelectionId: SELECTION_ID, launchedTurnIds: [DECISION_ID], skippedTurnIds: [], decidedOutcome: null },
+        governance: governanceWire({ leadership: RECALLED, governance: governanceStateWire({ successorStanding: 'SELECTION_DUE' }) }),
+      }),
+    );
+    const user = await openGovernance(client);
+
+    const section = await screen.findByRole('region', { name: '리더 후임 선출' });
+    expect(section.textContent).toContain('기한을 앞당기지 않으며');
+    await user.click(within(section).getByRole('button', { name: '지금 진행' }));
+    expect((await screen.findByTestId('advance-result')).textContent).toBe('후임 선출을 열었습니다 · 에이전트 작업 1개 시작');
+    await waitFor(() => {
+      expect(posts(seen, '/successor-selections/advance')).toHaveLength(1);
+    });
+    expect(Object.keys(posts(seen, '/successor-selections/advance')[0]?.body ?? {})).toEqual(['requestId']);
+  });
+});

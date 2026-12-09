@@ -8,14 +8,20 @@ import { isRetiredTeam } from '../organizationLedgerUi';
 import { participantNamer, type ParticipantNamer } from '../missions/missionPeople';
 import { useNow } from '../missions/useNow';
 import { describeGovernanceError } from './governanceErrors';
-import { governanceAvailability } from './governanceRules';
+import { governanceAvailability, governanceLive } from './governanceRules';
 import type { MotionView } from './governanceView';
-import { GovernanceOverview, MotionHistory } from './GovernanceOverview';
+import { GovernanceOverview, MotionHistory, SelectionHistory } from './GovernanceOverview';
 import { GovernanceStart } from './GovernanceStart';
 import { MotionDetail } from './MotionDetail';
+import { SelectionDetail } from './SelectionDetail';
+import { SuccessionSection } from './SuccessionSection';
+import { successionVisible } from './successionRules';
 import { useTeamGovernance, type OrganizationGovernanceAccess, type TeamGovernanceController } from './useTeamGovernance';
 
-/** While a motion is open: the countdown ticks every second and the state reloads every 10 seconds. */
+/**
+ * While a recall or a successor selection is running (or about to open): the countdown ticks every second
+ * and the state reloads every 10 seconds.
+ */
 const OPEN_TICK_MS = 1_000;
 const IDLE_TICK_MS = 30_000;
 const OPEN_POLL_MS = 10_000;
@@ -58,49 +64,81 @@ function PanelNotices({ controller, readOnly, retired }: {
   );
 }
 
-/** The clock of the panel; while a motion is open it ticks every second and reloads the state on a poll slot. */
+/** The clock of the panel; while something is running it ticks every second and reloads the state on a poll slot. */
 function useGovernanceClock(controller: TeamGovernanceController, refreshTick: number): number {
   const { refresh, state } = controller;
-  const motionOpen = (state?.governance.openMotion ?? null) !== null;
-  const nowMs = useNow(motionOpen ? OPEN_TICK_MS : IDLE_TICK_MS);
-  const pollSlot = motionOpen ? Math.floor(nowMs / OPEN_POLL_MS) : null;
+  const live = state !== null && governanceLive(state.governance);
+  const nowMs = useNow(live ? OPEN_TICK_MS : IDLE_TICK_MS);
+  const pollSlot = live ? Math.floor(nowMs / OPEN_POLL_MS) : null;
   useEffect(() => {
     void refresh();
   }, [refresh, refreshTick, pollSlot]);
   return nowMs;
 }
 
-function GovernanceBody(props: {
+interface BodyProps {
   readonly controller: TeamGovernanceController;
   readonly state: OrganizationTeamGovernance;
-  readonly entry: NativeOrganizationTeam;
   readonly nameOf: ParticipantNamer;
   readonly nowMs: number;
   readonly readOnly: boolean;
   readonly retired: boolean;
-}): ReactElement {
-  const { controller, state, entry, nameOf, nowMs } = props;
+}
+
+/** The recall on screen, or what can be opened for the team. */
+function RecallPart(props: BodyProps): ReactElement | null {
+  const { controller, state, nameOf, nowMs } = props;
   const { motion, actions } = controller;
   const { leadership } = state;
   const editable = !props.readOnly && !props.retired;
-  const view: MotionView | null =
-    motion === null ? null : { motion, leadership, nameOf, nowMs, editable, closable: !props.readOnly, actions };
+  if (motion !== null) {
+    const view: MotionView = { motion, leadership, nameOf, nowMs, editable, closable: !props.readOnly, actions };
+    return <MotionDetail view={view} onBack={motion.state === 'CLOSED' ? () => { controller.viewMotion(null); } : null} />;
+  }
+  if (!editable) return null;
+  return (
+    <GovernanceStart
+      leadership={leadership}
+      availability={governanceAvailability(leadership, state.governance, nowMs)}
+      nameOf={nameOf}
+      actions={actions}
+    />
+  );
+}
+
+/** Where the team stands on its successor, and the selection on screen. */
+function SuccessionPart(props: BodyProps): ReactElement {
+  const { controller, state, nameOf } = props;
+  const { selection } = controller;
   return (
     <>
-      <GovernanceOverview leadership={leadership} governance={state.governance} nameOf={nameOf} nowMs={nowMs} />
-      {view !== null ? (
-        <MotionDetail view={view} onBack={view.motion.state === 'CLOSED' ? () => { controller.viewMotion(null); } : null} />
+      {successionVisible(state.governance) ? (
+        <SuccessionSection governance={state.governance} nowMs={props.nowMs} actionable={!props.readOnly} actions={controller.actions} />
       ) : null}
-      {view === null && editable ? (
-        <GovernanceStart
-          entry={entry}
-          leadership={leadership}
-          availability={governanceAvailability(leadership, state.governance, nowMs)}
-          nameOf={nameOf}
-          actions={actions}
+      {selection !== null ? (
+        <SelectionDetail
+          view={{ selection, nameOf, policy: state.governance.successorPolicy }}
+          onBack={selection.state === 'CLOSED' ? () => { controller.viewSelection(null); } : null}
         />
       ) : null}
-      <MotionHistory motions={state.motions} shownMotionId={motion?.motionId ?? null} onView={controller.viewMotion} />
+    </>
+  );
+}
+
+function GovernanceBody(props: BodyProps): ReactElement {
+  const { controller, state, nameOf } = props;
+  return (
+    <>
+      <GovernanceOverview leadership={state.leadership} governance={state.governance} nameOf={nameOf} nowMs={props.nowMs} />
+      <RecallPart {...props} />
+      <SuccessionPart {...props} />
+      <MotionHistory motions={state.motions} shownMotionId={controller.motion?.motionId ?? null} onView={controller.viewMotion} />
+      <SelectionHistory
+        selections={state.selections}
+        shownSelectionId={controller.selection?.selectionId ?? null}
+        nameOf={nameOf}
+        onView={controller.viewSelection}
+      />
     </>
   );
 }
@@ -120,7 +158,6 @@ export function TeamGovernancePanel(props: TeamGovernancePanelProps): ReactEleme
         <GovernanceBody
           controller={controller}
           state={state}
-          entry={entry}
           nameOf={participantNamer(ledger, profiles)}
           nowMs={nowMs}
           readOnly={readOnly}

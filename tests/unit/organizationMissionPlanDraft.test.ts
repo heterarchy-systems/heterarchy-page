@@ -73,9 +73,9 @@ describe('plan draft validation', () => {
     expect(['Ship\u0007', 'Ship\r\n', 'Ship\u007f'].map(issuesOf)).toEqual([['criteriaInvalid'], ['criteriaInvalid'], ['criteriaInvalid']]);
   });
 
-  it('accepts only whole weights from 1 to 1,000,000 and members of the team', () => {
-    expect(['1', '1000000'].map(parseWeight)).toEqual([1, 1_000_000]);
-    expect(['0', '1000001', '1.5', '-1', '1e3', ''].map(parseWeight)).toEqual([null, null, null, null, null, null]);
+  it('accepts only whole difficulty stars from 1 to 5 and members of the team', () => {
+    expect(['1', '5'].map(parseWeight)).toEqual([1, 5]);
+    expect(['0', '6', '12', '1.5', '-1', '1e0', ''].map(parseWeight)).toEqual([null, null, null, null, null, null, null]);
     const row = { key: 'x', assigneeParticipationId: 'not-a-member', weight: '0', acceptanceCriteria: ' ' };
     const result = validatePlanDraft(draft({ obligations: [row], candidateParticipationIds: [] }), CONTEXT);
     expect(result.obligationIssues.get('x')).toEqual(['assigneeRequired', 'weightInvalid', 'criteriaInvalid']);

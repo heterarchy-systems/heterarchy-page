@@ -82,27 +82,23 @@ function MotionTiming({ view }: { readonly view: MotionView }): ReactElement {
   return <p className="text-[11px] font-mono tabular-nums text-[var(--muted-foreground)]">{parts.join(' · ')}</p>;
 }
 
-/** One motion: who it is about, its timing and thresholds, then the result or the close control. */
+/** One recall: who it is about, its timing and thresholds, then the result or the close control. */
 export function MotionDetail({ view, onBack }: { readonly view: MotionView; readonly onBack: (() => void) | null }): ReactElement {
   const { t } = useTranslation();
   const { motion } = view;
-  const name = motionSubjectName(motion, view.nameOf);
-  const recall = motion.kind === 'RECALL';
+  const title = t('organizationGovernance.motion.recallTitle', { name: motionSubjectName(motion, view.nameOf) });
   return (
     <div className="space-y-4">
-      <section aria-label={t(recall ? 'organizationGovernance.motion.recallTitle' : 'organizationGovernance.motion.electionTitle', { name })} className={`${TW_CARD} p-5 space-y-3`}>
+      <section aria-label={title} className={`${TW_CARD} p-5 space-y-3`}>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="space-y-0.5">
-            <h3 className="text-sm font-semibold text-[var(--foreground)]">
-              {t(recall ? 'organizationGovernance.motion.recallTitle' : 'organizationGovernance.motion.electionTitle', { name })}
-            </h3>
+            <h3 className="text-sm font-semibold text-[var(--foreground)]">{title}</h3>
             <MotionTiming view={view} />
           </div>
           <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-[11px] text-[var(--muted-foreground)]">
             {t(motion.state === 'OPEN' ? 'organizationGovernance.motion.stateOpen' : 'organizationGovernance.motion.stateClosed')}
           </span>
         </div>
-        {recall ? null : <p className="text-[11px] text-[var(--muted-foreground)]">{t('organizationGovernance.start.provisional')}</p>}
         <p className="text-xs text-[var(--foreground)]">
           {t('organizationGovernance.motion.thresholds', { electorate: motion.electorateCount, quorum: motion.requiredQuorum, minYes: motion.minimumYesVotes })}
         </p>

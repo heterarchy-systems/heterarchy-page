@@ -3,22 +3,21 @@ import type { GatewayClient } from './gatewayClient';
 import { mutationFingerprint, resolveMutationAttempt, type MutationAttempt } from './mutationAttempt';
 import type {
   BallotChoice,
-  GovernanceCommand,
   OrganizationGovernanceMutationResponse,
+  OrganizationSuccessorAdvanceResponse,
 } from './organizationGovernanceTypes';
-import { organizationGovernanceFailureCode } from './organizationGovernanceWire';
+import { organizationGovernanceFailureCode, resolutionAllowed } from './organizationGovernanceWire';
+import type { OwnerDecision, OwnerDecisionResolveResponse, OwnerResolution } from './organizationSuccessionTypes';
 
-export type OrganizationGovernanceCommandClient = Pick<GatewayClient, 'sendOrganizationGovernanceCommand'>;
+export type OrganizationGovernanceCommandClient = Pick<
+  GatewayClient,
+  'sendOrganizationGovernanceCommand' | 'advanceOrganizationSuccession' | 'resolveOrganizationOwnerDecision'
+>;
 
 /** The team a motion belongs to. */
 export interface GovernanceTeamScope {
   readonly organizationId: string;
   readonly teamId: string;
-}
-
-export interface OpenSuccessorElectionInput {
-  readonly expectedLeadershipRevision: number;
-  readonly nomineeParticipationId: string;
 }
 
 export interface RecordBallotInput {
@@ -51,58 +50,69 @@ export class OrganizationGovernanceCommands {
     this.client = client;
   }
 
-  public openRecall(scope: GovernanceTeamScope, expectedLeadershipRevision: number, signal?: Signal) {
-    return this.run(scope, `recall:${scope.teamId}`, { expectedLeadershipRevision }, signal, (ids) => ({
-      route: 'recalls/open',
-      body: { requestId: ids.requestId, motionId: ids.motionId, expectedLeadershipRevision },
-    }));
+  public openRecall(scope: GovernanceTeamScope, expectedLeadershipRevision: number, signal?: Signal): Promise<OrganizationGovernanceMutationResponse> {
+    return this.run(scope, `recall:${scope.teamId}`, { expectedLeadershipRevision }, (ids) =>
+      this.client.sendOrganizationGovernanceCommand(scope.organizationId, scope.teamId, {
+        route: 'recalls/open',
+        body: { requestId: ids.requestId, motionId: ids.motionId, expectedLeadershipRevision },
+      }, signal),
+    );
   }
 
-  public openSuccessorElection(scope: GovernanceTeamScope, input: OpenSuccessorElectionInput, signal?: Signal) {
-    return this.run(scope, `election:${scope.teamId}`, input, signal, (ids) => ({
-      route: 'successor-elections/open',
-      body: {
+  public recordBallot(scope: GovernanceTeamScope, motionId: string, input: RecordBallotInput, signal?: Signal): Promise<OrganizationGovernanceMutationResponse> {
+    return this.run(scope, `ballot:${motionId}:${input.voterParticipationId}`, input, (ids) =>
+      this.client.sendOrganizationGovernanceCommand(scope.organizationId, scope.teamId, {
+        route: 'ballots/record',
+        motionId,
+        body: { requestId: ids.requestId, voterParticipationId: input.voterParticipationId, choice: input.choice },
+      }, signal),
+    );
+  }
+
+  public closeMotion(scope: GovernanceTeamScope, motionId: string, expectedLeadershipRevision: number, signal?: Signal): Promise<OrganizationGovernanceMutationResponse> {
+    return this.run(scope, `close:${motionId}`, { expectedLeadershipRevision }, (ids) =>
+      this.client.sendOrganizationGovernanceCommand(scope.organizationId, scope.teamId, {
+        route: 'close',
+        motionId,
+        body: { requestId: ids.requestId, expectedLeadershipRevision },
+      }, signal),
+    );
+  }
+
+  /** Runs the due steps now. Not replayed by requestId: a repeat only runs what is due by then. */
+  public advanceSuccession(scope: GovernanceTeamScope, signal?: Signal): Promise<OrganizationSuccessorAdvanceResponse> {
+    return this.client.advanceOrganizationSuccession(scope.organizationId, scope.teamId, { requestId: createRequestId() }, signal);
+  }
+
+  /** Answers an open owner decision; a resolution its kind does not allow is refused before sending. */
+  public resolveOwnerDecision(
+    scope: GovernanceTeamScope,
+    decision: OwnerDecision,
+    resolution: OwnerResolution,
+    signal?: Signal,
+  ): Promise<OwnerDecisionResolveResponse> {
+    if (!resolutionAllowed(decision.kind, resolution)) {
+      return Promise.reject(new RangeError(`${resolution} does not answer a ${decision.kind} decision`));
+    }
+    return this.run(scope, `decision:${decision.decisionId}`, { resolution }, (ids) =>
+      this.client.resolveOrganizationOwnerDecision(scope.organizationId, scope.teamId, decision.decisionId, {
         requestId: ids.requestId,
-        motionId: ids.motionId,
-        expectedLeadershipRevision: input.expectedLeadershipRevision,
-        nomineeParticipationId: input.nomineeParticipationId,
-      },
-    }));
+        resolution,
+      }, signal),
+    );
   }
 
-  public recordBallot(scope: GovernanceTeamScope, motionId: string, input: RecordBallotInput, signal?: Signal) {
-    return this.run(scope, `ballot:${motionId}:${input.voterParticipationId}`, input, signal, (ids) => ({
-      route: 'ballots/record',
-      motionId,
-      body: { requestId: ids.requestId, voterParticipationId: input.voterParticipationId, choice: input.choice },
-    }));
-  }
-
-  public closeMotion(scope: GovernanceTeamScope, motionId: string, expectedLeadershipRevision: number, signal?: Signal) {
-    return this.run(scope, `close:${motionId}`, { expectedLeadershipRevision }, signal, (ids) => ({
-      route: 'close',
-      motionId,
-      body: { requestId: ids.requestId, expectedLeadershipRevision },
-    }));
-  }
-
-  private async run(
+  private async run<T>(
     scope: GovernanceTeamScope,
     attemptScope: string,
     payload: unknown,
-    signal: Signal,
-    build: (ids: AttemptIds) => GovernanceCommand,
-  ): Promise<OrganizationGovernanceMutationResponse> {
+    send: (ids: AttemptIds) => Promise<T>,
+  ): Promise<T> {
     const key = `${scope.organizationId}:${attemptScope}`;
     const attempt = resolveMutationAttempt(this.attempts.get(key) ?? null, mutationFingerprint(key, payload), freshIds);
     this.attempts.set(key, attempt);
     try {
-      const result = await this.client.sendOrganizationGovernanceCommand(
-        scope.organizationId,
-        scope.teamId,
-        build(attempt.ids),
-        signal,
-      );
+      const result = await send(attempt.ids);
       this.attempts.delete(key);
       return result;
     } catch (error: unknown) {

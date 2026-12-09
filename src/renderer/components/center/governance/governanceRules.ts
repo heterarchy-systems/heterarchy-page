@@ -18,8 +18,8 @@ export type GovernanceAvailability =
   | { readonly kind: 'recall' }
   /** A recall failed for lack of quorum; a new one waits until `untilMs`. */
   | { readonly kind: 'recallLocked'; readonly untilMs: number }
-  /** The leader was recalled or left: a successor election can open. */
-  | { readonly kind: 'election' }
+  /** The leader was recalled or left: the system chooses a successor (shown by the succession section). */
+  | { readonly kind: 'succession' }
   /** The team never had a leader: its first leader comes from a mission. */
   | { readonly kind: 'neverLed' }
   /** Any other leaderless basis: nothing to open here. */
@@ -35,7 +35,7 @@ export function governanceAvailability(
     const until = governance.recallLockedUntilMs;
     return until !== null && nowMs < until ? { kind: 'recallLocked', untilMs: until } : { kind: 'recall' };
   }
-  if (leadership.basis === 'RECALLED' || leadership.basis === 'VACATED') return { kind: 'election' };
+  if (leadership.basis === 'RECALLED' || leadership.basis === 'VACATED') return { kind: 'succession' };
   if (leadership.basis === 'CREATED') return { kind: 'neverLed' };
   return { kind: 'none' };
 }
@@ -74,11 +74,21 @@ export function closeAvailability(motion: OrganizationMotion, nowMs: number): Cl
   return nowMs < motion.deadlineAtMs ? { kind: 'waiting', remainingMs: motion.deadlineAtMs - nowMs } : { kind: 'ready' };
 }
 
-/** The open motion if there is one, else the closed motion the operator is viewing (if still listed). */
+/**
+ * The open recall if there is one, else the closed recall the operator is viewing (if still listed). A
+ * legacy successor-election motion is history only and never opened in detail.
+ */
 export function motionToShow(state: OrganizationTeamGovernance, viewing: string | null): string | null {
   const open = state.governance.openMotion;
-  if (open !== null) return open.motionId;
-  return state.motions.some((summary) => summary.motionId === viewing) ? viewing : null;
+  if (open !== null && open.kind === 'RECALL') return open.motionId;
+  return state.motions.some((summary) => summary.kind === 'RECALL' && summary.motionId === viewing) ? viewing : null;
+}
+
+/** Something is running that the server moves on by itself: the panel then polls. */
+export function governanceLive(governance: OrganizationTeamGovernanceState): boolean {
+  const { successorStanding } = governance;
+  const due = successorStanding === 'SELECTION_DUE' || successorStanding === 'OWNER_DECISION_DUE';
+  return governance.openMotion !== null || governance.openSelection !== null || due;
 }
 
 /** Remaining time as m:ss (the decision window is minutes long). */

@@ -72,8 +72,9 @@ export function isMissionDriftFailure(error: unknown): boolean {
 
 export const MISSION_TEXT_MAX_BYTES = 1024;
 export const ACCEPTANCE_CRITERIA_MAX_BYTES = 2048;
-export const OBLIGATION_WEIGHT_MIN = 1;
-export const OBLIGATION_WEIGHT_MAX = 1_000_000;
+/** A published obligation's weight is its difficulty in stars. */
+export const OBLIGATION_STARS_MIN = 1;
+export const OBLIGATION_STARS_MAX = 5;
 export const PLAN_OBLIGATIONS_MAX = 32;
 export const PLAN_CANDIDATES_MAX = 8;
 /** Furthest decision checkpoint (T2) after now that the server accepts. */
@@ -100,8 +101,19 @@ export function isBoundedText(value: string, maxBytes: number): boolean {
   return value.trim().length > 0 && utf8ByteLength(value) <= maxBytes && !hasRejectedControl(value);
 }
 
-export function isValidObligationWeight(weight: number): boolean {
-  return Number.isSafeInteger(weight) && weight >= OBLIGATION_WEIGHT_MIN && weight <= OBLIGATION_WEIGHT_MAX;
+/** Whole stars from 1 to 5, the only weights a plan can publish. */
+export function isValidObligationStars(weight: number): boolean {
+  return Number.isSafeInteger(weight) && weight >= OBLIGATION_STARS_MIN && weight <= OBLIGATION_STARS_MAX;
+}
+
+/** A weight stored by a plan published before difficulty stars; it is not a star count. */
+export function isLegacyObligationWeight(weight: number): boolean {
+  return weight > OBLIGATION_STARS_MAX;
+}
+
+/** Whether a plan's sums are earlier weights rather than star totals (any obligation predates stars). */
+export function hasLegacyObligationWeights(obligations: readonly { readonly weight: number }[]): boolean {
+  return obligations.some((obligation) => isLegacyObligationWeight(obligation.weight));
 }
 
 export function organizationMissionsPath(organizationId: string, teamId: string): string {
@@ -113,8 +125,8 @@ export function organizationMissionPath(organizationId: string, teamId: string, 
 }
 
 function obligationWire(obligation: PlanObligationBody): PlanObligationBody {
-  if (!isValidObligationWeight(obligation.weight)) {
-    throw new RangeError(`obligation weight must be an integer between 1 and ${String(OBLIGATION_WEIGHT_MAX)}`);
+  if (!isValidObligationStars(obligation.weight)) {
+    throw new RangeError(`obligation weight must be whole stars between 1 and ${String(OBLIGATION_STARS_MAX)}`);
   }
   return {
     obligationId: obligation.obligationId,

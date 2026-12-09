@@ -8,7 +8,7 @@ import { MissionActionFeedback } from '../missions/MissionActionFeedback';
 import { useMissionAction } from '../missions/useMissionAction';
 import { describeGovernanceError } from './governanceErrors';
 import { voterStatus } from './governanceRules';
-import { CHOICE_KEYS, POSITION_KEYS } from './governanceText';
+import { CHOICE_KEYS } from './governanceText';
 import type { MotionView } from './governanceView';
 
 function BallotForm({ entry, view }: { readonly entry: MotionRosterEntry; readonly view: MotionView }): ReactElement {
@@ -73,9 +73,9 @@ function RosterRow({ entry, view }: { readonly entry: MotionRosterEntry; readonl
     <tr data-testid={`roster-${entry.participationId}`} className="border-t border-[var(--card-border)] align-top">
       <th scope="row" className="py-2 pr-3 text-left font-medium text-[var(--foreground)]">
         {view.nameOf(entry.participationId, entry.profileId)}
-        {entry.position !== 'MEMBER' ? (
+        {entry.position === 'INCUMBENT' ? (
           <span className="ml-2 px-1.5 py-0.5 rounded-lg bg-[var(--secondary)] text-[11px] font-normal text-[var(--muted-foreground)]">
-            {t(POSITION_KEYS[entry.position])}
+            {t('organizationGovernance.roster.positionIncumbent')}
           </span>
         ) : null}
       </th>

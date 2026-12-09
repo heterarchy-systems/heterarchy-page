@@ -6,7 +6,7 @@ import {
   PLAN_CHECKPOINT_HORIZON_MS,
   PLAN_OBLIGATIONS_MAX,
   isBoundedText,
-  isValidObligationWeight,
+  isValidObligationStars,
 } from '../../../api/organizationMissionWire';
 import { fromLocalInputValue, toLocalInputValue } from './missionPhase';
 
@@ -75,12 +75,12 @@ export function draftFromPlan(plan: MissionPlan): PlanDraft {
   };
 }
 
-/** Integer weight from a text field: digits only, no rounding. */
+/** Difficulty stars of a draft row (1 to 5); a legacy weight carried over from an older plan is not valid. */
 export function parseWeight(raw: string): number | null {
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const weight = Number(trimmed);
-  return isValidObligationWeight(weight) ? weight : null;
+  return isValidObligationStars(weight) ? weight : null;
 }
 
 export function draftAssigneeIds(draft: PlanDraft): ReadonlySet<string> {

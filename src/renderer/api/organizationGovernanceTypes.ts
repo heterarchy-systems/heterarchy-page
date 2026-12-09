@@ -1,10 +1,19 @@
 import type { RequestId } from '../../shared/ids';
 import type { NativeTeamLeadership } from './nativeOrganizationTypes';
+import type {
+  OwnerDecision,
+  SuccessorAdvanceResult,
+  SuccessorSelectionSummary,
+  SuccessorPolicy,
+  SuccessorStanding,
+  SuccessorWaiting,
+} from './organizationSuccessionTypes';
 
 /**
- * Organization slice 3 (recall and successor election) wire shapes, served by the Gateway BFF at
+ * Organization slice 3 (recall motions) wire shapes, served by the Gateway BFF at
  * `/orchestrations/organizations/{organizationId}/teams/{teamId}/governance…`. Times are epoch milliseconds.
- * The successor election is PROVISIONAL in the contract (single-nominee yes/no confirmation).
+ * A `SUCCESSOR_ELECTION` motion is a closed legacy record, read only: successors are now chosen by the
+ * system-run selection of slice 4 (`organizationSuccessionTypes.ts`).
  */
 
 export type MotionKind = 'RECALL' | 'SUCCESSOR_ELECTION';
@@ -92,6 +101,13 @@ export interface OrganizationMotionSummary {
 export interface OrganizationTeamGovernanceState {
   readonly openMotion: OrganizationMotionSummary | null;
   readonly recallLockedUntilMs: number | null;
+  readonly openSelection: SuccessorSelectionSummary | null;
+  /** The OPEN owner decision: present exactly when the standing is OWNER_DECISION_OPEN. */
+  readonly ownerDecision: OwnerDecision | null;
+  readonly successorStanding: SuccessorStanding;
+  /** Present exactly when the standing is WAITING_REOPEN. */
+  readonly successorWaiting: SuccessorWaiting | null;
+  readonly successorPolicy: SuccessorPolicy;
 }
 
 export interface OrganizationTeamGovernance {
@@ -100,6 +116,14 @@ export interface OrganizationTeamGovernance {
   readonly governance: OrganizationTeamGovernanceState;
   /** Newest first, at most 32. */
   readonly motions: readonly OrganizationMotionSummary[];
+  /** Newest first, at most 32. */
+  readonly selections: readonly SuccessorSelectionSummary[];
+}
+
+export interface OrganizationSuccessorAdvanceResponse {
+  readonly advance: SuccessorAdvanceResult;
+  /** The team's governance read after the steps ran. */
+  readonly governance: OrganizationTeamGovernance;
 }
 
 export interface OrganizationGovernanceMutationResponse {
@@ -116,13 +140,6 @@ export interface OpenRecallBody {
   readonly expectedLeadershipRevision: number;
 }
 
-export interface OpenSuccessorElectionBody {
-  readonly requestId: RequestId;
-  readonly motionId: string;
-  readonly expectedLeadershipRevision: number;
-  readonly nomineeParticipationId: string;
-}
-
 export interface RecordBallotBody {
   readonly requestId: RequestId;
   readonly voterParticipationId: string;
@@ -137,6 +154,5 @@ export interface CloseMotionBody {
 /** One governance POST: the route segment after `/governance` and its exact body. */
 export type GovernanceCommand =
   | { readonly route: 'recalls/open'; readonly body: OpenRecallBody }
-  | { readonly route: 'successor-elections/open'; readonly body: OpenSuccessorElectionBody }
   | { readonly route: 'ballots/record'; readonly motionId: string; readonly body: RecordBallotBody }
   | { readonly route: 'close'; readonly motionId: string; readonly body: CloseMotionBody };

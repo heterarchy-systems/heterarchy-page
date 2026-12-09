@@ -119,9 +119,11 @@ import type {
 import { decodeOrganizationMissionDetail, decodeOrganizationMissionList, decodeOrganizationMissionMutation } from './organizationMissionDecoders';
 import type { MissionCommand, OrganizationMission, OrganizationMissionList, OrganizationMissionMutationResponse } from './organizationMissionTypes';
 import { missionCommandRequest, organizationMissionPath, organizationMissionsPath } from './organizationMissionWire';
-import { decodeOrganizationGovernanceMutation, decodeOrganizationMotionDetail, decodeOrganizationTeamGovernance } from './organizationGovernanceDecoders';
-import type { GovernanceCommand, OrganizationGovernanceMutationResponse, OrganizationMotion, OrganizationTeamGovernance } from './organizationGovernanceTypes';
-import { governanceCommandRequest, organizationGovernancePath, organizationMotionPath } from './organizationGovernanceWire';
+import { decodeOrganizationGovernanceMutation, decodeOrganizationMotionDetail, decodeOrganizationSuccessorAdvance, decodeOrganizationTeamGovernance } from './organizationGovernanceDecoders';
+import type { GovernanceCommand, OrganizationGovernanceMutationResponse, OrganizationMotion, OrganizationSuccessorAdvanceResponse, OrganizationTeamGovernance } from './organizationGovernanceTypes';
+import { governanceCommandRequest, organizationGovernancePath, organizationMotionPath, ownerDecisionResolvePath, successorAdvancePath, successorSelectionPath } from './organizationGovernanceWire';
+import { decodeOrganizationSuccessorSelection, decodeOwnerDecisionResolve } from './organizationSuccessionDecoders';
+import type { OwnerDecisionResolveBody, OwnerDecisionResolveResponse, SuccessorAdvanceBody, SuccessorSelection } from './organizationSuccessionTypes';
 import { readSseFrames } from './sseParser';
 import {
   decodeDiscussionScheduleHandoffResponse,
@@ -1384,11 +1386,30 @@ requestId: string,
     return decodeOrganizationMotionDetail(raw, { organizationId, teamId, motionId });
   }
 
-  /** One of the four governance POSTs; the response carries the whole motion and the team's leadership. */
+  /** One of the three motion POSTs; the response carries the whole motion and the team's leadership. */
   public async sendOrganizationGovernanceCommand(organizationId: string, teamId: string, command: GovernanceCommand, signal?: AbortSignal): Promise<OrganizationGovernanceMutationResponse> {
     const { path, body, motionId } = governanceCommandRequest(organizationId, teamId, command);
     const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
     return decodeOrganizationGovernanceMutation(raw, { organizationId, teamId, motionId });
+  }
+
+  // --- Successor selection (`…/governance/successor-selections*`, `…/owner-decisions*`, Organization slice 4) ---
+
+  public async getOrganizationSuccessorSelection(organizationId: string, teamId: string, selectionId: string, signal?: AbortSignal): Promise<SuccessorSelection> {
+    const raw = await this.requestJson('GET', successorSelectionPath(organizationId, teamId, selectionId), 'orchestration', undefined, signal);
+    return decodeOrganizationSuccessorSelection(raw, { organizationId, teamId, selectionId });
+  }
+
+  /** Runs the steps that are due for the team now; it cannot skip a deadline or write a statement or judgment. */
+  public async advanceOrganizationSuccession(organizationId: string, teamId: string, body: SuccessorAdvanceBody, signal?: AbortSignal): Promise<OrganizationSuccessorAdvanceResponse> {
+    const raw = await this.requestJson('POST', successorAdvancePath(organizationId, teamId), 'orchestration', { requestId: body.requestId }, signal);
+    return decodeOrganizationSuccessorAdvance(raw, { teamId, requestId: body.requestId });
+  }
+
+  public async resolveOrganizationOwnerDecision(organizationId: string, teamId: string, decisionId: string, body: OwnerDecisionResolveBody, signal?: AbortSignal): Promise<OwnerDecisionResolveResponse> {
+    const wire = { requestId: body.requestId, resolution: body.resolution };
+    const raw = await this.requestJson('POST', ownerDecisionResolvePath(organizationId, teamId, decisionId), 'orchestration', wire, signal);
+    return decodeOwnerDecisionResolve(raw, decisionId);
   }
 
   // --- Console Notifications (Redis Pub/Sub + 3-Day TTL) ---

@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { NativeOrganizationTeam, NativeTeamLeadership } from '../../../api/nativeOrganizationTypes';
-import { TW_BTN_PRIMARY, TW_CARD, TW_FIELD_LABEL, TW_INPUT_COMPACT } from '../../../styles/twTokens';
+import type { NativeTeamLeadership } from '../../../api/nativeOrganizationTypes';
+import { TW_BTN_PRIMARY, TW_CARD } from '../../../styles/twTokens';
 import { formatDateTime } from '../organizationLedgerUi';
 import { MissionActionFeedback } from '../missions/MissionActionFeedback';
 import { MissionConfirmDialog } from '../missions/MissionConfirmDialog';
@@ -12,7 +12,6 @@ import type { GovernanceAvailability } from './governanceRules';
 import type { TeamGovernanceActions } from './useTeamGovernance';
 
 interface StartProps {
-  readonly entry: NativeOrganizationTeam;
   readonly leadership: NativeTeamLeadership;
   readonly availability: GovernanceAvailability;
   readonly nameOf: ParticipantNamer;
@@ -59,51 +58,6 @@ function RecallStart(props: StartProps & { readonly lockedUntilMs: number | null
   );
 }
 
-function ElectionStart(props: StartProps): ReactElement {
-  const { t } = useTranslation();
-  const [nominee, setNominee] = useState('');
-  const action = useMissionAction(describeGovernanceError);
-  const { members } = props.entry;
-  const valid = members.some((member) => member.participationId === nominee);
-  return (
-    <form
-      aria-label={t('organizationGovernance.start.electionTitle')}
-      className={`${TW_CARD} p-5 space-y-3`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (valid) action.run(() => props.actions.openSuccessorElection(props.leadership.revision, nominee));
-      }}
-    >
-      <div className="space-y-1">
-        <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organizationGovernance.start.electionTitle')}</h3>
-        <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organizationGovernance.start.electionBody')}</p>
-        <p className="text-[11px] text-[var(--muted-foreground)]">{t('organizationGovernance.start.provisional')}</p>
-      </div>
-      {members.length === 0 ? (
-        <p className="text-xs text-[var(--muted-foreground)]">{t('organizationGovernance.start.noMembers')}</p>
-      ) : (
-        <label className="block w-64 space-y-1">
-          <span className={TW_FIELD_LABEL}>{t('organizationGovernance.start.nomineeLabel')}</span>
-          <select value={nominee} onChange={(event) => { setNominee(event.target.value); }} className={TW_INPUT_COMPACT}>
-            <option value="">{t('organizationGovernance.start.chooseNominee')}</option>
-            {members.map((member) => (
-              <option key={member.participationId} value={member.participationId}>
-                {props.nameOf(member.participationId, member.profileId)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <MissionActionFeedback state={action} />
-      <div className="flex justify-end">
-        <button type="submit" disabled={!valid || action.busy} className={TW_BTN_PRIMARY}>
-          {t('organizationGovernance.start.electionAction')}
-        </button>
-      </div>
-    </form>
-  );
-}
-
 /** What can be opened now for this team, or in plain words why nothing can. */
 export function GovernanceStart(props: StartProps): ReactElement | null {
   const { t } = useTranslation();
@@ -115,8 +69,8 @@ export function GovernanceStart(props: StartProps): ReactElement | null {
       return <RecallStart {...props} lockedUntilMs={null} />;
     case 'recallLocked':
       return <RecallStart {...props} lockedUntilMs={availability.untilMs} />;
-    case 'election':
-      return <ElectionStart {...props} />;
+    case 'succession':
+      return null;
     case 'neverLed':
     case 'none':
       return (

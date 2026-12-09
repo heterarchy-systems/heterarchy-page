@@ -4,13 +4,17 @@ import { TW_BTN_SECONDARY, TW_FIELD_LABEL, TW_INPUT_COMPACT, TW_SUB_CARD } from 
 import {
   ACCEPTANCE_CRITERIA_MAX_BYTES,
   PLAN_CHECKPOINT_HORIZON_DAYS,
+  OBLIGATION_STARS_MAX,
+  OBLIGATION_STARS_MIN,
   PLAN_OBLIGATIONS_MAX,
 } from '../../../api/organizationMissionWire';
 import { PlusIcon, TrashIcon } from '../../icons/MonolineIcons';
 import type { ParticipantNamer } from './missionPeople';
 import { localTimeZoneName } from './missionPhase';
+import { DifficultyStarsInput } from './DifficultyStars';
 import {
   newObligationDraft,
+  parseWeight,
   type ObligationDraft,
   type ObligationIssue,
   type PlanDraft,
@@ -44,6 +48,8 @@ const ISSUE_BOUNDS = {
   maxObligations: PLAN_OBLIGATIONS_MAX,
   maxCriteriaBytes: ACCEPTANCE_CRITERIA_MAX_BYTES,
   horizonDays: PLAN_CHECKPOINT_HORIZON_DAYS,
+  minStars: OBLIGATION_STARS_MIN,
+  maxStars: OBLIGATION_STARS_MAX,
 } as const;
 
 /** Field-level problems of the plan, shown once the operator has tried to publish. */
@@ -139,7 +145,7 @@ function ObligationRow(props: {
   const label = t('organizationMission.plan.obligationAria', { index: props.index + 1 });
   return (
     <li aria-label={label} className={`${TW_SUB_CARD} p-3 space-y-2`}>
-      <div className="grid grid-cols-[minmax(0,1fr)_7rem_auto] items-end gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-2">
         <label className="block space-y-1 min-w-0">
           <span className={TW_FIELD_LABEL}>{t('organizationMission.plan.assignee')}</span>
           <select
@@ -156,19 +162,14 @@ function ObligationRow(props: {
             ))}
           </select>
         </label>
-        <label className="block space-y-1">
-          <span className={TW_FIELD_LABEL}>{t('organizationMission.plan.weight')}</span>
-          <input
-            inputMode="numeric"
-            value={row.weight}
-            title={t('organizationMission.plan.weightHint')}
-            onChange={(event) => {
-              const value = event.target.value;
-              onChange((draft) => replaceRow(draft, row.key, { weight: value }));
-            }}
-            className={`${TW_INPUT_COMPACT} font-mono tabular-nums`}
-          />
-        </label>
+        <DifficultyStarsInput
+          label={t('organizationMission.plan.weight')}
+          hint={t('organizationMission.plan.weightHint', ISSUE_BOUNDS)}
+          value={parseWeight(row.weight)}
+          onChange={(stars) => {
+            onChange((draft) => replaceRow(draft, row.key, { weight: String(stars) }));
+          }}
+        />
         <button
           type="button"
           aria-label={t('organizationMission.plan.removeObligation', { index: props.index + 1 })}

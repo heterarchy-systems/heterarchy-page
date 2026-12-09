@@ -20,6 +20,7 @@ import type {
   MotionVoidReason,
   OrganizationGovernanceMutationResponse,
   OrganizationMotion,
+  OrganizationSuccessorAdvanceResponse,
   OrganizationMotionSummary,
   OrganizationTeamGovernance,
   OrganizationTeamGovernanceState,
@@ -27,6 +28,14 @@ import type {
   RosterPosition,
   VoterEligibility,
 } from './organizationGovernanceTypes';
+import type { SuccessorStanding } from './organizationSuccessionTypes';
+import {
+  decodeOwnerDecision,
+  decodeSelectionSummary,
+  decodeSuccessorAdvanceResult,
+  decodeSuccessorPolicy,
+  decodeSuccessorWaiting,
+} from './organizationSuccessionDecoders';
 
 const MOTION_KINDS: readonly MotionKind[] = ['RECALL', 'SUCCESSOR_ELECTION'];
 const MOTION_STATES: readonly MotionState[] = ['OPEN', 'CLOSED'];
@@ -37,6 +46,15 @@ const VOID_REASONS: readonly MotionVoidReason[] = ['LEADERSHIP_CHANGED', 'NOMINE
 const POSITIONS: readonly RosterPosition[] = ['INCUMBENT', 'NOMINEE', 'MEMBER'];
 const ELIGIBILITIES: readonly VoterEligibility[] = ['TENURE', 'FINALIZED_PERFORMANCE', 'INELIGIBLE', 'EXCLUDED_INCUMBENT'];
 const CHOICES: readonly BallotChoice[] = ['YES', 'NO', 'ABSTAIN'];
+const STANDINGS: readonly SuccessorStanding[] = [
+  'NOT_APPLICABLE',
+  'NO_QUALIFIED_MEMBER',
+  'SELECTION_DUE',
+  'SELECTION_OPEN',
+  'WAITING_REOPEN',
+  'OWNER_DECISION_DUE',
+  'OWNER_DECISION_OPEN',
+];
 
 function enumOf<T extends string>(allowed: readonly T[]): FieldDecoder<T> {
   return (value, path) => expectEnum(value, path, allowed);
@@ -184,13 +202,39 @@ function decodeSummary(value: unknown, path: string): OrganizationMotionSummary 
   };
 }
 
+/**
+ * The open motion, selection and owner decision reported as current must all be OPEN; the owner decision
+ * comes exactly with OWNER_DECISION_OPEN and the waiting reason exactly with WAITING_REOPEN (one server read).
+ */
 function decodeGovernanceState(value: unknown, path: string): OrganizationTeamGovernanceState {
   const rec = expectRecord(value, path);
-  const openMotion = nullableField(rec, 'openMotion', path, decodeSummary);
-  if (openMotion !== null && openMotion.state !== 'OPEN') {
-    throw new WireDecodeError(`${path}.openMotion.state`, 'the open motion must be OPEN');
+  const state: OrganizationTeamGovernanceState = {
+    openMotion: nullableField(rec, 'openMotion', path, decodeSummary),
+    recallLockedUntilMs: nullableField(rec, 'recallLockedUntilMs', path, nonNegativeInt),
+    openSelection: nullableField(rec, 'openSelection', path, decodeSelectionSummary),
+    ownerDecision: nullableField(rec, 'ownerDecision', path, decodeOwnerDecision),
+    successorStanding: field(rec, 'successorStanding', path, enumOf(STANDINGS)),
+    successorWaiting: nullableField(rec, 'successorWaiting', path, decodeSuccessorWaiting),
+    successorPolicy: field(rec, 'successorPolicy', path, decodeSuccessorPolicy),
+  };
+  const paired: readonly [string, boolean, SuccessorStanding][] = [
+    ['ownerDecision', state.ownerDecision !== null, 'OWNER_DECISION_OPEN'],
+    ['successorWaiting', state.successorWaiting !== null, 'WAITING_REOPEN'],
+  ];
+  for (const [key, present, standing] of paired) {
+    if (present !== (state.successorStanding === standing)) {
+      throw new WireDecodeError(`${path}.${key}`, `must be present exactly when successorStanding is ${standing}`);
+    }
   }
-  return { openMotion, recallLockedUntilMs: nullableField(rec, 'recallLockedUntilMs', path, nonNegativeInt) };
+  const current: readonly [string, string | undefined][] = [
+    ['openMotion', state.openMotion?.state],
+    ['openSelection', state.openSelection?.state],
+    ['ownerDecision', state.ownerDecision?.state],
+  ];
+  for (const [key, itemState] of current) {
+    if (itemState !== undefined && itemState !== 'OPEN') throw new WireDecodeError(`${path}.${key}.state`, 'must be OPEN');
+  }
+  return state;
 }
 
 interface MotionScope {
@@ -212,8 +256,7 @@ function expectScope(motion: OrganizationMotion, scope: MotionScope, path: strin
   }
 }
 
-export function decodeOrganizationTeamGovernance(value: unknown, expectedTeamId: string): OrganizationTeamGovernance {
-  const path = 'orchestration.organizationGovernance';
+function decodeTeamGovernance(value: unknown, path: string, expectedTeamId: string): OrganizationTeamGovernance {
   const rec = expectRecord(value, path);
   const teamId = field(rec, 'teamId', path, expectNonEmptyString);
   if (!sameId(teamId, expectedTeamId)) {
@@ -224,6 +267,27 @@ export function decodeOrganizationTeamGovernance(value: unknown, expectedTeamId:
     leadership: field(rec, 'leadership', path, decodeLeadership),
     governance: field(rec, 'governance', path, decodeGovernanceState),
     motions: field(rec, 'motions', path, listOf(decodeSummary)),
+    selections: field(rec, 'selections', path, listOf(decodeSelectionSummary)),
+  };
+}
+
+export function decodeOrganizationTeamGovernance(value: unknown, expectedTeamId: string): OrganizationTeamGovernance {
+  return decodeTeamGovernance(value, 'orchestration.organizationGovernance', expectedTeamId);
+}
+
+export function decodeOrganizationSuccessorAdvance(
+  value: unknown,
+  scope: { readonly teamId: string; readonly requestId: string },
+): OrganizationSuccessorAdvanceResponse {
+  const path = 'orchestration.organizationSuccessorAdvance';
+  const rec = expectRecord(value, path);
+  const advance = field(rec, 'advance', path, decodeSuccessorAdvanceResult);
+  if (!sameId(advance.requestId, scope.requestId)) {
+    throw new WireDecodeError(`${path}.advance.requestId`, 'does not match the request');
+  }
+  return {
+    advance,
+    governance: field(rec, 'governance', path, (item, itemPath) => decodeTeamGovernance(item, itemPath, scope.teamId)),
   };
 }
 

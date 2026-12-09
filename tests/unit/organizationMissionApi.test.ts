@@ -88,7 +88,7 @@ const ROUTES: readonly { readonly command: MissionCommand; readonly path: string
         t1SubmissionCutoffMs: 1_000,
         t2CheckpointMs: 2_000,
         candidateParticipationIds: [],
-        obligations: [{ obligationId: OBLIGATION_A_ID, assigneeParticipationId: MEMBER_A_PARTICIPATION_ID, weight: 1_000_000, acceptanceCriteria: 'Ship' }],
+        obligations: [{ obligationId: OBLIGATION_A_ID, assigneeParticipationId: MEMBER_A_PARTICIPATION_ID, weight: 5, acceptanceCriteria: 'Ship' }],
       },
     },
     path: `${M}/plan/publish`,
@@ -99,7 +99,7 @@ const ROUTES: readonly { readonly command: MissionCommand; readonly path: string
       t1SubmissionCutoffMs: 1_000,
       t2CheckpointMs: 2_000,
       candidateParticipationIds: [],
-      obligations: [{ obligationId: OBLIGATION_A_ID, assigneeParticipationId: MEMBER_A_PARTICIPATION_ID, weight: 1_000_000, acceptanceCriteria: 'Ship' }],
+      obligations: [{ obligationId: OBLIGATION_A_ID, assigneeParticipationId: MEMBER_A_PARTICIPATION_ID, weight: 5, acceptanceCriteria: 'Ship' }],
     },
   },
   {
@@ -213,11 +213,11 @@ describe('GatewayClient organization mission routes', () => {
     expect(seen.slice(2).map((request) => request.body)).toEqual(ROUTES.map((route) => route.body));
   });
 
-  it('refuses a non-integer or out-of-range weight before sending', async () => {
+  it('refuses a weight that is not whole stars from 1 to 5 before sending', async () => {
     const { client, seen } = makeClient(() => json(missionMutationWire(missionWire())));
     const publish = ROUTES[2]?.command;
     if (publish?.route !== 'plan/publish') throw new Error('fixture order');
-    for (const weight of [0, 1.5, 1_000_001]) {
+    for (const weight of [0, 1.5, 6]) {
       const obligations = publish.body.obligations.map((obligation) => ({ ...obligation, weight }));
       const command: MissionCommand = { ...publish, body: { ...publish.body, obligations } };
       await expect(client.sendOrganizationMissionCommand(ORG_ID, TEAM_ID, command)).rejects.toThrow(RangeError);

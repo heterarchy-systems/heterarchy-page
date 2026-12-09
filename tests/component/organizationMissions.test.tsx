@@ -191,7 +191,7 @@ afterEach(() => {
 });
 
 describe('Organization missions', () => {
-  it('validates the plan before publishing and sends integer weights, explicit deadlines and assignee candidates', async () => {
+  it('validates the plan before publishing and sends difficulty stars, explicit deadlines and assignee candidates', async () => {
     const state: ServerState = {
       leadership: leadershipWire(),
       mission: missionWire({ plan: null }),
@@ -205,9 +205,6 @@ describe('Organization missions', () => {
     fireEvent.change(within(plan).getByLabelText('제출 마감'), { target: { value: '2026-12-10T13:00' } });
     fireEvent.change(within(plan).getByLabelText('결정 시점'), { target: { value: '2026-12-10T12:00' } });
     await user.selectOptions(within(plan).getByLabelText('구성원'), MEMBER_A_PARTICIPATION_ID);
-    const weight = within(plan).getByLabelText('비중');
-    await user.clear(weight);
-    await user.type(weight, '0');
     await user.type(within(plan).getByLabelText('승인 기준'), 'Ship the parser');
     await user.click(within(plan).getByRole('checkbox', { name: 'Sol' }));
     // Sol stops being an assignee but stays a checked candidate.
@@ -215,13 +212,12 @@ describe('Organization missions', () => {
     await user.click(within(plan).getByRole('button', { name: '계획 게시' }));
 
     expect(plan.textContent).toContain('결정 시점은 제출 마감보다 이를 수 없습니다.');
-    expect(plan.textContent).toContain('1부터 1,000,000 사이의 정수를 입력하세요.');
     expect(plan.textContent).toContain('리더 후보는 이 계획에 해낼 일이 있어야 합니다.');
     expect(posts(seen, '/plan/publish')).toHaveLength(0);
 
     fireEvent.change(within(plan).getByLabelText('결정 시점'), { target: { value: '2026-12-10T15:00' } });
-    await user.clear(weight);
-    await user.type(weight, '1000000');
+    const difficulty = within(plan).getByRole('group', { name: '난이도' });
+    await user.click(within(difficulty).getByRole('radio', { name: '별 5개 중 5개' }));
     await user.click(within(plan).getByRole('checkbox', { name: 'Sol' }));
     await user.click(within(plan).getByRole('checkbox', { name: 'Luna' }));
     await user.click(within(plan).getByRole('button', { name: '계획 게시' }));
@@ -239,7 +235,7 @@ describe('Organization missions', () => {
       t2CheckpointMs: T2,
       candidateParticipationIds: [MEMBER_B_PARTICIPATION_ID],
       obligations: [
-        { obligationId: 'id', assigneeParticipationId: MEMBER_B_PARTICIPATION_ID, weight: 1_000_000, acceptanceCriteria: 'Ship the parser' },
+        { obligationId: 'id', assigneeParticipationId: MEMBER_B_PARTICIPATION_ID, weight: 5, acceptanceCriteria: 'Ship the parser' },
       ],
     });
     expect((await screen.findByTestId('plan-version')).textContent).toContain('버전 1');
@@ -266,13 +262,18 @@ describe('Organization missions', () => {
       candidates: [candidateWire(MEMBER_B_PARTICIPATION_ID, MEMBER_B_PROFILE_ID)],
       obligations: [
         obligationWire({ submissions }),
-        obligationWire({ obligationId: OBLIGATION_B_ID, assigneeParticipationId: MEMBER_B_PARTICIPATION_ID, assigneeProfileId: MEMBER_B_PROFILE_ID }),
+        obligationWire({ obligationId: OBLIGATION_B_ID, assigneeParticipationId: MEMBER_B_PARTICIPATION_ID, assigneeProfileId: MEMBER_B_PROFILE_ID, weight: 12 }),
       ],
     });
     const { client, seen } = fakeGateway({ leadership: leadershipWire(), mission, onPost: () => json(missionMutationWire(mission)) });
     const user = await openMissions(client);
 
     const obligation = await screen.findByTestId(`obligation-${OBLIGATION_A_ID}`);
+    // A star weight reads as stars; a weight stored before difficulty stars is never drawn as stars.
+    expect(within(obligation).getByRole('img', { name: '난이도 별 5개 중 3개' })).toBeTruthy();
+    const legacy = screen.getByTestId(`obligation-${OBLIGATION_B_ID}`);
+    expect(within(legacy).getByText('이전 방식 비중 12')).toBeTruthy();
+    expect(within(legacy).queryByRole('img', { name: /난이도/ })).toBeNull();
     expect(within(obligation).getByText('기한 후')).toBeTruthy();
     await user.click(within(obligation).getByRole('button', { name: '판정 기록' }));
     const form = within(obligation).getByRole('form', { name: '판정 기록' });
