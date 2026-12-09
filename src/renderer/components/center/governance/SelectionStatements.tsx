@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { StatementSections, SuccessorCriterion, SuccessorStatement } from '../../../api/organizationSuccessionTypes';
 import { TW_CARD, TW_SUB_CARD } from '../../../styles/twTokens';
 import { formatDateTime } from '../organizationLedgerUi';
-import type { SelectionView } from './governanceView';
+import type { ParticipantNamer } from '../missions/missionPeople';
+import type { JudgingStage } from './governanceView';
 import { CRITERION_KEYS, INVALID_REASON_KEYS, JUDGMENT_KEYS } from './successionText';
 
 const SECTION_ORDER = ['goal', 'plan', 'risks', 'handover'] as const;
@@ -39,9 +40,6 @@ function Sections({ sections }: { readonly sections: StatementSections }): React
   );
 }
 
-/** Where the selection is, for what an unjudged statement means. */
-type JudgingStage = 'open' | 'voided' | 'closed';
-
 const UNJUDGED_KEYS = {
   open: 'organizationGovernance.statements.awaiting',
   voided: 'organizationGovernance.statements.unjudgedVoided',
@@ -75,7 +73,8 @@ function Judgments({ statement, stage }: { readonly statement: SuccessorStatemen
   );
 }
 
-function StatementBody({ statement, stage }: { readonly statement: SuccessorStatement; readonly stage: JudgingStage }): ReactElement {
+/** A statement as written: its decline, why it was not valid, or its sections with the verifier's judgments. */
+export function StatementBody({ statement, stage }: { readonly statement: SuccessorStatement; readonly stage: JudgingStage }): ReactElement {
   const { t } = useTranslation();
   if (statement.state === 'DECLINED') {
     return <p className="text-xs text-[var(--foreground)]">{t('organizationGovernance.statements.declined', { reason: statement.declineReason ?? '' })}</p>;
@@ -96,21 +95,23 @@ function StatementBody({ statement, stage }: { readonly statement: SuccessorStat
 }
 
 /** Each candidate's own statement (or decline, or why it was not accepted) and the verifier's judgments. */
-export function SelectionStatements({ view }: { readonly view: SelectionView }): ReactElement {
+export function SelectionStatements({ statements, stage, nameOf }: {
+  readonly statements: readonly SuccessorStatement[];
+  readonly stage: JudgingStage;
+  readonly nameOf: ParticipantNamer;
+}): ReactElement {
   const { t } = useTranslation();
-  const { selection, nameOf } = view;
-  const stage: JudgingStage = selection.state === 'OPEN' ? 'open' : selection.outcome === 'VOIDED' ? 'voided' : 'closed';
   return (
     <section aria-label={t('organizationGovernance.statements.title')} className={`${TW_CARD} p-5 space-y-3`}>
       <div className="space-y-0.5">
         <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organizationGovernance.statements.title')}</h3>
         <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">{t('organizationGovernance.statements.hint')}</p>
       </div>
-      {selection.statements.length === 0 ? (
+      {statements.length === 0 ? (
         <p className="text-xs text-[var(--muted-foreground)]">{t('organizationGovernance.statements.empty')}</p>
       ) : (
         <ul className="space-y-2">
-          {selection.statements.map((statement) => (
+          {statements.map((statement) => (
             <li key={statement.turnId} data-testid={`statement-${statement.candidate.participationId}`} className={`${TW_SUB_CARD} p-3.5 space-y-2`}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h4 className="text-xs font-semibold text-[var(--foreground)]">{nameOf(statement.candidate.participationId, statement.candidate.profileId)}</h4>

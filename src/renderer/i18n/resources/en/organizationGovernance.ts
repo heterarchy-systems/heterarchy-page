@@ -4,6 +4,7 @@ export const enOrganizationGovernance = {
   view: {
     aria: 'Governance',
     teamLabel: 'Team',
+    teamsTitle: 'Teams',
     intro:
       'A team leader is recalled by the team’s own agents. When a mission result falls short, the system opens a vote; each agent gives a one-line opinion, then votes. A team without a leader gets a successor chosen by the system. You are asked only when a real decision is needed.',
     noTeams: 'Form a team first. Votes belong to a team.',
@@ -388,6 +389,7 @@ export const enOrganizationGovernance = {
       UNRESPONSIVE: 'Left out as unresponsive',
       INELIGIBLE: 'Not eligible to vote',
       LEFT: 'Left the team',
+      NO_LONGER_LEADER: 'No longer leads this team',
     },
     followUpsTitle: 'What followed',
   },
@@ -445,6 +447,12 @@ export const enOrganizationGovernance = {
     OWNER_DECISION_NOT_FOUND: 'This decision request no longer exists. Refresh to see the current state.',
     OWNER_DECISION_NOT_OPEN: 'This decision was already made or is no longer needed. The latest state is shown.',
     OWNER_DECISION_NOT_RESOLVABLE: 'That answer does not apply to this decision. Choose one of the answers shown.',
+    STALE_SEAT_REVISION: 'The Orchestrator changed meanwhile. The latest state is shown; review it and try again.',
+    NO_TEAM_LEADER: 'No team has an active leader, so there is no one to ask. Appoint team leaders first.',
+    REPLACEMENT_PENDING: 'A replacement of the Orchestrator is already under way. The latest state is shown.',
+    ORCHESTRATOR_GOVERNANCE_OPEN: 'A vote, a successor selection or a decision about the Orchestrator is already open. It is shown now.',
+    NOT_A_LISTED_CANDIDATE: 'That leader is not one of the listed candidates. The latest state is shown; choose again.',
+    STALE_OPTION: 'That leader is no longer the leader it was, or now faces a recall. The latest state is shown; choose again.',
     COMMITTED_BUT_UNCONFIRMED:
       'The server may have recorded this but did not confirm it. Try again; it will not be recorded twice.',
   },

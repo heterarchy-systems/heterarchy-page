@@ -62,13 +62,15 @@ export interface RecallSignal {
   readonly closedAtMs: number | null;
 }
 
-/** Why an agent-driven recall exists: a signal's facts, or the owner's request with optional grounds. */
-export type RecallGrounds =
-  | { readonly origin: 'SIGNAL'; readonly signal: RecallSignal; readonly ownerGrounds: null }
+/** Why an agent-run vote exists: a signal's facts, or the owner's request with optional grounds. */
+export type GroundsOf<S> =
+  | { readonly origin: 'SIGNAL'; readonly signal: S; readonly ownerGrounds: null }
   | { readonly origin: 'OWNER_REQUEST'; readonly signal: null; readonly ownerGrounds: string | null };
 
-/** How an agent-driven recall runs: its grounds, phase and real deadlines. */
-export type RecallProceedings = RecallGrounds & {
+export type RecallGrounds = GroundsOf<RecallSignal>;
+
+/** How an agent-run vote runs (a team recall, an Orchestrator replacement): grounds, phase, real deadlines. */
+export type ProceedingsOf<S> = GroundsOf<S> & {
   readonly phase: RecallPhase;
   readonly opinionsDeadlineMs: number;
   readonly ballotsDeadlineMs: number;
@@ -77,6 +79,8 @@ export type RecallProceedings = RecallGrounds & {
   /** NOT_RUN: too few electors could be run to reach the quorum; the recall is void and tried again. */
   readonly voidCause: RecallVoidCause | null;
 };
+
+export type RecallProceedings = ProceedingsOf<RecallSignal>;
 
 export interface RecallOpinion {
   readonly author: NamedActor;

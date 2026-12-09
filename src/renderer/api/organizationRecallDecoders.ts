@@ -8,12 +8,12 @@ import type {
   RecallBallotAct,
   RecallExclusion,
   RecallExclusionReason,
-  RecallGrounds,
+  GroundsOf,
   RecallInvalidCode,
   RecallOpinion,
   RecallOrigin,
   RecallPhase,
-  RecallProceedings,
+  ProceedingsOf,
   RecallReview,
   RecallReviewCause,
   RecallSignal,
@@ -57,7 +57,7 @@ const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(valu
 const positiveInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
 
 /** Agent- or owner-written text (the server bounds its length): never blank. */
-const writtenText: FieldDecoder<string> = (value, path) => {
+export const writtenText: FieldDecoder<string> = (value, path) => {
   const text = expectNonEmptyString(value, path);
   if (text.trim().length === 0) throw new WireDecodeError(path, 'must not be blank');
   return text;
@@ -67,7 +67,7 @@ function check(condition: boolean, path: string, message: string): void {
   if (!condition) throw new WireDecodeError(path, message);
 }
 
-function decodeNamedActor(value: unknown, path: string): NamedActor {
+export function decodeNamedActor(value: unknown, path: string): NamedActor {
   const rec = expectRecord(value, path);
   return {
     participationId: field(rec, 'participationId', path, expectUuid),
@@ -115,10 +115,10 @@ export function decodeRecallSignal(value: unknown, path: string): RecallSignal {
   return signal;
 }
 
-/** A SIGNAL recall carries its signal and no owner grounds; an owner's request carries no signal. */
-function decodeGrounds(rec: Record<string, unknown>, path: string): RecallGrounds {
+/** A SIGNAL vote carries its signal and no owner grounds; an owner's request carries no signal. */
+function decodeGrounds<S>(rec: Record<string, unknown>, path: string, decodeSignal: FieldDecoder<S>): GroundsOf<S> {
   const origin = field(rec, 'origin', path, enumOf(ORIGINS));
-  const signal = nullableField(rec, 'signal', path, decodeRecallSignal);
+  const signal = nullableField(rec, 'signal', path, decodeSignal);
   const ownerGrounds = nullableField(rec, 'ownerGrounds', path, writtenText);
   if (origin === 'SIGNAL') {
     if (signal === null || ownerGrounds !== null) throw new WireDecodeError(`${path}.signal`, 'a signal recall carries exactly its signal');
@@ -128,10 +128,15 @@ function decodeGrounds(rec: Record<string, unknown>, path: string): RecallGround
   return { origin, signal: null, ownerGrounds };
 }
 
-function decodeProceedings(value: unknown, path: string): RecallProceedings {
+/** Proceedings of an agent-run vote (the wire reuses the shape for the Orchestrator vote with its own signal). */
+export function decodeProceedingsWith<S>(decodeSignal: FieldDecoder<S>): FieldDecoder<ProceedingsOf<S>> {
+  return (value, path) => decodeProceedingsOf(value, path, decodeSignal);
+}
+
+function decodeProceedingsOf<S>(value: unknown, path: string, decodeSignal: FieldDecoder<S>): ProceedingsOf<S> {
   const rec = expectRecord(value, path);
-  const proceedings: RecallProceedings = {
-    ...decodeGrounds(rec, path),
+  const proceedings: ProceedingsOf<S> = {
+    ...decodeGrounds(rec, path, decodeSignal),
     phase: field(rec, 'phase', path, enumOf(PHASES)),
     opinionsDeadlineMs: field(rec, 'opinionsDeadlineMs', path, nonNegativeInt),
     ballotsDeadlineMs: field(rec, 'ballotsDeadlineMs', path, nonNegativeInt),
@@ -143,7 +148,7 @@ function decodeProceedings(value: unknown, path: string): RecallProceedings {
   return proceedings;
 }
 
-function decodeOpinion(value: unknown, path: string): RecallOpinion {
+export function decodeOpinion(value: unknown, path: string): RecallOpinion {
   const rec = expectRecord(value, path);
   return {
     author: field(rec, 'author', path, decodeNamedActor),
@@ -154,7 +159,7 @@ function decodeOpinion(value: unknown, path: string): RecallOpinion {
 }
 
 /** A vote names no invalid code and has a turn; NO and ABSTAIN give a reason; INVALID says why. */
-function decodeBallotAct(value: unknown, path: string): RecallBallotAct {
+export function decodeBallotAct(value: unknown, path: string): RecallBallotAct {
   const rec = expectRecord(value, path);
   const voter = field(rec, 'voter', path, decodeNamedActor);
   const recordedAtMs = field(rec, 'recordedAtMs', path, nonNegativeInt);
@@ -173,7 +178,7 @@ function decodeBallotAct(value: unknown, path: string): RecallBallotAct {
   return { voter, recordedAtMs, kind, turnId, reason, invalidCode };
 }
 
-function decodeExclusion(value: unknown, path: string): RecallExclusion {
+export function decodeExclusion(value: unknown, path: string): RecallExclusion {
   const rec = expectRecord(value, path);
   return {
     member: field(rec, 'member', path, decodeNamedActor),
@@ -198,7 +203,7 @@ export function decodeRecallReview(value: unknown, path: string): RecallReview {
 
 /** The recall record of a motion read: how it runs and what each elector said and did. */
 export interface RecallRecord {
-  readonly proceedings: RecallProceedings | null;
+  readonly proceedings: ProceedingsOf<RecallSignal> | null;
   readonly opinions: readonly RecallOpinion[];
   readonly ballotActs: readonly RecallBallotAct[];
   readonly exclusions: readonly RecallExclusion[];
@@ -208,7 +213,7 @@ export interface RecallRecord {
 
 export function decodeRecallRecord(rec: Record<string, unknown>, path: string): RecallRecord {
   return {
-    proceedings: nullableField(rec, 'proceedings', path, decodeProceedings),
+    proceedings: nullableField(rec, 'proceedings', path, decodeProceedingsWith(decodeRecallSignal)),
     opinions: field(rec, 'opinions', path, listOf(decodeOpinion)),
     ballotActs: field(rec, 'ballotActs', path, listOf(decodeBallotAct)),
     exclusions: field(rec, 'exclusions', path, listOf(decodeExclusion)),

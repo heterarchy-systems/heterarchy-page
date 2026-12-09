@@ -44,7 +44,15 @@ export type StatementInvalidReason =
   | 'MALFORMED_REPLY';
 export type SuccessorCriterion = 'GOAL' | 'PLAN' | 'RISKS' | 'HANDOVER';
 export type SuccessorJudgment = 'MET' | 'UNMET' | 'UNOBSERVED';
-export type GovernanceTurnSubjectKind = 'SUCCESSOR_STATEMENT' | 'SUCCESSOR_VERDICT' | 'RECALL_OPINION' | 'RECALL_BALLOT';
+export type GovernanceTurnSubjectKind =
+  | 'SUCCESSOR_STATEMENT'
+  | 'SUCCESSOR_VERDICT'
+  | 'RECALL_OPINION'
+  | 'RECALL_BALLOT'
+  | 'ORCHESTRATOR_OPINION'
+  | 'ORCHESTRATOR_BALLOT'
+  | 'ORCHESTRATOR_STATEMENT'
+  | 'ORCHESTRATOR_VERDICT';
 export type GovernanceTurnState =
   | 'PENDING'
   | 'DISPATCHED'

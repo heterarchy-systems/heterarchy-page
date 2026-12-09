@@ -6,6 +6,7 @@ import { enDiscussionSetup } from './en/discussionSetup';
 import { enOrganization } from './en/organization';
 import { enOrganizationMission } from './en/organizationMission';
 import { enOrganizationGovernance } from './en/organizationGovernance';
+import { enOrchestratorGovernance } from './en/orchestratorGovernance';
 import { enDag } from './en/dag';
 import { enAdmin } from './en/admin';
 import type { LocaleShape } from './types';
@@ -23,6 +24,7 @@ export const en = {
   organization: enOrganization,
   organizationMission: enOrganizationMission,
   organizationGovernance: enOrganizationGovernance,
+  orchestratorGovernance: enOrchestratorGovernance,
   dag: enDag,
   admin: enAdmin,
 };

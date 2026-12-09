@@ -352,6 +352,12 @@ describe('successor standing of a member', () => {
   });
 });
 
+const UNUSED_ORCHESTRATOR_COMMANDS = {
+  openOrchestratorRecall: () => Promise.reject(new Error('unused')),
+  advanceOrchestratorGovernance: () => Promise.reject(new Error('unused')),
+  resolveOrchestratorDecision: () => Promise.reject(new Error('unused')),
+} as const;
+
 describe('recall request', () => {
   it('sends the trimmed grounds, null for blank ones, and refuses grounds over 1000 characters before sending', async () => {
     const sent: unknown[] = [];
@@ -362,6 +368,7 @@ describe('recall request', () => {
       },
       advanceOrganizationGovernance: () => Promise.reject(new Error('unused')),
       resolveOrganizationOwnerDecision: () => Promise.reject(new Error('unused')),
+      ...UNUSED_ORCHESTRATOR_COMMANDS,
     });
     const scope = { organizationId: ORG_ID, teamId: TEAM_ID };
     const refused = await commands.openRecall(scope, 2, '  Missed two missions  ').catch((error: unknown) => error);
@@ -403,6 +410,7 @@ describe('owner decision answers', () => {
         sent.push(body);
         return Promise.reject(new GatewayHttpError(409, 'OWNER_DECISION_NOT_OPEN', 'superseded'));
       },
+      ...UNUSED_ORCHESTRATOR_COMMANDS,
     });
     const scope = { organizationId: ORG_ID, teamId: TEAM_ID };
     await expect(commands.resolveOwnerDecision(scope, decision('SUCCESSOR_SELECTION_STALLED'), 'REINSTATE_VERIFIER')).rejects.toThrow(RangeError);

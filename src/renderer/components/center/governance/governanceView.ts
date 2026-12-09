@@ -9,6 +9,14 @@ export interface SelectionView {
   readonly policy: SuccessorPolicy;
 }
 
+/** Where a selection is, for what an unjudged statement means. */
+export type JudgingStage = 'open' | 'voided' | 'closed';
+
+export function judgingStage(selection: { readonly state: 'OPEN' | 'CLOSED'; readonly outcome: string | null }): JudgingStage {
+  if (selection.state === 'OPEN') return 'open';
+  return selection.outcome === 'VOIDED' ? 'voided' : 'closed';
+}
+
 /** The element id of an owner decision card, so a vote record can bring it into view. */
 export function ownerDecisionElementId(decisionId: string): string {
   return `owner-decision-${decisionId}`;

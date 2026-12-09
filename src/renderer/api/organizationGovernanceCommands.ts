@@ -4,10 +4,22 @@ import { mutationFingerprint, resolveMutationAttempt, type MutationAttempt } fro
 import type { OrganizationGovernanceAdvanceResponse, OrganizationGovernanceMutationResponse } from './organizationGovernanceTypes';
 import { normalizeRecallGrounds, organizationGovernanceFailureCode, resolutionAllowed } from './organizationGovernanceWire';
 import type { OwnerDecision, OwnerDecisionResolveResponse, OwnerResolution } from './organizationSuccessionTypes';
+import type {
+  OrchestratorAdvanceResponse,
+  OrchestratorDecision,
+  OrchestratorDecisionResolveResponse,
+  OrchestratorRecallOpenResponse,
+  OrchestratorResolution,
+} from './orchestratorGovernanceTypes';
 
 export type OrganizationGovernanceCommandClient = Pick<
   GatewayClient,
-  'openOrganizationRecall' | 'advanceOrganizationGovernance' | 'resolveOrganizationOwnerDecision'
+  | 'openOrganizationRecall'
+  | 'advanceOrganizationGovernance'
+  | 'resolveOrganizationOwnerDecision'
+  | 'openOrchestratorRecall'
+  | 'advanceOrchestratorGovernance'
+  | 'resolveOrchestratorDecision'
 >;
 
 /** The team a motion belongs to. */
@@ -82,8 +94,39 @@ export class OrganizationGovernanceCommands {
     );
   }
 
+  /** The owner asks the team leaders to vote on the Orchestrator; `grounds` is optional. */
+  public openOrchestratorRecall(
+    organizationId: string,
+    expectedSeatRevision: number,
+    grounds: string | null,
+    signal?: Signal,
+  ): Promise<OrchestratorRecallOpenResponse> {
+    const text = normalizeRecallGrounds(grounds);
+    return this.run({ organizationId }, 'orchestrator-recall', { expectedSeatRevision, grounds: text }, (ids) =>
+      this.client.openOrchestratorRecall(organizationId, { requestId: ids.requestId, expectedSeatRevision, grounds: text }, signal),
+    );
+  }
+
+  /** Runs the organization's due steps now; not replayed, like the team's. */
+  public advanceOrchestrator(organizationId: string, signal?: Signal): Promise<OrchestratorAdvanceResponse> {
+    return this.client.advanceOrchestratorGovernance(organizationId, { requestId: createRequestId() }, signal);
+  }
+
+  /** Answers an open Orchestrator decision; `participationId` names the appointed candidate for APPOINT only. */
+  public resolveOrchestratorDecision(
+    organizationId: string,
+    decision: OrchestratorDecision,
+    resolution: OrchestratorResolution,
+    participationId: string | null,
+    signal?: Signal,
+  ): Promise<OrchestratorDecisionResolveResponse> {
+    return this.run({ organizationId }, `orchestrator-decision:${decision.decisionId}`, { resolution, participationId }, (ids) =>
+      this.client.resolveOrchestratorDecision(organizationId, decision, { requestId: ids.requestId, resolution, participationId }, signal),
+    );
+  }
+
   private async run<T>(
-    scope: GovernanceTeamScope,
+    scope: Pick<GovernanceTeamScope, 'organizationId'>,
     attemptScope: string,
     payload: unknown,
     send: (ids: AttemptIds) => Promise<T>,

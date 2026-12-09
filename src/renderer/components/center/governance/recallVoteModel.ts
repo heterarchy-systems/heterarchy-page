@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { MotionRosterEntry, OrganizationMotion } from '../../../api/organizationGovernanceTypes';
-import type { NamedActor, RecallOrigin, RecallSignal } from '../../../api/organizationRecallTypes';
+import type { NamedActor, ProceedingsOf, RecallBallotAct, RecallOpinion, RecallOrigin, RecallSignal } from '../../../api/organizationRecallTypes';
 import { formatDateTime } from '../organizationLedgerUi';
 import type { ParticipantNamer } from '../missions/missionPeople';
 import { VOID_KEYS } from './governanceText';
@@ -37,21 +37,47 @@ function recallGrounds(t: TFunction, motion: OrganizationMotion): VoteGrounds {
   return { summary: t('organizationGovernance.recall.groundsOwner'), facts: [text ?? t('organizationGovernance.recall.ownerGroundsNone')] };
 }
 
-function recallTimeline(motion: OrganizationMotion): VoteTimeline {
-  const { proceedings } = motion;
-  const decided = motion.state === 'CLOSED';
-  const base = { openedAtMs: motion.openedAtMs, ballotsDeadlineMs: motion.deadlineAtMs, closedAtMs: motion.closedAtMs } as const;
-  if (proceedings === null) {
-    return { ...base, groundsAtMs: null, opinionsDeadlineMs: null, ballotsStartedAtMs: motion.openedAtMs, stage: decided ? 'DECIDED' : 'BALLOTS' };
-  }
+/** The phases of an agent-run vote (a team recall, an Orchestrator replacement) from its proceedings. */
+export function proceedingsTimeline<S extends { readonly detectedAtMs: number }>(
+  proceedings: ProceedingsOf<S>,
+  vote: { readonly state: 'OPEN' | 'CLOSED'; readonly openedAtMs: number; readonly closedAtMs: number | null },
+): VoteTimeline {
   return {
-    ...base,
+    openedAtMs: vote.openedAtMs,
+    closedAtMs: vote.closedAtMs,
     groundsAtMs: proceedings.signal?.detectedAtMs ?? null,
     opinionsDeadlineMs: proceedings.opinionsDeadlineMs,
     ballotsStartedAtMs: proceedings.ballotsStartedAtMs,
     ballotsDeadlineMs: proceedings.ballotsDeadlineMs,
-    stage: decided ? 'DECIDED' : proceedings.phase,
+    stage: vote.state === 'CLOSED' ? 'DECIDED' : proceedings.phase,
   };
+}
+
+function recallTimeline(motion: OrganizationMotion): VoteTimeline {
+  const { proceedings } = motion;
+  if (proceedings !== null) return proceedingsTimeline(proceedings, motion);
+  const decided = motion.state === 'CLOSED';
+  return {
+    openedAtMs: motion.openedAtMs,
+    ballotsDeadlineMs: motion.deadlineAtMs,
+    closedAtMs: motion.closedAtMs,
+    groundsAtMs: null,
+    opinionsDeadlineMs: null,
+    ballotsStartedAtMs: motion.openedAtMs,
+    stage: decided ? 'DECIDED' : 'BALLOTS',
+  };
+}
+
+/** The opinion an elector gave, if any. */
+export function givenOpinion(opinions: readonly RecallOpinion[], participationId: string): ElectorOpinion | null {
+  const given = opinions.find((item) => item.author.participationId === participationId);
+  return given === undefined ? null : { kind: 'GIVEN', text: given.opinion, atMs: given.recordedAtMs };
+}
+
+/** A recorded ballot act as the record shows it: the choice with its reason, or why it is invalid. */
+export function actVote(act: RecallBallotAct): ElectorVote {
+  if (act.kind === 'INVALID') return { kind: 'INVALID', code: act.invalidCode, reason: act.reason, atMs: act.recordedAtMs };
+  return { kind: 'CAST', choice: act.kind, reason: act.reason, atMs: act.recordedAtMs };
 }
 
 const NOT_RUN_KEYS = {
@@ -98,8 +124,8 @@ function electorMarks(entry: MotionRosterEntry, unresponsive: boolean): readonly
 
 /** Counted electors and unresponsive members are asked for an opinion; the leader under recall is not. */
 function electorOpinion(motion: OrganizationMotion, entry: MotionRosterEntry, unresponsive: boolean): ElectorOpinion {
-  const given = motion.opinions.find((item) => item.author.participationId === entry.participationId);
-  if (given !== undefined) return { kind: 'GIVEN', text: given.opinion, atMs: given.recordedAtMs };
+  const given = givenOpinion(motion.opinions, entry.participationId);
+  if (given !== null) return given;
   if (motion.proceedings === null || !(isElector(entry) || unresponsive)) return { kind: 'NOT_ASKED' };
   const opinionsRunning = motion.state === 'OPEN' && motion.proceedings.phase === 'OPINIONS';
   return { kind: opinionsRunning ? 'WAITING' : 'NONE' };
@@ -119,8 +145,7 @@ function electorVote(motion: OrganizationMotion, entry: MotionRosterEntry): Elec
     if (!isElector(entry)) return { kind: 'NOT_VOTING' };
     return { kind: motion.state === 'OPEN' ? 'WAITING' : 'NOT_STARTED' };
   }
-  if (act.kind === 'INVALID') return { kind: 'INVALID', code: act.invalidCode, reason: act.reason, atMs: act.recordedAtMs };
-  return { kind: 'CAST', choice: act.kind, reason: act.reason, atMs: act.recordedAtMs };
+  return actVote(act);
 }
 
 /** The name the record carries (it survives the member leaving), else the one the ledger knows. */

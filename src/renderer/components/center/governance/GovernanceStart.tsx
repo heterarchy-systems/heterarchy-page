@@ -19,25 +19,36 @@ interface StartProps {
   readonly actions: TeamGovernanceActions;
 }
 
+/** The words of a grounds request: the card, its action, and the confirmation. */
+export interface GroundsRequestText {
+  readonly title: string;
+  readonly body: string;
+  readonly action: string;
+  /** Replaces the action label while a request cannot be made yet. */
+  readonly lockedAction: string | null;
+  readonly confirmTitle: string;
+  readonly confirmBody: string;
+}
+
 /**
- * The owner asks the team to vote on its leader: the agents each give one opinion, then vote. The owner may
- * write why; nobody votes here.
+ * The owner asks the agents to give one opinion each, then vote. The owner may write why; nobody votes
+ * here, and the request is confirmed once more before it is sent.
  */
-function RecallStart(props: StartProps & { readonly lockedUntilMs: number | null }): ReactElement {
+export function GroundsRequestCard({ text, onSubmit }: {
+  readonly text: GroundsRequestText;
+  readonly onSubmit: (grounds: string) => Promise<void>;
+}): ReactElement {
   const { t } = useTranslation();
   const groundsId = useId();
   const [confirming, setConfirming] = useState(false);
   const [grounds, setGrounds] = useState('');
   const action = useMissionAction(describeGovernanceError);
-  const { leadership } = props;
-  const name =
-    leadership.leaderParticipationId === null ? '' : props.nameOf(leadership.leaderParticipationId, leadership.leaderProfileId);
-  const locked = props.lockedUntilMs !== null;
+  const locked = text.lockedAction !== null;
   return (
-    <section aria-label={t('organizationGovernance.start.recallTitle')} className={`${TW_CARD} p-5 space-y-3`}>
+    <section aria-label={text.title} className={`${TW_CARD} p-5 space-y-3`}>
       <div className="space-y-1">
-        <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organizationGovernance.start.recallTitle')}</h3>
-        <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organizationGovernance.start.recallBody', { name })}</p>
+        <h3 className="text-sm font-semibold text-[var(--foreground)]">{text.title}</h3>
+        <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{text.body}</p>
       </div>
       <div className="space-y-1">
         <label htmlFor={groundsId} className={TW_FIELD_LABEL}>{t('organizationGovernance.start.groundsLabel')}</label>
@@ -55,26 +66,41 @@ function RecallStart(props: StartProps & { readonly lockedUntilMs: number | null
       <MissionActionFeedback state={action} />
       <div className="flex justify-end">
         <button type="button" disabled={locked || action.busy} onClick={() => { setConfirming(true); }} className={TW_BTN_PRIMARY}>
-          {props.lockedUntilMs !== null
-            ? t('organizationGovernance.start.recallLockedAction', { time: formatDateTime(props.lockedUntilMs) })
-            : t('organizationGovernance.start.recallAction')}
+          {text.lockedAction ?? text.action}
         </button>
       </div>
       {confirming ? (
         <MissionConfirmDialog
-          title={t('organizationGovernance.start.recallConfirmTitle', { name })}
-          body={t('organizationGovernance.start.recallConfirmBody', { name })}
-          confirmLabel={t('organizationGovernance.start.recallAction')}
+          title={text.confirmTitle}
+          body={text.confirmBody}
+          confirmLabel={text.action}
           busy={action.busy}
           onCancel={() => { setConfirming(false); }}
           onConfirm={() => {
             setConfirming(false);
-            action.run(() => props.actions.openRecall(leadership.revision, grounds), () => { setGrounds(''); });
+            action.run(() => onSubmit(grounds), () => { setGrounds(''); });
           }}
         />
       ) : null}
     </section>
   );
+}
+
+/** The owner asks the team to vote on its leader. */
+function RecallStart(props: StartProps & { readonly lockedUntilMs: number | null }): ReactElement {
+  const { t } = useTranslation();
+  const { leadership } = props;
+  const name =
+    leadership.leaderParticipationId === null ? '' : props.nameOf(leadership.leaderParticipationId, leadership.leaderProfileId);
+  const text: GroundsRequestText = {
+    title: t('organizationGovernance.start.recallTitle'),
+    body: t('organizationGovernance.start.recallBody', { name }),
+    action: t('organizationGovernance.start.recallAction'),
+    lockedAction: props.lockedUntilMs === null ? null : t('organizationGovernance.start.recallLockedAction', { time: formatDateTime(props.lockedUntilMs) }),
+    confirmTitle: t('organizationGovernance.start.recallConfirmTitle', { name }),
+    confirmBody: t('organizationGovernance.start.recallConfirmBody', { name }),
+  };
+  return <GroundsRequestCard text={text} onSubmit={(grounds) => props.actions.openRecall(leadership.revision, grounds)} />;
 }
 
 /** What can be opened now for this team, or in plain words why nothing can. */

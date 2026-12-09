@@ -6,6 +6,7 @@ export const koOrganizationGovernance: LocaleShape<typeof enOrganizationGovernan
   view: {
     aria: '거버넌스',
     teamLabel: '팀',
+    teamsTitle: '팀',
     intro:
       '팀 리더는 팀의 에이전트가 스스로 리콜합니다. 미션 결과가 기준에 못 미치면 시스템이 투표를 열고, 에이전트마다 한마디 의견을 낸 뒤 투표합니다. 리더가 없는 팀은 시스템이 후임을 정합니다. 소유자에게는 정말 결정이 필요할 때만 묻습니다.',
     noTeams: '먼저 팀을 만드세요. 투표는 팀 단위로 진행됩니다.',
@@ -389,6 +390,7 @@ export const koOrganizationGovernance: LocaleShape<typeof enOrganizationGovernan
       UNRESPONSIVE: '응답 없음으로 제외',
       INELIGIBLE: '투표 자격 없음',
       LEFT: '팀을 떠남',
+      NO_LONGER_LEADER: '지금은 이 팀의 팀장이 아님',
     },
     followUpsTitle: '이어진 절차',
   },
@@ -447,6 +449,12 @@ export const koOrganizationGovernance: LocaleShape<typeof enOrganizationGovernan
     OWNER_DECISION_NOT_FOUND: '이 결정 요청이 더 이상 없습니다. 새로고침해 현재 상태를 확인하세요.',
     OWNER_DECISION_NOT_OPEN: '이미 결정되었거나 더 이상 필요 없는 결정입니다. 최신 상태를 표시했습니다.',
     OWNER_DECISION_NOT_RESOLVABLE: '이 결정에는 그 선택을 쓸 수 없습니다. 표시된 선택지 중에서 고르세요.',
+    STALE_SEAT_REVISION: '그사이 오케스트레이터가 바뀌었습니다. 최신 상태를 표시했으니 확인하고 다시 시도하세요.',
+    NO_TEAM_LEADER: '활동 중인 팀장이 있는 팀이 없어 물어볼 대상이 없습니다. 먼저 팀장을 세우세요.',
+    REPLACEMENT_PENDING: '오케스트레이터 교체가 이미 진행 중입니다. 최신 상태를 표시했습니다.',
+    ORCHESTRATOR_GOVERNANCE_OPEN: '오케스트레이터에 대한 투표, 후임 선정 또는 결정이 이미 열려 있습니다. 지금 표시합니다.',
+    NOT_A_LISTED_CANDIDATE: '그 팀장은 후보 목록에 없습니다. 최신 상태를 표시했으니 다시 고르세요.',
+    STALE_OPTION: '그 팀장은 더 이상 그때의 팀장이 아니거나 해임 절차가 열려 있습니다. 최신 상태를 표시했으니 다시 고르세요.',
     COMMITTED_BUT_UNCONFIRMED: '서버가 기록했을 수 있지만 확인해 주지 않았습니다. 다시 시도하세요. 두 번 기록되지 않습니다.',
   },
 };

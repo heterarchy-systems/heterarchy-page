@@ -51,7 +51,7 @@ export const SELECTION_HISTORY_KEYS = {
   TEAM_TOO_SMALL: 'organizationGovernance.selectionHistory.outcome.TEAM_TOO_SMALL',
 } as const satisfies Record<SelectionResult, string>;
 
-const DISQUALIFIED_KEYS = {
+export const DISQUALIFIED_KEYS = {
   EXCLUDED_INCUMBENT: 'organizationGovernance.members.disqualified.EXCLUDED_INCUMBENT',
   NOT_EVALUABLE: 'organizationGovernance.members.disqualified.NOT_EVALUABLE',
   BELOW_MINIMUM_WORK: 'organizationGovernance.members.disqualified.BELOW_MINIMUM_WORK',

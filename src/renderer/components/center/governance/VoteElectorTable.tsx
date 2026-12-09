@@ -34,6 +34,7 @@ const MARK_KEYS = {
   UNRESPONSIVE: 'organizationGovernance.vote.mark.UNRESPONSIVE',
   INELIGIBLE: 'organizationGovernance.vote.mark.INELIGIBLE',
   LEFT: 'organizationGovernance.vote.mark.LEFT',
+  NO_LONGER_LEADER: 'organizationGovernance.vote.mark.NO_LONGER_LEADER',
 } as const satisfies Record<ElectorMark, string>;
 
 const MUTED = 'text-[var(--muted-foreground)]';

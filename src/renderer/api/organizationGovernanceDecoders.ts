@@ -74,7 +74,7 @@ function listOf<T>(decode: FieldDecoder<T>): FieldDecoder<readonly T[]> {
   return (value, path) => decodeArray(value, path, decode);
 }
 
-function decodeTally(value: unknown, path: string): MotionTally {
+export function decodeTally(value: unknown, path: string): MotionTally {
   const rec = expectRecord(value, path);
   return {
     yesCount: field(rec, 'yesCount', path, nonNegativeInt),

@@ -4,7 +4,7 @@ import type { OpenRecallBody } from './organizationGovernanceTypes';
 import type { OwnerDecisionKind, OwnerResolution } from './organizationSuccessionTypes';
 
 /**
- * Organization governance failure codes (existing error envelope `code`), slices 3 to 5. `NOT_FOUND` is
+ * Organization governance failure codes (existing error envelope `code`), slices 3 to 6. `NOT_FOUND` is
  * slice 1's unknown team.
  */
 export const ORGANIZATION_GOVERNANCE_FAILURE_CODES = [
@@ -26,6 +26,12 @@ export const ORGANIZATION_GOVERNANCE_FAILURE_CODES = [
   'OWNER_DECISION_NOT_FOUND',
   'OWNER_DECISION_NOT_OPEN',
   'OWNER_DECISION_NOT_RESOLVABLE',
+  'STALE_SEAT_REVISION',
+  'NO_TEAM_LEADER',
+  'REPLACEMENT_PENDING',
+  'ORCHESTRATOR_GOVERNANCE_OPEN',
+  'NOT_A_LISTED_CANDIDATE',
+  'STALE_OPTION',
   'COMMITTED_BUT_UNCONFIRMED',
 ] as const;
 
@@ -38,7 +44,7 @@ export function organizationGovernanceFailureCode(error: unknown): OrganizationG
 }
 
 /**
- * Codes meaning the team's governance moved on while the operator was looking at it: the screen reloads
+ * Codes meaning the team's or the organization's governance moved on while the operator was looking at it: the screen reloads
  * the governance state and says it changed.
  */
 const GOVERNANCE_DRIFT_CODES: ReadonlySet<OrganizationGovernanceFailureCode> = new Set([
@@ -48,6 +54,11 @@ const GOVERNANCE_DRIFT_CODES: ReadonlySet<OrganizationGovernanceFailureCode> = n
   'RECALL_LOCKED_OUT',
   'RECALL_REVIEW_OPEN',
   'OWNER_DECISION_NOT_OPEN',
+  'STALE_SEAT_REVISION',
+  'REPLACEMENT_PENDING',
+  'ORCHESTRATOR_GOVERNANCE_OPEN',
+  'NOT_A_LISTED_CANDIDATE',
+  'STALE_OPTION',
 ]);
 
 export function isGovernanceDriftFailure(error: unknown): boolean {

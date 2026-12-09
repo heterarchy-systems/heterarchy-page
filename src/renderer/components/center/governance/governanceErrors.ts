@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { GatewayHttpError } from '../../../api/gatewayErrors';
 import {
   organizationGovernanceFailureCode,
   type OrganizationGovernanceFailureCode,
@@ -24,6 +25,12 @@ const GOVERNANCE_FAILURE_KEYS = {
   OWNER_DECISION_NOT_FOUND: 'organizationGovernance.errors.OWNER_DECISION_NOT_FOUND',
   OWNER_DECISION_NOT_OPEN: 'organizationGovernance.errors.OWNER_DECISION_NOT_OPEN',
   OWNER_DECISION_NOT_RESOLVABLE: 'organizationGovernance.errors.OWNER_DECISION_NOT_RESOLVABLE',
+  STALE_SEAT_REVISION: 'organizationGovernance.errors.STALE_SEAT_REVISION',
+  NO_TEAM_LEADER: 'organizationGovernance.errors.NO_TEAM_LEADER',
+  REPLACEMENT_PENDING: 'organizationGovernance.errors.REPLACEMENT_PENDING',
+  ORCHESTRATOR_GOVERNANCE_OPEN: 'organizationGovernance.errors.ORCHESTRATOR_GOVERNANCE_OPEN',
+  NOT_A_LISTED_CANDIDATE: 'organizationGovernance.errors.NOT_A_LISTED_CANDIDATE',
+  STALE_OPTION: 'organizationGovernance.errors.STALE_OPTION',
   COMMITTED_BUT_UNCONFIRMED: 'organizationGovernance.errors.COMMITTED_BUT_UNCONFIRMED',
 } as const satisfies Record<OrganizationGovernanceFailureCode, string>;
 
@@ -32,6 +39,23 @@ export function describeGovernanceError(t: TFunction, error: unknown): string {
   const code = organizationGovernanceFailureCode(error);
   if (code !== null) return t(GOVERNANCE_FAILURE_KEYS[code]);
   return describeOrganizationError(t, error);
+}
+
+/** A read failure of a governance view, as the notice above it says it. */
+export function describeGovernanceLoadFailure(t: TFunction, error: unknown): string {
+  return t('organizationGovernance.view.loadFailed', { reason: describeGovernanceError(t, error) });
+}
+
+/**
+ * The same for the Orchestrator section. A route this server does not serve answers 404 without a contract
+ * code (wire slice 6, Amendment 2.5); that gets its own text, scoped to this section, so team governance reads
+ * as unaffected.
+ */
+export function describeOrchestratorLoadFailure(t: TFunction, error: unknown): string {
+  if (error instanceof GatewayHttpError && error.status === 404 && organizationGovernanceFailureCode(error) === null) {
+    return t('orchestratorGovernance.section.notServed');
+  }
+  return describeGovernanceLoadFailure(t, error);
 }
 
 /** The same, for running due steps and answering owner decisions, which are not the owner's vote request. */

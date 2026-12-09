@@ -63,6 +63,12 @@ type NativeOrganizationClient = Pick<
   | 'getOrganizationSuccessorSelection'
   | 'advanceOrganizationGovernance'
   | 'resolveOrganizationOwnerDecision'
+  | 'getOrchestratorGovernance'
+  | 'getOrchestratorMotion'
+  | 'getOrchestratorSelection'
+  | 'openOrchestratorRecall'
+  | 'advanceOrchestratorGovernance'
+  | 'resolveOrchestratorDecision'
 >;
 
 function resolveSelection(

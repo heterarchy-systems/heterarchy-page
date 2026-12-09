@@ -36,7 +36,7 @@ const PHASES: readonly SelectionPhase[] = ['STATEMENTS', 'VERIFICATION'];
 export const SELECTION_OUTCOMES: readonly SelectionOutcome[] = ['SELECTED', 'NOT_SELECTED', 'VOIDED'];
 const NOT_SELECTED_REASONS: readonly SelectionNotSelectedReason[] = ['NO_ACCEPTED_CANDIDATE', 'EXACT_TIE'];
 const VOID_REASONS: readonly SelectionVoidReason[] = ['LEADERSHIP_CHANGED', 'TEAM_RETIRED', 'TEAM_TOO_SMALL'];
-const DISQUALIFIED_REASONS: readonly SuccessorDisqualifiedReason[] = [
+export const DISQUALIFIED_REASONS: readonly SuccessorDisqualifiedReason[] = [
   'EXCLUDED_INCUMBENT',
   'NOT_EVALUABLE',
   'BELOW_MINIMUM_WORK',
@@ -62,7 +62,16 @@ const INVALID_REASONS: readonly StatementInvalidReason[] = [
 ];
 const CRITERIA: readonly SuccessorCriterion[] = ['GOAL', 'PLAN', 'RISKS', 'HANDOVER'];
 const JUDGMENTS: readonly SuccessorJudgment[] = ['MET', 'UNMET', 'UNOBSERVED'];
-const SUBJECT_KINDS: readonly GovernanceTurnSubjectKind[] = ['SUCCESSOR_STATEMENT', 'SUCCESSOR_VERDICT', 'RECALL_OPINION', 'RECALL_BALLOT'];
+const SUBJECT_KINDS: readonly GovernanceTurnSubjectKind[] = [
+  'SUCCESSOR_STATEMENT',
+  'SUCCESSOR_VERDICT',
+  'RECALL_OPINION',
+  'RECALL_BALLOT',
+  'ORCHESTRATOR_OPINION',
+  'ORCHESTRATOR_BALLOT',
+  'ORCHESTRATOR_STATEMENT',
+  'ORCHESTRATOR_VERDICT',
+];
 const TURN_STATES: readonly GovernanceTurnState[] = ['PENDING', 'DISPATCHED', 'COMPLETED', 'MALFORMED', 'FAILED', 'SKIPPED', 'LOST', 'CANCELLED'];
 const DECISION_KINDS: readonly OwnerDecisionKind[] = ['SUCCESSOR_SELECTION_STALLED', 'VERIFIER_UNAVAILABLE', 'RECALL_REVIEW'];
 const DECISION_STATES: readonly OwnerDecisionState[] = ['OPEN', 'RESOLVED', 'SUPERSEDED'];
@@ -236,7 +245,7 @@ function decodeJudgment(value: unknown, path: string): CriterionJudgment {
 }
 
 /** VALID carries sections, DECLINED its reason, INVALID why; only a VALID statement is judged, once per criterion. */
-function decodeStatement(value: unknown, path: string): SuccessorStatement {
+export function decodeStatement(value: unknown, path: string): SuccessorStatement {
   const rec = expectRecord(value, path);
   const statement: SuccessorStatement = {
     turnId: field(rec, 'turnId', path, expectUuid),

@@ -90,6 +90,8 @@ function fakeGateway(governance: Record<string, unknown>, onPost: (request: Seen
       return json(ledgerWire({ teams: [organizationTeamWire({ entry: { members: MEMBERS, leadership: RECALLED } })] }));
     }
     if (request.method === 'POST') return onPost(request);
+    // The organization-level routes are not served here: a plain 404 without a contract code.
+    if (request.path === `/orchestrations/organizations/${ORG_ID}/governance`) return json({ detail: 'Not Found' }, 404);
     if (request.path === G) return json(governanceWire({ leadership: RECALLED, ...governance }));
     if (request.path === `${G}/successor-selections/${SELECTION_ID}`) return json({ selection: closedSelectionWire() });
     if (request.path === `${G}/motions/${MOTION_ID}`) return json({ motion: agentRecallWire() });
@@ -150,6 +152,20 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('Organization governance: a server without the Orchestrator routes', () => {
+  it('says so in the Orchestrator section as an error and still shows the team section', async () => {
+    const { client } = fakeGateway({ governance: governanceStateWire({ successorStanding: 'SELECTION_DUE' }) }, () => json({}, 500));
+    await openGovernance(client);
+
+    const orchestrator = await screen.findByTestId('orchestrator-governance');
+    expect((await within(orchestrator).findByRole('alert')).textContent).toBe(
+      '이 서버는 아직 오케스트레이터 거버넌스를 제공하지 않습니다. 팀 거버넌스에는 영향이 없습니다.',
+    );
+    expect(await screen.findByTestId('succession-standing')).toBeTruthy();
+    expect(screen.getByTestId('governance-team-selector')).toBeTruthy();
+  });
 });
 
 describe('Organization governance: successor selection', () => {

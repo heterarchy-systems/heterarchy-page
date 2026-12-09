@@ -4,13 +4,16 @@ import type { SuccessorPolicy, SuccessorSelection, SuccessorSelectionMember } fr
 import { TW_BTN_SECONDARY, TW_CARD } from '../../../styles/twTokens';
 import { formatDateTime } from '../organizationLedgerUi';
 import type { ParticipantNamer } from '../missions/missionPeople';
-import type { SelectionView } from './governanceView';
+import { judgingStage, type SelectionView } from './governanceView';
 import { SelectionStatements } from './SelectionStatements';
 import { SelectionTurns } from './SelectionTurns';
 import { densityText, memberVerdict, ratePercent, selectedBy, selectionResult } from './successionRules';
 import { SELECTED_BY_KEYS, SELECTION_OUTCOME_KEYS, memberVerdictKey } from './successionText';
 
-function SelectionTiming({ selection }: { readonly selection: SuccessorSelection }): ReactElement {
+type SelectionTimes = Pick<SuccessorSelection, 'openedAtMs' | 'statementsDeadlineMs' | 'verificationStartedAtMs' | 'verificationDeadlineMs' | 'closedAtMs'>;
+
+/** When a selection opened, its two deadlines, when verification began and when it closed. */
+export function SelectionTiming({ selection }: { readonly selection: SelectionTimes }): ReactElement {
   const { t } = useTranslation();
   const parts = [
     t('organizationGovernance.selection.openedAt', { time: formatDateTime(selection.openedAtMs) }),
@@ -124,8 +127,8 @@ export function SelectionDetail({ view, onBack }: { readonly view: SelectionView
         <SelectionOutcome view={view} />
       </section>
       <SelectionMembers view={view} />
-      <SelectionStatements view={view} />
-      <SelectionTurns view={view} />
+      <SelectionStatements statements={selection.statements} stage={judgingStage(selection)} nameOf={nameOf} />
+      <SelectionTurns turns={selection.turns} statements={selection.statements} nameOf={nameOf} />
       {onBack !== null ? (
         <button type="button" onClick={onBack} className={TW_BTN_SECONDARY}>{t('organizationGovernance.view.back')}</button>
       ) : null}

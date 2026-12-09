@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { GovernanceTurn } from '../../../api/organizationSuccessionTypes';
+import type { GovernanceTurn, SuccessorStatement } from '../../../api/organizationSuccessionTypes';
 import { TW_CARD } from '../../../styles/twTokens';
 import { formatDateTime } from '../organizationLedgerUi';
-import type { SelectionView } from './governanceView';
+import type { ParticipantNamer } from '../missions/missionPeople';
 import { verdictCandidate } from './successionRules';
 import { TURN_STATE_KEYS, runCodeText } from './successionText';
 
@@ -45,12 +45,17 @@ function TurnTime({ turn }: { readonly turn: GovernanceTurn }): ReactElement {
   );
 }
 
-function TurnRow({ turn, view }: { readonly turn: GovernanceTurn; readonly view: SelectionView }): ReactElement {
+interface TurnsProps {
+  readonly turns: readonly GovernanceTurn[];
+  readonly statements: readonly SuccessorStatement[];
+  readonly nameOf: ParticipantNamer;
+}
+
+function TurnRow({ turn, statements, nameOf }: Omit<TurnsProps, 'turns'> & { readonly turn: GovernanceTurn }): ReactElement {
   const { t } = useTranslation();
-  const { nameOf } = view;
-  const judged = verdictCandidate(view.selection, turn);
+  const judged = verdictCandidate(statements, turn);
   const task =
-    turn.subjectKind === 'SUCCESSOR_STATEMENT'
+    turn.subjectKind === 'SUCCESSOR_STATEMENT' || turn.subjectKind === 'ORCHESTRATOR_STATEMENT'
       ? t('organizationGovernance.turns.statement')
       : t('organizationGovernance.turns.verdict', { name: judged === null ? '' : nameOf(judged.participationId, judged.profileId) });
   const engine = turn.engine === null ? t('organizationGovernance.turns.notStarted') : [turn.engine, turn.model].filter((item) => item !== null).join(' · ');
@@ -67,9 +72,8 @@ function TurnRow({ turn, view }: { readonly turn: GovernanceTurn; readonly view:
 }
 
 /** Which agent did what for the selection, with which engine and model, and what failed. */
-export function SelectionTurns({ view }: { readonly view: SelectionView }): ReactElement {
+export function SelectionTurns({ turns, statements, nameOf }: TurnsProps): ReactElement {
   const { t } = useTranslation();
-  const { turns } = view.selection;
   return (
     <section aria-label={t('organizationGovernance.turns.title')} className={`${TW_CARD} p-5 space-y-3`}>
       <div className="space-y-0.5">
@@ -92,7 +96,7 @@ export function SelectionTurns({ view }: { readonly view: SelectionView }): Reac
               </tr>
             </thead>
             <tbody>
-              {turns.map((turn) => <TurnRow key={turn.turnId} turn={turn} view={view} />)}
+              {turns.map((turn) => <TurnRow key={turn.turnId} turn={turn} statements={statements} nameOf={nameOf} />)}
             </tbody>
           </table>
         </div>

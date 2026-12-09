@@ -86,13 +86,13 @@ export function memberVerdict(member: SuccessorSelectionMember): MemberVerdict {
 }
 
 /** Difficulty-weighted rate as a whole percent, rounded down so it never reads above the recorded figures. */
-export function ratePercent(member: SuccessorSelectionMember): number | null {
+export function ratePercent(member: Pick<SuccessorSelectionMember, 'acceptedWeight' | 'assignedWeight'>): number | null {
   if (member.assignedWeight === 0) return null;
   return Math.floor((member.acceptedWeight * 100) / member.assignedWeight);
 }
 
 /** Stars per accepted task, to one decimal. */
-export function densityText(member: SuccessorSelectionMember): string | null {
+export function densityText(member: Pick<SuccessorSelectionMember, 'acceptedWeight' | 'acceptedCount'>): string | null {
   if (member.acceptedCount === 0) return null;
   return (member.acceptedWeight / member.acceptedCount).toFixed(1);
 }
@@ -102,9 +102,9 @@ export function statementOf(selection: SuccessorSelection, participationId: stri
 }
 
 /** The candidate a verdict turn judged (its subject is the statement turn), or null for a statement turn. */
-export function verdictCandidate(selection: SuccessorSelection, turn: GovernanceTurn): GovernanceActor | null {
-  if (turn.subjectKind !== 'SUCCESSOR_VERDICT') return null;
-  return selection.statements.find((statement) => statement.turnId === turn.subjectId)?.candidate ?? null;
+export function verdictCandidate(statements: readonly SuccessorStatement[], turn: GovernanceTurn): GovernanceActor | null {
+  if (turn.subjectKind !== 'SUCCESSOR_VERDICT' && turn.subjectKind !== 'ORCHESTRATOR_VERDICT') return null;
+  return statements.find((statement) => statement.turnId === turn.subjectId)?.candidate ?? null;
 }
 
 /** The open selection if there is one, else the closed selection the operator is viewing (if still listed). */

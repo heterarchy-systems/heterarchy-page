@@ -28,8 +28,11 @@ export type ElectorVote =
   /** Listed but not an elector (see the marks). */
   | { readonly kind: 'NOT_VOTING' };
 
-/** Why a listed person reads differently: the one the vote is about, excluded as unresponsive, ineligible, gone. */
-export type ElectorMark = 'SUBJECT' | 'UNRESPONSIVE' | 'INELIGIBLE' | 'LEFT';
+/**
+ * Why a listed person reads differently: the one the vote is about, excluded as unresponsive, ineligible, gone
+ * from the team, or no longer leading the team it led when the vote opened.
+ */
+export type ElectorMark = 'SUBJECT' | 'UNRESPONSIVE' | 'INELIGIBLE' | 'LEFT' | 'NO_LONGER_LEADER';
 
 export interface VoteElector {
   readonly id: string;

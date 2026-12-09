@@ -124,6 +124,33 @@ import type { GovernanceAdvanceBody, OpenRecallBody, OrganizationGovernanceAdvan
 import { governanceAdvancePath, openRecallRequest, organizationGovernancePath, organizationMotionPath, ownerDecisionResolvePath, successorSelectionPath } from './organizationGovernanceWire';
 import { decodeOrganizationSuccessorSelection, decodeOwnerDecisionResolve } from './organizationSuccessionDecoders';
 import type { OwnerDecisionResolveBody, OwnerDecisionResolveResponse, SuccessorSelection } from './organizationSuccessionTypes';
+import {
+  decodeOrchestratorAdvance,
+  decodeOrchestratorDecisionResolve,
+  decodeOrchestratorGovernance,
+  decodeOrchestratorMotionDetail,
+  decodeOrchestratorRecallOpen,
+  decodeOrchestratorSelectionDetail,
+} from './orchestratorGovernanceDecoders';
+import type {
+  OrchestratorAdvanceResponse,
+  OrchestratorDecision,
+  OrchestratorDecisionResolveBody,
+  OrchestratorDecisionResolveResponse,
+  OrchestratorGovernance,
+  OrchestratorMotion,
+  OrchestratorRecallOpenBody,
+  OrchestratorRecallOpenResponse,
+  OrchestratorSelection,
+} from './orchestratorGovernanceTypes';
+import {
+  orchestratorAdvancePath,
+  orchestratorDecisionResolveRequest,
+  orchestratorGovernancePath,
+  orchestratorMotionPath,
+  orchestratorRecallOpenRequest,
+  orchestratorSelectionPath,
+} from './orchestratorGovernanceWire';
 import { readSseFrames } from './sseParser';
 import {
   decodeDiscussionScheduleHandoffResponse,
@@ -1410,6 +1437,47 @@ requestId: string,
     const wire = { requestId: body.requestId, resolution: body.resolution };
     const raw = await this.requestJson('POST', ownerDecisionResolvePath(organizationId, teamId, decisionId), 'orchestration', wire, signal);
     return decodeOwnerDecisionResolve(raw, decisionId);
+  }
+
+  // --- Organization governance (`/organizations/{organizationId}/governance*`, Organization slice 6) ---
+
+  public async getOrchestratorGovernance(organizationId: string, signal?: AbortSignal): Promise<OrchestratorGovernance> {
+    const raw = await this.requestJson('GET', orchestratorGovernancePath(organizationId), 'orchestration', undefined, signal);
+    return decodeOrchestratorGovernance(raw, organizationId);
+  }
+
+  public async getOrchestratorMotion(organizationId: string, motionId: string, signal?: AbortSignal): Promise<OrchestratorMotion> {
+    const raw = await this.requestJson('GET', orchestratorMotionPath(organizationId, motionId), 'orchestration', undefined, signal);
+    return decodeOrchestratorMotionDetail(raw, { organizationId, motionId });
+  }
+
+  public async getOrchestratorSelection(organizationId: string, selectionId: string, signal?: AbortSignal): Promise<OrchestratorSelection> {
+    const raw = await this.requestJson('GET', orchestratorSelectionPath(organizationId, selectionId), 'orchestration', undefined, signal);
+    return decodeOrchestratorSelectionDetail(raw, { organizationId, selectionId });
+  }
+
+  /** The owner asks the team leaders to vote on the Orchestrator (or, with too few leaders, opens the owner's review). */
+  public async openOrchestratorRecall(organizationId: string, body: OrchestratorRecallOpenBody, signal?: AbortSignal): Promise<OrchestratorRecallOpenResponse> {
+    const request = orchestratorRecallOpenRequest(organizationId, body);
+    const raw = await this.requestJson('POST', request.path, 'orchestration', request.body, signal);
+    return decodeOrchestratorRecallOpen(raw, organizationId);
+  }
+
+  /** Runs the organization's due governance steps now; it records no opinion, ballot, statement or judgment. */
+  public async advanceOrchestratorGovernance(organizationId: string, body: GovernanceAdvanceBody, signal?: AbortSignal): Promise<OrchestratorAdvanceResponse> {
+    const raw = await this.requestJson('POST', orchestratorAdvancePath(organizationId), 'orchestration', { requestId: body.requestId }, signal);
+    return decodeOrchestratorAdvance(raw, { organizationId, requestId: body.requestId });
+  }
+
+  public async resolveOrchestratorDecision(
+    organizationId: string,
+    decision: Pick<OrchestratorDecision, 'decisionId' | 'allowedResolutions' | 'appointment'>,
+    body: OrchestratorDecisionResolveBody,
+    signal?: AbortSignal,
+  ): Promise<OrchestratorDecisionResolveResponse> {
+    const request = orchestratorDecisionResolveRequest(organizationId, decision, body);
+    const raw = await this.requestJson('POST', request.path, 'orchestration', request.body, signal);
+    return decodeOrchestratorDecisionResolve(raw, decision.decisionId);
   }
 
   // --- Console Notifications (Redis Pub/Sub + 3-Day TTL) ---
