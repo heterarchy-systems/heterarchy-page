@@ -59,9 +59,9 @@ type NativeOrganizationClient = Pick<
   | 'sendOrganizationMissionCommand'
   | 'getOrganizationTeamGovernance'
   | 'getOrganizationMotion'
-  | 'sendOrganizationGovernanceCommand'
+  | 'openOrganizationRecall'
   | 'getOrganizationSuccessorSelection'
-  | 'advanceOrganizationSuccession'
+  | 'advanceOrganizationGovernance'
   | 'resolveOrganizationOwnerDecision'
 >;
 

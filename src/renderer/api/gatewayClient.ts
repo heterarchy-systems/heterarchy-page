@@ -119,11 +119,11 @@ import type {
 import { decodeOrganizationMissionDetail, decodeOrganizationMissionList, decodeOrganizationMissionMutation } from './organizationMissionDecoders';
 import type { MissionCommand, OrganizationMission, OrganizationMissionList, OrganizationMissionMutationResponse } from './organizationMissionTypes';
 import { missionCommandRequest, organizationMissionPath, organizationMissionsPath } from './organizationMissionWire';
-import { decodeOrganizationGovernanceMutation, decodeOrganizationMotionDetail, decodeOrganizationSuccessorAdvance, decodeOrganizationTeamGovernance } from './organizationGovernanceDecoders';
-import type { GovernanceCommand, OrganizationGovernanceMutationResponse, OrganizationMotion, OrganizationSuccessorAdvanceResponse, OrganizationTeamGovernance } from './organizationGovernanceTypes';
-import { governanceCommandRequest, organizationGovernancePath, organizationMotionPath, ownerDecisionResolvePath, successorAdvancePath, successorSelectionPath } from './organizationGovernanceWire';
+import { decodeOrganizationGovernanceAdvance, decodeOrganizationGovernanceMutation, decodeOrganizationMotionDetail, decodeOrganizationTeamGovernance } from './organizationGovernanceDecoders';
+import type { GovernanceAdvanceBody, OpenRecallBody, OrganizationGovernanceAdvanceResponse, OrganizationGovernanceMutationResponse, OrganizationMotion, OrganizationTeamGovernance } from './organizationGovernanceTypes';
+import { governanceAdvancePath, openRecallRequest, organizationGovernancePath, organizationMotionPath, ownerDecisionResolvePath, successorSelectionPath } from './organizationGovernanceWire';
 import { decodeOrganizationSuccessorSelection, decodeOwnerDecisionResolve } from './organizationSuccessionDecoders';
-import type { OwnerDecisionResolveBody, OwnerDecisionResolveResponse, SuccessorAdvanceBody, SuccessorSelection } from './organizationSuccessionTypes';
+import type { OwnerDecisionResolveBody, OwnerDecisionResolveResponse, SuccessorSelection } from './organizationSuccessionTypes';
 import { readSseFrames } from './sseParser';
 import {
   decodeDiscussionScheduleHandoffResponse,
@@ -1374,7 +1374,7 @@ requestId: string,
     return decodeOrganizationMissionMutation(raw, { organizationId, teamId, missionId });
   }
 
-  // --- Team governance (`…/teams/{teamId}/governance*`, Organization slice 3) ---
+  // --- Team governance (`…/teams/{teamId}/governance*`, Organization slices 3 and 5) ---
 
   public async getOrganizationTeamGovernance(organizationId: string, teamId: string, signal?: AbortSignal): Promise<OrganizationTeamGovernance> {
     const raw = await this.requestJson('GET', organizationGovernancePath(organizationId, teamId), 'orchestration', undefined, signal);
@@ -1386,11 +1386,17 @@ requestId: string,
     return decodeOrganizationMotionDetail(raw, { organizationId, teamId, motionId });
   }
 
-  /** One of the three motion POSTs; the response carries the whole motion and the team's leadership. */
-  public async sendOrganizationGovernanceCommand(organizationId: string, teamId: string, command: GovernanceCommand, signal?: AbortSignal): Promise<OrganizationGovernanceMutationResponse> {
-    const { path, body, motionId } = governanceCommandRequest(organizationId, teamId, command);
-    const raw = await this.requestJson('POST', path, 'orchestration', body, signal);
-    return decodeOrganizationGovernanceMutation(raw, { organizationId, teamId, motionId });
+  /** The owner asks the team to vote on its leader; the response carries the new motion and the team's leadership. */
+  public async openOrganizationRecall(organizationId: string, teamId: string, body: OpenRecallBody, signal?: AbortSignal): Promise<OrganizationGovernanceMutationResponse> {
+    const request = openRecallRequest(organizationId, teamId, body);
+    const raw = await this.requestJson('POST', request.path, 'orchestration', request.body, signal);
+    return decodeOrganizationGovernanceMutation(raw, { organizationId, teamId, motionId: body.motionId });
+  }
+
+  /** Runs the team's due governance steps now; it cannot skip a deadline or write an opinion, ballot, statement or judgment. */
+  public async advanceOrganizationGovernance(organizationId: string, teamId: string, body: GovernanceAdvanceBody, signal?: AbortSignal): Promise<OrganizationGovernanceAdvanceResponse> {
+    const raw = await this.requestJson('POST', governanceAdvancePath(organizationId, teamId), 'orchestration', { requestId: body.requestId }, signal);
+    return decodeOrganizationGovernanceAdvance(raw, { teamId, requestId: body.requestId });
   }
 
   // --- Successor selection (`…/governance/successor-selections*`, `…/owner-decisions*`, Organization slice 4) ---
@@ -1398,12 +1404,6 @@ requestId: string,
   public async getOrganizationSuccessorSelection(organizationId: string, teamId: string, selectionId: string, signal?: AbortSignal): Promise<SuccessorSelection> {
     const raw = await this.requestJson('GET', successorSelectionPath(organizationId, teamId, selectionId), 'orchestration', undefined, signal);
     return decodeOrganizationSuccessorSelection(raw, { organizationId, teamId, selectionId });
-  }
-
-  /** Runs the steps that are due for the team now; it cannot skip a deadline or write a statement or judgment. */
-  public async advanceOrganizationSuccession(organizationId: string, teamId: string, body: SuccessorAdvanceBody, signal?: AbortSignal): Promise<OrganizationSuccessorAdvanceResponse> {
-    const raw = await this.requestJson('POST', successorAdvancePath(organizationId, teamId), 'orchestration', { requestId: body.requestId }, signal);
-    return decodeOrganizationSuccessorAdvance(raw, { teamId, requestId: body.requestId });
   }
 
   public async resolveOrganizationOwnerDecision(organizationId: string, teamId: string, decisionId: string, body: OwnerDecisionResolveBody, signal?: AbortSignal): Promise<OwnerDecisionResolveResponse> {

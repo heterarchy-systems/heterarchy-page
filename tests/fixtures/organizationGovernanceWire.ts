@@ -1,4 +1,4 @@
-/** Wire fixtures for organization governance contract tests (contract organization-slice3 v1.1 and slice4 v2). */
+/** Wire fixtures for organization governance contract tests (organization slices 3 to 5). */
 import {
   MEMBER_A_PARTICIPATION_ID,
   MEMBER_A_PROFILE_ID,
@@ -94,6 +94,12 @@ export function openRecallWire(overrides: Wire = {}): Wire {
     ballots: [
       { voterParticipationId: MEMBER_B_PARTICIPATION_ID, voterProfileId: MEMBER_B_PROFILE_ID, sequence: 1, choice: 'YES', recordedAtMs: OPENED_AT + 1_000 },
     ],
+    proceedings: null,
+    opinions: [],
+    ballotActs: [],
+    exclusions: [],
+    turns: [],
+    invalidCount: 0,
     ...overrides,
   };
 }
@@ -135,7 +141,7 @@ export function motionSummaryWire(overrides: Wire = {}): Wire {
 }
 
 export function successorPolicyWire(overrides: Wire = {}): Wire {
-  return { minAccepted: 5, minHighDifficultyAccepted: 2, highDifficultyStars: 4, minRatePercent: 30, maxStars: 5, ...overrides };
+  return { minAccepted: 5, minHighDifficultyAccepted: 2, highDifficultyStars: 4, minRatePercent: 30, maxStars: 5, minMembersForLeader: 3, ...overrides };
 }
 
 export function governanceStateWire(overrides: Wire = {}): Wire {
@@ -144,6 +150,8 @@ export function governanceStateWire(overrides: Wire = {}): Wire {
     recallLockedUntilMs: null,
     openSelection: null,
     ownerDecision: null,
+    ownerReview: null,
+    pendingSignals: [],
     successorStanding: 'NOT_APPLICABLE',
     successorWaiting: null,
     successorPolicy: successorPolicyWire(),
@@ -336,4 +344,104 @@ export function closedSelectionWire(overrides: Wire = {}): Wire {
 
 export function governanceMutationWire(motion: Wire, leadership: Wire = activeLeadershipWire()): Wire {
   return { motion, leadership, replayed: false };
+}
+
+// --- Slice 5: agent-run recall ---
+
+export const SIGNAL_ID = '1d1d1d1d-1d1d-4d1d-8d1d-1d1d1d1d1d1d';
+export const PLAN_ID = '2e2e2e2e-2e2e-4e2e-8e2e-2e2e2e2e2e2e';
+export const OPINION_B_TURN_ID = '3f3f3f3f-3f3f-4f3f-8f3f-3f3f3f3f3f3f';
+export const OPINION_C_TURN_ID = '4a4a4a4a-4a4a-4a4a-8a4a-4a4a4a4a4a4a';
+export const BALLOT_B_TURN_ID = '5b5b5b5b-5b5b-4b5b-8b5b-5b5b5b5b5b5b';
+export const OPINIONS_DEADLINE = OPENED_AT + 600_000;
+export const BALLOTS_DEADLINE = OPINIONS_DEADLINE + 600_000;
+
+const named = (participationId: string, profileId: string, displayName: string | null = null): Wire => ({ participationId, profileId, displayName });
+
+/** A poor mission result against leader A: 3 of 10 stars over 4 obligations. */
+export function signalWire(overrides: Wire = {}): Wire {
+  return {
+    signalId: SIGNAL_ID,
+    kind: 'POOR_MISSION_RESULT',
+    groundsKey: CITED_MISSION_ID,
+    leaderParticipationId: MEMBER_A_PARTICIPATION_ID,
+    leadershipRevision: 2,
+    facts: {
+      missionId: CITED_MISSION_ID,
+      dispositionId: DISPOSITION_ID,
+      planId: PLAN_ID,
+      planRevision: 1,
+      acceptedStars: 3,
+      totalStars: 10,
+      obligations: 4,
+      planStartedAtMs: OPENED_AT - 3_600_000,
+      decidedAtMs: OPENED_AT - 60_000,
+    },
+    detectedAtMs: OPENED_AT - 30_000,
+    state: 'OPENED',
+    motionId: MOTION_ID,
+    decisionId: null,
+    closeReason: null,
+    retryAfterMs: null,
+    closedAtMs: null,
+    ...overrides,
+  };
+}
+
+/**
+ * An agent-run recall of A opened by a signal, now voting. B gave an opinion and voted yes; C gave an
+ * opinion and its ballot was recorded invalid (no reply); E gave no opinion and has not voted; D was left
+ * out as unresponsive. The incumbent A does not vote.
+ */
+export function agentRecallWire(overrides: Wire = {}): Wire {
+  return openRecallWire({
+    deadlineAtMs: BALLOTS_DEADLINE,
+    roster: [
+      rosterWire(MEMBER_A_PARTICIPATION_ID, MEMBER_A_PROFILE_ID, { position: 'INCUMBENT', eligibility: 'EXCLUDED_INCUMBENT' }),
+      rosterWire(MEMBER_B_PARTICIPATION_ID, MEMBER_B_PROFILE_ID),
+      rosterWire(MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID),
+      rosterWire(MEMBER_D_PARTICIPATION_ID, MEMBER_D_PROFILE_ID, { eligibility: 'INELIGIBLE' }),
+      rosterWire(MEMBER_E_PARTICIPATION_ID, MEMBER_E_PROFILE_ID),
+    ],
+    ballots: [],
+    proceedings: {
+      origin: 'SIGNAL',
+      signal: signalWire(),
+      ownerGrounds: null,
+      phase: 'BALLOTS',
+      opinionsDeadlineMs: OPINIONS_DEADLINE,
+      ballotsDeadlineMs: BALLOTS_DEADLINE,
+      ballotsStartedAtMs: OPINIONS_DEADLINE,
+      voidCause: null,
+    },
+    opinions: [
+      { author: named(MEMBER_B_PARTICIPATION_ID, MEMBER_B_PROFILE_ID, 'Bora'), turnId: OPINION_B_TURN_ID, opinion: 'Two missions in a row fell short.', recordedAtMs: OPENED_AT + 60_000 },
+      { author: named(MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID), turnId: OPINION_C_TURN_ID, opinion: 'The plan was sound; the scope was not.', recordedAtMs: OPENED_AT + 70_000 },
+    ],
+    ballotActs: [
+      { voter: named(MEMBER_B_PARTICIPATION_ID, MEMBER_B_PROFILE_ID, 'Bora'), turnId: BALLOT_B_TURN_ID, kind: 'YES', reason: null, invalidCode: null, recordedAtMs: OPINIONS_DEADLINE + 30_000 },
+      { voter: named(MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID), turnId: null, kind: 'INVALID', reason: null, invalidCode: 'NO_REPLY', recordedAtMs: OPINIONS_DEADLINE + 40_000 },
+    ],
+    exclusions: [{ member: named(MEMBER_D_PARTICIPATION_ID, MEMBER_D_PROFILE_ID, 'Dana'), reason: 'UNRESPONSIVE' }],
+    turns: [
+      turnWire(OPINION_B_TURN_ID, { subjectKind: 'RECALL_OPINION', subjectId: MOTION_ID, createdAtMs: OPENED_AT, finishedAtMs: OPENED_AT + 60_000 }),
+      turnWire(BALLOT_B_TURN_ID, { subjectKind: 'RECALL_BALLOT', subjectId: MOTION_ID, createdAtMs: OPINIONS_DEADLINE, finishedAtMs: OPINIONS_DEADLINE + 30_000 }),
+    ],
+    invalidCount: 1,
+    ...overrides,
+  });
+}
+
+/** The owner is asked about leader A after the team already kept A once in the recall MOTION_ID. */
+export function recallReviewWire(overrides: Wire = {}): Wire {
+  return {
+    decisionId: DECISION_ID,
+    cause: 'RETAINED_BEFORE',
+    leaderParticipationId: MEMBER_A_PARTICIPATION_ID,
+    leadershipRevision: 2,
+    signal: signalWire({ state: 'ESCALATED', motionId: null, decisionId: DECISION_ID }),
+    priorMotionId: MOTION_ID,
+    priorDecisionId: null,
+    ...overrides,
+  };
 }

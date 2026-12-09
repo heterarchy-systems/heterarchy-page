@@ -9,6 +9,8 @@ import type { RequestId } from '../../shared/ids';
 export type SuccessorStanding =
   | 'NOT_APPLICABLE'
   | 'NO_QUALIFIED_MEMBER'
+  /** Fewer members than `SuccessorPolicy.minMembersForLeader`: no leader, the Orchestrator manages the team. */
+  | 'TEAM_TOO_SMALL'
   | 'SELECTION_DUE'
   | 'SELECTION_OPEN'
   | 'WAITING_REOPEN'
@@ -18,7 +20,7 @@ export type SelectionState = 'OPEN' | 'CLOSED';
 export type SelectionPhase = 'STATEMENTS' | 'VERIFICATION';
 export type SelectionOutcome = 'SELECTED' | 'NOT_SELECTED' | 'VOIDED';
 export type SelectionNotSelectedReason = 'NO_ACCEPTED_CANDIDATE' | 'EXACT_TIE';
-export type SelectionVoidReason = 'LEADERSHIP_CHANGED' | 'TEAM_RETIRED';
+export type SelectionVoidReason = 'LEADERSHIP_CHANGED' | 'TEAM_RETIRED' | 'TEAM_TOO_SMALL';
 export type SuccessorDisqualifiedReason =
   | 'EXCLUDED_INCUMBENT'
   | 'NOT_EVALUABLE'
@@ -42,7 +44,7 @@ export type StatementInvalidReason =
   | 'MALFORMED_REPLY';
 export type SuccessorCriterion = 'GOAL' | 'PLAN' | 'RISKS' | 'HANDOVER';
 export type SuccessorJudgment = 'MET' | 'UNMET' | 'UNOBSERVED';
-export type GovernanceTurnSubjectKind = 'SUCCESSOR_STATEMENT' | 'SUCCESSOR_VERDICT';
+export type GovernanceTurnSubjectKind = 'SUCCESSOR_STATEMENT' | 'SUCCESSOR_VERDICT' | 'RECALL_OPINION' | 'RECALL_BALLOT';
 export type GovernanceTurnState =
   | 'PENDING'
   | 'DISPATCHED'
@@ -52,9 +54,9 @@ export type GovernanceTurnState =
   | 'SKIPPED'
   | 'LOST'
   | 'CANCELLED';
-export type OwnerDecisionKind = 'SUCCESSOR_SELECTION_STALLED' | 'VERIFIER_UNAVAILABLE';
+export type OwnerDecisionKind = 'SUCCESSOR_SELECTION_STALLED' | 'VERIFIER_UNAVAILABLE' | 'RECALL_REVIEW';
 export type OwnerDecisionState = 'OPEN' | 'RESOLVED' | 'SUPERSEDED';
-export type OwnerResolution = 'RETRY' | 'KEEP_ORCHESTRATOR' | 'REINSTATE_VERIFIER';
+export type OwnerResolution = 'RETRY' | 'KEEP_ORCHESTRATOR' | 'REINSTATE_VERIFIER' | 'KEEP' | 'REPLACE';
 
 /**
  * What a WAITING_REOPEN team waits for: the reopen timer (changed results or membership reopen sooner), or
@@ -67,7 +69,7 @@ export type SuccessorWaiting =
 /**
  * The server's successor qualification: at least `minAccepted` accepted obligations, `minHighDifficultyAccepted`
  * of them rated `highDifficultyStars` or more out of `maxStars`, and a difficulty-weighted rate of at least
- * `minRatePercent`.
+ * `minRatePercent`. A team has a leader only with at least `minMembersForLeader` joined members.
  */
 export interface SuccessorPolicy {
   readonly minAccepted: number;
@@ -75,6 +77,7 @@ export interface SuccessorPolicy {
   readonly highDifficultyStars: number;
   readonly minRatePercent: number;
   readonly maxStars: number;
+  readonly minMembersForLeader: number;
 }
 
 /** A team member (or the verifier) taking part in a selection. */
@@ -159,7 +162,7 @@ export interface SuccessorStatement {
 export interface GovernanceTurn {
   readonly turnId: string;
   readonly subjectKind: GovernanceTurnSubjectKind;
-  /** The selection for a statement turn; the statement turn for a verdict turn. */
+  /** The selection for a statement turn, the statement turn for a verdict turn, the motion for a recall turn. */
   readonly subjectId: string;
   readonly actor: GovernanceActor;
   readonly attempt: number;
@@ -191,25 +194,12 @@ export interface SuccessorSelection extends SuccessorSelectionSummary {
   readonly turns: readonly GovernanceTurn[];
 }
 
-export interface SuccessorAdvanceResult {
-  readonly requestId: string;
-  readonly openedSelectionId: string | null;
-  /** Launched turns run asynchronously after the response. */
-  readonly launchedTurnIds: readonly string[];
-  readonly skippedTurnIds: readonly string[];
-  readonly decidedOutcome: SelectionOutcome | null;
-}
-
 export interface OwnerDecisionResolveResponse {
   readonly decision: OwnerDecision;
   readonly replayed: boolean;
 }
 
 // --- Request bodies: every key always present. ---
-
-export interface SuccessorAdvanceBody {
-  readonly requestId: RequestId;
-}
 
 export interface OwnerDecisionResolveBody {
   readonly requestId: RequestId;

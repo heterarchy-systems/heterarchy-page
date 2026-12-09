@@ -8,7 +8,6 @@ import type {
   SuccessorCriterion,
   SuccessorDisqualifiedReason,
   SuccessorJudgment,
-  SuccessorAdvanceResult,
   SuccessorStanding,
 } from '../../../api/organizationSuccessionTypes';
 import { OWNER_RESOLUTIONS } from '../../../api/organizationGovernanceWire';
@@ -16,6 +15,7 @@ import type { MemberVerdict, SelectedBy, SelectionResult } from './successionRul
 
 export const STANDING_KEYS = {
   NO_QUALIFIED_MEMBER: 'organizationGovernance.succession.standing.NO_QUALIFIED_MEMBER',
+  TEAM_TOO_SMALL: 'organizationGovernance.succession.standing.TEAM_TOO_SMALL',
   SELECTION_DUE: 'organizationGovernance.succession.standing.SELECTION_DUE',
   SELECTION_OPEN: 'organizationGovernance.succession.standing.SELECTION_OPEN',
   WAITING_REOPEN: 'organizationGovernance.succession.standing.WAITING_REOPEN',
@@ -39,6 +39,7 @@ export const SELECTION_OUTCOME_KEYS = {
   EXACT_TIE: 'organizationGovernance.selection.outcome.EXACT_TIE',
   LEADERSHIP_CHANGED: 'organizationGovernance.selection.outcome.LEADERSHIP_CHANGED',
   TEAM_RETIRED: 'organizationGovernance.selection.outcome.TEAM_RETIRED',
+  TEAM_TOO_SMALL: 'organizationGovernance.selection.outcome.TEAM_TOO_SMALL',
 } as const satisfies Record<Exclude<SelectionResult, 'SELECTED'>, string>;
 
 export const SELECTION_HISTORY_KEYS = {
@@ -47,6 +48,7 @@ export const SELECTION_HISTORY_KEYS = {
   EXACT_TIE: 'organizationGovernance.selectionHistory.outcome.EXACT_TIE',
   LEADERSHIP_CHANGED: 'organizationGovernance.selectionHistory.outcome.LEADERSHIP_CHANGED',
   TEAM_RETIRED: 'organizationGovernance.selectionHistory.outcome.TEAM_RETIRED',
+  TEAM_TOO_SMALL: 'organizationGovernance.selectionHistory.outcome.TEAM_TOO_SMALL',
 } as const satisfies Record<SelectionResult, string>;
 
 const DISQUALIFIED_KEYS = {
@@ -168,12 +170,15 @@ export function runCodeText(t: TFunction, code: string): string {
 export const DECISION_KIND_KEYS = {
   SUCCESSOR_SELECTION_STALLED: 'organizationGovernance.decision.kind.SUCCESSOR_SELECTION_STALLED',
   VERIFIER_UNAVAILABLE: 'organizationGovernance.decision.kind.VERIFIER_UNAVAILABLE',
+  RECALL_REVIEW: 'organizationGovernance.decision.kind.RECALL_REVIEW',
 } as const satisfies Record<OwnerDecisionKind, string>;
 
 export const RESOLUTION_KEYS = {
   RETRY: 'organizationGovernance.decision.resolution.RETRY',
   KEEP_ORCHESTRATOR: 'organizationGovernance.decision.resolution.KEEP_ORCHESTRATOR',
   REINSTATE_VERIFIER: 'organizationGovernance.decision.resolution.REINSTATE_VERIFIER',
+  KEEP: 'organizationGovernance.decision.resolution.KEEP',
+  REPLACE: 'organizationGovernance.decision.resolution.REPLACE',
 } as const satisfies Record<OwnerResolution, string>;
 
 type ConsequenceKeys = {
@@ -189,6 +194,10 @@ export const CONSEQUENCE_KEYS = {
   VERIFIER_UNAVAILABLE: {
     REINSTATE_VERIFIER: 'organizationGovernance.decision.consequence.VERIFIER_UNAVAILABLE.REINSTATE_VERIFIER',
     KEEP_ORCHESTRATOR: 'organizationGovernance.decision.consequence.VERIFIER_UNAVAILABLE.KEEP_ORCHESTRATOR',
+  },
+  RECALL_REVIEW: {
+    KEEP: 'organizationGovernance.decision.consequence.RECALL_REVIEW.KEEP',
+    REPLACE: 'organizationGovernance.decision.consequence.RECALL_REVIEW.REPLACE',
   },
 } as const satisfies ConsequenceKeys;
 
@@ -212,15 +221,9 @@ export function resolutionOptions(kind: OwnerDecisionKind): readonly ResolutionO
       const keys = CONSEQUENCE_KEYS[kind];
       return OWNER_RESOLUTIONS[kind].map((resolution) => ({ resolution, consequenceKey: keys[resolution] }));
     }
+    case 'RECALL_REVIEW': {
+      const keys = CONSEQUENCE_KEYS[kind];
+      return OWNER_RESOLUTIONS[kind].map((resolution) => ({ resolution, consequenceKey: keys[resolution] }));
+    }
   }
-}
-
-/** One line saying what an advance did; it never claims more than the server reported. */
-export function advanceSummary(t: TFunction, result: SuccessorAdvanceResult): string {
-  const parts: string[] = [];
-  if (result.openedSelectionId !== null) parts.push(t('organizationGovernance.succession.advance.opened'));
-  if (result.launchedTurnIds.length > 0) parts.push(t('organizationGovernance.succession.advance.launched', { count: result.launchedTurnIds.length }));
-  if (result.skippedTurnIds.length > 0) parts.push(t('organizationGovernance.succession.advance.skipped', { count: result.skippedTurnIds.length }));
-  if (result.decidedOutcome !== null) parts.push(t('organizationGovernance.succession.advance.decided'));
-  return parts.length === 0 ? t('organizationGovernance.succession.advance.nothing') : parts.join(' · ');
 }

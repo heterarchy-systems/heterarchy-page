@@ -8,6 +8,7 @@ import { SelectionDetail } from '../../src/renderer/components/center/governance
 import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
+import { i18n } from '../../src/renderer/i18n';
 import { expectRecord } from '../../src/shared/decode';
 import {
   MEMBER_A_PARTICIPATION_ID,
@@ -24,12 +25,17 @@ import {
 } from '../fixtures/nativeOrganizationWire';
 import {
   DECISION_ID,
+  MOTION_ID,
   SELECTION_ID,
   SELECTION_OPENED_AT,
+  activeLeadershipWire,
+  agentRecallWire,
   closedSelectionWire,
   governanceStateWire,
   governanceWire,
+  motionSummaryWire,
   ownerDecisionWire,
+  recallReviewWire,
   selectionSummaryWire,
 } from '../fixtures/organizationGovernanceWire';
 import { MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID, leadershipWire } from '../fixtures/organizationMissionWire';
@@ -86,6 +92,7 @@ function fakeGateway(governance: Record<string, unknown>, onPost: (request: Seen
     if (request.method === 'POST') return onPost(request);
     if (request.path === G) return json(governanceWire({ leadership: RECALLED, ...governance }));
     if (request.path === `${G}/successor-selections/${SELECTION_ID}`) return json({ selection: closedSelectionWire() });
+    if (request.path === `${G}/motions/${MOTION_ID}`) return json({ motion: agentRecallWire() });
     return json({ code: 'NOT_FOUND', message: request.path }, 404);
   };
   const client = new GatewayClient({
@@ -192,20 +199,25 @@ describe('Organization governance: successor selection', () => {
   it('runs the due steps on request and says what they did, without claiming to skip a deadline', async () => {
     const { client, seen } = fakeGateway({ governance: governanceStateWire({ successorStanding: 'SELECTION_DUE' }) }, (request) =>
       json({
-        advance: { requestId: request.body?.requestId, openedSelectionId: SELECTION_ID, launchedTurnIds: [DECISION_ID], skippedTurnIds: [], decidedOutcome: null },
+        advance: {
+          requestId: request.body?.requestId,
+          leaderReleased: false,
+          opened: { kind: 'SUCCESSOR_SELECTION', id: SELECTION_ID },
+          launchedTurnIds: [DECISION_ID],
+          skippedTurnIds: [],
+          decided: null,
+        },
         governance: governanceWire({ leadership: RECALLED, governance: governanceStateWire({ successorStanding: 'SELECTION_DUE' }) }),
       }),
     );
     const user = await openGovernance(client);
 
-    const section = await screen.findByRole('region', { name: '리더 후임 선출' });
-    expect(section.textContent).toContain('기한을 앞당기지 않으며');
-    await user.click(within(section).getByRole('button', { name: '지금 진행' }));
+    const run = await screen.findByRole('button', { name: '지금 진행' });
+    expect(screen.getByText(/기한을 앞당기지 않으며/)).toBeTruthy();
+    await user.click(run);
     expect((await screen.findByTestId('advance-result')).textContent).toBe('후임 선출을 열었습니다 · 에이전트 작업 1개 시작');
-    await waitFor(() => {
-      expect(posts(seen, '/successor-selections/advance')).toHaveLength(1);
-    });
-    expect(Object.keys(posts(seen, '/successor-selections/advance')[0]?.body ?? {})).toEqual(['requestId']);
+    expect(posts(seen, '/governance/advance')).toHaveLength(1);
+    expect(Object.keys(posts(seen, '/governance/advance')[0]?.body ?? {})).toEqual(['requestId']);
   });
 
   it('asks once more before keeping the Orchestrator, and sends nothing when that is cancelled', async () => {
@@ -228,6 +240,49 @@ describe('Organization governance: successor selection', () => {
   });
 });
 
+describe('Organization governance: agent-run recall', () => {
+  const REVIEW_DECISION = ownerDecisionWire({ kind: 'RECALL_REVIEW', openingSelectionId: null });
+  const RETAINED = motionSummaryWire({ state: 'CLOSED', outcome: 'RETAINED', closedAtMs: SELECTION_OPENED_AT });
+
+  it('asks the owner to keep or replace the leader with the facts and why, confirms the replacement, and offers no vote meanwhile', async () => {
+    const state = governanceStateWire({ ownerDecision: REVIEW_DECISION, ownerReview: recallReviewWire() });
+    const { client, seen } = fakeGateway({ leadership: activeLeadershipWire(), governance: state, motions: [RETAINED] }, () =>
+      json({ decision: ownerDecisionWire({ kind: 'RECALL_REVIEW', openingSelectionId: null, state: 'RESOLVED', resolution: 'REPLACE', closedAtMs: 1 }), replayed: false }),
+    );
+    const user = await openGovernance(client);
+
+    const card = await screen.findByRole('group', { name: 'Sol을(를) 계속 팀 리더로 둘까요?' });
+    expect(within(card).getByTestId('review-facts').textContent).toContain(i18n.t('organizationGovernance.signal.stars', { accepted: 3, total: 10, obligations: 4 }));
+    expect(card.textContent).toContain('이 리더는 이미 한 번 유지되었습니다.');
+    expect(card.textContent).toContain('아무것도 고르지 않으면 Sol이(가) 계속 팀을 이끌고');
+    expect(card.textContent).toContain('되돌릴 수 없습니다.');
+    expect(within(card).getByRole('button', { name: '그때의 투표 보기' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '의견을 들어 투표에 부치기' })).toBeNull();
+
+    await user.click(within(card).getByRole('button', { name: '교체' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toContain('리더를 교체할까요? 되돌릴 수 없습니다.');
+    await user.click(within(dialog).getByRole('button', { name: '교체' }));
+    await waitFor(() => {
+      expect(posts(seen, `/owner-decisions/${DECISION_ID}/resolve`)).toHaveLength(1);
+    });
+    expect(posts(seen, '/resolve')[0]?.body).toMatchObject({ resolution: 'REPLACE' });
+  });
+
+  it('shows a running recall as one table of every elector with the opinion, the vote in words and why a vote is invalid', async () => {
+    const state = governanceStateWire({ openMotion: motionSummaryWire() });
+    const { client } = fakeGateway({ leadership: activeLeadershipWire(), governance: state }, () => json({}, 500));
+    await openGovernance(client);
+
+    const record = await screen.findByTestId('vote-record');
+    expect(within(record).getAllByRole('table')).toHaveLength(1);
+    expect(within(record).getByTestId('vote-phase-BALLOTS').getAttribute('aria-current')).toBe('step');
+    expect(within(record).getByTestId(`elector-${MEMBER_B_PARTICIPATION_ID}`).textContent).toContain('Two missions in a row fell short.');
+    expect(within(record).getByTestId(`elector-${MEMBER_C_PARTICIPATION_ID}`).textContent).toContain('무효 (응답 없음)');
+    expect(within(record).getByTestId('vote-result').textContent).toContain('찬성 1 · 반대 0 · 기권 0 · 무효 1');
+  });
+});
+
 describe('A recorded successor selection', () => {
   it('decodes and renders the live capture: the interrupted first statement, its retry, and why the leader was chosen', () => {
     const selection = decodeOrganizationSuccessorSelection(
@@ -240,7 +295,7 @@ describe('A recorded successor selection', () => {
       [capture.members[2]?.participationId, 'Vega'],
       [capture.verifier.participationId, 'Astra'],
     ]);
-    const policy = { minAccepted: 5, minHighDifficultyAccepted: 2, highDifficultyStars: 4, minRatePercent: 30, maxStars: 5 };
+    const policy = { minAccepted: 5, minHighDifficultyAccepted: 2, highDifficultyStars: 4, minRatePercent: 30, maxStars: 5, minMembersForLeader: 3 };
     render(<SelectionDetail view={{ selection, nameOf: (id) => names.get(id) ?? '?', policy }} onBack={null} />);
 
     expect(screen.getByTestId('selection-outcome').textContent).toBe(

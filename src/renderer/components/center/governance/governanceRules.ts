@@ -1,7 +1,5 @@
 import type { NativeTeamLeadership } from '../../../api/nativeOrganizationTypes';
 import type {
-  MotionBallot,
-  MotionRosterEntry,
   OrganizationMotion,
   OrganizationTeamGovernance,
   OrganizationTeamGovernanceState,
@@ -12,8 +10,10 @@ import type {
  * server still decides every rule and its answer is shown as is.
  */
 export type GovernanceAvailability =
-  /** A motion is open: it must be closed before another can open. */
+  /** A recall is running: it closes by itself. */
   | { readonly kind: 'motionOpen' }
+  /** The owner is already asked to keep or replace this leader: no vote opens meanwhile. */
+  | { readonly kind: 'reviewOpen' }
   /** The team has an active leader: a recall can open. */
   | { readonly kind: 'recall' }
   /** A recall failed for lack of quorum; a new one waits until `untilMs`. */
@@ -31,6 +31,7 @@ export function governanceAvailability(
   nowMs: number,
 ): GovernanceAvailability {
   if (governance.openMotion !== null) return { kind: 'motionOpen' };
+  if (governance.ownerReview !== null) return { kind: 'reviewOpen' };
   if (leadership.state === 'ACTIVE') {
     const until = governance.recallLockedUntilMs;
     return until !== null && nowMs < until ? { kind: 'recallLocked', untilMs: until } : { kind: 'recall' };
@@ -38,40 +39,6 @@ export function governanceAvailability(
   if (leadership.basis === 'RECALLED' || leadership.basis === 'VACATED') return { kind: 'succession' };
   if (leadership.basis === 'CREATED') return { kind: 'neverLed' };
   return { kind: 'none' };
-}
-
-export type VoterStatus =
-  | { readonly kind: 'voted'; readonly ballot: MotionBallot }
-  /** In the electorate, still on the team, and no ballot yet. */
-  | { readonly kind: 'pending' }
-  /** In the electorate but no longer on the team: cannot vote, counts as absent. */
-  | { readonly kind: 'left' }
-  | { readonly kind: 'ineligible' }
-  /** The leader under recall in a team of more than four. */
-  | { readonly kind: 'excluded' };
-
-export function voterStatus(motion: OrganizationMotion, entry: MotionRosterEntry): VoterStatus {
-  const ballot = motion.ballots.find((item) => item.voterParticipationId === entry.participationId);
-  if (ballot !== undefined) return { kind: 'voted', ballot };
-  if (entry.eligibility === 'INELIGIBLE') return { kind: 'ineligible' };
-  if (entry.eligibility === 'EXCLUDED_INCUMBENT') return { kind: 'excluded' };
-  return entry.joined ? { kind: 'pending' } : { kind: 'left' };
-}
-
-/** Roster members whose ballot can still be recorded (the deadline is checked separately). */
-export function pendingVoters(motion: OrganizationMotion): readonly MotionRosterEntry[] {
-  return motion.roster.filter((entry) => voterStatus(motion, entry).kind === 'pending');
-}
-
-export type CloseAvailability =
-  | { readonly kind: 'closed' }
-  | { readonly kind: 'waiting'; readonly remainingMs: number }
-  | { readonly kind: 'ready' };
-
-/** Close is offered from the deadline; the server alone decides whether an earlier close is allowed. */
-export function closeAvailability(motion: OrganizationMotion, nowMs: number): CloseAvailability {
-  if (motion.state === 'CLOSED') return { kind: 'closed' };
-  return nowMs < motion.deadlineAtMs ? { kind: 'waiting', remainingMs: motion.deadlineAtMs - nowMs } : { kind: 'ready' };
 }
 
 /**
@@ -84,16 +51,67 @@ export function motionToShow(state: OrganizationTeamGovernance, viewing: string 
   return state.motions.some((summary) => summary.kind === 'RECALL' && summary.motionId === viewing) ? viewing : null;
 }
 
-/** Something is running that the server moves on by itself: the panel then polls. */
-export function governanceLive(governance: OrganizationTeamGovernanceState): boolean {
-  const { successorStanding } = governance;
-  const due = successorStanding === 'SELECTION_DUE' || successorStanding === 'OWNER_DECISION_DUE';
-  return governance.openMotion !== null || governance.openSelection !== null || due;
+/**
+ * Pending signals the server checks now: none while an owner decision is open (it waits for the answer,
+ * which has no default), and a signal with a retry time only once that time passed.
+ */
+function signalDue(governance: OrganizationTeamGovernanceState, nowMs: number): boolean {
+  if (governance.ownerDecision !== null) return false;
+  return governance.pendingSignals.some((signal) => signal.retryAfterMs === null || signal.retryAfterMs <= nowMs);
 }
 
-/** When the server reopens a paused selection by itself (a reopen timer), if it waits on one. */
+/** Something is running or due that the server moves on by itself: the panel then polls. */
+export function governanceLive(governance: OrganizationTeamGovernanceState, nowMs: number): boolean {
+  const { successorStanding } = governance;
+  const due = successorStanding === 'SELECTION_DUE' || successorStanding === 'OWNER_DECISION_DUE';
+  return governance.openMotion !== null || governance.openSelection !== null || due || signalDue(governance, nowMs);
+}
+
+/** What followed a recall: the successor selection a recalled leader's team then ran, an owner decision it led to. */
+export type RecallFollowUp =
+  | { readonly kind: 'selection'; readonly selectionId: string; readonly round: number }
+  | { readonly kind: 'decision'; readonly decisionId: string };
+
+/**
+ * The successor selection that followed a recalled leader. No wire field links them and a selection summary
+ * carries no leadership revision, so the link is made only when unambiguous: the one round-1 selection (the
+ * first round of a leadership revision) opened after the recall closed and before the next motion opened.
+ * Anything else (none in that window, a capped list without round 1, two candidates) shows no link.
+ */
+function followingSelection(motion: OrganizationMotion, state: OrganizationTeamGovernance): RecallFollowUp | null {
+  const closedAtMs = motion.closedAtMs;
+  if (motion.outcome !== 'RECALLED' || closedAtMs === null) return null;
+  const motions = state.governance.openMotion === null ? state.motions : [state.governance.openMotion, ...state.motions];
+  const later = motions.map((item) => item.openedAtMs).filter((openedAtMs) => openedAtMs > closedAtMs);
+  const boundMs = later.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...later);
+  const selections = state.governance.openSelection === null ? state.selections : [state.governance.openSelection, ...state.selections];
+  const ids = new Set(
+    selections
+      .filter((item) => item.round === 1 && item.openedAtMs >= closedAtMs && item.openedAtMs < boundMs)
+      .map((item) => item.selectionId),
+  );
+  const [only] = [...ids];
+  return ids.size === 1 && only !== undefined ? { kind: 'selection', selectionId: only, round: 1 } : null;
+}
+
+/** What followed a recall: the selection it led to (when unambiguous), the open review citing it as the earlier retention. */
+export function recallFollowUps(motion: OrganizationMotion, state: OrganizationTeamGovernance): readonly RecallFollowUp[] {
+  const items: RecallFollowUp[] = [];
+  const selection = followingSelection(motion, state);
+  if (selection !== null) items.push(selection);
+  const review = state.governance.ownerReview;
+  if (review !== null && review.priorMotionId === motion.motionId) items.push({ kind: 'decision', decisionId: review.decisionId });
+  return items;
+}
+
+/**
+ * The next time the server moves on by itself without anything running: a paused selection's reopen timer,
+ * or the retry time of a pending signal (unless an open owner decision holds the signals back).
+ */
 export function governanceNextChangeMs(governance: OrganizationTeamGovernanceState): number | null {
-  return governance.successorWaiting?.reopenAtMs ?? null;
+  const retries = governance.ownerDecision !== null ? [] : governance.pendingSignals.map((signal) => signal.retryAfterMs);
+  const times = [governance.successorWaiting?.reopenAtMs ?? null, ...retries].filter((time): time is number => time !== null);
+  return times.length === 0 ? null : Math.min(...times);
 }
 
 /** Remaining time as m:ss (the decision window is minutes long). */

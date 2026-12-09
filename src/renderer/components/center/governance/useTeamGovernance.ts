@@ -1,23 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GatewayClient } from '../../../api/gatewayClient';
 import type { NativeTeamLeadership } from '../../../api/nativeOrganizationTypes';
+import type { GovernanceTeamScope, OrganizationGovernanceCommands } from '../../../api/organizationGovernanceCommands';
 import type {
-  GovernanceTeamScope,
-  OrganizationGovernanceCommands,
-  RecordBallotInput,
-} from '../../../api/organizationGovernanceCommands';
-import type {
-  OrganizationGovernanceMutationResponse,
+  GovernanceAdvanceResult,
   OrganizationMotion,
   OrganizationTeamGovernance,
 } from '../../../api/organizationGovernanceTypes';
 import { isGovernanceDriftFailure } from '../../../api/organizationGovernanceWire';
-import type {
-  OwnerDecision,
-  OwnerResolution,
-  SuccessorAdvanceResult,
-  SuccessorSelection,
-} from '../../../api/organizationSuccessionTypes';
+import type { OwnerDecision, OwnerResolution, SuccessorSelection } from '../../../api/organizationSuccessionTypes';
 import { motionToShow } from './governanceRules';
 import { selectionToShow } from './successionRules';
 
@@ -35,11 +26,10 @@ export interface OrganizationGovernanceAccess {
 }
 
 export interface TeamGovernanceActions {
-  readonly openRecall: (expectedLeadershipRevision: number) => Promise<void>;
-  readonly recordBallot: (input: RecordBallotInput) => Promise<void>;
-  readonly closeMotion: (expectedLeadershipRevision: number) => Promise<void>;
-  /** Runs the successor selection steps that are due now. */
-  readonly advance: () => Promise<SuccessorAdvanceResult>;
+  /** The owner asks the team's agents to give opinions and vote on the leader, with optional grounds. */
+  readonly openRecall: (expectedLeadershipRevision: number, grounds: string | null) => Promise<void>;
+  /** Runs the team's governance steps that are due now. */
+  readonly advance: () => Promise<GovernanceAdvanceResult>;
   readonly resolveOwnerDecision: (decision: OwnerDecision, resolution: OwnerResolution) => Promise<void>;
 }
 
@@ -81,26 +71,13 @@ interface Shown {
   readonly selection: SuccessorSelection | null;
 }
 
-function requireMotion(motion: OrganizationMotion | null): string {
-  if (motion === null) throw new Error('No motion is shown.');
-  return motion.motionId;
-}
-
-function bindActions(
-  access: OrganizationGovernanceAccess,
-  scope: GovernanceTeamScope,
-  motion: OrganizationMotion | null,
-  mutate: Mutate,
-): TeamGovernanceActions {
+function bindActions(access: OrganizationGovernanceAccess, scope: GovernanceTeamScope, mutate: Mutate): TeamGovernanceActions {
   const { commands } = access;
-  const motionCommand = async (send: (signal: Signal) => Promise<OrganizationGovernanceMutationResponse>): Promise<void> => {
-    await mutate(send);
-  };
   return {
-    openRecall: (revision) => motionCommand((signal) => commands.openRecall(scope, revision, signal)),
-    recordBallot: (input) => motionCommand((signal) => commands.recordBallot(scope, requireMotion(motion), input, signal)),
-    closeMotion: (revision) => motionCommand((signal) => commands.closeMotion(scope, requireMotion(motion), revision, signal)),
-    advance: async () => (await mutate((signal) => commands.advanceSuccession(scope, signal))).advance,
+    openRecall: async (revision, grounds) => {
+      await mutate((signal) => commands.openRecall(scope, revision, grounds, signal));
+    },
+    advance: async () => (await mutate((signal) => commands.advance(scope, signal))).advance,
     resolveOwnerDecision: async (decision, resolution) => {
       await mutate((signal) => commands.resolveOwnerDecision(scope, decision, resolution, signal));
     },
@@ -297,5 +274,5 @@ function useGovernanceData(access: OrganizationGovernanceAccess, scope: Governan
 export function useTeamGovernance(access: OrganizationGovernanceAccess, scope: GovernanceTeamScope): TeamGovernanceController {
   const data = useGovernanceData(access, scope);
   const { mutate, ...rest } = data;
-  return { ...rest, actions: bindActions(access, scope, data.motion, mutate) };
+  return { ...rest, actions: bindActions(access, scope, mutate) };
 }

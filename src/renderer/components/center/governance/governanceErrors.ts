@@ -16,15 +16,10 @@ const GOVERNANCE_FAILURE_KEYS = {
   TEAM_NOT_ACTIVE: 'organizationGovernance.errors.TEAM_NOT_ACTIVE',
   STALE_LEADERSHIP_REVISION: 'organizationGovernance.errors.STALE_LEADERSHIP_REVISION',
   MOTION_ALREADY_OPEN: 'organizationGovernance.errors.MOTION_ALREADY_OPEN',
-  MOTION_NOT_OPEN: 'organizationGovernance.errors.MOTION_NOT_OPEN',
   RECALL_NOT_APPLICABLE: 'organizationGovernance.errors.RECALL_NOT_APPLICABLE',
   RECALL_LOCKED_OUT: 'organizationGovernance.errors.RECALL_LOCKED_OUT',
   ELECTORATE_INSUFFICIENT: 'organizationGovernance.errors.ELECTORATE_INSUFFICIENT',
-  VOTER_NOT_IN_ELECTORATE: 'organizationGovernance.errors.VOTER_NOT_IN_ELECTORATE',
-  VOTER_NOT_JOINED: 'organizationGovernance.errors.VOTER_NOT_JOINED',
-  BALLOT_ALREADY_RECORDED: 'organizationGovernance.errors.BALLOT_ALREADY_RECORDED',
-  MOTION_DEADLINE_PASSED: 'organizationGovernance.errors.MOTION_DEADLINE_PASSED',
-  MOTION_DEADLINE_NOT_REACHED: 'organizationGovernance.errors.MOTION_DEADLINE_NOT_REACHED',
+  RECALL_REVIEW_OPEN: 'organizationGovernance.errors.RECALL_REVIEW_OPEN',
   SELECTION_NOT_FOUND: 'organizationGovernance.errors.SELECTION_NOT_FOUND',
   OWNER_DECISION_NOT_FOUND: 'organizationGovernance.errors.OWNER_DECISION_NOT_FOUND',
   OWNER_DECISION_NOT_OPEN: 'organizationGovernance.errors.OWNER_DECISION_NOT_OPEN',
@@ -39,7 +34,7 @@ export function describeGovernanceError(t: TFunction, error: unknown): string {
   return describeOrganizationError(t, error);
 }
 
-/** The same, for the successor selection and owner-decision actions, which are not votes. */
+/** The same, for running due steps and answering owner decisions, which are not the owner's vote request. */
 export function describeSuccessionError(t: TFunction, error: unknown): string {
   const code = organizationGovernanceFailureCode(error);
   if (code === 'ORGANIZATION_NOT_ACTIVE') return t('organizationGovernance.errors.successionOrganizationNotActive');

@@ -1,15 +1,14 @@
 import type { TFunction } from 'i18next';
 import type { NativeTeamLeadershipBasis } from '../../../api/nativeOrganizationTypes';
 import type {
-  BallotChoice,
+  GovernanceAdvanceDecided,
+  GovernanceAdvanceOpened,
+  GovernanceAdvanceResult,
   MotionKind,
   MotionOutcome,
   MotionVoidReason,
-  OrganizationMotion,
   OrganizationMotionSummary,
-  RecallOutcome,
 } from '../../../api/organizationGovernanceTypes';
-import type { ParticipantNamer } from '../missions/missionPeople';
 
 export const BASIS_KEYS = {
   CREATED: 'organization.leadership.basisCreated',
@@ -24,12 +23,6 @@ export const KIND_KEYS = {
   SUCCESSOR_ELECTION: 'organizationGovernance.history.kindElection',
 } as const satisfies Record<MotionKind, string>;
 
-export const CHOICE_KEYS = {
-  YES: 'organizationGovernance.choice.YES',
-  NO: 'organizationGovernance.choice.NO',
-  ABSTAIN: 'organizationGovernance.choice.ABSTAIN',
-} as const satisfies Record<BallotChoice, string>;
-
 const OUTCOME_SHORT_KEYS = {
   RECALLED: 'organizationGovernance.history.outcomeRecalled',
   RETAINED: 'organizationGovernance.history.outcomeRetained',
@@ -40,40 +33,56 @@ const OUTCOME_SHORT_KEYS = {
   VOIDED: 'organizationGovernance.history.outcomeVoided',
 } as const satisfies Record<MotionOutcome, string>;
 
-const VOID_KEYS = {
+/** Why a motion was voided, in a sentence (NOT_RUN: nobody could be run, so it is tried again). */
+export const VOID_KEYS = {
   LEADERSHIP_CHANGED: 'organizationGovernance.result.voidLeadershipChanged',
   NOMINEE_LEFT: 'organizationGovernance.result.voidNomineeLeft',
   TEAM_RETIRED: 'organizationGovernance.result.voidTeamRetired',
+  NOT_RUN: 'organizationGovernance.result.voidNotRun',
 } as const satisfies Record<MotionVoidReason, string>;
-
-const RECALL_OUTCOME_KEYS = {
-  RECALLED: 'organizationGovernance.result.recalled',
-  RETAINED: 'organizationGovernance.result.retained',
-  INVALIDATED: 'organizationGovernance.result.invalidated',
-} as const satisfies Record<RecallOutcome, string>;
-
-function isRecallOutcome(outcome: MotionOutcome): outcome is RecallOutcome {
-  return outcome in RECALL_OUTCOME_KEYS;
-}
-
-/** The leader a recall is about. */
-export function motionSubjectName(motion: OrganizationMotion, nameOf: ParticipantNamer): string {
-  return motion.incumbentParticipationId === null ? '' : nameOf(motion.incumbentParticipationId, motion.incumbentProfileId);
-}
-
-/** One sentence saying how a closed recall ended; null while it is open (or for a motion that is not a recall). */
-export function motionOutcomeSentence(t: TFunction, motion: OrganizationMotion, nameOf: ParticipantNamer): string | null {
-  const { outcome } = motion;
-  if (outcome === null) return null;
-  if (outcome === 'VOIDED') {
-    return motion.voidReason === null ? t(OUTCOME_SHORT_KEYS.VOIDED) : t(VOID_KEYS[motion.voidReason]);
-  }
-  return isRecallOutcome(outcome) ? t(RECALL_OUTCOME_KEYS[outcome], { name: motionSubjectName(motion, nameOf) }) : null;
-}
 
 /** One-line outcome of a motion in the history list. */
 export function motionHistoryLine(t: TFunction, summary: OrganizationMotionSummary): string {
   if (summary.outcome === null) return t('organizationGovernance.history.inProgress');
   if (summary.outcome === 'VOIDED' && summary.voidReason !== null) return t(VOID_KEYS[summary.voidReason]);
   return t(OUTCOME_SHORT_KEYS[summary.outcome]);
+}
+
+const OPENED_KEYS = {
+  RECALL: 'organizationGovernance.advance.opened.RECALL',
+  SUCCESSOR_SELECTION: 'organizationGovernance.advance.opened.SUCCESSOR_SELECTION',
+  OWNER_DECISION: 'organizationGovernance.advance.opened.OWNER_DECISION',
+} as const satisfies Record<GovernanceAdvanceOpened['kind'], string>;
+
+const RECALL_DECIDED_KEYS = {
+  RECALLED: 'organizationGovernance.advance.decided.RECALL.RECALLED',
+  RETAINED: 'organizationGovernance.advance.decided.RECALL.RETAINED',
+  VOIDED: 'organizationGovernance.advance.decided.RECALL.VOIDED',
+  INVALIDATED: 'organizationGovernance.advance.decided.RECALL.INVALIDATED',
+} as const satisfies Record<Extract<GovernanceAdvanceDecided, { kind: 'RECALL' }>['outcome'], string>;
+
+const SELECTION_DECIDED_KEYS = {
+  SELECTED: 'organizationGovernance.advance.decided.SUCCESSOR_SELECTION.SELECTED',
+  NOT_SELECTED: 'organizationGovernance.advance.decided.SUCCESSOR_SELECTION.NOT_SELECTED',
+  VOIDED: 'organizationGovernance.advance.decided.SUCCESSOR_SELECTION.VOIDED',
+} as const;
+
+function decidedText(t: TFunction, decided: GovernanceAdvanceDecided): string {
+  switch (decided.kind) {
+    case 'RECALL':
+      return t(RECALL_DECIDED_KEYS[decided.outcome]);
+    case 'SUCCESSOR_SELECTION':
+      return t(SELECTION_DECIDED_KEYS[decided.outcome]);
+  }
+}
+
+/** One line saying what an advance did; it never claims more than the server reported. */
+export function advanceSummary(t: TFunction, result: GovernanceAdvanceResult): string {
+  const parts: string[] = [];
+  if (result.leaderReleased) parts.push(t('organizationGovernance.advance.leaderReleased'));
+  if (result.opened !== null) parts.push(t(OPENED_KEYS[result.opened.kind]));
+  if (result.launchedTurnIds.length > 0) parts.push(t('organizationGovernance.advance.launched', { count: result.launchedTurnIds.length }));
+  if (result.skippedTurnIds.length > 0) parts.push(t('organizationGovernance.advance.skipped', { count: result.skippedTurnIds.length }));
+  if (result.decided !== null) parts.push(decidedText(t, result.decided));
+  return parts.length === 0 ? t('organizationGovernance.advance.nothing') : parts.join(' · ');
 }

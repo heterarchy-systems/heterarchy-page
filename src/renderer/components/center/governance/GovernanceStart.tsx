@@ -1,7 +1,8 @@
-import { useState, type ReactElement } from 'react';
+import { useId, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeTeamLeadership } from '../../../api/nativeOrganizationTypes';
-import { TW_BTN_PRIMARY, TW_CARD } from '../../../styles/twTokens';
+import { RECALL_GROUNDS_MAX } from '../../../api/organizationGovernanceWire';
+import { TW_BTN_PRIMARY, TW_CARD, TW_FIELD_LABEL, TW_INPUT } from '../../../styles/twTokens';
 import { formatDateTime } from '../organizationLedgerUi';
 import { MissionActionFeedback } from '../missions/MissionActionFeedback';
 import { MissionConfirmDialog } from '../missions/MissionConfirmDialog';
@@ -18,9 +19,15 @@ interface StartProps {
   readonly actions: TeamGovernanceActions;
 }
 
+/**
+ * The owner asks the team to vote on its leader: the agents each give one opinion, then vote. The owner may
+ * write why; nobody votes here.
+ */
 function RecallStart(props: StartProps & { readonly lockedUntilMs: number | null }): ReactElement {
   const { t } = useTranslation();
+  const groundsId = useId();
   const [confirming, setConfirming] = useState(false);
+  const [grounds, setGrounds] = useState('');
   const action = useMissionAction(describeGovernanceError);
   const { leadership } = props;
   const name =
@@ -31,6 +38,19 @@ function RecallStart(props: StartProps & { readonly lockedUntilMs: number | null
       <div className="space-y-1">
         <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organizationGovernance.start.recallTitle')}</h3>
         <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organizationGovernance.start.recallBody', { name })}</p>
+      </div>
+      <div className="space-y-1">
+        <label htmlFor={groundsId} className={TW_FIELD_LABEL}>{t('organizationGovernance.start.groundsLabel')}</label>
+        <textarea
+          id={groundsId}
+          rows={2}
+          maxLength={RECALL_GROUNDS_MAX}
+          value={grounds}
+          disabled={locked || action.busy}
+          onChange={(event) => { setGrounds(event.target.value); }}
+          placeholder={t('organizationGovernance.start.groundsPlaceholder')}
+          className={`${TW_INPUT} resize-none`}
+        />
       </div>
       <MissionActionFeedback state={action} />
       <div className="flex justify-end">
@@ -45,12 +65,11 @@ function RecallStart(props: StartProps & { readonly lockedUntilMs: number | null
           title={t('organizationGovernance.start.recallConfirmTitle', { name })}
           body={t('organizationGovernance.start.recallConfirmBody', { name })}
           confirmLabel={t('organizationGovernance.start.recallAction')}
-          danger
           busy={action.busy}
           onCancel={() => { setConfirming(false); }}
           onConfirm={() => {
             setConfirming(false);
-            action.run(() => props.actions.openRecall(leadership.revision));
+            action.run(() => props.actions.openRecall(leadership.revision, grounds), () => { setGrounds(''); });
           }}
         />
       ) : null}
@@ -64,13 +83,13 @@ export function GovernanceStart(props: StartProps): ReactElement | null {
   const { availability } = props;
   switch (availability.kind) {
     case 'motionOpen':
+    case 'reviewOpen':
+    case 'succession':
       return null;
     case 'recall':
       return <RecallStart {...props} lockedUntilMs={null} />;
     case 'recallLocked':
       return <RecallStart {...props} lockedUntilMs={availability.untilMs} />;
-    case 'succession':
-      return null;
     case 'neverLed':
     case 'none':
       return (

@@ -19,7 +19,6 @@ import type {
   StatementInvalidReason,
   StatementSections,
   StatementState,
-  SuccessorAdvanceResult,
   SuccessorCriterion,
   SuccessorDisqualifiedReason,
   SuccessorJudgment,
@@ -34,9 +33,9 @@ import type {
 
 const SELECTION_STATES: readonly SelectionState[] = ['OPEN', 'CLOSED'];
 const PHASES: readonly SelectionPhase[] = ['STATEMENTS', 'VERIFICATION'];
-const OUTCOMES: readonly SelectionOutcome[] = ['SELECTED', 'NOT_SELECTED', 'VOIDED'];
+export const SELECTION_OUTCOMES: readonly SelectionOutcome[] = ['SELECTED', 'NOT_SELECTED', 'VOIDED'];
 const NOT_SELECTED_REASONS: readonly SelectionNotSelectedReason[] = ['NO_ACCEPTED_CANDIDATE', 'EXACT_TIE'];
-const VOID_REASONS: readonly SelectionVoidReason[] = ['LEADERSHIP_CHANGED', 'TEAM_RETIRED'];
+const VOID_REASONS: readonly SelectionVoidReason[] = ['LEADERSHIP_CHANGED', 'TEAM_RETIRED', 'TEAM_TOO_SMALL'];
 const DISQUALIFIED_REASONS: readonly SuccessorDisqualifiedReason[] = [
   'EXCLUDED_INCUMBENT',
   'NOT_EVALUABLE',
@@ -63,11 +62,11 @@ const INVALID_REASONS: readonly StatementInvalidReason[] = [
 ];
 const CRITERIA: readonly SuccessorCriterion[] = ['GOAL', 'PLAN', 'RISKS', 'HANDOVER'];
 const JUDGMENTS: readonly SuccessorJudgment[] = ['MET', 'UNMET', 'UNOBSERVED'];
-const SUBJECT_KINDS: readonly GovernanceTurnSubjectKind[] = ['SUCCESSOR_STATEMENT', 'SUCCESSOR_VERDICT'];
+const SUBJECT_KINDS: readonly GovernanceTurnSubjectKind[] = ['SUCCESSOR_STATEMENT', 'SUCCESSOR_VERDICT', 'RECALL_OPINION', 'RECALL_BALLOT'];
 const TURN_STATES: readonly GovernanceTurnState[] = ['PENDING', 'DISPATCHED', 'COMPLETED', 'MALFORMED', 'FAILED', 'SKIPPED', 'LOST', 'CANCELLED'];
-const DECISION_KINDS: readonly OwnerDecisionKind[] = ['SUCCESSOR_SELECTION_STALLED', 'VERIFIER_UNAVAILABLE'];
+const DECISION_KINDS: readonly OwnerDecisionKind[] = ['SUCCESSOR_SELECTION_STALLED', 'VERIFIER_UNAVAILABLE', 'RECALL_REVIEW'];
 const DECISION_STATES: readonly OwnerDecisionState[] = ['OPEN', 'RESOLVED', 'SUPERSEDED'];
-const RESOLUTIONS: readonly OwnerResolution[] = ['RETRY', 'KEEP_ORCHESTRATOR', 'REINSTATE_VERIFIER'];
+const RESOLUTIONS: readonly OwnerResolution[] = ['RETRY', 'KEEP_ORCHESTRATOR', 'REINSTATE_VERIFIER', 'KEEP', 'REPLACE'];
 const WAITING_REASONS: readonly SuccessorWaiting['reason'][] = ['REOPEN_TIMER', 'ORCHESTRATOR_KEPT'];
 /** Turn states that end with a failure code (and only those carry one). */
 const FAILED_TURN_STATES: ReadonlySet<GovernanceTurnState> = new Set(['MALFORMED', 'FAILED', 'SKIPPED']);
@@ -129,7 +128,7 @@ function decidedFields(rec: Record<string, unknown>, path: string): DecidedShape
     round: field(rec, 'round', path, positiveInt),
     state: field(rec, 'state', path, enumOf(SELECTION_STATES)),
     phase: field(rec, 'phase', path, enumOf(PHASES)),
-    outcome: nullableField(rec, 'outcome', path, enumOf(OUTCOMES)),
+    outcome: nullableField(rec, 'outcome', path, enumOf(SELECTION_OUTCOMES)),
     notSelectedReason: nullableField(rec, 'notSelectedReason', path, enumOf(NOT_SELECTED_REASONS)),
     voidReason: nullableField(rec, 'voidReason', path, enumOf(VOID_REASONS)),
     openedAtMs: field(rec, 'openedAtMs', path, nonNegativeInt),
@@ -189,6 +188,7 @@ export function decodeSuccessorPolicy(value: unknown, path: string): SuccessorPo
     highDifficultyStars: field(rec, 'highDifficultyStars', path, nonNegativeInt),
     minRatePercent: field(rec, 'minRatePercent', path, nonNegativeInt),
     maxStars: field(rec, 'maxStars', path, nonNegativeInt),
+    minMembersForLeader: field(rec, 'minMembersForLeader', path, nonNegativeInt),
   };
 }
 
@@ -257,7 +257,7 @@ function decodeStatement(value: unknown, path: string): SuccessorStatement {
   return statement;
 }
 
-function decodeTurn(value: unknown, path: string): GovernanceTurn {
+export function decodeGovernanceTurn(value: unknown, path: string): GovernanceTurn {
   const rec = expectRecord(value, path);
   const turn: GovernanceTurn = {
     turnId: field(rec, 'turnId', path, expectUuid),
@@ -308,7 +308,7 @@ function decodeSelection(value: unknown, path: string): SuccessorSelection {
     selectedParticipationId: selected?.participationId ?? null,
     members: field(rec, 'members', path, listOf(decodeMember)),
     statements: field(rec, 'statements', path, listOf(decodeStatement)),
-    turns: field(rec, 'turns', path, listOf(decodeTurn)),
+    turns: field(rec, 'turns', path, listOf(decodeGovernanceTurn)),
   };
   checkDecided(selection, selected !== null, path);
   check((selected !== null) === (selection.leadershipRevisionAfter !== null), `${path}.leadershipRevisionAfter`, 'is set exactly when a member was selected');
@@ -337,17 +337,6 @@ export function decodeOrganizationSuccessorSelection(value: unknown, scope: Sele
   ];
   check(ids.every(([actual, expected]) => sameId(actual, expected)), `${path}.selection`, 'does not match the requested selection');
   return selection;
-}
-
-export function decodeSuccessorAdvanceResult(value: unknown, path: string): SuccessorAdvanceResult {
-  const rec = expectRecord(value, path);
-  return {
-    requestId: field(rec, 'requestId', path, expectUuid),
-    openedSelectionId: nullableField(rec, 'openedSelectionId', path, expectUuid),
-    launchedTurnIds: field(rec, 'launchedTurnIds', path, listOf(expectUuid)),
-    skippedTurnIds: field(rec, 'skippedTurnIds', path, listOf(expectUuid)),
-    decidedOutcome: nullableField(rec, 'decidedOutcome', path, enumOf(OUTCOMES)),
-  };
 }
 
 export function decodeOwnerDecisionResolve(value: unknown, decisionId: string): OwnerDecisionResolveResponse {

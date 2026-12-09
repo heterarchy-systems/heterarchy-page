@@ -13,7 +13,7 @@ import { isGovernanceDriftFailure } from '../../src/renderer/api/organizationGov
 import { decodeOrganizationSuccessorSelection } from '../../src/renderer/api/organizationSuccessionDecoders';
 import type { OwnerDecision } from '../../src/renderer/api/organizationSuccessionTypes';
 import { describeGovernanceError } from '../../src/renderer/components/center/governance/governanceErrors';
-import { governanceAvailability, motionToShow, pendingVoters } from '../../src/renderer/components/center/governance/governanceRules';
+import { governanceAvailability, governanceLive, governanceNextChangeMs, motionToShow } from '../../src/renderer/components/center/governance/governanceRules';
 import { memberVerdict } from '../../src/renderer/components/center/governance/successionRules';
 import { resolutionOptions } from '../../src/renderer/components/center/governance/successionText';
 import { i18n } from '../../src/renderer/i18n';
@@ -24,12 +24,13 @@ import { MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID } from '../fixtures/orga
 import {
   DEADLINE,
   DECISION_ID,
+  MEMBER_D_PARTICIPATION_ID,
   MOTION_ID,
-  MEMBER_E_PARTICIPATION_ID,
   SELECTION_ID,
   TURN_B_ID,
   TURN_C_ID,
   TURN_VERDICT_ID,
+  agentRecallWire,
   closedSelectionWire,
   governanceMutationWire,
   governanceStateWire,
@@ -37,9 +38,11 @@ import {
   motionSummaryWire,
   openRecallWire,
   ownerDecisionWire,
+  recallReviewWire,
   rosterWire,
   selectionMemberWire,
   selectionSummaryWire,
+  signalWire,
   turnWire,
   voidedElectionWire,
 } from '../fixtures/organizationGovernanceWire';
@@ -53,9 +56,17 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-function advanceWire(requestId: string): unknown {
+function advanceWire(requestId: string, patch: Record<string, unknown> = {}): unknown {
   return {
-    advance: { requestId, openedSelectionId: SELECTION_ID, launchedTurnIds: [TURN_B_ID], skippedTurnIds: [], decidedOutcome: null },
+    advance: {
+      requestId,
+      leaderReleased: false,
+      opened: { kind: 'SUCCESSOR_SELECTION', id: SELECTION_ID },
+      launchedTurnIds: [TURN_B_ID],
+      skippedTurnIds: [],
+      decided: null,
+      ...patch,
+    },
     governance: governanceWire({ governance: governanceStateWire({ openSelection: selectionSummaryWire(), successorStanding: 'SELECTION_OPEN' }) }),
   };
 }
@@ -64,7 +75,7 @@ function routeResponse(method: string, path: string, body: unknown): Response {
   if (path === G) return json(governanceWire());
   if (path === `${G}/motions/${MOTION_ID}`) return json({ motion: openRecallWire() });
   if (path === `${G}/successor-selections/${SELECTION_ID}`) return json({ selection: closedSelectionWire() });
-  if (path.endsWith('/successor-selections/advance') && typeof body === 'object' && body !== null && 'requestId' in body) {
+  if (path === `${G}/advance` && typeof body === 'object' && body !== null && 'requestId' in body) {
     return json(advanceWire(String(body.requestId)));
   }
   if (path.endsWith('/resolve')) return json({ decision: ownerDecisionWire({ state: 'RESOLVED', resolution: 'RETRY', closedAtMs: 1 }), replayed: false });
@@ -72,7 +83,7 @@ function routeResponse(method: string, path: string, body: unknown): Response {
 }
 
 describe('GatewayClient governance routes', () => {
-  it('pins method, path and the exact body of the motion and succession routes', async () => {
+  it('pins method, path and the exact body of the recall, advance and decision routes', async () => {
     const seen: { method: string; path: string; body: unknown }[] = [];
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
@@ -89,50 +100,45 @@ describe('GatewayClient governance routes', () => {
     const RID = parseRequestId('8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c');
     await client.getOrganizationTeamGovernance(ORG_ID, TEAM_ID);
     await client.getOrganizationMotion(ORG_ID, TEAM_ID, MOTION_ID);
-    await client.sendOrganizationGovernanceCommand(ORG_ID, TEAM_ID, {
-      route: 'recalls/open',
-      body: { requestId: RID, motionId: MOTION_ID, expectedLeadershipRevision: 2 },
-    });
-    await client.sendOrganizationGovernanceCommand(ORG_ID, TEAM_ID, {
-      route: 'ballots/record',
-      motionId: MOTION_ID,
-      body: { requestId: RID, voterParticipationId: MEMBER_B_PARTICIPATION_ID, choice: 'ABSTAIN' },
-    });
-    await client.sendOrganizationGovernanceCommand(ORG_ID, TEAM_ID, {
-      route: 'close',
-      motionId: MOTION_ID,
-      body: { requestId: RID, expectedLeadershipRevision: 2 },
-    });
+    const grounds = 'Two missions fell short';
+    await client.openOrganizationRecall(ORG_ID, TEAM_ID, { requestId: RID, motionId: MOTION_ID, expectedLeadershipRevision: 2, grounds });
     await client.getOrganizationSuccessorSelection(ORG_ID, TEAM_ID, SELECTION_ID);
-    const advanced = await client.advanceOrganizationSuccession(ORG_ID, TEAM_ID, { requestId: RID });
+    const advanced = await client.advanceOrganizationGovernance(ORG_ID, TEAM_ID, { requestId: RID });
     await client.resolveOrganizationOwnerDecision(ORG_ID, TEAM_ID, DECISION_ID, { requestId: RID, resolution: 'RETRY' });
 
-    expect(advanced.advance).toMatchObject({ openedSelectionId: SELECTION_ID, launchedTurnIds: [TURN_B_ID], decidedOutcome: null });
+    expect(advanced.advance).toEqual({
+      requestId: RID,
+      leaderReleased: false,
+      opened: { kind: 'SUCCESSOR_SELECTION', id: SELECTION_ID },
+      launchedTurnIds: [TURN_B_ID],
+      skippedTurnIds: [],
+      decided: null,
+    });
     expect(advanced.governance.governance.successorStanding).toBe('SELECTION_OPEN');
     expect(seen).toEqual([
       { method: 'GET', path: G, body: undefined },
       { method: 'GET', path: `${G}/motions/${MOTION_ID}`, body: undefined },
-      { method: 'POST', path: `${G}/recalls/open`, body: { requestId: RID, motionId: MOTION_ID, expectedLeadershipRevision: 2 } },
-      {
-        method: 'POST',
-        path: `${G}/motions/${MOTION_ID}/ballots/record`,
-        body: { requestId: RID, voterParticipationId: MEMBER_B_PARTICIPATION_ID, choice: 'ABSTAIN' },
-      },
-      { method: 'POST', path: `${G}/motions/${MOTION_ID}/close`, body: { requestId: RID, expectedLeadershipRevision: 2 } },
+      { method: 'POST', path: `${G}/recalls/open`, body: { requestId: RID, motionId: MOTION_ID, expectedLeadershipRevision: 2, grounds } },
       { method: 'GET', path: `${G}/successor-selections/${SELECTION_ID}`, body: undefined },
-      { method: 'POST', path: `${G}/successor-selections/advance`, body: { requestId: RID } },
+      { method: 'POST', path: `${G}/advance`, body: { requestId: RID } },
       { method: 'POST', path: `${G}/owner-decisions/${DECISION_ID}/resolve`, body: { requestId: RID, resolution: 'RETRY' } },
     ]);
   });
 
-  it('rejects an advance answer for another request', async () => {
-    const client = new GatewayClient({
-      baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'orch-token' }),
-      fetchImpl: () => Promise.resolve(json(advanceWire('9d9d9d9d-9d9d-4d9d-8d9d-9d9d9d9d9d9d'))),
-    });
+  it('rejects an advance answer for another request, or one whose outcome is not its subject’s', async () => {
     const RID = parseRequestId('8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c');
-    await expect(client.advanceOrganizationSuccession(ORG_ID, TEAM_ID, { requestId: RID })).rejects.toThrow(WireDecodeError);
+    for (const answer of [
+      advanceWire('9d9d9d9d-9d9d-4d9d-8d9d-9d9d9d9d9d9d'),
+      advanceWire(RID, { decided: { kind: 'RECALL', outcome: 'SELECTED' } }),
+      advanceWire(RID, { opened: { kind: 'MOTION', id: MOTION_ID } }),
+    ]) {
+      const client = new GatewayClient({
+        baseUrl: 'https://gateway.test',
+        getAuth: () => ({ orchestrationToken: 'orch-token' }),
+        fetchImpl: () => Promise.resolve(json(answer)),
+      });
+      await expect(client.advanceOrganizationGovernance(ORG_ID, TEAM_ID, { requestId: RID })).rejects.toThrow(WireDecodeError);
+    }
   });
 });
 
@@ -193,6 +199,62 @@ describe('organization governance decoders', () => {
     expect(read.motions[0]).toMatchObject({ kind: 'SUCCESSOR_ELECTION', outcome: 'ELECTED' });
     expect(motionToShow(read, MOTION_ID)).toBeNull();
   });
+
+  it('decodes an agent-run recall with its grounds, opinions, ballot acts and exclusion, and rejects broken ones', () => {
+    const motion = decodeOrganizationMotionDetail({ motion: agentRecallWire() }, SCOPE);
+    expect(motion.proceedings).toMatchObject({ origin: 'SIGNAL', phase: 'BALLOTS', ownerGrounds: null, voidCause: null });
+    expect(motion.proceedings?.signal?.facts).toMatchObject({ acceptedStars: 3, totalStars: 10, obligations: 4 });
+    expect(motion.opinions.map((item) => item.author.displayName)).toEqual(['Bora', null]);
+    expect(motion.ballotActs.map((act) => [act.kind, act.invalidCode])).toEqual([['YES', null], ['INVALID', 'NO_REPLY']]);
+    expect(motion.exclusions).toMatchObject([{ member: { participationId: MEMBER_D_PARTICIPATION_ID, displayName: 'Dana' }, reason: 'UNRESPONSIVE' }]);
+    expect(motion.turns.map((turn) => turn.subjectKind)).toEqual(['RECALL_OPINION', 'RECALL_BALLOT']);
+
+    const wire = agentRecallWire();
+    const acts: readonly unknown[] = Array.isArray(wire.ballotActs) ? wire.ballotActs : [];
+    const proceedings = typeof wire.proceedings === 'object' && wire.proceedings !== null ? wire.proceedings : {};
+    const withAct = (index: number, patch: Record<string, unknown>) =>
+      agentRecallWire({ ballotActs: acts.map((item, at) => (at === index && typeof item === 'object' && item !== null ? { ...item, ...patch } : item)) });
+    for (const broken of [
+      withAct(0, { kind: 'MAYBE' }),
+      withAct(1, { invalidCode: null }),
+      withAct(0, { kind: 'NO', reason: null }),
+      withAct(0, { invalidCode: 'NO_REPLY' }),
+      withAct(0, { voter: { participationId: '99999999-9999-4999-8999-999999999999', profileId: MEMBER_B_PROFILE_ID, displayName: null } }),
+      agentRecallWire({ invalidCount: 0 }),
+      agentRecallWire({ proceedings: { ...proceedings, origin: 'OWNER_REQUEST' } }),
+      agentRecallWire({ proceedings: { ...proceedings, phase: 'OPINIONS' } }),
+      agentRecallWire({ proceedings: { ...proceedings, signal: signalWire({ groundsKey: MOTION_ID }) } }),
+      agentRecallWire({ exclusions: [{ member: { participationId: MEMBER_D_PARTICIPATION_ID, profileId: MEMBER_D_PARTICIPATION_ID, displayName: null }, reason: 'LATE' }] }),
+      agentRecallWire({ state: 'CLOSED', outcome: 'VOIDED', voidReason: 'NOT_RUN', closedAtMs: DEADLINE }),
+      openRecallWire({ opinions: [{ author: { participationId: MEMBER_B_PARTICIPATION_ID, profileId: MEMBER_B_PROFILE_ID, displayName: null }, turnId: TURN_B_ID, opinion: 'x', recordedAtMs: 1 }] }),
+    ]) {
+      expect(() => decodeOrganizationMotionDetail({ motion: broken }, SCOPE)).toThrow(WireDecodeError);
+    }
+    const notRun = agentRecallWire({ state: 'CLOSED', outcome: 'VOIDED', voidReason: 'NOT_RUN', closedAtMs: DEADLINE, proceedings: { ...proceedings, voidCause: 'NOT_RUN' } });
+    expect(decodeOrganizationMotionDetail({ motion: notRun }, SCOPE)).toMatchObject({ voidReason: 'NOT_RUN', proceedings: { voidCause: 'NOT_RUN' } });
+  });
+
+  it('decodes an open recall review with its signal and pending signals, and rejects a review of another decision', () => {
+    const review = governanceStateWire({
+      ownerDecision: ownerDecisionWire({ kind: 'RECALL_REVIEW', openingSelectionId: null }),
+      ownerReview: recallReviewWire(),
+      pendingSignals: [signalWire({ state: 'PENDING', motionId: null, retryAfterMs: DEADLINE })],
+    });
+    const read = decodeOrganizationTeamGovernance(governanceWire({ governance: review }), TEAM_ID);
+    expect(read.governance.ownerReview).toMatchObject({ cause: 'RETAINED_BEFORE', priorMotionId: MOTION_ID, signal: { state: 'ESCALATED' } });
+    expect(read.governance.pendingSignals[0]).toMatchObject({ state: 'PENDING', retryAfterMs: DEADLINE });
+
+    for (const broken of [
+      governanceStateWire({ ownerReview: recallReviewWire() }),
+      governanceStateWire({ ownerDecision: ownerDecisionWire({ kind: 'RECALL_REVIEW' }) }),
+      governanceStateWire({ ownerDecision: ownerDecisionWire(), ownerReview: recallReviewWire(), successorStanding: 'OWNER_DECISION_OPEN' }),
+      governanceStateWire({ ownerDecision: ownerDecisionWire({ kind: 'RECALL_REVIEW' }), ownerReview: recallReviewWire({ cause: 'TEAM_TOO_SMALL' }) }),
+      governanceStateWire({ ownerDecision: ownerDecisionWire({ kind: 'RECALL_REVIEW' }), ownerReview: recallReviewWire({ cause: 'BAD_LUCK' }) }),
+      governanceStateWire({ pendingSignals: [signalWire()] }),
+    ]) {
+      expect(() => decodeOrganizationTeamGovernance(governanceWire({ governance: broken }), TEAM_ID)).toThrow(WireDecodeError);
+    }
+  });
 });
 
 describe('successor selection decoders', () => {
@@ -213,14 +275,14 @@ describe('successor selection decoders', () => {
     }
   });
 
-  it('pairs the owner decision with OWNER_DECISION_OPEN and the waiting reason with WAITING_REOPEN', () => {
+  it('requires an owner decision for OWNER_DECISION_OPEN, shows any open one, and pairs the waiting reason with WAITING_REOPEN', () => {
     const decode = (state: Record<string, unknown>) => decodeOrganizationTeamGovernance(governanceWire({ governance: governanceStateWire(state) }), TEAM_ID).governance;
     expect(decode({ successorStanding: 'OWNER_DECISION_DUE' }).ownerDecision).toBeNull();
+    expect(decode({ successorStanding: 'OWNER_DECISION_DUE', ownerDecision: ownerDecisionWire() }).ownerDecision?.decisionId).toBe(DECISION_ID);
     const kept = { reason: 'ORCHESTRATOR_KEPT', reopenAtMs: null };
     expect(decode({ successorStanding: 'WAITING_REOPEN', successorWaiting: kept }).successorWaiting).toEqual(kept);
     for (const broken of [
       { successorStanding: 'OWNER_DECISION_OPEN' },
-      { successorStanding: 'OWNER_DECISION_DUE', ownerDecision: ownerDecisionWire() },
       { successorStanding: 'WAITING_REOPEN' },
       { successorStanding: 'NO_QUALIFIED_MEMBER', successorWaiting: kept },
       { successorStanding: 'WAITING_REOPEN', successorWaiting: { reason: 'REOPEN_TIMER', reopenAtMs: null } },
@@ -290,6 +352,32 @@ describe('successor standing of a member', () => {
   });
 });
 
+describe('recall request', () => {
+  it('sends the trimmed grounds, null for blank ones, and refuses grounds over 1000 characters before sending', async () => {
+    const sent: unknown[] = [];
+    const commands = new OrganizationGovernanceCommands({
+      openOrganizationRecall: (_org, _team, body) => {
+        sent.push(body);
+        return Promise.reject(new GatewayHttpError(409, 'RECALL_REVIEW_OPEN', 'review open'));
+      },
+      advanceOrganizationGovernance: () => Promise.reject(new Error('unused')),
+      resolveOrganizationOwnerDecision: () => Promise.reject(new Error('unused')),
+    });
+    const scope = { organizationId: ORG_ID, teamId: TEAM_ID };
+    const refused = await commands.openRecall(scope, 2, '  Missed two missions  ').catch((error: unknown) => error);
+    await commands.openRecall(scope, 2, '   ').catch(() => undefined);
+    await expect(commands.openRecall(scope, 2, 'x'.repeat(1001))).rejects.toThrow(RangeError);
+
+    expect(sent).toMatchObject([
+      { expectedLeadershipRevision: 2, grounds: 'Missed two missions' },
+      { expectedLeadershipRevision: 2, grounds: null },
+    ]);
+    expect(Object.keys(sent[0] ?? {}).sort()).toEqual(['expectedLeadershipRevision', 'grounds', 'motionId', 'requestId']);
+    expect(isGovernanceDriftFailure(refused)).toBe(true);
+    expect(describeGovernanceError(t, refused)).toBe(t('organizationGovernance.errors.RECALL_REVIEW_OPEN'));
+  });
+});
+
 describe('owner decision answers', () => {
   const decision = (kind: OwnerDecision['kind']): OwnerDecision => ({
     decisionId: DECISION_ID,
@@ -305,11 +393,12 @@ describe('owner decision answers', () => {
   it('offers only the answers each kind allows, and refuses another before sending', async () => {
     expect(resolutionOptions('SUCCESSOR_SELECTION_STALLED').map((option) => option.resolution)).toEqual(['RETRY', 'KEEP_ORCHESTRATOR']);
     expect(resolutionOptions('VERIFIER_UNAVAILABLE').map((option) => option.resolution)).toEqual(['REINSTATE_VERIFIER', 'KEEP_ORCHESTRATOR']);
+    expect(resolutionOptions('RECALL_REVIEW').map((option) => option.resolution)).toEqual(['KEEP', 'REPLACE']);
 
     const sent: unknown[] = [];
     const commands = new OrganizationGovernanceCommands({
-      sendOrganizationGovernanceCommand: () => Promise.reject(new Error('unused')),
-      advanceOrganizationSuccession: () => Promise.reject(new Error('unused')),
+      openOrganizationRecall: () => Promise.reject(new Error('unused')),
+      advanceOrganizationGovernance: () => Promise.reject(new Error('unused')),
       resolveOrganizationOwnerDecision: (_org, _team, _id, body) => {
         sent.push(body);
         return Promise.reject(new GatewayHttpError(409, 'OWNER_DECISION_NOT_OPEN', 'superseded'));
@@ -317,7 +406,12 @@ describe('owner decision answers', () => {
     });
     const scope = { organizationId: ORG_ID, teamId: TEAM_ID };
     await expect(commands.resolveOwnerDecision(scope, decision('SUCCESSOR_SELECTION_STALLED'), 'REINSTATE_VERIFIER')).rejects.toThrow(RangeError);
+    await expect(commands.resolveOwnerDecision(scope, decision('SUCCESSOR_SELECTION_STALLED'), 'REPLACE')).rejects.toThrow(RangeError);
+    await expect(commands.resolveOwnerDecision(scope, decision('RECALL_REVIEW'), 'KEEP_ORCHESTRATOR')).rejects.toThrow(RangeError);
     expect(sent).toEqual([]);
+    await commands.resolveOwnerDecision(scope, decision('RECALL_REVIEW'), 'REPLACE').catch(() => undefined);
+    expect(sent).toMatchObject([{ resolution: 'REPLACE' }]);
+    sent.length = 0;
     const failure = await commands.resolveOwnerDecision(scope, decision('VERIFIER_UNAVAILABLE'), 'REINSTATE_VERIFIER').catch((error: unknown) => error);
     expect(sent).toMatchObject([{ resolution: 'REINSTATE_VERIFIER' }]);
     expect(isGovernanceDriftFailure(failure)).toBe(true);
@@ -338,7 +432,9 @@ describe('governance applicability', () => {
     ownerDecision: null,
     successorStanding: 'NOT_APPLICABLE',
     successorWaiting: null,
-    successorPolicy: { minAccepted: 5, minHighDifficultyAccepted: 2, highDifficultyStars: 4, minRatePercent: 30, maxStars: 5 },
+    ownerReview: null,
+    pendingSignals: [],
+    successorPolicy: { minAccepted: 5, minHighDifficultyAccepted: 2, highDifficultyStars: 4, minRatePercent: 30, maxStars: 5, minMembersForLeader: 3 },
   };
   const NOW = 10_000;
 
@@ -356,25 +452,38 @@ describe('governance applicability', () => {
     const open = decodeOrganizationTeamGovernance(governanceWire({ governance: governanceStateWire({ openMotion: motionSummaryWire() }) }), TEAM_ID);
     expect(governanceAvailability(leadership('LEADERLESS', 'RECALLED'), open.governance, NOW).kind).toBe('motionOpen');
   });
-});
 
-describe('eligible voters', () => {
-  it('leaves out the excluded incumbent, the ineligible, those who already voted and those who left', () => {
-    const motion = decodeOrganizationMotionDetail({ motion: openRecallWire() }, SCOPE);
-    expect(pendingVoters(motion).map((entry) => entry.participationId)).toEqual([MEMBER_C_PARTICIPATION_ID]);
-    expect(motion.roster.some((entry) => entry.participationId === MEMBER_E_PARTICIPATION_ID && !entry.joined)).toBe(true);
+  it('offers no recall while the owner is asked to keep or replace the leader', () => {
+    const review = decodeOrganizationTeamGovernance(
+      governanceWire({ governance: governanceStateWire({ ownerDecision: ownerDecisionWire({ kind: 'RECALL_REVIEW' }), ownerReview: recallReviewWire() }) }),
+      TEAM_ID,
+    );
+    expect(governanceAvailability(leadership('ACTIVE', 'MERIT_SELECTED'), review.governance, NOW).kind).toBe('reviewOpen');
+  });
+
+  it('polls for a pending signal only when it is due: not before its retry time, not behind an open owner decision', () => {
+    const decode = (state: Record<string, unknown>) => decodeOrganizationTeamGovernance(governanceWire({ governance: governanceStateWire(state) }), TEAM_ID).governance;
+    const pending = (retryAfterMs: number | null) => signalWire({ state: 'PENDING', motionId: null, retryAfterMs });
+    expect(governanceLive(decode({ pendingSignals: [pending(null)] }), NOW)).toBe(true);
+    expect(governanceLive(decode({ pendingSignals: [pending(NOW - 1)] }), NOW)).toBe(true);
+    const later = decode({ pendingSignals: [pending(NOW + 1)] });
+    expect(governanceLive(later, NOW)).toBe(false);
+    expect(governanceNextChangeMs(later)).toBe(NOW + 1);
+    const held = decode({ pendingSignals: [pending(null)], ownerDecision: ownerDecisionWire() });
+    expect(governanceLive(held, NOW)).toBe(false);
+    expect(governanceNextChangeMs(held)).toBeNull();
   });
 });
 
 describe('governance failure mapping', () => {
-  it('maps a stale leadership revision to its own message and to a reload, but not a plain deadline refusal', () => {
+  it('maps a stale leadership revision to its own message and to a reload, but not a plain refusal', () => {
     const stale = new GatewayHttpError(409, 'STALE_LEADERSHIP_REVISION', 'stale');
     expect(isGovernanceDriftFailure(stale)).toBe(true);
     expect(describeGovernanceError(t, stale)).toBe(t('organizationGovernance.errors.STALE_LEADERSHIP_REVISION'));
     expect(describeGovernanceError(t, stale)).not.toBe('stale');
 
-    const early = new GatewayHttpError(409, 'MOTION_DEADLINE_NOT_REACHED', 'early');
-    expect(isGovernanceDriftFailure(early)).toBe(false);
-    expect(describeGovernanceError(t, early)).toBe(t('organizationGovernance.errors.MOTION_DEADLINE_NOT_REACHED'));
+    const small = new GatewayHttpError(409, 'ELECTORATE_INSUFFICIENT', 'small');
+    expect(isGovernanceDriftFailure(small)).toBe(false);
+    expect(describeGovernanceError(t, small)).toBe(t('organizationGovernance.errors.ELECTORATE_INSUFFICIENT'));
   });
 });
