@@ -757,7 +757,6 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         title: '4노드 DAG 검증',
         relativeAge: 'now',
         unread: true,
-        branchName: 'main',
       },
       activeDraftTurn: null,
       resolvedActiveThread: null,

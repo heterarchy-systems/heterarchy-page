@@ -147,7 +147,6 @@ function StatefulDagComposerHarness({
     <FloatingComposer
       draftText=""
       activeWorkspaceName="heterarchy-page"
-      branchName="main"
       worktreeIsolated
       approvalMode="approve_for_me"
       executionMode="dag"

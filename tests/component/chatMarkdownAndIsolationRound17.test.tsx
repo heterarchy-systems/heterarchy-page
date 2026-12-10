@@ -351,7 +351,6 @@ describe('Round 17 Markdown rendering, .md composer attachments, and hermetic ì
       <FloatingComposer
         draftText=""
         activeWorkspaceName="herterarchy"
-        branchName="main"
         worktreeIsolated={true}
         approvalMode="approve_for_me"
         equippedSkillIds={[]}

@@ -19,7 +19,6 @@ function makeDiscussionThread(
     status: 'completed',
     relativeAge: '토론',
     unread: false,
-    branchName: 'main',
     ...overrides,
   };
 }
@@ -36,7 +35,6 @@ function makeExecutionThread(
     status: 'running',
     relativeAge: 'now',
     unread: true,
-    branchName: 'main',
     ...overrides,
   };
 }

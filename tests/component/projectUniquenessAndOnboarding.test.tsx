@@ -294,7 +294,6 @@ describe('Project duplicate prevention', () => {
         </Profiler>
         <IsolatedFloatingComposer
           activeWorkspaceName="herterarchy"
-          branchName="main"
           worktreeIsolated={true}
           approvalMode="approve_for_me"
           equippedSkillIds={[]}

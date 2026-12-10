@@ -105,7 +105,6 @@ function buildScheduledThreadSummary(
     title: job.title,
     relativeAge: 'now',
     unread: false,
-    branchName: 'main',
   };
   if (job.action.kind === 'discussion') {
     return { ...common, id: occurrence.executionId, dagRunId: null, kind: 'discussion' };

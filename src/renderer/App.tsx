@@ -2648,7 +2648,6 @@ export default function App(props: AppProps = {}): ReactElement {
           <IsolatedFloatingComposer
             controllerRef={composerBridgeRef}
             activeWorkspaceName={activeWorkspace?.displayName ?? null}
-            branchName="main"
             modelAvailability={modelAvailability}
             worktreeIsolated={worktreeIsolated}
             approvalMode={approvalMode}

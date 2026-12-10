@@ -15,7 +15,6 @@ function makeDiscussionThread(
     status: 'completed',
     relativeAge: '완료',
     unread: false,
-    branchName: 'main',
     ...overrides,
   };
 }

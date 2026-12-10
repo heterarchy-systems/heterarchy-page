@@ -476,7 +476,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
         title: 'Live 3-Wave DAG',
         relativeAge: 'now',
         unread: false,
-        branchName: 'main',
         status: 'running',
         goalId,
         dagRunId: runId,

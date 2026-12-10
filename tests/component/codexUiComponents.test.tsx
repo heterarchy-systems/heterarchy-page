@@ -61,7 +61,6 @@ function ComposerHarness({
     <FloatingComposer
       draftText={draftText}
       activeWorkspaceName="heterarchy-page"
-      branchName="main"
       worktreeIsolated={worktreeIsolated}
       approvalMode={approvalMode}
       equippedSkillIds={equippedSkillIds}

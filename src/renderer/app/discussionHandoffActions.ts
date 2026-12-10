@@ -88,7 +88,6 @@ export function selectDiscussionSessionByIdAction(params: {
     title: trimmed,
     relativeAge: params.t('time.now'),
     unread: false,
-    branchName: 'main',
   });
 }
 

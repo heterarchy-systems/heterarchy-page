@@ -394,7 +394,6 @@ describe('Round 9 Claude-only collaboration, coordinator selection, DAG Studio h
         title: '3-Wave Projected DAG',
         relativeAge: '방금',
         unread: false,
-        branchName: 'main',
       },
       activeDraftTurn: null,
       resolvedActiveThread: null,

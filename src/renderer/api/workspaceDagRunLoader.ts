@@ -387,7 +387,6 @@ function buildParentedThreadSummary(params: {
       runItem.state === 'ACTIVE' ||
       runItem.state === 'REPLAN_REQUESTED' ||
       runItem.state === 'HUMAN_REVIEW',
-    branchName: 'main',
     parentThreadId: link.parentItemId,
   };
 }
@@ -436,7 +435,6 @@ function buildConversationThreadIfPresent(params: {
         r.runItem.state === 'REPLAN_REQUESTED' ||
         r.runItem.state === 'HUMAN_REVIEW',
     ),
-    branchName: 'main',
   };
 }
 

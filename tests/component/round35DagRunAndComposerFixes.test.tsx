@@ -286,7 +286,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       title: 'Decision DAG Run',
       relativeAge: 'now',
       unread: true,
-      branchName: 'main',
     };
     const { rerender } = render(
       <ThreadExecutionStatusBadge thread={decisionThread} isExecution={true} />,
@@ -441,7 +440,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       title: 'DAG Done',
       relativeAge: 'now',
       unread: false,
-      branchName: 'main',
     };
     expect(
       findThreadSummaryByNotificationTarget({
@@ -533,7 +531,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       title: 'Hydrated DAG',
       relativeAge: 'now',
       unread: false,
-      branchName: 'main',
     };
 
     const resolvedTarget = resolveChatSubmissionDraft({
@@ -581,7 +578,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       <FloatingComposer
         draftText="작업 중"
         activeWorkspaceName="heterarchy-page"
-        branchName="main"
         worktreeIsolated={false}
         approvalMode="approve_for_me"
         executionMode="chat"
@@ -706,7 +702,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       <FloatingComposer
         draftText={draftValue}
         activeWorkspaceName="heterarchy-page"
-        branchName="main"
         worktreeIsolated={false}
         approvalMode="approve_for_me"
         executionMode="chat"

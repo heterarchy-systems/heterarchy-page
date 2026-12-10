@@ -192,7 +192,6 @@ describe('extracted app controller & mapper boundaries', () => {
         title: 'Live Run',
         relativeAge: '1m',
         unread: false,
-        branchName: 'main',
       },
       {
         id: 'exec-run-unscoped-child',
@@ -205,7 +204,6 @@ describe('extracted app controller & mapper boundaries', () => {
         title: 'Child Execution',
         relativeAge: '2m',
         unread: false,
-        branchName: 'main',
       },
     ];
     const threadsByWorkspace = new Map<string, readonly ThreadSummary[]>([[wsId, backendThreads]]);
@@ -243,7 +241,6 @@ describe('extracted app controller & mapper boundaries', () => {
           title: 'Global Planning',
           relativeAge: 'now',
           unread: false,
-          branchName: 'main',
         },
       ],
       unscopedDraftSummaries: [],
@@ -311,7 +308,6 @@ describe('extracted app controller & mapper boundaries', () => {
       relativeAge: '3m',
       updatedAtMs: 1_700_000_005_000,
       unread: true,
-      branchName: 'main',
       favorite: true,
     });
     expect(summary.favorite).toBe(true);

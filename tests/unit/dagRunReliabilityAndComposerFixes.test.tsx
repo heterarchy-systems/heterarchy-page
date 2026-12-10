@@ -167,7 +167,6 @@ function ControlledDagComposerHarness({
     <FloatingComposer
       draftText={text}
       activeWorkspaceName="herterarchy"
-      branchName="main"
       worktreeIsolated={false}
       approvalMode="full_access"
       executionMode="dag"

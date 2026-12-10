@@ -280,7 +280,6 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
       title: '프로젝트 소속 토론',
       relativeAge: '진행 중',
       unread: false,
-      branchName: 'main',
       favorite: true,
     };
     const globalThread = {
@@ -291,7 +290,6 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
       title: '전역 최근 대화',
       relativeAge: 'now',
       unread: false,
-      branchName: 'main',
     };
 
     const renderSidebar = (): ReturnType<typeof render> =>

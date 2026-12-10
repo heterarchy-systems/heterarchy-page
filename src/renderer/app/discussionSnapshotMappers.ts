@@ -85,7 +85,6 @@ export function draftTurnToThreadSummary(
     title: draft.title,
     ...inheritedThreadAge(draft, matchedWsThread),
     unread: matchedWsThread?.unread ?? false,
-    branchName: 'main',
     favorite: draft.favorite === true || matchedWsThread?.favorite === true,
   };
 }
@@ -122,7 +121,6 @@ export function discussionSnapshotToThreadSummary(
     relativeAge: formatDiscussionStatusAge(session),
     updatedAtMs: session.updatedAtMs,
     unread: false,
-    branchName: trimmedBranchLabel.length > 0 ? trimmedBranchLabel : 'main',
     ...pickDiscussionThreadBranchFields(session, trimmedBranchLabel),
     favorite: session.favorite,
   };

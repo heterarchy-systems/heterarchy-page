@@ -144,7 +144,6 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
     const makeProps = (approvalMode: ApprovalMode) => ({
       draftText: '',
       activeWorkspaceName: 'repo',
-      branchName: 'main',
       worktreeIsolated: true,
       approvalMode,
       equippedSkillIds: [] as readonly string[],

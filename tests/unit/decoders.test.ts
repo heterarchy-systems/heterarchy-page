@@ -630,7 +630,6 @@ describe('Gateway unknown boundary decoders', () => {
         title: 'Aborted Wave Run',
         relativeAge: '방금',
         unread: false,
-        branchName: 'main',
         status: 'partial',
         executionMode: 'dag',
         goalId: null,

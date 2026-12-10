@@ -336,7 +336,6 @@ describe('Round 34 Part 1 — UI Mockup sanitizer, sandbox preview, toggles, and
       <FloatingComposer
         draftText="결제 요약 카드 UI 만들어줘"
         activeWorkspaceName="heterarchy-page"
-        branchName="main"
         worktreeIsolated={false}
         approvalMode="approve_for_me"
         executionMode="chat"

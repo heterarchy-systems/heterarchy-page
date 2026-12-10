@@ -107,7 +107,6 @@ export type ComposerExecutionMode = 'chat' | 'dag';
 export interface FloatingComposerProps {
   readonly draftText: string;
   readonly activeWorkspaceName: string | null;
-  readonly branchName: string;
   readonly worktreeIsolated: boolean;
   readonly approvalMode: ApprovalMode;
   readonly executionMode?: ComposerExecutionMode | undefined;
@@ -333,7 +332,6 @@ function ComposerTeamStaffingSelect({
 function FloatingComposerImpl({
   draftText,
   activeWorkspaceName,
-  branchName,
   worktreeIsolated,
   approvalMode,
   executionMode: executionModeProp,
@@ -1276,7 +1274,6 @@ function FloatingComposerImpl({
             <span className="font-medium text-[var(--foreground)] truncate">
               {activeWorkspaceName ?? t('composer.noProject')}
             </span>
-            <span className="font-mono">{branchName}</span>
             <span className="hidden sm:inline">{t('composer.onMyComputer')}</span>
           </div>
 

@@ -27,7 +27,6 @@ export interface ThreadSummary {
   /** Last update time; when present the sidebar formats the age at render (locale + clock aware). */
   readonly updatedAtMs?: number | undefined;
   readonly unread: boolean;
-  readonly branchName: string;
   readonly favorite?: boolean | undefined;
   readonly parentThreadId?: string | undefined;
   readonly branchLabel?: string | undefined;
