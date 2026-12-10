@@ -96,6 +96,7 @@ export function useNativeOrganizations(
   projectId: string | null,
   /** Called after an organization is created, so the owner re-reads the project list (its workspace may be adopted). */
   onCreated: () => void,
+  onMutationSettled?: () => void,
 ): NativeOrganizationsController {
   const [snapshot, setSnapshot] = useState<ProjectOrganizationSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
@@ -186,10 +187,14 @@ export function useNativeOrganizations(
     refresh,
     createOrganization: async (input) => {
       if (projectId === null) throw new Error('No project is selected.');
-      const created = await commands.createOrganization(projectId, input, signal());
-      onCreated();
-      await refresh();
-      return created.organization;
+      try {
+        const created = await commands.createOrganization(projectId, input, signal());
+        onCreated();
+        await refresh();
+        return created.organization;
+      } finally {
+        onMutationSettled?.();
+      }
     },
     createTeam: async (input) => {
       await afterTeamMutation(commands.createTeam(requireOrganization(), input, signal()));
@@ -205,6 +210,6 @@ export function useNativeOrganizations(
       await afterTeamMutation(commands.retireTeam(requireOrganization(), teamId, input, signal()));
     },
     missions: { reader: client, commands: missionCommands, applyTeamLeadership },
-    governance: { reader: client, commands: governanceCommands, applyTeamLeadership },
+    governance: { reader: client, commands: governanceCommands, applyTeamLeadership, onMutationSettled },
   };
 }

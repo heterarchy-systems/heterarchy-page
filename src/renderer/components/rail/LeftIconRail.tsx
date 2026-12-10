@@ -5,8 +5,11 @@ import type { en } from '../../i18n/resources/en';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import { CliUsageControl } from './CliUsageControl';
+import type { InboxBadgeState } from '../../app/ownerDecisionInboxState';
 import {
   DiscussionIcon,
+  HomeIcon,
+  InboxIcon,
   NewChatPencilIcon,
   OrganizationHierarchyIcon,
   ProfilesIcon,
@@ -17,6 +20,8 @@ import {
 } from '../icons/MonolineIcons';
 
 export type RailDestination =
+  | 'home'
+  | 'inbox'
   | 'thread'
   | 'empty'
   | 'discussion'
@@ -36,6 +41,7 @@ export interface LeftIconRailProps {
   readonly gatewayHealth: GatewayHealthTone;
   readonly gatewayUrl?: string | undefined;
   readonly quotaUsage: CliQuotaUsage;
+  readonly inboxBadge?: InboxBadgeState | undefined;
   readonly onToggleSidebar?: (() => void) | undefined;
   readonly onSelectView: (view: RailDestination) => void;
   readonly onOpenHealthPanel: () => void;
@@ -49,6 +55,7 @@ interface NavItemConfig {
 
 /** The selected project's block (P2–P4 add 홈, 상황판 and 실행 here). */
 const PROJECT_ITEMS: readonly NavItemConfig[] = [
+  { id: 'home', labelKey: 'rail.home', icon: HomeIcon },
   { id: 'thread', labelKey: 'rail.chat', icon: NewChatPencilIcon },
   { id: 'discussion', labelKey: 'rail.discussion', icon: DiscussionIcon },
   { id: 'scheduled', labelKey: 'rail.scheduled', icon: ScheduledIcon },
@@ -132,12 +139,20 @@ function LeftIconRailImpl({
   gatewayHealth,
   gatewayUrl = DEFAULT_GATEWAY_URL,
   quotaUsage,
+  inboxBadge,
   onToggleSidebar,
   onSelectView,
   onOpenHealthPanel,
 }: LeftIconRailProps): ReactElement {
   const { t } = useTranslation();
   const healthLabel = healthStatusLabel(t, gatewayHealth, gatewayUrl);
+  const inboxActive = activeView === 'inbox';
+  const inboxLabel =
+    inboxBadge === undefined || inboxBadge.kind === 'unknown'
+      ? t('inbox.status.unknownTooltip')
+      : inboxBadge.totalCount > 0
+        ? t('rail.inboxCount', { count: inboxBadge.totalCount })
+        : t('rail.inbox');
   return (
     <nav
       aria-label={t('rail.primaryNav')}
@@ -158,6 +173,35 @@ function LeftIconRailImpl({
             className="w-8 h-8 rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] flex items-center justify-center transition-colors duration-150"
           >
             <SidebarToggleIcon className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="nav-rail-inbox"
+            onClick={() => {
+              onSelectView('inbox');
+            }}
+            title={inboxLabel}
+            aria-label={inboxLabel}
+            aria-current={inboxActive ? 'page' : undefined}
+            className={`relative ${inboxActive ? ITEM_ACTIVE : ITEM_IDLE}`}
+          >
+            <InboxIcon className="w-4 h-4" />
+            {inboxBadge?.kind === 'unknown' ? (
+              <span
+                data-testid="inbox-rail-badge-unknown"
+                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[var(--secondary)] border border-[var(--card-border)] text-[10px] font-semibold leading-none text-[var(--muted-foreground)] flex items-center justify-center"
+              >
+                ?
+              </span>
+            ) : inboxBadge !== undefined && inboxBadge.totalCount > 0 ? (
+              <span
+                data-testid="inbox-rail-badge"
+                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[var(--warning)] text-[10px] font-semibold leading-none text-[var(--primary-foreground)] flex items-center justify-center tabular-nums"
+              >
+                {inboxBadge.totalCount}
+              </span>
+            ) : null}
           </button>
 
           <div className="w-4 border-t border-[var(--card-border)] my-0.5" aria-hidden="true" />

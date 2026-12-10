@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { RecallReview, RecallReviewCause } from '../../../api/organizationRecallTypes';
 import type { OwnerDecision } from '../../../api/organizationSuccessionTypes';
@@ -44,6 +44,7 @@ export function RecallReviewCard(props: {
   readonly actionable: boolean;
   readonly actions: TeamGovernanceActions;
   readonly onViewMotion: (motionId: string) => void;
+  readonly statusNotice?: ReactNode;
 }): ReactElement {
   const { t } = useTranslation();
   const { review } = props;
@@ -67,6 +68,7 @@ export function RecallReviewCard(props: {
         heading={t('organizationGovernance.review.title', { name })}
         body={body}
         footer={footer}
+        statusNotice={props.statusNotice}
       />
     </section>
   );

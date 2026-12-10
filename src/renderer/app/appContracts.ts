@@ -90,6 +90,8 @@ export const DEFAULT_COMPOSER_SELECTION: ComposerSelectionState = {
 };
 
 export const CENTER_VIEW_TITLE_KEYS = {
+  home: 'rail.home',
+  inbox: 'rail.inbox',
   empty: 'rail.newChat',
   discussion: 'rail.discussion',
   skills: 'rail.skills',
@@ -98,6 +100,24 @@ export const CENTER_VIEW_TITLE_KEYS = {
   scheduled: 'rail.scheduled',
   settings: 'rail.settings',
 } as const satisfies Readonly<Record<Exclude<RailDestination, 'thread'>, string>>;
+
+export function resolveProjectGateActive(params: {
+  readonly selectedProjectPresent: boolean;
+  readonly dagStudioOpen: boolean;
+  readonly centerView: RailDestination;
+  readonly hasActiveThread: boolean;
+  readonly hasActiveDiscussion: boolean;
+}): boolean {
+  if (params.selectedProjectPresent || params.dagStudioOpen) return false;
+  return (
+    params.centerView === 'empty' ||
+    params.centerView === 'home' ||
+    params.centerView === 'scheduled' ||
+    params.centerView === 'organization' ||
+    (params.centerView === 'thread' && !params.hasActiveThread) ||
+    (params.centerView === 'discussion' && !params.hasActiveDiscussion)
+  );
+}
 
 export function isRightPaneEligibleView(view: RailDestination): boolean {
   return view === 'thread';

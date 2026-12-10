@@ -100,6 +100,7 @@ import {
   IsolatedFloatingComposer,
   type IsolatedComposerHandle,
 } from './components/center/IsolatedFloatingComposer';
+import { DecisionInboxView } from './components/center/DecisionInboxView';
 import { OrganizationModeView } from './components/center/OrganizationModeView';
 import { ScheduledView } from './components/center/ScheduledView';
 import {
@@ -153,6 +154,7 @@ import { defaultNotificationCenterStore } from './stores/notificationCenterStore
 import { StreamBufferStore } from './stores/streamBufferStore';
 import {
   CENTER_VIEW_TITLE_KEYS,
+  resolveProjectGateActive,
   DEFAULT_COMPOSER_SELECTION,
   buildComposerSubmitOverrides,
   isRightPaneEligibleView,
@@ -220,6 +222,7 @@ import {
   ensureWorkspaceScopeReadyAction,
 } from './app/workspaceProjectActions';
 import { consoleProjectToWorkspaceRecord, resolveWorkspaceHostPath } from './app/workspaceRecordMappers';
+import { useOwnerDecisionInbox } from './app/useOwnerDecisionInbox';
 import { useConsoleSettingsController } from './hooks/useConsoleSettingsController';
 import { useDiscussionController } from './hooks/useDiscussionController';
 
@@ -446,7 +449,21 @@ export default function App(props: AppProps = {}): ReactElement {
       () => applyProjectList(null),
     );
   }, [client, applyProjectList]);
-  const nativeOrganizations = useNativeOrganizations(client, selectedProjectId, reloadProjects);
+  const openGovernanceProjectRef = useRef<(projectId: string) => void>(() => {});
+  const ownerDecisionInbox = useOwnerDecisionInbox({
+    client,
+    gatewayHealth,
+    skipInitialFetch: props.skipInitialFetch,
+    onOpenGovernanceProject: (projectId) => {
+      openGovernanceProjectRef.current(projectId);
+    },
+  });
+  const nativeOrganizations = useNativeOrganizations(
+    client,
+    selectedProjectId,
+    reloadProjects,
+    ownerDecisionInbox.notifyMutationSettled,
+  );
 
   const modelCatalog = useModelCatalog();
   const modelCatalogSync = useModelCatalogAutoSync({
@@ -719,7 +736,12 @@ export default function App(props: AppProps = {}): ReactElement {
 
   /** Project-block entries act on the selected project, even after a thread outside it was opened. */
   const handleSelectRailEntry = (view: RailDestination): void => {
-    const projectEntry = view === 'thread' || view === 'discussion' || view === 'scheduled' || view === 'organization';
+    const projectEntry =
+      view === 'home' ||
+      view === 'thread' ||
+      view === 'discussion' ||
+      view === 'scheduled' ||
+      view === 'organization';
     const record = projectEntry ? selectedProjectRecord : null;
     const outside = record !== null && record.workspaceId !== activeWorkspaceId;
     if (outside) {
@@ -1708,6 +1730,7 @@ export default function App(props: AppProps = {}): ReactElement {
     projectSelection.selectProject(created.project.projectId);
     handleSelectRailView('empty');
     handleNewChat();
+    ownerDecisionInbox.notifyMutationSettled();
   };
 
   /** A desktop folder (picked or dropped) is registered under its folder name and opened. */
@@ -1753,7 +1776,10 @@ export default function App(props: AppProps = {}): ReactElement {
       setCenterView,
       t,
     });
-    if (listed !== null) applyProjectList(listed);
+    if (listed !== null) {
+      applyProjectList(listed);
+      ownerDecisionInbox.notifyMutationSettled();
+    }
   };
 
   const handleSelectDiscussionSessionById = (sessionId: string, targetTurnSeq?: number): void => {
@@ -1824,13 +1850,16 @@ export default function App(props: AppProps = {}): ReactElement {
     setPendingScheduleTarget(target);
   };
 
+  const commitSchedulesAndInbox = (next: Parameters<typeof settingsCtrl.setSchedules>[0]): void => {
+    settingsCtrl.setSchedules(next);
+    ownerDecisionInbox.notifyMutationSettled();
+  };
+
   const handleDecideScheduleApproval = async (
     scheduleId: string,
     decision: ScheduleApprovalDecision,
   ): Promise<void> => {
-    settingsCtrl.setSchedules(
-      (await client.decideScheduleApproval(scheduleId, decision)).schedules,
-    );
+    commitSchedulesAndInbox((await client.decideScheduleApproval(scheduleId, decision)).schedules);
   };
 
   const rightPaneFooterMeta = useMemo(
@@ -1882,6 +1911,22 @@ export default function App(props: AppProps = {}): ReactElement {
     openWorkspaceRecord(record);
   };
 
+  useEffect(() => {
+    openGovernanceProjectRef.current = (projectId: string): void => {
+      const project =
+        projectSelection.projects.status === 'ready'
+          ? projectSelection.projects.projects.find((p) => p.projectId === projectId)
+          : undefined;
+      if (project === undefined) return;
+      projectSelection.selectProject(projectId);
+      discussionCtrl.clearSelectedDiscussionId();
+      const record = findProjectRecord(workspaces, project) ?? consoleProjectToWorkspaceRecord(project);
+      setExpandedWorkspaceIds((prev) => (prev.includes(record.workspaceId) ? prev : [...prev, record.workspaceId]));
+      openWorkspaceRecord(record);
+      handleSelectRailView('organization');
+    };
+  });
+
   const selectedProjectView =
     selectedProject === null
       ? null
@@ -1911,14 +1956,13 @@ export default function App(props: AppProps = {}): ReactElement {
     const projectIds = new Set<string>(listedProjects.flatMap((p) => [p.projectId, p.workspaceId]));
     return settingsCtrl.schedules.filter((job) => job.workspaceId === null || !projectIds.has(job.workspaceId));
   }, [projectSelection.projects, settingsCtrl.schedules]);
-  const projectGateActive =
-    selectedProject === null &&
-    !dagStudioOpen &&
-    (centerView === 'empty' ||
-      centerView === 'scheduled' ||
-      centerView === 'organization' ||
-      (centerView === 'thread' && resolvedActiveThread === null) ||
-      (centerView === 'discussion' && activeThreadId === null));
+  const projectGateActive = resolveProjectGateActive({
+    selectedProjectPresent: selectedProject !== null,
+    dagStudioOpen,
+    centerView,
+    hasActiveThread: resolvedActiveThread !== null,
+    hasActiveDiscussion: activeThreadId !== null,
+  });
 
   const stableHandlersRef = useRef({
     onNavigateBack: handleNavigateBack,
@@ -2165,6 +2209,7 @@ export default function App(props: AppProps = {}): ReactElement {
         gatewayHealth={gatewayHealth}
         gatewayUrl={resolvedGatewayUrl}
         quotaUsage={quotaUsage}
+        inboxBadge={ownerDecisionInbox.badgeState}
         onToggleSidebar={sidebarChrome.onToggleSidebar}
         onSelectView={handleSelectRailEntry}
         onOpenHealthPanel={handleOpenHealthPanel}
@@ -2178,6 +2223,7 @@ export default function App(props: AppProps = {}): ReactElement {
             selectedProjectId={selectedProjectId}
             vanished={projectSelection.vanished}
             readFailed={projectSelection.readFailed}
+            inboxState={ownerDecisionInbox.switcherState}
             onSelectProject={handleSelectProject}
           />
         }
@@ -2335,6 +2381,15 @@ export default function App(props: AppProps = {}): ReactElement {
             />
           ) : null}
 
+          {centerView === 'inbox' && !dagStudioOpen ? (
+            <DecisionInboxView
+              inbox={ownerDecisionInbox}
+              gatewayHealth={gatewayHealth}
+              governance={nativeOrganizations.governance}
+              profiles={settingsCtrl.profiles}
+            />
+          ) : null}
+
           {centerView === 'organization' && !projectGateActive ? (
             <OrganizationModeView
               organizations={nativeOrganizations}
@@ -2342,6 +2397,8 @@ export default function App(props: AppProps = {}): ReactElement {
               onLaunchTeamDag={handleLaunchOrganizationTeamDag}
               schedules={projectSchedules}
               onScheduleTeam={handleOpenScheduledViewForTeam}
+              governanceFocus={ownerDecisionInbox.governanceFocus}
+              onGovernanceFocusConsumed={ownerDecisionInbox.consumeGovernanceFocus}
             />
           ) : null}
 
@@ -2420,10 +2477,10 @@ export default function App(props: AppProps = {}): ReactElement {
                 settingsCtrl.setSchedules((await client.fetchSchedules()).schedules);
               }}
               onCreateSchedule={async (req: CreateScheduleRequest) => {
-                settingsCtrl.setSchedules((await client.createSchedule(req)).schedules);
+                commitSchedulesAndInbox((await client.createSchedule(req)).schedules);
               }}
               onUpdateSchedule={async (scheduleId: string, req: UpdateScheduleRequest) => {
-                settingsCtrl.setSchedules(
+                commitSchedulesAndInbox(
                   (await client.updateSchedule(scheduleId, req)).schedules,
                 );
               }}
@@ -2433,13 +2490,13 @@ export default function App(props: AppProps = {}): ReactElement {
                 resolution: ScheduleOccurrenceResolution,
                 note?: string | null,
               ) => {
-                settingsCtrl.setSchedules(
+                commitSchedulesAndInbox(
                   (await client.resolveScheduleOccurrence(occurrenceId, resolution, note ?? null))
                     .schedules,
                 );
               }}
               onToggleSchedule={async (scheduleId: string, enabled: boolean) => {
-                settingsCtrl.setSchedules((await client.toggleSchedule(scheduleId, enabled)).schedules);
+                commitSchedulesAndInbox((await client.toggleSchedule(scheduleId, enabled)).schedules);
               }}
               onRunScheduleNow={async (scheduleId: string, requestId: string) => {
                 settingsCtrl.setSchedules(
@@ -2447,7 +2504,7 @@ export default function App(props: AppProps = {}): ReactElement {
                 );
               }}
               onDeleteSchedule={async (scheduleId: string) => {
-                settingsCtrl.setSchedules((await client.deleteSchedule(scheduleId)).schedules);
+                commitSchedulesAndInbox((await client.deleteSchedule(scheduleId)).schedules);
               }}
               onOpenOccurrence={(job, occurrence) =>
                 openScheduledOccurrence(job, occurrence, {

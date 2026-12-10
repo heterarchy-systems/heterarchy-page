@@ -27,6 +27,7 @@ import { orchestratorAdvanceSummary, orchestratorSignalFacts, orchestratorSignal
 import { orchestratorVoteModel } from './orchestratorVoteModel';
 import { PendingSignals } from './PendingSignals';
 import { useGovernanceClock } from './useGovernanceClock';
+import { useGovernanceFocusTarget } from './useGovernanceFocusTarget';
 import { useOrchestratorGovernance, type OrchestratorGovernanceController } from './useOrchestratorGovernance';
 import type { OrganizationGovernanceAccess } from './useTeamGovernance';
 import { VoteRecord } from './VoteRecord';
@@ -41,6 +42,9 @@ export interface OrchestratorGovernancePanelProps {
   readonly readOnly: boolean;
   /** Increments on the screen's Refresh button. */
   readonly refreshTick: number;
+  readonly focusDecisionId?: string | null | undefined;
+  readonly focusNonce?: number | undefined;
+  readonly onFocusConsumed?: (() => void) | undefined;
 }
 
 interface BodyProps {
@@ -211,6 +215,12 @@ export function OrchestratorGovernancePanel(props: OrchestratorGovernancePanelPr
   const controller = useOrchestratorGovernance(props.access, props.organizationId);
   const governance = controller.state;
   const nowMs = useGovernanceClock(controller, orchestratorCadence(governance), props.refreshTick);
+  useGovernanceFocusTarget({
+    focusDecisionId: props.focusDecisionId,
+    focusNonce: props.focusNonce,
+    ready: governance !== null && !controller.loading,
+    onConsumed: props.onFocusConsumed,
+  });
   const nameOf = orchestratorNamer(props.nameOf, [governance, controller.motion, controller.selection]);
   const seat = governance?.orchestrator.actor ?? null;
   return (

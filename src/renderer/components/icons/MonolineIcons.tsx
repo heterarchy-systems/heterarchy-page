@@ -976,3 +976,21 @@ export function ImageIcon({ className }: MonolineIconProps): ReactElement {
     </svg>
   );
 }
+
+export function InboxIcon({ className }: MonolineIconProps): ReactElement {
+  return (
+    <svg
+      className={iconClass(className)}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.45}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.5 9.25l1.4-5.5A1.2 1.2 0 015.07 2.85h5.86a1.2 1.2 0 011.17.9l1.4 5.5" />
+      <path d="M2.5 9.25v3a1.25 1.25 0 001.25 1.25h8.5a1.25 1.25 0 001.25-1.25v-3h-3.3a1.5 1.5 0 01-1.34.83H7.14a1.5 1.5 0 01-1.34-.83H2.5z" />
+    </svg>
+  );
+}

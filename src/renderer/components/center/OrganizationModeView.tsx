@@ -14,6 +14,7 @@ import type { AgentProfileView } from '../types/uiModels';
 import { CreateOrganizationFlow } from './CreateOrganizationFlow';
 import { OrganizationCapacityStrip } from './OrganizationCapacityStrip';
 import { OrganizationLeadershipTab } from './OrganizationLeadershipTab';
+import type { OrganizationGovernanceFocus } from '../../app/ownerDecisionInboxState';
 import { describeOrganizationError } from './organizationLedgerUi';
 import { OrganizationMissionsTab } from './missions/OrganizationMissionsTab';
 import { OrganizationGovernanceTab } from './governance/OrganizationGovernanceTab';
@@ -32,6 +33,8 @@ export interface OrganizationModeViewProps {
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
   /** Opens the Scheduled view's create form for a team. */
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
+  readonly governanceFocus?: OrganizationGovernanceFocus | null | undefined;
+  readonly onGovernanceFocusConsumed?: (() => void) | undefined;
 }
 
 type OrganizationTab = 'teams' | 'leadership' | 'missions' | 'governance';
@@ -148,6 +151,8 @@ function OrganizationTabPanel(props: {
   readonly ledger: NativeOrganizationLedger;
   readonly readOnly: boolean;
   readonly refreshTick: number;
+  readonly governanceFocus?: OrganizationGovernanceFocus | null | undefined;
+  readonly onGovernanceFocusConsumed?: (() => void) | undefined;
   readonly controller: NativeOrganizationsController;
   readonly teamsTab: Omit<OrganizationTeamsTabProps, 'ledger' | 'readOnly'>;
 }): ReactElement {
@@ -162,6 +167,8 @@ function OrganizationTabPanel(props: {
         access={props.controller.governance}
         readOnly={readOnly}
         refreshTick={props.refreshTick}
+        governanceFocus={props.governanceFocus}
+        onGovernanceFocusConsumed={props.onGovernanceFocusConsumed}
       />
     );
   }
@@ -274,11 +281,13 @@ export function OrganizationModeView({
   onLaunchTeamDag,
   schedules,
   onScheduleTeam,
+  governanceFocus,
+  onGovernanceFocusConsumed,
 }: OrganizationModeViewProps): ReactElement {
   const { t } = useTranslation();
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
-  const [tab, setTab] = useState<OrganizationTab>('teams');
+  const [tab, setTab] = useState<OrganizationTab>(governanceFocus !== undefined && governanceFocus !== null ? 'governance' : 'teams');
   const [refreshTick, setRefreshTick] = useState(0);
   const { projectOrganization, ledger } = controller;
   const readOnly = ledger?.organization.state !== 'ACTIVE';
@@ -327,6 +336,8 @@ export function OrganizationModeView({
               ledger={ledger}
               readOnly={readOnly}
               refreshTick={refreshTick}
+              governanceFocus={governanceFocus}
+              onGovernanceFocusConsumed={onGovernanceFocusConsumed}
               controller={controller}
               teamsTab={{
                 profiles,

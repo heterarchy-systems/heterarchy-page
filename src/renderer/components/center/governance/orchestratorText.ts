@@ -107,9 +107,13 @@ export function memberRoleKeys(view: MemberRoleView): readonly RoleKey[] {
   return view.pool === null ? [key] : [key, POOL_KEYS[view.pool]];
 }
 
-/** Why a member does not qualify to stand, with the server's thresholds; null when it qualifies. */
-export function disqualifiedText(t: TFunction, reason: keyof typeof DISQUALIFIED_KEYS | null, policy: SuccessorPolicy): string | null {
-  return reason === null ? null : t(DISQUALIFIED_KEYS[reason], { ...policy });
+/** Why a member does not qualify to stand, with the server's thresholds (or a threshold-free note on 1-read Inbox expansion). */
+export function disqualifiedText(t: TFunction, reason: keyof typeof DISQUALIFIED_KEYS | null, policy: SuccessorPolicy | null): string | null {
+  if (reason === null) return null;
+  if (policy !== null) return t(DISQUALIFIED_KEYS[reason], { ...policy });
+  if (reason === 'EXCLUDED_INCUMBENT') return t('organizationGovernance.members.disqualified.EXCLUDED_INCUMBENT');
+  if (reason === 'NOT_EVALUABLE') return t('organizationGovernance.members.disqualified.NOT_EVALUABLE');
+  return t('orchestratorGovernance.role.notQualified');
 }
 
 /** A member's result once the round is decided: selected, tied, accepted with its rank, or why not. */

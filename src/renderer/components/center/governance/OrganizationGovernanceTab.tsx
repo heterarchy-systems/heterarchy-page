@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { OrganizationGovernanceFocus } from '../../../app/ownerDecisionInboxState';
 import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTypes';
 import { TW_CARD, TW_FIELD_LABEL, TW_INPUT_COMPACT } from '../../../styles/twTokens';
 import { OrganizationHierarchyIcon } from '../../icons/MonolineIcons';
@@ -16,6 +17,8 @@ export interface OrganizationGovernanceTabProps {
   readonly access: OrganizationGovernanceAccess;
   readonly readOnly: boolean;
   readonly refreshTick: number;
+  readonly governanceFocus?: OrganizationGovernanceFocus | null | undefined;
+  readonly onGovernanceFocusConsumed?: (() => void) | undefined;
 }
 
 function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
@@ -38,6 +41,9 @@ export function OrganizationGovernanceTab(props: OrganizationGovernanceTabProps)
         nameOf={participantNamer(ledger, props.profiles)}
         readOnly={props.readOnly}
         refreshTick={props.refreshTick}
+        focusDecisionId={props.governanceFocus?.teamId === null ? props.governanceFocus.decisionId : null}
+        focusNonce={props.governanceFocus?.nonce}
+        onFocusConsumed={props.onGovernanceFocusConsumed}
       />
       <TeamGovernanceSection {...props} />
     </div>
@@ -48,7 +54,7 @@ export function OrganizationGovernanceTab(props: OrganizationGovernanceTabProps)
 function TeamGovernanceSection(props: OrganizationGovernanceTabProps): ReactElement {
   const { t } = useTranslation();
   const { ledger } = props;
-  const [chosenTeamId, setChosenTeamId] = useState<string | null>(null);
+  const [chosenTeamId, setChosenTeamId] = useState<string | null>(props.governanceFocus?.teamId ?? null);
   const entry =
     ledger.teams.find((item) => item.team.teamId === chosenTeamId) ??
     ledger.teams.find((item) => item.team.teamId === defaultTeamId(ledger));
@@ -95,6 +101,9 @@ function TeamGovernanceSection(props: OrganizationGovernanceTabProps): ReactElem
         access={props.access}
         readOnly={props.readOnly}
         refreshTick={props.refreshTick}
+        focusDecisionId={props.governanceFocus?.teamId === entry.team.teamId ? props.governanceFocus.decisionId : null}
+        focusNonce={props.governanceFocus?.nonce}
+        onFocusConsumed={props.onGovernanceFocusConsumed}
       />
     </section>
   );

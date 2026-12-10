@@ -45,13 +45,28 @@ export function useOrchestratorGovernance(access: OrganizationGovernanceAccess, 
     [reader, organizationId],
   );
   const { mutate, ...rest } = useGovernanceReads(source);
+  const { onMutationSettled } = access;
   const actions: OrchestratorGovernanceActions = {
     openRecall: async (revision, grounds) => {
-      await mutate((signal) => commands.openOrchestratorRecall(organizationId, revision, grounds, signal));
+      try {
+        await mutate((signal) => commands.openOrchestratorRecall(organizationId, revision, grounds, signal));
+      } finally {
+        onMutationSettled?.();
+      }
     },
-    advance: async () => (await mutate((signal) => commands.advanceOrchestrator(organizationId, signal))).advance,
+    advance: async () => {
+      try {
+        return (await mutate((signal) => commands.advanceOrchestrator(organizationId, signal))).advance;
+      } finally {
+        onMutationSettled?.();
+      }
+    },
     resolve: async (decision, resolution, participationId) => {
-      await mutate((signal) => commands.resolveOrchestratorDecision(organizationId, decision, resolution, participationId, signal));
+      try {
+        await mutate((signal) => commands.resolveOrchestratorDecision(organizationId, decision, resolution, participationId, signal));
+      } finally {
+        onMutationSettled?.();
+      }
     },
   };
   return { ...rest, actions };

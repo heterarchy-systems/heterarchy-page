@@ -28,6 +28,7 @@ export interface OrganizationGovernanceAccess {
   readonly commands: OrganizationGovernanceCommands;
   /** Shows a leadership the server just returned in the Teams and Leadership views. */
   readonly applyTeamLeadership: (teamId: string, leadership: NativeTeamLeadership) => void;
+  readonly onMutationSettled?: (() => void) | undefined;
 }
 
 export interface TeamGovernanceActions {
@@ -43,14 +44,28 @@ export interface TeamGovernanceController extends Omit<GovernanceReads<Organizat
 }
 
 function bindActions(access: OrganizationGovernanceAccess, scope: GovernanceTeamScope, mutate: Mutate): TeamGovernanceActions {
-  const { commands } = access;
+  const { commands, onMutationSettled } = access;
   return {
     openRecall: async (revision, grounds) => {
-      await mutate((signal) => commands.openRecall(scope, revision, grounds, signal));
+      try {
+        await mutate((signal) => commands.openRecall(scope, revision, grounds, signal));
+      } finally {
+        onMutationSettled?.();
+      }
     },
-    advance: async () => (await mutate((signal) => commands.advance(scope, signal))).advance,
+    advance: async () => {
+      try {
+        return (await mutate((signal) => commands.advance(scope, signal))).advance;
+      } finally {
+        onMutationSettled?.();
+      }
+    },
     resolveOwnerDecision: async (decision, resolution) => {
-      await mutate((signal) => commands.resolveOwnerDecision(scope, decision, resolution, signal));
+      try {
+        await mutate((signal) => commands.resolveOwnerDecision(scope, decision, resolution, signal));
+      } finally {
+        onMutationSettled?.();
+      }
     },
   };
 }

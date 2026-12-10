@@ -21,6 +21,7 @@ import { SelectionDetail } from './SelectionDetail';
 import { SuccessionSection } from './SuccessionSection';
 import { successionVisible } from './successionRules';
 import { useGovernanceClock, type GovernanceCadence } from './useGovernanceClock';
+import { useGovernanceFocusTarget } from './useGovernanceFocusTarget';
 import { useTeamGovernance, type OrganizationGovernanceAccess, type TeamGovernanceController } from './useTeamGovernance';
 
 export interface TeamGovernancePanelProps {
@@ -32,6 +33,9 @@ export interface TeamGovernancePanelProps {
   readonly readOnly: boolean;
   /** Increments on the screen's Refresh button. */
   readonly refreshTick: number;
+  readonly focusDecisionId?: string | null | undefined;
+  readonly focusNonce?: number | undefined;
+  readonly onFocusConsumed?: (() => void) | undefined;
 }
 
 function PanelNotices({ controller, readOnly, retired }: {
@@ -186,6 +190,12 @@ export function TeamGovernancePanel(props: TeamGovernancePanelProps): ReactEleme
   const nowMs = useGovernanceClock(controller, teamCadence(controller.state), props.refreshTick);
   const retired = isRetiredTeam(entry);
   const { state } = controller;
+  useGovernanceFocusTarget({
+    focusDecisionId: props.focusDecisionId,
+    focusNonce: props.focusNonce,
+    ready: state !== null && !controller.loading,
+    onConsumed: props.onFocusConsumed,
+  });
   return (
     <div className="space-y-4">
       <PanelNotices controller={controller} readOnly={readOnly} retired={retired} />

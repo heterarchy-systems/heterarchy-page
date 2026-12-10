@@ -39,7 +39,7 @@ export function MeritCells({ member }: { readonly member: OrchestratorSelectionM
 function RoleCell(props: {
   readonly member: OrchestratorSelectionMember;
   readonly verifierId: string | null;
-  readonly policy: SuccessorPolicy;
+  readonly policy: SuccessorPolicy | null;
 }): ReactElement {
   const { t } = useTranslation();
   const { member } = props;
@@ -57,14 +57,16 @@ function RoleCell(props: {
   );
 }
 
-function Members({ selection, policy, nameOf }: { readonly selection: OrchestratorSelection; readonly policy: SuccessorPolicy; readonly nameOf: ParticipantNamer }): ReactElement {
+function Members({ selection, policy, nameOf }: { readonly selection: OrchestratorSelection; readonly policy: SuccessorPolicy | null; readonly nameOf: ParticipantNamer }): ReactElement {
   const { t } = useTranslation();
   const verifierId = selection.verifier?.participationId ?? null;
   return (
     <section aria-label={t('orchestratorGovernance.selection.members.title')} className={`${TW_CARD} p-5 space-y-3`}>
       <div className="space-y-0.5">
         <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('orchestratorGovernance.selection.members.title')}</h3>
-        <p className="text-xs text-[var(--foreground)] leading-relaxed">{t('organizationGovernance.members.rule', { ...policy })}</p>
+        {policy !== null ? (
+          <p className="text-xs text-[var(--foreground)] leading-relaxed">{t('organizationGovernance.members.rule', { ...policy })}</p>
+        ) : null}
         <p className={`text-[11px] leading-relaxed ${MUTED}`}>{t('orchestratorGovernance.selection.members.hint')}</p>
       </div>
       <div className="overflow-x-auto">
@@ -122,7 +124,7 @@ function Outcome({ selection, nameOf }: { readonly selection: OrchestratorSelect
  */
 export function OrchestratorSelectionDetail(props: {
   readonly selection: OrchestratorSelection;
-  readonly policy: OrchestratorPolicy;
+  readonly policy: OrchestratorPolicy | null;
   readonly failedRounds: number | null;
   readonly nameOf: ParticipantNamer;
   readonly onBack: (() => void) | null;
@@ -148,14 +150,14 @@ export function OrchestratorSelectionDetail(props: {
             ? t('orchestratorGovernance.selection.verifierLater')
             : t('orchestratorGovernance.selection.verifier', { name: verifier.displayName ?? nameOf(verifier.participationId, verifier.profileId) })}
         </p>
-        {props.failedRounds !== null ? (
+        {props.failedRounds !== null && policy !== null ? (
           <p className={`text-[11px] ${MUTED}`}>
             {t('orchestratorGovernance.selection.failedRounds', { count: props.failedRounds, limit: policy.failedRoundsBeforeOwner })}
           </p>
         ) : null}
         <Outcome selection={selection} nameOf={nameOf} />
       </section>
-      <Members selection={selection} policy={policy.successorPolicy} nameOf={nameOf} />
+      <Members selection={selection} policy={policy?.successorPolicy ?? null} nameOf={nameOf} />
       <SelectionStatements statements={selection.statements} stage={judgingStage(selection)} nameOf={nameOf} />
       <SelectionTurns turns={selection.turns} statements={selection.statements} nameOf={nameOf} />
       {props.onBack !== null ? (
