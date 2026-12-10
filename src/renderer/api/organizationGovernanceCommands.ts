@@ -2,7 +2,7 @@ import { createRequestId, type RequestId } from '../../shared/ids';
 import type { GatewayClient } from './gatewayClient';
 import { mutationFingerprint, resolveMutationAttempt, type MutationAttempt } from './mutationAttempt';
 import type { OrganizationGovernanceAdvanceResponse, OrganizationGovernanceMutationResponse } from './organizationGovernanceTypes';
-import { normalizeRecallGrounds, organizationGovernanceFailureCode, resolutionAllowed } from './organizationGovernanceWire';
+import { normalizeRecallGrounds, organizationGovernanceFailureCode } from './organizationGovernanceWire';
 import type { OwnerDecision, OwnerDecisionResolveResponse, OwnerResolution } from './organizationSuccessionTypes';
 import type {
   OrchestratorAdvanceResponse,
@@ -83,7 +83,7 @@ export class OrganizationGovernanceCommands {
     resolution: OwnerResolution,
     signal?: Signal,
   ): Promise<OwnerDecisionResolveResponse> {
-    if (!resolutionAllowed(decision.kind, resolution)) {
+    if (!decision.allowedResolutions.includes(resolution)) {
       return Promise.reject(new RangeError(`${resolution} does not answer a ${decision.kind} decision`));
     }
     return this.run(scope, `decision:${decision.decisionId}`, { resolution }, (ids) =>

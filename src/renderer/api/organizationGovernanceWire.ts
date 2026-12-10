@@ -1,7 +1,6 @@
 import { GatewayHttpError } from './gatewayErrors';
 import { organizationTeamsPath } from './nativeOrganizationWire';
 import type { OpenRecallBody } from './organizationGovernanceTypes';
-import type { OwnerDecisionKind, OwnerResolution } from './organizationSuccessionTypes';
 
 /**
  * Organization governance failure codes (existing error envelope `code`), slices 3 to 6. `NOT_FOUND` is
@@ -87,17 +86,6 @@ export function ownerDecisionResolvePath(organizationId: string, teamId: string,
   return `${organizationGovernancePath(organizationId, teamId)}/owner-decisions/${encodeURIComponent(decisionId)}/resolve`;
 }
 
-/** The answers the server accepts for each kind of owner decision, in the order they are offered. */
-export const OWNER_RESOLUTIONS = {
-  SUCCESSOR_SELECTION_STALLED: ['RETRY', 'KEEP_ORCHESTRATOR'],
-  VERIFIER_UNAVAILABLE: ['REINSTATE_VERIFIER', 'KEEP_ORCHESTRATOR'],
-  RECALL_REVIEW: ['KEEP', 'REPLACE'],
-} as const satisfies Record<OwnerDecisionKind, readonly OwnerResolution[]>;
-
-export function resolutionAllowed(kind: OwnerDecisionKind, resolution: OwnerResolution): boolean {
-  const allowed: readonly OwnerResolution[] = OWNER_RESOLUTIONS[kind];
-  return allowed.includes(resolution);
-}
 
 /** The owner's grounds for asking a vote: trimmed, null when blank, at most 1000 characters. */
 export const RECALL_GROUNDS_MAX = 1000;

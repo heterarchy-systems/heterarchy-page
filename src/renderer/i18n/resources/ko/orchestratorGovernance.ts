@@ -190,6 +190,20 @@ export const koOrchestratorGovernance: LocaleShape<typeof enOrchestratorGovernan
       RETRY: '한 회차 더 진행합니다. 실패한 회차 수는 0부터 다시 셉니다.',
       RETRY_NO_CANDIDATE: '팀장들을 다시 확인합니다. 여전히 후보로 나설 수 있는 팀장이 없으면 이 결정이 바로 다시 옵니다.',
     },
+    reversibility: {
+      ORCHESTRATOR_REVIEW: {
+        KEEP: '직접 되돌릴 수는 없습니다. 활동 중인 팀장이 1명 이상이면 나중에 오케스트레이터 리콜을 요청할 수 있습니다.',
+        REPLACE: '되돌릴 수 없습니다. 후임 선출이 막히면 그때 현재 오케스트레이터 유지를 고를 수 있습니다.',
+      },
+      ORCHESTRATOR_APPOINTMENT: {
+        APPOINT: '되돌릴 수 없습니다. 오케스트레이터 교대를 되돌리는 동작은 없습니다.',
+        KEEP_CURRENT: '이번 교체는 끝납니다. 활동 중인 팀장이 1명 이상이면 나중에 오케스트레이터 리콜을 다시 요청할 수 있습니다.',
+      },
+      ORCHESTRATOR_SELECTION_STALLED: {
+        RETRY: '되돌릴 수 없습니다. 새 회차가 열리면 그 회차는 멈출 수 없습니다.',
+        KEEP_CURRENT: '이번 교체는 끝납니다. 활동 중인 팀장이 1명 이상이면 나중에 오케스트레이터 리콜을 다시 요청할 수 있습니다.',
+      },
+    },
     confirm: {
       REPLACE: '{{name}}을(를) 오케스트레이터에서 교체할까요?',
       APPOINT: '{{candidate}}을(를) 오케스트레이터로 지명할까요?',

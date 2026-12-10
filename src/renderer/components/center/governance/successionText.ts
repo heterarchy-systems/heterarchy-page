@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import type {
   GovernanceTurnState,
+  OwnerDecision,
   OwnerDecisionKind,
   OwnerResolution,
   SelectionPhase,
@@ -10,7 +11,6 @@ import type {
   SuccessorJudgment,
   SuccessorStanding,
 } from '../../../api/organizationSuccessionTypes';
-import { OWNER_RESOLUTIONS } from '../../../api/organizationGovernanceWire';
 import type { MemberVerdict, SelectedBy, SelectionResult } from './successionRules';
 
 export const STANDING_KEYS = {
@@ -181,11 +181,6 @@ export const RESOLUTION_KEYS = {
   REPLACE: 'organizationGovernance.decision.resolution.REPLACE',
 } as const satisfies Record<OwnerResolution, string>;
 
-type ConsequenceKeys = {
-  readonly [K in OwnerDecisionKind]: Record<(typeof OWNER_RESOLUTIONS)[K][number], string>;
-};
-
-/** What each allowed answer does, per decision kind (the same answer can mean different things). */
 export const CONSEQUENCE_KEYS = {
   SUCCESSOR_SELECTION_STALLED: {
     RETRY: 'organizationGovernance.decision.consequence.SUCCESSOR_SELECTION_STALLED.RETRY',
@@ -199,31 +194,59 @@ export const CONSEQUENCE_KEYS = {
     KEEP: 'organizationGovernance.decision.consequence.RECALL_REVIEW.KEEP',
     REPLACE: 'organizationGovernance.decision.consequence.RECALL_REVIEW.REPLACE',
   },
-} as const satisfies ConsequenceKeys;
+} as const;
 
-type ConsequenceKey = {
-  [K in OwnerDecisionKind]: (typeof CONSEQUENCE_KEYS)[K][keyof (typeof CONSEQUENCE_KEYS)[K]];
+export const REVERSIBILITY_KEYS = {
+  SUCCESSOR_SELECTION_STALLED: {
+    RETRY: 'organizationGovernance.decision.reversibility.SUCCESSOR_SELECTION_STALLED.RETRY',
+    KEEP_ORCHESTRATOR: 'organizationGovernance.decision.reversibility.SUCCESSOR_SELECTION_STALLED.KEEP_ORCHESTRATOR',
+  },
+  VERIFIER_UNAVAILABLE: {
+    REINSTATE_VERIFIER: 'organizationGovernance.decision.reversibility.VERIFIER_UNAVAILABLE.REINSTATE_VERIFIER',
+    KEEP_ORCHESTRATOR: 'organizationGovernance.decision.reversibility.VERIFIER_UNAVAILABLE.KEEP_ORCHESTRATOR',
+  },
+  RECALL_REVIEW: {
+    KEEP: 'organizationGovernance.decision.reversibility.RECALL_REVIEW.KEEP',
+    REPLACE: 'organizationGovernance.decision.reversibility.RECALL_REVIEW.REPLACE',
+  },
+} as const;
+
+export const IF_NOTHING_TEAM_KEYS = {
+  SUCCESSOR_SELECTION_STALLED: 'organizationGovernance.decision.ifNothing.SUCCESSOR_SELECTION_STALLED',
+  VERIFIER_UNAVAILABLE: 'organizationGovernance.decision.ifNothing.VERIFIER_UNAVAILABLE',
+} as const satisfies Readonly<Record<Exclude<OwnerDecisionKind, 'RECALL_REVIEW'>, string>>;
+
+type MappedKey<T extends Readonly<Record<OwnerDecisionKind, Readonly<Record<string, string>>>>> = {
+  [K in OwnerDecisionKind]: T[K][keyof T[K]];
 }[OwnerDecisionKind];
+
+type ConsequenceKey = MappedKey<typeof CONSEQUENCE_KEYS> | (typeof RESOLUTION_KEYS)[OwnerResolution];
+type ReversibilityKey = MappedKey<typeof REVERSIBILITY_KEYS>;
 
 export interface ResolutionOption {
   readonly resolution: OwnerResolution;
   readonly consequenceKey: ConsequenceKey;
+  readonly reversibilityKey: ReversibilityKey | null;
 }
 
-/** The answers offered for a decision of this kind, each with what it does. */
-export function resolutionOptions(kind: OwnerDecisionKind): readonly ResolutionOption[] {
-  switch (kind) {
-    case 'SUCCESSOR_SELECTION_STALLED': {
-      const keys = CONSEQUENCE_KEYS[kind];
-      return OWNER_RESOLUTIONS[kind].map((resolution) => ({ resolution, consequenceKey: keys[resolution] }));
-    }
-    case 'VERIFIER_UNAVAILABLE': {
-      const keys = CONSEQUENCE_KEYS[kind];
-      return OWNER_RESOLUTIONS[kind].map((resolution) => ({ resolution, consequenceKey: keys[resolution] }));
-    }
-    case 'RECALL_REVIEW': {
-      const keys = CONSEQUENCE_KEYS[kind];
-      return OWNER_RESOLUTIONS[kind].map((resolution) => ({ resolution, consequenceKey: keys[resolution] }));
-    }
-  }
+function lookupResolutionKey<K extends string>(
+  table: Partial<Readonly<Record<OwnerResolution, K>>>,
+  resolution: OwnerResolution,
+): K | null {
+  return table[resolution] ?? null;
+}
+
+/** The answers offered by the server for this decision, each with what it does and reversibility. */
+export function resolutionOptions(
+  decision: Pick<OwnerDecision, 'kind' | 'allowedResolutions'>,
+): readonly ResolutionOption[] {
+  const consequences: Partial<Readonly<Record<OwnerResolution, MappedKey<typeof CONSEQUENCE_KEYS>>>> =
+    CONSEQUENCE_KEYS[decision.kind];
+  const reversibilities: Partial<Readonly<Record<OwnerResolution, ReversibilityKey>>> =
+    REVERSIBILITY_KEYS[decision.kind];
+  return decision.allowedResolutions.map((resolution) => ({
+    resolution,
+    consequenceKey: lookupResolutionKey(consequences, resolution) ?? RESOLUTION_KEYS[resolution],
+    reversibilityKey: lookupResolutionKey(reversibilities, resolution),
+  }));
 }

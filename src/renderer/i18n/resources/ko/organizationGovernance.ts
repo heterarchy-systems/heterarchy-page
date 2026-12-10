@@ -129,9 +129,27 @@ export const koOrganizationGovernance: LocaleShape<typeof enOrganizationGovernan
         KEEP_ORCHESTRATOR: '오케스트레이터가 계속 팀을 맡고, 검증할 에이전트가 생길 때까지 다시 묻지 않습니다.',
       },
       RECALL_REVIEW: {
-        KEEP: '리더가 계속 팀을 이끕니다. 같은 리더에게 다시 나쁜 결과가 나오면 다시 묻습니다. 되돌릴 수 있습니다: 나중에 언제든 팀에 투표를 요청할 수 있습니다.',
-        REPLACE: '리더가 바로 리콜되고 팀은 평소대로 후임을 정합니다. 이 리더는 후임 선출에 설 수 없습니다. 되돌릴 수 없습니다.',
+        KEEP: '리더가 계속 팀을 이끕니다. 같은 리더에게 다시 나쁜 결과가 나오면 다시 묻습니다.',
+        REPLACE: '리더가 바로 리콜되고 팀은 평소대로 후임을 정합니다. 이 리더는 후임 선출에 설 수 없습니다.',
       },
+    },
+    reversibility: {
+      SUCCESSOR_SELECTION_STALLED: {
+        RETRY: '되돌릴 수 없습니다. 새 선출이 바로 열리고, 열린 선출은 멈출 수 없습니다.',
+        KEEP_ORCHESTRATOR: '되돌릴 수 없습니다. 팀원이나 끝난 미션이 바뀌면 시스템이 다시 선출을 엽니다.',
+      },
+      VERIFIER_UNAVAILABLE: {
+        REINSTATE_VERIFIER: '되돌릴 수 없습니다. 다시 쓰게 된 검증자를 되돌리는 동작은 없습니다.',
+        KEEP_ORCHESTRATOR: '되돌릴 수 없습니다. 검증할 에이전트가 생기면 시스템이 선출을 엽니다.',
+      },
+      RECALL_REVIEW: {
+        KEEP: '직접 되돌릴 수는 없습니다. 투표할 수 있는 팀원이 2명 이상이고 리콜 잠금 기간이 아니면 팀에 리콜 투표를 요청할 수 있습니다.',
+        REPLACE: '되돌릴 수 없습니다. 리더는 바로 물러나고 이번 후임 선출에 설 수 없습니다.',
+      },
+    },
+    ifNothing: {
+      SUCCESSOR_SELECTION_STALLED: '아무것도 고르지 않으면 오케스트레이터가 계속 팀을 맡고, 이 카드는 답할 때까지 남아 있습니다.',
+      VERIFIER_UNAVAILABLE: '아무것도 고르지 않으면 오케스트레이터가 계속 팀을 맡고, 이 카드는 답할 때까지 남아 있습니다.',
     },
   },
   selection: {

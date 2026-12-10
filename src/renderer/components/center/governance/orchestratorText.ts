@@ -194,6 +194,37 @@ const RESOLUTION_KEYS = {
   RETRY: 'orchestratorGovernance.decision.resolution.RETRY',
 } as const;
 
+const ORCHESTRATOR_REVERSIBILITY_KEYS = {
+  ORCHESTRATOR_REVIEW: {
+    KEEP: 'orchestratorGovernance.decision.reversibility.ORCHESTRATOR_REVIEW.KEEP',
+    REPLACE: 'orchestratorGovernance.decision.reversibility.ORCHESTRATOR_REVIEW.REPLACE',
+  },
+  ORCHESTRATOR_APPOINTMENT: {
+    APPOINT: 'orchestratorGovernance.decision.reversibility.ORCHESTRATOR_APPOINTMENT.APPOINT',
+    KEEP_CURRENT: 'orchestratorGovernance.decision.reversibility.ORCHESTRATOR_APPOINTMENT.KEEP_CURRENT',
+  },
+  ORCHESTRATOR_SELECTION_STALLED: {
+    RETRY: 'orchestratorGovernance.decision.reversibility.ORCHESTRATOR_SELECTION_STALLED.RETRY',
+    KEEP_CURRENT: 'orchestratorGovernance.decision.reversibility.ORCHESTRATOR_SELECTION_STALLED.KEEP_CURRENT',
+  },
+} as const;
+
+type OrchestratorReversibilityKey = {
+  [K in keyof typeof ORCHESTRATOR_REVERSIBILITY_KEYS]: (typeof ORCHESTRATOR_REVERSIBILITY_KEYS)[K][keyof (typeof ORCHESTRATOR_REVERSIBILITY_KEYS)[K]];
+}[keyof typeof ORCHESTRATOR_REVERSIBILITY_KEYS];
+
+/** Reversibility line shown beside an Orchestrator decision option, or null if none is mapped. */
+export function orchestratorReversibilityText(
+  t: TFunction,
+  kind: 'ORCHESTRATOR_REVIEW' | 'ORCHESTRATOR_APPOINTMENT' | 'ORCHESTRATOR_SELECTION_STALLED',
+  resolution: keyof typeof RESOLUTION_KEYS,
+): string | null {
+  const table: Partial<Readonly<Record<keyof typeof RESOLUTION_KEYS, OrchestratorReversibilityKey>>> =
+    ORCHESTRATOR_REVERSIBILITY_KEYS[kind];
+  const key = table[resolution];
+  return key === undefined ? null : t(key);
+}
+
 export function resolutionLabel(t: TFunction, resolution: keyof typeof RESOLUTION_KEYS): string {
   return t(RESOLUTION_KEYS[resolution]);
 }

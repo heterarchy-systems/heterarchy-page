@@ -128,9 +128,27 @@ export const enOrganizationGovernance = {
         KEEP_ORCHESTRATOR: 'The Orchestrator keeps leading, and you are not asked again until a verifier becomes available.',
       },
       RECALL_REVIEW: {
-        KEEP: 'The leader keeps leading. If the same leader’s results fall short again, you are asked again. Reversible: you can ask the team to vote at any time.',
-        REPLACE: 'The leader is recalled now and the team chooses a successor the usual way; this leader cannot stand. Cannot be undone.',
+        KEEP: 'The leader keeps leading. If the same leader’s results fall short again, you are asked again.',
+        REPLACE: 'The leader is recalled now and the team chooses a successor the usual way; this leader cannot stand.',
       },
+    },
+    reversibility: {
+      SUCCESSOR_SELECTION_STALLED: {
+        RETRY: 'Cannot be undone. A new selection opens right away and cannot be stopped.',
+        KEEP_ORCHESTRATOR: 'Cannot be undone. The system opens a new selection when members or finished missions change.',
+      },
+      VERIFIER_UNAVAILABLE: {
+        REINSTATE_VERIFIER: 'Cannot be undone. No action disables a reinstated verifier again.',
+        KEEP_ORCHESTRATOR: 'Cannot be undone. The system opens a selection when a verifier becomes available.',
+      },
+      RECALL_REVIEW: {
+        KEEP: 'Cannot be undone directly. You can request a recall vote when at least 2 voters qualify and no lockout holds.',
+        REPLACE: 'Cannot be undone. The leader steps down immediately and cannot stand in this selection.',
+      },
+    },
+    ifNothing: {
+      SUCCESSOR_SELECTION_STALLED: 'If you do nothing, the Orchestrator keeps leading and this card stays until you answer.',
+      VERIFIER_UNAVAILABLE: 'If you do nothing, the Orchestrator keeps leading and this card stays until you answer.',
     },
   },
   selection: {

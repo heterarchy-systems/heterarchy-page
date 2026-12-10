@@ -5,8 +5,8 @@ import type { ParticipantNamer } from '../missions/missionPeople';
 export interface SelectionView {
   readonly selection: SuccessorSelection;
   readonly nameOf: ParticipantNamer;
-  /** The server's qualification thresholds, for the words that explain a member's standing. */
-  readonly policy: SuccessorPolicy;
+  /** The server's qualification thresholds, for the words that explain a member's standing; null on 1-read Inbox expansion. */
+  readonly policy: SuccessorPolicy | null;
 }
 
 /** Where a selection is, for what an unjudged statement means. */

@@ -1,11 +1,11 @@
 import type { TFunction } from 'i18next';
-import { useId, useState, type ReactElement } from 'react';
+import { useId, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { AppointmentCandidate, OrchestratorDecision, OrchestratorResolution } from '../../../api/orchestratorGovernanceTypes';
 import { TW_BTN_SECONDARY, TW_CARD, TW_SUB_CARD } from '../../../styles/twTokens';
 import type { ParticipantNamer } from '../missions/missionPeople';
 import { DecisionCard, type DecisionOption } from './DecisionCard';
-import { orchestratorSignalFacts } from './orchestratorText';
+import { orchestratorReversibilityText, orchestratorSignalFacts } from './orchestratorText';
 import { orchestratorVoteModel } from './orchestratorVoteModel';
 import { MeritCells } from './OrchestratorSelectionDetail';
 import { StatementBody } from './SelectionStatements';
@@ -22,6 +22,7 @@ interface CardProps {
   readonly actionable: boolean;
   readonly onAnswer: (resolution: OrchestratorResolution, participationId: string | null) => Promise<void>;
   readonly onViewSelection: (selectionId: string) => void;
+  readonly statusNotice?: ReactNode;
 }
 
 /** The ground of a review (a signal's facts or the owner's request) and the earlier vote, with its discussion. */
@@ -123,10 +124,12 @@ function decisionOptions(
 ): readonly DecisionOption<OrchestratorResolution>[] {
   return decision.allowedResolutions.map((resolution): DecisionOption<OrchestratorResolution> => {
     const params = { name, candidate: candidate ?? '' };
+    const reversibility = orchestratorReversibilityText(t, decision.kind, resolution);
     return {
       resolution,
       label: t(`orchestratorGovernance.decision.resolution.${resolution}`),
       consequence: consequenceText(t, resolution, decision.cause, { name, candidate }),
+      ...(reversibility !== null ? { reversibility } : {}),
       // Replacing, appointing and ending a replacement ask once more; keeping or retrying answers at once.
       confirmTitle: resolution === 'REPLACE' || resolution === 'APPOINT' || resolution === 'KEEP_CURRENT' ? t(`orchestratorGovernance.decision.confirm.${resolution}`, params) : null,
       danger: resolution === 'REPLACE',
@@ -193,6 +196,7 @@ export function OrchestratorDecisionCard(props: CardProps): ReactElement {
           }
         }}
         footer={<p className={`text-[11px] leading-relaxed ${MUTED}`}>{t(ifNothing, { name })}</p>}
+        statusNotice={props.statusNotice}
       />
     </section>
   );

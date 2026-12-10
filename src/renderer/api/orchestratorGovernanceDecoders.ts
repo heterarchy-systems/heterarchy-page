@@ -265,7 +265,7 @@ function decodeStalled(value: unknown, path: string): NonNullable<OrchestratorDe
   return { failedRounds: field(rec, 'failedRounds', path, nonNegativeInt), lastSelectionId: nullableField(rec, 'lastSelectionId', path, expectUuid) };
 }
 
-function decodeDecision(value: unknown, path: string): OrchestratorDecision {
+export function decodeDecision(value: unknown, path: string): OrchestratorDecision {
   const rec = expectRecord(value, path);
   const decision: OrchestratorDecision = {
     decisionId: field(rec, 'decisionId', path, expectUuid),

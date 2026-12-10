@@ -13,6 +13,7 @@ export interface DecisionOption<R extends string> {
   readonly resolution: R;
   readonly label: string;
   readonly consequence: string;
+  readonly reversibility?: string;
   /** Asks once more with this title before answering; null answers at once. */
   readonly confirmTitle: string | null;
   /** The confirmation reads as a weighty, hard-to-undo step. */
@@ -36,6 +37,7 @@ export function DecisionCard<R extends string>(props: {
   readonly actionable: boolean;
   readonly onAnswer: (resolution: R) => Promise<unknown>;
   readonly footer?: ReactNode;
+  readonly statusNotice?: ReactNode;
 }): ReactElement {
   const { t } = useTranslation();
   const action = useMissionAction(describeSuccessionError);
@@ -79,11 +81,15 @@ export function DecisionCard<R extends string>(props: {
             >
               {option.label}
             </button>
-            <span className="flex-1 min-w-0 text-[11px] text-[var(--muted-foreground)] leading-relaxed">{option.consequence}</span>
+            <div className="flex-1 min-w-0 space-y-0.5 text-[11px] text-[var(--muted-foreground)] leading-relaxed">
+              <p>{option.consequence}</p>
+              {option.reversibility !== undefined ? <p>{option.reversibility}</p> : null}
+            </div>
           </li>
         ))}
       </ul>
       {props.footer}
+      {props.statusNotice}
       <MissionActionFeedback state={action} />
       {confirming !== null ? (
         <MissionConfirmDialog

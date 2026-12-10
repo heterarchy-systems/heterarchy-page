@@ -11,7 +11,7 @@ import {
 import type { OrganizationTeamGovernanceState } from '../../src/renderer/api/organizationGovernanceTypes';
 import { isGovernanceDriftFailure } from '../../src/renderer/api/organizationGovernanceWire';
 import { decodeOrganizationSuccessorSelection } from '../../src/renderer/api/organizationSuccessionDecoders';
-import type { OwnerDecision } from '../../src/renderer/api/organizationSuccessionTypes';
+import type { OwnerDecision, OwnerResolution } from '../../src/renderer/api/organizationSuccessionTypes';
 import { describeGovernanceError } from '../../src/renderer/components/center/governance/governanceErrors';
 import { governanceAvailability, governanceLive, governanceNextChangeMs, motionToShow } from '../../src/renderer/components/center/governance/governanceRules';
 import { memberVerdict } from '../../src/renderer/components/center/governance/successionRules';
@@ -266,6 +266,11 @@ describe('successor selection decoders', () => {
     const resolved = ownerDecisionWire({ state: 'RESOLVED', resolution: 'RETRY', closedAtMs: DEADLINE });
     const closedSelection = selectionSummaryWire({ state: 'CLOSED', outcome: 'NOT_SELECTED', notSelectedReason: 'EXACT_TIE', closedAtMs: DEADLINE });
     for (const broken of [
+      governanceStateWire({ ownerDecision: ownerDecisionWire({ kind: 'RECALL_REVIEW', openingSelectionId: '99999999-9999-4999-8999-999999999999' }), ownerReview: recallReviewWire() }),
+      governanceStateWire({ ownerDecision: ownerDecisionWire({ kind: 'SUCCESSOR_SELECTION_STALLED', openingSelectionId: null }), successorStanding: 'OWNER_DECISION_OPEN' }),
+      governanceStateWire({ ownerDecision: ownerDecisionWire({ allowedResolutions: [] }), successorStanding: 'OWNER_DECISION_OPEN' }),
+      governanceStateWire({ ownerDecision: ownerDecisionWire({ allowedResolutions: ['RETRY', 'RETRY'] }), successorStanding: 'OWNER_DECISION_OPEN' }),
+      governanceStateWire({ ownerDecision: ownerDecisionWire({ allowedResolutions: ['RETRY', 'UNKNOWN_RESOLUTION'] }), successorStanding: 'OWNER_DECISION_OPEN' }),
       governanceStateWire({ ownerDecision: resolved, successorStanding: 'OWNER_DECISION_OPEN' }),
       governanceStateWire({ openSelection: closedSelection }),
       governanceStateWire({ ownerDecision: ownerDecisionWire({ kind: 'MEMBERS_VOTE' }) }),
@@ -385,22 +390,44 @@ describe('recall request', () => {
   });
 });
 
+const DEFAULT_ALLOWED_RESOLUTIONS: Readonly<Record<OwnerDecision['kind'], readonly OwnerResolution[]>> = {
+  SUCCESSOR_SELECTION_STALLED: ['RETRY', 'KEEP_ORCHESTRATOR'],
+  VERIFIER_UNAVAILABLE: ['REINSTATE_VERIFIER', 'KEEP_ORCHESTRATOR'],
+  RECALL_REVIEW: ['KEEP', 'REPLACE'],
+};
+
 describe('owner decision answers', () => {
-  const decision = (kind: OwnerDecision['kind']): OwnerDecision => ({
+  const decision = (
+    kind: OwnerDecision['kind'],
+    allowedResolutions: readonly OwnerResolution[] = DEFAULT_ALLOWED_RESOLUTIONS[kind],
+  ): OwnerDecision => ({
     decisionId: DECISION_ID,
     kind,
     state: 'OPEN',
     leadershipRevisionAtOpen: 3,
-    openingSelectionId: null,
+    openingSelectionId: kind === 'SUCCESSOR_SELECTION_STALLED' ? SELECTION_ID : null,
     openedAtMs: 1,
     resolution: null,
     closedAtMs: null,
+    allowedResolutions,
   });
 
-  it('offers only the answers each kind allows, and refuses another before sending', async () => {
-    expect(resolutionOptions('SUCCESSOR_SELECTION_STALLED').map((option) => option.resolution)).toEqual(['RETRY', 'KEEP_ORCHESTRATOR']);
-    expect(resolutionOptions('VERIFIER_UNAVAILABLE').map((option) => option.resolution)).toEqual(['REINSTATE_VERIFIER', 'KEEP_ORCHESTRATOR']);
-    expect(resolutionOptions('RECALL_REVIEW').map((option) => option.resolution)).toEqual(['KEEP', 'REPLACE']);
+  it('offers strictly the server-supplied allowedResolutions without a client kind-policy table', async () => {
+    expect(resolutionOptions(decision('SUCCESSOR_SELECTION_STALLED')).map((option) => option.resolution)).toEqual(['RETRY', 'KEEP_ORCHESTRATOR']);
+    expect(resolutionOptions(decision('VERIFIER_UNAVAILABLE')).map((option) => option.resolution)).toEqual(['REINSTATE_VERIFIER', 'KEEP_ORCHESTRATOR']);
+    expect(resolutionOptions(decision('RECALL_REVIEW')).map((option) => option.resolution)).toEqual(['KEEP', 'REPLACE']);
+    expect(resolutionOptions(decision('RECALL_REVIEW', ['KEEP'])).map((option) => option.resolution)).toEqual(['KEEP']);
+
+    const arbitraryAllowed = decodeOrganizationTeamGovernance(
+      governanceWire({
+        governance: governanceStateWire({
+          ownerDecision: ownerDecisionWire({ kind: 'RECALL_REVIEW', allowedResolutions: ['RETRY', 'KEEP'] }),
+          ownerReview: recallReviewWire(),
+        }),
+      }),
+      TEAM_ID,
+    );
+    expect(arbitraryAllowed.governance.ownerDecision?.allowedResolutions).toEqual(['RETRY', 'KEEP']);
 
     const sent: unknown[] = [];
     const commands = new OrganizationGovernanceCommands({
@@ -414,8 +441,7 @@ describe('owner decision answers', () => {
     });
     const scope = { organizationId: ORG_ID, teamId: TEAM_ID };
     await expect(commands.resolveOwnerDecision(scope, decision('SUCCESSOR_SELECTION_STALLED'), 'REINSTATE_VERIFIER')).rejects.toThrow(RangeError);
-    await expect(commands.resolveOwnerDecision(scope, decision('SUCCESSOR_SELECTION_STALLED'), 'REPLACE')).rejects.toThrow(RangeError);
-    await expect(commands.resolveOwnerDecision(scope, decision('RECALL_REVIEW'), 'KEEP_ORCHESTRATOR')).rejects.toThrow(RangeError);
+    await expect(commands.resolveOwnerDecision(scope, decision('RECALL_REVIEW', ['KEEP']), 'REPLACE')).rejects.toThrow(RangeError);
     expect(sent).toEqual([]);
     await commands.resolveOwnerDecision(scope, decision('RECALL_REVIEW'), 'REPLACE').catch(() => undefined);
     expect(sent).toMatchObject([{ resolution: 'REPLACE' }]);

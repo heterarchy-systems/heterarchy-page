@@ -202,16 +202,24 @@ export function selectionSummaryWire(overrides: Wire = {}): Wire {
   };
 }
 
+const DEFAULT_ALLOWED_RESOLUTIONS: Record<string, readonly string[]> = {
+  SUCCESSOR_SELECTION_STALLED: ['RETRY', 'KEEP_ORCHESTRATOR'],
+  VERIFIER_UNAVAILABLE: ['REINSTATE_VERIFIER', 'KEEP_ORCHESTRATOR'],
+  RECALL_REVIEW: ['KEEP', 'REPLACE'],
+};
+
 export function ownerDecisionWire(overrides: Wire = {}): Wire {
+  const kind = typeof overrides.kind === 'string' ? overrides.kind : 'SUCCESSOR_SELECTION_STALLED';
   return {
     decisionId: DECISION_ID,
-    kind: 'SUCCESSOR_SELECTION_STALLED',
+    kind,
     state: 'OPEN',
     leadershipRevisionAtOpen: 3,
-    openingSelectionId: SELECTION_ID,
+    openingSelectionId: kind === 'SUCCESSOR_SELECTION_STALLED' ? SELECTION_ID : null,
     openedAtMs: VERIFICATION_DEADLINE,
     resolution: null,
     closedAtMs: null,
+    allowedResolutions: DEFAULT_ALLOWED_RESOLUTIONS[kind] ?? ['RETRY', 'KEEP_ORCHESTRATOR'],
     ...overrides,
   };
 }

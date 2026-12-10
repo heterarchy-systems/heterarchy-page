@@ -188,6 +188,20 @@ export const enOrchestratorGovernance = {
       RETRY: 'Run another round. The count of failed rounds starts again from zero.',
       RETRY_NO_CANDIDATE: 'Check the leaders again. If still no leader can stand, this decision comes back at once.',
     },
+    reversibility: {
+      ORCHESTRATOR_REVIEW: {
+        KEEP: 'Cannot be undone directly. You can request an Orchestrator recall later while at least 1 team leader is active.',
+        REPLACE: 'Cannot be undone. If selection stalls later, you can choose to keep the current Orchestrator then.',
+      },
+      ORCHESTRATOR_APPOINTMENT: {
+        APPOINT: 'Cannot be undone. There is no action to undo seating the new Orchestrator.',
+        KEEP_CURRENT: 'Ends this replacement. You can request an Orchestrator recall again later while at least 1 team leader is active.',
+      },
+      ORCHESTRATOR_SELECTION_STALLED: {
+        RETRY: 'Cannot be undone. Once a new round opens, it cannot be stopped.',
+        KEEP_CURRENT: 'Ends this replacement. You can request an Orchestrator recall again later while at least 1 team leader is active.',
+      },
+    },
     confirm: {
       REPLACE: 'Replace {{name}} as Orchestrator?',
       APPOINT: 'Appoint {{candidate}} as Orchestrator?',

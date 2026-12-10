@@ -169,9 +169,14 @@ export function decodeOwnerDecision(value: unknown, path: string): OwnerDecision
     openedAtMs: field(rec, 'openedAtMs', path, nonNegativeInt),
     resolution: nullableField(rec, 'resolution', path, enumOf(RESOLUTIONS)),
     closedAtMs: nullableField(rec, 'closedAtMs', path, nonNegativeInt),
+    allowedResolutions: field(rec, 'allowedResolutions', path, listOf(enumOf(RESOLUTIONS))),
   };
+  check(decision.allowedResolutions.length > 0, `${path}.allowedResolutions`, 'must offer at least one resolution');
+  check(new Set(decision.allowedResolutions).size === decision.allowedResolutions.length, `${path}.allowedResolutions`, 'must not repeat a resolution');
   check((decision.state === 'OPEN') === (decision.closedAtMs === null), `${path}.closedAtMs`, 'is set exactly when the decision is closed');
   check((decision.state === 'RESOLVED') === (decision.resolution !== null), `${path}.resolution`, 'is set exactly when the decision is resolved');
+  check(decision.resolution === null || decision.allowedResolutions.includes(decision.resolution), `${path}.resolution`, 'is not listed in allowedResolutions');
+  check((decision.kind === 'SUCCESSOR_SELECTION_STALLED') === (decision.openingSelectionId !== null), `${path}.openingSelectionId`, 'is set exactly when successor selection stalled');
   return decision;
 }
 

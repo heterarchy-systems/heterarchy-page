@@ -118,6 +118,7 @@ export interface OwnerDecision {
   readonly openedAtMs: number;
   readonly resolution: OwnerResolution | null;
   readonly closedAtMs: number | null;
+  readonly allowedResolutions: readonly OwnerResolution[];
 }
 
 /** One member of the qualification snapshot frozen when the selection opened. */

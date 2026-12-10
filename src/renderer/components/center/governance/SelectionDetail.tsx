@@ -43,12 +43,19 @@ function SelectionOutcome({ view }: { readonly view: SelectionView }): ReactElem
 function MemberRow(props: {
   readonly member: SuccessorSelectionMember;
   readonly nameOf: ParticipantNamer;
-  readonly policy: SuccessorPolicy;
+  readonly policy: SuccessorPolicy | null;
 }): ReactElement {
   const { member, nameOf } = props;
   const { t } = useTranslation();
   const percent = ratePercent(member);
   const density = densityText(member);
+  const verdict = memberVerdict(member);
+  const verdictText =
+    props.policy !== null
+      ? t(memberVerdictKey(verdict), { ...props.policy })
+      : verdict.kind === 'disqualified' && verdict.reason !== 'EXCLUDED_INCUMBENT' && verdict.reason !== 'NOT_EVALUABLE'
+        ? t('organizationGovernance.members.verdict.NOT_QUALIFIED')
+        : t(memberVerdictKey(verdict));
   return (
     <tr data-testid={`selection-member-${member.participationId}`} className="border-t border-[var(--card-border)] align-top">
       <th scope="row" className="py-2 pr-3 text-left font-medium text-[var(--foreground)]">{nameOf(member.participationId, member.profileId)}</th>
@@ -63,7 +70,7 @@ function MemberRow(props: {
       <td className="py-2 pr-3 font-mono tabular-nums text-[var(--muted-foreground)]">
         {density === null ? t('organizationGovernance.members.densityNone') : t('organizationGovernance.members.densityValue', { value: density })}
       </td>
-      <td className="py-2 text-[var(--foreground)]">{t(memberVerdictKey(memberVerdict(member)), { ...props.policy })}</td>
+      <td className="py-2 text-[var(--foreground)]">{verdictText}</td>
     </tr>
   );
 }
@@ -74,9 +81,11 @@ function SelectionMembers({ view }: { readonly view: SelectionView }): ReactElem
     <section aria-label={t('organizationGovernance.members.title')} className={`${TW_CARD} p-5 space-y-3`}>
       <div className="space-y-0.5">
         <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organizationGovernance.members.title')}</h3>
-        <p data-testid="qualification-rule" className="text-xs text-[var(--foreground)] leading-relaxed">
-          {t('organizationGovernance.members.rule', { ...view.policy })}
-        </p>
+        {view.policy !== null ? (
+          <p data-testid="qualification-rule" className="text-xs text-[var(--foreground)] leading-relaxed">
+            {t('organizationGovernance.members.rule', { ...view.policy })}
+          </p>
+        ) : null}
         <p className="text-[11px] text-[var(--muted-foreground)] leading-relaxed">{t('organizationGovernance.members.hint')}</p>
       </div>
       <div className="overflow-x-auto">

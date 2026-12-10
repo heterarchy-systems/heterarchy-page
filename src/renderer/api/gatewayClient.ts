@@ -90,6 +90,8 @@ import {
   decodeWorkspaceSkillsResponse,
 } from './decoders';
 import { decodeConsoleLaunchDagRunResponse } from './consoleDagRunLaunchDecoders';
+import { decodeOwnerDecisionInbox } from './ownerDecisionInboxDecoders';
+import type { OwnerDecisionInbox } from './ownerDecisionInboxTypes';
 import {
   decodeCreateNativeOrganizationResponse,
   decodeNativeOrganizationLedger,
@@ -1440,6 +1442,11 @@ requestId: string,
     const wire = { requestId: body.requestId, resolution: body.resolution };
     const raw = await this.requestJson('POST', ownerDecisionResolvePath(organizationId, teamId, decisionId), 'orchestration', wire, signal);
     return decodeOwnerDecisionResolve(raw, decisionId);
+  }
+
+  public async getOwnerDecisionInbox(signal?: AbortSignal): Promise<OwnerDecisionInbox> {
+    const raw = await this.requestJson('GET', '/orchestrations/owner-decisions', 'orchestration', undefined, signal);
+    return decodeOwnerDecisionInbox(raw);
   }
 
   // --- Organization governance (`/organizations/{organizationId}/governance*`, Organization slice 6) ---

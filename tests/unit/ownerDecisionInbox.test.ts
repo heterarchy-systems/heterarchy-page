@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'vitest';
+import { decodeOwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxDecoders';
+import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { WireDecodeError } from '../../src/shared/decode';
+import {
+  MEMBER_A_PARTICIPATION_ID,
+  MEMBER_A_PROFILE_ID,
+  ORCH_PARTICIPATION_ID,
+  ORCH_PROFILE_ID,
+  ORG_ID,
+  PROJECT_WORKSPACE_ID,
+  TEAM_ID,
+  organizationWire,
+} from '../fixtures/nativeOrganizationWire';
+import { orchestratorDecisionWire } from '../fixtures/orchestratorGovernanceWire';
+import { DECISION_ID, OPENED_AT, ownerDecisionWire, recallReviewWire } from '../fixtures/organizationGovernanceWire';
+
+type Wire = Record<string, unknown>;
+
+const PROJECT_A_ID = 'proj-alpha';
+const PROJECT_B_ID = 'proj-beta';
+const ORPHAN_WS_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const ORPHAN_ORG_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const SECOND_DECISION_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const THIRD_DECISION_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+function orgWire(overrides: Wire = {}): Wire {
+  return organizationWire({
+    workspaceId: PROJECT_WORKSPACE_ID,
+    ...overrides,
+  });
+}
+
+function teamDecisionItem(overrides: Wire = {}): Wire {
+  return {
+    projectId: PROJECT_A_ID,
+    projectName: 'Alpha Project',
+    organization: orgWire(),
+    teamId: TEAM_ID,
+    teamName: 'Core Team',
+    teamDecision: ownerDecisionWire({ decisionId: DECISION_ID, openedAtMs: OPENED_AT }),
+    review: null,
+    leader: null,
+    orchestratorDecision: null,
+    ...overrides,
+  };
+}
+
+function orchestratorInboxItem(overrides: Wire = {}): Wire {
+  return {
+    projectId: null,
+    projectName: null,
+    organization: orgWire({
+      organizationId: ORPHAN_ORG_ID,
+      workspaceId: ORPHAN_WS_ID,
+      displayName: 'Orphan Org',
+      orchestrator: {
+        profileId: ORCH_PROFILE_ID,
+        participationId: ORCH_PARTICIPATION_ID,
+        displayName: 'Astra',
+      },
+    }),
+    teamId: null,
+    teamName: null,
+    teamDecision: null,
+    review: null,
+    leader: null,
+    orchestratorDecision: orchestratorDecisionWire('ORCHESTRATOR_REVIEW', {
+      decisionId: THIRD_DECISION_ID,
+      openedAtMs: OPENED_AT + 200,
+    }),
+    ...overrides,
+  };
+}
+
+function inboxWire(overrides: Wire = {}): Wire {
+  const sharedA = teamDecisionItem();
+  const sharedB = teamDecisionItem({
+    teamDecision: ownerDecisionWire({
+      kind: 'RECALL_REVIEW',
+      decisionId: SECOND_DECISION_ID,
+      leadershipRevisionAtOpen: 2,
+      openedAtMs: OPENED_AT + 100,
+    }),
+    review: recallReviewWire({ decisionId: SECOND_DECISION_ID }),
+    leader: {
+      participationId: MEMBER_A_PARTICIPATION_ID,
+      profileId: MEMBER_A_PROFILE_ID,
+      displayName: 'Sol',
+    },
+  });
+  const orphan = orchestratorInboxItem();
+  return {
+    totalCount: 3,
+    byProject: [
+      { projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 2, scheduleAttentionCount: 1 },
+      { projectId: PROJECT_B_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 2, scheduleAttentionCount: 0 },
+    ],
+    decisions: [sharedA, sharedB, orphan],
+    ...overrides,
+  };
+}
+
+describe('decodeOwnerDecisionInbox', () => {
+  it('accepts shared-workspace projects plus an orphan organization obeying the partition invariant', () => {
+    const decoded = decodeOwnerDecisionInbox(inboxWire());
+    expect(decoded.totalCount).toBe(3);
+    expect(decoded.byProject.map((p) => [p.projectId, p.openDecisionCount, p.scheduleAttentionCount])).toEqual([
+      [PROJECT_A_ID, 2, 1],
+      [PROJECT_B_ID, 2, 0],
+    ]);
+    expect(decoded.decisions[0]?.teamDecision?.kind).toBe('SUCCESSOR_SELECTION_STALLED');
+    expect(decoded.decisions[1]?.review?.decisionId).toBe(SECOND_DECISION_ID);
+    expect(decoded.decisions[2]?.projectId).toBeNull();
+    expect(decoded.decisions[2]?.orchestratorDecision?.kind).toBe('ORCHESTRATOR_REVIEW');
+  });
+
+  it.each<[string, Wire]>([
+    ['totalCount mismatch', inboxWire({ totalCount: 4 })],
+    [
+      'shared workspace differing openDecisionCount',
+      inboxWire({
+        byProject: [
+          { projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 2, scheduleAttentionCount: 0 },
+          { projectId: PROJECT_B_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 1, scheduleAttentionCount: 0 },
+        ],
+      }),
+    ],
+    [
+      'orphan item workspace present in byProject',
+      inboxWire({
+        byProject: [
+          { projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 2, scheduleAttentionCount: 0 },
+          { projectId: PROJECT_B_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 2, scheduleAttentionCount: 0 },
+          { projectId: 'proj-orphan', workspaceId: ORPHAN_WS_ID, openDecisionCount: 1, scheduleAttentionCount: 0 },
+        ],
+        totalCount: 3,
+      }),
+    ],
+    [
+      'projectId non-null while projectName null',
+      inboxWire({
+        decisions: [teamDecisionItem({ projectId: PROJECT_A_ID, projectName: null })],
+        totalCount: 1,
+        byProject: [{ projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 1, scheduleAttentionCount: 0 }],
+      }),
+    ],
+    [
+      'duplicate effective decisionId',
+      inboxWire({
+        decisions: [teamDecisionItem(), teamDecisionItem()],
+        totalCount: 2,
+        byProject: [{ projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 2, scheduleAttentionCount: 0 }],
+      }),
+    ],
+    [
+      'uppercase byProject workspaceId',
+      inboxWire({
+        byProject: [{ projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID.toUpperCase(), openDecisionCount: 0, scheduleAttentionCount: 0 }],
+        decisions: [],
+        totalCount: 0,
+      }),
+    ],
+    [
+      'resolved decision in open inbox',
+      inboxWire({
+        decisions: [teamDecisionItem({ teamDecision: ownerDecisionWire({ state: 'RESOLVED', resolution: 'RETRY', closedAtMs: 10 }) })],
+        totalCount: 1,
+        byProject: [{ projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 1, scheduleAttentionCount: 0 }],
+      }),
+    ],
+    [
+      'archived organization in inbox',
+      inboxWire({
+        decisions: [
+          teamDecisionItem({
+            organization: orgWire({ organizationId: ORG_ID, state: 'ARCHIVED' }),
+          }),
+        ],
+        totalCount: 1,
+        byProject: [{ projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 1, scheduleAttentionCount: 0 }],
+      }),
+    ],
+  ])('rejects %s', (_label, broken) => {
+    expect(() => decodeOwnerDecisionInbox(broken)).toThrow(WireDecodeError);
+  });
+
+  it('calls GET /orchestrations/owner-decisions with orchestration auth through GatewayClient', async () => {
+    const requests: string[] = [];
+    const client = new GatewayClient({
+      baseUrl: 'https://gateway.test',
+      getAuth: () => ({ orchestrationToken: 'orch-token' }),
+      fetchImpl: (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        requests.push(new URL(url).pathname);
+        return Promise.resolve(new Response(JSON.stringify(inboxWire()), { status: 200, headers: { 'content-type': 'application/json' } }));
+      },
+    });
+    const result = await client.getOwnerDecisionInbox();
+    expect(requests).toEqual(['/orchestrations/owner-decisions']);
+    expect(result.totalCount).toBe(3);
+  });
+});
