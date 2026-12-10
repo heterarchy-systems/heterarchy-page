@@ -95,6 +95,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
 
     render(
       <ProjectSidebar
+        switcher={null}
         open={true}
         projects={[
           {
@@ -183,6 +184,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
 
     render(
       <ProjectSidebar
+        switcher={null}
         open={true}
         projects={[
           {
@@ -250,6 +252,7 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
 
     render(
       <ProjectSidebar
+        switcher={null}
         open={true}
         projects={[
           {

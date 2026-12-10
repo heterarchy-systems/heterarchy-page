@@ -13,6 +13,7 @@ import { FloatingComposer } from '../../src/renderer/components/center/FloatingC
 import { StreamCatchupRenderer } from '../../src/renderer/components/center/StreamCatchupRenderer';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import type { ActiveThreadView, DagStateView } from '../../src/renderer/components/types/uiModels';
+import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 class NoopResizeObserver {
   public observe(): void {
@@ -137,7 +138,7 @@ describe('Round 17 Markdown rendering, .md composer attachments, and hermetic ì
         streamStore={streamStore}
         initialDagState={staleDagState}
         initialCenterView="empty"
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 

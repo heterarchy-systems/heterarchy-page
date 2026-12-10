@@ -93,16 +93,16 @@ import { decodeConsoleLaunchDagRunResponse } from './consoleDagRunLaunchDecoders
 import {
   decodeCreateNativeOrganizationResponse,
   decodeNativeOrganizationLedger,
-  decodeNativeOrganizationList,
   decodeNativeTeamMutationResponse,
+  decodeProjectOrganization,
 } from './nativeOrganizationDecoders';
 import {
-  NATIVE_ORGANIZATIONS_PATH,
   assertExpectedTeamRevision,
   assertNativeTeamCreateBody,
   organizationLedgerPath,
   organizationTeamActionPath,
   organizationTeamsPath,
+  projectOrganizationPath,
   type NativeTeamAction,
 } from './nativeOrganizationWire';
 import type {
@@ -111,8 +111,8 @@ import type {
   CreateNativeOrganizationResponse,
   CreateNativeTeamRequest,
   NativeOrganizationLedger,
-  NativeOrganizationList,
   NativeTeamMutationResponse,
+  ProjectOrganization,
   RemoveNativeTeamMemberRequest,
   RetireNativeTeamRequest,
 } from './nativeOrganizationTypes';
@@ -1336,19 +1336,22 @@ requestId: string,
     }
   }
 
-  // --- Native Organizations (`/orchestrations/organizations*`, Organization slice 1) ---
+  // --- Native Organizations (`/orchestrations/projects/{projectId}/organization`, `/orchestrations/organizations/{id}*`) ---
 
-  public async listNativeOrganizations(signal?: AbortSignal): Promise<NativeOrganizationList> {
-    const raw = await this.requestJson('GET', NATIVE_ORGANIZATIONS_PATH, 'orchestration', undefined, signal);
-    return decodeNativeOrganizationList(raw);
+  public async getProjectOrganization(projectId: string, signal?: AbortSignal): Promise<ProjectOrganization> {
+    const raw = await this.requestJson('GET', projectOrganizationPath(projectId), 'orchestration', undefined, signal);
+    return decodeProjectOrganization(raw, projectId);
   }
 
-  public async createNativeOrganization(
+  /** The gateway resolves the project's workspace; the client never sends one. */
+  public async createProjectOrganization(
+    projectId: string,
     request: CreateNativeOrganizationRequest,
     signal?: AbortSignal,
   ): Promise<CreateNativeOrganizationResponse> {
-    const raw = await this.requestJson('POST', NATIVE_ORGANIZATIONS_PATH, 'orchestration', request, signal);
-    return decodeCreateNativeOrganizationResponse(raw, request.organizationId);
+    const path = `${projectOrganizationPath(projectId)}/create`;
+    const raw = await this.requestJson('POST', path, 'orchestration', request, signal);
+    return decodeCreateNativeOrganizationResponse(raw, request);
   }
 
   public async getNativeOrganizationLedger(

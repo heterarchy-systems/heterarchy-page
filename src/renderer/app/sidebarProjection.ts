@@ -206,5 +206,5 @@ export function buildRecentThreadSummaries(params: {
     ...unscopedExecutionChildren,
     ...orphanDiscussions,
     ...orphanDrafts,
-  ].slice(0, 8);
+  ];
 }

@@ -23,6 +23,7 @@ import {
   SIDEBAR_WIDTH_STORAGE_KEY,
 } from '../../src/renderer/components/sidebar/ProjectSidebar';
 import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 function createStubBridge(pickedPath: string | null = '/Users/dev/herterarchy'): HeterarchyDesktopBridge {
   const appInfo: DesktopAppInfo = {
@@ -198,14 +199,9 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
         client={client}
         desktopBridge={createStubBridge()}
         initialCenterView="discussion"
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
-
-    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
-    const dialog = screen.getByRole('dialog');
-    await user.type(within(dialog).getByLabelText('로컬 폴더 경로'), '/Users/dev/herterarchy');
-    await user.click(within(dialog).getByRole('button', { name: '프로젝트 만들기' }));
 
     const room = screen.getByRole('region', { name: '모델 토론' });
     await user.type(
@@ -239,6 +235,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]?.textContent).toContain('진행 중');
     });
+    // The discussion belongs to the selected project, so nothing is listed outside it.
     expect(within(sidebar).queryByTestId('sidebar-other-threads')).toBeNull();
     expect(getDiscussionSpy).not.toHaveBeenCalled();
   });
@@ -257,7 +254,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
         client={client}
         desktopBridge={createStubBridge()}
         initialCenterView="discussion"
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 
@@ -300,6 +297,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
     const renderSidebar = (): ReturnType<typeof render> =>
       render(
         <ProjectSidebar
+          switcher={null}
           open={true}
           projects={[
             {

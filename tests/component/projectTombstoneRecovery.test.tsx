@@ -25,6 +25,7 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
     const consoleProjects = [
       {
         project_id: project3ConsoleId,
+        workspace_id: project3ConsoleId,
         display_name: 'sky-backcraft',
         host_path: '/workspace/sky-financial-system/sky-backcraft',
         created_at_ms: 1_796_533_701_091,
@@ -32,6 +33,7 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
       },
       {
         project_id: project2Id,
+        workspace_id: project2Id,
         display_name: 'sky-apk-lib-system',
         host_path: '/workspace/sky-financial-system/sky-apk-lib-system',
         created_at_ms: 1_796_482_263_112,
@@ -39,6 +41,7 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
       },
       {
         project_id: project1Id,
+        workspace_id: project1Id,
         display_name: 'herterarchy',
         host_path: '/workspace/herterarchy',
         created_at_ms: 1_795_265_532_332,
@@ -114,6 +117,7 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
               : '77777777-7777-4777-8777-777777777777';
           consoleProjects.unshift({
             project_id: newId,
+            workspace_id: newId,
             display_name: body.display_name,
             host_path: body.host_path,
             created_at_ms: 1_796_561_597_950,
@@ -200,23 +204,26 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
     );
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
+    const switcher = await within(sidebar).findByTestId('project-switcher');
+    const listed = (): readonly (string | null)[] =>
+      within(switcher)
+        .getAllByRole('option')
+        .map((option) => option.textContent)
+        .filter((name) => name !== '프로젝트를 고르세요');
 
-    // 1. Even when the adopted Forge scope ID was tombstoned earlier, the registered Console project must appear (all 3 visible)
+    // 1. Even when the adopted Forge scope ID was tombstoned earlier, the registered Console project is offered (all 3)
     await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeInTheDocument();
-      expect(
-        within(sidebar).getByRole('button', { name: 'sky-apk-lib-system' }),
-      ).toBeInTheDocument();
-      expect(within(sidebar).getByRole('button', { name: 'sky-backcraft' })).toBeInTheDocument();
+      expect([...listed()].sort()).toEqual(['herterarchy', 'sky-apk-lib-system', 'sky-backcraft']);
     });
 
-    // 2. Delete sky-backcraft, then re-add it via CreateProjectModal and verify ensure-scope adoption does NOT re-hide it
+    // 2. Open sky-backcraft, delete it, then re-add it via CreateProjectModal: ensure-scope adoption must NOT re-hide it
+    await user.selectOptions(switcher, project3ConsoleId);
     await user.click(within(sidebar).getByTestId('toggle-project-select-mode'));
     await user.click(within(sidebar).getByRole('checkbox', { name: /sky-backcraft/ }));
     await user.click(within(sidebar).getByTestId('bulk-delete-projects-btn'));
 
     await waitFor(() => {
-      expect(within(sidebar).queryByRole('button', { name: 'sky-backcraft' })).toBeNull();
+      expect(listed()).not.toContain('sky-backcraft');
     });
 
     await user.click(within(sidebar).getByRole('button', { name: '프로젝트 만들기' }));
@@ -229,10 +236,7 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
 
     await waitFor(() => {
       expect(within(sidebar).getByRole('button', { name: 'sky-backcraft' })).toBeInTheDocument();
-      expect(
-        within(sidebar).getByRole('button', { name: 'sky-apk-lib-system' }),
-      ).toBeInTheDocument();
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeInTheDocument();
+      expect([...listed()].sort()).toEqual(['herterarchy', 'sky-apk-lib-system', 'sky-backcraft']);
     });
   });
 });

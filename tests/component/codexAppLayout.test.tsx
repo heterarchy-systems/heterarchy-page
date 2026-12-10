@@ -34,6 +34,7 @@ import {
 import type { ActiveThreadView, DagStateView, WorkspaceSkillView } from '../../src/renderer/components/types/uiModels';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
+import { TEST_PROJECT, rememberSelectedProject } from '../fixtures/consoleProject';
 
 const EMOJI_PATTERN = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
@@ -207,7 +208,7 @@ describe('Codex Desktop 4-column App integration', () => {
 
   it('preserves DAG model mode across Composer and Studio', async () => {
     const user = userEvent.setup();
-    render(<App desktopBridge={createStubBridge()} initialCenterView="empty" skipInitialFetch />);
+    render(<App desktopBridge={createStubBridge()} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />);
 
     const executionBar = within(screen.getByTestId('composer-execution-mode-bar'));
     expect(executionBar.queryByRole('group', { name: /다음 실행 모델 모드/ })).toBeNull();
@@ -271,7 +272,7 @@ describe('Codex Desktop 4-column App integration', () => {
     const client = new GatewayClient({ fetchImpl });
     render(
       <StrictMode>
-        <App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" skipInitialFetch />
+        <App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />
       </StrictMode>,
     );
     const navigation = within(screen.getByRole('navigation', { name: '주 메뉴' }));
@@ -335,7 +336,7 @@ describe('Codex Desktop 4-column App integration', () => {
     const client = new GatewayClient({
       fetchImpl: () => Promise.resolve(Response.json({ detail: 'Not Found' }, { status: 404 })),
     });
-    render(<App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" skipInitialFetch />);
+    render(<App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />);
     await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
     await user.hover(screen.getByRole('button', { name: 'CLI 사용량' }));
     const panel = screen.getByRole('region', { name: 'CLI 사용량 상세' });
@@ -346,9 +347,9 @@ describe('Codex Desktop 4-column App integration', () => {
 
   it('opens 토론실 from the icon rail and keeps a draft when navigating away', async () => {
     const user = userEvent.setup();
-    render(<App desktopBridge={createStubBridge()} initialCenterView="empty" skipInitialFetch={true} />);
+    render(<App desktopBridge={createStubBridge()} initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
     const navigation = screen.getByRole('navigation', { name: '주 메뉴' });
-    const roomButton = within(navigation).getByRole('button', { name: '토론실' });
+    const roomButton = within(navigation).getByRole('button', { name: '토론' });
     await user.click(roomButton);
     expect(roomButton.getAttribute('aria-current')).toBe('page');
     const room = screen.getByRole('region', { name: '모델 토론' });
@@ -369,7 +370,7 @@ describe('Codex Desktop 4-column App integration', () => {
     await user.click(await screen.findByRole('menuitemradio', { name: 'Gemini 4 Carbon' }));
     expect(within(room).getByRole('button', { name: '참가자 A 모델 · Gemini 4 Carbon' })).toBeTruthy();
     await user.type(within(room).getByLabelText('공통 목표'), '첫 작업을 5분 안에 하려면?');
-    await user.click(within(navigation).getByRole('button', { name: '새 채팅' }));
+    await user.click(within(navigation).getByRole('button', { name: '대화' }));
     expect(screen.queryByRole('region', { name: '모델 토론' })).toBeNull();
     await user.click(roomButton);
     expect(screen.getByLabelText<HTMLTextAreaElement>('공통 목표').value).toBe('첫 작업을 5분 안에 하려면?');
@@ -689,22 +690,15 @@ describe('Codex Desktop 4-column App integration', () => {
     });
   });
 
-  it('keeps the user inside 토론실 when creating a project and clicking its + button', async () => {
+  it("keeps the user inside 토론실 when the project row's + starts a fresh discussion", async () => {
     const user = userEvent.setup();
-    render(<App desktopBridge={createStubBridge()} initialCenterView="discussion" skipInitialFetch={true} />);
+    render(<App desktopBridge={createStubBridge()} initialCenterView="discussion" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
 
     const room = screen.getByRole('region', { name: '모델 토론' });
     await user.type(within(room).getByLabelText('공통 목표'), '기존 초안');
+    expect(screen.getByTestId('discussion-workspace-chip').textContent).toContain('test-project');
 
-    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
-    const dialog = screen.getByRole('dialog');
-    await user.type(within(dialog).getByLabelText('로컬 폴더 경로'), '/Users/dev/herterarchy');
-    await user.click(within(dialog).getByRole('button', { name: '프로젝트 만들기' }));
-
-    expect(screen.getByRole('region', { name: '모델 토론' })).toBeTruthy();
-    expect(screen.getByTestId('discussion-workspace-chip').textContent).toContain('herterarchy');
-
-    await user.click(screen.getByRole('button', { name: 'herterarchy에서 새 토론' }));
+    await user.click(screen.getByRole('button', { name: 'test-project에서 새 토론' }));
     expect(screen.getByRole('region', { name: '모델 토론' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '모델 토론' })).getByLabelText<HTMLTextAreaElement>('공통 목표').value).toBe('');
   });
@@ -782,7 +776,7 @@ describe('Codex Desktop 4-column App integration', () => {
         client={client}
         desktopBridge={createStubBridge()}
         initialCenterView="discussion"
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 
@@ -904,7 +898,7 @@ describe('Codex Desktop 4-column App integration', () => {
         desktopBridge={createStubBridge()}
         initialCenterView="empty"
         initialSkills={skills}
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 
@@ -913,7 +907,7 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
 
     // Collapsed on Skills & Plugins
-    await user.click(screen.getByRole('button', { name: '스킬 · 플러그인' }));
+    await user.click(screen.getByRole('button', { name: '스킬' }));
     expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
     expect(screen.getByTestId('codex-skills-list')).toBeTruthy();
     expect(screen.queryByText(/가져온 스킬 경로/)).toBeNull();
@@ -933,7 +927,7 @@ describe('Codex Desktop 4-column App integration', () => {
         initialCenterView="thread"
         initialThread={initialThread}
         initialSkills={skills}
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 
@@ -955,7 +949,7 @@ describe('Codex Desktop 4-column App integration', () => {
     );
 
     // Collapses again when switching to Skills
-    await user.click(screen.getByRole('button', { name: '스킬 · 플러그인' }));
+    await user.click(screen.getByRole('button', { name: '스킬' }));
     expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
 
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
@@ -997,8 +991,16 @@ describe('Codex Desktop 4-column App integration', () => {
       within(dialog).queryByText('/workspace/herterarchy/heterarchy-page'),
     ).toBeNull();
 
+    // Registration needs the gateway: offline it is refused, the dialog stays open and no project appears.
     await user.click(within(dialog).getByRole('button', { name: '프로젝트 만들기' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      await within(dialog).findByText(
+        '게이트웨이에 연결되지 않아 프로젝트를 등록할 수 없습니다. 연결을 확인한 뒤 다시 시도하세요.',
+      ),
+    ).not.toBeNull();
+    expect(screen.queryAllByTestId(/^select-project-/)).toHaveLength(0);
+    // Offline at startup the list is reported unread, not left loading.
+    expect(screen.getAllByText('프로젝트 목록을 불러오지 못했습니다').length).toBeGreaterThan(0);
 
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
   });
@@ -1112,7 +1114,7 @@ describe('Codex Desktop 4-column App integration', () => {
         desktopBridge={createStubBridge()}
         initialCenterView="thread"
         initialDagState={dagState}
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 
@@ -1151,7 +1153,7 @@ describe('Codex Desktop 4-column App integration', () => {
     abortStream();
   });
 
-  it('supports manual folder path project creation in browser mode and keeps unscoped draft threads in Recents', async () => {
+  it('supports manual folder path project creation in browser mode and lists the chat under the selected project', async () => {
     const user = userEvent.setup();
   const chatFetch: typeof fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -1196,22 +1198,24 @@ describe('Codex Desktop 4-column App integration', () => {
       fetchImpl: chatFetch,
     });
     const { container } = render(
-      <App client={chatClient} initialCenterView="empty" skipInitialFetch={true} />,
+      <App client={chatClient} initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />,
     );
 
-    // Submit a prompt before selecting any workspace -> should appear in Recents
+    // A chat sent with a project selected belongs to that project (never project-less)
     const composer = screen.getByLabelText('프롬프트 입력');
     await user.type(composer, 'Inspect gateway output stream');
     await user.click(screen.getByRole('button', { name: '보내기' }));
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
+    expect(within(sidebar).queryByTestId('sidebar-other-threads')).toBeNull();
     expect(within(sidebar).getByRole('button', { name: /Inspect gateway output stream/i })).not.toBeNull();
 
-    // Navigate to Scheduled -> '내 워크스페이스' is rendered cleanly, then click Recents item to return
-    await user.click(screen.getByRole('button', { name: '예약 작업' }));
-    expect(screen.getByText('내 워크스페이스').className).not.toContain('font-mono');
+    // Navigate to Scheduled -> the project name is rendered cleanly, then click the chat to return
+    await user.click(screen.getByRole('button', { name: '스케줄' }));
+    const scheduled = screen.getByRole('region', { name: '예약 실행' });
+    expect(within(scheduled).getByText('test-project').className).not.toContain('font-mono');
     expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: '새 채팅' }));
+    await user.click(screen.getByRole('button', { name: '대화' }));
     const restoredSidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await user.click(within(restoredSidebar).getByRole('button', { name: /Inspect gateway output stream/i }));
     // Real multi-turn chat: the user bubble stays in the thread and the assistant reply renders.
@@ -1230,9 +1234,10 @@ describe('Codex Desktop 4-column App integration', () => {
     await user.type(pathInput, '/workspace/herterarchy/heterarchy-demo');
     expect(within(dialog).getByDisplayValue('heterarchy-demo')).not.toBeNull();
 
+    // skipInitialFetch keeps the gateway unread, so registration is refused and creates no draft.
     await user.click(within(dialog).getByRole('button', { name: '프로젝트 만들기' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(within(restoredSidebar).getByRole('button', { name: 'heterarchy-demo' })).not.toBeNull();
+    expect(screen.getByRole('dialog')).not.toBeNull();
+    expect(within(restoredSidebar).queryByRole('button', { name: 'heterarchy-demo' })).toBeNull();
 
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
   });
@@ -1502,17 +1507,17 @@ describe('Codex Desktop 4-column App integration', () => {
 
   it('keeps Scheduled free of the project sidebar and restores the previous chat sidebar preference', async () => {
     const user = userEvent.setup();
-    render(<App initialCenterView="empty" skipInitialFetch={true} />);
+    render(<App initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
     expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: '예약 작업' }));
+    await user.click(screen.getByRole('button', { name: '스케줄' }));
     expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
     expect(screen.queryByTestId('header-toggle-sidebar')).toBeNull();
     expect(screen.getByRole('button', { name: '프로젝트 사이드바 열기/닫기' }).hasAttribute('disabled')).toBe(true);
-    await user.click(screen.getByRole('button', { name: '새 채팅' }));
+    await user.click(screen.getByRole('button', { name: '대화' }));
     expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
     await user.click(screen.getByTestId('header-toggle-sidebar'));
-    await user.click(screen.getByRole('button', { name: '예약 작업' }));
-    await user.click(screen.getByRole('button', { name: '새 채팅' }));
+    await user.click(screen.getByRole('button', { name: '스케줄' }));
+    await user.click(screen.getByRole('button', { name: '대화' }));
     expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
   });
 
@@ -1522,7 +1527,7 @@ describe('Codex Desktop 4-column App integration', () => {
       <App
         desktopBridge={createStubBridge()}
         initialCenterView="discussion"
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 
@@ -1626,6 +1631,7 @@ describe('Codex Desktop 4-column App integration', () => {
         host_path: '/Users/dev/persisted-repo',
         created_at_ms: 1_763_000_000_000,
         updated_at_ms: 1_763_000_000_000,
+        workspace_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       },
     ];
     let upsertCalls = 0;
@@ -1669,6 +1675,7 @@ describe('Codex Desktop 4-column App integration', () => {
             host_path: hostPath,
             created_at_ms: 1_763_000_001_000,
             updated_at_ms: 1_763_000_001_000,
+            workspace_id: projectId,
           },
           ...persistedProjects,
         ];
@@ -1691,9 +1698,11 @@ describe('Codex Desktop 4-column App integration', () => {
     );
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'persisted-repo' })).not.toBeNull();
-    });
+    // Nothing is selected on its own: the project is chosen in the switcher, then opens in the sidebar.
+    const switcher = await within(sidebar).findByTestId('project-switcher');
+    expect(within(sidebar).queryByRole('button', { name: 'persisted-repo' })).toBeNull();
+    await user.selectOptions(switcher, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    expect(within(sidebar).getByRole('button', { name: 'persisted-repo' })).not.toBeNull();
 
     await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
     const dialog = screen.getByRole('dialog');
@@ -1706,7 +1715,7 @@ describe('Codex Desktop 4-column App integration', () => {
     });
   });
 
-  it('batch-deletes server workspace scopes, persists tombstones across restart, and isolates typing renders', async () => {
+  it('offers only gateway projects, deletes the selected one, and keeps it gone across restart', async () => {
     const user = userEvent.setup();
     const keepProjectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const noise1Id = '11111111-1111-4111-8111-111111111111';
@@ -1761,6 +1770,7 @@ describe('Codex Desktop 4-column App integration', () => {
         host_path: '/Users/dev/herterarchy',
         created_at_ms: 1_763_000_000_000,
         updated_at_ms: 1_763_000_000_010,
+        workspace_id: keepProjectId,
       },
     ];
 
@@ -1812,6 +1822,8 @@ describe('Codex Desktop 4-column App integration', () => {
         batchPayloads.push(ids);
         for (const id of ids) {
           hiddenSet.add(id);
+          const index = consoleProjects.findIndex((project) => project.project_id === id);
+          if (index !== -1) consoleProjects.splice(index, 1);
         }
         return Promise.resolve(
           new Response(
@@ -1840,36 +1852,31 @@ describe('Codex Desktop 4-column App integration', () => {
     );
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    await waitFor(() => {
-      expect(within(sidebar).getAllByRole('button', { name: 'dag-ab-workspace' })).toHaveLength(2);
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).not.toBeNull();
-    });
-    // Previously tombstoned server workspace stays hidden on initial bootstrap
+    // Forge scopes without a gateway project are not projects: the switcher offers the gateway project alone.
+    const switcher = await within(sidebar).findByTestId('project-switcher');
+    expect(within(switcher).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      '프로젝트를 고르세요',
+      'herterarchy',
+    ]);
     expect(within(sidebar).queryByRole('button', { name: 'old-deleted-scope' })).toBeNull();
+    await user.selectOptions(switcher, keepProjectId);
 
-    // Typing works smoothly inside the isolated composer before bulk project cleanup
+    // Typing works smoothly inside the isolated composer before deleting the project
     const composerInput = screen.getByLabelText<HTMLInputElement>('프롬프트 입력');
     await user.type(composerInput, 'optimize render');
     expect(composerInput.value).toBe('optimize render');
 
-    // Multi-delete both dag-ab-workspace entries while keeping herterarchy intact
-    await user.click(within(sidebar).getByLabelText('프로젝트와 채팅 검색'));
-    await user.type(within(sidebar).getByLabelText('프로젝트 검색'), 'dag-ab');
     await user.click(within(sidebar).getByTestId('toggle-project-select-mode'));
     await user.click(within(sidebar).getByTestId('select-all-projects-checkbox'));
-    expect(within(sidebar).getByTestId('bulk-delete-projects-btn').textContent).toBe('삭제 (2)');
+    expect(within(sidebar).getByTestId('bulk-delete-projects-btn').textContent).toBe('삭제 (1)');
     await user.click(within(sidebar).getByTestId('bulk-delete-projects-btn'));
-
     await waitFor(() => {
-      expect(batchPayloads).toEqual([[noise1Id, noise2Id]]);
+      expect(batchPayloads).toEqual([[keepProjectId]]);
     });
+    expect(within(sidebar).queryByRole('option', { name: 'herterarchy' })).toBeNull();
+    expect(within(sidebar).getByRole('status').textContent).toBe('고른 프로젝트가 더 이상 없어 선택을 해제했습니다');
 
-    // Clear filter and verify only herterarchy remains
-    await user.clear(within(sidebar).getByLabelText('프로젝트 검색'));
-    expect(within(sidebar).queryByRole('button', { name: 'dag-ab-workspace' })).toBeNull();
-    expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).not.toBeNull();
-
-    // Simulate full app restart against same server returning all scopes + updated item-metadata
+    // A restart against the same server keeps the deleted project and the tombstoned scope away
     firstMount.unmount();
     render(
       <App
@@ -1878,12 +1885,8 @@ describe('Codex Desktop 4-column App integration', () => {
         realtimeStore={new RealtimeSyncStore()}
       />,
     );
-
     const restartedSidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    await waitFor(() => {
-      expect(within(restartedSidebar).getByRole('button', { name: 'herterarchy' })).not.toBeNull();
-    });
-    expect(within(restartedSidebar).queryByRole('button', { name: 'dag-ab-workspace' })).toBeNull();
+    expect(await within(restartedSidebar).findByText('등록된 프로젝트가 없습니다')).toBeTruthy();
     expect(within(restartedSidebar).queryByRole('button', { name: 'old-deleted-scope' })).toBeNull();
   });
 
@@ -1901,6 +1904,17 @@ describe('Codex Desktop 4-column App integration', () => {
             status: 200,
           }),
         );
+      }
+      if (url.endsWith('/diagnostics/console/projects')) {
+        const project = {
+          project_id: orphanWorkspaceId,
+          display_name: 'orphan',
+          host_path: '/Users/dev/orphan',
+          created_at_ms: 1,
+          updated_at_ms: 1,
+          workspace_id: orphanWorkspaceId,
+        };
+        return Promise.resolve(new Response(JSON.stringify({ projects: [project] }), { status: 200 }));
       }
       if (url.endsWith('/orchestrations/workspaces/scopes')) {
         return Promise.resolve(
@@ -1959,6 +1973,7 @@ describe('Codex Desktop 4-column App integration', () => {
       fetchImpl: gatewayFetch,
     });
 
+    rememberSelectedProject(orphanWorkspaceId);
     render(
       <App
         client={client}
@@ -1973,7 +1988,7 @@ describe('Codex Desktop 4-column App integration', () => {
       expect(skillRequests.some((u) => u.endsWith('/mixed/workspace-skills'))).toBe(true);
     });
     expect(screen.queryByText(/Requested Workspace was not found in Forge inventory/i)).toBeNull();
-    await user.click(screen.getByRole('button', { name: '스킬 · 플러그인' }));
+    await user.click(screen.getByRole('button', { name: '스킬' }));
     expect(screen.queryByText(/Requested Workspace was not found in Forge inventory/i)).toBeNull();
   });
 });

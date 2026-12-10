@@ -8,17 +8,13 @@ import type { AgentProfileView } from '../types/uiModels';
 import { teamCreateBlock, type TeamCreateBlock } from './organizationLedgerUi';
 import { OrganizationTeamCard, type OrganizationTeamActions } from './OrganizationTeamCard';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
-import type { OrganizationProjectOption } from './TeamDagLaunchForm';
 
 export interface OrganizationTeamsTabProps {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
-  readonly projects: readonly OrganizationProjectOption[];
-  readonly defaultProjectId: string | null;
   readonly readOnly: boolean;
   readonly actions: OrganizationTeamActions;
   readonly onOpenBuilder: () => void;
-  readonly onOpenCreateProject: () => void;
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
 }
@@ -33,12 +29,9 @@ const BLOCK_MESSAGE_KEYS = {
 export function OrganizationTeamsTab({
   ledger,
   profiles,
-  projects,
-  defaultProjectId,
   readOnly,
   actions,
   onOpenBuilder,
-  onOpenCreateProject,
   schedules,
   onScheduleTeam,
 }: OrganizationTeamsTabProps): ReactElement {
@@ -100,11 +93,8 @@ export function OrganizationTeamsTab({
           entry={entry}
           ledger={ledger}
           profiles={profiles}
-          projects={projects}
-          defaultProjectId={defaultProjectId}
           readOnly={readOnly}
           actions={actions}
-          onOpenCreateProject={onOpenCreateProject}
           schedules={schedules}
           onScheduleTeam={onScheduleTeam}
         />

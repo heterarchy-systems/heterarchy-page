@@ -677,6 +677,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
                   host_path: '/tmp/sky-backcraft',
                   created_at_ms: 1_000,
                   updated_at_ms: 2_000,
+                  workspace_id: projectId,
                 },
               ],
             }),

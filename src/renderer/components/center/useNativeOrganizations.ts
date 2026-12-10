@@ -9,14 +9,11 @@ import type {
   NativeOrganization,
   NativeOrganizationLedger,
   NativeTeamLeadership,
+  ProjectOrganization,
 } from '../../api/nativeOrganizationTypes';
 import { OrganizationMissionCommands } from '../../api/organizationMissionCommands';
 import { OrganizationGovernanceCommands } from '../../api/organizationGovernanceCommands';
 import { nativeOrganizationFailureCode } from '../../api/nativeOrganizationWire';
-import {
-  loadPersistedOrganizationId,
-  savePersistedOrganizationId,
-} from '../../api/organizationSelectionStorage';
 import type { OrganizationMissionAccess } from './missions/useTeamMissions';
 import type { OrganizationGovernanceAccess } from './governance/useTeamGovernance';
 
@@ -25,13 +22,12 @@ export interface OrganizationLoadFailure {
 }
 
 export interface NativeOrganizationsController {
-  readonly organizations: readonly NativeOrganization[] | null;
-  readonly selectedOrganizationId: string | null;
+  /** The selected project's organization read; null until it loads (or with no project). */
+  readonly projectOrganization: ProjectOrganization | null;
   readonly ledger: NativeOrganizationLedger | null;
   readonly loading: boolean;
   readonly failure: OrganizationLoadFailure | null;
   readonly refresh: () => Promise<void>;
-  readonly selectOrganization: (organizationId: string) => void;
   readonly createOrganization: (input: CreateOrganizationInput) => Promise<NativeOrganization>;
   readonly createTeam: (input: CreateTeamInput) => Promise<void>;
   readonly addMember: (
@@ -49,9 +45,9 @@ export interface NativeOrganizationsController {
 
 type NativeOrganizationClient = Pick<
   GatewayClient,
-  | 'listNativeOrganizations'
+  | 'getProjectOrganization'
   | 'getNativeOrganizationLedger'
-  | 'createNativeOrganization'
+  | 'createProjectOrganization'
   | 'createNativeTeam'
   | 'mutateNativeTeam'
   | 'listOrganizationMissions'
@@ -71,15 +67,11 @@ type NativeOrganizationClient = Pick<
   | 'resolveOrchestratorDecision'
 >;
 
-function resolveSelection(
-  organizations: readonly NativeOrganization[],
-  preferredId: string | null,
-): string | null {
-  if (preferredId !== null && organizations.some((org) => org.organizationId === preferredId)) {
-    return preferredId;
-  }
-  const firstActive = organizations.find((org) => org.state === 'ACTIVE') ?? organizations[0];
-  return firstActive?.organizationId ?? null;
+/** What was read for one project; dropped as soon as another project is selected. */
+interface ProjectOrganizationSnapshot {
+  readonly projectId: string;
+  readonly read: ProjectOrganization;
+  readonly ledger: NativeOrganizationLedger | null;
 }
 
 /** The ledger with one team's leadership replaced. */
@@ -95,24 +87,27 @@ function withTeamLeadership(
 }
 
 /**
- * Owner of native Organization state for the renderer. Native organizations emit no realtime events in
- * slice 1: data loads on demand (entering the screen, manual refresh) and after each successful mutation.
- * The selection is persisted and never follows the sidebar project.
+ * Owner of the selected project's Organization state. Native organizations emit no realtime events: data
+ * loads on demand (entering a screen, project change, manual refresh) and after each successful mutation.
+ * There is no organization picker: the project has at most one ACTIVE organization.
  */
-export function useNativeOrganizations(client: NativeOrganizationClient): NativeOrganizationsController {
-  const [organizations, setOrganizations] = useState<readonly NativeOrganization[] | null>(null);
-  const [selectedOrganizationId, setSelectedOrganizationId] = useState<string | null>(
-    loadPersistedOrganizationId,
-  );
-  const [ledger, setLedger] = useState<NativeOrganizationLedger | null>(null);
+export function useNativeOrganizations(
+  client: NativeOrganizationClient,
+  projectId: string | null,
+  /** Called after an organization is created, so the owner re-reads the project list (its workspace may be adopted). */
+  onCreated: () => void,
+): NativeOrganizationsController {
+  const [snapshot, setSnapshot] = useState<ProjectOrganizationSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<OrganizationLoadFailure | null>(null);
-  const selectedRef = useRef(selectedOrganizationId);
+  const [failure, setFailure] = useState<(OrganizationLoadFailure & { readonly projectId: string }) | null>(null);
+  const projectRef = useRef(projectId);
   const loadControllerRef = useRef<AbortController | null>(null);
   const lifetimeRef = useRef<AbortController | null>(null);
   const commands = useMemo(() => new NativeOrganizationCommands(client), [client]);
   const missionCommands = useMemo(() => new OrganizationMissionCommands(client), [client]);
   const governanceCommands = useMemo(() => new OrganizationGovernanceCommands(client), [client]);
+  const current = snapshot !== null && snapshot.projectId === projectId ? snapshot : null;
+  const ledger = current?.ledger ?? null;
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -123,52 +118,39 @@ export function useNativeOrganizations(client: NativeOrganizationClient): Native
     };
   }, []);
 
-  const load = useCallback(
-    async (preferredId: string | null): Promise<void> => {
-      loadControllerRef.current?.abort();
-      const controller = new AbortController();
-      loadControllerRef.current = controller;
-      setLoading(true);
-      setFailure(null);
-      try {
-        const list = await client.listNativeOrganizations(controller.signal);
-        const nextId = resolveSelection(list.organizations, preferredId);
-        const nextLedger =
-          nextId !== null ? await client.getNativeOrganizationLedger(nextId, controller.signal) : null;
-        if (controller.signal.aborted) return;
-        selectedRef.current = nextId;
-        savePersistedOrganizationId(nextId);
-        setOrganizations(list.organizations);
-        setSelectedOrganizationId(nextId);
-        setLedger(nextLedger);
-      } catch (cause: unknown) {
-        if (!controller.signal.aborted) setFailure({ cause });
-      } finally {
-        if (loadControllerRef.current === controller) {
-          loadControllerRef.current = null;
-          setLoading(false);
-        }
+  useEffect(() => {
+    projectRef.current = projectId;
+    loadControllerRef.current?.abort();
+  }, [projectId]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    const target = projectRef.current;
+    loadControllerRef.current?.abort();
+    if (target === null) return;
+    const controller = new AbortController();
+    loadControllerRef.current = controller;
+    setLoading(true);
+    setFailure(null);
+    try {
+      const read = await client.getProjectOrganization(target, controller.signal);
+      const organizationId = read.organization?.organizationId ?? null;
+      const nextLedger =
+        organizationId !== null ? await client.getNativeOrganizationLedger(organizationId, controller.signal) : null;
+      if (controller.signal.aborted) return;
+      setSnapshot({ projectId: target, read, ledger: nextLedger });
+    } catch (cause: unknown) {
+      if (!controller.signal.aborted) setFailure({ projectId: target, cause });
+    } finally {
+      if (loadControllerRef.current === controller) {
+        loadControllerRef.current = null;
+        setLoading(false);
       }
-    },
-    [client],
-  );
+    }
+  }, [client]);
 
-  const refresh = useCallback((): Promise<void> => load(selectedRef.current), [load]);
-
-  const selectOrganization = useCallback(
-    (organizationId: string): void => {
-      if (organizationId === selectedRef.current) return;
-      selectedRef.current = organizationId;
-      setSelectedOrganizationId(organizationId);
-      setLedger(null);
-      void load(organizationId);
-    },
-    [load],
-  );
-
-  const requireSelected = (): string => {
-    const organizationId = selectedRef.current;
-    if (organizationId === null) throw new Error('No organization is selected.');
+  const requireOrganization = (): string => {
+    const organizationId = current?.read.organization?.organizationId;
+    if (organizationId === undefined) throw new Error('This project has no organization.');
     return organizationId;
   };
 
@@ -186,37 +168,41 @@ export function useNativeOrganizations(client: NativeOrganizationClient): Native
 
   /** A newer leadership returned by a mission or governance command: shown at once, then the ledger is reloaded. */
   const applyTeamLeadership = (teamId: string, leadership: NativeTeamLeadership): void => {
-    const current = ledger?.teams.find((entry) => entry.team.teamId === teamId)?.leadership;
-    if (current === undefined || current.revision >= leadership.revision) return;
-    setLedger((previous) => (previous === null ? null : withTeamLeadership(previous, teamId, leadership)));
+    const shown = ledger?.teams.find((entry) => entry.team.teamId === teamId)?.leadership;
+    if (shown === undefined || shown.revision >= leadership.revision) return;
+    setSnapshot((previous) =>
+      previous === null || previous.ledger === null
+        ? previous
+        : { ...previous, ledger: withTeamLeadership(previous.ledger, teamId, leadership) },
+    );
     void refresh();
   };
 
   return {
-    organizations,
-    selectedOrganizationId,
+    projectOrganization: current?.read ?? null,
     ledger,
     loading,
-    failure,
+    failure: failure !== null && failure.projectId === projectId ? failure : null,
     refresh,
-    selectOrganization,
     createOrganization: async (input) => {
-      const created = await commands.createOrganization(input, signal());
-      await load(created.organization.organizationId);
+      if (projectId === null) throw new Error('No project is selected.');
+      const created = await commands.createOrganization(projectId, input, signal());
+      onCreated();
+      await refresh();
       return created.organization;
     },
     createTeam: async (input) => {
-      await afterTeamMutation(commands.createTeam(requireSelected(), input, signal()));
+      await afterTeamMutation(commands.createTeam(requireOrganization(), input, signal()));
     },
     addMember: async (teamId, input) => {
-      await afterTeamMutation(commands.addMember(requireSelected(), teamId, input, signal()));
+      await afterTeamMutation(commands.addMember(requireOrganization(), teamId, input, signal()));
     },
     removeMember: async (teamId, input) => {
-      await afterTeamMutation(commands.removeMember(requireSelected(), teamId, input, signal()));
+      await afterTeamMutation(commands.removeMember(requireOrganization(), teamId, input, signal()));
     },
     retireTeam: async (teamId, expectedTeamRevision) => {
       const input = { expectedTeamRevision };
-      await afterTeamMutation(commands.retireTeam(requireSelected(), teamId, input, signal()));
+      await afterTeamMutation(commands.retireTeam(requireOrganization(), teamId, input, signal()));
     },
     missions: { reader: client, commands: missionCommands, applyTeamLeadership },
     governance: { reader: client, commands: governanceCommands, applyTeamLeadership },

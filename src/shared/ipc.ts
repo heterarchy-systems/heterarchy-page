@@ -198,6 +198,8 @@ export interface HeterarchyDesktopBridge {
   readonly getLocalModules?: (() => Promise<readonly LocalModuleStatus[]>) | undefined;
   readonly restartLocalModule?: ((module: LocalModuleId) => Promise<LocalModuleRestartResult>) | undefined;
   readonly pickDirectory: () => Promise<string | null>;
+  /** Local path of a file or folder dropped onto the window (Electron `webUtils.getPathForFile`); '' when it has none. */
+  readonly pathForDroppedFile?: ((file: File) => string) | undefined;
   readonly getAppInfo: () => Promise<DesktopAppInfo>;
   readonly getTerminalCapability: () => Promise<TerminalCapabilityStatus>;
   readonly closeWindow: () => Promise<void>;

@@ -17,6 +17,7 @@ import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type { ForgeDagProgressResponse } from '../../src/renderer/api/types';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
 import type { DagStateView } from '../../src/renderer/components/types/uiModels';
+import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 afterEach(() => {
   cleanup();
@@ -343,6 +344,17 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
       if (pathname === '/healthz') {
         return Promise.resolve(jsonResponse({ status: 'alive', request_id: REQ_ID }));
       }
+      if (pathname === '/diagnostics/console/projects') {
+        const project = {
+          project_id: WS_ID,
+          workspace_id: WS_ID,
+          display_name: 'Demo Workspace',
+          host_path: '/tmp/demo-workspace',
+          created_at_ms: NOW,
+          updated_at_ms: NOW,
+        };
+        return Promise.resolve(jsonResponse({ projects: [project] }));
+      }
       if (pathname === '/forges/locations/list') {
         return Promise.resolve(
           jsonResponse({
@@ -574,6 +586,7 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
       dagStageRef,
     });
 
+    rememberSelectedProject(WS_ID);
     const { unmount } = render(<App desktopBridge={createStubBridge()} client={client} />);
     await user.click(await screen.findByTestId('header-toggle-dag-studio'));
     const studio = await screen.findByTestId('dag-studio-canvas-view');

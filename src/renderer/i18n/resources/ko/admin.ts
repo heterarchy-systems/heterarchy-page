@@ -14,6 +14,7 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     refreshing: '갱신 중…',
     newSchedule: '새 예약',
     emptyTitle: '예약 실행이 없습니다',
+    outsideTitle: '프로젝트 밖 스케줄',
     emptyBody:
       '새 예약을 만들고 실행할 시각과 대화·토론·DAG 방식을 정하세요. 데스크톱 앱을 닫아도 Gateway 백엔드 데몬이 정해진 시각에 실행합니다.',
     refreshFailed: '예약 목록을 새로고침하지 못했습니다.',
@@ -102,8 +103,6 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     updateChat: '대화 예약 수정',
     updateDiscussion: '토론 예약 수정',
     updateDag: 'DAG 예약 수정',
-    organizationLabel: '조직',
-    chooseOrganization: '조직 선택',
     teamLabel: '팀',
     noTeam: '팀 없음',
     teamConveneHint:
@@ -176,6 +175,7 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     workspaceRequired: 'DAG 예약에는 작업할 프로젝트가 필요합니다. 먼저 사이드바에서 프로젝트를 선택하세요.',
     checkHourInterval: '유효한 시간 간격(2, 3, 4, 6, 8, 12시간)을 선택하세요.',
     invalidCron: '올바른 5필드 Cron 표현식(분 시 일 월 요일)을 입력하세요.',
+    organizationNotInProject: '고른 팀의 조직이 이 프로젝트에 속하지 않습니다. 새로고침한 뒤 팀을 다시 고르세요.',
   },
   cliConnection: {
     title: 'CLI 연결 (Codex · Antigravity · Claude Code)',

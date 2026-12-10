@@ -6,9 +6,9 @@ import type {
   ScheduledJobItem,
   UpdateScheduleRequest,
 } from '../../src/renderer/api/types';
-import { decodeNativeOrganization, decodeNativeOrganizationLedger } from '../../src/renderer/api/nativeOrganizationDecoders';
+import { decodeNativeOrganizationLedger } from '../../src/renderer/api/nativeOrganizationDecoders';
 import { parseLocationId, parseLocationRevision, parseWorkspaceId, parseWorkspaceRevision } from '../../src/shared/ids';
-import { ORG_ID, TEAM_ID, ledgerWire, organizationWire } from '../fixtures/nativeOrganizationWire';
+import { ORG_ID, TEAM_ID, ledgerWire } from '../fixtures/nativeOrganizationWire';
 import {
   ScheduledCreateForm,
   type ScheduledCreateFormProps,
@@ -169,10 +169,7 @@ describe('ScheduledCreateForm', () => {
       <ScheduledCreateForm
         {...formProps(onCreateSchedule)}
         organizationSource={{
-          organizations: [decodeNativeOrganization(organizationWire(), 'organization')],
           ledger: decodeNativeOrganizationLedger(ledgerWire(), ORG_ID),
-          selectedOrganizationId: ORG_ID,
-          selectOrganization: vi.fn(),
         }}
       />,
     );
@@ -265,5 +262,56 @@ describe('ScheduledCreateForm', () => {
     expect(updatePayload?.frequencyLabel).toBe('매 4시간마다');
     if (updatePayload?.trigger.kind !== 'cron') throw new Error('Expected cron trigger');
     expect(updatePayload.trigger.cronExpression).toBe('0 */4 * * *');
+  });
+
+  it("keeps an edited team schedule's team and organization while the organization is not loaded", async () => {
+    const user = userEvent.setup();
+    const onUpdateSchedule = vi
+      .fn<(scheduleId: string, request: UpdateScheduleRequest) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    const teamJob: ScheduledJobItem = {
+      scheduleId: 'sched-team',
+      title: '팀 점검',
+      workspaceId: '11111111-1111-4111-8111-111111111111',
+      workspaceName: 'Herterarchy',
+      promptText: '팀 점검 프롬프트',
+      cronExpression: '0 */6 * * *',
+      frequencyLabel: '매 6시간마다',
+      skillPackageId: null,
+      enabled: true,
+      lastRunAtMs: null,
+      lastRunStatus: null,
+      createdAtMs: 1_700_000_000_000,
+      updatedAtMs: 1_700_000_000_000,
+      teamId: TEAM_ID,
+      teamName: 'Review team',
+      organizationId: ORG_ID,
+      createdByKind: 'user',
+      sourceSessionId: null,
+      approvalState: 'approved',
+      escalationReason: null,
+      injectPriorSummary: true,
+      trigger: { kind: 'cron', cronExpression: '0 */6 * * *', timezone: 'Asia/Seoul' },
+      action: null,
+      nextRunAtMs: null,
+      lastOccurrence: null,
+      recentOccurrences: [],
+    };
+    render(
+      <ScheduledCreateForm
+        {...formProps(vi.fn())}
+        organizationSource={{ ledger: null }}
+        editingJob={teamJob}
+        onUpdateSchedule={onUpdateSchedule}
+      />,
+    );
+
+    await user.clear(screen.getByLabelText('예약 이름'));
+    await user.type(screen.getByLabelText('예약 이름'), '팀 점검 수정');
+    await user.click(screen.getByRole('button', { name: '대화 예약 수정' }));
+
+    await waitFor(() => expect(onUpdateSchedule).toHaveBeenCalledTimes(1));
+    // Whether the team still belongs to the project is the gateway's call (409), not the form's.
+    expect(onUpdateSchedule.mock.calls[0]?.[1]).toMatchObject({ teamId: TEAM_ID, organizationId: ORG_ID });
   });
 });

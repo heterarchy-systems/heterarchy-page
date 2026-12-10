@@ -34,6 +34,8 @@ export interface ScheduledViewProps {
   readonly activeWorkspacePath: string | null;
   readonly activeWorkspaceScope: ForgeWorkspaceScope | null;
   readonly schedules: readonly ScheduledJobItem[];
+  /** Schedules whose workspace is null or matches no listed project: kept reachable to pause or delete. */
+  readonly outsideSchedules: readonly ScheduledJobItem[];
   readonly skillPackages: readonly SkillPackageItem[];
   readonly organizationSource?: ScheduleOrganizationSource | undefined;
   /** Opens the create form preselected with this organization team (from a team card). */
@@ -110,6 +112,12 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
       setBusyScheduleId(null);
     }
   };
+  const toggleSchedule = (target: ScheduledJobItem): void =>
+    void runMutation(target.scheduleId, t('admin.scheduled.toggleFailed'), () =>
+      props.onToggleSchedule(target.scheduleId, !target.enabled),
+    );
+  const deleteSchedule = (target: ScheduledJobItem): void =>
+    void runMutation(target.scheduleId, t('admin.scheduled.deleteFailed'), () => props.onDeleteSchedule(target.scheduleId));
 
   const handleRefresh = async (): Promise<void> => {
     if (props.onRefreshSchedules === undefined) return;
@@ -281,20 +289,12 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
                     props.onRunScheduleNow(target.scheduleId, createRequestId()),
                   )
                 }
-                onToggle={(target) =>
-                  void runMutation(target.scheduleId, t('admin.scheduled.toggleFailed'), () =>
-                    props.onToggleSchedule(target.scheduleId, !target.enabled),
-                  )
-                }
+                onToggle={toggleSchedule}
                 onEdit={(target) => {
                   setFormState({ mode: 'edit', job: target });
                   setError(null);
                 }}
-                onDelete={(target) =>
-                  void runMutation(target.scheduleId, t('admin.scheduled.deleteFailed'), () =>
-                    props.onDeleteSchedule(target.scheduleId),
-                  )
-                }
+                onDelete={deleteSchedule}
                 onOpenOccurrence={props.onOpenOccurrence}
                 onResolveOccurrence={
                   props.onResolveScheduleOccurrence !== undefined
@@ -312,7 +312,44 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
             ))}
           </div>
         )}
+
+        <OutsideSchedules
+          jobs={props.outsideSchedules}
+          busyScheduleId={busyScheduleId}
+          gatewayOnline={props.gatewayOnline}
+          onToggle={toggleSchedule}
+          onDelete={deleteSchedule}
+        />
       </div>
+    </section>
+  );
+}
+
+/** 프로젝트 밖 스케줄: shown only while any exist; pause/resume and delete only. */
+function OutsideSchedules(props: {
+  readonly jobs: readonly ScheduledJobItem[];
+  readonly busyScheduleId: string | null;
+  readonly gatewayOnline: boolean;
+  readonly onToggle: (job: ScheduledJobItem) => void;
+  readonly onDelete: (job: ScheduledJobItem) => void;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (props.jobs.length === 0) return null;
+  return (
+    <section aria-labelledby="outside-schedules-title" data-testid="outside-schedules" className="space-y-3">
+      <h3 id="outside-schedules-title" className="text-xs font-medium text-[var(--muted-foreground)]">
+        {t('admin.scheduled.outsideTitle')}
+      </h3>
+      {props.jobs.map((job) => (
+        <ScheduledJobCard
+          key={job.scheduleId}
+          job={job}
+          busy={props.busyScheduleId === job.scheduleId}
+          gatewayOnline={props.gatewayOnline}
+          onToggle={props.onToggle}
+          onDelete={props.onDelete}
+        />
+      ))}
     </section>
   );
 }

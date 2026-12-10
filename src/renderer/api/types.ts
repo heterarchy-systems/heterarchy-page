@@ -1305,6 +1305,8 @@ export interface UpsertConsoleItemMetaRequest {
 
 export interface ConsoleProjectItem {
   readonly projectId: WorkspaceId;
+  /** Orchestration workspace id (`adopted ?? project_id`): every orchestration-scoped call uses it. */
+  readonly workspaceId: WorkspaceId;
   readonly displayName: string;
   readonly hostPath: string;
   readonly createdAtMs: number;

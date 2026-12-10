@@ -26,6 +26,7 @@ import {
   NotificationCenterStore,
   type NotificationPubSubTransport,
 } from '../../src/renderer/stores/notificationCenterStore';
+import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 interface PendingChatStream {
   readonly threadId: string;
@@ -142,7 +143,7 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
         }),
     );
 
-    render(<App client={client} skipInitialFetch />);
+    render(<App client={client} skipInitialFetch initialProject={TEST_PROJECT} />);
 
     // 1. Submit Thread A from initial empty view
     const input = screen.getByRole('textbox');
@@ -223,7 +224,8 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     expect(screen.queryByTestId('composer-stop-button')).toBeNull();
 
     // Switching back to Thread A restores Thread A's Stop button and live status
-    const threadARow = screen.getByTestId(`sidebar-recent-thread-${threadAId}`);
+    // Thread A was started in the selected project, so it is listed under the project's row.
+    const threadARow = screen.getByTestId(`sidebar-project-thread-${threadAId}`);
     await user.click(within(threadARow).getByRole('button', { name: /Thread A prompt/i }));
     expect(screen.getByTestId('composer-stop-button')).toBeDefined();
     expect(screen.getByText(/Thread A live preview token/)).toBeDefined();

@@ -35,9 +35,10 @@ export interface ScheduledJobCardProps {
   readonly gatewayOnline: boolean;
   /** Loaded organization data for naming a native team target. */
   readonly targetDirectory?: ScheduleTargetDirectory | undefined;
-  readonly onRunNow: (job: ScheduledJobItem) => void;
+  /** Absent for a schedule outside every project: it can only be paused, resumed or deleted. */
+  readonly onRunNow?: ((job: ScheduledJobItem) => void) | undefined;
   readonly onToggle: (job: ScheduledJobItem) => void;
-  readonly onEdit: (job: ScheduledJobItem) => void;
+  readonly onEdit?: ((job: ScheduledJobItem) => void) | undefined;
   readonly onDelete: (job: ScheduledJobItem) => void;
   readonly onOpenOccurrence?: (
     (job: ScheduledJobItem, occurrence: ScheduledOccurrence) => void
@@ -204,15 +205,17 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={runDisabled}
-            onClick={() => props.onRunNow(job)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
-          >
-            <PlayIcon className="w-3 h-3" />
-            <span>{busy ? t('admin.scheduled.queuing') : t('admin.scheduled.runNow')}</span>
-          </button>
+          {props.onRunNow !== undefined ? (
+            <button
+              type="button"
+              disabled={runDisabled}
+              onClick={() => props.onRunNow?.(job)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
+            >
+              <PlayIcon className="w-3 h-3" />
+              <span>{busy ? t('admin.scheduled.queuing') : t('admin.scheduled.runNow')}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={toggleDisabled}
@@ -221,16 +224,18 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
           >
             {job.enabled ? t('admin.scheduled.pauseNewRuns') : t('admin.scheduled.enable')}
           </button>
-          <button
-            type="button"
-            data-testid={`schedule-edit-${job.scheduleId}`}
-            disabled={busy || !props.gatewayOnline}
-            onClick={() => props.onEdit(job)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
-          >
-            <EditPencilIcon className="w-3 h-3" />
-            <span>{t('admin.scheduled.edit')}</span>
-          </button>
+          {props.onEdit !== undefined ? (
+            <button
+              type="button"
+              data-testid={`schedule-edit-${job.scheduleId}`}
+              disabled={busy || !props.gatewayOnline}
+              onClick={() => props.onEdit?.(job)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
+            >
+              <EditPencilIcon className="w-3 h-3" />
+              <span>{t('admin.scheduled.edit')}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             disabled={busy}

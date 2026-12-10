@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { GatewayHttpError } from '../../api/gatewayErrors';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
@@ -41,7 +42,7 @@ export interface ScheduledCreateFormProps {
   readonly activeWorkspacePath: string | null;
   readonly activeWorkspaceScope: ForgeWorkspaceScope | null;
   readonly skillPackages: readonly SkillPackageItem[];
-  /** Organizations and the loaded ledger; absent means no organization team is offered. */
+  /** The project's organization ledger; absent means no organization team is offered. */
   readonly organizationSource?: ScheduleOrganizationSource | undefined;
   /** Organization team to preselect when creating, e.g. from a team card. */
   readonly initialTarget?: ScheduleTeamTarget | null | undefined;
@@ -82,10 +83,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
   const [discussionEnableWebSearch, setDiscussionEnableWebSearch] = useState(
     initial.discussionEnableWebSearch,
   );
-  const target = useScheduleTeamTarget(props.organizationSource, props.editingJob, {
-    organizationId: initial.selectedOrganizationId,
-    teamId: initial.selectedTeamId,
-  });
+  const target = useScheduleTeamTarget(props.organizationSource, props.editingJob, initial.selectedTeamId);
   const [injectPriorSummary, setInjectPriorSummary] = useState(initial.injectPriorSummary);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -159,7 +157,11 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       });
       props.onClose();
     } catch (submitError: unknown) {
-      setError(submitError instanceof Error ? submitError.message : t('admin.scheduledForm.saveFailed'));
+      if (submitError instanceof GatewayHttpError && submitError.code === 'SCHEDULE_ORGANIZATION_NOT_IN_PROJECT') {
+        setError(t('admin.scheduleErrors.organizationNotInProject'));
+      } else {
+        setError(submitError instanceof Error ? submitError.message : t('admin.scheduledForm.saveFailed'));
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -230,9 +232,6 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       </p>
       <ScheduledTeamTargetFields
         kind={kind}
-        organizations={target.organizationChoices}
-        organizationId={target.organizationId}
-        onOrganizationChange={target.onOrganizationChange}
         teamChoices={target.teamChoices}
         teamId={target.teamId}
         onTeamChange={target.onTeamChange}

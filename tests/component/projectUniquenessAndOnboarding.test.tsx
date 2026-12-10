@@ -195,6 +195,7 @@ describe('Project duplicate prevention', () => {
 
     render(
       <ProjectSidebar
+        switcher={null}
         open={true}
         projects={projects}
         expandedWorkspaceIds={[]}
@@ -276,6 +277,7 @@ describe('Project duplicate prevention', () => {
       <div>
         <Profiler id="sidebar-boundary" onRender={onSidebarRender}>
           <ProjectSidebar
+            switcher={null}
             open={true}
             projects={projects}
             expandedWorkspaceIds={[]}

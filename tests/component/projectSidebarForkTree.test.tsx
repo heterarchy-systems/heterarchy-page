@@ -80,6 +80,7 @@ describe('ProjectSidebar indented discussion fork tree', () => {
 
     render(
       <ProjectSidebar
+        switcher={null}
         open={true}
         projects={[
           {
@@ -186,6 +187,7 @@ describe('ProjectSidebar indented discussion fork tree', () => {
 
     render(
       <ProjectSidebar
+        switcher={null}
         open={true}
         projects={[]}
         expandedWorkspaceIds={[]}

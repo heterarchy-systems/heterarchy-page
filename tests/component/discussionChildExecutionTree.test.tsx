@@ -33,6 +33,7 @@ import type {
   HeterarchyDesktopBridge,
   TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 afterEach(() => {
   cleanup();
@@ -508,6 +509,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
             projects: [
               {
                 project_id: PROJECT_ID,
+                workspace_id: PROJECT_ID,
                 display_name: 'herterarchy',
                 host_path: HOST_PATH,
                 created_at_ms: 1_795_000_000_000,
@@ -932,6 +934,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       fetchImpl: gatewayFetch,
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}
@@ -1057,6 +1060,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
             projects: [
               {
                 project_id: PROJECT_ID,
+                workspace_id: PROJECT_ID,
                 display_name: 'herterarchy',
                 host_path: HOST_PATH,
                 created_at_ms: 1_795_000_000_000,
@@ -1187,6 +1191,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       fetchImpl: reloadFetch,
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}
@@ -1274,6 +1279,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
             projects: [
               {
                 project_id: PROJECT_ID,
+                workspace_id: PROJECT_ID,
                 display_name: 'herterarchy',
                 host_path: HOST_PATH,
                 created_at_ms: 1_795_000_000_000,
@@ -1371,6 +1377,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       fetchImpl: failFetch,
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}

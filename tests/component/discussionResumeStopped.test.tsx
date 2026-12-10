@@ -25,6 +25,7 @@ import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog'
 import type { ModelAvailability } from '../../src/renderer/config/modelAvailability';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
+import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 function createStubBridge(pickedPath = '/Users/dev/demo-repo'): HeterarchyDesktopBridge {
   const appInfo: DesktopAppInfo = {
@@ -730,6 +731,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
             projects: [
               {
                 project_id: projectId,
+                workspace_id: projectId,
                 display_name: 'herterarchy',
                 host_path: '/Users/dev/herterarchy',
                 created_at_ms: 1_795_000_000_000,
@@ -847,6 +849,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
       fetchImpl: fetchSpy,
     });
 
+    rememberSelectedProject(projectId);
     render(
       <App
         client={client}

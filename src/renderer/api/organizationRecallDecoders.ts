@@ -36,6 +36,7 @@ const CLOSE_REASONS: readonly RecallSignalCloseReason[] = [
   'COVERED_BY_RETENTION',
   'LEADERSHIP_CHANGED',
   'TEAM_RETIRED',
+  'ORGANIZATION_ARCHIVED',
 ];
 const ORIGINS: readonly RecallOrigin[] = ['SIGNAL', 'OWNER_REQUEST'];
 const PHASES: readonly RecallPhase[] = ['OPINIONS', 'BALLOTS'];

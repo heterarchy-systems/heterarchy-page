@@ -9,6 +9,7 @@ import {
   type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
+  type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
@@ -36,6 +37,8 @@ import { ThreadAgeLabel, ThreadExecutionStatusBadge } from './ThreadAgeLabel';
 
 export interface ProjectSidebarProps {
   readonly open: boolean;
+  /** The global project switcher, shown where the project list header was. */
+  readonly switcher: ReactNode;
   readonly discussionMode?: boolean | undefined;
   readonly projects: readonly ProjectWorkspaceView[];
   readonly expandedWorkspaceIds: readonly string[];
@@ -835,6 +838,7 @@ const SidebarProjectRow = memo(function SidebarProjectRow({
 /** Borderless 240px Codex project sidebar with folder tree, batch cleanup, search filter, and recents. */
 function ProjectSidebarImpl({
   open,
+  switcher,
   discussionMode = false,
   projects,
   expandedWorkspaceIds,
@@ -1213,15 +1217,8 @@ function ProjectSidebarImpl({
         </button>
 
         <div className="space-y-1">
-          <div className="flex items-center justify-between px-2 py-0.5 text-xs text-[var(--muted-foreground)]">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span>{t('sidebar.projects')}</span>
-              {projects.length > 1 ? (
-                <span className="text-[10px] font-mono text-[var(--muted-foreground)]/80 tabular-nums">
-                  {String(projects.length)}
-                </span>
-              ) : null}
-            </div>
+          <div className="flex items-start justify-between gap-2 px-2 py-0.5 text-xs text-[var(--muted-foreground)]">
+            {switcher}
             <div className="flex items-center gap-1 shrink-0">
               {onDeleteProjects !== undefined && projects.length > 0 ? (
                 <button
@@ -1316,20 +1313,9 @@ function ProjectSidebarImpl({
           ) : null}
 
           {filteredProjects.length === 0 ? (
-            <div className="px-2 py-2 text-xs text-[var(--muted-foreground)] space-y-1.5">
-              <div>
-                {normalizedQuery.length > 0 ? t('sidebar.noMatches') : t('sidebar.noWorkspaces')}
-              </div>
-              {normalizedQuery.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={onOpenCreateProject}
-                  className="text-[var(--link)] hover:underline font-medium"
-                >
-                  + {t('sidebar.createProject')}
-                </button>
-              ) : null}
-            </div>
+            normalizedQuery.length > 0 ? (
+              <div className="px-2 py-2 text-xs text-[var(--muted-foreground)]">{t('sidebar.noMatches')}</div>
+            ) : null
           ) : (
             <div className="space-y-0.5">
               {filteredProjects.map(({ project, matchedByThreadOnly }, index) => {

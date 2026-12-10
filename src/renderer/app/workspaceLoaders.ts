@@ -17,6 +17,7 @@ import { GatewayOfflineError, type GatewayClient } from '../api/gatewayClient';
 import { syncModelCatalogSafely } from '../api/modelCatalogBootstrap';
 import type {
   ConsoleItemMeta,
+  ConsoleProjectItem,
   ForgeDagCurrentResult,
   ForgeDagRunSettlementGetResult,
   ForgeDashboardScope,
@@ -60,6 +61,7 @@ import {
   mapSettlementToDiffFiles,
 } from './dagRunViewMappers';
 import { formatRelativeAge } from './discussionSnapshotMappers';
+import { findProjectRecord } from './projectSelection';
 import {
   buildWorkspaceRecords,
   consoleProjectToWorkspaceRecord,
@@ -591,12 +593,11 @@ async function fetchBootstrapInventory(params: {
     activeClient.listForgeLocations(signal).catch((): readonly ForgeLocationEntry[] => []),
     activeClient.listWorkspaceScopes(signal).catch((): readonly RegisteredWorkspaceScope[] => []),
     params.refreshProfiles(signal, activeClient),
-    typeof activeClient.fetchConsoleProjects === 'function'
-      ? activeClient
-          .fetchConsoleProjects(signal)
-          .then((response) => response.projects.map(consoleProjectToWorkspaceRecord))
-          .catch((): readonly WorkspaceRecord[] => [])
-      : Promise.resolve<readonly WorkspaceRecord[]>([]),
+    // Null means the project list could not be read: the switcher says so instead of showing none.
+    activeClient
+      .fetchConsoleProjects(signal)
+      .then((response) => response.projects)
+      .catch((): readonly ConsoleProjectItem[] | null => null),
     typeof activeClient.fetchConsoleItemMetadata === 'function'
       ? activeClient
           .fetchConsoleItemMetadata(signal)
@@ -677,7 +678,8 @@ function scheduleUnscopedPersistedProvisioning(params: {
 export async function bootstrapGatewayAction(params: {
   readonly signal?: AbortSignal | undefined;
   readonly activeClient: GatewayClient;
-  readonly activeWorkspaceId: WorkspaceId | null;
+  /** Records the gateway project list (null: failed) and returns the still-selected project. */
+  readonly applyProjectList: (projects: readonly ConsoleProjectItem[] | null) => ConsoleProjectItem | null;
   readonly localDrafts: readonly WorkspaceRecord[];
   readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly consoleItemMetaByKeyRef: RefObject<Map<string, ConsoleItemMeta>>;
@@ -738,7 +740,7 @@ export async function bootstrapGatewayAction(params: {
     void params.refreshCliSettings(signal, activeClient);
     params.refreshQuotaUsage();
 
-    const [locations, scopes, loadedProfiles, persistedProjects, itemMetadataItems] =
+    const [locations, scopes, loadedProfiles, consoleProjects, itemMetadataItems] =
       await fetchBootstrapInventory({
         activeClient,
         signal,
@@ -747,6 +749,7 @@ export async function bootstrapGatewayAction(params: {
       });
     if (isAborted(signal)) return;
 
+    const persistedProjects = (consoleProjects ?? []).map(consoleProjectToWorkspaceRecord);
     const persistedProjectIdSet = new Set(persistedProjects.map((p) => p.workspaceId));
     const nextHiddenWorkspaces = new Set<string>(params.hiddenWorkspaceIdsRef.current);
     const nextMetaByKey = new Map<string, ConsoleItemMeta>();
@@ -785,14 +788,11 @@ export async function bootstrapGatewayAction(params: {
     ).filter((w) => !hiddenSet.has(w.workspaceId));
     params.setWorkspaces(merged);
 
-    const targetWorkspace =
-      merged.find((w) => w.workspaceId === params.activeWorkspaceId) ??
-      merged.find((w) => persistedProjectIdSet.has(w.workspaceId)) ??
-      merged.at(0) ??
-      null;
+    const selectedProject = params.applyProjectList(consoleProjects);
+    const targetWorkspace = selectedProject === null ? null : findProjectRecord(merged, selectedProject);
+    params.setActiveWorkspaceId(targetWorkspace?.workspaceId ?? null);
 
     if (targetWorkspace !== null) {
-      params.setActiveWorkspaceId(targetWorkspace.workspaceId);
       params.setExpandedWorkspaceIds((prev) =>
         prev.includes(targetWorkspace.workspaceId) ? prev : [...prev, targetWorkspace.workspaceId],
       );
@@ -812,11 +812,11 @@ export async function bootstrapGatewayAction(params: {
         loadWorkspaceDetail: params.loadWorkspaceDetail,
       });
     } else {
-      params.setActiveWorkspaceId(null);
       await params.refreshSkills(null, signal, activeClient);
     }
   } catch (error: unknown) {
     if (!isAborted(signal)) {
+      params.applyProjectList(null);
       params.setGatewayHealth('offline');
       params.setGatewayOfflineMessage(
         error instanceof Error ? error.message : params.t('errors.gatewayUnreachable'),

@@ -12,6 +12,7 @@ export const enAdmin = {
     refreshing: 'Refreshing…',
     newSchedule: 'New schedule',
     emptyTitle: 'No scheduled runs',
+    outsideTitle: 'Schedules outside projects',
     emptyBody:
       'Create a schedule and choose when it runs and whether it is a chat, discussion or DAG run. The Gateway backend daemon runs it on time even when the desktop app is closed.',
     refreshFailed: 'Could not refresh schedules.',
@@ -101,8 +102,6 @@ export const enAdmin = {
     updateChat: 'Update chat schedule',
     updateDiscussion: 'Update discussion schedule',
     updateDag: 'Update DAG schedule',
-    organizationLabel: 'Organization',
-    chooseOrganization: 'Choose an organization',
     teamLabel: 'Team',
     noTeam: 'No team',
     teamConveneHint:
@@ -176,6 +175,7 @@ export const enAdmin = {
     workspaceRequired: 'A DAG schedule needs a project to work in. Select a project in the sidebar first.',
     checkHourInterval: 'Select a valid hour interval (2, 3, 4, 6, 8, or 12).',
     invalidCron: 'Enter a valid 5-field cron expression (minute hour day month weekday).',
+    organizationNotInProject: 'The chosen team\'s organization does not belong to this project. Refresh and pick the team again.',
   },
   cliConnection: {
     title: 'CLI connections (Codex · Antigravity · Claude Code)',

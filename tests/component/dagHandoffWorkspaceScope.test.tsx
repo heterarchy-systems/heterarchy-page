@@ -31,6 +31,7 @@ import {
   parseWorkspaceId,
 } from '../../src/shared/ids';
 import type { DesktopAppInfo, HeterarchyDesktopBridge, TerminalCapabilityStatus } from '../../src/shared/ipc';
+import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 afterEach(() => {
   cleanup();
@@ -515,6 +516,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
             projects: [
               {
                 project_id: PROJECT_ID,
+                workspace_id: PROJECT_ID,
                 display_name: 'herterarchy',
                 host_path: HOST_PATH,
                 created_at_ms: 1_795_000_000_000,
@@ -935,6 +937,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
       fetchImpl: gatewayFetch,
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}
@@ -1019,6 +1022,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
               projects: [
                 {
                   project_id: PROJECT_ID,
+                  workspace_id: PROJECT_ID,
                   display_name: 'herterarchy',
                   host_path: HOST_PATH,
                   created_at_ms: 1_795_000_000_000,
@@ -1057,6 +1061,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
       },
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}
@@ -1100,6 +1105,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
               projects: [
                 {
                   project_id: PROJECT_ID,
+                  workspace_id: PROJECT_ID,
                   display_name: 'herterarchy',
                   host_path: HOST_PATH,
                   created_at_ms: 1_795_000_000_000,
@@ -1188,6 +1194,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
       },
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}

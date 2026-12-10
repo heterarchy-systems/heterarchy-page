@@ -27,6 +27,7 @@ import {
 } from './api/gatewayClient';
 import type {
   ConsoleItemMeta,
+  ConsoleProjectItem,
   CreateScheduleRequest,
   ForgeDagProgressResponse,
   OrchestrationRealtimeEvent,
@@ -93,6 +94,7 @@ import type { ScheduleTeamTarget } from './components/center/scheduledFormHelper
 import { useModelCatalogAutoSync } from './api/modelCatalogBootstrap';
 import { useModelCatalog } from './config/modelCatalog';
 import { EmptyStarterCanvas } from './components/center/EmptyStarterCanvas';
+import { ProjectGateView } from './components/center/ProjectGateView';
 import type { ComposerExecutionMode } from './components/center/FloatingComposer';
 import {
   IsolatedFloatingComposer,
@@ -121,8 +123,10 @@ import {
 import { buildPlanExecutionStatusIndex } from './components/center/planExecutionStatus';
 import { resolveSelectedProjectedWaveDag } from './components/center/executionFlowCompletion';
 import { CreateProjectModal } from './components/sidebar/CreateProjectModal';
-import type { ExistingProjectSummary } from './components/sidebar/projectUniqueness';
+import { inferProjectDisplayName, type ExistingProjectSummary } from './components/sidebar/projectUniqueness';
 import { ProjectSidebar } from './components/sidebar/ProjectSidebar';
+import { ProjectSwitcher } from './components/sidebar/ProjectSwitcher';
+import { findProjectRecord, useProjectSelection } from './app/projectSelection';
 import type {
   ActiveThreadView,
   AgentProfileView,
@@ -215,7 +219,7 @@ import {
   deleteConsoleProjectsAction,
   ensureWorkspaceScopeReadyAction,
 } from './app/workspaceProjectActions';
-import { resolveWorkspaceHostPath } from './app/workspaceRecordMappers';
+import { consoleProjectToWorkspaceRecord, resolveWorkspaceHostPath } from './app/workspaceRecordMappers';
 import { useConsoleSettingsController } from './hooks/useConsoleSettingsController';
 import { useDiscussionController } from './hooks/useDiscussionController';
 
@@ -233,6 +237,8 @@ export interface AppProps {
   readonly initialDiffFiles?: readonly CodeDiffFileView[] | undefined;
   readonly initialSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly skipInitialFetch?: boolean | undefined;
+  /** The selected gateway project when `skipInitialFetch` keeps the project list from loading. */
+  readonly initialProject?: ConsoleProjectItem | undefined;
 }
 
 export default function App(props: AppProps = {}): ReactElement {
@@ -296,10 +302,17 @@ export default function App(props: AppProps = {}): ReactElement {
   const [createProjectError, setCreateProjectError] = useState<string | null>(null);
   const createProjectInFlightRef = useRef(false);
 
-  const [workspaces, setWorkspaces] = useState<readonly WorkspaceRecord[]>([]);
+  // The test seed acts as a real selected project: its record exists and it is the active workspace.
+  const [workspaces, setWorkspaces] = useState<readonly WorkspaceRecord[]>(() =>
+    props.initialProject === undefined ? [] : [consoleProjectToWorkspaceRecord(props.initialProject)],
+  );
   const [localDrafts, setLocalDrafts] = useState<readonly WorkspaceRecord[]>([]);
-  const [expandedWorkspaceIds, setExpandedWorkspaceIds] = useState<readonly string[]>([]);
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState<WorkspaceId | null>(null);
+  const [expandedWorkspaceIds, setExpandedWorkspaceIds] = useState<readonly string[]>(() =>
+    props.initialProject === undefined ? [] : [props.initialProject.projectId],
+  );
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<WorkspaceId | null>(
+    props.initialProject?.projectId ?? null,
+  );
 
   const [activeThreadId, setActiveThreadId] = useState<string | null>(
     props.initialThread?.threadId ?? null,
@@ -412,8 +425,28 @@ export default function App(props: AppProps = {}): ReactElement {
     };
   }, [submissionRegistry, workspaceRefresher]);
 
-  const activeWorkspace = workspaces.find((w) => w.workspaceId === activeWorkspaceId) ?? null;
-  const nativeOrganizations = useNativeOrganizations(client);
+  const projectSelection = useProjectSelection(props.initialProject);
+  const { selectedProject, applyProjectList } = projectSelection;
+  const selectedProjectId = selectedProject?.projectId ?? null;
+  // A listed project always has a workspace record: without a loaded one it acts through its gateway row.
+  const selectedProjectRecord = useMemo(
+    () =>
+      selectedProject === null
+        ? null
+        : (findProjectRecord(workspaces, selectedProject) ?? consoleProjectToWorkspaceRecord(selectedProject)),
+    [workspaces, selectedProject],
+  );
+  const activeWorkspace =
+    workspaces.find((w) => w.workspaceId === activeWorkspaceId) ??
+    (selectedProjectRecord?.workspaceId === activeWorkspaceId ? selectedProjectRecord : null);
+  // The project list is re-read after an organization is created (wire §5), never cached.
+  const reloadProjects = useCallback((): void => {
+    client.fetchConsoleProjects().then(
+      (response) => applyProjectList(response.projects),
+      () => applyProjectList(null),
+    );
+  }, [client, applyProjectList]);
+  const nativeOrganizations = useNativeOrganizations(client, selectedProjectId, reloadProjects);
 
   const modelCatalog = useModelCatalog();
   const modelCatalogSync = useModelCatalogAutoSync({
@@ -556,7 +589,7 @@ export default function App(props: AppProps = {}): ReactElement {
     bootstrapGatewayAction({
       signal,
       activeClient: overrideClient ?? client,
-      activeWorkspaceId,
+      applyProjectList,
       localDrafts,
       hiddenWorkspaceIdsRef,
       consoleItemMetaByKeyRef,
@@ -644,14 +677,12 @@ export default function App(props: AppProps = {}): ReactElement {
     return defaultNotificationCenterStore.connectPubSub(client);
   }, [client, gatewayHealth, props.skipInitialFetch]);
 
-  // Discussion handoffs offer the selected organization's teams: load its ledger if nothing has yet.
-  const organizationLedgerLoaded = nativeOrganizations.ledger !== null;
+  // The composer, discussion handoffs and schedules offer the project's organization teams: read them per project.
   const refreshNativeOrganizations = nativeOrganizations.refresh;
   useEffect(() => {
-    if (centerView !== 'discussion' || organizationLedgerLoaded) return;
-    if (props.skipInitialFetch === true || gatewayHealth !== 'online') return;
+    if (selectedProjectId === null || props.skipInitialFetch === true || gatewayHealth !== 'online') return;
     void refreshNativeOrganizations();
-  }, [centerView, gatewayHealth, organizationLedgerLoaded, props.skipInitialFetch, refreshNativeOrganizations]);
+  }, [selectedProjectId, gatewayHealth, props.skipInitialFetch, refreshNativeOrganizations]);
 
   useEffect(() => {
     if (activeWorkspaceId === null || activeWorkspaceIsDraft) {
@@ -685,6 +716,25 @@ export default function App(props: AppProps = {}): ReactElement {
     realtimeStore,
     workspaceRefresher,
   ]);
+
+  /** Project-block entries act on the selected project, even after a thread outside it was opened. */
+  const handleSelectRailEntry = (view: RailDestination): void => {
+    const projectEntry = view === 'thread' || view === 'discussion' || view === 'scheduled' || view === 'organization';
+    const record = projectEntry ? selectedProjectRecord : null;
+    const outside = record !== null && record.workspaceId !== activeWorkspaceId;
+    if (outside) {
+      discussionCtrl.clearSelectedDiscussionId();
+      activeThreadIdRef.current = null;
+      setActiveThreadId(null);
+      openWorkspaceRecord(record);
+    }
+    if (view === 'thread' && (outside || activeThreadId === null)) {
+      handleSelectRailView('empty');
+      handleNewChat();
+      return;
+    }
+    handleSelectRailView(view);
+  };
 
   const handleSelectRailView = (view: RailDestination): void => {
     setPendingScheduleTarget(null);
@@ -1136,10 +1186,13 @@ export default function App(props: AppProps = {}): ReactElement {
     [draftThreads],
   );
 
-  const listedProjectIds = useMemo(
-    () => new Set(projectViews.map((p) => p.workspaceId)),
-    [projectViews],
-  );
+  const listedProjectIds = useMemo(() => {
+    const gatewayProjects = projectSelection.projects.status === 'ready' ? projectSelection.projects.projects : [];
+    return new Set([
+      ...projectViews.map((p) => p.workspaceId),
+      ...gatewayProjects.flatMap((p) => [p.projectId, p.workspaceId]),
+    ]);
+  }, [projectViews, projectSelection.projects]);
 
   const recentThreads: readonly ThreadSummary[] = useMemo(
     () =>
@@ -1617,23 +1670,22 @@ export default function App(props: AppProps = {}): ReactElement {
       submitChatTurn: handleSubmitChatTurn,
     });
 
+  // Only gateway projects count as duplicates: a Forge scope without a project row is registered anew (ruling 5).
   const existingProjectSummaries: readonly ExistingProjectSummary[] = useMemo(
     () =>
-      workspaces.map((w) => ({
-        workspaceId: w.workspaceId,
-        displayName: w.displayName,
-        locator: w.locator,
-        relativeRoot: w.scope?.locator.relative_root,
-        isLocalDraft: w.isLocalDraft,
+      (projectSelection.projects.status === 'ready' ? projectSelection.projects.projects : []).map((p) => ({
+        workspaceId: p.projectId,
+        displayName: p.displayName,
+        locator: p.hostPath,
       })),
-    [workspaces],
+    [projectSelection.projects],
   );
 
   const handleCreateProject = async (input: {
     readonly displayName: string;
     readonly hostPath: string;
-  }): Promise<void> =>
-    createConsoleProjectAction({
+  }): Promise<void> => {
+    const created = await createConsoleProjectAction({
       input,
       existingProjectSummaries,
       createProjectInFlightRef,
@@ -1651,10 +1703,26 @@ export default function App(props: AppProps = {}): ReactElement {
       ensureWorkspaceScopeReady,
       t,
     });
+    if (created === null) return;
+    applyProjectList(created.projects);
+    projectSelection.selectProject(created.project.projectId);
+    handleSelectRailView('empty');
+    handleNewChat();
+  };
 
-  const handleDeleteProjects = async (workspaceIds: readonly string[]): Promise<void> =>
-    deleteConsoleProjectsAction({
+  /** A desktop folder (picked or dropped) is registered under its folder name and opened. */
+  const handleRegisterFolder = async (hostPath: string | null): Promise<void> => {
+    if (hostPath === null || hostPath.length === 0) return;
+    await handleCreateProject({ displayName: inferProjectDisplayName(hostPath), hostPath }).catch(() => {
+      // The error is already shown through createProjectError.
+    });
+  };
+
+  const handleDeleteProjects = async (workspaceIds: readonly string[]): Promise<void> => {
+    const listed = await deleteConsoleProjectsAction({
       workspaceIds,
+      // The sidebar lists only the selected project, and two projects may share one workspace id.
+      projectIds: selectedProject === null ? workspaceIds : [selectedProject.projectId],
       workspaces,
       activeWorkspaceId,
       activeThreadId,
@@ -1662,10 +1730,7 @@ export default function App(props: AppProps = {}): ReactElement {
       threadsByWorkspace,
       draftThreads,
       discussionSessions: discussionCtrl.discussionSessions,
-      profiles: settingsCtrl.profiles,
       client,
-      gatewayHealth,
-      skipInitialFetch: props.skipInitialFetch,
       hiddenWorkspaceIdsRef,
       setLocalDrafts,
       setWorkspaces,
@@ -1686,10 +1751,10 @@ export default function App(props: AppProps = {}): ReactElement {
       setActiveThreadId,
       setDagStudioOpen,
       setCenterView,
-      refreshSkills: settingsCtrl.refreshSkills,
-      loadWorkspaceDetail,
       t,
     });
+    if (listed !== null) applyProjectList(listed);
+  };
 
   const handleSelectDiscussionSessionById = (sessionId: string, targetTurnSeq?: number): void => {
     selectDiscussionSessionByIdAction({
@@ -1729,8 +1794,9 @@ export default function App(props: AppProps = {}): ReactElement {
   };
 
   const handleLaunchOrganizationTeamDag = async (request: TeamLaunchDagRequest): Promise<void> => {
-    const target = workspaces.find((w) => w.workspaceId === request.workspaceId && !w.isLocalDraft);
-    if (target === undefined) throw new Error(t('organization.launch.projectMissing'));
+    const record = selectedProjectRecord;
+    const target = record?.isLocalDraft === true ? await ensureWorkspaceScopeReady(record) : record;
+    if (target === null || target.isLocalDraft) throw new Error(t('organization.launch.projectMissing'));
     setSelectedDagTeamId(request.teamId);
     setExecutionMode('dag');
     await handleSubmitChatTurn(
@@ -1777,20 +1843,87 @@ export default function App(props: AppProps = {}): ReactElement {
     [dagState, governanceRevision, realtimeState.lastCursor?.epoch, realtimeState.lastCursor?.sequence],
   );
 
-  const handleSelectWorkspaceById = (wsId: string): void => {
-    const parsedId = parseWorkspaceId(wsId);
-    setActiveWorkspaceId(parsedId);
-    const found = workspaces.find((w) => w.workspaceId === parsedId);
-    if (found !== undefined && gatewayHealth === 'online') {
-      void settingsCtrl.refreshSkills(parsedId);
-      void loadWorkspaceDetail(found, settingsCtrl.profiles);
+  /** Opens a workspace without touching the project selection (two projects may share one workspace). */
+  const openWorkspaceRecord = (record: WorkspaceRecord): void => {
+    setActiveWorkspaceId(record.workspaceId);
+    if (gatewayHealth === 'online') {
+      void settingsCtrl.refreshSkills(record.workspaceId);
+      void loadWorkspaceDetail(record, settingsCtrl.profiles);
     }
   };
+
+  /** The sidebar lists only the selected project's row, so selecting it never changes the project. */
+  const handleSelectWorkspaceById = (wsId: string): void => {
+    const parsedId = parseWorkspaceId(wsId);
+    const found = workspaces.find((w) => w.workspaceId === parsedId);
+    if (found !== undefined) openWorkspaceRecord(found);
+    else setActiveWorkspaceId(parsedId);
+  };
+
+  /** New chats start in the selected project, even after a thread outside it was opened. */
+  const handleNewProjectChat = (): void => {
+    const record = selectedProjectRecord;
+    if (record !== null && record.workspaceId !== activeWorkspaceId) openWorkspaceRecord(record);
+    handleNewChat();
+  };
+
+  const handleSelectProject = (projectId: string): void => {
+    const project =
+      projectSelection.projects.status === 'ready'
+        ? projectSelection.projects.projects.find((p) => p.projectId === projectId)
+        : undefined;
+    if (project === undefined) return;
+    projectSelection.selectProject(projectId);
+    discussionCtrl.clearSelectedDiscussionId();
+    handleSelectRailView('empty');
+    handleNewChat();
+    const record = findProjectRecord(workspaces, project) ?? consoleProjectToWorkspaceRecord(project);
+    setExpandedWorkspaceIds((prev) => (prev.includes(record.workspaceId) ? prev : [...prev, record.workspaceId]));
+    openWorkspaceRecord(record);
+  };
+
+  const selectedProjectView =
+    selectedProject === null
+      ? null
+      : (projectViews.find(
+          (view) => view.workspaceId === selectedProject.workspaceId || view.workspaceId === selectedProject.projectId,
+        ) ?? null);
+  // 프로젝트 밖 대화 (O12): workspace null or matching no listed project, so nothing becomes unreachable.
+  const outsideThreads = useMemo(() => {
+    const listedProjects = projectSelection.projects.status === 'ready' ? projectSelection.projects.projects : [];
+    const projectIds = new Set<string>(listedProjects.flatMap((p) => [p.projectId, p.workspaceId]));
+    return [
+      ...recentThreads,
+      ...projectViews.filter((view) => !projectIds.has(view.workspaceId)).flatMap((view) => view.threads),
+    ];
+  }, [projectSelection.projects, projectViews, recentThreads]);
+  const projectSchedules = useMemo(
+    () =>
+      selectedProject === null
+        ? []
+        : settingsCtrl.schedules.filter(
+            (job) => job.workspaceId === selectedProject.workspaceId || job.workspaceId === selectedProject.projectId,
+          ),
+    [selectedProject, settingsCtrl.schedules],
+  );
+  const outsideSchedules = useMemo(() => {
+    const listedProjects = projectSelection.projects.status === 'ready' ? projectSelection.projects.projects : [];
+    const projectIds = new Set<string>(listedProjects.flatMap((p) => [p.projectId, p.workspaceId]));
+    return settingsCtrl.schedules.filter((job) => job.workspaceId === null || !projectIds.has(job.workspaceId));
+  }, [projectSelection.projects, settingsCtrl.schedules]);
+  const projectGateActive =
+    selectedProject === null &&
+    !dagStudioOpen &&
+    (centerView === 'empty' ||
+      centerView === 'scheduled' ||
+      centerView === 'organization' ||
+      (centerView === 'thread' && resolvedActiveThread === null) ||
+      (centerView === 'discussion' && activeThreadId === null));
 
   const stableHandlersRef = useRef({
     onNavigateBack: handleNavigateBack,
     onNavigateForward: handleNavigateForward,
-    onNewChat: handleNewChat,
+    onNewChat: handleNewProjectChat,
     onStartWorkspaceChat: handleStartWorkspaceChat,
     onDeleteProjects: handleDeleteProjects,
     onSelectThread: handleSelectThread,
@@ -1806,6 +1939,7 @@ export default function App(props: AppProps = {}): ReactElement {
     onOpenPersonaSettings: discussionCtrl.handleOpenPersonaSettings,
     onLaunchPlannedExecution: handleLaunchPlannedExecution,
     onSelectWorkspaceById: handleSelectWorkspaceById,
+    onSelectProject: handleSelectProject,
     onRefreshDiscussionAvailability: (): void => {
       quotaUsage.refresh(true);
       void settingsCtrl.refreshCliSettings();
@@ -1821,7 +1955,7 @@ export default function App(props: AppProps = {}): ReactElement {
     stableHandlersRef.current = {
       onNavigateBack: handleNavigateBack,
       onNavigateForward: handleNavigateForward,
-      onNewChat: handleNewChat,
+      onNewChat: handleNewProjectChat,
       onStartWorkspaceChat: handleStartWorkspaceChat,
       onDeleteProjects: handleDeleteProjects,
       onSelectThread: handleSelectThread,
@@ -1837,6 +1971,7 @@ export default function App(props: AppProps = {}): ReactElement {
       onOpenPersonaSettings: discussionCtrl.handleOpenPersonaSettings,
       onLaunchPlannedExecution: handleLaunchPlannedExecution,
       onSelectWorkspaceById: handleSelectWorkspaceById,
+      onSelectProject: handleSelectProject,
       onRefreshDiscussionAvailability: (): void => {
         quotaUsage.refresh(true);
         void settingsCtrl.refreshCliSettings();
@@ -2002,13 +2137,11 @@ export default function App(props: AppProps = {}): ReactElement {
     return desktopBridge.pickDirectory();
   }, [desktopBridge]);
   const handleSelectExistingProjectStable = useCallback(
-    (wsId: string): void => {
-      const parsedId = parseWorkspaceId(wsId);
-      setActiveWorkspaceId(parsedId);
-      setExpandedWorkspaceIds((prev) => (prev.includes(wsId) ? prev : [...prev, wsId]));
+    (projectId: string): void => {
       setCreateProjectError(null);
+      stableHandlersRef.current.onSelectProject(projectId);
     },
-    [setActiveWorkspaceId, setExpandedWorkspaceIds, setCreateProjectError],
+    [setCreateProjectError],
   );
   const handleSubmitCreateProjectStable = useCallback(
     async (input: { readonly displayName: string; readonly hostPath: string }): Promise<void> => {
@@ -2027,23 +2160,33 @@ export default function App(props: AppProps = {}): ReactElement {
     <div className="h-screen w-screen overflow-hidden flex bg-[var(--background)] text-[var(--foreground)]">
       <LeftIconRail
         activeView={centerView}
+        projectName={selectedProject?.displayName ?? null}
         sidebarOpen={sidebarChrome.sidebarOpen}
         gatewayHealth={gatewayHealth}
         gatewayUrl={resolvedGatewayUrl}
         quotaUsage={quotaUsage}
         onToggleSidebar={sidebarChrome.onToggleSidebar}
-        onSelectView={handleSelectRailView}
+        onSelectView={handleSelectRailEntry}
         onOpenHealthPanel={handleOpenHealthPanel}
       />
 
       <ProjectSidebar
         open={sidebarChrome.sidebarOpen}
+        switcher={
+          <ProjectSwitcher
+            projects={projectSelection.projects}
+            selectedProjectId={selectedProjectId}
+            vanished={projectSelection.vanished}
+            readFailed={projectSelection.readFailed}
+            onSelectProject={handleSelectProject}
+          />
+        }
         discussionMode={centerView === 'discussion'}
-        projects={projectViews}
+        projects={selectedProjectView === null ? [] : [selectedProjectView]}
         expandedWorkspaceIds={expandedWorkspaceIds}
         activeWorkspaceId={activeWorkspaceId}
         activeThreadId={activeThreadId}
-        recentThreads={recentThreads}
+        recentThreads={outsideThreads}
         gatewayHealth={gatewayHealth}
         gatewayUrl={resolvedGatewayUrl}
         canNavigateBack={viewHistoryIndex > 0}
@@ -2170,23 +2313,40 @@ export default function App(props: AppProps = {}): ReactElement {
             />
           ) : null}
 
-          {centerView === 'organization' ? (
+          {projectGateActive ? (
+            <ProjectGateView
+              projects={projectSelection.projects}
+              busy={createProjectBusy}
+              error={createProjectError}
+              onPickWorkspace={() => {
+                if (desktopBridge === undefined) handleOpenCreateProject();
+                else void desktopBridge.pickDirectory().then(handleRegisterFolder, () => undefined);
+              }}
+              onDropFolder={
+                desktopBridge?.pathForDroppedFile === undefined
+                  ? null
+                  : (file) => {
+                      void handleRegisterFolder(desktopBridge.pathForDroppedFile?.(file) ?? null);
+                    }
+              }
+              onRetry={() => {
+                void bootstrapGateway();
+              }}
+            />
+          ) : null}
+
+          {centerView === 'organization' && !projectGateActive ? (
             <OrganizationModeView
               organizations={nativeOrganizations}
               profiles={settingsCtrl.profiles}
-              projects={workspaces
-                .filter((ws) => !ws.isLocalDraft)
-                .map((ws) => ({ workspaceId: ws.workspaceId, displayName: ws.displayName }))}
-              defaultProjectId={activeWorkspace?.isLocalDraft === false ? activeWorkspace.workspaceId : null}
-              onOpenCreateProject={handleOpenCreateProject}
               onLaunchTeamDag={handleLaunchOrganizationTeamDag}
-              schedules={settingsCtrl.schedules}
+              schedules={projectSchedules}
               onScheduleTeam={handleOpenScheduledViewForTeam}
             />
           ) : null}
 
           <DiscussionRoom
-            active={centerView === 'discussion'}
+            active={centerView === 'discussion' && !projectGateActive}
             activeWorkspaceId={activeWorkspace?.workspaceId ?? null}
             activeWorkspaceName={activeWorkspace?.displayName ?? null}
             activeWorkspacePath={resolveWorkspaceHostPath(activeWorkspace)}
@@ -2237,15 +2397,16 @@ export default function App(props: AppProps = {}): ReactElement {
             onOpenCitationPreview={handleOpenDiscussionCitationPreviewStable}
           />
 
-          {centerView === 'scheduled' ? (
+          {centerView === 'scheduled' && !projectGateActive ? (
             <ScheduledView
               key={`scheduled:${String(scheduledViewNonce)}`}
               gatewayOnline={gatewayHealth === 'online'}
-              activeWorkspaceId={activeWorkspace?.workspaceId ?? null}
-              activeWorkspaceName={activeWorkspace?.displayName ?? ''}
-              activeWorkspacePath={resolveWorkspaceHostPath(activeWorkspace)}
-              activeWorkspaceScope={scheduledWorkspaceScope(activeWorkspace)}
-              schedules={settingsCtrl.schedules}
+              activeWorkspaceId={selectedProject?.workspaceId ?? null}
+              activeWorkspaceName={selectedProjectRecord?.displayName ?? ''}
+              activeWorkspacePath={resolveWorkspaceHostPath(selectedProjectRecord)}
+              activeWorkspaceScope={scheduledWorkspaceScope(selectedProjectRecord)}
+              schedules={projectSchedules}
+              outsideSchedules={outsideSchedules}
               skillPackages={settingsCtrl.skillPackages}
               organizationSource={nativeOrganizations}
               initialCreateTarget={pendingScheduleTarget}
@@ -2448,6 +2609,7 @@ export default function App(props: AppProps = {}): ReactElement {
           ) : null}
 
           {!dagStudioOpen &&
+          !projectGateActive &&
           (centerView === 'empty' ||
             (centerView === 'thread' && resolvedActiveThread === null)) ? (
             <EmptyStarterCanvas
@@ -2482,7 +2644,7 @@ export default function App(props: AppProps = {}): ReactElement {
           ) : null}
         </div>
 
-        {!dagStudioOpen && (centerView === 'empty' || centerView === 'thread') ? (
+        {!dagStudioOpen && selectedProject !== null && (centerView === 'empty' || centerView === 'thread') ? (
           <IsolatedFloatingComposer
             controllerRef={composerBridgeRef}
             activeWorkspaceName={activeWorkspace?.displayName ?? null}

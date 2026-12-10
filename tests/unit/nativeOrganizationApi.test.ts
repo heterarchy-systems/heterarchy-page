@@ -3,8 +3,10 @@ import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
 import { NativeOrganizationCommands } from '../../src/renderer/api/nativeOrganizationCommands';
 import {
+  decodeCreateNativeOrganizationResponse,
   decodeNativeOrganizationLedger,
   decodeNativeTeamMutationResponse,
+  decodeProjectOrganization,
 } from '../../src/renderer/api/nativeOrganizationDecoders';
 import { nativeOrganizationFailureCode } from '../../src/renderer/api/nativeOrganizationWire';
 import { WireDecodeError, expectRecord } from '../../src/shared/decode';
@@ -15,11 +17,13 @@ import {
   MEMBER_B_PROFILE_ID,
   ORCH_PROFILE_ID,
   ORG_ID,
+  PROJECT_ID,
   TEAM_ID,
   ledgerWire,
   memberWire,
   organizationTeamWire,
   organizationWire,
+  projectOrganizationWire,
   teamMutationWire,
 } from '../fixtures/nativeOrganizationWire';
 
@@ -111,6 +115,23 @@ describe('native organization decoders', () => {
     expect(() => decodeNativeOrganizationLedger(ledgerWire({ teams: [foreign] }), ORG_ID)).toThrow(WireDecodeError);
     expect(() => decodeNativeOrganizationLedger(ledgerWire(), TEAM_ID)).toThrow(WireDecodeError);
   });
+
+  it('rejects a project read whose activity disagrees with its organization, and a fresh create that is not revision 1', () => {
+    expect(decodeProjectOrganization(projectOrganizationWire(null), PROJECT_ID).organization).toBeNull();
+    const activityWithoutOrganization = { ...projectOrganizationWire(null), activity: projectOrganizationWire().activity };
+    expect(() => decodeProjectOrganization(activityWithoutOrganization, PROJECT_ID)).toThrow(WireDecodeError);
+
+    const request = {
+      requestId: parseRequestId('8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c'),
+      organizationId: ORG_ID,
+      displayName: 'Platform',
+      purpose: '',
+      orchestratorProfileId: ORCH_PROFILE_ID,
+    };
+    const notFresh = { organization: organizationWire({ revision: 2 }), replayed: false };
+    expect(() => decodeCreateNativeOrganizationResponse(notFresh, request)).toThrow(WireDecodeError);
+    expect(decodeCreateNativeOrganizationResponse({ ...notFresh, replayed: true }, request).replayed).toBe(true);
+  });
 });
 
 function withoutKey(record: Record<string, unknown>, key: string): Record<string, unknown> {
@@ -123,17 +144,18 @@ function bodyField(request: SeenRequest | undefined, key: string): unknown {
 
 describe('GatewayClient native organization routes', () => {
   it('pins method, path, orchestration auth and the exact body of all seven routes, accepting 201', async () => {
-    const { client, seen } = makeClient(({ method, path }) => {
-      if (path === '/orchestrations/organizations' && method === 'GET') return json({ organizations: [organizationWire()] });
-      if (path === '/orchestrations/organizations') return json({ organization: organizationWire(), replayed: false }, 201);
+    const { client, seen } = makeClient(({ path }) => {
+      if (path.endsWith('/organization')) return json(projectOrganizationWire());
+      if (path.endsWith('/organization/create')) return json({ organization: organizationWire(), replayed: false }, 201);
       if (path.endsWith('/ledger')) return json(ledgerWire());
       return json(teamMutationWire(), path.endsWith('/teams') ? 201 : 200);
     });
     const signal = new AbortController().signal;
     const requestId = parseRequestId('8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c');
 
-    await client.listNativeOrganizations(signal);
-    await client.createNativeOrganization(
+    await client.getProjectOrganization(PROJECT_ID, signal);
+    await client.createProjectOrganization(
+      PROJECT_ID,
       { requestId, organizationId: ORG_ID, displayName: 'Platform', purpose: '', orchestratorProfileId: ORCH_PROFILE_ID },
       signal,
     );
@@ -159,8 +181,8 @@ describe('GatewayClient native organization routes', () => {
 
     const teamBase = `/orchestrations/organizations/${ORG_ID}/teams/${TEAM_ID}`;
     expect(seen.map((r) => `${r.method} ${r.path}`)).toEqual([
-      'GET /orchestrations/organizations',
-      'POST /orchestrations/organizations',
+      `GET /orchestrations/projects/${PROJECT_ID}/organization`,
+      `POST /orchestrations/projects/${PROJECT_ID}/organization/create`,
       `GET /orchestrations/organizations/${ORG_ID}/ledger`,
       `POST /orchestrations/organizations/${ORG_ID}/teams`,
       `POST ${teamBase}/members/add`,
@@ -215,9 +237,9 @@ describe('NativeOrganizationCommands retry identity', () => {
     const commands = new NativeOrganizationCommands(client);
     const input = { displayName: 'Platform', purpose: '', orchestratorProfileId: ORCH_PROFILE_ID };
 
-    await expect(commands.createOrganization(input)).rejects.toBeInstanceOf(GatewayHttpError);
-    await commands.createOrganization(input);
-    await commands.createOrganization(input);
+    await expect(commands.createOrganization(PROJECT_ID, input)).rejects.toBeInstanceOf(GatewayHttpError);
+    await commands.createOrganization(PROJECT_ID, input);
+    await commands.createOrganization(PROJECT_ID, input);
 
     expect(seen[1]?.body).toEqual(seen[0]?.body);
     expect(bodyField(seen[2], 'requestId')).not.toBe(bodyField(seen[0], 'requestId'));

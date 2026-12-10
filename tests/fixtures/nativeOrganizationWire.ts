@@ -8,6 +8,9 @@ export const MEMBER_A_PROFILE_ID = '4e4e4e4e-4e4e-4e4e-8e4e-4e4e4e4e4e4e';
 export const MEMBER_B_PROFILE_ID = '5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f';
 export const MEMBER_A_PARTICIPATION_ID = '6a6a6a6a-6a6a-4a6a-8a6a-6a6a6a6a6a6a';
 export const MEMBER_B_PARTICIPATION_ID = '7b7b7b7b-7b7b-4b7b-8b7b-7b7b7b7b7b7b';
+export const PROJECT_ID = '8d8d8d8d-8d8d-4d8d-8d8d-8d8d8d8d8d8d';
+/** The project's orchestration workspace (`adopted ?? project_id`); here it differs from the project id. */
+export const PROJECT_WORKSPACE_ID = '9e9e9e9e-9e9e-4e9e-8e9e-9e9e9e9e9e9e';
 
 type Wire = Record<string, unknown>;
 
@@ -18,10 +21,22 @@ export function organizationWire(overrides: Wire = {}): Wire {
     purpose: 'Run the platform',
     state: 'ACTIVE',
     revision: 1,
+    workspaceId: PROJECT_WORKSPACE_ID,
     orchestrator: { profileId: ORCH_PROFILE_ID, participationId: ORCH_PARTICIPATION_ID, displayName: 'Astra' },
     createdAtMs: 1_000,
     updatedAtMs: 1_000,
     ...overrides,
+  };
+}
+
+/** G1 body: the project's organization (or none) and its activity counts. */
+export function projectOrganizationWire(organization: Wire | null = organizationWire()): Wire {
+  return {
+    projectId: PROJECT_ID,
+    workspaceId: PROJECT_WORKSPACE_ID,
+    organization,
+    activity:
+      organization === null ? null : { runningRuns: 0, openMissions: 0, openGovernance: 0, dispatchedTurns: 0 },
   };
 }
 

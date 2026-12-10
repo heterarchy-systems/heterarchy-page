@@ -14,7 +14,7 @@ import { nativeOrganizationFailureCode } from './nativeOrganizationWire';
 
 export type NativeOrganizationCommandClient = Pick<
   GatewayClient,
-  'createNativeOrganization' | 'createNativeTeam' | 'mutateNativeTeam'
+  'createProjectOrganization' | 'createNativeTeam' | 'mutateNativeTeam'
 >;
 
 interface AttemptIds {
@@ -53,11 +53,13 @@ export class NativeOrganizationCommands {
   }
 
   public createOrganization(
+    projectId: string,
     input: CreateOrganizationInput,
     signal?: AbortSignal,
   ): Promise<CreateNativeOrganizationResponse> {
-    return this.run('organization:create', input, (ids) =>
-      this.client.createNativeOrganization(
+    return this.run(`organization:create:${projectId}`, input, (ids) =>
+      this.client.createProjectOrganization(
+        projectId,
         {
           requestId: ids.requestId,
           organizationId: ids.entityId,

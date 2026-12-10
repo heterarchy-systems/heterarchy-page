@@ -8,7 +8,6 @@ import { decodeNativeOrganizationLedger } from '../../src/renderer/api/nativeOrg
 import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
 import type { TeamLaunchDagRequest } from '../../src/renderer/components/center/organizationTeamExecution';
 import { OrganizationTeamsTab } from '../../src/renderer/components/center/OrganizationTeamsTab';
-import type { OrganizationProjectOption } from '../../src/renderer/components/center/TeamDagLaunchForm';
 import { TeamBuilderForm } from '../../src/renderer/components/center/TeamBuilderForm';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
@@ -18,13 +17,17 @@ import {
   MEMBER_B_PROFILE_ID,
   ORCH_PROFILE_ID,
   ORG_ID,
+  PROJECT_ID,
   TEAM_ID,
   capacityWire,
   ledgerWire,
   organizationTeamWire,
   organizationWire,
+  projectOrganizationWire,
   teamMutationWire,
 } from '../fixtures/nativeOrganizationWire';
+
+const PROJECT_ORGANIZATION_PATH = `/orchestrations/projects/${PROJECT_ID}/organization`;
 
 const EXTRA_PROFILE_ID = '9d9d9d9d-9d9d-4d9d-8d9d-9d9d9d9d9d9d';
 const SPARE_PROFILE_ID = 'aeaeaeae-aeae-4eae-8eae-aeaeaeaeaeae';
@@ -85,11 +88,10 @@ function fakeGateway(route: Route): { client: GatewayClient; seen: Seen[] } {
 
 function Harness(props: {
   readonly client: GatewayClient;
-  readonly projects?: readonly OrganizationProjectOption[];
   readonly onLaunchTeamDag?: (request: TeamLaunchDagRequest) => Promise<void>;
-  readonly onOpenCreateProject?: () => void;
+  readonly onCreated?: () => void;
 }): ReactElement {
-  const organizations = useNativeOrganizations(props.client);
+  const organizations = useNativeOrganizations(props.client, PROJECT_ID, props.onCreated ?? vi.fn());
   const { refresh } = organizations;
   useEffect(() => {
     void refresh();
@@ -98,9 +100,6 @@ function Harness(props: {
     <OrganizationModeView
       organizations={organizations}
       profiles={PROFILES}
-      projects={props.projects ?? []}
-      defaultProjectId={props.projects?.[0]?.workspaceId ?? null}
-      onOpenCreateProject={props.onOpenCreateProject ?? vi.fn()}
       onLaunchTeamDag={props.onLaunchTeamDag ?? vi.fn(() => Promise.resolve())}
     />
   );
@@ -115,14 +114,13 @@ afterEach(() => {
 });
 
 describe('Organization screen on native organizations', () => {
-  it('invites creation when empty, creates with an Orchestrator, and lands on the new organization', async () => {
+  it('shows the create area for a project without an organization, creates it with an Orchestrator, and lands on it', async () => {
     const user = userEvent.setup();
+    const onCreated = vi.fn();
     let created: Record<string, unknown> | null = null;
-    const { client, seen } = fakeGateway(({ method, path, body }) => {
-      if (path === '/orchestrations/organizations' && method === 'GET') {
-        return json({ organizations: created === null ? [] : [created] });
-      }
-      if (path === '/orchestrations/organizations' && body !== null) {
+    const { client, seen } = fakeGateway(({ path, body }) => {
+      if (path === PROJECT_ORGANIZATION_PATH) return json(projectOrganizationWire(created));
+      if (path === `${PROJECT_ORGANIZATION_PATH}/create` && body !== null) {
         created = organizationWire({
           organizationId: body.organizationId,
           displayName: body.displayName,
@@ -135,10 +133,11 @@ describe('Organization screen on native organizations', () => {
       }
       return undefined;
     });
-    render(<Harness client={client} />);
+    render(<Harness client={client} onCreated={onCreated} />);
 
     const empty = await screen.findByTestId('org-empty-state');
-    await user.click(within(empty).getByRole('button', { name: '조직 만들기' }));
+    expect(screen.queryByTestId('org-selector')).toBeNull();
+    await user.click(within(empty).getByRole('button', { name: '오케스트레이터를 골라 조직 만들기' }));
     const flow = screen.getByRole('region', { name: '조직 만들기' });
     await user.type(within(flow).getByLabelText('이름'), 'Platform');
     await user.click(within(flow).getByRole('button', { name: '다음' }));
@@ -150,14 +149,15 @@ describe('Organization screen on native organizations', () => {
     expect(screen.getByTestId('org-orchestrator-name').textContent).toBe('Astra');
     const createBody = seen.find((r) => r.method === 'POST')?.body;
     expect(createBody).toMatchObject({ displayName: 'Platform', purpose: '', orchestratorProfileId: ORCH_PROFILE_ID });
-    expect(screen.getByTestId<HTMLSelectElement>('org-selector').value).toBe(createBody?.organizationId);
+    // The project list is re-read once the organization exists (wire §5).
+    expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
   it('reloads the ledger and says the team changed when a mutation hits a stale revision', async () => {
     const user = userEvent.setup();
     let serverRevision = 3;
     const { client, seen } = fakeGateway(({ method, path, body }) => {
-      if (path === '/orchestrations/organizations') return json({ organizations: [organizationWire()] });
+      if (path === PROJECT_ORGANIZATION_PATH) return json(projectOrganizationWire());
       if (path.endsWith('/ledger')) {
         return json(ledgerWire({ teams: [organizationTeamWire({ team: { revision: serverRevision } })] }));
       }
@@ -189,22 +189,18 @@ describe('Organization screen on native organizations', () => {
     });
   });
 
-  it('launches a team DAG with organizationId, teamId and the chosen project', async () => {
+  it('launches a team DAG with organizationId and teamId, offering no project picker', async () => {
     const user = userEvent.setup();
     const onLaunchTeamDag = vi.fn<(request: TeamLaunchDagRequest) => Promise<void>>(() => Promise.resolve());
     const { client } = fakeGateway(({ path }) => {
-      if (path === '/orchestrations/organizations') return json({ organizations: [organizationWire()] });
+      if (path === PROJECT_ORGANIZATION_PATH) return json(projectOrganizationWire());
       if (path.endsWith('/ledger')) return json(ledgerWire());
       return undefined;
     });
-    const projects = [
-      { workspaceId: '11111111-1111-4111-8111-111111111111', displayName: 'Alpha' },
-      { workspaceId: '22222222-2222-4222-8222-222222222222', displayName: 'Beta' },
-    ];
-    render(<Harness client={client} projects={projects} onLaunchTeamDag={onLaunchTeamDag} />);
+    render(<Harness client={client} onLaunchTeamDag={onLaunchTeamDag} />);
 
     await user.click(await screen.findByTestId(`org-launch-team-dag-${TEAM_ID}`));
-    await user.selectOptions(screen.getByTestId(`org-team-dag-project-${TEAM_ID}`), projects[1]?.workspaceId ?? '');
+    expect(screen.queryByTestId(`org-team-dag-project-${TEAM_ID}`)).toBeNull();
     const prompt = screen.getByTestId(`org-team-dag-prompt-${TEAM_ID}`);
     await user.clear(prompt);
     await user.type(prompt, 'Audit the release contracts');
@@ -216,27 +212,9 @@ describe('Organization screen on native organizations', () => {
     expect(onLaunchTeamDag.mock.calls[0]?.[0]).toMatchObject({
       organizationId: ORG_ID,
       teamId: TEAM_ID,
-      workspaceId: projects[1]?.workspaceId,
       prompt: 'Audit the release contracts',
       memberCount: 2,
     });
-  });
-
-  it('points to project creation when no project is registered', async () => {
-    const user = userEvent.setup();
-    const onOpenCreateProject = vi.fn();
-    const { client } = fakeGateway(({ path }) => {
-      if (path === '/orchestrations/organizations') return json({ organizations: [organizationWire()] });
-      if (path.endsWith('/ledger')) return json(ledgerWire());
-      return undefined;
-    });
-    render(<Harness client={client} onOpenCreateProject={onOpenCreateProject} />);
-
-    await user.click(await screen.findByTestId(`org-launch-team-dag-${TEAM_ID}`));
-    expect(screen.getByText(/등록된 프로젝트가 아직 없습니다/)).toBeTruthy();
-    expect(screen.getByTestId<HTMLButtonElement>(`org-team-dag-submit-${TEAM_ID}`).disabled).toBe(true);
-    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
-    expect(onOpenCreateProject).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -250,12 +228,9 @@ describe('Team formation limits', () => {
       <OrganizationTeamsTab
         ledger={ledgerAt({ teamsUsed: 4, teamsLimit: 4 })}
         profiles={PROFILES}
-        projects={[]}
-        defaultProjectId={null}
         readOnly={false}
         actions={{ addMember: vi.fn(), removeMember: vi.fn(), retireTeam: vi.fn(), launchTeamDag: vi.fn() }}
         onOpenBuilder={vi.fn()}
-        onOpenCreateProject={vi.fn()}
       />,
     );
     expect(screen.getByTestId<HTMLButtonElement>('org-form-team').disabled).toBe(true);
@@ -306,5 +281,48 @@ describe('Team formation limits', () => {
     expect((await within(form).findByRole('alert')).textContent).toBe(
       '이 조직은 이미 팀 한도에 도달했습니다. 해체한 팀도 포함됩니다.',
     );
+  });
+
+  it("never shows project A's organization after the user moved to project B, however late A's read answers", async () => {
+    const projectB = 'b0b0b0b0-b0b0-4b0b-8b0b-b0b0b0b0b0b0';
+    const lateA: { resolve: ((response: Response) => void) | null } = { resolve: null };
+    const client = new GatewayClient({
+      baseUrl: 'https://gateway.test',
+      getAuth: () => ({ orchestrationToken: 'orch-token' }),
+      fetchImpl: (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const path = new URL(url).pathname;
+        if (path === PROJECT_ORGANIZATION_PATH) {
+          return new Promise<Response>((resolve) => {
+            lateA.resolve = resolve;
+          });
+        }
+        if (path === `/orchestrations/projects/${projectB}/organization`) {
+          return Promise.resolve(json({ ...projectOrganizationWire(null), projectId: projectB }));
+        }
+        if (path === `/orchestrations/organizations/${ORG_ID}/ledger`) return Promise.resolve(json(ledgerWire()));
+        return Promise.resolve(json({ code: 'NOT_FOUND', message: path }, 404));
+      },
+    });
+    function Switching(props: { readonly projectId: string }): ReactElement {
+      const organizations = useNativeOrganizations(client, props.projectId, vi.fn());
+      const { refresh } = organizations;
+      useEffect(() => {
+        void refresh();
+      }, [refresh, props.projectId]);
+      return <OrganizationModeView organizations={organizations} profiles={PROFILES} onLaunchTeamDag={vi.fn()} />;
+    }
+
+    const { rerender } = render(<Switching projectId={PROJECT_ID} />);
+    await waitFor(() => {
+      expect(lateA.resolve).not.toBeNull();
+    });
+    rerender(<Switching projectId={projectB} />);
+    expect(await screen.findByTestId('org-empty-state')).toBeTruthy();
+
+    lateA.resolve?.(json(projectOrganizationWire()));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByTestId('org-empty-state')).toBeTruthy();
+    expect(screen.queryByText('Platform')).toBeNull();
   });
 });

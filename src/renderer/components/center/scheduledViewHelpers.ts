@@ -6,7 +6,7 @@ import type {
 import type { NativeOrganizationsController } from './useNativeOrganizations';
 
 /** Loaded organization data used to name a schedule's native team target. */
-export type ScheduleTargetDirectory = Pick<NativeOrganizationsController, 'organizations' | 'ledger'>;
+export type ScheduleTargetDirectory = Pick<NativeOrganizationsController, 'ledger'>;
 
 export const OCCURRENCE_STATUS_KEYS = {
   queued: 'admin.scheduled.status.waiting',
@@ -102,8 +102,8 @@ function loadedOrganizationName(
   directory: ScheduleTargetDirectory | undefined,
   organizationId: string,
 ): string | null {
-  const organization = directory?.organizations?.find((item) => item.organizationId === organizationId);
-  return organization?.displayName ?? null;
+  const organization = directory?.ledger?.organization;
+  return organization?.organizationId === organizationId ? organization.displayName : null;
 }
 
 function loadedTeamName(

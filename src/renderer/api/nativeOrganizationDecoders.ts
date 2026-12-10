@@ -12,20 +12,22 @@ import {
 } from '../../shared/decode';
 import { parseWorkspaceId } from '../../shared/ids';
 import type {
+  CreateNativeOrganizationRequest,
   CreateNativeOrganizationResponse,
   NativeOrganization,
   NativeOrganizationCapacity,
   NativeOrganizationLedger,
-  NativeOrganizationList,
   NativeOrganizationOrchestrator,
   NativeOrganizationTeam,
   NativeTeamLeadership,
   NativeTeamLeadershipBasis,
   NativeTeamLeadershipState,
   NativeTeamMutationResponse,
+  OrganizationActivity,
   OrganizationTeamCreatorRecord,
   OrganizationTeamMemberRecord,
   OrganizationTeamRecord,
+  ProjectOrganization,
 } from './nativeOrganizationTypes';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -135,9 +137,43 @@ export function decodeNativeOrganization(value: unknown, path: string): NativeOr
     state: field(rec, 'state', path, (v, p) => expectEnum(v, p, ['ACTIVE', 'ARCHIVED'] as const)),
     revision: field(rec, 'revision', path, revisionInt),
     orchestrator: field(rec, 'orchestrator', path, decodeOrchestrator),
+    workspaceId: nullableField(rec, 'workspaceId', path, expectUuid),
     createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
     updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
   };
+}
+
+function decodeActivity(value: unknown, path: string): OrganizationActivity {
+  const rec = expectRecord(value, path);
+  return {
+    runningRuns: field(rec, 'runningRuns', path, nonNegativeInt),
+    openMissions: field(rec, 'openMissions', path, nonNegativeInt),
+    openGovernance: field(rec, 'openGovernance', path, nonNegativeInt),
+    dispatchedTurns: field(rec, 'dispatchedTurns', path, nonNegativeInt),
+  };
+}
+
+/**
+ * The project's organization read. Activity is present exactly when an organization is, and that
+ * organization is the ACTIVE one linked to this response's workspace.
+ */
+export function decodeProjectOrganization(value: unknown, expectedProjectId: string): ProjectOrganization {
+  const path = 'orchestration.projectOrganization';
+  const rec = expectRecord(value, path);
+  const projectId = field(rec, 'projectId', path, expectUuid);
+  if (projectId !== expectedProjectId.toLowerCase()) {
+    throw new WireDecodeError(`${path}.projectId`, 'does not match the requested project');
+  }
+  const workspaceId = field(rec, 'workspaceId', path, expectUuid);
+  const organization = nullableField(rec, 'organization', path, decodeNativeOrganization);
+  const activity = nullableField(rec, 'activity', path, decodeActivity);
+  if ((organization === null) !== (activity === null)) {
+    throw new WireDecodeError(`${path}.activity`, 'is present exactly when an organization is');
+  }
+  if (organization !== null && (organization.workspaceId !== workspaceId || organization.state !== 'ACTIVE')) {
+    throw new WireDecodeError(`${path}.organization`, 'must be the ACTIVE organization of this workspace');
+  }
+  return { projectId, workspaceId, organization, activity };
 }
 
 function decodeCapacity(value: unknown, path: string): NativeOrganizationCapacity {
@@ -188,16 +224,6 @@ function decodeOrganizationTeam(
   };
 }
 
-export function decodeNativeOrganizationList(value: unknown): NativeOrganizationList {
-  const path = 'orchestration.organizations';
-  const rec = expectRecord(value, path);
-  return {
-    organizations: field(rec, 'organizations', path, (v, p) =>
-      decodeArray(v, p, decodeNativeOrganization),
-    ),
-  };
-}
-
 export function decodeNativeOrganizationLedger(
   value: unknown,
   expectedOrganizationId: string,
@@ -217,17 +243,32 @@ export function decodeNativeOrganizationLedger(
   };
 }
 
+/**
+ * Organization create (project route). A fresh create is the new ACTIVE organization at revision 1 led
+ * by the requested Orchestrator; a replay returns the current row, which may since have been archived.
+ */
 export function decodeCreateNativeOrganizationResponse(
   value: unknown,
-  expectedOrganizationId: string,
+  request: CreateNativeOrganizationRequest,
 ): CreateNativeOrganizationResponse {
   const path = 'orchestration.organizationCreate';
   const rec = expectRecord(value, path);
   const organization = field(rec, 'organization', path, decodeNativeOrganization);
-  if (organization.organizationId !== expectedOrganizationId) {
+  const replayed = field(rec, 'replayed', path, expectBoolean);
+  if (organization.organizationId !== request.organizationId) {
     throw new WireDecodeError(`${path}.organization.organizationId`, 'does not match the requested organization');
   }
-  return { organization, replayed: field(rec, 'replayed', path, expectBoolean) };
+  if (organization.workspaceId === null) {
+    throw new WireDecodeError(`${path}.organization.workspaceId`, 'a created organization belongs to a workspace');
+  }
+  const fresh =
+    organization.state === 'ACTIVE' &&
+    organization.revision === 1 &&
+    organization.orchestrator.profileId === request.orchestratorProfileId.toLowerCase();
+  if (!replayed && !fresh) {
+    throw new WireDecodeError(`${path}.organization`, 'a new organization is ACTIVE at revision 1 with the requested Orchestrator');
+  }
+  return { organization, replayed };
 }
 
 export function decodeNativeTeamMutationResponse(

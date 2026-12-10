@@ -29,6 +29,7 @@ import {
 import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
+import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 function setDesktopBridgeStub(bridge: HeterarchyDesktopBridge | undefined): void {
   Object.defineProperty(window, 'heterarchyDesktop', {
@@ -1109,7 +1110,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
         realtimeStore={new RealtimeSyncStore()}
         desktopBridge={makeStubBridge()}
         initialCenterView="discussion"
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 
@@ -1227,7 +1228,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
         realtimeStore={new RealtimeSyncStore()}
         desktopBridge={makeStubBridge()}
         initialCenterView="settings"
-        skipInitialFetch={true}
+        skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
 

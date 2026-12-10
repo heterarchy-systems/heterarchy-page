@@ -17,7 +17,6 @@ export interface TeamLaunchDagRequest {
   readonly organizationId: string;
   readonly teamId: string;
   readonly teamName: string;
-  readonly workspaceId: string;
   readonly prompt: string;
   readonly memberCount: number;
   readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;

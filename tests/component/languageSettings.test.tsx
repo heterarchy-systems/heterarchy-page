@@ -50,6 +50,7 @@ describe('UI language', () => {
       <>
         <LeftIconRail
           activeView="thread"
+          projectName="test-project"
           sidebarOpen
           gatewayHealth="online"
           quotaUsage={{ data: null, busy: false, error: null, refresh: vi.fn() }}
@@ -60,12 +61,12 @@ describe('UI language', () => {
       </>,
     );
     const nav = screen.getByRole('navigation', { name: '주 메뉴' });
-    expect(within(nav).getByRole('button', { name: '예약 작업' })).toBeTruthy();
+    expect(within(nav).getByRole('button', { name: '스케줄' })).toBeTruthy();
 
     await user.click(screen.getByRole('radio', { name: 'English' }));
 
     const enNav = screen.getByRole('navigation', { name: 'Primary navigation' });
-    expect(within(enNav).getByRole('button', { name: 'Scheduled' })).toBeTruthy();
+    expect(within(enNav).getByRole('button', { name: 'Schedules' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'English' })).toHaveProperty('checked', true);
     expect(screen.getByRole('radio', { name: '한국어' })).toHaveProperty('checked', false);
     expect(window.localStorage.getItem('heterarchy.ui.locale')).toBe('en');

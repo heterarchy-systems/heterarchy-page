@@ -9,7 +9,11 @@ import {
 } from '../../shared/ids';
 import { GatewayHttpError, GatewayOfflineError, type GatewayClient } from '../api/gatewayClient';
 import { isRegisteredScopeMatching } from '../api/dagRunScopeRecovery';
-import type { EnsureConsoleProjectScopeResponse, ForgeDagProgressResponse } from '../api/types';
+import type {
+  ConsoleProjectItem,
+  EnsureConsoleProjectScopeResponse,
+  ForgeDagProgressResponse,
+} from '../api/types';
 import type { DiscussionSessionSnapshot } from '../components/center/DiscussionRoom';
 import type { DraftThreadTurn } from '../components/center/scheduledNavigation';
 import type { GatewayHealthTone, RailDestination } from '../components/rail/LeftIconRail';
@@ -19,7 +23,6 @@ import {
   type ExistingProjectSummary,
 } from '../components/sidebar/projectUniqueness';
 import type {
-  AgentProfileView,
   CodeDiffFileView,
   DagRunHistoryItem,
   DagRunView,
@@ -285,8 +288,14 @@ export async function createConsoleProjectAction(params: {
     },
   ) => Promise<WorkspaceRecord | null>;
   readonly t: TFunction;
-}): Promise<void> {
-  if (params.createProjectInFlightRef.current) return;
+}): Promise<{ readonly projects: readonly ConsoleProjectItem[]; readonly project: ConsoleProjectItem } | null> {
+  if (params.createProjectInFlightRef.current) return null;
+  // A project exists only as a gateway row: offline there is nothing to register it with.
+  if (params.skipInitialFetch === true || params.gatewayHealth !== 'online') {
+    const message = params.t('projects.create.offline');
+    params.setCreateProjectError(message);
+    throw new Error(message);
+  }
   const duplicate = findDuplicateProject(params.existingProjectSummaries, params.input);
   if (duplicate !== null) {
     params.setCreateProjectError(duplicate.message);
@@ -298,49 +307,23 @@ export async function createConsoleProjectAction(params: {
   try {
     const trimmedName = params.input.displayName.trim();
     const trimmedPath = params.input.hostPath.trim();
-    const draftWorkspaceId = parseWorkspaceId(globalThis.crypto.randomUUID());
-    let resolvedRecord: WorkspaceRecord = {
-      workspaceId: draftWorkspaceId,
+    const requestedId = parseWorkspaceId(globalThis.crypto.randomUUID());
+    const response = await params.client.upsertConsoleProject({
+      projectId: requestedId,
       displayName: trimmedName,
-      locator: trimmedPath,
       hostPath: trimmedPath,
-      scope: null,
-      registeredScope: null,
-      isLocalDraft: true,
-    };
-    let persistedList: readonly WorkspaceRecord[] | null = null;
-    if (
-      params.skipInitialFetch !== true &&
-      params.gatewayHealth === 'online' &&
-      typeof params.client.upsertConsoleProject === 'function'
-    ) {
-      try {
-        const response = await params.client.upsertConsoleProject({
-          projectId: draftWorkspaceId,
-          displayName: trimmedName,
-          hostPath: trimmedPath,
-        });
-        persistedList = response.projects.map(consoleProjectToWorkspaceRecord);
-        const matched = persistedList.find(
-          (item) =>
-            item.workspaceId === draftWorkspaceId ||
-            item.locator === trimmedPath ||
-            item.displayName === trimmedName,
-        );
-        if (matched !== undefined) resolvedRecord = matched;
-      } catch {
-        // Graceful fallback when running against an older Gateway without /diagnostics/console/projects.
-      }
-    }
-    unhideWorkspaceIds(params.hiddenWorkspaceIdsRef.current, [
-      draftWorkspaceId,
-      resolvedRecord.workspaceId,
-      ...(persistedList?.map((p) => p.workspaceId) ?? []),
-    ]);
+    });
+    const project = response.projects.find(
+      (item) => item.projectId === requestedId || item.hostPath === trimmedPath || item.displayName === trimmedName,
+    );
+    if (project === undefined) throw new Error(params.t('projects.create.registerFailed'));
+    const persistedList = response.projects.map(consoleProjectToWorkspaceRecord);
+    const resolvedRecord = consoleProjectToWorkspaceRecord(project);
+    unhideWorkspaceIds(params.hiddenWorkspaceIdsRef.current, persistedList.map((p) => p.workspaceId));
     const mergeIncoming = (prev: readonly WorkspaceRecord[]): readonly WorkspaceRecord[] =>
-      mergeAndDeduplicateWorkspaces(
-        persistedList !== null ? [...persistedList, ...prev] : [resolvedRecord, ...prev],
-      ).filter((w) => !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId));
+      mergeAndDeduplicateWorkspaces([...persistedList, ...prev]).filter(
+        (w) => !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId),
+      );
 
     params.setLocalDrafts(mergeIncoming);
     params.setWorkspaces(mergeIncoming);
@@ -349,17 +332,13 @@ export async function createConsoleProjectAction(params: {
       prev.includes(resolvedRecord.workspaceId) ? prev : [...prev, resolvedRecord.workspaceId],
     );
     params.setCreateProjectOpen(false);
-    if (
-      params.skipInitialFetch !== true &&
-      params.gatewayHealth === 'online' &&
-      resolvedRecord.isLocalDraft &&
-      typeof params.client.ensureConsoleProjectScope === 'function'
-    ) {
+    if (resolvedRecord.isLocalDraft) {
       void params.ensureWorkspaceScopeReady(resolvedRecord, undefined, params.client, {
         assumeOnline: true,
         swallowErrors: true,
       });
     }
+    return { projects: response.projects, project };
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : params.t('errors.registerWorkspace');
     params.setCreateProjectError(message);
@@ -370,44 +349,61 @@ export async function createConsoleProjectAction(params: {
   }
 }
 
+/** A refused delete names what a project's organization still runs or waits on (read from G1). */
+async function describeBusyProjects(client: GatewayClient, projectIds: readonly string[], t: TFunction): Promise<Error> {
+  for (const projectId of projectIds) {
+    try {
+      const activity = (await client.getProjectOrganization(projectId)).activity;
+      const busy = activity !== null && Object.values(activity).some((count) => count > 0);
+      if (busy) {
+        return new Error(
+          t('projects.deleteBusy', {
+            runs: activity.runningRuns,
+            missions: activity.openMissions,
+            governance: activity.openGovernance,
+            turns: activity.dispatchedTurns,
+          }),
+        );
+      }
+    } catch {
+      // The counts are a courtesy: the refusal itself still stands.
+    }
+  }
+  return new Error(t('projects.deleteBusyUnknown'));
+}
+
 async function persistProjectDeletionToGateway(params: {
-  readonly uniqueIds: readonly string[];
+  readonly projectIds: readonly string[];
   readonly deleteSet: ReadonlySet<string>;
   readonly client: GatewayClient;
-  readonly gatewayHealth: GatewayHealthTone;
-  readonly skipInitialFetch: boolean | undefined;
   readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly t: TFunction;
-}): Promise<void> {
-  if (typeof params.client.batchDeleteConsoleProjects === 'function') {
-    try {
-      const res = await params.client.batchDeleteConsoleProjects(params.uniqueIds);
-      for (const hiddenId of res.hiddenWorkspaceIds) {
-        params.hiddenWorkspaceIdsRef.current.add(hiddenId);
-      }
-      const remainingPersisted = res.projects.map(consoleProjectToWorkspaceRecord);
-      params.setLocalDrafts((prev) =>
-        mergeAndDeduplicateWorkspaces([
-          ...remainingPersisted,
-          ...prev.filter((w) => !params.deleteSet.has(w.workspaceId)),
-        ]).filter((w) => !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId)),
-      );
-    } catch (error: unknown) {
-      const ignorableOffline =
-        params.skipInitialFetch === true ||
-        params.gatewayHealth !== 'online' ||
-        error instanceof GatewayOfflineError ||
-        (error instanceof GatewayHttpError && error.status === 404);
-      if (!ignorableOffline) {
-        for (const id of params.uniqueIds) {
-          params.hiddenWorkspaceIdsRef.current.delete(id);
-        }
-        throw error instanceof Error ? error : new Error(params.t('projects.deleteFailed'));
-      }
+}): Promise<readonly ConsoleProjectItem[] | null> {
+  if (params.projectIds.length === 0) return null;
+  try {
+    const res = await params.client.batchDeleteConsoleProjects(params.projectIds);
+    for (const hiddenId of res.hiddenWorkspaceIds) {
+      params.hiddenWorkspaceIdsRef.current.add(hiddenId);
     }
-  } else if (typeof params.client.deleteConsoleProject === 'function') {
-    await Promise.allSettled(params.uniqueIds.map((id) => params.client.deleteConsoleProject(id)));
+    const remainingPersisted = res.projects.map(consoleProjectToWorkspaceRecord);
+    params.setLocalDrafts((prev) =>
+      mergeAndDeduplicateWorkspaces([
+        ...remainingPersisted,
+        ...prev.filter((w) => !params.deleteSet.has(w.workspaceId)),
+      ]).filter((w) => !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId)),
+    );
+    return res.projects;
+  } catch (error: unknown) {
+    // Only an unreachable gateway is offline; any gateway response, a refusal included, is reported as it is.
+    if (error instanceof GatewayOfflineError) return null;
+    for (const id of params.deleteSet) {
+      params.hiddenWorkspaceIdsRef.current.delete(id);
+    }
+    if (error instanceof GatewayHttpError && error.code === 'PROJECT_ORGANIZATION_BUSY') {
+      throw await describeBusyProjects(params.client, params.projectIds, params.t);
+    }
+    throw error instanceof Error ? error : new Error(params.t('projects.deleteFailed'));
   }
 }
 
@@ -435,6 +431,8 @@ function isThreadInsideDeletedWorkspaces(params: {
 
 export async function deleteConsoleProjectsAction(params: {
   readonly workspaceIds: readonly string[];
+  /** The gateway project ids behind `workspaceIds` (an adopted project's record carries its workspace id). */
+  readonly projectIds: readonly string[];
   readonly workspaces: readonly WorkspaceRecord[];
   readonly activeWorkspaceId: WorkspaceId | null;
   readonly activeThreadId: string | null;
@@ -442,10 +440,7 @@ export async function deleteConsoleProjectsAction(params: {
   readonly threadsByWorkspace: ReadonlyMap<string, readonly ThreadSummary[]>;
   readonly draftThreads: readonly DraftThreadTurn[];
   readonly discussionSessions: readonly DiscussionSessionSnapshot[];
-  readonly profiles: readonly AgentProfileView[];
   readonly client: GatewayClient;
-  readonly gatewayHealth: GatewayHealthTone;
-  readonly skipInitialFetch: boolean | undefined;
   readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setWorkspaces: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
@@ -468,28 +463,21 @@ export async function deleteConsoleProjectsAction(params: {
   readonly setActiveThreadId: Dispatch<SetStateAction<string | null>>;
   readonly setDagStudioOpen: Dispatch<SetStateAction<boolean>>;
   readonly setCenterView: Dispatch<SetStateAction<RailDestination>>;
-  readonly refreshSkills: (targetWorkspaceId: WorkspaceId | null) => Promise<void>;
-  readonly loadWorkspaceDetail: (
-    workspace: WorkspaceRecord,
-    knownProfiles: readonly AgentProfileView[],
-  ) => Promise<void>;
   readonly t: TFunction;
-}): Promise<void> {
+}): Promise<readonly ConsoleProjectItem[] | null> {
   const uniqueIds = Array.from(
     new Set(params.workspaceIds.map((id) => id.trim()).filter((id) => id.length > 0)),
   );
-  if (uniqueIds.length === 0) return;
+  if (uniqueIds.length === 0) return null;
 
   const deleteSet = new Set(uniqueIds);
   for (const id of uniqueIds) {
     params.hiddenWorkspaceIdsRef.current.add(id);
   }
-  await persistProjectDeletionToGateway({
-    uniqueIds,
+  const listed = await persistProjectDeletionToGateway({
+    projectIds: params.projectIds,
     deleteSet,
     client: params.client,
-    gatewayHealth: params.gatewayHealth,
-    skipInitialFetch: params.skipInitialFetch,
     hiddenWorkspaceIdsRef: params.hiddenWorkspaceIdsRef,
     setLocalDrafts: params.setLocalDrafts,
     t: params.t,
@@ -512,8 +500,7 @@ export async function deleteConsoleProjectsAction(params: {
   });
 
   if (params.activeWorkspaceId !== null && deleteSet.has(params.activeWorkspaceId)) {
-    const fallbackWorkspace = remainingWorkspaces.at(0) ?? null;
-    params.setActiveWorkspaceId(fallbackWorkspace?.workspaceId ?? null);
+    params.setActiveWorkspaceId(null);
     params.setSelectedNodeId(null);
     params.setSelectedSnapshotId(null);
     params.setDagState({ kind: 'none' });
@@ -525,14 +512,6 @@ export async function deleteConsoleProjectsAction(params: {
     params.setDiffFiles([]);
     params.setGovernanceRevision(null);
     params.setWorkspacePaneOpen(false);
-    if (
-      fallbackWorkspace !== null &&
-      params.skipInitialFetch !== true &&
-      params.gatewayHealth === 'online'
-    ) {
-      void params.refreshSkills(fallbackWorkspace.workspaceId);
-      void params.loadWorkspaceDetail(fallbackWorkspace, params.profiles);
-    }
   }
 
   if (
@@ -551,4 +530,5 @@ export async function deleteConsoleProjectsAction(params: {
     params.setWorkspacePaneOpen(false);
     if (params.centerView === 'thread') params.setCenterView('empty');
   }
+  return listed;
 }

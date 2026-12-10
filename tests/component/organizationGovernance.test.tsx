@@ -21,7 +21,8 @@ import {
   ledgerWire,
   memberWire,
   organizationTeamWire,
-  organizationWire,
+  PROJECT_ID,
+  projectOrganizationWire,
 } from '../fixtures/nativeOrganizationWire';
 import {
   DECISION_ID,
@@ -85,7 +86,7 @@ function json(body: unknown, status = 200): Response {
 function fakeGateway(governance: Record<string, unknown>, onPost: (request: Seen) => Response): { client: GatewayClient; seen: Seen[] } {
   const seen: Seen[] = [];
   const route = (request: Seen): Response => {
-    if (request.path === '/orchestrations/organizations') return json({ organizations: [organizationWire()] });
+    if (request.path.endsWith('/organization')) return json(projectOrganizationWire());
     if (request.path.endsWith('/ledger')) {
       return json(ledgerWire({ teams: [organizationTeamWire({ entry: { members: MEMBERS, leadership: RECALLED } })] }));
     }
@@ -116,7 +117,7 @@ function fakeGateway(governance: Record<string, unknown>, onPost: (request: Seen
 }
 
 function Harness({ client }: { readonly client: GatewayClient }): ReactElement {
-  const organizations = useNativeOrganizations(client);
+  const organizations = useNativeOrganizations(client, PROJECT_ID, vi.fn());
   const { refresh } = organizations;
   useEffect(() => {
     void refresh();
@@ -125,9 +126,6 @@ function Harness({ client }: { readonly client: GatewayClient }): ReactElement {
     <OrganizationModeView
       organizations={organizations}
       profiles={PROFILES}
-      projects={[]}
-      defaultProjectId={null}
-      onOpenCreateProject={vi.fn()}
       onLaunchTeamDag={vi.fn(() => Promise.resolve())}
     />
   );

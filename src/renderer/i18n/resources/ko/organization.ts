@@ -4,21 +4,18 @@ import type { enOrganization } from '../en/organization';
 export const koOrganization: LocaleShape<typeof enOrganization> = {
   view: {
     aria: '조직',
-    subtitle: '원하는 프로젝트 어디서든 일할 수 있는 에이전트 팀들입니다.',
-    selectorLabel: '조직',
-    newOrganization: '새 조직',
+    subtitle: '이 프로젝트에서 일하는 에이전트 팀들입니다.',
     tabsAria: '조직 메뉴',
     tabTeams: '팀',
     tabLeadership: '리더십',
     loading: '조직을 불러오는 중',
     loadFailed: '조직을 불러오지 못했습니다: {{reason}} 게이트웨이가 실행 중인지 확인한 뒤 새로고침하세요.',
-    archived: '보관됨',
     archivedNotice: '보관된 조직입니다. 팀을 볼 수는 있지만 바꿀 수는 없습니다.',
   },
   empty: {
-    title: '첫 조직을 만들어 보세요',
-    body: '조직은 에이전트 팀들이 함께 속한 상설 단위입니다. 특정 프로젝트에 묶이지 않아서, 팀이 어느 프로젝트에서든 일할 수 있습니다.',
-    action: '조직 만들기',
+    title: '이 프로젝트에는 아직 조직이 없습니다',
+    body: '조직은 이 프로젝트에서 일하는 에이전트 팀들의 상설 단위입니다. 오케스트레이터를 골라 만드세요.',
+    action: '오케스트레이터를 골라 조직 만들기',
   },
   create: {
     aria: '조직 만들기',
@@ -103,11 +100,8 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
   launch: {
     promptLabel: '{{name}} 팀에 맡길 작업',
     promptPlaceholder: '이 팀이 할 일을 설명하세요',
-    projectLabel: '프로젝트',
-    noProjects: '등록된 프로젝트가 아직 없습니다. 팀이 작업할 프로젝트를 먼저 만드세요.',
-    createProject: '프로젝트 만들기',
     submit: 'DAG 실행',
-    projectMissing: '선택한 프로젝트를 더 이상 쓸 수 없습니다. 다른 프로젝트를 고르세요.',
+    projectMissing: '이 프로젝트를 더 이상 쓸 수 없습니다. 프로젝트를 다시 고르세요.',
   },
   teamBuilder: {
     aria: '팀 꾸리기',
@@ -164,6 +158,12 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     coordinatorRequired: '이 실행에는 조율자가 필요합니다. 조직에 오케스트레이터가 있는지 확인하세요.',
     forgeSessionUnsupported: '팀이 맡는 실행에는 아직 Forge 세션을 쓸 수 없습니다. 세션 없이 실행하세요.',
     staffingBindIncomplete: '팀을 이 실행에 모두 배정하지 못했습니다. 다시 시도하세요.',
+    projectNotFound: '이 프로젝트는 더 이상 없습니다. 프로젝트를 다시 고르세요.',
+    projectScopeUnavailable: '이 프로젝트의 작업 공간을 준비하지 못했습니다. 잠시 뒤 다시 시도하세요.',
+    projectWorkspaceShared: '같은 폴더를 쓰는 다른 프로젝트가 있어 여기에는 조직을 만들 수 없습니다.',
+    workspaceHasOrganization: '이 프로젝트에는 이미 조직이 있습니다. 새로고침해서 확인하세요.',
+    workspaceScopeNotActive: '이 프로젝트의 작업 공간이 아직 준비되지 않았습니다. 잠시 뒤 다시 시도하세요.',
+    projectMismatch: '이 조직은 이 프로젝트에 속하지 않습니다. 새로고침한 뒤 다시 시도하세요.',
     unknown: '문제가 생겼습니다. 다시 시도하세요.',
   },
 };

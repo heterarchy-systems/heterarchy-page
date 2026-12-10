@@ -36,6 +36,7 @@ import {
   mapModelsTomlToWirePayload,
   resolveModelCatalogTomlPath,
 } from '../setup/modelCatalog';
+import { TEST_PROJECT, rememberSelectedProject } from '../fixtures/consoleProject';
 
 function cloneCatalogAsWire(overrides: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
   const canonical: ModelCatalogConfig = getCanonicalModelCatalogConfig();
@@ -137,6 +138,17 @@ describe('Model catalog unification & reactive hydration contracts', () => {
           catalogDeferred.resolve = resolve;
         });
       }
+      if (url.endsWith('/diagnostics/console/projects')) {
+        const project = {
+          project_id: TEST_PROJECT.projectId,
+          workspace_id: TEST_PROJECT.workspaceId,
+          display_name: TEST_PROJECT.displayName,
+          host_path: TEST_PROJECT.hostPath,
+          created_at_ms: 1,
+          updated_at_ms: 1,
+        };
+        return Promise.resolve(new Response(JSON.stringify({ projects: [project] }), { status: 200 }));
+      }
       return Promise.resolve(new Response(JSON.stringify({ detail: 'not mocked' }), { status: 404 }));
     };
 
@@ -145,6 +157,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
       fetchImpl,
     });
 
+    rememberSelectedProject(TEST_PROJECT.projectId);
     render(<App client={client} initialCenterView="empty" />);
 
     await waitFor(() => {

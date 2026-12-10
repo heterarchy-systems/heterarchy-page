@@ -36,6 +36,7 @@ import type {
   HeterarchyDesktopBridge,
   TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 const WORKSPACE_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
 const HOST_PATH = '/workspace/herterarchy';
@@ -556,6 +557,7 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
       projects: [
         {
           projectId: WORKSPACE_ID,
+          workspaceId: WORKSPACE_ID,
           displayName: 'herterarchy',
           hostPath: HOST_PATH,
           createdAtMs: 1_000_000,
@@ -579,6 +581,7 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
           : Promise.reject(new Error('missing session'));
       });
 
+    rememberSelectedProject(WORKSPACE_ID);
     render(
       <App
         client={client}

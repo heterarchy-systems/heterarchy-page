@@ -2,7 +2,8 @@ import type { RequestId, WorkspaceId } from '../../shared/ids';
 
 /**
  * Native Organization wire shapes (Organization slice 1, Gateway BFF `/orchestrations/organizations*`).
- * A native Organization is not a Forge Workspace and needs no project.
+ * An Organization lives inside one project: it is read and created through
+ * `/orchestrations/projects/{projectId}/organization` (project-first P1).
  */
 
 /** Creator provenance persisted with an Orchestration Team (`TeamCreatorWire`). */
@@ -59,8 +60,26 @@ export interface NativeOrganization {
   readonly state: NativeOrganizationState;
   readonly revision: number;
   readonly orchestrator: NativeOrganizationOrchestrator;
+  /** The project's orchestration workspace; null only for organizations created before P1. */
+  readonly workspaceId: string | null;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
+}
+
+/** What still runs or waits in an organization; any count above 0 refuses archive and project delete. */
+export interface OrganizationActivity {
+  readonly runningRuns: number;
+  readonly openMissions: number;
+  readonly openGovernance: number;
+  readonly dispatchedTurns: number;
+}
+
+/** `GET /orchestrations/projects/{projectId}/organization`: the project's ACTIVE organization, or none. */
+export interface ProjectOrganization {
+  readonly projectId: string;
+  readonly workspaceId: string;
+  readonly organization: NativeOrganization | null;
+  readonly activity: OrganizationActivity | null;
 }
 
 export interface NativeOrganizationCapacity {
@@ -94,10 +113,6 @@ export interface NativeOrganizationTeam {
   readonly maxMembers: number;
   readonly leadership: NativeTeamLeadership;
   readonly members: readonly OrganizationTeamMemberRecord[];
-}
-
-export interface NativeOrganizationList {
-  readonly organizations: readonly NativeOrganization[];
 }
 
 export interface NativeOrganizationLedger {

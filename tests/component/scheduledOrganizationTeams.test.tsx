@@ -4,7 +4,6 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import {
-  decodeNativeOrganization,
   decodeNativeOrganizationLedger,
 } from '../../src/renderer/api/nativeOrganizationDecoders';
 import type {
@@ -27,7 +26,8 @@ import {
   TEAM_ID,
   ledgerWire,
   organizationTeamWire,
-  organizationWire,
+  PROJECT_ID,
+  projectOrganizationWire,
 } from '../fixtures/nativeOrganizationWire';
 
 const LED_TEAM_ID = '8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c';
@@ -44,7 +44,7 @@ function organizationGateway(): GatewayClient {
     fetchImpl: (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const path = new URL(url).pathname;
-      if (path === '/orchestrations/organizations') return Promise.resolve(json({ organizations: [organizationWire()] }));
+      if (path.endsWith('/organization')) return Promise.resolve(json(projectOrganizationWire()));
       if (path.endsWith('/ledger')) return Promise.resolve(json(ledgerWire()));
       return Promise.resolve(new Response('{}', { status: 404 }));
     },
@@ -104,6 +104,7 @@ function scheduledViewProps(overrides: Partial<ScheduledViewProps>): ScheduledVi
     activeWorkspaceName: '',
     activeWorkspacePath: null,
     activeWorkspaceScope: null,
+    outsideSchedules: [],
     schedules: [],
     skillPackages: [],
     defaultSelection: { modelId: 'gpt-6.2-astra', provider: 'codex', effect: 'high', fastMode: false },
@@ -126,7 +127,7 @@ function TeamScheduleHarness(props: {
   readonly schedules: readonly ScheduledJobItem[];
   readonly onCreateSchedule: (request: CreateScheduleRequest) => Promise<void>;
 }): ReactElement {
-  const organizations = useNativeOrganizations(props.client);
+  const organizations = useNativeOrganizations(props.client, PROJECT_ID, vi.fn());
   const { refresh } = organizations;
   const [target, setTarget] = useState<ScheduleTeamTarget | null>(null);
   useEffect(() => {
@@ -145,9 +146,6 @@ function TeamScheduleHarness(props: {
     <OrganizationModeView
       organizations={organizations}
       profiles={[]}
-      projects={[]}
-      defaultProjectId={null}
-      onOpenCreateProject={vi.fn()}
       onLaunchTeamDag={vi.fn(() => Promise.resolve())}
       schedules={props.schedules}
       onScheduleTeam={setTarget}
@@ -157,10 +155,7 @@ function TeamScheduleHarness(props: {
 
 function sourceWith(teams: unknown[]): ScheduleOrganizationSource {
   return {
-    organizations: [decodeNativeOrganization(organizationWire(), 'organization')],
     ledger: decodeNativeOrganizationLedger(ledgerWire({ teams }), ORG_ID),
-    selectedOrganizationId: ORG_ID,
-    selectOrganization: vi.fn(),
   };
 }
 
@@ -188,7 +183,8 @@ describe('Scheduling native organization teams', () => {
     await user.click(within(summary).getByRole('button', { name: '이 팀 예약하기' }));
 
     const form = await screen.findByTestId('scheduled-create-form');
-    expect(within(form).getByLabelText<HTMLSelectElement>('조직').value).toBe(ORG_ID);
+    // The organization is the project's own: only the team is chosen.
+    expect(within(form).queryByLabelText('조직')).toBeNull();
     expect(within(form).getByLabelText<HTMLSelectElement>('팀').value).toBe(TEAM_ID);
     expect(within(form).getByLabelText<HTMLSelectElement>('실행 방식').value).toBe('discussion');
     expect(within(form).queryByTestId('schedule-team-debater-warning')).toBeNull();

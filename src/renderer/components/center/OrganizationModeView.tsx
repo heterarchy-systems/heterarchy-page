@@ -21,19 +21,14 @@ import type { TeamLaunchDagRequest } from './organizationTeamExecution';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import type { OrganizationTeamActions } from './OrganizationTeamCard';
 import { OrganizationTeamsTab, type OrganizationTeamsTabProps } from './OrganizationTeamsTab';
-import type { OrganizationProjectOption } from './TeamDagLaunchForm';
 import { TeamBuilderForm } from './TeamBuilderForm';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
 
 export interface OrganizationModeViewProps {
   readonly organizations: NativeOrganizationsController;
   readonly profiles: readonly AgentProfileView[];
-  readonly projects: readonly OrganizationProjectOption[];
-  /** The sidebar project, used only as the default target of a team-staffed run. */
-  readonly defaultProjectId: string | null;
-  readonly onOpenCreateProject: () => void;
   readonly onLaunchTeamDag: (request: TeamLaunchDagRequest) => Promise<void>;
-  /** Schedules, to show what already runs as each team. */
+  /** The project's schedules, to show what already runs as each team. */
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
   /** Opens the Scheduled view's create form for a team. */
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
@@ -127,55 +122,23 @@ function TeamBuilderDialog(props: {
 }
 
 function OrganizationViewHeader({
-  controller,
-  showOrganizationControls,
-  onSelect,
-  onNew,
+  loading,
   onRefresh,
 }: {
-  readonly controller: NativeOrganizationsController;
-  readonly showOrganizationControls: boolean;
-  readonly onSelect: (organizationId: string) => void;
-  readonly onNew: () => void;
+  readonly loading: boolean;
   readonly onRefresh: () => void;
 }): ReactElement {
   const { t } = useTranslation();
-  const { organizations, loading, selectedOrganizationId } = controller;
   return (
     <header className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--card-border)]">
       <div className="space-y-1">
         <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.organizationTitle')}</h2>
         <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.subtitle')}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {showOrganizationControls ? (
-          <select
-            aria-label={t('organization.view.selectorLabel')}
-            data-testid="org-selector"
-            value={selectedOrganizationId ?? ''}
-            onChange={(event) => {
-              onSelect(event.target.value);
-            }}
-            className="w-56 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]"
-          >
-            {(organizations ?? []).map((org) => (
-              <option key={org.organizationId} value={org.organizationId}>
-                {org.state === 'ARCHIVED' ? `${org.displayName} (${t('organization.view.archived')})` : org.displayName}
-              </option>
-            ))}
-          </select>
-        ) : null}
-        <button type="button" onClick={onRefresh} disabled={loading} className={TW_BTN_SECONDARY}>
-          <RefreshIcon className="w-3.5 h-3.5" />
-          <span>{t(loading ? 'common.loading' : 'common.refresh')}</span>
-        </button>
-        {showOrganizationControls ? (
-          <button type="button" onClick={onNew} className={TW_BTN_SECONDARY}>
-            <PlusIcon className="w-3.5 h-3.5" />
-            <span>{t('organization.view.newOrganization')}</span>
-          </button>
-        ) : null}
-      </div>
+      <button type="button" onClick={onRefresh} disabled={loading} className={TW_BTN_SECONDARY}>
+        <RefreshIcon className="w-3.5 h-3.5" />
+        <span>{t(loading ? 'common.loading' : 'common.refresh')}</span>
+      </button>
     </header>
   );
 }
@@ -215,7 +178,7 @@ function OrganizationTabPanel(props: {
 
 function OrganizationLoadNotices({ controller }: { readonly controller: NativeOrganizationsController }): ReactElement {
   const { t } = useTranslation();
-  const { organizations, loading, failure } = controller;
+  const { projectOrganization, loading, failure } = controller;
   return (
     <>
       {failure !== null ? (
@@ -224,7 +187,7 @@ function OrganizationLoadNotices({ controller }: { readonly controller: NativeOr
           <span>{t('organization.view.loadFailed', { reason: describeOrganizationError(t, failure.cause) })}</span>
         </div>
       ) : null}
-      {organizations === null && loading ? (
+      {projectOrganization === null && loading ? (
         <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.loading')}</p>
       ) : null}
     </>
@@ -290,45 +253,35 @@ function TeamBuilderHost(props: {
   return <TeamBuilderDialog ledger={props.ledger} profiles={props.profiles} onSubmit={props.onSubmit} onClose={props.onClose} />;
 }
 
-/** The create flow while creating, else the empty-state invitation when there is no organization. */
+/** The project has no organization: the invitation, then the create flow (cancel returns to the invitation). */
 function OrganizationCreateArea(props: {
-  readonly creating: boolean;
-  readonly organizationCount: number | null;
   readonly profiles: readonly AgentProfileView[];
   readonly onCreate: (input: CreateOrganizationInput) => Promise<void>;
-  readonly onStart: () => void;
-  readonly onCancel: () => void;
-}): ReactElement | null {
-  const { creating, organizationCount } = props;
+}): ReactElement {
+  const [creating, setCreating] = useState(false);
   if (creating) {
-    const canCancel = organizationCount !== null && organizationCount > 0;
     return (
-      <CreateOrganizationFlow profiles={props.profiles} onCreate={props.onCreate} onCancel={canCancel ? props.onCancel : undefined} />
+      <CreateOrganizationFlow profiles={props.profiles} onCreate={props.onCreate} onCancel={() => { setCreating(false); }} />
     );
   }
-  return organizationCount === 0 ? <EmptyOrganizations onCreate={props.onStart} /> : null;
+  return <EmptyOrganizations onCreate={() => { setCreating(true); }} />;
 }
 
-/** Organization screen: native organizations, independent of the sidebar project. */
+/** Organization screen: the selected project's organization, or the create area when it has none. */
 export function OrganizationModeView({
   organizations: controller,
   profiles,
-  projects,
-  defaultProjectId,
-  onOpenCreateProject,
   onLaunchTeamDag,
   schedules,
   onScheduleTeam,
 }: OrganizationModeViewProps): ReactElement {
   const { t } = useTranslation();
-  const [creating, setCreating] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [tab, setTab] = useState<OrganizationTab>('teams');
   const [refreshTick, setRefreshTick] = useState(0);
-  const { organizations, ledger } = controller;
+  const { projectOrganization, ledger } = controller;
   const readOnly = ledger?.organization.state !== 'ACTIVE';
-  const hasOrganizations = organizations !== null && organizations.length > 0;
   const actions: OrganizationTeamActions = {
     addMember: controller.addMember,
     removeMember: controller.removeMember,
@@ -339,7 +292,6 @@ export function OrganizationModeView({
   const handleCreate = async (input: CreateOrganizationInput): Promise<void> => {
     const created = await controller.createOrganization(input);
     setCreatedId(created.organizationId);
-    setCreating(false);
     setTab('teams');
   };
 
@@ -347,13 +299,7 @@ export function OrganizationModeView({
     <section aria-label={t('organization.view.aria')} className="flex-1 overflow-y-auto codex-scroll">
       <div className="w-full px-8 py-6 space-y-5">
         <OrganizationViewHeader
-          controller={controller}
-          showOrganizationControls={hasOrganizations && !creating}
-          onSelect={(organizationId) => {
-            setCreatedId(null);
-            controller.selectOrganization(organizationId);
-          }}
-          onNew={() => { setCreating(true); }}
+          loading={controller.loading}
           onRefresh={() => {
             void controller.refresh();
             setRefreshTick((tick) => tick + 1);
@@ -362,16 +308,11 @@ export function OrganizationModeView({
 
         <OrganizationLoadNotices controller={controller} />
 
-        <OrganizationCreateArea
-          creating={creating}
-          organizationCount={organizations?.length ?? null}
-          profiles={profiles}
-          onCreate={handleCreate}
-          onStart={() => { setCreating(true); }}
-          onCancel={() => { setCreating(false); }}
-        />
+        {projectOrganization !== null && projectOrganization.organization === null ? (
+          <OrganizationCreateArea profiles={profiles} onCreate={handleCreate} />
+        ) : null}
 
-        {!creating && ledger !== null ? (
+        {projectOrganization !== null && projectOrganization.organization !== null && ledger !== null ? (
           <OrganizationLedgerSection
             ledger={ledger}
             profiles={profiles}
@@ -389,11 +330,8 @@ export function OrganizationModeView({
               controller={controller}
               teamsTab={{
                 profiles,
-                projects,
-                defaultProjectId,
                 actions,
                 onOpenBuilder: () => { setBuilderOpen(true); },
-                onOpenCreateProject,
                 schedules,
                 onScheduleTeam,
               }}

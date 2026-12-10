@@ -28,7 +28,7 @@ import {
 import { OrganizationTeamMemberList } from './OrganizationTeamMemberList';
 import type { TeamLaunchDagRequest } from './organizationTeamExecution';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
-import { TeamDagLaunchForm, type OrganizationProjectOption } from './TeamDagLaunchForm';
+import { TeamDagLaunchForm } from './TeamDagLaunchForm';
 import { TeamMemberAddForm } from './TeamMemberAddForm';
 import { TeamScheduleSummary } from './TeamScheduleSummary';
 
@@ -49,11 +49,8 @@ export interface OrganizationTeamCardProps {
   readonly entry: NativeOrganizationTeam;
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
-  readonly projects: readonly OrganizationProjectOption[];
-  readonly defaultProjectId: string | null;
   readonly readOnly: boolean;
   readonly actions: OrganizationTeamActions;
-  readonly onOpenCreateProject: () => void;
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
 }
@@ -153,11 +150,8 @@ export function OrganizationTeamCard({
   entry,
   ledger,
   profiles,
-  projects,
-  defaultProjectId,
   readOnly,
   actions,
-  onOpenCreateProject,
   schedules,
   onScheduleTeam,
 }: OrganizationTeamCardProps): ReactElement {
@@ -270,10 +264,7 @@ export function OrganizationTeamCard({
           teamId={team.teamId}
           teamName={team.name}
           defaultPrompt={team.purpose}
-          projects={projects}
-          defaultProjectId={defaultProjectId}
           busy={busy}
-          onOpenCreateProject={onOpenCreateProject}
           onCancel={() => {
             setPanel('none');
           }}

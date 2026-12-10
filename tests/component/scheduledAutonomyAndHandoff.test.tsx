@@ -116,6 +116,7 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
         activeWorkspacePath="/workspace/herterarchy"
         activeWorkspaceScope={null}
         schedules={[pendingJob, activeWithUnknown]}
+        outsideSchedules={[]}
         skillPackages={[]}
         defaultSelection={{
           modelId: 'gpt-6.2-astra',

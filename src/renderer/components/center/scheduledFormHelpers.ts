@@ -149,7 +149,6 @@ export interface InitialScheduleFormState {
   readonly dagWriteAccess: boolean;
   readonly discussionMaxRounds: number;
   readonly discussionEnableWebSearch: boolean;
-  readonly selectedOrganizationId: string;
   readonly selectedTeamId: string;
   readonly injectPriorSummary: boolean;
 }
@@ -160,11 +159,8 @@ export interface ScheduleTeamTarget {
   readonly teamId: string;
 }
 
-/** The Organization screen's data owner, read by the schedule form to offer organization teams. */
-export type ScheduleOrganizationSource = Pick<
-  NativeOrganizationsController,
-  'organizations' | 'ledger' | 'selectedOrganizationId' | 'selectOrganization'
->;
+/** The project's organization ledger, read by the schedule form to offer the organization's teams. */
+export type ScheduleOrganizationSource = Pick<NativeOrganizationsController, 'ledger'>;
 
 function readInitialActionFlags(job: ScheduledJobItem | null | undefined): {
   readonly kind: ScheduledExecutionKind | null;
@@ -248,7 +244,6 @@ interface InitialJobMeta {
   readonly prompt: string;
   readonly kind: ScheduledExecutionKind;
   readonly skillPackageId: string;
-  readonly selectedOrganizationId: string;
   readonly selectedTeamId: string;
   readonly injectPriorSummary: boolean;
 }
@@ -263,7 +258,6 @@ function readNewJobMeta(
     prompt: '',
     kind: fallbackKind ?? (initialTarget !== null ? 'discussion' : 'chat'),
     skillPackageId: '',
-    selectedOrganizationId: initialTarget?.organizationId ?? '',
     selectedTeamId: initialTarget?.teamId ?? '',
     injectPriorSummary: true,
   };
@@ -282,7 +276,6 @@ function readInitialJobMeta(
     prompt: editingJob.promptText,
     kind: fallbackKind ?? 'chat',
     skillPackageId: editingJob.skillPackageId ?? '',
-    selectedOrganizationId: editingJob.organizationId ?? '',
     selectedTeamId: editingJob.teamId ?? '',
     injectPriorSummary: editingJob.injectPriorSummary,
   };
@@ -329,7 +322,7 @@ export function resolveFormTeamChoices(
   editingJob: ScheduledJobItem | null | undefined,
 ): readonly ScheduleFormTeamChoice[] {
   const choices = ledgerTeamChoices(ledger, organizationId);
-  const existing = existingJobTeamChoice(editingJob, organizationId);
+  const existing = existingJobTeamChoice(editingJob);
   if (existing !== null && !choices.some((item) => item.teamId === existing.teamId)) {
     return [...choices, existing];
   }
@@ -358,15 +351,11 @@ function ledgerTeamChoices(
 }
 
 /** The edited schedule's own team, listed while its organization (or no organization, if legacy) is shown. */
-function existingJobTeamChoice(
-  editingJob: ScheduledJobItem | null | undefined,
-  organizationId: string,
-): ScheduleFormTeamChoice | null {
+/** The job's own team stays offered: whether it still belongs to the project is the gateway's call (409). */
+function existingJobTeamChoice(editingJob: ScheduledJobItem | null | undefined): ScheduleFormTeamChoice | null {
   if (editingJob === null || editingJob === undefined || editingJob.teamId === null) return null;
-  const jobOrganizationId = editingJob.organizationId;
-  if (jobOrganizationId !== null && jobOrganizationId !== organizationId) return null;
   return {
-    organizationId: jobOrganizationId,
+    organizationId: editingJob.organizationId,
     teamId: editingJob.teamId,
     name: editingJob.teamName ?? editingJob.teamId,
     discussionDebaters: null,

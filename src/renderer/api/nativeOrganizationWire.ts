@@ -3,7 +3,12 @@ import type { CreateNativeTeamRequest } from './nativeOrganizationTypes';
 
 export const NATIVE_ORGANIZATIONS_PATH = '/orchestrations/organizations';
 
-/** Organization slice 1 failure codes (existing error envelope `code`). */
+/** The project's organization: read with GET, created with POST `${path}/create`. */
+export function projectOrganizationPath(projectId: string): string {
+  return `/orchestrations/projects/${encodeURIComponent(projectId)}/organization`;
+}
+
+/** Organization failure codes (existing error envelope `code`). */
 export const NATIVE_ORGANIZATION_FAILURE_CODES = [
   'ORGANIZATION_NOT_FOUND',
   'ORGANIZATION_SCOPE_CONFLICT',
@@ -21,11 +26,18 @@ export const NATIVE_ORGANIZATION_FAILURE_CODES = [
   'ORGANIZATION_COORDINATOR_REQUIRED',
   'ORG_STAFFED_FORGE_SESSION_UNSUPPORTED',
   'ORG_STAFFING_BIND_INCOMPLETE',
+  // Project-first P1: the organization lives inside a project.
+  'PROJECT_NOT_FOUND',
+  'PROJECT_SCOPE_UNAVAILABLE',
+  'PROJECT_WORKSPACE_SHARED',
+  'WORKSPACE_HAS_ORGANIZATION',
+  'WORKSPACE_SCOPE_NOT_ACTIVE',
+  'ORGANIZATION_PROJECT_MISMATCH',
 ] as const;
 
 export type NativeOrganizationFailureCode = (typeof NATIVE_ORGANIZATION_FAILURE_CODES)[number];
 
-/** Returns the slice-1 failure code carried by a gateway error, or null for any other failure. */
+/** Returns the organization failure code carried by a gateway error, or null for any other failure. */
 export function nativeOrganizationFailureCode(error: unknown): NativeOrganizationFailureCode | null {
   if (!(error instanceof GatewayHttpError)) {
     return null;

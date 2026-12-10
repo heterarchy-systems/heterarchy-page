@@ -11,6 +11,7 @@ import {
   expectString,
   requireField,
 } from '../../src/shared/decode';
+import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 interface CapturedChatCall {
   readonly url: string;
@@ -239,7 +240,7 @@ describe('App normal chat multi-turn', () => {
       return Promise.resolve(new Response('{}', { status: 404 }));
     });
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: chatFetch });
-    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
+    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
 
     const composer = screen.getByLabelText('프롬프트 입력');
     await user.type(composer, '안녕');
@@ -267,7 +268,7 @@ describe('App normal chat multi-turn', () => {
     const user = userEvent.setup();
     const transport = makeChatTransport();
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: transport.fetchImpl });
-    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
+    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
     await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
     await user.click(screen.getByTestId('agent-count-option-3'));
     await user.type(screen.getByLabelText('프롬프트 입력'), '실행할 목표');
@@ -297,7 +298,7 @@ describe('App normal chat multi-turn', () => {
       return transport.fetchImpl(input, init);
     };
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: fetchWithDelete });
-    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
+    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
 
     await user.type(screen.getByLabelText('프롬프트 입력'), '삭제 테스트 대화');
     await user.click(screen.getByRole('button', { name: '보내기' }));
@@ -330,7 +331,7 @@ describe('App normal chat multi-turn', () => {
       return transport.fetchImpl(input, init);
     };
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: fetchWithMeta });
-    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
+    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
 
     await user.type(screen.getByLabelText('프롬프트 입력'), '초기 대화 제목');
     await user.click(screen.getByRole('button', { name: '보내기' }));

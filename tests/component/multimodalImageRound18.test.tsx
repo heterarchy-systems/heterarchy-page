@@ -18,6 +18,7 @@ import {
   validateAndReadAttachedImages,
 } from '../../src/renderer/components/common/imageAttachments';
 import { sanitizeMarkdownImageSrc } from '../../src/renderer/components/common/markdownParser';
+import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 class NoopResizeObserver {
   public observe(): void {
@@ -317,7 +318,7 @@ describe('Round 18 Multimodal Image Support (Magic-Byte Validation, Paste, Uploa
     });
 
     const client = new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl });
-    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} />);
+    render(<App client={client} initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
 
     const textarea = screen.getByLabelText('프롬프트 입력');
 

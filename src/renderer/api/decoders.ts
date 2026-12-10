@@ -3049,10 +3049,18 @@ export function decodeConsoleItemMetaListResponse(value: unknown): ConsoleItemMe
   };
 }
 
+/** Project `workspace_id`: the gateway sends it lowercase; any other spelling is a wire error. */
+function decodeLowercaseWorkspaceId(value: unknown, path: string): WorkspaceId {
+  const id = parseWorkspaceId(value, path);
+  if (id !== value) throw new WireDecodeError(path, 'expected lowercase UUID');
+  return id;
+}
+
 function decodeConsoleProjectItem(value: unknown, path: string): ConsoleProjectItem {
   const rec = expectRecord(value, path);
   return {
     projectId: parseWorkspaceId(requireField(rec, 'project_id', path), `${path}.project_id`),
+    workspaceId: decodeLowercaseWorkspaceId(requireField(rec, 'workspace_id', path), `${path}.workspace_id`),
     displayName: expectString(requireField(rec, 'display_name', path), `${path}.display_name`),
     hostPath: expectString(requireField(rec, 'host_path', path), `${path}.host_path`),
     createdAtMs: expectInteger(requireField(rec, 'created_at_ms', path), `${path}.created_at_ms`, {

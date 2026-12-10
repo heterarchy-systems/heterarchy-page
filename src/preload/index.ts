@@ -5,7 +5,7 @@
  * `contextBridge`, never raw `ipcRenderer` or Node.js primitives.
  */
 
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { LOCAL_MODULE_CHANNELS, decodeLocalModuleId, decodeLocalModuleRestartResult, decodeLocalModuleStatuses } from '../shared/localModules';
 import {
   expectBoolean,
@@ -118,6 +118,7 @@ const desktopBridge: HeterarchyDesktopBridge = {
     }
     throw new WireDecodeError('ipc.pickDirectory', 'expected non-empty string or null');
   },
+  pathForDroppedFile: (file: File): string => webUtils.getPathForFile(file),
   getAppInfo: async (): Promise<DesktopAppInfo> => {
     const result: unknown = await ipcRenderer.invoke(DESKTOP_IPC_CHANNELS.GET_APP_INFO);
     return decodeDesktopAppInfo(result);

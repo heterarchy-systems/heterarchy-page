@@ -22,6 +22,7 @@ import { FloatingComposer } from '../../src/renderer/components/center/FloatingC
 import { buildDagRetryLaunchPlan } from '../../src/renderer/components/center/dagRunAuthority';
 import { buildAutoAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import type { ApprovalMode, DagRunView } from '../../src/renderer/components/types/uiModels';
+import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 function resetApprovalStorage(): void {
   window.localStorage.removeItem(APPROVAL_MODE_STORAGE_KEY);
@@ -106,7 +107,7 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
       fetchImpl: fakeFetch,
     });
 
-    const { unmount } = render(<App client={client} initialCenterView="empty" skipInitialFetch />);
+    const { unmount } = render(<App client={client} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />);
 
     // Default Approve for me -> Ask for approval -> Full access modal -> Confirm
     const shieldBtn = screen.getByTestId('approval-mode-button');
@@ -129,7 +130,7 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
 
     // Remounting App restores persisted Full access from localStorage
     unmount();
-    render(<App client={client} initialCenterView="empty" skipInitialFetch />);
+    render(<App client={client} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />);
     const restoredShield = screen.getByTestId('approval-mode-button');
     expect(restoredShield.getAttribute('data-full-access')).toBe('true');
     expect(restoredShield.textContent).toContain('전체 액세스');

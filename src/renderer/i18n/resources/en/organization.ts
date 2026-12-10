@@ -2,21 +2,18 @@
 export const enOrganization = {
   view: {
     aria: 'Organization',
-    subtitle: 'Agent teams that can work on any project you choose.',
-    selectorLabel: 'Organization',
-    newOrganization: 'New organization',
+    subtitle: 'The agent teams that work on this project.',
     tabsAria: 'Organization sections',
     tabTeams: 'Teams',
     tabLeadership: 'Leadership',
-    loading: 'Loading organizations',
-    loadFailed: 'Could not load organizations: {{reason}} Check that the gateway is running, then refresh.',
-    archived: 'Archived',
+    loading: 'Loading the organization',
+    loadFailed: 'Could not load the organization: {{reason}} Check that the gateway is running, then refresh.',
     archivedNotice: 'This organization is archived. Its teams can be viewed but not changed.',
   },
   empty: {
-    title: 'Create your first organization',
-    body: 'An organization is a standing group of agent teams. It does not belong to a project, so its teams can work on any project you choose.',
-    action: 'Create organization',
+    title: 'This project has no organization yet',
+    body: 'An organization is the standing group of agent teams that works on this project. Pick an Orchestrator to create it.',
+    action: 'Pick an Orchestrator and create the organization',
   },
   create: {
     aria: 'Create organization',
@@ -101,11 +98,8 @@ export const enOrganization = {
   launch: {
     promptLabel: 'Task for {{name}}',
     promptPlaceholder: 'Describe what this team should do',
-    projectLabel: 'Project',
-    noProjects: 'No project is registered yet. Create a project so this team has somewhere to work.',
-    createProject: 'Create project',
     submit: 'Run DAG',
-    projectMissing: 'That project is no longer available. Choose another project.',
+    projectMissing: 'This project can no longer be used. Choose a project again.',
   },
   teamBuilder: {
     aria: 'Form team',
@@ -162,6 +156,12 @@ export const enOrganization = {
     coordinatorRequired: 'This run needs a coordinator. Check that the organization has an Orchestrator.',
     forgeSessionUnsupported: 'Team-staffed runs cannot use a Forge session yet. Run without one.',
     staffingBindIncomplete: 'The team could not be fully assigned to this run. Try again.',
+    projectNotFound: 'This project no longer exists. Choose a project again.',
+    projectScopeUnavailable: 'This project\'s workspace could not be prepared. Try again shortly.',
+    projectWorkspaceShared: 'Another project uses the same folder, so an organization cannot be created here.',
+    workspaceHasOrganization: 'This project already has an organization. Refresh to see it.',
+    workspaceScopeNotActive: 'This project\'s workspace is not ready yet. Try again shortly.',
+    projectMismatch: 'This organization does not belong to this project. Refresh and try again.',
     unknown: 'Something went wrong. Try again.',
   },
 };

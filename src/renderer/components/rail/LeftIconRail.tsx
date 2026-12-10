@@ -7,7 +7,6 @@ import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import { CliUsageControl } from './CliUsageControl';
 import {
   DiscussionIcon,
-  HomeIcon,
   NewChatPencilIcon,
   OrganizationHierarchyIcon,
   ProfilesIcon,
@@ -31,6 +30,8 @@ export type GatewayHealthTone = 'online' | 'checking' | 'offline';
 
 export interface LeftIconRailProps {
   readonly activeView: RailDestination;
+  /** The selected project; without one the project block is absent. */
+  readonly projectName: string | null;
   readonly sidebarOpen: boolean;
   readonly gatewayHealth: GatewayHealthTone;
   readonly gatewayUrl?: string | undefined;
@@ -46,15 +47,60 @@ interface NavItemConfig {
   readonly icon: (props: { readonly className?: string | undefined }) => ReactElement;
 }
 
-const NAV_ITEMS: readonly NavItemConfig[] = [
-  { id: 'thread', labelKey: 'rail.home', icon: HomeIcon },
-  { id: 'empty', labelKey: 'rail.newChat', icon: NewChatPencilIcon },
+/** The selected project's block (P2–P4 add 홈, 상황판 and 실행 here). */
+const PROJECT_ITEMS: readonly NavItemConfig[] = [
+  { id: 'thread', labelKey: 'rail.chat', icon: NewChatPencilIcon },
   { id: 'discussion', labelKey: 'rail.discussion', icon: DiscussionIcon },
   { id: 'scheduled', labelKey: 'rail.scheduled', icon: ScheduledIcon },
-  { id: 'skills', labelKey: 'rail.skills', icon: SkillsLayersIcon },
-  { id: 'profiles', labelKey: 'rail.profiles', icon: ProfilesIcon },
   { id: 'organization', labelKey: 'rail.organization', icon: OrganizationHierarchyIcon },
 ];
+
+const GLOBAL_ITEMS: readonly NavItemConfig[] = [
+  { id: 'profiles', labelKey: 'rail.profiles', icon: ProfilesIcon },
+  { id: 'skills', labelKey: 'rail.skills', icon: SkillsLayersIcon },
+  { id: 'settings', labelKey: 'rail.settings', icon: SettingsIcon },
+];
+
+const ITEM_ACTIVE =
+  'w-8 h-8 rounded-xl bg-[var(--secondary)] text-[var(--foreground)] flex items-center justify-center transition-colors duration-150';
+const ITEM_IDLE =
+  'w-8 h-8 rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] flex items-center justify-center transition-colors duration-150';
+
+/** 대화 covers the new-chat canvas and an open thread. */
+function isItemActive(item: RailDestination, activeView: RailDestination): boolean {
+  return item === activeView || (item === 'thread' && activeView === 'empty');
+}
+
+function RailItems(props: {
+  readonly items: readonly NavItemConfig[];
+  readonly activeView: RailDestination;
+  readonly onSelectView: (view: RailDestination) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <>
+      {props.items.map((item) => {
+        const isActive = isItemActive(item.id, props.activeView);
+        const IconComponent = item.icon;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              props.onSelectView(item.id);
+            }}
+            title={t(item.labelKey)}
+            aria-label={t(item.labelKey)}
+            aria-current={isActive ? 'page' : undefined}
+            className={isActive ? ITEM_ACTIVE : ITEM_IDLE}
+          >
+            <IconComponent className="w-4 h-4" />
+          </button>
+        );
+      })}
+    </>
+  );
+}
 
 function healthDotClass(tone: GatewayHealthTone): string {
   switch (tone) {
@@ -81,6 +127,7 @@ function healthStatusLabel(t: TFunction, tone: GatewayHealthTone, gatewayUrl: st
 /** Far-left 48px Codex icon rail with macOS hiddenInset safe top inset. */
 function LeftIconRailImpl({
   activeView,
+  projectName,
   sidebarOpen,
   gatewayHealth,
   gatewayUrl = DEFAULT_GATEWAY_URL,
@@ -115,49 +162,16 @@ function LeftIconRailImpl({
 
           <div className="w-4 border-t border-[var(--card-border)] my-0.5" aria-hidden="true" />
 
-          {NAV_ITEMS.map((item) => {
-            const isActive = activeView === item.id;
-            const IconComponent = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  onSelectView(item.id);
-                }}
-                title={t(item.labelKey)}
-                aria-label={t(item.labelKey)}
-                aria-current={isActive ? 'page' : undefined}
-                className={
-                  isActive
-                    ? 'w-8 h-8 rounded-xl bg-[var(--secondary)] text-[var(--foreground)] flex items-center justify-center transition-colors duration-150'
-                    : 'w-8 h-8 rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] flex items-center justify-center transition-colors duration-150'
-                }
-              >
-                <IconComponent className="w-4 h-4" />
-              </button>
-            );
-          })}
+          {projectName !== null ? (
+            <div role="group" aria-label={projectName} className="flex flex-col items-center gap-2">
+              <RailItems items={PROJECT_ITEMS} activeView={activeView} onSelectView={onSelectView} />
+            </div>
+          ) : null}
         </div>
       </div>
 
       <div className="w-full border-r border-[var(--card-border)] flex-1 flex flex-col items-center justify-end gap-2 pt-4 app-no-drag">
-        <button
-          type="button"
-          onClick={() => {
-            onSelectView('settings');
-          }}
-          title={t('rail.settingsTitle')}
-          aria-label={t('rail.settings')}
-          aria-current={activeView === 'settings' ? 'page' : undefined}
-          className={
-            activeView === 'settings'
-              ? 'w-8 h-8 rounded-xl bg-[var(--secondary)] text-[var(--foreground)] flex items-center justify-center transition-colors duration-150'
-              : 'w-8 h-8 rounded-xl text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] flex items-center justify-center transition-colors duration-150'
-          }
-        >
-          <SettingsIcon className="w-4 h-4" />
-        </button>
+        <RailItems items={GLOBAL_ITEMS} activeView={activeView} onSelectView={onSelectView} />
 
         <button
           type="button"

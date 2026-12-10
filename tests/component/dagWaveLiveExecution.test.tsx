@@ -30,6 +30,7 @@ import type {
   HeterarchyDesktopBridge,
   TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 const PROJECT_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
 const LOCATION_ID = parseLocationId('10fa7019-aa41-4e67-a4a0-8095873028c8');
@@ -787,6 +788,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             projects: [
               {
                 project_id: PROJECT_ID,
+                workspace_id: PROJECT_ID,
                 display_name: 'herterarchy',
                 host_path: HOST_PATH,
                 created_at_ms: 1_795_000_000_000,
@@ -1191,6 +1193,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       fetchImpl: gatewayFetch,
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}
@@ -1376,6 +1379,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             projects: [
               {
                 project_id: PROJECT_ID,
+                workspace_id: PROJECT_ID,
                 display_name: 'herterarchy',
                 host_path: HOST_PATH,
                 created_at_ms: 1_795_000_000_000,
@@ -1589,6 +1593,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       fetchImpl: reloadFetch,
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}
@@ -1735,6 +1740,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             projects: [
               {
                 project_id: PROJECT_ID,
+                workspace_id: PROJECT_ID,
                 display_name: 'herterarchy',
                 host_path: HOST_PATH,
                 created_at_ms: 1_795_000_000_000,
@@ -2073,6 +2079,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       fetchImpl: restartFetch,
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={client}
@@ -2347,6 +2354,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
               projects: [
                 {
                   project_id: PROJECT_ID,
+                  workspace_id: PROJECT_ID,
                   display_name: 'herterarchy',
                   host_path: HOST_PATH,
                   created_at_ms: 1_795_000_000_000,
@@ -2769,6 +2777,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       });
 
     // Session 1: Open running DAG, verify SQLite per-node model + reasoning (incl. single-profile lookup), and click Pause
+    rememberSelectedProject(PROJECT_ID);
     const firstMount = render(
       <App
         client={new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl: makeBackendFetch() })}
@@ -2812,6 +2821,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     firstMount.unmount();
     expect(abortCalls).toEqual([]);
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl: makeBackendFetch() })}
@@ -2908,6 +2918,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             projects: [
               {
                 project_id: PROJECT_ID,
+                workspace_id: PROJECT_ID,
                 display_name: 'herterarchy',
                 host_path: HOST_PATH,
                 created_at_ms: 1_795_000_000_000,
@@ -3134,6 +3145,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       return Promise.resolve(jsonResponse({}, 404));
     });
 
+    rememberSelectedProject(PROJECT_ID);
     render(
       <App
         client={new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl: failClosedFetch })}

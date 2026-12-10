@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { NativeOrganization } from '../../api/nativeOrganizationTypes';
 import type { ScheduledExecutionKind } from '../../api/types';
 import { AlertIcon, OrganizationHierarchyIcon } from '../icons/MonolineIcons';
 import { SCHEDULED_DISCUSSION_MIN_DEBATERS } from './organizationLedgerUi';
@@ -11,15 +10,12 @@ const SELECT_CLASS =
 
 export interface ScheduledTeamTargetFieldsProps {
   readonly kind: ScheduledExecutionKind;
-  readonly organizations: readonly NativeOrganization[];
-  readonly organizationId: string;
-  readonly onOrganizationChange: (organizationId: string) => void;
   readonly teamChoices: readonly ScheduleFormTeamChoice[];
   readonly teamId: string;
   readonly onTeamChange: (teamId: string) => void;
 }
 
-/** Organization and team a schedule runs as; the team comes from the chosen organization's ledger. */
+/** Team a schedule runs as, from the project's organization ledger. */
 export function ScheduledTeamTargetFields(props: ScheduledTeamTargetFieldsProps): ReactElement {
   const { t } = useTranslation();
   const selected = props.teamChoices.find((choice) => choice.teamId === props.teamId);
@@ -30,25 +26,6 @@ export function ScheduledTeamTargetFields(props: ScheduledTeamTargetFieldsProps)
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {props.organizations.length > 0 ? (
-          <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
-            {t('admin.scheduledForm.organizationLabel')}
-            <select
-              value={props.organizationId}
-              onChange={(event) => props.onOrganizationChange(event.target.value)}
-              className={SELECT_CLASS}
-            >
-              {props.organizationId === '' ? (
-                <option value="">{t('admin.scheduledForm.chooseOrganization')}</option>
-              ) : null}
-              {props.organizations.map((organization) => (
-                <option key={organization.organizationId} value={organization.organizationId}>
-                  {organization.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
         <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
           {t('admin.scheduledForm.teamLabel')}
           <select

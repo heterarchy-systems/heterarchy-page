@@ -251,6 +251,7 @@ describe('GatewayClient console endpoints', () => {
           host_path: '/Users/dev/herterarchy',
           created_at_ms: 10,
           updated_at_ms: 20,
+          workspace_id: '11111111-1111-4111-8111-111111111111',
         },
       ],
       hidden_workspace_ids: ['ws-noise-1', 'ws-noise-2'],
@@ -270,6 +271,22 @@ describe('GatewayClient console endpoints', () => {
 
     expect(() =>
       decodeBatchDeleteConsoleProjectsResponse({ projects: [] }),
+    ).toThrow(WireDecodeError);
+    // workspace_id is sent lowercase; any other spelling would split one workspace into two ids.
+    expect(() =>
+      decodeBatchDeleteConsoleProjectsResponse({
+        projects: [
+          {
+            project_id: '11111111-1111-4111-8111-111111111111',
+            display_name: 'herterarchy',
+            host_path: '/Users/dev/herterarchy',
+            created_at_ms: 10,
+            updated_at_ms: 20,
+            workspace_id: 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+          },
+        ],
+        hidden_workspace_ids: [],
+      }),
     ).toThrow(WireDecodeError);
 
     const decodedMeta = decodeConsoleItemMetaListResponse({
