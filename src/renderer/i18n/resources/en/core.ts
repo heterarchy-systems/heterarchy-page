@@ -15,6 +15,7 @@ export const enCore = {
     primaryNav: 'Primary navigation',
     toggleSidebar: 'Toggle project sidebar',
     home: 'Home',
+    board: 'Situation Board',
     inbox: 'Inbox',
     inboxCount: 'Inbox · {{count}} open decisions',
     newChat: 'New chat',

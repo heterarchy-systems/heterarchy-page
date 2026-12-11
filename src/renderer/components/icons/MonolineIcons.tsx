@@ -994,3 +994,22 @@ export function InboxIcon({ className }: MonolineIconProps): ReactElement {
     </svg>
   );
 }
+
+/** Monoline structured status-board icon with three aligned priority rows. */
+export function SituationBoardIcon({ className }: MonolineIconProps): ReactElement {
+  return (
+    <svg
+      className={iconClass(className)}
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.45}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="2.5" y="3" width="13" height="12" rx="2" />
+      <path d="M5.5 6.5h.1M7.75 6.5h4.75M5.5 9.25h.1M7.75 9.25h4.75M5.5 12h.1M7.75 12h3.25" />
+    </svg>
+  );
+}

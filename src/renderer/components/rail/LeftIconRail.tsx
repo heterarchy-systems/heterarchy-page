@@ -16,11 +16,13 @@ import {
   ScheduledIcon,
   SettingsIcon,
   SidebarToggleIcon,
+  SituationBoardIcon,
   SkillsLayersIcon,
 } from '../icons/MonolineIcons';
 
 export type RailDestination =
   | 'home'
+  | 'board'
   | 'inbox'
   | 'thread'
   | 'empty'
@@ -53,9 +55,10 @@ interface NavItemConfig {
   readonly icon: (props: { readonly className?: string | undefined }) => ReactElement;
 }
 
-/** The selected project's block (P2–P4 add 홈, 상황판 and 실행 here). */
+/** The selected project's block (P4 adds 실행 here). */
 const PROJECT_ITEMS: readonly NavItemConfig[] = [
   { id: 'home', labelKey: 'rail.home', icon: HomeIcon },
+  { id: 'board', labelKey: 'rail.board', icon: SituationBoardIcon },
   { id: 'thread', labelKey: 'rail.chat', icon: NewChatPencilIcon },
   { id: 'discussion', labelKey: 'rail.discussion', icon: DiscussionIcon },
   { id: 'scheduled', labelKey: 'rail.scheduled', icon: ScheduledIcon },

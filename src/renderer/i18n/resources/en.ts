@@ -9,6 +9,7 @@ import { enOrganizationGovernance } from './en/organizationGovernance';
 import { enOrchestratorGovernance } from './en/orchestratorGovernance';
 import { enDag } from './en/dag';
 import { enAdmin } from './en/admin';
+import { enSituationBoard } from './en/situationBoard';
 import type { LocaleShape } from './types';
 
 /**
@@ -27,6 +28,7 @@ export const en = {
   orchestratorGovernance: enOrchestratorGovernance,
   dag: enDag,
   admin: enAdmin,
+  situationBoard: enSituationBoard,
 };
 
 /** Shape every locale must satisfy. */

@@ -17,6 +17,7 @@ export const koCore: LocaleShape<typeof enCore> = {
     primaryNav: '주 메뉴',
     toggleSidebar: '프로젝트 사이드바 열기/닫기',
     home: '홈',
+    board: '상황판',
     inbox: '결정함',
     inboxCount: '결정함 · 열려 있는 결정 {{count}}건',
     newChat: '새 채팅',

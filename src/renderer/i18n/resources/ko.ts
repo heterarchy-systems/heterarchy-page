@@ -9,6 +9,7 @@ import { koOrganizationGovernance } from './ko/organizationGovernance';
 import { koOrchestratorGovernance } from './ko/orchestratorGovernance';
 import { koDag } from './ko/dag';
 import { koAdmin } from './ko/admin';
+import { koSituationBoard } from './ko/situationBoard';
 import type { LocaleResource } from './en';
 
 /** Korean UI strings (default locale). */
@@ -24,4 +25,5 @@ export const ko: LocaleResource = {
   orchestratorGovernance: koOrchestratorGovernance,
   dag: koDag,
   admin: koAdmin,
+  situationBoard: koSituationBoard,
 };

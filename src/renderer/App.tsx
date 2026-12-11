@@ -103,6 +103,9 @@ import {
 import { DecisionInboxView } from './components/center/DecisionInboxView';
 import { OrganizationModeView } from './components/center/OrganizationModeView';
 import { ProjectHomeView } from './components/center/ProjectHomeView';
+import { SituationBoardView } from './components/board/SituationBoardView';
+import { dispatchSituationBoardDrillDown } from './components/board/situationBoardNavigation';
+import { useProjectSituationBoard } from './hooks/useProjectSituationBoard';
 import { ScheduledView } from './components/center/ScheduledView';
 import {
   openScheduledOccurrence,
@@ -789,6 +792,7 @@ export default function App(props: AppProps = {}): ReactElement {
   const handleSelectRailEntry = (view: RailDestination): void => {
     const projectEntry =
       view === 'home' ||
+      view === 'board' ||
       view === 'thread' ||
       view === 'discussion' ||
       view === 'scheduled' ||
@@ -2067,6 +2071,17 @@ export default function App(props: AppProps = {}): ReactElement {
     hasActiveThread: resolvedActiveThread !== null,
     hasActiveDiscussion: activeThreadId !== null,
   });
+  const situationBoardActive =
+    centerView === 'board' && !projectGateActive && !dagStudioOpen && selectedProject !== null;
+  const situationBoard = useProjectSituationBoard({
+    client,
+    projectId: selectedProjectId,
+    workspaceId: selectedProject?.workspaceId ?? null,
+    active: situationBoardActive,
+    gatewayHealth,
+    realtimeLastEvent: realtimeState.lastEvent,
+    skipInitialFetch: props.skipInitialFetch,
+  });
 
   const stableHandlersRef = useRef({
     onNavigateBack: handleNavigateBack,
@@ -2515,6 +2530,39 @@ export default function App(props: AppProps = {}): ReactElement {
               onOpenScheduled={handleOpenScheduledView}
               onOpenOrganization={() => {
                 handleSelectRailView('organization');
+              }}
+            />
+          ) : null}
+
+          {situationBoardActive ? (
+            <SituationBoardView
+              projectId={selectedProject.projectId}
+              projectName={selectedProject.displayName}
+              controller={situationBoard}
+              gatewayHealth={gatewayHealth}
+              realtimeStatus={realtimeState.status}
+              onDrillDown={(drillDown) => {
+                dispatchSituationBoardDrillDown(drillDown, {
+                  projectId: selectedProject.projectId,
+                  onOpenDagRun: handleOpenDagStudioForGoal,
+                  onOpenDecisionInbox: () => {
+                    handleSelectRailView('inbox');
+                    if (gatewayHealth === 'online') {
+                      void ownerDecisionInbox.refresh();
+                    }
+                  },
+                  onOpenGovernance: (target) => {
+                    ownerDecisionInbox.openGovernanceFocus(target);
+                    handleSelectRailView('organization');
+                  },
+                  onOpenMission: () => {
+                    handleSelectRailView('organization');
+                  },
+                  onOpenDiscussion: (sessionId) => {
+                    handleSelectDiscussionSessionByIdStable(sessionId);
+                  },
+                  onOpenSchedule: handleOpenScheduledView,
+                });
               }}
             />
           ) : null}

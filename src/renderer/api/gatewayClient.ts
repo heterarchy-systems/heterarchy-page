@@ -92,6 +92,8 @@ import {
 import { decodeConsoleLaunchDagRunResponse } from './consoleDagRunLaunchDecoders';
 import { decodeOwnerDecisionInbox } from './ownerDecisionInboxDecoders';
 import type { OwnerDecisionInbox } from './ownerDecisionInboxTypes';
+import { decodeProjectSituationBoardResponse } from './situationBoardDecoders';
+import type { ProjectSituationBoardResponse } from './situationBoardTypes';
 import {
   decodeCreateNativeOrganizationResponse,
   decodeNativeOrganizationLedger,
@@ -1447,6 +1449,15 @@ requestId: string,
   public async getOwnerDecisionInbox(signal?: AbortSignal): Promise<OwnerDecisionInbox> {
     const raw = await this.requestJson('GET', '/orchestrations/owner-decisions', 'orchestration', undefined, signal);
     return decodeOwnerDecisionInbox(raw);
+  }
+
+  public async getProjectSituationBoard(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<ProjectSituationBoardResponse> {
+    const path = `/orchestrations/projects/${encodeURIComponent(projectId)}/situation-board`;
+    const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
+    return decodeProjectSituationBoardResponse(raw, projectId);
   }
 
   // --- Organization governance (`/organizations/{organizationId}/governance*`, Organization slice 6) ---
