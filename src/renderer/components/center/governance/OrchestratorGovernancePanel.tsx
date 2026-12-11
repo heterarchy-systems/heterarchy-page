@@ -44,7 +44,6 @@ export interface OrchestratorGovernancePanelProps {
   readonly refreshTick: number;
   readonly focusDecisionId?: string | null | undefined;
   readonly focusNonce?: number | undefined;
-  readonly onFocusConsumed?: (() => void) | undefined;
 }
 
 interface BodyProps {
@@ -219,7 +218,6 @@ export function OrchestratorGovernancePanel(props: OrchestratorGovernancePanelPr
     focusDecisionId: props.focusDecisionId,
     focusNonce: props.focusNonce,
     ready: governance !== null && !controller.loading,
-    onConsumed: props.onFocusConsumed,
   });
   const nameOf = orchestratorNamer(props.nameOf, [governance, controller.motion, controller.selection]);
   const seat = governance?.orchestrator.actor ?? null;

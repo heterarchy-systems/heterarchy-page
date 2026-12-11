@@ -35,7 +35,6 @@ export interface TeamGovernancePanelProps {
   readonly refreshTick: number;
   readonly focusDecisionId?: string | null | undefined;
   readonly focusNonce?: number | undefined;
-  readonly onFocusConsumed?: (() => void) | undefined;
 }
 
 function PanelNotices({ controller, readOnly, retired }: {
@@ -194,7 +193,6 @@ export function TeamGovernancePanel(props: TeamGovernancePanelProps): ReactEleme
     focusDecisionId: props.focusDecisionId,
     focusNonce: props.focusNonce,
     ready: state !== null && !controller.loading,
-    onConsumed: props.onFocusConsumed,
   });
   return (
     <div className="space-y-4">

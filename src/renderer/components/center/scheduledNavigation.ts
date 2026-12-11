@@ -64,13 +64,18 @@ export function startScheduledViewRefreshLoop(params: {
   readonly enabled: boolean;
   readonly client: GatewayClient;
   readonly onSchedules: (schedules: readonly ScheduledJobItem[]) => void;
+  readonly onError?: (() => void) | undefined;
   readonly intervalMs?: number | undefined;
 }): () => void {
   if (!params.enabled) {
     return () => undefined;
   }
   const controller = new AbortController();
+  const intervalMs = params.intervalMs ?? 2_500;
+  const isVisible = (): boolean =>
+    typeof document === 'undefined' || document.visibilityState === 'visible';
   const refresh = (): void => {
+    if (!isVisible()) return;
     void params.client
       .fetchSchedules(controller.signal)
       .then((response) => {
@@ -78,13 +83,38 @@ export function startScheduledViewRefreshLoop(params: {
           params.onSchedules(response.schedules);
         }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          params.onError?.();
+        }
+      });
   };
-  refresh();
-  const timer = globalThis.setInterval(refresh, params.intervalMs ?? 2_500);
+  let timer: ReturnType<typeof globalThis.setInterval> | null = null;
+  const startIfVisible = (): void => {
+    if (!isVisible()) return;
+    refresh();
+    if (timer === null) {
+      timer = globalThis.setInterval(refresh, intervalMs);
+    }
+  };
+  const handleVisibilityChange = (): void => {
+    if (isVisible()) {
+      startIfVisible();
+    } else if (timer !== null) {
+      globalThis.clearInterval(timer);
+      timer = null;
+    }
+  };
+  startIfVisible();
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
   return () => {
     controller.abort();
-    globalThis.clearInterval(timer);
+    if (timer !== null) globalThis.clearInterval(timer);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
   };
 }
 

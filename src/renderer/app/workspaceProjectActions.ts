@@ -146,9 +146,10 @@ async function provisionConsoleProjectScope(params: {
   readonly swallowErrors?: boolean | undefined;
 }): Promise<WorkspaceRecord | null> {
   const { target, activeClient, signal } = params;
+  const projectKey = target.projectId ?? target.workspaceId;
   let provisioned: EnsureConsoleProjectScopeResponse;
   try {
-    provisioned = await activeClient.ensureConsoleProjectScope(target.workspaceId, signal);
+    provisioned = await activeClient.ensureConsoleProjectScope(projectKey, signal);
   } catch (firstError: unknown) {
     if (
       !shouldUpsertMissingProjectBeforeProvision(
@@ -163,16 +164,16 @@ async function provisionConsoleProjectScope(params: {
       throw firstError;
     }
     const upserted = await activeClient.upsertConsoleProject(
-      { projectId: target.workspaceId, displayName: target.displayName, hostPath: target.hostPath },
+      { projectId: projectKey, displayName: target.displayName, hostPath: target.hostPath },
       signal,
     );
     const resolvedProjectId =
       upserted.projects.find(
         (item) =>
           item.hostPath === target.hostPath ||
-          item.projectId === target.workspaceId ||
+          item.projectId === projectKey ||
           item.displayName === target.displayName,
-      )?.projectId ?? target.workspaceId;
+      )?.projectId ?? projectKey;
     provisioned = await activeClient.ensureConsoleProjectScope(resolvedProjectId, signal);
   }
   return isAborted(signal) ? null : buildProvisionedWorkspaceRecord(provisioned);

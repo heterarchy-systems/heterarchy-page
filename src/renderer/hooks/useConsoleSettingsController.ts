@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 import { parseProfileId, parseProfileRevision, type WorkspaceId } from '../../shared/ids';
 import type { DesktopAppInfo, HeterarchyDesktopBridge } from '../../shared/ipc';
@@ -73,7 +73,27 @@ function useSkillsAndConsoleHub(params: {
   const [skillPackages, setSkillPackages] = useState<readonly SkillPackageItem[]>([]);
   const [skillPackagesMeta, setSkillPackagesMeta] = useState<SkillPackagesResponse | null>(null);
   const [mcpConnections, setMcpConnections] = useState<McpConnectionsResponse | null>(null);
-  const [schedules, setSchedules] = useState<readonly ScheduledJobItem[]>([]);
+  const [schedules, setSchedulesState] = useState<readonly ScheduledJobItem[]>([]);
+  const [schedulesStatus, setSchedulesStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+
+  const setSchedules: Dispatch<SetStateAction<readonly ScheduledJobItem[]>> = useCallback((next) => {
+    setSchedulesState(next);
+    setSchedulesStatus('loaded');
+  }, []);
+
+  const refreshSchedules = useCallback(async (signal?: AbortSignal): Promise<void> => {
+    try {
+      const response = await client.fetchSchedules(signal);
+      if (!isAborted(signal)) {
+        setSchedulesState(response.schedules);
+        setSchedulesStatus('loaded');
+      }
+    } catch {
+      if (!isAborted(signal)) {
+        setSchedulesStatus('error');
+      }
+    }
+  }, [client]);
 
   const activeSchedulePolling = useMemo(
     () => hasActiveScheduledOccurrence(schedules),
@@ -86,12 +106,15 @@ function useSkillsAndConsoleHub(params: {
         enabled:
           gatewayHealth === 'online' &&
           skipInitialFetch !== true &&
-          (centerView === 'scheduled' || activeSchedulePolling),
+          (centerView === 'scheduled' || centerView === 'home' || activeSchedulePolling),
         client,
         onSchedules: setSchedules,
-        intervalMs: 2_500,
+        onError: () => {
+          setSchedulesStatus('error');
+        },
+        intervalMs: centerView === 'scheduled' || activeSchedulePolling ? 2_500 : 30_000,
       }),
-    [centerView, activeSchedulePolling, gatewayHealth, client, skipInitialFetch],
+    [centerView, activeSchedulePolling, gatewayHealth, client, skipInitialFetch, setSchedules],
   );
 
   const refreshSkills = async (
@@ -146,6 +169,7 @@ function useSkillsAndConsoleHub(params: {
       setSkillPackagesMeta(pkgRes.value);
     }
     if (schedRes.status === 'fulfilled') setSchedules(schedRes.value.schedules);
+    else setSchedulesStatus('error');
   };
 
   return {
@@ -160,7 +184,9 @@ function useSkillsAndConsoleHub(params: {
     mcpConnections,
     setMcpConnections,
     schedules,
+    schedulesStatus,
     setSchedules,
+    refreshSchedules,
     refreshSkills,
     refreshConsoleHub,
   };

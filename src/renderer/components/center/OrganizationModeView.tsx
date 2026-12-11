@@ -151,8 +151,7 @@ function OrganizationTabPanel(props: {
   readonly ledger: NativeOrganizationLedger;
   readonly readOnly: boolean;
   readonly refreshTick: number;
-  readonly governanceFocus?: OrganizationGovernanceFocus | null | undefined;
-  readonly onGovernanceFocusConsumed?: (() => void) | undefined;
+  readonly governanceFocus: OrganizationGovernanceFocus | null;
   readonly controller: NativeOrganizationsController;
   readonly teamsTab: Omit<OrganizationTeamsTabProps, 'ledger' | 'readOnly'>;
 }): ReactElement {
@@ -168,7 +167,6 @@ function OrganizationTabPanel(props: {
         readOnly={readOnly}
         refreshTick={props.refreshTick}
         governanceFocus={props.governanceFocus}
-        onGovernanceFocusConsumed={props.onGovernanceFocusConsumed}
       />
     );
   }
@@ -287,7 +285,12 @@ export function OrganizationModeView({
   const { t } = useTranslation();
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
-  const [tab, setTab] = useState<OrganizationTab>(governanceFocus !== undefined && governanceFocus !== null ? 'governance' : 'teams');
+  // The deep link is read once at mount; the App copy is cleared so a later visit opens on 팀 as usual.
+  const [focus] = useState(governanceFocus ?? null);
+  useEffect(() => {
+    onGovernanceFocusConsumed?.();
+  }, [onGovernanceFocusConsumed]);
+  const [tab, setTab] = useState<OrganizationTab>(focus !== null ? 'governance' : 'teams');
   const [refreshTick, setRefreshTick] = useState(0);
   const { projectOrganization, ledger } = controller;
   const readOnly = ledger?.organization.state !== 'ACTIVE';
@@ -336,8 +339,7 @@ export function OrganizationModeView({
               ledger={ledger}
               readOnly={readOnly}
               refreshTick={refreshTick}
-              governanceFocus={governanceFocus}
-              onGovernanceFocusConsumed={onGovernanceFocusConsumed}
+              governanceFocus={focus}
               controller={controller}
               teamsTab={{
                 profiles,

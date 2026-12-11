@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 describe('Project-first navigation', () => {
-  it('clears a remembered project the gateway no longer lists, says why, and opens a chosen project on 대화', async () => {
+  it('clears a remembered project the gateway no longer lists, says why, and opens a chosen project on 홈', async () => {
     const user = userEvent.setup();
     rememberSelectedProject(GONE_ID);
     const alpha = {
@@ -125,7 +125,7 @@ describe('Project-first navigation', () => {
     await waitFor(() => {
       expect(within(nav).getByRole('group', { name: 'alpha' })).toBeTruthy();
     });
-    expect(within(nav).getByRole('button', { name: '대화' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('button', { name: '홈' }).getAttribute('aria-current')).toBe('page');
     expect(screen.queryByTestId('project-gate')).toBeNull();
     expect(screen.getByLabelText('프롬프트 입력')).toBeTruthy();
     expect(window.localStorage.getItem('heterarchy:selected-project:v1')).toBe(ALPHA_ID);

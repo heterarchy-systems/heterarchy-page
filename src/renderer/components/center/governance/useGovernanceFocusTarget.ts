@@ -6,9 +6,8 @@ export function useGovernanceFocusTarget(params: {
   readonly focusDecisionId: string | null | undefined;
   readonly focusNonce: number | undefined;
   readonly ready: boolean;
-  readonly onConsumed?: (() => void) | undefined;
 }): void {
-  const { focusDecisionId, focusNonce, ready, onConsumed } = params;
+  const { focusDecisionId, focusNonce, ready } = params;
   const consumedNonceRef = useRef(0);
   useEffect(() => {
     const decisionId = focusDecisionId ?? null;
@@ -24,6 +23,5 @@ export function useGovernanceFocusTarget(params: {
       Reflect.apply(scrollIntoView, element, [{ block: 'nearest' }]);
     }
     element.focus({ preventScroll: true });
-    onConsumed?.();
-  }, [focusDecisionId, focusNonce, ready, onConsumed]);
+  }, [focusDecisionId, focusNonce, ready]);
 }

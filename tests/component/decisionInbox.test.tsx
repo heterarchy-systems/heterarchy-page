@@ -126,6 +126,7 @@ function isWireRecord(value: unknown): value is Wire {
 function setupGatewayApp(handlers: {
   readonly onInbox: (ctx: { readonly signal?: AbortSignal | undefined; readonly callCount: number }) => Promise<Response>;
   readonly onResolve?: (body: Wire) => Promise<Response>;
+  readonly onMotion?: () => Promise<Response>;
   readonly initialCenterView?: 'empty' | 'inbox';
 }) {
   let inboxCalls = 0;
@@ -180,7 +181,7 @@ function setupGatewayApp(handlers: {
       );
     }
     if (path === `/orchestrations/organizations/${ORG_ID}/teams/${TEAM_ID}/governance/motions/${MOTION_ID}`) {
-      return json({ motion: openRecallWire() });
+      return handlers.onMotion !== undefined ? handlers.onMotion() : json({ motion: openRecallWire() });
     }
     if (path.endsWith('/resolve') && handlers.onResolve !== undefined) {
       return handlers.onResolve(isWireRecord(parsedBody) ? parsedBody : {});
@@ -401,6 +402,34 @@ describe('DecisionInboxView & global badges', () => {
     await user.click(screen.getByRole('button', { name: '새로고침' }));
     await waitFor(() => {
       expect(screen.queryByTestId(`inbox-card-${DECISION_ID}`)).toBeNull();
+    });
+  });
+
+  it('retries failed inline evidence load inside the drawer instead of closing it', async () => {
+    const user = userEvent.setup();
+    let motionCalls = 0;
+    setupGatewayApp({
+      onInbox: () => Promise.resolve(json(fullInboxResponse([teamRecallInboxItem()], 0))),
+      onMotion: () => {
+        motionCalls += 1;
+        if (motionCalls === 1) {
+          return Promise.resolve(json({ code: 'ORCHESTRATION_UNAVAILABLE', message: 'busy', retryable: true }, 503));
+        }
+        return Promise.resolve(json({ motion: openRecallWire() }));
+      },
+    });
+
+    const card = await screen.findByTestId(`inbox-card-${DECISION_ID}`);
+    await user.click(within(card).getByRole('button', { name: '그때의 투표 보기' }));
+
+    const drawer = await within(card).findByTestId('inbox-evidence-drawer');
+    expect(await within(drawer).findByRole('alert')).toBeTruthy();
+
+    await user.click(within(drawer).getByRole('button', { name: '다시 연결' }));
+    await waitFor(() => {
+      expect(motionCalls).toBe(2);
+      expect(within(card).queryByRole('alert')).toBeNull();
+      expect(within(card).getByTestId('inbox-evidence-drawer')).toBeTruthy();
     });
   });
 });

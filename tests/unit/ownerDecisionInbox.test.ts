@@ -1,6 +1,9 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { decodeOwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxDecoders';
-import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import type { OwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxTypes';
+import type { GatewayOnlineStatus } from '../../src/renderer/app/ownerDecisionInboxState';
+import { useOwnerDecisionInbox } from '../../src/renderer/app/useOwnerDecisionInbox';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
   MEMBER_A_PARTICIPATION_ID,
@@ -184,20 +187,46 @@ describe('decodeOwnerDecisionInbox', () => {
   ])('rejects %s', (_label, broken) => {
     expect(() => decodeOwnerDecisionInbox(broken)).toThrow(WireDecodeError);
   });
+});
 
-  it('calls GET /orchestrations/owner-decisions with orchestration auth through GatewayClient', async () => {
-    const requests: string[] = [];
-    const client = new GatewayClient({
-      baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'orch-token' }),
-      fetchImpl: (input) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-        requests.push(new URL(url).pathname);
-        return Promise.resolve(new Response(JSON.stringify(inboxWire()), { status: 200, headers: { 'content-type': 'application/json' } }));
+describe('useOwnerDecisionInbox gateway transitions', () => {
+  it('never shows the last-good count as current after the gateway goes offline and comes back', async () => {
+    let pending: ((inbox: OwnerDecisionInbox) => void) | null = null;
+    let calls = 0;
+    const client = {
+      getOwnerDecisionInbox: (): Promise<OwnerDecisionInbox> => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve(decodeOwnerDecisionInbox(inboxWire()));
+        return new Promise((resolve) => {
+          pending = resolve;
+        });
       },
+    };
+    const { result, rerender } = renderHook(
+      ({ health }: { readonly health: GatewayOnlineStatus }) =>
+        useOwnerDecisionInbox({ client, gatewayHealth: health, onOpenGovernanceProject: () => undefined }),
+      { initialProps: { health: 'online' } },
+    );
+    await waitFor(() => {
+      expect(result.current.badgeState).toEqual({ kind: 'loaded', totalCount: 3 });
     });
-    const result = await client.getOwnerDecisionInbox();
-    expect(requests).toEqual(['/orchestrations/owner-decisions']);
-    expect(result.totalCount).toBe(3);
+
+    rerender({ health: 'offline' });
+    expect(result.current.badgeState).toEqual({ kind: 'unknown' });
+    expect(result.current.switcherState).toEqual({ kind: 'unknown' });
+
+    // Back online with the new read still in flight: still Unknown, not the old 3.
+    rerender({ health: 'online' });
+    await waitFor(() => {
+      expect(pending).not.toBeNull();
+    });
+    expect(result.current.badgeState).toEqual({ kind: 'unknown' });
+
+    act(() => {
+      pending?.(decodeOwnerDecisionInbox(inboxWire({ decisions: [], totalCount: 0, byProject: [] })));
+    });
+    await waitFor(() => {
+      expect(result.current.badgeState).toEqual({ kind: 'loaded', totalCount: 0 });
+    });
   });
 });

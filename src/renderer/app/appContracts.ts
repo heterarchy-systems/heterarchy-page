@@ -9,6 +9,7 @@ import {
 import { GatewayHttpError } from '../api/gatewayClient';
 import type { ComposerAgentSlotSpec } from '../api/runComposerDag';
 import type {
+  DagRun,
   DagRunLaunchAcceptance,
   ForgeWorkspaceScope,
   RegisteredWorkspaceScope,
@@ -21,6 +22,7 @@ import type { StreamBufferEntry, StreamStoreSnapshot } from '../stores/streamBuf
 
 export interface WorkspaceRecord {
   readonly workspaceId: WorkspaceId;
+  readonly projectId?: string | undefined;
   readonly displayName: string;
   readonly locator: string;
   readonly hostPath?: string | null | undefined;
@@ -88,6 +90,12 @@ export const DEFAULT_COMPOSER_SELECTION: ComposerSelectionState = {
   effect: 'high',
   fastMode: false,
 };
+
+export type RawWorkspaceDagRunsState =
+  | { readonly status: 'idle'; readonly workspaceId: null; readonly runs: readonly DagRun[]; readonly error: null }
+  | { readonly status: 'loading'; readonly workspaceId: WorkspaceId; readonly runs: readonly DagRun[]; readonly error: null }
+  | { readonly status: 'loaded'; readonly workspaceId: WorkspaceId; readonly runs: readonly DagRun[]; readonly error: null }
+  | { readonly status: 'error'; readonly workspaceId: WorkspaceId; readonly runs: readonly DagRun[]; readonly error: string };
 
 export const CENTER_VIEW_TITLE_KEYS = {
   home: 'rail.home',

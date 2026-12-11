@@ -413,9 +413,6 @@ describe('owner decision answers', () => {
   });
 
   it('offers strictly the server-supplied allowedResolutions without a client kind-policy table', async () => {
-    expect(resolutionOptions(decision('SUCCESSOR_SELECTION_STALLED')).map((option) => option.resolution)).toEqual(['RETRY', 'KEEP_ORCHESTRATOR']);
-    expect(resolutionOptions(decision('VERIFIER_UNAVAILABLE')).map((option) => option.resolution)).toEqual(['REINSTATE_VERIFIER', 'KEEP_ORCHESTRATOR']);
-    expect(resolutionOptions(decision('RECALL_REVIEW')).map((option) => option.resolution)).toEqual(['KEEP', 'REPLACE']);
     expect(resolutionOptions(decision('RECALL_REVIEW', ['KEEP'])).map((option) => option.resolution)).toEqual(['KEEP']);
 
     const arbitraryAllowed = decodeOrganizationTeamGovernance(

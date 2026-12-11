@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from 'react';
+import { useEffect, useMemo, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   inboxItemDecisionId,
@@ -25,7 +25,7 @@ type MergedInboxRow =
   | { readonly kind: 'open'; readonly decisionId: string; readonly sortAtMs: number; readonly item: GatewayOpenOwnerDecisionItem }
   | { readonly kind: 'receipt'; readonly decisionId: string; readonly sortAtMs: number; readonly receipt: ResolvedDecisionReceipt };
 
-function ResolvedReceiptCard(props: {
+export function ResolvedReceiptCard(props: {
   readonly receipt: ResolvedDecisionReceipt;
   readonly onOpenGovernance: OwnerInboxCardCallbacks['onOpenGovernance'];
   readonly onDismiss: (decisionId: string) => void;
@@ -88,6 +88,8 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
   const { t } = useTranslation();
   const { inbox, gatewayHealth, governance, profiles } = props;
   const nowMs = useNow();
+  const { clearReceipts } = inbox;
+  useEffect(() => clearReceipts, [clearReceipts]);
 
   const callbacks: OwnerInboxCardCallbacks = {
     reader: governance.reader,

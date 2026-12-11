@@ -1,7 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { GatewayClient } from '../../../api/gatewayClient';
 import type { OrchestratorResolution } from '../../../api/orchestratorGovernanceTypes';
 import type { OrganizationGovernanceCommands } from '../../../api/organizationGovernanceCommands';
 import type { OwnerResolution } from '../../../api/organizationSuccessionTypes';
@@ -136,13 +135,13 @@ function InboxCardHeader(props: {
         ) : (
           <span
             data-testid="inbox-orphan-badge"
-            className="px-2 py-0.5 rounded-md bg-[var(--secondary)] border border-[var(--card-border)] text-[11px] font-medium text-[var(--muted-foreground)]"
+            className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] border border-[var(--card-border)] text-[11px] font-medium text-[var(--muted-foreground)]"
           >
             {t('inbox.item.noProject')}
           </span>
         )}
         <span className="text-xs text-[var(--muted-foreground)] truncate">{item.organization.displayName}</span>
-        <span className="px-2 py-0.5 rounded-md bg-[var(--secondary)] text-[11px] text-[var(--muted-foreground)]">
+        <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] text-[11px] text-[var(--muted-foreground)]">
           {scopeLabel}
         </span>
       </div>
@@ -182,6 +181,7 @@ function buildResolvedReceipt(params: {
     projectName: item.projectName,
     organizationId: item.organization.organizationId,
     organizationName: item.organization.displayName,
+    workspaceId: item.organization.workspaceId,
     teamId: item.teamId,
     teamName: item.teamName,
     heading: params.heading,
@@ -339,13 +339,9 @@ export function OwnerInboxDecisionCard(props: {
         loaded={evidence.loaded}
         nameOf={nameOf}
         nowMs={props.nowMs}
-        onRetry={(req) => {
-          evidence.toggle(req);
-        }}
+        onRetry={evidence.retry}
         onClose={evidence.close}
       />
     </article>
   );
 }
-
-export type InboxClientSlice = Pick<GatewayClient, 'getOrganizationMotion' | 'getOrganizationSuccessorSelection' | 'getOrchestratorSelection'>;

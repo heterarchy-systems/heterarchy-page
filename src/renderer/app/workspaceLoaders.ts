@@ -18,6 +18,8 @@ import { syncModelCatalogSafely } from '../api/modelCatalogBootstrap';
 import type {
   ConsoleItemMeta,
   ConsoleProjectItem,
+  DagRun,
+  DagRunEventsPage,
   ForgeDagCurrentResult,
   ForgeDagRunSettlementGetResult,
   ForgeDashboardScope,
@@ -53,6 +55,7 @@ import {
   isRightPaneEligibleView,
   safeParseNodeId,
   safeParseSnapshotId,
+  type RawWorkspaceDagRunsState,
   type WorkspaceRecord,
 } from './appContracts';
 import {
@@ -446,6 +449,7 @@ export interface LoadWorkspaceDetailParams {
   readonly setDagProgressError: Dispatch<SetStateAction<string | null>>;
   readonly setDagRun: Dispatch<SetStateAction<DagRunView | null>>;
   readonly setDagRunHistory: Dispatch<SetStateAction<readonly DagRunView[]>>;
+  readonly setRawWorkspaceDagRuns: Dispatch<SetStateAction<RawWorkspaceDagRunsState>>;
   readonly setDiffFiles: Dispatch<SetStateAction<readonly CodeDiffFileView[]>>;
   readonly setGovernanceRevision: Dispatch<SetStateAction<number | null>>;
   readonly setThreadsByWorkspace: Dispatch<
@@ -461,26 +465,38 @@ export async function loadWorkspaceDetailAction(
   params: LoadWorkspaceDetailParams,
 ): Promise<void> {
   const { workspace, signal, activeClient } = params;
-  if (workspace.isLocalDraft) {
+  if (workspace.isLocalDraft && workspace.projectId === undefined) {
     params.setDagState({ kind: 'none' });
     params.setDagProgress(null);
     params.setDagProgressError(null);
     params.setDagRun(null);
+    params.setRawWorkspaceDagRuns({ status: 'loaded', workspaceId: workspace.workspaceId, runs: [], error: null });
     params.setDiffFiles([]);
     return;
   }
+
+  params.setRawWorkspaceDagRuns((prev) =>
+    prev.workspaceId === workspace.workspaceId && prev.status === 'loaded'
+      ? prev
+      : { status: 'loading', workspaceId: workspace.workspaceId, runs: [], error: null },
+  );
 
   const clearEmptyWorkspaceDagRuns = async (): Promise<void> => {
     params.setDagRun(null);
     params.setDagRunHistory([]);
     params.setDiffFiles([]);
     params.setGovernanceRevision(null);
-    await params.loadForgeDag(workspace, null, signal, activeClient);
+    if (!workspace.isLocalDraft) {
+      await params.loadForgeDag(workspace, null, signal, activeClient);
+    }
   };
 
+  let rawRunsLoaded = false;
   try {
     const runs = await activeClient.listDagRuns(workspace.workspaceId, 32, signal);
     if (isAborted(signal)) return;
+    params.setRawWorkspaceDagRuns({ status: 'loaded', workspaceId: workspace.workspaceId, runs, error: null });
+    rawRunsLoaded = true;
     if (runs.length === 0) {
       await clearEmptyWorkspaceDagRuns();
       return;
@@ -552,7 +568,9 @@ export async function loadWorkspaceDetailAction(
     });
 
     params.setGovernanceRevision(null);
-    await params.loadForgeDag(workspace, null, signal, activeClient);
+    if (!workspace.isLocalDraft) {
+      await params.loadForgeDag(workspace, null, signal, activeClient);
+    }
     if (isAborted(signal)) return;
 
     if (isRightPaneEligibleView(params.centerViewRef.current)) {
@@ -569,10 +587,76 @@ export async function loadWorkspaceDetailAction(
       setSelectedSnapshotId: params.setSelectedSnapshotId,
     });
   } catch (error: unknown) {
-    if (!isAborted(signal) && error instanceof GatewayOfflineError) {
-      params.setGatewayHealth('offline');
-      params.setGatewayOfflineMessage(error.message);
+    if (!isAborted(signal)) {
+      if (!rawRunsLoaded) {
+        const message = error instanceof Error ? error.message : String(error);
+        params.setRawWorkspaceDagRuns({ status: 'error', workspaceId: workspace.workspaceId, runs: [], error: message });
+      }
+      if (error instanceof GatewayOfflineError) {
+        params.setGatewayHealth('offline');
+        params.setGatewayOfflineMessage(error.message);
+      }
     }
+  }
+}
+
+/** Inspects a single raw DagRun directly (including sidebar-dismissed or older runs clicked from Home). */
+export async function inspectRawDagRunAction(params: {
+  readonly workspace: WorkspaceRecord;
+  readonly rawRun: DagRun;
+  readonly activeClient: GatewayClient;
+  readonly knownProfiles: readonly AgentProfileView[];
+  readonly profilesRef: RefObject<readonly AgentProfileView[]>;
+  readonly refreshProfiles: (signal?: AbortSignal, overrideClient?: GatewayClient) => Promise<readonly AgentProfileView[]>;
+  readonly consoleItemMetaByKeyRef: RefObject<Map<string, ConsoleItemMeta>>;
+  readonly selectedDagMemberId: string | null;
+  readonly streamStore: StreamBufferStore;
+  readonly setDagRun: Dispatch<SetStateAction<DagRunView | null>>;
+  readonly setDiffFiles: Dispatch<SetStateAction<readonly CodeDiffFileView[]>>;
+  readonly setSelectedSnapshotId: Dispatch<SetStateAction<SnapshotId | null>>;
+  readonly signal?: AbortSignal | undefined;
+}): Promise<void> {
+  const { workspace, rawRun, activeClient, signal } = params;
+  try {
+    const emptyEvents: DagRunEventsPage = { events: [], nextAfterSeq: null, hasMore: false };
+    const [insp, eventsPage] = await Promise.all([
+      activeClient.inspectDagRun(workspace.workspaceId, rawRun.dagRunId, signal),
+      activeClient.listDagRunEvents(workspace.workspaceId, rawRun.dagRunId, { limit: 128 }, signal).catch(() => emptyEvents),
+    ]);
+    if (isAborted(signal)) return;
+    const settlement = await fetchPrimarySettlement({ activeClient, workspace, dagRunId: rawRun.dagRunId, signal });
+    if (isAborted(signal)) return;
+    const effectiveProfiles = await resolveAuthoritativeProfilesForMembers({
+      client: activeClient,
+      members: insp.members,
+      knownProfiles: params.knownProfiles.length >= params.profilesRef.current.length ? params.knownProfiles : params.profilesRef.current,
+      refreshProfiles: (sig) => params.refreshProfiles(sig, activeClient),
+      signal,
+    });
+    if (isAborted(signal)) return;
+    const baseView = mapDagRunInspection(insp, eventsPage.events, effectiveProfiles, settlement);
+    const meta = params.consoleItemMetaByKeyRef.current.get(`dag:${baseView.dagRunId}`);
+    const mapped: DagRunView =
+      meta === undefined
+        ? baseView
+        : {
+            ...baseView,
+            ...(meta.customTitle !== null ? { title: meta.customTitle } : {}),
+            ...(meta.isFavorite ? { favorite: true } : {}),
+          };
+    params.setDagRun(mapped);
+    params.setDiffFiles(mapSettlementToDiffFiles(settlement));
+    bindWorkspaceObservableStreams({
+      activeClient,
+      workspace,
+      primaryEntry: { runItem: rawRun, insp, eventsPage },
+      mappedHistory: [mapped],
+      selectedDagMemberId: params.selectedDagMemberId,
+      streamStore: params.streamStore,
+      setSelectedSnapshotId: params.setSelectedSnapshotId,
+    });
+  } catch {
+    // Aborted or failed single-run inspection leaves existing Studio state intact.
   }
 }
 

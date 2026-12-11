@@ -137,7 +137,10 @@ export async function refreshLaunchScopeOnce(params: {
   if (typeof params.client.fetchConsoleProjects === 'function') {
     const listed = await params.client.fetchConsoleProjects(params.signal).catch(() => null);
     const matched = listed?.projects.find(
-      (item) => item.hostPath === hostPath || item.projectId === params.workspaceId,
+      (item) =>
+        item.hostPath === hostPath ||
+        item.projectId === params.workspaceId ||
+        item.workspaceId === params.workspaceId,
     );
     if (matched !== undefined) {
       targetProjectId = matched.projectId;

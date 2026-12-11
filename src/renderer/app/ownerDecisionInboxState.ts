@@ -35,6 +35,7 @@ export interface ResolvedDecisionReceipt {
   readonly projectName: string | null;
   readonly organizationId: string;
   readonly organizationName: string;
+  readonly workspaceId: string | null;
   readonly teamId: string | null;
   readonly teamName: string | null;
   readonly heading: string;

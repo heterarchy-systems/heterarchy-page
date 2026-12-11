@@ -587,7 +587,8 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
     });
 
     rememberSelectedProject(WS_ID);
-    const { unmount } = render(<App desktopBridge={createStubBridge()} client={client} />);
+    // A remembered project boots to 프로젝트 홈 (P2 D5); the studio toggle lives on the chat views.
+    const { unmount } = render(<App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" />);
     await user.click(await screen.findByTestId('header-toggle-dag-studio'));
     const studio = await screen.findByTestId('dag-studio-canvas-view');
 
@@ -607,7 +608,7 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
     dagStageRef.current = 'settled';
     unmount();
 
-    render(<App desktopBridge={createStubBridge()} client={client} />);
+    render(<App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" />);
     await user.click(await screen.findByTestId('header-toggle-dag-studio'));
     const reloaded = await screen.findByTestId('dag-studio-canvas-view');
 

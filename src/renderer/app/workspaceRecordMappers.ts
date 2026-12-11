@@ -80,7 +80,8 @@ export function discussionBelongsToWorkspace(
 
 export function consoleProjectToWorkspaceRecord(item: ConsoleProjectItem): WorkspaceRecord {
   return {
-    workspaceId: item.projectId,
+    workspaceId: item.workspaceId,
+    projectId: item.projectId,
     displayName: item.displayName,
     locator: item.hostPath,
     hostPath: item.hostPath,

@@ -190,14 +190,14 @@ function LeftIconRailImpl({
             {inboxBadge?.kind === 'unknown' ? (
               <span
                 data-testid="inbox-rail-badge-unknown"
-                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[var(--secondary)] border border-[var(--card-border)] text-[10px] font-semibold leading-none text-[var(--muted-foreground)] flex items-center justify-center"
+                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[var(--secondary)] border border-[var(--card-border)] text-[11px] font-semibold leading-none text-[var(--muted-foreground)] flex items-center justify-center"
               >
                 ?
               </span>
             ) : inboxBadge !== undefined && inboxBadge.totalCount > 0 ? (
               <span
                 data-testid="inbox-rail-badge"
-                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[var(--warning)] text-[10px] font-semibold leading-none text-[var(--primary-foreground)] flex items-center justify-center tabular-nums"
+                className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-[var(--warning)] text-[11px] font-semibold leading-none text-[var(--primary-foreground)] flex items-center justify-center tabular-nums"
               >
                 {inboxBadge.totalCount}
               </span>

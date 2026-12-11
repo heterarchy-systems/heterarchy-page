@@ -85,6 +85,8 @@ export interface OwnerDecisionInboxController {
   readonly recordClosingRefusal: (decisionId: string, message: string) => void;
   readonly recordResolvedReceipt: (receipt: ResolvedDecisionReceipt) => void;
   readonly dismissReceipt: (decisionId: string) => void;
+  /** Receipts last until dismissed or until the view showing them is left. */
+  readonly clearReceipts: () => void;
   readonly openGovernanceFocus: (target: GovernanceDeepLinkTarget) => void;
   readonly consumeGovernanceFocus: () => void;
 }
@@ -105,6 +107,12 @@ export function useOwnerDecisionInbox(params: {
   );
   const [resolvedReceipts, setResolvedReceipts] = useState<readonly ResolvedDecisionReceipt[]>([]);
   const [governanceFocus, setGovernanceFocus] = useState<OrganizationGovernanceFocus | null>(null);
+  const [seenGatewayHealth, setSeenGatewayHealth] = useState(gatewayHealth);
+  if (seenGatewayHealth !== gatewayHealth) {
+    setSeenGatewayHealth(gatewayHealth);
+    // Any online/offline boundary invalidates prior counts until a fresh online read lands.
+    setLoadState({ kind: 'loading' });
+  }
 
   const seqRef = useRef(0);
   const minValidSeqRef = useRef(0);
@@ -121,18 +129,19 @@ export function useOwnerDecisionInbox(params: {
   });
 
   const executeRead = useCallback(async (): Promise<void> => {
-    if (gatewayHealthRef.current !== 'online') return;
+    const isOnline = (): boolean => gatewayHealthRef.current === 'online';
+    if (!isOnline()) return;
     activeControllerRef.current?.abort();
     const controller = new AbortController();
     activeControllerRef.current = controller;
     const readSeq = ++seqRef.current;
     const readIssuedAtMs = Date.now();
+    const isStale = (): boolean =>
+      controller.signal.aborted || !isOnline() || readSeq !== seqRef.current || readSeq <= minValidSeqRef.current;
 
     try {
       const inbox = await client.getOwnerDecisionInbox(controller.signal);
-      if (controller.signal.aborted || readSeq !== seqRef.current || readSeq <= minValidSeqRef.current) {
-        return;
-      }
+      if (isStale()) return;
       const reconciled = reconcileRefusalsAfterInboxRead({
         closingRefusals: closingRef.current,
         retainedDriftNotes: retainedRef.current,
@@ -146,14 +155,7 @@ export function useOwnerDecisionInbox(params: {
       setRetainedDriftNotes(reconciled.retainedDriftNotes);
       setLoadState({ kind: 'loaded', inbox });
     } catch (error: unknown) {
-      if (
-        controller.signal.aborted ||
-        readSeq !== seqRef.current ||
-        readSeq <= minValidSeqRef.current ||
-        isAbortFailure(error, controller.signal)
-      ) {
-        return;
-      }
+      if (isStale() || isAbortFailure(error, controller.signal)) return;
       const message = error instanceof Error ? error.message : String(error);
       setLoadState({ kind: 'error', message });
     }
@@ -202,6 +204,10 @@ export function useOwnerDecisionInbox(params: {
     setResolvedReceipts((prev) => prev.filter((item) => item.decisionId !== decisionId));
   }, []);
 
+  const clearReceipts = useCallback((): void => {
+    setResolvedReceipts([]);
+  }, []);
+
   const openGovernanceFocus = useCallback(
     (target: GovernanceDeepLinkTarget): void => {
       const nextNonce = ++focusNonceRef.current;
@@ -232,6 +238,7 @@ export function useOwnerDecisionInbox(params: {
     recordClosingRefusal,
     recordResolvedReceipt,
     dismissReceipt,
+    clearReceipts,
     openGovernanceFocus,
     consumeGovernanceFocus,
   };

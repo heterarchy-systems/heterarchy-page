@@ -26,6 +26,7 @@ export function useInboxEvidenceLoader(reader: OrganizationGovernanceReader): {
   readonly error: boolean;
   readonly loaded: LoadedInboxEvidence | null;
   readonly toggle: (request: InboxEvidenceRequest) => void;
+  readonly retry: (request: InboxEvidenceRequest) => void;
   readonly close: () => void;
 } {
   const [openRequest, setOpenRequest] = useState<InboxEvidenceRequest | null>(null);
@@ -87,10 +88,14 @@ export function useInboxEvidenceLoader(reader: OrganizationGovernanceReader): {
     void loadRequest(request);
   };
 
+  const retry = (request: InboxEvidenceRequest): void => {
+    void loadRequest(request);
+  };
+
   const close = (): void => {
     controllerRef.current?.abort();
     setOpenRequest(null);
   };
 
-  return { openRequest, loading, error, loaded, toggle, close };
+  return { openRequest, loading, error, loaded, toggle, retry, close };
 }

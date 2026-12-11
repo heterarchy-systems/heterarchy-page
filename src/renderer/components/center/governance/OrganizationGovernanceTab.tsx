@@ -18,7 +18,6 @@ export interface OrganizationGovernanceTabProps {
   readonly readOnly: boolean;
   readonly refreshTick: number;
   readonly governanceFocus?: OrganizationGovernanceFocus | null | undefined;
-  readonly onGovernanceFocusConsumed?: (() => void) | undefined;
 }
 
 function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
@@ -43,7 +42,6 @@ export function OrganizationGovernanceTab(props: OrganizationGovernanceTabProps)
         refreshTick={props.refreshTick}
         focusDecisionId={props.governanceFocus?.teamId === null ? props.governanceFocus.decisionId : null}
         focusNonce={props.governanceFocus?.nonce}
-        onFocusConsumed={props.onGovernanceFocusConsumed}
       />
       <TeamGovernanceSection {...props} />
     </div>
@@ -103,7 +101,6 @@ function TeamGovernanceSection(props: OrganizationGovernanceTabProps): ReactElem
         refreshTick={props.refreshTick}
         focusDecisionId={props.governanceFocus?.teamId === entry.team.teamId ? props.governanceFocus.decisionId : null}
         focusNonce={props.governanceFocus?.nonce}
-        onFocusConsumed={props.onGovernanceFocusConsumed}
       />
     </section>
   );
