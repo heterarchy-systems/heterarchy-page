@@ -31,6 +31,7 @@ interface SeenRequest {
   readonly method: string;
   readonly path: string;
   readonly auth: string | null;
+  readonly forgeAuth: string | null;
   readonly body: unknown;
 }
 
@@ -44,7 +45,7 @@ function makeClient(respond: Responder): { client: GatewayClient; seen: SeenRequ
   const seen: SeenRequest[] = [];
   const client = new GatewayClient({
     baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token' }),
+    getAuth: () => ({ orchestrationToken: 'orch-token', forgeToken: 'forge-token' }),
     fetchImpl: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const raw = init?.body;
@@ -52,6 +53,7 @@ function makeClient(respond: Responder): { client: GatewayClient; seen: SeenRequ
         method: init?.method ?? 'GET',
         path: new URL(url).pathname,
         auth: new Headers(init?.headers).get('authorization'),
+        forgeAuth: new Headers(init?.headers).get('x-forge-authorization'),
         body: typeof raw === 'string' ? JSON.parse(raw) : undefined,
       };
       seen.push(request);
@@ -190,6 +192,9 @@ describe('GatewayClient native organization routes', () => {
       `POST ${teamBase}/retire`,
     ]);
     expect(seen.every((r) => r.auth === 'Bearer orch-token')).toBe(true);
+    expect(seen.filter((r) => r.forgeAuth !== null).map((r) => [r.path, r.forgeAuth])).toEqual([
+      [`/orchestrations/projects/${PROJECT_ID}/organization/create`, 'Bearer forge-token'],
+    ]);
     expect(seen[1]?.body).toEqual({
       requestId,
       organizationId: ORG_ID,

@@ -177,7 +177,7 @@ import {
   type PurgeExecutionSnapshotsResponse,
 } from './snapshotOutputHelpers';
 import { decodeConsoleMediaUploadResponse } from './mediaClientHelpers';
-import { createGatewayAxiosInstance } from './gatewayTransport';
+import { buildGatewayHeaders, createGatewayAxiosInstance, type GatewayAuthMode } from './gatewayTransport';
 import {
   decodeModelCatalogResponse,
   type ModelCatalogConfig,
@@ -1354,7 +1354,7 @@ requestId: string,
     signal?: AbortSignal,
   ): Promise<CreateNativeOrganizationResponse> {
     const path = `${projectOrganizationPath(projectId)}/create`;
-    const raw = await this.requestJson('POST', path, 'orchestration', request, signal);
+    const raw = await this.requestJson('POST', path, 'project-provision', request, signal);
     return decodeCreateNativeOrganizationResponse(raw, request);
   }
 
@@ -2328,40 +2328,6 @@ requestId: string,
 
   // --- Internal Transport ---
 
-  private buildHeaders(
-    authMode: 'none' | 'forge' | 'orchestration' | 'mixed' | 'mixed-optional-orch',
-    hasBody: boolean,
-  ): Record<string, string> {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-    };
-    if (hasBody) {
-      headers['Content-Type'] = 'application/json';
-    }
-    const auth = this.getAuthFn();
-    if (authMode === 'forge' && auth.forgeToken !== undefined && auth.forgeToken.length > 0) {
-      headers.Authorization = `Bearer ${auth.forgeToken}`;
-    } else if (
-      authMode === 'orchestration' &&
-      auth.orchestrationToken !== undefined &&
-      auth.orchestrationToken.length > 0
-    ) {
-      headers.Authorization = `Bearer ${auth.orchestrationToken}`;
-    } else if (authMode === 'mixed' || authMode === 'mixed-optional-orch') {
-      if (auth.forgeToken !== undefined && auth.forgeToken.length > 0) {
-        headers['X-Forge-Authorization'] = `Bearer ${auth.forgeToken}`;
-      }
-      if (
-        authMode === 'mixed' &&
-        auth.orchestrationToken !== undefined &&
-        auth.orchestrationToken.length > 0
-      ) {
-        headers['X-Orchestration-Authorization'] = `Bearer ${auth.orchestrationToken}`;
-      }
-    }
-    return headers;
-  }
-
   private async performFetch(
     url: string,
     init: RequestInit,
@@ -2382,12 +2348,12 @@ requestId: string,
   private async requestJson(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
-    authMode: 'none' | 'forge' | 'orchestration' | 'mixed' | 'mixed-optional-orch',
+    authMode: GatewayAuthMode,
     body: unknown,
     signal?: AbortSignal,
   ): Promise<unknown> {
     const hasBody = body !== undefined;
-    const headers = this.buildHeaders(authMode, hasBody);
+    const headers = buildGatewayHeaders(authMode, this.getAuthFn(), hasBody);
     let response: AxiosResponse<string>;
     try {
       response = await this.axiosInstance.request<string>({

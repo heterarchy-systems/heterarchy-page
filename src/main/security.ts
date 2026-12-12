@@ -129,6 +129,9 @@ export function injectGatewayAuthHeaders(
   }
   if (reqPath.startsWith('/orchestrations/')) {
     setHeaderIfAbsent(headers, 'Authorization', orchBearer);
+    if (/^\/orchestrations\/projects\/[^/?]+\/organization\/create(?:\?|$)/.test(reqPath)) {
+      setHeaderIfAbsent(headers, 'X-Forge-Authorization', forgeBearer);
+    }
   }
 }
 

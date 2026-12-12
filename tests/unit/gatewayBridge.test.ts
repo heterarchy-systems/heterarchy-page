@@ -295,6 +295,18 @@ describe('discoverEffectiveGatewayOrigin', () => {
       expect(remoteHeaders['X-Forge-Authorization']).toBeUndefined();
       expect(remoteHeaders['X-Orchestration-Authorization']).toBeUndefined();
       expect(remoteHeaders.Authorization).toBeUndefined();
+
+      const create = '/orchestrations/projects/demo/organization/create';
+      const localCreate = buildBridgeUpstreamHeaders(
+        { authorization: 'Bearer supplied-operator' }, create, new URL('http://127.0.0.1:7979'), authDir,
+      );
+      expect(localCreate.authorization).toBe('Bearer supplied-operator');
+      expect(localCreate['X-Forge-Authorization']).toBe('Bearer secret-forge-tok');
+      const remoteCreate = buildBridgeUpstreamHeaders(
+        {}, create, new URL('https://remote.example.com'), authDir,
+      );
+      expect(remoteCreate['X-Forge-Authorization']).toBeUndefined();
+      expect(remoteCreate.Authorization).toBeUndefined();
     } finally {
       await bridge.close();
       await new Promise<void>((resolve) => upstream.close(() => resolve()));
