@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { inboxItemDecisionId, inboxItemOpenedAtMs } from '../../api/ownerDecisionInboxTypes';
+import type { GatewayClient } from '../../api/gatewayClient';
 import type { ScheduledJobItem } from '../../api/scheduledTypes';
 import type { ConsoleProjectItem } from '../../api/types';
 import type { RawWorkspaceDagRunsState } from '../../app/appContracts';
@@ -23,7 +24,7 @@ import { useProjectHomeActivity, type HomeActivityClient } from './useProjectHom
 
 export interface ProjectHomeViewProps {
   readonly project: ConsoleProjectItem;
-  readonly client: HomeActivityClient;
+  readonly client: HomeActivityClient & Pick<GatewayClient, 'readProjectScopeAttempt'>;
   readonly gatewayHealth: GatewayOnlineStatus;
   readonly skipInitialFetch?: boolean | undefined;
   readonly inbox: OwnerDecisionInboxController;
@@ -160,7 +161,8 @@ export function ProjectHomeView(props: ProjectHomeViewProps): ReactElement {
           onOpenOrganization={props.onOpenOrganization}
         />
 
-        <HomeFolderCard project={project} />
+        <HomeFolderCard key={`${project.projectId}/${project.workspaceId}`} project={project}
+          client={props.client} online={gatewayHealth === 'online' && props.skipInitialFetch !== true} />
       </div>
     </section>
   );

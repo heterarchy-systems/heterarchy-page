@@ -98,6 +98,7 @@ export type RawWorkspaceDagRunsState =
   | { readonly status: 'error'; readonly workspaceId: WorkspaceId; readonly runs: readonly DagRun[]; readonly error: string };
 
 export const CENTER_VIEW_TITLE_KEYS = {
+  workspaces: 'rail.workspaces',
   home: 'rail.home',
   board: 'rail.board',
   executions: 'rail.executions',

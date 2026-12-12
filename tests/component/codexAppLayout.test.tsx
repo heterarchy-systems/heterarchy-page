@@ -1697,11 +1697,9 @@ describe('Codex Desktop 4-column App integration', () => {
       />,
     );
 
+    expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
+    await user.click(await screen.findByTestId('open-workspace-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'));
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    // Nothing is selected on its own: the project is chosen in the switcher, then opens in the sidebar.
-    const switcher = await within(sidebar).findByTestId('project-switcher');
-    expect(within(sidebar).queryByRole('button', { name: 'persisted-repo' })).toBeNull();
-    await user.selectOptions(switcher, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
     expect(within(sidebar).getByRole('button', { name: 'persisted-repo' })).not.toBeNull();
 
     await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
@@ -1851,15 +1849,11 @@ describe('Codex Desktop 4-column App integration', () => {
       />,
     );
 
+    const listed = await screen.findAllByTestId(/^open-workspace-/);
+    expect(listed).toHaveLength(1);
+    expect(screen.queryByText('old-deleted-scope')).toBeNull();
+    await user.click(screen.getByTestId(`open-workspace-${keepProjectId}`));
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    // Forge scopes without a gateway project are not projects: the switcher offers the gateway project alone.
-    const switcher = await within(sidebar).findByTestId('project-switcher');
-    expect(within(switcher).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      '프로젝트를 고르세요',
-      'herterarchy',
-    ]);
-    expect(within(sidebar).queryByRole('button', { name: 'old-deleted-scope' })).toBeNull();
-    await user.selectOptions(switcher, keepProjectId);
 
     // Typing works smoothly inside the isolated composer before deleting the project
     const composerInput = screen.getByLabelText<HTMLInputElement>('프롬프트 입력');
@@ -1870,11 +1864,15 @@ describe('Codex Desktop 4-column App integration', () => {
     await user.click(within(sidebar).getByTestId('select-all-projects-checkbox'));
     expect(within(sidebar).getByTestId('bulk-delete-projects-btn').textContent).toBe('삭제 (1)');
     await user.click(within(sidebar).getByTestId('bulk-delete-projects-btn'));
+    expect(batchPayloads).toEqual([]);
+    await user.click(screen.getByRole('button', { name: '계속' }));
+    await user.type(screen.getByLabelText('워크스페이스 이름'), 'herterarchy');
+    await user.click(screen.getByRole('button', { name: '워크스페이스 삭제' }));
     await waitFor(() => {
       expect(batchPayloads).toEqual([[keepProjectId]]);
     });
-    expect(within(sidebar).queryByRole('option', { name: 'herterarchy' })).toBeNull();
-    expect(within(sidebar).getByRole('status').textContent).toBe('고른 프로젝트가 더 이상 없어 선택을 해제했습니다');
+    await screen.findByTestId('project-gate');
+    expect(screen.queryByTestId(`open-workspace-${keepProjectId}`)).toBeNull();
 
     // A restart against the same server keeps the deleted project and the tombstoned scope away
     firstMount.unmount();
@@ -1885,9 +1883,8 @@ describe('Codex Desktop 4-column App integration', () => {
         realtimeStore={new RealtimeSyncStore()}
       />,
     );
-    const restartedSidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    expect(await within(restartedSidebar).findByText('등록된 프로젝트가 없습니다')).toBeTruthy();
-    expect(within(restartedSidebar).queryByRole('button', { name: 'old-deleted-scope' })).toBeNull();
+    expect(await screen.findByText('등록된 프로젝트가 없습니다')).toBeTruthy();
+    expect(screen.queryByText('old-deleted-scope')).toBeNull();
   });
 
   it('falls back to unscoped global skills without error banner when active workspace is absent from Forge inventory', async () => {

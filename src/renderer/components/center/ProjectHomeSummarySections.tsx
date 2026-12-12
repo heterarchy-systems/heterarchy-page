@@ -1,4 +1,6 @@
-import type { ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
+import type { GatewayClient } from '../../api/gatewayClient';
+import type { ScopeReadback } from '../../api/projectScopeReadback';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
 import type { ScheduledJobItem } from '../../api/scheduledTypes';
@@ -268,14 +270,45 @@ export function HomeRecentlyFinishedSection(props: {
   );
 }
 
-export function HomeFolderCard({ project }: { readonly project: ConsoleProjectItem }): ReactElement {
+export function HomeFolderCard({ project, client, online }: {
+  readonly project: ConsoleProjectItem;
+  readonly client: Pick<GatewayClient, 'readProjectScopeAttempt'>;
+  readonly online: boolean;
+}): ReactElement {
   const { t } = useTranslation();
+  const [attempt, setAttempt] = useState<ScopeReadback | 'failed' | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    if (!online) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void client.readProjectScopeAttempt(project, signal).then(
+      (result) => { if (!signal.aborted) setAttempt(result); },
+      () => { if (!signal.aborted) setAttempt('failed'); },
+    );
+    return () => { controller.abort(); };
+  }, [client, project, online, refresh]);
   return (
     <section aria-label={t('home.folder.title')} data-testid="home-folder-card" className={`${TW_CARD} p-4 flex flex-wrap items-center justify-between gap-2`}>
       <div className="min-w-0 space-y-0.5">
         <p className="text-xs font-semibold text-[var(--foreground)] truncate">{project.displayName}</p>
-        <p className="text-[11px] font-mono text-[var(--muted-foreground)] truncate">{project.hostPath}</p>
+        <p className="text-[11px] font-mono text-[var(--muted-foreground)] break-all">{project.hostPath}</p>
       </div>
+      {online && attempt !== null && (attempt === 'failed' || attempt.status !== 'CONFIRMED') ? (
+        <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-[var(--card-border)] pt-3">
+          <div role="status" className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--warning)]">
+            {attempt === 'failed' ? t('launcher.readFailed') : (
+              <>
+                <p>{t(attempt.status === 'IN_FLIGHT' ? 'launcher.pending' : attempt.forgeError ? 'launcher.forgeIssue' : 'launcher.unconfirmed')}</p>
+                <p className="font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">{formatDateTime(attempt.updatedAtMs)}</p>
+              </>
+            )}
+          </div>
+          <button type="button" className={TW_BTN_SECONDARY} onClick={() => { setRefresh((n) => n + 1); }}>
+            {t('launcher.checkHistory')}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

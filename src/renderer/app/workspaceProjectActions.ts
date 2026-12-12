@@ -373,16 +373,19 @@ async function describeBusyProjects(client: GatewayClient, projectIds: readonly 
 }
 
 async function persistProjectDeletionToGateway(params: {
-  readonly projectIds: readonly string[];
+  readonly expected: ConsoleProjectItem;
   readonly deleteSet: ReadonlySet<string>;
   readonly client: GatewayClient;
   readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly t: TFunction;
-}): Promise<readonly ConsoleProjectItem[] | null> {
-  if (params.projectIds.length === 0) return null;
+}): Promise<readonly ConsoleProjectItem[]> {
+  const projectIds = [params.expected.projectId];
   try {
-    const res = await params.client.batchDeleteConsoleProjects(params.projectIds);
+    const res = await params.client.batchDeleteConsoleProjects(projectIds, undefined, params.expected);
+    if (res.projects.some((p) => p.projectId === params.expected.projectId)) {
+      throw new Error(params.t('launcher.unknown'));
+    }
     for (const hiddenId of res.hiddenWorkspaceIds) {
       params.hiddenWorkspaceIdsRef.current.add(hiddenId);
     }
@@ -395,13 +398,17 @@ async function persistProjectDeletionToGateway(params: {
     );
     return res.projects;
   } catch (error: unknown) {
-    // Only an unreachable gateway is offline; any gateway response, a refusal included, is reported as it is.
-    if (error instanceof GatewayOfflineError) return null;
-    for (const id of params.deleteSet) {
-      params.hiddenWorkspaceIdsRef.current.delete(id);
-    }
-    if (error instanceof GatewayHttpError && error.code === 'PROJECT_ORGANIZATION_BUSY') {
-      throw await describeBusyProjects(params.client, params.projectIds, params.t);
+    if (error instanceof GatewayOfflineError) throw new Error(params.t('launcher.unknown'), { cause: error });
+    if (error instanceof GatewayHttpError) {
+      if (error.code === 'PROJECT_ORGANIZATION_BUSY') {
+        throw await describeBusyProjects(params.client, projectIds, params.t);
+      }
+      if (error.code === 'PROJECT_DELETE_SHARED_WORKSPACE') {
+        throw new Error(params.t('launcher.conflict'), { cause: error });
+      }
+      if (error.code === 'PROJECT_DELETE_TARGET_CHANGED') {
+        throw new Error(params.t('launcher.changed'), { cause: error });
+      }
     }
     throw error instanceof Error ? error : new Error(params.t('projects.deleteFailed'));
   }
@@ -430,9 +437,7 @@ function isThreadInsideDeletedWorkspaces(params: {
 }
 
 export async function deleteConsoleProjectsAction(params: {
-  readonly workspaceIds: readonly string[];
-  /** The gateway project ids behind `workspaceIds` (an adopted project's record carries its workspace id). */
-  readonly projectIds: readonly string[];
+  readonly expected: ConsoleProjectItem;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly activeWorkspaceId: WorkspaceId | null;
   readonly activeThreadId: string | null;
@@ -464,18 +469,10 @@ export async function deleteConsoleProjectsAction(params: {
   readonly setDagStudioOpen: Dispatch<SetStateAction<boolean>>;
   readonly setCenterView: Dispatch<SetStateAction<RailDestination>>;
   readonly t: TFunction;
-}): Promise<readonly ConsoleProjectItem[] | null> {
-  const uniqueIds = Array.from(
-    new Set(params.workspaceIds.map((id) => id.trim()).filter((id) => id.length > 0)),
-  );
-  if (uniqueIds.length === 0) return null;
-
-  const deleteSet = new Set(uniqueIds);
-  for (const id of uniqueIds) {
-    params.hiddenWorkspaceIdsRef.current.add(id);
-  }
+}): Promise<readonly ConsoleProjectItem[]> {
+  const deleteSet = new Set<string>([params.expected.workspaceId, params.expected.projectId]);
   const listed = await persistProjectDeletionToGateway({
-    projectIds: params.projectIds,
+    expected: params.expected,
     deleteSet,
     client: params.client,
     hiddenWorkspaceIdsRef: params.hiddenWorkspaceIdsRef,
@@ -483,6 +480,11 @@ export async function deleteConsoleProjectsAction(params: {
     t: params.t,
   });
 
+  for (const item of listed) {
+    deleteSet.delete(item.projectId);
+    deleteSet.delete(item.workspaceId);
+    params.hiddenWorkspaceIdsRef.current.delete(item.workspaceId);
+  }
   const remainingWorkspaces = params.workspaces.filter(
     (w) => !deleteSet.has(w.workspaceId) && !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId),
   );

@@ -92,6 +92,63 @@ afterEach(() => {
 });
 
 describe('Project-first navigation', () => {
+  it('starts at the workspace list even after a prior selection and opens global settings without provisioning', async () => {
+    const user = userEvent.setup();
+    rememberSelectedProject(BETA_ID);
+    const requests: string[] = [];
+    const client = gatewayListing([projectWire(ALPHA_ID, ALPHA_ID, 'alpha'), projectWire(BETA_ID, BETA_ID, 'beta')], (method, path) => {
+      if (method === 'POST' && path.endsWith('/ensure-scope')) requests.push(path);
+      return undefined;
+    });
+    render(<App client={client} />);
+    const gate = await screen.findByTestId('project-gate');
+    const recent = await within(gate).findByTestId(`open-workspace-${BETA_ID}`);
+    expect(within(gate).getAllByTestId(/^open-workspace-/)[0]).toBe(recent);
+    expect(screen.queryByTestId('project-home-view')).toBeNull();
+    expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
+    await user.click(within(gate).getByRole('button', { name: '전역 설정' }));
+    expect(await screen.findByTestId('settings-section-cli')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '워크스페이스 목록' }));
+    expect(await screen.findByTestId('project-gate')).toBeTruthy();
+    expect(requests).toEqual([]);
+    await user.click(screen.getByTestId(`open-workspace-${ALPHA_ID}`));
+    expect(await screen.findByTestId('project-home-view')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '워크스페이스 목록' }));
+    expect(screen.getAllByTestId(/^open-workspace-/)[0]?.textContent).toContain('alpha');
+  });
+
+  it('protects workspace removal with cancellation, exact name matching and a visible server refusal', async () => {
+    const user = userEvent.setup();
+    const removed: unknown[] = [];
+    const client = gatewayListing([projectWire(BETA_ID, ALPHA_ID, 'Beta')], (method, path, body) => {
+      if (method !== 'POST' || !path.endsWith('/batch-delete')) return undefined;
+      removed.push(body);
+      return Response.json({ code: 'PROJECT_DELETE_TARGET_CHANGED', message: 'stale' }, { status: 409 });
+    });
+    render(<App client={client} />);
+    const remove = await screen.findByTestId(`remove-workspace-${BETA_ID}`);
+    await user.click(remove);
+    const prompt = await screen.findByRole('dialog');
+    expect(prompt.textContent).toContain('원본 폴더');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(remove);
+    await user.click(screen.getByRole('button', { name: '계속' }));
+    const name = screen.getByLabelText('워크스페이스 이름');
+    const confirm = screen.getByRole('button', { name: '워크스페이스 삭제' });
+    await user.type(name, 'beta');
+    expect(confirm.hasAttribute('disabled')).toBe(true);
+    expect(removed).toEqual([]);
+    await user.clear(name);
+    await user.type(name, 'Beta');
+    await user.dblClick(confirm);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(removed).toHaveLength(1);
+    expect(confirm.hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: '완료' }));
+    expect(screen.getByTestId(`open-workspace-${BETA_ID}`)).toBeTruthy();
+  });
+
   it('clears a remembered project the gateway no longer lists, says why, and opens a chosen project on 홈', async () => {
     const user = userEvent.setup();
     rememberSelectedProject(GONE_ID);
@@ -118,7 +175,7 @@ describe('Project-first navigation', () => {
     const nav = screen.getByRole('navigation', { name: '주 메뉴' });
     expect(within(nav).queryByRole('group')).toBeNull();
     // Nothing is auto-selected: the project views wait behind the gate and no composer is offered.
-    expect(within(screen.getByTestId('project-gate')).getByRole('heading').textContent).toBe('프로젝트를 고르세요');
+    expect(within(screen.getByTestId('project-gate')).getByRole('heading').textContent).toBe('워크스페이스를 선택하세요');
     expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
 
     await user.selectOptions(within(sidebar).getByTestId('project-switcher'), ALPHA_ID);
@@ -144,7 +201,7 @@ describe('Project-first navigation', () => {
     await waitFor(() => {
       expect(within(gate).getByRole('heading').textContent).toBe('워크스페이스를 선택하세요');
     });
-    expect(within(gate).getByRole('button', { name: '워크스페이스 선택' })).toBeTruthy();
+    expect(within(gate).getByRole('button', { name: '워크스페이스 등록' })).toBeTruthy();
     expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
     expect(within(screen.getByLabelText('프로젝트와 최근 스레드')).getByRole('status').textContent).toBe(
       '등록된 프로젝트가 없습니다',
@@ -164,7 +221,7 @@ describe('Project-first navigation', () => {
     expect(await within(gate).findByRole('alert')).toBeTruthy();
     expect(within(gate).getByRole('alert').textContent).toBe('프로젝트 목록을 불러오지 못했습니다');
     expect(within(gate).getByRole('button', { name: '다시 시도' })).toBeTruthy();
-    expect(within(gate).queryByRole('button', { name: '워크스페이스 선택' })).toBeNull();
+    expect(within(gate).queryByRole('button', { name: '워크스페이스 등록' })).toBeNull();
     expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
   });
 
@@ -218,8 +275,14 @@ describe('Project-first navigation', () => {
     const [deleteButton] = screen.getAllByTestId(/^delete-project-/);
     if (deleteButton === undefined) throw new Error('Expected the project row delete button');
     await user.click(deleteButton);
+    await user.click(await screen.findByRole('button', { name: '계속' }));
+    await user.type(screen.getByLabelText('워크스페이스 이름'), 'beta');
+    await user.click(screen.getByRole('button', { name: '워크스페이스 삭제' }));
     await waitFor(() => {
-      expect(deleted).toEqual([{ project_ids: [BETA_ID] }]);
+      expect(deleted).toEqual([{
+        project_ids: [BETA_ID],
+        expected_project: { project_id: BETA_ID, workspace_id: ALPHA_ID, display_name: 'beta', host_path: '/tmp/beta' },
+      }]);
     });
   });
 

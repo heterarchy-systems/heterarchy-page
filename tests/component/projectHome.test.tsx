@@ -138,9 +138,10 @@ describe('ProjectHomeView boundary contracts', () => {
     vi.restoreAllMocks();
   });
 
-  it('boots to home on an adopted project, submits on home with project.workspaceId + forceNewThread -> thread, renders dismissed active run, replacement, "외 3건", and active-only team counts', async () => {
+  it('selects an adopted project from the launcher, submits on home with project.workspaceId + forceNewThread -> thread, renders dismissed active run, replacement, "외 3건", and active-only team counts', async () => {
     rememberSelectedProject(PROJECT_ID);
     const seen: { method: string; path: string; body: unknown }[] = [];
+    let folderReadbacks = 0;
     const thirtyTwoMissions = Array.from({ length: 32 }, (_, idx) =>
       summaryWire({ missionId: `00000000-0000-4000-8000-${String(idx).padStart(12, '0')}`, purpose: `Mission ${String(idx)}` }),
     );
@@ -215,6 +216,17 @@ describe('ProjectHomeView boundary contracts', () => {
             }),
           );
         }
+        if (path === '/diagnostics/console/projects/scope-intents') {
+          folderReadbacks += 1;
+          return Promise.resolve(json({
+            corrupted_count: 0,
+            items: [{
+              project_id: PROJECT_ID, project_exists: true, workspace_id: null, delete_requested: false,
+              status: folderReadbacks === 1 ? 'UNCERTAIN' : 'IN_FLIGHT',
+              updated_at_ms: 10000, uncertain_reason: folderReadbacks === 1 ? 'forge_upstream_error' : null,
+            }],
+          }));
+        }
         if (path === `/orchestrations/workspaces/${PROJECT_WORKSPACE_ID}/dag-runs`) {
           return Promise.resolve(json({ runs: [dagRunWire(DISMISSED_RUN_ID, 'ACTIVE', 'Dismissed Live Run', 20_000)] }));
         }
@@ -259,6 +271,8 @@ describe('ProjectHomeView boundary contracts', () => {
 
     render(<App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />);
 
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId(`open-workspace-${PROJECT_ID}`));
     const homeView = await screen.findByTestId('project-home-view');
     const nav = screen.getByRole('navigation', { name: '주 메뉴' });
     expect(within(nav).getByRole('button', { name: '홈' }).getAttribute('aria-current')).toBe('page');
@@ -274,8 +288,13 @@ describe('ProjectHomeView boundary contracts', () => {
     // G6 scheduleAttentionCount > 0 with no named schedules renders clean count-only copy (no dangling "외 N건").
     expect(within(homeView).getByTestId('home-schedule-attention').textContent).toBe('확인이 필요한 예약: 2건');
 
+    const folder = within(homeView).getByTestId('home-folder-card');
+    expect(await within(folder).findByText(i18n.t('launcher.forgeIssue'))).toBeTruthy();
+    await user.click(within(folder).getByRole('button', { name: i18n.t('launcher.checkHistory') }));
+    expect(await within(folder).findByText(i18n.t('launcher.pending'))).toBeTruthy();
+    expect(seen.some((entry) => entry.path.endsWith('/ensure-scope'))).toBe(false);
+
     // Submitting from IsolatedFloatingComposer on Home sends project.workspaceId (NOT project.projectId) and switches to 'thread'.
-    const user = userEvent.setup();
     const input = screen.getByLabelText('프롬프트 입력');
     await user.type(input, 'Check adopted workspace');
     await user.click(screen.getByRole('button', { name: '보내기' }));
@@ -394,12 +413,13 @@ describe('ProjectHomeView boundary contracts', () => {
     });
 
     render(<App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId(`open-workspace-${PROJECT_ID}`));
     const home = await screen.findByTestId('project-home-view');
     expect(await within(home).findByTestId('home-org-failed')).toBeTruthy();
     expect(within(home).queryByTestId('home-org-create-cta')).toBeNull();
 
     // Expanding Recently Finished while G1 failed must show failure + retry, never empty state.
-    const user = userEvent.setup();
     await user.click(within(home).getByTestId('home-recent-toggle'));
     const recent = within(home).getByTestId('home-recent-section');
     expect(await within(recent).findByRole('alert')).toBeTruthy();

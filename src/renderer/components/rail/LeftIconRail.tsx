@@ -10,6 +10,7 @@ import {
   DiscussionIcon,
   HomeIcon,
   GitBranchForkIcon,
+  FolderOpenIcon,
   InboxIcon,
   NewChatPencilIcon,
   OrganizationHierarchyIcon,
@@ -22,6 +23,7 @@ import {
 } from '../icons/MonolineIcons';
 
 export type RailDestination =
+  | 'workspaces'
   | 'home'
   | 'board'
   | 'executions'
@@ -69,6 +71,7 @@ const PROJECT_ITEMS: readonly NavItemConfig[] = [
 ];
 
 const GLOBAL_ITEMS: readonly NavItemConfig[] = [
+  { id: 'workspaces', labelKey: 'rail.workspaces', icon: FolderOpenIcon },
   { id: 'profiles', labelKey: 'rail.profiles', icon: ProfilesIcon },
   { id: 'skills', labelKey: 'rail.skills', icon: SkillsLayersIcon },
   { id: 'settings', labelKey: 'rail.settings', icon: SettingsIcon },

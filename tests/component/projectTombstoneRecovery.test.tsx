@@ -203,30 +203,20 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
       />,
     );
 
-    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    const switcher = await within(sidebar).findByTestId('project-switcher');
-    const listed = (): readonly (string | null)[] =>
-      within(switcher)
-        .getAllByRole('option')
-        .map((option) => option.textContent)
-        .filter((name) => name !== '프로젝트를 고르세요');
-
-    // 1. Even when the adopted Forge scope ID was tombstoned earlier, the registered Console project is offered (all 3)
-    await waitFor(() => {
-      expect([...listed()].sort()).toEqual(['herterarchy', 'sky-apk-lib-system', 'sky-backcraft']);
-    });
-
-    // 2. Open sky-backcraft, delete it, then re-add it via CreateProjectModal: ensure-scope adoption must NOT re-hide it
-    await user.selectOptions(switcher, project3ConsoleId);
+    const gate = await screen.findByTestId('project-gate');
+    await waitFor(() => { expect(within(gate).getAllByTestId(/^open-workspace-/)).toHaveLength(3); });
+    await user.click(within(gate).getByTestId(`open-workspace-${project3ConsoleId}`));
+    const sidebar = await screen.findByLabelText('프로젝트와 최근 스레드');
     await user.click(within(sidebar).getByTestId('toggle-project-select-mode'));
     await user.click(within(sidebar).getByRole('checkbox', { name: /sky-backcraft/ }));
     await user.click(within(sidebar).getByTestId('bulk-delete-projects-btn'));
 
-    await waitFor(() => {
-      expect(listed()).not.toContain('sky-backcraft');
-    });
-
-    await user.click(within(sidebar).getByRole('button', { name: '프로젝트 만들기' }));
+    await user.click(await screen.findByRole('button', { name: '계속' }));
+    await user.type(screen.getByLabelText('워크스페이스 이름'), 'sky-backcraft');
+    await user.click(screen.getByRole('button', { name: '워크스페이스 삭제' }));
+    const afterDelete = await screen.findByTestId('project-gate');
+    expect(within(afterDelete).queryByText('sky-backcraft')).toBeNull();
+    await user.click(within(afterDelete).getByRole('button', { name: '워크스페이스 등록' }));
     const modal = await screen.findByRole('dialog');
     await user.type(
       within(modal).getByLabelText('로컬 폴더 경로'),
@@ -235,7 +225,10 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
     await user.click(within(modal).getByRole('button', { name: '프로젝트 만들기' }));
 
     await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'sky-backcraft' })).toBeInTheDocument();
+      const restored = screen.getByLabelText('프로젝트와 최근 스레드');
+      expect(within(restored).getByRole('button', { name: 'sky-backcraft' })).toBeInTheDocument();
+      const listed = (): readonly (string | null)[] =>
+        within(within(restored).getByTestId('project-switcher')).getAllByRole('option').map((option) => option.textContent);
       expect([...listed()].sort()).toEqual(['herterarchy', 'sky-apk-lib-system', 'sky-backcraft']);
     });
   });

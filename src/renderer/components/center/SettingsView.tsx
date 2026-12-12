@@ -1156,7 +1156,7 @@ export function SettingsView({
                 {t('settings.title')}
               </h2>
               <p className="text-xs text-[var(--muted-foreground)] mt-0.5">
-                {t('settings.subtitle')}
+                {t('launcher.shared')}
               </p>
             </div>
           </div>

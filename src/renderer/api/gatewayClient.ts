@@ -7,6 +7,7 @@
 
 import { AxiosHeaders, type AxiosInstance, type AxiosResponse } from 'axios';
 import { parseJsonText, WireDecodeError } from '../../shared/decode';
+import { decodeScopeReadback, type ScopeReadback } from './projectScopeReadback';
 import { scopedEvents, scopedInspection, scopedRunList } from './dagRunScope';
 import { CanonicalRpcMethod } from '../../shared/executionContracts';
 import {
@@ -207,6 +208,7 @@ import type {
   ConsoleNotificationListResponse,
   ConsoleNotificationMutationResponse,
   ConsoleNotificationPubSubEvent,
+  ConsoleProjectItem,
   ConsoleProjectsResponse,
   CreateDiscussionAdrDraftRequest,
   CreateDiscussionCompactionRequest,
@@ -779,15 +781,34 @@ requestId: string,
   public async batchDeleteConsoleProjects(
     projectIds: readonly string[],
     signal?: AbortSignal,
+    expected?: ConsoleProjectItem,
   ): Promise<BatchDeleteConsoleProjectsResponse> {
     const raw = await this.requestJson(
       'POST',
       '/diagnostics/console/projects/batch-delete',
       'none',
-      { project_ids: projectIds },
+      {
+        project_ids: projectIds,
+        ...(expected === undefined ? {} : {
+          expected_project: {
+            project_id: expected.projectId,
+            workspace_id: expected.workspaceId,
+            display_name: expected.displayName,
+            host_path: expected.hostPath,
+          },
+        }),
+      },
       signal,
     );
     return decodeBatchDeleteConsoleProjectsResponse(raw);
+  }
+
+  public async readProjectScopeAttempt(project: ConsoleProjectItem, signal: AbortSignal): Promise<ScopeReadback | null> {
+    const query = new URLSearchParams({ project_id: project.projectId, limit: '1' });
+    const raw = await this.requestJson(
+      'GET', `/diagnostics/console/projects/scope-intents?${query.toString()}`, 'orchestration', undefined, signal,
+    );
+    return decodeScopeReadback(raw, project);
   }
 
   public async ensureConsoleProjectScope(

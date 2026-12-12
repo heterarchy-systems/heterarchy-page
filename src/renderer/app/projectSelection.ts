@@ -52,6 +52,8 @@ export interface ProjectSelection {
   readonly projects: ProjectListState;
   /** Only a project the current gateway list contains. */
   readonly selectedProject: ConsoleProjectItem | null;
+  readonly recentId: string | null;
+  readonly leaveProject: () => void;
   readonly vanished: boolean;
   /** The latest re-read failed; the last list read is still shown. */
   readonly readFailed: boolean;
@@ -64,12 +66,13 @@ export interface ProjectSelection {
  * Owner of the project list and the selection; the selection is never cached apart from the list.
  * `seed` stands in for the gateway list when the app is mounted without fetching (tests).
  */
-export function useProjectSelection(seed?: ConsoleProjectItem): ProjectSelection {
+export function useProjectSelection(seed?: ConsoleProjectItem, resume = false): ProjectSelection {
+  const [recentId, setRecentId] = useState(loadRememberedProjectId);
   const [projects, setProjects] = useState<ProjectListState>(
     seed === undefined ? { status: 'loading' } : { status: 'ready', projects: [seed] },
   );
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
-    () => seed?.projectId ?? loadRememberedProjectId(),
+    () => seed?.projectId ?? (resume ? recentId : null),
   );
   const [vanished, setVanished] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
@@ -79,6 +82,7 @@ export function useProjectSelection(seed?: ConsoleProjectItem): ProjectSelection
   const select = useCallback((projectId: string | null): void => {
     selectedRef.current = projectId;
     setSelectedProjectId(projectId);
+    setRecentId(projectId);
     rememberProjectId(projectId);
   }, []);
 
@@ -96,6 +100,10 @@ export function useProjectSelection(seed?: ConsoleProjectItem): ProjectSelection
       lastListRef.current = listed;
       setReadFailed(false);
       setProjects({ status: 'ready', projects: listed });
+      if (selectedRef.current === null && recentId !== null && !listed.some((item) => item.projectId === recentId)) {
+        setRecentId(null);
+        rememberProjectId(null);
+      }
       const resolved = resolveProjectSelection(listed, selectedRef.current);
       if (resolved.vanished) {
         select(null);
@@ -103,8 +111,14 @@ export function useProjectSelection(seed?: ConsoleProjectItem): ProjectSelection
       }
       return resolved.project;
     },
-    [select],
+    [select, recentId],
   );
+
+  const leaveProject = useCallback((): void => {
+    selectedRef.current = null;
+    setSelectedProjectId(null);
+    setVanished(false);
+  }, []);
 
   const selectProject = useCallback(
     (projectId: string): void => {
@@ -116,5 +130,5 @@ export function useProjectSelection(seed?: ConsoleProjectItem): ProjectSelection
 
   const selectedProject =
     projects.status === 'ready' ? (projects.projects.find((item) => item.projectId === selectedProjectId) ?? null) : null;
-  return { projects, selectedProject, vanished, readFailed, applyProjectList, selectProject };
+  return { projects, selectedProject, recentId, vanished, readFailed, applyProjectList, selectProject, leaveProject };
 }

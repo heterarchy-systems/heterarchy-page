@@ -94,6 +94,7 @@ import type { ScheduleTeamTarget } from './components/center/scheduledFormHelper
 import { useModelCatalogAutoSync } from './api/modelCatalogBootstrap';
 import { useModelCatalog } from './config/modelCatalog';
 import { EmptyStarterCanvas } from './components/center/EmptyStarterCanvas';
+import { WorkspaceRemoval } from './components/center/WorkspaceRemoval';
 import { ProjectGateView } from './components/center/ProjectGateView';
 import type { ComposerExecutionMode } from './components/center/FloatingComposer';
 import {
@@ -293,13 +294,11 @@ export default function App(props: AppProps = {}): ReactElement {
   const [isRetryingGateway, setIsRetryingGateway] = useState(false);
 
   const initialView: RailDestination =
-    props.initialCenterView ?? (props.initialProject !== undefined ? 'home' : 'empty');
+    props.initialCenterView ?? (props.initialProject !== undefined ? 'home' : 'workspaces');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [chatEnableUiMockups, setChatEnableUiMockups] = useState(false);
   const [centerView, setCenterView] = useState<RailDestination>(initialView);
   const centerViewRef = useRef<RailDestination>(initialView);
-  const hasUserNavigatedRef = useRef(false);
-  const bootHomeAppliedRef = useRef(props.initialCenterView !== undefined || props.initialProject !== undefined);
   useEffect(() => {
     centerViewRef.current = centerView;
   }, [centerView]);
@@ -455,29 +454,9 @@ export default function App(props: AppProps = {}): ReactElement {
     };
   }, [submissionRegistry, workspaceRefresher]);
 
-  const projectSelection = useProjectSelection(props.initialProject);
+  const projectSelection = useProjectSelection(props.initialProject, initialView !== 'workspaces');
+  const [removeTarget, setRemoveTarget] = useState<ConsoleProjectItem | null>(null);
   const { selectedProject, applyProjectList } = projectSelection;
-  const applyProjectListWithBootHome = useCallback(
-    (projects: readonly ConsoleProjectItem[] | null): ConsoleProjectItem | null => {
-      const resolved = applyProjectList(projects);
-      if (
-        projects !== null &&
-        !bootHomeAppliedRef.current &&
-        !hasUserNavigatedRef.current &&
-        props.initialCenterView === undefined
-      ) {
-        bootHomeAppliedRef.current = true;
-        if (resolved !== null) {
-          centerViewRef.current = 'home';
-          setCenterView('home');
-          setViewHistory(['home']);
-          setViewHistoryIndex(0);
-        }
-      }
-      return resolved;
-    },
-    [applyProjectList, props.initialCenterView],
-  );
   const selectedProjectId = selectedProject?.projectId ?? null;
   // A listed project always has a workspace record: without a loaded one it acts through its gateway row.
   const selectedProjectRecord = useMemo(
@@ -670,7 +649,7 @@ export default function App(props: AppProps = {}): ReactElement {
     bootstrapGatewayAction({
       signal,
       activeClient: overrideClient ?? client,
-      applyProjectList: applyProjectListWithBootHome,
+      applyProjectList,
       localDrafts,
       hiddenWorkspaceIdsRef,
       consoleItemMetaByKeyRef,
@@ -800,6 +779,10 @@ export default function App(props: AppProps = {}): ReactElement {
 
   /** Project-block entries act on the selected project, even after a thread outside it was opened. */
   const handleSelectRailEntry = (view: RailDestination): void => {
+    if (view === 'workspaces') {
+      goToWorkspaces();
+      return;
+    }
     const projectEntry =
       view === 'home' ||
       view === 'board' ||
@@ -826,7 +809,6 @@ export default function App(props: AppProps = {}): ReactElement {
 
   const handleSelectRailView = (view: RailDestination): void => {
     projectRun.cancel();
-    hasUserNavigatedRef.current = true;
     setPendingScheduleTarget(null);
     setScheduleFocusId(null);
     setInboxFocus(null);
@@ -870,8 +852,11 @@ export default function App(props: AppProps = {}): ReactElement {
     if (viewHistoryIndex <= 0) return;
     const nextIndex = viewHistoryIndex - 1;
     const target = viewHistory[nextIndex];
+    if (target === 'workspaces') {
+      goToWorkspaces();
+      return;
+    }
     if (target !== undefined) {
-      hasUserNavigatedRef.current = true;
       setViewHistoryIndex(nextIndex);
       setCenterView(target);
       if (!isRightPaneEligibleView(target)) setWorkspacePaneOpen(false);
@@ -883,7 +868,6 @@ export default function App(props: AppProps = {}): ReactElement {
     const nextIndex = viewHistoryIndex + 1;
     const target = viewHistory[nextIndex];
     if (target !== undefined) {
-      hasUserNavigatedRef.current = true;
       setViewHistoryIndex(nextIndex);
       setCenterView(target);
       if (!isRightPaneEligibleView(target)) setWorkspacePaneOpen(false);
@@ -1155,7 +1139,6 @@ export default function App(props: AppProps = {}): ReactElement {
   };
 
   const handleNewChat = (): void => {
-    hasUserNavigatedRef.current = true;
     centerViewRef.current = 'empty';
     clearActiveConversationState();
     setCenterView('empty');
@@ -1862,8 +1845,6 @@ export default function App(props: AppProps = {}): ReactElement {
       t,
     });
     if (created === null) return;
-    bootHomeAppliedRef.current = true;
-    hasUserNavigatedRef.current = true;
     applyProjectList(created.projects);
     projectSelection.selectProject(created.project.projectId);
     clearActiveConversationState();
@@ -1882,11 +1863,15 @@ export default function App(props: AppProps = {}): ReactElement {
     });
   };
 
-  const handleDeleteProjects = async (workspaceIds: readonly string[]): Promise<void> => {
+  const handleDeleteProjects = (ids: readonly string[]): void => {
+    if (selectedProject !== null && ids.length === 1 && (ids[0] === selectedProject.workspaceId || ids[0] === selectedProject.projectId)) {
+      setRemoveTarget(selectedProject);
+    }
+  };
+
+  const removeWorkspace = async (expected: ConsoleProjectItem): Promise<void> => {
     const listed = await deleteConsoleProjectsAction({
-      workspaceIds,
-      // The sidebar lists only the selected project, and two projects may share one workspace id.
-      projectIds: selectedProject === null ? workspaceIds : [selectedProject.projectId],
+      expected,
       workspaces,
       activeWorkspaceId,
       activeThreadId,
@@ -1916,11 +1901,14 @@ export default function App(props: AppProps = {}): ReactElement {
       setDagStudioOpen,
       setCenterView,
       t,
+    }).catch((error: unknown) => {
+      // Reconcile the project list before another removal is offered. Never replay a delete.
+      reloadProjects();
+      throw error;
     });
-    if (listed !== null) {
-      applyProjectList(listed);
-      ownerDecisionInbox.notifyMutationSettled();
-    }
+    applyProjectList(listed);
+    ownerDecisionInbox.notifyMutationSettled();
+    goToWorkspaces();
   };
 
   const handleSelectDiscussionSessionById = (sessionId: string, targetTurnSeq?: number): void => {
@@ -2040,14 +2028,35 @@ export default function App(props: AppProps = {}): ReactElement {
     handleNewChat();
   };
 
+  const goToWorkspaces = (): void => {
+    projectSelection.leaveProject();
+    projectRun.cancel();
+    singleDagRunInspectControllerRef.current?.abort();
+    workspaceDetailControllerRef.current?.abort();
+    workspaceRefresher.cancel();
+    setCreateProjectError(null);
+    setActiveWorkspaceId(null);
+    setDagRun(null);
+    setDagRunHistory([]);
+    setRawWorkspaceDagRuns({ status: 'idle', workspaceId: null, runs: [], error: null });
+    setDagState({ kind: 'none' });
+    setDagHistory([]);
+    setActiveDagRunId(null);
+    setDagProgress(null);
+    setDiffFiles([]);
+    clearActiveConversationState();
+    discussionCtrl.clearSelectedDiscussionId();
+    handleSelectRailView('workspaces');
+    setViewHistory(['workspaces']);
+    setViewHistoryIndex(0);
+  };
+
   const handleSelectProject = (projectId: string): void => {
     const project =
       projectSelection.projects.status === 'ready'
         ? projectSelection.projects.projects.find((p) => p.projectId === projectId)
         : undefined;
     if (project === undefined) return;
-    bootHomeAppliedRef.current = true;
-    hasUserNavigatedRef.current = true;
     projectSelection.selectProject(projectId);
     discussionCtrl.clearSelectedDiscussionId();
     clearActiveConversationState();
@@ -2064,8 +2073,6 @@ export default function App(props: AppProps = {}): ReactElement {
           ? projectSelection.projects.projects.find((p) => p.projectId === projectId)
           : undefined;
       if (project === undefined) return;
-      bootHomeAppliedRef.current = true;
-      hasUserNavigatedRef.current = true;
       // A selected project sharing the decision's workspace already shows that organization: keep it.
       if (selectedProject?.workspaceId.toLowerCase() !== project.workspaceId.toLowerCase()) {
         projectSelection.selectProject(projectId);
@@ -2229,8 +2236,8 @@ export default function App(props: AppProps = {}): ReactElement {
   const handleStartWorkspaceChatStable = useCallback((wsId: string): void => {
     stableHandlersRef.current.onStartWorkspaceChat(wsId);
   }, []);
-  const handleDeleteProjectsStable = useCallback(async (ids: readonly string[]): Promise<void> => {
-    await stableHandlersRef.current.onDeleteProjects(ids);
+  const handleDeleteProjectsStable = useCallback((ids: readonly string[]): void => {
+    stableHandlersRef.current.onDeleteProjects(ids);
   }, []);
   const handleSelectThreadStable = useCallback((thread: ThreadSummary): void => {
     stableHandlersRef.current.onSelectThread(thread);
@@ -2362,6 +2369,58 @@ export default function App(props: AppProps = {}): ReactElement {
     setWorkspacePaneOpen((prev) => !prev);
   };
 
+  const dialogs = (
+    <>
+      <CreateProjectModal
+        open={createProjectOpen}
+        isSubmitting={createProjectBusy}
+        errorMessage={createProjectError}
+        existingProjects={existingProjectSummaries}
+        nativePickerAvailable={desktopBridge !== undefined}
+        onPickDirectory={handlePickDirectoryStable}
+        onSelectExistingProject={handleSelectExistingProjectStable}
+        onSubmit={handleSubmitCreateProjectStable}
+        onClose={handleCloseCreateProject}
+      />
+      {removeTarget !== null ? (
+        <WorkspaceRemoval project={removeTarget} onDelete={removeWorkspace} onClose={() => { setRemoveTarget(null); }} />
+      ) : null}
+    </>
+  );
+  const picker = (
+    <ProjectGateView
+      projects={projectSelection.projects}
+      recentId={projectSelection.recentId}
+      vanished={projectSelection.vanished}
+      readFailed={projectSelection.readFailed}
+      busy={createProjectBusy || isRetryingGateway}
+      error={createProjectError}
+      inboxBadge={ownerDecisionInbox.badgeState}
+      gatewayHealth={gatewayHealth}
+      gatewayUrl={resolvedGatewayUrl}
+      onBrowseOffline={handleOpenCreateProject}
+      onOpen={handleSelectProject}
+      onSettings={() => { handleSelectRailView('settings'); }}
+      onInbox={() => { handleSelectRailView('inbox'); }}
+      onDelete={setRemoveTarget}
+      onPickWorkspace={() => {
+        setCreateProjectError(null);
+        if (desktopBridge === undefined) handleOpenCreateProject();
+        else void desktopBridge.pickDirectory().then(handleRegisterFolder, () => {
+          setCreateProjectError(t('projects.create.pickerFailed'));
+        });
+      }}
+      onDropFolder={desktopBridge?.pathForDroppedFile === undefined ? null : (file) => {
+        const path = desktopBridge.pathForDroppedFile?.(file);
+        if (path) void handleRegisterFolder(path);
+        else setCreateProjectError(t('projects.create.pickerFailed'));
+      }}
+      onRetry={() => { void bootstrapGateway(); }}
+    />
+  );
+  if (centerView === 'workspaces') {
+    return <div className="h-screen w-screen overflow-hidden">{picker}{dialogs}</div>;
+  }
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-[var(--background)] text-[var(--foreground)]">
       <LeftIconRail
@@ -2433,7 +2492,6 @@ export default function App(props: AppProps = {}): ReactElement {
               headerStudioToggles.showDagToggle
                 ? () => {
                     const nextOpen = !dagStudioOpen;
-                    hasUserNavigatedRef.current = true;
                     setDagStudioOpen(nextOpen);
                     if (nextOpen) {
                       setExecutionMode('dag');
@@ -2522,27 +2580,7 @@ export default function App(props: AppProps = {}): ReactElement {
             />
           ) : null}
 
-          {projectGateActive ? (
-            <ProjectGateView
-              projects={projectSelection.projects}
-              busy={createProjectBusy}
-              error={createProjectError}
-              onPickWorkspace={() => {
-                if (desktopBridge === undefined) handleOpenCreateProject();
-                else void desktopBridge.pickDirectory().then(handleRegisterFolder, () => undefined);
-              }}
-              onDropFolder={
-                desktopBridge?.pathForDroppedFile === undefined
-                  ? null
-                  : (file) => {
-                      void handleRegisterFolder(desktopBridge.pathForDroppedFile?.(file) ?? null);
-                    }
-              }
-              onRetry={() => {
-                void bootstrapGateway();
-              }}
-            />
-          ) : null}
+          {projectGateActive ? picker : null}
 
           {projectRun.notice !== null ? (
             <div className="flex items-center justify-between gap-2 bg-[var(--secondary)] px-5 py-2 text-xs" role="status">
@@ -3049,17 +3087,7 @@ export default function App(props: AppProps = {}): ReactElement {
         onForgeSettle={handleForgeSettle}
       />
 
-      <CreateProjectModal
-        open={createProjectOpen}
-        isSubmitting={createProjectBusy}
-        errorMessage={createProjectError}
-        existingProjects={existingProjectSummaries}
-        nativePickerAvailable={desktopBridge !== undefined}
-        onPickDirectory={handlePickDirectoryStable}
-        onSelectExistingProject={handleSelectExistingProjectStable}
-        onSubmit={handleSubmitCreateProjectStable}
-        onClose={handleCloseCreateProject}
-      />
+      {dialogs}
 
       <NotificationToastViewport onSelectSession={handleSelectDiscussionSessionByIdStable} />
     </div>
