@@ -152,9 +152,9 @@ function validateDrillDownTargetFields(drillDown: SituationBoardDrillDown, path:
       return;
     case 'DECISION_INBOX':
       check(
-        drillDown.decisionId === null || drillDown.organizationId !== null,
+        drillDown.organizationId !== null,
         `${path}.organizationId`,
-        'required when DECISION_INBOX references a decisionId',
+        'required when target is DECISION_INBOX',
       );
       return;
     case 'MISSION':
@@ -264,6 +264,18 @@ function decodeUpcomingItem(value: unknown, path: string): SituationBoardUpcomin
   };
 }
 
+const SCHEDULE_EVENT_PREFIX = 'schedule:';
+const SCHEDULE_EVENT_SUFFIX = ':NEXT';
+
+/** Extracts a schedule ID from its event key while preserving colons inside the ID. */
+export function scheduleIdFromUpcomingEventId(eventId: string): string | null {
+  if (!eventId.startsWith(SCHEDULE_EVENT_PREFIX) || !eventId.endsWith(SCHEDULE_EVENT_SUFFIX)) {
+    return null;
+  }
+  const scheduleId = eventId.slice(SCHEDULE_EVENT_PREFIX.length, -SCHEDULE_EVENT_SUFFIX.length);
+  return scheduleId.length > 0 ? scheduleId : null;
+}
+
 function compareItemsInSameBucket(left: SituationBoardItem, right: SituationBoardItem): number {
   if (left.bucket === 'NEEDS_OWNER') {
     const leftWait = left.waitingOwnerSinceMs ?? left.startedAtMs;
@@ -292,7 +304,7 @@ function validateItemCollection(
   items: readonly SituationBoardItem[],
   counts: SituationBoardBucketCounts,
   path: string,
-): void {
+): ReadonlySet<string> {
   const seenIds = new Set<string>();
   const actual = {
     needsOwner: 0,
@@ -331,10 +343,12 @@ function validateItemCollection(
     `${path}.counts`,
     'counts must exactly match items[].bucket histogram',
   );
+  return seenIds;
 }
 
 function validateUpcomingCollection(
   upcoming: readonly SituationBoardUpcomingItem[],
+  itemIds: ReadonlySet<string>,
   path: string,
 ): void {
   const seenEventIds = new Set<string>();
@@ -349,6 +363,20 @@ function validateUpcomingCollection(
       `duplicate eventId "${entry.eventId}"`,
     );
     seenEventIds.add(entry.eventId);
+    if (entry.itemId !== null) {
+      check(
+        itemIds.has(entry.itemId),
+        `${entryPath}.itemId`,
+        `references unknown itemId "${entry.itemId}"`,
+      );
+    }
+    if (entry.kind === 'SCHEDULE_NEXT_RUN' && entry.itemId === null) {
+      check(
+        scheduleIdFromUpcomingEventId(entry.eventId) !== null,
+        `${entryPath}.eventId`,
+        'must use schedule:<scheduleId>:NEXT when itemId is null',
+      );
+    }
     if (previous !== null) {
       const ordered =
         previous.dueAtMs < entry.dueAtMs ||
@@ -383,8 +411,8 @@ export function decodeProjectSituationBoardResponse(
   const counts = field(rec, 'counts', path, decodeCounts);
   const items = field(rec, 'items', path, (v, p) => decodeArray(v, p, decodeItem));
   const upcoming = field(rec, 'upcoming', path, (v, p) => decodeArray(v, p, decodeUpcomingItem));
-  validateItemCollection(items, counts, path);
-  validateUpcomingCollection(upcoming, path);
+  const itemIds = validateItemCollection(items, counts, path);
+  validateUpcomingCollection(upcoming, itemIds, path);
   return {
     projectId,
     projectName: field(rec, 'projectName', path, expectNonEmptyString),

@@ -17,6 +17,7 @@ import { OrganizationLeadershipTab } from './OrganizationLeadershipTab';
 import type { OrganizationGovernanceFocus } from '../../app/ownerDecisionInboxState';
 import { describeOrganizationError } from './organizationLedgerUi';
 import { OrganizationMissionsTab } from './missions/OrganizationMissionsTab';
+import type { OrganizationMissionFocus } from './missions/useTeamMissions';
 import { OrganizationGovernanceTab } from './governance/OrganizationGovernanceTab';
 import type { TeamLaunchDagRequest } from './organizationTeamExecution';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
@@ -35,9 +36,20 @@ export interface OrganizationModeViewProps {
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
   readonly governanceFocus?: OrganizationGovernanceFocus | null | undefined;
   readonly onGovernanceFocusConsumed?: (() => void) | undefined;
+  readonly missionFocus?: OrganizationMissionFocus | null | undefined;
+  readonly onMissionFocusConsumed?: (() => void) | undefined;
 }
 
 type OrganizationTab = 'teams' | 'leadership' | 'missions' | 'governance';
+
+function resolveInitialOrganizationTab(
+  governanceFocus: OrganizationGovernanceFocus | null,
+  missionFocus: OrganizationMissionFocus | null,
+): OrganizationTab {
+  if (governanceFocus !== null) return 'governance';
+  if (missionFocus !== null) return 'missions';
+  return 'teams';
+}
 
 const TABS = [
   { id: 'teams', labelKey: 'organization.view.tabTeams' },
@@ -152,6 +164,7 @@ function OrganizationTabPanel(props: {
   readonly readOnly: boolean;
   readonly refreshTick: number;
   readonly governanceFocus: OrganizationGovernanceFocus | null;
+  readonly missionFocus: OrganizationMissionFocus | null;
   readonly controller: NativeOrganizationsController;
   readonly teamsTab: Omit<OrganizationTeamsTabProps, 'ledger' | 'readOnly'>;
 }): ReactElement {
@@ -177,6 +190,7 @@ function OrganizationTabPanel(props: {
       access={props.controller.missions}
       readOnly={readOnly}
       refreshTick={props.refreshTick}
+      missionFocus={props.missionFocus}
     />
   );
 }
@@ -281,16 +295,34 @@ export function OrganizationModeView({
   onScheduleTeam,
   governanceFocus,
   onGovernanceFocusConsumed,
+  missionFocus,
+  onMissionFocusConsumed,
 }: OrganizationModeViewProps): ReactElement {
   const { t } = useTranslation();
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
   // The deep link is read once at mount; the App copy is cleared so a later visit opens on 팀 as usual.
   const [focus] = useState(governanceFocus ?? null);
+  const [activeMissionFocus, setActiveMissionFocus] = useState<OrganizationMissionFocus | null>(
+    missionFocus ?? null,
+  );
+  const [seenMissionNonce, setSeenMissionNonce] = useState<number | null>(missionFocus?.nonce ?? null);
+  const [tab, setTab] = useState<OrganizationTab>(() =>
+    resolveInitialOrganizationTab(focus, activeMissionFocus),
+  );
+  if (missionFocus !== null && missionFocus !== undefined && missionFocus.nonce !== seenMissionNonce) {
+    setSeenMissionNonce(missionFocus.nonce);
+    setActiveMissionFocus(missionFocus);
+    setTab('missions');
+  }
   useEffect(() => {
     onGovernanceFocusConsumed?.();
   }, [onGovernanceFocusConsumed]);
-  const [tab, setTab] = useState<OrganizationTab>(focus !== null ? 'governance' : 'teams');
+  useEffect(() => {
+    if (missionFocus !== null && missionFocus !== undefined) {
+      onMissionFocusConsumed?.();
+    }
+  }, [missionFocus, onMissionFocusConsumed]);
   const [refreshTick, setRefreshTick] = useState(0);
   const { projectOrganization, ledger } = controller;
   const readOnly = ledger?.organization.state !== 'ACTIVE';
@@ -340,6 +372,7 @@ export function OrganizationModeView({
               readOnly={readOnly}
               refreshTick={refreshTick}
               governanceFocus={focus}
+              missionFocus={activeMissionFocus}
               controller={controller}
               teamsTab={{
                 profiles,

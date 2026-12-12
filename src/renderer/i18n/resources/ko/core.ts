@@ -42,6 +42,7 @@ export const koCore: LocaleShape<typeof enCore> = {
       loadFailed: '열린 결정을 불러오지 못했습니다.',
       offline: '게이트웨이에 연결되어 있지 않아 열린 결정을 확인할 수 없습니다.',
       empty: '지금 답을 기다리는 결정이 없습니다.',
+      focusUnavailable: '이 결정은 더 이상 열린 결정함에 없습니다. 최신 상태를 보려면 상황판을 새로고침하세요.',
     },
     item: {
       noProject: '프로젝트 없음',

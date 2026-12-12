@@ -42,6 +42,18 @@ export interface TeamMissionActions {
   readonly replan: (input: ReplanInput) => Promise<void>;
 }
 
+export interface OrganizationMissionFocus {
+  readonly organizationId: string;
+  readonly teamId: string;
+  readonly missionId: string;
+  readonly nonce: number;
+}
+
+export interface TeamMissionFocus {
+  readonly missionId: string;
+  readonly nonce: number;
+}
+
 export interface TeamMissionsController {
   readonly overview: OrganizationMissionList | null;
   /** The mission on screen: the open one, or a closed one the operator chose to view. */
@@ -88,11 +100,15 @@ function bindActions(
   };
 }
 
-/** The open mission if there is one, else the closed mission the operator is viewing (if still listed). */
+/** The focused/viewed mission if listed, else the open mission if there is one. */
 function missionToShow(list: OrganizationMissionList, viewing: string | null): string | null {
+  if (viewing !== null) {
+    const target = viewing.toLowerCase();
+    const matched = list.missions.find((summary) => summary.missionId.toLowerCase() === target);
+    if (matched !== undefined) return matched.missionId;
+  }
   const open = list.missions.find((summary) => summary.state === 'OPEN');
-  if (open !== undefined) return open.missionId;
-  return list.missions.some((summary) => summary.missionId === viewing) ? viewing : null;
+  return open?.missionId ?? null;
 }
 
 interface TeamMissionData {
@@ -106,13 +122,18 @@ interface TeamMissionData {
   readonly mutate: Mutate;
 }
 
-function useTeamMissionData(access: OrganizationMissionAccess, scope: MissionTeamScope): TeamMissionData {
+function useTeamMissionData(
+  access: OrganizationMissionAccess,
+  scope: MissionTeamScope,
+  focus?: TeamMissionFocus | null,
+): TeamMissionData {
   const [overview, setOverview] = useState<OrganizationMissionList | null>(null);
   const [mission, setMission] = useState<OrganizationMission | null>(null);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ readonly cause: unknown } | null>(null);
   const [changed, setChanged] = useState(false);
-  const focusRef = useRef<string | null>(null);
+  const focusRef = useRef<string | null>(focus?.missionId ?? null);
+  const appliedFocusNonceRef = useRef<number | null>(focus?.nonce ?? null);
   const loadRef = useRef<AbortController | null>(null);
   const lifetimeRef = useRef<AbortController | null>(null);
   const { reader, applyTeamLeadership } = access;
@@ -142,6 +163,14 @@ function useTeamMissionData(access: OrganizationMissionAccess, scope: MissionTea
       }
     }
   }, [reader, organizationId, teamId]);
+
+  useEffect(() => {
+    if (focus !== null && focus !== undefined && appliedFocusNonceRef.current !== focus.nonce) {
+      appliedFocusNonceRef.current = focus.nonce;
+      focusRef.current = focus.missionId;
+      void refresh();
+    }
+  }, [focus, refresh]);
 
   useEffect(() => {
     const lifetime = new AbortController();
@@ -186,8 +215,12 @@ function useTeamMissionData(access: OrganizationMissionAccess, scope: MissionTea
  * the history; no polling. Each mutation response replaces the mission and the leadership; nothing is
  * applied optimistically. A failure meaning the mission moved on reloads it and sets `changed`.
  */
-export function useTeamMissions(access: OrganizationMissionAccess, scope: MissionTeamScope): TeamMissionsController {
-  const data = useTeamMissionData(access, scope);
+export function useTeamMissions(
+  access: OrganizationMissionAccess,
+  scope: MissionTeamScope,
+  focus?: TeamMissionFocus | null,
+): TeamMissionsController {
+  const data = useTeamMissionData(access, scope, focus);
   const { mutate, ...rest } = data;
   return { ...rest, actions: bindActions(access, scope, data.mission, mutate) };
 }

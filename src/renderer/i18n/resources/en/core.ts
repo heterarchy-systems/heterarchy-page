@@ -40,6 +40,7 @@ export const enCore = {
       loadFailed: 'Could not load open decisions.',
       offline: 'Cannot check open decisions while offline.',
       empty: 'No decisions are waiting for your answer.',
+      focusUnavailable: 'This decision is no longer in the open inbox. Refresh the situation board for its latest state.',
     },
     item: {
       noProject: 'No project',

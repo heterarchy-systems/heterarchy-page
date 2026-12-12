@@ -8,7 +8,10 @@ import { decodeOrganizationMissionDetail } from '../../src/renderer/api/organiza
 import { DispositionOutcome } from '../../src/renderer/components/center/missions/DispositionOutcome';
 import { participantNamer } from '../../src/renderer/components/center/missions/missionPeople';
 import type { StartedMissionView } from '../../src/renderer/components/center/missions/missionView';
-import type { TeamMissionActions } from '../../src/renderer/components/center/missions/useTeamMissions';
+import type {
+  OrganizationMissionFocus,
+  TeamMissionActions,
+} from '../../src/renderer/components/center/missions/useTeamMissions';
 import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
@@ -110,7 +113,23 @@ function fakeGateway(state: ServerState): { client: GatewayClient; seen: Seen[] 
     }
     if (method === 'POST') return state.onPost(request);
     if (path === P) {
-      const missions = state.mission === null ? [] : [summaryWire({ state: state.mission.state })];
+      const missions =
+        state.mission === null
+          ? []
+          : [
+              summaryWire(
+                state.mission.state === 'CLOSED'
+                  ? {
+                      state: 'CLOSED',
+                      closeReason: state.mission.closeReason,
+                      closedAtMs: state.mission.closedAtMs,
+                      planState: 'DECIDED',
+                      latestDispositionKind: 'DECIDED',
+                      meritOutcome: 'SELECTED',
+                    }
+                  : { state: state.mission.state },
+              ),
+            ];
       return json(missionListWire(missions, state.leadership));
     }
     if (path === M && state.mission !== null) return json({ mission: state.mission });
@@ -134,7 +153,11 @@ function fakeGateway(state: ServerState): { client: GatewayClient; seen: Seen[] 
   return { client, seen };
 }
 
-function Harness({ client }: { readonly client: GatewayClient }): ReactElement {
+function Harness(props: {
+  readonly client: GatewayClient;
+  readonly missionFocus?: OrganizationMissionFocus | undefined;
+}): ReactElement {
+  const { client } = props;
   const organizations = useNativeOrganizations(client, PROJECT_ID, vi.fn());
   const { refresh } = organizations;
   useEffect(() => {
@@ -145,6 +168,7 @@ function Harness({ client }: { readonly client: GatewayClient }): ReactElement {
       organizations={organizations}
       profiles={PROFILES}
       onLaunchTeamDag={vi.fn(() => Promise.resolve())}
+      missionFocus={props.missionFocus}
     />
   );
 }
@@ -189,6 +213,44 @@ afterEach(() => {
 });
 
 describe('Organization missions', () => {
+  it('opens the exact closed mission targeted from the situation board', async () => {
+    const sourceMission = startedMission({});
+    const closedMission = missionWire({
+      purpose: 'Board-targeted closed mission',
+      state: 'CLOSED',
+      closeReason: 'PLAN_DECIDED',
+      closedAtMs: T2 + 120_000,
+      plan: {
+        ...expectRecord(sourceMission.plan, 'plan'),
+        state: 'DECIDED',
+        dispositions: [
+          dispositionWire({
+            kind: 'DECIDED',
+            meritOutcome: 'SELECTED',
+            selectedParticipationId: MEMBER_A_PARTICIPATION_ID,
+            leadershipRevisionAfter: 2,
+            revalidated: true,
+          }),
+        ],
+      },
+    });
+    const { client } = fakeGateway({
+      leadership: leadershipWire(),
+      mission: closedMission,
+      onPost: () => json({}, 500),
+    });
+
+    render(
+      <Harness
+        client={client}
+        missionFocus={{ organizationId: ORG_ID, teamId: TEAM_ID, missionId: MISSION_ID, nonce: 1 }}
+      />,
+    );
+
+    expect(await screen.findByText('Board-targeted closed mission')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '미션' }).getAttribute('aria-selected')).toBe('true');
+  });
+
   it('validates the plan before publishing and sends difficulty stars, explicit deadlines and assignee candidates', async () => {
     const state: ServerState = {
       leadership: leadershipWire(),

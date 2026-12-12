@@ -234,7 +234,7 @@ function sampleBoard(
         itemId: 'gov-proc:open',
       },
       {
-        eventId: 'evt-sched',
+        eventId: 'schedule:nightly:qa:NEXT',
         kind: 'SCHEDULE_NEXT_RUN',
         title: 'Nightly QA sweep',
         dueAtMs: now + 30 * 60_000,
@@ -393,16 +393,133 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
       'SCHEDULE',
     ]);
 
+    await user.click(screen.getByTestId('board-upcoming-schedule:nightly:qa:NEXT'));
+    expect(drillDowns.at(-1)).toMatchObject({ target: 'SCHEDULE', scheduleId: 'nightly:qa' });
+
     // View mode switching: 팀별 & 종류별
     await user.click(screen.getByTestId('board-mode-team'));
     expect(screen.getByTestId('board-team-groups')).toBeTruthy();
     expect(screen.getByTestId(`board-group-${TEAM_CORE}`)).toBeTruthy();
     expect(screen.getByTestId('board-group-__project_wide__')).toBeTruthy();
+    await user.click(screen.getByTestId('board-row-gov-dec:1'));
+    expect(drillDowns.at(-1)).toMatchObject({
+      target: 'DECISION_INBOX',
+      organizationId: ORG_ID,
+      decisionId: DECISION_ID,
+    });
 
     await user.click(screen.getByTestId('board-mode-kind'));
     expect(screen.getByTestId('board-kind-groups')).toBeTruthy();
     expect(screen.getByTestId('board-group-DAG_RUN')).toBeTruthy();
     expect(screen.getByTestId('board-group-SCHEDULE')).toBeTruthy();
+    await user.click(screen.getByTestId('board-row-mission:open'));
+    expect(drillDowns.at(-1)).toMatchObject({
+      target: 'MISSION',
+      organizationId: ORG_ID,
+      teamId: TEAM_INFRA,
+      missionId: MISSION_ID,
+    });
+  });
+
+  it('recomputes displayed elapsed clocks on the board clock tick', async () => {
+    vi.useFakeTimers();
+    const now = Date.now();
+    const board = sampleBoard();
+    const clockBoard: ProjectSituationBoardResponse = {
+      ...board,
+      items: board.items.map((item) =>
+        item.itemId === 'mission:open'
+          ? { ...item, startedAtMs: now - 59_000, lastActivityAtMs: now - 59_000 }
+          : item,
+      ),
+    };
+
+    render(
+      <SituationBoardView
+        projectId={PROJECT_A}
+        projectName="Heterarchy"
+        controller={{
+          status: 'ready',
+          board: clockBoard,
+          errorMessage: null,
+          lastFetchedAtMs: now,
+          isRefreshing: false,
+          refresh: async () => {},
+        }}
+        gatewayHealth="online"
+        realtimeStatus="live"
+        onDrillDown={vi.fn()}
+      />,
+    );
+
+    const clock = screen.getByTestId('board-clock-started-mission:open');
+    const before = clock.textContent;
+    expect(before).toContain('1분 미만');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(clock.textContent).not.toBe(before);
+    expect(clock.textContent).toContain('1분');
+  });
+
+  it('pauses board polling while hidden and refreshes immediately on return to visible', async () => {
+    vi.useFakeTimers();
+    let visibility: DocumentVisibilityState = 'visible';
+    const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+    const client: SituationBoardClient = {
+      getProjectSituationBoard: vi.fn(() => Promise.resolve(sampleBoard())),
+    };
+
+    try {
+      const { unmount } = render(
+        <BoardHost
+          client={client}
+          projectId={PROJECT_A}
+          projectName="Heterarchy"
+          workspaceId={WORKSPACE_A}
+          onDrillDown={vi.fn()}
+        />,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(client.getProjectSituationBoard).toHaveBeenCalledTimes(1);
+
+      visibility = 'hidden';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(client.getProjectSituationBoard).toHaveBeenCalledTimes(1);
+
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(client.getProjectSituationBoard).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(client.getProjectSituationBoard).toHaveBeenCalledTimes(3);
+
+      unmount();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(client.getProjectSituationBoard).toHaveBeenCalledTimes(3);
+    } finally {
+      if (visibilityDescriptor !== undefined) {
+        Object.defineProperty(document, 'visibilityState', visibilityDescriptor);
+      } else {
+        Reflect.deleteProperty(document, 'visibilityState');
+      }
+    }
   });
 
   it('never disguises initial error as an empty board and retains prior snapshot on transient refresh failure', async () => {
@@ -501,6 +618,16 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
     });
     expect(screen.queryByTestId('board-row-gov-dec:1')).toBeNull();
     expect(screen.getByTestId('board-status-empty')).toBeTruthy();
+  });
+
+  it('drops the old snapshot when a project adopts a different workspace', async () => {
+    const client = { getProjectSituationBoard: vi.fn(() => Promise.resolve(sampleBoard())) };
+    const props = { client, projectId: PROJECT_A, projectName: 'A', onDrillDown: vi.fn() };
+    const view = render(<BoardHost {...props} workspaceId={WORKSPACE_A} />);
+    expect(await screen.findByTestId('board-row-gov-dec:1')).toBeTruthy();
+    view.rerender(<BoardHost {...props} workspaceId={WORKSPACE_B} />);
+    expect(await screen.findByTestId('board-status-error')).toBeTruthy();
+    expect(screen.queryByTestId('board-row-gov-dec:1')).toBeNull();
   });
 
   it('triggers a 1000ms debounced refresh when realtimeLastEvent advances for the active workspace only', async () => {
@@ -604,7 +731,7 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('wires Situation Board into App rail without composer chrome and drills down to inbox & schedules', async () => {
+  it('opens the inbox from the board and reports a decision that closed before refresh', async () => {
     const user = userEvent.setup();
     const board = sampleBoard({
       projectId: TEST_PROJECT.projectId,
@@ -650,5 +777,6 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
 
     await user.click(screen.getByTestId('board-row-gov-dec:1'));
     expect(await screen.findByTestId('inbox-status-empty')).toBeTruthy();
+    expect(screen.getByTestId('inbox-focus-unavailable')).toBeTruthy();
   });
 });

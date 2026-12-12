@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createRequestId } from '../../../shared/ids';
 import type {
@@ -38,6 +38,8 @@ export interface ScheduledViewProps {
   readonly outsideSchedules: readonly ScheduledJobItem[];
   readonly skillPackages: readonly SkillPackageItem[];
   readonly organizationSource?: ScheduleOrganizationSource | undefined;
+  /** Schedule to bring into view after it is present; consumed once per mounted view. */
+  readonly focusScheduleId?: string | null | undefined;
   /** Opens the create form preselected with this organization team (from a team card). */
   readonly initialCreateTarget?: ScheduleTeamTarget | null | undefined;
   readonly defaultSelection: ScheduledModelSelection;
@@ -76,6 +78,8 @@ type FormModalState =
 
 export function ScheduledView(props: ScheduledViewProps): ReactElement {
   const { t } = useTranslation();
+  const scheduleViewRef = useRef<HTMLElement | null>(null);
+  const focusedScheduleIdRef = useRef<string | null>(null);
   const [formState, setFormState] = useState<FormModalState>(() =>
     props.initialCreateTarget !== undefined && props.initialCreateTarget !== null
       ? { mode: 'create', initialTarget: props.initialCreateTarget }
@@ -84,6 +88,28 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const scheduleId = props.focusScheduleId ?? null;
+    const view = scheduleViewRef.current;
+    if (scheduleId === null || view === null || focusedScheduleIdRef.current === scheduleId) {
+      return;
+    }
+    let target: HTMLElement | null = null;
+    for (const candidate of view.querySelectorAll<HTMLElement>('[data-schedule-focus-id]')) {
+      if (candidate.getAttribute('data-schedule-focus-id') === scheduleId) {
+        target = candidate;
+        break;
+      }
+    }
+    if (target === null) return;
+    const scrollIntoView: unknown = Reflect.get(target, 'scrollIntoView');
+    if (typeof scrollIntoView === 'function') {
+      Reflect.apply(scrollIntoView, target, [{ block: 'nearest' }]);
+    }
+    target.focus({ preventScroll: true });
+    focusedScheduleIdRef.current = scheduleId;
+  }, [props.focusScheduleId, props.schedules, props.outsideSchedules]);
 
   const activeCount = useMemo(
     () => props.schedules.filter((schedule) => schedule.enabled).length,
@@ -138,6 +164,7 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
 
   return (
     <section
+      ref={scheduleViewRef}
       aria-label={t('admin.scheduled.aria')}
       className="flex-1 overflow-y-auto codex-scroll px-8 py-8"
     >

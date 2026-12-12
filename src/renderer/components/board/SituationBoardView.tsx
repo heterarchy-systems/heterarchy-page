@@ -7,6 +7,7 @@ import type {
   SituationBoardItem,
   SituationBoardUpcomingItem,
 } from '../../api/situationBoardTypes';
+import { scheduleIdFromUpcomingEventId } from '../../api/situationBoardDecoders';
 import type { GatewayOnlineStatus } from '../../app/ownerDecisionInboxState';
 import type { ProjectSituationBoardController } from '../../hooks/useProjectSituationBoard';
 import type { RealtimeSyncStatus } from '../../stores/realtimeSyncStore';
@@ -239,7 +240,7 @@ function BoardSnapshotBody(props: {
 export function SituationBoardView(props: SituationBoardViewProps): ReactElement {
   const { t } = useTranslation();
   const { controller, gatewayHealth, realtimeStatus } = props;
-  const nowMs = useNow();
+  const nowMs = useNow(15_000);
   const containerRef = useRef<HTMLElement | null>(null);
   const [viewMode, setViewMode] = useState<SituationBoardViewMode>('status');
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
@@ -290,16 +291,19 @@ export function SituationBoardView(props: SituationBoardViewProps): ReactElement
       }
     }
     if (event.kind === 'SCHEDULE_NEXT_RUN') {
-      props.onDrillDown({
-        target: 'SCHEDULE',
-        dagRunId: null,
-        organizationId: null,
-        teamId: event.teamId,
-        decisionId: null,
-        missionId: null,
-        discussionSessionId: null,
-        scheduleId: event.eventId,
-      });
+      const scheduleId = scheduleIdFromUpcomingEventId(event.eventId);
+      if (scheduleId !== null) {
+        props.onDrillDown({
+          target: 'SCHEDULE',
+          dagRunId: null,
+          organizationId: null,
+          teamId: event.teamId,
+          decisionId: null,
+          missionId: null,
+          discussionSessionId: null,
+          scheduleId,
+        });
+      }
     }
   };
 

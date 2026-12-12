@@ -170,7 +170,10 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
   return (
     <article
       data-testid={`scheduled-job-card-${job.scheduleId}`}
-      className="p-4 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] space-y-3"
+      data-schedule-focus-id={job.scheduleId}
+      tabIndex={-1}
+      aria-label={job.title}
+      className="p-4 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] space-y-3 focus:outline-none focus:ring-2 focus:ring-[var(--link)]"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1 min-w-0 flex-1">

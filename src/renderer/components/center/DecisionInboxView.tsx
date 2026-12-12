@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   inboxItemDecisionId,
@@ -13,12 +13,21 @@ import { useNow } from './missions/useNow';
 import { formatDateTime } from './organizationLedgerUi';
 import { OwnerInboxDecisionCard, type OwnerInboxCardCallbacks } from './governance/OwnerInboxDecisionCard';
 import type { OrganizationGovernanceAccess } from './governance/useTeamGovernance';
+import { useGovernanceFocusTarget } from './governance/useGovernanceFocusTarget';
+
+export interface DecisionInboxFocusTarget {
+  readonly organizationId: string;
+  readonly decisionId: string;
+  readonly nonce: number;
+}
 
 export interface DecisionInboxViewProps {
   readonly inbox: OwnerDecisionInboxController;
   readonly gatewayHealth: GatewayOnlineStatus;
   readonly governance: OrganizationGovernanceAccess;
   readonly profiles: readonly AgentProfileView[];
+  readonly focusTarget?: DecisionInboxFocusTarget | null | undefined;
+  readonly onFocusConsumed?: (() => void) | undefined;
 }
 
 type MergedInboxRow =
@@ -86,10 +95,39 @@ export function ResolvedReceiptCard(props: {
 
 export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
   const { t } = useTranslation();
-  const { inbox, gatewayHealth, governance, profiles } = props;
+  const { inbox, gatewayHealth, governance, profiles, onFocusConsumed } = props;
   const nowMs = useNow();
   const { clearReceipts } = inbox;
+  const handledFocusNonceRef = useRef<number | null>(null);
+  const focusTarget = props.focusTarget ?? null;
+  const loadedDecisions = inbox.loadState.kind === 'loaded' ? inbox.loadState.inbox.decisions : null;
+  const focusTargetPresent =
+    focusTarget !== null &&
+    !inbox.resolvedReceipts.some(
+      (receipt) => receipt.decisionId.toLowerCase() === focusTarget.decisionId.toLowerCase(),
+    ) &&
+    loadedDecisions?.some(
+      (item) =>
+        inboxItemDecisionId(item).toLowerCase() === focusTarget.decisionId.toLowerCase() &&
+        item.organization.organizationId.toLowerCase() === focusTarget.organizationId.toLowerCase(),
+    ) === true;
   useEffect(() => clearReceipts, [clearReceipts]);
+  useGovernanceFocusTarget({
+    focusDecisionId: focusTarget?.decisionId,
+    focusNonce: focusTarget?.nonce,
+    ready: focusTargetPresent,
+  });
+  useEffect(() => {
+    if (
+      focusTarget === null ||
+      !focusTargetPresent ||
+      handledFocusNonceRef.current === focusTarget.nonce
+    ) {
+      return;
+    }
+    handledFocusNonceRef.current = focusTarget.nonce;
+    onFocusConsumed?.();
+  }, [focusTarget, focusTargetPresent, onFocusConsumed]);
 
   const callbacks: OwnerInboxCardCallbacks = {
     reader: governance.reader,
@@ -202,6 +240,11 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
             {t('inbox.refresh')}
           </button>
         </header>
+        {focusTarget !== null && loadedDecisions !== null && !focusTargetPresent ? (
+          <p role="status" data-testid="inbox-focus-unavailable" className="text-xs text-[var(--muted-foreground)]">
+            {t('inbox.status.focusUnavailable')}
+          </p>
+        ) : null}
         {renderBody()}
       </div>
     </section>

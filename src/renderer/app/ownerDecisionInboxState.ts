@@ -46,12 +46,12 @@ export interface ResolvedDecisionReceipt {
 export interface GovernanceDeepLinkTarget {
   readonly projectId: string;
   readonly teamId: string | null;
-  readonly decisionId: string;
+  readonly decisionId: string | null;
 }
 
 export interface OrganizationGovernanceFocus {
   readonly teamId: string | null;
-  readonly decisionId: string;
+  readonly decisionId: string | null;
   readonly nonce: number;
 }
 

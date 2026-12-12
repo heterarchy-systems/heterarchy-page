@@ -11,7 +11,12 @@ import { missionPhase } from './missionPhase';
 import type { MissionView } from './missionView';
 import { MissionWorkspace } from './MissionWorkspace';
 import { useNow } from './useNow';
-import { useTeamMissions, type OrganizationMissionAccess, type TeamMissionsController } from './useTeamMissions';
+import {
+  useTeamMissions,
+  type OrganizationMissionAccess,
+  type TeamMissionFocus,
+  type TeamMissionsController,
+} from './useTeamMissions';
 
 export interface TeamMissionsPanelProps {
   readonly ledger: NativeOrganizationLedger;
@@ -22,6 +27,7 @@ export interface TeamMissionsPanelProps {
   readonly readOnly: boolean;
   /** Increments on the screen's Refresh button. */
   readonly refreshTick: number;
+  readonly missionFocus?: TeamMissionFocus | null | undefined;
 }
 
 function PanelNotices({ controller, readOnly, retired }: {
@@ -55,7 +61,7 @@ function PanelNotices({ controller, readOnly, retired }: {
 export function TeamMissionsPanel(props: TeamMissionsPanelProps): ReactElement {
   const { ledger, entry, profiles, access, readOnly } = props;
   const scope = { organizationId: ledger.organization.organizationId, teamId: entry.team.teamId };
-  const controller = useTeamMissions(access, scope);
+  const controller = useTeamMissions(access, scope, props.missionFocus);
   const { refresh } = controller;
   const { refreshTick } = props;
   useEffect(() => {

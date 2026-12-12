@@ -59,10 +59,13 @@ export function ScheduledCeoApprovalQueue(
               : t('admin.scheduled.ceoDefaultReason');
 
           return (
-            <div
+            <article
               key={job.scheduleId}
               data-testid={`ceo-pending-schedule-${job.scheduleId}`}
-              className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/65 p-3.5 space-y-2"
+              data-schedule-focus-id={job.scheduleId}
+              tabIndex={-1}
+              aria-label={job.title}
+              className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/65 p-3.5 space-y-2 focus:outline-none focus:ring-2 focus:ring-[var(--link)]"
             >
               <div className="flex flex-wrap items-start justify-between gap-2.5">
                 <div className="space-y-1.5 min-w-0 flex-1">
@@ -121,7 +124,7 @@ export function ScheduledCeoApprovalQueue(
                   </button>
                 </div>
               </div>
-            </div>
+            </article>
           );
         })}
       </div>

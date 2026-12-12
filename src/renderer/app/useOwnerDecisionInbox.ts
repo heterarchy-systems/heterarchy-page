@@ -80,7 +80,7 @@ export interface OwnerDecisionInboxController {
   readonly retainedDriftNotes: ReadonlyMap<string, string>;
   readonly resolvedReceipts: readonly ResolvedDecisionReceipt[];
   readonly governanceFocus: OrganizationGovernanceFocus | null;
-  readonly refresh: () => Promise<void>;
+  readonly refresh: (mode?: 'replace') => Promise<void>;
   readonly notifyMutationSettled: () => void;
   readonly recordClosingRefusal: (decisionId: string, message: string) => void;
   readonly recordResolvedReceipt: (receipt: ResolvedDecisionReceipt) => void;
@@ -128,9 +128,10 @@ export function useOwnerDecisionInbox(params: {
     retainedRef.current = retainedDriftNotes;
   });
 
-  const executeRead = useCallback(async (): Promise<void> => {
+  const executeRead = useCallback(async (mode?: 'replace'): Promise<void> => {
     const isOnline = (): boolean => gatewayHealthRef.current === 'online';
     if (!isOnline()) return;
+    if (mode === 'replace') setLoadState({ kind: 'loading' });
     activeControllerRef.current?.abort();
     const controller = new AbortController();
     activeControllerRef.current = controller;

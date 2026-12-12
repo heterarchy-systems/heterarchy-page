@@ -168,6 +168,97 @@ afterEach(() => {
 });
 
 describe('Scheduling native organization teams', () => {
+  it('focuses the requested schedule after it appears, prioritizes CEO review, and does not steal focus on refresh', () => {
+    const idle = makeJob({ scheduleId: 'sched-idle', enabled: true, approvalState: 'approved' });
+    const pending = makeJob({
+      scheduleId: 'sched-ceo',
+      enabled: false,
+      createdByKind: 'agent_mcp',
+      approvalState: 'pending_ceo_approval',
+      escalationReason: 'CEO approval required',
+    });
+    const unknownOccurrence: ScheduledOccurrence = {
+      occurrenceId: 'occ-unknown',
+      scheduleId: 'sched-unknown',
+      status: 'dispatch_unknown',
+      dueAtMs: 1_795_000_000_000,
+      updatedAtMs: 1_795_000_010_000,
+      executionKind: 'discussion',
+      executionId: 'discussion-unknown',
+      error: 'The dispatch result is not known yet.',
+      resultSummary: null,
+    };
+    const unknown = makeJob({
+      scheduleId: 'sched-unknown',
+      recentOccurrences: [unknownOccurrence],
+      lastOccurrence: unknownOccurrence,
+    });
+    const onDecideScheduleApproval = vi.fn(() => Promise.resolve());
+    const { rerender } = render(
+      <ScheduledView
+        {...scheduledViewProps({
+          schedules: [],
+          focusScheduleId: idle.scheduleId,
+          onDecideScheduleApproval,
+        })}
+      />,
+    );
+    expect(screen.queryByTestId(`scheduled-job-card-${idle.scheduleId}`)).toBeNull();
+
+    rerender(
+      <ScheduledView
+        {...scheduledViewProps({
+          schedules: [idle, pending, unknown],
+          focusScheduleId: idle.scheduleId,
+          onDecideScheduleApproval,
+        })}
+      />,
+    );
+    const idleCard = screen.getByTestId(`scheduled-job-card-${idle.scheduleId}`);
+    expect(document.activeElement).toBe(idleCard);
+    expect(idleCard.getAttribute('tabindex')).toBe('-1');
+    expect(idleCard.className).toContain('focus:ring-2');
+
+    const currentFocus = screen.getByTestId(`scheduled-job-card-${unknown.scheduleId}`);
+    currentFocus.focus();
+    rerender(
+      <ScheduledView
+        {...scheduledViewProps({
+          schedules: [{ ...idle, updatedAtMs: idle.updatedAtMs + 1 }, pending, unknown],
+          focusScheduleId: idle.scheduleId,
+          onDecideScheduleApproval,
+        })}
+      />,
+    );
+    expect(document.activeElement).toBe(currentFocus);
+
+    rerender(
+      <ScheduledView
+        {...scheduledViewProps({
+          schedules: [idle, pending, unknown],
+          focusScheduleId: pending.scheduleId,
+          onDecideScheduleApproval,
+        })}
+      />,
+    );
+    const pendingApproval = screen.getByTestId(`ceo-pending-schedule-${pending.scheduleId}`);
+    expect(document.activeElement).toBe(pendingApproval);
+    expect(pendingApproval.className).toContain('focus:ring-2');
+
+    rerender(
+      <ScheduledView
+        {...scheduledViewProps({
+          schedules: [idle, pending, unknown],
+          focusScheduleId: unknown.scheduleId,
+          onDecideScheduleApproval,
+        })}
+      />,
+    );
+    const unknownCard = screen.getByTestId(`scheduled-job-card-${unknown.scheduleId}`);
+    expect(document.activeElement).toBe(unknownCard);
+    expect(unknownCard.className).toContain('focus:ring-2');
+  });
+
   it('opens the create form from a team card preselected with that team and saves its organization target', async () => {
     const user = userEvent.setup();
     const onCreateSchedule = vi.fn<(request: CreateScheduleRequest) => Promise<void>>(() => Promise.resolve());

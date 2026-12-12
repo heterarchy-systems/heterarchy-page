@@ -6,7 +6,7 @@ import { OrganizationHierarchyIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam } from '../organizationLedgerUi';
 import { TeamMissionsPanel } from './TeamMissionsPanel';
-import type { OrganizationMissionAccess } from './useTeamMissions';
+import type { OrganizationMissionAccess, OrganizationMissionFocus } from './useTeamMissions';
 
 export interface OrganizationMissionsTabProps {
   readonly ledger: NativeOrganizationLedger;
@@ -14,6 +14,7 @@ export interface OrganizationMissionsTabProps {
   readonly access: OrganizationMissionAccess;
   readonly readOnly: boolean;
   readonly refreshTick: number;
+  readonly missionFocus?: OrganizationMissionFocus | null | undefined;
 }
 
 function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
@@ -27,11 +28,24 @@ function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
  */
 export function OrganizationMissionsTab(props: OrganizationMissionsTabProps): ReactElement {
   const { t } = useTranslation();
-  const { ledger } = props;
-  const [chosenTeamId, setChosenTeamId] = useState<string | null>(null);
+  const { ledger, missionFocus } = props;
+  const matchingFocus =
+    missionFocus !== null &&
+    missionFocus !== undefined &&
+    missionFocus.organizationId.toLowerCase() === ledger.organization.organizationId.toLowerCase()
+      ? missionFocus
+      : null;
+  const [chosenTeamId, setChosenTeamId] = useState<string | null>(matchingFocus?.teamId ?? null);
+  const [seenFocusNonce, setSeenFocusNonce] = useState<number | null>(matchingFocus?.nonce ?? null);
+  if (matchingFocus !== null && matchingFocus.nonce !== seenFocusNonce) {
+    setSeenFocusNonce(matchingFocus.nonce);
+    setChosenTeamId(matchingFocus.teamId);
+  }
+  const normalizedChosen = chosenTeamId?.toLowerCase() ?? null;
   const entry =
-    ledger.teams.find((item) => item.team.teamId === chosenTeamId) ??
-    ledger.teams.find((item) => item.team.teamId === defaultTeamId(ledger));
+    (normalizedChosen !== null
+      ? ledger.teams.find((item) => item.team.teamId.toLowerCase() === normalizedChosen)
+      : undefined) ?? ledger.teams.find((item) => item.team.teamId === defaultTeamId(ledger));
 
   if (entry === undefined) {
     return (
@@ -74,6 +88,11 @@ export function OrganizationMissionsTab(props: OrganizationMissionsTabProps): Re
         access={props.access}
         readOnly={props.readOnly}
         refreshTick={props.refreshTick}
+        missionFocus={
+          matchingFocus !== null && matchingFocus.teamId.toLowerCase() === entry.team.teamId.toLowerCase()
+            ? { missionId: matchingFocus.missionId, nonce: matchingFocus.nonce }
+            : null
+        }
       />
     </section>
   );

@@ -100,8 +100,9 @@ import {
   IsolatedFloatingComposer,
   type IsolatedComposerHandle,
 } from './components/center/IsolatedFloatingComposer';
-import { DecisionInboxView } from './components/center/DecisionInboxView';
+import { DecisionInboxView, type DecisionInboxFocusTarget } from './components/center/DecisionInboxView';
 import { OrganizationModeView } from './components/center/OrganizationModeView';
+import type { OrganizationMissionFocus } from './components/center/missions/useTeamMissions';
 import { ProjectHomeView } from './components/center/ProjectHomeView';
 import { SituationBoardView } from './components/board/SituationBoardView';
 import { dispatchSituationBoardDrillDown } from './components/board/situationBoardNavigation';
@@ -494,6 +495,13 @@ export default function App(props: AppProps = {}): ReactElement {
       () => applyProjectList(null),
     );
   }, [client, applyProjectList]);
+  const [missionFocus, setMissionFocus] = useState<OrganizationMissionFocus | null>(null);
+  const boardFocusNonceRef = useRef(0);
+  const [inboxFocus, setInboxFocus] = useState<DecisionInboxFocusTarget | null>(null);
+  const [scheduleFocusId, setScheduleFocusId] = useState<string | null>(null);
+  const consumeMissionFocus = useCallback((): void => {
+    setMissionFocus(null);
+  }, []);
   const openGovernanceProjectRef = useRef<(projectId: string) => void>(() => {});
   const ownerDecisionInbox = useOwnerDecisionInbox({
     client,
@@ -816,6 +824,8 @@ export default function App(props: AppProps = {}): ReactElement {
   const handleSelectRailView = (view: RailDestination): void => {
     hasUserNavigatedRef.current = true;
     setPendingScheduleTarget(null);
+    setScheduleFocusId(null);
+    setInboxFocus(null);
     setDagStudioOpen(false);
     centerViewRef.current = view;
     setCenterView(view);
@@ -1161,6 +1171,32 @@ export default function App(props: AppProps = {}): ReactElement {
       setSelectedSnapshotId,
       openMemberStreamIfReady,
     });
+
+  const handleOpenSituationBoardDagRun = (dagRunId: string): void => {
+    const normalizedRunId = dagRunId.startsWith('dag-run-')
+      ? dagRunId.slice('dag-run-'.length)
+      : dagRunId;
+    const isCached =
+      dagRunHistory.some((r) => r.dagRunId === normalizedRunId) ||
+      (rawWorkspaceDagRuns.status === 'loaded' &&
+        rawWorkspaceDagRuns.runs.some((r) => r.dagRunId === normalizedRunId));
+    if (isCached) {
+      handleOpenDagStudioForGoal(normalizedRunId);
+      return;
+    }
+    setExecutionMode('dag');
+    setActiveDagRunId(`dag-run-${normalizedRunId}`);
+    setSelectedNodeId(null);
+    setSelectedSnapshotId(null);
+    centerViewRef.current = 'thread';
+    setCenterView('thread');
+    setDagStudioOpen(true);
+    setWorkspacePaneOpen(false);
+    const targetWorkspace = selectedProjectRecord ?? activeWorkspace;
+    if (targetWorkspace !== null && gatewayHealth === 'online') {
+      void refreshDagRunForThread(targetWorkspace, normalizedRunId, true, true);
+    }
+  };
 
   const handleSelectThread = (thread: ThreadSummary): void => {
     selectThreadAction(
@@ -2544,24 +2580,30 @@ export default function App(props: AppProps = {}): ReactElement {
               onDrillDown={(drillDown) => {
                 dispatchSituationBoardDrillDown(drillDown, {
                   projectId: selectedProject.projectId,
-                  onOpenDagRun: handleOpenDagStudioForGoal,
-                  onOpenDecisionInbox: () => {
+                  onOpenDagRun: handleOpenSituationBoardDagRun,
+                  onOpenDecisionInbox: (organizationId, decisionId) => {
                     handleSelectRailView('inbox');
-                    if (gatewayHealth === 'online') {
-                      void ownerDecisionInbox.refresh();
-                    }
+                    setInboxFocus({ organizationId, decisionId, nonce: ++boardFocusNonceRef.current });
+                    void ownerDecisionInbox.refresh('replace');
                   },
-                  onOpenGovernance: (target) => {
-                    ownerDecisionInbox.openGovernanceFocus(target);
-                    handleSelectRailView('organization');
-                  },
-                  onOpenMission: () => {
+                  onOpenGovernance: ownerDecisionInbox.openGovernanceFocus,
+                  onOpenMission: (target) => {
+                    const nonce = ++boardFocusNonceRef.current;
+                    setMissionFocus({
+                      organizationId: target.organizationId,
+                      teamId: target.teamId,
+                      missionId: target.missionId,
+                      nonce,
+                    });
                     handleSelectRailView('organization');
                   },
                   onOpenDiscussion: (sessionId) => {
                     handleSelectDiscussionSessionByIdStable(sessionId);
                   },
-                  onOpenSchedule: handleOpenScheduledView,
+                  onOpenSchedule: (scheduleId) => {
+                    handleOpenScheduledView();
+                    setScheduleFocusId(scheduleId);
+                  },
                 });
               }}
             />
@@ -2569,6 +2611,8 @@ export default function App(props: AppProps = {}): ReactElement {
 
           {centerView === 'inbox' && !dagStudioOpen ? (
             <DecisionInboxView
+              focusTarget={inboxFocus}
+              onFocusConsumed={() => setInboxFocus(null)}
               inbox={ownerDecisionInbox}
               gatewayHealth={gatewayHealth}
               governance={nativeOrganizations.governance}
@@ -2585,6 +2629,8 @@ export default function App(props: AppProps = {}): ReactElement {
               onScheduleTeam={handleOpenScheduledViewForTeam}
               governanceFocus={ownerDecisionInbox.governanceFocus}
               onGovernanceFocusConsumed={ownerDecisionInbox.consumeGovernanceFocus}
+              missionFocus={missionFocus}
+              onMissionFocusConsumed={consumeMissionFocus}
             />
           ) : null}
 
@@ -2654,6 +2700,7 @@ export default function App(props: AppProps = {}): ReactElement {
               skillPackages={settingsCtrl.skillPackages}
               organizationSource={nativeOrganizations}
               initialCreateTarget={pendingScheduleTarget}
+              focusScheduleId={scheduleFocusId}
               defaultSelection={composerSelection}
               defaultChatApprovalMode={approvalMode}
               defaultDagApprovalMode={approvalMode}

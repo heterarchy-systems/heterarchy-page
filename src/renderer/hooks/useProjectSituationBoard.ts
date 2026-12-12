@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { WireDecodeError } from '../../shared/decode';
 import type { GatewayClient } from '../api/gatewayClient';
 import type { ProjectSituationBoardResponse } from '../api/situationBoardTypes';
 import type { OrchestrationRealtimeEvent } from '../api/types';
@@ -84,17 +85,22 @@ function realtimeEventFingerprint(event: OrchestrationRealtimeEvent | null): str
 function useBoardVisibilityPolling(params: {
   readonly enabled: boolean;
   readonly projectId: string | null;
-  readonly seqRef: RefObject<number>;
-  readonly minValidSeqRef: RefObject<number>;
   readonly activeControllerRef: RefObject<AbortController | null>;
   readonly executeRead: () => Promise<void>;
+  readonly onCancelInFlight: () => void;
 }): void {
-  const { enabled, projectId, seqRef, minValidSeqRef, activeControllerRef, executeRead } = params;
+  const {
+    enabled,
+    projectId,
+    activeControllerRef,
+    executeRead,
+    onCancelInFlight,
+  } = params;
   useEffect(() => {
     if (!enabled || projectId === null) {
-      minValidSeqRef.current = seqRef.current;
       activeControllerRef.current?.abort();
       activeControllerRef.current = null;
+      onCancelInFlight();
       return;
     }
     let timerId: ReturnType<typeof setInterval> | null = null;
@@ -110,9 +116,12 @@ function useBoardVisibilityPolling(params: {
     const onVisibility = (): void => {
       if (isDocumentVisible()) {
         startIfVisible();
-      } else if (timerId !== null) {
-        clearInterval(timerId);
+      } else {
+        if (timerId !== null) clearInterval(timerId);
         timerId = null;
+        activeControllerRef.current?.abort();
+        activeControllerRef.current = null;
+        onCancelInFlight();
       }
     };
     startIfVisible();
@@ -127,7 +136,7 @@ function useBoardVisibilityPolling(params: {
       activeControllerRef.current?.abort();
       activeControllerRef.current = null;
     };
-  }, [enabled, projectId, seqRef, minValidSeqRef, activeControllerRef, executeRead]);
+  }, [enabled, projectId, activeControllerRef, executeRead, onCancelInFlight]);
 }
 
 function useBoardRealtimeDebounce(params: {
@@ -189,54 +198,19 @@ export function useProjectSituationBoard(
   const [state, setState] = useState<ProjectSituationBoardState>(() =>
     initialStateFor({ projectId, active, gatewayHealth, skipInitialFetch }),
   );
-  const [seenProjectId, setSeenProjectId] = useState<string | null>(projectId);
-  if (seenProjectId !== projectId) {
-    setSeenProjectId(projectId);
+  // A project can adopt a different workspace without changing its project ID.
+  const [seenScope, setSeenScope] = useState({ projectId, workspaceId });
+  if (seenScope.projectId !== projectId || seenScope.workspaceId !== workspaceId) {
+    setSeenScope({ projectId, workspaceId });
     setState(initialStateFor({ projectId, active, gatewayHealth, skipInitialFetch }));
   }
 
-  const seqRef = useRef(0);
-  const minValidSeqRef = useRef(0);
   const activeControllerRef = useRef<AbortController | null>(null);
-  const projectIdRef = useRef(projectId);
-  const gatewayHealthRef = useRef(gatewayHealth);
-
-  useEffect(() => {
-    projectIdRef.current = projectId;
-    gatewayHealthRef.current = gatewayHealth;
-  });
-
-  useEffect(() => {
-    minValidSeqRef.current = seqRef.current;
-    activeControllerRef.current?.abort();
-    activeControllerRef.current = null;
-  }, [projectId]);
-
   const executeRead = useCallback(async (): Promise<void> => {
-    const readRuntime = (): { readonly currentProjectId: string | null; readonly online: boolean } => ({
-      currentProjectId: projectIdRef.current,
-      online: gatewayHealthRef.current === 'online',
-    });
-    const start = readRuntime();
-    if (start.currentProjectId === null || !start.online) return;
-    const targetProjectId = start.currentProjectId;
-
+    if (!active || projectId === null || workspaceId === null || gatewayHealth !== 'online') return;
     activeControllerRef.current?.abort();
     const controller = new AbortController();
     activeControllerRef.current = controller;
-    const readSeq = ++seqRef.current;
-
-    const isStale = (): boolean => {
-      const latest = readRuntime();
-      return (
-        controller.signal.aborted ||
-        !latest.online ||
-        latest.currentProjectId !== targetProjectId ||
-        readSeq !== seqRef.current ||
-        readSeq <= minValidSeqRef.current
-      );
-    };
-
     setState((prev) =>
       prev.board !== null
         ? { ...prev, isRefreshing: true }
@@ -244,8 +218,11 @@ export function useProjectSituationBoard(
     );
 
     try {
-      const board = await client.getProjectSituationBoard(targetProjectId, controller.signal);
-      if (isStale()) return;
+      const board = await client.getProjectSituationBoard(projectId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (board.workspaceId !== workspaceId) {
+        throw new WireDecodeError('situationBoard.workspaceId', 'workspace changed since project selection');
+      }
       setState({
         status: 'ready',
         board,
@@ -254,7 +231,7 @@ export function useProjectSituationBoard(
         isRefreshing: false,
       });
     } catch (error: unknown) {
-      if (isStale() || isAbortFailure(error, controller.signal)) return;
+      if (isAbortFailure(error, controller.signal)) return;
       const message = error instanceof Error ? error.message : String(error);
       setState((prev) => ({
         status: 'error',
@@ -264,17 +241,21 @@ export function useProjectSituationBoard(
         isRefreshing: false,
       }));
     }
-  }, [client]);
+  }, [active, client, gatewayHealth, projectId, workspaceId]);
 
-  const pollingEnabled = active && gatewayHealth === 'online' && projectId !== null && skipInitialFetch !== true;
+  const clearRefreshing = useCallback((): void => {
+    setState((prev) => (prev.isRefreshing ? { ...prev, isRefreshing: false } : prev));
+  }, []);
+
+  const canFetch = active && gatewayHealth === 'online' && projectId !== null && workspaceId !== null;
+  const pollingEnabled = canFetch && skipInitialFetch !== true;
 
   useBoardVisibilityPolling({
     enabled: pollingEnabled,
     projectId,
-    seqRef,
-    minValidSeqRef,
     activeControllerRef,
     executeRead,
+    onCancelInFlight: clearRefreshing,
   });
 
   useBoardRealtimeDebounce({

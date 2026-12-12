@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { decodeProjectSituationBoardResponse } from '../../src/renderer/api/situationBoardDecoders';
+import {
+  decodeProjectSituationBoardResponse,
+  scheduleIdFromUpcomingEventId,
+} from '../../src/renderer/api/situationBoardDecoders';
 import { WireDecodeError } from '../../src/shared/decode';
 
 type Wire = Record<string, unknown>;
@@ -217,7 +220,7 @@ function fullBoardWire(overrides: Wire = {}): Wire {
         itemId: 'mission:1',
       }),
       upcomingWire({
-        eventId: 'evt-3',
+        eventId: 'schedule:schedule-nightly:NEXT',
         dueAtMs: 15_000,
         kind: 'SCHEDULE_NEXT_RUN',
         title: 'Nightly regression sweep',
@@ -250,7 +253,16 @@ describe('decodeProjectSituationBoardResponse', () => {
       'DISCUSSION',
       'SCHEDULE',
     ]);
-    expect(decoded.upcoming.map((entry) => entry.eventId)).toEqual(['evt-1', 'evt-2', 'evt-3']);
+    expect(decoded.upcoming.map((entry) => entry.eventId)).toEqual([
+      'evt-1',
+      'evt-2',
+      'schedule:schedule-nightly:NEXT',
+    ]);
+  });
+
+  it('extracts a colon-containing schedule ID from its event key', () => {
+    expect(scheduleIdFromUpcomingEventId('schedule:night:batch:7:NEXT')).toBe('night:batch:7');
+    expect(scheduleIdFromUpcomingEventId('schedule::NEXT')).toBeNull();
   });
 
   it.each<[string, Wire]>([
@@ -286,6 +298,40 @@ describe('decodeProjectSituationBoardResponse', () => {
       'unknown extra upcoming field',
       fullBoardWire({
         upcoming: [upcomingWire({ extraUpcoming: true })],
+      }),
+    ],
+    [
+      'upcoming item references an item absent from the board',
+      fullBoardWire({
+        upcoming: [upcomingWire({ eventId: 'evt-missing-item', itemId: 'missing:item' })],
+      }),
+    ],
+    [
+      'unlinked schedule upcoming event has no canonical schedule ID',
+      fullBoardWire({
+        upcoming: [upcomingWire({ eventId: 'evt-schedule', kind: 'SCHEDULE_NEXT_RUN', itemId: null })],
+      }),
+    ],
+    [
+      'governance decision drill-down omits its decision ID',
+      fullBoardWire({
+        counts: { needsOwner: 1, readyForReview: 0, inProgress: 0, blocked: 0, completed: 0 },
+        items: [
+          itemWire({
+            itemId: 'gov-dec:missing',
+            kind: 'GOVERNANCE_DECISION',
+            bucket: 'NEEDS_OWNER',
+            waitReason: 'OWNER_DECISION',
+            waitingOwnerSinceMs: 1_000,
+            drillDown: drillDownWire({
+              target: 'DECISION_INBOX',
+              dagRunId: null,
+              organizationId: ORG_ID,
+              teamId: TEAM_A_ID,
+              decisionId: null,
+            }),
+          }),
+        ],
       }),
     ],
     [
