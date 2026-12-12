@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import type {
   ScheduledJobItem,
+  ScheduledOccurrence,
   ScheduledOccurrenceStatus,
 } from '../../api/types';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
@@ -47,22 +48,79 @@ export function occurrenceBadgeClasses(status: ScheduledOccurrenceStatus): strin
 export function formatTrigger(job: ScheduledJobItem, t: TFunction): string {
   if (job.trigger === null) return t('admin.scheduled.legacyNeedsSetup');
   if (job.trigger.kind === 'once') {
-    const time = new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: job.trigger.timezone,
-    }).format(job.trigger.runAtMs);
-    return t('admin.scheduled.onceAt', { time, timezone: job.trigger.timezone });
+    const time = formatScheduledTime(job.trigger.runAtMs, job.trigger.timezone);
+    return t('admin.scheduled.onceAt', { time });
   }
   return `${job.frequencyLabel} · ${job.trigger.timezone}`;
 }
 
 export function formatScheduledTime(timestamp: number, timezone: string | null): string {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    ...(timezone !== null ? { timeZone: timezone } : {}),
-  }).format(timestamp);
+  const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const scheduledTimezone = timezone ?? deviceTimezone;
+  const formatInTimezone = (timeZone: string): string => {
+    const dateTime = new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone,
+    }).format(timestamp);
+    const offset = new Intl.DateTimeFormat('en', {
+      hour: '2-digit',
+      timeZone,
+      timeZoneName: 'longOffset',
+    }).formatToParts(timestamp).find((part) => part.type === 'timeZoneName')?.value;
+    return `${dateTime} ${timeZone} (${offset ?? 'UTC'})`;
+  };
+  const scheduledTime = formatInTimezone(scheduledTimezone);
+  return scheduledTimezone === deviceTimezone
+    ? scheduledTime
+    : `${scheduledTime} · ${formatInTimezone(deviceTimezone)}`;
+}
+
+export function scheduledHistoryOccurrences(job: ScheduledJobItem): readonly ScheduledOccurrence[] {
+  const lastOccurrence = job.lastOccurrence;
+  if (
+    lastOccurrence === null ||
+    job.recentOccurrences.some((occurrence) => occurrence.occurrenceId === lastOccurrence.occurrenceId)
+  ) {
+    return job.recentOccurrences;
+  }
+  return [lastOccurrence, ...job.recentOccurrences];
+}
+
+const UNRESOLVED_OCCURRENCE_STATUSES = new Set<ScheduledOccurrenceStatus>([
+  'queued',
+  'waiting_executor',
+  'dispatching',
+  'run_created',
+  'running',
+  'dispatch_unknown',
+]);
+
+export function runBlockReason(job: ScheduledJobItem, t: TFunction): string | null {
+  if (job.approvalState === 'pending_ceo_approval') return t('admin.scheduled.runBlockedApprovalPending');
+  if (job.approvalState === 'rejected') return t('admin.scheduled.runBlockedApprovalRejected');
+  if (!job.enabled) return t('admin.scheduled.runBlockedPaused');
+  if (hasUnresolvedScheduleOccurrence(job)) return t('admin.scheduled.runBlockedUnresolved');
+  if (job.action === null || job.trigger === null) return t('admin.scheduled.runBlockedNeedsSetup');
+  return null;
+}
+
+export function hasUnresolvedScheduleOccurrence(job: ScheduledJobItem): boolean {
+  return scheduledHistoryOccurrences(job).some((occurrence) =>
+    UNRESOLVED_OCCURRENCE_STATUSES.has(occurrence.status),
+  );
+}
+
+export function occurrenceReasonText(
+  occurrence: Pick<ScheduledOccurrence, 'status' | 'error'>,
+  t: TFunction,
+): string | null {
+  if (occurrence.error !== null && occurrence.error.trim().length > 0) {
+    return describeOccurrenceError(occurrence.error, t);
+  }
+  return occurrence.status === 'blocked' || occurrence.status === 'skipped'
+    ? t('admin.scheduled.reasonNotRecorded')
+    : null;
 }
 
 export function dagPolicyKey(
@@ -136,7 +194,12 @@ function isBlockedReasonCode(code: string): code is BlockedReasonCode {
  * `blocked_<reason>: <detail>`; known reasons say what to change, anything else is shown as sent.
  */
 export function describeOccurrenceError(error: string, t: TFunction): string {
-  const code = /^(blocked_[a-z_]+)/.exec(error.trim())?.[1];
+  if (error.trim() === 'Previous occurrence is still unresolved') return t('admin.scheduled.previousUnresolved');
+  const match = /^(blocked_[a-z_]+)(?::\s*(.*))?$/.exec(error.trim());
+  if (match === null) return error;
+  const code = match[1];
   if (code === undefined || !isBlockedReasonCode(code)) return error;
-  return t(BLOCKED_REASON_KEYS[code]);
+  const description = t(BLOCKED_REASON_KEYS[code]);
+  const detail = match[2]?.trim();
+  return detail ? `${description}: ${detail}` : description;
 }

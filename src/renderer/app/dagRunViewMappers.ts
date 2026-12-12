@@ -89,6 +89,8 @@ export function mapDagResult(goalId: GoalId, result: ForgeDagCurrentResult): Dag
       waitingOn: node.waiting_on,
       revision: node.revision,
       evidenceCount: node.evidence_count,
+      createdAtMs: node.created_at_ms,
+      updatedAtMs: node.updated_at_ms,
       snapshotId: null,
     })),
     edges: result.edges.map((edge) => ({

@@ -112,7 +112,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps FloatingComposer submit disabled while unloaded and reactively renders all 16 models once App bootstrap hydrates GET /diagnostics/console/model-catalog', async () => {
+  it('keeps FloatingComposer submit disabled while unloaded and reactively renders every catalog model once App bootstrap hydrates GET /diagnostics/console/model-catalog', async () => {
     const user = userEvent.setup();
     resetModelCatalog();
 
@@ -186,7 +186,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
 
     await waitFor(() => {
       expect(getModelCatalogSnapshot().loaded).toBe(true);
-      expect(getModelCatalogSnapshot().models).toHaveLength(16);
+      expect(getModelCatalogSnapshot().models).toHaveLength(getCanonicalModelCatalogConfig().models.length);
       expect(submitButton).toBeEnabled();
     });
 
@@ -215,7 +215,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
         verifiedCount += 1;
       }
     }
-    expect(verifiedCount).toBe(16);
+    expect(verifiedCount).toBe(canonical.models.length);
   });
 
   it('keeps hydrateModelCatalog idempotent, preserves last-known-good on transient fetch failure, and respects AbortSignal', async () => {
@@ -237,7 +237,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
       expect(failingResult).toBeNull();
       expect(getModelCatalogSnapshot()).toBe(before);
       expect(getModelCatalogSnapshot().loaded).toBe(true);
-      expect(getModelCatalogSnapshot().models).toHaveLength(16);
+      expect(getModelCatalogSnapshot().models).toHaveLength(getCanonicalModelCatalogConfig().models.length);
       expect(listener).toHaveBeenCalledTimes(0);
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
@@ -504,7 +504,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
       () => {
         expect(catalogAttempts).toBe(2);
         expect(getModelCatalogSnapshot().loaded).toBe(true);
-        expect(getModelCatalogSnapshot().models).toHaveLength(16);
+        expect(getModelCatalogSnapshot().models).toHaveLength(getCanonicalModelCatalogConfig().models.length);
         expect(screen.queryByTestId('model-catalog-banner')).toBeNull();
       },
       { timeout: 3000 },
@@ -576,7 +576,9 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     const user = userEvent.setup();
     resetModelCatalog();
 
-    const { unmount } = render(<DiscussionRoom active />);
+    const { unmount, rerender } = render(<DiscussionRoom active={false} />);
+    expect(screen.queryByTestId('discussion-room-catalog-loading')).toBeNull();
+    rerender(<DiscussionRoom active />);
     expect(screen.getByTestId('discussion-room-catalog-loading')).not.toBeNull();
     expect(document.getElementById('discussion-goal')).toBeNull();
 
@@ -667,7 +669,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     expect(execTextarea).toHaveValue('Initial plan prompt + user edit');
   });
 
-  it('renders a 17th model, 7th assistant, and custom effect from models.toml in UI and persona validator with zero TS edits', async () => {
+  it('renders an additional model, assistant, and custom effect from models.toml in UI and persona validator with zero TS edits', async () => {
     const user = userEvent.setup();
     const baseToml = readFileSync(resolveModelCatalogTomlPath(), 'utf8');
     const extendedToml = `${baseToml.replace(
@@ -705,8 +707,8 @@ verifier = "deep"
     const decoded = decodeModelCatalogResponse(wirePayload, 'fixture/models.toml');
     const snapshot = hydrateModelCatalog(decoded);
 
-    expect(snapshot.models).toHaveLength(17);
-    expect(snapshot.discussionAssistantModels).toHaveLength(7);
+    expect(snapshot.models).toHaveLength(getCanonicalModelCatalogConfig().models.length + 1);
+    expect(snapshot.discussionAssistantModels).toHaveLength(getCanonicalModelCatalogConfig().discussionAssistantModelIds.length + 1);
     expect(snapshot.effectTitles['deep']).toBe('Deep');
     expect(snapshot.effectRunnerEfforts['deep']).toBe('xhigh');
 
@@ -763,7 +765,7 @@ verifier = "deep"
     );
 
     const assistantList = screen.getByTestId('discussion-seat-assistant-model-list-a');
-    expect(within(assistantList).getAllByRole('button')).toHaveLength(7);
+    expect(within(assistantList).getAllByRole('button')).toHaveLength(snapshot.discussionAssistantModels.length);
     const xenonAssistantBtn = screen.getByTestId('discussion-seat-assistant-model-a-gemini-5-xenon');
     expect(xenonAssistantBtn.textContent).toContain('Gemini 5 Xenon');
     expect(screen.getByTestId('discussion-seat-assistant-effect-a').textContent).toContain('Deep');

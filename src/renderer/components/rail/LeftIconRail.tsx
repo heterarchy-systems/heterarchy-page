@@ -9,6 +9,7 @@ import type { InboxBadgeState } from '../../app/ownerDecisionInboxState';
 import {
   DiscussionIcon,
   HomeIcon,
+  GitBranchForkIcon,
   InboxIcon,
   NewChatPencilIcon,
   OrganizationHierarchyIcon,
@@ -23,6 +24,7 @@ import {
 export type RailDestination =
   | 'home'
   | 'board'
+  | 'executions'
   | 'inbox'
   | 'thread'
   | 'empty'
@@ -55,10 +57,11 @@ interface NavItemConfig {
   readonly icon: (props: { readonly className?: string | undefined }) => ReactElement;
 }
 
-/** The selected project's block (P4 adds 실행 here). */
+/** Entries scoped to the selected project. */
 const PROJECT_ITEMS: readonly NavItemConfig[] = [
   { id: 'home', labelKey: 'rail.home', icon: HomeIcon },
   { id: 'board', labelKey: 'rail.board', icon: SituationBoardIcon },
+  { id: 'executions', labelKey: 'rail.executions', icon: GitBranchForkIcon },
   { id: 'thread', labelKey: 'rail.chat', icon: NewChatPencilIcon },
   { id: 'discussion', labelKey: 'rail.discussion', icon: DiscussionIcon },
   { id: 'scheduled', labelKey: 'rail.scheduled', icon: ScheduledIcon },

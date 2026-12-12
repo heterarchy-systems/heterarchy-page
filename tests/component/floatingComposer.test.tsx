@@ -184,10 +184,11 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     const snapshot = getModelCatalogSnapshot();
     const models = snapshot.models;
     expect(snapshot.defaultModel.id).toBe('gpt-6.2-astra');
-    expect(models).toHaveLength(16);
+    expect(models).toHaveLength(17);
     expect(models.filter((m) => m.provider === 'codex').map((m) => m.id)).toEqual([
       'gpt-6.2-sol',
       'gpt-6.2-astra',
+      'gpt-6.3-astra',
       'gpt-6.1-terra',
       'gpt-6.1-sol',
       'gpt-6-astra',
@@ -208,9 +209,12 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
       'claude-haiku-5-5',
     ]);
 
-    // GPT-6 Luna maxes out at 'max' without 'ultra'
+    // The 2026.12.2 catalog predates the change to provider-specific Max.
+    const legacyMax = snapshot.catalogVersion === '2026.12.2';
+    const astra = models.find((m) => m.id === 'gpt-6.3-astra');
+    expect(astra?.effects).toEqual(['low', 'medium', 'high', 'xhigh', ...(legacyMax ? ['max'] : []), 'ultra']);
     const luna = models.find((m) => m.id === 'gpt-6-luna');
-    expect(luna?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(luna?.effects).toEqual(['low', 'medium', 'high', 'xhigh', ...(legacyMax ? ['max'] : [])]);
     expect(luna?.effects).not.toContain('ultra');
 
     // Gemini 4 Hydrogen and Gemini 4 Neon support up to 'extra' (no 'ultra' or 'xhigh')
@@ -975,7 +979,7 @@ it('auto-selects role-matched models in DAG and presents Coordinator-only ModelE
     expect(screen.getByTestId('composer-agent-slot-4')).not.toBeNull();
   });
 
-  it('enables Claude-tinted Fast Mode on native Claude models (keeping AGY off) and applies orange Claude Max vs purple Codex Max without Full Access confirmation', async () => {
+  it('enables Claude-tinted Fast Mode on native Claude models (keeping AGY off) and respects the catalog effort ceiling when switching back to Codex', async () => {
     const user = userEvent.setup();
     const onDelegateFullAccess = vi.fn();
     const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
@@ -1039,30 +1043,41 @@ it('auto-selects role-matched models in DAG and presents Coordinator-only ModelE
       fastMode: false,
     });
 
-    // 3. Switch to Codex GPT-6 Luna and select 'max' -> Codex purple Max effect WITHOUT Full Access modal
+    // Switching providers must clear an unsupported effort without elevating permissions.
     await user.click(screen.getByTestId('open-model-picker-list'));
     await user.click(screen.getByRole('button', { name: 'Codex' }));
     await user.click(screen.getByRole('button', { name: 'GPT-6 Luna' }));
     expect(screen.getByTestId('fast-mode-toggle').getAttribute('data-provider')).toBe('codex');
 
-    await user.click(screen.getByLabelText('이펙트 max 선택'));
-    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
-    expect(onDelegateFullAccess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('model-effect-trigger').getAttribute('data-max')).toBe('codex');
-    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-max')).toBe('codex');
-    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-max')).toBe('codex');
-    expect(screen.getByTestId('effect-slider-thumb').getAttribute('data-max')).toBe('codex');
-    expect(screen.queryByTestId('max-solar-wave-animation')).toBeNull();
-    const codexMaxBanner = screen.getByTestId('max-active-status-banner');
-    expect(codexMaxBanner.getAttribute('data-max')).toBe('codex');
-    expect(codexMaxBanner.textContent).toContain('MAX 심층 추론 가동 중');
-    expect(codexMaxBanner.textContent).toContain('Codex Max Reasoning');
-    expect(onSelectionChange).toHaveBeenLastCalledWith({
-      modelId: 'gpt-6-luna',
-      provider: 'codex',
-      effect: 'max',
-      fastMode: false,
-    });
+    if (getModelCatalogSnapshot().catalogVersion === '2026.12.2') {
+      await user.click(screen.getByLabelText('이펙트 max 선택'));
+      expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+      expect(onDelegateFullAccess).not.toHaveBeenCalled();
+      expect(screen.getByTestId('model-effect-trigger').getAttribute('data-max')).toBe('codex');
+      expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-max')).toBe('codex');
+      expect(screen.getByTestId('effect-slider-fill').getAttribute('data-max')).toBe('codex');
+      expect(screen.getByTestId('effect-slider-thumb').getAttribute('data-max')).toBe('codex');
+      expect(screen.queryByTestId('max-solar-wave-animation')).toBeNull();
+      const codexMaxBanner = screen.getByTestId('max-active-status-banner');
+      expect(codexMaxBanner.getAttribute('data-max')).toBe('codex');
+      expect(codexMaxBanner.textContent).toContain('MAX 심층 추론 가동 중');
+      expect(codexMaxBanner.textContent).toContain('Codex Max Reasoning');
+      expect(onSelectionChange).toHaveBeenLastCalledWith({
+        modelId: 'gpt-6-luna',
+        provider: 'codex',
+        effect: 'max',
+        fastMode: false,
+      });
+    } else {
+      expect(screen.queryByLabelText('이펙트 max 선택')).toBeNull();
+      await user.click(screen.getByLabelText('이펙트 xhigh 선택'));
+      expect(screen.queryByTestId('max-active-status-banner')).toBeNull();
+      expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+      expect(onDelegateFullAccess).not.toHaveBeenCalled();
+      expect(onSelectionChange).toHaveBeenLastCalledWith({
+        modelId: 'gpt-6-luna', provider: 'codex', effect: 'xhigh', fastMode: false,
+      });
+    }
 
     // 4. DiscussionEffectCallout renders provider-matched Claude orange vs Codex purple Max callouts
     cleanup();

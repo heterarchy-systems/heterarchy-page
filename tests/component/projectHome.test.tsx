@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProjectRunsView } from '../../src/renderer/components/executions/ProjectRunsView';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { i18n } from '../../src/renderer/i18n';
@@ -218,10 +219,10 @@ describe('ProjectHomeView boundary contracts', () => {
           return Promise.resolve(json({ runs: [dagRunWire(DISMISSED_RUN_ID, 'ACTIVE', 'Dismissed Live Run', 20_000)] }));
         }
         if (path === `/orchestrations/workspaces/${PROJECT_WORKSPACE_ID}/dag-runs/${DISMISSED_RUN_ID}`) {
-          return Promise.resolve(json({ run: dagRunWire(DISMISSED_RUN_ID, 'ACTIVE', 'Dismissed Live Run', 20_000), members: [], settlement: null }));
+          return Promise.resolve(json({ run: dagRunWire(DISMISSED_RUN_ID, 'ACTIVE', 'Dismissed Live Run', 20_000), members: [], verificationPanel: null, verdicts: [], acceptanceCriteria: [] }));
         }
         if (path === `/orchestrations/workspaces/${PROJECT_WORKSPACE_ID}/dag-runs/${DISMISSED_RUN_ID}/events`) {
-          return Promise.resolve(json({ events: [], next_after_seq: null, has_more: false }));
+          return Promise.resolve(json({ events: [], nextAfterSeq: null, hasMore: false }));
         }
         if (path === `/orchestrations/projects/${PROJECT_ID}/organization`) {
           return Promise.resolve(
@@ -300,6 +301,75 @@ describe('ProjectHomeView boundary contracts', () => {
         ),
       ).toBe(true);
     });
+  });
+
+  it('rejects foreign runs and a late event page when a project adopts a different workspace', async () => {
+    let deliver: (response: Response) => void = () => { throw new Error('No event request'); };
+    const response = new Promise<Response>((resolve) => { deliver = resolve; });
+    const project = { projectId: parseWorkspaceId(PROJECT_ID), workspaceId: parseWorkspaceId(PROJECT_WORKSPACE_ID),
+      displayName: 'alpha', hostPath: '/tmp/alpha', createdAtMs: 1, updatedAtMs: 1 };
+    const run = dagRunWire(DISMISSED_RUN_ID, 'ACTIVE', 'Alpha run', 20_000);
+    let signal: AbortSignal | null | undefined;
+    const client = new GatewayClient({
+      baseUrl: 'https://gateway.test',
+      fetchImpl: (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.includes('/events')) {
+          signal = init?.signal;
+          return response;
+        }
+        return Promise.resolve(json({ runs: [run] }));
+      },
+    });
+    const view = (p: typeof project) => <ProjectRunsView client={client} project={p} online onOpen={vi.fn()} />;
+    const ui = render(view(project));
+    await waitFor(() => { expect(signal?.aborted).toBe(false); });
+    expect(screen.getByRole('heading', { name: 'Alpha run' })).toBeTruthy();
+    ui.rerender(view({ ...project, workspaceId: parseWorkspaceId(RETIRED_TEAM_ID) }));
+    await screen.findByRole('alert');
+    await act(async () => { deliver(json({ events: [], nextAfterSeq: null, hasMore: false })); await response; });
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByText('Alpha run')).toBeNull();
+  });
+
+  it('follows the event cursor once per page and refuses to open a mismatched inspection in Studio', async () => {
+    const user = userEvent.setup();
+    const workspaceId = parseWorkspaceId(PROJECT_WORKSPACE_ID);
+    const run = dagRunWire(DISMISSED_RUN_ID, 'SETTLED', 'Release check', 33_000);
+    const event = (seq: number): Wire => ({
+      eventId: seq === 1 ? ORG_ID : TEAM_ID, workspaceId, dagRunId: DISMISSED_RUN_ID, seq,
+      authorKind: 'SYSTEM', authorMemberId: null, authorName: 'Runner', authorEpoch: null,
+      body: `event-${String(seq)}`, createdAtMs: 1000 * seq,
+    });
+    const requested: string[] = [];
+    const client = new GatewayClient({ baseUrl: 'https://gateway.test', fetchImpl: (input) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      const root = `/orchestrations/workspaces/${workspaceId}/dag-runs`;
+      if (url.pathname === root) return Promise.resolve(json({ runs: [run] }));
+      if (url.pathname === `${root}/${DISMISSED_RUN_ID}/events`) {
+        return Promise.resolve(json(url.searchParams.get('afterSeq') === '1'
+          ? { events: [event(1), event(2)], nextAfterSeq: null, hasMore: false }
+          : { events: [event(1)], nextAfterSeq: 1, hasMore: true }));
+      }
+      if (url.pathname === `${root}/${DISMISSED_RUN_ID}`) {
+        requested.push(url.pathname);
+        return Promise.resolve(json({
+          run: { ...run, workspaceId: PROJECT_ID }, members: [], verificationPanel: null, verdicts: [], acceptanceCriteria: [],
+        }));
+      }
+      return Promise.resolve(json({}, 404));
+    } });
+    render(<App client={client} initialCenterView="home" skipInitialFetch
+      initialProject={{ projectId: parseWorkspaceId(PROJECT_ID), workspaceId, displayName: 'alpha', hostPath: '/tmp/alpha', createdAtMs: 1, updatedAtMs: 1 }} />);
+    const nav = screen.getByRole('navigation', { name: '주 메뉴' });
+    await user.click(within(nav).getByRole('button', { name: '실행' }));
+    const list = await screen.findByTestId('project-runs');
+    expect(await within(list).findByText('event-2')).toBeTruthy();
+    expect(within(list).getAllByText('event-1')).toHaveLength(1);
+    await user.click(within(list).getByRole('button', { name: 'DAG 열기' }));
+    await screen.findByText(i18n.t('executions.error'));
+    expect(requested).toHaveLength(1);
+    expect(screen.getByTestId('project-runs')).toBe(list);
   });
 
   it('never renders create-organization CTA when G1 fails on Home', async () => {

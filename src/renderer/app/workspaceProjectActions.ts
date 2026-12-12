@@ -111,6 +111,7 @@ function buildProvisionedWorkspaceRecord(
 ): WorkspaceRecord {
   return {
     workspaceId: provisioned.workspaceId,
+    projectId: provisioned.projectId,
     displayName: provisioned.displayName,
     locator: provisioned.locator,
     hostPath: provisioned.hostPath,
@@ -167,14 +168,12 @@ async function provisionConsoleProjectScope(params: {
       { projectId: projectKey, displayName: target.displayName, hostPath: target.hostPath },
       signal,
     );
-    const resolvedProjectId =
-      upserted.projects.find(
-        (item) =>
-          item.hostPath === target.hostPath ||
-          item.projectId === projectKey ||
-          item.displayName === target.displayName,
-      )?.projectId ?? projectKey;
-    provisioned = await activeClient.ensureConsoleProjectScope(resolvedProjectId, signal);
+    const exact = upserted.projects.find((item) => item.projectId === projectKey);
+    const matching = upserted.projects.filter((item) => item.hostPath === target.hostPath);
+    const resolved = exact ?? (matching.length === 1 ? matching[0] : undefined);
+    if (resolved === undefined || resolved.hostPath !== target.hostPath || isAborted(signal)) return null;
+    provisioned = await activeClient.ensureConsoleProjectScope(resolved.projectId, signal);
+    if (provisioned.projectId !== resolved.projectId) return null;
   }
   return isAborted(signal) ? null : buildProvisionedWorkspaceRecord(provisioned);
 }

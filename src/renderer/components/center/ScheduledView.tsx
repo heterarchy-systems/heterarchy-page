@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createRequestId } from '../../../shared/ids';
+import { GatewayHttpError } from '../../api/gatewayErrors';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
@@ -88,6 +89,8 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A request id means replay the same command. Null means a definite rejection still needs readback.
+  const [attempts, setAttempts] = useState<ReadonlyMap<string, string | null>>(() => new Map());
 
   useEffect(() => {
     const scheduleId = props.focusScheduleId ?? null;
@@ -138,6 +141,38 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
       setBusyScheduleId(null);
     }
   };
+  const rememberAttempt = (scheduleId: string, value: string | null | undefined): void => {
+    setAttempts((previous) => {
+      const next = new Map(previous);
+      if (value === undefined) next.delete(scheduleId);
+      else next.set(scheduleId, value);
+      return next;
+    });
+  };
+  const runScheduleNow = ({ scheduleId }: ScheduledJobItem): void =>
+    void runMutation(scheduleId, t('admin.scheduled.runFailed'), async () => {
+      const requestId = attempts.get(scheduleId) ?? createRequestId();
+      try {
+        await props.onRunScheduleNow(scheduleId, requestId);
+        rememberAttempt(scheduleId, undefined);
+      } catch (cause: unknown) {
+        if (!(cause instanceof GatewayHttpError) || cause.status < 400 || cause.status >= 500 || cause.status === 408) {
+          rememberAttempt(scheduleId, requestId);
+          throw cause;
+        }
+        rememberAttempt(scheduleId, null);
+        if (props.onRefreshSchedules === undefined) {
+          throw new Error(t('admin.scheduled.runReconciliationRequired'), { cause });
+        }
+        try {
+          await props.onRefreshSchedules();
+        } catch (refreshError: unknown) {
+          throw new Error(t('admin.scheduled.runReconciliationFailed'), { cause: refreshError });
+        }
+        rememberAttempt(scheduleId, undefined);
+        throw cause;
+      }
+    });
   const toggleSchedule = (target: ScheduledJobItem): void =>
     void runMutation(target.scheduleId, t('admin.scheduled.toggleFailed'), () =>
       props.onToggleSchedule(target.scheduleId, !target.enabled),
@@ -151,6 +186,13 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
     setError(null);
     try {
       await props.onRefreshSchedules();
+      setAttempts((previous) => {
+        const next = new Map(previous);
+        for (const [id, requestId] of attempts) {
+          if (requestId === null && next.get(id) === null) next.delete(id);
+        }
+        return next;
+      });
     } catch (refreshError: unknown) {
       setError(
         refreshError instanceof Error
@@ -311,11 +353,13 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
                 busy={busyScheduleId === job.scheduleId}
                 gatewayOnline={props.gatewayOnline}
                 targetDirectory={props.organizationSource}
-                onRunNow={(target) =>
-                  void runMutation(target.scheduleId, t('admin.scheduled.runFailed'), () =>
-                    props.onRunScheduleNow(target.scheduleId, createRequestId()),
-                  )
+                runNowRetrying={typeof attempts.get(job.scheduleId) === 'string'}
+                runNowBlockedReason={
+                  attempts.get(job.scheduleId) === null
+                    ? t('admin.scheduled.runReconciliationRequired')
+                    : null
                 }
+                onRunNow={runScheduleNow}
                 onToggle={toggleSchedule}
                 onEdit={(target) => {
                   setFormState({ mode: 'edit', job: target });

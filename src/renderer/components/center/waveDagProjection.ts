@@ -825,7 +825,8 @@ export function projectOrchestrationWaveToDagState(params: {
         status,
         waitingOn: upstreamIds,
         revision: 1,
-        evidenceCount: member.status === 'DONE' ? 1 : 0,
+        // Member progress is not a Forge evidence receipt.
+        evidenceCount: null,
         snapshotId: member.snapshotId,
       });
 

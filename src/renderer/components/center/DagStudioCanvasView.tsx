@@ -2,10 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type ReactElement,
-  type WheelEvent as ReactWheelEvent,
 } from 'react';
 import { motion } from 'motion/react';
 import type { TFunction } from 'i18next';
@@ -45,13 +42,8 @@ import {
   resolveDagNodeSubagentInfo,
   toggleDagNodeSubagentsInSlots,
 } from './dagNodeSubagentSlots';
-import {
-  DagStudioStageGraph,
-  STAGE_COL_WIDTH_PX,
-  STAGE_CONNECTOR_WIDTH_PX,
-  type DagNodeVerdictView,
-  type EffectiveDagNodeStatus,
-} from './DagStudioStageGraph';
+import type { DagNodeVerdictView, EffectiveDagNodeStatus } from './DagStudioStageGraph';
+import { DagStudioPipelineCanvas } from './DagStudioPipelineCanvas';
 import { resolveDagRunExecutionState } from './dagStageGraphLayout';
 
 export interface DagStudioCanvasViewProps {
@@ -115,29 +107,6 @@ function ClockElapsedIcon({
     >
       <circle cx="8" cy="8" r="5.75" />
       <path d="M8 4.75V8l2.25 1.5" />
-    </svg>
-  );
-}
-
-function VerticalExpandIcon({
-  className = 'w-3.5 h-3.5',
-}: {
-  readonly className?: string;
-}): ReactElement {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      className={className}
-      stroke="currentColor"
-      strokeWidth="1.45"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M8 2.5v11" />
-      <path d="M5.5 5L8 2.5 10.5 5" />
-      <path d="M5.5 11L8 13.5 10.5 11" />
     </svg>
   );
 }
@@ -230,14 +199,8 @@ function resolveEffectiveNodeStatus(
   if (isRunAborted || node.lifecycle === 'cancelled' || node.status === 'cancelled') {
     return 'cancelled';
   }
-  if (
-    node.lifecycle === 'failed' ||
-    node.status === 'failed' ||
-    node.lifecycle === 'blocked' ||
-    node.status === 'blocked'
-  ) {
-    return 'failed';
-  }
+  if (node.lifecycle === 'failed' || node.status === 'failed') return 'failed';
+  if (node.lifecycle === 'blocked' || node.status === 'blocked') return 'blocked';
   // Raw Forge `completed` without authoritative `dag-progress` verified evidence
   // MUST NOT be presented as DONE or VERIFIED.
   if (node.lifecycle === 'completed' || node.status === 'completed') {
@@ -249,13 +212,13 @@ function resolveEffectiveNodeStatus(
   return 'running';
 }
 
-function humanNodeVerdict(t: TFunction, status: EffectiveDagNodeStatus): NodeVerdictView {
+function humanNodeVerdict(t: TFunction, status: EffectiveDagNodeStatus, projected = false): NodeVerdictView {
   switch (status) {
     case 'verified':
       return {
         status,
-        label: t('dag.verdict.verified'),
-        shortLabel: t('dag.verdict.verifiedShort'),
+        label: t(projected ? 'dag.verdict.turnDone' : 'dag.verdict.verified'),
+        shortLabel: t(projected ? 'dag.verdict.turnDone' : 'dag.verdict.verifiedShort'),
         badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]',
         dotClass: 'bg-[var(--success)]',
         accentVar: 'var(--success)',
@@ -286,6 +249,15 @@ function humanNodeVerdict(t: TFunction, status: EffectiveDagNodeStatus): NodeVer
         badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
         dotClass: 'bg-[var(--border)]',
         accentVar: 'var(--muted-foreground)',
+      };
+    case 'blocked':
+      return {
+        status,
+        label: t('dag.verdict.blocked'),
+        shortLabel: t('dag.verdict.blocked'),
+        badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+        dotClass: 'bg-[var(--warning)]',
+        accentVar: 'var(--warning)',
       };
     case 'failed':
       return {
@@ -391,6 +363,9 @@ function resolveStreamHeaderBadge(
       label: t('dag.streamBadge.shutdown', { bytes: bytesSuffix }),
     };
   }
+  if (status === 'blocked' || status === 'pending' || status === 'unknown') {
+    return { className: 'text-[11px] text-[var(--muted-foreground)]', label: humanNodeVerdict(t, status).label };
+  }
   if (status === 'failed') {
     return {
       className: 'text-[11px] text-[var(--error)] font-medium tabular-nums',
@@ -407,24 +382,10 @@ function emptyStreamPlaceholderText(t: TFunction, status: EffectiveDagNodeStatus
   if (status === 'running') {
     return t('dag.emptyStream.running');
   }
-  if (status === 'pending') {
+  if (status === 'pending' || status === 'blocked') {
     return t('dag.emptyStream.pending');
   }
   return t('dag.emptyStream.ended');
-}
-
-const MIN_ZOOM_PERCENT = 50;
-const MAX_ZOOM_PERCENT = 175;
-const ZOOM_STEP_PERCENT = 15;
-
-const MIN_CANVAS_HEIGHT_PX = 180;
-const DEFAULT_CANVAS_HEIGHT_PX = 276;
-const EXPANDED_CANVAS_HEIGHT_PX = 440;
-const MAX_CANVAS_HEIGHT_PX = 680;
-const KEYBOARD_RESIZE_STEP_PX = 28;
-
-function clampCanvasHeight(value: number): number {
-  return Math.max(MIN_CANVAS_HEIGHT_PX, Math.min(MAX_CANVAS_HEIGHT_PX, Math.round(value)));
 }
 
 function resolveDagStreamStatusLabel(
@@ -546,23 +507,6 @@ export function DagStudioCanvasView({
   onBackToConversation,
 }: DagStudioCanvasViewProps): ReactElement {
   const { t } = useTranslation();
-  const [zoomPercent, setZoomPercent] = useState<number>(100);
-  const [panByRunId, setPanByRunId] = useState<
-    Readonly<Record<string, { readonly x: number; readonly y: number }>>
-  >({});
-  const [dragStart, setDragStart] = useState<{
-    readonly clientX: number;
-    readonly clientY: number;
-    readonly originX: number;
-    readonly originY: number;
-  } | null>(null);
-  const [canvasHeightPx, setCanvasHeightPx] = useState<number>(DEFAULT_CANVAS_HEIGHT_PX);
-  const [resizeDrag, setResizeDrag] = useState<{
-    readonly startY: number;
-    readonly startHeight: number;
-  } | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const [naturalStageHeight, setNaturalStageHeight] = useState<number>(156);
   const [shutdownPhaseByRunId, setShutdownPhaseByRunId] = useState<
     Readonly<Record<string, DagShutdownPhase>>
   >({});
@@ -576,48 +520,6 @@ export function DagStudioCanvasView({
       isMountedRef.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    if (resizeDrag === null) {
-      return undefined;
-    }
-    const handleMouseMove = (event: MouseEvent): void => {
-      const nextHeight = clampCanvasHeight(
-        resizeDrag.startHeight + (event.clientY - resizeDrag.startY),
-      );
-      setCanvasHeightPx(nextHeight);
-    };
-    const handleMouseUp = (): void => {
-      setResizeDrag(null);
-    };
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, [resizeDrag]);
-
-  useEffect(() => {
-    const el = stageRef.current;
-    if (el === null) {
-      return undefined;
-    }
-    const measure = (): void => {
-      if (el.offsetHeight > 0) {
-        setNaturalStageHeight(el.offsetHeight);
-      }
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-    };
-  });
 
   // Resolve current DAG run and nodes
   const activeDags = dagHistory.filter((d) => d.state === 'ACTIVE');
@@ -816,12 +718,13 @@ export function DagStudioCanvasView({
   };
 
   const selectedNode =
-    nodes.find((n) => n.nodeId === selectedNodeId) ??
-    nodes.find((n) => nodeStatusOf(n) === 'running') ??
-    nodes.find((n) => nodeStatusOf(n) === 'failed') ??
-    nodes.find((n) => nodeStatusOf(n) === 'stopped') ??
-    nodes.at(0) ??
-    null;
+    selectedNodeId === null
+      ? nodes.find((n) => nodeStatusOf(n) === 'running') ??
+        nodes.find((n) => nodeStatusOf(n) === 'failed') ??
+        nodes.find((n) => nodeStatusOf(n) === 'stopped') ??
+        nodes.at(0) ??
+        null
+      : (nodes.find((n) => n.nodeId === selectedNodeId) ?? null);
 
   const nodeTitleById = new Map<string, string>(
     nodes.map((n) => [n.nodeId, `${String(n.ordinal)}. ${n.title}`]),
@@ -847,113 +750,13 @@ export function DagStudioCanvasView({
     }
   }
 
-  const panOffset = panByRunId[currentRunId] ?? { x: 0, y: 0 };
-
-  const handleZoomOut = (): void => {
-    setZoomPercent((prev) => Math.max(MIN_ZOOM_PERCENT, prev - ZOOM_STEP_PERCENT));
-  };
-
-  const handleZoomIn = (): void => {
-    setZoomPercent((prev) => Math.min(MAX_ZOOM_PERCENT, prev + ZOOM_STEP_PERCENT));
-  };
-
-  const handleZoomReset = (): void => {
-    setZoomPercent(100);
-    setPanByRunId((prev) => ({ ...prev, [currentRunId]: { x: 0, y: 0 } }));
-  };
-
-  const handleCanvasWheel = (event: ReactWheelEvent<HTMLDivElement>): void => {
-    if (!event.ctrlKey && !event.metaKey) {
-      return;
-    }
-    event.preventDefault();
-    if (event.deltaY < 0) {
-      handleZoomIn();
-    } else if (event.deltaY > 0) {
-      handleZoomOut();
-    }
-  };
-
-  const handleCanvasMouseDown = (event: ReactMouseEvent<HTMLDivElement>): void => {
-    if (event.button !== 0) {
-      return;
-    }
-    const target = event.target;
-    if (target instanceof HTMLElement && target.closest('button') !== null) {
-      return;
-    }
-    setDragStart({
-      clientX: event.clientX,
-      clientY: event.clientY,
-      originX: panOffset.x,
-      originY: panOffset.y,
-    });
-  };
-
-  const handleCanvasMouseMove = (event: ReactMouseEvent<HTMLDivElement>): void => {
-    if (dragStart === null) {
-      return;
-    }
-    setPanByRunId((prev) => ({
-      ...prev,
-      [currentRunId]: {
-        x: dragStart.originX + (event.clientX - dragStart.clientX),
-        y: dragStart.originY + (event.clientY - dragStart.clientY),
-      },
-    }));
-  };
-
-  const handleCanvasMouseUp = (): void => {
-    setDragStart(null);
-  };
-
   const progressRatio = nodes.length > 0 ? Math.round((verifiedNodes / nodes.length) * 100) : 0;
-
-  // Exact unified stage-column & progression-rail geometry (zero drift across zoom scales)
-  const stageCount = Math.max(1, layers.length);
-  const zoomScale = zoomPercent / 100;
-  const ribbonSvgWidth =
-    stageCount * STAGE_COL_WIDTH_PX + Math.max(0, stageCount - 1) * STAGE_CONNECTOR_WIDTH_PX;
-  const scaledStageWidth = Math.round(ribbonSvgWidth * zoomScale);
-  const scaledStageMinHeight = Math.round(naturalStageHeight * zoomScale);
-  const isCanvasExpanded = canvasHeightPx >= 340;
-
-  const handleToggleCanvasExpand = (): void => {
-    setCanvasHeightPx((prev) =>
-      prev >= 340 ? DEFAULT_CANVAS_HEIGHT_PX : EXPANDED_CANVAS_HEIGHT_PX,
-    );
-  };
-
-  const handleResizeHandleMouseDown = (event: ReactMouseEvent<HTMLDivElement>): void => {
-    if (event.button !== 0) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    setResizeDrag({ startY: event.clientY, startHeight: canvasHeightPx });
-  };
-
-  const handleResizeHandleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      setCanvasHeightPx((prev) => clampCanvasHeight(prev + KEYBOARD_RESIZE_STEP_PX));
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      setCanvasHeightPx((prev) => clampCanvasHeight(prev - KEYBOARD_RESIZE_STEP_PX));
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      setCanvasHeightPx(MIN_CANVAS_HEIGHT_PX);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      setCanvasHeightPx(MAX_CANVAS_HEIGHT_PX);
-    }
-  };
 
   return (
     <section
       aria-label={t('dag.studio.regionAria')}
       data-testid="dag-studio-canvas-view"
-      className="flex-1 flex flex-col min-h-0 overflow-y-auto codex-scroll px-6 lg:px-8 pt-5 pb-3 bg-[var(--background)]"
+      className="@container flex-1 flex flex-col min-h-0 overflow-y-auto codex-scroll px-6 lg:px-8 pt-5 pb-3 bg-[var(--background)]"
     >
       <motion.div
         initial={{ opacity: 0, y: 4 }}
@@ -1253,209 +1056,26 @@ export function DagStudioCanvasView({
           </div>
         ) : (
           <>
-            {/* 2) Vertically Resizable & Unified-Zoom Horizontal Pipeline Canvas */}
             <div
-              data-testid="dag-pipeline-canvas-box"
-              className="rounded-2xl border border-[var(--border)] bg-[var(--sidebar)]/55 px-4 pt-3 pb-1.5 space-y-2.5"
+              data-testid="dag-studio-layout"
+              className="grid min-w-0 grid-cols-1 items-start gap-4 @5xl:grid-cols-[minmax(0,1.55fr)_minmax(20rem,0.9fr)]"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/65 pb-2.5 px-1">
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
-                  <span className="font-semibold text-[var(--foreground)]">
-                    {t('dag.studio.pipelineSummary', { stages: layers.length, edges: allEdges.length })}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-[var(--success)]" aria-hidden="true" />
-                    <span>{t('dag.studio.legendVerified')}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-[var(--link)]" aria-hidden="true" />
-                    <span>{t('dag.studio.legendRunning')}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-[var(--warning)]" aria-hidden="true" />
-                    <span>{t('dag.studio.legendStopped')}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-[var(--error)]" aria-hidden="true" />
-                    <span>{t('dag.studio.legendFailed')}</span>
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="dag-canvas-expand-toggle"
-                    aria-pressed={isCanvasExpanded}
-                    onClick={handleToggleCanvasExpand}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--background)]/80 px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-                  >
-                    <VerticalExpandIcon className="w-3 h-3 shrink-0" />
-                    <span>{t(isCanvasExpanded ? 'dag.studio.canvasDefaultHeight' : 'dag.studio.canvasExpand')}</span>
-                  </button>
-
-                  <div
-                    data-testid="dag-zoom-controls"
-                    className="inline-flex items-center gap-0.5 rounded-full bg-[var(--background)]/80 px-1 py-0.5 font-mono text-[11px]"
-                  >
-                    <button
-                      type="button"
-                      data-testid="dag-zoom-out-button"
-                      aria-label={t('dag.studio.zoomOutAria')}
-                      disabled={zoomPercent <= MIN_ZOOM_PERCENT}
-                      onClick={handleZoomOut}
-                      className="cursor-pointer rounded-full px-2 py-0.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35"
-                    >
-                      -
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="dag-zoom-reset-button"
-                      aria-label={t('dag.studio.zoomResetAria')}
-                      onClick={handleZoomReset}
-                      className="cursor-pointer rounded-full px-2 py-0.5 font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] tabular-nums"
-                    >
-                      {zoomPercent}%
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="dag-zoom-in-button"
-                      aria-label={t('dag.studio.zoomInAria')}
-                      disabled={zoomPercent >= MAX_ZOOM_PERCENT}
-                      onClick={handleZoomIn}
-                      className="cursor-pointer rounded-full px-2 py-0.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div
-                data-testid="dag-zoom-viewport"
-                data-canvas-height={String(canvasHeightPx)}
-                style={{ height: `${String(canvasHeightPx)}px` }}
-                onWheel={handleCanvasWheel}
-                onMouseDown={handleCanvasMouseDown}
-                onMouseMove={handleCanvasMouseMove}
-                onMouseUp={handleCanvasMouseUp}
-                onMouseLeave={handleCanvasMouseUp}
-                className="dag-blueprint-viewport rounded-xl overflow-auto codex-scroll cursor-grab active:cursor-grabbing"
-              >
-                <div
-                  data-testid="dag-zoom-center-track"
-                  className="flex min-h-full min-w-full px-3 py-3"
-                >
-                  <div
-                    data-testid="dag-zoom-stage-sizer"
-                    style={{
-                      width: `${String(scaledStageWidth)}px`,
-                      minHeight: `${String(scaledStageMinHeight)}px`,
-                    }}
-                    className="m-auto shrink-0"
-                  >
-                    <div
-                      ref={stageRef}
-                      data-testid="dag-canvas-stage"
-                      data-zoom-percent={String(zoomPercent)}
-                      data-node-scale={zoomScale.toFixed(2)}
-                      style={{
-                        width: `${String(ribbonSvgWidth)}px`,
-                        transform: `translate(${String(panOffset.x)}px, ${String(panOffset.y)}px) scale(${String(zoomScale)})`,
-                        transformOrigin: 'top left',
-                        transition: dragStart === null ? 'transform 120ms ease-out' : 'none',
-                      }}
-                    >
-                      <DagStudioStageGraph
-                        layers={layers}
-                        edges={allEdges}
-                        selectedNodeId={selectedNode?.nodeId ?? null}
-                        zoomPercent={zoomPercent}
-                        isPaused={isPaused}
-                        isRunAborted={isRunAborted}
-                        isLiveActive={isRunActive}
-                        mutationsLocked={mutationsLocked}
-                        isDispatchingWave={isDispatchingWave}
-                        resolveVerdict={(n) => humanNodeVerdict(t, nodeStatusOf(n))}
-                        extractModelSubtitle={extractNodeModelSubtitle}
-                        resolveSubagentState={(node, stageIdx, stageCount) =>
-                          resolveDagNodeSubagentInfo({
-                            node,
-                            stageIdx,
-                            stageCount,
-                            slots: agentSlots,
-                          })
-                        }
-                        onToggleNodeSubagents={buildDagNodeSubagentsToggleHandler({
-                          onToggleNodeSubagents,
-                          onChangeAgentSlots,
-                          agentSlots,
-                          nodes,
-                          stageIndexByNodeId,
-                          stageCount: layers.length,
-                        })}
-                        subagentToggleDisabled={mutationsLocked}
-                        onSelectNode={onSelectNode}
-                        onRetryFromStage={onRetryFromStage}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bottom Vertical Drag-Resize Handle */}
-              <div
-                data-testid="dag-canvas-resize-handle"
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label={t('dag.studio.resizeAria')}
-                aria-valuenow={canvasHeightPx}
-                aria-valuemin={MIN_CANVAS_HEIGHT_PX}
-                aria-valuemax={MAX_CANVAS_HEIGHT_PX}
-                tabIndex={0}
-                title={t('dag.studio.resizeTitle')}
-                onMouseDown={handleResizeHandleMouseDown}
-                onKeyDown={handleResizeHandleKeyDown}
-                onDoubleClick={() => {
-                  setCanvasHeightPx(DEFAULT_CANVAS_HEIGHT_PX);
-                }}
-                className="group flex h-4 w-full cursor-ns-resize items-center justify-center rounded-lg focus:outline-none"
-              >
-                <span
-                  className={`h-1 w-10 rounded-full transition-colors duration-150 ${
-                    resizeDrag !== null
-                      ? 'bg-[var(--foreground)]'
-                      : 'bg-[var(--border)] group-hover:bg-[var(--muted-foreground)]'
-                  }`}
-                />
-              </div>
-            </div>
-
-            {/* 3) Generous Unified Node Execution Workspace */}
-            {selectedNode !== null ? (
-              <DagNodeExecutionWorkspace
-                nodes={nodes}
-                selectedNode={selectedNode}
-                stageIndexByNodeId={stageIndexByNodeId}
-                stageCount={layers.length}
-                nodeTitleById={nodeTitleById}
-                stream={stream}
-                linkedDagRun={linkedDagRun}
-                agentSlots={agentSlots}
-                approvalMode={approvalMode}
+              <DagStudioPipelineCanvas
+                key={currentRunId}
+                layers={layers}
+                edges={allEdges}
+                selectedNodeId={selectedNode?.nodeId ?? null}
                 isPaused={isPaused}
                 isRunAborted={isRunAborted}
                 isLiveActive={isRunActive}
                 isDispatchingWave={isDispatchingWave}
                 mutationsLocked={mutationsLocked}
-                nodeStatusOf={nodeStatusOf}
-                humanNodeVerdict={(status) => humanNodeVerdict(t, status)}
-                extractNodeModelSubtitle={extractNodeModelSubtitle}
-                resolveStreamHeaderBadge={(status, aborted, offset) =>
-                  resolveStreamHeaderBadge(t, status, aborted, offset)
+                resolveVerdict={(node) => humanNodeVerdict(t, nodeStatusOf(node), node.evidenceCount === null)}
+                extractModelSubtitle={extractNodeModelSubtitle}
+                resolveSubagentState={(node, stageIdx, stageCount) =>
+                  resolveDagNodeSubagentInfo({ node, stageIdx, stageCount, slots: agentSlots })
                 }
-                emptyStreamPlaceholderText={(status) => emptyStreamPlaceholderText(t, status)}
-                resolveDagStreamStatusLabel={(aborted, paused, fallback) => resolveDagStreamStatusLabel(t, aborted, paused, fallback)}
-                toggleSelectedNodeSubagents={buildDagNodeSubagentsToggleHandler({
+                onToggleNodeSubagents={buildDagNodeSubagentsToggleHandler({
                   onToggleNodeSubagents,
                   onChangeAgentSlots,
                   agentSlots,
@@ -1463,10 +1083,71 @@ export function DagStudioCanvasView({
                   stageIndexByNodeId,
                   stageCount: layers.length,
                 })}
+                subagentToggleDisabled={mutationsLocked}
                 onSelectNode={onSelectNode}
                 onRetryFromStage={onRetryFromStage}
               />
-            ) : null}
+              <aside className="min-w-0 @5xl:sticky @5xl:top-4 @5xl:max-h-[calc(100vh-7rem)] @5xl:overflow-y-auto codex-scroll">
+                {selectedNode !== null ? (
+                  <DagNodeExecutionWorkspace
+                    key={currentRunId}
+                    nodes={nodes}
+                    selectedNode={selectedNode}
+                    stageIndexByNodeId={stageIndexByNodeId}
+                    stageCount={layers.length}
+                    nodeTitleById={nodeTitleById}
+                    stream={stream}
+                    linkedDagRun={linkedDagRun}
+                    agentSlots={agentSlots}
+                    approvalMode={approvalMode}
+                    isPaused={isPaused}
+                    isRunAborted={isRunAborted}
+                    isLiveActive={isRunActive}
+                    isDispatchingWave={isDispatchingWave}
+                    mutationsLocked={mutationsLocked}
+                    nodeStatusOf={nodeStatusOf}
+                    humanNodeVerdict={(status) => humanNodeVerdict(t, status, selectedNode.evidenceCount === null)}
+                    extractNodeModelSubtitle={extractNodeModelSubtitle}
+                    resolveStreamHeaderBadge={(status, aborted, offset) =>
+                      status === 'verified' && selectedNode.evidenceCount === null
+                        ? { className: 'text-xs text-[var(--muted-foreground)]', label: t('dag.verdict.turnDone') }
+                        : resolveStreamHeaderBadge(t, status, aborted, offset)
+                    }
+                    emptyStreamPlaceholderText={(status) => emptyStreamPlaceholderText(t, status)}
+                    resolveDagStreamStatusLabel={(aborted, paused, fallback) =>
+                      resolveDagStreamStatusLabel(t, aborted, paused, fallback)
+                    }
+                    toggleSelectedNodeSubagents={buildDagNodeSubagentsToggleHandler({
+                      onToggleNodeSubagents,
+                      onChangeAgentSlots,
+                      agentSlots,
+                      nodes,
+                      stageIndexByNodeId,
+                      stageCount: layers.length,
+                    })}
+                    onSelectNode={onSelectNode}
+                    onRetryFromStage={onRetryFromStage}
+                  />
+                ) : selectedNodeId !== null ? (
+                  <section
+                    role="status"
+                    aria-live="polite"
+                    data-testid="dag-selected-node-missing"
+                    className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
+                  >
+                    <h2 className="text-sm font-semibold text-[var(--foreground)]">
+                      {t('dag.nodeWorkspace.selectionUnavailableTitle')}
+                    </h2>
+                    <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+                      {t('dag.nodeWorkspace.selectionUnavailableBody')}
+                    </p>
+                    <code className="block break-all font-mono text-[11px] text-[var(--muted-foreground)]">
+                      {selectedNodeId}
+                    </code>
+                  </section>
+                ) : null}
+              </aside>
+            </div>
           </>
         )}
       </motion.div>

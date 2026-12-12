@@ -170,11 +170,12 @@ function mergeDraftWorkspacesIntoMap(
       byId.set(draft.workspaceId, draft);
       continue;
     }
-    const existingHostPath = existing.hostPath?.trim() ?? '';
-    const draftHostPath = draft.hostPath?.trim() ?? '';
-    if (existingHostPath.length === 0 && draftHostPath.length > 0) {
-      byId.set(draft.workspaceId, { ...existing, hostPath: draftHostPath });
-    }
+    const path = existing.hostPath?.trim() || draft.hostPath?.trim();
+    byId.set(draft.workspaceId, {
+      ...existing,
+      projectId: draft.projectId ?? existing.projectId,
+      hostPath: path || existing.hostPath,
+    });
   }
 }
 

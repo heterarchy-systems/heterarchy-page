@@ -11,7 +11,11 @@ import {
   ExternalLinkIcon,
 } from '../icons/MonolineIcons';
 import { OccurrenceStatusBadge } from './ScheduledBadges';
-import { describeOccurrenceError, formatScheduledTime } from './scheduledViewHelpers';
+import {
+  formatScheduledTime,
+  occurrenceReasonText,
+  scheduledHistoryOccurrences,
+} from './scheduledViewHelpers';
 
 export interface ScheduledOccurrenceHistoryProps {
   readonly job: ScheduledJobItem;
@@ -30,7 +34,8 @@ export function ScheduledOccurrenceHistory(
 ): ReactElement | null {
   const { t } = useTranslation();
   const { job } = props;
-  if (job.recentOccurrences.length === 0) return null;
+  const occurrences = scheduledHistoryOccurrences(job);
+  if (occurrences.length === 0) return null;
   const tz = job.trigger?.timezone ?? null;
   const resolveDisabled = props.busy || !props.gatewayOnline;
 
@@ -39,7 +44,7 @@ export function ScheduledOccurrenceHistory(
       data-testid={`schedule-occurrence-history-${job.scheduleId}`}
       className="pt-2.5 border-t border-[var(--card-border)] space-y-2"
     >
-      {job.recentOccurrences.map((occurrence) => (
+      {occurrences.map((occurrence) => (
         <div
           key={occurrence.occurrenceId}
           data-testid={`schedule-occurrence-row-${occurrence.occurrenceId}`}
@@ -115,9 +120,12 @@ export function ScheduledOccurrenceHistory(
             </p>
           ) : null}
 
-          {occurrence.error !== null && occurrence.error.trim().length > 0 ? (
-            <p className="text-xs text-[var(--error)] leading-relaxed break-words" title={occurrence.error}>
-              {describeOccurrenceError(occurrence.error, t)}
+          {occurrenceReasonText(occurrence, t) !== null ? (
+            <p
+              className="text-xs text-[var(--error)] leading-relaxed break-words"
+              title={occurrence.error ?? undefined}
+            >
+              {occurrenceReasonText(occurrence, t)}
             </p>
           ) : null}
         </div>

@@ -103,6 +103,8 @@ import {
 import { DecisionInboxView, type DecisionInboxFocusTarget } from './components/center/DecisionInboxView';
 import { OrganizationModeView } from './components/center/OrganizationModeView';
 import type { OrganizationMissionFocus } from './components/center/missions/useTeamMissions';
+import { useProjectRun } from './app/useProjectRun';
+import { ProjectRunsView } from './components/executions/ProjectRunsView';
 import { ProjectHomeView } from './components/center/ProjectHomeView';
 import { SituationBoardView } from './components/board/SituationBoardView';
 import { dispatchSituationBoardDrillDown } from './components/board/situationBoardNavigation';
@@ -485,9 +487,9 @@ export default function App(props: AppProps = {}): ReactElement {
         : (findProjectRecord(workspaces, selectedProject) ?? consoleProjectToWorkspaceRecord(selectedProject)),
     [workspaces, selectedProject],
   );
-  const activeWorkspace =
-    workspaces.find((w) => w.workspaceId === activeWorkspaceId) ??
-    (selectedProjectRecord?.workspaceId === activeWorkspaceId ? selectedProjectRecord : null);
+  const activeWorkspace = selectedProjectRecord?.workspaceId === activeWorkspaceId
+    ? selectedProjectRecord
+    : workspaces.find((w) => w.workspaceId === activeWorkspaceId) ?? null;
   // The project list is re-read after an organization is created (wire §5), never cached.
   const reloadProjects = useCallback((): void => {
     client.fetchConsoleProjects().then(
@@ -801,6 +803,7 @@ export default function App(props: AppProps = {}): ReactElement {
     const projectEntry =
       view === 'home' ||
       view === 'board' ||
+      view === 'executions' ||
       view === 'thread' ||
       view === 'discussion' ||
       view === 'scheduled' ||
@@ -822,6 +825,7 @@ export default function App(props: AppProps = {}): ReactElement {
   };
 
   const handleSelectRailView = (view: RailDestination): void => {
+    projectRun.cancel();
     hasUserNavigatedRef.current = true;
     setPendingScheduleTarget(null);
     setScheduleFocusId(null);
@@ -886,6 +890,31 @@ export default function App(props: AppProps = {}): ReactElement {
     }
   };
 
+  const projectRun = useProjectRun({
+    workspace: selectedProjectRecord,
+    view: centerView,
+    online: gatewayHealth === 'online',
+    inspect: (workspace, runId, signal) => inspectRawDagRunAction({
+      workspace, runId, signal, activeClient: client,
+      knownProfiles: settingsCtrl.profiles, profilesRef: settingsCtrl.profilesRef,
+      refreshProfiles: settingsCtrl.refreshProfiles, consoleItemMetaByKeyRef,
+      selectedDagMemberId: null, streamStore, setDagRun, setDagRunHistory, setDiffFiles, setSelectedSnapshotId,
+    }),
+    show: (workspace, id) => {
+      workspaceDetailControllerRef.current?.abort();
+      singleDagRunInspectControllerRef.current?.abort();
+      setActiveWorkspaceId(workspace.workspaceId);
+      setActiveDagRunId(`dag-run-${id}`);
+      setSelectedNodeId(null);
+      setSelectedDagMemberId(null);
+      setExecutionMode('dag');
+      setDagStudioOpen(true);
+      setWorkspacePaneOpen(false);
+      centerViewRef.current = 'thread';
+      setCenterView('thread');
+    },
+  });
+
   const handleOpenDagStudioForGoal = (targetGoalOrRunId?: string): void => {
     setExecutionMode('dag');
     let resolvedGoalId: string | null = null;
@@ -894,9 +923,9 @@ export default function App(props: AppProps = {}): ReactElement {
       const normalizedRunId = targetGoalOrRunId.startsWith('dag-run-')
         ? targetGoalOrRunId.slice('dag-run-'.length)
         : targetGoalOrRunId;
-      const matchedDagRun = dagRunHistory.find((r) => r.dagRunId === normalizedRunId);
+      const matchedDagRun = dagRunHistory.find((r) => r.dagRunId === normalizedRunId && r.workspaceId === activeWorkspaceId);
       const matchedRawRun =
-        matchedDagRun === undefined && rawWorkspaceDagRuns.status === 'loaded'
+        matchedDagRun === undefined && rawWorkspaceDagRuns.status === 'loaded' && rawWorkspaceDagRuns.workspaceId === activeWorkspaceId
           ? rawWorkspaceDagRuns.runs.find((r) => r.dagRunId === normalizedRunId)
           : undefined;
       if (matchedDagRun !== undefined) {
@@ -922,14 +951,15 @@ export default function App(props: AppProps = {}): ReactElement {
     setCenterView('thread');
     setDagStudioOpen(true);
     setWorkspacePaneOpen(false);
-    const targetWorkspace = selectedProjectRecord ?? activeWorkspace;
+    const targetWorkspace = activeWorkspace;
     if (uninspectedRawRun !== null && targetWorkspace !== null && gatewayHealth === 'online') {
       singleDagRunInspectControllerRef.current?.abort();
       const controller = new AbortController();
       singleDagRunInspectControllerRef.current = controller;
       void inspectRawDagRunAction({
         workspace: targetWorkspace,
-        rawRun: uninspectedRawRun,
+        runId: uninspectedRawRun.dagRunId,
+        setDagRunHistory,
         activeClient: client,
         knownProfiles: settingsCtrl.profiles,
         profilesRef: settingsCtrl.profilesRef,
@@ -1171,32 +1201,6 @@ export default function App(props: AppProps = {}): ReactElement {
       setSelectedSnapshotId,
       openMemberStreamIfReady,
     });
-
-  const handleOpenSituationBoardDagRun = (dagRunId: string): void => {
-    const normalizedRunId = dagRunId.startsWith('dag-run-')
-      ? dagRunId.slice('dag-run-'.length)
-      : dagRunId;
-    const isCached =
-      dagRunHistory.some((r) => r.dagRunId === normalizedRunId) ||
-      (rawWorkspaceDagRuns.status === 'loaded' &&
-        rawWorkspaceDagRuns.runs.some((r) => r.dagRunId === normalizedRunId));
-    if (isCached) {
-      handleOpenDagStudioForGoal(normalizedRunId);
-      return;
-    }
-    setExecutionMode('dag');
-    setActiveDagRunId(`dag-run-${normalizedRunId}`);
-    setSelectedNodeId(null);
-    setSelectedSnapshotId(null);
-    centerViewRef.current = 'thread';
-    setCenterView('thread');
-    setDagStudioOpen(true);
-    setWorkspacePaneOpen(false);
-    const targetWorkspace = selectedProjectRecord ?? activeWorkspace;
-    if (targetWorkspace !== null && gatewayHealth === 'online') {
-      void refreshDagRunForThread(targetWorkspace, normalizedRunId, true, true);
-    }
-  };
 
   const handleSelectThread = (thread: ThreadSummary): void => {
     selectThreadAction(
@@ -2011,6 +2015,9 @@ export default function App(props: AppProps = {}): ReactElement {
 
   /** Opens a workspace without touching the project selection (two projects may share one workspace). */
   const openWorkspaceRecord = (record: WorkspaceRecord): void => {
+    projectRun.cancel();
+    singleDagRunInspectControllerRef.current?.abort();
+    workspaceDetailControllerRef.current?.abort();
     setActiveWorkspaceId(record.workspaceId);
     if (gatewayHealth === 'online') {
       void settingsCtrl.refreshSkills(record.workspaceId);
@@ -2537,6 +2544,17 @@ export default function App(props: AppProps = {}): ReactElement {
             />
           ) : null}
 
+          {projectRun.notice !== null ? (
+            <div className="flex items-center justify-between gap-2 bg-[var(--secondary)] px-5 py-2 text-xs" role="status">
+              <span>{t(`executions.${projectRun.notice}`)}</span>
+              <button type="button" className="font-medium underline" onClick={projectRun.cancel}>
+                {t(projectRun.notice === 'opening' ? 'common.cancel' : 'common.done')}
+              </button>
+            </div>
+          ) : null}
+          {centerView === 'executions' && selectedProject !== null ? (
+            <ProjectRunsView client={client} project={selectedProject} online={gatewayHealth === 'online'} onOpen={projectRun.open} />
+          ) : null}
           {centerView === 'home' && !projectGateActive && !dagStudioOpen && selectedProject !== null ? (
             <ProjectHomeView
               project={selectedProject}
@@ -2562,7 +2580,7 @@ export default function App(props: AppProps = {}): ReactElement {
               onRefreshSchedules={() => {
                 void settingsCtrl.refreshSchedules();
               }}
-              onOpenDagRun={handleOpenDagStudioForGoal}
+              onOpenDagRun={projectRun.open}
               onOpenScheduled={handleOpenScheduledView}
               onOpenOrganization={() => {
                 handleSelectRailView('organization');
@@ -2580,7 +2598,7 @@ export default function App(props: AppProps = {}): ReactElement {
               onDrillDown={(drillDown) => {
                 dispatchSituationBoardDrillDown(drillDown, {
                   projectId: selectedProject.projectId,
-                  onOpenDagRun: handleOpenSituationBoardDagRun,
+                  onOpenDagRun: projectRun.open,
                   onOpenDecisionInbox: (organizationId, decisionId) => {
                     handleSelectRailView('inbox');
                     setInboxFocus({ organizationId, decisionId, nonce: ++boardFocusNonceRef.current });
@@ -2743,6 +2761,7 @@ export default function App(props: AppProps = {}): ReactElement {
               onOpenOccurrence={(job, occurrence) =>
                 openScheduledOccurrence(job, occurrence, {
                   client,
+                  onOpenDagRun: projectRun.open,
                   refreshDiscussionSessions: discussionCtrl.refreshDiscussionSessions,
                   onDraftLoaded: (draft) =>
                     setDraftThreads((prev) => [

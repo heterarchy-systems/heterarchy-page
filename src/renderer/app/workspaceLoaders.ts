@@ -4,6 +4,7 @@ import {
   parseActivityId,
   parseGoalId,
   type ActivityId,
+  type DagRunId,
   type SnapshotId,
   type WorkspaceId,
 } from '../../shared/ids';
@@ -18,7 +19,6 @@ import { syncModelCatalogSafely } from '../api/modelCatalogBootstrap';
 import type {
   ConsoleItemMeta,
   ConsoleProjectItem,
-  DagRun,
   DagRunEventsPage,
   ForgeDagCurrentResult,
   ForgeDagRunSettlementGetResult,
@@ -31,7 +31,7 @@ import {
   inspectWorkspaceDagRunsBounded,
   reconcileInspectedDagRunThreads,
 } from '../api/workspaceDagRunLoader';
-import { resolveAuthoritativeProfilesForMembers } from '../components/center/dagRunAuthority';
+import { applyDagRunConsoleMeta, resolveAuthoritativeProfilesForMembers, upsertDagRunInHistory } from '../components/center/dagRunAuthority';
 import type { DiscussionSessionSnapshot } from '../components/center/DiscussionRoom';
 import { bindWorkingDagRunMemberStreams } from '../components/center/executionRunControl';
 import type { GatewayHealthTone, RailDestination } from '../components/rail/LeftIconRail';
@@ -389,13 +389,7 @@ function mapInspectedRunsToHistory(params: {
         params.effectiveProfiles,
         idx === 0 ? params.settlementResult : null,
       );
-      const dagMeta = params.metaByKey.get(`dag:${mapped.dagRunId}`);
-      if (dagMeta === undefined) return mapped;
-      return {
-        ...mapped,
-        ...(dagMeta.customTitle !== null ? { title: dagMeta.customTitle } : {}),
-        ...(dagMeta.isFavorite ? { favorite: true } : {}),
-      };
+      return applyDagRunConsoleMeta(mapped, params.metaByKey.get(`dag:${mapped.dagRunId}`));
     })
     .filter((item) => !params.dismissedDagRunIds.has(item.dagRunId));
 }
@@ -603,7 +597,8 @@ export async function loadWorkspaceDetailAction(
 /** Inspects a single raw DagRun directly (including sidebar-dismissed or older runs clicked from Home). */
 export async function inspectRawDagRunAction(params: {
   readonly workspace: WorkspaceRecord;
-  readonly rawRun: DagRun;
+  readonly runId: DagRunId;
+  readonly setDagRunHistory: Dispatch<SetStateAction<readonly DagRunView[]>>;
   readonly activeClient: GatewayClient;
   readonly knownProfiles: readonly AgentProfileView[];
   readonly profilesRef: RefObject<readonly AgentProfileView[]>;
@@ -615,17 +610,17 @@ export async function inspectRawDagRunAction(params: {
   readonly setDiffFiles: Dispatch<SetStateAction<readonly CodeDiffFileView[]>>;
   readonly setSelectedSnapshotId: Dispatch<SetStateAction<SnapshotId | null>>;
   readonly signal?: AbortSignal | undefined;
-}): Promise<void> {
-  const { workspace, rawRun, activeClient, signal } = params;
+}): Promise<boolean> {
+  const { workspace, runId, activeClient, signal } = params;
   try {
     const emptyEvents: DagRunEventsPage = { events: [], nextAfterSeq: null, hasMore: false };
     const [insp, eventsPage] = await Promise.all([
-      activeClient.inspectDagRun(workspace.workspaceId, rawRun.dagRunId, signal),
-      activeClient.listDagRunEvents(workspace.workspaceId, rawRun.dagRunId, { limit: 128 }, signal).catch(() => emptyEvents),
+      activeClient.inspectDagRun(workspace.workspaceId, runId, signal),
+      activeClient.listDagRunEvents(workspace.workspaceId, runId, { limit: 128 }, signal).catch(() => emptyEvents),
     ]);
-    if (isAborted(signal)) return;
-    const settlement = await fetchPrimarySettlement({ activeClient, workspace, dagRunId: rawRun.dagRunId, signal });
-    if (isAborted(signal)) return;
+    if (isAborted(signal)) return false;
+    const settlement = await fetchPrimarySettlement({ activeClient, workspace, dagRunId: runId, signal });
+    if (isAborted(signal)) return false;
     const effectiveProfiles = await resolveAuthoritativeProfilesForMembers({
       client: activeClient,
       members: insp.members,
@@ -633,30 +628,24 @@ export async function inspectRawDagRunAction(params: {
       refreshProfiles: (sig) => params.refreshProfiles(sig, activeClient),
       signal,
     });
-    if (isAborted(signal)) return;
+    if (isAborted(signal)) return false;
     const baseView = mapDagRunInspection(insp, eventsPage.events, effectiveProfiles, settlement);
-    const meta = params.consoleItemMetaByKeyRef.current.get(`dag:${baseView.dagRunId}`);
-    const mapped: DagRunView =
-      meta === undefined
-        ? baseView
-        : {
-            ...baseView,
-            ...(meta.customTitle !== null ? { title: meta.customTitle } : {}),
-            ...(meta.isFavorite ? { favorite: true } : {}),
-          };
+    const mapped = applyDagRunConsoleMeta(baseView, params.consoleItemMetaByKeyRef.current.get(`dag:${runId}`));
+    params.setDagRunHistory((prev) => upsertDagRunInHistory(prev, mapped, true));
     params.setDagRun(mapped);
     params.setDiffFiles(mapSettlementToDiffFiles(settlement));
     bindWorkspaceObservableStreams({
       activeClient,
       workspace,
-      primaryEntry: { runItem: rawRun, insp, eventsPage },
+      primaryEntry: { runItem: insp.run, insp, eventsPage },
       mappedHistory: [mapped],
       selectedDagMemberId: params.selectedDagMemberId,
       streamStore: params.streamStore,
       setSelectedSnapshotId: params.setSelectedSnapshotId,
     });
+    return true;
   } catch {
-    // Aborted or failed single-run inspection leaves existing Studio state intact.
+    return false;
   }
 }
 
@@ -733,8 +722,9 @@ function scheduleUnscopedPersistedProvisioning(params: {
   }
   void Promise.allSettled(
     unscopedPersisted.map(async (projectWorkspace) => {
+      const selected = projectWorkspace.workspaceId === params.targetWorkspace.workspaceId;
       const upgraded = await params.ensureWorkspaceScopeReady(
-        projectWorkspace,
+        selected ? params.targetWorkspace : projectWorkspace,
         params.signal,
         params.activeClient,
         { assumeOnline: true, swallowErrors: true },
@@ -742,7 +732,7 @@ function scheduleUnscopedPersistedProvisioning(params: {
       if (
         upgraded !== null &&
         !upgraded.isLocalDraft &&
-        projectWorkspace.workspaceId === params.targetWorkspace.workspaceId &&
+        selected &&
         !isAborted(params.signal)
       ) {
         await Promise.all([

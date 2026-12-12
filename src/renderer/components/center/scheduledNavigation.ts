@@ -40,6 +40,7 @@ export interface ScheduledOccurrenceNavigation {
   readonly refreshDiscussionSessions: () => Promise<void>;
   readonly onDraftLoaded: (draft: DraftThreadTurn) => void;
   readonly onSelectThread: (thread: ThreadSummary) => void;
+  readonly onOpenDagRun: (id: string, workspaceId: string) => void;
 }
 
 export function isTerminalScheduledOccurrenceStatus(status: ScheduledOccurrenceStatus): boolean {
@@ -128,7 +129,7 @@ function buildScheduledThreadSummary(
   job: ScheduledJobItem,
   occurrence: ScheduledOccurrence,
 ): ThreadSummary | null {
-  if (job.action === null || occurrence.executionId === null) return null;
+  if (occurrence.executionId === null) return null;
   const common = {
     workspaceId: job.workspaceId ?? '',
     goalId: null,
@@ -136,18 +137,10 @@ function buildScheduledThreadSummary(
     relativeAge: 'now',
     unread: false,
   };
-  if (job.action.kind === 'discussion') {
+  if (occurrence.executionKind === 'discussion') {
     return { ...common, id: occurrence.executionId, dagRunId: null, kind: 'discussion' };
   }
-  if (job.action.kind === 'dag') {
-    return {
-      ...common,
-      id: `dag-run-${occurrence.executionId}`,
-      dagRunId: occurrence.executionId,
-      kind: 'execution',
-      executionMode: 'dag',
-    };
-  }
+  if (occurrence.executionKind !== 'chat' || job.action?.kind !== 'chat') return null;
   return {
     ...common,
     id: job.action.request.threadId,
@@ -193,11 +186,17 @@ export function openScheduledOccurrence(
   occurrence: ScheduledOccurrence,
   navigation: ScheduledOccurrenceNavigation,
 ): void {
+  if (job.scheduleId !== occurrence.scheduleId || occurrence.executionId === null) return;
+  // A schedule can be edited after a run. Its historical receipt owns the destination kind.
+  if (occurrence.executionKind === 'dag') {
+    if (job.workspaceId !== null) navigation.onOpenDagRun(occurrence.executionId, job.workspaceId);
+    return;
+  }
   const thread = buildScheduledThreadSummary(job, occurrence);
-  if (thread === null || job.action === null) return;
-  if (job.action.kind === 'discussion') {
+  if (thread === null) return;
+  if (occurrence.executionKind === 'discussion') {
     void navigation.refreshDiscussionSessions();
-  } else if (job.action.kind === 'chat') {
+  } else if (job.action?.kind === 'chat') {
     void navigation.client.getConsoleChat(job.action.request.threadId)
       .then((response) => navigation.onDraftLoaded(toScheduledChatDraft(job, response)))
       .catch(() => undefined);

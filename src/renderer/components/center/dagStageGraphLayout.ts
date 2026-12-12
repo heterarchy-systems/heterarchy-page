@@ -1,7 +1,7 @@
 import type { ForgeDashboardDagNodeStatus } from '../../api/types';
 import type { DagNodeView, DagRunStateValue } from '../types/uiModels';
 
-export type EffectiveDagNodeStatus = ForgeDashboardDagNodeStatus | 'cancelled';
+export type EffectiveDagNodeStatus = ForgeDashboardDagNodeStatus | 'cancelled' | 'blocked';
 
 export const STAGE_COL_WIDTH_PX = 280;
 export const STAGE_CONNECTOR_WIDTH_PX = 88;

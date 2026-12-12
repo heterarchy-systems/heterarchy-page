@@ -100,6 +100,7 @@ export type RawWorkspaceDagRunsState =
 export const CENTER_VIEW_TITLE_KEYS = {
   home: 'rail.home',
   board: 'rail.board',
+  executions: 'rail.executions',
   inbox: 'rail.inbox',
   empty: 'rail.newChat',
   discussion: 'rail.discussion',
@@ -122,6 +123,7 @@ export function resolveProjectGateActive(params: {
     params.centerView === 'empty' ||
     params.centerView === 'home' ||
     params.centerView === 'board' ||
+    params.centerView === 'executions' ||
     params.centerView === 'scheduled' ||
     params.centerView === 'organization' ||
     (params.centerView === 'thread' && !params.hasActiveThread) ||

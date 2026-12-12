@@ -7,6 +7,7 @@
 
 import { AxiosHeaders, type AxiosInstance, type AxiosResponse } from 'axios';
 import { parseJsonText, WireDecodeError } from '../../shared/decode';
+import { scopedEvents, scopedInspection, scopedRunList } from './dagRunScope';
 import { CanonicalRpcMethod } from '../../shared/executionContracts';
 import {
   createRequestId,
@@ -800,7 +801,9 @@ requestId: string,
       undefined,
       signal,
     );
-    return decodeEnsureConsoleProjectScopeResponse(raw);
+    const scope = decodeEnsureConsoleProjectScopeResponse(raw);
+    if (scope.projectId !== projectId) throw new WireDecodeError('projectScope.projectId', 'unexpected project');
+    return scope;
   }
 
   // --- Agent Profile mutations ---
@@ -2024,7 +2027,7 @@ requestId: string,
       undefined,
       signal,
     );
-    return decodeDagRunList(raw);
+    return scopedRunList(decodeDagRunList(raw), workspaceId);
   }
 
   public async inspectDagRun(
@@ -2039,7 +2042,7 @@ requestId: string,
       undefined,
       signal,
     );
-    return decodeDagRunInspection(raw);
+    return scopedInspection(decodeDagRunInspection(raw), workspaceId, dagRunId);
   }
 
   public async listDagRunEvents(
@@ -2058,7 +2061,7 @@ requestId: string,
     const qs = search.toString();
     const path = `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/events${qs.length > 0 ? `?${qs}` : ''}`;
     const raw = await this.requestJson('GET', path, 'orchestration', undefined, signal);
-    return decodeDagRunEventsPage(raw);
+    return scopedEvents(decodeDagRunEventsPage(raw), workspaceId, dagRunId);
   }
 
   public async postDagRunEvent(

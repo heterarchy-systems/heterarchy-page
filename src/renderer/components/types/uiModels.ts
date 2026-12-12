@@ -243,8 +243,10 @@ export interface DagNodeView {
   readonly lifecycleReason: string | null;
   readonly status: DagNodeStatusValue;
   readonly waitingOn: readonly string[];
+  readonly createdAtMs?: number | null;
+  readonly updatedAtMs?: number | null;
   readonly revision: number;
-  readonly evidenceCount: number;
+  readonly evidenceCount: number | null;
   readonly snapshotId: string | null;
 }
 

@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type {
   ScheduleOccurrenceResolution,
@@ -22,9 +23,12 @@ import { ScheduledOccurrenceHistory } from './ScheduledOccurrenceHistory';
 import {
   actionName,
   dagPolicyKey,
-  describeOccurrenceError,
   formatScheduledTime,
   formatTrigger,
+  hasUnresolvedScheduleOccurrence,
+  occurrenceReasonText,
+  runBlockReason,
+  scheduledHistoryOccurrences,
   scheduleIndicatorDotClass,
   type ScheduleTargetDirectory,
 } from './scheduledViewHelpers';
@@ -35,6 +39,8 @@ export interface ScheduledJobCardProps {
   readonly gatewayOnline: boolean;
   /** Loaded organization data for naming a native team target. */
   readonly targetDirectory?: ScheduleTargetDirectory | undefined;
+  readonly runNowBlockedReason?: string | null | undefined;
+  readonly runNowRetrying?: boolean | undefined;
   /** Absent for a schedule outside every project: it can only be paused, resumed or deleted. */
   readonly onRunNow?: ((job: ScheduledJobItem) => void) | undefined;
   readonly onToggle: (job: ScheduledJobItem) => void;
@@ -46,6 +52,11 @@ export interface ScheduledJobCardProps {
   readonly onResolveOccurrence?: (
     (occurrenceId: string, resolution: ScheduleOccurrenceResolution) => void
   ) | undefined;
+}
+
+function nextScheduledTime(job: ScheduledJobItem, t: TFunction): string | null {
+  if (!job.enabled || job.nextRunAtMs === null) return null;
+  return t('admin.scheduled.nextRun', { time: formatScheduledTime(job.nextRunAtMs, job.trigger?.timezone ?? null) });
 }
 
 function ScheduledJobFooter({
@@ -66,10 +77,9 @@ function ScheduledJobFooter({
   const { t } = useTranslation();
   const occurrence = job.lastOccurrence;
   const tz = job.trigger?.timezone ?? null;
-  const nextRunText =
-    job.enabled && job.nextRunAtMs !== null
-      ? t('admin.scheduled.nextRun', { time: formatScheduledTime(job.nextRunAtMs, tz) })
-      : null;
+  const reason = occurrence === null ? null : occurrenceReasonText(occurrence, t);
+  const historyOccurrences = scheduledHistoryOccurrences(job);
+  const nextRunText = nextScheduledTime(job, t);
 
   return (
     <div className="pt-2.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
@@ -86,7 +96,7 @@ function ScheduledJobFooter({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {occurrence !== null ? (
+        {occurrence !== null && !historyExpanded ? (
           <>
             <OccurrenceStatusBadge occurrence={occurrence} />
             <span className="font-mono text-[11px] tabular-nums">
@@ -109,19 +119,24 @@ function ScheduledJobFooter({
                 <span className="font-mono text-[11px]">{occurrence.executionId}</span>
               )
             ) : null}
-            {occurrence.error !== null ? (
-              <span className="text-[var(--error)]" title={occurrence.error}>
-                · {describeOccurrenceError(occurrence.error, t)}
+            {reason !== null ? (
+              <span className="text-[var(--error)]" title={occurrence.error ?? undefined}>
+                · {reason}
               </span>
             ) : null}
+            {occurrence.resultSummary !== null && occurrence.resultSummary.trim().length > 0 ? (
+              <p className="w-full text-xs text-[var(--foreground)]/85 leading-relaxed line-clamp-2 break-words">
+                {occurrence.resultSummary}
+              </p>
+            ) : null}
           </>
-        ) : job.lastRunStatus !== null ? (
+        ) : occurrence !== null ? null : job.lastRunStatus !== null ? (
           <span>{t('admin.scheduled.lastRunStatus', { status: job.lastRunStatus })}</span>
         ) : nextRunText === null ? (
           <span>{t('admin.scheduled.noRunsYet')}</span>
         ) : null}
 
-        {job.recentOccurrences.length > 0 ? (
+        {historyOccurrences.length > 0 ? (
           <button
             type="button"
             data-testid={`schedule-history-toggle-${job.scheduleId}`}
@@ -134,7 +149,7 @@ function ScheduledJobFooter({
             ) : (
               <ChevronRightIcon className="w-3 h-3 shrink-0" />
             )}
-            <span>{t('admin.scheduled.historyToggle', { n: job.recentOccurrences.length })}</span>
+            <span>{t('admin.scheduled.historyToggle', { n: historyOccurrences.length })}</span>
             {hasDispatchUnknown ? (
               <span className="inline-flex items-center gap-0.5 text-[var(--error)] font-semibold">
                 <AlertIcon className="w-3 h-3 shrink-0" />
@@ -151,18 +166,15 @@ function ScheduledJobFooter({
 export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
   const { t } = useTranslation();
   const { job, busy } = props;
-  const hasDispatchUnknown = job.recentOccurrences.some(
+  const historyOccurrences = scheduledHistoryOccurrences(job);
+  const hasDispatchUnknown = historyOccurrences.some(
     (occ) => occ.status === 'dispatch_unknown',
   );
+  const hasUnresolvedOccurrence = hasUnresolvedScheduleOccurrence(job);
   const [manualToggleOpen, setManualToggleOpen] = useState<boolean | null>(null);
-  const historyExpanded = manualToggleOpen ?? hasDispatchUnknown;
-  const runDisabled =
-    busy ||
-    !props.gatewayOnline ||
-    !job.enabled ||
-    job.approvalState !== 'approved' ||
-    job.action === null ||
-    job.trigger === null;
+  const historyExpanded = manualToggleOpen ?? hasUnresolvedOccurrence;
+  const runBlockedReason = props.runNowBlockedReason ?? runBlockReason(job, t);
+  const runDisabled = busy || !props.gatewayOnline || runBlockedReason !== null;
   const toggleDisabled =
     busy || !props.gatewayOnline || (!job.enabled && job.approvalState !== 'approved');
   const policyKey = dagPolicyKey(job.action);
@@ -175,8 +187,8 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
       aria-label={job.title}
       className="p-4 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] space-y-3 focus:outline-none focus:ring-2 focus:ring-[var(--link)]"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1 min-w-0 flex-1">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 basis-64 grow space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span
               aria-hidden="true"
@@ -207,16 +219,23 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex max-w-full flex-wrap items-center gap-1.5">
           {props.onRunNow !== undefined ? (
             <button
               type="button"
               disabled={runDisabled}
+              title={t('admin.scheduled.runNowHelp')}
               onClick={() => props.onRunNow?.(job)}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
             >
               <PlayIcon className="w-3 h-3" />
-              <span>{busy ? t('admin.scheduled.queuing') : t('admin.scheduled.runNow')}</span>
+              <span>
+                {busy
+                  ? t('admin.scheduled.queuing')
+                  : props.runNowRetrying && runBlockedReason === null
+                    ? t('admin.scheduled.retryRunNow')
+                    : t('admin.scheduled.runNow')}
+              </span>
             </button>
           ) : null}
           <button
@@ -249,6 +268,12 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
           </button>
         </div>
       </div>
+
+      {props.onRunNow !== undefined && runBlockedReason !== null ? (
+        <p className="text-xs text-[var(--warning)] leading-relaxed">
+          {runBlockedReason}
+        </p>
+      ) : null}
 
       <ScheduledJobFooter
         job={job}

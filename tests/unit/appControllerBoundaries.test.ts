@@ -6,6 +6,7 @@ import {
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
+import { findProjectRecord } from '../../src/renderer/app/projectSelection';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayClient';
 import { isCliAvailabilityError, type WorkspaceRecord } from '../../src/renderer/app/appContracts';
 import {
@@ -71,7 +72,8 @@ describe('extracted app controller & mapper boundaries', () => {
     expect(decodeForgeLocatorRelativeRoot(raw)).toBe(raw);
   });
 
-  it('enriches registered workspace scope with local draft hostPath without reverting isLocalDraft', () => {
+  it('keeps the selected project identity when two projects share a registered workspace', () => {
+    const projectId = parseWorkspaceId('33333333-3333-4333-8333-333333333333');
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
     const locId = parseLocationId('22222222-2222-4222-8222-222222222222');
     const encoded = Buffer.from('project-alpha', 'utf8').toString('base64url');
@@ -103,6 +105,7 @@ describe('extracted app controller & mapper boundaries', () => {
       [
         {
           workspaceId: wsId,
+          projectId,
           displayName: 'project-alpha',
           locator: '/Users/dev/project-alpha',
           hostPath: '/Users/dev/project-alpha',
@@ -117,6 +120,10 @@ describe('extracted app controller & mapper boundaries', () => {
     expect(merged[0]?.isLocalDraft).toBe(false);
     expect(merged[0]?.hostPath).toBe('/Users/dev/project-alpha');
     expect(merged[0]?.registeredScope?.active).toBe(true);
+    expect(merged[0]?.projectId).toBe(projectId);
+    const sibling = { workspaceId: wsId, projectId: wsId, displayName: 'sibling', hostPath: '/Users/dev/sibling', createdAtMs: 1, updatedAtMs: 1 };
+    expect(findProjectRecord(merged, sibling)).toMatchObject({ projectId: wsId, hostPath: sibling.hostPath, isLocalDraft: false });
+    expect(findProjectRecord(merged, { ...sibling, workspaceId: projectId })).toBeNull();
   });
 
   it('matches unscoped discussions by normalized hostPath when workspaceId is null or unlisted', () => {

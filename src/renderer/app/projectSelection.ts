@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import type { WorkspaceRecord } from './appContracts';
 import type { ConsoleProjectItem } from '../api/types';
 
 /** The gateway project list: the switcher draws on it alone, never on Forge workspaces or local drafts. */
@@ -37,16 +38,14 @@ function resolveProjectSelection(
   return { project, vanished: project === null };
 }
 
-/** The workspace record behind a gateway project: its scope id, else the project id it was registered under. */
-export function findProjectRecord<T extends { readonly workspaceId: string }>(
-  records: readonly T[],
+/** Two projects may share a Forge workspace. Keep the selected gateway identity for every scope request. */
+export function findProjectRecord(
+  records: readonly WorkspaceRecord[],
   project: ConsoleProjectItem,
-): T | null {
-  return (
-    records.find((record) => record.workspaceId === project.workspaceId) ??
-    records.find((record) => record.workspaceId === project.projectId) ??
-    null
-  );
+): WorkspaceRecord | null {
+  const workspace = records.find((record) => record.workspaceId === project.workspaceId);
+  if (workspace === undefined) return null;
+  return { ...workspace, projectId: project.projectId, hostPath: project.hostPath, displayName: project.displayName };
 }
 
 export interface ProjectSelection {

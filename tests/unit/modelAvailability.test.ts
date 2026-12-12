@@ -278,15 +278,15 @@ describe('modelAvailability', () => {
     expect(findBenchmarkModelByIdOrName('claude-opus-5-5', 'agy')?.id).toBe('agy/claude-opus-5-5');
     expect(findBenchmarkModelByIdOrName('claude-opus-5-5')?.provider).toBe('claude');
 
-    // Active 16-model catalog (6 Codex + 6 AGY + 4 Claude Code)
     const catalog = getModelCatalogSnapshot();
-    expect(catalog.models).toHaveLength(16);
+    expect(catalog.models).toHaveLength(17);
     const codexIds = catalog.models.filter((m) => m.provider === 'codex').map((m) => m.id);
     const agyIds = catalog.models.filter((m) => m.provider === 'agy').map((m) => m.id);
     const claudeIds = catalog.models.filter((m) => m.provider === 'claude').map((m) => m.id);
     expect(codexIds).toEqual([
       'gpt-6.2-sol',
       'gpt-6.2-astra',
+      'gpt-6.3-astra',
       'gpt-6.1-terra',
       'gpt-6.1-sol',
       'gpt-6-astra',

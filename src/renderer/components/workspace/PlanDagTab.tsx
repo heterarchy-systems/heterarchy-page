@@ -427,7 +427,7 @@ function renderVisualDagGraph(
                 fontFamily="monospace"
                 textAnchor="end"
               >
-                r{node.revision} · ev{node.evidenceCount}
+                {node.evidenceCount === null ? '' : `r${node.revision} · ev${node.evidenceCount}`}
               </text>
             </g>
           );
@@ -657,7 +657,7 @@ function renderDagNodeList(
                         status: {node.status}
                       </span>
                       <span className="text-[var(--muted-foreground)] tabular-nums">
-                        r{node.revision} · ev {node.evidenceCount}
+                        {node.evidenceCount === null ? t('dag.nodeWorkspace.projected') : t('dag.nodeWorkspace.statusLine', { revision: node.revision, evidence: node.evidenceCount })}
                       </span>
                     </div>
                   </button>

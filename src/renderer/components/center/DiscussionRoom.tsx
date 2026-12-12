@@ -3299,9 +3299,10 @@ function DiscussionRoomImpl({
   );
 }
 
-function DiscussionRoomShell(props: DiscussionRoomProps): ReactElement {
+function DiscussionRoomShell(props: DiscussionRoomProps): ReactElement | null {
   const modelCatalog = useModelCatalog();
   if (!modelCatalog.loaded) {
+    if (!props.active) return null;
     return (
       <ModelCatalogLoadingPlaceholder
         testId="discussion-room-catalog-loading"
