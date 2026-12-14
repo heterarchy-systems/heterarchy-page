@@ -6,6 +6,10 @@ import {
   type AgentProfileViewItem,
   type AgentProfilesViewProps,
 } from '../../src/renderer/components/center/AgentProfilesView';
+import {
+  getModelCatalogSnapshot,
+  resetModelCatalog,
+} from '../../src/renderer/config/modelCatalog';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
 
 const PROFILES: readonly AgentProfileView[] = [
@@ -69,6 +73,7 @@ describe('AgentProfilesView', () => {
   });
 
   it('creates a profile with an auto slug that stays editable', async () => {
+    resetModelCatalog();
     const user = userEvent.setup();
     const onCreateProfile = vi.fn();
     renderView({ onCreateProfile });
@@ -289,5 +294,88 @@ describe('AgentProfilesView', () => {
       { profileId: 'prof-2', revision: 2 },
       { profileId: 'prof-3', revision: 3 },
     ]);
+  });
+
+  it('selects an active catalog model and its supported reasoning tier when creating a profile', async () => {
+    const user = userEvent.setup();
+    const onCreateProfile = vi.fn();
+    const catalog = getModelCatalogSnapshot();
+    const astra = catalog.modelsById.get('gpt-6.2-astra');
+    expect(astra).toBeDefined();
+    if (astra === undefined) {
+      return;
+    }
+
+    renderView({ onCreateProfile });
+    await user.click(screen.getByRole('button', { name: /\+ 에이전트 추가/ }));
+    const dialog = screen.getByRole('dialog', { name: '에이전트 추가' });
+
+    const modelSelect = within(dialog).getByTestId('profile-model-select');
+    const reasoningSelect = within(dialog).getByTestId('profile-reasoning-select');
+    expect(within(dialog).queryByTestId('profile-model-custom-input')).toBeNull();
+    expect(within(modelSelect).getByRole('option', { name: '기본 모델 (자동 할당)' })).toBeTruthy();
+    expect(within(modelSelect).getByRole('option', { name: '직접 입력...' })).toBeTruthy();
+    expect(
+      within(modelSelect).getByRole('option', {
+        name: `${astra.displayName} (${astra.id} · Codex)`,
+      }),
+    ).toBeTruthy();
+
+    await user.type(within(dialog).getByLabelText(/표시 이름/), 'Astra Orchestrator');
+    await user.selectOptions(modelSelect, astra.id);
+
+    expect(reasoningSelect instanceof HTMLSelectElement).toBe(true);
+    if (reasoningSelect instanceof HTMLSelectElement) {
+      expect(reasoningSelect.value).toBe(astra.defaultEffect);
+      const optionValues = Array.from(reasoningSelect.options, (option) => option.value);
+      expect(optionValues).toEqual(['', ...astra.effects]);
+    }
+
+    const chosenEffort =
+      astra.effects.find((effort) => effort !== astra.defaultEffect) ?? astra.defaultEffect;
+    await user.selectOptions(reasoningSelect, chosenEffort);
+    await user.click(within(dialog).getByRole('button', { name: '에이전트 등록' }));
+
+    expect(onCreateProfile).toHaveBeenCalledWith({
+      stableName: 'astra-orchestrator',
+      displayName: 'Astra Orchestrator',
+      preferredModel: astra.id,
+      preferredReasoning: chosenEffort,
+      baseCapabilities: [],
+    });
+    expect(screen.queryByRole('dialog', { name: '에이전트 추가' })).toBeNull();
+  });
+
+  it('reveals custom model input on custom selection and rejects retired models fail-closed', async () => {
+    const user = userEvent.setup();
+    const onCreateProfile = vi.fn();
+    renderView({ onCreateProfile });
+
+    await user.click(screen.getByRole('button', { name: /\+ 에이전트 추가/ }));
+    const dialog = screen.getByRole('dialog', { name: '에이전트 추가' });
+
+    await user.type(within(dialog).getByLabelText(/표시 이름/), 'Custom Verifier');
+    await user.selectOptions(within(dialog).getByTestId('profile-model-select'), 'custom');
+
+    const customInput = within(dialog).getByTestId('profile-model-custom-input');
+    await user.type(customInput, 'gpt-5.6-sol');
+    await user.click(within(dialog).getByRole('button', { name: '에이전트 등록' }));
+
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('gpt-5.6-sol');
+    expect(onCreateProfile).not.toHaveBeenCalled();
+
+    await user.clear(customInput);
+    await user.type(customInput, 'custom-codex-v1');
+    await user.selectOptions(within(dialog).getByTestId('profile-reasoning-select'), 'xhigh');
+    await user.click(within(dialog).getByRole('button', { name: '에이전트 등록' }));
+
+    expect(onCreateProfile).toHaveBeenCalledWith({
+      stableName: 'custom-verifier',
+      displayName: 'Custom Verifier',
+      preferredModel: 'custom-codex-v1',
+      preferredReasoning: 'xhigh',
+      baseCapabilities: [],
+    });
+    expect(screen.queryByRole('dialog', { name: '에이전트 추가' })).toBeNull();
   });
 });
