@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -142,45 +142,8 @@ describe('Project duplicate prevention', () => {
     });
   });
 
-  it('supports Shift+Click range selection, filtered select-all, Escape cancel, and error handling in ProjectSidebar', async () => {
-    const user = userEvent.setup();
-    const onDeleteProjects = vi
-      .fn<(ids: readonly string[]) => Promise<void>>()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('Gateway temporary timeout'))
-      .mockResolvedValue(undefined);
-
+  it('keeps workspace registration and deletion chrome out of ProjectSidebar (moved to Start Screen)', () => {
     const projects = [
-      {
-        workspaceId: 'ws-noise-1',
-        locationId: null,
-        displayName: 'dag-ab-workspace-1',
-        locator: 'v1:loc:1:a',
-        workspaceRevision: 1,
-        locationRevision: 1,
-        isLocalDraft: false,
-        threads: [],
-      },
-      {
-        workspaceId: 'ws-noise-2',
-        locationId: null,
-        displayName: 'dag-ab-workspace-2',
-        locator: 'v1:loc:1:b',
-        workspaceRevision: 1,
-        locationRevision: 1,
-        isLocalDraft: false,
-        threads: [],
-      },
-      {
-        workspaceId: 'ws-noise-3',
-        locationId: null,
-        displayName: 'dag-ab-workspace-3',
-        locator: 'v1:loc:1:c',
-        workspaceRevision: 1,
-        locationRevision: 1,
-        isLocalDraft: false,
-        threads: [],
-      },
       {
         workspaceId: 'ws-keep',
         locationId: null,
@@ -195,62 +158,22 @@ describe('Project duplicate prevention', () => {
 
     render(
       <ProjectSidebar
-        switcher={null}
+        switcher={<button type="button" data-testid="project-switcher">herterarchy</button>}
         open={true}
         projects={projects}
-        expandedWorkspaceIds={[]}
-        activeWorkspaceId="ws-keep"
         activeThreadId={null}
         recentThreads={[]}
         gatewayHealth="online"
         onNewChat={() => undefined}
-        onOpenCreateProject={() => undefined}
-        onToggleWorkspaceExpand={() => undefined}
-        onSelectWorkspace={() => undefined}
         onSelectThread={() => undefined}
-        onDeleteProjects={onDeleteProjects}
       />,
     );
 
-    // Single-row delete affordance invokes batch delete with the single workspace ID
-    await user.click(screen.getByTestId('delete-project-ws-noise-1'));
-    expect(onDeleteProjects).toHaveBeenNthCalledWith(1, ['ws-noise-1']);
-
-    // Failure keeps select mode open and surfaces alert banner cleanly
-    await user.click(screen.getByTestId('toggle-project-select-mode'));
-    expect(screen.getByTestId('project-bulk-toolbar')).not.toBeNull();
-
-    // Shift+Click range selection selects ws-noise-1..ws-noise-3 in two clicks
-    await user.click(screen.getByTestId('select-project-ws-noise-1'));
-    fireEvent.click(screen.getByTestId('select-project-ws-noise-3'), { shiftKey: true });
-    expect(screen.getByTestId('bulk-delete-projects-btn').textContent).toBe('삭제 (3)');
-
-    // Escape exits select mode cleanly without deleting
-    await user.keyboard('{Escape}');
+    expect(screen.getByTestId('project-switcher')).toBeTruthy();
+    expect(screen.queryByTestId('toggle-project-select-mode')).toBeNull();
     expect(screen.queryByTestId('project-bulk-toolbar')).toBeNull();
-
-    // Filter to dag-ab and use 전체 선택 -> only visible matching rows are deleted
-    await user.click(screen.getByLabelText('프로젝트와 채팅 검색'));
-    await user.type(screen.getByLabelText('프로젝트 검색'), 'dag-ab');
-    await user.click(screen.getByTestId('toggle-project-select-mode'));
-    await user.click(screen.getByTestId('select-all-projects-checkbox'));
-    expect(screen.getByTestId('bulk-delete-projects-btn').textContent).toBe('삭제 (3)');
-
-    // Failed bulk delete keeps select mode open and renders alert banner for retry
-    await user.click(screen.getByTestId('bulk-delete-projects-btn'));
-    await waitFor(() => {
-      expect(onDeleteProjects).toHaveBeenCalledTimes(2);
-      expect(screen.getByRole('alert').textContent).toContain('Gateway temporary timeout');
-    });
-    expect(onDeleteProjects).toHaveBeenNthCalledWith(2, ['ws-noise-1', 'ws-noise-2', 'ws-noise-3']);
-    expect(screen.getByTestId('project-bulk-toolbar')).not.toBeNull();
-
-    // Retry succeeds and exits select mode cleanly
-    await user.click(screen.getByTestId('bulk-delete-projects-btn'));
-    await waitFor(() => {
-      expect(onDeleteProjects).toHaveBeenCalledTimes(3);
-      expect(screen.queryByTestId('project-bulk-toolbar')).toBeNull();
-    });
+    expect(screen.queryByTestId('delete-project-ws-keep')).toBeNull();
+    expect(screen.queryByRole('button', { name: '프로젝트 만들기' })).toBeNull();
   });
 
   it('isolates high-frequency composer typing from re-rendering sibling ProjectSidebar', async () => {
@@ -280,15 +203,10 @@ describe('Project duplicate prevention', () => {
             switcher={null}
             open={true}
             projects={projects}
-            expandedWorkspaceIds={[]}
-            activeWorkspaceId="ws-1"
             activeThreadId={null}
             recentThreads={[]}
             gatewayHealth="online"
             onNewChat={() => undefined}
-            onOpenCreateProject={() => undefined}
-            onToggleWorkspaceExpand={() => undefined}
-            onSelectWorkspace={() => undefined}
             onSelectThread={() => undefined}
           />
         </Profiler>

@@ -30,10 +30,14 @@ import { toggleSlotSubagentsByIndex } from './dagNodeSubagentSlots';
 import { AcceptanceCriteriaEditor } from './AcceptanceCriteriaEditor';
 import {
   EMPTY_ACCEPTANCE_CRITERIA_DRAFT,
-  draftLaunchAcceptance,
   evaluateAcceptanceDraft,
   withLaunchAcceptanceMeta,
 } from './acceptanceCriteriaDraft';
+import { AutopilotPreflightSection } from './AutopilotPreflightGateCard';
+import {
+  useAutopilotPreflightGate,
+  type EvaluatePreflightCoverageFn,
+} from './useAutopilotPreflightGate';
 import { DagExecutionPreview } from './DagExecutionPreview';
 import { ExcludedModelsPicker } from './ExcludedModelsPicker';
 import { computeProviderExclusionBatch } from './excludedModelBatch';
@@ -151,6 +155,8 @@ export interface FloatingComposerProps {
   readonly onToggleFastMode?: ((next: boolean) => void) | undefined;
   /** Fired on mount and whenever model, provider tab, effect or Fast Mode changes. */
   readonly onSelectionChange?: ((selection: ComposerSelection) => void) | undefined;
+  /** Optional G1 preflight interview gate check for DAG submissions. */
+  readonly onEvaluatePreflightCoverage?: EvaluatePreflightCoverageFn | undefined;
 }
 
 export interface ComposerSelection {
@@ -369,6 +375,7 @@ function FloatingComposerImpl({
   fastMode: fastModeProp,
   onToggleFastMode,
   onSelectionChange,
+  onEvaluatePreflightCoverage,
 }: FloatingComposerProps): ReactElement {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1063,6 +1070,32 @@ function FloatingComposerImpl({
 
   const acceptanceResolution = evaluateAcceptanceDraft(acceptanceDraft).resolution;
   const acceptanceBlocksSubmit = executionMode === 'dag' && acceptanceResolution.kind === 'invalid';
+  const preflight = useAutopilotPreflightGate({
+    executionMode,
+    onEvaluatePreflightCoverage,
+    onApplyCompiledAcceptance: setAcceptanceDraft,
+    captureBaseline: acceptanceDraft.captureBaseline,
+  });
+
+  const dispatchCurrentPrompt = async (launchAcceptanceOverride?: Parameters<typeof withLaunchAcceptanceMeta>[1]): Promise<void> => {
+    await submitComposerWithAttachments(
+      draftText,
+      documentAttachments,
+      withLaunchAcceptanceMeta(
+        createChatUiMockupSubmitCallback(
+          executionMode,
+          effectiveUiMockups,
+          draftText,
+          onSubmitPrompt,
+        ),
+        launchAcceptanceOverride,
+        () => {
+          setAcceptanceDraft(EMPTY_ACCEPTANCE_CRITERIA_DRAFT);
+        },
+      ),
+      onUploadMedia,
+    );
+  };
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -1081,23 +1114,12 @@ function FloatingComposerImpl({
     }
     if (acceptanceBlocksSubmit) return;
     setManualOpen(false);
-    await submitComposerWithAttachments(
-      draftText,
-      documentAttachments,
-      withLaunchAcceptanceMeta(
-        createChatUiMockupSubmitCallback(
-          executionMode,
-          effectiveUiMockups,
-          draftText,
-          onSubmitPrompt,
-        ),
-        executionMode === 'dag' ? draftLaunchAcceptance(acceptanceResolution) : undefined,
-        () => {
-          setAcceptanceDraft(EMPTY_ACCEPTANCE_CRITERIA_DRAFT);
-        },
-      ),
-      onUploadMedia,
-    );
+    await preflight.evaluateOrDispatch({
+      executionMode,
+      goalPrompt: draftText,
+      acceptanceDraft,
+      onDispatchPrompt: dispatchCurrentPrompt,
+    });
   };
 
   const canSubmit = canSubmitComposerPrompt({
@@ -1407,6 +1429,11 @@ function FloatingComposerImpl({
             </label>
           </div>
         </div>
+
+        <AutopilotPreflightSection
+          controller={preflight}
+          onDispatchPrompt={dispatchCurrentPrompt}
+        />
 
         <form
           onSubmit={(event) => {

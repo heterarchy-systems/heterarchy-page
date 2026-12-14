@@ -950,7 +950,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
+      expect(within(sidebar).getByTestId<HTMLSelectElement>('project-switcher').value).toBe(PROJECT_ID);
     });
     // Wait for initial background ensure-scope attempt (which simulated 503 so project stays draft)
     await waitFor(() => {
@@ -1074,7 +1074,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
+      expect(within(sidebar).getByTestId<HTMLSelectElement>('project-switcher').value).toBe(PROJECT_ID);
     });
 
     await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
@@ -1207,7 +1207,7 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
+      expect(within(sidebar).getByTestId<HTMLSelectElement>('project-switcher').value).toBe(PROJECT_ID);
     });
 
     const room = await screen.findByRole('region', { name: '모델 토론' });

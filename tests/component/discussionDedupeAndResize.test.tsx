@@ -309,15 +309,10 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
               threads: [projectThread],
             },
           ]}
-          expandedWorkspaceIds={['ws-1']}
-          activeWorkspaceId="ws-1"
           activeThreadId="disc-1"
           recentThreads={[projectThread, globalThread]}
           gatewayHealth="online"
           onNewChat={() => undefined}
-          onOpenCreateProject={() => undefined}
-          onToggleWorkspaceExpand={() => undefined}
-          onSelectWorkspace={() => undefined}
           onSelectThread={() => undefined}
         />,
       );

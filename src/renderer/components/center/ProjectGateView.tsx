@@ -5,7 +5,7 @@ import type { InboxBadgeState } from '../../app/ownerDecisionInboxState';
 import type { ProjectListState } from '../../app/projectSelection';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY } from '../../styles/twTokens';
 import {
-  ArrowRightIcon, FolderClosedIcon, InboxIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon, TrashIcon,
+  ArrowRightIcon, BellIcon, FolderClosedIcon, InboxIcon, PlusIcon, RefreshIcon, SearchIcon, SettingsIcon, TrashIcon,
 } from '../icons/MonolineIcons';
 import logo from '../icons/heterarchy.png';
 
@@ -17,6 +17,7 @@ interface ProjectGateViewProps {
   readonly vanished: boolean;
   readonly readFailed: boolean;
   readonly inboxBadge: InboxBadgeState;
+  readonly notificationUnreadCount?: number | undefined;
   readonly gatewayHealth: 'online' | 'checking' | 'offline';
   readonly gatewayUrl: string;
   readonly onBrowseOffline: () => void;
@@ -24,6 +25,7 @@ interface ProjectGateViewProps {
   readonly onDelete: (project: ConsoleProjectItem) => void;
   readonly onSettings: () => void;
   readonly onInbox: () => void;
+  readonly onNotifications?: (() => void) | undefined;
   readonly onPickWorkspace: () => void;
   readonly onDropFolder: ((file: File) => void) | null;
   readonly onRetry: () => void;
@@ -124,9 +126,19 @@ function LauncherHeader(props: ProjectGateViewProps): ReactElement {
         <button type="button" className={utility} onClick={props.onInbox} disabled={props.busy}>
           <InboxIcon />{t('rail.inbox')}
           {props.inboxBadge.kind === 'loaded' && props.inboxBadge.totalCount > 0 ? (
-            <span className="rounded-full bg-[var(--primary)] px-1.5 font-mono text-[11px] tabular-nums text-[var(--primary-foreground)]">{props.inboxBadge.totalCount}</span>
+            <span className="rounded-full bg-[var(--warning)] px-1.5 font-mono text-[11px] tabular-nums text-[var(--primary-foreground)]">{props.inboxBadge.totalCount}</span>
           ) : null}
         </button>
+        {props.onNotifications !== undefined ? (
+          <button type="button" data-testid="launcher-notifications-btn" className={utility} onClick={props.onNotifications} disabled={props.busy}>
+            <BellIcon />{t('rail.notifications')}
+            {(props.notificationUnreadCount ?? 0) > 0 ? (
+              <span className="rounded-full bg-[var(--link)] px-1.5 font-mono text-[11px] tabular-nums text-[var(--primary-foreground)]">
+                {props.notificationUnreadCount}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
         <button type="button" className={utility} onClick={props.onSettings} disabled={props.busy}>
           <SettingsIcon />{t('launcher.settings')}
         </button>

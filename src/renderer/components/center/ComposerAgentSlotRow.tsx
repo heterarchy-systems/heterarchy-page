@@ -7,17 +7,16 @@ import {
 } from '../../config/modelCatalog';
 import { AutoSparkIcon } from '../icons/MonolineIcons';
 import {
+  COMPOSER_FIRST_CLASS_ROLES,
+  SLOT_ROLE_BADGE_META,
   resolveAllowedBenchmarkModel,
   type ComposerAgentSlotSpec,
   type ComposerSlotRole,
 } from './orchestrationPromptBuilders';
 import { SubagentPolicyToggle } from './SubagentPolicyToggle';
 
-const SLOT_ROLE_OPTIONS: readonly { readonly value: ComposerSlotRole; readonly label: string }[] = [
-  { value: 'COORDINATOR', label: 'COORDINATOR' },
-  { value: 'WORKER', label: 'WORKER' },
-  { value: 'VERIFIER', label: 'VERIFIER' },
-];
+const SLOT_ROLE_OPTIONS: readonly { readonly value: ComposerSlotRole; readonly label: string }[] =
+  COMPOSER_FIRST_CLASS_ROLES.map((role) => ({ value: role, label: role }));
 
 export interface ComposerAgentSlotRowProps {
   readonly slot: ComposerAgentSlotSpec;
@@ -63,6 +62,12 @@ export function ComposerAgentSlotRow({
       <div className="flex min-w-0 items-center gap-1.5">
         <span className="rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--foreground)] tabular-nums">
           #{String(slot.slotIndex).padStart(2, '0')}
+        </span>
+        <span
+          data-testid={`composer-slot-role-badge-${String(slot.slotIndex)}`}
+          className={`rounded-lg px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none ${SLOT_ROLE_BADGE_META[slot.role].badgeClass}`}
+        >
+          {SLOT_ROLE_BADGE_META[slot.role].shortTag}
         </span>
         <span className="truncate font-mono text-[11px] font-medium text-[var(--foreground)]">
           @{slot.rosterName}

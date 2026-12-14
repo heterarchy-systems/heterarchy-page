@@ -108,7 +108,6 @@ export interface ChatTurnExecutionDeps {
   readonly setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
   readonly setSelectedSnapshotId: Dispatch<SetStateAction<SnapshotId | null>>;
   readonly setSelectedDagMemberId: Dispatch<SetStateAction<string | null>>;
-  readonly setExpandedWorkspaceIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly setPausedRunIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly setThreadsByWorkspace: Dispatch<
     SetStateAction<ReadonlyMap<string, readonly ThreadSummary[]>>
@@ -334,9 +333,6 @@ function syncUpgradedDraftWorkspace(
       ),
     );
   }
-  deps.setExpandedWorkspaceIds((prev) =>
-    prev.includes(readyWorkspace.workspaceId) ? prev : [...prev, readyWorkspace.workspaceId],
-  );
 }
 
 async function validateAndPrepareNativeWorkspace(params: {

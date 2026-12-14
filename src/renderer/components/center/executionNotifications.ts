@@ -23,6 +23,8 @@ export function notifyExecutionOutcome(params: {
         category: 'plan',
         tone: 'success',
         targetSessionId: params.targetThreadId,
+        targetMode: 'executions',
+        entityId: params.runId ?? params.targetThreadId,
         dedupeKey: `exec-done:${dedupeSeed}`,
       },
     );
@@ -36,6 +38,8 @@ export function notifyExecutionOutcome(params: {
         category: 'plan',
         tone: 'warning',
         targetSessionId: params.targetThreadId,
+        targetMode: 'executions',
+        entityId: params.runId ?? params.targetThreadId,
         dedupeKey: `exec-decision:${dedupeSeed}`,
       },
     );
@@ -49,6 +53,8 @@ export function notifyExecutionOutcome(params: {
         category: 'plan',
         tone: 'warning',
         targetSessionId: params.targetThreadId,
+        targetMode: 'executions',
+        entityId: params.runId ?? params.targetThreadId,
         dedupeKey: `exec-hold:${dedupeSeed}`,
       },
     );
@@ -61,6 +67,8 @@ export function notifyExecutionOutcome(params: {
       category: 'plan',
       tone: 'error',
       targetSessionId: params.targetThreadId,
+      targetMode: 'executions',
+      entityId: params.runId ?? params.targetThreadId,
       dedupeKey: `exec-error:${dedupeSeed}`,
     },
   );
@@ -83,6 +91,8 @@ export function notifyChatReplyIfLongOrUnfocused(params: {
       category: 'system',
       tone: 'info',
       targetSessionId: params.targetThreadId,
+      targetMode: 'chat',
+      entityId: params.targetThreadId,
       dedupeKey: `chat-reply:${params.turnId}`,
     },
   );

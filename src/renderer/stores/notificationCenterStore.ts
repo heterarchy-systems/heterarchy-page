@@ -10,41 +10,49 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import { expectRecord } from '../../shared/decode';
-import type {
-  ConsoleNotificationItem,
-  ConsoleNotificationListResponse,
-  ConsoleNotificationMutationResponse,
-  ConsoleNotificationPubSubEvent,
-  PublishConsoleNotificationRequest,
+import {
+  toWireNotificationCategory,
+  type ConsoleNotificationItem,
+  type ConsoleNotificationListResponse,
+  type ConsoleNotificationMutationResponse,
+  type ConsoleNotificationPubSubEvent,
+  type ConsoleNotificationTargetMode,
+  type ConsoleNotificationTriageResponse,
+  type PublishConsoleNotificationRequest,
+  type TriageConsoleNotificationsRequest,
 } from '../api/types';
+import {
+  MAX_NOTIFICATION_HISTORY,
+  NOTIFICATION_HISTORY_STORAGE_KEY,
+  NOTIFICATION_RETENTION_DAYS,
+  NOTIFICATION_RETENTION_MS,
+  isNotificationWithinRetention,
+  readPersistedNotifications,
+  readRawNotificationStorageValue,
+  writePersistedNotifications,
+  type AppNotificationCategory,
+  type AppNotificationItem,
+  type AppNotificationTone,
+} from './notificationStorage';
+import {
+  extractNotificationDeepLinkMeta,
+  mergeIncomingWithLocalTriageIntent,
+  type NotificationDeepLinkMeta,
+} from './notificationTriageModel';
 
-export const NOTIFICATION_HISTORY_STORAGE_KEY = 'heterarchy:notification-history:v1';
+export {
+  MAX_NOTIFICATION_HISTORY,
+  NOTIFICATION_HISTORY_STORAGE_KEY,
+  NOTIFICATION_RETENTION_DAYS,
+  NOTIFICATION_RETENTION_MS,
+  isNotificationWithinRetention,
+};
+export type { AppNotificationCategory, AppNotificationItem, AppNotificationTone };
+
 export const NOTIFICATION_REDIS_CHANNEL = 'heterarchy:notifications:pubsub';
-export const MAX_NOTIFICATION_HISTORY = 100;
-export const NOTIFICATION_RETENTION_DAYS = 3;
-export const NOTIFICATION_RETENTION_MS = NOTIFICATION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 export const MAX_VISIBLE_TOASTS = 3;
 export const DEFAULT_TOAST_DURATION_MS = 4_800;
 const OPTIMISTIC_CORRELATION_WINDOW_MS = 8_000;
-
-export type AppNotificationCategory = 'discussion' | 'adr' | 'plan' | 'test' | 'system';
-export type AppNotificationTone = 'info' | 'success' | 'warning' | 'error';
-
-export interface AppNotificationItem {
-  readonly id: string;
-  readonly title: string;
-  readonly body: string;
-  readonly category: AppNotificationCategory;
-  readonly tone: AppNotificationTone;
-  readonly createdAtMs: number;
-  readonly read: boolean;
-  readonly nativeDelivered: boolean;
-  readonly targetSessionId?: string | undefined;
-  readonly targetTurnSeq?: number | undefined;
-  readonly epochNumber?: number | undefined;
-  readonly dedupeKey?: string | undefined;
-}
 
 export interface PushAppNotificationInput {
   readonly title: string;
@@ -56,6 +64,12 @@ export interface PushAppNotificationInput {
   readonly targetTurnSeq?: number | null | undefined;
   readonly epochNumber?: number | null | undefined;
   readonly dedupeKey?: string | null | undefined;
+  readonly targetMode?: ConsoleNotificationTargetMode | null | undefined;
+  readonly projectId?: string | null | undefined;
+  readonly workspaceId?: string | null | undefined;
+  readonly entityId?: string | null | undefined;
+  readonly nodeId?: string | null | undefined;
+  readonly eventSeq?: number | null | undefined;
   readonly deferGatewayPublish?: boolean | undefined;
   readonly toastDurationMs?: number | undefined;
   readonly createdAtMs?: number | undefined;
@@ -88,35 +102,14 @@ export interface NotificationPubSubTransport {
     signal?: AbortSignal,
   ): Promise<ConsoleNotificationMutationResponse>;
   clearConsoleNotifications(signal?: AbortSignal): Promise<ConsoleNotificationMutationResponse>;
+  triageConsoleNotifications?(
+    request: TriageConsoleNotificationsRequest,
+    signal?: AbortSignal,
+  ): Promise<ConsoleNotificationTriageResponse>;
   streamConsoleNotifications(
     onEvent: (event: ConsoleNotificationPubSubEvent) => void,
     signal?: AbortSignal,
   ): Promise<void>;
-}
-
-function isNotificationCategory(value: unknown): value is AppNotificationCategory {
-  return (
-    value === 'discussion' ||
-    value === 'adr' ||
-    value === 'plan' ||
-    value === 'test' ||
-    value === 'system'
-  );
-}
-
-function isNotificationTone(value: unknown): value is AppNotificationTone {
-  return value === 'info' || value === 'success' || value === 'warning' || value === 'error';
-}
-
-export function isNotificationWithinRetention(
-  createdAtMs: number,
-  nowMs: number = Date.now(),
-): boolean {
-  return nowMs - createdAtMs <= NOTIFICATION_RETENTION_MS;
-}
-
-function normalizePositiveInt(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
 }
 
 function normalizeOptionalString(value: unknown): string | undefined {
@@ -154,20 +147,15 @@ function buildOptionalNotificationMeta(input: {
   readonly targetTurnSeq?: unknown;
   readonly epochNumber?: unknown;
   readonly dedupeKey?: unknown;
-}): Pick<
-  AppNotificationItem,
-  'targetSessionId' | 'targetTurnSeq' | 'epochNumber' | 'dedupeKey'
-> {
-  const targetSessionId = normalizeOptionalString(input.targetSessionId);
-  const targetTurnSeq = normalizePositiveInt(input.targetTurnSeq);
-  const epochNumber = normalizePositiveInt(input.epochNumber);
-  const dedupeKey = normalizeOptionalString(input.dedupeKey);
-  return {
-    ...(targetSessionId !== undefined ? { targetSessionId } : {}),
-    ...(targetTurnSeq !== undefined ? { targetTurnSeq } : {}),
-    ...(epochNumber !== undefined ? { epochNumber } : {}),
-    ...(dedupeKey !== undefined ? { dedupeKey } : {}),
-  };
+  readonly targetMode?: unknown;
+  readonly projectId?: unknown;
+  readonly workspaceId?: unknown;
+  readonly entityId?: unknown;
+  readonly nodeId?: unknown;
+  readonly eventSeq?: unknown;
+  readonly archived?: unknown;
+}): NotificationDeepLinkMeta {
+  return extractNotificationDeepLinkMeta(input);
 }
 
 function matchesOptimisticNotification(
@@ -184,17 +172,13 @@ function matchesOptimisticNotification(
   return (
     existing.title === incoming.title &&
     existing.body === incoming.body &&
-    existing.category === incoming.category &&
+    toWireNotificationCategory(existing.category) === toWireNotificationCategory(incoming.category) &&
     existing.tone === incoming.tone &&
     Math.abs(incoming.createdAtMs - existing.createdAtMs) <= OPTIMISTIC_CORRELATION_WINDOW_MS
   );
 }
 
 function wireItemToAppNotification(raw: ConsoleNotificationItem): AppNotificationItem {
-  const trimmedSession = normalizeOptionalString(raw.targetSessionId);
-  const targetTurnSeq = normalizePositiveInt(raw.targetTurnSeq);
-  const epochNumber = normalizePositiveInt(raw.epochNumber);
-  const dedupeKey = normalizeOptionalString(raw.dedupeKey);
   return {
     id: raw.id,
     title: raw.title,
@@ -204,129 +188,8 @@ function wireItemToAppNotification(raw: ConsoleNotificationItem): AppNotificatio
     createdAtMs: raw.createdAtMs,
     read: raw.read,
     nativeDelivered: raw.nativeDelivered,
-    ...(trimmedSession !== undefined ? { targetSessionId: trimmedSession } : {}),
-    ...(targetTurnSeq !== undefined ? { targetTurnSeq } : {}),
-    ...(epochNumber !== undefined ? { epochNumber } : {}),
-    ...(dedupeKey !== undefined ? { dedupeKey } : {}),
+    ...extractNotificationDeepLinkMeta(raw),
   };
-}
-
-function decodeStoredNotificationItem(
-  raw: unknown,
-  nowMs: number,
-): { readonly item: AppNotificationItem | null; readonly expired: boolean } {
-  let rec: Record<string, unknown>;
-  try {
-    rec = expectRecord(raw, 'notification');
-  } catch {
-    return { item: null, expired: false };
-  }
-  const id = typeof rec.id === 'string' ? rec.id.trim() : '';
-  const title = typeof rec.title === 'string' ? rec.title.trim() : '';
-  const body = typeof rec.body === 'string' ? rec.body.trim() : '';
-  const createdAtMs =
-    typeof rec.createdAtMs === 'number' && Number.isFinite(rec.createdAtMs)
-      ? rec.createdAtMs
-      : null;
-
-  if (id.length === 0 || title.length === 0 || body.length === 0 || createdAtMs === null) {
-    return { item: null, expired: false };
-  }
-
-  if (!isNotificationWithinRetention(createdAtMs, nowMs)) {
-    return { item: null, expired: true };
-  }
-
-  const category: AppNotificationCategory = isNotificationCategory(rec.category)
-    ? rec.category
-    : 'system';
-  const tone: AppNotificationTone = isNotificationTone(rec.tone) ? rec.tone : 'info';
-  const read = rec.read === true;
-  const nativeDelivered = rec.nativeDelivered === true;
-  const targetSessionId = normalizeOptionalString(rec.targetSessionId);
-  const targetTurnSeq = normalizePositiveInt(rec.targetTurnSeq);
-  const epochNumber = normalizePositiveInt(rec.epochNumber);
-  const dedupeKey = normalizeOptionalString(rec.dedupeKey);
-
-  return {
-    item: {
-      id,
-      title,
-      body,
-      category,
-      tone,
-      createdAtMs,
-      read,
-      nativeDelivered,
-      ...(targetSessionId !== undefined ? { targetSessionId } : {}),
-      ...(targetTurnSeq !== undefined ? { targetTurnSeq } : {}),
-      ...(epochNumber !== undefined ? { epochNumber } : {}),
-      ...(dedupeKey !== undefined ? { dedupeKey } : {}),
-    },
-    expired: false,
-  };
-}
-
-function readRawStorageValue(): string | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  try {
-    return window.localStorage.getItem(NOTIFICATION_HISTORY_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writePersistedNotifications(items: readonly AppNotificationItem[]): string | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  try {
-    if (items.length === 0) {
-      window.localStorage.removeItem(NOTIFICATION_HISTORY_STORAGE_KEY);
-      return null;
-    }
-    const serialized = JSON.stringify(items.slice(0, MAX_NOTIFICATION_HISTORY));
-    window.localStorage.setItem(NOTIFICATION_HISTORY_STORAGE_KEY, serialized);
-    return serialized;
-  } catch {
-    return null;
-  }
-}
-
-function readPersistedNotifications(nowMs: number = Date.now()): {
-  readonly items: readonly AppNotificationItem[];
-  readonly rawAfterPrune: string | null;
-} {
-  const raw = readRawStorageValue();
-  if (raw === null || raw.trim().length === 0) {
-    return { items: [], rawAfterPrune: raw };
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return { items: [], rawAfterPrune: raw };
-    }
-    const decoded: AppNotificationItem[] = [];
-    let prunedAny = false;
-    for (const entry of parsed) {
-      const result = decodeStoredNotificationItem(entry, nowMs);
-      if (result.expired) {
-        prunedAny = true;
-      }
-      if (result.item !== null) {
-        decoded.push(result.item);
-      }
-      if (decoded.length >= MAX_NOTIFICATION_HISTORY) {
-        break;
-      }
-    }
-    const rawAfterPrune = prunedAny ? writePersistedNotifications(decoded) : raw;
-    return { items: decoded, rawAfterPrune };
-  } catch {
-    return { items: [], rawAfterPrune: raw };
-  }
 }
 
 export class NotificationCenterStore {
@@ -349,6 +212,8 @@ export class NotificationCenterStore {
   private readonly locallyPublishedServerIds = new Set<string>();
   private readonly pendingReadIds = new Set<string>();
   private readonly pendingDeleteIds = new Set<string>();
+  private readonly localArchiveIntentById = new Map<string, boolean>();
+  private readonly localReadIntentById = new Map<string, boolean>();
 
   public constructor() {
     const loaded = readPersistedNotifications();
@@ -473,13 +338,13 @@ export class NotificationCenterStore {
           this.emit();
           return;
         }
-        const updated = wireItemToAppNotification(event.item);
+        const updated = this.mergeIncomingItem(wireItemToAppNotification(event.item));
         this.items = this.items.map((existing) =>
           existing.id === updated.id ? updated : existing,
         );
-        this.activeToasts = this.activeToasts.map((toast) =>
-          toast.id === updated.id ? updated : toast,
-        );
+        this.activeToasts = this.activeToasts
+          .map((toast) => (toast.id === updated.id ? updated : toast))
+          .filter((toast) => toast.archived !== true);
         this.lastSerializedJson = writePersistedNotifications(this.items);
         this.emit();
         return;
@@ -513,6 +378,8 @@ export class NotificationCenterStore {
           this.clearToastTimer(id);
         }
         this.pendingLocalIds.clear();
+        this.localArchiveIntentById.clear();
+        this.localReadIntentById.clear();
         this.items = [];
         this.activeToasts = [];
         this.lastSerializedJson = writePersistedNotifications([]);
@@ -522,9 +389,40 @@ export class NotificationCenterStore {
     }
   }
 
+  private mergeIncomingItem(item: AppNotificationItem): AppNotificationItem {
+    return mergeIncomingWithLocalTriageIntent(
+      item,
+      this.localArchiveIntentById,
+      this.localReadIntentById,
+    );
+  }
+
+  private dispatchGatewayTriage(request: TriageConsoleNotificationsRequest): void {
+    const transport = this.transport;
+    if (transport?.triageConsoleNotifications === undefined) {
+      return;
+    }
+    if (
+      request.notificationIds !== undefined &&
+      request.notificationIds.every((id) => this.pendingLocalIds.has(id))
+    ) {
+      return;
+    }
+    const remoteIds =
+      request.notificationIds?.filter((id) => !this.pendingLocalIds.has(id));
+    if (remoteIds !== undefined && remoteIds.length === 0) {
+      return;
+    }
+    void transport
+      .triageConsoleNotifications(
+        remoteIds !== undefined ? { ...request, notificationIds: remoteIds } : request,
+      )
+      .catch(() => undefined);
+  }
+
   private applyPubSubSnapshot(rawItems: readonly ConsoleNotificationItem[], nowMs: number): void {
     const remoteItems = rawItems
-      .map(wireItemToAppNotification)
+      .map((raw) => this.mergeIncomingItem(wireItemToAppNotification(raw)))
       .filter((item) => isNotificationWithinRetention(item.createdAtMs, nowMs));
     const remoteIds = new Set(remoteItems.map((item) => item.id));
     const remoteDedupeKeys = new Set(
@@ -551,7 +449,7 @@ export class NotificationCenterStore {
       this.emit();
       return;
     }
-    const incoming = wireItemToAppNotification(rawItem);
+    const incoming = this.mergeIncomingItem(wireItemToAppNotification(rawItem));
     if (!isNotificationWithinRetention(incoming.createdAtMs, nowMs)) {
       this.emit();
       return;
@@ -573,15 +471,17 @@ export class NotificationCenterStore {
       matchesOptimisticNotification(existing, incoming, this.pendingLocalIds),
     );
     if (matchedOptimistic !== undefined) {
+      this.transferLocalTriageIntent(matchedOptimistic.id, incoming.id);
+      const mergedMatched = this.mergeIncomingItem(incoming);
       this.pendingLocalIds.delete(matchedOptimistic.id);
-      this.locallyPublishedServerIds.add(incoming.id);
-      this.rekeyToastTimer(matchedOptimistic.id, incoming.id);
+      this.locallyPublishedServerIds.add(mergedMatched.id);
+      this.rekeyToastTimer(matchedOptimistic.id, mergedMatched.id);
       this.items = this.items.map((existing) =>
-        existing.id === matchedOptimistic.id ? incoming : existing,
+        existing.id === matchedOptimistic.id ? mergedMatched : existing,
       );
-      this.activeToasts = this.activeToasts.map((toast) =>
-        toast.id === matchedOptimistic.id ? incoming : toast,
-      );
+      this.activeToasts = this.activeToasts
+        .map((toast) => (toast.id === matchedOptimistic.id ? mergedMatched : toast))
+        .filter((toast) => toast.archived !== true);
       this.lastSerializedJson = writePersistedNotifications(this.items);
       this.emit();
       return;
@@ -708,10 +608,7 @@ export class NotificationCenterStore {
     title: string,
     body: string,
     input: PushAppNotificationInput,
-    optionalMeta: Pick<
-      AppNotificationItem,
-      'targetSessionId' | 'targetTurnSeq' | 'epochNumber' | 'dedupeKey'
-    >,
+    optionalMeta: NotificationDeepLinkMeta,
   ): AppNotificationItem {
     const updatedExisting: AppNotificationItem = {
       ...existingMatch,
@@ -764,14 +661,22 @@ export class NotificationCenterStore {
 
   public async markRead(id: string): Promise<boolean> {
     this.reconcileStorageState();
-    if (!this.items.some((item) => item.id === id && !item.read) || this.pendingReadIds.has(id)) {
+    const target = this.items.find((item) => item.id === id && !item.read);
+    if (target === undefined || this.pendingReadIds.has(id)) {
       return false;
     }
+    this.localReadIntentById.set(id, true);
     const transport = this.transport;
     if (transport !== null && !this.pendingLocalIds.has(id)) {
       this.pendingReadIds.add(id);
       try {
-        const response = await transport.markConsoleNotificationRead(id);
+        const response =
+          target.archived === true && transport.triageConsoleNotifications !== undefined
+            ? await transport.triageConsoleNotifications({
+                action: 'mark_read',
+                notificationIds: [id],
+              })
+            : await transport.markConsoleNotificationRead(id);
         if (!response.ok) {
           return false;
         }
@@ -789,10 +694,91 @@ export class NotificationCenterStore {
     return true;
   }
 
+  public toggleRead(id: string): void {
+    this.reconcileStorageState();
+    const target = this.items.find((item) => item.id === id);
+    if (target === undefined) {
+      return;
+    }
+    if (!target.read) {
+      void this.markRead(id);
+      return;
+    }
+    this.localReadIntentById.set(id, false);
+    if (target.archived === true) {
+      this.localArchiveIntentById.set(id, false);
+    }
+    this.items = this.items.map((item) =>
+      item.id === id ? { ...item, read: false, ...(item.archived === true ? { archived: false } : {}) } : item,
+    );
+    this.lastSerializedJson = writePersistedNotifications(this.items);
+    this.dispatchGatewayTriage({ action: 'mark_unread', notificationIds: [id] });
+    this.emit();
+  }
+
+  public archiveItem(id: string): void {
+    this.reconcileStorageState();
+    const target = this.items.find((item) => item.id === id);
+    if (target === undefined || target.archived === true) {
+      return;
+    }
+    this.localArchiveIntentById.set(id, true);
+    this.localReadIntentById.set(id, true);
+    this.dispatchGatewayTriage({ action: 'archive', notificationIds: [id] });
+    this.clearToastTimer(id);
+    this.items = this.items.map((item) =>
+      item.id === id ? { ...item, read: true, archived: true } : item,
+    );
+    this.activeToasts = this.activeToasts.filter((toast) => toast.id !== id);
+    this.lastSerializedJson = writePersistedNotifications(this.items);
+    this.emit();
+  }
+
+  public unarchiveItem(id: string): void {
+    this.reconcileStorageState();
+    const target = this.items.find((item) => item.id === id && item.archived === true);
+    if (target === undefined) {
+      return;
+    }
+    this.localArchiveIntentById.set(id, false);
+    this.localReadIntentById.set(id, target.read);
+    this.items = this.items.map((item) =>
+      item.id === id ? { ...item, archived: false } : item,
+    );
+    this.lastSerializedJson = writePersistedNotifications(this.items);
+    this.dispatchUnarchiveOnGateway(id, target.read);
+    this.emit();
+  }
+
+  public archiveRead(): void {
+    this.reconcileStorageState();
+    const targetIds = this.items
+      .filter((item) => item.read && item.archived !== true)
+      .map((item) => item.id);
+    if (targetIds.length === 0) {
+      return;
+    }
+    for (const id of targetIds) {
+      this.localArchiveIntentById.set(id, true);
+      this.localReadIntentById.set(id, true);
+    }
+    this.dispatchGatewayTriage({ action: 'archive', notificationIds: targetIds });
+    this.items = this.items.map((item) =>
+      item.read && item.archived !== true ? { ...item, archived: true } : item,
+    );
+    this.lastSerializedJson = writePersistedNotifications(this.items);
+    this.emit();
+  }
+
   public markAllRead(): void {
     this.reconcileStorageState();
     if (this.items.every((item) => item.read)) {
       return;
+    }
+    for (const item of this.items) {
+      if (!item.read) {
+        this.localReadIntentById.set(item.id, true);
+      }
     }
     this.items = this.items.map((item) => (item.read ? item : { ...item, read: true }));
     this.lastSerializedJson = writePersistedNotifications(this.items);
@@ -844,6 +830,8 @@ export class NotificationCenterStore {
       this.clearToastTimer(id);
     }
     this.pendingLocalIds.clear();
+    this.localArchiveIntentById.clear();
+    this.localReadIntentById.clear();
     this.items = [];
     this.activeToasts = [];
     if (typeof window !== 'undefined') {
@@ -906,31 +894,79 @@ export class NotificationCenterStore {
         ...(localItem.targetTurnSeq !== undefined ? { targetTurnSeq: localItem.targetTurnSeq } : {}),
         ...(localItem.epochNumber !== undefined ? { epochNumber: localItem.epochNumber } : {}),
         ...(localItem.dedupeKey !== undefined ? { dedupeKey: localItem.dedupeKey } : {}),
+        ...(localItem.targetMode !== undefined ? { targetMode: localItem.targetMode } : {}),
+        ...(localItem.projectId !== undefined ? { projectId: localItem.projectId } : {}),
+        ...(localItem.workspaceId !== undefined ? { workspaceId: localItem.workspaceId } : {}),
+        ...(localItem.entityId !== undefined ? { entityId: localItem.entityId } : {}),
+        ...(localItem.nodeId !== undefined ? { nodeId: localItem.nodeId } : {}),
+        ...(localItem.eventSeq !== undefined ? { eventSeq: localItem.eventSeq } : {}),
       });
       const serverItem = wireItemToAppNotification(serverRaw);
-      this.locallyPublishedServerIds.add(serverItem.id);
+      this.transferLocalTriageIntent(localItem.id, serverItem.id);
+      const mergedServerItem = this.mergeIncomingItem(serverItem);
+      this.locallyPublishedServerIds.add(mergedServerItem.id);
       this.pendingLocalIds.delete(localItem.id);
       this.redisConnected = true;
 
-      if (this.items.some((existing) => existing.id === serverItem.id)) {
+      if (this.items.some((existing) => existing.id === mergedServerItem.id)) {
         // SSE `'created'` frame arrived before POST returned and already reconciled.
         this.clearToastTimer(localItem.id);
         this.items = this.items.filter((existing) => existing.id !== localItem.id);
         this.activeToasts = this.activeToasts.filter((toast) => toast.id !== localItem.id);
       } else {
-        this.rekeyToastTimer(localItem.id, serverItem.id);
+        this.rekeyToastTimer(localItem.id, mergedServerItem.id);
         this.items = this.items.map((existing) =>
-          existing.id === localItem.id ? serverItem : existing,
+          existing.id === localItem.id ? mergedServerItem : existing,
         );
-        this.activeToasts = this.activeToasts.map((toast) =>
-          toast.id === localItem.id ? serverItem : toast,
-        );
+        this.activeToasts = this.activeToasts
+          .map((toast) => (toast.id === localItem.id ? mergedServerItem : toast))
+          .filter((toast) => toast.archived !== true);
+      }
+      if (mergedServerItem.archived === true) {
+        this.dispatchGatewayTriage({ action: 'archive', notificationIds: [mergedServerItem.id] });
+      } else if (mergedServerItem.read) {
+        this.dispatchGatewayTriage({ action: 'mark_read', notificationIds: [mergedServerItem.id] });
       }
       this.lastSerializedJson = writePersistedNotifications(this.items);
       this.emit();
     } catch {
       this.pendingLocalIds.delete(localItem.id);
     }
+  }
+
+  private transferLocalTriageIntent(oldId: string, newId: string): void {
+    if (oldId === newId) {
+      return;
+    }
+    const archivedIntent = this.localArchiveIntentById.get(oldId);
+    if (archivedIntent !== undefined) {
+      this.localArchiveIntentById.delete(oldId);
+      this.localArchiveIntentById.set(newId, archivedIntent);
+    }
+    const readIntent = this.localReadIntentById.get(oldId);
+    if (readIntent !== undefined) {
+      this.localReadIntentById.delete(oldId);
+      this.localReadIntentById.set(newId, readIntent);
+    }
+  }
+
+  private dispatchUnarchiveOnGateway(id: string, restoreRead: boolean): void {
+    const transport = this.transport;
+    if (transport?.triageConsoleNotifications === undefined || this.pendingLocalIds.has(id)) {
+      return;
+    }
+    void transport
+      .triageConsoleNotifications({ action: 'mark_unread', notificationIds: [id] })
+      .then(() => {
+        if (restoreRead && transport.triageConsoleNotifications !== undefined) {
+          return transport.triageConsoleNotifications({
+            action: 'mark_read',
+            notificationIds: [id],
+          });
+        }
+        return undefined;
+      })
+      .catch(() => undefined);
   }
 
   private rekeyToastTimer(oldId: string, newId: string): void {
@@ -984,7 +1020,7 @@ export class NotificationCenterStore {
     if (typeof window === 'undefined') {
       return;
     }
-    const currentRaw = readRawStorageValue();
+    const currentRaw = readRawNotificationStorageValue();
     if (currentRaw === this.lastSerializedJson) {
       return;
     }
@@ -1002,7 +1038,10 @@ export class NotificationCenterStore {
   private computeSnapshot(): NotificationCenterSnapshot {
     return {
       items: this.items,
-      unreadCount: this.items.reduce((acc, item) => acc + (item.read ? 0 : 1), 0),
+      unreadCount: this.items.reduce(
+        (acc, item) => acc + (!item.read && item.archived !== true ? 1 : 0),
+        0,
+      ),
       activeToasts: this.activeToasts,
       ringBurstKey: this.ringBurstKey,
       redisConnected: this.redisConnected,

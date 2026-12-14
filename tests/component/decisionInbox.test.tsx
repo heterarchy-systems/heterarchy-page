@@ -219,7 +219,9 @@ describe('DecisionInboxView & global badges', () => {
 
   it('shows neutral "?" Unknown badge and hides stale switcher counts when G6 fails after succeeding', async () => {
     let failMode = false;
+    const user = userEvent.setup();
     setupGatewayApp({
+      initialCenterView: 'empty',
       onInbox: () => {
         if (failMode) {
           return Promise.resolve(json({ code: 'ORCHESTRATION_UNAVAILABLE', message: 'down', retryable: true }, 503));
@@ -237,32 +239,42 @@ describe('DecisionInboxView & global badges', () => {
     });
     expect(screen.getByTestId('switcher-governance-pill').textContent).toBe('1');
 
+    await user.selectOptions(switcher, PROJECT_ID);
+    await user.click(within(nav).getByTestId('nav-rail-inbox'));
     failMode = true;
-    const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: '새로고침' }));
 
     const unknownBadge = await within(nav).findByTestId('inbox-rail-badge-unknown');
     expect(unknownBadge.textContent).toBe('?');
     expect(within(nav).getByTestId('nav-rail-inbox').getAttribute('aria-label')).toBe('열린 결정을 불러오지 못함');
+    expect(screen.getByTestId('inbox-status-error')).toBeTruthy();
+
+    await user.click(within(nav).getByRole('button', { name: '대화' }));
+    const refreshedSwitcher = await screen.findByTestId('project-switcher');
     expect(screen.queryByTestId('switcher-governance-pill')).toBeNull();
     expect(screen.getByTestId('switcher-decisions-unknown').textContent).toBe('결정 건수를 불러오지 못함');
-    expect(within(switcher).getAllByRole('option').map((o) => o.textContent)).toEqual(['프로젝트를 고르세요', 'alpha']);
-    expect(screen.getByTestId('inbox-status-error')).toBeTruthy();
+    expect(within(refreshedSwitcher).getAllByRole('option').map((o) => o.textContent)).toEqual(['alpha']);
   });
 
   it('omits rail warning badge and switcher governance pill when openDecisionCount is 0 even with scheduleAttentionCount > 0', async () => {
+    const user = userEvent.setup();
     setupGatewayApp({
+      initialCenterView: 'empty',
       onInbox: () => Promise.resolve(json(fullInboxResponse([], 3))),
     });
 
+    const switcher = await screen.findByTestId('project-switcher');
     await waitFor(() => {
-      expect(screen.getByTestId('inbox-status-empty')).toBeTruthy();
+      expect(within(switcher).getAllByRole('option').map((o) => o.textContent)).toContain('alpha · 스케줄 3');
     });
     expect(screen.queryByTestId('inbox-rail-badge')).toBeNull();
     expect(screen.queryByTestId('inbox-rail-badge-unknown')).toBeNull();
     expect(screen.queryByTestId('switcher-governance-pill')).toBeNull();
-    const switcher = await screen.findByTestId('project-switcher');
-    expect(within(switcher).getAllByRole('option').map((o) => o.textContent)).toContain('alpha · 스케줄 3');
+
+    await user.click(screen.getByTestId('nav-rail-inbox'));
+    await waitFor(() => {
+      expect(screen.getByTestId('inbox-status-empty')).toBeTruthy();
+    });
   });
 
   it('reuses the same requestId on retry, renders 200 receipt, renders orphan without governance link, and deep-links non-orphan to #owner-decision-id', async () => {

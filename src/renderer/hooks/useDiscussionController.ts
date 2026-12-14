@@ -100,7 +100,6 @@ export interface UseDiscussionControllerParams {
   readonly dismissedThreadIdsRef: RefObject<Set<string>>;
   readonly consoleItemMetaByKeyRef: RefObject<Map<string, ConsoleItemMeta>>;
   readonly setActiveThreadId: Dispatch<SetStateAction<string | null>>;
-  readonly setExpandedWorkspaceIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly setDagStudioOpen: Dispatch<SetStateAction<boolean>>;
   readonly setWorkspacePaneOpen: Dispatch<SetStateAction<boolean>>;
   readonly setCenterView: Dispatch<SetStateAction<RailDestination>>;
@@ -180,7 +179,6 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
     ) {
       return;
     }
-    const isNewSession = !seenDiscussionIdsRef.current.has(canonicalSessionId);
     seenDiscussionIdsRef.current.add(canonicalSessionId);
     setDiscussionSessions((prev) =>
       upsertDiscussionSessionPreservingOrder({
@@ -192,12 +190,6 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
     if (centerView === 'discussion') {
       selectedDiscussionIdRef.current = canonicalSessionId;
       params.setActiveThreadId(canonicalSessionId);
-    }
-    if (isNewSession && snapshot.workspaceId !== null && snapshot.workspaceId.length > 0) {
-      const targetWorkspaceId = snapshot.workspaceId;
-      params.setExpandedWorkspaceIds((prev) =>
-        prev.includes(targetWorkspaceId) ? prev : [...prev, targetWorkspaceId],
-      );
     }
   };
 

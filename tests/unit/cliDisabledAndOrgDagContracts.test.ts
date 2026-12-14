@@ -418,7 +418,6 @@ describe('Organization team-staffed DAG launch contracts', () => {
         setWorkspaceTab: vi.fn(),
         setWorkspacePaneOpen: vi.fn(),
         setActiveWorkspaceId: vi.fn(),
-        setExpandedWorkspaceIds: vi.fn(),
         resetPriorPlanExecutions: vi.fn(() => Promise.resolve()),
         submitChatTurn,
       });

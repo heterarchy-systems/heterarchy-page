@@ -276,6 +276,7 @@ export const enDiscussionOutcome = {
     extraAria: 'Additional instructions for plan regeneration',
     regenerating: 'Regenerating plan...',
     regenerate: 'Regenerate',
+    openBlueprintStudio: 'Open blueprint in DAG studio',
     approvePlan: 'Set up execution with this plan',
     execModeAria: 'Select execution mode',
     execModeDag: 'DAG mode',

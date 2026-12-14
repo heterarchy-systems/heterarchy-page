@@ -107,15 +107,10 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
             threads: [childDag, parentA, childDag2, childFork, siblingB],
           },
         ]}
-        expandedWorkspaceIds={['ws-1']}
-        activeWorkspaceId="ws-1"
         activeThreadId="exec-dag-1"
         recentThreads={[]}
         gatewayHealth="online"
         onNewChat={() => undefined}
-        onOpenCreateProject={() => undefined}
-        onToggleWorkspaceExpand={() => undefined}
-        onSelectWorkspace={() => undefined}
         onSelectThread={() => undefined}
       />,
     );
@@ -196,15 +191,10 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
             threads: [parentA, childDag],
           },
         ]}
-        expandedWorkspaceIds={['ws-1']}
-        activeWorkspaceId="ws-1"
         activeThreadId="disc-A"
         recentThreads={[]}
         gatewayHealth="online"
         onNewChat={() => undefined}
-        onOpenCreateProject={() => undefined}
-        onToggleWorkspaceExpand={() => undefined}
-        onSelectWorkspace={() => undefined}
         onSelectThread={onSelectThread}
       />,
     );
@@ -264,15 +254,10 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
             threads: [parentA, childDag, childDag2, unrelatedB],
           },
         ]}
-        expandedWorkspaceIds={['ws-1']}
-        activeWorkspaceId="ws-1"
         activeThreadId={null}
         recentThreads={[]}
         gatewayHealth="online"
         onNewChat={() => undefined}
-        onOpenCreateProject={() => undefined}
-        onToggleWorkspaceExpand={() => undefined}
-        onSelectWorkspace={() => undefined}
         onSelectThread={() => undefined}
       />,
     );

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   inboxItemDecisionId,
@@ -14,6 +14,10 @@ import { formatDateTime } from './organizationLedgerUi';
 import { OwnerInboxDecisionCard, type OwnerInboxCardCallbacks } from './governance/OwnerInboxDecisionCard';
 import type { OrganizationGovernanceAccess } from './governance/useTeamGovernance';
 import { useGovernanceFocusTarget } from './governance/useGovernanceFocusTarget';
+import {
+  MemoryAdmissionInboxSection,
+  type MemoryAdmissionClient,
+} from './governance/MemoryAdmissionInboxSection';
 
 export interface DecisionInboxFocusTarget {
   readonly organizationId: string;
@@ -22,12 +26,15 @@ export interface DecisionInboxFocusTarget {
 }
 
 export interface DecisionInboxViewProps {
+  readonly client?: MemoryAdmissionClient | undefined;
   readonly inbox: OwnerDecisionInboxController;
   readonly gatewayHealth: GatewayOnlineStatus;
   readonly governance: OrganizationGovernanceAccess;
   readonly profiles: readonly AgentProfileView[];
+  readonly unreadNotificationCount?: number | undefined;
   readonly focusTarget?: DecisionInboxFocusTarget | null | undefined;
   readonly onFocusConsumed?: (() => void) | undefined;
+  readonly onOpenNotifications?: (() => void) | undefined;
 }
 
 type MergedInboxRow =
@@ -96,6 +103,8 @@ export function ResolvedReceiptCard(props: {
 export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
   const { t } = useTranslation();
   const { inbox, gatewayHealth, governance, profiles, onFocusConsumed } = props;
+  const [memoryRefreshNonce, setMemoryRefreshNonce] = useState(0);
+  const [pendingMemoryCount, setPendingMemoryCount] = useState(0);
   const nowMs = useNow();
   const { clearReceipts } = inbox;
   const handledFocusNonceRef = useRef<number | null>(null);
@@ -162,7 +171,7 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
     );
   }, [inbox.loadState, inbox.resolvedReceipts]);
 
-  const renderBody = (): ReactElement => {
+  const renderBody = (): ReactElement | null => {
     if (gatewayHealth !== 'online') {
       return (
         <div data-testid="inbox-status-offline" className={`${TW_CARD} p-6 text-xs text-[var(--muted-foreground)]`}>
@@ -191,6 +200,9 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
       );
     }
     if (rows.length === 0) {
+      if (pendingMemoryCount > 0) {
+        return null;
+      }
       return (
         <div data-testid="inbox-status-empty" className={`${TW_CARD} p-6 text-xs text-[var(--muted-foreground)]`}>
           {t('inbox.status.empty')}
@@ -230,15 +242,31 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
           <div className="space-y-1">
             <h1 className="text-base font-semibold text-[var(--foreground)]">{t('inbox.title')}</h1>
             <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('inbox.subtitle')}</p>
+            <p className="text-[11px] text-[var(--muted-foreground)]">{t('inbox.triageSeparationNote')}</p>
           </div>
-          <button
-            type="button"
-            disabled={gatewayHealth !== 'online'}
-            onClick={() => { void inbox.refresh(); }}
-            className={TW_BTN_SECONDARY}
-          >
-            {t('inbox.refresh')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {props.onOpenNotifications !== undefined ? (
+              <button
+                type="button"
+                data-testid="inbox-open-notifications-btn"
+                onClick={props.onOpenNotifications}
+                className={`${TW_BTN_SECONDARY} tabular-nums`}
+              >
+                {t('inbox.openNotifications', { count: props.unreadNotificationCount ?? 0 })}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={gatewayHealth !== 'online'}
+              onClick={() => {
+                setMemoryRefreshNonce((prev) => prev + 1);
+                void inbox.refresh();
+              }}
+              className={TW_BTN_SECONDARY}
+            >
+              {t('inbox.refresh')}
+            </button>
+          </div>
         </header>
         {focusTarget !== null && loadedDecisions !== null && !focusTargetPresent ? (
           <p role="status" data-testid="inbox-focus-unavailable" className="text-xs text-[var(--muted-foreground)]">
@@ -246,6 +274,15 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
           </p>
         ) : null}
         {renderBody()}
+        {gatewayHealth === 'online' ? (
+          <MemoryAdmissionInboxSection
+            client={props.client}
+            gatewayHealth={gatewayHealth}
+            refreshNonce={memoryRefreshNonce}
+            onItemsCountChange={setPendingMemoryCount}
+            onMutationSettled={inbox.notifyMutationSettled}
+          />
+        ) : null}
       </div>
     </section>
   );

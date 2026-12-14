@@ -69,24 +69,42 @@ export function mapAgentProfileToView(profile: AgentProfile): AgentProfileView {
   };
 }
 
-export function mapDagRunMemberFromSqlite(
-  run: DagRun,
+function resolveMemberModelPreference(
   member: DagRunMember,
-  profiles: readonly AgentProfileView[],
-): DagRunMemberView {
-  const matchedProfile = profiles.find((p) => p.profileId === member.identity.profileId);
+  matchedProfile: AgentProfileView | undefined,
+): {
+  readonly cliEngine: 'codex' | 'agy' | 'claude' | undefined;
+  readonly preferredModel: string | null;
+  readonly preferredReasoning: string | null;
+  readonly hasExplicitPref: boolean;
+  readonly modelLabel: string;
+} {
   const wirePref = member.executionPreference ?? null;
   const preferredModel =
     trimOrNull(wirePref?.preferredModel) ?? trimOrNull(matchedProfile?.preferredModel);
   const preferredReasoning =
     trimOrNull(wirePref?.preferredReasoning) ?? trimOrNull(matchedProfile?.preferredReasoning);
   const cliEngine = wirePref?.cliEngine ?? matchedProfile?.cliEngine;
-  const hasExplicitPref = wirePref !== null || matchedProfile !== undefined;
   const modelLabel =
     preferredModel !== null
       ? formatModelWithReasoning(preferredModel, preferredReasoning)
       : (matchedProfile?.displayName ?? '미확인 모델');
+  return {
+    cliEngine,
+    preferredModel,
+    preferredReasoning,
+    hasExplicitPref: wirePref !== null || matchedProfile !== undefined,
+    modelLabel,
+  };
+}
 
+export function mapDagRunMemberFromSqlite(
+  run: DagRun,
+  member: DagRunMember,
+  profiles: readonly AgentProfileView[],
+): DagRunMemberView {
+  const matchedProfile = profiles.find((p) => p.profileId === member.identity.profileId);
+  const pref = resolveMemberModelPreference(member, matchedProfile);
   const observableSnapshotId = resolveObservableMemberSnapshotId(member);
   const observableAttempt = resolveObservableMemberAttempt(member);
 
@@ -98,9 +116,11 @@ export function mapDagRunMemberFromSqlite(
     worktreePath: member.worktreePath,
     memberState: member.memberState,
     profileId: member.identity.profileId,
-    ...(cliEngine !== undefined ? { cliEngine } : {}),
-    ...(hasExplicitPref ? { preferredModel, preferredReasoning } : {}),
-    modelLabel,
+    ...(pref.cliEngine !== undefined ? { cliEngine: pref.cliEngine } : {}),
+    ...(pref.hasExplicitPref
+      ? { preferredModel: pref.preferredModel, preferredReasoning: pref.preferredReasoning }
+      : {}),
+    modelLabel: pref.modelLabel,
     committedSeenSeq: member.committedSeenSeq,
     inflightTargetSeq: member.inflightTargetSeq,
     activeSnapshotId: member.activeSnapshotId,
@@ -108,6 +128,7 @@ export function mapDagRunMemberFromSqlite(
     ...(observableSnapshotId !== null && observableAttempt > 0
       ? { snapshotFilter: dagRunSnapshotFilter(run, member) }
       : {}),
+    ...(member.usageReceipt !== undefined ? { usageReceipt: member.usageReceipt } : {}),
     turnsUsed: member.turnsUsed,
   };
 }

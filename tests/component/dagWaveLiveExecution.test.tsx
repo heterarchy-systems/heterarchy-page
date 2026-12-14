@@ -1206,7 +1206,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
+      expect(within(sidebar).getByTestId<HTMLSelectElement>('project-switcher').value).toBe(PROJECT_ID);
     });
 
     // Switch FloatingComposer to DAG mode with 4 agents (1 Coordinator, 2 Workers, 1 Verifier) and submit

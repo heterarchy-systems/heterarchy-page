@@ -766,7 +766,6 @@ export async function bootstrapGatewayAction(params: {
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setWorkspaces: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setActiveWorkspaceId: Dispatch<SetStateAction<WorkspaceId | null>>;
-  readonly setExpandedWorkspaceIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly refreshDaemonLogs: (signal?: AbortSignal, overrideClient?: GatewayClient) => Promise<void>;
   readonly refreshConsoleHub: (signal?: AbortSignal, overrideClient?: GatewayClient) => Promise<void>;
   readonly refreshDiscussionPersonas: (signal?: AbortSignal, overrideClient?: GatewayClient) => Promise<void>;
@@ -867,9 +866,6 @@ export async function bootstrapGatewayAction(params: {
     params.setActiveWorkspaceId(targetWorkspace?.workspaceId ?? null);
 
     if (targetWorkspace !== null) {
-      params.setExpandedWorkspaceIds((prev) =>
-        prev.includes(targetWorkspace.workspaceId) ? prev : [...prev, targetWorkspace.workspaceId],
-      );
       await Promise.all([
         params.refreshSkills(targetWorkspace.workspaceId, signal, activeClient),
         params.loadWorkspaceDetail(targetWorkspace, loadedProfiles, signal, activeClient),

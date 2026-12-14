@@ -17,7 +17,7 @@ import {
   type SettingsViewProps,
 } from '../../src/renderer/components/center/SettingsView';
 import { ThreadHeader } from '../../src/renderer/components/center/ThreadHeader';
-import { SidebarNotificationBell } from '../../src/renderer/components/common/NotificationCenterUi';
+import { NotificationMasterList } from '../../src/renderer/components/notifications/NotificationMasterList';
 import {
   NotificationCenterStore,
   type NotificationPubSubTransport,
@@ -270,12 +270,18 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     expect(onDelete).toHaveBeenCalledWith('custom-perf');
   });
 
-  it('allows deriving a custom draft from an existing persona and preserves ThreadHeader notification bell behavior', async () => {
+  it('allows deriving a custom draft from an existing persona and surfaces Quick Jump in ThreadHeader', async () => {
     const user = userEvent.setup();
+    const onOpenCommandPalette = vi.fn();
 
-    const { rerender } = render(
+    render(
       <>
-        <ThreadHeader title="설정 (Settings)" sidebarOpen={false} workspacePaneOpen={false} />
+        <ThreadHeader
+          title="설정 (Settings)"
+          sidebarOpen={false}
+          workspacePaneOpen={false}
+          onOpenCommandPalette={onOpenCommandPalette}
+        />
         <SettingsView
           {...BASE_PROPS}
           discussionPersonas={[BUSINESS_PERSONA]}
@@ -285,7 +291,8 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
       </>,
     );
 
-    expect(screen.getByTestId('sidebar-notification-bell-button').textContent).toContain('알림');
+    await user.click(screen.getByTestId('header-open-command-palette'));
+    expect(onOpenCommandPalette).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByTestId('toggle-persona-instructions-startup-strategist'));
     await user.click(screen.getByTestId('duplicate-persona-startup-strategist'));
@@ -296,19 +303,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     expect(screen.getByTestId('persona-validation-preview').textContent).toContain(
       'startup-strategist-custom',
     );
-
-    rerender(
-      <>
-        <ThreadHeader title="설정 (Settings)" sidebarOpen={true} workspacePaneOpen={false} />
-        <SettingsView
-          {...BASE_PROPS}
-          discussionPersonas={[BUSINESS_PERSONA]}
-          initialSection="personas"
-          sectionNonce={1}
-        />
-      </>,
-    );
-    expect(screen.queryByTestId('sidebar-notification-bell-button')).toBeNull();
   });
 
   it('correlates optimistic local pushes with Redis Pub/Sub SSE frames without duplicate toasts and surfaces external Pub/Sub broadcasts live', async () => {
@@ -465,8 +459,7 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     expect(store.getSnapshot().redisConnected).toBe(false);
   });
 
-  it('renders the authoritative Discussion epoch in the notification inbox', async () => {
-    const user = userEvent.setup();
+  it('renders the authoritative Discussion epoch in the notification inbox', () => {
     const store = new NotificationCenterStore();
     const item = store.push({
       title: '토론 완료: 테스트',
@@ -480,8 +473,27 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     if (item === null) {
       throw new Error('in-window notification should be retained');
     }
-    render(<SidebarNotificationBell store={store} />);
-    await user.click(screen.getByTestId('sidebar-notification-bell-button'));
+    render(
+      <NotificationMasterList
+        items={[item]}
+        selectedId={null}
+        activeTab="all"
+        unreadCount={1}
+        readActiveCount={0}
+        archivedCount={0}
+        showArchived={false}
+        workspaceOnly={false}
+        activeWorkspaceName={null}
+        workspaceNameById={new Map()}
+        onChangeTab={vi.fn()}
+        onToggleWorkspaceOnly={vi.fn()}
+        onToggleShowArchived={vi.fn()}
+        onMarkAllRead={vi.fn()}
+        onArchiveRead={vi.fn()}
+        onSelectItem={vi.fn()}
+        onArchiveItem={vi.fn()}
+      />,
+    );
 
     const epochBadge = screen.getByTestId(`notification-epoch-${item.id}`);
     expect(epochBadge.isConnected).toBe(true);

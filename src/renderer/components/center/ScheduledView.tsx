@@ -43,6 +43,8 @@ export interface ScheduledViewProps {
   readonly focusScheduleId?: string | null | undefined;
   /** Opens the create form preselected with this organization team (from a team card). */
   readonly initialCreateTarget?: ScheduleTeamTarget | null | undefined;
+  /** Incrementing nonce from column-2 `+ 새 스케줄` action to open the create form. */
+  readonly openCreateNonce?: number | undefined;
   readonly defaultSelection: ScheduledModelSelection;
   readonly defaultChatApprovalMode: ApprovalMode;
   readonly defaultDagApprovalMode: ComposerApprovalMode;
@@ -86,6 +88,14 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
       ? { mode: 'create', initialTarget: props.initialCreateTarget }
       : { mode: 'closed' },
   );
+  const lastCreateNonceRef = useRef<number>(props.openCreateNonce ?? 0);
+  useEffect(() => {
+    const nonce = props.openCreateNonce ?? 0;
+    if (nonce > lastCreateNonceRef.current) {
+      lastCreateNonceRef.current = nonce;
+      setFormState({ mode: 'create', initialTarget: null });
+    }
+  }, [props.openCreateNonce]);
   const [busyScheduleId, setBusyScheduleId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -11,6 +11,7 @@ import {
   DESKTOP_NOTIFICATION_BODY_MAX_CHARS,
   DESKTOP_NOTIFICATION_TITLE_MAX_CHARS,
 } from '../../shared/ipc';
+import type { ConsoleNotificationTargetMode } from './notificationTypes';
 import {
   defaultNotificationCenterStore,
   type AppNotificationCategory,
@@ -26,6 +27,12 @@ export interface DesktopNotificationOptions {
   readonly targetTurnSeq?: number | null | undefined;
   readonly epochNumber?: number | null | undefined;
   readonly dedupeKey?: string | null | undefined;
+  readonly targetMode?: ConsoleNotificationTargetMode | null | undefined;
+  readonly projectId?: string | null | undefined;
+  readonly workspaceId?: string | null | undefined;
+  readonly entityId?: string | null | undefined;
+  readonly nodeId?: string | null | undefined;
+  readonly eventSeq?: number | null | undefined;
 }
 
 /** Returns whether desktop notifications are enabled (defaults to `true`). */
@@ -106,15 +113,22 @@ export async function triggerDesktopNotification(
     return false;
   }
 
+  const opts: DesktopNotificationOptions = options ?? {};
   const item = defaultNotificationCenterStore.pushIfNew({
     title: normalizedTitle,
     body: normalizedBody,
-    category: options?.category ?? 'system',
-    tone: options?.tone ?? 'info',
-    targetSessionId: options?.targetSessionId,
-    targetTurnSeq: options?.targetTurnSeq,
-    epochNumber: options?.epochNumber,
-    dedupeKey: options?.dedupeKey,
+    category: opts.category ?? 'system',
+    tone: opts.tone ?? 'info',
+    targetSessionId: opts.targetSessionId,
+    targetTurnSeq: opts.targetTurnSeq,
+    epochNumber: opts.epochNumber,
+    dedupeKey: opts.dedupeKey,
+    targetMode: opts.targetMode,
+    projectId: opts.projectId,
+    workspaceId: opts.workspaceId,
+    entityId: opts.entityId,
+    nodeId: opts.nodeId,
+    eventSeq: opts.eventSeq,
     nativeDelivered: false,
     deferGatewayPublish: true,
   });
@@ -122,7 +136,7 @@ export async function triggerDesktopNotification(
     return false;
   }
 
-  const normalizedDedupeKey = options?.dedupeKey?.trim() || undefined;
+  const normalizedDedupeKey = opts.dedupeKey?.trim() || undefined;
   const nativeDelivered = await dispatchNativeOsNotification(
     normalizedTitle,
     normalizedBody,

@@ -206,10 +206,9 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
     const gate = await screen.findByTestId('project-gate');
     await waitFor(() => { expect(within(gate).getAllByTestId(/^open-workspace-/)).toHaveLength(3); });
     await user.click(within(gate).getByTestId(`open-workspace-${project3ConsoleId}`));
-    const sidebar = await screen.findByLabelText('프로젝트와 최근 스레드');
-    await user.click(within(sidebar).getByTestId('toggle-project-select-mode'));
-    await user.click(within(sidebar).getByRole('checkbox', { name: /sky-backcraft/ }));
-    await user.click(within(sidebar).getByTestId('bulk-delete-projects-btn'));
+    expect(await screen.findByTestId('project-home-view')).toBeTruthy();
+    await user.click(screen.getByTestId('rail-launcher-btn'));
+    await user.click(await screen.findByTestId(`remove-workspace-${project3ConsoleId}`));
 
     await user.click(await screen.findByRole('button', { name: '계속' }));
     await user.type(screen.getByLabelText('워크스페이스 이름'), 'sky-backcraft');
@@ -224,12 +223,14 @@ describe('Console project visibility across tombstoned Forge scope adoption', ()
     );
     await user.click(within(modal).getByRole('button', { name: '프로젝트 만들기' }));
 
+    await screen.findByTestId('project-home-view');
+    await user.click(screen.getByRole('button', { name: '대화' }));
     await waitFor(() => {
       const restored = screen.getByLabelText('프로젝트와 최근 스레드');
-      expect(within(restored).getByRole('button', { name: 'sky-backcraft' })).toBeInTheDocument();
-      const listed = (): readonly (string | null)[] =>
-        within(within(restored).getByTestId('project-switcher')).getAllByRole('option').map((option) => option.textContent);
-      expect([...listed()].sort()).toEqual(['herterarchy', 'sky-apk-lib-system', 'sky-backcraft']);
+      const switcher = within(restored).getByTestId<HTMLSelectElement>('project-switcher');
+      expect(switcher.value).toBeTruthy();
+      const listed = within(switcher).getAllByRole('option').map((option) => option.textContent);
+      expect([...listed].sort()).toEqual(['herterarchy', 'sky-apk-lib-system', 'sky-backcraft']);
     });
   });
 });

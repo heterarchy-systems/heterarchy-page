@@ -6,6 +6,7 @@ import {
   type InboxSwitcherState,
 } from '../../app/ownerDecisionInboxState';
 import type { ProjectListState } from '../../app/projectSelection';
+import { FolderClosedIcon } from '../icons/MonolineIcons';
 
 export interface ProjectSwitcherProps {
   readonly projects: ProjectListState;
@@ -16,6 +17,7 @@ export interface ProjectSwitcherProps {
   readonly readFailed: boolean;
   readonly inboxState?: InboxSwitcherState | undefined;
   readonly onSelectProject: (projectId: string) => void;
+  readonly onOpenStartScreen?: (() => void) | undefined;
 }
 
 function statusKey(
@@ -37,6 +39,7 @@ export function ProjectSwitcher({
   readFailed,
   inboxState,
   onSelectProject,
+  onOpenStartScreen,
 }: ProjectSwitcherProps): ReactElement {
   const { t } = useTranslation();
   const listed = projects.status === 'ready' ? projects.projects : [];
@@ -57,7 +60,7 @@ export function ProjectSwitcher({
             onChange={(event) => {
               if (event.target.value !== '') onSelectProject(event.target.value);
             }}
-            className="min-w-0 flex-1 px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs font-medium text-[var(--foreground)]"
+            className="min-w-0 flex-1 px-2.5 py-1 rounded-xl border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-semibold text-[var(--foreground)] transition-colors cursor-pointer"
           >
             {selected === null ? <option value="">{t('projects.switcher.choose')}</option> : null}
             {listed.map((project) => {
@@ -75,6 +78,18 @@ export function ProjectSwitcher({
               );
             })}
           </select>
+          {onOpenStartScreen !== undefined ? (
+            <button
+              type="button"
+              data-testid="switcher-open-start-screen"
+              aria-label={t('sidebar.allWorkspaces')}
+              title={t('sidebar.allWorkspaces')}
+              onClick={onOpenStartScreen}
+              className="shrink-0 p-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+            >
+              <FolderClosedIcon className="w-3.5 h-3.5" />
+            </button>
+          ) : null}
           {warningCount > 0 ? (
             <span
               data-testid="switcher-governance-pill"

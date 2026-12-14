@@ -36,7 +36,14 @@ export const NATIVE_RUNNER_EFFORTS: readonly NativeRunnerEffort[] = [
   'flash',
 ];
 
-export type ModelAffinityRole = 'COORDINATOR' | 'LEADER_CANDIDATE' | 'WORKER' | 'VERIFIER';
+export type ModelAffinityRole =
+  | 'COORDINATOR'
+  | 'RESEARCHER'
+  | 'LEADER_CANDIDATE'
+  | 'WORKER'
+  | 'REVIEWER'
+  | 'VERIFIER'
+  | 'SYNTHESIZER';
 
 export type BenchmarkModelRoleAffinity = Readonly<Record<ModelAffinityRole, number>>;
 
@@ -122,22 +129,52 @@ function decodeUniqueStringList(value: unknown, path: string): readonly string[]
   return items;
 }
 
+function decodeOptionalRoleAffinity(
+  record: Record<string, unknown>,
+  role: 'RESEARCHER' | 'REVIEWER' | 'SYNTHESIZER',
+  path: string,
+  fallback: number,
+  bounds: { readonly min: number; readonly max: number },
+): number {
+  if (!Object.hasOwn(record, role) || record[role] === undefined) {
+    return fallback;
+  }
+  return expectInteger(record[role], `${path}.${role}`, bounds);
+}
+
 function decodeRoleAffinity(value: unknown, path: string): BenchmarkModelRoleAffinity {
   const record = expectRecord(value, path);
   const bounds = { min: 0, max: 100 } as const;
+  const coordinator = expectInteger(
+    requireField(record, 'COORDINATOR', path),
+    `${path}.COORDINATOR`,
+    bounds,
+  );
+  const leaderCandidate = expectInteger(
+    requireField(record, 'LEADER_CANDIDATE', path),
+    `${path}.LEADER_CANDIDATE`,
+    bounds,
+  );
+  const worker = expectInteger(requireField(record, 'WORKER', path), `${path}.WORKER`, bounds);
+  const verifier = expectInteger(
+    requireField(record, 'VERIFIER', path),
+    `${path}.VERIFIER`,
+    bounds,
+  );
   return {
-    COORDINATOR: expectInteger(
-      requireField(record, 'COORDINATOR', path),
-      `${path}.COORDINATOR`,
+    COORDINATOR: coordinator,
+    RESEARCHER: decodeOptionalRoleAffinity(
+      record,
+      'RESEARCHER',
+      path,
+      Math.round((coordinator + verifier) / 2),
       bounds,
     ),
-    LEADER_CANDIDATE: expectInteger(
-      requireField(record, 'LEADER_CANDIDATE', path),
-      `${path}.LEADER_CANDIDATE`,
-      bounds,
-    ),
-    WORKER: expectInteger(requireField(record, 'WORKER', path), `${path}.WORKER`, bounds),
-    VERIFIER: expectInteger(requireField(record, 'VERIFIER', path), `${path}.VERIFIER`, bounds),
+    LEADER_CANDIDATE: leaderCandidate,
+    WORKER: worker,
+    REVIEWER: decodeOptionalRoleAffinity(record, 'REVIEWER', path, verifier, bounds),
+    VERIFIER: verifier,
+    SYNTHESIZER: decodeOptionalRoleAffinity(record, 'SYNTHESIZER', path, coordinator, bounds),
   };
 }
 
@@ -155,17 +192,37 @@ function decodeRoleEffect(
   return effect;
 }
 
+function decodeOptionalRoleEffect(
+  record: Record<string, unknown>,
+  role: 'RESEARCHER' | 'REVIEWER' | 'SYNTHESIZER',
+  path: string,
+  validEffects: ReadonlySet<string>,
+  fallback: string,
+): string {
+  if (!Object.hasOwn(record, role) || record[role] === undefined) {
+    return fallback;
+  }
+  return decodeRoleEffect(record, role, path, validEffects);
+}
+
 function decodeRecommendedEffects(
   value: unknown,
   path: string,
   validEffects: ReadonlySet<string>,
 ): BenchmarkModelRoleEffects {
   const record = expectRecord(value, path);
+  const coordinator = decodeRoleEffect(record, 'COORDINATOR', path, validEffects);
+  const leaderCandidate = decodeRoleEffect(record, 'LEADER_CANDIDATE', path, validEffects);
+  const worker = decodeRoleEffect(record, 'WORKER', path, validEffects);
+  const verifier = decodeRoleEffect(record, 'VERIFIER', path, validEffects);
   return {
-    COORDINATOR: decodeRoleEffect(record, 'COORDINATOR', path, validEffects),
-    LEADER_CANDIDATE: decodeRoleEffect(record, 'LEADER_CANDIDATE', path, validEffects),
-    WORKER: decodeRoleEffect(record, 'WORKER', path, validEffects),
-    VERIFIER: decodeRoleEffect(record, 'VERIFIER', path, validEffects),
+    COORDINATOR: coordinator,
+    RESEARCHER: decodeOptionalRoleEffect(record, 'RESEARCHER', path, validEffects, coordinator),
+    LEADER_CANDIDATE: leaderCandidate,
+    WORKER: worker,
+    REVIEWER: decodeOptionalRoleEffect(record, 'REVIEWER', path, validEffects, verifier),
+    VERIFIER: verifier,
+    SYNTHESIZER: decodeOptionalRoleEffect(record, 'SYNTHESIZER', path, validEffects, coordinator),
   };
 }
 

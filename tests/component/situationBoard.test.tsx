@@ -290,12 +290,12 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
     vi.restoreAllMocks();
   });
 
-  it('places 상황판 directly below 홈 in the project rail group', () => {
+  it('merges 상황판 into 홈 and removes the duplicate 상황판 icon from LeftIconRail', () => {
     render(
       <LeftIconRail
-        activeView="board"
+        activeView="home"
         projectName="Heterarchy"
-        sidebarOpen={true}
+        sidebarOpen={false}
         gatewayHealth="online"
         quotaUsage={{ data: null, busy: false, error: null, refresh: vi.fn() }}
         onSelectView={vi.fn()}
@@ -306,8 +306,9 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
     const labels = within(projectGroup)
       .getAllByRole('button')
       .map((btn) => btn.getAttribute('aria-label'));
-    expect(labels.slice(0, 2)).toEqual(['홈', '상황판']);
-    expect(within(projectGroup).getByRole('button', { name: '상황판' }).getAttribute('aria-current')).toBe('page');
+    expect(labels[0]).toBe('홈');
+    expect(labels).not.toContain('상황판');
+    expect(within(projectGroup).getByRole('button', { name: '홈' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('renders 5 fixed buckets in canonical order, keeps COMPLETED collapsed by default, reserves accent strictly for NEEDS_OWNER, shows 3 clocks & wait reasons, and supports view mode switching and drill-downs', async () => {
@@ -766,13 +767,13 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
         streamStore={new StreamBufferStore()}
         realtimeStore={new RealtimeSyncStore()}
         initialProject={TEST_PROJECT}
-        initialCenterView="board"
+        initialCenterView="home"
       />,
     );
 
+    expect(await screen.findByTestId('project-home-view')).toBeTruthy();
     expect(await screen.findByTestId('situation-board-view')).toBeTruthy();
     expect(await screen.findByTestId('board-row-gov-dec:1')).toBeTruthy();
-    expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
     expect(requestedPaths).toContain(`/orchestrations/projects/${TEST_PROJECT.projectId}/situation-board`);
 
     await user.click(screen.getByTestId('board-row-gov-dec:1'));

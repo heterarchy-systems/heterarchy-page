@@ -6,17 +6,6 @@ import type {
   ScheduledOccurrenceStatus,
 } from '../../api/types';
 import type { ChatTurnMessageView, ThreadMicroAction, ThreadSummary } from '../types/uiModels';
-import type { RailDestination } from '../rail/LeftIconRail';
-
-export function scheduledSidebarChrome(
-  view: RailDestination,
-  sidebarOpen: boolean,
-  onToggleSidebar: () => void,
-): { readonly sidebarOpen: boolean; readonly onToggleSidebar: (() => void) | undefined } {
-  return view === 'scheduled'
-    ? { sidebarOpen: false, onToggleSidebar: undefined }
-    : { sidebarOpen, onToggleSidebar };
-}
 
 export interface DraftThreadTurn {
   readonly threadId: string;

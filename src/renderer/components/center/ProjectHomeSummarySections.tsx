@@ -6,7 +6,12 @@ import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes
 import type { ScheduledJobItem } from '../../api/scheduledTypes';
 import type { ConsoleProjectItem } from '../../api/types';
 import type { RawWorkspaceDagRunsState } from '../../app/appContracts';
+import type { GatewayOnlineStatus } from '../../app/ownerDecisionInboxState';
+import type { AppNotificationItem } from '../../stores/notificationCenterStore';
+import type { RealtimeSyncStatus } from '../../stores/realtimeSyncStore';
 import { TW_BTN_SECONDARY, TW_CARD } from '../../styles/twTokens';
+import { formatNotificationRelativeTime } from '../notifications/notificationVisuals';
+import type { ThreadSummary } from '../types/uiModels';
 import { formatDateTime } from './organizationLedgerUi';
 import {
   buildRecentlyFinishedRows,
@@ -270,14 +275,177 @@ export function HomeRecentlyFinishedSection(props: {
   );
 }
 
-export function HomeFolderCard({ project, client, online }: {
+export function HomeRecentNotificationsCard(props: {
+  readonly items: readonly AppNotificationItem[];
+  readonly nowMs: number;
+  readonly onOpenNotifications: () => void;
+  readonly onSelectNotification: (item: AppNotificationItem) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  const visible = props.items.filter((item) => item.archived !== true).slice(0, 3);
+  return (
+    <section
+      aria-label={t('home.dashboard.recentNotifications')}
+      data-testid="home-recent-notifications"
+      className={`${TW_CARD} overflow-hidden`}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--card-border)] px-4 py-3">
+        <h2 className="text-xs font-semibold text-[var(--foreground)]">
+          {t('home.dashboard.recentNotifications')}
+        </h2>
+        <button
+          type="button"
+          onClick={props.onOpenNotifications}
+          className="text-xs text-[var(--link)] hover:underline cursor-pointer"
+        >
+          {t('home.dashboard.viewAllNotifications')}
+        </button>
+      </div>
+      {visible.length === 0 ? (
+        <p className="px-4 py-3 text-xs text-[var(--muted-foreground)]">
+          {t('home.dashboard.noRecentNotifications')}
+        </p>
+      ) : (
+        <div className="divide-y divide-[var(--card-border)]">
+          {visible.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                props.onSelectNotification(item);
+              }}
+              className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-[var(--secondary)]/70 transition-colors cursor-pointer"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`size-1.5 shrink-0 rounded-full ${
+                    item.read ? 'bg-transparent' : 'bg-[var(--link)]'
+                  }`}
+                />
+                <span className="truncate text-xs font-medium text-[var(--foreground)]">
+                  {item.title}
+                </span>
+              </span>
+              <span className="shrink-0 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                {formatNotificationRelativeTime(item.createdAtMs, props.nowMs, t)}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function HomeActiveDiscussionsCard(props: {
+  readonly discussions: readonly ThreadSummary[];
+  readonly onSelectDiscussion: (thread: ThreadSummary) => void;
+  readonly onOpenDiscussions: () => void;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (props.discussions.length === 0) {
+    return null;
+  }
+  return (
+    <section
+      aria-label={t('home.dashboard.activeDiscussions')}
+      data-testid="home-active-discussions"
+      className={`${TW_CARD} overflow-hidden`}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--card-border)] px-4 py-3">
+        <h2 className="text-xs font-semibold text-[var(--foreground)]">
+          {t('home.dashboard.activeDiscussions')}
+        </h2>
+        <button
+          type="button"
+          onClick={props.onOpenDiscussions}
+          className="text-xs text-[var(--link)] hover:underline cursor-pointer"
+        >
+          {t('rail.discussion')}
+        </button>
+      </div>
+      <div className="divide-y divide-[var(--card-border)]">
+        {props.discussions.slice(0, 4).map((thread) => (
+          <button
+            key={thread.id}
+            type="button"
+            onClick={() => {
+              props.onSelectDiscussion(thread);
+            }}
+            className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-[var(--secondary)]/70 transition-colors cursor-pointer"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className={`size-2 shrink-0 rounded-full ${
+                  thread.status === 'running' ? 'bg-[var(--success)]' : 'bg-[var(--muted-foreground)]'
+                }`}
+              />
+              <span className="truncate text-xs font-medium text-[var(--foreground)]">
+                {thread.title}
+              </span>
+            </span>
+            <span className="shrink-0 text-[11px] text-[var(--muted-foreground)] tabular-nums">
+              {thread.relativeAge}
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function gatewayHealthChipMeta(health: GatewayOnlineStatus): {
+  readonly labelKey:
+    | 'home.folder.gatewayOnline'
+    | 'home.folder.gatewayChecking'
+    | 'home.folder.gatewayOffline';
+  readonly dotClass: string;
+} {
+  if (health === 'online') {
+    return { labelKey: 'home.folder.gatewayOnline', dotClass: 'bg-[var(--success)]' };
+  }
+  if (health === 'checking') {
+    return { labelKey: 'home.folder.gatewayChecking', dotClass: 'bg-[var(--warning)]' };
+  }
+  return { labelKey: 'home.folder.gatewayOffline', dotClass: 'bg-[var(--error)]' };
+}
+
+function realtimeHealthChipMeta(status: RealtimeSyncStatus | undefined): {
+  readonly labelKey:
+    | 'home.folder.realtimeLive'
+    | 'home.folder.realtimeReconnecting'
+    | 'home.folder.realtimeDisconnected';
+  readonly dotClass: string;
+} {
+  if (status === 'live') {
+    return { labelKey: 'home.folder.realtimeLive', dotClass: 'bg-[var(--success)]' };
+  }
+  if (status === 'connecting' || status === 'resync_required') {
+    return { labelKey: 'home.folder.realtimeReconnecting', dotClass: 'bg-[var(--warning)]' };
+  }
+  return { labelKey: 'home.folder.realtimeDisconnected', dotClass: 'bg-[var(--muted-foreground)]' };
+}
+
+export function HomeFolderCard({
+  project,
+  client,
+  online,
+  gatewayHealth = online ? 'online' : 'offline',
+  realtimeStatus,
+}: {
   readonly project: ConsoleProjectItem;
   readonly client: Pick<GatewayClient, 'readProjectScopeAttempt'>;
   readonly online: boolean;
+  readonly gatewayHealth?: GatewayOnlineStatus | undefined;
+  readonly realtimeStatus?: RealtimeSyncStatus | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const [attempt, setAttempt] = useState<ScopeReadback | 'failed' | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const gwChip = gatewayHealthChipMeta(gatewayHealth);
+  const rtChip = realtimeHealthChipMeta(realtimeStatus);
   useEffect(() => {
     if (!online) return;
     const controller = new AbortController();
@@ -289,10 +457,22 @@ export function HomeFolderCard({ project, client, online }: {
     return () => { controller.abort(); };
   }, [client, project, online, refresh]);
   return (
-    <section aria-label={t('home.folder.title')} data-testid="home-folder-card" className={`${TW_CARD} p-4 flex flex-wrap items-center justify-between gap-2`}>
+    <section aria-label={t('home.folder.title')} data-testid="home-folder-card" className={`${TW_CARD} p-4 flex flex-wrap items-center justify-between gap-3`}>
       <div className="min-w-0 space-y-0.5">
         <p className="text-xs font-semibold text-[var(--foreground)] truncate">{project.displayName}</p>
         <p className="text-[11px] font-mono text-[var(--muted-foreground)] break-all">{project.hostPath}</p>
+      </div>
+      <div data-testid="home-connection-health" className="flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--secondary)] px-2.5 py-1 text-[var(--foreground)]">
+          <span aria-hidden="true" className={`size-1.5 rounded-full ${gwChip.dotClass}`} />
+          <span>{t(gwChip.labelKey)}</span>
+        </span>
+        {realtimeStatus !== undefined ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--secondary)] px-2.5 py-1 text-[var(--muted-foreground)]">
+            <span aria-hidden="true" className={`size-1.5 rounded-full ${rtChip.dotClass}`} />
+            <span>{t(rtChip.labelKey)}</span>
+          </span>
+        ) : null}
       </div>
       {online && attempt !== null && (attempt === 'failed' || attempt.status !== 'CONFIRMED') ? (
         <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-[var(--card-border)] pt-3">

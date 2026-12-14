@@ -203,7 +203,6 @@ export async function launchPlannedExecutionAction(params: {
   readonly setWorkspaceTab: Dispatch<SetStateAction<WorkspaceTabId>>;
   readonly setWorkspacePaneOpen: Dispatch<SetStateAction<boolean>>;
   readonly setActiveWorkspaceId: Dispatch<SetStateAction<WorkspaceId | null>>;
-  readonly setExpandedWorkspaceIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly resetPriorPlanExecutions: (
     payload: DiscussionPlannedExecutionPayload,
     targetWorkspace: WorkspaceRecord | null,
@@ -239,10 +238,6 @@ export async function launchPlannedExecutionAction(params: {
     matchedParentWorkspace.workspaceId !== params.activeWorkspaceId
   ) {
     params.setActiveWorkspaceId(matchedParentWorkspace.workspaceId);
-  }
-  if (targetWorkspaceForExecution !== null) {
-    const expandId = targetWorkspaceForExecution.workspaceId;
-    params.setExpandedWorkspaceIds((prev) => (prev.includes(expandId) ? prev : [...prev, expandId]));
   }
 
   if (payload.replaceExistingExecution === true) {

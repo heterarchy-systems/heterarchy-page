@@ -1,0 +1,204 @@
+import {
+  decodeAutopilotPreflightCoverageResponse,
+  decodeConsoleDoctorReceiptResponse,
+  decodeConsoleMcpRegistryResponse,
+  decodeConsoleSystemHealthResponse,
+  decodeDagMemoryAdmissionReceipt,
+  decodePendingMemoryAdmissionsResponse,
+  decodeResolveMcpRoleMountResponse,
+} from './wave2ConsoleDecoders';
+import type {
+  AutopilotPreflightCoverageRequest,
+  AutopilotPreflightCoverageResponse,
+  ConsoleDoctorActionRequest,
+  ConsoleDoctorReceiptResponse,
+  ConsoleMcpRegistryResponse,
+  ConsoleSystemHealthResponse,
+  DagMemoryAdmissionReceipt,
+  DecideDeferredMemoryRequest,
+  PendingMemoryAdmissionsResponse,
+  ResolveMcpRoleMountRequest,
+  ResolveMcpRoleMountResponse,
+  UpsertMcpRegistryServerRequest,
+} from './wave2ConsoleTypes';
+
+export type Wave2RequestJsonFn = (
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  authMode: 'orchestration',
+  body: unknown,
+  signal?: AbortSignal,
+) => Promise<unknown>;
+
+export async function fetchConsoleSystemHealth(
+  requestJson: Wave2RequestJsonFn,
+  projectId?: string | null,
+  signal?: AbortSignal,
+): Promise<ConsoleSystemHealthResponse> {
+  const qs =
+    projectId !== undefined && projectId !== null && projectId.trim().length > 0
+      ? `?projectId=${encodeURIComponent(projectId.trim())}`
+      : '';
+  const raw = await requestJson(
+    'GET',
+    `/diagnostics/console/system-health${qs}`,
+    'orchestration',
+    undefined,
+    signal,
+  );
+  return decodeConsoleSystemHealthResponse(raw);
+}
+
+export async function postConsoleDoctorRun(
+  requestJson: Wave2RequestJsonFn,
+  request: ConsoleDoctorActionRequest,
+  signal?: AbortSignal,
+): Promise<ConsoleDoctorReceiptResponse> {
+  const wireBody = {
+    action: request.action,
+    projectId: request.projectId ?? null,
+    requestId: request.requestId ?? null,
+  };
+  const raw = await requestJson(
+    'POST',
+    '/diagnostics/console/doctor/run',
+    'orchestration',
+    wireBody,
+    signal,
+  );
+  return decodeConsoleDoctorReceiptResponse(raw);
+}
+
+export async function postAutopilotPreflightCoverage(
+  requestJson: Wave2RequestJsonFn,
+  request: AutopilotPreflightCoverageRequest,
+  signal?: AbortSignal,
+): Promise<AutopilotPreflightCoverageResponse> {
+  const wireBody = {
+    goalPrompt: request.goalPrompt,
+    explicitAcceptanceCriteria: request.explicitAcceptanceCriteria ?? [],
+    interviewAnswers: request.interviewAnswers ?? [],
+    skipInterview: request.skipInterview ?? false,
+    taskLane: request.taskLane ?? null,
+  };
+  const raw = await requestJson(
+    'POST',
+    '/diagnostics/console/autopilot/preflight-coverage',
+    'orchestration',
+    wireBody,
+    signal,
+  );
+  return decodeAutopilotPreflightCoverageResponse(raw);
+}
+
+export async function fetchPendingMemoryAdmissions(
+  requestJson: Wave2RequestJsonFn,
+  signal?: AbortSignal,
+): Promise<PendingMemoryAdmissionsResponse> {
+  const raw = await requestJson(
+    'GET',
+    '/diagnostics/console/memory-admissions/pending',
+    'orchestration',
+    undefined,
+    signal,
+  );
+  return decodePendingMemoryAdmissionsResponse(raw);
+}
+
+export async function postDecideMemoryAdmission(
+  requestJson: Wave2RequestJsonFn,
+  decisionId: string,
+  request: DecideDeferredMemoryRequest,
+  signal?: AbortSignal,
+): Promise<DagMemoryAdmissionReceipt> {
+  const wireBody = {
+    action: request.action,
+    title: request.title ?? null,
+    targetPath: request.targetPath ?? null,
+    tags: request.tags ?? null,
+    markdownBody: request.markdownBody ?? null,
+  };
+  const raw = await requestJson(
+    'POST',
+    `/diagnostics/console/memory-admissions/${encodeURIComponent(decisionId)}/decide`,
+    'orchestration',
+    wireBody,
+    signal,
+  );
+  return decodeDagMemoryAdmissionReceipt(raw);
+}
+
+export async function fetchMcpRegistry(
+  requestJson: Wave2RequestJsonFn,
+  signal?: AbortSignal,
+): Promise<ConsoleMcpRegistryResponse> {
+  const raw = await requestJson(
+    'GET',
+    '/diagnostics/console/mcp-registry',
+    'orchestration',
+    undefined,
+    signal,
+  );
+  return decodeConsoleMcpRegistryResponse(raw);
+}
+
+export async function putMcpRegistryServer(
+  requestJson: Wave2RequestJsonFn,
+  request: UpsertMcpRegistryServerRequest,
+  signal?: AbortSignal,
+): Promise<ConsoleMcpRegistryResponse> {
+  const wireBody = {
+    serverId: request.serverId,
+    displayName: request.displayName ?? null,
+    transport: request.transport,
+    command: request.transport === 'stdio' ? (request.command ?? null) : null,
+    args: request.transport === 'stdio' ? (request.args ?? []) : [],
+    url: request.transport === 'streamable_http' ? (request.url ?? null) : null,
+    envKeys: request.envKeys ?? [],
+    accessClass: request.accessClass,
+    enabled: request.enabled ?? true,
+    description: request.description ?? '',
+  };
+  const raw = await requestJson(
+    'PUT',
+    `/diagnostics/console/mcp-registry/${encodeURIComponent(request.serverId)}`,
+    'orchestration',
+    wireBody,
+    signal,
+  );
+  return decodeConsoleMcpRegistryResponse(raw);
+}
+
+export async function deleteMcpRegistryServer(
+  requestJson: Wave2RequestJsonFn,
+  serverId: string,
+  signal?: AbortSignal,
+): Promise<ConsoleMcpRegistryResponse> {
+  const raw = await requestJson(
+    'DELETE',
+    `/diagnostics/console/mcp-registry/${encodeURIComponent(serverId)}`,
+    'orchestration',
+    undefined,
+    signal,
+  );
+  return decodeConsoleMcpRegistryResponse(raw);
+}
+
+export async function postResolveMcpRoleMount(
+  requestJson: Wave2RequestJsonFn,
+  request: ResolveMcpRoleMountRequest,
+  signal?: AbortSignal,
+): Promise<ResolveMcpRoleMountResponse> {
+  const wireBody = {
+    role: request.role,
+    requestedServerIds: request.requestedServerIds ?? null,
+  };
+  const raw = await requestJson(
+    'POST',
+    '/diagnostics/console/mcp-registry/resolve-role-mount',
+    'orchestration',
+    wireBody,
+    signal,
+  );
+  return decodeResolveMcpRoleMountResponse(raw);
+}

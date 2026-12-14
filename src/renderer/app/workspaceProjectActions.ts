@@ -43,7 +43,6 @@ export function applyUpgradedWorkspaceRecordAction(params: {
   readonly setWorkspaces: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setActiveWorkspaceId: Dispatch<SetStateAction<WorkspaceId | null>>;
-  readonly setExpandedWorkspaceIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly setDiscussionSessions: Dispatch<SetStateAction<readonly DiscussionSessionSnapshot[]>>;
   readonly setDraftThreads: Dispatch<SetStateAction<readonly DraftThreadTurn[]>>;
 }): void {
@@ -71,9 +70,6 @@ export function applyUpgradedWorkspaceRecordAction(params: {
     curr === previousWorkspaceId ? upgraded.workspaceId : curr,
   );
   if (previousWorkspaceId !== upgraded.workspaceId) {
-    params.setExpandedWorkspaceIds((prev) =>
-      prev.map((id) => (id === previousWorkspaceId ? upgraded.workspaceId : id)),
-    );
     params.setDiscussionSessions((prev) =>
       prev.map((s) =>
         s.workspaceId === previousWorkspaceId ? { ...s, workspaceId: upgraded.workspaceId } : s,
@@ -277,7 +273,6 @@ export async function createConsoleProjectAction(params: {
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setWorkspaces: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setActiveWorkspaceId: Dispatch<SetStateAction<WorkspaceId | null>>;
-  readonly setExpandedWorkspaceIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly ensureWorkspaceScopeReady: (
     target: WorkspaceRecord | null,
     signal?: AbortSignal,
@@ -328,9 +323,6 @@ export async function createConsoleProjectAction(params: {
     params.setLocalDrafts(mergeIncoming);
     params.setWorkspaces(mergeIncoming);
     params.setActiveWorkspaceId(resolvedRecord.workspaceId);
-    params.setExpandedWorkspaceIds((prev) =>
-      prev.includes(resolvedRecord.workspaceId) ? prev : [...prev, resolvedRecord.workspaceId],
-    );
     params.setCreateProjectOpen(false);
     if (resolvedRecord.isLocalDraft) {
       void params.ensureWorkspaceScopeReady(resolvedRecord, undefined, params.client, {
@@ -449,7 +441,6 @@ export async function deleteConsoleProjectsAction(params: {
   readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setWorkspaces: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
-  readonly setExpandedWorkspaceIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly setThreadsByWorkspace: Dispatch<
     SetStateAction<ReadonlyMap<string, readonly ThreadSummary[]>>
   >;
@@ -494,7 +485,6 @@ export async function deleteConsoleProjectsAction(params: {
     ),
   );
   params.setWorkspaces(remainingWorkspaces);
-  params.setExpandedWorkspaceIds((prev) => prev.filter((id) => !deleteSet.has(id)));
   params.setThreadsByWorkspace((prev) => {
     const next = new Map(prev);
     for (const deletedId of deleteSet) next.delete(deletedId);

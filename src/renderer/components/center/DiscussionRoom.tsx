@@ -20,6 +20,7 @@ import {
 import type {
   CliSettingsResponse,
   CliToolKey,
+  DagBlueprintDraftItem,
   DiscussionAdrDraftResponse,
   DiscussionAdrReceipt,
   DiscussionAppliedPersonas,
@@ -392,6 +393,7 @@ export interface DiscussionRoomProps {
   readonly onLaunchPlannedExecution?:
     | ((payload: DiscussionPlannedExecutionPayload) => Promise<void>)
     | undefined;
+  readonly onOpenBlueprintInStudio?: ((draft: DagBlueprintDraftItem) => void) | undefined;
   readonly quotaUsage?: CliQuotaUsage | undefined;
   readonly cliSettings?: CliSettingsResponse | null | undefined;
   readonly modelAvailability?: ReadonlyMap<string, ModelAvailability> | undefined;
@@ -563,6 +565,7 @@ function DiscussionRoomImpl({
   handoffDefaults = DEFAULT_HANDOFF_DEFAULTS,
   planExecutionStatusIndex,
   onLaunchPlannedExecution,
+  onOpenBlueprintInStudio,
   quotaUsage,
   cliSettings = null,
   modelAvailability,
@@ -3158,6 +3161,7 @@ function DiscussionRoomImpl({
                     onLaunchPlannedExecution={async (payload) => {
                       await onLaunchPlannedExecution?.(payload);
                     }}
+                    onOpenBlueprintInStudio={onOpenBlueprintInStudio}
                     onDismiss={() => {
                       dismissedPlanSessionRef.current = stateSessionId;
                       planHandoffRegistryRef.current.clearCompleted(stateSessionId);

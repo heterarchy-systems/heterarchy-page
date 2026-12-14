@@ -44,10 +44,18 @@ import { RuntimeEnvironmentSettingsCard } from './RuntimeEnvironmentSettingsCard
 import { useNotificationCenter } from '../../stores/notificationCenterStore';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import { CliUsagePanel } from '../common/CliUsagePanel';
+import {
+  McpCatalogSettingsCard,
+  type McpCatalogClient,
+} from '../settings/McpCatalogSettingsCard';
+import {
+  SystemHealthDoctorPanel,
+  type SystemHealthClient,
+} from '../system-health/SystemHealthDoctorPanel';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 
-export type SettingsSectionId = 'connection' | 'logs' | 'cli' | 'personas';
+export type SettingsSectionId = 'connection' | 'mcp' | 'logs' | 'cli' | 'personas';
 
 export interface SettingsViewProps {
   readonly quotaUsage?: CliQuotaUsage | undefined;
@@ -102,10 +110,13 @@ export interface SettingsViewProps {
     | undefined;
   readonly onDeleteModeratorSystemPrompt?: ((promptId: string) => Promise<void>) | undefined;
   readonly onRefreshModeratorSystemPrompts?: (() => void) | undefined;
+  readonly client?: (SystemHealthClient & McpCatalogClient) | undefined;
+  readonly activeProjectId?: string | null | undefined;
 }
 
 const SETTINGS_SECTIONS = [
   { id: 'connection', labelKey: 'settings.sectionConnection' },
+  { id: 'mcp', labelKey: 'settings.sectionMcp' },
   { id: 'logs', labelKey: 'settings.sectionLogs' },
   { id: 'cli', labelKey: 'settings.sectionGeneral' },
   { id: 'personas', labelKey: 'settings.sectionPersonas' },
@@ -1093,6 +1104,8 @@ export function SettingsView({
   onUpsertModeratorSystemPrompt,
   onDeleteModeratorSystemPrompt,
   onRefreshModeratorSystemPrompts,
+  client,
+  activeProjectId,
 }: SettingsViewProps): ReactElement {
   const { t } = useTranslation();
   const [section, setSection] = useState<SettingsSectionId>(initialSection ?? 'connection');
@@ -1213,8 +1226,19 @@ export function SettingsView({
           })}
         </div>
 
+        <McpCatalogSettingsCard
+          active={section === 'mcp'}
+          client={client}
+          gatewayHealth={gatewayHealth}
+        />
+
         {section === 'connection' ? (
           <div className="space-y-6">
+        <SystemHealthDoctorPanel
+          client={client}
+          gatewayHealth={gatewayHealth}
+          projectId={activeProjectId}
+        />
         <OAuthMcpStatusCard
           status={oauthMcpStatus}
           error={oauthMcpError}

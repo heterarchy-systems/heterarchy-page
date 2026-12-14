@@ -48,6 +48,13 @@ import type {
   ProfileMutationKind,
   ProfileProviderFamily,
 } from './profileTypes';
+import type {
+  CliExecutionUsageReceipt,
+  ConvergenceLoopSpec,
+  ConvergenceRoundRecord,
+  DagBlueprintHandoff,
+  EdgeDispatchedPromptReceipt,
+} from './dagConvergenceTypes';
 
 export type {
   AgentProfile,
@@ -93,7 +100,7 @@ export type LaunchUnknownReason =
   | 'FORCED_TERMINATION';
 
 export type DagRunState = OrchestrationRunState;
-export type DagRunRoleKind = 'COORDINATOR' | 'WORKER' | 'HELPER' | 'VERIFIER' | 'MONITOR';
+export type DagRunRoleKind = 'COORDINATOR' | 'RESEARCHER' | 'WORKER' | 'REVIEWER' | 'VERIFIER' | 'SYNTHESIZER' | 'HELPER' | 'MONITOR';
 export type DagRunWorkspaceMode = 'INHERIT' | 'SHARE' | 'BRANCH';
 export type DagRunMemberState =
   | 'WAITING'
@@ -532,7 +539,7 @@ export interface RegisterWorkspaceScopeRequest {
   };
 }
 
-export type ComposerSlotRole = 'COORDINATOR' | 'WORKER' | 'VERIFIER' | 'LEADER_CANDIDATE';
+export type ComposerSlotRole = 'COORDINATOR' | 'RESEARCHER' | 'WORKER' | 'REVIEWER' | 'VERIFIER' | 'SYNTHESIZER' | 'LEADER_CANDIDATE';
 
 export type ComposerApprovalMode = 'ask_for_approval' | 'approve_for_me' | 'full_access';
 
@@ -638,11 +645,12 @@ export interface DagRunMember {
   readonly turnsUsed: number;
   readonly lastOutputCommitOid: string | null;
   readonly lastOutputTreeBlake3Hex: string | null;
+  readonly usageReceipt?: CliExecutionUsageReceipt | null | undefined;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
 }
 
-export type DagRunRoleKindInput = 'coordinator' | 'worker' | 'helper' | 'verifier' | 'monitor';
+export type DagRunRoleKindInput = 'coordinator' | 'researcher' | 'worker' | 'reviewer' | 'verifier' | 'synthesizer' | 'helper' | 'monitor';
 export type DagRunWorkspaceModeInput = 'inherit' | 'share' | 'branch';
 
 export interface AddDagRunMemberRequest {
@@ -861,6 +869,9 @@ export interface DagRunInspection {
   readonly terminalDisposition?: DagRunTerminalDisposition | null | undefined;
   readonly terminalSummary?: string | null | undefined;
   readonly acceptanceCriteria: readonly DagRunAcceptanceCriterion[];
+  readonly convergenceLoop?: ConvergenceLoopSpec | null | undefined;
+  readonly convergenceRounds?: readonly ConvergenceRoundRecord[] | undefined;
+  readonly promptReceipts?: readonly EdgeDispatchedPromptReceipt[] | undefined;
 }
 
 export interface DagRunEventsPage {
@@ -1680,6 +1691,7 @@ export interface DiscussionPlanHistoryItem {
   readonly recommendedMode: DiscussionHandoffRecommendedMode;
   readonly moderatorModel: string;
   readonly citedPaths: readonly string[];
+  readonly dagBlueprint?: DagBlueprintHandoff | null | undefined;
   readonly generatedAtMs: number;
   readonly launches: readonly DiscussionPlanLaunchRecord[];
 }
@@ -1716,6 +1728,7 @@ export interface DiscussionPlanHandoffResponse {
   readonly planPrompt: string;
   readonly recommendedMode: DiscussionHandoffRecommendedMode;
   readonly citedPaths: readonly string[];
+  readonly dagBlueprint?: DagBlueprintHandoff | null | undefined;
   readonly generatedAtMs: number;
 }
 
@@ -1968,64 +1981,72 @@ export type DiscussionStreamFrame =
   | { readonly kind: 'live_event'; readonly liveEvent: DiscussionStreamLiveEvent }
   | { readonly kind: 'done'; readonly done: DiscussionStreamDone };
 
-export type ConsoleNotificationCategory = 'discussion' | 'adr' | 'plan' | 'test' | 'system';
-
-export type ConsoleNotificationTone = 'info' | 'success' | 'warning' | 'error';
-
-export type ConsoleNotificationEventKind =
-  | 'snapshot'
-  | 'created'
-  | 'updated'
-  | 'read_all'
-  | 'deleted'
-  | 'cleared';
-
-export interface ConsoleNotificationItem {
-  readonly id: string;
-  readonly title: string;
-  readonly body: string;
-  readonly category: ConsoleNotificationCategory;
-  readonly tone: ConsoleNotificationTone;
-  readonly createdAtMs: number;
-  readonly read: boolean;
-  readonly nativeDelivered: boolean;
-  readonly targetSessionId: string | null;
-  readonly targetTurnSeq?: number | null | undefined;
-  readonly epochNumber?: number | null | undefined;
-  readonly dedupeKey?: string | null | undefined;
-}
-
-export interface PublishConsoleNotificationRequest {
-  readonly title: string;
-  readonly body: string;
-  readonly category?: ConsoleNotificationCategory | undefined;
-  readonly tone?: ConsoleNotificationTone | undefined;
-  readonly nativeDelivered?: boolean | undefined;
-  readonly targetSessionId?: string | null | undefined;
-  readonly targetTurnSeq?: number | null | undefined;
-  readonly epochNumber?: number | null | undefined;
-  readonly dedupeKey?: string | null | undefined;
-}
-
-export interface ConsoleNotificationListResponse {
-  readonly redisConnected: boolean;
-  readonly channel: string;
-  readonly retentionDays: number;
-  readonly items: readonly ConsoleNotificationItem[];
-}
-
-export interface ConsoleNotificationMutationResponse {
-  readonly ok: boolean;
-  readonly redisConnected: boolean;
-  readonly unreadCount: number;
-}
-
-export interface ConsoleNotificationPubSubEvent {
-  readonly kind: ConsoleNotificationEventKind;
-  readonly revision: number;
-  readonly timestampMs: number;
-  readonly redisConnected: boolean;
-  readonly item: ConsoleNotificationItem | null;
-  readonly items: readonly ConsoleNotificationItem[] | null;
-  readonly deletedId: string | null;
-}
+export {
+  toWireNotificationCategory,
+  toWireNotificationTargetMode,
+  type ConsoleNotificationCategory,
+  type ConsoleNotificationEventKind,
+  type ConsoleNotificationItem,
+  type ConsoleNotificationListResponse,
+  type ConsoleNotificationMutationResponse,
+  type ConsoleNotificationPubSubEvent,
+  type ConsoleNotificationTargetMode,
+  type ConsoleNotificationTone,
+  type ConsoleNotificationTriageAction,
+  type ConsoleNotificationTriageResponse,
+  type PublishConsoleNotificationRequest,
+  type TriageConsoleNotificationsRequest,
+  type WireConsoleNotificationCategory,
+  type WireConsoleNotificationTargetMode,
+} from './notificationTypes';
+export type {
+  CliExecutionUsageReceipt,
+  ConsoleDagRunConvergenceResponse,
+  ConvergenceLoopSpec,
+  ConvergenceRoundRecord,
+  DagBlueprintDraftItem,
+  DagBlueprintHandoff,
+  DagBlueprintRecommendedSlot,
+  DagBlueprintSlice,
+  DagRunCircuitTrippedKind,
+  DagRunReviewerVerdict,
+  DagRunTaskLane,
+  DagRunVerifierOutcome,
+  EdgeDispatchedPromptReceipt,
+  StructuredHandoffAcceptanceItem,
+  StructuredHandoffPacket,
+} from './dagConvergenceTypes';
+export type {
+  AutopilotCoverageAnswerInput,
+  AutopilotCoverageAxis,
+  AutopilotCoverageQuestion,
+  AutopilotCoverageStatus,
+  AutopilotPreflightCoverageRequest,
+  AutopilotPreflightCoverageResponse,
+  ConsoleDoctorActionRequest,
+  ConsoleDoctorReceiptResponse,
+  ConsoleDoctorStepResult,
+  ConsoleMcpRegistryResponse,
+  ConsoleMcpServerItem,
+  ConsoleSystemHealthResponse,
+  DagMemoryAdmissionReceipt,
+  DecideDeferredMemoryRequest,
+  DeferredMemoryDecisionItem,
+  DoctorActionKind,
+  DoctorReceiptStatus,
+  McpAccessClass,
+  McpRegistryTransport,
+  McpRoleScopeTarget,
+  MemoryAdmissionDisposition,
+  MemoryDeferredDecisionAction,
+  MemoryDeferredResolutionStatus,
+  MemoryProvenance,
+  PendingMemoryAdmissionsResponse,
+  ResolveMcpRoleMountRequest,
+  ResolveMcpRoleMountResponse,
+  SubsystemHealthEntry,
+  SubsystemHealthState,
+  SubsystemId,
+  SubsystemTier,
+  UpsertMcpRegistryServerRequest,
+} from './wave2ConsoleTypes';

@@ -68,7 +68,14 @@ export interface ScheduledOccurrence {
 export interface ScheduledComposerAgentSlotSpec {
   readonly slotIndex: number;
   readonly rosterName: string;
-  readonly role: 'COORDINATOR' | 'WORKER' | 'VERIFIER' | 'LEADER_CANDIDATE';
+  readonly role:
+    | 'COORDINATOR'
+    | 'RESEARCHER'
+    | 'WORKER'
+    | 'REVIEWER'
+    | 'VERIFIER'
+    | 'SYNTHESIZER'
+    | 'LEADER_CANDIDATE';
   readonly provider: 'codex' | 'agy' | 'claude';
   readonly modelId: string;
   readonly effect: string;

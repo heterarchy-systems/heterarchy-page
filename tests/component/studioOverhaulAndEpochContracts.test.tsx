@@ -13,7 +13,7 @@ import {
   type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
 import { buildPriorContextAndOutputsForReusedNodes } from '../../src/renderer/components/center/dagNodeRerunPlan';
-import { SidebarNotificationBell } from '../../src/renderer/components/common/NotificationCenterUi';
+import { NotificationToastViewport } from '../../src/renderer/components/common/NotificationCenterUi';
 import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
 import { NotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
@@ -442,8 +442,7 @@ describe('Studio overhaul & Discussion/Notification v4 contracts', () => {
     expect(store.getSnapshot().items).toHaveLength(1);
     expect(store.getSnapshot().items[0]?.targetTurnSeq).toBe(7);
 
-    render(<SidebarNotificationBell store={store} onSelectSession={onSelectSession} />);
-    await user.click(screen.getByTestId('sidebar-notification-bell-button'));
+    render(<NotificationToastViewport store={store} onSelectSession={onSelectSession} />);
     await user.click(screen.getByText('토론 완료'));
 
     expect(onSelectSession).toHaveBeenCalledWith('disc-deep-1', 7);

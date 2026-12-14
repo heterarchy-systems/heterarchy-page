@@ -35,6 +35,7 @@ export interface SituationBoardViewProps {
   readonly controller: ProjectSituationBoardController;
   readonly gatewayHealth: GatewayOnlineStatus;
   readonly realtimeStatus: RealtimeSyncStatus;
+  readonly embedded?: boolean | undefined;
   readonly onDrillDown: (drillDown: SituationBoardDrillDown) => void;
 }
 
@@ -314,14 +315,16 @@ export function SituationBoardView(props: SituationBoardViewProps): ReactElement
         ? formatClockTime(controller.board.generatedAtMs)
         : null;
 
+  const embedded = props.embedded === true;
+
   return (
     <section
       ref={containerRef}
       aria-label={t('situationBoard.title')}
       data-testid="situation-board-view"
-      className="flex-1 overflow-y-auto codex-scroll"
+      className={embedded ? 'space-y-4' : 'flex-1 overflow-y-auto codex-scroll'}
     >
-      <div className="w-full max-w-4xl mx-auto px-8 py-6 space-y-4">
+      <div className={embedded ? 'space-y-4' : 'w-full max-w-4xl mx-auto px-8 py-6 space-y-4'}>
         <SituationBoardHeader
           projectName={controller.board?.projectName ?? props.projectName}
           organizationName={controller.board?.organizationName ?? null}
@@ -330,6 +333,7 @@ export function SituationBoardView(props: SituationBoardViewProps): ReactElement
           onChangeViewMode={setViewMode}
           isRefreshing={controller.isRefreshing}
           canRefresh={gatewayHealth === 'online'}
+          embedded={embedded}
           onRefresh={() => {
             void controller.refresh();
           }}

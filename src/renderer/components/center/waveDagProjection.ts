@@ -23,6 +23,7 @@ import {
 import { extractDirectBriefsFromRunEvents } from './nodeDispatchedPrompt';
 import { parseSubagentStream } from './subagentStreamParser';
 import type {
+  CliExecutionUsageReceipt,
   ComposerAgentSlotSpec,
   ComposerSlotRole,
   ExecutionSnapshotFilterParams,
@@ -53,7 +54,13 @@ import type {
 export const DAG_WAVE_BOARD_MARKER =
   'Decompose task waves/slices, enforce disjoint write_files';
 
-export type WaveRoleKind = 'COORDINATOR' | 'WORKER' | 'VERIFIER';
+export type WaveRoleKind =
+  | 'RESEARCHER'
+  | 'COORDINATOR'
+  | 'WORKER'
+  | 'REVIEWER'
+  | 'VERIFIER'
+  | 'SYNTHESIZER';
 export type WaveMemberStatus = 'WAITING' | 'ACTIVE' | 'DONE' | 'FAILED' | 'UNKNOWN';
 
 export interface WaveProjectedMemberMeta {
@@ -63,6 +70,7 @@ export interface WaveProjectedMemberMeta {
   readonly waveIndex: number;
   readonly snapshotId: string | null;
   readonly snapshotFilter?: Omit<ExecutionSnapshotFilterParams, 'fromOffset'> | undefined;
+  readonly usageReceipt?: CliExecutionUsageReceipt | null | undefined;
   readonly output?: string | undefined;
   readonly detail?: string | undefined;
 }
@@ -121,37 +129,69 @@ function deterministicWaveUuid(prefixHex: string, index: number): string {
   return `${prefixHex}-0000-4000-8000-${String(index + 1).padStart(12, '0')}`;
 }
 
+const WAVE_ROLE_ALIASES: Readonly<Record<string, WaveRoleKind>> = {
+  RESEARCHER: 'RESEARCHER',
+  RSCH: 'RESEARCHER',
+  탐색: 'RESEARCHER',
+  조사: 'RESEARCHER',
+  COORDINATOR: 'COORDINATOR',
+  COORD: 'COORDINATOR',
+  총괄: 'COORDINATOR',
+  WORKER: 'WORKER',
+  WORK: 'WORKER',
+  구현: 'WORKER',
+  REVIEWER: 'REVIEWER',
+  REVW: 'REVIEWER',
+  리뷰: 'REVIEWER',
+  감사: 'REVIEWER',
+  VERIFIER: 'VERIFIER',
+  VERF: 'VERIFIER',
+  검증: 'VERIFIER',
+  SYNTHESIZER: 'SYNTHESIZER',
+  SYNT: 'SYNTHESIZER',
+  종합: 'SYNTHESIZER',
+  통합: 'SYNTHESIZER',
+};
+
+const WAVE_ROLE_TITLE_LABELS: Readonly<Record<WaveRoleKind, string>> = {
+  RESEARCHER: '탐색·조사',
+  COORDINATOR: '설계·조율',
+  WORKER: '구현',
+  REVIEWER: '정적 감사',
+  VERIFIER: '검증',
+  SYNTHESIZER: '통합·인계',
+};
+
+const WAVE_ROLE_DEFAULT_OBJECTIVES: Readonly<Record<WaveRoleKind, string>> = {
+  RESEARCHER: '코드베이스·문서 읽기 전용 근거 탐색 및 위험 식별',
+  COORDINATOR: '목표 구조화, 작업 분해 및 전체 조율',
+  WORKER: '할당된 단위 구현 및 변경 산출',
+  REVIEWER: '규칙·트랜잭션 경계·계약 정적 감사 및 판정',
+  VERIFIER: '구현 결과 교차 검증 및 게이트 판정',
+  SYNTHESIZER: '수렴 결과·영수증 종합 및 오너 승인 브리프 패키징',
+};
+
+const RECONSTRUCT_ROLE_ORDER: Readonly<Record<DagRunMemberView['roleKind'], number>> = {
+  RESEARCHER: 0,
+  COORDINATOR: 1,
+  WORKER: 2,
+  HELPER: 3,
+  REVIEWER: 4,
+  VERIFIER: 5,
+  MONITOR: 6,
+  SYNTHESIZER: 7,
+};
+
 export function normalizeWaveRoleKind(rawRole: string): WaveRoleKind {
-  const upper = rawRole.trim().toUpperCase();
-  if (upper === 'COORDINATOR') {
-    return 'COORDINATOR';
-  }
-  if (upper === 'VERIFIER') {
-    return 'VERIFIER';
-  }
-  return 'WORKER';
+  return WAVE_ROLE_ALIASES[rawRole.trim().toUpperCase()] ?? 'WORKER';
 }
 
 function waveRoleTitleLabel(roleKind: WaveRoleKind): string {
-  switch (roleKind) {
-    case 'COORDINATOR':
-      return '설계·조율';
-    case 'VERIFIER':
-      return '검증';
-    case 'WORKER':
-      return '구현';
-  }
+  return WAVE_ROLE_TITLE_LABELS[roleKind];
 }
 
 function waveRoleDefaultObjective(roleKind: WaveRoleKind): string {
-  switch (roleKind) {
-    case 'COORDINATOR':
-      return '목표 구조화, 작업 분해 및 전체 조율';
-    case 'VERIFIER':
-      return '구현 결과 교차 검증 및 게이트 판정';
-    case 'WORKER':
-      return '할당된 단위 구현 및 변경 산출';
-  }
+  return WAVE_ROLE_DEFAULT_OBJECTIVES[roleKind];
 }
 
 function parseObjectivesFromRunEvents(
@@ -294,10 +334,22 @@ function inferCliEngineForModel(
 }
 
 function mapMemberRoleKindToSlotRole(roleKind: DagRunMemberView['roleKind']): ComposerSlotRole {
-  if (roleKind === 'COORDINATOR') {
-    return 'COORDINATOR';
+  switch (roleKind) {
+    case 'COORDINATOR':
+      return 'COORDINATOR';
+    case 'RESEARCHER':
+      return 'RESEARCHER';
+    case 'REVIEWER':
+      return 'REVIEWER';
+    case 'VERIFIER':
+      return 'VERIFIER';
+    case 'SYNTHESIZER':
+      return 'SYNTHESIZER';
+    case 'WORKER':
+    case 'HELPER':
+    case 'MONITOR':
+      return 'WORKER';
   }
-  return roleKind === 'VERIFIER' ? 'VERIFIER' : 'WORKER';
 }
 
 function resolveAuthoritativeEffect(
@@ -370,12 +422,11 @@ export function reconstructDagAgentSlotsFromDagRun(
     directBriefs: extractDirectBriefsFromRunEvents(dagRun.events),
     coordinatorProse: parseMemberOutputsFromRunEvents(dagRun.events).get('coordinator') ?? '',
   });
-  const roleOrder = (role: DagRunMemberView['roleKind']): number =>
-    role === 'COORDINATOR' ? 0 : role === 'WORKER' ? 1 : 2;
   const orderedMembers = dagRun.members
     .map((member, index) => ({ member, index }))
     .sort((a, b) => {
-      const roleDiff = roleOrder(a.member.roleKind) - roleOrder(b.member.roleKind);
+      const roleDiff =
+        RECONSTRUCT_ROLE_ORDER[a.member.roleKind] - RECONSTRUCT_ROLE_ORDER[b.member.roleKind];
       return roleDiff !== 0 ? roleDiff : a.index - b.index;
     })
     .map((entry) => entry.member);
@@ -577,6 +628,7 @@ interface NormalizedWaveMember {
   readonly status: WaveMemberStatus;
   readonly snapshotId: string | null;
   readonly snapshotFilter: Omit<ExecutionSnapshotFilterParams, 'fromOffset'> | undefined;
+  readonly usageReceipt?: CliExecutionUsageReceipt | null | undefined;
   readonly output: string | undefined;
   readonly detail: string | undefined;
 }
@@ -668,6 +720,7 @@ function normalizeProjectedWaveMembers(
         status,
         snapshotId: agent.snapshotId ?? resolveObservableMemberSnapshotId(matchedMember),
         snapshotFilter: matchedMember?.snapshotFilter,
+        usageReceipt: matchedMember?.usageReceipt,
         output: agent.output ?? runOutputs.get(agent.handle) ?? runOutputs.get(cleanHandle),
         detail: agent.detail,
       });
@@ -687,6 +740,7 @@ function normalizeProjectedWaveMembers(
         status: deriveDagRunMemberWaveStatus(member, matchedDagRun),
         snapshotId: resolveObservableMemberSnapshotId(member),
         snapshotFilter: member.snapshotFilter,
+        usageReceipt: member.usageReceipt,
         output: runOutputs.get(member.rosterName),
         detail: undefined,
       });
@@ -751,9 +805,11 @@ export function projectOrchestrationWaveToDagState(params: {
   }
 
   const waves = [
+    normalizedMembers.filter((m) => m.roleKind === 'RESEARCHER'),
     normalizedMembers.filter((m) => m.roleKind === 'COORDINATOR'),
     normalizedMembers.filter((m) => m.roleKind === 'WORKER'),
-    normalizedMembers.filter((m) => m.roleKind === 'VERIFIER'),
+    normalizedMembers.filter((m) => m.roleKind === 'REVIEWER' || m.roleKind === 'VERIFIER'),
+    normalizedMembers.filter((m) => m.roleKind === 'SYNTHESIZER'),
   ].filter((wave) => wave.length > 0);
 
   const runId = dagCard?.runId ?? matchedDagRun?.dagRunId ?? deterministicWaveUuid('11111111', 0);
@@ -828,6 +884,8 @@ export function projectOrchestrationWaveToDagState(params: {
         // Member progress is not a Forge evidence receipt.
         evidenceCount: null,
         snapshotId: member.snapshotId,
+        roleKind: member.roleKind,
+        ...(member.usageReceipt !== undefined ? { usageReceipt: member.usageReceipt } : {}),
       });
 
       const parsedDashboardNodeId =
@@ -847,6 +905,7 @@ export function projectOrchestrationWaveToDagState(params: {
         waveIndex,
         snapshotId: member.snapshotId,
         snapshotFilter: member.snapshotFilter,
+        ...(member.usageReceipt !== undefined ? { usageReceipt: member.usageReceipt } : {}),
         output: member.output,
         detail: member.detail,
       });

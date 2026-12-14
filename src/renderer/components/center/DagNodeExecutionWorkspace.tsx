@@ -79,6 +79,8 @@ export function DagNodeExecutionWorkspace({
 }: DagNodeExecutionWorkspaceProps): ReactElement {
   const selectedStatus = nodeStatusOf(selectedNode);
   const stageIdx = stageIndexByNodeId.get(selectedNode.nodeId) ?? 0;
+  const matchedMember = linkedDagRun?.members.find((m) => m.memberId === selectedNode.nodeId);
+  const resolvedUsageReceipt = selectedNode.usageReceipt ?? matchedMember?.usageReceipt ?? null;
   const subInfo = resolveDagNodeSubagentInfo({
     node: selectedNode,
     stageIdx,
@@ -147,6 +149,7 @@ export function DagNodeExecutionWorkspace({
         selectedStatus={selectedStatus}
         modelSubtitle={modelSubtitle}
         nodeTitleById={nodeTitleById}
+        usageReceipt={resolvedUsageReceipt}
       />
       <section className="flex min-w-0 flex-col gap-2.5 border-t border-[var(--border)]/60 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">

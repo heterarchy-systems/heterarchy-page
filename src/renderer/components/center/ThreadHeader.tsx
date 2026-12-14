@@ -1,8 +1,8 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SidebarNotificationBell } from '../common/NotificationCenterUi';
 import {
   FolderClosedIcon,
+  SearchIcon,
   SidebarToggleIcon,
   WorkspaceToggleIcon,
 } from '../icons/MonolineIcons';
@@ -15,14 +15,12 @@ export interface ThreadHeaderProps {
   readonly workspaceToggleLabel?: string | undefined;
   readonly workspaceBadgeCount?: number | undefined;
   readonly onToggleSidebar?: (() => void) | undefined;
-  readonly onSelectNotificationSession?:
-    | ((sessionId: string, targetTurnSeq?: number) => void)
-    | undefined;
+  readonly onOpenCommandPalette?: (() => void) | undefined;
   readonly onToggleDagStudio?: (() => void) | undefined;
   readonly onToggleWorkspacePane?: (() => void) | undefined;
 }
 
-/** Minimal Codex-style top header: sidebar list toggle + folder icon + title + studio/workspace controls. */
+/** Minimal Codex-style top header: sidebar list toggle + folder icon + title + quick jump + studio/workspace controls. */
 export function ThreadHeader({
   title,
   sidebarOpen = true,
@@ -31,7 +29,7 @@ export function ThreadHeader({
   workspaceToggleLabel,
   workspaceBadgeCount,
   onToggleSidebar,
-  onSelectNotificationSession,
+  onOpenCommandPalette,
   onToggleDagStudio,
   onToggleWorkspacePane,
 }: ThreadHeaderProps): ReactElement {
@@ -47,7 +45,7 @@ export function ThreadHeader({
             aria-label={sidebarOpen ? t('header.hideList') : t('header.showList')}
             title={sidebarOpen ? t('header.hideList') : t('header.showList')}
             data-testid="header-toggle-sidebar"
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--secondary)] text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary-hover)]"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--secondary)] text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary-hover)] cursor-pointer"
           >
             <SidebarToggleIcon className="size-4" />
           </button>
@@ -56,9 +54,19 @@ export function ThreadHeader({
         <h2 className="font-medium text-sm text-[var(--foreground)] truncate">{title}</h2>
       </div>
 
-      <div className="flex items-center gap-1 shrink-0 app-no-drag">
-        {!sidebarOpen ? (
-          <SidebarNotificationBell onSelectSession={onSelectNotificationSession} />
+      <div className="flex items-center gap-1.5 shrink-0 app-no-drag">
+        {onOpenCommandPalette !== undefined ? (
+          <button
+            type="button"
+            data-testid="header-open-command-palette"
+            onClick={onOpenCommandPalette}
+            aria-label={t('notifications.commandPalette.aria')}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+          >
+            <SearchIcon className="size-3" />
+            <span>{t('home.dashboard.quickJump')}</span>
+            <kbd className="font-mono text-[11px]">⌘K</kbd>
+          </button>
         ) : null}
 
         {onToggleDagStudio !== undefined ? (
@@ -69,8 +77,8 @@ export function ThreadHeader({
             data-testid="header-toggle-dag-studio"
             className={
               dagStudioOpen
-                ? 'inline-flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150'
-                : 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
+                ? 'inline-flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150 cursor-pointer'
+                : 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer'
             }
           >
             <span>{dagStudioOpen ? t('header.backToThread') : t('header.dagStudio')}</span>
@@ -85,8 +93,8 @@ export function ThreadHeader({
             aria-pressed={workspacePaneOpen}
             className={
               workspacePaneOpen
-                ? 'inline-flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150'
-                : 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
+                ? 'inline-flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150 cursor-pointer'
+                : 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] cursor-pointer'
             }
           >
             <WorkspaceToggleIcon className="size-3.5" />

@@ -248,6 +248,9 @@ export interface DagNodeView {
   readonly revision: number;
   readonly evidenceCount: number | null;
   readonly snapshotId: string | null;
+  readonly roleKind?: DagRunRoleKindValue | undefined;
+  readonly writeFiles?: readonly string[] | undefined;
+  readonly usageReceipt?: CliExecutionUsageReceipt | null | undefined;
 }
 
 export interface DagEdgeView {
@@ -303,7 +306,15 @@ export type DagRunMemberStateValue =
   | 'STOPPED'
   | 'KILLED';
 
-export type DagRunRoleKindValue = 'COORDINATOR' | 'WORKER' | 'HELPER' | 'VERIFIER' | 'MONITOR';
+export type DagRunRoleKindValue =
+  | 'COORDINATOR'
+  | 'RESEARCHER'
+  | 'WORKER'
+  | 'REVIEWER'
+  | 'VERIFIER'
+  | 'SYNTHESIZER'
+  | 'HELPER'
+  | 'MONITOR';
 
 export type DagRunWorkspaceModeValue = 'INHERIT' | 'SHARE' | 'BRANCH';
 
@@ -324,6 +335,7 @@ export interface DagRunMemberView {
   readonly activeSnapshotId: string | null;
   readonly latestSnapshotId?: string | null | undefined;
   readonly snapshotFilter?: Omit<ExecutionSnapshotFilterParams, 'fromOffset'>;
+  readonly usageReceipt?: CliExecutionUsageReceipt | null | undefined;
   readonly turnsUsed: number;
 }
 
@@ -363,6 +375,9 @@ export interface DagRunView {
   readonly terminalSummary?: string | null | undefined;
   /** Inspection-authoritative criteria ledger; `[]` when the run has none. */
   readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterion[] | undefined;
+  readonly convergenceLoop?: ConvergenceLoopSpec | null | undefined;
+  readonly convergenceRounds?: readonly ConvergenceRoundRecord[] | undefined;
+  readonly promptReceipts?: readonly EdgeDispatchedPromptReceipt[] | undefined;
   readonly requiredVerifierQuorum: number;
   readonly totalTurnsUsed: number;
   readonly maxTotalTurns: number;
@@ -408,9 +423,13 @@ import type {
   StaffingPolicyKind,
 } from '../../../shared/executionContracts';
 import type {
+  CliExecutionUsageReceipt,
+  ConvergenceLoopSpec,
+  ConvergenceRoundRecord,
   DagRunAcceptanceCriterion,
   DagRunDriverStatus,
   DagRunTerminalDisposition,
+  EdgeDispatchedPromptReceipt,
   ExecutionSnapshotFilterParams,
 } from '../../api/types';
 

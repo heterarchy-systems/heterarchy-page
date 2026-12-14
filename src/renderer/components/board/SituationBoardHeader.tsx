@@ -12,6 +12,7 @@ export interface SituationBoardHeaderProps {
   readonly onChangeViewMode: (mode: SituationBoardViewMode) => void;
   readonly isRefreshing: boolean;
   readonly canRefresh: boolean;
+  readonly embedded?: boolean | undefined;
   readonly onRefresh: () => void;
 }
 
@@ -48,9 +49,15 @@ export function SituationBoardHeader(props: SituationBoardHeaderProps): ReactEle
     <header className="flex flex-wrap items-center justify-between gap-3 pb-1">
       <div className="min-w-0 space-y-0.5">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-base font-semibold tracking-tight text-[var(--foreground)]">
-            {t('situationBoard.title')}
-          </h1>
+          {props.embedded === true ? (
+            <h2 className="text-sm font-semibold tracking-tight text-[var(--foreground)]">
+              {t('home.dashboard.situationTitle')}
+            </h2>
+          ) : (
+            <h1 className="text-base font-semibold tracking-tight text-[var(--foreground)]">
+              {t('situationBoard.title')}
+            </h1>
+          )}
           <span
             data-testid="board-freshness-badge"
             data-freshness={props.freshness.kind}

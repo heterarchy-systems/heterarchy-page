@@ -19,18 +19,25 @@ import type {
 export type SubagentRoleKind = ComposerSlotRole | DagRunMemberView['roleKind'];
 
 export function isReadOnlySubagentRole(role: SubagentRoleKind): boolean {
-  return role === 'COORDINATOR' || role === 'VERIFIER' || role === 'MONITOR';
+  return (
+    role === 'COORDINATOR' ||
+    role === 'RESEARCHER' ||
+    role === 'REVIEWER' ||
+    role === 'VERIFIER' ||
+    role === 'SYNTHESIZER' ||
+    role === 'MONITOR'
+  );
 }
 
 // Display labels resolve via `i18n.t` at call time; rendering components re-render on locale change.
 export function formatSubagentToggleLabel(role: SubagentRoleKind, enabled: boolean): string {
-  if (!enabled) {
+  if (!enabled || role === 'SYNTHESIZER') {
     return i18n.t('dag.subagent.toggleOff');
   }
-  if (role === 'COORDINATOR' || role === 'MONITOR') {
+  if (role === 'COORDINATOR' || role === 'RESEARCHER' || role === 'MONITOR') {
     return i18n.t('dag.subagent.toggleExplore');
   }
-  if (role === 'VERIFIER') {
+  if (role === 'VERIFIER' || role === 'REVIEWER') {
     return i18n.t('dag.subagent.toggleVerify');
   }
   return i18n.t('dag.subagent.toggleOn');
@@ -69,6 +76,15 @@ export function inferSlotRoleFromDagNode(
   const handle = extractRosterNameFromNodeTitle(node.title);
   if (handle === 'coordinator' || node.title.includes('설계') || node.title.includes('조율')) {
     return 'COORDINATOR';
+  }
+  if (handle?.startsWith('researcher') === true) {
+    return 'RESEARCHER';
+  }
+  if (handle?.startsWith('reviewer') === true) {
+    return 'REVIEWER';
+  }
+  if (handle?.startsWith('synthesizer') === true) {
+    return 'SYNTHESIZER';
   }
   if (handle?.startsWith('verifier') === true || node.title.includes('검증')) {
     return 'VERIFIER';

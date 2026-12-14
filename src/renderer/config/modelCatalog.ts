@@ -60,15 +60,21 @@ const UNLOADED_PLACEHOLDER_MODEL: BenchmarkModelSpec = {
   strengthLabel: '',
   roleAffinity: {
     COORDINATOR: 0,
+    RESEARCHER: 0,
     LEADER_CANDIDATE: 0,
     WORKER: 0,
+    REVIEWER: 0,
     VERIFIER: 0,
+    SYNTHESIZER: 0,
   },
   recommendedEffects: {
     COORDINATOR: 'high',
+    RESEARCHER: 'high',
     LEADER_CANDIDATE: 'high',
     WORKER: 'high',
+    REVIEWER: 'high',
     VERIFIER: 'high',
+    SYNTHESIZER: 'high',
   },
 };
 
@@ -145,9 +151,12 @@ function areStringRecordsEqual(
 
 const AFFINITY_ROLES: readonly ModelAffinityRole[] = [
   'COORDINATOR',
+  'RESEARCHER',
   'LEADER_CANDIDATE',
   'WORKER',
+  'REVIEWER',
   'VERIFIER',
+  'SYNTHESIZER',
 ];
 
 function areRoleMapsEqual(a: BenchmarkModelSpec, b: BenchmarkModelSpec): boolean {

@@ -3,7 +3,11 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { FullAccessConfirmModal } from '../common/FullAccessConfirmModal';
 import { ModelCatalogLoadingPlaceholder } from '../common/ModelCatalogLoadingPlaceholder';
-import type { DiscussionPlanHandoffResponse, SkillPackageItem } from '../../api/types';
+import type {
+  DagBlueprintDraftItem,
+  DiscussionPlanHandoffResponse,
+  SkillPackageItem,
+} from '../../api/types';
 import {
   EXECUTION_MODE_FAMILIES,
   executionModelExclusions,
@@ -181,6 +185,7 @@ export interface DiscussionHandoffPanelProps {
   readonly onRegeneratePlan: (additionalInstructions?: string) => Promise<void>;
   readonly onPreviewCitedPath?: ((relativePath: string) => void) | undefined;
   readonly onLaunchPlannedExecution: (payload: DiscussionPlannedExecutionPayload) => Promise<void>;
+  readonly onOpenBlueprintInStudio?: ((draft: DagBlueprintDraftItem) => void) | undefined;
   readonly onDismiss: () => void;
 }
 
@@ -293,6 +298,7 @@ function HandoffPanelBody({
   onRegeneratePlan,
   onPreviewCitedPath,
   onLaunchPlannedExecution,
+  onOpenBlueprintInStudio,
   onDismiss,
 }: DiscussionHandoffPanelProps): ReactElement {
   const { t } = useTranslation();
@@ -1337,6 +1343,31 @@ function HandoffPanelBody({
                     <span>{t(regenerating ? 'discussionOutcome.handoff.regenerating' : 'discussionOutcome.handoff.regenerate')}</span>
                   </button>
                 </div>
+
+                {planDraft.dagBlueprint !== undefined &&
+                planDraft.dagBlueprint !== null &&
+                onOpenBlueprintInStudio !== undefined ? (
+                  <button
+                    type="button"
+                    data-testid="discussion-open-blueprint-studio-btn"
+                    onClick={() => {
+                      const planId = planDraft.planId ?? String(planDraft.generatedAtMs);
+                      onOpenBlueprintInStudio({
+                        id: `${sessionId}:${planId}`,
+                        sessionId,
+                        planId,
+                        title: resolvedPlanTitle,
+                        promptText: editedPrompt,
+                        blueprint: planDraft.dagBlueprint ?? null,
+                        generatedAtMs: planDraft.generatedAtMs,
+                        launchedRunId: null,
+                      });
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--background)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--secondary)]"
+                  >
+                    <span>{t('discussionOutcome.handoff.openBlueprintStudio')}</span>
+                  </button>
+                ) : null}
 
                 <button
                   type="button"

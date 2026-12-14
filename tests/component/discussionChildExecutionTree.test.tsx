@@ -947,7 +947,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
+      expect(within(sidebar).getByTestId<HTMLSelectElement>('project-switcher').value).toBe(PROJECT_ID);
     });
 
     // Complete Discussion A -> Planning -> Launch DAG
@@ -1198,7 +1198,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
         streamStore={new StreamBufferStore()}
         realtimeStore={new RealtimeSyncStore()}
         desktopBridge={makeStubBridge()}
-        initialCenterView="empty"
+        initialCenterView="discussion"
       />,
     );
 
@@ -1390,7 +1390,7 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
-      expect(within(sidebar).getByRole('button', { name: 'herterarchy' })).toBeTruthy();
+      expect(within(sidebar).getByTestId<HTMLSelectElement>('project-switcher').value).toBe(PROJECT_ID);
     });
 
     const room = await screen.findByRole('region', { name: '모델 토론' });

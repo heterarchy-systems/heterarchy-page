@@ -1,8 +1,10 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ComposerSlotRole } from '../../api/types';
+import type { CliExecutionUsageReceipt, ComposerSlotRole } from '../../api/types';
 import { CheckIcon, PlayIcon } from '../icons/MonolineIcons';
 import type { DagNodeView } from '../types/uiModels';
+import { DagRoleIcon } from './dag-studio/DagRoleTaxonomy';
+import { normalizeWaveRoleKind } from './waveDagProjection';
 import {
   SubagentPolicyToggle,
   SubagentStatusBadge,
@@ -323,11 +325,26 @@ function resolvePodCardSurfaceClass(
   return 'border border-[var(--border)] bg-[var(--card)] shadow-[0_2px_5px_-1px_rgba(20,20,23,0.04),0_1px_2px_rgba(20,20,23,0.03)] hover:border-[var(--muted-foreground)]/55';
 }
 
+function formatInlineUsagePill(usage: CliExecutionUsageReceipt): string | null {
+  const parts: string[] = [];
+  if (usage.observedModelId !== null) {
+    parts.push(usage.observedModelId);
+  }
+  if (usage.inputTokens !== null || usage.outputTokens !== null) {
+    parts.push(`${String(usage.inputTokens ?? 0)}/${String(usage.outputTokens ?? 0)}t`);
+  }
+  if (usage.toolCallCount > 0) {
+    parts.push(`${String(usage.toolCallCount)}T`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
 function PodCardBottomTelemetry({
   nodeId,
   revision,
   subtitle,
   providerColor,
+  usageReceipt,
   subagentState,
   hasOverlayToggle,
 }: {
@@ -335,22 +352,29 @@ function PodCardBottomTelemetry({
   readonly revision: number;
   readonly subtitle: string;
   readonly providerColor: string;
+  readonly usageReceipt?: CliExecutionUsageReceipt | null | undefined;
   readonly subagentState: { readonly allowSubagents: boolean; readonly role: ComposerSlotRole } | undefined;
   readonly hasOverlayToggle: boolean;
 }): ReactElement {
+  const usageLabel =
+    usageReceipt !== null && usageReceipt !== undefined ? formatInlineUsagePill(usageReceipt) : null;
+  const effectiveSubtitle = usageLabel !== null ? usageLabel : subtitle;
   return (
     <div
       className={`relative flex items-center justify-between gap-2 border-t border-[var(--card-border)] pt-1.5 font-mono text-[11px] text-[var(--muted-foreground)] ${
         hasOverlayToggle ? 'pr-24' : ''
       }`}
     >
-      <span className="flex min-w-0 items-center gap-1.5 truncate">
+      <span
+        data-testid={usageLabel !== null ? `dag-usage-receipt-${nodeId}` : undefined}
+        className="flex min-w-0 items-center gap-1.5 truncate"
+      >
         <span
           aria-hidden="true"
           style={{ backgroundColor: providerColor }}
           className="size-1.5 shrink-0 rounded-full opacity-85"
         />
-        <span className="truncate">{subtitle}</span>
+        <span className="truncate">{effectiveSubtitle}</span>
       </span>
       {subagentState !== undefined && !hasOverlayToggle ? (
         <SubagentStatusBadge
@@ -475,9 +499,9 @@ function PositionedAgentPodCard({
             />
           ) : null}
 
-          {/* Top Row: Ordinal + Agent Handle + Role Tag + Verdict Pill */}
+          {/* Top Row: Ordinal + Role Icon + Agent Handle + Verdict Pill */}
           <div className="relative flex items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
               <span className="relative inline-flex size-2 shrink-0 items-center justify-center">
                 {animateRunning ? (
                   <span
@@ -490,6 +514,14 @@ function PositionedAgentPodCard({
                   aria-hidden="true"
                 />
               </span>
+              {subagentState !== undefined || node.roleKind !== undefined ? (
+                <span className="shrink-0 text-[var(--muted-foreground)]">
+                  <DagRoleIcon
+                    role={normalizeWaveRoleKind(node.roleKind ?? subagentState?.role ?? 'WORKER')}
+                    className="size-3"
+                  />
+                </span>
+              ) : null}
               <span className="truncate font-mono text-xs">
                 <span className="font-semibold text-[var(--foreground)]">
                   {String(node.ordinal)}. {titleParts.primary}
@@ -517,6 +549,7 @@ function PositionedAgentPodCard({
             revision={node.revision}
             subtitle={subtitle}
             providerColor={providerColor}
+            usageReceipt={node.usageReceipt}
             subagentState={subagentState}
             hasOverlayToggle={hasOverlayToggle}
           />

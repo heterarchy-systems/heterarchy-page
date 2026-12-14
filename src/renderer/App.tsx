@@ -12,7 +12,6 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from './i18n';
 import {
-  parseWorkspaceId,
   type ActivityId,
   type SnapshotId,
   type WorkspaceId,
@@ -26,9 +25,11 @@ import {
   resolveDesktopGatewayClientSwap,
 } from './api/gatewayClient';
 import type {
+  AutopilotPreflightCoverageRequest,
   ConsoleItemMeta,
   ConsoleProjectItem,
   CreateScheduleRequest,
+  DagBlueprintDraftItem,
   ForgeDagProgressResponse,
   OrchestrationRealtimeEvent,
   ScheduleApprovalDecision,
@@ -70,6 +71,7 @@ import type { ConsoleMediaUploader } from './components/common/imageAttachments'
 import { AgentProfilesView } from './components/center/AgentProfilesView';
 import { DagStudioCanvasView } from './components/center/DagStudioCanvasView';
 import { restoreStudioSnapshotIfMissing } from './components/center/snapshotRestoreHelpers';
+import { useFullScreenStudioConvergence } from './app/useDagConvergenceProjection';
 import {
   extractDagStateNodes,
   toggleDagNodeSubagentsInSlots,
@@ -106,14 +108,20 @@ import { OrganizationModeView } from './components/center/OrganizationModeView';
 import type { OrganizationMissionFocus } from './components/center/missions/useTeamMissions';
 import { useProjectRun } from './app/useProjectRun';
 import { ProjectRunsView } from './components/executions/ProjectRunsView';
+import {
+  extractBlueprintDraftsFromDiscussions,
+  mapBlueprintRosterToComposerSlots,
+  mergeBlueprintDrafts,
+  selectScopedExtraBlueprintDrafts,
+  upsertScopedExtraBlueprintDraft,
+  type ScopedExtraBlueprintDraft,
+} from './components/executions/executionsModel';
 import { ProjectHomeView } from './components/center/ProjectHomeView';
-import { SituationBoardView } from './components/board/SituationBoardView';
 import { dispatchSituationBoardDrillDown } from './components/board/situationBoardNavigation';
 import { useProjectSituationBoard } from './hooks/useProjectSituationBoard';
 import { ScheduledView } from './components/center/ScheduledView';
 import {
   openScheduledOccurrence,
-  scheduledSidebarChrome,
   scheduledWorkspaceScope,
   type DraftThreadTurn,
 } from './components/center/scheduledNavigation';
@@ -122,7 +130,17 @@ import { SkillsDirectoryView } from './components/center/SkillsDirectoryView';
 import { ThreadHeader } from './components/center/ThreadHeader';
 import { GatewayBanner } from './components/common/GatewayBanner';
 import { NotificationToastViewport } from './components/common/NotificationCenterUi';
+import { CommandPalette } from './components/navigation/CommandPalette';
+import { NotificationsTriageView } from './components/notifications/NotificationsTriageView';
 import { LeftIconRail, type GatewayHealthTone, type RailDestination } from './components/rail/LeftIconRail';
+import {
+  deriveActiveProjectNavigationContext,
+  resolveDecisionBadgeCount,
+  resolveSidebarChrome,
+} from './app/navigationLayout';
+import { dispatchNotificationDeepLink } from './app/notificationNavigation';
+import { useGlobalNavigationShortcuts } from './app/useGlobalNavigationShortcuts';
+import { useNotificationsTriageState } from './app/useNotificationsTriageState';
 import {
   DiscussionRoom,
   type DiscussionHandoffDefaults,
@@ -321,9 +339,6 @@ export default function App(props: AppProps = {}): ReactElement {
     props.initialProject === undefined ? [] : [consoleProjectToWorkspaceRecord(props.initialProject)],
   );
   const [localDrafts, setLocalDrafts] = useState<readonly WorkspaceRecord[]>([]);
-  const [expandedWorkspaceIds, setExpandedWorkspaceIds] = useState<readonly string[]>(() =>
-    props.initialProject === undefined ? [] : [props.initialProject.workspaceId],
-  );
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<WorkspaceId | null>(
     props.initialProject?.workspaceId ?? null,
   );
@@ -390,6 +405,12 @@ export default function App(props: AppProps = {}): ReactElement {
   const [dagExcludedModelIds, setDagExcludedModelIds] = useState<readonly string[]>([]);
   const [selectedDagTeamId, setSelectedDagTeamId] = useState<string | null>(null);
   const [scheduledViewNonce, setScheduledViewNonce] = useState(0);
+  const [scheduleCreateNonce, setScheduleCreateNonce] = useState(0);
+  const [selectedExecutionRunId, setSelectedExecutionRunId] = useState<string | null>(null);
+  const [selectedBlueprintId, setSelectedBlueprintId] = useState<string | null>(null);
+  const [extraBlueprintDrafts, setExtraBlueprintDrafts] = useState<readonly ScopedExtraBlueprintDraft[]>([]);
+  const pendingBlueprintPromptRef = useRef<string | null>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [pendingScheduleTarget, setPendingScheduleTarget] = useState<ScheduleTeamTarget | null>(null);
   const [dagAgentSlots, setDagAgentSlots] = useState<readonly ComposerAgentSlotSpec[]>([]);
   const [dagAuthority, setDagAuthority] = useState<ComposerDagAuthority>({
@@ -441,7 +462,6 @@ export default function App(props: AppProps = {}): ReactElement {
     dismissedThreadIdsRef,
     consoleItemMetaByKeyRef,
     setActiveThreadId,
-    setExpandedWorkspaceIds,
     setDagStudioOpen,
     setWorkspacePaneOpen,
     setCenterView,
@@ -618,7 +638,6 @@ export default function App(props: AppProps = {}): ReactElement {
       setWorkspaces,
       setLocalDrafts,
       setActiveWorkspaceId,
-      setExpandedWorkspaceIds,
       setDiscussionSessions: discussionCtrl.setDiscussionSessions,
       setDraftThreads,
     });
@@ -662,7 +681,6 @@ export default function App(props: AppProps = {}): ReactElement {
       setLocalDrafts,
       setWorkspaces,
       setActiveWorkspaceId,
-      setExpandedWorkspaceIds,
       refreshDaemonLogs: settingsCtrl.refreshDaemonLogs,
       refreshConsoleHub: settingsCtrl.refreshConsoleHub,
       refreshDiscussionPersonas: discussionCtrl.refreshDiscussionPersonas,
@@ -780,12 +798,11 @@ export default function App(props: AppProps = {}): ReactElement {
   /** Project-block entries act on the selected project, even after a thread outside it was opened. */
   const handleSelectRailEntry = (view: RailDestination): void => {
     if (view === 'workspaces') {
-      goToWorkspaces();
+      openWorkspaceGate();
       return;
     }
     const projectEntry =
       view === 'home' ||
-      view === 'board' ||
       view === 'executions' ||
       view === 'thread' ||
       view === 'discussion' ||
@@ -884,12 +901,12 @@ export default function App(props: AppProps = {}): ReactElement {
       refreshProfiles: settingsCtrl.refreshProfiles, consoleItemMetaByKeyRef,
       selectedDagMemberId: null, streamStore, setDagRun, setDagRunHistory, setDiffFiles, setSelectedSnapshotId,
     }),
-    show: (workspace, id) => {
+    show: (workspace, id, targetNodeId) => {
       workspaceDetailControllerRef.current?.abort();
       singleDagRunInspectControllerRef.current?.abort();
       setActiveWorkspaceId(workspace.workspaceId);
       setActiveDagRunId(`dag-run-${id}`);
-      setSelectedNodeId(null);
+      setSelectedNodeId(targetNodeId);
       setSelectedDagMemberId(null);
       setExecutionMode('dag');
       setDagStudioOpen(true);
@@ -1142,25 +1159,6 @@ export default function App(props: AppProps = {}): ReactElement {
     centerViewRef.current = 'empty';
     clearActiveConversationState();
     setCenterView('empty');
-  };
-
-  const handleStartWorkspaceChat = (wsId: string): void => {
-    const parsedId = parseWorkspaceId(wsId);
-    setActiveWorkspaceId(parsedId);
-    setExpandedWorkspaceIds((prev) => (prev.includes(wsId) ? prev : [...prev, wsId]));
-    if (centerView === 'discussion') {
-      discussionCtrl.clearSelectedDiscussionId();
-      activeThreadIdRef.current = null;
-      setActiveThreadId(null);
-      discussionCtrl.setDiscussionSessionNonce((prev) => prev + 1);
-      return;
-    }
-    handleNewChat();
-    const found = workspaces.find((w) => w.workspaceId === parsedId);
-    if (found !== undefined && gatewayHealth === 'online') {
-      void settingsCtrl.refreshSkills(parsedId);
-      void loadWorkspaceDetail(found, settingsCtrl.profiles);
-    }
   };
 
   const refreshDagRunForThread = async (
@@ -1473,6 +1471,27 @@ export default function App(props: AppProps = {}): ReactElement {
     activeDraftTurn,
     activeThreadSummary,
   });
+  const studioLinkedDagRun = resolveLinkedDagRunForDagStudio({
+    projectedWaveDag,
+    activeDagRunId: effectiveActiveDagRunId,
+    dagRun,
+    dagRunHistory,
+  });
+  const [studioConvergenceNonce, setStudioConvergenceNonce] = useState(0);
+  const {
+    convergenceProjection: studioConvergenceProjection,
+    onRequestEdgeReceipt: handleRequestStudioEdgeReceipt,
+  } = useFullScreenStudioConvergence({
+    client,
+    linkedDagRun: studioLinkedDagRun,
+    activeWorkspace,
+    projectedWaveDag,
+    effectiveActiveDagRunId,
+    dagStudioOpen,
+    centerView,
+    gatewayHealth,
+    refreshNonce: studioConvergenceNonce,
+  });
   const activeDagPauseKey = projectedWaveDag?.dagRunId ?? effectiveActiveDagRunId;
   const isDagRunPaused =
     (activeDagPauseKey !== null && pausedRunIds.includes(activeDagPauseKey)) ||
@@ -1556,7 +1575,6 @@ export default function App(props: AppProps = {}): ReactElement {
         setSelectedNodeId,
         setSelectedSnapshotId,
         setSelectedDagMemberId,
-        setExpandedWorkspaceIds,
         setPausedRunIds,
         setThreadsByWorkspace,
         setDagRunHistory,
@@ -1806,7 +1824,6 @@ export default function App(props: AppProps = {}): ReactElement {
       setWorkspaceTab,
       setWorkspacePaneOpen,
       setActiveWorkspaceId,
-      setExpandedWorkspaceIds,
       resetPriorPlanExecutions,
       submitChatTurn: handleSubmitChatTurn,
     });
@@ -1840,7 +1857,6 @@ export default function App(props: AppProps = {}): ReactElement {
       setLocalDrafts,
       setWorkspaces,
       setActiveWorkspaceId,
-      setExpandedWorkspaceIds,
       ensureWorkspaceScopeReady,
       t,
     });
@@ -1863,12 +1879,6 @@ export default function App(props: AppProps = {}): ReactElement {
     });
   };
 
-  const handleDeleteProjects = (ids: readonly string[]): void => {
-    if (selectedProject !== null && ids.length === 1 && (ids[0] === selectedProject.workspaceId || ids[0] === selectedProject.projectId)) {
-      setRemoveTarget(selectedProject);
-    }
-  };
-
   const removeWorkspace = async (expected: ConsoleProjectItem): Promise<void> => {
     const listed = await deleteConsoleProjectsAction({
       expected,
@@ -1883,7 +1893,6 @@ export default function App(props: AppProps = {}): ReactElement {
       hiddenWorkspaceIdsRef,
       setLocalDrafts,
       setWorkspaces,
-      setExpandedWorkspaceIds,
       setThreadsByWorkspace,
       setActiveWorkspaceId,
       setSelectedNodeId,
@@ -2013,14 +2022,6 @@ export default function App(props: AppProps = {}): ReactElement {
     }
   };
 
-  /** The sidebar lists only the selected project's row, so selecting it never changes the project. */
-  const handleSelectWorkspaceById = (wsId: string): void => {
-    const parsedId = parseWorkspaceId(wsId);
-    const found = workspaces.find((w) => w.workspaceId === parsedId);
-    if (found !== undefined) openWorkspaceRecord(found);
-    else setActiveWorkspaceId(parsedId);
-  };
-
   /** New chats start in the selected project, even after a thread outside it was opened. */
   const handleNewProjectChat = (): void => {
     const record = selectedProjectRecord;
@@ -2028,6 +2029,16 @@ export default function App(props: AppProps = {}): ReactElement {
     handleNewChat();
   };
 
+  /** 1-click return to Start Screen (`ProjectGateView`) without disconnecting active background streams. */
+  const openWorkspaceGate = (): void => {
+    setCreateProjectError(null);
+    setDagStudioOpen(false);
+    setWorkspacePaneOpen(false);
+    centerViewRef.current = 'workspaces';
+    setCenterView('workspaces');
+  };
+
+  /** Full teardown used when the active workspace is removed. */
   const goToWorkspaces = (): void => {
     projectSelection.leaveProject();
     projectRun.cancel();
@@ -2044,6 +2055,8 @@ export default function App(props: AppProps = {}): ReactElement {
     setActiveDagRunId(null);
     setDagProgress(null);
     setDiffFiles([]);
+    setSelectedBlueprintId(null);
+    setExtraBlueprintDrafts([]);
     clearActiveConversationState();
     discussionCtrl.clearSelectedDiscussionId();
     handleSelectRailView('workspaces');
@@ -2057,12 +2070,18 @@ export default function App(props: AppProps = {}): ReactElement {
         ? projectSelection.projects.projects.find((p) => p.projectId === projectId)
         : undefined;
     if (project === undefined) return;
+    const alreadyOpenSameWorkspace =
+      selectedProjectId === projectId && activeWorkspaceId === project.workspaceId;
     projectSelection.selectProject(projectId);
+    if (alreadyOpenSameWorkspace) {
+      handleSelectRailView('home');
+      return;
+    }
     discussionCtrl.clearSelectedDiscussionId();
+    setSelectedBlueprintId(null);
     clearActiveConversationState();
     handleSelectRailView('home');
     const record = findProjectRecord(workspaces, project) ?? consoleProjectToWorkspaceRecord(project);
-    setExpandedWorkspaceIds((prev) => (prev.includes(record.workspaceId) ? prev : [...prev, record.workspaceId]));
     openWorkspaceRecord(record);
   };
 
@@ -2078,7 +2097,6 @@ export default function App(props: AppProps = {}): ReactElement {
         projectSelection.selectProject(projectId);
         discussionCtrl.clearSelectedDiscussionId();
         const record = findProjectRecord(workspaces, project) ?? consoleProjectToWorkspaceRecord(project);
-        setExpandedWorkspaceIds((prev) => (prev.includes(record.workspaceId) ? prev : [...prev, record.workspaceId]));
         openWorkspaceRecord(record);
       }
       handleSelectRailView('organization');
@@ -2121,24 +2139,154 @@ export default function App(props: AppProps = {}): ReactElement {
     hasActiveThread: resolvedActiveThread !== null,
     hasActiveDiscussion: activeThreadId !== null,
   });
-  const situationBoardActive =
-    centerView === 'board' && !projectGateActive && !dagStudioOpen && selectedProject !== null;
+  const unifiedHomeActive =
+    centerView === 'home' && !projectGateActive && !dagStudioOpen && selectedProject !== null;
   const situationBoard = useProjectSituationBoard({
     client,
     projectId: selectedProjectId,
     workspaceId: selectedProject?.workspaceId ?? null,
-    active: situationBoardActive,
+    active: unifiedHomeActive,
     gatewayHealth,
     realtimeLastEvent: realtimeState.lastEvent,
     skipInitialFetch: props.skipInitialFetch,
   });
+  const navContext = deriveActiveProjectNavigationContext({
+    projectsState: projectSelection.projects,
+    selectedProject,
+    selectedProjectView,
+    activeWorkspaceId,
+    rawWorkspaceDagRuns,
+  });
+  const notificationsTriage = useNotificationsTriageState({
+    projects: navContext.listedProjects,
+    activeWorkspaceId: navContext.effectiveWorkspaceId,
+    activeProjectId: selectedProjectId,
+    activeWorkspaceName: navContext.activeProjectName,
+  });
+  const handleStartNewDiscussion = (): void => {
+    discussionCtrl.clearSelectedDiscussionId();
+    activeThreadIdRef.current = null;
+    setActiveThreadId(null);
+    discussionCtrl.setDiscussionSessionNonce((prev) => prev + 1);
+    handleSelectRailView('discussion');
+  };
+  const handleStartNewDagComposer = (): void => {
+    setExecutionMode('dag');
+    handleNewProjectChat();
+  };
+  const workspaceBlueprintDrafts = useMemo(
+    () =>
+      mergeBlueprintDrafts(
+        extractBlueprintDraftsFromDiscussions({
+          sessions: discussionCtrl.discussionSessions,
+          workspaceId: selectedProject?.workspaceId ?? null,
+          projectId: selectedProjectId,
+        }),
+        selectScopedExtraBlueprintDrafts(
+          extraBlueprintDrafts,
+          selectedProject?.workspaceId ?? null,
+          selectedProjectId,
+        ),
+      ),
+    [
+      discussionCtrl.discussionSessions,
+      extraBlueprintDrafts,
+      selectedProject?.workspaceId,
+      selectedProjectId,
+    ],
+  );
+  const handleOpenDiscussionBlueprintInStudio = (draft: DagBlueprintDraftItem): void => {
+    setExtraBlueprintDrafts((prev) =>
+      upsertScopedExtraBlueprintDraft(prev, {
+        workspaceId: selectedProject?.workspaceId ?? null,
+        projectId: selectedProjectId,
+        draft,
+      }),
+    );
+    setSelectedBlueprintId(draft.id);
+    handleSelectRailView('executions');
+  };
+  const handleEvaluateDagPreflightCoverage = (
+    request: AutopilotPreflightCoverageRequest,
+    signal?: AbortSignal,
+  ) => client.evaluateAutopilotPreflightCoverage(request, signal);
+  const handleJumpFromStudioToDecisionInbox = (): void => {
+    setDagStudioOpen(false);
+    handleSelectRailView('inbox');
+    void ownerDecisionInbox.refresh('replace');
+  };
+  const handleLaunchBlueprintDraft = (draft: (typeof workspaceBlueprintDrafts)[number]): void => {
+    pendingBlueprintPromptRef.current = draft.promptText;
+    const blueprintSlots = mapBlueprintRosterToComposerSlots(draft);
+    if (blueprintSlots.length > 0) {
+      setDagAgentSlots(blueprintSlots);
+      setDagAgentCount(blueprintSlots.length);
+    }
+    setSelectedBlueprintId(null);
+    setExecutionMode('dag');
+    handleNewProjectChat();
+  };
+  useEffect(() => {
+    const seeded = pendingBlueprintPromptRef.current;
+    if (seeded !== null && (centerView === 'empty' || centerView === 'thread')) {
+      pendingBlueprintPromptRef.current = null;
+      composerBridgeRef.current?.setText(seeded);
+    }
+  }, [centerView]);
+  const handleStartNewSchedule = (): void => {
+    handleOpenScheduledView();
+    setScheduleCreateNonce((prev) => prev + 1);
+  };
+  const handleOpenNotificationSource = (item: (typeof notificationsTriage.items)[number]): void => {
+    notificationsTriage.selectItem(item);
+    dispatchNotificationDeepLink(item, {
+      projects: navContext.listedProjects,
+      selectedProjectId,
+      fallbackWorkspaceId: navContext.effectiveWorkspaceId,
+      onSelectProject: handleSelectProject,
+      onOpenDagRun: projectRun.open,
+      onOpenDiscussionOrSession: handleSelectDiscussionSessionByIdStable,
+      onOpenSchedule: (scheduleId) => {
+        handleOpenScheduledView();
+        setScheduleFocusId(scheduleId);
+      },
+      onOpenInbox: () => { handleSelectRailView('inbox'); },
+      onOpenHome: () => { handleSelectRailView('home'); },
+    });
+  };
+  const handleSituationDrillDown = (drillDown: Parameters<typeof dispatchSituationBoardDrillDown>[0]): void => {
+    if (selectedProject === null) return;
+    dispatchSituationBoardDrillDown(drillDown, {
+      projectId: selectedProject.projectId,
+      onOpenDagRun: projectRun.open,
+      onOpenDecisionInbox: (organizationId, decisionId) => {
+        handleSelectRailView('inbox');
+        setInboxFocus({ organizationId, decisionId, nonce: ++boardFocusNonceRef.current });
+        void ownerDecisionInbox.refresh('replace');
+      },
+      onOpenGovernance: ownerDecisionInbox.openGovernanceFocus,
+      onOpenMission: (target) => {
+        const nonce = ++boardFocusNonceRef.current;
+        setMissionFocus({
+          organizationId: target.organizationId,
+          teamId: target.teamId,
+          missionId: target.missionId,
+          nonce,
+        });
+        handleSelectRailView('organization');
+      },
+      onOpenDiscussion: (sessionId) => { handleSelectDiscussionSessionByIdStable(sessionId); },
+      onOpenSchedule: (scheduleId) => {
+        handleOpenScheduledView();
+        setScheduleFocusId(scheduleId);
+      },
+    });
+  };
 
   const stableHandlersRef = useRef({
     onNavigateBack: handleNavigateBack,
     onNavigateForward: handleNavigateForward,
     onNewChat: handleNewProjectChat,
-    onStartWorkspaceChat: handleStartWorkspaceChat,
-    onDeleteProjects: handleDeleteProjects,
     onSelectThread: handleSelectThread,
     onToggleFavoriteThread: handleToggleFavoriteThread,
     onRenameThread: handleRenameThread,
@@ -2151,7 +2299,6 @@ export default function App(props: AppProps = {}): ReactElement {
     onCreateDiscussionCompaction: discussionCtrl.handleCreateDiscussionCompaction,
     onOpenPersonaSettings: discussionCtrl.handleOpenPersonaSettings,
     onLaunchPlannedExecution: handleLaunchPlannedExecution,
-    onSelectWorkspaceById: handleSelectWorkspaceById,
     onSelectProject: handleSelectProject,
     onRefreshDiscussionAvailability: (): void => {
       quotaUsage.refresh(true);
@@ -2169,8 +2316,6 @@ export default function App(props: AppProps = {}): ReactElement {
       onNavigateBack: handleNavigateBack,
       onNavigateForward: handleNavigateForward,
       onNewChat: handleNewProjectChat,
-      onStartWorkspaceChat: handleStartWorkspaceChat,
-      onDeleteProjects: handleDeleteProjects,
       onSelectThread: handleSelectThread,
       onToggleFavoriteThread: handleToggleFavoriteThread,
       onRenameThread: handleRenameThread,
@@ -2183,7 +2328,6 @@ export default function App(props: AppProps = {}): ReactElement {
       onCreateDiscussionCompaction: discussionCtrl.handleCreateDiscussionCompaction,
       onOpenPersonaSettings: discussionCtrl.handleOpenPersonaSettings,
       onLaunchPlannedExecution: handleLaunchPlannedExecution,
-      onSelectWorkspaceById: handleSelectWorkspaceById,
       onSelectProject: handleSelectProject,
       onRefreshDiscussionAvailability: (): void => {
         quotaUsage.refresh(true);
@@ -2200,7 +2344,17 @@ export default function App(props: AppProps = {}): ReactElement {
   const handleToggleSidebar = useCallback((): void => {
     setSidebarOpen((prev) => !prev);
   }, [setSidebarOpen]);
-  const sidebarChrome = scheduledSidebarChrome(centerView, sidebarOpen, handleToggleSidebar);
+  const sidebarChrome = resolveSidebarChrome(centerView, sidebarOpen, handleToggleSidebar);
+  const handleToggleCommandPalette = useCallback((): void => {
+    setCommandPaletteOpen((prev) => !prev);
+  }, []);
+  useGlobalNavigationShortcuts({
+    activeView: centerView,
+    hasSelectedProject: selectedProject !== null,
+    onToggleCommandPalette: handleToggleCommandPalette,
+    onToggleSidebar: handleToggleSidebar,
+    onNavigate: handleSelectRailEntry,
+  });
 
   const handleOpenHealthPanel = useCallback((): void => {
     stableHandlersRef.current.onOpenHealthPanel();
@@ -2213,17 +2367,6 @@ export default function App(props: AppProps = {}): ReactElement {
     setCreateProjectError(null);
     setCreateProjectOpen(false);
   }, [setCreateProjectError, setCreateProjectOpen]);
-  const handleToggleWorkspaceExpand = useCallback(
-    (wsId: string): void => {
-      setExpandedWorkspaceIds((prev) =>
-        prev.includes(wsId) ? prev.filter((id) => id !== wsId) : [...prev, wsId],
-      );
-    },
-    [setExpandedWorkspaceIds],
-  );
-  const handleSelectWorkspaceStable = useCallback((wsId: string): void => {
-    stableHandlersRef.current.onSelectWorkspaceById(wsId);
-  }, []);
   const handleNavigateBackStable = useCallback((): void => {
     stableHandlersRef.current.onNavigateBack();
   }, []);
@@ -2232,12 +2375,6 @@ export default function App(props: AppProps = {}): ReactElement {
   }, []);
   const handleNewChatStable = useCallback((): void => {
     stableHandlersRef.current.onNewChat();
-  }, []);
-  const handleStartWorkspaceChatStable = useCallback((wsId: string): void => {
-    stableHandlersRef.current.onStartWorkspaceChat(wsId);
-  }, []);
-  const handleDeleteProjectsStable = useCallback((ids: readonly string[]): void => {
-    stableHandlersRef.current.onDeleteProjects(ids);
   }, []);
   const handleSelectThreadStable = useCallback((thread: ThreadSummary): void => {
     stableHandlersRef.current.onSelectThread(thread);
@@ -2387,6 +2524,30 @@ export default function App(props: AppProps = {}): ReactElement {
       ) : null}
     </>
   );
+  const commandPalette = (
+    <CommandPalette
+      open={commandPaletteOpen}
+      activeProjectName={navContext.activeProjectName}
+      projects={navContext.listedProjects}
+      threads={navContext.activeThreads}
+      runs={navContext.activeRuns}
+      schedules={projectSchedules}
+      notifications={notificationsTriage.items}
+      onClose={() => { setCommandPaletteOpen(false); }}
+      onNavigate={handleSelectRailEntry}
+      onSelectProject={handleSelectProject}
+      onSelectThread={handleSelectThreadStable}
+      onSelectRun={(runId, wsId) => { projectRun.open(runId, wsId); }}
+      onSelectSchedule={(scheduleId) => {
+        handleOpenScheduledView();
+        setScheduleFocusId(scheduleId);
+      }}
+      onSelectNotification={(item) => {
+        notificationsTriage.selectItem(item);
+        handleSelectRailView('notifications');
+      }}
+    />
+  );
   const picker = (
     <ProjectGateView
       projects={projectSelection.projects}
@@ -2396,12 +2557,14 @@ export default function App(props: AppProps = {}): ReactElement {
       busy={createProjectBusy || isRetryingGateway}
       error={createProjectError}
       inboxBadge={ownerDecisionInbox.badgeState}
+      notificationUnreadCount={notificationsTriage.unreadCount}
       gatewayHealth={gatewayHealth}
       gatewayUrl={resolvedGatewayUrl}
       onBrowseOffline={handleOpenCreateProject}
       onOpen={handleSelectProject}
       onSettings={() => { handleSelectRailView('settings'); }}
       onInbox={() => { handleSelectRailView('inbox'); }}
+      onNotifications={() => { handleSelectRailView('notifications'); }}
       onDelete={setRemoveTarget}
       onPickWorkspace={() => {
         setCreateProjectError(null);
@@ -2418,108 +2581,129 @@ export default function App(props: AppProps = {}): ReactElement {
       onRetry={() => { void bootstrapGateway(); }}
     />
   );
-  if (centerView === 'workspaces') {
-    return <div className="h-screen w-screen overflow-hidden">{picker}{dialogs}</div>;
-  }
+  const isWorkspaceStartScreen = centerView === 'workspaces';
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-[var(--background)] text-[var(--foreground)]">
-      <LeftIconRail
-        activeView={centerView}
-        projectName={selectedProject?.displayName ?? null}
-        sidebarOpen={sidebarChrome.sidebarOpen}
-        gatewayHealth={gatewayHealth}
-        gatewayUrl={resolvedGatewayUrl}
-        quotaUsage={quotaUsage}
-        inboxBadge={ownerDecisionInbox.badgeState}
-        onToggleSidebar={sidebarChrome.onToggleSidebar}
-        onSelectView={handleSelectRailEntry}
-        onOpenHealthPanel={handleOpenHealthPanel}
-      />
-
-      <ProjectSidebar
-        open={sidebarChrome.sidebarOpen}
-        switcher={
-          <ProjectSwitcher
-            projects={projectSelection.projects}
-            selectedProjectId={selectedProjectId}
-            vanished={projectSelection.vanished}
-            readFailed={projectSelection.readFailed}
-            inboxState={ownerDecisionInbox.switcherState}
-            onSelectProject={handleSelectProject}
-          />
-        }
-        discussionMode={centerView === 'discussion'}
-        projects={selectedProjectView === null ? [] : [selectedProjectView]}
-        expandedWorkspaceIds={expandedWorkspaceIds}
-        activeWorkspaceId={activeWorkspaceId}
-        activeThreadId={activeThreadId}
-        recentThreads={outsideThreads}
-        gatewayHealth={gatewayHealth}
-        gatewayUrl={resolvedGatewayUrl}
-        canNavigateBack={viewHistoryIndex > 0}
-        canNavigateForward={viewHistoryIndex < viewHistory.length - 1}
-        onNavigateBack={handleNavigateBackStable}
-        onNavigateForward={handleNavigateForwardStable}
-        onNewChat={handleNewChatStable}
-        onStartWorkspaceChat={handleStartWorkspaceChatStable}
-        onOpenCreateProject={handleOpenCreateProject}
-        onToggleWorkspaceExpand={handleToggleWorkspaceExpand}
-        onSelectWorkspace={handleSelectWorkspaceStable}
-        onDeleteProjects={handleDeleteProjectsStable}
-        onSelectThread={handleSelectThreadStable}
-        onToggleFavoriteThread={handleToggleFavoriteThreadStable}
-        onRenameThread={handleRenameThreadStable}
-        onDeleteThread={handleDeleteThreadStable}
-        onSelectNotificationSession={handleSelectDiscussionSessionByIdStable}
-      />
-
-      <main className="flex-1 min-w-0 flex flex-col justify-between bg-[var(--background)]">
-        <div className="flex-1 flex flex-col min-h-0">
-          <ThreadHeader
-            title={
-              dagStudioOpen
-                ? t('header.dagStudioTitle', { title: headerTitle })
-                : headerTitle
-            }
+      {isWorkspaceStartScreen ? (
+        picker
+      ) : (
+        <>
+          <LeftIconRail
+            activeView={centerView}
+            projectName={navContext.activeProjectName}
             sidebarOpen={sidebarChrome.sidebarOpen}
-            workspacePaneOpen={discussionChrome.workspacePaneOpen}
-            dagStudioOpen={dagStudioOpen}
-            workspaceToggleLabel={discussionChrome.workspaceToggleLabel}
-            workspaceBadgeCount={discussionChrome.workspaceBadgeCount}
+            gatewayHealth={gatewayHealth}
+            gatewayUrl={resolvedGatewayUrl}
+            quotaUsage={quotaUsage}
+            inboxBadge={ownerDecisionInbox.badgeState}
+            notificationUnreadCount={notificationsTriage.unreadCount}
             onToggleSidebar={sidebarChrome.onToggleSidebar}
-            onSelectNotificationSession={handleSelectDiscussionSessionByIdStable}
-            onToggleDagStudio={
-              headerStudioToggles.showDagToggle
-                ? () => {
-                    const nextOpen = !dagStudioOpen;
-                    setDagStudioOpen(nextOpen);
-                    if (nextOpen) {
-                      setExecutionMode('dag');
-                      setWorkspacePaneOpen(false);
-                      refreshActiveWorkspaceForgeDag();
-                    }
-                  }
-                : undefined
-            }
-            onToggleWorkspacePane={
-              discussionChrome.hideWorkspaceToggle ? undefined : handleToggleHeaderWorkspacePane
-            }
+            onSelectView={handleSelectRailEntry}
+            onOpenHealthPanel={handleOpenHealthPanel}
           />
 
-          <GatewayBanner
+          <ProjectSidebar
+            open={sidebarChrome.sidebarOpen}
+            sidebarMode={sidebarChrome.effectiveSidebarMode}
+            switcher={
+              <ProjectSwitcher
+                projects={projectSelection.projects}
+                selectedProjectId={selectedProjectId}
+                vanished={projectSelection.vanished}
+                readFailed={projectSelection.readFailed}
+                inboxState={ownerDecisionInbox.switcherState}
+                onSelectProject={handleSelectProject}
+                onOpenStartScreen={openWorkspaceGate}
+              />
+            }
+            projects={selectedProjectView === null ? [] : [selectedProjectView]}
+            activeThreadId={activeThreadId}
+            recentThreads={outsideThreads}
+            workspaceRuns={navContext.activeRuns}
+            selectedRunId={selectedExecutionRunId}
+            blueprintDrafts={workspaceBlueprintDrafts}
+            selectedBlueprintId={selectedBlueprintId}
+            workspaceSchedules={projectSchedules}
+            selectedScheduleId={scheduleFocusId}
+            notificationsPanel={notificationsTriage.panelProps}
+            gatewayHealth={gatewayHealth}
             gatewayUrl={resolvedGatewayUrl}
-            gatewayOfflineMessage={gatewayOfflineMessage}
-            isRetryingGateway={isRetryingGateway}
-            onRetryGateway={() => {
-              void bootstrapGateway();
+            canNavigateBack={viewHistoryIndex > 0}
+            canNavigateForward={viewHistoryIndex < viewHistory.length - 1}
+            onNavigateBack={handleNavigateBackStable}
+            onNavigateForward={handleNavigateForwardStable}
+            onNewChat={handleNewChatStable}
+            onNewDiscussion={handleStartNewDiscussion}
+            onNewDagRun={handleStartNewDagComposer}
+            onNewSchedule={handleStartNewSchedule}
+            onSelectThread={handleSelectThreadStable}
+            onSelectRun={(run) => {
+              setSelectedBlueprintId(null);
+              setSelectedExecutionRunId(run.dagRunId);
             }}
-            resyncBanner={resyncBanner}
-            isResyncing={realtimeState.status === 'connecting'}
-            onTriggerResync={() => {
-              void realtimeStore.triggerCanonicalResync();
+            onSelectBlueprint={(draft) => {
+              setSelectedBlueprintId(draft.id);
+              handleSelectRailView('executions');
             }}
-            modelCatalogBanner={modelCatalogSync.banner}
+            onSelectSchedule={(scheduleId) => { setScheduleFocusId(scheduleId); }}
+            onToggleFavoriteThread={handleToggleFavoriteThreadStable}
+            onRenameThread={handleRenameThreadStable}
+            onDeleteThread={handleDeleteThreadStable}
           />
+        </>
+      )}
+
+      <main className={isWorkspaceStartScreen ? 'hidden' : 'flex-1 min-w-0 flex flex-col justify-between bg-[var(--background)]'}>
+        <div className="flex-1 flex flex-col min-h-0">
+          {!isWorkspaceStartScreen ? (
+            <>
+              <ThreadHeader
+                title={
+                  dagStudioOpen
+                    ? t('header.dagStudioTitle', { title: headerTitle })
+                    : headerTitle
+                }
+                sidebarOpen={sidebarChrome.sidebarOpen}
+                workspacePaneOpen={discussionChrome.workspacePaneOpen}
+                dagStudioOpen={dagStudioOpen}
+                workspaceToggleLabel={discussionChrome.workspaceToggleLabel}
+                workspaceBadgeCount={discussionChrome.workspaceBadgeCount}
+                onToggleSidebar={sidebarChrome.onToggleSidebar}
+                onOpenCommandPalette={handleToggleCommandPalette}
+                onToggleDagStudio={
+                  headerStudioToggles.showDagToggle
+                    ? () => {
+                        const nextOpen = !dagStudioOpen;
+                        setDagStudioOpen(nextOpen);
+                        if (nextOpen) {
+                          setExecutionMode('dag');
+                          setWorkspacePaneOpen(false);
+                          refreshActiveWorkspaceForgeDag();
+                        }
+                      }
+                    : undefined
+                }
+                onToggleWorkspacePane={
+                  discussionChrome.hideWorkspaceToggle ? undefined : handleToggleHeaderWorkspacePane
+                }
+              />
+
+              <GatewayBanner
+                gatewayUrl={resolvedGatewayUrl}
+                gatewayOfflineMessage={gatewayOfflineMessage}
+                isRetryingGateway={isRetryingGateway}
+                onRetryGateway={() => {
+                  void bootstrapGateway();
+                }}
+                resyncBanner={resyncBanner}
+                isResyncing={realtimeState.status === 'connecting'}
+                onTriggerResync={() => {
+                  void realtimeStore.triggerCanonicalResync();
+                }}
+                modelCatalogBanner={modelCatalogSync.banner}
+              />
+            </>
+          ) : null}
 
           {centerView === 'skills' ? (
             <SkillsDirectoryView
@@ -2591,13 +2775,32 @@ export default function App(props: AppProps = {}): ReactElement {
             </div>
           ) : null}
           {centerView === 'executions' && selectedProject !== null ? (
-            <ProjectRunsView client={client} project={selectedProject} online={gatewayHealth === 'online'} onOpen={projectRun.open} />
+            <ProjectRunsView
+              client={client}
+              project={selectedProject}
+              online={gatewayHealth === 'online'}
+              selectedRunId={selectedExecutionRunId}
+              hideRunList={sidebarChrome.hideExecutionRunList}
+              dagRunHistory={dagRunHistory}
+              blueprintDrafts={workspaceBlueprintDrafts}
+              selectedBlueprintId={selectedBlueprintId}
+              agentSlots={dagAgentSlots}
+              approvalMode={approvalMode}
+              onSelectRun={(run) => {
+                setSelectedBlueprintId(null);
+                setSelectedExecutionRunId(run.dagRunId);
+              }}
+              onLaunchBlueprint={handleLaunchBlueprintDraft}
+              onOpenDecisionInbox={handleJumpFromStudioToDecisionInbox}
+              onOpen={projectRun.open}
+            />
           ) : null}
-          {centerView === 'home' && !projectGateActive && !dagStudioOpen && selectedProject !== null ? (
+          {unifiedHomeActive ? (
             <ProjectHomeView
               project={selectedProject}
               client={client}
               gatewayHealth={gatewayHealth}
+              realtimeStatus={realtimeState.status}
               skipInitialFetch={props.skipInitialFetch}
               inbox={ownerDecisionInbox}
               organizations={nativeOrganizations}
@@ -2610,6 +2813,11 @@ export default function App(props: AppProps = {}): ReactElement {
               inspectedHistory={dagRunHistory}
               projectSchedules={projectSchedules}
               schedulesStatus={settingsCtrl.schedulesStatus}
+              activeDiscussions={navContext.activeDiscussions}
+              recentNotifications={notificationsTriage.items}
+              unreadNotificationCount={notificationsTriage.unreadCount}
+              situationBoard={situationBoard}
+              onSituationDrillDown={handleSituationDrillDown}
               onRefreshRuns={() => {
                 if (selectedProjectRecord !== null) {
                   void loadWorkspaceDetail(selectedProjectRecord, settingsCtrl.profiles);
@@ -2623,56 +2831,53 @@ export default function App(props: AppProps = {}): ReactElement {
               onOpenOrganization={() => {
                 handleSelectRailView('organization');
               }}
+              onOpenStartScreen={openWorkspaceGate}
+              onOpenInbox={() => { handleSelectRailView('inbox'); }}
+              onOpenNotifications={() => { handleSelectRailView('notifications'); }}
+              onSelectNotification={(item) => {
+                notificationsTriage.selectItem(item);
+                handleSelectRailView('notifications');
+              }}
+              onOpenExecutions={() => { handleSelectRailView('executions'); }}
+              onOpenDiscussions={() => { handleSelectRailView('discussion'); }}
+              onSelectDiscussion={handleSelectThreadStable}
+              onQuickCreateChat={handleNewChatStable}
+              onQuickCreateDiscussion={handleStartNewDiscussion}
+              onQuickCreateDag={handleStartNewDagComposer}
+              onQuickCreateSchedule={handleStartNewSchedule}
             />
           ) : null}
 
-          {situationBoardActive ? (
-            <SituationBoardView
-              projectId={selectedProject.projectId}
-              projectName={selectedProject.displayName}
-              controller={situationBoard}
-              gatewayHealth={gatewayHealth}
-              realtimeStatus={realtimeState.status}
-              onDrillDown={(drillDown) => {
-                dispatchSituationBoardDrillDown(drillDown, {
-                  projectId: selectedProject.projectId,
-                  onOpenDagRun: projectRun.open,
-                  onOpenDecisionInbox: (organizationId, decisionId) => {
-                    handleSelectRailView('inbox');
-                    setInboxFocus({ organizationId, decisionId, nonce: ++boardFocusNonceRef.current });
-                    void ownerDecisionInbox.refresh('replace');
-                  },
-                  onOpenGovernance: ownerDecisionInbox.openGovernanceFocus,
-                  onOpenMission: (target) => {
-                    const nonce = ++boardFocusNonceRef.current;
-                    setMissionFocus({
-                      organizationId: target.organizationId,
-                      teamId: target.teamId,
-                      missionId: target.missionId,
-                      nonce,
-                    });
-                    handleSelectRailView('organization');
-                  },
-                  onOpenDiscussion: (sessionId) => {
-                    handleSelectDiscussionSessionByIdStable(sessionId);
-                  },
-                  onOpenSchedule: (scheduleId) => {
-                    handleOpenScheduledView();
-                    setScheduleFocusId(scheduleId);
-                  },
-                });
-              }}
+          {centerView === 'notifications' && !dagStudioOpen ? (
+            <NotificationsTriageView
+              items={notificationsTriage.filteredItems}
+              selectedItem={notificationsTriage.selectedItem}
+              openDecisionCount={resolveDecisionBadgeCount(ownerDecisionInbox.badgeState)}
+              redisConnected={notificationsTriage.redisConnected}
+              pubsubChannel={notificationsTriage.pubsubChannel}
+              workspaceNameById={notificationsTriage.workspaceNameById}
+              keyboardDisabled={commandPaletteOpen}
+              onSelectItem={notificationsTriage.selectItem}
+              onToggleRead={notificationsTriage.toggleRead}
+              onArchiveItem={notificationsTriage.archiveItem}
+              onUnarchiveItem={notificationsTriage.unarchiveItem}
+              onDeleteItem={notificationsTriage.deleteItem}
+              onOpenSource={handleOpenNotificationSource}
+              onOpenDecisionInbox={() => { handleSelectRailView('inbox'); }}
             />
           ) : null}
 
           {centerView === 'inbox' && !dagStudioOpen ? (
             <DecisionInboxView
+              client={client}
               focusTarget={inboxFocus}
               onFocusConsumed={() => setInboxFocus(null)}
               inbox={ownerDecisionInbox}
               gatewayHealth={gatewayHealth}
               governance={nativeOrganizations.governance}
               profiles={settingsCtrl.profiles}
+              unreadNotificationCount={notificationsTriage.unreadCount}
+              onOpenNotifications={() => { handleSelectRailView('notifications'); }}
             />
           ) : null}
 
@@ -2720,6 +2925,7 @@ export default function App(props: AppProps = {}): ReactElement {
             handoffDefaults={discussionHandoffDefaults}
             planExecutionStatusIndex={planExecutionStatusIndex}
             onLaunchPlannedExecution={handleLaunchPlannedExecutionStable}
+            onOpenBlueprintInStudio={handleOpenDiscussionBlueprintInStudio}
             quotaUsage={quotaUsage}
             cliSettings={settingsCtrl.cliSettings}
             modelAvailability={modelAvailability}
@@ -2756,6 +2962,7 @@ export default function App(props: AppProps = {}): ReactElement {
               skillPackages={settingsCtrl.skillPackages}
               organizationSource={nativeOrganizations}
               initialCreateTarget={pendingScheduleTarget}
+              openCreateNonce={scheduleCreateNonce}
               focusScheduleId={scheduleFocusId}
               defaultSelection={composerSelection}
               defaultChatApprovalMode={approvalMode}
@@ -2814,6 +3021,8 @@ export default function App(props: AppProps = {}): ReactElement {
 
           {centerView === 'settings' ? (
             <SettingsView
+              client={client}
+              activeProjectId={selectedProjectId}
               quotaUsage={quotaUsage}
               gatewayHealth={gatewayHealth}
               gatewayUrl={resolvedGatewayUrl}
@@ -2880,13 +3089,11 @@ export default function App(props: AppProps = {}): ReactElement {
               dagProgressLoading={dagProgressLoading}
               dagProgressError={dagProgressError}
               gateError={gateError}
-              linkedDagRun={resolveLinkedDagRunForDagStudio({
-                projectedWaveDag,
-                activeDagRunId: effectiveActiveDagRunId,
-                dagRun,
-                dagRunHistory,
-              })}
+              linkedDagRun={studioLinkedDagRun}
+              convergenceProjection={studioConvergenceProjection}
+              onRequestEdgeReceipt={handleRequestStudioEdgeReceipt}
               onRefreshDagProgress={() => {
+                setStudioConvergenceNonce((n) => n + 1);
                 if (
                   activeWorkspace !== null &&
                   gatewayHealth === 'online' &&
@@ -2950,6 +3157,7 @@ export default function App(props: AppProps = {}): ReactElement {
                 setApprovalMode(next);
                 saveRunApprovalMode(activeLinkedDagRunId, next);
               }}
+              onOpenDecisionInbox={handleJumpFromStudioToDecisionInbox}
               onBackToConversation={() => {
                 setDagStudioOpen(false);
               }}
@@ -3054,6 +3262,7 @@ export default function App(props: AppProps = {}): ReactElement {
             onRunSlashAction={handleRunSlashActionStable}
             onUploadMedia={handleUploadConsoleMediaStable}
             onSubmitDraft={handleSubmitPromptStable}
+            onEvaluatePreflightCoverage={handleEvaluateDagPreflightCoverage}
             onSelectionChange={setComposerSelection}
           />
         ) : null}
@@ -3088,6 +3297,7 @@ export default function App(props: AppProps = {}): ReactElement {
       />
 
       {dialogs}
+      {commandPalette}
 
       <NotificationToastViewport onSelectSession={handleSelectDiscussionSessionByIdStable} />
     </div>

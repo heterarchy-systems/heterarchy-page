@@ -588,7 +588,7 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         streamStore={new StreamBufferStore()}
         realtimeStore={new RealtimeSyncStore()}
         desktopBridge={makeStubBridge()}
-        initialCenterView="empty"
+        initialCenterView="discussion"
       />,
     );
 
@@ -709,7 +709,16 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     ]);
 
     // 3) Wire-level defense-in-depth also deduplicates colliding handles and prevents >1 coordinator
-    const wireCounts = { coordinator: 0, worker: 0, helper: 0, verifier: 0, monitor: 0 };
+    const wireCounts = {
+      coordinator: 0,
+      researcher: 0,
+      worker: 0,
+      reviewer: 0,
+      verifier: 0,
+      synthesizer: 0,
+      helper: 0,
+      monitor: 0,
+    };
     const wireUsed = new Set<string>();
     const wireEntries = applySlotRoleUpdate(collidingManualFourSlots, 2, 'COORDINATOR').map(
       (slot, index, arr) =>

@@ -1232,26 +1232,26 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       />,
     );
 
-    // Expired (> 3 days) notification was pruned automatically -> zero unread badge beside Heterarchy.
+    // Expired (> 3 days) notification was pruned automatically -> zero unread badge on LeftIconRail 알림.
     defaultNotificationCenterStore.pruneExpired(Date.now());
-    expect(screen.getByTestId('sidebar-notification-bell-button')).toBeTruthy();
-    expect(screen.queryByTestId('sidebar-notification-unread-badge')).toBeNull();
+    expect(screen.getByTestId('nav-rail-notifications')).toBeTruthy();
+    expect(screen.queryByTestId('notifications-rail-badge')).toBeNull();
 
     // Open "설정" tab (settings-section-cli) in Settings and click "테스트 알림 보내기".
     await user.click(screen.getByTestId('settings-section-cli'));
     await user.click(screen.getByTestId('test-desktop-notification-btn'));
 
-    // Even when OS sendNotification is absent/suppressed, live in-app toast & unread badge appear immediately.
+    // Even when OS sendNotification is absent/suppressed, live in-app toast & rail unread badge appear immediately.
     const toast = await screen.findByTestId('in-app-notification-toast');
     expect(toast.textContent).toContain('Heterarchy 데스크톱 알림 테스트');
-    expect(screen.getByTestId('sidebar-notification-unread-badge').textContent).toBe('1');
+    expect(screen.getByTestId('notifications-rail-badge').textContent).toBe('1');
     expect(window.localStorage.getItem(NOTIFICATION_HISTORY_STORAGE_KEY)).not.toBeNull();
 
     await user.click(within(toast).getByTestId('dismiss-notification-toast-btn'));
     await waitFor(() => {
       expect(screen.queryByTestId('in-app-notification-toast')).toBeNull();
     });
-    expect(screen.getByTestId('sidebar-notification-unread-badge').textContent).toBe('1');
+    expect(screen.getByTestId('notifications-rail-badge').textContent).toBe('1');
 
     // Emit a Discussion completion notification with targetSessionId.
     await act(async () => {
@@ -1261,32 +1261,32 @@ describe('Discussion Arena v2 workflows and invariants', () => {
         targetSessionId: 'disc-notif-target',
       });
     });
-    expect(screen.getByTestId('sidebar-notification-unread-badge').textContent).toBe('2');
+    expect(screen.getByTestId('notifications-rail-badge').textContent).toBe('2');
 
-    // Open Notification History popover right next to "Heterarchy".
-    await user.click(screen.getByTestId('sidebar-notification-bell-button'));
-    const popover = await screen.findByTestId('sidebar-notification-popover');
-    expect(popover.textContent).toContain('알림 히스토리');
-    expect(popover.textContent).toContain('최대 3일 보관');
-    expect(popover.textContent).not.toContain('4일 전 만료 알림');
-    expect(popover.textContent).toContain('알림 딥링크 대상 토론 결론 도출 완료');
+    // Open dedicated Master–Detail Notifications Triage view via LeftIconRail.
+    await user.click(screen.getByTestId('nav-rail-notifications'));
+    const masterList = await screen.findByTestId('notifications-master-list');
+    expect(masterList.textContent).not.toContain('4일 전 만료 알림');
+    expect(masterList.textContent).toContain('토론 완료');
 
-    // Click the Discussion notification item -> marks read, navigates to Discussion view & loads target session!
-    await user.click(within(popover).getByText('토론 완료'));
+    // Select the Discussion notification item -> marks read, displays full body in Detail pane, and 1-click jump navigates to target Discussion session!
+    await user.click(within(masterList).getByText('토론 완료'));
+    expect(screen.getByTestId('notifications-triage-view').textContent).toContain(
+      '알림 딥링크 대상 토론 결론 도출 완료',
+    );
+    expect(screen.getByTestId('notifications-rail-badge').textContent).toBe('1');
+    await user.click(screen.getByTestId('notifications-open-source-btn'));
     await waitFor(() => {
       expect(getDiscussionSpy).toHaveBeenCalledWith('disc-notif-target');
       expect(screen.getByTestId('discussion-stage-container').hidden).toBe(false);
     });
-    expect(screen.getByTestId('sidebar-notification-unread-badge').textContent).toBe('1');
 
-    // Reopen popover -> mark all read -> clear all history.
-    await user.click(screen.getByTestId('sidebar-notification-bell-button'));
-    const reopenedPopover = await screen.findByTestId('sidebar-notification-popover');
-    await user.click(within(reopenedPopover).getByTestId('notification-mark-all-read-btn'));
-    expect(screen.queryByTestId('sidebar-notification-unread-badge')).toBeNull();
+    // Return to Notifications Triage -> bulk mark all read -> bulk archive read.
+    await user.click(screen.getByTestId('nav-rail-notifications'));
+    await user.click(screen.getByTestId('notifications-bulk-mark-all-read'));
+    expect(screen.queryByTestId('notifications-rail-badge')).toBeNull();
 
-    await user.click(within(reopenedPopover).getByTestId('notification-clear-all-btn'));
-    expect(within(reopenedPopover).getByTestId('notification-history-empty')).toBeTruthy();
-    expect(window.localStorage.getItem(NOTIFICATION_HISTORY_STORAGE_KEY)).toBeNull();
+    await user.click(screen.getByTestId('notifications-bulk-archive-read'));
+    expect(screen.getByTestId('notifications-master-empty')).toBeTruthy();
   });
 });

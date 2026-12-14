@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { CliExecutionUsageReceipt } from '../../api/types';
 import type { DagNodeView } from '../types/uiModels';
+import { DagUsageReceiptBadge } from './dag-studio/DagUsageReceiptBadge';
 import type { EffectiveDagNodeStatus } from './DagStudioStageGraph';
 import { DagNodeWaitingContext } from './DagNodeWaitingContext';
 
@@ -9,6 +11,7 @@ interface DagNodeExecutionDetailsProps {
   readonly selectedStatus: EffectiveDagNodeStatus;
   readonly modelSubtitle: string | null;
   readonly nodeTitleById: ReadonlyMap<string, string>;
+  readonly usageReceipt?: CliExecutionUsageReceipt | null | undefined;
 }
 
 function formatObservedTimestamp(value: number | null | undefined): ReactElement | null {
@@ -27,10 +30,12 @@ export function DagNodeExecutionDetails({
   selectedStatus,
   modelSubtitle,
   nodeTitleById,
+  usageReceipt,
 }: DagNodeExecutionDetailsProps): ReactElement {
   const { t } = useTranslation();
   const createdAt = formatObservedTimestamp(selectedNode.createdAtMs);
   const updatedAt = formatObservedTimestamp(selectedNode.updatedAtMs);
+  const resolvedUsage = usageReceipt ?? selectedNode.usageReceipt ?? null;
 
   return (
     <aside
@@ -93,13 +98,21 @@ export function DagNodeExecutionDetails({
         ) : null}
       </section>
 
-      <section className="pt-3.5 space-y-1">
+      <section className="pt-3.5 space-y-1.5">
         <h3 className="text-[11px] font-semibold text-[var(--muted-foreground)]">
           {t('dag.nodeWorkspace.usage')}
         </h3>
-        <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
-          {t('dag.nodeWorkspace.usageNotReported')}
-        </p>
+        {resolvedUsage !== null ? (
+          <DagUsageReceiptBadge
+            nodeId={selectedNode.nodeId}
+            usageReceipt={resolvedUsage}
+            variant="detailed"
+          />
+        ) : (
+          <p className="text-[11px] leading-relaxed text-[var(--muted-foreground)]">
+            {t('dag.nodeWorkspace.usageNotReported')}
+          </p>
+        )}
       </section>
     </aside>
   );

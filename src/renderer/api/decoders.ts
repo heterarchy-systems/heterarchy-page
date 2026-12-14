@@ -67,6 +67,19 @@ import type {
   WorkspaceId,
 } from '../../shared/ids';
 import { decodeDagRunAcceptanceCriteria } from './dagRunAcceptanceCriteria';
+import {
+  decodeConsoleDagRunConvergenceResponse,
+  decodeConvergenceLoopSpec,
+  decodeConvergenceRoundRecord,
+  decodeDagBlueprintHandoff,
+  decodeEdgeDispatchedPromptReceipt,
+  decodeOptionalUsageReceipt,
+} from './dagConvergenceDecoders';
+export {
+  decodeConsoleDagRunConvergenceResponse,
+  decodeDagBlueprintHandoff,
+  decodeEdgeDispatchedPromptReceipt,
+};
 import type { RawSseFrame } from './sseParser';
 import {
   decodeAgentProfile,
@@ -132,7 +145,10 @@ import type {
   ConsoleNotificationListResponse,
   ConsoleNotificationMutationResponse,
   ConsoleNotificationPubSubEvent,
+  ConsoleNotificationTargetMode,
   ConsoleNotificationTone,
+  ConsoleNotificationTriageAction,
+  ConsoleNotificationTriageResponse,
   CommitDiscussionAdrResponse,
   CreateProfileResponse,
   DiscussionActiveStepRecord,
@@ -379,9 +395,12 @@ const LAUNCH_UNKNOWN_REASONS: readonly LaunchUnknownReason[] = [
 const DAG_RUN_STATES: readonly DagRunState[] = ORCHESTRATION_RUN_STATES;
 const DAG_RUN_ROLE_KINDS: readonly DagRunRoleKind[] = [
   'COORDINATOR',
+  'RESEARCHER',
   'WORKER',
-  'HELPER',
+  'REVIEWER',
   'VERIFIER',
+  'SYNTHESIZER',
+  'HELPER',
   'MONITOR',
 ];
 const DAG_RUN_WORKSPACE_MODES: readonly DagRunWorkspaceMode[] = ['INHERIT', 'SHARE', 'BRANCH'];
@@ -1415,6 +1434,7 @@ function decodeDagRunMember(value: unknown, path: string): DagRunMember {
   const latestSnapshotAttempt = expectOptionalField(rec, 'latestSnapshotAttempt', path, (v, p) =>
     expectNullable(v, p, (nv, np) => expectInteger(nv, np, { min: 1 })),
   );
+  const usageReceipt = decodeOptionalUsageReceipt(rec, path);
 
   return {
     memberId: parseDagRunMemberId(requireField(rec, 'memberId', path), `${path}.memberId`),
@@ -1507,6 +1527,7 @@ function decodeDagRunMember(value: unknown, path: string): DagRunMember {
       `${path}.lastOutputTreeBlake3Hex`,
       expectString,
     ),
+    ...(usageReceipt !== undefined ? { usageReceipt } : {}),
     createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`),
     updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`),
   };
@@ -1753,6 +1774,15 @@ export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection
   const driverStatus = decodeOptionalDriverStatus(rec, path);
   const terminalDisposition = decodeOptionalTerminalDisposition(rec, path);
   const terminalSummary = decodeOptionalTerminalSummary(rec, path);
+  const convergenceLoop = expectOptionalField(rec, 'convergenceLoop', path, (v, p) =>
+    expectNullable(v, p, decodeConvergenceLoopSpec),
+  );
+  const convergenceRounds = expectOptionalField(rec, 'convergenceRounds', path, (v, p) =>
+    decodeArray(v, p, decodeConvergenceRoundRecord),
+  );
+  const promptReceipts = expectOptionalField(rec, 'promptReceipts', path, (v, p) =>
+    decodeArray(v, p, decodeEdgeDispatchedPromptReceipt),
+  );
   return {
     run: decodeDagRun(requireField(rec, 'run', path), `${path}.run`),
     members: decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeDagRunMember),
@@ -1770,6 +1800,9 @@ export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection
     ...(terminalDisposition !== undefined ? { terminalDisposition } : {}),
     ...(terminalSummary !== undefined ? { terminalSummary } : {}),
     acceptanceCriteria: decodeDagRunAcceptanceCriteria(rec, path),
+    ...(convergenceLoop !== undefined ? { convergenceLoop } : {}),
+    ...(convergenceRounds !== undefined ? { convergenceRounds } : {}),
+    ...(promptReceipts !== undefined ? { promptReceipts } : {}),
   };
 }
 
@@ -3758,7 +3791,7 @@ function decodeDiscussionAppliedPersonas(value: unknown, path: string): Discussi
   };
 }
 
-function decodeDiscussionAdrReceipt(value: unknown, path: string): DiscussionAdrReceipt {
+export function decodeDiscussionAdrReceipt(value: unknown, path: string): DiscussionAdrReceipt {
   const rec = expectRecord(value, path);
   return {
     noteId: expectNonEmptyString(requireField(rec, 'noteId', path), `${path}.noteId`),
@@ -3778,6 +3811,9 @@ export function decodeDiscussionPlanHandoffResponse(
 ): DiscussionPlanHandoffResponse {
   const rec = expectRecord(value, path);
   const planId = readNullableField(rec, 'planId', path, expectNonEmptyString);
+  const dagBlueprint = expectOptionalField(rec, 'dagBlueprint', path, (v, p) =>
+    expectNullable(v, p, decodeDagBlueprintHandoff),
+  );
   return {
     sessionId: expectNonEmptyString(requireField(rec, 'sessionId', path), `${path}.sessionId`),
     ...(planId !== null ? { planId } : {}),
@@ -3793,6 +3829,7 @@ export function decodeDiscussionPlanHandoffResponse(
       DISCUSSION_HANDOFF_MODES,
     ),
     citedPaths: decodeArray(requireField(rec, 'citedPaths', path), `${path}.citedPaths`, expectString),
+    ...(dagBlueprint !== undefined ? { dagBlueprint } : {}),
     generatedAtMs: expectInteger(
       requireField(rec, 'generatedAtMs', path),
       `${path}.generatedAtMs`,
@@ -4187,6 +4224,9 @@ function decodeDiscussionPlanHistoryItem(
   path: string,
 ): DiscussionPlanHistoryItem {
   const rec = expectRecord(value, path);
+  const dagBlueprint = expectOptionalField(rec, 'dagBlueprint', path, (v, p) =>
+    expectNullable(v, p, decodeDagBlueprintHandoff),
+  );
   return {
     planId: expectNonEmptyString(requireField(rec, 'planId', path), `${path}.planId`),
     planTitle: expectString(requireField(rec, 'planTitle', path), `${path}.planTitle`),
@@ -4202,6 +4242,7 @@ function decodeDiscussionPlanHistoryItem(
     ),
     citedPaths:
       expectOptionalField(rec, 'citedPaths', path, decodeStringList) ?? [],
+    ...(dagBlueprint !== undefined ? { dagBlueprint } : {}),
     generatedAtMs: expectInteger(
       requireField(rec, 'generatedAtMs', path),
       `${path}.generatedAtMs`,
@@ -4607,11 +4648,29 @@ export function decodeDiscussionPlanHandoffStreamFrame(
 
 const CONSOLE_NOTIFICATION_CATEGORIES = [
   'discussion',
+  'dag',
   'adr',
   'plan',
   'test',
+  'execution',
+  'schedule',
   'system',
 ] as const satisfies readonly ConsoleNotificationCategory[];
+
+const CONSOLE_NOTIFICATION_TARGET_MODES = [
+  'executions',
+  'dag',
+  'discussion',
+  'scheduled',
+  'schedule',
+  'chat',
+  'inbox',
+  'decision',
+  'organization',
+  'notifications',
+  'system',
+  'home',
+] as const satisfies readonly ConsoleNotificationTargetMode[];
 
 const CONSOLE_NOTIFICATION_TONES = [
   'info',
@@ -4634,6 +4693,18 @@ export function decodeConsoleNotificationItem(
   path = 'console.notificationItem',
 ): ConsoleNotificationItem {
   const rec = expectRecord(value, path);
+  const targetMode = readNullableField(rec, 'targetMode', path, (inner, innerPath) =>
+    expectEnum(inner, innerPath, CONSOLE_NOTIFICATION_TARGET_MODES),
+  );
+  const projectId = readNullableField(rec, 'projectId', path, expectString);
+  const workspaceId = readNullableField(rec, 'workspaceId', path, expectString);
+  const entityId = readNullableField(rec, 'entityId', path, expectString);
+  const nodeId = readNullableField(rec, 'nodeId', path, expectString);
+  const eventSeq = readNullableField(rec, 'eventSeq', path, (inner, innerPath) =>
+    expectInteger(inner, innerPath, { min: 1 }),
+  );
+  const archived =
+    rec.archived === undefined ? undefined : expectBoolean(rec.archived, `${path}.archived`);
   return {
     id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
     title: expectNonEmptyString(requireField(rec, 'title', path), `${path}.title`),
@@ -4660,6 +4731,13 @@ export function decodeConsoleNotificationItem(
       expectInteger(inner, innerPath, { min: 1 }),
     ),
     dedupeKey: readNullableField(rec, 'dedupeKey', path, expectString),
+    ...(targetMode !== null ? { targetMode } : {}),
+    ...(projectId !== null ? { projectId } : {}),
+    ...(workspaceId !== null ? { workspaceId } : {}),
+    ...(entityId !== null ? { entityId } : {}),
+    ...(nodeId !== null ? { nodeId } : {}),
+    ...(eventSeq !== null ? { eventSeq } : {}),
+    ...(archived !== undefined ? { archived } : {}),
   };
 }
 
@@ -4704,6 +4782,45 @@ export function decodeConsoleNotificationMutationResponse(
   };
 }
 
+const CONSOLE_NOTIFICATION_TRIAGE_ACTIONS = [
+  'mark_read',
+  'mark_unread',
+  'archive',
+] as const satisfies readonly ConsoleNotificationTriageAction[];
+
+export function decodeConsoleNotificationTriageResponse(
+  value: unknown,
+  path = 'console.notificationTriage',
+): ConsoleNotificationTriageResponse {
+  const rec = expectRecord(value, path);
+  return {
+    ok: expectBoolean(requireField(rec, 'ok', path), `${path}.ok`),
+    action: expectEnum(
+      requireField(rec, 'action', path),
+      `${path}.action`,
+      CONSOLE_NOTIFICATION_TRIAGE_ACTIONS,
+    ),
+    redisConnected: expectBoolean(
+      requireField(rec, 'redisConnected', path),
+      `${path}.redisConnected`,
+    ),
+    affectedCount: expectInteger(
+      requireField(rec, 'affectedCount', path),
+      `${path}.affectedCount`,
+      { min: 0 },
+    ),
+    affectedIds: decodeArray(
+      expectArray(requireField(rec, 'affectedIds', path), `${path}.affectedIds`),
+      `${path}.affectedIds`,
+      expectString,
+    ),
+    unreadCount: expectInteger(requireField(rec, 'unreadCount', path), `${path}.unreadCount`, {
+      min: 0,
+    }),
+    revision: expectInteger(requireField(rec, 'revision', path), `${path}.revision`, { min: 0 }),
+  };
+}
+
 export function decodeConsoleNotificationPubSubEvent(
   value: unknown,
   path = 'console.notificationPubSubEvent',
@@ -4740,3 +4857,18 @@ export function decodeConsoleNotificationStreamFrame(
   }
   return null;
 }
+
+export {
+  CANONICAL_DOCTOR_ACTIONS,
+  FORBIDDEN_MCP_ENV_KEYS,
+  MCP_ENV_KEY_RE,
+  MCP_SERVER_ID_RE,
+  READ_ONLY_MCP_ROLE_TARGETS,
+  decodeAutopilotPreflightCoverageResponse,
+  decodeConsoleDoctorReceiptResponse,
+  decodeConsoleMcpRegistryResponse,
+  decodeConsoleSystemHealthResponse,
+  decodeDagMemoryAdmissionReceipt,
+  decodePendingMemoryAdmissionsResponse,
+  decodeResolveMcpRoleMountResponse,
+} from './wave2ConsoleDecoders';

@@ -856,7 +856,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
         streamStore={new StreamBufferStore()}
         realtimeStore={new RealtimeSyncStore()}
         desktopBridge={createStubBridge()}
-        initialCenterView="empty"
+        initialCenterView="discussion"
       />,
     );
 

@@ -1,3 +1,7 @@
+import type {
+  ConvergenceRoundRecord,
+  EdgeDispatchedPromptReceipt,
+} from '../../api/types';
 import { extractDedicatedWorkerSliceFromProse } from '../../api/dagRunWorkerBriefIsolation';
 import { i18n } from '../../i18n';
 import type {
@@ -34,6 +38,9 @@ export interface NodeDispatchedPromptView {
   readonly wakeupMessages: readonly NodePromptMessageItem[];
   readonly assembledPromptText: string;
   readonly byteLength: number;
+  readonly edgeReceipt?: EdgeDispatchedPromptReceipt | null | undefined;
+  readonly previousAttemptReceipt?: EdgeDispatchedPromptReceipt | null | undefined;
+  readonly activeRoundRecord?: ConvergenceRoundRecord | null | undefined;
 }
 
 const CHUNK_MARKER_RE = /^\[실행 계획 컨텍스트\s+(\d+)\/(\d+)\]\r?\n/;
@@ -73,13 +80,20 @@ function formatSubagentPolicyLabel(
 
 /** Viewer-only role label (never part of the dispatched envelope). */
 function formatRoleLabel(role: SubagentRoleKind): string {
-  if (role === 'COORDINATOR') {
-    return i18n.t('dag.prompt.roleCoordinator');
+  switch (role) {
+    case 'COORDINATOR':
+      return i18n.t('dag.prompt.roleCoordinator');
+    case 'VERIFIER':
+      return i18n.t('dag.prompt.roleVerifier');
+    case 'RESEARCHER':
+      return i18n.t('dag.prompt.roleResearcher');
+    case 'REVIEWER':
+      return i18n.t('dag.prompt.roleReviewer');
+    case 'SYNTHESIZER':
+      return i18n.t('dag.prompt.roleSynthesizer');
+    default:
+      return i18n.t('dag.prompt.roleWorker');
   }
-  if (role === 'VERIFIER') {
-    return i18n.t('dag.prompt.roleVerifier');
-  }
-  return i18n.t('dag.prompt.roleWorker');
 }
 
 function stripLeadingMentionLine(body: string, handle: string): string {
@@ -403,6 +417,52 @@ function resolveDagAssignedBrief(params: {
   return params.nodeObjective.trim();
 }
 
+function resolveNodeEdgeReceiptContext(params: {
+  readonly nodeId: string;
+  readonly handle: string | null;
+  readonly memberId: string | undefined;
+  readonly linkedDagRun: DagRunView | null | undefined;
+}): {
+  readonly edgeReceipt: EdgeDispatchedPromptReceipt | null;
+  readonly previousAttemptReceipt: EdgeDispatchedPromptReceipt | null;
+  readonly activeRoundRecord: ConvergenceRoundRecord | null;
+} {
+  const { nodeId, handle, memberId, linkedDagRun } = params;
+  const allReceipts = linkedDagRun?.promptReceipts ?? [];
+  const targetKeys = new Set<string>(
+    [nodeId.toLowerCase(), handle?.toLowerCase(), memberId?.toLowerCase()].filter(
+      (v): v is string => v !== undefined && v.length > 0,
+    ),
+  );
+  const matchingReceipts = allReceipts
+    .filter((r) => targetKeys.has(r.toNodeId.trim().toLowerCase().replace(/^@/, '')))
+    .sort((a, b) => a.eventSeq - b.eventSeq);
+  const edgeReceipt = matchingReceipts.at(-1) ?? null;
+  const previousAttemptReceipt =
+    matchingReceipts.length >= 2 ? (matchingReceipts.at(-2) ?? null) : null;
+  const rounds = linkedDagRun?.convergenceRounds ?? [];
+  const activeRoundRecord =
+    edgeReceipt !== null
+      ? (rounds.find((r) => r.roundOrdinal === edgeReceipt.roundOrdinal) ?? null)
+      : (rounds.at(-1) ?? null);
+  return { edgeReceipt, previousAttemptReceipt, activeRoundRecord };
+}
+
+function resolveMemberAndModelLabel(params: {
+  readonly node: DagNodeView;
+  readonly handle: string | null;
+  readonly modelSubtitle: string | null;
+  readonly slot: ComposerAgentSlotSpec | undefined;
+  readonly matchedMember: DagRunMemberView | undefined;
+}): string | null {
+  const { modelSubtitle, slot, matchedMember } = params;
+  if (modelSubtitle !== null) return modelSubtitle;
+  if (matchedMember !== undefined && matchedMember.modelLabel !== '미확인 모델') {
+    return matchedMember.modelLabel;
+  }
+  return slot !== undefined ? `${slot.modelId} · ${slot.effect}` : null;
+}
+
 export function resolveDagNodeDispatchedPrompt(params: {
   readonly node: DagNodeView;
   readonly nodeStatus: EffectiveDagNodeStatus;
@@ -434,13 +494,11 @@ export function resolveDagNodeDispatchedPrompt(params: {
 
   const handle = matchedMember?.rosterName ?? parsedHandle;
   const rosterLabel = handle !== null ? `@${handle}` : node.title;
-  const directBriefs =
-    linkedDagRun !== null && linkedDagRun !== undefined
-      ? extractDirectBriefsFromRunEvents(linkedDagRun.events)
-      : new Map<string, string>();
-  const directBrief = handle !== null ? directBriefs.get(handle) : undefined;
+  const directBrief =
+    handle !== null && linkedDagRun !== null && linkedDagRun !== undefined
+      ? extractDirectBriefsFromRunEvents(linkedDagRun.events).get(handle)
+      : undefined;
   const slot = findMatchingSlot(agentSlots, handle, node.ordinal);
-
   const windowResult =
     linkedDagRun !== null && linkedDagRun !== undefined && matchedMember !== undefined
       ? selectMemberEventWindow(linkedDagRun, matchedMember, nodeRole)
@@ -465,26 +523,28 @@ export function resolveDagNodeDispatchedPrompt(params: {
     wakeupMessages: windowResult.messages,
   });
 
-  const resolvedModel =
-    modelSubtitle ??
-    (matchedMember !== undefined && matchedMember.modelLabel !== '미확인 모델'
-      ? matchedMember.modelLabel
-      : slot !== undefined
-        ? `${slot.modelId} · ${slot.effect}`
-        : null);
+  const receiptCtx = resolveNodeEdgeReceiptContext({
+    nodeId: node.nodeId,
+    handle,
+    memberId: matchedMember?.memberId,
+    linkedDagRun,
+  });
+  const effectiveAssembledPrompt =
+    receiptCtx.edgeReceipt?.assembledCliPrompt ?? assembledPromptText;
 
   return {
     rosterLabel,
     roleLabel: formatRoleLabel(nodeRole),
-    modelLabel: resolvedModel,
+    modelLabel: resolveMemberAndModelLabel({ node, handle, modelSubtitle, slot, matchedMember }),
     approvalLabel: formatApprovalLabel(approvalMode),
     subagentPolicyLabel,
     deliveryPhase: resolveDagDeliveryPhase(nodeStatus, matchedMember),
     seqWindowLabel: windowResult.seqWindowLabel,
     assignedBrief,
     wakeupMessages: windowResult.messages,
-    assembledPromptText,
-    byteLength: utf8Encoder.encode(assembledPromptText).byteLength,
+    assembledPromptText: effectiveAssembledPrompt,
+    byteLength: utf8Encoder.encode(effectiveAssembledPrompt).byteLength,
+    ...receiptCtx,
   };
 }
 
@@ -534,11 +594,4 @@ export function normalizeStreamForPane(params: {
   };
 }
 
-export function mapMemberRoleToSubagentRole(
-  roleKind: DagRunMemberView['roleKind'],
-): SubagentRoleKind {
-  if (roleKind === 'COORDINATOR') {
-    return 'COORDINATOR';
-  }
-  return roleKind === 'VERIFIER' || roleKind === 'MONITOR' ? 'VERIFIER' : 'WORKER';
-}
+

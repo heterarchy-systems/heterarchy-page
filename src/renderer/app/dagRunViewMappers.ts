@@ -174,6 +174,15 @@ export function mapDagRunInspection(
     ...pickDagRunExecutionContractFields(inspection.run),
     ...pickInspectionOptionalDriverFields(inspection),
     acceptanceCriteria: inspection.acceptanceCriteria,
+    ...(inspection.convergenceLoop !== undefined
+      ? { convergenceLoop: inspection.convergenceLoop }
+      : {}),
+    ...(inspection.convergenceRounds !== undefined
+      ? { convergenceRounds: inspection.convergenceRounds }
+      : {}),
+    ...(inspection.promptReceipts !== undefined
+      ? { promptReceipts: inspection.promptReceipts }
+      : {}),
     requiredVerifierQuorum: inspection.run.requiredVerifierQuorum,
     totalTurnsUsed: inspection.run.totalTurnsUsed,
     maxTotalTurns: inspection.run.maxTotalTurns,

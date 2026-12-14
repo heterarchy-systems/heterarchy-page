@@ -6,14 +6,14 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
-import { SidebarNotificationBell } from '../common/NotificationCenterUi';
+import type { DagBlueprintDraftItem, DagRun, ScheduledJobItem } from '../../api/types';
+import type { ContextSidebarMode } from '../../app/navigationLayout';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -21,30 +21,47 @@ import {
   CloseIcon,
   DiscussionIcon,
   EditPencilIcon,
-  FolderClosedIcon,
   GitBranchForkIcon,
   GitBranchIcon,
-  NewChatPencilIcon,
   PlanCheckIcon,
-  PlusIcon,
   SearchIcon,
   StarIcon,
   TrashIcon,
 } from '../icons/MonolineIcons';
+import {
+  NotificationMasterList,
+  type NotificationMasterListProps,
+} from '../notifications/NotificationMasterList';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import type { ProjectWorkspaceView, ThreadSummary } from '../types/uiModels';
+import {
+  ExecutionsSidebarList,
+  SchedulesSidebarList,
+  SidebarModeHeader,
+} from './SidebarModeLists';
 import { ThreadAgeLabel, ThreadExecutionStatusBadge } from './ThreadAgeLabel';
 
 export interface ProjectSidebarProps {
   readonly open: boolean;
-  /** The global project switcher, shown where the project list header was. */
+  /** Contextual Master–Detail mode (`notifications` / `thread` / `discussion` / `executions` / `scheduled`). */
+  readonly sidebarMode?: ContextSidebarMode | undefined;
+  /** Compact workspace quick-switcher chip at the top of the panel. */
   readonly switcher: ReactNode;
-  readonly discussionMode?: boolean | undefined;
   readonly projects: readonly ProjectWorkspaceView[];
-  readonly expandedWorkspaceIds: readonly string[];
-  readonly activeWorkspaceId: string | null;
   readonly activeThreadId: string | null;
   readonly recentThreads: readonly ThreadSummary[];
+  readonly workspaceRuns?: readonly DagRun[] | undefined;
+  readonly selectedRunId?: string | null | undefined;
+  readonly blueprintDrafts?: readonly DagBlueprintDraftItem[] | undefined;
+  readonly selectedBlueprintId?: string | null | undefined;
+  readonly workspaceSchedules?: readonly ScheduledJobItem[] | undefined;
+  readonly selectedScheduleId?: string | null | undefined;
+  readonly notificationsPanel?:
+    | (NotificationMasterListProps & {
+        readonly redisConnected: boolean;
+        readonly onSearchQueryChange: (query: string) => void;
+      })
+    | undefined;
   readonly gatewayHealth: GatewayHealthTone;
   readonly gatewayUrl?: string | undefined;
   readonly canNavigateBack?: boolean | undefined;
@@ -52,20 +69,16 @@ export interface ProjectSidebarProps {
   readonly onNavigateBack?: (() => void) | undefined;
   readonly onNavigateForward?: (() => void) | undefined;
   readonly onNewChat: () => void;
-  readonly onStartWorkspaceChat?: ((workspaceId: string) => void) | undefined;
-  readonly onOpenCreateProject: () => void;
-  readonly onToggleWorkspaceExpand: (workspaceId: string) => void;
-  readonly onSelectWorkspace: (workspaceId: string) => void;
+  readonly onNewDiscussion?: (() => void) | undefined;
+  readonly onNewDagRun?: (() => void) | undefined;
+  readonly onNewSchedule?: (() => void) | undefined;
   readonly onSelectThread: (thread: ThreadSummary) => void;
+  readonly onSelectRun?: ((run: DagRun) => void) | undefined;
+  readonly onSelectBlueprint?: ((draft: DagBlueprintDraftItem) => void) | undefined;
+  readonly onSelectSchedule?: ((scheduleId: string) => void) | undefined;
   readonly onToggleFavoriteThread?: ((thread: ThreadSummary) => void) | undefined;
   readonly onRenameThread?: ((thread: ThreadSummary, newTitle: string) => void) | undefined;
   readonly onDeleteThread?: ((thread: ThreadSummary) => void) | undefined;
-  readonly onDeleteProjects?:
-    | ((workspaceIds: readonly string[]) => Promise<void> | void)
-    | undefined;
-  readonly onSelectNotificationSession?:
-    | ((sessionId: string, targetTurnSeq?: number) => void)
-    | undefined;
 }
 
 function formatGatewayHost(gatewayUrl: string): string {
@@ -661,190 +674,231 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
   );
 });
 
-interface SidebarProjectRowProps {
-  readonly project: ProjectWorkspaceView;
-  readonly index: number;
-  readonly discussionMode: boolean;
-  readonly isExpanded: boolean;
-  readonly isSelectedWorkspace: boolean;
+function filterThreadsForSidebarMode(
+  threads: readonly ThreadSummary[],
+  mode: ContextSidebarMode | undefined,
+): readonly ThreadSummary[] {
+  if (mode === undefined) {
+    return threads;
+  }
+  if (mode === 'discussion') {
+    const discussionIds = new Set(
+      threads.filter((thread) => thread.kind === 'discussion').map((thread) => thread.id),
+    );
+    return threads.filter(
+      (thread) =>
+        thread.kind === 'discussion' ||
+        (thread.parentThreadId !== undefined && discussionIds.has(thread.parentThreadId)),
+    );
+  }
+  if (mode === 'thread') {
+    const nonDiscussions = threads.filter((thread) => thread.kind !== 'discussion');
+    const referencedParentIds = new Set(
+      nonDiscussions
+        .map((thread) => thread.parentThreadId)
+        .filter((id): id is string => id !== undefined && id.length > 0),
+    );
+    return threads.filter(
+      (thread) => thread.kind !== 'discussion' || referencedParentIds.has(thread.id),
+    );
+  }
+  return threads;
+}
+
+type SidebarSearchTitleKey =
+  | 'sidebar.modes.notificationsTitle'
+  | 'sidebar.modes.discussionTitle'
+  | 'sidebar.modes.executionsTitle'
+  | 'sidebar.modes.scheduledTitle'
+  | 'sidebar.modes.chatTitle';
+
+function resolveSidebarSearchTitleKey(mode: ContextSidebarMode): SidebarSearchTitleKey {
+  switch (mode) {
+    case 'notifications':
+      return 'sidebar.modes.notificationsTitle';
+    case 'discussion':
+      return 'sidebar.modes.discussionTitle';
+    case 'executions':
+      return 'sidebar.modes.executionsTitle';
+    case 'scheduled':
+      return 'sidebar.modes.scheduledTitle';
+    case 'thread':
+      return 'sidebar.modes.chatTitle';
+  }
+}
+
+function SidebarThreadsSection(props: {
+  readonly isDiscussion: boolean;
+  readonly groupedThreads: readonly GroupedThreadRow[];
+  readonly groupedRecents: readonly GroupedThreadRow[];
+  readonly normalizedQuery: string;
   readonly activeThreadId: string | null;
-  readonly selectMode: boolean;
-  readonly isChecked: boolean;
-  readonly canDelete: boolean;
-  readonly isDeleting: boolean;
-  readonly onToggleSelect: (workspaceId: string, index: number, shiftKey: boolean) => void;
-  readonly onToggleExpand: (workspaceId: string) => void;
-  readonly onSelectWorkspace: (workspaceId: string) => void;
   readonly onNewChat: () => void;
-  readonly onStartWorkspaceChat?: ((workspaceId: string) => void) | undefined;
-  readonly onDeleteSingleProject: (workspaceId: string) => void;
+  readonly onNewDiscussion?: (() => void) | undefined;
   readonly onSelectThread: (thread: ThreadSummary) => void;
   readonly onToggleFavoriteThread?: ((thread: ThreadSummary) => void) | undefined;
   readonly onRenameThread?: ((thread: ThreadSummary, newTitle: string) => void) | undefined;
   readonly onDeleteThread?: ((thread: ThreadSummary) => void) | undefined;
-}
-
-const SidebarProjectRow = memo(function SidebarProjectRow({
-  project,
-  index,
-  discussionMode,
-  isExpanded,
-  isSelectedWorkspace,
-  activeThreadId,
-  selectMode,
-  isChecked,
-  canDelete,
-  isDeleting,
-  onToggleSelect,
-  onToggleExpand,
-  onSelectWorkspace,
-  onNewChat,
-  onStartWorkspaceChat,
-  onDeleteSingleProject,
-  onSelectThread,
-  onToggleFavoriteThread,
-  onRenameThread,
-  onDeleteThread,
-}: SidebarProjectRowProps): ReactElement {
+}): ReactElement {
   const { t } = useTranslation();
-  const groupedThreads = useMemo(
-    () => groupThreadsIntoForkTree(project.threads),
-    [project.threads],
-  );
-
-  if (selectMode) {
-    return (
-      <div className="sidebar-project-row space-y-0.5">
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={isChecked}
-          data-testid={`select-project-${project.workspaceId}`}
-          disabled={isDeleting}
-          onClick={(event: MouseEvent<HTMLButtonElement>) => {
-            onToggleSelect(project.workspaceId, index, event.shiftKey);
-          }}
-          className={
-            isChecked
-              ? 'w-full text-left px-2 py-1.5 rounded-xl bg-[var(--secondary)] flex items-center gap-2 text-xs text-[var(--foreground)] transition-colors duration-150 disabled:opacity-50'
-              : 'w-full text-left px-2 py-1.5 rounded-xl hover:bg-[var(--secondary)] flex items-center gap-2 text-xs text-[var(--foreground)] transition-colors duration-150 disabled:opacity-50'
-          }
-        >
-          <span
-            aria-hidden="true"
-            className={
-              isChecked
-                ? 'w-3.5 h-3.5 rounded-[4px] border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center shrink-0'
-                : 'w-3.5 h-3.5 rounded-[4px] border border-[var(--border)] bg-[var(--card)] flex items-center justify-center shrink-0'
-            }
-          >
-            {isChecked ? <CheckIcon className="w-2.5 h-2.5" /> : null}
-          </span>
-          <FolderClosedIcon className="w-4 h-4 text-[var(--muted-foreground)] shrink-0" />
-          <span className="truncate font-medium">{project.displayName}</span>
-        </button>
-      </div>
-    );
-  }
-
+  const { isDiscussion, groupedThreads, groupedRecents, normalizedQuery } = props;
   return (
-    <div className="sidebar-project-row space-y-0.5">
-      <div
-        className={
-          isSelectedWorkspace && activeThreadId === null
-            ? `group flex items-center justify-between gap-0.5 rounded-xl bg-[var(--secondary)] pr-1 ${ROW_SELECT_FOCUS_RING} transition-colors duration-150`
-            : `group flex items-center justify-between gap-0.5 rounded-xl hover:bg-[var(--secondary)] pr-1 ${ROW_SELECT_FOCUS_RING} transition-colors duration-150`
-        }
-      >
-        <button
-          type="button"
-          onClick={() => {
-            onToggleExpand(project.workspaceId);
-            onSelectWorkspace(project.workspaceId);
-          }}
-          aria-expanded={isExpanded}
-          className="sidebar-row-select flex-1 min-w-0 text-left px-2 py-1.5 flex items-center gap-2 text-xs text-[var(--foreground)]"
-        >
-          <FolderClosedIcon
-            className={
-              isSelectedWorkspace || isExpanded
-                ? 'w-4 h-4 text-[var(--foreground)] shrink-0 transition-colors duration-150'
-                : 'w-4 h-4 text-[var(--muted-foreground)] shrink-0 transition-colors duration-150'
-            }
-          />
-          <span className="truncate font-medium">{project.displayName}</span>
-        </button>
-        <div className="flex items-center gap-0.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (onStartWorkspaceChat !== undefined) {
-                onStartWorkspaceChat(project.workspaceId);
-              } else {
-                if (!isExpanded) {
-                  onToggleExpand(project.workspaceId);
-                }
-                onSelectWorkspace(project.workspaceId);
-                onNewChat();
-              }
-            }}
-            title={t(discussionMode ? 'projects.startDiscussionTitle' : 'projects.startChatTitle', { name: project.displayName })}
-            aria-label={t(discussionMode ? 'projects.startDiscussion' : 'projects.startChat', { name: project.displayName })}
-            className="p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] transition-colors duration-150 shrink-0"
-          >
-            <PlusIcon className="w-3.5 h-3.5" />
-          </button>
-          {canDelete ? (
-            <button
-              type="button"
-              data-testid={`delete-project-${project.workspaceId}`}
-              disabled={isDeleting}
-              onClick={() => {
-                onDeleteSingleProject(project.workspaceId);
-              }}
-              title={t('projects.deleteNamed', { name: project.displayName })}
-              aria-label={t('projects.deleteNamed', { name: project.displayName })}
-              className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--error)] disabled:opacity-35 transition-opacity duration-150"
-            >
-              <TrashIcon className="w-3.5 h-3.5" />
-            </button>
-          ) : null}
-        </div>
-      </div>
+    <div className="space-y-3">
+      <SidebarModeHeader
+        title={t(isDiscussion ? 'sidebar.modes.discussionTitle' : 'sidebar.modes.chatTitle')}
+        count={groupedThreads.length}
+        actionLabel={t(isDiscussion ? 'sidebar.modes.discussionAction' : 'sidebar.modes.chatAction')}
+        actionTestId={isDiscussion ? 'sidebar-new-discussion-btn' : 'sidebar-new-chat-btn'}
+        onAction={isDiscussion ? (props.onNewDiscussion ?? props.onNewChat) : props.onNewChat}
+      />
 
-      {isExpanded ? (
+      {groupedThreads.length === 0 ? (
+        <p className="px-2 py-4 text-center text-xs text-[var(--muted-foreground)]">
+          {normalizedQuery.length > 0
+            ? t('sidebar.noMatches')
+            : t(isDiscussion ? 'sidebar.modes.discussionEmpty' : 'sidebar.modes.chatEmpty')}
+        </p>
+      ) : (
         <div className="space-y-0.5">
           {groupedThreads.map(({ thread, isBranchChild, depth, isLastSibling }) => (
             <SidebarThreadRow
               key={thread.id}
               thread={thread}
               section="project"
-              isSelected={activeThreadId === thread.id}
+              isSelected={props.activeThreadId === thread.id}
               isBranchChild={isBranchChild}
               depth={depth}
               isLastSibling={isLastSibling}
-              onSelectThread={onSelectThread}
-              onToggleFavoriteThread={onToggleFavoriteThread}
-              onRenameThread={onRenameThread}
-              onDeleteThread={onDeleteThread}
+              onSelectThread={props.onSelectThread}
+              onToggleFavoriteThread={props.onToggleFavoriteThread}
+              onRenameThread={props.onRenameThread}
+              onDeleteThread={props.onDeleteThread}
             />
           ))}
+        </div>
+      )}
+
+      {groupedRecents.length > 0 ? (
+        <div data-testid="sidebar-other-threads" className="space-y-1 pt-2 border-t border-[var(--card-border)]">
+          <div className="px-2 text-[11px] font-medium text-[var(--muted-foreground)]">
+            {t('sidebar.recents')}
+          </div>
+          <div className="space-y-0.5">
+            {groupedRecents.map(({ thread, isBranchChild, depth, isLastSibling }) => (
+              <SidebarThreadRow
+                key={thread.id}
+                thread={thread}
+                section="recent"
+                isSelected={props.activeThreadId === thread.id}
+                isBranchChild={isBranchChild}
+                depth={depth}
+                isLastSibling={isLastSibling}
+                onSelectThread={props.onSelectThread}
+                onToggleFavoriteThread={props.onToggleFavoriteThread}
+                onRenameThread={props.onRenameThread}
+                onDeleteThread={props.onDeleteThread}
+              />
+            ))}
+          </div>
         </div>
       ) : null}
     </div>
   );
-});
+}
 
-/** Borderless 240px Codex project sidebar with folder tree, batch cleanup, search filter, and recents. */
+function SidebarMasterBody(props: {
+  readonly effectiveMode: ContextSidebarMode;
+  readonly notificationsPanel: ProjectSidebarProps['notificationsPanel'];
+  readonly workspaceRuns: readonly DagRun[];
+  readonly selectedRunId: string | null;
+  readonly blueprintDrafts: readonly DagBlueprintDraftItem[];
+  readonly selectedBlueprintId: string | null;
+  readonly workspaceSchedules: readonly ScheduledJobItem[];
+  readonly selectedScheduleId: string | null;
+  readonly groupedThreads: readonly GroupedThreadRow[];
+  readonly groupedRecents: readonly GroupedThreadRow[];
+  readonly normalizedQuery: string;
+  readonly activeThreadId: string | null;
+  readonly onNewChat: () => void;
+  readonly onNewDiscussion?: (() => void) | undefined;
+  readonly onNewDagRun?: (() => void) | undefined;
+  readonly onNewSchedule?: (() => void) | undefined;
+  readonly onSelectThread: (thread: ThreadSummary) => void;
+  readonly onSelectRun?: ((run: DagRun) => void) | undefined;
+  readonly onSelectBlueprint?: ((draft: DagBlueprintDraftItem) => void) | undefined;
+  readonly onSelectSchedule?: ((scheduleId: string) => void) | undefined;
+  readonly onToggleFavoriteThread?: ((thread: ThreadSummary) => void) | undefined;
+  readonly onRenameThread?: ((thread: ThreadSummary, newTitle: string) => void) | undefined;
+  readonly onDeleteThread?: ((thread: ThreadSummary) => void) | undefined;
+}): ReactElement {
+  if (props.effectiveMode === 'notifications' && props.notificationsPanel !== undefined) {
+    return <NotificationMasterList {...props.notificationsPanel} />;
+  }
+  if (props.effectiveMode === 'executions') {
+    return (
+      <ExecutionsSidebarList
+        runs={props.workspaceRuns}
+        selectedRunId={props.selectedRunId}
+        blueprintDrafts={props.blueprintDrafts}
+        selectedBlueprintId={props.selectedBlueprintId}
+        normalizedQuery={props.normalizedQuery}
+        onSelectRun={(run) => {
+          props.onSelectRun?.(run);
+        }}
+        onSelectBlueprint={props.onSelectBlueprint}
+        onNewDagRun={() => {
+          (props.onNewDagRun ?? props.onNewChat)();
+        }}
+      />
+    );
+  }
+  if (props.effectiveMode === 'scheduled') {
+    return (
+      <SchedulesSidebarList
+        schedules={props.workspaceSchedules}
+        selectedScheduleId={props.selectedScheduleId}
+        normalizedQuery={props.normalizedQuery}
+        onSelectSchedule={(scheduleId) => {
+          props.onSelectSchedule?.(scheduleId);
+        }}
+        onNewSchedule={() => {
+          props.onNewSchedule?.();
+        }}
+      />
+    );
+  }
+  return (
+    <SidebarThreadsSection
+      isDiscussion={props.effectiveMode === 'discussion'}
+      groupedThreads={props.groupedThreads}
+      groupedRecents={props.groupedRecents}
+      normalizedQuery={props.normalizedQuery}
+      activeThreadId={props.activeThreadId}
+      onNewChat={props.onNewChat}
+      onNewDiscussion={props.onNewDiscussion}
+      onSelectThread={props.onSelectThread}
+      onToggleFavoriteThread={props.onToggleFavoriteThread}
+      onRenameThread={props.onRenameThread}
+      onDeleteThread={props.onDeleteThread}
+    />
+  );
+}
+
+/** Mode-responsive 2nd-column contextual Master panel (Notifications / Chat / Discussion / DAG / Schedules). */
 function ProjectSidebarImpl({
   open,
+  sidebarMode,
   switcher,
-  discussionMode = false,
   projects,
-  expandedWorkspaceIds,
-  activeWorkspaceId,
   activeThreadId,
   recentThreads,
+  workspaceRuns = [],
+  selectedRunId = null,
+  blueprintDrafts = [],
+  selectedBlueprintId = null,
+  workspaceSchedules = [],
+  selectedScheduleId = null,
+  notificationsPanel,
   gatewayHealth,
   gatewayUrl = DEFAULT_GATEWAY_URL,
   canNavigateBack = false,
@@ -852,29 +906,22 @@ function ProjectSidebarImpl({
   onNavigateBack,
   onNavigateForward,
   onNewChat,
-  onStartWorkspaceChat,
-  onOpenCreateProject,
-  onToggleWorkspaceExpand,
-  onSelectWorkspace,
+  onNewDiscussion,
+  onNewDagRun,
+  onNewSchedule,
   onSelectThread,
+  onSelectRun,
+  onSelectBlueprint,
+  onSelectSchedule,
   onToggleFavoriteThread,
   onRenameThread,
   onDeleteThread,
-  onDeleteProjects,
-  onSelectNotificationSession,
 }: ProjectSidebarProps): ReactElement | null {
   const { t } = useTranslation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectMode, setSelectMode] = useState(false);
-  const [selectedProjectIds, setSelectedProjectIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [isDeletingProjects, setIsDeletingProjects] = useState(false);
-  const [projectDeleteError, setProjectDeleteError] = useState<string | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => readStoredSidebarWidth());
   const [isResizing, setIsResizing] = useState(false);
-  const lastSelectedIndexRef = useRef<number | null>(null);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => () => {
@@ -942,207 +989,61 @@ function ProjectSidebarImpl({
     [sidebarWidth, updateSidebarWidth],
   );
 
+  const effectiveMode: ContextSidebarMode = sidebarMode ?? 'thread';
   const normalizedQuery = useMemo(() => searchQuery.trim().toLowerCase(), [searchQuery]);
 
-  const expandedWorkspaceSet = useMemo(
-    () => new Set(expandedWorkspaceIds),
-    [expandedWorkspaceIds],
+  const rawWorkspaceThreads = useMemo(
+    () => projects.flatMap((project) => project.threads),
+    [projects],
+  );
+  const modeScopedThreads = useMemo(
+    () => filterThreadsForSidebarMode(rawWorkspaceThreads, sidebarMode),
+    [rawWorkspaceThreads, sidebarMode],
+  );
+  const filteredThreads = useMemo(
+    () => filterThreadsPreservingTree(modeScopedThreads, normalizedQuery),
+    [modeScopedThreads, normalizedQuery],
+  );
+  const groupedThreads = useMemo(
+    () => groupThreadsIntoForkTree(filteredThreads),
+    [filteredThreads],
   );
 
-  const projectThreadIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const project of projects) {
-      for (const thread of project.threads) {
-        ids.add(thread.id);
-      }
-    }
-    return ids;
-  }, [projects]);
-
-  const filteredProjects = useMemo(() => {
-    if (normalizedQuery.length === 0) {
-      return projects.map((project) => ({
-        project,
-        matchedByThreadOnly: false,
-      }));
-    }
-    const result: Array<{
-      readonly project: ProjectWorkspaceView;
-      readonly matchedByThreadOnly: boolean;
-    }> = [];
-    for (const project of projects) {
-      if (project.displayName.toLowerCase().includes(normalizedQuery)) {
-        result.push({ project, matchedByThreadOnly: false });
-        continue;
-      }
-      const matchingThreads = filterThreadsPreservingTree(project.threads, normalizedQuery);
-      if (matchingThreads.length > 0) {
-        result.push({
-          project: {
-            ...project,
-            threads: matchingThreads,
-          },
-          matchedByThreadOnly: true,
-        });
-      }
-    }
-    return result;
-  }, [projects, normalizedQuery]);
-
+  const projectThreadIds = useMemo(
+    () => new Set(rawWorkspaceThreads.map((thread) => thread.id)),
+    [rawWorkspaceThreads],
+  );
   const filteredRecents = useMemo(() => {
     const nonProjectRecents = recentThreads.filter((thread) => !projectThreadIds.has(thread.id));
-    return filterThreadsPreservingTree(nonProjectRecents, normalizedQuery);
-  }, [recentThreads, projectThreadIds, normalizedQuery]);
-
+    const modeFiltered = filterThreadsForSidebarMode(nonProjectRecents, sidebarMode);
+    return filterThreadsPreservingTree(modeFiltered, normalizedQuery);
+  }, [recentThreads, projectThreadIds, sidebarMode, normalizedQuery]);
   const groupedRecents = useMemo(
     () => groupThreadsIntoForkTree(filteredRecents),
     [filteredRecents],
-  );
-
-  const visibleProjectIds = useMemo(
-    () => filteredProjects.map((entry) => entry.project.workspaceId),
-    [filteredProjects],
-  );
-
-  const effectiveSelectedIds = useMemo(
-    () => visibleProjectIds.filter((id) => selectedProjectIds.has(id)),
-    [visibleProjectIds, selectedProjectIds],
-  );
-
-  const allVisibleSelected =
-    visibleProjectIds.length > 0 && effectiveSelectedIds.length === visibleProjectIds.length;
-
-  const exitSelectMode = useCallback((): void => {
-    setSelectMode(false);
-    setSelectedProjectIds(new Set());
-    setProjectDeleteError(null);
-    lastSelectedIndexRef.current = null;
-  }, []);
-
-  const handleToggleSelectMode = useCallback((): void => {
-    if (selectMode) {
-      exitSelectMode();
-      return;
-    }
-    setSelectedProjectIds(new Set());
-    setProjectDeleteError(null);
-    lastSelectedIndexRef.current = null;
-    setSelectMode(true);
-  }, [selectMode, exitSelectMode]);
-
-  const handleToggleProjectSelect = useCallback(
-    (workspaceId: string, index: number, shiftKey: boolean): void => {
-      const previousAnchor = lastSelectedIndexRef.current;
-      lastSelectedIndexRef.current = index;
-      setProjectDeleteError(null);
-      setSelectedProjectIds((prev) => {
-        const next = new Set(prev);
-        if (
-          shiftKey &&
-          previousAnchor !== null &&
-          previousAnchor >= 0 &&
-          previousAnchor < visibleProjectIds.length
-        ) {
-          const start = Math.min(previousAnchor, index);
-          const end = Math.max(previousAnchor, index);
-          const targetSelected = !prev.has(workspaceId);
-          for (let cursor = start; cursor <= end; cursor += 1) {
-            const candidateId = visibleProjectIds[cursor];
-            if (candidateId === undefined) {
-              continue;
-            }
-            if (targetSelected) {
-              next.add(candidateId);
-            } else {
-              next.delete(candidateId);
-            }
-          }
-        } else if (next.has(workspaceId)) {
-          next.delete(workspaceId);
-        } else {
-          next.add(workspaceId);
-        }
-        return next;
-      });
-    },
-    [visibleProjectIds],
-  );
-
-  const handleToggleSelectAllVisible = useCallback((): void => {
-    setProjectDeleteError(null);
-    setSelectedProjectIds((prev) => {
-      const next = new Set(prev);
-      if (allVisibleSelected) {
-        for (const id of visibleProjectIds) {
-          next.delete(id);
-        }
-      } else {
-        for (const id of visibleProjectIds) {
-          next.add(id);
-        }
-      }
-      return next;
-    });
-  }, [allVisibleSelected, visibleProjectIds]);
-
-  const runDeleteProjects = useCallback(
-    async (ids: readonly string[], exitAfter: boolean): Promise<void> => {
-      if (onDeleteProjects === undefined || ids.length === 0 || isDeletingProjects) {
-        return;
-      }
-      setIsDeletingProjects(true);
-      setProjectDeleteError(null);
-      try {
-        await onDeleteProjects(ids);
-        setSelectedProjectIds((prev) => {
-          const next = new Set(prev);
-          for (const id of ids) {
-            next.delete(id);
-          }
-          return next;
-        });
-        if (exitAfter) {
-          setSelectMode(false);
-          lastSelectedIndexRef.current = null;
-        }
-      } catch (error: unknown) {
-        setProjectDeleteError(error instanceof Error ? error.message : t('projects.deleteFailed'));
-      } finally {
-        setIsDeletingProjects(false);
-      }
-    },
-    [onDeleteProjects, isDeletingProjects, t],
-  );
-
-  const handleDeleteSingleProject = useCallback(
-    (workspaceId: string): void => {
-      void runDeleteProjects([workspaceId], false);
-    },
-    [runDeleteProjects],
-  );
-
-  const handleSidebarKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLElement>): void => {
-      if (event.key === 'Escape' && selectMode && !isDeletingProjects) {
-        event.preventDefault();
-        exitSelectMode();
-      }
-    },
-    [selectMode, isDeletingProjects, exitSelectMode],
   );
 
   if (!open) {
     return null;
   }
 
+  const updateQuery = (next: string): void => {
+    setSearchQuery(next);
+    if (effectiveMode === 'notifications') {
+      notificationsPanel?.onSearchQueryChange(next);
+    }
+  };
+
+  const searchTitle = t(resolveSidebarSearchTitleKey(effectiveMode));
+
   return (
     <aside
       aria-label={t('sidebar.aria')}
-      onKeyDown={handleSidebarKeyDown}
+      data-sidebar-mode={effectiveMode}
       style={{ width: `${String(sidebarWidth)}px` }}
       className="relative shrink-0 bg-[var(--sidebar)] border-r border-[var(--card-border)] flex flex-col justify-between select-none"
     >
-      {/* Unified Codex top-left macOS header strip (traffic light safe zone + Back/Forward history controls) */}
+      {/* Compact top bar: macOS drag safe strip + history & search controls */}
       <div className="h-11 px-3 flex items-center justify-end gap-1 app-drag-region shrink-0">
         <div className="flex items-center gap-1 app-no-drag">
           <button
@@ -1151,7 +1052,7 @@ function ProjectSidebarImpl({
             disabled={!canNavigateBack}
             aria-label={t('sidebar.back')}
             title={t('sidebar.back')}
-            className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35 transition-colors duration-150"
+            className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35 transition-colors duration-150 cursor-pointer"
           >
             <ArrowLeftIcon className="w-3.5 h-3.5" />
           </button>
@@ -1161,224 +1062,94 @@ function ProjectSidebarImpl({
             disabled={!canNavigateForward}
             aria-label={t('sidebar.forward')}
             title={t('sidebar.forward')}
-            className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35 transition-colors duration-150"
+            className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-35 transition-colors duration-150 cursor-pointer"
           >
             <ArrowRightIcon className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={() => {
-              setSearchOpen((prev) => !prev);
-              if (searchOpen) {
-                setSearchQuery('');
+              const nextOpen = !searchOpen;
+              setSearchOpen(nextOpen);
+              if (!nextOpen) {
+                updateQuery('');
               }
             }}
             aria-label={t('sidebar.filterToggle')}
             aria-expanded={searchOpen}
-            className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150"
+            className="p-1.5 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150 cursor-pointer"
           >
             <SearchIcon className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto codex-scroll px-3.5 pb-3.5 pt-1.5 space-y-4">
-        <div className="flex items-center justify-between px-1.5">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-sm font-semibold tracking-tight text-[var(--foreground)]">
-              Heterarchy
+      {/* Compact context bar: Workspace quick-switcher chip (or Global Notifications badge) */}
+      <div className="px-3 pb-2.5 border-b border-[var(--card-border)] shrink-0">
+        {effectiveMode === 'notifications' ? (
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="truncate text-xs font-semibold text-[var(--foreground)]">
+              {t('sidebar.modes.notificationsTitle')}
             </span>
-            <SidebarNotificationBell onSelectSession={onSelectNotificationSession} />
-          </div>
-        </div>
-
-        {searchOpen ? (
-          <div className="px-1">
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => {
-                setSearchQuery(event.target.value);
-              }}
-              placeholder={t('sidebar.filterPlaceholder')}
-              aria-label={t('sidebar.filterAria')}
-              className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
-            />
-          </div>
-        ) : null}
-
-        <button
-          type="button"
-          onClick={onNewChat}
-          className="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-[var(--secondary)] flex items-center gap-2 text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
-        >
-          <NewChatPencilIcon className="w-4 h-4 text-[var(--muted-foreground)]" />
-          <span>{t('sidebar.newChat')}</span>
-        </button>
-
-        <div className="space-y-1">
-          <div className="flex items-start justify-between gap-2 px-2 py-0.5 text-xs text-[var(--muted-foreground)]">
-            {switcher}
-            <div className="flex items-center gap-1 shrink-0">
-              {onDeleteProjects !== undefined && projects.length > 0 ? (
-                <button
-                  type="button"
-                  data-testid="toggle-project-select-mode"
-                  aria-pressed={selectMode}
-                  aria-label={selectMode ? t('sidebar.selectModeOff') : t('sidebar.selectModeOn')}
-                  title={selectMode ? t('sidebar.selectModeOff') : t('sidebar.selectModeOn')}
-                  onClick={handleToggleSelectMode}
-                  className={
-                    selectMode
-                      ? 'px-1.5 py-0.5 rounded-md bg-[var(--secondary)] text-[11px] font-medium text-[var(--foreground)] transition-colors duration-150'
-                      : 'px-1.5 py-0.5 rounded-md text-[11px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150'
-                  }
-                >
-                  {selectMode ? t('common.done') : t('common.select')}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={onOpenCreateProject}
-                title={t('sidebar.createProject')}
-                aria-label={t('sidebar.createProject')}
-                className="p-1 rounded-lg hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150"
-              >
-                <PlusIcon className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {selectMode ? (
-            <div
-              data-testid="project-bulk-toolbar"
-              className="mx-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2.5 py-2 space-y-2"
+            <span
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                notificationsPanel?.redisConnected === true
+                  ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                  : 'bg-[var(--secondary)] text-[var(--muted-foreground)]'
+              }`}
             >
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={allVisibleSelected}
-                  aria-label={t('sidebar.selectAllVisible')}
-                  data-testid="select-all-projects-checkbox"
-                  onClick={handleToggleSelectAllVisible}
-                  className="inline-flex items-center gap-1.5 text-[var(--foreground)] font-medium hover:opacity-80"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={
-                      allVisibleSelected
-                        ? 'w-3.5 h-3.5 rounded-[4px] border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center shrink-0'
-                        : 'w-3.5 h-3.5 rounded-[4px] border border-[var(--border)] bg-[var(--card)] flex items-center justify-center shrink-0'
-                    }
-                  >
-                    {allVisibleSelected ? <CheckIcon className="w-2.5 h-2.5" /> : null}
-                  </span>
-                  <span>{t('common.selectAll')}</span>
-                </button>
-                <span className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                  {t('sidebar.selectedCount', { count: effectiveSelectedIds.length })}
-                </span>
-              </div>
-              <div className="flex items-center justify-end gap-1.5">
-                <button
-                  type="button"
-                  data-testid="cancel-project-select-mode"
-                  onClick={exitSelectMode}
-                  disabled={isDeletingProjects}
-                  className="px-2 py-1 rounded-lg text-[11px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-40 transition-colors duration-150"
-                >
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
-                  data-testid="bulk-delete-projects-btn"
-                  onClick={() => {
-                    void runDeleteProjects(effectiveSelectedIds, true);
-                  }}
-                  disabled={effectiveSelectedIds.length === 0 || isDeletingProjects}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[var(--danger-pill-bg)] text-[var(--danger-pill-fg)] hover:bg-[var(--danger-pill-bg-hover)] disabled:opacity-40 transition-colors duration-150"
-                >
-                  {isDeletingProjects
-                    ? t('sidebar.deleting')
-                    : t('sidebar.deleteCount', { count: effectiveSelectedIds.length })}
-                </button>
-              </div>
-              {projectDeleteError !== null ? (
-                <div className="text-[11px] text-[var(--error)] break-words" role="alert">
-                  {projectDeleteError}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {filteredProjects.length === 0 ? (
-            normalizedQuery.length > 0 ? (
-              <div className="px-2 py-2 text-xs text-[var(--muted-foreground)]">{t('sidebar.noMatches')}</div>
-            ) : null
-          ) : (
-            <div className="space-y-0.5">
-              {filteredProjects.map(({ project, matchedByThreadOnly }, index) => {
-                const isExpanded =
-                  expandedWorkspaceSet.has(project.workspaceId) || matchedByThreadOnly;
-                const isSelectedWorkspace = activeWorkspaceId === project.workspaceId;
-                const projectActiveThreadId =
-                  activeThreadId !== null &&
-                  project.threads.some((t) => t.id === activeThreadId)
-                    ? activeThreadId
-                    : null;
-                return (
-                  <SidebarProjectRow
-                    key={project.workspaceId}
-                    project={project}
-                    index={index}
-                    discussionMode={discussionMode}
-                    isExpanded={isExpanded}
-                    isSelectedWorkspace={isSelectedWorkspace}
-                    activeThreadId={projectActiveThreadId}
-                    selectMode={selectMode}
-                    isChecked={selectedProjectIds.has(project.workspaceId)}
-                    canDelete={onDeleteProjects !== undefined}
-                    isDeleting={isDeletingProjects}
-                    onToggleSelect={handleToggleProjectSelect}
-                    onToggleExpand={onToggleWorkspaceExpand}
-                    onSelectWorkspace={onSelectWorkspace}
-                    onNewChat={onNewChat}
-                    onStartWorkspaceChat={onStartWorkspaceChat}
-                    onDeleteSingleProject={handleDeleteSingleProject}
-                    onSelectThread={onSelectThread}
-                    onToggleFavoriteThread={onToggleFavoriteThread}
-                    onRenameThread={onRenameThread}
-                    onDeleteThread={onDeleteThread}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {groupedRecents.length > 0 ? (
-          <div data-testid="sidebar-other-threads" className="space-y-1">
-            <div className="px-2 text-xs text-[var(--muted-foreground)]">{t('sidebar.recents')}</div>
-            <div className="space-y-0.5">
-              {groupedRecents.map(({ thread, isBranchChild, depth, isLastSibling }) => (
-                <SidebarThreadRow
-                  key={thread.id}
-                  thread={thread}
-                  section="recent"
-                  isSelected={activeThreadId === thread.id}
-                  isBranchChild={isBranchChild}
-                  depth={depth}
-                  isLastSibling={isLastSibling}
-                  onSelectThread={onSelectThread}
-                  onToggleFavoriteThread={onToggleFavoriteThread}
-                  onRenameThread={onRenameThread}
-                  onDeleteThread={onDeleteThread}
-                />
-              ))}
-            </div>
+              {t(
+                notificationsPanel?.redisConnected === true
+                  ? 'sidebar.modes.notificationsLive'
+                  : 'sidebar.modes.notificationsLocal',
+              )}
+            </span>
           </div>
+        ) : (
+          switcher
+        )}
+      </div>
+
+      {/* Mode-responsive Master body */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto codex-scroll px-3 py-3">
+        {searchOpen ? (
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => {
+              updateQuery(event.target.value);
+            }}
+            placeholder={t('sidebar.modes.searchPlaceholder', { title: searchTitle })}
+            aria-label={t('sidebar.filterAria')}
+            className="w-full px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--link)] focus:outline-none shrink-0"
+          />
         ) : null}
+
+        <SidebarMasterBody
+          effectiveMode={effectiveMode}
+          notificationsPanel={notificationsPanel}
+          workspaceRuns={workspaceRuns}
+          selectedRunId={selectedRunId}
+          blueprintDrafts={blueprintDrafts}
+          selectedBlueprintId={selectedBlueprintId}
+          workspaceSchedules={workspaceSchedules}
+          selectedScheduleId={selectedScheduleId}
+          groupedThreads={groupedThreads}
+          groupedRecents={groupedRecents}
+          normalizedQuery={normalizedQuery}
+          activeThreadId={activeThreadId}
+          onNewChat={onNewChat}
+          onNewDiscussion={onNewDiscussion}
+          onNewDagRun={onNewDagRun}
+          onNewSchedule={onNewSchedule}
+          onSelectThread={onSelectThread}
+          onSelectRun={onSelectRun}
+          onSelectBlueprint={onSelectBlueprint}
+          onSelectSchedule={onSelectSchedule}
+          onToggleFavoriteThread={onToggleFavoriteThread}
+          onRenameThread={onRenameThread}
+          onDeleteThread={onDeleteThread}
+        />
       </div>
 
       <div className="px-4 py-2.5 border-t border-[var(--card-border)] flex items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)] shrink-0">

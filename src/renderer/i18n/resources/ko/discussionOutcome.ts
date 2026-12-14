@@ -266,6 +266,7 @@ export const koDiscussionOutcome: LocaleShape<typeof enDiscussionOutcome> = {
     extraAria: '계획 재생성 추가 지시',
     regenerating: '계획 재생성 중...',
     regenerate: '다시 생성',
+    openBlueprintStudio: 'DAG 스튜디오로 블루프린트 열기',
     approvePlan: '이 계획으로 실행 설정',
     execModeAria: '실행 모드 선택',
     execModeDag: 'DAG 모드',

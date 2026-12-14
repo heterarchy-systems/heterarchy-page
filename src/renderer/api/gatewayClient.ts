@@ -8,6 +8,33 @@
 import { AxiosHeaders, type AxiosInstance, type AxiosResponse } from 'axios';
 import { parseJsonText, WireDecodeError } from '../../shared/decode';
 import { decodeScopeReadback, type ScopeReadback } from './projectScopeReadback';
+import {
+  fetchDagRunConvergence,
+  fetchEdgeDispatchedPromptReceipt,
+} from './dagConvergenceClient';
+import {
+  createConsoleSchedule,
+  deleteConsoleSkillPackage,
+  fetchConsoleMcpConnections,
+  fetchConsoleSchedules,
+  fetchConsoleSkillPackages,
+  toggleConsoleSchedule,
+  upsertConsoleMcpConnection,
+  upsertConsoleSkillPackage,
+  type ConsoleCatalogRequestJsonFn,
+} from './consoleCatalogClient';
+import {
+  deleteMcpRegistryServer,
+  fetchConsoleSystemHealth,
+  fetchMcpRegistry,
+  fetchPendingMemoryAdmissions,
+  postAutopilotPreflightCoverage,
+  postConsoleDoctorRun,
+  postDecideMemoryAdmission,
+  postResolveMcpRoleMount,
+  putMcpRegistryServer,
+  type Wave2RequestJsonFn,
+} from './wave2ConsoleClient';
 import { scopedEvents, scopedInspection, scopedRunList } from './dagRunScope';
 import { CanonicalRpcMethod } from '../../shared/executionContracts';
 import {
@@ -38,6 +65,7 @@ import {
   decodeConsoleNotificationListResponse,
   decodeConsoleNotificationMutationResponse,
   decodeConsoleNotificationStreamFrame,
+  decodeConsoleNotificationTriageResponse,
   decodeConsoleProjectsResponse,
   decodeCommitDiscussionAdrResponse,
   decodeCreateProfileResponse,
@@ -73,14 +101,12 @@ import {
   decodeForgeWriterLeaseGetEnvelope,
   decodeHealthzResponse,
   decodeLaunchDagRunResponse,
-  decodeMcpConnectionsResponse,
   decodeMixedDagGovernanceResponse,
   decodeMixedDagRunOverviewResponse,
   decodeOrchestrationSseFrame,
   decodeOutputStreamFrame,
   decodePostDagRunEventResponse,
   decodeRegisteredWorkspaceScope,
-  decodeSkillPackagesResponse,
   decodeDagRunDispatchReceipt,
   decodeDagRunDriverControlResponse,
   decodeDagRunEventsPage,
@@ -162,10 +188,7 @@ import {
   decodeDiscussionScheduleHandoffResponse,
   decodeSchedulesResponse,
 } from './scheduledDecoders';
-import {
-  buildCreateScheduleWireBody,
-  buildUpdateScheduleWireBody,
-} from './scheduledWireHelpers';
+import { buildUpdateScheduleWireBody } from './scheduledWireHelpers';
 import {
   buildCreateDiscussionWireBody,
   buildDiscussionInterventionWireBody,
@@ -184,6 +207,10 @@ import {
   decodeModelCatalogResponse,
   type ModelCatalogConfig,
 } from '../config/modelCatalogDecode';
+import {
+  buildPublishNotificationWireBody,
+  toWireNotificationCategory,
+} from './notificationTypes';
 import type {
   AgentProfile,
   AddDagRunMemberRequest,
@@ -194,6 +221,8 @@ import type {
   CliQuotasResponse,
   CliToolKey,
   CommitDiscussionAdrRequest,
+  ConsoleDagRunConvergenceResponse,
+  EdgeDispatchedPromptReceipt,
   CommitDiscussionAdrResponse,
   ConsoleChatDeleteResponse,
   ConsoleChatLiveEvent,
@@ -208,6 +237,8 @@ import type {
   ConsoleNotificationListResponse,
   ConsoleNotificationMutationResponse,
   ConsoleNotificationPubSubEvent,
+  ConsoleNotificationTriageResponse,
+  TriageConsoleNotificationsRequest,
   ConsoleProjectItem,
   ConsoleProjectsResponse,
   CreateDiscussionAdrDraftRequest,
@@ -303,6 +334,20 @@ import type {
   UpsertSkillPackageRequest,
   WorkspaceSkillsResponse,
 } from './types';
+import type {
+  AutopilotPreflightCoverageRequest,
+  AutopilotPreflightCoverageResponse,
+  ConsoleDoctorActionRequest,
+  ConsoleDoctorReceiptResponse,
+  ConsoleMcpRegistryResponse,
+  ConsoleSystemHealthResponse,
+  DagMemoryAdmissionReceipt,
+  DecideDeferredMemoryRequest,
+  PendingMemoryAdmissionsResponse,
+  ResolveMcpRoleMountRequest,
+  ResolveMcpRoleMountResponse,
+  UpsertMcpRegistryServerRequest,
+} from './wave2ConsoleTypes';
 
 import {
   buildUpdateRuntimeSettingsWireBody,
@@ -340,6 +385,8 @@ export class GatewayClient {
   public readonly axiosInstance: AxiosInstance;
   private readonly fetchFn: typeof fetch;
   private readonly getAuthFn: () => GatewayAuthConfig;
+  private readonly wave2Req: Wave2RequestJsonFn = (m, p, a, b, s) => this.requestJson(m, p, a, b, s);
+  private readonly catalogReq: ConsoleCatalogRequestJsonFn = (m, p, a, b, s) => this.requestJson(m, p, a, b, s);
 
   public constructor(options: GatewayClientOptions = {}) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
@@ -387,124 +434,29 @@ export class GatewayClient {
     return decodeDaemonLogsResponse(raw);
   }
 
-  public async fetchMcpConnections(signal?: AbortSignal): Promise<McpConnectionsResponse> {
-    const raw = await this.requestJson(
-      'GET',
-      '/diagnostics/console/mcp-connections',
-      'none',
-      undefined,
-      signal,
-    );
-    return decodeMcpConnectionsResponse(raw);
+  public fetchMcpConnections(signal?: AbortSignal): Promise<McpConnectionsResponse> {
+    return fetchConsoleMcpConnections(this.catalogReq, signal);
   }
-
-  public async upsertMcpConnection(
-    request: UpsertMcpConnectionRequest,
-    signal?: AbortSignal,
-  ): Promise<McpConnectionsResponse> {
-    const wireBody = {
-      id: request.id,
-      name: request.name,
-      description: request.description,
-      transport: request.transport,
-      endpoint: request.endpoint,
-      auth_kind: request.authKind,
-      target: request.target,
-    };
-    const raw = await this.requestJson(
-      'POST',
-      '/diagnostics/console/mcp-connections',
-      'none',
-      wireBody,
-      signal,
-    );
-    return decodeMcpConnectionsResponse(raw);
+  public upsertMcpConnection(request: UpsertMcpConnectionRequest, signal?: AbortSignal): Promise<McpConnectionsResponse> {
+    return upsertConsoleMcpConnection(this.catalogReq, request, signal);
   }
-
-  public async fetchSkillPackages(signal?: AbortSignal): Promise<SkillPackagesResponse> {
-    const raw = await this.requestJson(
-      'GET',
-      '/diagnostics/console/skill-packages',
-      'none',
-      undefined,
-      signal,
-    );
-    return decodeSkillPackagesResponse(raw);
+  public fetchSkillPackages(signal?: AbortSignal): Promise<SkillPackagesResponse> {
+    return fetchConsoleSkillPackages(this.catalogReq, signal);
   }
-
-  public async upsertSkillPackage(
-    request: UpsertSkillPackageRequest,
-    signal?: AbortSignal,
-  ): Promise<SkillPackagesResponse> {
-    const wireBody = {
-      package_id: request.packageId,
-      display_name: request.displayName,
-      description: request.description,
-      skill_ids: request.skillIds,
-    };
-    const raw = await this.requestJson(
-      'POST',
-      '/diagnostics/console/skill-packages',
-      'none',
-      wireBody,
-      signal,
-    );
-    return decodeSkillPackagesResponse(raw);
+  public upsertSkillPackage(request: UpsertSkillPackageRequest, signal?: AbortSignal): Promise<SkillPackagesResponse> {
+    return upsertConsoleSkillPackage(this.catalogReq, request, signal);
   }
-
-  public async deleteSkillPackage(
-    packageId: string,
-    signal?: AbortSignal,
-  ): Promise<SkillPackagesResponse> {
-    const raw = await this.requestJson(
-      'DELETE',
-      `/diagnostics/console/skill-packages/${encodeURIComponent(packageId)}`,
-      'none',
-      undefined,
-      signal,
-    );
-    return decodeSkillPackagesResponse(raw);
+  public deleteSkillPackage(packageId: string, signal?: AbortSignal): Promise<SkillPackagesResponse> {
+    return deleteConsoleSkillPackage(this.catalogReq, packageId, signal);
   }
-
-  public async fetchSchedules(signal?: AbortSignal): Promise<SchedulesResponse> {
-    const raw = await this.requestJson(
-      'GET',
-      '/diagnostics/console/schedules',
-      'none',
-      undefined,
-      signal,
-    );
- return decodeSchedulesResponse(raw);
+  public fetchSchedules(signal?: AbortSignal): Promise<SchedulesResponse> {
+    return fetchConsoleSchedules(this.catalogReq, signal);
   }
-
-  public async createSchedule(
-    request: CreateScheduleRequest,
-    signal?: AbortSignal,
-  ): Promise<SchedulesResponse> {
-const wireBody = buildCreateScheduleWireBody(request);
-    const raw = await this.requestJson(
-      'POST',
-      '/diagnostics/console/schedules',
-      'none',
-      wireBody,
-      signal,
-    );
-    return decodeSchedulesResponse(raw);
+  public createSchedule(request: CreateScheduleRequest, signal?: AbortSignal): Promise<SchedulesResponse> {
+    return createConsoleSchedule(this.catalogReq, request, signal);
   }
-
-  public async toggleSchedule(
-    scheduleId: string,
-    enabled: boolean,
-    signal?: AbortSignal,
-  ): Promise<SchedulesResponse> {
-    const raw = await this.requestJson(
-      'PATCH',
-      `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`,
-      'none',
-      { enabled },
-      signal,
-    );
-    return decodeSchedulesResponse(raw);
+  public toggleSchedule(scheduleId: string, enabled: boolean, signal?: AbortSignal): Promise<SchedulesResponse> {
+    return toggleConsoleSchedule(this.catalogReq, scheduleId, enabled, signal);
   }
 
   public async runScheduleNow(
@@ -1548,20 +1500,33 @@ requestId: string,
       'POST',
       '/diagnostics/console/notifications',
       'none',
-      {
-        title: request.title,
-        body: request.body,
-        category: request.category ?? 'system',
-        tone: request.tone ?? 'info',
-        nativeDelivered: request.nativeDelivered ?? false,
-        targetSessionId: request.targetSessionId ?? null,
-        ...(request.targetTurnSeq !== undefined ? { targetTurnSeq: request.targetTurnSeq } : {}),
-        ...(request.epochNumber !== undefined ? { epochNumber: request.epochNumber } : {}),
-        ...(request.dedupeKey !== undefined ? { dedupeKey: request.dedupeKey } : {}),
-      },
+      buildPublishNotificationWireBody(request),
       signal,
     );
     return decodeConsoleNotificationItem(raw);
+  }
+
+  public async triageConsoleNotifications(
+    request: TriageConsoleNotificationsRequest,
+    signal?: AbortSignal,
+  ): Promise<ConsoleNotificationTriageResponse> {
+    const raw = await this.requestJson(
+      'POST',
+      '/diagnostics/console/notifications/triage',
+      'none',
+      {
+        action: request.action,
+        ...(request.notificationIds !== undefined
+          ? { notificationIds: request.notificationIds }
+          : {}),
+        ...(request.category !== undefined
+          ? { category: toWireNotificationCategory(request.category) }
+          : {}),
+        ...(request.projectId !== undefined ? { projectId: request.projectId } : {}),
+      },
+      signal,
+    );
+    return decodeConsoleNotificationTriageResponse(raw);
   }
 
   public async markConsoleNotificationRead(
@@ -2064,6 +2029,77 @@ requestId: string,
       signal,
     );
     return scopedInspection(decodeDagRunInspection(raw), workspaceId, dagRunId);
+  }
+
+  public async getDagRunConvergence(
+    workspaceId: WorkspaceId,
+    dagRunId: DagRunId,
+    signal?: AbortSignal,
+  ): Promise<ConsoleDagRunConvergenceResponse> {
+    return fetchDagRunConvergence(
+      (method, path, authMode, body, sig) =>
+        this.requestJson(method, path, authMode, body, sig),
+      workspaceId,
+      dagRunId,
+      signal,
+    );
+  }
+
+  public getSystemHealth(projectId?: string | null, signal?: AbortSignal): Promise<ConsoleSystemHealthResponse> {
+    return fetchConsoleSystemHealth(this.wave2Req, projectId, signal);
+  }
+  public runDoctorPlaybook(request: ConsoleDoctorActionRequest, signal?: AbortSignal): Promise<ConsoleDoctorReceiptResponse> {
+    return postConsoleDoctorRun(this.wave2Req, request, signal);
+  }
+  public evaluateAutopilotPreflightCoverage(
+    request: AutopilotPreflightCoverageRequest,
+    signal?: AbortSignal,
+  ): Promise<AutopilotPreflightCoverageResponse> {
+    return postAutopilotPreflightCoverage(this.wave2Req, request, signal);
+  }
+  public listPendingMemoryAdmissions(signal?: AbortSignal): Promise<PendingMemoryAdmissionsResponse> {
+    return fetchPendingMemoryAdmissions(this.wave2Req, signal);
+  }
+  public decideMemoryAdmission(
+    decisionId: string,
+    request: DecideDeferredMemoryRequest,
+    signal?: AbortSignal,
+  ): Promise<DagMemoryAdmissionReceipt> {
+    return postDecideMemoryAdmission(this.wave2Req, decisionId, request, signal);
+  }
+  public listMcpRegistry(signal?: AbortSignal): Promise<ConsoleMcpRegistryResponse> {
+    return fetchMcpRegistry(this.wave2Req, signal);
+  }
+  public upsertMcpRegistryServer(
+    request: UpsertMcpRegistryServerRequest,
+    signal?: AbortSignal,
+  ): Promise<ConsoleMcpRegistryResponse> {
+    return putMcpRegistryServer(this.wave2Req, request, signal);
+  }
+  public deleteMcpRegistryServer(serverId: string, signal?: AbortSignal): Promise<ConsoleMcpRegistryResponse> {
+    return deleteMcpRegistryServer(this.wave2Req, serverId, signal);
+  }
+  public resolveMcpRoleMount(
+    request: ResolveMcpRoleMountRequest,
+    signal?: AbortSignal,
+  ): Promise<ResolveMcpRoleMountResponse> {
+    return postResolveMcpRoleMount(this.wave2Req, request, signal);
+  }
+
+  public async getEdgeDispatchedPromptReceipt(
+    workspaceId: WorkspaceId,
+    dagRunId: DagRunId,
+    eventSeq: number,
+    signal?: AbortSignal,
+  ): Promise<EdgeDispatchedPromptReceipt> {
+    return fetchEdgeDispatchedPromptReceipt(
+      (method, path, authMode, body, sig) =>
+        this.requestJson(method, path, authMode, body, sig),
+      workspaceId,
+      dagRunId,
+      eventSeq,
+      signal,
+    );
   }
 
   public async listDagRunEvents(

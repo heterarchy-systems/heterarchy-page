@@ -29,10 +29,14 @@ const ALLOWED_ROOT_KEYS: ReadonlySet<string> = new Set([
   'catalog_version',
   'default_model_id',
   'default_discussion_assistant_model_id',
+  'default_switch_cooldown_seconds',
+  'max_switch_cooldown_seconds',
+  'max_auto_switches_per_turn',
   'discussion_assistant_model_ids',
   'discussion_seat_defaults',
   'effects',
   'models',
+  'lanes',
 ]);
 
 const ALLOWED_SEAT_DEFAULT_KEYS: ReadonlySet<string> = new Set(['a', 'moderator', 'b']);
@@ -47,6 +51,8 @@ const ALLOWED_MODEL_KEYS: ReadonlySet<string> = new Set([
   'strength_label',
   'effects',
   'default_effect',
+  'fallback_chain',
+  'min_switch_cooldown_seconds',
   'role_affinity',
   'recommended_effects',
 ]);
@@ -56,6 +62,9 @@ const ALLOWED_ROLE_KEYS: ReadonlySet<string> = new Set([
   'leader_candidate',
   'worker',
   'verifier',
+  'researcher',
+  'reviewer',
+  'synthesizer',
 ]);
 
 function assertNoUnknownKeys(
@@ -118,6 +127,9 @@ function mapRoleMapToWire(value: unknown, path: string): Record<string, unknown>
     LEADER_CANDIDATE: requireField(record, 'leader_candidate', path),
     WORKER: requireField(record, 'worker', path),
     VERIFIER: requireField(record, 'verifier', path),
+    ...(Object.hasOwn(record, 'researcher') ? { RESEARCHER: record.researcher } : {}),
+    ...(Object.hasOwn(record, 'reviewer') ? { REVIEWER: record.reviewer } : {}),
+    ...(Object.hasOwn(record, 'synthesizer') ? { SYNTHESIZER: record.synthesizer } : {}),
   };
 }
 

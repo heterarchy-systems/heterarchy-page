@@ -60,8 +60,14 @@ export function mapWireRoleToComposerRole(
   switch (roleKind) {
     case 'COORDINATOR':
       return 'coordinator';
+    case 'RESEARCHER':
+      return 'researcher';
+    case 'REVIEWER':
+      return 'reviewer';
     case 'VERIFIER':
       return 'verifier';
+    case 'SYNTHESIZER':
+      return 'synthesizer';
     case 'HELPER':
       return 'helper';
     case 'MONITOR':
@@ -72,13 +78,22 @@ export function mapWireRoleToComposerRole(
 }
 
 export function defaultObjectiveForComposerRole(role: AddDagRunMemberRequest['roleKind']): string {
-  if (role === 'coordinator') {
-    return 'Frame the goal, coordinate specialists, and deliver a verified conclusion.';
+  switch (role) {
+    case 'coordinator':
+      return 'Frame the goal, coordinate specialists, and deliver a verified conclusion.';
+    case 'researcher':
+      return 'Investigate codebase, docs, and dependencies read-only and report grounded evidence.';
+    case 'reviewer':
+      return 'Audit candidate diff statically against contracts and emit a structured review verdict.';
+    case 'verifier':
+      return 'Verify claims and implementation changes against evidence.';
+    case 'synthesizer':
+      return 'Summarize verified outcomes, handoff notes, and Alexandria admission candidates.';
+    case 'worker':
+    case 'helper':
+    case 'monitor':
+      return 'Execute the assigned slice and report verified results.';
   }
-  if (role === 'verifier') {
-    return 'Verify claims and implementation changes against evidence.';
-  }
-  return 'Execute the assigned slice and report verified results.';
 }
 
 export function mapWireMemberToComposerMember(

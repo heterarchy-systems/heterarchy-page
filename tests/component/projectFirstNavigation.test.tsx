@@ -165,7 +165,7 @@ describe('Project-first navigation', () => {
         client={gatewayListing([alpha])}
         streamStore={new StreamBufferStore()}
         realtimeStore={new RealtimeSyncStore()}
-        initialCenterView="organization"
+        initialCenterView="empty"
       />,
     );
 
@@ -272,9 +272,8 @@ describe('Project-first navigation', () => {
       BETA_ID,
     );
 
-    const [deleteButton] = screen.getAllByTestId(/^delete-project-/);
-    if (deleteButton === undefined) throw new Error('Expected the project row delete button');
-    await user.click(deleteButton);
+    await user.click(screen.getByTestId('rail-launcher-btn'));
+    await user.click(await screen.findByTestId(`remove-workspace-${BETA_ID}`));
     await user.click(await screen.findByRole('button', { name: '계속' }));
     await user.type(screen.getByLabelText('워크스페이스 이름'), 'beta');
     await user.click(screen.getByRole('button', { name: '워크스페이스 삭제' }));

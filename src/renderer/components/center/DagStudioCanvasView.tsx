@@ -9,6 +9,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { ExecutionModelModeControl } from './ExecutionModelModePicker';
 import type {
+  ConsoleDagRunConvergenceResponse,
   ForgeCanonicalDagStatus,
   ForgeDagProgressResponse,
   ForgeDashboardDagNode,
@@ -37,14 +38,33 @@ import { formatElapsedDuration } from '../workspace/runListFormat';
 import { extractCleanDagRunSummary } from './executionFlowCompletion';
 import type { ComposerAgentSlotSpec } from './orchestrationPromptBuilders';
 import { DagRunAcceptanceLedger } from './DagRunAcceptanceLedger';
-import { DagNodeExecutionWorkspace } from './DagNodeExecutionWorkspace';
-import {
-  resolveDagNodeSubagentInfo,
-  toggleDagNodeSubagentsInSlots,
-} from './dagNodeSubagentSlots';
+import { toggleDagNodeSubagentsInSlots } from './dagNodeSubagentSlots';
 import type { DagNodeVerdictView, EffectiveDagNodeStatus } from './DagStudioStageGraph';
-import { DagStudioPipelineCanvas } from './DagStudioPipelineCanvas';
 import { resolveDagRunExecutionState } from './dagStageGraphLayout';
+import type { WaveRoleKind } from './waveDagProjection';
+import { DagStudioHybridShell } from './dag-studio/DagStudioHybridShell';
+import {
+  buildHybridStudioModel,
+  isEdgeSeqAvailableInRound,
+} from './dag-studio/hybridStudioModel';
+
+interface RunScopedStudioSelection {
+  readonly runId: string;
+  readonly studioViewMode: 'canvas' | 'roles';
+  readonly roleFilter: WaveRoleKind | 'ALL';
+  readonly selectedRoundOrdinal: number | null;
+  readonly selectedEdgeSeq: number | null;
+}
+
+function defaultRunStudioSelection(runId: string): RunScopedStudioSelection {
+  return {
+    runId,
+    studioViewMode: 'canvas',
+    roleFilter: 'ALL',
+    selectedRoundOrdinal: null,
+    selectedEdgeSeq: null,
+  };
+}
 
 export interface DagStudioCanvasViewProps {
   readonly dagState: DagStateView;
@@ -87,6 +107,10 @@ export interface DagStudioCanvasViewProps {
   readonly approvalMode?: ApprovalMode | undefined;
   readonly onChangeApprovalMode?: ((next: ApprovalMode) => void) | undefined;
   readonly onBackToConversation: () => void;
+  readonly convergenceProjection?: ConsoleDagRunConvergenceResponse | null | undefined;
+  readonly embeddedInExecutions?: boolean | undefined;
+  readonly onRequestEdgeReceipt?: ((eventSeq: number) => void) | undefined;
+  readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
 }
 
 function ClockElapsedIcon({
@@ -505,6 +529,10 @@ export function DagStudioCanvasView({
   approvalMode,
   onChangeApprovalMode,
   onBackToConversation,
+  convergenceProjection = null,
+  embeddedInExecutions = false,
+  onRequestEdgeReceipt,
+  onOpenDecisionInbox,
 }: DagStudioCanvasViewProps): ReactElement {
   const { t } = useTranslation();
   const [shutdownPhaseByRunId, setShutdownPhaseByRunId] = useState<
@@ -513,6 +541,9 @@ export function DagStudioCanvasView({
   const inFlightShutdownIdsRef = useRef<Set<string>>(new Set());
   const isMountedRef = useRef<boolean>(true);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [selectionState, setSelectionState] = useState<RunScopedStudioSelection>(() =>
+    defaultRunStudioSelection(''),
+  );
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -541,6 +572,20 @@ export function DagStudioCanvasView({
 
   const currentRunId =
     currentDagRun?.dagRunId ?? (activeGoalId !== null ? `dag-${activeGoalId}` : 'dag-default');
+
+  const scopedSelection =
+    selectionState.runId === currentRunId
+      ? selectionState
+      : defaultRunStudioSelection(currentRunId);
+  const { studioViewMode, roleFilter, selectedRoundOrdinal, selectedEdgeSeq } = scopedSelection;
+
+  const updateRunSelection = (
+    updater: (current: RunScopedStudioSelection) => RunScopedStudioSelection,
+  ): void => {
+    setSelectionState((prev) =>
+      updater(prev.runId === currentRunId ? prev : defaultRunStudioSelection(currentRunId)),
+    );
+  };
 
   const isProjectedWaveRun =
     Boolean(isProjectedWaveRunProp) || currentDagRun?.dagRunId.startsWith('dag-run-') === true;
@@ -751,6 +796,44 @@ export function DagStudioCanvasView({
   }
 
   const progressRatio = nodes.length > 0 ? Math.round((verifiedNodes / nodes.length) * 100) : 0;
+  const hybridModel = buildHybridStudioModel({
+    nodes,
+    edges: allEdges,
+    linkedDagRun,
+    convergenceProjection,
+    selectedRoundOrdinal,
+    nodeStatusOf,
+  });
+
+  const handleSelectRound = (roundOrdinal: number): void => {
+    updateRunSelection((cur) => {
+      const keepEdge =
+        cur.selectedEdgeSeq !== null &&
+        isEdgeSeqAvailableInRound({
+          eventSeq: cur.selectedEdgeSeq,
+          nodes,
+          edges: allEdges,
+          linkedDagRun,
+          convergenceProjection,
+          roundOrdinal,
+        });
+      return {
+        ...cur,
+        selectedRoundOrdinal: roundOrdinal,
+        selectedEdgeSeq: keepEdge ? cur.selectedEdgeSeq : null,
+      };
+    });
+  };
+
+  const handleSelectEdgeSeq = (seq: number | null): void => {
+    updateRunSelection((cur) => ({ ...cur, selectedEdgeSeq: seq }));
+    if (seq !== null) {
+      const targetEdge = hybridModel.edges.find((e) => e.eventSeq === seq);
+      if (targetEdge !== undefined && targetEdge.receipt === null) {
+        onRequestEdgeReceipt?.(seq);
+      }
+    }
+  };
 
   return (
     <section
@@ -768,17 +851,20 @@ export function DagStudioCanvasView({
         <header className="border-b border-[var(--border)] pb-4 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                aria-label={t('dag.studio.backAria')}
-                onClick={onBackToConversation}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] whitespace-nowrap shrink-0"
-              >
-                <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
-                <span>{t('dag.studio.back')}</span>
-              </button>
-
-              <span className="h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
+              {!embeddedInExecutions ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label={t('dag.studio.backAria')}
+                    onClick={onBackToConversation}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] whitespace-nowrap shrink-0"
+                  >
+                    <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('dag.studio.back')}</span>
+                  </button>
+                  <span className="h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
+                </>
+              ) : null}
 
               <h2 className="text-base font-semibold tracking-tight text-[var(--foreground)] truncate">
                 {title}
@@ -843,6 +929,42 @@ export function DagStudioCanvasView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label={t('dag.hybrid.modeCanvas')}
+              className="inline-flex items-center rounded-full border border-[var(--card-border)] bg-[var(--sidebar)] p-0.5 text-xs"
+            >
+              <button
+                type="button"
+                data-testid="dag-studio-view-canvas"
+                aria-pressed={studioViewMode === 'canvas'}
+                onClick={() => {
+                  updateRunSelection((cur) => ({ ...cur, studioViewMode: 'canvas' }));
+                }}
+                className={`cursor-pointer rounded-full px-2.5 py-1 font-medium transition-colors ${
+                  studioViewMode === 'canvas'
+                    ? 'bg-[var(--card)] font-semibold text-[var(--foreground)]'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                }`}
+              >
+                {t('dag.hybrid.modeCanvas')}
+              </button>
+              <button
+                type="button"
+                data-testid="dag-studio-view-roles"
+                aria-pressed={studioViewMode === 'roles'}
+                onClick={() => {
+                  updateRunSelection((cur) => ({ ...cur, studioViewMode: 'roles' }));
+                }}
+                className={`cursor-pointer rounded-full px-2.5 py-1 font-medium transition-colors ${
+                  studioViewMode === 'roles'
+                    ? 'bg-[var(--card)] font-semibold text-[var(--foreground)]'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                }`}
+              >
+                {t('dag.hybrid.modeRoles')}
+              </button>
+            </div>
             <ApprovalModePill
               approvalMode={approvalMode}
               onChangeApprovalMode={onChangeApprovalMode}
@@ -1055,100 +1177,55 @@ export function DagStudioCanvasView({
             </div>
           </div>
         ) : (
-          <>
-            <div
-              data-testid="dag-studio-layout"
-              className="grid min-w-0 grid-cols-1 items-start gap-4 @5xl:grid-cols-[minmax(0,1.55fr)_minmax(20rem,0.9fr)]"
-            >
-              <DagStudioPipelineCanvas
-                key={currentRunId}
-                layers={layers}
-                edges={allEdges}
-                selectedNodeId={selectedNode?.nodeId ?? null}
-                isPaused={isPaused}
-                isRunAborted={isRunAborted}
-                isLiveActive={isRunActive}
-                isDispatchingWave={isDispatchingWave}
-                mutationsLocked={mutationsLocked}
-                resolveVerdict={(node) => humanNodeVerdict(t, nodeStatusOf(node), node.evidenceCount === null)}
-                extractModelSubtitle={extractNodeModelSubtitle}
-                resolveSubagentState={(node, stageIdx, stageCount) =>
-                  resolveDagNodeSubagentInfo({ node, stageIdx, stageCount, slots: agentSlots })
-                }
-                onToggleNodeSubagents={buildDagNodeSubagentsToggleHandler({
-                  onToggleNodeSubagents,
-                  onChangeAgentSlots,
-                  agentSlots,
-                  nodes,
-                  stageIndexByNodeId,
-                  stageCount: layers.length,
-                })}
-                subagentToggleDisabled={mutationsLocked}
-                onSelectNode={onSelectNode}
-                onRetryFromStage={onRetryFromStage}
-              />
-              <aside className="min-w-0 @5xl:sticky @5xl:top-4 @5xl:max-h-[calc(100vh-7rem)] @5xl:overflow-y-auto codex-scroll">
-                {selectedNode !== null ? (
-                  <DagNodeExecutionWorkspace
-                    key={currentRunId}
-                    nodes={nodes}
-                    selectedNode={selectedNode}
-                    stageIndexByNodeId={stageIndexByNodeId}
-                    stageCount={layers.length}
-                    nodeTitleById={nodeTitleById}
-                    stream={stream}
-                    linkedDagRun={linkedDagRun}
-                    agentSlots={agentSlots}
-                    approvalMode={approvalMode}
-                    isPaused={isPaused}
-                    isRunAborted={isRunAborted}
-                    isLiveActive={isRunActive}
-                    isDispatchingWave={isDispatchingWave}
-                    mutationsLocked={mutationsLocked}
-                    nodeStatusOf={nodeStatusOf}
-                    humanNodeVerdict={(status) => humanNodeVerdict(t, status, selectedNode.evidenceCount === null)}
-                    extractNodeModelSubtitle={extractNodeModelSubtitle}
-                    resolveStreamHeaderBadge={(status, aborted, offset) =>
-                      status === 'verified' && selectedNode.evidenceCount === null
-                        ? { className: 'text-xs text-[var(--muted-foreground)]', label: t('dag.verdict.turnDone') }
-                        : resolveStreamHeaderBadge(t, status, aborted, offset)
-                    }
-                    emptyStreamPlaceholderText={(status) => emptyStreamPlaceholderText(t, status)}
-                    resolveDagStreamStatusLabel={(aborted, paused, fallback) =>
-                      resolveDagStreamStatusLabel(t, aborted, paused, fallback)
-                    }
-                    toggleSelectedNodeSubagents={buildDagNodeSubagentsToggleHandler({
-                      onToggleNodeSubagents,
-                      onChangeAgentSlots,
-                      agentSlots,
-                      nodes,
-                      stageIndexByNodeId,
-                      stageCount: layers.length,
-                    })}
-                    onSelectNode={onSelectNode}
-                    onRetryFromStage={onRetryFromStage}
-                  />
-                ) : selectedNodeId !== null ? (
-                  <section
-                    role="status"
-                    aria-live="polite"
-                    data-testid="dag-selected-node-missing"
-                    className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
-                  >
-                    <h2 className="text-sm font-semibold text-[var(--foreground)]">
-                      {t('dag.nodeWorkspace.selectionUnavailableTitle')}
-                    </h2>
-                    <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-                      {t('dag.nodeWorkspace.selectionUnavailableBody')}
-                    </p>
-                    <code className="block break-all font-mono text-[11px] text-[var(--muted-foreground)]">
-                      {selectedNodeId}
-                    </code>
-                  </section>
-                ) : null}
-              </aside>
-            </div>
-          </>
+          <DagStudioHybridShell
+            studioViewMode={studioViewMode}
+            currentRunId={currentRunId}
+            nodes={nodes}
+            edges={allEdges}
+            layers={layers}
+            stageIndexByNodeId={stageIndexByNodeId}
+            nodeTitleById={nodeTitleById}
+            selectedNode={selectedNode}
+            selectedNodeId={selectedNodeId}
+            selectedEdgeSeq={selectedEdgeSeq}
+            roleFilter={roleFilter}
+            hybridModel={hybridModel}
+            isPaused={isPaused}
+            isRunAborted={isRunAborted}
+            isRunActive={isRunActive}
+            isDispatchingWave={isDispatchingWave}
+            mutationsLocked={mutationsLocked}
+            stream={stream}
+            linkedDagRun={linkedDagRun}
+            agentSlots={agentSlots}
+            approvalMode={approvalMode}
+            nodeStatusOf={nodeStatusOf}
+            humanNodeVerdict={(status, projected) => humanNodeVerdict(t, status, projected)}
+            extractModelSubtitle={extractNodeModelSubtitle}
+            resolveStreamHeaderBadge={(status, aborted, offset) =>
+              resolveStreamHeaderBadge(t, status, aborted, offset)
+            }
+            emptyStreamPlaceholderText={(status) => emptyStreamPlaceholderText(t, status)}
+            resolveDagStreamStatusLabel={(aborted, paused, fallback) =>
+              resolveDagStreamStatusLabel(t, aborted, paused, fallback)
+            }
+            onChangeRoleFilter={(next) => {
+              updateRunSelection((cur) => ({ ...cur, roleFilter: next }));
+            }}
+            onSelectRound={handleSelectRound}
+            onSelectNode={onSelectNode}
+            onSelectEdgeSeq={handleSelectEdgeSeq}
+            onToggleNodeSubagents={buildDagNodeSubagentsToggleHandler({
+              onToggleNodeSubagents,
+              onChangeAgentSlots,
+              agentSlots,
+              nodes,
+              stageIndexByNodeId,
+              stageCount: layers.length,
+            })}
+            onRetryFromStage={onRetryFromStage}
+            onOpenDecisionInbox={onOpenDecisionInbox}
+          />
         )}
       </motion.div>
     </section>

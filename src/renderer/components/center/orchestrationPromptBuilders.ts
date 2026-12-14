@@ -12,16 +12,20 @@ import {
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 import {
+  COMPOSER_FIRST_CLASS_ROLES,
+  SLOT_ROLE_BADGE_META,
   alignExistingSlotsForTargetCount,
   applySlotRoleUpdate,
+  createComposerRoleRecord,
   enforceSingleCoordinatorRole,
   formatCanonicalSlotRosterName,
   resolveSlotRosterName,
+  type SlotRoleBadgeMeta,
 } from '../../config/slotRosterRules';
 import type { ComposerExecutionMode } from './FloatingComposer';
 
-export { applySlotRoleUpdate };
-export type { ComposerAgentSlotSpec, ComposerSlotRole, ComposerSlotSelectionMode };
+export { COMPOSER_FIRST_CLASS_ROLES, SLOT_ROLE_BADGE_META, applySlotRoleUpdate };
+export type { ComposerAgentSlotSpec, ComposerSlotRole, ComposerSlotSelectionMode, SlotRoleBadgeMeta };
 
 export const EXECUTION_AGENT_COUNT_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
@@ -136,8 +140,14 @@ function defaultSlotObjective(
   switch (role) {
     case 'COORDINATOR':
       return 'Decompose task waves/slices, enforce disjoint write_files, and gate settlement.';
+    case 'RESEARCHER':
+      return `Investigate codebase architecture, docs, and dependencies read-only for slice #${String(roleOrdinal)} and publish source-grounded evidence packets without editing workspace files.`;
+    case 'REVIEWER':
+      return `Audit candidate diff_digest statically against repository contracts and engineering rules (read-only) and emit a ReviewVerdictCommand judgment for slice #${String(roleOrdinal)}.`;
     case 'VERIFIER':
       return 'Independently verify GateProof (exit_code == 0), preimage manifests, converged diff digest, and scoped minimal tests for modified crates/files only (never blind make test or cargo test --workspace).';
+    case 'SYNTHESIZER':
+      return 'Compile the final change summary, handoff/release notes, and Alexandria memory admission candidates without modifying workspace files or spawning subagents.';
     case 'LEADER_CANDIDATE':
       return `Lead tactical slice #${String(roleOrdinal)} and coordinate peer handoffs.`;
     case 'WORKER':
@@ -148,12 +158,7 @@ function defaultSlotObjective(
 }
 
 function countRolesInList(roles: readonly ComposerSlotRole[]): Record<ComposerSlotRole, number> {
-  const totals: Record<ComposerSlotRole, number> = {
-    COORDINATOR: 0,
-    WORKER: 0,
-    VERIFIER: 0,
-    LEADER_CANDIDATE: 0,
-  };
+  const totals = createComposerRoleRecord(() => 0);
   for (const role of roles) {
     totals[role] += 1;
   }
@@ -178,12 +183,7 @@ export function buildDefaultAgentSlots(
   const roles = defaultRoleDistribution(safeCount);
   const totalRoleCounts = countRolesInList(roles);
 
-  const roleCounts: Record<ComposerSlotRole, number> = {
-    COORDINATOR: 0,
-    WORKER: 0,
-    VERIFIER: 0,
-    LEADER_CANDIDATE: 0,
-  };
+  const roleCounts = createComposerRoleRecord(() => 0);
 
   return roles.map((role, idx): ComposerAgentSlotSpec => {
     const slotIndex = idx + 1;
@@ -229,6 +229,12 @@ function roleLabelKorean(role: ComposerSlotRole): string {
   switch (role) {
     case 'COORDINATOR':
       return '총괄';
+    case 'RESEARCHER':
+      return '사전 조사';
+    case 'REVIEWER':
+      return '계약 리뷰';
+    case 'SYNTHESIZER':
+      return '종합 정리';
     case 'LEADER_CANDIDATE':
       return '전술 리드';
     case 'VERIFIER':
@@ -238,84 +244,93 @@ function roleLabelKorean(role: ComposerSlotRole): string {
   }
 }
 
+function pickCrossProviderCandidate(
+  ranked: readonly BenchmarkModelSpec[],
+  role: 'VERIFIER' | 'REVIEWER',
+  bestScore: number,
+  usedRoleProviders: ReadonlySet<ModelProviderFamilyTab>,
+  usedModelSet: ReadonlySet<string>,
+): { readonly chosen: BenchmarkModelSpec | undefined; readonly crossProvider: boolean } {
+  const crossProvider = ranked.find(
+    (m) =>
+      m.roleAffinity[role] >= Math.max(82, bestScore - 14) &&
+      !usedRoleProviders.has(m.provider) &&
+      !usedModelSet.has(m.id),
+  );
+  if (crossProvider !== undefined) {
+    return { chosen: crossProvider, crossProvider: true };
+  }
+  const distinct = ranked.find(
+    (m) => m.roleAffinity[role] >= Math.max(80, bestScore - 16) && !usedModelSet.has(m.id),
+  );
+  return { chosen: distinct, crossProvider: false };
+}
+
+function pickDistributedSpecialist(
+  ranked: readonly BenchmarkModelSpec[],
+  role: 'WORKER' | 'RESEARCHER',
+  bestModel: BenchmarkModelSpec,
+  bestScore: number,
+  roleOrdinal: number,
+  usedModelSet: ReadonlySet<string>,
+): BenchmarkModelSpec {
+  const specialistPool = ranked.filter((m) => m.roleAffinity[role] >= Math.max(82, bestScore - 14));
+  if (specialistPool.length <= 1) {
+    return bestModel;
+  }
+  const unused = specialistPool.find((m) => !usedModelSet.has(m.id));
+  if (unused !== undefined) {
+    return unused;
+  }
+  const ordinalIdx = Math.max(0, roleOrdinal - 1);
+  return specialistPool[ordinalIdx % specialistPool.length] ?? bestModel;
+}
+
 /**
  * Recommends the best allowed model and native reasoning effect for a slot's `role`
  * based on declarative model characteristics (`roleAffinity`, `recommendedEffects`, `strengthLabel`).
  *
  * - Strictly skips models in `excludedModelIds`.
- * - For `VERIFIER`: prefers cross-provider adversarial independence when multiple verifiers exist.
- * - For `WORKER`: distributes across top implementation specialists to balance strengths.
+ * - For `VERIFIER` / `REVIEWER`: prefers cross-provider adversarial independence when multiple slots exist.
+ * - For `WORKER` / `RESEARCHER`: distributes across top specialists to balance strengths.
  */
 export function recommendModelForSlotRole(
   role: ComposerSlotRole,
   context: AutoModelSelectionContext = {},
 ): AutoModelRecommendation {
   const catalog = resolveCatalogFromContext(context);
-  const allowed = catalog.models.filter(
-    (m) => !isModelExcluded(m.id, context.excludedModelIds),
-  );
+  const allowed = catalog.models.filter((m) => !isModelExcluded(m.id, context.excludedModelIds));
   const pool = allowed.length > 0 ? allowed : [catalog.defaultModel];
 
   const ranked = [...pool].sort((a, b) => {
     const scoreDiff = b.roleAffinity[role] - a.roleAffinity[role];
-    if (scoreDiff !== 0) {
-      return scoreDiff;
-    }
-    return a.id.localeCompare(b.id);
+    return scoreDiff !== 0 ? scoreDiff : a.id.localeCompare(b.id);
   });
 
   const bestModel = ranked[0] ?? catalog.defaultModel;
   const bestScore = bestModel.roleAffinity[role];
+  const roleOrdinal = context.roleOrdinal ?? 1;
   const usedModelSet = new Set(context.usedModelIds ?? []);
   const usedRoleProviders = new Set(context.usedProvidersForRole ?? []);
   let chosen = bestModel;
   let diversityApplied = false;
 
-  if (role === 'VERIFIER' && (context.roleOrdinal ?? 1) > 1) {
-    // Prefer a high-affinity verifier from a distinct provider for cross-provider adversarial review
-    const crossProviderCandidate = ranked.find(
-      (m) =>
-        m.roleAffinity.VERIFIER >= Math.max(82, bestScore - 14) &&
-        !usedRoleProviders.has(m.provider) &&
-        !usedModelSet.has(m.id),
-    );
-    const distinctVerifier =
-      crossProviderCandidate ??
+  if ((role === 'VERIFIER' || role === 'REVIEWER') && roleOrdinal > 1) {
+    const picked = pickCrossProviderCandidate(ranked, role, bestScore, usedRoleProviders, usedModelSet);
+    if (picked.chosen !== undefined) {
+      chosen = picked.chosen;
+      diversityApplied = picked.crossProvider;
+    }
+  } else if (role === 'WORKER' || role === 'RESEARCHER') {
+    chosen = pickDistributedSpecialist(ranked, role, bestModel, bestScore, roleOrdinal, usedModelSet);
+  } else if (role === 'LEADER_CANDIDATE' && roleOrdinal > 1) {
+    chosen =
       ranked.find(
-        (m) =>
-          m.roleAffinity.VERIFIER >= Math.max(80, bestScore - 16) && !usedModelSet.has(m.id),
-      );
-    if (distinctVerifier !== undefined) {
-      chosen = distinctVerifier;
-      diversityApplied = crossProviderCandidate !== undefined;
-    }
-  } else if (role === 'WORKER') {
-    // Distribute workers across top implementation specialists within 14 affinity points of the best
-    const specialistPool = ranked.filter(
-      (m) => m.roleAffinity.WORKER >= Math.max(82, bestScore - 14),
-    );
-    if (specialistPool.length > 1) {
-      const unusedSpecialist = specialistPool.find((m) => !usedModelSet.has(m.id));
-      if (unusedSpecialist !== undefined) {
-        chosen = unusedSpecialist;
-      } else {
-        const ordinalIdx = Math.max(0, (context.roleOrdinal ?? 1) - 1);
-        chosen = specialistPool[ordinalIdx % specialistPool.length] ?? bestModel;
-      }
-    }
-  } else if (role === 'LEADER_CANDIDATE' && (context.roleOrdinal ?? 1) > 1) {
-    const distinctLeader = ranked.find(
-      (m) =>
-        m.roleAffinity.LEADER_CANDIDATE >= Math.max(84, bestScore - 12) &&
-        !usedModelSet.has(m.id),
-    );
-    if (distinctLeader !== undefined) {
-      chosen = distinctLeader;
-    }
+        (m) => m.roleAffinity.LEADER_CANDIDATE >= Math.max(84, bestScore - 12) && !usedModelSet.has(m.id),
+      ) ?? bestModel;
   }
 
-  const preferredEffect = chosen.recommendedEffects[role];
-  const effect = clampModelEffect(chosen, preferredEffect);
+  const effect = clampModelEffect(chosen, chosen.recommendedEffects[role]);
   const roleTag = diversityApplied ? '교차 검증' : roleLabelKorean(role);
 
   return {
@@ -339,24 +354,9 @@ export function autoAssignAgentSlots(
   excludedModelIds?: readonly string[],
   catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): ComposerAgentSlotSpec[] {
-  const roleCounts: Record<ComposerSlotRole, number> = {
-    COORDINATOR: 0,
-    WORKER: 0,
-    VERIFIER: 0,
-    LEADER_CANDIDATE: 0,
-  };
-  const usedModelsByRole: Record<ComposerSlotRole, string[]> = {
-    COORDINATOR: [],
-    WORKER: [],
-    VERIFIER: [],
-    LEADER_CANDIDATE: [],
-  };
-  const usedProvidersByRole: Record<ComposerSlotRole, ModelProviderFamilyTab[]> = {
-    COORDINATOR: [],
-    WORKER: [],
-    VERIFIER: [],
-    LEADER_CANDIDATE: [],
-  };
+  const roleCounts = createComposerRoleRecord(() => 0);
+  const usedModelsByRole = createComposerRoleRecord<string[]>(() => []);
+  const usedProvidersByRole = createComposerRoleRecord<ModelProviderFamilyTab[]>(() => []);
   const usedRosterNames = new Set<string>();
 
   return slots.map((slot, idx): ComposerAgentSlotSpec => {
@@ -507,24 +507,9 @@ export function reconcileAgentSlots(
     ? buildAutoAgentSlots(safeCount, excludedModelIds, catalog)
     : buildDefaultAgentSlots(safeCount, defaultModelId, defaultEffect, excludedModelIds, catalog);
 
-  const roleCounts: Record<ComposerSlotRole, number> = {
-    COORDINATOR: 0,
-    WORKER: 0,
-    VERIFIER: 0,
-    LEADER_CANDIDATE: 0,
-  };
-  const usedModelsByRole: Record<ComposerSlotRole, string[]> = {
-    COORDINATOR: [],
-    WORKER: [],
-    VERIFIER: [],
-    LEADER_CANDIDATE: [],
-  };
-  const usedProvidersByRole: Record<ComposerSlotRole, ModelProviderFamilyTab[]> = {
-    COORDINATOR: [],
-    WORKER: [],
-    VERIFIER: [],
-    LEADER_CANDIDATE: [],
-  };
+  const roleCounts = createComposerRoleRecord(() => 0);
+  const usedModelsByRole = createComposerRoleRecord<string[]>(() => []);
+  const usedProvidersByRole = createComposerRoleRecord<ModelProviderFamilyTab[]>(() => []);
 
   const alignedExisting = alignExistingSlotsForTargetCount(currentSlots, safeCount);
   const plannedRoles: ComposerSlotRole[] = [];

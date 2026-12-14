@@ -698,7 +698,7 @@ describe('Codex Desktop 4-column App integration', () => {
     await user.type(within(room).getByLabelText('공통 목표'), '기존 초안');
     expect(screen.getByTestId('discussion-workspace-chip').textContent).toContain('test-project');
 
-    await user.click(screen.getByRole('button', { name: 'test-project에서 새 토론' }));
+    await user.click(screen.getByTestId('sidebar-new-discussion-btn'));
     expect(screen.getByRole('region', { name: '모델 토론' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: '모델 토론' })).getByLabelText<HTMLTextAreaElement>('공통 목표').value).toBe('');
   });
@@ -780,13 +780,7 @@ describe('Codex Desktop 4-column App integration', () => {
       />,
     );
 
-    // Register a project workspace first
-    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
-    const dialog = screen.getByRole('dialog');
-    await user.type(within(dialog).getByLabelText('로컬 폴더 경로'), '/Users/dev/herterarchy');
-    await user.click(within(dialog).getByRole('button', { name: '프로젝트 만들기' }));
-
-    // Start a discussion under the registered project
+    // Start a discussion under the selected project (TEST_PROJECT)
     const room = screen.getByRole('region', { name: '모델 토론' });
     await user.type(
       within(room).getByLabelText('공통 목표'),
@@ -829,10 +823,11 @@ describe('Codex Desktop 4-column App integration', () => {
       vi.useRealTimers();
     }
 
-    // Navigate away to New chat and verify clicking the project discussion restores 토론실 Arena
-    await user.click(within(sidebar).getByRole('button', { name: '새 채팅' }));
+    // Navigate away to Chat via rail, then return to Discussion sidebar and restore the Arena on click
+    await user.click(screen.getByRole('button', { name: '대화' }));
     expect(screen.getByTestId('discussion-stage-container').hidden).toBe(true);
 
+    await user.click(screen.getByRole('button', { name: '토론' }));
     const projectDiscussionRow = within(sidebar).getAllByRole('button', {
       name: /oh-my-hermes 하네스를 우리 프로젝트에/,
     })[0];
@@ -1210,11 +1205,11 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(within(sidebar).queryByTestId('sidebar-other-threads')).toBeNull();
     expect(within(sidebar).getByRole('button', { name: /Inspect gateway output stream/i })).not.toBeNull();
 
-    // Navigate to Scheduled -> the project name is rendered cleanly, then click the chat to return
+    // Navigate to Scheduled (Master–Detail mode keeps contextual sidebar open) -> return to chat
     await user.click(screen.getByRole('button', { name: '스케줄' }));
     const scheduled = screen.getByRole('region', { name: '예약 실행' });
     expect(within(scheduled).getByText('test-project').className).not.toContain('font-mono');
-    expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
+    expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' }).getAttribute('data-sidebar-mode')).toBe('scheduled');
     await user.click(screen.getByRole('button', { name: '대화' }));
     const restoredSidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await user.click(within(restoredSidebar).getByRole('button', { name: /Inspect gateway output stream/i }));
@@ -1225,8 +1220,9 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(await screen.findByText('안녕하세요, 무엇을 도와드릴까요?')).not.toBeNull();
     expect(screen.queryByText(/No execution output recorded yet/i)).toBeNull();
 
-    // Open + 프로젝트 만들기 without desktopBridge and enter manual host path
-    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
+    // Return to Start Screen without desktopBridge and test manual host path registration modal
+    await user.click(screen.getByTestId('rail-launcher-btn'));
+    await user.click(screen.getByRole('button', { name: '워크스페이스 등록' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('직접 경로 입력')).not.toBeNull();
 
@@ -1237,7 +1233,7 @@ describe('Codex Desktop 4-column App integration', () => {
     // skipInitialFetch keeps the gateway unread, so registration is refused and creates no draft.
     await user.click(within(dialog).getByRole('button', { name: '프로젝트 만들기' }));
     expect(screen.getByRole('dialog')).not.toBeNull();
-    expect(within(restoredSidebar).queryByRole('button', { name: 'heterarchy-demo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'heterarchy-demo' })).toBeNull();
 
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
   });
@@ -1505,18 +1501,18 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.queryByTestId('discussion-turn-reasoning-panel')).toBeNull();
   });
 
-  it('keeps Scheduled free of the project sidebar and restores the previous chat sidebar preference', async () => {
+  it('auto-collapses the sidebar on Full-Width modes (홈/조직/설정) and restores the previous Master–Detail sidebar preference', async () => {
     const user = userEvent.setup();
     render(<App initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
     expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: '스케줄' }));
+    await user.click(screen.getByRole('button', { name: '홈' }));
     expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
     expect(screen.queryByTestId('header-toggle-sidebar')).toBeNull();
-    expect(screen.getByRole('button', { name: '프로젝트 사이드바 열기/닫기' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: '목록 패널 열기/닫기 (⌘B)' }).hasAttribute('disabled')).toBe(true);
     await user.click(screen.getByRole('button', { name: '대화' }));
     expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
     await user.click(screen.getByTestId('header-toggle-sidebar'));
-    await user.click(screen.getByRole('button', { name: '스케줄' }));
+    await user.click(screen.getByRole('button', { name: '홈' }));
     await user.click(screen.getByRole('button', { name: '대화' }));
     expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
   });
@@ -1699,17 +1695,18 @@ describe('Codex Desktop 4-column App integration', () => {
 
     expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
     await user.click(await screen.findByTestId('open-workspace-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'));
-    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    expect(within(sidebar).getByRole('button', { name: 'persisted-repo' })).not.toBeNull();
+    expect(await screen.findByTestId('project-home-view')).toBeTruthy();
+    expect(screen.getByTestId('project-home-dashboard-header').textContent).toContain('persisted-repo');
 
-    await user.click(screen.getByRole('button', { name: '프로젝트 만들기' }));
+    await user.click(screen.getByTestId('rail-launcher-btn'));
+    await user.click(screen.getByRole('button', { name: '워크스페이스 등록' }));
     const dialog = screen.getByRole('dialog');
     await user.type(within(dialog).getByLabelText('로컬 폴더 경로'), '/Users/dev/saved-debate-app');
     await user.click(within(dialog).getByRole('button', { name: '프로젝트 만들기' }));
 
     await waitFor(() => {
       expect(upsertCalls).toBe(1);
-      expect(within(sidebar).getByRole('button', { name: 'saved-debate-app' })).not.toBeNull();
+      expect(screen.getByTestId('project-home-dashboard-header').textContent).toContain('saved-debate-app');
     });
   });
 
@@ -1853,17 +1850,16 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(listed).toHaveLength(1);
     expect(screen.queryByText('old-deleted-scope')).toBeNull();
     await user.click(screen.getByTestId(`open-workspace-${keepProjectId}`));
-    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
+    expect(await screen.findByTestId('project-home-view')).toBeTruthy();
 
-    // Typing works smoothly inside the isolated composer before deleting the project
+    // Typing works smoothly inside the isolated composer before deleting the project via Start Screen
     const composerInput = screen.getByLabelText<HTMLInputElement>('프롬프트 입력');
     await user.type(composerInput, 'optimize render');
     expect(composerInput.value).toBe('optimize render');
 
-    await user.click(within(sidebar).getByTestId('toggle-project-select-mode'));
-    await user.click(within(sidebar).getByTestId('select-all-projects-checkbox'));
-    expect(within(sidebar).getByTestId('bulk-delete-projects-btn').textContent).toBe('삭제 (1)');
-    await user.click(within(sidebar).getByTestId('bulk-delete-projects-btn'));
+    // Return 1-click to ProjectGateView and perform 2-step workspace deletion
+    await user.click(screen.getByTestId('rail-launcher-btn'));
+    await user.click(screen.getByTestId(`remove-workspace-${keepProjectId}`));
     expect(batchPayloads).toEqual([]);
     await user.click(screen.getByRole('button', { name: '계속' }));
     await user.type(screen.getByLabelText('워크스페이스 이름'), 'herterarchy');

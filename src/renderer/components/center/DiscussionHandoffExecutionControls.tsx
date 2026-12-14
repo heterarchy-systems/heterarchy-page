@@ -14,15 +14,13 @@ import {
 import type { ApprovalMode } from '../types/uiModels';
 import { ModelEffectPicker } from './ModelEffectPicker';
 import {
+  COMPOSER_FIRST_CLASS_ROLES,
   isModelExcluded, resolveAllowedBenchmarkModel, type ComposerAgentSlotSpec, type ComposerSlotRole,
 } from './orchestrationPromptBuilders';
 import { SubagentPolicyToggle } from './SubagentPolicyToggle';
 
-const SLOT_ROLE_OPTIONS: readonly { readonly value: ComposerSlotRole; readonly label: string }[] = [
-  { value: 'COORDINATOR', label: 'COORDINATOR' },
-  { value: 'WORKER', label: 'WORKER' },
-  { value: 'VERIFIER', label: 'VERIFIER' },
-];
+const SLOT_ROLE_OPTIONS: readonly { readonly value: ComposerSlotRole; readonly label: string }[] =
+  COMPOSER_FIRST_CLASS_ROLES.map((role) => ({ value: role, label: role }));
 
 const PROVIDER_POOL_META: readonly {
   readonly provider: ModelProviderFamilyTab;

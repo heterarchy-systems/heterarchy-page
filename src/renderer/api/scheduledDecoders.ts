@@ -64,7 +64,15 @@ const OCCURRENCE_STATUSES: readonly ScheduledOccurrenceStatus[] = [
 ];
 const CHAT_APPROVAL_MODES = ['read-only', 'workspace-write', 'full-access'] as const;
 const DISCUSSION_PROVIDERS: readonly ('codex' | 'agy' | 'claude')[] = ['codex', 'agy', 'claude'];
-const DAG_ROLES = ['COORDINATOR', 'WORKER', 'VERIFIER', 'LEADER_CANDIDATE'] as const;
+const DAG_ROLES = [
+  'COORDINATOR',
+  'RESEARCHER',
+  'WORKER',
+  'REVIEWER',
+  'VERIFIER',
+  'SYNTHESIZER',
+  'LEADER_CANDIDATE',
+] as const;
 const DAG_SELECTION_MODES = ['auto', 'manual'] as const;
 const DAG_APPROVAL_MODES = ['ask_for_approval', 'approve_for_me', 'full_access'] as const;
 

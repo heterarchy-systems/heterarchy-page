@@ -93,15 +93,10 @@ describe('ProjectSidebar indented discussion fork tree', () => {
             threads: [branchPrefixed, parentA, branchFavorite, siblingRoot],
           },
         ]}
-        expandedWorkspaceIds={['ws-1']}
-        activeWorkspaceId="ws-1"
         activeThreadId="disc-a-branch-fav"
         recentThreads={[recentBranch, recentParent, recentOrphanBranch]}
         gatewayHealth="online"
         onNewChat={() => undefined}
-        onOpenCreateProject={() => undefined}
-        onToggleWorkspaceExpand={() => undefined}
-        onSelectWorkspace={() => undefined}
         onSelectThread={onSelectThread}
         onToggleFavoriteThread={onToggleFavoriteThread}
         onRenameThread={onRenameThread}
@@ -189,15 +184,10 @@ describe('ProjectSidebar indented discussion fork tree', () => {
         switcher={null}
         open={true}
         projects={[]}
-        expandedWorkspaceIds={[]}
-        activeWorkspaceId={null}
         activeThreadId={null}
         recentThreads={[cycle1, cycle2]}
         gatewayHealth="online"
         onNewChat={() => undefined}
-        onOpenCreateProject={() => undefined}
-        onToggleWorkspaceExpand={() => undefined}
-        onSelectWorkspace={() => undefined}
         onSelectThread={() => undefined}
       />,
     );

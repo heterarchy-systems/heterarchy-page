@@ -51,3 +51,7 @@ export const TW_INPUT_COMPACT =
 
 /** Small field caption shown above a form control. */
 export const TW_FIELD_LABEL = 'block text-[11px] font-medium text-[var(--muted-foreground)]';
+
+/** Shared accessible keyboard focus ring across buttons, cards, and navigation rows. */
+export const TW_FOCUS_RING =
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--foreground)]';
