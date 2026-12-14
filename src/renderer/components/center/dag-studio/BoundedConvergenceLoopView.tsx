@@ -16,15 +16,17 @@ import {
   HybridLoopToolbar,
 } from './BoundedLoopParts';
 import {
+  computeSvgCurves,
+  resolveBoundedLoopDerivedState,
+  resolveLoopContainerClass,
+  shouldAllowNodeRetry,
+  type EdgeCurveGeometry,
+} from './boundedLoopGeometry';
+import {
   computeEffectiveNodeStatusForRound,
   type HybridEdgeConnection,
   type HybridStudioModel,
 } from './hybridStudioModel';
-
-interface EdgeCurveGeometry {
-  readonly edge: HybridEdgeConnection;
-  readonly pathD: string;
-}
 
 export interface BoundedConvergenceLoopViewProps {
   readonly model: HybridStudioModel;
@@ -53,74 +55,7 @@ export interface BoundedConvergenceLoopViewProps {
     | undefined;
 }
 
-function computeSvgCurves(
-  stageEl: HTMLDivElement | null,
-  nodeEls: ReadonlyMap<string, HTMLButtonElement>,
-  edges: readonly HybridEdgeConnection[],
-): readonly EdgeCurveGeometry[] {
-  if (stageEl === null) return [];
-  const stageRect = stageEl.getBoundingClientRect();
-  if (stageRect.width <= 0 || stageRect.height <= 0) return [];
-  const curves: EdgeCurveGeometry[] = [];
-  for (const edge of edges) {
-    const fRect = nodeEls.get(edge.upstreamId)?.getBoundingClientRect();
-    const tRect = nodeEls.get(edge.downstreamId)?.getBoundingClientRect();
-    if (!fRect || !tRect || fRect.width <= 0 || tRect.width <= 0) continue;
-    const pathD =
-      edge.kind === 'feedback'
-        ? buildFeedbackPath(fRect, tRect, stageRect)
-        : buildForwardPath(fRect, tRect, stageRect);
-    curves.push({ edge, pathD });
-  }
-  return curves;
-}
-
-function buildFeedbackPath(f: DOMRect, t: DOMRect, stage: DOMRect): string {
-  const x1 = f.left - stage.left + 24;
-  const y1 = f.bottom - stage.top + 2;
-  const x2 = t.right - stage.left - 24;
-  const y2 = t.bottom - stage.top + 2;
-  const drop = Math.max(y1, y2) + 42;
-  return `M ${String(x1)} ${String(y1)} C ${String(x1 - 10)} ${String(drop)}, ${String(x2 + 10)} ${String(drop)}, ${String(x2)} ${String(y2)}`;
-}
-
-function buildForwardPath(f: DOMRect, t: DOMRect, stage: DOMRect): string {
-  const x1 = f.right - stage.left + 2;
-  const y1 = f.top - stage.top + f.height / 2;
-  const x2 = t.left - stage.left - 4;
-  const y2 = t.top - stage.top + t.height / 2;
-  const dx = Math.max(28, Math.abs(x2 - x1) * 0.46);
-  return `M ${String(x1)} ${String(y1)} C ${String(x1 + dx)} ${String(y1)}, ${String(x2 - dx)} ${String(y2)}, ${String(x2)} ${String(y2)}`;
-}
-
-function shouldAllowNodeRetry(
-  status: EffectiveDagNodeStatus,
-  nodeId: string,
-  selectedNodeId: string | null,
-  isPaused: boolean,
-): boolean {
-  if (status === 'failed' || status === 'stopped' || status === 'cancelled') return true;
-  return nodeId === selectedNodeId || (isPaused && status !== 'verified');
-}
-
-function HybridZoneNodeColumn({
-  nodes,
-  model,
-  selectedNodeId,
-  activeEdge,
-  roleFilter,
-  isLatestRound,
-  isPaused,
-  canRetryBase,
-  baseNodeStatusOf,
-  resolveVerdictForStatus,
-  stageIndexByNodeId,
-  extractModelSubtitle,
-  onSelectNode,
-  onRetryFromStage,
-  registerNodeRef,
-}: {
-  readonly nodes: readonly DagNodeView[];
+interface SharedColumnProps {
   readonly model: HybridStudioModel;
   readonly selectedNodeId: string | null;
   readonly activeEdge: HybridEdgeConnection | null;
@@ -140,42 +75,149 @@ function HybridZoneNodeColumn({
     | ((waveIndex: number, nodeId?: string) => void | Promise<void>)
     | undefined;
   readonly registerNodeRef: (nodeId: string, element: HTMLButtonElement | null) => void;
-}): ReactElement {
+}
+
+function HybridZoneNodeColumn(
+  props: SharedColumnProps & { readonly nodes: readonly DagNodeView[] },
+): ReactElement {
   return (
     <div className="space-y-4">
-      {nodes.map((node) => {
-        const role = model.nodeRoleById.get(node.nodeId) ?? 'WORKER';
+      {props.nodes.map((node) => {
+        const role = props.model.nodeRoleById.get(node.nodeId) ?? 'WORKER';
         const roundStatus = computeEffectiveNodeStatusForRound({
-          baseStatus: baseNodeStatusOf(node),
+          baseStatus: props.baseNodeStatusOf(node),
           role,
-          activeRound: model.activeRound,
-          isLatestRound,
+          activeRound: props.model.activeRound,
+          isLatestRound: props.isLatestRound,
         });
         const isEdgeEndpoint =
-          activeEdge !== null &&
-          (activeEdge.upstreamId === node.nodeId || activeEdge.downstreamId === node.nodeId);
+          props.activeEdge !== null &&
+          (props.activeEdge.upstreamId === node.nodeId ||
+            props.activeEdge.downstreamId === node.nodeId);
         return (
           <BoundedLoopNodeCard
             key={node.nodeId}
             node={node}
             role={role}
-            verdict={resolveVerdictForStatus(roundStatus, node.evidenceCount === null)}
-            modelSubtitle={extractModelSubtitle(node)}
-            usageReceipt={model.usageByNodeId.get(node.nodeId)}
-            isSelected={selectedNodeId === node.nodeId}
+            verdict={props.resolveVerdictForStatus(roundStatus, node.evidenceCount === null)}
+            modelSubtitle={props.extractModelSubtitle(node)}
+            usageReceipt={props.model.usageByNodeId.get(node.nodeId)}
+            isSelected={props.selectedNodeId === node.nodeId}
             isEdgeEndpoint={isEdgeEndpoint}
-            dimmed={roleFilter !== 'ALL' && roleFilter !== role}
-            stageIdx={stageIndexByNodeId.get(node.nodeId) ?? 0}
+            dimmed={props.roleFilter !== 'ALL' && props.roleFilter !== role}
+            stageIdx={props.stageIndexByNodeId.get(node.nodeId) ?? 0}
             canRetry={
-              canRetryBase &&
-              shouldAllowNodeRetry(roundStatus, node.nodeId, selectedNodeId, isPaused)
+              props.canRetryBase &&
+              shouldAllowNodeRetry(roundStatus, node.nodeId, props.selectedNodeId, props.isPaused)
             }
-            onSelectNode={onSelectNode}
-            onRetryFromStage={onRetryFromStage}
-            registerNodeRef={registerNodeRef}
+            onSelectNode={props.onSelectNode}
+            onRetryFromStage={props.onRetryFromStage}
+            registerNodeRef={props.registerNodeRef}
           />
         );
       })}
+    </div>
+  );
+}
+
+function BoundedLoopEdgeSvgOverlay({
+  curves,
+  selectedEdgeSeq,
+}: {
+  readonly curves: readonly EdgeCurveGeometry[];
+  readonly selectedEdgeSeq: number | null;
+}): ReactElement {
+  return (
+    <svg
+      data-testid="dag-hybrid-edge-svg"
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+    >
+      {curves.map(({ edge, pathD }) => {
+        const selected = selectedEdgeSeq !== null && edge.eventSeq === selectedEdgeSeq;
+        const stroke =
+          edge.kind === 'feedback'
+            ? 'var(--warning)'
+            : selected
+              ? 'var(--link)'
+              : 'var(--border)';
+        return (
+          <path
+            key={edge.id}
+            d={pathD}
+            fill="none"
+            stroke={stroke}
+            strokeWidth={selected ? 2.4 : 1.7}
+            strokeDasharray={edge.kind === 'feedback' ? '5 4' : undefined}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function BoundedLoopInnerZones({
+  loopLeftNodes,
+  loopRightNodes,
+  sharedColProps,
+}: {
+  readonly loopLeftNodes: readonly DagNodeView[];
+  readonly loopRightNodes: readonly DagNodeView[];
+  readonly sharedColProps: SharedColumnProps;
+}): ReactElement {
+  const { t } = useTranslation();
+  const hasLeft = loopLeftNodes.length > 0;
+  const hasRight = loopRightNodes.length > 0;
+  const showLeft = hasLeft || !hasRight;
+  const showRight = hasRight || !hasLeft;
+  const gridClass = showLeft && showRight ? 'grid grid-cols-2 gap-6 pb-4' : 'grid grid-cols-1 pb-4';
+
+  return (
+    <div className={gridClass}>
+      {showLeft ? (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1 text-[11px] text-[var(--muted-foreground)]">
+            <span className="font-medium text-[var(--foreground)]">
+              {t('dag.hybrid.zoneLoopWorkers')}
+            </span>
+            <span className="font-mono">{t('dag.hybrid.zoneLoopWorkersNote')}</span>
+          </div>
+          <HybridZoneNodeColumn nodes={loopLeftNodes} {...sharedColProps} />
+        </div>
+      ) : null}
+      {showRight ? (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between px-1 text-[11px] text-[var(--muted-foreground)]">
+            <span className="font-medium text-[var(--foreground)]">
+              {t('dag.hybrid.zoneLoopGates')}
+            </span>
+            <span className="font-mono">{t('dag.hybrid.zoneLoopGatesNote')}</span>
+          </div>
+          <HybridZoneNodeColumn nodes={loopRightNodes} {...sharedColProps} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function MacroSideZoneColumn({
+  title,
+  tag,
+  nodes,
+  sharedColProps,
+}: {
+  readonly title: string;
+  readonly tag: string;
+  readonly nodes: readonly DagNodeView[];
+  readonly sharedColProps: SharedColumnProps;
+}): ReactElement {
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between px-1 text-xs">
+        <span className="font-semibold text-[var(--foreground)]">{title}</span>
+        <span className="font-mono text-[11px] text-[var(--muted-foreground)]">{tag}</span>
+      </div>
+      <HybridZoneNodeColumn nodes={nodes} {...sharedColProps} />
     </div>
   );
 }
@@ -203,30 +245,31 @@ export function BoundedConvergenceLoopView(props: BoundedConvergenceLoopViewProp
     return () => {
       observer.disconnect();
     };
-  }, [model.edges, model.activeRound?.roundOrdinal, props.roleFilter]);
+  }, [
+    model.edges,
+    model.activeRound?.roundOrdinal,
+    model.preNodes.length,
+    model.postNodes.length,
+    props.roleFilter,
+  ]);
 
-  const maxRounds = model.loopSpec?.maxRounds ?? Math.max(1, model.rounds.length || 3);
-  const latestRoundOrdinal = model.rounds.at(-1)?.roundOrdinal ?? null;
-  const isLatestRound =
-    model.activeRound === null || model.activeRound.roundOrdinal === latestRoundOrdinal;
-  const activeEdge =
-    selectedEdgeSeq !== null
-      ? (model.edges.find((e) => e.eventSeq === selectedEdgeSeq) ?? null)
-      : null;
-  const canRetryBase =
-    props.onRetryFromStage !== undefined &&
-    !props.isLiveActive &&
-    !props.mutationsLocked &&
-    !props.isDispatchingWave;
+  const derived = resolveBoundedLoopDerivedState({
+    model,
+    selectedEdgeSeq,
+    hasRetryHandler: props.onRetryFromStage !== undefined,
+    isLiveActive: props.isLiveActive,
+    mutationsLocked: props.mutationsLocked,
+    isDispatchingWave: props.isDispatchingWave,
+  });
 
-  const sharedColProps = {
+  const sharedColProps: SharedColumnProps = {
     model,
     selectedNodeId: props.selectedNodeId,
-    activeEdge,
+    activeEdge: derived.activeEdge,
     roleFilter: props.roleFilter,
-    isLatestRound,
+    isLatestRound: derived.isLatestRound,
     isPaused: props.isPaused,
-    canRetryBase,
+    canRetryBase: derived.canRetryBase,
     baseNodeStatusOf: props.baseNodeStatusOf,
     resolveVerdictForStatus: props.resolveVerdictForStatus,
     stageIndexByNodeId: props.stageIndexByNodeId,
@@ -245,8 +288,8 @@ export function BoundedConvergenceLoopView(props: BoundedConvergenceLoopViewProp
       <HybridLoopToolbar
         rounds={model.rounds}
         activeRound={model.activeRound}
-        maxRounds={maxRounds}
-        isLatestRound={isLatestRound}
+        maxRounds={derived.maxRounds}
+        isLatestRound={derived.isLatestRound}
         isEscalated={model.isEscalated}
         roleFilter={props.roleFilter}
         onSelectRound={props.onSelectRound}
@@ -254,95 +297,48 @@ export function BoundedConvergenceLoopView(props: BoundedConvergenceLoopViewProp
       />
 
       <div className="overflow-x-auto codex-scroll pb-2">
-        <div ref={stageRef} className="relative min-w-[780px]">
-          <svg
-            data-testid="dag-hybrid-edge-svg"
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-          >
-            {curves.map(({ edge, pathD }) => {
-              const selected = selectedEdgeSeq !== null && edge.eventSeq === selectedEdgeSeq;
-              const stroke =
-                edge.kind === 'feedback'
-                  ? 'var(--warning)'
-                  : selected
-                    ? 'var(--link)'
-                    : 'var(--border)';
-              return (
-                <path
-                  key={edge.id}
-                  d={pathD}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={selected ? 2.4 : 1.7}
-                  strokeDasharray={edge.kind === 'feedback' ? '5 4' : undefined}
-                />
-              );
-            })}
-          </svg>
+        <div ref={stageRef} className={`relative ${derived.macroLayout.stageMinWidthClass}`}>
+          <BoundedLoopEdgeSvgOverlay curves={curves} selectedEdgeSeq={selectedEdgeSeq} />
 
-          <div className="relative z-10 grid grid-cols-[minmax(12rem,1fr)_minmax(24rem,2.1fr)_minmax(12rem,1fr)] items-start gap-6">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between px-1 text-xs">
-                <span className="font-semibold text-[var(--foreground)]">
-                  {t('dag.hybrid.zonePrep')}
-                </span>
-                <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                  {t('dag.hybrid.zonePrepTag')}
-                </span>
-              </div>
-              <HybridZoneNodeColumn nodes={model.preNodes} {...sharedColProps} />
-            </div>
+          <div
+            className={`relative z-10 grid ${derived.macroLayout.gridColsClass} items-start gap-6`}
+          >
+            {derived.hasPre ? (
+              <MacroSideZoneColumn
+                title={t('dag.hybrid.zonePrep')}
+                tag={t('dag.hybrid.zonePrepTag')}
+                nodes={model.preNodes}
+                sharedColProps={sharedColProps}
+              />
+            ) : null}
 
             <div
               data-testid="dag-bounded-convergence-loop-container"
-              className={`space-y-4 rounded-3xl border-2 border-dashed p-4 ${
-                model.isEscalated
-                  ? 'border-[var(--warning)] bg-[var(--warning-soft)]/35'
-                  : 'border-[var(--border)] bg-[var(--sidebar)]/65'
-              }`}
+              className={resolveLoopContainerClass(model)}
             >
               <BoundedLoopZoneHeader
                 activeRound={model.activeRound}
-                maxRounds={maxRounds}
+                maxRounds={derived.maxRounds}
                 isEscalated={model.isEscalated}
                 dagRunId={props.dagRunId}
                 onOpenDecisionInbox={props.onOpenDecisionInbox}
               />
 
-              <div className="grid grid-cols-2 gap-6 pb-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between px-1 text-[11px] text-[var(--muted-foreground)]">
-                    <span className="font-medium text-[var(--foreground)]">
-                      {t('dag.hybrid.zoneLoopWorkers')}
-                    </span>
-                    <span className="font-mono">{t('dag.hybrid.zoneLoopWorkersNote')}</span>
-                  </div>
-                  <HybridZoneNodeColumn nodes={model.loopLeftNodes} {...sharedColProps} />
-                </div>
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between px-1 text-[11px] text-[var(--muted-foreground)]">
-                    <span className="font-medium text-[var(--foreground)]">
-                      {t('dag.hybrid.zoneLoopGates')}
-                    </span>
-                    <span className="font-mono">{t('dag.hybrid.zoneLoopGatesNote')}</span>
-                  </div>
-                  <HybridZoneNodeColumn nodes={model.loopRightNodes} {...sharedColProps} />
-                </div>
-              </div>
+              <BoundedLoopInnerZones
+                loopLeftNodes={model.loopLeftNodes}
+                loopRightNodes={model.loopRightNodes}
+                sharedColProps={sharedColProps}
+              />
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between px-1 text-xs">
-                <span className="font-semibold text-[var(--foreground)]">
-                  {t('dag.hybrid.zonePost')}
-                </span>
-                <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-                  {t('dag.hybrid.zonePostTag')}
-                </span>
-              </div>
-              <HybridZoneNodeColumn nodes={model.postNodes} {...sharedColProps} />
-            </div>
+            {derived.hasPost ? (
+              <MacroSideZoneColumn
+                title={t('dag.hybrid.zonePost')}
+                tag={t('dag.hybrid.zonePostTag')}
+                nodes={model.postNodes}
+                sharedColProps={sharedColProps}
+              />
+            ) : null}
           </div>
         </div>
       </div>

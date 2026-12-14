@@ -139,7 +139,7 @@ export function DagRunAcceptanceLedger({
         <div
           role="status"
           data-testid="dag-acceptance-held-reason"
-          className="flex items-start gap-2 border-l border-[var(--warning)] pl-3 py-1 text-xs text-[var(--warning)]"
+          className="flex items-start gap-2 rounded-xl border border-[var(--card-border)] bg-[var(--secondary)] px-3.5 py-2 text-xs text-[var(--warning)]"
         >
           <AlertIcon className="w-3.5 h-3.5 shrink-0" />
           <span>

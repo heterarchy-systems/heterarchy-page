@@ -11,7 +11,7 @@ import { BoundedConvergenceLoopView } from './BoundedConvergenceLoopView';
 import { HybridEdgeSeqPillsBar } from './BoundedLoopParts';
 import { DagRoleReferenceView } from './DagRoleTaxonomy';
 import { EdgePromptInspectorPane } from './EdgePromptInspectorPane';
-import type { HybridStudioModel } from './hybridStudioModel';
+import type { HybridEdgeConnection, HybridStudioModel } from './hybridStudioModel';
 
 export interface DagStudioHybridShellProps {
   readonly studioViewMode: 'canvas' | 'roles';
@@ -63,8 +63,99 @@ export interface DagStudioHybridShellProps {
   readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
 }
 
-export function DagStudioHybridShell(props: DagStudioHybridShellProps): ReactElement {
+function DagStudioDetailAside({
+  props,
+  selectedEdge,
+}: {
+  readonly props: DagStudioHybridShellProps;
+  readonly selectedEdge: HybridEdgeConnection | null;
+}): ReactElement | null {
   const { t } = useTranslation();
+  if (selectedEdge !== null) {
+    return (
+      <EdgePromptInspectorPane
+        edge={selectedEdge}
+        allReceipts={props.hybridModel.edges
+          .map((e) => e.receipt)
+          .filter((r): r is NonNullable<typeof r> => r !== null)}
+        activeRound={props.hybridModel.activeRound}
+        nodes={props.nodes}
+        nodeRoleById={props.hybridModel.nodeRoleById}
+        onSelectNode={(nodeId) => {
+          props.onSelectEdgeSeq(null);
+          props.onSelectNode(nodeId);
+        }}
+        onBackToNode={() => {
+          props.onSelectEdgeSeq(null);
+        }}
+      />
+    );
+  }
+  if (props.selectedNode !== null) {
+    const selectedNode = props.selectedNode;
+    return (
+      <DagNodeExecutionWorkspace
+        key={props.currentRunId}
+        nodes={props.nodes}
+        selectedNode={selectedNode}
+        stageIndexByNodeId={props.stageIndexByNodeId}
+        stageCount={props.layers.length}
+        nodeTitleById={props.nodeTitleById}
+        stream={props.stream}
+        linkedDagRun={props.linkedDagRun}
+        agentSlots={props.agentSlots}
+        approvalMode={props.approvalMode}
+        isPaused={props.isPaused}
+        isRunAborted={props.isRunAborted}
+        isLiveActive={props.isRunActive}
+        isDispatchingWave={props.isDispatchingWave}
+        mutationsLocked={props.mutationsLocked}
+        nodeStatusOf={props.nodeStatusOf}
+        humanNodeVerdict={(status) =>
+          props.humanNodeVerdict(status, selectedNode.evidenceCount === null)
+        }
+        extractNodeModelSubtitle={props.extractModelSubtitle}
+        resolveStreamHeaderBadge={(status, aborted, offset) => {
+          if (status === 'verified' && selectedNode.evidenceCount === null) {
+            return {
+              className: 'text-xs text-[var(--muted-foreground)]',
+              label: t('dag.verdict.turnDone'),
+            };
+          }
+          return props.resolveStreamHeaderBadge(status, aborted, offset);
+        }}
+        emptyStreamPlaceholderText={props.emptyStreamPlaceholderText}
+        resolveDagStreamStatusLabel={props.resolveDagStreamStatusLabel}
+        toggleSelectedNodeSubagents={props.onToggleNodeSubagents}
+        onSelectNode={props.onSelectNode}
+        onRetryFromStage={props.onRetryFromStage}
+      />
+    );
+  }
+  if (props.selectedNodeId === null) {
+    return null;
+  }
+  return (
+    <section
+      role="status"
+      aria-live="polite"
+      data-testid="dag-selected-node-missing"
+      className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
+    >
+      <h2 className="text-sm font-semibold text-[var(--foreground)]">
+        {t('dag.nodeWorkspace.selectionUnavailableTitle')}
+      </h2>
+      <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+        {t('dag.nodeWorkspace.selectionUnavailableBody')}
+      </p>
+      <code className="block break-all font-mono text-[11px] text-[var(--muted-foreground)]">
+        {props.selectedNodeId}
+      </code>
+    </section>
+  );
+}
+
+export function DagStudioHybridShell(props: DagStudioHybridShellProps): ReactElement {
   if (props.studioViewMode === 'roles') {
     return <DagRoleReferenceView />;
   }
@@ -154,80 +245,7 @@ export function DagStudioHybridShell(props: DagStudioHybridShellProps): ReactEle
       </div>
 
       <aside className="min-w-0 @5xl:sticky @5xl:top-4 @5xl:max-h-[calc(100vh-7rem)] @5xl:overflow-y-auto codex-scroll">
-        {selectedEdge !== null ? (
-          <EdgePromptInspectorPane
-            edge={selectedEdge}
-            allReceipts={
-              props.hybridModel.edges
-                .map((e) => e.receipt)
-                .filter((r): r is NonNullable<typeof r> => r !== null)
-            }
-            activeRound={props.hybridModel.activeRound}
-            nodes={props.nodes}
-            nodeRoleById={props.hybridModel.nodeRoleById}
-            onSelectNode={(nodeId) => {
-              props.onSelectEdgeSeq(null);
-              props.onSelectNode(nodeId);
-            }}
-            onBackToNode={() => {
-              props.onSelectEdgeSeq(null);
-            }}
-          />
-        ) : props.selectedNode !== null ? (
-          <DagNodeExecutionWorkspace
-            key={props.currentRunId}
-            nodes={props.nodes}
-            selectedNode={props.selectedNode}
-            stageIndexByNodeId={props.stageIndexByNodeId}
-            stageCount={props.layers.length}
-            nodeTitleById={props.nodeTitleById}
-            stream={props.stream}
-            linkedDagRun={props.linkedDagRun}
-            agentSlots={props.agentSlots}
-            approvalMode={props.approvalMode}
-            isPaused={props.isPaused}
-            isRunAborted={props.isRunAborted}
-            isLiveActive={props.isRunActive}
-            isDispatchingWave={props.isDispatchingWave}
-            mutationsLocked={props.mutationsLocked}
-            nodeStatusOf={props.nodeStatusOf}
-            humanNodeVerdict={(status) =>
-              props.humanNodeVerdict(status, props.selectedNode?.evidenceCount === null)
-            }
-            extractNodeModelSubtitle={props.extractModelSubtitle}
-            resolveStreamHeaderBadge={(status, aborted, offset) => {
-              if (status === 'verified' && props.selectedNode?.evidenceCount === null) {
-                return {
-                  className: 'text-xs text-[var(--muted-foreground)]',
-                  label: t('dag.verdict.turnDone'),
-                };
-              }
-              return props.resolveStreamHeaderBadge(status, aborted, offset);
-            }}
-            emptyStreamPlaceholderText={props.emptyStreamPlaceholderText}
-            resolveDagStreamStatusLabel={props.resolveDagStreamStatusLabel}
-            toggleSelectedNodeSubagents={props.onToggleNodeSubagents}
-            onSelectNode={props.onSelectNode}
-            onRetryFromStage={props.onRetryFromStage}
-          />
-        ) : props.selectedNodeId !== null ? (
-          <section
-            role="status"
-            aria-live="polite"
-            data-testid="dag-selected-node-missing"
-            className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
-          >
-            <h2 className="text-sm font-semibold text-[var(--foreground)]">
-              {t('dag.nodeWorkspace.selectionUnavailableTitle')}
-            </h2>
-            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-              {t('dag.nodeWorkspace.selectionUnavailableBody')}
-            </p>
-            <code className="block break-all font-mono text-[11px] text-[var(--muted-foreground)]">
-              {props.selectedNodeId}
-            </code>
-          </section>
-        ) : null}
+        <DagStudioDetailAside props={props} selectedEdge={selectedEdge} />
       </aside>
     </div>
   );

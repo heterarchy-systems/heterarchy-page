@@ -11,6 +11,8 @@ import { DagNodeExecutionDetails } from './DagNodeExecutionDetails';
 import { DagNodeStageSwitcher } from './DagNodeStageSwitcher';
 import { resolveDagNodeSubagentInfo } from './dagNodeSubagentSlots';
 import type { DagNodeVerdictView, EffectiveDagNodeStatus } from './DagStudioStageGraph';
+import { DagNodeDeliverableFallback } from './dag-studio/DagNodeDeliverableFallback';
+import { resolveNodeDeliverableFallback } from './dag-studio/nodeDeliverableFallback';
 import {
   normalizeStreamForPane,
   resolveDagNodeDispatchedPrompt,
@@ -52,53 +54,48 @@ export interface DagNodeExecutionWorkspaceProps {
     | undefined;
 }
 
-export function DagNodeExecutionWorkspace({
-  nodes,
-  selectedNode,
-  stageIndexByNodeId,
-  stageCount,
-  nodeTitleById,
-  stream,
-  linkedDagRun,
-  agentSlots,
-  approvalMode,
-  isPaused,
-  isRunAborted,
-  isLiveActive,
-  isDispatchingWave = false,
-  mutationsLocked,
-  nodeStatusOf,
-  humanNodeVerdict,
-  extractNodeModelSubtitle,
-  resolveStreamHeaderBadge,
-  emptyStreamPlaceholderText,
-  resolveDagStreamStatusLabel,
-  toggleSelectedNodeSubagents,
-  onSelectNode,
-  onRetryFromStage,
-}: DagNodeExecutionWorkspaceProps): ReactElement {
-  const selectedStatus = nodeStatusOf(selectedNode);
-  const stageIdx = stageIndexByNodeId.get(selectedNode.nodeId) ?? 0;
+function resolveEffectiveIsLiveActive(
+  isLiveActive: boolean | undefined,
+  isRunAborted: boolean,
+  isPaused: boolean,
+  nodes: readonly DagNodeView[],
+  nodeStatusOf: (node: DagNodeView) => EffectiveDagNodeStatus,
+): boolean {
+  if (isLiveActive !== undefined) return isLiveActive;
+  if (isRunAborted || isPaused) return false;
+  return nodes.some((node) => nodeStatusOf(node) === 'running');
+}
+
+function resolveWorkspaceDisplayModel(props: DagNodeExecutionWorkspaceProps) {
+  const { selectedNode, linkedDagRun } = props;
+  const selectedStatus = props.nodeStatusOf(selectedNode);
+  const stageIdx = props.stageIndexByNodeId.get(selectedNode.nodeId) ?? 0;
   const matchedMember = linkedDagRun?.members.find((m) => m.memberId === selectedNode.nodeId);
   const resolvedUsageReceipt = selectedNode.usageReceipt ?? matchedMember?.usageReceipt ?? null;
   const subInfo = resolveDagNodeSubagentInfo({
     node: selectedNode,
     stageIdx,
-    stageCount,
-    slots: agentSlots,
+    stageCount: props.stageCount,
+    slots: props.agentSlots,
   });
-  const modelSubtitle = extractNodeModelSubtitle(selectedNode);
+  const modelSubtitle = props.extractNodeModelSubtitle(selectedNode);
   const paneInput = normalizeStreamForPane({
-    stream,
+    stream: props.stream,
     fallbackKey: `pending-node-${selectedNode.nodeId}`,
     fallbackStatusLabel: selectedStatus.toUpperCase(),
-    emptyPlaceholderText: emptyStreamPlaceholderText(selectedStatus),
-    isRunAborted,
-    isPaused,
+    emptyPlaceholderText: props.emptyStreamPlaceholderText(selectedStatus),
+    isRunAborted: props.isRunAborted,
+    isPaused: props.isPaused,
   });
-  const headerBadge = resolveStreamHeaderBadge(
+  const deliverableFallback = resolveNodeDeliverableFallback({
+    streamText: paneInput.text,
+    selectedNode,
+    matchedMember,
+    linkedDagRun,
+  });
+  const headerBadge = props.resolveStreamHeaderBadge(
     selectedStatus,
-    isRunAborted,
+    props.isRunAborted,
     paneInput.offset,
   );
   const dispatchedPrompt = resolveDagNodeDispatchedPrompt({
@@ -107,21 +104,41 @@ export function DagNodeExecutionWorkspace({
     nodeRole: subInfo.role,
     allowSubagents: subInfo.allowSubagents,
     modelSubtitle,
-    approvalMode,
-    agentSlots,
+    approvalMode: props.approvalMode,
+    agentSlots: props.agentSlots,
     linkedDagRun,
   });
+  return {
+    selectedStatus,
+    resolvedUsageReceipt,
+    subInfo,
+    modelSubtitle,
+    paneInput,
+    deliverableFallback,
+    headerBadge,
+    dispatchedPrompt,
+    effectiveIsLiveActive: resolveEffectiveIsLiveActive(
+      props.isLiveActive,
+      props.isRunAborted,
+      props.isPaused,
+      props.nodes,
+      props.nodeStatusOf,
+    ),
+    isDispatchingWave: props.isDispatchingWave === true,
+  };
+}
+
+export function DagNodeExecutionWorkspace(
+  props: DagNodeExecutionWorkspaceProps,
+): ReactElement {
+  const display = resolveWorkspaceDisplayModel(props);
+  const { toggleSelectedNodeSubagents, selectedNode } = props;
   const handleToggleSubagents =
     toggleSelectedNodeSubagents === undefined
       ? undefined
       : () => {
           toggleSelectedNodeSubagents(selectedNode.nodeId);
         };
-
-  const effectiveIsLiveActive =
-    isLiveActive !== undefined
-      ? isLiveActive
-      : !isRunAborted && !isPaused && nodes.some((n) => nodeStatusOf(n) === 'running');
 
   return (
     <section
@@ -130,52 +147,59 @@ export function DagNodeExecutionWorkspace({
       className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4"
     >
       <DagNodeStageSwitcher
-        nodes={nodes}
+        nodes={props.nodes}
         selectedNode={selectedNode}
-        stageIndexByNodeId={stageIndexByNodeId}
-        isLiveActive={effectiveIsLiveActive}
-        isDispatchingWave={isDispatchingWave}
-        mutationsLocked={mutationsLocked}
-        allowSubagents={subInfo.allowSubagents}
-        subagentRole={subInfo.role}
-        nodeStatusOf={nodeStatusOf}
-        humanNodeVerdict={humanNodeVerdict}
+        stageIndexByNodeId={props.stageIndexByNodeId}
+        isLiveActive={display.effectiveIsLiveActive}
+        isDispatchingWave={display.isDispatchingWave}
+        mutationsLocked={props.mutationsLocked}
+        allowSubagents={display.subInfo.allowSubagents}
+        subagentRole={display.subInfo.role}
+        nodeStatusOf={props.nodeStatusOf}
+        humanNodeVerdict={props.humanNodeVerdict}
         toggleSelectedNodeSubagents={toggleSelectedNodeSubagents}
-        onSelectNode={onSelectNode}
-        onRetryFromStage={onRetryFromStage}
+        onSelectNode={props.onSelectNode}
+        onRetryFromStage={props.onRetryFromStage}
       />
       <DagNodeExecutionDetails
         selectedNode={selectedNode}
-        selectedStatus={selectedStatus}
-        modelSubtitle={modelSubtitle}
-        nodeTitleById={nodeTitleById}
-        usageReceipt={resolvedUsageReceipt}
+        selectedStatus={display.selectedStatus}
+        modelSubtitle={display.modelSubtitle}
+        nodeTitleById={props.nodeTitleById}
+        usageReceipt={display.resolvedUsageReceipt}
       />
       <section className="flex min-w-0 flex-col gap-2.5 border-t border-[var(--border)]/60 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
           <h2 className="break-words font-semibold text-[var(--foreground)]">
             {selectedNode.ordinal}. {selectedNode.title}
           </h2>
-          <span className={headerBadge.className}>{headerBadge.label}</span>
+          <span className={display.headerBadge.className}>{display.headerBadge.label}</span>
         </div>
-        <div className="min-h-[16rem] max-h-[52vh] overflow-y-auto codex-scroll pb-3">
+        <div className="min-h-[16rem] max-h-[52vh] overflow-y-auto codex-scroll space-y-3 pb-3">
+          {display.deliverableFallback !== null ? (
+            <DagNodeDeliverableFallback fallback={display.deliverableFallback} />
+          ) : null}
           <AgentStreamWithSubagentsPane
-            streamKey={paneInput.streamKey}
-            text={paneInput.text}
-            offset={paneInput.offset}
-            isCompleted={paneInput.isCompleted}
-            isStreaming={paneInput.isStreaming}
-            statusLabel={resolveDagStreamStatusLabel(
-              isRunAborted,
-              isPaused,
-              paneInput.rawStatusLabel,
+            streamKey={display.paneInput.streamKey}
+            text={display.paneInput.text}
+            offset={display.paneInput.offset}
+            isCompleted={display.paneInput.isCompleted}
+            isStreaming={display.paneInput.isStreaming}
+            statusLabel={props.resolveDagStreamStatusLabel(
+              props.isRunAborted,
+              props.isPaused,
+              display.paneInput.rawStatusLabel,
             )}
-            errorMessage={paneInput.errorMessage}
-            emptyMainPlaceholder={paneInput.emptyMainPlaceholder}
-            dispatchedPrompt={dispatchedPrompt}
-            nodeRole={subInfo.role}
-            allowSubagents={subInfo.allowSubagents}
-            toggleDisabled={mutationsLocked}
+            errorMessage={display.paneInput.errorMessage}
+            emptyMainPlaceholder={
+              display.deliverableFallback === null
+                ? display.paneInput.emptyMainPlaceholder
+                : undefined
+            }
+            dispatchedPrompt={display.dispatchedPrompt}
+            nodeRole={display.subInfo.role}
+            allowSubagents={display.subInfo.allowSubagents}
+            toggleDisabled={props.mutationsLocked}
             onToggleAllowSubagents={handleToggleSubagents}
           />
         </div>

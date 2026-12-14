@@ -351,7 +351,7 @@ describe('ProjectHomeView boundary contracts', () => {
     expect(screen.queryByText('Alpha run')).toBeNull();
   });
 
-  it('follows the event cursor once per page and refuses to open a mismatched inspection in Studio', async () => {
+  it('follows the event cursor once per page, auto-hydrates inspection, and fails closed on mismatched workspaceId', async () => {
     const user = userEvent.setup();
     const workspaceId = parseWorkspaceId(PROJECT_WORKSPACE_ID);
     const run = dagRunWire(DISMISSED_RUN_ID, 'SETTLED', 'Release check', 33_000);
@@ -385,8 +385,9 @@ describe('ProjectHomeView boundary contracts', () => {
     const list = await screen.findByTestId('project-runs');
     expect(await within(list).findByText('event-2')).toBeTruthy();
     expect(within(list).getAllByText('event-1')).toHaveLength(1);
-    await user.click(within(list).getByRole('button', { name: 'DAG 열기' }));
-    await screen.findByText(i18n.t('executions.error'));
+    expect(within(list).queryByRole('button', { name: /DAG 열기|Open DAG/ })).toBeNull();
+    const alert = await within(list).findByRole('alert');
+    expect(alert.textContent).toContain(i18n.t('executions.error'));
     expect(requested).toHaveLength(1);
     expect(screen.getByTestId('project-runs')).toBe(list);
   });

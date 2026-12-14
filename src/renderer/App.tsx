@@ -964,14 +964,13 @@ export default function App(props: AppProps = {}): ReactElement {
       workspaceDetailControllerRef.current?.abort();
       singleDagRunInspectControllerRef.current?.abort();
       setActiveWorkspaceId(workspace.workspaceId);
-      setActiveDagRunId(`dag-run-${id}`);
+      setSelectedBlueprintId(null);
+      setSelectedExecutionRunId(id);
       setSelectedNodeId(targetNodeId);
-      setSelectedDagMemberId(null);
-      setExecutionMode('dag');
-      setDagStudioOpen(true);
+      setDagStudioOpen(false);
       setWorkspacePaneOpen(false);
-      centerViewRef.current = 'thread';
-      setCenterView('thread');
+      centerViewRef.current = 'executions';
+      setCenterView('executions');
     },
   });
 
@@ -2845,6 +2844,7 @@ export default function App(props: AppProps = {}): ReactElement {
               project={selectedProject}
               online={gatewayHealth === 'online'}
               selectedRunId={selectedExecutionRunId}
+              selectedNodeId={selectedNodeId}
               hideRunList={sidebarChrome.hideExecutionRunList}
               dagRunHistory={dagRunHistory}
               blueprintDrafts={workspaceBlueprintDrafts}

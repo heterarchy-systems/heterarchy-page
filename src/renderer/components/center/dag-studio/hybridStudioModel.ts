@@ -3,27 +3,27 @@ import type {
   ConsoleDagRunConvergenceResponse,
   ConvergenceLoopSpec,
   ConvergenceRoundRecord,
-  EdgeDispatchedPromptReceipt,
 } from '../../../api/types';
-import type { DagNodeView, DagRunEventView, DagRunView } from '../../types/uiModels';
+import type { DagNodeView, DagRunView } from '../../types/uiModels';
 import type { EffectiveDagNodeStatus } from '../DagStudioStageGraph';
 import { extractRosterNameFromNodeTitle } from '../dagNodeSubagentSlots';
 import { normalizeWaveRoleKind, type WaveRoleKind } from '../waveDagProjection';
+import {
+  computeSimpleLineDiff,
+  findPreviousAttemptReceipt,
+  mergeReceiptsAndGraphEdges,
+  type HybridEdgeConnection,
+  type LineDiffEntry,
+} from './hybridStudioEdges';
+
+export {
+  computeSimpleLineDiff,
+  findPreviousAttemptReceipt,
+  type HybridEdgeConnection,
+  type LineDiffEntry,
+};
 
 export type HybridMacroZoneKind = 'pre' | 'loop-left' | 'loop-right' | 'post';
-
-export interface HybridEdgeConnection {
-  readonly id: string;
-  readonly upstreamId: string;
-  readonly downstreamId: string;
-  readonly kind: 'handoff' | 'feedback';
-  readonly eventSeq: number | null;
-  readonly roundOrdinal: number | null;
-  readonly attemptOrdinal: number | null;
-  readonly receipt: EdgeDispatchedPromptReceipt | null;
-  readonly fallbackSummary: string | null;
-  readonly fallbackPromptText: string | null;
-}
 
 export interface HybridStudioModel {
   readonly hasHybridLoop: boolean;
@@ -40,11 +40,6 @@ export interface HybridStudioModel {
   readonly edges: readonly HybridEdgeConnection[];
 }
 
-export interface LineDiffEntry {
-  readonly kind: 'same' | 'added' | 'removed';
-  readonly text: string;
-}
-
 const PREFIX_ROLE_HINTS: readonly (readonly [string, WaveRoleKind])[] = [
   ['researcher', 'RESEARCHER'],
   ['coordinator', 'COORDINATOR'],
@@ -53,6 +48,25 @@ const PREFIX_ROLE_HINTS: readonly (readonly [string, WaveRoleKind])[] = [
   ['synthesizer', 'SYNTHESIZER'],
   ['worker', 'WORKER'],
 ];
+
+const TITLE_ROLE_HINTS: readonly (readonly [readonly string[], WaveRoleKind])[] = [
+  [['감사'], 'REVIEWER'],
+  [['탐색', '조사'], 'RESEARCHER'],
+  [['통합', '종합'], 'SYNTHESIZER'],
+  [['검증'], 'VERIFIER'],
+  [['설계', '조율'], 'COORDINATOR'],
+];
+
+function inferRoleFromHandleOrTitle(handle: string | null, title: string): WaveRoleKind {
+  if (handle !== null) {
+    const matchedPrefix = PREFIX_ROLE_HINTS.find(([prefix]) => handle.startsWith(prefix));
+    if (matchedPrefix !== undefined) return matchedPrefix[1];
+  }
+  const matchedTitle = TITLE_ROLE_HINTS.find(([keywords]) =>
+    keywords.some((keyword) => title.includes(keyword)),
+  );
+  return matchedTitle !== undefined ? matchedTitle[1] : 'WORKER';
+}
 
 export function resolveDagNodeRoleKind(
   node: DagNodeView,
@@ -70,27 +84,7 @@ export function resolveDagNodeRoleKind(
   if (member !== undefined) {
     return normalizeWaveRoleKind(member.roleKind);
   }
-  for (const [prefix, role] of PREFIX_ROLE_HINTS) {
-    if (handle?.startsWith(prefix) === true) {
-      return role;
-    }
-  }
-  if (node.title.includes('감사')) {
-    return 'REVIEWER';
-  }
-  if (node.title.includes('탐색') || node.title.includes('조사')) {
-    return 'RESEARCHER';
-  }
-  if (node.title.includes('통합') || node.title.includes('종합')) {
-    return 'SYNTHESIZER';
-  }
-  if (node.title.includes('검증')) {
-    return 'VERIFIER';
-  }
-  if (node.title.includes('설계') || node.title.includes('조율')) {
-    return 'COORDINATOR';
-  }
-  return 'WORKER';
+  return inferRoleFromHandleOrTitle(handle, node.title);
 }
 
 export function resolveMacroZoneForRole(role: WaveRoleKind): HybridMacroZoneKind {
@@ -104,187 +98,6 @@ export function resolveMacroZoneForRole(role: WaveRoleKind): HybridMacroZoneKind
     return 'post';
   }
   return 'loop-left';
-}
-
-function findMatchingNodeId(
-  rawIdentifier: string,
-  nodes: readonly DagNodeView[],
-  linkedDagRun: DagRunView | null | undefined,
-): string | null {
-  const normalized = rawIdentifier.trim().toLowerCase().replace(/^@/, '');
-  for (const node of nodes) {
-    if (node.nodeId.toLowerCase() === normalized) {
-      return node.nodeId;
-    }
-    const handle = extractRosterNameFromNodeTitle(node.title);
-    if (handle !== null && handle === normalized) {
-      return node.nodeId;
-    }
-  }
-  const member = linkedDagRun?.members.find(
-    (m) => m.memberId.toLowerCase() === normalized || m.rosterName.toLowerCase() === normalized,
-  );
-  if (member !== undefined) {
-    return nodes.find((n) => n.nodeId === member.memberId)?.nodeId ?? null;
-  }
-  return null;
-}
-
-function isFeedbackEdgeKind(
-  nodeRoleById: ReadonlyMap<string, WaveRoleKind>,
-  upstreamId: string,
-  downstreamId: string,
-): 'handoff' | 'feedback' {
-  const upRole = nodeRoleById.get(upstreamId);
-  const downRole = nodeRoleById.get(downstreamId);
-  return (upRole === 'REVIEWER' || upRole === 'VERIFIER') && downRole === 'WORKER'
-    ? 'feedback'
-    : 'handoff';
-}
-
-function appendUnmatchedEventFeedbackEdges(params: {
-  readonly events: readonly DagRunEventView[];
-  readonly nodes: readonly DagNodeView[];
-  readonly linkedDagRun: DagRunView | null | undefined;
-  readonly nodeRoleById: ReadonlyMap<string, WaveRoleKind>;
-  readonly coveredPairs: Set<string>;
-  readonly results: HybridEdgeConnection[];
-}): void {
-  for (const evt of params.events) {
-    const upstreamId = findMatchingNodeId(evt.authorName, params.nodes, params.linkedDagRun);
-    if (upstreamId === null) continue;
-    for (const recipient of evt.recipients) {
-      const downstreamId = findMatchingNodeId(recipient, params.nodes, params.linkedDagRun);
-      if (downstreamId === null || downstreamId === upstreamId) continue;
-      const pairKey = `${upstreamId}->${downstreamId}`;
-      if (params.coveredPairs.has(pairKey)) continue;
-      params.coveredPairs.add(pairKey);
-      params.results.push({
-        id: `${pairKey}-${String(evt.seq)}`,
-        upstreamId,
-        downstreamId,
-        kind: isFeedbackEdgeKind(params.nodeRoleById, upstreamId, downstreamId),
-        eventSeq: evt.seq,
-        roundOrdinal: null,
-        attemptOrdinal: null,
-        receipt: null,
-        fallbackSummary: evt.body,
-        fallbackPromptText: evt.body,
-      });
-    }
-  }
-}
-
-function buildFallbackBoardEdges(
-  nodes: readonly DagNodeView[],
-  edges: readonly { readonly upstream: string; readonly downstream: string }[],
-  linkedDagRun: DagRunView | null | undefined,
-  nodeRoleById: ReadonlyMap<string, WaveRoleKind>,
-): readonly HybridEdgeConnection[] {
-  const events = linkedDagRun?.events ?? [];
-  const results: HybridEdgeConnection[] = [];
-  const coveredPairs = new Set<string>();
-
-  for (const edge of edges) {
-    coveredPairs.add(`${edge.upstream}->${edge.downstream}`);
-    const upNode = nodes.find((n) => n.nodeId === edge.upstream);
-    const downNode = nodes.find((n) => n.nodeId === edge.downstream);
-    const upHandle = upNode !== undefined ? extractRosterNameFromNodeTitle(upNode.title) : null;
-    const downHandle =
-      downNode !== undefined ? extractRosterNameFromNodeTitle(downNode.title) : null;
-    const matchedEvt =
-      upHandle !== null && downHandle !== null
-        ? events
-            .filter(
-              (evt) =>
-                evt.authorName.toLowerCase() === upHandle &&
-                evt.recipients.some((r) => r.toLowerCase() === downHandle),
-            )
-            .at(-1)
-        : undefined;
-    results.push({
-      id: `${edge.upstream}->${edge.downstream}${matchedEvt !== undefined ? `-${String(matchedEvt.seq)}` : ''}`,
-      upstreamId: edge.upstream,
-      downstreamId: edge.downstream,
-      kind: isFeedbackEdgeKind(nodeRoleById, edge.upstream, edge.downstream),
-      eventSeq: matchedEvt?.seq ?? null,
-      roundOrdinal: null,
-      attemptOrdinal: null,
-      receipt: null,
-      fallbackSummary: matchedEvt?.body ?? null,
-      fallbackPromptText: matchedEvt?.body ?? null,
-    });
-  }
-
-  appendUnmatchedEventFeedbackEdges({
-    events,
-    nodes,
-    linkedDagRun,
-    nodeRoleById,
-    coveredPairs,
-    results,
-  });
-  return results;
-}
-
-function mergeReceiptsAndGraphEdges(params: {
-  readonly nodes: readonly DagNodeView[];
-  readonly edges: readonly { readonly upstream: string; readonly downstream: string }[];
-  readonly receipts: readonly EdgeDispatchedPromptReceipt[];
-  readonly linkedDagRun: DagRunView | null | undefined;
-  readonly nodeRoleById: ReadonlyMap<string, WaveRoleKind>;
-  readonly activeRoundOrdinal: number | null;
-}): readonly HybridEdgeConnection[] {
-  const { nodes, edges, receipts, linkedDagRun, nodeRoleById, activeRoundOrdinal } = params;
-  if (receipts.length === 0) {
-    return buildFallbackBoardEdges(nodes, edges, linkedDagRun, nodeRoleById);
-  }
-  const effectiveReceipts =
-    activeRoundOrdinal === null
-      ? receipts
-      : receipts.filter((r) => r.roundOrdinal <= activeRoundOrdinal);
-
-  const built: HybridEdgeConnection[] = [];
-  const coveredPairs = new Set<string>();
-  for (const receipt of effectiveReceipts) {
-    const upstreamId = findMatchingNodeId(receipt.fromNodeId, nodes, linkedDagRun);
-    const downstreamId = findMatchingNodeId(receipt.toNodeId, nodes, linkedDagRun);
-    if (upstreamId === null || downstreamId === null) {
-      continue;
-    }
-    coveredPairs.add(`${upstreamId}->${downstreamId}`);
-    built.push({
-      id: `seq-${String(receipt.eventSeq)}`,
-      upstreamId,
-      downstreamId,
-      kind: isFeedbackEdgeKind(nodeRoleById, upstreamId, downstreamId),
-      eventSeq: receipt.eventSeq,
-      roundOrdinal: receipt.roundOrdinal,
-      attemptOrdinal: receipt.attemptOrdinal,
-      receipt,
-      fallbackSummary: receipt.senderTurnSummary,
-      fallbackPromptText: receipt.assembledCliPrompt,
-    });
-  }
-
-  for (const edge of edges) {
-    const key = `${edge.upstream}->${edge.downstream}`;
-    if (!coveredPairs.has(key)) {
-      built.push({
-        id: key,
-        upstreamId: edge.upstream,
-        downstreamId: edge.downstream,
-        kind: isFeedbackEdgeKind(nodeRoleById, edge.upstream, edge.downstream),
-        eventSeq: null,
-        roundOrdinal: null,
-        attemptOrdinal: null,
-        receipt: null,
-        fallbackSummary: null,
-        fallbackPromptText: null,
-      });
-    }
-  }
-  return built;
 }
 
 export function isEdgeSeqAvailableInRound(params: {
@@ -312,6 +125,22 @@ export function isEdgeSeqAvailableInRound(params: {
   return nextEdges.some((edge) => edge.eventSeq === params.eventSeq);
 }
 
+function pushNodeToMacroBucket(
+  zone: HybridMacroZoneKind,
+  node: DagNodeView,
+  buckets: {
+    readonly preNodes: DagNodeView[];
+    readonly loopLeftNodes: DagNodeView[];
+    readonly loopRightNodes: DagNodeView[];
+    readonly postNodes: DagNodeView[];
+  },
+): void {
+  if (zone === 'pre') buckets.preNodes.push(node);
+  else if (zone === 'loop-left') buckets.loopLeftNodes.push(node);
+  else if (zone === 'loop-right') buckets.loopRightNodes.push(node);
+  else buckets.postNodes.push(node);
+}
+
 function partitionHybridNodes(
   nodes: readonly DagNodeView[],
   linkedDagRun: DagRunView | null | undefined,
@@ -325,10 +154,12 @@ function partitionHybridNodes(
 } {
   const nodeRoleById = new Map<string, WaveRoleKind>();
   const usageByNodeId = new Map<string, CliExecutionUsageReceipt>();
-  const preNodes: DagNodeView[] = [];
-  const loopLeftNodes: DagNodeView[] = [];
-  const loopRightNodes: DagNodeView[] = [];
-  const postNodes: DagNodeView[] = [];
+  const buckets = {
+    preNodes: [] as DagNodeView[],
+    loopLeftNodes: [] as DagNodeView[],
+    loopRightNodes: [] as DagNodeView[],
+    postNodes: [] as DagNodeView[],
+  };
 
   for (const node of nodes) {
     const role = resolveDagNodeRoleKind(node, linkedDagRun);
@@ -338,14 +169,10 @@ function partitionHybridNodes(
     if (usage !== null) {
       usageByNodeId.set(node.nodeId, usage);
     }
-    const zone = resolveMacroZoneForRole(role);
-    if (zone === 'pre') preNodes.push(node);
-    else if (zone === 'loop-left') loopLeftNodes.push(node);
-    else if (zone === 'loop-right') loopRightNodes.push(node);
-    else postNodes.push(node);
+    pushNodeToMacroBucket(resolveMacroZoneForRole(role), node, buckets);
   }
 
-  return { nodeRoleById, usageByNodeId, preNodes, loopLeftNodes, loopRightNodes, postNodes };
+  return { nodeRoleById, usageByNodeId, ...buckets };
 }
 
 function resolveActiveRound(
@@ -374,6 +201,38 @@ function resolveIsEscalated(
   );
 }
 
+function resolveLoopSpec(
+  linkedDagRun: DagRunView | null | undefined,
+  convergenceProjection: ConsoleDagRunConvergenceResponse | null | undefined,
+): ConvergenceLoopSpec | null {
+  return convergenceProjection?.convergenceLoop ?? linkedDagRun?.convergenceLoop ?? null;
+}
+
+function resolveConvergenceRounds(
+  linkedDagRun: DagRunView | null | undefined,
+  convergenceProjection: ConsoleDagRunConvergenceResponse | null | undefined,
+): readonly ConvergenceRoundRecord[] {
+  return convergenceProjection?.rounds ?? linkedDagRun?.convergenceRounds ?? [];
+}
+
+function resolveConvergenceInputs(
+  linkedDagRun: DagRunView | null | undefined,
+  convergenceProjection: ConsoleDagRunConvergenceResponse | null | undefined,
+) {
+  return {
+    loopSpec: resolveLoopSpec(linkedDagRun, convergenceProjection),
+    rounds: resolveConvergenceRounds(linkedDagRun, convergenceProjection),
+    promptReceipts:
+      convergenceProjection?.promptReceipts ?? linkedDagRun?.promptReceipts ?? [],
+  };
+}
+
+function hasSixRoleNodes(nodeRoleById: ReadonlyMap<string, WaveRoleKind>): boolean {
+  return Array.from(nodeRoleById.values()).some(
+    (role) => role === 'RESEARCHER' || role === 'REVIEWER' || role === 'SYNTHESIZER',
+  );
+}
+
 export function buildHybridStudioModel(params: {
   readonly nodes: readonly DagNodeView[];
   readonly edges: readonly { readonly upstream: string; readonly downstream: string }[];
@@ -384,15 +243,13 @@ export function buildHybridStudioModel(params: {
 }): HybridStudioModel {
   const { nodes, edges, linkedDagRun, convergenceProjection, selectedRoundOrdinal } = params;
   const partitioned = partitionHybridNodes(nodes, linkedDagRun);
-  const loopSpec = convergenceProjection?.convergenceLoop ?? linkedDagRun?.convergenceLoop ?? null;
-  const rounds = convergenceProjection?.rounds ?? linkedDagRun?.convergenceRounds ?? [];
-  const promptReceipts =
-    convergenceProjection?.promptReceipts ?? linkedDagRun?.promptReceipts ?? [];
-  const activeRound = resolveActiveRound(rounds, selectedRoundOrdinal);
-  const hasSixRoleTopology = Array.from(partitioned.nodeRoleById.values()).some(
-    (r) => r === 'RESEARCHER' || r === 'REVIEWER' || r === 'SYNTHESIZER',
+  const { loopSpec, rounds, promptReceipts } = resolveConvergenceInputs(
+    linkedDagRun,
+    convergenceProjection,
   );
-  const hasHybridLoop = loopSpec !== null || rounds.length > 0 || hasSixRoleTopology;
+  const activeRound = resolveActiveRound(rounds, selectedRoundOrdinal);
+  const hasHybridLoop =
+    loopSpec !== null || rounds.length > 0 || hasSixRoleNodes(partitioned.nodeRoleById);
 
   return {
     hasHybridLoop,
@@ -412,45 +269,37 @@ export function buildHybridStudioModel(params: {
   };
 }
 
-export function computeSimpleLineDiff(beforeText: string, afterText: string): readonly LineDiffEntry[] {
-  const beforeLines = beforeText.split(/\r?\n/);
-  const afterLines = afterText.split(/\r?\n/);
-  const beforeSet = new Set(beforeLines.map((l) => l.trim()).filter((l) => l.length > 0));
-  const afterSet = new Set(afterLines.map((l) => l.trim()).filter((l) => l.length > 0));
-
-  const out: LineDiffEntry[] = [];
-  for (const line of beforeLines) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
-    if (!afterSet.has(trimmed)) {
-      out.push({ kind: 'removed', text: line });
-    }
-  }
-  for (const line of afterLines) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
-    out.push({
-      kind: beforeSet.has(trimmed) ? 'same' : 'added',
-      text: line,
-    });
-  }
-  return out;
+function resolveReviewerRoundStatus(
+  activeRound: ConvergenceRoundRecord,
+  baseStatus: EffectiveDagNodeStatus,
+  isLatestRound: boolean,
+): EffectiveDagNodeStatus {
+  if (activeRound.reviewerVerdict === 'REJECTED') return 'stopped';
+  if (activeRound.reviewerVerdict === 'APPROVED') return 'verified';
+  if (activeRound.reviewerVerdict === 'PENDING') return 'running';
+  return isLatestRound ? baseStatus : 'pending';
 }
 
-export function findPreviousAttemptReceipt(
-  current: EdgeDispatchedPromptReceipt,
-  allReceipts: readonly EdgeDispatchedPromptReceipt[],
-): EdgeDispatchedPromptReceipt | null {
-  const matchingEdge = allReceipts
-    .filter(
-      (candidate) =>
-        candidate.toNodeId === current.toNodeId &&
-        candidate.eventSeq < current.eventSeq &&
-        (candidate.attemptOrdinal < current.attemptOrdinal ||
-          candidate.roundOrdinal < current.roundOrdinal),
-    )
-    .sort((a, b) => a.eventSeq - b.eventSeq);
-  return matchingEdge.at(-1) ?? null;
+function resolveVerifierRoundStatus(
+  activeRound: ConvergenceRoundRecord,
+  baseStatus: EffectiveDagNodeStatus,
+  isLatestRound: boolean,
+): EffectiveDagNodeStatus {
+  if (activeRound.verifierOutcome === 'SKIPPED_FAST_FAIL') return 'pending';
+  if (activeRound.verifierOutcome === 'PASSED') return 'verified';
+  if (activeRound.verifierOutcome === 'FAILED') return 'failed';
+  if (activeRound.verifierOutcome === 'PENDING') return isLatestRound ? baseStatus : 'pending';
+  return baseStatus;
+}
+
+function resolveWorkerRoundStatus(
+  activeRound: ConvergenceRoundRecord,
+  baseStatus: EffectiveDagNodeStatus,
+): EffectiveDagNodeStatus {
+  if (activeRound.reviewerVerdict === 'REJECTED') return 'stopped';
+  if (activeRound.verifierOutcome === 'PASSED') return 'verified';
+  if (activeRound.verifierOutcome === 'FAILED') return 'failed';
+  return baseStatus;
 }
 
 export function computeEffectiveNodeStatusForRound(params: {
@@ -460,25 +309,9 @@ export function computeEffectiveNodeStatusForRound(params: {
   readonly isLatestRound: boolean;
 }): EffectiveDagNodeStatus {
   const { baseStatus, role, activeRound, isLatestRound } = params;
-  if (activeRound === null) {
-    return baseStatus;
-  }
-  if (role === 'REVIEWER') {
-    if (activeRound.reviewerVerdict === 'REJECTED') return 'stopped';
-    if (activeRound.reviewerVerdict === 'APPROVED') return 'verified';
-    if (activeRound.reviewerVerdict === 'PENDING') return 'running';
-    return isLatestRound ? baseStatus : 'pending';
-  }
-  if (role === 'VERIFIER') {
-    if (activeRound.verifierOutcome === 'SKIPPED_FAST_FAIL') return 'pending';
-    if (activeRound.verifierOutcome === 'PASSED') return 'verified';
-    if (activeRound.verifierOutcome === 'FAILED') return 'failed';
-    if (activeRound.verifierOutcome === 'PENDING') return isLatestRound ? baseStatus : 'pending';
-  }
-  if (role === 'WORKER') {
-    if (activeRound.reviewerVerdict === 'REJECTED') return 'stopped';
-    if (activeRound.verifierOutcome === 'PASSED') return 'verified';
-    if (activeRound.verifierOutcome === 'FAILED') return 'failed';
-  }
+  if (activeRound === null) return baseStatus;
+  if (role === 'REVIEWER') return resolveReviewerRoundStatus(activeRound, baseStatus, isLatestRound);
+  if (role === 'VERIFIER') return resolveVerifierRoundStatus(activeRound, baseStatus, isLatestRound);
+  if (role === 'WORKER') return resolveWorkerRoundStatus(activeRound, baseStatus);
   return baseStatus;
 }
