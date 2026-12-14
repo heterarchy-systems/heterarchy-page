@@ -7,45 +7,48 @@ import { McpRegisteredServersCard } from './McpRegisteredServersCard';
 import { McpRoleMountPreviewSection } from './McpRoleMountPreviewSection';
 import { McpServerFormSection } from './McpServerFormSection';
 import {
+  type McpCatalogClient,
+  type McpCatalogScopeMode,
+} from './mcpCatalogDataOps';
+import {
+  enforceModeOnFormDraft,
   resolveCandidateFormTarget,
   serverToMcpForm,
-  type McpCatalogClient,
-  type McpCatalogDefaultScopeFilter,
 } from './mcpCatalogValidation';
 import { useMcpCatalogController } from './useMcpCatalogController';
 
-export type {
-  McpCatalogClient,
-  McpCatalogDefaultScopeFilter,
-  McpCatalogScopeFilter,
-} from './mcpCatalogValidation';
+export type { McpCatalogClient, McpCatalogScopeMode } from './mcpCatalogDataOps';
 
 export interface McpCatalogSettingsCardProps {
   readonly active?: boolean | undefined;
+  readonly scopeMode?: McpCatalogScopeMode | undefined;
   readonly client?: McpCatalogClient | undefined;
   readonly gatewayHealth: GatewayHealthTone;
   readonly projects?: readonly ConsoleProjectItem[] | undefined;
   readonly activeWorkspaceId?: string | null | undefined;
   readonly activeProjectName?: string | null | undefined;
-  readonly defaultScopeFilter?: McpCatalogDefaultScopeFilter | undefined;
+  readonly activeHostPath?: string | null | undefined;
+  readonly onOpenCounterpartScope?: (() => void) | undefined;
 }
 
 export function McpCatalogSettingsCard({
   active = true,
+  scopeMode = 'global',
   client,
   gatewayHealth,
   projects = [],
   activeWorkspaceId,
   activeProjectName,
-  defaultScopeFilter,
+  activeHostPath,
+  onOpenCounterpartScope,
 }: McpCatalogSettingsCardProps): ReactElement | null {
   const { t } = useTranslation();
   const ctrl = useMcpCatalogController({
     active,
+    scopeMode,
     client,
     gatewayHealth,
     activeWorkspaceId,
-    defaultScopeFilter,
     t,
   });
 
@@ -58,19 +61,24 @@ export function McpCatalogSettingsCard({
   const canSave = isOnline && client?.upsertMcpRegistryServer !== undefined;
 
   return (
-    <div data-testid="mcp-catalog-settings-card" className="space-y-5 text-xs">
+    <div
+      data-testid="mcp-catalog-settings-card"
+      data-scope-mode={scopeMode}
+      className="space-y-5 text-xs"
+    >
       <McpRegisteredServersCard
+        scopeMode={scopeMode}
         registry={ctrl.registry}
         projects={projects}
         activeWorkspaceId={activeWorkspaceId}
         activeProjectName={activeProjectName}
-        scopeFilter={ctrl.scopeFilter}
+        activeHostPath={activeHostPath}
         hasDiscoverySection={hasDiscoverySection}
         gatewayHealth={gatewayHealth}
         loading={ctrl.loading}
         busy={ctrl.busy}
         errorText={ctrl.errorText}
-        onSelectScopeFilter={ctrl.setScopeFilter}
+        onOpenCounterpartScope={onOpenCounterpartScope}
         onRefresh={() => {
           void ctrl.loadCatalogAndDiscovery();
         }}
@@ -79,16 +87,17 @@ export function McpCatalogSettingsCard({
         }}
         onEdit={(server) => {
           ctrl.setEditingId(server.serverId);
-          ctrl.setForm(serverToMcpForm(server));
+          ctrl.setForm(enforceModeOnFormDraft(serverToMcpForm(server), scopeMode, activeWorkspaceId));
           ctrl.setErrorText(null);
         }}
-        onDelete={(id) => {
-          void ctrl.handleDelete(id);
+        onDelete={(server) => {
+          void ctrl.handleDeleteOrUnbind(server);
         }}
       />
 
       {hasDiscoverySection ? (
         <McpDiscoveredImportSection
+          scopeMode={scopeMode}
           candidates={ctrl.discovered}
           registeredServers={allServers}
           projects={projects}
@@ -103,7 +112,12 @@ export function McpCatalogSettingsCard({
             void ctrl.handleUpsert(req, false);
           }}
           onLoadIntoEditor={(candidate, registered) => {
-            const target = resolveCandidateFormTarget(candidate, registered);
+            const target = resolveCandidateFormTarget(
+              candidate,
+              registered,
+              scopeMode,
+              activeWorkspaceId,
+            );
             ctrl.setEditingId(target.editingId);
             ctrl.setForm(target.form);
             ctrl.setErrorText(null);
@@ -112,12 +126,14 @@ export function McpCatalogSettingsCard({
       ) : null}
 
       <McpServerFormSection
+        scopeMode={scopeMode}
         form={ctrl.form}
         setForm={ctrl.setForm}
         editingId={ctrl.editingId}
         projects={projects}
         activeWorkspaceId={activeWorkspaceId}
         activeProjectName={activeProjectName}
+        activeHostPath={activeHostPath}
         busy={ctrl.busy}
         canSave={canSave}
         onCancelEdit={ctrl.resetForm}
@@ -128,8 +144,8 @@ export function McpCatalogSettingsCard({
 
       {client?.resolveMcpRoleMount !== undefined ? (
         <McpRoleMountPreviewSection
+          scopeMode={scopeMode}
           previewRole={ctrl.previewRole}
-          previewWorkspaceId={ctrl.previewWorkspaceId}
           projects={projects}
           activeWorkspaceId={activeWorkspaceId}
           activeProjectName={activeProjectName}
@@ -137,7 +153,6 @@ export function McpCatalogSettingsCard({
           busy={ctrl.busy}
           online={isOnline}
           onSelectRole={ctrl.setPreviewRole}
-          onSelectWorkspaceId={ctrl.setPreviewWorkspaceId}
           onRunPreview={() => {
             void ctrl.handlePreviewRoleMount();
           }}

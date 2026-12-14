@@ -49,6 +49,7 @@ export function resolveContextSidebarMode(view: RailDestination): ContextSidebar
     case 'organization':
     case 'profiles':
     case 'skills':
+    case 'project_settings':
     case 'settings':
       return null;
   }

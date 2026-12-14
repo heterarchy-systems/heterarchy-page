@@ -55,6 +55,7 @@ export interface ProjectHomeViewProps {
   readonly onOpenDagRun: (dagRunId: string) => void;
   readonly onOpenScheduled: () => void;
   readonly onOpenOrganization: () => void;
+  readonly onOpenProjectSettings?: (() => void) | undefined;
   readonly onOpenStartScreen?: (() => void) | undefined;
   readonly onOpenInbox?: (() => void) | undefined;
   readonly onOpenNotifications?: (() => void) | undefined;
@@ -138,6 +139,7 @@ export function ProjectHomeView(props: ProjectHomeViewProps): ReactElement {
           onOpenNotifications={props.onOpenNotifications}
           onOpenExecutions={props.onOpenExecutions}
           onOpenScheduled={props.onOpenScheduled}
+          onOpenProjectSettings={props.onOpenProjectSettings}
           onQuickCreateChat={props.onQuickCreateChat}
           onQuickCreateDiscussion={props.onQuickCreateDiscussion}
           onQuickCreateDag={props.onQuickCreateDag}

@@ -994,3 +994,24 @@ export function InboxIcon({ className }: MonolineIconProps): ReactElement {
     </svg>
   );
 }
+
+/** Crisp 1.6-stroke folder + horizontal sliders icon for project-scoped settings. */
+export function FolderSettingsIcon({ className }: MonolineIconProps): ReactElement {
+  return (
+    <svg
+      className={iconClass(className)}
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.25 5.25A1.75 1.75 0 014 3.5h2.8l1.2 1.5H14A1.75 1.75 0 0115.75 6.75v6.5A1.75 1.75 0 0114 15H4a1.75 1.75 0 01-1.75-1.75v-8z" />
+      <path d="M5.75 8.75h6.5M5.75 11.75h6.5" />
+      <circle cx="8" cy="8.75" r="1" />
+      <circle cx="10.75" cy="11.75" r="1" />
+    </svg>
+  );
+}

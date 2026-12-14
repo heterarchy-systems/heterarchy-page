@@ -1,4 +1,5 @@
 import { enCore } from './en/core';
+import { enMcpAndSettings } from './en/mcpAndSettings';
 import { enDiscussionRoom } from './en/discussionRoom';
 import { enDiscussionArena } from './en/discussionArena';
 import { enDiscussionOutcome } from './en/discussionOutcome';
@@ -18,6 +19,7 @@ import type { LocaleShape } from './types';
  */
 export const en = {
   ...enCore,
+  ...enMcpAndSettings,
   discussionRoom: enDiscussionRoom,
   discussionArena: enDiscussionArena,
   discussionOutcome: enDiscussionOutcome,

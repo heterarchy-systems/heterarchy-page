@@ -1237,8 +1237,8 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     expect(screen.getByTestId('nav-rail-notifications')).toBeTruthy();
     expect(screen.queryByTestId('notifications-rail-badge')).toBeNull();
 
-    // Open "설정" tab (settings-section-cli) in Settings and click "테스트 알림 보내기".
-    await user.click(screen.getByTestId('settings-section-cli'));
+    // Open "알림" tab (settings-section-notifications) in Settings and click "테스트 알림 보내기".
+    await user.click(screen.getByTestId('settings-section-notifications'));
     await user.click(screen.getByTestId('test-desktop-notification-btn'));
 
     // Even when OS sendNotification is absent/suppressed, live in-app toast & rail unread badge appear immediately.

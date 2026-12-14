@@ -109,6 +109,7 @@ export const CENTER_VIEW_TITLE_KEYS = {
   profiles: 'rail.profiles',
   organization: 'rail.organization',
   scheduled: 'rail.scheduled',
+  project_settings: 'rail.projectSettings',
   settings: 'rail.settings',
 } as const satisfies Readonly<Record<Exclude<RailDestination, 'thread'>, string>>;
 
@@ -126,6 +127,7 @@ export function resolveProjectGateActive(params: {
     params.centerView === 'executions' ||
     params.centerView === 'scheduled' ||
     params.centerView === 'organization' ||
+    params.centerView === 'project_settings' ||
     (params.centerView === 'thread' && !params.hasActiveThread) ||
     (params.centerView === 'discussion' && !params.hasActiveDiscussion)
   );

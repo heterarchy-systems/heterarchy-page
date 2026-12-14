@@ -8,7 +8,7 @@ afterEach(() => { cleanup(); Object.defineProperty(window, 'heterarchyDesktop', 
 
 function renderSettings(): void {
   render(<SettingsView gatewayHealth="online" daemonLogs={null} isLoadingLogs={false} logsError={null}
-    onRefreshLogs={() => undefined} onRetryGateway={() => undefined} initialSection="cli" />);
+    onRefreshLogs={() => undefined} onRetryGateway={() => undefined} initialSection="system" />);
 }
 
 describe('Settings module restart controls', () => {

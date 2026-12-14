@@ -36,7 +36,7 @@ function useDiscussionPersonasAndPrompts(params: {
   const [discussionPersonas, setDiscussionPersonas] = useState<readonly DiscussionPersonaItem[]>([]);
   const moderatorPrompts = useModeratorSystemPrompts(client);
   const [settingsInitialSection, setSettingsInitialSection] =
-    useState<SettingsSectionId>('connection');
+    useState<SettingsSectionId>('appearance');
   const [settingsSectionNonce, setSettingsSectionNonce] = useState<number>(0);
 
   const refreshDiscussionPersonas = async (
@@ -69,9 +69,13 @@ function useDiscussionPersonasAndPrompts(params: {
     await refreshDiscussionPersonas();
   };
 
-  const handleOpenPersonaSettings = (): void => {
-    setSettingsInitialSection('personas');
+  const openGlobalSettingsSection = (section: SettingsSectionId): void => {
+    setSettingsInitialSection(section);
     setSettingsSectionNonce((prev) => prev + 1);
+  };
+
+  const handleOpenPersonaSettings = (): void => {
+    openGlobalSettingsSection('personas');
     params.setDagStudioOpen(false);
     params.setWorkspacePaneOpen(false);
     params.setCenterView('settings');
@@ -85,6 +89,7 @@ function useDiscussionPersonasAndPrompts(params: {
     moderatorPrompts,
     settingsInitialSection,
     settingsSectionNonce,
+    openGlobalSettingsSection,
     refreshDiscussionPersonas,
     handleUpsertDiscussionPersona,
     handleDeleteDiscussionPersona,

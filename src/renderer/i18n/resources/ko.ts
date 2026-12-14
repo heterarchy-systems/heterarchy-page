@@ -1,4 +1,5 @@
 import { koCore } from './ko/core';
+import { koMcpAndSettings } from './ko/mcpAndSettings';
 import { koDiscussionRoom } from './ko/discussionRoom';
 import { koDiscussionArena } from './ko/discussionArena';
 import { koDiscussionOutcome } from './ko/discussionOutcome';
@@ -15,6 +16,7 @@ import type { LocaleResource } from './en';
 /** Korean UI strings (default locale). */
 export const ko: LocaleResource = {
   ...koCore,
+  ...koMcpAndSettings,
   discussionRoom: koDiscussionRoom,
   discussionArena: koDiscussionArena,
   discussionOutcome: koDiscussionOutcome,

@@ -10,6 +10,7 @@ import type { InboxBadgeState } from '../../app/ownerDecisionInboxState';
 import {
   BellIcon,
   DiscussionIcon,
+  FolderSettingsIcon,
   GitBranchForkIcon,
   HomeIcon,
   InboxIcon,
@@ -35,6 +36,7 @@ export type RailDestination =
   | 'skills'
   | 'profiles'
   | 'organization'
+  | 'project_settings'
   | 'settings';
 
 export type GatewayHealthTone = 'online' | 'checking' | 'offline';
@@ -68,6 +70,7 @@ const PROJECT_ITEMS: readonly NavItemConfig[] = [
   { id: 'executions', labelKey: 'rail.executions', icon: GitBranchForkIcon },
   { id: 'scheduled', labelKey: 'rail.scheduled', icon: ScheduledIcon },
   { id: 'organization', labelKey: 'rail.organization', icon: OrganizationHierarchyIcon },
+  { id: 'project_settings', labelKey: 'rail.projectSettings', icon: FolderSettingsIcon },
 ];
 
 const GLOBAL_ITEMS: readonly NavItemConfig[] = [
@@ -121,6 +124,7 @@ function RailItems(props: {
           <button
             key={item.id}
             type="button"
+            data-testid={`nav-rail-${item.id.replace(/_/g, '-')}`}
             onClick={() => {
               props.onSelectView(item.id);
             }}

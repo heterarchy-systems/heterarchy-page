@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type {
   ConsoleMcpRegistryResponse,
@@ -6,103 +7,230 @@ import type {
   ConsoleProjectItem,
 } from '../../api/types';
 import { TW_BTN_SECONDARY, TW_CARD, TW_FOCUS_RING } from '../../styles/twTokens';
-import { RefreshIcon, ShieldIcon } from '../icons/MonolineIcons';
+import { FolderClosedIcon, RefreshIcon, ShieldIcon } from '../icons/MonolineIcons';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import { McpServerRow } from './McpServerRow';
 import {
-  filterMcpServersByScope,
   resolveActiveScopeLabel,
-  type McpCatalogScopeFilter,
-} from './mcpCatalogValidation';
+  serverMatchesWorkspace,
+  type McpCatalogScopeMode,
+} from './mcpCatalogDataOps';
 
 export interface McpRegisteredServersCardProps {
+  readonly scopeMode: McpCatalogScopeMode;
   readonly registry: ConsoleMcpRegistryResponse | null;
   readonly projects: readonly ConsoleProjectItem[];
   readonly activeWorkspaceId?: string | null | undefined;
   readonly activeProjectName?: string | null | undefined;
-  readonly scopeFilter: McpCatalogScopeFilter;
+  readonly activeHostPath?: string | null | undefined;
   readonly hasDiscoverySection: boolean;
   readonly gatewayHealth: GatewayHealthTone;
   readonly loading: boolean;
   readonly busy: boolean;
   readonly errorText: string | null;
-  readonly onSelectScopeFilter: (filter: McpCatalogScopeFilter) => void;
+  readonly onOpenCounterpartScope?: (() => void) | undefined;
   readonly onRefresh: () => void;
   readonly onToggleEnabled: (server: ConsoleMcpServerItem) => void;
   readonly onEdit: (server: ConsoleMcpServerItem) => void;
-  readonly onDelete: (serverId: string) => void;
+  readonly onDelete: (server: ConsoleMcpServerItem) => void;
 }
 
-function ScopeFilterTabBar({
-  scopeFilter,
-  hasActiveWorkspace,
-  activeScopeLabel,
-  onSelect,
-}: {
-  readonly scopeFilter: McpCatalogScopeFilter;
-  readonly hasActiveWorkspace: boolean;
-  readonly activeScopeLabel: string;
-  readonly onSelect: (filter: McpCatalogScopeFilter) => void;
-}): ReactElement {
-  const { t } = useTranslation();
-  const pills: readonly { readonly id: McpCatalogScopeFilter; readonly label: string }[] = [
-    { id: 'all', label: t('mcpCatalog.scopeFilterAll') },
-    { id: 'global', label: t('mcpCatalog.scopeFilterGlobal') },
-    ...(hasActiveWorkspace
-      ? [
-          {
-            id: 'active_workspace' as const,
-            label: t('mcpCatalog.scopeFilterActiveWorkspace', { name: activeScopeLabel }),
-          },
-        ]
-      : []),
-    { id: 'workspace_only', label: t('mcpCatalog.scopeFilterWorkspaceOnly') },
-  ];
+function resolveRegisteredCardCopy(
+  scopeMode: McpCatalogScopeMode,
+  activeName: string,
+  hasDiscoverySection: boolean,
+  t: TFunction,
+): { readonly heading: string; readonly subtitle: string; readonly emptyCopy: string } {
+  if (scopeMode === 'global') {
+    return {
+      heading: t('mcpCatalog.globalTitle'),
+      subtitle: t('mcpCatalog.globalSubtitle'),
+      emptyCopy: hasDiscoverySection ? t('mcpCatalog.emptyGlobalGuided') : t('mcpCatalog.emptyGlobal'),
+    };
+  }
+  return {
+    heading: t('mcpCatalog.projectTitle', { name: activeName }),
+    subtitle: t('mcpCatalog.projectSubtitle', { name: activeName }),
+    emptyCopy: hasDiscoverySection
+      ? t('mcpCatalog.emptyProjectGuided', { name: activeName })
+      : t('mcpCatalog.emptyProject', { name: activeName }),
+  };
+}
 
+function GlobalCounterpartCallout({
+  workspaceScopedCount,
+  activeProjectName,
+  onOpenCounterpartScope,
+}: {
+  readonly workspaceScopedCount: number;
+  readonly activeProjectName?: string | null | undefined;
+  readonly onOpenCounterpartScope?: (() => void) | undefined;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  const trimmedName = activeProjectName?.trim() ?? '';
+  if (workspaceScopedCount === 0 && (trimmedName.length === 0 || onOpenCounterpartScope === undefined)) {
+    return null;
+  }
   return (
     <div
-      role="tablist"
-      aria-label={t('mcpCatalog.scopeLabel')}
-      className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-1"
+      data-testid="mcp-global-counterpart-callout"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3.5 py-2.5 text-xs"
     >
-      {pills.map((pill) => {
-        const isSelected = scopeFilter === pill.id;
-        return (
+      <div className="flex min-w-0 items-center gap-2 text-[var(--muted-foreground)]">
+        <FolderClosedIcon className="size-3.5 shrink-0 text-[var(--link)]" />
+        <span>
+          {workspaceScopedCount > 0
+            ? t('mcpCatalog.globalCounterpartSummary', { count: workspaceScopedCount })
+            : t('mcpCatalog.globalCounterpartEmpty')}
+        </span>
+      </div>
+      {trimmedName.length > 0 && onOpenCounterpartScope !== undefined ? (
+        <button
+          type="button"
+          data-testid="mcp-jump-to-project-scope-btn"
+          onClick={onOpenCounterpartScope}
+          className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} shrink-0 cursor-pointer`}
+        >
+          {t('mcpCatalog.jumpToProjectScope', { name: trimmedName })}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function InheritedGlobalStrip({
+  globalServers,
+  onOpenCounterpartScope,
+}: {
+  readonly globalServers: readonly ConsoleMcpServerItem[];
+  readonly onOpenCounterpartScope?: (() => void) | undefined;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div
+      data-testid="mcp-inherited-global-strip"
+      className="space-y-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3.5 py-3 text-xs"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-[var(--foreground)]">
+          {t('mcpCatalog.inheritedGlobalTitle', { count: globalServers.length })}
+        </span>
+        {onOpenCounterpartScope !== undefined ? (
           <button
-            key={pill.id}
             type="button"
-            role="tab"
-            aria-selected={isSelected}
-            data-testid={`mcp-scope-filter-${pill.id}`}
-            onClick={() => {
-              onSelect(pill.id);
-            }}
-            className={`rounded-lg px-3 py-1 text-xs transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING} ${
-              isSelected
-                ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-xs'
-                : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            }`}
+            data-testid="mcp-jump-to-global-scope-btn"
+            onClick={onOpenCounterpartScope}
+            className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} shrink-0 cursor-pointer`}
           >
-            {pill.label}
+            {t('mcpCatalog.jumpToGlobalScope')}
           </button>
-        );
-      })}
+        ) : null}
+      </div>
+      {globalServers.length === 0 ? (
+        <p className="text-[11px] text-[var(--muted-foreground)]">
+          {t('mcpCatalog.inheritedGlobalEmpty')}
+        </p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {globalServers.map((server) => (
+            <span
+              key={server.serverId}
+              data-testid={`mcp-inherited-global-pill-${server.serverId}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1 text-[11px] text-[var(--foreground)]"
+            >
+              <span className="font-mono font-medium">{server.displayName}</span>
+              <span className="font-mono text-[var(--muted-foreground)]">{server.accessClass}</span>
+              {!server.enabled ? (
+                <span className="text-[var(--muted-foreground)]">
+                  ({t('mcpCatalog.disabledBadge')})
+                </span>
+              ) : null}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RegisteredServersBody({
+  scopeMode,
+  loading,
+  hasRegistry,
+  visibleServers,
+  emptyCopy,
+  projects,
+  activeWorkspaceId,
+  activeProjectName,
+  busy,
+  onToggleEnabled,
+  onEdit,
+  onDelete,
+}: {
+  readonly scopeMode: McpCatalogScopeMode;
+  readonly loading: boolean;
+  readonly hasRegistry: boolean;
+  readonly visibleServers: readonly ConsoleMcpServerItem[];
+  readonly emptyCopy: string;
+  readonly projects: readonly ConsoleProjectItem[];
+  readonly activeWorkspaceId?: string | null | undefined;
+  readonly activeProjectName?: string | null | undefined;
+  readonly busy: boolean;
+  readonly onToggleEnabled: (server: ConsoleMcpServerItem) => void;
+  readonly onEdit: (server: ConsoleMcpServerItem) => void;
+  readonly onDelete: (server: ConsoleMcpServerItem) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  if (loading && !hasRegistry) {
+    return (
+      <p className="py-2 text-xs text-[var(--muted-foreground)]">
+        {t('mcpCatalog.loadingCatalog')}
+      </p>
+    );
+  }
+  if (visibleServers.length === 0) {
+    return (
+      <p
+        data-testid="mcp-catalog-empty"
+        className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3 py-2.5 text-xs text-[var(--muted-foreground)]"
+      >
+        {emptyCopy}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      {visibleServers.map((server) => (
+        <McpServerRow
+          key={server.serverId}
+          scopeMode={scopeMode}
+          server={server}
+          projects={projects}
+          activeWorkspaceId={activeWorkspaceId}
+          activeProjectName={activeProjectName}
+          busy={busy}
+          onToggleEnabled={onToggleEnabled}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      ))}
     </div>
   );
 }
 
 export function McpRegisteredServersCard({
+  scopeMode,
   registry,
   projects,
   activeWorkspaceId,
   activeProjectName,
-  scopeFilter,
+  activeHostPath,
   hasDiscoverySection,
   gatewayHealth,
   loading,
   busy,
   errorText,
-  onSelectScopeFilter,
+  onOpenCounterpartScope,
   onRefresh,
   onToggleEnabled,
   onEdit,
@@ -110,34 +238,45 @@ export function McpRegisteredServersCard({
 }: McpRegisteredServersCardProps): ReactElement {
   const { t } = useTranslation();
   const allServers = registry?.servers ?? [];
-  const filteredServers = filterMcpServersByScope(allServers, scopeFilter, activeWorkspaceId);
-  const hasActiveWorkspace = (activeWorkspaceId?.trim().length ?? 0) > 0;
-  const showScopeFilters =
-    projects.length > 0 ||
-    hasActiveWorkspace ||
-    allServers.some((server) => server.scope === 'workspace');
-  const activeScopeLabel = resolveActiveScopeLabel(
+  const globalServers = allServers.filter((s) => s.scope === 'global');
+  const workspaceScopedCount = allServers.filter((s) => s.scope === 'workspace').length;
+  const visibleServers =
+    scopeMode === 'global'
+      ? globalServers
+      : allServers.filter((s) => serverMatchesWorkspace(s, activeWorkspaceId));
+
+  const activeName = resolveActiveScopeLabel(
     projects,
     activeWorkspaceId,
     activeProjectName,
-    t('mcpCatalog.scopeFilterWorkspaceOnly'),
+    t('mcpCatalog.currentFolderFallback'),
   );
+  const { heading, subtitle, emptyCopy } = resolveRegisteredCardCopy(
+    scopeMode,
+    activeName,
+    hasDiscoverySection,
+    t,
+  );
+  const hostPathLine = scopeMode === 'project' ? (activeHostPath?.trim() ?? '') : '';
 
   return (
     <section className={`${TW_CARD} space-y-4 p-5`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold text-[var(--foreground)]">
-              {t('mcpCatalog.title')}
-            </h3>
+            <h3 className="text-sm font-semibold text-[var(--foreground)]">{heading}</h3>
             {registry !== null ? (
               <span className="rounded-full bg-[var(--secondary)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
                 {t('mcpCatalog.profileHash', { hash: registry.catalogProfileHash.slice(0, 12) })}
               </span>
             ) : null}
           </div>
-          <p className="text-[11px] text-[var(--muted-foreground)]">{t('mcpCatalog.subtitle')}</p>
+          {hostPathLine.length > 0 ? (
+            <p className="truncate font-mono text-[11px] text-[var(--muted-foreground)]">
+              {hostPathLine}
+            </p>
+          ) : null}
+          <p className="text-[11px] text-[var(--muted-foreground)]">{subtitle}</p>
           <p className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--sidebar)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--foreground)]">
             <ShieldIcon className="size-3.5 shrink-0 text-[var(--link)]" />
             <span>{t('mcpCatalog.policyNote')}</span>
@@ -155,15 +294,6 @@ export function McpRegisteredServersCard({
         </button>
       </header>
 
-      {showScopeFilters ? (
-        <ScopeFilterTabBar
-          scopeFilter={scopeFilter}
-          hasActiveWorkspace={hasActiveWorkspace}
-          activeScopeLabel={activeScopeLabel}
-          onSelect={onSelectScopeFilter}
-        />
-      ) : null}
-
       {gatewayHealth !== 'online' ? (
         <p className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3 py-2 text-[11px] text-[var(--muted-foreground)]">
           {t('mcpCatalog.offlineNote')}
@@ -176,33 +306,32 @@ export function McpRegisteredServersCard({
         </p>
       ) : null}
 
-      {loading && registry === null ? (
-        <p className="py-2 text-xs text-[var(--muted-foreground)]">
-          {t('mcpCatalog.loadingCatalog')}
-        </p>
-      ) : filteredServers.length === 0 ? (
-        <p
-          data-testid="mcp-catalog-empty"
-          className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] px-3 py-2.5 text-xs text-[var(--muted-foreground)]"
-        >
-          {hasDiscoverySection ? t('mcpCatalog.emptyGuided') : t('mcpCatalog.empty')}
-        </p>
+      <RegisteredServersBody
+        scopeMode={scopeMode}
+        loading={loading}
+        hasRegistry={registry !== null}
+        visibleServers={visibleServers}
+        emptyCopy={emptyCopy}
+        projects={projects}
+        activeWorkspaceId={activeWorkspaceId}
+        activeProjectName={activeProjectName}
+        busy={busy}
+        onToggleEnabled={onToggleEnabled}
+        onEdit={onEdit}
+        onDelete={onDelete}
+      />
+
+      {scopeMode === 'global' ? (
+        <GlobalCounterpartCallout
+          workspaceScopedCount={workspaceScopedCount}
+          activeProjectName={activeProjectName}
+          onOpenCounterpartScope={onOpenCounterpartScope}
+        />
       ) : (
-        <div className="space-y-2">
-          {filteredServers.map((server) => (
-            <McpServerRow
-              key={server.serverId}
-              server={server}
-              projects={projects}
-              activeWorkspaceId={activeWorkspaceId}
-              activeProjectName={activeProjectName}
-              busy={busy}
-              onToggleEnabled={onToggleEnabled}
-              onEdit={onEdit}
-              onDelete={onDelete}
-            />
-          ))}
-        </div>
+        <InheritedGlobalStrip
+          globalServers={globalServers}
+          onOpenCounterpartScope={onOpenCounterpartScope}
+        />
       )}
     </section>
   );

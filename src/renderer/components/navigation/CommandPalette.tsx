@@ -50,6 +50,7 @@ type CommandNavLabelKey =
   | 'rail.executions'
   | 'rail.scheduled'
   | 'rail.organization'
+  | 'rail.projectSettings'
   | 'rail.profiles'
   | 'rail.skills'
   | 'rail.settings';
@@ -77,11 +78,12 @@ function buildNavigationEntries(params: {
           { id: 'nav:executions', group, label: `${prefix}${label('rail.executions')}`, shortcut: '⌘4', searchText: `dag runs executions 실행 ${activeProjectName}`, onSelect: () => { onNavigate('executions'); } },
           { id: 'nav:scheduled', group, label: `${prefix}${label('rail.scheduled')}`, shortcut: '⌘5', searchText: `scheduled schedules 스케줄 예약 ${activeProjectName}`, onSelect: () => { onNavigate('scheduled'); } },
           { id: 'nav:organization', group, label: `${prefix}${label('rail.organization')}`, shortcut: '⌘6', searchText: `organization teams 조직 팀 ${activeProjectName}`, onSelect: () => { onNavigate('organization'); } },
+          { id: 'nav:project_settings', group, label: `${prefix}${label('rail.projectSettings')}`, shortcut: '⌘7', searchText: `project folder settings mcp 폴더 설정 ${activeProjectName}`, onSelect: () => { onNavigate('project_settings'); } },
         ];
   const tailEntries: CommandPaletteEntry[] = [
     { id: 'nav:profiles', group, label: label('rail.profiles'), searchText: 'profiles agent 프로필', onSelect: () => { onNavigate('profiles'); } },
-    { id: 'nav:skills', group, label: label('rail.skills'), searchText: 'skills mcp 스킬', onSelect: () => { onNavigate('skills'); } },
-    { id: 'nav:settings', group, label: label('rail.settings'), searchText: 'settings 설정', onSelect: () => { onNavigate('settings'); } },
+    { id: 'nav:skills', group, label: label('rail.skills'), searchText: 'skills packages 스킬 패키지', onSelect: () => { onNavigate('skills'); } },
+    { id: 'nav:settings', group, label: label('rail.settings'), searchText: 'settings global mcp 전역 설정', onSelect: () => { onNavigate('settings'); } },
   ];
   return [...globalEntries, ...projectEntries, ...tailEntries];
 }

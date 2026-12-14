@@ -14,7 +14,6 @@ import type {
   CliToolKey,
   CreateProfileRequest,
   DaemonLogsResponse,
-  McpConnectionsResponse,
   OAuthMcpStatusResponse,
   ScheduledJobItem,
   SkillPackageItem,
@@ -72,7 +71,6 @@ function useSkillsAndConsoleHub(params: {
   const [skillsError, setSkillsError] = useState<string | null>(null);
   const [skillPackages, setSkillPackages] = useState<readonly SkillPackageItem[]>([]);
   const [skillPackagesMeta, setSkillPackagesMeta] = useState<SkillPackagesResponse | null>(null);
-  const [mcpConnections, setMcpConnections] = useState<McpConnectionsResponse | null>(null);
   const [schedules, setSchedulesState] = useState<readonly ScheduledJobItem[]>([]);
   const [schedulesStatus, setSchedulesStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
 
@@ -157,13 +155,11 @@ function useSkillsAndConsoleHub(params: {
     overrideClient?: GatewayClient,
   ): Promise<void> => {
     const activeClient = overrideClient ?? client;
-    const [mcpRes, pkgRes, schedRes] = await Promise.allSettled([
-      activeClient.fetchMcpConnections(signal),
+    const [pkgRes, schedRes] = await Promise.allSettled([
       activeClient.fetchSkillPackages(signal),
       activeClient.fetchSchedules(signal),
     ]);
     if (isAborted(signal)) return;
-    if (mcpRes.status === 'fulfilled') setMcpConnections(mcpRes.value);
     if (pkgRes.status === 'fulfilled') {
       setSkillPackages(pkgRes.value.packages);
       setSkillPackagesMeta(pkgRes.value);
@@ -181,8 +177,6 @@ function useSkillsAndConsoleHub(params: {
     setSkillPackages,
     skillPackagesMeta,
     setSkillPackagesMeta,
-    mcpConnections,
-    setMcpConnections,
     schedules,
     schedulesStatus,
     setSchedules,

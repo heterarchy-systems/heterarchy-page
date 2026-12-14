@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_CARD, TW_FOCUS_RING } from '../../styles/twTokens';
-import { PlusIcon } from '../icons/MonolineIcons';
+import { FolderSettingsIcon, PlusIcon } from '../icons/MonolineIcons';
 
 export interface ProjectHomeKpiCounts {
   readonly pendingDecisions: number;
@@ -19,6 +19,7 @@ export interface ProjectHomeDashboardHeaderProps {
   readonly onOpenNotifications?: (() => void) | undefined;
   readonly onOpenExecutions?: (() => void) | undefined;
   readonly onOpenScheduled: () => void;
+  readonly onOpenProjectSettings?: (() => void) | undefined;
   readonly onQuickCreateChat?: (() => void) | undefined;
   readonly onQuickCreateDiscussion?: (() => void) | undefined;
   readonly onQuickCreateDag?: (() => void) | undefined;
@@ -86,6 +87,17 @@ export function ProjectHomeDashboardHeader(
             >
               <PlusIcon className="size-3.5" />
               <span>{t('home.dashboard.quickNewSchedule')}</span>
+            </button>
+          ) : null}
+          {props.onOpenProjectSettings !== undefined ? (
+            <button
+              type="button"
+              data-testid="project-home-open-settings-btn"
+              onClick={props.onOpenProjectSettings}
+              className={`${TW_BTN_SECONDARY} cursor-pointer ${TW_FOCUS_RING}`}
+            >
+              <FolderSettingsIcon className="size-3.5" />
+              <span>{t('home.dashboard.folderSettings')}</span>
             </button>
           ) : null}
           {props.onOpenStartScreen !== undefined ? (

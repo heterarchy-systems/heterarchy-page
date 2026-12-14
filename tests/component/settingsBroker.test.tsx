@@ -71,7 +71,7 @@ const OAUTH_STATUS: OAuthMcpStatusResponse = {
 };
 
 function renderSettings(extra: Partial<SettingsViewProps>): void {
-  render(<SettingsView {...BASE_PROPS} {...extra} />);
+  render(<SettingsView {...BASE_PROPS} initialSection="connection" {...extra} />);
 }
 
 function inputValue(label: string): string {
@@ -221,9 +221,15 @@ describe('SettingsView broker settings', () => {
   });
 
   it('re-initializes the form when a new broker response arrives', () => {
-    const { rerender } = render(<SettingsView {...BASE_PROPS} />);
+    const { rerender } = render(<SettingsView {...BASE_PROPS} initialSection="connection" />);
     expect(screen.queryByTestId('broker-consensus-pill')).toBeNull();
-    rerender(<SettingsView {...BASE_PROPS} broker={{ ...CLUSTER_BROKER, healthy: true, tlsEnabled: true }} />);
+    rerender(
+      <SettingsView
+        {...BASE_PROPS}
+        initialSection="connection"
+        broker={{ ...CLUSTER_BROKER, healthy: true, tlsEnabled: true }}
+      />,
+    );
     expect(screen.getByTestId('broker-consensus-pill').textContent).toBe('Quorum 2/3 · Epoch #7');
     expect(screen.getByRole('switch', { name: 'TLS' }).getAttribute('aria-checked')).toBe('true');
     expect(isOk('broker-overall-health')).toBe('true');
@@ -249,14 +255,14 @@ describe('SettingsView OAuth / MCP status card', () => {
   const CARD_TITLE = 'OAuth 2.0 Protected Resource & Remote MCP 엔드포인트 상태';
 
   it('shows an empty state when status is null', () => {
-    renderSettings({ oauthMcpStatus: null });
+    renderSettings({ initialSection: 'runtime', oauthMcpStatus: null });
     expect(screen.getByText(CARD_TITLE)).toBeTruthy();
     expect(screen.getByTestId('oauth-mcp-empty')).toBeTruthy();
     expect(screen.queryByTestId('oauth-enabled-badge')).toBeNull();
   });
 
   it('renders live status contents', () => {
-    renderSettings({ oauthMcpStatus: OAUTH_STATUS });
+    renderSettings({ initialSection: 'runtime', oauthMcpStatus: OAUTH_STATUS });
     expect(screen.getByTestId('oauth-protected-resource-url').textContent).toBe(
       OAUTH_STATUS.protectedResourceUrl,
     );
@@ -281,6 +287,7 @@ describe('SettingsView OAuth / MCP status card', () => {
     const user = userEvent.setup();
     const onRefreshOAuthMcpStatus = vi.fn();
     renderSettings({
+      initialSection: 'runtime',
       oauthMcpStatus: { ...OAUTH_STATUS, oauthEnabled: false },
       oauthMcpError: 'status fetch failed',
       onRefreshOAuthMcpStatus,
@@ -349,16 +356,30 @@ const DAEMON_LOGS: DaemonLogsResponse = {
   ],
 };
 
-describe('SettingsView three sections', () => {
-  it('splits settings into Broker 연결, 모듈 로그 and 설정 sections', async () => {
+describe('SettingsView feature-separated sections', () => {
+  it('defaults to appearance and cleanly separates appearance, connection, logs, and cli sections', async () => {
     const user = userEvent.setup();
-    renderSettings({ broker: CLUSTER_BROKER, daemonLogs: DAEMON_LOGS, cliSettings: CLI_SETTINGS });
+    render(
+      <SettingsView
+        {...BASE_PROPS}
+        broker={CLUSTER_BROKER}
+        daemonLogs={DAEMON_LOGS}
+        cliSettings={CLI_SETTINGS}
+      />,
+    );
 
+    expect(screen.getByTestId('language-settings-card')).toBeTruthy();
+    expect(screen.getByTestId('font-scale-settings-card')).toBeTruthy();
+    expect(screen.queryByTestId('broker-settings-card')).toBeNull();
+    expect(screen.queryByTestId('cli-connection-card')).toBeNull();
+
+    await user.click(screen.getByTestId('settings-section-connection'));
     expect(screen.getByTestId('broker-settings-card')).toBeTruthy();
     expect(screen.getByTestId('broker-log-card').textContent).toContain('readback=drift');
     expect(screen.getByTestId('broker-log-card').textContent).toContain('broker config synced');
     expect(screen.queryByTestId('daemon-log-card-orchestration')).toBeNull();
     expect(screen.queryByTestId('cli-connection-card')).toBeNull();
+    expect(screen.queryByTestId('oauth-mcp-card')).toBeNull();
 
     await user.click(screen.getByTestId('settings-section-logs'));
     expect(screen.getByTestId('daemon-log-card-orchestration')).toBeTruthy();
@@ -372,6 +393,7 @@ describe('SettingsView three sections', () => {
 
     await user.click(screen.getByTestId('settings-section-cli'));
     expect(screen.getByTestId('cli-connection-card')).toBeTruthy();
+    expect(screen.queryByTestId('language-settings-card')).toBeNull();
     expect(screen.queryByTestId('daemon-log-card-orchestration')).toBeNull();
   });
 
@@ -407,6 +429,7 @@ describe('SettingsView three sections', () => {
     render(
       <SettingsView
         {...BASE_PROPS}
+        initialSection="connection"
         broker={CLUSTER_BROKER}
         onProbeBroker={vi.fn()}
         onRecoverBrokerOwner={onRecoverBrokerOwner}

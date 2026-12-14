@@ -94,14 +94,14 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
     );
 
     expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
+    await user.click(screen.getByTestId('settings-section-runtime'));
+
     expect(screen.getByTestId('oauth-domain-unregistered-notice').textContent).toContain(
       '공개 HTTPS 도메인이 등록되지 않아 원격 OAuth MCP가 비활성 상태입니다.',
     );
     expect(screen.getByTestId('oauth-domain-unregistered-notice').textContent).toContain(
-      "'설정' 탭의 공개 도메인 설정에서",
+      '위 공개 도메인 설정에서',
     );
-
-    await user.click(screen.getByTestId('settings-section-cli'));
 
     expect(screen.getByTestId('runtime-domain-status-badge').textContent).toContain(
       '로컬 전용 (127.0.0.1:7979 · 원격 MCP 도메인 미등록)',
@@ -206,7 +206,7 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
     render(<App client={client} desktopBridge={bridge} initialCenterView="settings" />);
 
     expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
-    await user.click(await screen.findByTestId('settings-section-cli'));
+    await user.click(await screen.findByTestId('settings-section-runtime'));
 
     const domainInput = await screen.findByTestId('runtime-public-domain-input');
     await user.type(domainInput, 'mcp.example.com');
@@ -233,12 +233,13 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
       );
       expect(oauthReads).toBeGreaterThan(oauthReadsBeforeSave);
       expect(cliReads).toBeGreaterThan(cliReadsBeforeSave);
+      expect(screen.getByTestId('oauth-enabled-badge').getAttribute('data-ok')).toBe('true');
     });
 
     await user.click(screen.getByTestId('settings-section-connection'));
     await waitFor(() => {
       expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
-      expect(screen.getByTestId('oauth-enabled-badge').getAttribute('data-ok')).toBe('true');
+      expect(screen.queryByTestId('oauth-mcp-card')).toBeNull();
     });
   });
 
@@ -257,7 +258,7 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
     });
 
     render(<App client={offlineClient} desktopBridge={bridge} initialCenterView="settings" />);
-    await user.click(await screen.findByTestId('settings-section-cli'));
+    await user.click(await screen.findByTestId('settings-section-runtime'));
 
     await waitFor(() => {
       const domainInput = screen.getByTestId('runtime-public-domain-input');

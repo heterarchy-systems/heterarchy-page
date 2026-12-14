@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import type { ConsoleMcpServerItem, ConsoleProjectItem } from '../../api/types';
 import { TW_BTN_SECONDARY, TW_FOCUS_RING } from '../../styles/twTokens';
 import { EditPencilIcon, FolderClosedIcon, TrashIcon } from '../icons/MonolineIcons';
-import { resolveWorkspaceNames } from './mcpCatalogValidation';
+import { resolveWorkspaceNames, type McpCatalogScopeMode } from './mcpCatalogDataOps';
 
 export interface McpServerRowProps {
+  readonly scopeMode: McpCatalogScopeMode;
   readonly server: ConsoleMcpServerItem;
   readonly projects: readonly ConsoleProjectItem[];
   readonly activeWorkspaceId?: string | null | undefined;
@@ -13,10 +14,11 @@ export interface McpServerRowProps {
   readonly busy: boolean;
   readonly onToggleEnabled: (server: ConsoleMcpServerItem) => void;
   readonly onEdit: (server: ConsoleMcpServerItem) => void;
-  readonly onDelete: (serverId: string) => void;
+  readonly onDelete: (server: ConsoleMcpServerItem) => void;
 }
 
 export function McpServerRow({
+  scopeMode,
   server,
   projects,
   activeWorkspaceId,
@@ -29,6 +31,7 @@ export function McpServerRow({
   const { t } = useTranslation();
   const isReadOnly = server.accessClass === 'read_only';
   const isWorkspaceScoped = server.scope === 'workspace';
+  const isMultiFolderUnbind = scopeMode === 'project' && server.workspaceIds.length > 1;
   const scopeLabel = isWorkspaceScoped
     ? t('mcpCatalog.scopeWorkspaceBadge', {
         names: resolveWorkspaceNames(
@@ -79,7 +82,7 @@ export function McpServerRow({
           </span>
           {!server.enabled ? (
             <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)]">
-              disabled
+              {t('mcpCatalog.disabledBadge')}
             </span>
           ) : null}
         </div>
@@ -134,12 +137,12 @@ export function McpServerRow({
           data-testid={`mcp-delete-btn-${server.serverId}`}
           disabled={busy}
           onClick={() => {
-            onDelete(server.serverId);
+            onDelete(server);
           }}
           className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer text-[var(--error)]`}
         >
           <TrashIcon className="size-3 shrink-0" />
-          <span>{t('mcpCatalog.delete')}</span>
+          <span>{t(isMultiFolderUnbind ? 'mcpCatalog.unbindFromFolder' : 'mcpCatalog.delete')}</span>
         </button>
       </div>
     </div>

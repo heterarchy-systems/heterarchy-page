@@ -25,6 +25,7 @@ const DIGIT_PROJECT_VIEWS: Readonly<Record<string, RailDestination>> = {
   '4': 'executions',
   '5': 'scheduled',
   '6': 'organization',
+  '7': 'project_settings',
 };
 
 /**

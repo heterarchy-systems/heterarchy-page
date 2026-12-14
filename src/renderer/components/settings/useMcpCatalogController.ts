@@ -10,66 +10,87 @@ import type {
 } from '../../api/types';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import {
-  buildDefaultMcpForm,
+  buildProjectUnbindRequest,
   buildToggleEnabledRequest,
   fetchDiscoveryCandidatesSafely,
   fetchMcpCatalogBundle,
-  mcpFilterMatchesServer,
-  resolveInitialMcpFilter,
-  validateMcpFormDraft,
   type McpCatalogClient,
-  type McpCatalogDefaultScopeFilter,
-  type McpCatalogFormState,
   type McpCatalogLoadBundle,
-  type McpCatalogScopeFilter,
+  type McpCatalogScopeMode,
+} from './mcpCatalogDataOps';
+import {
+  buildModeDefaultMcpForm,
+  enforceModeOnFormDraft,
+  validateMcpFormDraft,
+  type McpCatalogFormState,
 } from './mcpCatalogValidation';
 
 export interface UseMcpCatalogControllerParams {
   readonly active: boolean;
+  readonly scopeMode: McpCatalogScopeMode;
   readonly client: McpCatalogClient | undefined;
   readonly gatewayHealth: GatewayHealthTone;
   readonly activeWorkspaceId: string | null | undefined;
-  readonly defaultScopeFilter: McpCatalogDefaultScopeFilter | undefined;
   readonly t: TFunction;
+}
+
+function useMcpCatalogInitialFetch(params: {
+  readonly active: boolean;
+  readonly client: McpCatalogClient | undefined;
+  readonly gatewayHealth: GatewayHealthTone;
+  readonly discoverWorkspaceId: string | null | undefined;
+  readonly applyBundle: (bundle: McpCatalogLoadBundle) => void;
+  readonly fallbackError: string;
+}): void {
+  const { active, client, gatewayHealth, discoverWorkspaceId, applyBundle, fallbackError } = params;
+  useEffect(() => {
+    if (!active || gatewayHealth !== 'online') return undefined;
+    if (!client?.listMcpRegistry && !client?.discoverMcpCandidates) return undefined;
+    const controller = new AbortController();
+    void fetchMcpCatalogBundle({
+      client,
+      discoverWorkspaceId,
+      fallbackError,
+      signal: controller.signal,
+    }).then((bundle) => {
+      if (!controller.signal.aborted) applyBundle(bundle);
+    });
+    return () => controller.abort();
+  }, [active, applyBundle, client, discoverWorkspaceId, fallbackError, gatewayHealth]);
 }
 
 export function useMcpCatalogController({
   active,
+  scopeMode,
   client,
   gatewayHealth,
   activeWorkspaceId,
-  defaultScopeFilter,
   t,
 }: UseMcpCatalogControllerParams) {
   const [registry, setRegistry] = useState<ConsoleMcpRegistryResponse | null>(null);
   const [discovered, setDiscovered] = useState<readonly DiscoveredMcpCandidateItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
-  const [scopeFilter, setScopeFilter] = useState<McpCatalogScopeFilter>(() =>
-    resolveInitialMcpFilter(defaultScopeFilter, activeWorkspaceId),
-  );
   const [form, setForm] = useState<McpCatalogFormState>(() =>
-    buildDefaultMcpForm(defaultScopeFilter, activeWorkspaceId),
+    buildModeDefaultMcpForm(scopeMode, activeWorkspaceId),
   );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [previewRole, setPreviewRole] = useState<McpRoleScopeTarget>('RESEARCHER');
-  const [previewWorkspaceId, setPreviewWorkspaceId] = useState<string>(activeWorkspaceId ?? '');
   const [mountPreview, setMountPreview] = useState<ResolveMcpRoleMountResponse | null>(null);
-  const [syncedContext, setSyncedContext] = useState({ activeWorkspaceId, defaultScopeFilter });
+  const [syncedContext, setSyncedContext] = useState({ scopeMode, activeWorkspaceId });
 
-  if (
-    activeWorkspaceId !== syncedContext.activeWorkspaceId ||
-    defaultScopeFilter !== syncedContext.defaultScopeFilter
-  ) {
-    setSyncedContext({ activeWorkspaceId, defaultScopeFilter });
-    setPreviewWorkspaceId(activeWorkspaceId ?? '');
-    if (editingId === null) setForm(buildDefaultMcpForm(defaultScopeFilter, activeWorkspaceId));
-    if (scopeFilter === 'active_workspace' && (activeWorkspaceId?.trim().length ?? 0) === 0) {
-      setScopeFilter('all');
-    }
+  if (scopeMode !== syncedContext.scopeMode || activeWorkspaceId !== syncedContext.activeWorkspaceId) {
+    setSyncedContext({ scopeMode, activeWorkspaceId });
+    setMountPreview(null);
+    setEditingId(null);
+    setForm(buildModeDefaultMcpForm(scopeMode, activeWorkspaceId));
+    setErrorText(null);
   }
+
+  const discoverWorkspaceId = scopeMode === 'project' ? activeWorkspaceId : undefined;
+  const fallbackError = t('errors.unknownGateway');
 
   const applyBundle = useCallback((bundle: McpCatalogLoadBundle): void => {
     if (bundle.registry !== null) setRegistry(bundle.registry);
@@ -78,33 +99,25 @@ export function useMcpCatalogController({
     setDiscoverError(bundle.discoveryError);
   }, []);
 
+  useMcpCatalogInitialFetch({
+    active,
+    client,
+    gatewayHealth,
+    discoverWorkspaceId,
+    applyBundle,
+    fallbackError,
+  });
+
   const loadCatalogAndDiscovery = useCallback(async (): Promise<void> => {
     if (gatewayHealth !== 'online') return;
     if (!client?.listMcpRegistry && !client?.discoverMcpCandidates) return;
     setLoading(true);
     try {
-      applyBundle(
-        await fetchMcpCatalogBundle({ client, activeWorkspaceId, fallbackError: t('errors.unknownGateway') }),
-      );
+      applyBundle(await fetchMcpCatalogBundle({ client, discoverWorkspaceId, fallbackError }));
     } finally {
       setLoading(false);
     }
-  }, [activeWorkspaceId, applyBundle, client, gatewayHealth, t]);
-
-  useEffect(() => {
-    if (!active || gatewayHealth !== 'online') return undefined;
-    if (!client?.listMcpRegistry && !client?.discoverMcpCandidates) return undefined;
-    const controller = new AbortController();
-    void fetchMcpCatalogBundle({
-      client,
-      activeWorkspaceId,
-      fallbackError: t('errors.unknownGateway'),
-      signal: controller.signal,
-    }).then((bundle) => {
-      if (!controller.signal.aborted) applyBundle(bundle);
-    });
-    return () => controller.abort();
-  }, [active, activeWorkspaceId, applyBundle, client, gatewayHealth, t]);
+  }, [applyBundle, client, discoverWorkspaceId, fallbackError, gatewayHealth]);
 
   const runAction = async (action: () => Promise<void>): Promise<void> => {
     setBusy(true);
@@ -112,39 +125,43 @@ export function useMcpCatalogController({
     try {
       await action();
     } catch (error: unknown) {
-      setErrorText(error instanceof Error ? error.message : t('errors.unknownGateway'));
+      setErrorText(error instanceof Error ? error.message : fallbackError);
     } finally {
       setBusy(false);
     }
   };
 
   const syncDiscoveryAfterMutation = async (): Promise<void> => {
-    const candidates = await fetchDiscoveryCandidatesSafely(client, activeWorkspaceId);
+    const candidates = await fetchDiscoveryCandidatesSafely(client, discoverWorkspaceId);
     if (candidates !== null) {
       setDiscovered(candidates);
       setDiscoverError(null);
     }
   };
 
-  const handleUpsert = async (req: UpsertMcpRegistryServerRequest, resetAfter: boolean): Promise<void> => {
+  const resetForm = (): void => {
+    setEditingId(null);
+    setForm(buildModeDefaultMcpForm(scopeMode, activeWorkspaceId));
+  };
+
+  const handleUpsert = async (
+    req: UpsertMcpRegistryServerRequest,
+    resetAfter: boolean,
+  ): Promise<void> => {
     const upsert = client?.upsertMcpRegistryServer;
     if (!upsert || gatewayHealth !== 'online') return;
     await runAction(async () => {
       setRegistry(await upsert.call(client, req));
-      if (resetAfter) {
-        setForm(buildDefaultMcpForm(defaultScopeFilter, activeWorkspaceId));
-        setEditingId(null);
-      }
-      const nextScope = req.scope ?? 'global';
-      if (!mcpFilterMatchesServer(scopeFilter, nextScope, req.workspaceIds ?? [], activeWorkspaceId)) {
-        setScopeFilter(nextScope === 'global' ? 'global' : 'workspace_only');
-      }
+      if (resetAfter) resetForm();
       await syncDiscoveryAfterMutation();
     });
   };
 
   const handleSave = async (): Promise<void> => {
-    const validated = validateMcpFormDraft(form, t);
+    const validated = validateMcpFormDraft(
+      enforceModeOnFormDraft(form, scopeMode, activeWorkspaceId),
+      t,
+    );
     if (!validated.ok) {
       setErrorText(validated.error);
       return;
@@ -152,15 +169,22 @@ export function useMcpCatalogController({
     await handleUpsert(validated.request, true);
   };
 
-  const handleDelete = async (serverId: string): Promise<void> => {
+  const handleDeleteOrUnbind = async (server: ConsoleMcpServerItem): Promise<void> => {
+    if (gatewayHealth !== 'online') return;
+    const trimmedWs = activeWorkspaceId?.trim() ?? '';
+    const unbindReq =
+      scopeMode === 'project' && trimmedWs.length > 0
+        ? buildProjectUnbindRequest(server, trimmedWs)
+        : null;
+    if (unbindReq !== null) {
+      await handleUpsert(unbindReq, editingId === server.serverId);
+      return;
+    }
     const del = client?.deleteMcpRegistryServer;
-    if (!del || gatewayHealth !== 'online') return;
+    if (!del) return;
     await runAction(async () => {
-      setRegistry(await del.call(client, serverId));
-      if (editingId === serverId) {
-        setEditingId(null);
-        setForm(buildDefaultMcpForm(defaultScopeFilter, activeWorkspaceId));
-      }
+      setRegistry(await del.call(client, server.serverId));
+      if (editingId === server.serverId) resetForm();
       await syncDiscoveryAfterMutation();
     });
   };
@@ -168,23 +192,23 @@ export function useMcpCatalogController({
   const handlePreviewRoleMount = async (): Promise<void> => {
     const resolveMount = client?.resolveMcpRoleMount;
     if (!resolveMount || gatewayHealth !== 'online') return;
+    const previewWorkspaceId = scopeMode === 'project' ? activeWorkspaceId?.trim() || null : null;
     await runAction(async () => {
-      const wsId = previewWorkspaceId.trim();
-      setMountPreview(await resolveMount.call(client, { role: previewRole, workspaceId: wsId || null }));
+      setMountPreview(
+        await resolveMount.call(client, { role: previewRole, workspaceId: previewWorkspaceId }),
+      );
     });
   };
 
-  const initialPending = active && gatewayHealth === 'online' && registry === null && errorText === null && Boolean(client?.listMcpRegistry);
+  const initialPending =
+    active && gatewayHealth === 'online' && registry === null && errorText === null && Boolean(client?.listMcpRegistry);
 
   return {
-    registry, discovered, loading: loading || initialPending, discoverError, scopeFilter, setScopeFilter,
+    registry, discovered, loading: loading || initialPending, discoverError,
     form, setForm, editingId, setEditingId, busy, errorText, setErrorText,
-    previewRole, setPreviewRole, previewWorkspaceId, setPreviewWorkspaceId, mountPreview,
-    loadCatalogAndDiscovery, handleUpsert, handleSave, handleDelete, handlePreviewRoleMount,
+    previewRole, setPreviewRole, mountPreview,
+    loadCatalogAndDiscovery, handleUpsert, handleSave, handleDeleteOrUnbind, handlePreviewRoleMount,
     handleToggleEnabled: (s: ConsoleMcpServerItem) => handleUpsert(buildToggleEnabledRequest(s), false),
-    resetForm: () => {
-      setEditingId(null);
-      setForm(buildDefaultMcpForm(defaultScopeFilter, activeWorkspaceId));
-    },
+    resetForm,
   };
 }

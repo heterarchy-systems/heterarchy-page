@@ -308,7 +308,7 @@ describe('Codex Desktop 4-column App integration', () => {
     await user.unhover(usage);
     expect(usage.getAttribute('aria-expanded')).toBe('false');
     await user.click(navigation.getByRole('button', { name: '설정' }));
-    await user.click(screen.getByRole('tab', { name: '일반' }));
+    await user.click(screen.getByRole('tab', { name: 'CLI 엔진 · 사용량' }));
     const settings = within(screen.getByRole('region', { name: '설정과 데몬 로그' }));
     const settingsPanel = within(settings.getByTestId('cli-usage-panel'));
     expect(settingsPanel.getByRole('progressbar', { name: 'Antigravity Gemini 5시간 잔여 사용량' }).getAttribute('aria-valuenow')).toBe('100');

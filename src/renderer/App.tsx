@@ -36,7 +36,6 @@ import type {
   ScheduleOccurrenceResolution,
   SkillPackageItem,
   UpdateScheduleRequest,
-  UpsertMcpConnectionRequest,
   UpsertSkillPackageRequest,
 } from './api/types';
 import type {
@@ -117,6 +116,7 @@ import {
   type ScopedExtraBlueprintDraft,
 } from './components/executions/executionsModel';
 import { ProjectHomeView } from './components/center/ProjectHomeView';
+import { ProjectSettingsView } from './components/center/ProjectSettingsView';
 import { dispatchSituationBoardDrillDown } from './components/board/situationBoardNavigation';
 import { useProjectSituationBoard } from './hooks/useProjectSituationBoard';
 import { ScheduledView } from './components/center/ScheduledView';
@@ -125,7 +125,7 @@ import {
   scheduledWorkspaceScope,
   type DraftThreadTurn,
 } from './components/center/scheduledNavigation';
-import { SettingsView } from './components/center/SettingsView';
+import { SettingsView, type SettingsSectionId } from './components/center/SettingsView';
 import { SkillsDirectoryView } from './components/center/SkillsDirectoryView';
 import { ThreadHeader } from './components/center/ThreadHeader';
 import { GatewayBanner } from './components/common/GatewayBanner';
@@ -255,6 +255,71 @@ import { useConsoleSettingsController } from './hooks/useConsoleSettingsControll
 import { useDiscussionController } from './hooks/useDiscussionController';
 
 export { projectOrchestrationWaveToDagState } from './components/center/waveDagProjection';
+
+const PROJECT_BLOCK_DESTINATIONS: ReadonlySet<RailDestination> = new Set([
+  'home',
+  'executions',
+  'thread',
+  'discussion',
+  'scheduled',
+  'organization',
+  'project_settings',
+]);
+
+const CONSOLE_HUB_REFRESH_VIEWS: ReadonlySet<RailDestination> = new Set([
+  'skills',
+  'scheduled',
+  'project_settings',
+]);
+
+function ProjectSettingsRouteSlot({
+  active,
+  project,
+  projects,
+  client,
+  gatewayHealth,
+  skills,
+  equippedSkillIds,
+  skillPackages,
+  onToggleEquipSkill,
+  onApplySkillPackage,
+  onRefreshSkills,
+  onOpenSkillsDirectory,
+  onOpenGlobalSettings,
+}: {
+  readonly active: boolean;
+  readonly project: ConsoleProjectItem | null;
+  readonly projects: readonly ConsoleProjectItem[];
+  readonly client: GatewayClient;
+  readonly gatewayHealth: GatewayHealthTone;
+  readonly skills: readonly WorkspaceSkillView[];
+  readonly equippedSkillIds: readonly string[];
+  readonly skillPackages: readonly SkillPackageItem[];
+  readonly onToggleEquipSkill: (skillId: string) => void;
+  readonly onApplySkillPackage: (pkg: SkillPackageItem) => void;
+  readonly onRefreshSkills: () => void;
+  readonly onOpenSkillsDirectory: () => void;
+  readonly onOpenGlobalSettings: (section?: SettingsSectionId) => void;
+}): ReactElement | null {
+  if (!active || project === null) return null;
+  return (
+    <ProjectSettingsView
+      key={project.projectId}
+      project={project}
+      projects={projects}
+      client={client}
+      gatewayHealth={gatewayHealth}
+      skills={skills}
+      equippedSkillIds={equippedSkillIds}
+      skillPackages={skillPackages}
+      onToggleEquipSkill={onToggleEquipSkill}
+      onApplySkillPackage={onApplySkillPackage}
+      onRefreshSkills={onRefreshSkills}
+      onOpenSkillsDirectory={onOpenSkillsDirectory}
+      onOpenGlobalSettings={onOpenGlobalSettings}
+    />
+  );
+}
 
 export interface AppProps {
   readonly client?: GatewayClient | undefined;
@@ -801,13 +866,7 @@ export default function App(props: AppProps = {}): ReactElement {
       openWorkspaceGate();
       return;
     }
-    const projectEntry =
-      view === 'home' ||
-      view === 'executions' ||
-      view === 'thread' ||
-      view === 'discussion' ||
-      view === 'scheduled' ||
-      view === 'organization';
+    const projectEntry = PROJECT_BLOCK_DESTINATIONS.has(view);
     const record = projectEntry ? selectedProjectRecord : null;
     const outside = record !== null && record.workspaceId !== activeWorkspaceId;
     if (outside) {
@@ -854,7 +913,7 @@ export default function App(props: AppProps = {}): ReactElement {
     ) {
       void nativeOrganizations.refresh();
     }
-    if ((view === 'skills' || view === 'scheduled') && props.skipInitialFetch !== true) {
+    if (CONSOLE_HUB_REFRESH_VIEWS.has(view) && props.skipInitialFetch !== true) {
       void settingsCtrl.refreshConsoleHub();
     }
     if (view === 'discussion' && props.skipInitialFetch !== true && gatewayHealth === 'online') {
@@ -2305,6 +2364,7 @@ export default function App(props: AppProps = {}): ReactElement {
       void settingsCtrl.refreshCliSettings();
     },
     onOpenHealthPanel: (): void => {
+      discussionCtrl.openGlobalSettingsSection('system');
       setCenterView('settings');
       setWorkspacePaneOpen(false);
       void bootstrapGateway();
@@ -2334,6 +2394,7 @@ export default function App(props: AppProps = {}): ReactElement {
         void settingsCtrl.refreshCliSettings();
       },
       onOpenHealthPanel: (): void => {
+        discussionCtrl.openGlobalSettingsSection('system');
         setCenterView('settings');
         setWorkspacePaneOpen(false);
         void bootstrapGateway();
@@ -2713,10 +2774,6 @@ export default function App(props: AppProps = {}): ReactElement {
                 settingsCtrl.skillPackagesMeta !== null ? settingsCtrl.skillPackages : undefined
               }
               skillPackagesMeta={settingsCtrl.skillPackagesMeta}
-              mcpConnections={settingsCtrl.mcpConnections}
-              client={client}
-              projects={navContext.listedProjects}
-              activeWorkspaceId={navContext.effectiveWorkspaceId}
               activeProjectName={navContext.activeProjectName}
               isLoading={settingsCtrl.skillsLoading}
               gatewayOnline={gatewayHealth === 'online'}
@@ -2737,8 +2794,12 @@ export default function App(props: AppProps = {}): ReactElement {
                 settingsCtrl.setSkillPackages(res.packages);
                 settingsCtrl.setSkillPackagesMeta(res);
               }}
-              onUpsertMcpConnection={async (req: UpsertMcpConnectionRequest) => {
-                settingsCtrl.setMcpConnections(await client.upsertMcpConnection(req));
+              onOpenProjectMcp={() => {
+                handleSelectRailEntry('project_settings');
+              }}
+              onOpenGlobalMcp={() => {
+                discussionCtrl.openGlobalSettingsSection('mcp');
+                handleSelectRailView('settings');
               }}
               onRefreshSkills={() => {
                 void settingsCtrl.refreshSkills(activeWorkspaceId);
@@ -2834,6 +2895,9 @@ export default function App(props: AppProps = {}): ReactElement {
               onOpenScheduled={handleOpenScheduledView}
               onOpenOrganization={() => {
                 handleSelectRailView('organization');
+              }}
+              onOpenProjectSettings={() => {
+                handleSelectRailEntry('project_settings');
               }}
               onOpenStartScreen={openWorkspaceGate}
               onOpenInbox={() => { handleSelectRailView('inbox'); }}
@@ -3023,13 +3087,41 @@ export default function App(props: AppProps = {}): ReactElement {
             />
           ) : null}
 
+          <ProjectSettingsRouteSlot
+            active={centerView === 'project_settings'}
+            project={selectedProject}
+            projects={navContext.listedProjects}
+            client={client}
+            gatewayHealth={gatewayHealth}
+            skills={settingsCtrl.skills}
+            equippedSkillIds={equippedSkillIds}
+            skillPackages={settingsCtrl.skillPackages}
+            onToggleEquipSkill={handleToggleEquipSkill}
+            onApplySkillPackage={(pkg: SkillPackageItem) => {
+              setEquippedSkillIds((prev) => Array.from(new Set([...prev, ...pkg.skillIds])));
+            }}
+            onRefreshSkills={() => {
+              void settingsCtrl.refreshSkills(activeWorkspaceId);
+              void settingsCtrl.refreshConsoleHub();
+            }}
+            onOpenSkillsDirectory={() => {
+              handleSelectRailView('skills');
+            }}
+            onOpenGlobalSettings={(targetSection?: SettingsSectionId) => {
+              discussionCtrl.openGlobalSettingsSection(targetSection ?? 'appearance');
+              handleSelectRailView('settings');
+            }}
+          />
+
           {centerView === 'settings' ? (
             <SettingsView
               client={client}
-              activeProjectId={selectedProjectId}
               projects={navContext.listedProjects}
               activeWorkspaceId={navContext.effectiveWorkspaceId}
               activeProjectName={navContext.activeProjectName}
+              onOpenProjectSettings={() => {
+                handleSelectRailEntry('project_settings');
+              }}
               quotaUsage={quotaUsage}
               gatewayHealth={gatewayHealth}
               gatewayUrl={resolvedGatewayUrl}

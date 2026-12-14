@@ -7,14 +7,15 @@ import type {
 } from '../../api/types';
 import { TW_BTN_SECONDARY, TW_CARD, TW_FOCUS_RING, TW_INPUT } from '../../styles/twTokens';
 import {
-  buildWorkspaceOptions,
-  MCP_ROLE_SCOPE_OPTIONS,
+  resolveActiveScopeLabel,
   resolveWorkspaceNames,
-} from './mcpCatalogValidation';
+  type McpCatalogScopeMode,
+} from './mcpCatalogDataOps';
+import { MCP_ROLE_SCOPE_OPTIONS } from './mcpCatalogValidation';
 
 export interface McpRoleMountPreviewSectionProps {
+  readonly scopeMode: McpCatalogScopeMode;
   readonly previewRole: McpRoleScopeTarget;
-  readonly previewWorkspaceId: string;
   readonly projects: readonly ConsoleProjectItem[];
   readonly activeWorkspaceId?: string | null | undefined;
   readonly activeProjectName?: string | null | undefined;
@@ -22,13 +23,12 @@ export interface McpRoleMountPreviewSectionProps {
   readonly busy: boolean;
   readonly online: boolean;
   readonly onSelectRole: (role: McpRoleScopeTarget) => void;
-  readonly onSelectWorkspaceId: (workspaceId: string) => void;
   readonly onRunPreview: () => void;
 }
 
 export function McpRoleMountPreviewSection({
+  scopeMode,
   previewRole,
-  previewWorkspaceId,
   projects,
   activeWorkspaceId,
   activeProjectName,
@@ -36,13 +36,17 @@ export function McpRoleMountPreviewSection({
   busy,
   online,
   onSelectRole,
-  onSelectWorkspaceId,
   onRunPreview,
 }: McpRoleMountPreviewSectionProps): ReactElement {
   const { t } = useTranslation();
-  const workspaceOptions = buildWorkspaceOptions(projects, activeWorkspaceId, activeProjectName);
+  const activeName = resolveActiveScopeLabel(
+    projects,
+    activeWorkspaceId,
+    activeProjectName,
+    t('mcpCatalog.currentFolderFallback'),
+  );
 
-  const previewWorkspaceLabel =
+  const previewScopeLabel =
     mountPreview === null
       ? ''
       : mountPreview.workspaceId !== null
@@ -58,26 +62,11 @@ export function McpRoleMountPreviewSection({
     <section className={`${TW_CARD} space-y-2.5 p-4`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-semibold text-[var(--foreground)]">
-          {t('mcpCatalog.rolePreviewTitle')}
+          {scopeMode === 'global'
+            ? t('mcpCatalog.rolePreviewGlobalTitle')
+            : t('mcpCatalog.rolePreviewProjectTitle', { name: activeName })}
         </span>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label={t('mcpCatalog.previewWorkspaceAria')}
-            data-testid="mcp-workspace-preview-select"
-            value={previewWorkspaceId}
-            onChange={(e) => {
-              onSelectWorkspaceId(e.target.value);
-            }}
-            className={`${TW_INPUT} w-auto`}
-          >
-            <option value="">{t('mcpCatalog.previewGlobalOnly')}</option>
-            {workspaceOptions.map((ws) => (
-              <option key={ws.workspaceId} value={ws.workspaceId}>
-                {ws.displayName}
-              </option>
-            ))}
-          </select>
-
           <select
             aria-label={t('mcpCatalog.previewRoleAria')}
             data-testid="mcp-role-preview-select"
@@ -113,7 +102,7 @@ export function McpRoleMountPreviewSection({
           className="space-y-1 rounded-xl bg-[var(--sidebar)] px-3 py-2 text-[11px]"
         >
           <span className="font-mono font-semibold text-[var(--foreground)]">
-            {mountPreview.role} · {previewWorkspaceLabel} ·{' '}
+            {mountPreview.role} · {previewScopeLabel} ·{' '}
             {t(
               mountPreview.readOnlyEnforced
                 ? 'mcpCatalog.rolePreviewReadOnly'
@@ -132,17 +121,12 @@ export function McpRoleMountPreviewSection({
             className="text-[var(--muted-foreground)]"
           >
             {t('mcpCatalog.rolePreviewOutOfScope', {
-              names:
-                mountPreview.outOfScopeServerIds.join(', ') || t('mcpCatalog.noneLabel'),
+              names: mountPreview.outOfScopeServerIds.join(', ') || t('mcpCatalog.noneLabel'),
             })}
           </p>
-          <p
-            data-testid="mcp-role-preview-excluded"
-            className="text-[var(--muted-foreground)]"
-          >
+          <p data-testid="mcp-role-preview-excluded" className="text-[var(--muted-foreground)]">
             {t('mcpCatalog.rolePreviewExcluded', {
-              names:
-                mountPreview.excludedServerIds.join(', ') || t('mcpCatalog.noneLabel'),
+              names: mountPreview.excludedServerIds.join(', ') || t('mcpCatalog.noneLabel'),
             })}
           </p>
         </div>

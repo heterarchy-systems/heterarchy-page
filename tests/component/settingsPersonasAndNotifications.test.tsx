@@ -158,10 +158,10 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     expect(screen.getByTestId('persona-catalog-count').textContent).toBe('1개');
     expect(screen.getByTestId('discussion-persona-item-custom-perf')).toBeTruthy();
 
-    // Switch to "설정" tab -> verify desktop notifications toggle & test push
-    const generalSettingsTab = screen.getByTestId('settings-section-cli');
-    expect(generalSettingsTab.textContent).toBe('일반');
-    await user.click(generalSettingsTab);
+    // Switch to "알림" tab -> verify desktop notifications toggle & test push
+    const notificationsTab = screen.getByTestId('settings-section-notifications');
+    expect(notificationsTab.textContent).toBe('알림');
+    await user.click(notificationsTab);
 
     expect(screen.getByTestId('desktop-notification-settings-card')).toBeTruthy();
     await user.click(screen.getByTestId('test-desktop-notification-btn'));

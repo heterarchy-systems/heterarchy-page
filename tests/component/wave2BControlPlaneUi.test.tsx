@@ -29,9 +29,13 @@ import {
   type FloatingComposerProps,
 } from '../../src/renderer/components/center/FloatingComposer';
 import { buildAutoAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
+import { ProjectHomeDashboardHeader } from '../../src/renderer/components/center/ProjectHomeDashboardHeader';
+import { ProjectSettingsView } from '../../src/renderer/components/center/ProjectSettingsView';
 import { SettingsView } from '../../src/renderer/components/center/SettingsView';
 import { SkillsDirectoryView } from '../../src/renderer/components/center/SkillsDirectoryView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
+import { CommandPalette } from '../../src/renderer/components/navigation/CommandPalette';
+import { LeftIconRail } from '../../src/renderer/components/rail/LeftIconRail';
 import { SystemHealthDoctorPanel } from '../../src/renderer/components/system-health/SystemHealthDoctorPanel';
 import { i18n } from '../../src/renderer/i18n';
 import { parseDagRunId, parseWorkspaceId } from '../../src/shared/ids';
@@ -244,7 +248,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     const { unmount: unmountSettings } = render(
       <SettingsView
         gatewayHealth="online"
-        activeProjectId="proj-1"
+        initialSection="system"
         client={{ getSystemHealth, runDoctorPlaybook }}
         daemonLogs={null}
         isLoadingLogs={false}
@@ -268,7 +272,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     });
     expect(runDoctorPlaybook).toHaveBeenCalledWith({
       action: 'probe_alexandria_readiness',
-      projectId: 'proj-1',
+      projectId: null,
     });
     expect(screen.getByTestId('doctor-receipt-panel').textContent).toContain('DEGRADED -> HEALTHY');
     unmountSettings();
@@ -793,7 +797,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     expect(screen.getByTestId('mcp-role-preview-result').textContent).toContain('fs-write');
   });
 
-  it('R2+ supports 1-click local/workspace MCP discovery, global vs workspace scope bindings, mount isolation, and SkillsDirectoryView workspace MCP tab', async () => {
+  it('R2+ enforces strict separation between Global MCP, Current-Folder ProjectSettingsView MCP, and clean SkillsDirectoryView', async () => {
     const user = userEvent.setup();
     const HERTERARCHY_WS = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
     const SKY_WS = parseWorkspaceId('2d89ddca-c911-4263-bd0a-b3322ee6d9ef');
@@ -815,10 +819,28 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
         updatedAtMs: 1_000,
       },
     ];
+    const skyProject = projects[1];
+    if (skyProject === undefined) throw new Error('missing skyProject fixture');
 
     let registryState: ConsoleMcpRegistryResponse = {
       catalogProfileHash: 'cat-r2plus-001',
-      servers: [],
+      servers: [
+        {
+          serverId: 'shared-dual',
+          displayName: 'Dual Folder Tool',
+          transport: 'stdio',
+          command: 'dual-mcp',
+          args: [],
+          url: null,
+          envKeys: [],
+          accessClass: 'read_only',
+          scope: 'workspace',
+          workspaceIds: [HERTERARCHY_WS, SKY_WS],
+          enabled: true,
+          description: 'Bound to two folders for smart unbind test',
+          updatedAtMs: 1_500,
+        },
+      ],
     };
     const buildCandidates = (): DiscoveredMcpCandidatesResponse => {
       const registeredIds = new Set(registryState.servers.map((s) => s.serverId));
@@ -913,6 +935,13 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
         return Promise.resolve(registryState);
       },
     );
+    const deleteMcpRegistryServer = vi.fn((serverId: string) => {
+      registryState = {
+        catalogProfileHash: `cat-del-${serverId}`,
+        servers: registryState.servers.filter((s) => s.serverId !== serverId),
+      };
+      return Promise.resolve(registryState);
+    });
     const resolveMcpRoleMount = vi.fn(({ role, workspaceId }: ResolveMcpRoleMountRequest) => {
       const wsKey = workspaceId ?? null;
       const inScope = registryState.servers.filter(
@@ -932,18 +961,21 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
       });
     });
 
+    // 1. Global Settings -> Global Shared MCP (scopeMode="global"): zero workspace controls, zero mixed rows
+    const onOpenProjectSettings = vi.fn();
     const { unmount } = render(
       <SettingsView
         gatewayHealth="online"
         initialSection="mcp"
         projects={projects}
-        activeWorkspaceId={HERTERARCHY_WS}
-        activeProjectName="herterarchy"
+        activeWorkspaceId={SKY_WS}
+        activeProjectName="sky-backcraft"
+        onOpenProjectSettings={onOpenProjectSettings}
         client={{
           listMcpRegistry,
           discoverMcpCandidates,
           upsertMcpRegistryServer,
-          deleteMcpRegistryServer: vi.fn(() => Promise.resolve(registryState)),
+          deleteMcpRegistryServer,
           resolveMcpRoleMount,
         }}
         daemonLogs={null}
@@ -955,32 +987,23 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('mcp-discovered-row-sky-backcraft')).toBeTruthy();
+      expect(screen.getByTestId('mcp-discovered-row-alexandria')).toBeTruthy();
     });
+    // Strict global isolation: folder-only 'shared-dual' must NOT appear in global registered list
     expect(screen.getByTestId('mcp-catalog-empty')).toBeTruthy();
+    expect(screen.queryByTestId('mcp-catalog-row-shared-dual')).toBeNull();
+    // Zero workspace filter/dropdown/checkbox/radio clutter
+    expect(screen.queryByTestId('mcp-scope-filter-all')).toBeNull();
+    expect(screen.queryByTestId('mcp-form-scope-workspace')).toBeNull();
+    expect(screen.queryByTestId('mcp-import-workspace-select-sky-backcraft')).toBeNull();
+    expect(screen.queryByTestId('mcp-workspace-preview-select')).toBeNull();
+    // sky-backcraft shows folder recommendation warning in global mode
+    expect(screen.getByTestId('mcp-discovered-folder-warning-sky-backcraft').textContent).toContain(
+      'sky-backcraft',
+    );
     expect(
       screen.getByTestId('mcp-discovered-unimportable-broken-plugin').textContent,
     ).toContain('Missing command or HTTP URL');
-
-    // sky-backcraft workspace dropdown defaults to SKY_WS from suggestedWorkspaceIds
-    const wsSelect = screen.getByTestId('mcp-import-workspace-select-sky-backcraft');
-    expect((wsSelect as HTMLSelectElement).value).toBe(SKY_WS);
-
-    // 1-click import sky-backcraft as sky-backcraft workspace-only
-    await user.click(screen.getByTestId('mcp-import-workspace-sky-backcraft'));
-    await waitFor(() => {
-      expect(screen.getByTestId('mcp-catalog-row-sky-backcraft')).toBeTruthy();
-    });
-    expect(upsertMcpRegistryServer).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        serverId: 'sky-backcraft',
-        scope: 'workspace',
-        workspaceIds: [SKY_WS],
-      }),
-    );
-    expect(screen.getByTestId('mcp-scope-badge-sky-backcraft').textContent).toContain(
-      'sky-backcraft',
-    );
 
     // 1-click import alexandria globally
     await user.click(screen.getByTestId('mcp-import-global-alexandria'));
@@ -994,64 +1017,229 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
         workspaceIds: [],
       }),
     );
-    expect(screen.getByTestId('mcp-scope-badge-alexandria').textContent).toContain('전역');
 
-    // Manual form rejects workspace scope when 0 workspaces are selected
-    await user.click(screen.getByTestId('mcp-form-scope-workspace'));
-    await user.type(screen.getByTestId('mcp-form-server-id'), 'custom-ws');
-    await user.type(screen.getByTestId('mcp-form-command'), 'custom-mcp');
-    await user.click(screen.getByTestId('mcp-form-submit-btn'));
-    expect(screen.getByTestId('mcp-catalog-error')).toBeTruthy();
-    expect(upsertMcpRegistryServer).toHaveBeenCalledTimes(2);
-
-    // Workspace x Role mount preview isolates sky-backcraft when previewing herterarchy
-    await user.selectOptions(screen.getByTestId('mcp-workspace-preview-select'), HERTERARCHY_WS);
+    // Global role preview always previews workspaceId: null
     await user.click(screen.getByTestId('mcp-role-preview-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('mcp-role-preview-result')).toBeTruthy();
     });
     expect(resolveMcpRoleMount).toHaveBeenLastCalledWith({
       role: 'RESEARCHER',
-      workspaceId: HERTERARCHY_WS,
+      workspaceId: null,
     });
-    expect(screen.getByTestId('mcp-role-preview-out-of-scope').textContent).toContain(
-      'sky-backcraft',
-    );
 
+    // Jump CTA to current folder settings works
+    await user.click(screen.getByTestId('mcp-jump-to-project-scope-btn'));
+    expect(onOpenProjectSettings).toHaveBeenCalledTimes(1);
     unmount();
 
-    // SkillsDirectoryView '권역 MCP' tab mounts scoped catalog for active workspace (sky-backcraft)
-    render(
-      <SkillsDirectoryView
+    // 2. ProjectSettingsView -> Current-Folder MCP (scopeMode="project") locked to sky-backcraft
+    const onOpenGlobalSettings = vi.fn();
+    const onOpenSkillsDirectory = vi.fn();
+    const { unmount: unmountProject } = render(
+      <ProjectSettingsView
+        project={skyProject}
+        projects={projects}
+        gatewayHealth="online"
         skills={[]}
         equippedSkillIds={[]}
-        isLoading={false}
-        gatewayOnline
-        errorMessage={null}
+        skillPackages={[]}
         onToggleEquipSkill={() => undefined}
+        onApplySkillPackage={() => undefined}
         onRefreshSkills={() => undefined}
-        projects={projects}
-        activeWorkspaceId={SKY_WS}
-        activeProjectName="sky-backcraft"
+        onOpenSkillsDirectory={onOpenSkillsDirectory}
+        onOpenGlobalSettings={onOpenGlobalSettings}
         client={{
           listMcpRegistry,
           discoverMcpCandidates,
           upsertMcpRegistryServer,
-          deleteMcpRegistryServer: vi.fn(() => Promise.resolve(registryState)),
+          deleteMcpRegistryServer,
           resolveMcpRoleMount,
+          getSystemHealth: vi.fn(() =>
+            Promise.resolve<ConsoleSystemHealthResponse>({
+              overallStatus: 'HEALTHY',
+              coreOperational: true,
+              degradedAuxiliaryCount: 0,
+              checkedAtMs: 1_000,
+              core: [],
+              auxiliary: [],
+              availableDoctorActions: [],
+            }),
+          ),
         }}
       />,
     );
 
-    await user.click(screen.getByTestId('skills-tab-workspace_mcp'));
     await waitFor(() => {
-      expect(screen.getByTestId('workspace-mcp-tab-panel')).toBeTruthy();
+      expect(screen.getByTestId('mcp-catalog-row-shared-dual')).toBeTruthy();
+    });
+    // Zero global/workspace mixing controls
+    expect(screen.queryByTestId('mcp-scope-filter-all')).toBeNull();
+    expect(screen.queryByTestId('mcp-form-scope-global')).toBeNull();
+    expect(screen.queryByTestId('mcp-workspace-preview-select')).toBeNull();
+    // Global 'alexandria' appears ONLY in read-only inherited strip, NOT in folder-only list
+    expect(screen.queryByTestId('mcp-catalog-row-alexandria')).toBeNull();
+    expect(screen.getByTestId('mcp-inherited-global-pill-alexandria')).toBeTruthy();
+    expect(screen.getByTestId('mcp-discovered-global-active-alexandria')).toBeTruthy();
+    // sky-backcraft candidate is sorted FIRST with '이 폴더 추천' badge
+    const discoveredRows = screen.getAllByTestId(/^mcp-discovered-row-/);
+    expect(discoveredRows[0]?.getAttribute('data-testid')).toBe('mcp-discovered-row-sky-backcraft');
+    expect(screen.getByTestId('mcp-discovered-recommended-sky-backcraft')).toBeTruthy();
+
+    // 1-click import sky-backcraft strictly for SKY_WS
+    await user.click(screen.getByTestId('mcp-import-project-sky-backcraft'));
+    await waitFor(() => {
       expect(screen.getByTestId('mcp-catalog-row-sky-backcraft')).toBeTruthy();
     });
-    // Default filter is 'active_workspace': global 'alexandria' is filtered out until switching to 'all'
-    expect(screen.queryByTestId('mcp-catalog-row-alexandria')).toBeNull();
-    expect(
-      screen.getByTestId(`mcp-form-workspace-pill-${SKY_WS}`).getAttribute('aria-pressed'),
-    ).toBe('true');
+    expect(upsertMcpRegistryServer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serverId: 'sky-backcraft',
+        scope: 'workspace',
+        workspaceIds: [SKY_WS],
+      }),
+    );
+
+    // Smart unbind for multi-folder server preserves sibling workspace (HERTERARCHY_WS)
+    await user.click(screen.getByTestId('mcp-delete-btn-shared-dual'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('mcp-catalog-row-shared-dual')).toBeNull();
+    });
+    expect(deleteMcpRegistryServer).not.toHaveBeenCalled();
+    expect(upsertMcpRegistryServer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serverId: 'shared-dual',
+        scope: 'workspace',
+        workspaceIds: [HERTERARCHY_WS],
+      }),
+    );
+
+    // Deleting single-folder server calls deleteMcpRegistryServer directly
+    await user.click(screen.getByTestId('mcp-delete-btn-sky-backcraft'));
+    await waitFor(() => {
+      expect(deleteMcpRegistryServer).toHaveBeenCalledWith('sky-backcraft');
+    });
+
+    // Role preview in project mode is locked to SKY_WS
+    await user.click(screen.getByTestId('mcp-role-preview-btn'));
+    await waitFor(() => {
+      expect(resolveMcpRoleMount).toHaveBeenLastCalledWith({
+        role: 'RESEARCHER',
+        workspaceId: SKY_WS,
+      });
+    });
+
+    // Jump CTA to Global MCP passes 'mcp' section
+    await user.click(screen.getByTestId('mcp-jump-to-global-scope-btn'));
+    expect(onOpenGlobalSettings).toHaveBeenCalledWith('mcp');
+
+    // Switch to Skills & Diagnostics tabs in ProjectSettingsView
+    await user.click(screen.getByTestId('project-settings-section-skills'));
+    expect(screen.getByTestId('project-folder-skills-panel')).toBeTruthy();
+    await user.click(screen.getByTestId('project-settings-open-skills-dir-btn'));
+    expect(onOpenSkillsDirectory).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTestId('project-settings-section-diagnostics'));
+    expect(screen.getByTestId('project-settings-folder-identity').textContent).toContain(
+      '/Users/dev/sky-backcraft',
+    );
+    unmountProject();
+
+    // 3. SkillsDirectoryView: legacy plugin & workspace_mcp tabs are gone; shortcuts route cleanly
+    const onOpenProjectMcp = vi.fn();
+    const onOpenGlobalMcp = vi.fn();
+    render(
+      <SkillsDirectoryView
+        skills={[]}
+        equippedSkillIds={[]}
+        activeProjectName="sky-backcraft"
+        isLoading={false}
+        gatewayOnline
+        errorMessage={null}
+        onToggleEquipSkill={() => undefined}
+        onOpenProjectMcp={onOpenProjectMcp}
+        onOpenGlobalMcp={onOpenGlobalMcp}
+        onRefreshSkills={() => undefined}
+      />,
+    );
+
+    expect(screen.getByTestId('skills-tab-codex')).toBeTruthy();
+    expect(screen.getByTestId('skills-tab-antigravity')).toBeTruthy();
+    expect(screen.getByTestId('skills-tab-packages')).toBeTruthy();
+    expect(screen.queryByTestId('skills-tab-plugin')).toBeNull();
+    expect(screen.queryByTestId('skills-tab-workspace_mcp')).toBeNull();
+
+    await user.click(screen.getByTestId('skills-open-project-mcp-btn'));
+    expect(onOpenProjectMcp).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByTestId('skills-open-global-mcp-btn'));
+    expect(onOpenGlobalMcp).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // 4. Navigation separation: LeftIconRail shows project_settings ONLY when a project is open,
+    //    ProjectHomeDashboardHeader exposes project-home-open-settings-btn, and CommandPalette includes nav:project_settings.
+    const onSelectRail = vi.fn();
+    const { rerender: rerenderRail } = render(
+      <LeftIconRail
+        activeView="settings"
+        projectName={null}
+        sidebarOpen={false}
+        gatewayHealth="online"
+        quotaUsage={{ data: null, busy: false, error: null, refresh: vi.fn() }}
+        onSelectView={onSelectRail}
+        onOpenHealthPanel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('nav-rail-project-settings')).toBeNull();
+    expect(screen.getByTestId('nav-rail-settings')).toBeTruthy();
+
+    rerenderRail(
+      <LeftIconRail
+        activeView="home"
+        projectName="sky-backcraft"
+        sidebarOpen={false}
+        gatewayHealth="online"
+        quotaUsage={{ data: null, busy: false, error: null, refresh: vi.fn() }}
+        onSelectView={onSelectRail}
+        onOpenHealthPanel={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByTestId('nav-rail-project-settings'));
+    expect(onSelectRail).toHaveBeenCalledWith('project_settings');
+    cleanup();
+
+    const onOpenHeaderSettings = vi.fn();
+    render(
+      <ProjectHomeDashboardHeader
+        displayName="sky-backcraft"
+        hostPath="/Users/dev/sky-backcraft"
+        kpi={{ pendingDecisions: 0, activeWork: 0, scheduledJobs: 0, unreadNotifications: 0 }}
+        onOpenScheduled={() => undefined}
+        onOpenProjectSettings={onOpenHeaderSettings}
+      />,
+    );
+    await user.click(screen.getByTestId('project-home-open-settings-btn'));
+    expect(onOpenHeaderSettings).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    const onPaletteNavigate = vi.fn();
+    render(
+      <CommandPalette
+        open
+        activeProjectName="sky-backcraft"
+        projects={projects}
+        threads={[]}
+        runs={[]}
+        schedules={[]}
+        notifications={[]}
+        onClose={() => undefined}
+        onNavigate={onPaletteNavigate}
+        onSelectProject={() => undefined}
+        onSelectThread={() => undefined}
+        onSelectRun={() => undefined}
+        onSelectSchedule={() => undefined}
+        onSelectNotification={() => undefined}
+      />,
+    );
+    await user.click(screen.getByTestId('command-palette-item-nav:project_settings'));
+    expect(onPaletteNavigate).toHaveBeenCalledWith('project_settings');
   });
 });
