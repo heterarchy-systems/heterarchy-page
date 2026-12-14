@@ -15,6 +15,7 @@ import type {
   BrokerSettingsResponse,
   CliSettingsResponse,
   CliToolKey,
+  ConsoleProjectItem,
   ConsoleRuntimeSettingsResponse,
   DaemonLogFileSnapshot,
   DaemonLogsResponse,
@@ -112,6 +113,9 @@ export interface SettingsViewProps {
   readonly onRefreshModeratorSystemPrompts?: (() => void) | undefined;
   readonly client?: (SystemHealthClient & McpCatalogClient) | undefined;
   readonly activeProjectId?: string | null | undefined;
+  readonly projects?: readonly ConsoleProjectItem[] | undefined;
+  readonly activeWorkspaceId?: string | null | undefined;
+  readonly activeProjectName?: string | null | undefined;
 }
 
 const SETTINGS_SECTIONS = [
@@ -1106,6 +1110,9 @@ export function SettingsView({
   onRefreshModeratorSystemPrompts,
   client,
   activeProjectId,
+  projects,
+  activeWorkspaceId,
+  activeProjectName,
 }: SettingsViewProps): ReactElement {
   const { t } = useTranslation();
   const [section, setSection] = useState<SettingsSectionId>(initialSection ?? 'connection');
@@ -1230,6 +1237,9 @@ export function SettingsView({
           active={section === 'mcp'}
           client={client}
           gatewayHealth={gatewayHealth}
+          projects={projects}
+          activeWorkspaceId={activeWorkspaceId}
+          activeProjectName={activeProjectName}
         />
 
         {section === 'connection' ? (

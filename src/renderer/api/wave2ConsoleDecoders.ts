@@ -26,11 +26,15 @@ import type {
   ConsoleSystemHealthResponse,
   DagMemoryAdmissionReceipt,
   DeferredMemoryDecisionItem,
+  DiscoveredMcpCandidateItem,
+  DiscoveredMcpCandidatesResponse,
   DoctorActionKind,
   DoctorReceiptStatus,
   McpAccessClass,
+  McpDiscoverySource,
   McpRegistryTransport,
   McpRoleScopeTarget,
+  McpScope,
   MemoryAdmissionDisposition,
   MemoryDeferredResolutionStatus,
   MemoryProvenance,
@@ -96,6 +100,13 @@ const MEMORY_STATUSES: readonly MemoryDeferredResolutionStatus[] = [
 
 const MCP_TRANSPORTS: readonly McpRegistryTransport[] = ['stdio', 'streamable_http'];
 const MCP_ACCESS_CLASSES: readonly McpAccessClass[] = ['read_only', 'write_capable'];
+const MCP_SCOPES: readonly McpScope[] = ['global', 'workspace'];
+const MCP_DISCOVERY_SOURCES: readonly McpDiscoverySource[] = [
+  'heterarchy_builtin',
+  'codex_global',
+  'antigravity_global',
+  'workspace_config',
+];
 const MCP_ROLE_TARGETS: readonly McpRoleScopeTarget[] = [
   'chat',
   'COORDINATOR',
@@ -120,6 +131,8 @@ export const FORBIDDEN_MCP_ENV_KEYS: readonly string[] = [
   'DYLD_FRAMEWORK_PATH',
   'DYLD_INSERT_LIBRARIES',
   'DYLD_LIBRARY_PATH',
+  'HETERARCHY_MCP_BRIDGE_TOKEN',
+  'HOME',
   'LD_AUDIT',
   'LD_LIBRARY_PATH',
   'LD_PRELOAD',
@@ -512,6 +525,12 @@ function decodeMcpServerItem(value: unknown, path: string): ConsoleMcpServerItem
       `${path}.accessClass`,
       MCP_ACCESS_CLASSES,
     ),
+    scope:
+      expectOptionalField(rec, 'scope', path, (v, p) => expectEnum(v, p, MCP_SCOPES)) ?? 'global',
+    workspaceIds:
+      expectOptionalField(rec, 'workspaceIds', path, (v, p) =>
+        decodeArray(v, p, expectNonEmptyString),
+      ) ?? [],
     enabled: expectBoolean(requireField(rec, 'enabled', path), `${path}.enabled`),
     description: expectString(requireField(rec, 'description', path), `${path}.description`),
     updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
@@ -531,6 +550,10 @@ export function decodeConsoleMcpRegistryResponse(
       requireField(rec, 'catalogProfileHash', path),
       `${path}.catalogProfileHash`,
     ),
+    discoveredCandidates:
+      expectOptionalField(rec, 'discoveredCandidates', path, (v, p) =>
+        decodeArray(v, p, decodeDiscoveredMcpCandidateItem),
+      ) ?? [],
   };
 }
 
@@ -541,6 +564,10 @@ export function decodeResolveMcpRoleMountResponse(
   const rec = expectRecord(value, path);
   return {
     role: expectEnum(requireField(rec, 'role', path), `${path}.role`, MCP_ROLE_TARGETS),
+    workspaceId:
+      expectOptionalField(rec, 'workspaceId', path, (v, p) =>
+        expectNullable(v, p, expectNonEmptyString),
+      ) ?? null,
     readOnlyEnforced: expectBoolean(
       requireField(rec, 'readOnlyEnforced', path),
       `${path}.readOnlyEnforced`,
@@ -550,6 +577,10 @@ export function decodeResolveMcpRoleMountResponse(
       `${path}.mountedServers`,
       decodeMcpServerItem,
     ),
+    outOfScopeServerIds:
+      expectOptionalField(rec, 'outOfScopeServerIds', path, (v, p) =>
+        decodeArray(v, p, expectString),
+      ) ?? [],
     excludedServerIds: decodeArray(
       requireField(rec, 'excludedServerIds', path),
       `${path}.excludedServerIds`,
@@ -558,6 +589,69 @@ export function decodeResolveMcpRoleMountResponse(
     mcpProfileHash: expectNonEmptyString(
       requireField(rec, 'mcpProfileHash', path),
       `${path}.mcpProfileHash`,
+    ),
+  };
+}
+
+function decodeDiscoveredMcpCandidateItem(value: unknown, path: string): DiscoveredMcpCandidateItem {
+  const rec = expectRecord(value, path);
+  return {
+    serverId: expectNonEmptyString(requireField(rec, 'serverId', path), `${path}.serverId`),
+    displayName: expectNonEmptyString(
+      requireField(rec, 'displayName', path),
+      `${path}.displayName`,
+    ),
+    source: expectEnum(requireField(rec, 'source', path), `${path}.source`, MCP_DISCOVERY_SOURCES),
+    sourcePath: expectString(requireField(rec, 'sourcePath', path), `${path}.sourcePath`),
+    transport: expectEnum(
+      requireField(rec, 'transport', path),
+      `${path}.transport`,
+      MCP_TRANSPORTS,
+    ),
+    command:
+      expectOptionalField(rec, 'command', path, (v, p) => expectNullable(v, p, expectString)) ??
+      null,
+    args: decodeArray(requireField(rec, 'args', path), `${path}.args`, expectString),
+    url: expectOptionalField(rec, 'url', path, (v, p) => expectNullable(v, p, expectString)) ?? null,
+    envKeys: decodeArray(requireField(rec, 'envKeys', path), `${path}.envKeys`, assertCleanEnvKeyName),
+    suggestedAccessClass: expectEnum(
+      requireField(rec, 'suggestedAccessClass', path),
+      `${path}.suggestedAccessClass`,
+      MCP_ACCESS_CLASSES,
+    ),
+    suggestedScope: expectEnum(
+      requireField(rec, 'suggestedScope', path),
+      `${path}.suggestedScope`,
+      MCP_SCOPES,
+    ),
+    suggestedWorkspaceIds: decodeArray(
+      requireField(rec, 'suggestedWorkspaceIds', path),
+      `${path}.suggestedWorkspaceIds`,
+      expectNonEmptyString,
+    ),
+    description: expectString(requireField(rec, 'description', path), `${path}.description`),
+    alreadyRegistered: expectBoolean(
+      requireField(rec, 'alreadyRegistered', path),
+      `${path}.alreadyRegistered`,
+    ),
+    importable: expectBoolean(requireField(rec, 'importable', path), `${path}.importable`),
+    unimportableReason:
+      expectOptionalField(rec, 'unimportableReason', path, (v, p) =>
+        expectNullable(v, p, expectString),
+      ) ?? null,
+  };
+}
+
+export function decodeDiscoveredMcpCandidatesResponse(
+  value: unknown,
+  path = 'diagnostics.mcpDiscovery',
+): DiscoveredMcpCandidatesResponse {
+  const rec = expectRecord(value, path);
+  return {
+    candidates: decodeArray(
+      requireField(rec, 'candidates', path),
+      `${path}.candidates`,
+      decodeDiscoveredMcpCandidateItem,
     ),
   };
 }

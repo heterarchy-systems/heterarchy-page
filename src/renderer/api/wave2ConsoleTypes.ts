@@ -179,6 +179,14 @@ export type McpRegistryTransport = 'stdio' | 'streamable_http';
 
 export type McpAccessClass = 'read_only' | 'write_capable';
 
+export type McpScope = 'global' | 'workspace';
+
+export type McpDiscoverySource =
+  | 'heterarchy_builtin'
+  | 'codex_global'
+  | 'antigravity_global'
+  | 'workspace_config';
+
 export type McpRoleScopeTarget =
   | 'chat'
   | 'COORDINATOR'
@@ -198,6 +206,8 @@ export interface ConsoleMcpServerItem {
   readonly url: string | null;
   readonly envKeys: readonly string[];
   readonly accessClass: McpAccessClass;
+  readonly scope: McpScope;
+  readonly workspaceIds: readonly string[];
   readonly enabled: boolean;
   readonly description: string;
   readonly updatedAtMs: number;
@@ -206,6 +216,7 @@ export interface ConsoleMcpServerItem {
 export interface ConsoleMcpRegistryResponse {
   readonly servers: readonly ConsoleMcpServerItem[];
   readonly catalogProfileHash: string;
+  readonly discoveredCandidates?: readonly DiscoveredMcpCandidateItem[] | undefined;
 }
 
 export interface UpsertMcpRegistryServerRequest {
@@ -217,6 +228,8 @@ export interface UpsertMcpRegistryServerRequest {
   readonly url?: string | null | undefined;
   readonly envKeys?: readonly string[] | undefined;
   readonly accessClass: McpAccessClass;
+  readonly scope?: McpScope | undefined;
+  readonly workspaceIds?: readonly string[] | undefined;
   readonly enabled?: boolean | undefined;
   readonly description?: string | undefined;
 }
@@ -224,12 +237,38 @@ export interface UpsertMcpRegistryServerRequest {
 export interface ResolveMcpRoleMountRequest {
   readonly role: McpRoleScopeTarget;
   readonly requestedServerIds?: readonly string[] | null | undefined;
+  readonly workspaceId?: string | null | undefined;
 }
 
 export interface ResolveMcpRoleMountResponse {
   readonly role: McpRoleScopeTarget;
+  readonly workspaceId: string | null;
   readonly readOnlyEnforced: boolean;
   readonly mountedServers: readonly ConsoleMcpServerItem[];
+  readonly outOfScopeServerIds: readonly string[];
   readonly excludedServerIds: readonly string[];
   readonly mcpProfileHash: string;
+}
+
+export interface DiscoveredMcpCandidateItem {
+  readonly serverId: string;
+  readonly displayName: string;
+  readonly source: McpDiscoverySource;
+  readonly sourcePath: string;
+  readonly transport: McpRegistryTransport;
+  readonly command: string | null;
+  readonly args: readonly string[];
+  readonly url: string | null;
+  readonly envKeys: readonly string[];
+  readonly suggestedAccessClass: McpAccessClass;
+  readonly suggestedScope: McpScope;
+  readonly suggestedWorkspaceIds: readonly string[];
+  readonly description: string;
+  readonly alreadyRegistered: boolean;
+  readonly importable: boolean;
+  readonly unimportableReason: string | null;
+}
+
+export interface DiscoveredMcpCandidatesResponse {
+  readonly candidates: readonly DiscoveredMcpCandidateItem[];
 }

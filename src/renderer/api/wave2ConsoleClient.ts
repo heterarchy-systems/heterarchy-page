@@ -16,6 +16,7 @@ import type {
   ConsoleSystemHealthResponse,
   DagMemoryAdmissionReceipt,
   DecideDeferredMemoryRequest,
+  DiscoveredMcpCandidatesResponse,
   PendingMemoryAdmissionsResponse,
   ResolveMcpRoleMountRequest,
   ResolveMcpRoleMountResponse,
@@ -128,13 +129,60 @@ export async function postDecideMemoryAdmission(
   return decodeDagMemoryAdmissionReceipt(raw);
 }
 
+export interface ListMcpRegistryOptions {
+  readonly workspaceId?: string | null | undefined;
+  readonly includeDiscovered?: boolean | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+function buildMcpRegistryQuery(
+  workspaceId: string | null | undefined,
+  includeDiscovered: boolean,
+): string {
+  const search = new URLSearchParams();
+  if (includeDiscovered) {
+    search.set('includeDiscovered', 'true');
+  }
+  const trimmed = workspaceId?.trim();
+  if (trimmed !== undefined && trimmed.length > 0) {
+    search.set('workspaceId', trimmed);
+  }
+  const qs = search.toString();
+  return qs.length > 0 ? `?${qs}` : '';
+}
+
+function resolveListMcpOptions(
+  optionsOrSignal?: ListMcpRegistryOptions | AbortSignal,
+): {
+  readonly workspaceId: string | null;
+  readonly includeDiscovered: boolean;
+  readonly signal: AbortSignal | undefined;
+} {
+  if (optionsOrSignal === undefined) {
+    return { workspaceId: null, includeDiscovered: false, signal: undefined };
+  }
+  if (
+    (typeof AbortSignal !== 'undefined' && optionsOrSignal instanceof AbortSignal) ||
+    'aborted' in optionsOrSignal
+  ) {
+    return { workspaceId: null, includeDiscovered: false, signal: optionsOrSignal };
+  }
+  const trimmed = optionsOrSignal.workspaceId?.trim();
+  return {
+    workspaceId: trimmed !== undefined && trimmed.length > 0 ? trimmed : null,
+    includeDiscovered: optionsOrSignal.includeDiscovered === true,
+    signal: optionsOrSignal.signal,
+  };
+}
+
 export async function fetchMcpRegistry(
   requestJson: Wave2RequestJsonFn,
-  signal?: AbortSignal,
+  optionsOrSignal?: ListMcpRegistryOptions | AbortSignal,
 ): Promise<ConsoleMcpRegistryResponse> {
+  const { workspaceId, includeDiscovered, signal } = resolveListMcpOptions(optionsOrSignal);
   const raw = await requestJson(
     'GET',
-    '/diagnostics/console/mcp-registry',
+    `/diagnostics/console/mcp-registry${buildMcpRegistryQuery(workspaceId, includeDiscovered)}`,
     'orchestration',
     undefined,
     signal,
@@ -142,11 +190,25 @@ export async function fetchMcpRegistry(
   return decodeConsoleMcpRegistryResponse(raw);
 }
 
+export async function fetchDiscoveredMcpCandidates(
+  requestJson: Wave2RequestJsonFn,
+  workspaceId?: string | null,
+  signal?: AbortSignal,
+): Promise<DiscoveredMcpCandidatesResponse> {
+  const decoded = await fetchMcpRegistry(requestJson, {
+    workspaceId: workspaceId ?? null,
+    includeDiscovered: true,
+    signal,
+  });
+  return { candidates: decoded.discoveredCandidates ?? [] };
+}
+
 export async function putMcpRegistryServer(
   requestJson: Wave2RequestJsonFn,
   request: UpsertMcpRegistryServerRequest,
   signal?: AbortSignal,
 ): Promise<ConsoleMcpRegistryResponse> {
+  const scope = request.scope ?? 'global';
   const wireBody = {
     serverId: request.serverId,
     displayName: request.displayName ?? null,
@@ -156,6 +218,8 @@ export async function putMcpRegistryServer(
     url: request.transport === 'streamable_http' ? (request.url ?? null) : null,
     envKeys: request.envKeys ?? [],
     accessClass: request.accessClass,
+    scope,
+    workspaceIds: scope === 'workspace' ? [...(request.workspaceIds ?? [])] : [],
     enabled: request.enabled ?? true,
     description: request.description ?? '',
   };
@@ -192,6 +256,7 @@ export async function postResolveMcpRoleMount(
   const wireBody = {
     role: request.role,
     requestedServerIds: request.requestedServerIds ?? null,
+    workspaceId: request.workspaceId ?? null,
   };
   const raw = await requestJson(
     'POST',

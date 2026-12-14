@@ -4,12 +4,17 @@ import { Trans, useTranslation } from 'react-i18next';
 import { SkillDirectoryRow } from './SkillDirectoryRow';
 import type {
   ClientSkillItem,
+  ConsoleProjectItem,
   McpConnectionsResponse,
   SkillPackageItem,
   SkillPackagesResponse,
   UpsertMcpConnectionRequest,
   UpsertSkillPackageRequest,
 } from '../../api/types';
+import {
+  McpCatalogSettingsCard,
+  type McpCatalogClient,
+} from '../settings/McpCatalogSettingsCard';
 import {
   AlertIcon,
   AntigravityBadgeIcon,
@@ -30,6 +35,10 @@ export interface SkillsDirectoryViewProps {
   readonly skillPackages?: readonly SkillPackageItem[] | undefined;
   readonly skillPackagesMeta?: SkillPackagesResponse | null | undefined;
   readonly mcpConnections?: McpConnectionsResponse | null | undefined;
+  readonly client?: McpCatalogClient | undefined;
+  readonly projects?: readonly ConsoleProjectItem[] | undefined;
+  readonly activeWorkspaceId?: string | null | undefined;
+  readonly activeProjectName?: string | null | undefined;
   readonly isLoading: boolean;
   readonly gatewayOnline: boolean;
   readonly gatewayUrl?: string | undefined;
@@ -43,7 +52,7 @@ export interface SkillsDirectoryViewProps {
   readonly onRefreshSkills: () => void;
 }
 
-type ScopeFilter = 'codex' | 'antigravity' | 'packages' | 'plugin';
+type ScopeFilter = 'codex' | 'antigravity' | 'packages' | 'plugin' | 'workspace_mcp';
 
 const CORE_SKILL_PACKAGE_NAME = '$code_core_skills';
 const OAUTH_AUTHORIZATION_SERVER_PATH = '/.well-known/oauth-authorization-server';
@@ -53,6 +62,7 @@ const SCOPE_TABS = [
   { id: 'antigravity', labelKey: 'pages.skillsTabAntigravity' },
   { id: 'packages', labelKey: 'pages.skillsTabPackages' },
   { id: 'plugin', labelKey: 'pages.skillsTabPlugin' },
+  { id: 'workspace_mcp', labelKey: 'pages.skillsTabWorkspaceMcp' },
 ] as const satisfies readonly { readonly id: ScopeFilter; readonly labelKey: string }[];
 
 const AUTH_OPTIONS = [
@@ -74,6 +84,10 @@ export function SkillsDirectoryView({
   skillPackages,
   skillPackagesMeta,
   mcpConnections,
+  client,
+  projects,
+  activeWorkspaceId,
+  activeProjectName,
   isLoading,
   gatewayOnline,
   gatewayUrl = DEFAULT_GATEWAY_URL,
@@ -371,6 +385,7 @@ export function SkillsDirectoryView({
                 <button
                   key={tab.id}
                   type="button"
+                  data-testid={`skills-tab-${tab.id}`}
                   onClick={() => {
                     setScopeFilter(tab.id);
                   }}
@@ -400,6 +415,20 @@ export function SkillsDirectoryView({
             />
           </div>
         </div>
+
+        {scopeFilter === 'workspace_mcp' ? (
+          <div data-testid="workspace-mcp-tab-panel">
+            <McpCatalogSettingsCard
+              active
+              client={client}
+              gatewayHealth={gatewayOnline ? 'online' : 'offline'}
+              projects={projects}
+              activeWorkspaceId={activeWorkspaceId}
+              activeProjectName={activeProjectName}
+              defaultScopeFilter="active_workspace"
+            />
+          </div>
+        ) : null}
 
         {/* --- 1. PLUGIN TAB: Collapsible Codex & Antigravity MCP Connection Lists --- */}
         {scopeFilter === 'plugin' ? (

@@ -2714,6 +2714,10 @@ export default function App(props: AppProps = {}): ReactElement {
               }
               skillPackagesMeta={settingsCtrl.skillPackagesMeta}
               mcpConnections={settingsCtrl.mcpConnections}
+              client={client}
+              projects={navContext.listedProjects}
+              activeWorkspaceId={navContext.effectiveWorkspaceId}
+              activeProjectName={navContext.activeProjectName}
               isLoading={settingsCtrl.skillsLoading}
               gatewayOnline={gatewayHealth === 'online'}
               gatewayUrl={resolvedGatewayUrl}
@@ -3023,6 +3027,9 @@ export default function App(props: AppProps = {}): ReactElement {
             <SettingsView
               client={client}
               activeProjectId={selectedProjectId}
+              projects={navContext.listedProjects}
+              activeWorkspaceId={navContext.effectiveWorkspaceId}
+              activeProjectName={navContext.activeProjectName}
               quotaUsage={quotaUsage}
               gatewayHealth={gatewayHealth}
               gatewayUrl={resolvedGatewayUrl}

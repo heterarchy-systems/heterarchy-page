@@ -5,6 +5,7 @@ import {
   decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
   decodeDagMemoryAdmissionReceipt,
+  decodeDiscoveredMcpCandidatesResponse,
   decodePendingMemoryAdmissionsResponse,
   decodeResolveMcpRoleMountResponse,
 } from '../../src/renderer/api/wave2ConsoleDecoders';
@@ -228,6 +229,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
 
     const mount = decodeResolveMcpRoleMountResponse({
       role: 'RESEARCHER',
+      workspaceId: WORKSPACE_ID,
       readOnlyEnforced: true,
       mountedServers: [
         {
@@ -239,19 +241,130 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
           url: 'http://127.0.0.1:7440/mcp',
           envKeys: ['CODEGRAPH_HOME'],
           accessClass: 'read_only',
+          scope: 'workspace',
+          workspaceIds: [WORKSPACE_ID],
           enabled: true,
           description: 'CodeGraph read-only MCP',
           updatedAtMs: 2_000,
         },
       ],
+      outOfScopeServerIds: ['sky-backcraft'],
       excludedServerIds: ['filesystem-write'],
       mcpProfileHash: 'mount-hash-1',
     });
     expect(mount.readOnlyEnforced).toBe(true);
+    expect(mount.workspaceId).toBe(WORKSPACE_ID);
+    expect(mount.outOfScopeServerIds).toEqual(['sky-backcraft']);
+    expect(mount.mountedServers[0]?.scope).toBe('workspace');
     expect(mount.excludedServerIds).toEqual(['filesystem-write']);
+
+    // Backward-compatible decode defaults for legacy payloads omitting scope/workspaceIds/outOfScope/discoveredCandidates
+    const legacyRegistry = decodeConsoleMcpRegistryResponse({
+      catalogProfileHash: 'legacy-hash',
+      servers: [
+        {
+          serverId: 'alexandria',
+          displayName: 'Alexandria',
+          transport: 'stdio',
+          command: 'heterarchy-alexandria',
+          args: [],
+          url: null,
+          envKeys: [],
+          accessClass: 'read_only',
+          enabled: true,
+          description: 'Legacy global entry',
+          updatedAtMs: 1_000,
+        },
+      ],
+    });
+    expect(legacyRegistry.servers[0]?.scope).toBe('global');
+    expect(legacyRegistry.servers[0]?.workspaceIds).toEqual([]);
+    expect(legacyRegistry.discoveredCandidates).toEqual([]);
+
+    const legacyMount = decodeResolveMcpRoleMountResponse({
+      role: 'VERIFIER',
+      readOnlyEnforced: true,
+      mountedServers: [],
+      excludedServerIds: [],
+      mcpProfileHash: 'legacy-mount',
+    });
+    expect(legacyMount.workspaceId).toBeNull();
+    expect(legacyMount.outOfScopeServerIds).toEqual([]);
+
+    expect(() =>
+      decodeConsoleMcpRegistryResponse({
+        catalogProfileHash: 'bad-scope',
+        servers: [
+          {
+            serverId: 'alexandria',
+            displayName: 'Alexandria',
+            transport: 'stdio',
+            command: 'heterarchy-alexandria',
+            args: [],
+            url: null,
+            envKeys: [],
+            accessClass: 'read_only',
+            scope: 'tenant',
+            enabled: true,
+            description: 'Invalid scope',
+            updatedAtMs: 1_000,
+          },
+        ],
+      }),
+    ).toThrow(WireDecodeError);
+
+    const discovered = decodeDiscoveredMcpCandidatesResponse({
+      candidates: [
+        {
+          serverId: 'sky-backcraft',
+          displayName: 'sky-backcraft',
+          source: 'codex_global',
+          sourcePath: '~/.codex/config.toml',
+          transport: 'streamable_http',
+          command: null,
+          args: [],
+          url: 'https://skybackcraft.store/mcp',
+          envKeys: ['SKY_TOKEN'],
+          suggestedAccessClass: 'read_only',
+          suggestedScope: 'workspace',
+          suggestedWorkspaceIds: [WORKSPACE_ID],
+          description: 'Sky Backcraft MCP',
+          alreadyRegistered: false,
+          importable: true,
+          unimportableReason: null,
+        },
+      ],
+    });
+    expect(discovered.candidates[0]?.suggestedScope).toBe('workspace');
+    expect(discovered.candidates[0]?.suggestedWorkspaceIds).toEqual([WORKSPACE_ID]);
+
+    expect(() =>
+      decodeDiscoveredMcpCandidatesResponse({
+        candidates: [
+          {
+            serverId: 'leaky',
+            displayName: 'Leaky',
+            source: 'codex_global',
+            sourcePath: '~/.codex/config.toml',
+            transport: 'stdio',
+            command: 'npx',
+            args: [],
+            url: null,
+            envKeys: ['API_KEY=secret'],
+            suggestedAccessClass: 'read_only',
+            suggestedScope: 'global',
+            suggestedWorkspaceIds: [],
+            description: '',
+            alreadyRegistered: false,
+            importable: true,
+            unimportableReason: null,
+          },
+        ],
+      }),
+    ).toThrow(WireDecodeError);
   });
 
-  it('rejects forbidden env keys, inline secrets, and insecure HTTP URLs in R2 form validation', () => {
+  it('rejects forbidden env keys, inline secrets, invalid scope/workspace UUIDs, and insecure HTTP URLs in R2 form validation', () => {
     const t = i18n.getFixedT('en');
     const baseStdio = {
       serverId: 'codegraph',
@@ -262,6 +375,8 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       url: '',
       envKeysText: 'ALEXANDRIA_HOME',
       accessClass: 'read_only' as const,
+      scope: 'global' as const,
+      workspaceIds: [] as readonly string[],
       enabled: true,
       description: 'Read-only graph',
     };
@@ -272,8 +387,65 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     expect(validateMcpFormDraft({ ...baseStdio, envKeysText: 'DYLD_INSERT_LIBRARIES' }, t).ok).toBe(
       false,
     );
+    expect(validateMcpFormDraft({ ...baseStdio, envKeysText: 'HOME' }, t).ok).toBe(false);
+    expect(
+      validateMcpFormDraft({ ...baseStdio, envKeysText: 'HETERARCHY_MCP_BRIDGE_TOKEN' }, t).ok,
+    ).toBe(false);
     expect(validateMcpFormDraft({ ...baseStdio, envKeysText: 'TOKEN=secret123' }, t).ok).toBe(false);
     expect(validateMcpFormDraft({ ...baseStdio, envKeysText: 'lowercase_key' }, t).ok).toBe(false);
+
+    // Workspace scope requires 1..=32 non-nil canonical UUIDs; global scope clears workspaceIds
+    expect(
+      validateMcpFormDraft({ ...baseStdio, scope: 'workspace', workspaceIds: [] }, t).ok,
+    ).toBe(false);
+    expect(
+      validateMcpFormDraft(
+        { ...baseStdio, scope: 'workspace', workspaceIds: ['not-a-uuid'] },
+        t,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateMcpFormDraft(
+        {
+          ...baseStdio,
+          scope: 'workspace',
+          workspaceIds: ['00000000-0000-0000-0000-000000000000'],
+        },
+        t,
+      ).ok,
+    ).toBe(false);
+    const thirtyThreeUuids = Array.from(
+      { length: 33 },
+      (_, idx) => `11111111-1111-4111-8111-${String(idx + 1).padStart(12, '0')}`,
+    );
+    expect(
+      validateMcpFormDraft(
+        { ...baseStdio, scope: 'workspace', workspaceIds: thirtyThreeUuids },
+        t,
+      ).ok,
+    ).toBe(false);
+    const validWs = validateMcpFormDraft(
+      {
+        ...baseStdio,
+        scope: 'workspace',
+        workspaceIds: [WORKSPACE_ID.toUpperCase(), WORKSPACE_ID],
+      },
+      t,
+    );
+    expect(validWs.ok).toBe(true);
+    if (validWs.ok) {
+      expect(validWs.request.scope).toBe('workspace');
+      expect(validWs.request.workspaceIds).toEqual([WORKSPACE_ID]);
+    }
+    const clearedGlobal = validateMcpFormDraft(
+      { ...baseStdio, scope: 'global', workspaceIds: [WORKSPACE_ID] },
+      t,
+    );
+    expect(clearedGlobal.ok).toBe(true);
+    if (clearedGlobal.ok) {
+      expect(clearedGlobal.request.scope).toBe('global');
+      expect(clearedGlobal.request.workspaceIds).toEqual([]);
+    }
 
     expect(
       validateMcpFormDraft(
@@ -439,8 +611,16 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       command: 'codegraph',
       args: ['mcp'],
       accessClass: 'read_only',
+      scope: 'workspace',
+      workspaceIds: [WORKSPACE_ID],
     });
-    await client.resolveMcpRoleMount({ role: 'VERIFIER' });
+    await client.listMcpRegistry();
+    await client.listMcpRegistry({ workspaceId: WORKSPACE_ID });
+    const legacyController = new AbortController();
+    await client.listMcpRegistry(legacyController.signal);
+    const discoveredRes = await client.discoverMcpCandidates(WORKSPACE_ID);
+    expect(discoveredRes.candidates).toEqual([]);
+    await client.resolveMcpRoleMount({ role: 'VERIFIER', workspaceId: WORKSPACE_ID });
     await client.deleteMcpRegistryServer('codegraph');
 
     expect(recorded.map((r) => `${r.method} ${r.path}`)).toEqual([
@@ -450,9 +630,25 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       'GET /diagnostics/console/memory-admissions/pending',
       'POST /diagnostics/console/memory-admissions/dec-1/decide',
       'PUT /diagnostics/console/mcp-registry/codegraph',
+      'GET /diagnostics/console/mcp-registry',
+      `GET /diagnostics/console/mcp-registry?workspaceId=${WORKSPACE_ID}`,
+      'GET /diagnostics/console/mcp-registry',
+      `GET /diagnostics/console/mcp-registry?includeDiscovered=true&workspaceId=${WORKSPACE_ID}`,
       'POST /diagnostics/console/mcp-registry/resolve-role-mount',
       'DELETE /diagnostics/console/mcp-registry/codegraph',
     ]);
+    const upsertCall = recorded.find((r) => r.method === 'PUT');
+    expect(upsertCall?.body).toMatchObject({
+      scope: 'workspace',
+      workspaceIds: [WORKSPACE_ID],
+    });
+    const mountCall = recorded.find(
+      (r) => r.path === '/diagnostics/console/mcp-registry/resolve-role-mount',
+    );
+    expect(mountCall?.body).toMatchObject({
+      role: 'VERIFIER',
+      workspaceId: WORKSPACE_ID,
+    });
   });
 
   it('deduplicates Blueprint Studio drafts cleanly across discussion sessions and studio picks', () => {

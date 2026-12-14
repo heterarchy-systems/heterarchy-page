@@ -8,10 +8,12 @@ import type {
   AutopilotPreflightCoverageRequest,
   AutopilotPreflightCoverageResponse,
   ConsoleMcpRegistryResponse,
+  ConsoleProjectItem,
   ConsoleSystemHealthResponse,
   DagBlueprintDraftItem,
   DecideDeferredMemoryRequest,
   DeferredMemoryDecisionItem,
+  DiscoveredMcpCandidatesResponse,
   DiscussionPlanHandoffResponse,
   ResolveMcpRoleMountRequest,
 } from '../../src/renderer/api/types';
@@ -28,6 +30,7 @@ import {
 } from '../../src/renderer/components/center/FloatingComposer';
 import { buildAutoAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import { SettingsView } from '../../src/renderer/components/center/SettingsView';
+import { SkillsDirectoryView } from '../../src/renderer/components/center/SkillsDirectoryView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
 import { SystemHealthDoctorPanel } from '../../src/renderer/components/system-health/SystemHealthDoctorPanel';
 import { i18n } from '../../src/renderer/i18n';
@@ -686,6 +689,8 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
           url: null,
           envKeys: ['WORKSPACE_ROOT'],
           accessClass: 'write_capable',
+          scope: 'global',
+          workspaceIds: [],
           enabled: true,
           description: 'Writable workspace FS',
           updatedAtMs: 1_000,
@@ -695,6 +700,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     const listMcpRegistry = vi.fn(() => Promise.resolve(registryState));
     const upsertMcpRegistryServer = vi.fn(
       (req: Parameters<GatewayClient['upsertMcpRegistryServer']>[0]) => {
+        const nextScope = req.scope ?? 'global';
         registryState = {
           catalogProfileHash: 'cat-hash-002',
           servers: [
@@ -708,6 +714,8 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
               url: req.url ?? null,
               envKeys: [...(req.envKeys ?? [])],
               accessClass: req.accessClass,
+              scope: nextScope,
+              workspaceIds: nextScope === 'workspace' ? [...(req.workspaceIds ?? [])] : [],
               enabled: req.enabled ?? true,
               description: req.description ?? '',
               updatedAtMs: 2_000,
@@ -717,11 +725,13 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
         return Promise.resolve(registryState);
       },
     );
-    const resolveMcpRoleMount = vi.fn(({ role }: ResolveMcpRoleMountRequest) =>
+    const resolveMcpRoleMount = vi.fn(({ role, workspaceId }: ResolveMcpRoleMountRequest) =>
       Promise.resolve({
         role,
+        workspaceId: workspaceId ?? null,
         readOnlyEnforced: true,
         mountedServers: registryState.servers.filter((s) => s.accessClass === 'read_only'),
+        outOfScopeServerIds: [],
         excludedServerIds: registryState.servers
           .filter((s) => s.accessClass === 'write_capable')
           .map((s) => s.serverId),
@@ -781,5 +791,267 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     });
     expect(screen.getByTestId('mcp-role-preview-result').textContent).toContain('alexandria');
     expect(screen.getByTestId('mcp-role-preview-result').textContent).toContain('fs-write');
+  });
+
+  it('R2+ supports 1-click local/workspace MCP discovery, global vs workspace scope bindings, mount isolation, and SkillsDirectoryView workspace MCP tab', async () => {
+    const user = userEvent.setup();
+    const HERTERARCHY_WS = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
+    const SKY_WS = parseWorkspaceId('2d89ddca-c911-4263-bd0a-b3322ee6d9ef');
+    const projects: readonly ConsoleProjectItem[] = [
+      {
+        projectId: HERTERARCHY_WS,
+        workspaceId: HERTERARCHY_WS,
+        displayName: 'herterarchy',
+        hostPath: '/Users/dev/herterarchy',
+        createdAtMs: 1_000,
+        updatedAtMs: 1_000,
+      },
+      {
+        projectId: SKY_WS,
+        workspaceId: SKY_WS,
+        displayName: 'sky-backcraft',
+        hostPath: '/Users/dev/sky-backcraft',
+        createdAtMs: 1_000,
+        updatedAtMs: 1_000,
+      },
+    ];
+
+    let registryState: ConsoleMcpRegistryResponse = {
+      catalogProfileHash: 'cat-r2plus-001',
+      servers: [],
+    };
+    const buildCandidates = (): DiscoveredMcpCandidatesResponse => {
+      const registeredIds = new Set(registryState.servers.map((s) => s.serverId));
+      return {
+        candidates: [
+          {
+            serverId: 'alexandria',
+            displayName: 'Alexandria MCP',
+            source: 'codex_global',
+            sourcePath: '~/.codex/config.toml',
+            transport: 'stdio',
+            command: '/opt/homebrew/bin/heterarchy-alexandria',
+            args: ['mcp'],
+            url: null,
+            envKeys: [],
+            suggestedAccessClass: 'read_only',
+            suggestedScope: 'global',
+            suggestedWorkspaceIds: [],
+            description: 'Alexandria memory hub',
+            alreadyRegistered: registeredIds.has('alexandria'),
+            importable: true,
+            unimportableReason: null,
+          },
+          {
+            serverId: 'sky-backcraft',
+            displayName: 'sky-backcraft',
+            source: 'codex_global',
+            sourcePath: '~/.codex/config.toml',
+            transport: 'streamable_http',
+            command: null,
+            args: [],
+            url: 'https://skybackcraft.store/mcp',
+            envKeys: [],
+            suggestedAccessClass: 'read_only',
+            suggestedScope: 'workspace',
+            suggestedWorkspaceIds: [SKY_WS],
+            description: 'Sky Backcraft domain MCP',
+            alreadyRegistered: registeredIds.has('sky-backcraft'),
+            importable: true,
+            unimportableReason: null,
+          },
+          {
+            serverId: 'broken-plugin',
+            displayName: 'broken-plugin',
+            source: 'antigravity_global',
+            sourcePath: '~/.gemini/antigravity/mcp_config.json',
+            transport: 'stdio',
+            command: null,
+            args: [],
+            url: null,
+            envKeys: [],
+            suggestedAccessClass: 'read_only',
+            suggestedScope: 'global',
+            suggestedWorkspaceIds: [],
+            description: 'Plugin without command',
+            alreadyRegistered: false,
+            importable: false,
+            unimportableReason: 'Missing command or HTTP URL',
+          },
+        ],
+      };
+    };
+
+    const listMcpRegistry = vi.fn(() => Promise.resolve(registryState));
+    const discoverMcpCandidates = vi.fn(() => Promise.resolve(buildCandidates()));
+    const upsertMcpRegistryServer = vi.fn(
+      (req: Parameters<GatewayClient['upsertMcpRegistryServer']>[0]) => {
+        const nextScope = req.scope ?? 'global';
+        const nextWs = nextScope === 'workspace' ? [...(req.workspaceIds ?? [])] : [];
+        const nextItem = {
+          serverId: req.serverId,
+          displayName: req.displayName ?? req.serverId,
+          transport: req.transport,
+          command: req.command ?? null,
+          args: [...(req.args ?? [])],
+          url: req.url ?? null,
+          envKeys: [...(req.envKeys ?? [])],
+          accessClass: req.accessClass,
+          scope: nextScope,
+          workspaceIds: nextWs,
+          enabled: req.enabled ?? true,
+          description: req.description ?? '',
+          updatedAtMs: 2_000,
+        };
+        registryState = {
+          catalogProfileHash: `cat-${registryState.servers.length + 1}`,
+          servers: [
+            ...registryState.servers.filter((s) => s.serverId !== req.serverId),
+            nextItem,
+          ],
+        };
+        return Promise.resolve(registryState);
+      },
+    );
+    const resolveMcpRoleMount = vi.fn(({ role, workspaceId }: ResolveMcpRoleMountRequest) => {
+      const wsKey = workspaceId ?? null;
+      const inScope = registryState.servers.filter(
+        (s) => s.scope === 'global' || (wsKey !== null && s.workspaceIds.includes(wsKey)),
+      );
+      const outOfScopeServerIds = registryState.servers
+        .filter((s) => !(s.scope === 'global' || (wsKey !== null && s.workspaceIds.includes(wsKey))))
+        .map((s) => s.serverId);
+      return Promise.resolve({
+        role,
+        workspaceId: wsKey,
+        readOnlyEnforced: role !== 'WORKER' && role !== 'HELPER' && role !== 'chat',
+        mountedServers: inScope,
+        outOfScopeServerIds,
+        excludedServerIds: [],
+        mcpProfileHash: `mount-${wsKey ?? 'global'}`,
+      });
+    });
+
+    const { unmount } = render(
+      <SettingsView
+        gatewayHealth="online"
+        initialSection="mcp"
+        projects={projects}
+        activeWorkspaceId={HERTERARCHY_WS}
+        activeProjectName="herterarchy"
+        client={{
+          listMcpRegistry,
+          discoverMcpCandidates,
+          upsertMcpRegistryServer,
+          deleteMcpRegistryServer: vi.fn(() => Promise.resolve(registryState)),
+          resolveMcpRoleMount,
+        }}
+        daemonLogs={null}
+        isLoadingLogs={false}
+        logsError={null}
+        onRefreshLogs={() => undefined}
+        onRetryGateway={() => undefined}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mcp-discovered-row-sky-backcraft')).toBeTruthy();
+    });
+    expect(screen.getByTestId('mcp-catalog-empty')).toBeTruthy();
+    expect(
+      screen.getByTestId('mcp-discovered-unimportable-broken-plugin').textContent,
+    ).toContain('Missing command or HTTP URL');
+
+    // sky-backcraft workspace dropdown defaults to SKY_WS from suggestedWorkspaceIds
+    const wsSelect = screen.getByTestId('mcp-import-workspace-select-sky-backcraft');
+    expect((wsSelect as HTMLSelectElement).value).toBe(SKY_WS);
+
+    // 1-click import sky-backcraft as sky-backcraft workspace-only
+    await user.click(screen.getByTestId('mcp-import-workspace-sky-backcraft'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mcp-catalog-row-sky-backcraft')).toBeTruthy();
+    });
+    expect(upsertMcpRegistryServer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serverId: 'sky-backcraft',
+        scope: 'workspace',
+        workspaceIds: [SKY_WS],
+      }),
+    );
+    expect(screen.getByTestId('mcp-scope-badge-sky-backcraft').textContent).toContain(
+      'sky-backcraft',
+    );
+
+    // 1-click import alexandria globally
+    await user.click(screen.getByTestId('mcp-import-global-alexandria'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mcp-catalog-row-alexandria')).toBeTruthy();
+    });
+    expect(upsertMcpRegistryServer).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        serverId: 'alexandria',
+        scope: 'global',
+        workspaceIds: [],
+      }),
+    );
+    expect(screen.getByTestId('mcp-scope-badge-alexandria').textContent).toContain('전역');
+
+    // Manual form rejects workspace scope when 0 workspaces are selected
+    await user.click(screen.getByTestId('mcp-form-scope-workspace'));
+    await user.type(screen.getByTestId('mcp-form-server-id'), 'custom-ws');
+    await user.type(screen.getByTestId('mcp-form-command'), 'custom-mcp');
+    await user.click(screen.getByTestId('mcp-form-submit-btn'));
+    expect(screen.getByTestId('mcp-catalog-error')).toBeTruthy();
+    expect(upsertMcpRegistryServer).toHaveBeenCalledTimes(2);
+
+    // Workspace x Role mount preview isolates sky-backcraft when previewing herterarchy
+    await user.selectOptions(screen.getByTestId('mcp-workspace-preview-select'), HERTERARCHY_WS);
+    await user.click(screen.getByTestId('mcp-role-preview-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mcp-role-preview-result')).toBeTruthy();
+    });
+    expect(resolveMcpRoleMount).toHaveBeenLastCalledWith({
+      role: 'RESEARCHER',
+      workspaceId: HERTERARCHY_WS,
+    });
+    expect(screen.getByTestId('mcp-role-preview-out-of-scope').textContent).toContain(
+      'sky-backcraft',
+    );
+
+    unmount();
+
+    // SkillsDirectoryView '권역 MCP' tab mounts scoped catalog for active workspace (sky-backcraft)
+    render(
+      <SkillsDirectoryView
+        skills={[]}
+        equippedSkillIds={[]}
+        isLoading={false}
+        gatewayOnline
+        errorMessage={null}
+        onToggleEquipSkill={() => undefined}
+        onRefreshSkills={() => undefined}
+        projects={projects}
+        activeWorkspaceId={SKY_WS}
+        activeProjectName="sky-backcraft"
+        client={{
+          listMcpRegistry,
+          discoverMcpCandidates,
+          upsertMcpRegistryServer,
+          deleteMcpRegistryServer: vi.fn(() => Promise.resolve(registryState)),
+          resolveMcpRoleMount,
+        }}
+      />,
+    );
+
+    await user.click(screen.getByTestId('skills-tab-workspace_mcp'));
+    await waitFor(() => {
+      expect(screen.getByTestId('workspace-mcp-tab-panel')).toBeTruthy();
+      expect(screen.getByTestId('mcp-catalog-row-sky-backcraft')).toBeTruthy();
+    });
+    // Default filter is 'active_workspace': global 'alexandria' is filtered out until switching to 'all'
+    expect(screen.queryByTestId('mcp-catalog-row-alexandria')).toBeNull();
+    expect(
+      screen.getByTestId(`mcp-form-workspace-pill-${SKY_WS}`).getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 });

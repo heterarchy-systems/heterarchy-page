@@ -26,6 +26,7 @@ import {
 import {
   deleteMcpRegistryServer,
   fetchConsoleSystemHealth,
+  fetchDiscoveredMcpCandidates,
   fetchMcpRegistry,
   fetchPendingMemoryAdmissions,
   postAutopilotPreflightCoverage,
@@ -33,6 +34,7 @@ import {
   postDecideMemoryAdmission,
   postResolveMcpRoleMount,
   putMcpRegistryServer,
+  type ListMcpRegistryOptions,
   type Wave2RequestJsonFn,
 } from './wave2ConsoleClient';
 import { scopedEvents, scopedInspection, scopedRunList } from './dagRunScope';
@@ -343,6 +345,7 @@ import type {
   ConsoleSystemHealthResponse,
   DagMemoryAdmissionReceipt,
   DecideDeferredMemoryRequest,
+  DiscoveredMcpCandidatesResponse,
   PendingMemoryAdmissionsResponse,
   ResolveMcpRoleMountRequest,
   ResolveMcpRoleMountResponse,
@@ -2067,8 +2070,16 @@ requestId: string,
   ): Promise<DagMemoryAdmissionReceipt> {
     return postDecideMemoryAdmission(this.wave2Req, decisionId, request, signal);
   }
-  public listMcpRegistry(signal?: AbortSignal): Promise<ConsoleMcpRegistryResponse> {
-    return fetchMcpRegistry(this.wave2Req, signal);
+  public listMcpRegistry(
+    optionsOrSignal?: ListMcpRegistryOptions | AbortSignal,
+  ): Promise<ConsoleMcpRegistryResponse> {
+    return fetchMcpRegistry(this.wave2Req, optionsOrSignal);
+  }
+  public discoverMcpCandidates(
+    workspaceId?: string | null,
+    signal?: AbortSignal,
+  ): Promise<DiscoveredMcpCandidatesResponse> {
+    return fetchDiscoveredMcpCandidates(this.wave2Req, workspaceId, signal);
   }
   public upsertMcpRegistryServer(
     request: UpsertMcpRegistryServerRequest,

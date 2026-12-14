@@ -4869,6 +4869,7 @@ export {
   decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
   decodeDagMemoryAdmissionReceipt,
+  decodeDiscoveredMcpCandidatesResponse,
   decodePendingMemoryAdmissionsResponse,
   decodeResolveMcpRoleMountResponse,
 } from './wave2ConsoleDecoders';
