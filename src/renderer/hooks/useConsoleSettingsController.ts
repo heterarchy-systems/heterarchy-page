@@ -18,6 +18,7 @@ import type {
   ScheduledJobItem,
   SkillPackageItem,
   SkillPackagesResponse,
+  UpdateProfileConfigRequest,
 } from '../api/types';
 import type { CliQuotaUsage } from '../api/useCliQuotaUsage';
 import { isAborted } from '../app/appContracts';
@@ -237,6 +238,14 @@ function useProfilesController(params: {
     await refreshProfiles();
   };
 
+  const handleUpdateProfile = async (
+    profileId: string,
+    req: UpdateProfileConfigRequest,
+  ): Promise<void> => {
+    await client.updateAgentProfile(parseProfileId(profileId), req);
+    await refreshProfiles();
+  };
+
   const handleRetireProfile = async (profileId: string, revision: number): Promise<void> => {
     await client.retireProfile(parseProfileId(profileId), parseProfileRevision(revision));
     setProfiles((prev) => prev.filter((p) => p.profileId !== profileId));
@@ -275,6 +284,7 @@ function useProfilesController(params: {
     setSelectedProfileId,
     refreshProfiles,
     handleCreateProfile,
+    handleUpdateProfile,
     handleRetireProfile,
     handleRetireProfiles,
   };

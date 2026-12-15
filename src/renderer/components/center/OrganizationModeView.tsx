@@ -10,7 +10,7 @@ import {
   TW_MODAL_BACKDROP,
 } from '../../styles/twTokens';
 import { AlertIcon, CloseIcon, OrganizationHierarchyIcon, PlusIcon, RefreshIcon } from '../icons/MonolineIcons';
-import type { AgentProfileView } from '../types/uiModels';
+import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import { CreateOrganizationFlow } from './CreateOrganizationFlow';
 import { OrganizationCapacityStrip } from './OrganizationCapacityStrip';
 import { OrganizationLeadershipTab } from './OrganizationLeadershipTab';
@@ -29,6 +29,7 @@ import type { NativeOrganizationsController } from './useNativeOrganizations';
 export interface OrganizationModeViewProps {
   readonly organizations: NativeOrganizationsController;
   readonly profiles: readonly AgentProfileView[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly onLaunchTeamDag: (request: TeamLaunchDagRequest) => Promise<void>;
   /** The project's schedules, to show what already runs as each team. */
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
@@ -94,6 +95,7 @@ function EmptyOrganizations({ onCreate }: { readonly onCreate: () => void }): Re
 function TeamBuilderDialog(props: {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly onSubmit: OrganizationModeViewProps['organizations']['createTeam'];
   readonly onClose: () => void;
 }): ReactElement {
@@ -125,6 +127,7 @@ function TeamBuilderDialog(props: {
         <TeamBuilderForm
           ledger={props.ledger}
           profiles={props.profiles}
+          availableSkills={props.availableSkills}
           onCancel={onClose}
           onSubmit={async (input) => {
             await props.onSubmit(input);
@@ -265,11 +268,20 @@ function TeamBuilderHost(props: {
   readonly ledger: NativeOrganizationLedger | null;
   readonly readOnly: boolean;
   readonly profiles: readonly AgentProfileView[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly onSubmit: OrganizationModeViewProps['organizations']['createTeam'];
   readonly onClose: () => void;
 }): ReactElement | null {
   if (!props.open || props.ledger === null || props.readOnly) return null;
-  return <TeamBuilderDialog ledger={props.ledger} profiles={props.profiles} onSubmit={props.onSubmit} onClose={props.onClose} />;
+  return (
+    <TeamBuilderDialog
+      ledger={props.ledger}
+      profiles={props.profiles}
+      availableSkills={props.availableSkills}
+      onSubmit={props.onSubmit}
+      onClose={props.onClose}
+    />
+  );
 }
 
 /** The project has no organization: the invitation, then the create flow (cancel returns to the invitation). */
@@ -290,6 +302,7 @@ function OrganizationCreateArea(props: {
 export function OrganizationModeView({
   organizations: controller,
   profiles,
+  availableSkills,
   onLaunchTeamDag,
   schedules,
   onScheduleTeam,
@@ -376,6 +389,7 @@ export function OrganizationModeView({
               controller={controller}
               teamsTab={{
                 profiles,
+                availableSkills,
                 actions,
                 onOpenBuilder: () => { setBuilderOpen(true); },
                 schedules,
@@ -391,6 +405,7 @@ export function OrganizationModeView({
         ledger={ledger}
         readOnly={readOnly}
         profiles={profiles}
+        availableSkills={availableSkills}
         onSubmit={controller.createTeam}
         onClose={() => { setBuilderOpen(false); }}
       />

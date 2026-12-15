@@ -90,6 +90,7 @@ import {
   decodeVerifyDiscussionCitationsResponse,
   decodeOAuthMcpStatusResponse,
   decodeRetireProfileResponse,
+  decodeUpdateProfileConfigResponse,
   decodeConvergeDagRunResponse,
   decodeDaemonLogsResponse,
   decodeForgeActivityListEnvelope,
@@ -130,9 +131,12 @@ import {
   decodeNativeTeamMutationResponse,
   decodeProjectOrganization,
 } from './nativeOrganizationDecoders';
+import { buildUpdateProfileConfigWireBody } from './profileDecoders';
 import {
   assertExpectedTeamRevision,
   assertNativeTeamCreateBody,
+  buildCreateNativeTeamWireBody,
+  buildMutateNativeTeamWireBody,
   organizationLedgerPath,
   organizationTeamActionPath,
   organizationTeamsPath,
@@ -332,6 +336,8 @@ import type {
   DagRunModelSwitchResponse,
   SwitchDagRunMemberModelRequest,
   UpdateDiscussionSessionRequest,
+  UpdateProfileConfigRequest,
+  UpdateProfileConfigResponse,
   UpsertMcpConnectionRequest,
   UpsertSkillPackageRequest,
   WorkspaceSkillsResponse,
@@ -796,6 +802,7 @@ requestId: string,
       preferredReasoning: request.preferredReasoning,
       baseCapabilities: request.baseCapabilities,
       executionPreference: request.executionPreference ?? null,
+      personaSkillId: request.personaSkillId ?? null,
     };
     const raw = await this.requestJson(
       'POST',
@@ -821,6 +828,16 @@ requestId: string,
       signal,
     );
     return decodeRetireProfileResponse(raw);
+  }
+
+  public async updateAgentProfile(
+    profileId: ProfileId,
+    request: UpdateProfileConfigRequest,
+    signal?: AbortSignal,
+  ): Promise<UpdateProfileConfigResponse> {
+    const body = buildUpdateProfileConfigWireBody(createRequestId(), request);
+    const raw = await this.requestJson('PUT', `/orchestrations/profiles/${profileId}/configuration`, 'orchestration', body, signal);
+    return decodeUpdateProfileConfigResponse(raw);
   }
 
   // --- Heterarchy Broker settings + OAuth/MCP status ---
@@ -1351,7 +1368,7 @@ requestId: string,
     signal?: AbortSignal,
   ): Promise<NativeTeamMutationResponse> {
     assertNativeTeamCreateBody(request);
-    const raw = await this.requestJson('POST', organizationTeamsPath(organizationId), 'orchestration', request, signal);
+    const raw = await this.requestJson('POST', organizationTeamsPath(organizationId), 'orchestration', buildCreateNativeTeamWireBody(request), signal);
     return decodeNativeTeamMutationResponse(raw, organizationId, request.teamId);
   }
 
@@ -1364,7 +1381,7 @@ requestId: string,
   ): Promise<NativeTeamMutationResponse> {
     assertExpectedTeamRevision(request.expectedTeamRevision);
     const path = organizationTeamActionPath(organizationId, teamId, action);
-    const raw = await this.requestJson('POST', path, 'orchestration', request, signal);
+    const raw = await this.requestJson('POST', path, 'orchestration', buildMutateNativeTeamWireBody(action, request), signal);
     return decodeNativeTeamMutationResponse(raw, organizationId, teamId);
   }
 

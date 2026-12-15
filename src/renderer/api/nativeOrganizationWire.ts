@@ -1,5 +1,10 @@
 import { GatewayHttpError } from './gatewayErrors';
-import type { CreateNativeTeamRequest } from './nativeOrganizationTypes';
+import type {
+  AddNativeTeamMemberRequest,
+  CreateNativeTeamRequest,
+  RemoveNativeTeamMemberRequest,
+  RetireNativeTeamRequest,
+} from './nativeOrganizationTypes';
 
 export const NATIVE_ORGANIZATIONS_PATH = '/orchestrations/organizations';
 
@@ -101,4 +106,35 @@ export function assertExpectedTeamRevision(expectedTeamRevision: number): void {
   if (!Number.isSafeInteger(expectedTeamRevision) || expectedTeamRevision < 1) {
     throw new RangeError('expectedTeamRevision must be a positive safe integer');
   }
+}
+
+export function buildCreateNativeTeamWireBody(request: CreateNativeTeamRequest): Record<string, unknown> {
+  return {
+    requestId: request.requestId,
+    teamId: request.teamId,
+    name: request.name,
+    purpose: request.purpose,
+    maxMembers: request.maxMembers,
+    members: request.members.map((member) => ({
+      profileId: member.profileId,
+      role: member.role,
+      personaSkillId: member.personaSkillId ?? null,
+    })),
+  };
+}
+
+export function buildMutateNativeTeamWireBody(
+  action: NativeTeamAction,
+  request: AddNativeTeamMemberRequest | RemoveNativeTeamMemberRequest | RetireNativeTeamRequest,
+): Record<string, unknown> {
+  if (action === 'members/add' && 'profileId' in request) {
+    return {
+      requestId: request.requestId,
+      expectedTeamRevision: request.expectedTeamRevision,
+      profileId: request.profileId,
+      role: request.role,
+      personaSkillId: request.personaSkillId ?? null,
+    };
+  }
+  return { ...request };
 }

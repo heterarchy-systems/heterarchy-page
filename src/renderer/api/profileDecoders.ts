@@ -3,6 +3,7 @@ import {
   expectEnum,
   expectInteger,
   expectNullable,
+  expectOptionalField,
   expectRecord,
   expectString,
   requireField,
@@ -13,6 +14,7 @@ import {
   parseProfileRevision,
   parseRequestId,
   type ProfileId,
+  type RequestId,
 } from '../../shared/ids';
 import type {
   AgentProfile,
@@ -21,6 +23,8 @@ import type {
   ProfileCreationOrigin,
   ProfileLifecycleState,
   ProfileProviderFamily,
+  UpdateProfileConfigRequest,
+  UpdateProfileConfigResponse,
 } from './profileTypes';
 
 const CLI_ENGINES: readonly CliEngine[] = ['codex', 'agy', 'claude'];
@@ -113,6 +117,9 @@ export function decodeAgentProfile(value: unknown, path: string): AgentProfile {
       `${path}.executionPreference`,
       decodeExecutionPreference,
     ),
+    personaSkillId:
+      expectOptionalField(rec, 'personaSkillId', path, (v, p) => expectNullable(v, p, expectString)) ??
+      null,
   };
 }
 
@@ -133,4 +140,28 @@ export function decodeAgentProfileById(
     );
   }
   return profile;
+}
+
+export function buildUpdateProfileConfigWireBody(
+  requestId: RequestId,
+  request: UpdateProfileConfigRequest,
+): Record<string, unknown> {
+  return {
+    requestId,
+    expectedRevision: request.expectedRevision,
+    displayName: request.displayName,
+    preferredModel: request.preferredModel,
+    preferredReasoning: request.preferredReasoning,
+    baseCapabilities: request.baseCapabilities,
+    executionPreference: request.executionPreference ?? null,
+    personaSkillId: request.personaSkillId ?? null,
+  };
+}
+
+export function decodeUpdateProfileConfigResponse(value: unknown): UpdateProfileConfigResponse {
+  const path = 'orchestration.updateProfileConfig';
+  const rec = expectRecord(value, path);
+  return {
+    profile: decodeAgentProfile(requireField(rec, 'profile', path), `${path}.profile`),
+  };
 }

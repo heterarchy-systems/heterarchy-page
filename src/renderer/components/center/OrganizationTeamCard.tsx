@@ -16,7 +16,7 @@ import {
 } from '../../styles/twTokens';
 import type { TFunction } from 'i18next';
 import { AlertIcon, GitBranchIcon, PlusIcon } from '../icons/MonolineIcons';
-import type { AgentProfileView } from '../types/uiModels';
+import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import {
   countedAgentProfileIds,
   describeOrganizationError,
@@ -35,7 +35,12 @@ import { TeamScheduleSummary } from './TeamScheduleSummary';
 export interface OrganizationTeamActions {
   readonly addMember: (
     teamId: string,
-    input: { readonly expectedTeamRevision: number; readonly profileId: string; readonly role: string | null },
+    input: {
+      readonly expectedTeamRevision: number;
+      readonly profileId: string;
+      readonly role: string | null;
+      readonly personaSkillId?: string | null | undefined;
+    },
   ) => Promise<void>;
   readonly removeMember: (
     teamId: string,
@@ -49,6 +54,7 @@ export interface OrganizationTeamCardProps {
   readonly entry: NativeOrganizationTeam;
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly readOnly: boolean;
   readonly actions: OrganizationTeamActions;
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
@@ -150,6 +156,7 @@ export function OrganizationTeamCard({
   entry,
   ledger,
   profiles,
+  availableSkills,
   readOnly,
   actions,
   schedules,
@@ -244,6 +251,7 @@ export function OrganizationTeamCard({
         <TeamMemberAddForm
           teamId={team.teamId}
           candidates={addable.candidates}
+          availableSkills={availableSkills}
           busy={busy}
           onCancel={() => {
             setPanel('none');

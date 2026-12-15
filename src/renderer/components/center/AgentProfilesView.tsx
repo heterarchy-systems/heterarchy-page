@@ -8,7 +8,8 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
-import type { CreateProfileRequest } from '../../api/types';
+import type { CreateProfileRequest, UpdateProfileConfigRequest } from '../../api/types';
+import type { WorkspaceSkillView } from '../types/uiModels';
 import { AddAgentProfileModal } from './AddAgentProfileModal';
 import { AgentProfileCard, type AgentProfileViewItem } from './AgentProfileCard';
 import {
@@ -17,11 +18,13 @@ import {
   ProfileEmptyState,
   ProfileErrorBanners,
 } from './AgentProfilesToolbar';
+import { buildPersonaSkillOptionGroups } from './personaSkillOptions';
 
 export type { AgentProfileViewItem };
 
 export interface AgentProfilesViewProps {
   readonly profiles: readonly AgentProfileViewItem[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly selectedProfileId: string | null;
   readonly isLoading: boolean;
   readonly gatewayOnline: boolean;
@@ -30,6 +33,9 @@ export interface AgentProfilesViewProps {
   readonly onSelectProfile: (profileId: string) => void;
   readonly onRefreshProfiles: () => void;
   readonly onCreateProfile?: ((req: CreateProfileRequest) => void | Promise<void>) | undefined;
+  readonly onUpdateProfile?:
+    | ((profileId: string, req: UpdateProfileConfigRequest) => void | Promise<void>)
+    | undefined;
   readonly onRetireProfile?: ((profileId: string, revision: number) => void | Promise<void>) | undefined;
   readonly onRetireProfiles?:
     | ((
@@ -85,6 +91,7 @@ function applyProfileToggle(
 /** Agent Profiles directory wired to GET /orchestrations/profiles. */
 export function AgentProfilesView({
   profiles,
+  availableSkills = [],
   selectedProfileId,
   isLoading,
   gatewayOnline,
@@ -93,6 +100,7 @@ export function AgentProfilesView({
   onSelectProfile,
   onRefreshProfiles,
   onCreateProfile,
+  onUpdateProfile,
   onRetireProfile,
   onRetireProfiles,
   onRecoverBrokerOwner,
@@ -105,6 +113,10 @@ export function AgentProfilesView({
   const [isBulkRetiring, setIsBulkRetiring] = useState(false);
   const [isRecoveringOwner, setIsRecoveringOwner] = useState(false);
   const lastClickedIndexRef = useRef<number | null>(null);
+  const skillGroups = useMemo(
+    () => buildPersonaSkillOptionGroups(availableSkills),
+    [availableSkills],
+  );
 
   const visibleProfiles = useMemo(
     () => profiles.filter((profile) => profile.lifecycleState.toLowerCase() !== 'retired'),
@@ -285,8 +297,10 @@ export function AgentProfilesView({
                 isSelected={selectedProfileId === profile.profileId}
                 isChecked={selectedIds.has(profile.profileId)}
                 selectMode={selectMode}
+                skillGroups={skillGroups}
                 onSelectProfile={onSelectProfile}
                 onToggleChecked={handleToggleProfileChecked}
+                onUpdateProfile={onUpdateProfile}
                 onRetireProfile={onRetireProfile !== undefined ? handleRetireSingle : undefined}
               />
             ))}
@@ -296,6 +310,7 @@ export function AgentProfilesView({
 
       {addOpen && onCreateProfile !== undefined ? (
         <AddAgentProfileModal
+          availableSkills={availableSkills}
           onSubmit={onCreateProfile}
           onClose={() => {
             setAddOpen(false);

@@ -4,7 +4,7 @@ import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes
 import type { ScheduledJobItem } from '../../api/types';
 import { TW_BTN_PRIMARY, TW_CARD } from '../../styles/twTokens';
 import { OrganizationHierarchyIcon, PlusIcon } from '../icons/MonolineIcons';
-import type { AgentProfileView } from '../types/uiModels';
+import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import { teamCreateBlock, type TeamCreateBlock } from './organizationLedgerUi';
 import { OrganizationTeamCard, type OrganizationTeamActions } from './OrganizationTeamCard';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
@@ -12,6 +12,7 @@ import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 export interface OrganizationTeamsTabProps {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly readOnly: boolean;
   readonly actions: OrganizationTeamActions;
   readonly onOpenBuilder: () => void;
@@ -29,6 +30,7 @@ const BLOCK_MESSAGE_KEYS = {
 export function OrganizationTeamsTab({
   ledger,
   profiles,
+  availableSkills,
   readOnly,
   actions,
   onOpenBuilder,
@@ -93,6 +95,7 @@ export function OrganizationTeamsTab({
           entry={entry}
           ledger={ledger}
           profiles={profiles}
+          availableSkills={availableSkills}
           readOnly={readOnly}
           actions={actions}
           schedules={schedules}

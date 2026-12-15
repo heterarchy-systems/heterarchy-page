@@ -47,6 +47,8 @@ import type {
   ProfileLifecycleState,
   ProfileMutationKind,
   ProfileProviderFamily,
+  UpdateProfileConfigRequest,
+  UpdateProfileConfigResponse,
 } from './profileTypes';
 import type {
   CliExecutionUsageReceipt,
@@ -66,6 +68,8 @@ export type {
   ProfileMutationKind,
   ProfileProviderFamily,
   StaffingPolicyKind,
+  UpdateProfileConfigRequest,
+  UpdateProfileConfigResponse,
 };
 
 // --- Shared Scalar & Envelope Literals ---
@@ -1362,6 +1366,7 @@ export interface CreateProfileRequest {
   readonly preferredReasoning: string | null;
   readonly baseCapabilities: readonly string[];
   readonly executionPreference?: ExecutionPreference | null;
+  readonly personaSkillId?: string | null | undefined;
 }
 
 export interface CreateProfileResponse {

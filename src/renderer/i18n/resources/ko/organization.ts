@@ -79,6 +79,7 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     chooseMember: '에이전트 선택',
     roleLabel: '역할 이름 (선택)',
     rolePlaceholder: '예: 리뷰어',
+    personaLabel: '임무 페르소나 (선택)',
     remove: '빼기',
     removeAria: '{{team}}에서 {{member}} 빼기',
     teamFull: '이 팀은 {{max}}명으로 꽉 찼습니다.',
@@ -120,6 +121,9 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     roleAria: '{{name}}의 역할 이름',
     rolePlaceholder: '역할 이름 (선택)',
     roleInvalid: '역할 이름은 한 줄, {{max}}자 이내로 입력하세요.',
+    personaAria: '{{name}}의 임무 페르소나',
+    personaProfileDefault: '프로필 기본값 ({{skillId}})',
+    personaUnset: '(페르소나 미지정)',
     sizeReached: '팀 인원 {{max}}명이 다 찼습니다. 팀 인원을 늘리거나 선택을 해제하세요.',
     agentCapReached:
       '조직의 에이전트 한도({{limit}}명)에 도달해서, 이미 조직에 포함된 에이전트만 추가할 수 있습니다.',

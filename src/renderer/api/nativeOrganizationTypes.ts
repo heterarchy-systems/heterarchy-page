@@ -39,6 +39,7 @@ export interface OrganizationTeamMemberRecord {
   readonly profileId: string | null;
   readonly displayName: string | null;
   readonly role: string | null;
+  readonly personaSkillId?: string | null | undefined;
   readonly state: 'joined';
   readonly revision: number;
   readonly joinedAtMs: number;
@@ -137,6 +138,7 @@ export interface CreateNativeOrganizationResponse {
 export interface NativeTeamMemberInput {
   readonly profileId: string;
   readonly role: string | null;
+  readonly personaSkillId?: string | null | undefined;
 }
 
 export interface CreateNativeTeamRequest {
@@ -153,6 +155,7 @@ export interface AddNativeTeamMemberRequest {
   readonly expectedTeamRevision: number;
   readonly profileId: string;
   readonly role: string | null;
+  readonly personaSkillId?: string | null | undefined;
 }
 
 export interface RemoveNativeTeamMemberRequest {

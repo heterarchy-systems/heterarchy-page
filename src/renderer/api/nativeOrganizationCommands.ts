@@ -96,7 +96,12 @@ export class NativeOrganizationCommands {
   public addMember(
     organizationId: string,
     teamId: string,
-    input: { readonly expectedTeamRevision: number; readonly profileId: string; readonly role: string | null },
+    input: {
+      readonly expectedTeamRevision: number;
+      readonly profileId: string;
+      readonly role: string | null;
+      readonly personaSkillId?: string | null | undefined;
+    },
     signal?: AbortSignal,
   ): Promise<NativeTeamMutationResponse> {
     return this.run(`team:add:${teamId}`, input, (ids) =>
@@ -109,6 +114,7 @@ export class NativeOrganizationCommands {
           expectedTeamRevision: input.expectedTeamRevision,
           profileId: input.profileId,
           role: input.role,
+          personaSkillId: input.personaSkillId ?? null,
         },
         signal,
       ),

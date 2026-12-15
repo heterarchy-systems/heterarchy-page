@@ -66,6 +66,8 @@ export function mapAgentProfileToView(profile: AgentProfile): AgentProfileView {
     lifecycleState: profile.lifecycleState,
     baseCapabilities: profile.baseCapabilities,
     revision: profile.revision,
+    ...(profile.executionPreference !== null ? { executionPreference: profile.executionPreference } : {}),
+    personaSkillId: profile.personaSkillId ?? null,
   };
 }
 

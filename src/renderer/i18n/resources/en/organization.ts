@@ -77,6 +77,7 @@ export const enOrganization = {
     chooseMember: 'Choose an agent',
     roleLabel: 'Role label (optional)',
     rolePlaceholder: 'e.g. Reviewer',
+    personaLabel: 'Mission persona (optional)',
     remove: 'Remove',
     removeAria: 'Remove {{member}} from {{team}}',
     teamFull: 'This team is full at {{max}} members.',
@@ -118,6 +119,9 @@ export const enOrganization = {
     roleAria: 'Role label for {{name}}',
     rolePlaceholder: 'Role label (optional)',
     roleInvalid: 'Role labels are one line of up to {{max}} characters.',
+    personaAria: 'Mission persona for {{name}}',
+    personaProfileDefault: 'Profile default ({{skillId}})',
+    personaUnset: '(No persona)',
     sizeReached: 'The team is full at {{max}} members. Raise the team size or remove someone.',
     agentCapReached:
       'The organization is at its limit of {{limit}} agents, so only agents it already counts can be added.',

@@ -94,6 +94,7 @@ describe('AgentProfilesView', () => {
       preferredModel: 'luna-max',
       preferredReasoning: 'high',
       baseCapabilities: ['build', 'test', 'lint'],
+      personaSkillId: null,
     });
     expect(screen.queryByRole('dialog', { name: '에이전트 추가' })).toBeNull();
   });
@@ -112,6 +113,7 @@ describe('AgentProfilesView', () => {
       preferredModel: null,
       preferredReasoning: null,
       baseCapabilities: [],
+      personaSkillId: null,
     });
     expect((await within(dialog).findByRole('alert')).textContent).toContain('duplicate stable name');
     expect(screen.getByRole('dialog', { name: '에이전트 추가' })).toBeTruthy();
@@ -342,6 +344,7 @@ describe('AgentProfilesView', () => {
       preferredModel: astra.id,
       preferredReasoning: chosenEffort,
       baseCapabilities: [],
+      personaSkillId: null,
     });
     expect(screen.queryByRole('dialog', { name: '에이전트 추가' })).toBeNull();
   });
@@ -375,6 +378,7 @@ describe('AgentProfilesView', () => {
       preferredModel: 'custom-codex-v1',
       preferredReasoning: 'xhigh',
       baseCapabilities: [],
+      personaSkillId: null,
     });
     expect(screen.queryByRole('dialog', { name: '에이전트 추가' })).toBeNull();
   });

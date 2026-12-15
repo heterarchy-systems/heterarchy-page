@@ -1,4 +1,5 @@
 import type { SnapshotId } from '../../../shared/ids';
+import type { ExecutionPreference } from '../../api/profileTypes';
 
 export type WorkspaceTabId = 'dag' | 'changes';
 
@@ -70,6 +71,8 @@ export interface AgentProfileView {
   readonly lifecycleState: string;
   readonly baseCapabilities: readonly string[];
   readonly revision: number;
+  readonly executionPreference?: ExecutionPreference | null | undefined;
+  readonly personaSkillId?: string | null | undefined;
 }
 
 export type ThreadMicroAction =

@@ -209,11 +209,17 @@ describe('GatewayClient native organization routes', () => {
       purpose: 'Review contracts',
       maxMembers: 4,
       members: [
-        { profileId: MEMBER_A_PROFILE_ID, role: 'Reviewer' },
-        { profileId: MEMBER_B_PROFILE_ID, role: null },
+        { profileId: MEMBER_A_PROFILE_ID, role: 'Reviewer', personaSkillId: null },
+        { profileId: MEMBER_B_PROFILE_ID, role: null, personaSkillId: null },
       ],
     });
-    expect(seen[4]?.body).toEqual({ requestId, expectedTeamRevision: 3, profileId: MEMBER_B_PROFILE_ID, role: null });
+    expect(seen[4]?.body).toEqual({
+      requestId,
+      expectedTeamRevision: 3,
+      profileId: MEMBER_B_PROFILE_ID,
+      role: null,
+      personaSkillId: null,
+    });
     expect(seen[5]?.body).toEqual({ requestId, expectedTeamRevision: 3, participationId: MEMBER_A_PARTICIPATION_ID });
     expect(seen[6]?.body).toEqual({ requestId, expectedTeamRevision: 3 });
   });

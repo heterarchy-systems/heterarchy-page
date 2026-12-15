@@ -34,4 +34,19 @@ export interface AgentProfile {
   readonly lastUsedAtMs: number | null;
   readonly revision: ProfileRevision;
   readonly executionPreference: ExecutionPreference | null;
+  readonly personaSkillId?: string | null | undefined;
+}
+
+export interface UpdateProfileConfigRequest {
+  readonly expectedRevision: ProfileRevision;
+  readonly displayName: string;
+  readonly preferredModel: string | null;
+  readonly preferredReasoning: string | null;
+  readonly baseCapabilities: readonly string[];
+  readonly executionPreference?: ExecutionPreference | null | undefined;
+  readonly personaSkillId?: string | null | undefined;
+}
+
+export interface UpdateProfileConfigResponse {
+  readonly profile: AgentProfile;
 }

@@ -1,23 +1,34 @@
-import { useState, type ReactElement, type SubmitEvent } from 'react';
+import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TEAM_ROLE_LABEL_MAX_CHARS } from '../../api/nativeOrganizationWire';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FIELD_LABEL, TW_INPUT } from '../../styles/twTokens';
 import { PlusIcon } from '../icons/MonolineIcons';
-import type { AgentProfileView } from '../types/uiModels';
+import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import { normalizedRoleLabel, roleLabelValid } from './organizationLedgerUi';
+import {
+  buildPersonaSkillOptionGroups,
+  normalizePersonaSkillId,
+} from './personaSkillOptions';
+import { PersonaSkillOptionGroupsMarkup } from './PersonaSkillSelectField';
 
 export interface TeamMemberAddFormProps {
   readonly teamId: string;
   /** Profiles that may join (already filtered for Orchestrator, home team and agent limit). */
   readonly candidates: readonly AgentProfileView[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly busy: boolean;
-  readonly onSubmit: (input: { readonly profileId: string; readonly role: string | null }) => void;
+  readonly onSubmit: (input: {
+    readonly profileId: string;
+    readonly role: string | null;
+    readonly personaSkillId: string | null;
+  }) => void;
   readonly onCancel: () => void;
 }
 
 export function TeamMemberAddForm({
   teamId,
   candidates,
+  availableSkills = [],
   busy,
   onSubmit,
   onCancel,
@@ -25,13 +36,28 @@ export function TeamMemberAddForm({
   const { t } = useTranslation();
   const [profileId, setProfileId] = useState('');
   const [role, setRole] = useState('');
+  const [personaSkillId, setPersonaSkillId] = useState('');
+  const skillGroups = useMemo(
+    () => buildPersonaSkillOptionGroups(availableSkills),
+    [availableSkills],
+  );
+  const selectedProfile = candidates.find((p) => p.profileId === profileId);
+  const profilePersona = normalizePersonaSkillId(selectedProfile?.personaSkillId);
+  const defaultPersonaLabel =
+    profilePersona !== null
+      ? t('organization.teamBuilder.personaProfileDefault', { skillId: profilePersona })
+      : t('organization.teamBuilder.personaUnset');
   const roleOk = roleLabelValid(role.trim());
-  const canSubmit = !busy && roleOk && candidates.some((p) => p.profileId === profileId);
+  const canSubmit = !busy && roleOk && selectedProfile !== undefined;
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (!canSubmit) return;
-    onSubmit({ profileId, role: normalizedRoleLabel(role) });
+    onSubmit({
+      profileId,
+      role: normalizedRoleLabel(role),
+      personaSkillId: normalizePersonaSkillId(personaSkillId),
+    });
   };
 
   return (
@@ -50,6 +76,7 @@ export function TeamMemberAddForm({
           disabled={busy}
           onChange={(event) => {
             setProfileId(event.target.value);
+            setPersonaSkillId('');
           }}
           className={TW_INPUT}
         >
@@ -82,6 +109,24 @@ export function TeamMemberAddForm({
             {t('organization.teamBuilder.roleInvalid', { max: TEAM_ROLE_LABEL_MAX_CHARS })}
           </p>
         ) : null}
+      </div>
+      <div className="sm:col-span-2 space-y-1">
+        <label htmlFor={`org-add-member-persona-${teamId}`} className={TW_FIELD_LABEL}>
+          {t('organization.team.personaLabel')}
+        </label>
+        <select
+          id={`org-add-member-persona-${teamId}`}
+          data-testid={`org-add-member-persona-${teamId}`}
+          value={personaSkillId}
+          disabled={busy}
+          onChange={(event) => {
+            setPersonaSkillId(event.target.value);
+          }}
+          className={`${TW_INPUT} cursor-pointer`}
+        >
+          <option value="">{defaultPersonaLabel}</option>
+          <PersonaSkillOptionGroupsMarkup groups={skillGroups} retainedSkillId={personaSkillId} />
+        </select>
       </div>
       <div className="sm:col-span-2 flex items-center justify-end gap-2">
         <button type="button" disabled={busy} onClick={onCancel} className={TW_BTN_SECONDARY}>

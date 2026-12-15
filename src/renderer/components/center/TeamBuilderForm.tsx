@@ -11,7 +11,7 @@ import {
 } from '../../api/nativeOrganizationWire';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FIELD_LABEL, TW_INPUT } from '../../styles/twTokens';
 import { PlusIcon } from '../icons/MonolineIcons';
-import type { AgentProfileView } from '../types/uiModels';
+import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import {
   countedAgentProfileIds,
   describeOrganizationError,
@@ -20,10 +20,19 @@ import {
   remainingAgentSlots,
   roleLabelValid,
 } from './organizationLedgerUi';
+import {
+  buildPersonaSkillOptionGroups,
+  normalizePersonaSkillId,
+} from './personaSkillOptions';
+import {
+  TeamBuilderMemberRow,
+  type SelectedTeamMemberDraft,
+} from './TeamBuilderMemberRow';
 
 export interface TeamBuilderFormProps {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly onSubmit: (input: CreateTeamInput) => Promise<void>;
   readonly onCancel: () => void;
 }
@@ -31,16 +40,28 @@ export interface TeamBuilderFormProps {
 type PickBlock = 'sizeReached' | 'agentCapReached' | null;
 
 /** Forms a team from existing global agent profiles; the ledger's capacity is the authority for limits. */
-export function TeamBuilderForm({ ledger, profiles, onSubmit, onCancel }: TeamBuilderFormProps): ReactElement {
+export function TeamBuilderForm({
+  ledger,
+  profiles,
+  availableSkills = [],
+  onSubmit,
+  onCancel,
+}: TeamBuilderFormProps): ReactElement {
   const { t } = useTranslation();
   const maxSize = Math.max(TEAM_SIZE_MIN, Math.min(TEAM_SIZE_MAX, ledger.capacity.teamMembersLimit));
   const candidates = useMemo(() => eligibleMemberProfiles(ledger, profiles), [ledger, profiles]);
   const counted = useMemo(() => countedAgentProfileIds(ledger), [ledger]);
+  const skillGroups = useMemo(
+    () => buildPersonaSkillOptionGroups(availableSkills),
+    [availableSkills],
+  );
   const freeAgentSlots = remainingAgentSlots(ledger.capacity);
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [size, setSize] = useState(maxSize);
-  const [selected, setSelected] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [selected, setSelected] = useState<ReadonlyMap<string, SelectedTeamMemberDraft>>(
+    () => new Map(),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -57,7 +78,7 @@ export function TeamBuilderForm({ ledger, profiles, onSubmit, onCancel }: TeamBu
       : candidates.some((p) => pickBlockFor(p.profileId) === 'agentCapReached')
         ? 'agentCapReached'
         : null;
-  const rolesValid = [...selected.values()].every((role) => roleLabelValid(role.trim()));
+  const rolesValid = [...selected.values()].every((draft) => roleLabelValid(draft.role.trim()));
   const nameValid = name.trim().length > 0 && name.trim().length <= TEAM_NAME_MAX_CHARS;
   const purposeValid = purpose.trim().length > 0 && purpose.trim().length <= TEAM_PURPOSE_MAX_CHARS;
   const countValid = selected.size >= TEAM_SIZE_MIN && selected.size <= size;
@@ -67,8 +88,19 @@ export function TeamBuilderForm({ ledger, profiles, onSubmit, onCancel }: TeamBu
     setSelected((prev) => {
       const next = new Map(prev);
       if (next.has(profileId)) next.delete(profileId);
-      else if (pickBlockFor(profileId) === null) next.set(profileId, '');
+      else if (pickBlockFor(profileId) === null) next.set(profileId, { role: '', personaSkillId: '' });
       return next;
+    });
+  };
+
+  const updateMemberDraft = (
+    profileId: string,
+    patch: Partial<SelectedTeamMemberDraft>,
+  ): void => {
+    setSelected((prev) => {
+      const existing = prev.get(profileId);
+      if (existing === undefined) return prev;
+      return new Map(prev).set(profileId, { ...existing, ...patch });
     });
   };
 
@@ -82,7 +114,11 @@ export function TeamBuilderForm({ ledger, profiles, onSubmit, onCancel }: TeamBu
         name: name.trim(),
         purpose: purpose.trim(),
         maxMembers: size,
-        members: [...selected].map(([profileId, role]) => ({ profileId, role: normalizedRoleLabel(role) })),
+        members: [...selected].map(([profileId, draft]) => ({
+          profileId,
+          role: normalizedRoleLabel(draft.role),
+          personaSkillId: normalizePersonaSkillId(draft.personaSkillId),
+        })),
       });
     } catch (error: unknown) {
       setSubmitError(describeOrganizationError(t, error));
@@ -147,40 +183,24 @@ export function TeamBuilderForm({ ledger, profiles, onSubmit, onCancel }: TeamBu
         </legend>
         <p className="text-[11px] text-[var(--muted-foreground)]">{t('organization.teamBuilder.membersHint')}</p>
         <ul className="space-y-1.5">
-          {candidates.map((profile) => {
-            const role = selected.get(profile.profileId);
-            return (
-              <li key={profile.profileId} className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2">
-                <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="accent-[var(--foreground)]"
-                    checked={role !== undefined}
-                    disabled={pickBlockFor(profile.profileId) !== null}
-                    aria-label={t('organization.teamBuilder.selectMember', { name: profile.displayName })}
-                    onChange={() => {
-                      toggle(profile.profileId);
-                    }}
-                  />
-                  <span className="text-xs font-medium text-[var(--foreground)] truncate">{profile.displayName}</span>
-                </label>
-                {role !== undefined ? (
-                  <input
-                    type="text"
-                    value={role}
-                    aria-label={t('organization.teamBuilder.roleAria', { name: profile.displayName })}
-                    aria-invalid={!roleLabelValid(role.trim())}
-                    placeholder={t('organization.teamBuilder.rolePlaceholder')}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setSelected((prev) => new Map(prev).set(profile.profileId, value));
-                    }}
-                    className="w-44 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)]"
-                  />
-                ) : null}
-              </li>
-            );
-          })}
+          {candidates.map((profile) => (
+            <TeamBuilderMemberRow
+              key={profile.profileId}
+              profile={profile}
+              draft={selected.get(profile.profileId)}
+              disabled={pickBlockFor(profile.profileId) !== null}
+              skillGroups={skillGroups}
+              onToggle={() => {
+                toggle(profile.profileId);
+              }}
+              onRoleChange={(role) => {
+                updateMemberDraft(profile.profileId, { role });
+              }}
+              onPersonaChange={(personaSkillId) => {
+                updateMemberDraft(profile.profileId, { personaSkillId });
+              }}
+            />
+          ))}
         </ul>
       </fieldset>
 

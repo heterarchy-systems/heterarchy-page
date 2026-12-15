@@ -1,6 +1,6 @@
-import type { MouseEvent, ReactElement } from 'react';
+import { useState, type MouseEvent, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CliEngine, ExecutionPreference } from '../../api/types';
+import type { CliEngine, ExecutionPreference, UpdateProfileConfigRequest } from '../../api/types';
 import {
   AntigravityBadgeIcon,
   CheckIcon,
@@ -9,10 +9,21 @@ import {
 } from '../icons/MonolineIcons';
 import { TW_CARD, TW_FOCUS_RING, TW_SUB_CARD } from '../../styles/twTokens';
 import type { AgentProfileView } from '../types/uiModels';
+import {
+  normalizePersonaSkillId,
+  type PersonaSkillOptionGroups,
+} from './personaSkillOptions';
+import { ProfilePersonaInlineEditor } from './ProfilePersonaInlineEditor';
 
 export interface AgentProfileViewItem extends AgentProfileView {
   readonly executionPreference?: ExecutionPreference | null | undefined;
 }
+
+const EMPTY_SKILL_GROUPS: PersonaSkillOptionGroups = {
+  personaSkills: [],
+  otherSkills: [],
+  allIds: new Set(),
+};
 
 interface AgentProfileCardProps {
   readonly profile: AgentProfileViewItem;
@@ -20,8 +31,12 @@ interface AgentProfileCardProps {
   readonly isSelected: boolean;
   readonly isChecked: boolean;
   readonly selectMode: boolean;
+  readonly skillGroups?: PersonaSkillOptionGroups | undefined;
   readonly onSelectProfile: (profileId: string) => void;
   readonly onToggleChecked: (profileId: string, index: number, shiftKey: boolean) => void;
+  readonly onUpdateProfile?:
+    | ((profileId: string, req: UpdateProfileConfigRequest) => void | Promise<void>)
+    | undefined;
   readonly onRetireProfile?: ((profileId: string, revision: number) => void) | undefined;
 }
 
@@ -173,6 +188,66 @@ function ProfileSelectCheckbox({ checked }: { readonly checked: boolean }): Reac
   );
 }
 
+function AgentProfileCardFooter({
+  profile,
+  editingPersona,
+  skillGroups,
+  onStartEdit,
+  onStopEdit,
+  onUpdateProfile,
+  onRetireProfile,
+}: {
+  readonly profile: AgentProfileViewItem;
+  readonly editingPersona: boolean;
+  readonly skillGroups: PersonaSkillOptionGroups;
+  readonly onStartEdit: () => void;
+  readonly onStopEdit: () => void;
+  readonly onUpdateProfile?:
+    | ((profileId: string, req: UpdateProfileConfigRequest) => void | Promise<void>)
+    | undefined;
+  readonly onRetireProfile?: ((profileId: string, revision: number) => void) | undefined;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (onUpdateProfile === undefined && onRetireProfile === undefined) return null;
+  if (editingPersona && onUpdateProfile !== undefined) {
+    return (
+      <ProfilePersonaInlineEditor
+        profile={profile}
+        skillGroups={skillGroups}
+        onSave={onUpdateProfile}
+        onCancel={onStopEdit}
+      />
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      {onUpdateProfile !== undefined ? (
+        <button
+          type="button"
+          data-testid={`edit-profile-persona-${profile.profileId}`}
+          aria-label={t('admin.profiles.editPersonaAria', { name: profile.displayName })}
+          onClick={onStartEdit}
+          className={`px-2.5 py-1 rounded-full border border-[var(--card-border)] text-xs font-medium text-[var(--foreground)] hover:bg-[var(--secondary)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+        >
+          {t('admin.profiles.editPersona')}
+        </button>
+      ) : null}
+      {onRetireProfile !== undefined ? (
+        <button
+          type="button"
+          aria-label={t('admin.profiles.deleteAria', { name: profile.displayName })}
+          onClick={() => {
+            onRetireProfile(profile.profileId, profile.revision);
+          }}
+          className={`px-2.5 py-1 rounded-full border border-[var(--card-border)] text-xs font-medium text-[var(--error)] hover:bg-[var(--error-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+        >
+          {t('admin.profiles.delete')}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /** Single Agent Profile directory card with selection, execution preference summary, and retire action. */
 export function AgentProfileCard({
   profile,
@@ -180,13 +255,17 @@ export function AgentProfileCard({
   isSelected,
   isChecked,
   selectMode,
+  skillGroups = EMPTY_SKILL_GROUPS,
   onSelectProfile,
   onToggleChecked,
+  onUpdateProfile,
   onRetireProfile,
 }: AgentProfileCardProps): ReactElement {
   const { t } = useTranslation();
+  const [editingPersona, setEditingPersona] = useState(false);
   const summary = resolveExecutionSummary(profile, t('admin.profiles.defaultModel'));
   const highlighted = selectMode ? isChecked : isSelected;
+  const personaSkillId = normalizePersonaSkillId(profile.personaSkillId);
 
   return (
     <div
@@ -232,22 +311,35 @@ export function AgentProfileCard({
           </span>
         </span>
 
+        {personaSkillId !== null ? (
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span
+              data-testid={`profile-persona-badge-${profile.profileId}`}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--link-soft)] text-[11px] font-medium text-[var(--link)]"
+            >
+              <span>{t('admin.profiles.personaBadgePrefix')}</span>
+              <span className="font-mono">{personaSkillId}</span>
+            </span>
+          </span>
+        ) : null}
+
         <ProfileExecutionSummaryBox profileId={profile.profileId} summary={summary} />
       </button>
 
-      {!selectMode && onRetireProfile !== undefined ? (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            aria-label={t('admin.profiles.deleteAria', { name: profile.displayName })}
-            onClick={() => {
-              onRetireProfile(profile.profileId, profile.revision);
-            }}
-            className={`px-2.5 py-1 rounded-full border border-[var(--card-border)] text-xs font-medium text-[var(--error)] hover:bg-[var(--error-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
-          >
-            {t('admin.profiles.delete')}
-          </button>
-        </div>
+      {!selectMode ? (
+        <AgentProfileCardFooter
+          profile={profile}
+          editingPersona={editingPersona}
+          skillGroups={skillGroups}
+          onStartEdit={() => {
+            setEditingPersona(true);
+          }}
+          onStopEdit={() => {
+            setEditingPersona(false);
+          }}
+          onUpdateProfile={onUpdateProfile}
+          onRetireProfile={onRetireProfile}
+        />
       ) : null}
     </div>
   );

@@ -6,9 +6,11 @@ import {
   type SubmitEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { CreateProfileRequest } from '../../api/types';
 import { isRetiredBenchmarkModelId, useModelCatalog } from '../../config/modelCatalog';
 import { CloseIcon } from '../icons/MonolineIcons';
+import type { WorkspaceSkillView } from '../types/uiModels';
 import {
   TW_BTN_PRIMARY,
   TW_BTN_SECONDARY,
@@ -23,9 +25,17 @@ import {
   groupCatalogModelsByProvider,
   resolveModelReasoningState,
 } from './agentProfileModelOptions';
+import {
+  CUSTOM_PERSONA_SKILL_OPTION,
+  buildPersonaSkillOptionGroups,
+  isValidPersonaSkillId,
+  normalizePersonaSkillId,
+} from './personaSkillOptions';
+import { PersonaSkillSelectField } from './PersonaSkillSelectField';
 import { ProfileModelReasoningFields } from './ProfileModelReasoningFields';
 
 interface AddAgentProfileModalProps {
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly onSubmit: (req: CreateProfileRequest) => void | Promise<void>;
   readonly onClose: () => void;
 }
@@ -43,8 +53,57 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+interface CreateProfileDraft {
+  readonly displayName: string;
+  readonly stableName: string;
+  readonly hasCatalogModels: boolean;
+  readonly modelSelection: string;
+  readonly customModelId: string;
+  readonly effectiveReasoning: string;
+  readonly capabilities: string;
+  readonly personaSkillSelection: string;
+  readonly customPersonaSkillId: string;
+}
+
+function buildCreateProfileSubmission(
+  draft: CreateProfileDraft,
+  t: TFunction,
+): { readonly ok: true; readonly request: CreateProfileRequest } | { readonly ok: false; readonly error: string } {
+  const trimmedPreferred =
+    !draft.hasCatalogModels || draft.modelSelection === CUSTOM_MODEL_OPTION
+      ? draft.customModelId.trim()
+      : draft.modelSelection.trim();
+  if (trimmedPreferred.length > 0 && isRetiredBenchmarkModelId(trimmedPreferred)) {
+    return { ok: false, error: t('admin.profiles.retiredModel', { model: trimmedPreferred }) };
+  }
+  const rawPersona =
+    draft.personaSkillSelection === CUSTOM_PERSONA_SKILL_OPTION
+      ? draft.customPersonaSkillId
+      : draft.personaSkillSelection;
+  const personaSkillId = normalizePersonaSkillId(rawPersona);
+  if (personaSkillId !== null && !isValidPersonaSkillId(personaSkillId)) {
+    return { ok: false, error: t('admin.profiles.personaSkillInvalid') };
+  }
+  const trimmedReasoning = draft.effectiveReasoning.trim();
+  return {
+    ok: true,
+    request: {
+      stableName: draft.stableName.trim(),
+      displayName: draft.displayName.trim(),
+      preferredModel: trimmedPreferred.length > 0 ? trimmedPreferred : null,
+      preferredReasoning: trimmedReasoning.length > 0 ? trimmedReasoning : null,
+      baseCapabilities: draft.capabilities
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
+      personaSkillId,
+    },
+  };
+}
+
 /** Modal dialog for creating an Agent Profile backed by the active model catalog. */
 export function AddAgentProfileModal({
+  availableSkills = [],
   onSubmit,
   onClose,
 }: AddAgentProfileModalProps): ReactElement {
@@ -57,12 +116,18 @@ export function AddAgentProfileModal({
   const [customModelId, setCustomModelId] = useState('');
   const [preferredReasoning, setPreferredReasoning] = useState('');
   const [capabilities, setCapabilities] = useState('');
+  const [personaSkillSelection, setPersonaSkillSelection] = useState('');
+  const [customPersonaSkillId, setCustomPersonaSkillId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const groupedModels = useMemo(
     () => groupCatalogModelsByProvider(catalog.models),
     [catalog.models],
+  );
+  const skillGroups = useMemo(
+    () => buildPersonaSkillOptionGroups(availableSkills),
+    [availableSkills],
   );
   const { hasCatalogModels, reasoningOptions, effectiveReasoning } = resolveModelReasoningState(
     catalog,
@@ -95,28 +160,28 @@ export function AddAgentProfileModal({
     if (!canSubmit) {
       return;
     }
-    const trimmedPreferred =
-      !hasCatalogModels || modelSelection === CUSTOM_MODEL_OPTION
-        ? customModelId.trim()
-        : modelSelection.trim();
-    if (trimmedPreferred.length > 0 && isRetiredBenchmarkModelId(trimmedPreferred)) {
-      setSubmitError(t('admin.profiles.retiredModel', { model: trimmedPreferred }));
+    const built = buildCreateProfileSubmission(
+      {
+        displayName,
+        stableName,
+        hasCatalogModels,
+        modelSelection,
+        customModelId,
+        effectiveReasoning,
+        capabilities,
+        personaSkillSelection,
+        customPersonaSkillId,
+      },
+      t,
+    );
+    if (!built.ok) {
+      setSubmitError(built.error);
       return;
     }
-    const trimmedReasoning = effectiveReasoning.trim();
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      await onSubmit({
-        stableName: stableName.trim(),
-        displayName: displayName.trim(),
-        preferredModel: trimmedPreferred.length > 0 ? trimmedPreferred : null,
-        preferredReasoning: trimmedReasoning.length > 0 ? trimmedReasoning : null,
-        baseCapabilities: capabilities
-          .split(',')
-          .map((item) => item.trim())
-          .filter((item) => item.length > 0),
-      });
+      await onSubmit(built.request);
       onClose();
     } catch (error: unknown) {
       setSubmitError(errorText(error));
@@ -214,6 +279,27 @@ export function AddAgentProfileModal({
             setSubmitError(null);
           }}
           onReasoningChange={setPreferredReasoning}
+        />
+
+        <PersonaSkillSelectField
+          id="profile-persona-skill-select"
+          testId="profile-persona-skill-select"
+          customInputTestId="profile-persona-skill-custom-input"
+          label={t('admin.profiles.personaSkill')}
+          emptyOptionLabel={t('admin.profiles.personaSkillUnset')}
+          groups={skillGroups}
+          selection={personaSkillSelection}
+          customSkillId={customPersonaSkillId}
+          disabled={isSubmitting}
+          allowCustomFallback={true}
+          onSelectionChange={(value) => {
+            setPersonaSkillSelection(value);
+            setSubmitError(null);
+          }}
+          onCustomSkillIdChange={(value) => {
+            setCustomPersonaSkillId(value);
+            setSubmitError(null);
+          }}
         />
 
         <div className="space-y-1">

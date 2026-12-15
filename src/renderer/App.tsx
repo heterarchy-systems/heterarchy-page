@@ -2810,6 +2810,7 @@ export default function App(props: AppProps = {}): ReactElement {
           {centerView === 'profiles' ? (
             <AgentProfilesView
               profiles={settingsCtrl.profiles}
+              availableSkills={mergedComposerSkills}
               selectedProfileId={settingsCtrl.selectedProfileId}
               isLoading={settingsCtrl.profilesLoading}
               gatewayOnline={gatewayHealth === 'online'}
@@ -2822,6 +2823,7 @@ export default function App(props: AppProps = {}): ReactElement {
                 void settingsCtrl.refreshProfiles();
               }}
               onCreateProfile={settingsCtrl.handleCreateProfile}
+              onUpdateProfile={settingsCtrl.handleUpdateProfile}
               onRetireProfile={settingsCtrl.handleRetireProfile}
               onRetireProfiles={settingsCtrl.handleRetireProfiles}
               onRecoverBrokerOwner={settingsCtrl.handleRecoverBrokerOwner}
@@ -2953,6 +2955,7 @@ export default function App(props: AppProps = {}): ReactElement {
             <OrganizationModeView
               organizations={nativeOrganizations}
               profiles={settingsCtrl.profiles}
+              availableSkills={mergedComposerSkills}
               onLaunchTeamDag={handleLaunchOrganizationTeamDag}
               schedules={projectSchedules}
               onScheduleTeam={handleOpenScheduledViewForTeam}

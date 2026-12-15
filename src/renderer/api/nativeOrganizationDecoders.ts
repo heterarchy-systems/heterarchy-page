@@ -6,6 +6,7 @@ import {
   expectInteger,
   expectNonEmptyString,
   expectNullable,
+  expectOptionalField,
   expectRecord,
   expectString,
   requireField,
@@ -112,6 +113,9 @@ export function decodeOrganizationTeamMemberWire(
     profileId: nullableField(rec, 'profileId', path, expectNonEmptyString),
     displayName: nullableField(rec, 'displayName', path, expectString),
     role: nullableField(rec, 'role', path, expectString),
+    personaSkillId:
+      expectOptionalField(rec, 'personaSkillId', path, (v, p) => expectNullable(v, p, expectString)) ??
+      null,
     state: field(rec, 'state', path, (v, p) => expectEnum(v, p, JOINED_MEMBER_STATES)),
     revision: field(rec, 'revision', path, nonNegativeInt),
     joinedAtMs: field(rec, 'joinedAtMs', path, nonNegativeInt),

@@ -32,7 +32,12 @@ export interface NativeOrganizationsController {
   readonly createTeam: (input: CreateTeamInput) => Promise<void>;
   readonly addMember: (
     teamId: string,
-    input: { readonly expectedTeamRevision: number; readonly profileId: string; readonly role: string | null },
+    input: {
+      readonly expectedTeamRevision: number;
+      readonly profileId: string;
+      readonly role: string | null;
+      readonly personaSkillId?: string | null | undefined;
+    },
   ) => Promise<void>;
   readonly removeMember: (
     teamId: string,

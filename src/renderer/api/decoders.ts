@@ -86,12 +86,14 @@ import {
   decodeAgentProfileById,
   decodeAgentProfileList,
   decodeExecutionPreference,
+  decodeUpdateProfileConfigResponse,
 } from './profileDecoders';
 export {
   decodeAgentProfile,
   decodeAgentProfileById,
   decodeAgentProfileList,
   decodeExecutionPreference,
+  decodeUpdateProfileConfigResponse,
 };
 import { decodeOptionalExtraSeatFields } from './discussionCatalogDecoders';
 export {

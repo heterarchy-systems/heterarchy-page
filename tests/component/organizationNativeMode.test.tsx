@@ -274,8 +274,8 @@ describe('Team formation limits', () => {
       purpose: 'Review contracts',
       maxMembers: 8,
       members: [
-        { profileId: MEMBER_A_PROFILE_ID, role: 'Reviewer' },
-        { profileId: MEMBER_B_PROFILE_ID, role: null },
+        { profileId: MEMBER_A_PROFILE_ID, role: 'Reviewer', personaSkillId: null },
+        { profileId: MEMBER_B_PROFILE_ID, role: null, personaSkillId: null },
       ],
     });
     expect((await within(form).findByRole('alert')).textContent).toBe(

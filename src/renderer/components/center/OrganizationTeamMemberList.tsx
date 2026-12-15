@@ -4,6 +4,7 @@ import type { NativeOrganizationTeam } from '../../api/nativeOrganizationTypes';
 import { CloseIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView } from '../types/uiModels';
 import { resolveMemberName } from './organizationLedgerUi';
+import { resolveMemberPersonaSkillId } from './personaSkillOptions';
 
 export interface OrganizationTeamMemberListProps {
   readonly entry: NativeOrganizationTeam;
@@ -34,12 +35,21 @@ export function OrganizationTeamMemberList({
         <ul className="space-y-1.5">
           {members.map((member) => {
             const name = resolveMemberName(profiles, member);
+            const personaSkillId = resolveMemberPersonaSkillId(member, profiles);
             return (
               <li key={member.participationId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-3 py-2">
                 <span className="text-xs font-semibold text-[var(--foreground)]">{name}</span>
                 {member.role !== null && member.role.trim().length > 0 ? (
                   <span className="px-1.5 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
                     {member.role}
+                  </span>
+                ) : null}
+                {personaSkillId !== null ? (
+                  <span
+                    data-testid={`org-team-member-persona-${member.participationId}`}
+                    className="px-2 py-0.5 rounded-full bg-[var(--link-soft)] font-mono text-[11px] font-medium text-[var(--link)]"
+                  >
+                    {personaSkillId}
                   </span>
                 ) : null}
                 {member.participationId === leadership.leaderParticipationId ? (
