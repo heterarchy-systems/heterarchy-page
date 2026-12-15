@@ -2963,6 +2963,15 @@ export default function App(props: AppProps = {}): ReactElement {
               onGovernanceFocusConsumed={ownerDecisionInbox.consumeGovernanceFocus}
               missionFocus={missionFocus}
               onMissionFocusConsumed={consumeMissionFocus}
+              client={client}
+              workspaceId={navContext.effectiveWorkspaceId}
+              workspaceHostPath={resolveWorkspaceHostPath(selectedProjectRecord)}
+              approvalMode={approvalMode}
+              online={gatewayHealth === 'online'}
+              realtimeTick={rightPaneFooterMeta.sseSequence}
+              onOpenExecutionRun={(dagRunId, nodeId) => {
+                projectRun.open(dagRunId, undefined, { targetNodeId: nodeId });
+              }}
             />
           ) : null}
 

@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationTeam } from '../../api/nativeOrganizationTypes';
 import { CloseIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView } from '../types/uiModels';
+import { OrganizationModelPill } from './organization/OrganizationModelPill';
+import { resolveMemberModelBadge } from './organization/organizationModelBadges';
 import { resolveMemberName } from './organizationLedgerUi';
 import { resolveMemberPersonaSkillId } from './personaSkillOptions';
 
@@ -36,9 +38,11 @@ export function OrganizationTeamMemberList({
           {members.map((member) => {
             const name = resolveMemberName(profiles, member);
             const personaSkillId = resolveMemberPersonaSkillId(member, profiles);
+            const modelBadge = resolveMemberModelBadge(member, profiles);
             return (
-              <li key={member.participationId} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-3 py-2">
+              <li key={member.participationId} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-3 py-2">
                 <span className="text-xs font-semibold text-[var(--foreground)]">{name}</span>
+                <OrganizationModelPill badge={modelBadge} />
                 {member.role !== null && member.role.trim().length > 0 ? (
                   <span className="px-1.5 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
                     {member.role}

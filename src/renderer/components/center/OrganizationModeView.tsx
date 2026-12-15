@@ -2,20 +2,11 @@ import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CreateOrganizationInput } from '../../api/nativeOrganizationCommands';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
-import type { ScheduledJobItem } from '../../api/types';
-import {
-  TW_BTN_PRIMARY,
-  TW_BTN_SECONDARY,
-  TW_CARD,
-  TW_MODAL_BACKDROP,
-} from '../../styles/twTokens';
-import { AlertIcon, CloseIcon, OrganizationHierarchyIcon, PlusIcon, RefreshIcon } from '../icons/MonolineIcons';
+import type { ComposerApprovalMode, ScheduledJobItem } from '../../api/types';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
-import { CreateOrganizationFlow } from './CreateOrganizationFlow';
+import type { OrganizationGovernanceFocus } from '../../app/ownerDecisionInboxState';
 import { OrganizationCapacityStrip } from './OrganizationCapacityStrip';
 import { OrganizationLeadershipTab } from './OrganizationLeadershipTab';
-import type { OrganizationGovernanceFocus } from '../../app/ownerDecisionInboxState';
-import { describeOrganizationError } from './organizationLedgerUi';
 import { OrganizationMissionsTab } from './missions/OrganizationMissionsTab';
 import type { OrganizationMissionFocus } from './missions/useTeamMissions';
 import { OrganizationGovernanceTab } from './governance/OrganizationGovernanceTab';
@@ -23,8 +14,25 @@ import type { TeamLaunchDagRequest } from './organizationTeamExecution';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import type { OrganizationTeamActions } from './OrganizationTeamCard';
 import { OrganizationTeamsTab, type OrganizationTeamsTabProps } from './OrganizationTeamsTab';
-import { TeamBuilderForm } from './TeamBuilderForm';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
+import {
+  CreatedNotice,
+  OrganizationCreateArea,
+  OrganizationLoadNotices,
+  OrganizationModalsHost,
+  OrganizationViewHeader,
+} from './organization/OrganizationModeChrome';
+import {
+  launchOrganizationCollaborationDag,
+  type OrganizationMultiTeamLaunchClient,
+} from './organization/launchOrganizationCollaborationDag';
+import type { OrganizationMultiTeamLaunchRequest } from './organization/organizationViewContracts';
+import {
+  useOrganizationLiveActivity,
+  type OrganizationLiveClient,
+} from './organization/useOrganizationLiveActivity';
+
+export type OrganizationModeClient = OrganizationLiveClient & OrganizationMultiTeamLaunchClient;
 
 export interface OrganizationModeViewProps {
   readonly organizations: NativeOrganizationsController;
@@ -39,6 +47,13 @@ export interface OrganizationModeViewProps {
   readonly onGovernanceFocusConsumed?: (() => void) | undefined;
   readonly missionFocus?: OrganizationMissionFocus | null | undefined;
   readonly onMissionFocusConsumed?: (() => void) | undefined;
+  readonly client?: OrganizationModeClient | undefined;
+  readonly workspaceId?: string | null | undefined;
+  readonly workspaceHostPath?: string | null | undefined;
+  readonly approvalMode?: ComposerApprovalMode | undefined;
+  readonly online?: boolean | undefined;
+  readonly realtimeTick?: number | null | undefined;
+  readonly onOpenExecutionRun?: ((dagRunId: string, nodeId?: string | null) => void) | undefined;
 }
 
 type OrganizationTab = 'teams' | 'leadership' | 'missions' | 'governance';
@@ -58,108 +73,6 @@ const TABS = [
   { id: 'missions', labelKey: 'organizationMission.tab' },
   { id: 'governance', labelKey: 'organizationGovernance.tab' },
 ] as const satisfies readonly { readonly id: OrganizationTab; readonly labelKey: string }[];
-
-function CreatedNotice({ onFormTeam }: { readonly onFormTeam: () => void }): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <div role="status" data-testid="org-created-notice" className={`${TW_CARD} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
-      <div className="space-y-0.5">
-        <div className="text-sm font-semibold text-[var(--foreground)]">{t('organization.create.created')}</div>
-        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.create.nextStep')}</p>
-      </div>
-      <button type="button" onClick={onFormTeam} className={TW_BTN_PRIMARY}>
-        <PlusIcon className="w-3.5 h-3.5" />
-        <span>{t('organization.create.formFirstTeam')}</span>
-      </button>
-    </div>
-  );
-}
-
-function EmptyOrganizations({ onCreate }: { readonly onCreate: () => void }): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <div data-testid="org-empty-state" className={`${TW_CARD} mx-auto max-w-xl p-8 text-center space-y-3`}>
-      <div className="w-9 h-9 mx-auto rounded-xl bg-[var(--secondary)] flex items-center justify-center text-[var(--muted-foreground)]">
-        <OrganizationHierarchyIcon className="w-4 h-4" />
-      </div>
-      <h3 className="text-base font-semibold text-[var(--foreground)]">{t('organization.empty.title')}</h3>
-      <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.empty.body')}</p>
-      <button type="button" onClick={onCreate} className={TW_BTN_PRIMARY}>
-        <PlusIcon className="w-3.5 h-3.5" />
-        <span>{t('organization.empty.action')}</span>
-      </button>
-    </div>
-  );
-}
-
-function TeamBuilderDialog(props: {
-  readonly ledger: NativeOrganizationLedger;
-  readonly profiles: readonly AgentProfileView[];
-  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
-  readonly onSubmit: OrganizationModeViewProps['organizations']['createTeam'];
-  readonly onClose: () => void;
-}): ReactElement {
-  const { t } = useTranslation();
-  const { onClose } = props;
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [onClose]);
-  return (
-    <div className={TW_MODAL_BACKDROP}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('organization.teamBuilder.aria')}
-        className="w-full max-w-2xl max-h-[85vh] overflow-y-auto codex-scroll rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[var(--shadow-modal)] space-y-4"
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organization.teamBuilder.aria')}</h3>
-          <button type="button" aria-label={t('organization.teamBuilder.close')} onClick={onClose} className="p-1 rounded-full hover:bg-[var(--secondary)] text-[var(--muted-foreground)]">
-            <CloseIcon className="w-4 h-4" />
-          </button>
-        </div>
-        <TeamBuilderForm
-          ledger={props.ledger}
-          profiles={props.profiles}
-          availableSkills={props.availableSkills}
-          onCancel={onClose}
-          onSubmit={async (input) => {
-            await props.onSubmit(input);
-            onClose();
-          }}
-        />
-      </div>
-    </div>
-  );
-}
-
-function OrganizationViewHeader({
-  loading,
-  onRefresh,
-}: {
-  readonly loading: boolean;
-  readonly onRefresh: () => void;
-}): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <header className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--card-border)]">
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.organizationTitle')}</h2>
-        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.subtitle')}</p>
-      </div>
-      <button type="button" onClick={onRefresh} disabled={loading} className={TW_BTN_SECONDARY}>
-        <RefreshIcon className="w-3.5 h-3.5" />
-        <span>{t(loading ? 'common.loading' : 'common.refresh')}</span>
-      </button>
-    </header>
-  );
-}
 
 function OrganizationTabPanel(props: {
   readonly tab: OrganizationTab;
@@ -198,24 +111,6 @@ function OrganizationTabPanel(props: {
   );
 }
 
-function OrganizationLoadNotices({ controller }: { readonly controller: NativeOrganizationsController }): ReactElement {
-  const { t } = useTranslation();
-  const { projectOrganization, loading, failure } = controller;
-  return (
-    <>
-      {failure !== null ? (
-        <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]">
-          <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>{t('organization.view.loadFailed', { reason: describeOrganizationError(t, failure.cause) })}</span>
-        </div>
-      ) : null}
-      {projectOrganization === null && loading ? (
-        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.loading')}</p>
-      ) : null}
-    </>
-  );
-}
-
 function OrganizationLedgerSection(props: {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
@@ -231,9 +126,7 @@ function OrganizationLedgerSection(props: {
   return (
     <div className="space-y-5">
       {props.justCreated && ledger.teams.length === 0 ? <CreatedNotice onFormTeam={props.onFormTeam} /> : null}
-      {props.readOnly ? (
-        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.archivedNotice')}</p>
-      ) : null}
+      {props.readOnly ? <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.archivedNotice')}</p> : null}
       <OrganizationCapacityStrip ledger={ledger} profiles={props.profiles} />
       <div role="tablist" aria-label={t('organization.view.tabsAria')} className="flex flex-wrap items-center gap-1 border-b border-[var(--card-border)]">
         {TABS.map((item) => (
@@ -262,40 +155,33 @@ function OrganizationLedgerSection(props: {
   );
 }
 
-/** The team builder, while open on an organization that can change. */
-function TeamBuilderHost(props: {
-  readonly open: boolean;
-  readonly ledger: NativeOrganizationLedger | null;
-  readonly readOnly: boolean;
-  readonly profiles: readonly AgentProfileView[];
-  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
-  readonly onSubmit: OrganizationModeViewProps['organizations']['createTeam'];
-  readonly onClose: () => void;
-}): ReactElement | null {
-  if (!props.open || props.ledger === null || props.readOnly) return null;
-  return (
-    <TeamBuilderDialog
-      ledger={props.ledger}
-      profiles={props.profiles}
-      availableSkills={props.availableSkills}
-      onSubmit={props.onSubmit}
-      onClose={props.onClose}
-    />
-  );
-}
+function useOrganizationFocusSync({
+  governanceFocus,
+  onGovernanceFocusConsumed,
+  missionFocus,
+  onMissionFocusConsumed,
+}: {
+  readonly governanceFocus: OrganizationGovernanceFocus | null | undefined;
+  readonly onGovernanceFocusConsumed: (() => void) | undefined;
+  readonly missionFocus: OrganizationMissionFocus | null | undefined;
+  readonly onMissionFocusConsumed: (() => void) | undefined;
+}) {
+  const [focus] = useState(governanceFocus ?? null);
+  const [activeMissionFocus, setActiveMissionFocus] = useState<OrganizationMissionFocus | null>(missionFocus ?? null);
+  const [seenMissionNonce, setSeenMissionNonce] = useState<number | null>(missionFocus?.nonce ?? null);
+  const [tab, setTab] = useState<OrganizationTab>(() => resolveInitialOrganizationTab(focus, activeMissionFocus));
 
-/** The project has no organization: the invitation, then the create flow (cancel returns to the invitation). */
-function OrganizationCreateArea(props: {
-  readonly profiles: readonly AgentProfileView[];
-  readonly onCreate: (input: CreateOrganizationInput) => Promise<void>;
-}): ReactElement {
-  const [creating, setCreating] = useState(false);
-  if (creating) {
-    return (
-      <CreateOrganizationFlow profiles={props.profiles} onCreate={props.onCreate} onCancel={() => { setCreating(false); }} />
-    );
+  if (missionFocus !== null && missionFocus !== undefined && missionFocus.nonce !== seenMissionNonce) {
+    setSeenMissionNonce(missionFocus.nonce);
+    setActiveMissionFocus(missionFocus);
+    setTab('missions');
   }
-  return <EmptyOrganizations onCreate={() => { setCreating(true); }} />;
+  useEffect(() => { onGovernanceFocusConsumed?.(); }, [onGovernanceFocusConsumed]);
+  useEffect(() => {
+    if (missionFocus !== null && missionFocus !== undefined) onMissionFocusConsumed?.();
+  }, [missionFocus, onMissionFocusConsumed]);
+
+  return { focus, activeMissionFocus, tab, setTab };
 }
 
 /** Organization screen: the selected project's organization, or the create area when it has none. */
@@ -310,46 +196,70 @@ export function OrganizationModeView({
   onGovernanceFocusConsumed,
   missionFocus,
   onMissionFocusConsumed,
+  client,
+  workspaceId,
+  workspaceHostPath,
+  approvalMode,
+  online,
+  realtimeTick,
+  onOpenExecutionRun,
 }: OrganizationModeViewProps): ReactElement {
   const { t } = useTranslation();
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
-  // The deep link is read once at mount; the App copy is cleared so a later visit opens on 팀 as usual.
-  const [focus] = useState(governanceFocus ?? null);
-  const [activeMissionFocus, setActiveMissionFocus] = useState<OrganizationMissionFocus | null>(
-    missionFocus ?? null,
-  );
-  const [seenMissionNonce, setSeenMissionNonce] = useState<number | null>(missionFocus?.nonce ?? null);
-  const [tab, setTab] = useState<OrganizationTab>(() =>
-    resolveInitialOrganizationTab(focus, activeMissionFocus),
-  );
-  if (missionFocus !== null && missionFocus !== undefined && missionFocus.nonce !== seenMissionNonce) {
-    setSeenMissionNonce(missionFocus.nonce);
-    setActiveMissionFocus(missionFocus);
-    setTab('missions');
-  }
-  useEffect(() => {
-    onGovernanceFocusConsumed?.();
-  }, [onGovernanceFocusConsumed]);
-  useEffect(() => {
-    if (missionFocus !== null && missionFocus !== undefined) {
-      onMissionFocusConsumed?.();
-    }
-  }, [missionFocus, onMissionFocusConsumed]);
+  const [collabOpen, setCollabOpen] = useState(false);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const { focus, activeMissionFocus, tab, setTab } = useOrganizationFocusSync({
+    governanceFocus,
+    onGovernanceFocusConsumed,
+    missionFocus,
+    onMissionFocusConsumed,
+  });
+
   const { projectOrganization, ledger } = controller;
   const readOnly = ledger?.organization.state !== 'ACTIVE';
+  const effectiveWorkspaceId = workspaceId ?? ledger?.organization.workspaceId ?? null;
+  const liveActivity = useOrganizationLiveActivity({
+    client,
+    workspaceId: effectiveWorkspaceId,
+    ledger,
+    profiles,
+    missionsAccess: controller.missions,
+    online: online ?? true,
+    refreshTick,
+    realtimeTick: realtimeTick ?? 0,
+    selectedRunId,
+  });
+
   const actions: OrganizationTeamActions = {
     addMember: controller.addMember,
     removeMember: controller.removeMember,
     retireTeam: controller.retireTeam,
     launchTeamDag: onLaunchTeamDag,
   };
+  const canLaunchCollab = client !== undefined && effectiveWorkspaceId !== null && ledger !== null && !readOnly;
 
   const handleCreate = async (input: CreateOrganizationInput): Promise<void> => {
     const created = await controller.createOrganization(input);
     setCreatedId(created.organizationId);
     setTab('teams');
+  };
+
+  const handleLaunchMultiTeam = async (request: OrganizationMultiTeamLaunchRequest): Promise<void> => {
+    if (client === undefined || effectiveWorkspaceId === null || ledger === null) return;
+    const launched = await launchOrganizationCollaborationDag({
+      client,
+      workspaceId: effectiveWorkspaceId,
+      workspaceHostPath,
+      approvalMode,
+      ledger,
+      profiles,
+      request,
+    });
+    setCollabOpen(false);
+    setSelectedRunId(launched.run.dagRunId);
+    liveActivity.refresh();
   };
 
   return (
@@ -360,15 +270,13 @@ export function OrganizationModeView({
           onRefresh={() => {
             void controller.refresh();
             setRefreshTick((tick) => tick + 1);
+            liveActivity.refresh();
           }}
         />
-
         <OrganizationLoadNotices controller={controller} />
-
         {projectOrganization !== null && projectOrganization.organization === null ? (
           <OrganizationCreateArea profiles={profiles} onCreate={handleCreate} />
         ) : null}
-
         {projectOrganization !== null && projectOrganization.organization !== null && ledger !== null ? (
           <OrganizationLedgerSection
             ledger={ledger}
@@ -394,20 +302,27 @@ export function OrganizationModeView({
                 onOpenBuilder: () => { setBuilderOpen(true); },
                 schedules,
                 onScheduleTeam,
+                teamsActivityById: liveActivity.teamsById,
+                collaborationGraph: liveActivity.collaborationGraph,
+                onSelectRunId: setSelectedRunId,
+                onOpenExecutionRun,
+                onOpenMultiTeamLaunch: canLaunchCollab ? () => { setCollabOpen(true); } : undefined,
               }}
             />
           </OrganizationLedgerSection>
         ) : null}
       </div>
-
-      <TeamBuilderHost
-        open={builderOpen}
+      <OrganizationModalsHost
+        builderOpen={builderOpen}
+        collabOpen={collabOpen}
         ledger={ledger}
         readOnly={readOnly}
         profiles={profiles}
         availableSkills={availableSkills}
-        onSubmit={controller.createTeam}
-        onClose={() => { setBuilderOpen(false); }}
+        onCreateTeam={controller.createTeam}
+        onCloseBuilder={() => { setBuilderOpen(false); }}
+        onSubmitCollab={handleLaunchMultiTeam}
+        onCloseCollab={() => { setCollabOpen(false); }}
       />
     </section>
   );

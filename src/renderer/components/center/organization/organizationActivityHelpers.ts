@@ -1,0 +1,401 @@
+import { isDagRunInProgressState } from '../../../../shared/executionContracts';
+import type {
+  NativeOrganizationLedger,
+  NativeOrganizationTeam,
+  OrganizationTeamMemberRecord,
+} from '../../../api/nativeOrganizationTypes';
+import type {
+  DagRun,
+  DagRunEvent,
+  DagRunInspection,
+  DagRunMember,
+  DagRunMemberState,
+  DagRunRoleKind,
+  DagRunState,
+  DagRunVerdictOutcome,
+  EdgeDispatchedPromptReceipt,
+} from '../../../api/types';
+import type { AgentProfileView } from '../../types/uiModels';
+import { isRetiredTeam, resolveMemberName, resolveProfileName } from '../organizationLedgerUi';
+import type {
+  CollaborationExchangeKind,
+  TeamActiveTaskSummary,
+  TeamFolderLiveStatus,
+  TeamMemberLiveActivityStatus,
+} from './organizationViewContracts';
+
+export const ORCHESTRATOR_UNIT_ID = 'orchestrator';
+export const ORCHESTRATOR_UNIT_NAME = 'Team-Orchestrator';
+export const ORCHESTRATOR_SUBTITLE = 'CEO · Team-Orchestrator';
+
+const SYSTEM_PSEUDO_HANDLES = new Set(['', 'system', 'runner', 'owner', 'user']);
+const REJECTION_MARKER_RE = /\[(?:changes_requested|rejected)\]/i;
+const ACCEPTED_MARKER_RE = /\[(?:accepted|approved)\]/i;
+const REVIEW_REQUEST_RE =
+  /(?:검증\s*(?:요청|부탁)|심사\s*(?:요청|부탁)|검토\s*(?:요청|부탁)|리뷰\s*(?:요청|부탁)|재검토|승인\s*(?:요청|부탁)|please\s+(?:review|verify|audit)|review\s+request|verification\s+request|audit\s+request|request(?:ing)?\s+(?:review|verification|audit)|\[review_request\])/i;
+const LEADING_MENTIONS_RE = /^(?:\s*@[a-z0-9][a-z0-9_-]*(?:[,:\s]+|$))+/i;
+
+const DIRECT_MEMBER_STATUS: Readonly<Partial<Record<DagRunMemberState, TeamMemberLiveActivityStatus>>> = {
+  WORKING: 'working',
+  WAKE_QUEUED: 'queued',
+  KILLED: 'failed',
+  SUSPENDED_QUOTA: 'failed',
+  STOPPED: 'completed',
+};
+
+export interface InspectedOrganizationRunBundle {
+  readonly run: DagRun;
+  readonly inspection: DagRunInspection | null;
+  readonly events: readonly DagRunEvent[];
+  readonly promptReceipts: readonly EdgeDispatchedPromptReceipt[];
+  readonly liveStreamsByMemberId?: ReadonlyMap<string, string> | undefined;
+}
+
+export interface OrganizationUnitIndex {
+  readonly organizationId: string;
+  readonly orchestratorProfileId: string;
+  readonly orchestratorDisplayName: string;
+  readonly teamById: ReadonlyMap<string, NativeOrganizationTeam>;
+  readonly teamByProfileId: ReadonlyMap<string, NativeOrganizationTeam>;
+}
+
+export interface RunMemberRef {
+  readonly member: DagRunMember;
+  readonly unitId: string | null;
+  readonly unitName: string | null;
+  readonly displayName: string;
+  readonly teamId: string | null;
+  readonly profileId: string;
+  readonly rosterHandle: string;
+  readonly isLeader: boolean;
+}
+
+export interface RunMemberLookup {
+  readonly byMemberId: ReadonlyMap<string, RunMemberRef>;
+  readonly byHandle: ReadonlyMap<string, RunMemberRef>;
+  readonly byProfileId: ReadonlyMap<string, RunMemberRef>;
+  readonly all: readonly RunMemberRef[];
+}
+
+export function normalizeHandle(raw: string): string {
+  return raw.trim().toLowerCase().replace(/^@/, '');
+}
+
+export function cleanRosterHandle(raw: string): string {
+  return raw.trim().replace(/^@/, '');
+}
+
+export function isSystemActorName(raw: string): boolean {
+  return SYSTEM_PSEUDO_HANDLES.has(normalizeHandle(raw));
+}
+
+export function parseMentionsFromBody(body: string): {
+  readonly recipients: readonly string[];
+  readonly mentionsAll: boolean;
+} {
+  const mentionsAll = /(?:^|[\s([.,;:])@all(?:\b|$)/i.test(body);
+  const recipients: string[] = [];
+  const regex = /(?:^|[\s([.,;:])@([a-z0-9][a-z0-9_-]*)/gi;
+  let match = regex.exec(body);
+  while (match !== null) {
+    const handle = match[1];
+    if (handle !== undefined && handle.toLowerCase() !== 'all' && !recipients.includes(handle)) {
+      recipients.push(handle);
+    }
+    match = regex.exec(body);
+  }
+  return { recipients, mentionsAll };
+}
+
+export function stripLeadingMentions(body: string): string {
+  const trimmed = body.trim();
+  const stripped = trimmed.replace(LEADING_MENTIONS_RE, '').trim();
+  return stripped.length > 0 ? stripped : trimmed;
+}
+
+export function truncateText(raw: string, maxLength: number): string {
+  const normalized = raw.trim();
+  return normalized.length <= maxLength ? normalized : `${normalized.slice(0, maxLength).trimEnd()}…`;
+}
+
+export function summarizeExchangeBody(body: string, maxLength = 140): string {
+  const cleaned = stripLeadingMentions(body);
+  const firstLine =
+    cleaned
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[#>*\s-]+/, '').trim())
+      .find((line) => line.length > 0 && !line.startsWith('@')) ?? cleaned;
+  return truncateText(firstLine, maxLength);
+}
+
+export function buildOrganizationUnitIndex(
+  ledger: NativeOrganizationLedger,
+  profiles: readonly AgentProfileView[],
+): OrganizationUnitIndex {
+  const teamById = new Map<string, NativeOrganizationTeam>();
+  const teamByProfileId = new Map<string, NativeOrganizationTeam>();
+  const ordered = [
+    ...ledger.teams.filter((entry) => isRetiredTeam(entry)),
+    ...ledger.teams.filter((entry) => !isRetiredTeam(entry)),
+  ];
+  for (const entry of ordered) {
+    teamById.set(entry.team.teamId, entry);
+    for (const member of entry.members) {
+      if (member.profileId !== null) teamByProfileId.set(member.profileId, entry);
+    }
+  }
+  const resolved = resolveProfileName(
+    profiles,
+    ledger.organization.orchestrator.profileId,
+    ledger.organization.orchestrator.displayName,
+  );
+  return {
+    organizationId: ledger.organization.organizationId,
+    orchestratorProfileId: ledger.organization.orchestrator.profileId,
+    orchestratorDisplayName: resolved.trim().length > 0 ? resolved : ORCHESTRATOR_UNIT_NAME,
+    teamById,
+    teamByProfileId,
+  };
+}
+
+export function attributeMemberToUnit(
+  member: DagRunMember,
+  run: DagRun,
+  index: OrganizationUnitIndex,
+): string | null {
+  const profileId = member.identity.profileId;
+  if (profileId === index.orchestratorProfileId) return ORCHESTRATOR_UNIT_ID;
+  const mappedTeam = index.teamByProfileId.get(profileId);
+  if (mappedTeam !== undefined) return mappedTeam.team.teamId;
+  if (member.roleKind === 'COORDINATOR' && run.organizationId === index.organizationId) {
+    return ORCHESTRATOR_UNIT_ID;
+  }
+  if (typeof run.teamId === 'string' && index.teamById.has(run.teamId)) return run.teamId;
+  return null;
+}
+
+export function isTeamMemberLeader(
+  entry: NativeOrganizationTeam,
+  member: OrganizationTeamMemberRecord,
+): boolean {
+  if (entry.leadership.state !== 'ACTIVE') return false;
+  if (member.participationId === entry.leadership.leaderParticipationId) return true;
+  return member.profileId !== null && member.profileId === entry.leadership.leaderProfileId;
+}
+
+function resolveRunMemberDisplayName(
+  member: DagRunMember,
+  isOrchestrator: boolean,
+  teamMember: OrganizationTeamMemberRecord | undefined,
+  index: OrganizationUnitIndex,
+  profiles: readonly AgentProfileView[],
+): string {
+  if (isOrchestrator) return index.orchestratorDisplayName;
+  if (teamMember !== undefined) return resolveMemberName(profiles, teamMember);
+  return resolveProfileName(profiles, member.identity.profileId, cleanRosterHandle(member.rosterName));
+}
+
+function buildRunMemberRef(
+  member: DagRunMember,
+  run: DagRun,
+  index: OrganizationUnitIndex,
+  profiles: readonly AgentProfileView[],
+): RunMemberRef {
+  const unitId = attributeMemberToUnit(member, run, index);
+  const teamEntry = unitId !== null ? index.teamById.get(unitId) : undefined;
+  const teamMember = teamEntry?.members.find((m) => m.profileId === member.identity.profileId);
+  const isOrchestrator = unitId === ORCHESTRATOR_UNIT_ID;
+  const isLeader = teamEntry !== undefined && teamMember !== undefined && isTeamMemberLeader(teamEntry, teamMember);
+  return {
+    member,
+    unitId,
+    unitName: isOrchestrator ? ORCHESTRATOR_UNIT_NAME : (teamEntry?.team.name ?? null),
+    displayName: resolveRunMemberDisplayName(member, isOrchestrator, teamMember, index, profiles),
+    teamId: teamEntry !== undefined ? teamEntry.team.teamId : null,
+    profileId: member.identity.profileId,
+    rosterHandle: cleanRosterHandle(member.rosterName),
+    isLeader,
+  };
+}
+
+export function buildRunMemberLookup(
+  bundle: InspectedOrganizationRunBundle,
+  index: OrganizationUnitIndex,
+  profiles: readonly AgentProfileView[],
+): RunMemberLookup {
+  const byMemberId = new Map<string, RunMemberRef>();
+  const byHandle = new Map<string, RunMemberRef>();
+  const byProfileId = new Map<string, RunMemberRef>();
+  const all: RunMemberRef[] = [];
+  for (const member of bundle.inspection?.members ?? []) {
+    const ref = buildRunMemberRef(member, bundle.run, index, profiles);
+    all.push(ref);
+    byMemberId.set(member.memberId.toLowerCase(), ref);
+    byHandle.set(normalizeHandle(member.rosterName), ref);
+    byProfileId.set(member.identity.profileId, ref);
+  }
+  return { byMemberId, byHandle, byProfileId, all };
+}
+
+export function resolveRunMemberRef(identifier: string, lookup: RunMemberLookup): RunMemberRef | null {
+  const key = normalizeHandle(identifier);
+  if (key.length === 0) return null;
+  return lookup.byMemberId.get(key) ?? lookup.byHandle.get(key) ?? null;
+}
+
+export function formatUnitActorLabel(ref: RunMemberRef | null, fallbackName: string): string {
+  if (ref === null) return fallbackName;
+  if (ref.unitId === ORCHESTRATOR_UNIT_ID) return ORCHESTRATOR_UNIT_NAME;
+  return ref.unitName !== null ? `${ref.unitName} · ${ref.displayName}` : ref.displayName;
+}
+
+export function isOpenTaskState(state: DagRunState): boolean {
+  return isDagRunInProgressState(state) || state === 'HUMAN_REVIEW' || state === 'CANDIDATE_READY';
+}
+
+export function mapMemberLiveStatus(
+  member: DagRunMember | undefined,
+  runState: DagRunState | null,
+): TeamMemberLiveActivityStatus {
+  if (member === undefined) return 'idle';
+  const direct = DIRECT_MEMBER_STATUS[member.memberState];
+  if (direct !== undefined) return direct;
+  if (member.turnsUsed > 0 || runState === 'SETTLED' || runState === 'CANDIDATE_READY') {
+    return 'completed';
+  }
+  return 'idle';
+}
+
+function resolveTaskBasedFolderStatus(
+  task: TeamActiveTaskSummary,
+  hasCompletedMember: boolean,
+): TeamFolderLiveStatus {
+  if (task.runState === 'HUMAN_REVIEW' || task.runState === 'CANDIDATE_READY') return 'review';
+  if (hasCompletedMember || task.runState === 'SETTLED') return 'completed';
+  return task.isLive ? 'working' : 'idle';
+}
+
+export function resolveFolderLiveStatus(
+  retired: boolean,
+  workingCount: number,
+  currentTask: TeamActiveTaskSummary | null,
+  hasCompletedMember: boolean,
+): TeamFolderLiveStatus {
+  if (retired) return 'retired';
+  if (workingCount > 0) return 'working';
+  if (currentTask !== null) return resolveTaskBasedFolderStatus(currentTask, hasCompletedMember);
+  return hasCompletedMember ? 'completed' : 'idle';
+}
+
+function isGateRole(role: DagRunRoleKind | null): boolean {
+  return role === 'VERIFIER' || role === 'REVIEWER';
+}
+
+function isExecutionRole(role: DagRunRoleKind | null): boolean {
+  return role === 'WORKER' || role === 'RESEARCHER' || role === 'HELPER';
+}
+
+export function isRejectionFeedbackExchange(
+  fromRoleKind: DagRunRoleKind | null,
+  toRoleKind: DagRunRoleKind | null,
+  text: string,
+  hasRejectionFeedback: boolean,
+): boolean {
+  if (hasRejectionFeedback || REJECTION_MARKER_RE.test(text)) return true;
+  if (ACCEPTED_MARKER_RE.test(text)) return false;
+  return isGateRole(fromRoleKind) && isExecutionRole(toRoleKind);
+}
+
+export function classifyExchangeKind(
+  fromUnitId: string | null,
+  fromRoleKind: DagRunRoleKind | null,
+  toRoleKind: DagRunRoleKind | null,
+  text: string,
+  hasRejectionFeedback: boolean,
+): CollaborationExchangeKind {
+  if (fromUnitId === ORCHESTRATOR_UNIT_ID) return 'request';
+  if (isRejectionFeedbackExchange(fromRoleKind, toRoleKind, text, hasRejectionFeedback)) return 'request';
+  if (isGateRole(toRoleKind) && REVIEW_REQUEST_RE.test(text)) return 'request';
+  return 'delivery';
+}
+
+export function doesRunInvolveTeam(
+  bundle: InspectedOrganizationRunBundle,
+  teamId: string,
+  index: OrganizationUnitIndex,
+): boolean {
+  if (bundle.run.teamId === teamId) return true;
+  const members = bundle.inspection?.members ?? [];
+  return members.some((member) => attributeMemberToUnit(member, bundle.run, index) === teamId);
+}
+
+export function isRunRelevantToOrganization(
+  bundle: InspectedOrganizationRunBundle,
+  index: OrganizationUnitIndex,
+): boolean {
+  const runOrgId = bundle.run.organizationId ?? null;
+  if (runOrgId !== null) return runOrgId === index.organizationId;
+  if (typeof bundle.run.teamId === 'string' && index.teamById.has(bundle.run.teamId)) return true;
+  const members = bundle.inspection?.members ?? [];
+  return members.some((member) => attributeMemberToUnit(member, bundle.run, index) !== null);
+}
+
+export function compareRunsNewestFirst(
+  a: InspectedOrganizationRunBundle,
+  b: InspectedOrganizationRunBundle,
+): number {
+  if (b.run.updatedAtMs !== a.run.updatedAtMs) return b.run.updatedAtMs - a.run.updatedAtMs;
+  if (b.run.createdAtMs !== a.run.createdAtMs) return b.run.createdAtMs - a.run.createdAtMs;
+  return a.run.dagRunId.localeCompare(b.run.dagRunId);
+}
+
+export function extractLatestMemberDeliverable(
+  member: DagRunMember,
+  events: readonly DagRunEvent[],
+): string | null {
+  const cleanHandle = normalizeHandle(member.rosterName);
+  const authored = events
+    .filter((evt) => {
+      if (evt.authorKind !== 'MEMBER' || evt.body.trim().length === 0) return false;
+      return evt.authorMemberId === member.memberId || normalizeHandle(evt.authorName) === cleanHandle;
+    })
+    .sort((a, b) => a.seq - b.seq);
+  const latest = authored.at(-1);
+  return latest !== undefined ? stripLeadingMentions(latest.body) : null;
+}
+
+export function extractLatestMemberVerdict(
+  memberId: string,
+  inspection: DagRunInspection | null,
+): {
+  readonly outcome: DagRunVerdictOutcome | null;
+  readonly rationale: string | null;
+  readonly recordedAtMs: number | null;
+} {
+  const verdicts = (inspection?.verdicts ?? [])
+    .filter((v) => v.verifierMemberId === memberId)
+    .sort((a, b) => a.recordedAtMs - b.recordedAtMs);
+  const latest = verdicts.at(-1);
+  if (latest === undefined) return { outcome: null, rationale: null, recordedAtMs: null };
+  const trimmed = latest.rationale.trim();
+  return {
+    outcome: latest.outcome,
+    rationale: trimmed.length > 0 ? trimmed : null,
+    recordedAtMs: latest.recordedAtMs,
+  };
+}
+
+export function mergeBundlePromptReceipts(
+  bundle: InspectedOrganizationRunBundle,
+): readonly EdgeDispatchedPromptReceipt[] {
+  const seen = new Set<string>();
+  const merged: EdgeDispatchedPromptReceipt[] = [];
+  const combined = [...bundle.promptReceipts, ...(bundle.inspection?.promptReceipts ?? [])];
+  for (const receipt of combined) {
+    const key = `${String(receipt.eventSeq)}:${normalizeHandle(receipt.toNodeId)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(receipt);
+  }
+  return merged.sort((a, b) => a.eventSeq - b.eventSeq);
+}

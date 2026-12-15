@@ -55,7 +55,14 @@ export interface DagRunAcceptanceCriterion {
   readonly evidence: string | null;
 }
 
-export type LaunchDagRunAgentSlotRole = 'COORDINATOR' | 'WORKER' | 'VERIFIER' | 'HELPER';
+export type LaunchDagRunAgentSlotRole =
+  | 'COORDINATOR'
+  | 'WORKER'
+  | 'VERIFIER'
+  | 'HELPER'
+  | 'RESEARCHER'
+  | 'REVIEWER'
+  | 'SYNTHESIZER';
 
 export interface LaunchDagRunAgentSlot {
   readonly role: LaunchDagRunAgentSlotRole;
@@ -63,6 +70,7 @@ export interface LaunchDagRunAgentSlot {
   readonly modelId: string;
   readonly effect: string;
   readonly objective?: string | undefined;
+  readonly personaSkillId?: string | null | undefined;
   readonly allowSubagents?: boolean | undefined;
   readonly writeFiles?: readonly string[] | undefined;
 }

@@ -3,7 +3,10 @@ import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
 import { TW_SUB_CARD } from '../../styles/twTokens';
 import type { AgentProfileView } from '../types/uiModels';
+import { OrganizationModelPill } from './organization/OrganizationModelPill';
+import { resolveProfileModelBadge } from './organization/organizationModelBadges';
 import { resolveProfileName } from './organizationLedgerUi';
+import { normalizePersonaSkillId } from './personaSkillOptions';
 
 function UsageTile(props: {
   readonly testId: string;
@@ -56,6 +59,11 @@ export function OrganizationCapacityStrip({
 }): ReactElement {
   const { t } = useTranslation();
   const { capacity, organization } = ledger;
+  const orchestratorProfile = profiles.find(
+    (profile) => profile.profileId === organization.orchestrator.profileId,
+  );
+  const orchestratorBadge = resolveProfileModelBadge(orchestratorProfile);
+  const orchestratorPersona = normalizePersonaSkillId(orchestratorProfile?.personaSkillId);
   return (
     <section aria-label={t('organization.overview.aria')} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
       <div className={`${TW_SUB_CARD} px-3.5 py-3 space-y-1.5`}>
@@ -64,6 +72,14 @@ export function OrganizationCapacityStrip({
         </span>
         <div data-testid="org-orchestrator-name" className="text-xs font-semibold text-[var(--foreground)] truncate">
           {resolveProfileName(profiles, organization.orchestrator.profileId, organization.orchestrator.displayName)}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <OrganizationModelPill badge={orchestratorBadge} />
+          {orchestratorPersona !== null ? (
+            <span className="px-2 py-0.5 rounded-full bg-[var(--link-soft)] font-mono text-[11px] font-medium text-[var(--link)] truncate max-w-full">
+              {orchestratorPersona}
+            </span>
+          ) : null}
         </div>
         <div className="text-[11px] text-[var(--muted-foreground)]">{t('organization.overview.orchestratorHint')}</div>
       </div>

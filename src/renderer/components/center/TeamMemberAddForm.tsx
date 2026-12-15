@@ -4,6 +4,8 @@ import { TEAM_ROLE_LABEL_MAX_CHARS } from '../../api/nativeOrganizationWire';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FIELD_LABEL, TW_INPUT } from '../../styles/twTokens';
 import { PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
+import { OrganizationModelPill } from './organization/OrganizationModelPill';
+import { resolveProfileModelBadge } from './organization/organizationModelBadges';
 import { normalizedRoleLabel, roleLabelValid } from './organizationLedgerUi';
 import {
   buildPersonaSkillOptionGroups,
@@ -87,6 +89,29 @@ export function TeamMemberAddForm({
             </option>
           ))}
         </select>
+        {selectedProfile !== undefined ? (
+          <div className="pt-1 flex flex-wrap items-center gap-1.5">
+            <OrganizationModelPill badge={resolveProfileModelBadge(selectedProfile)} />
+          </div>
+        ) : candidates.length > 0 ? (
+          <div className="pt-1 flex flex-wrap items-center gap-1.5">
+            {candidates.slice(0, 6).map((profile) => (
+              <button
+                key={profile.profileId}
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setProfileId(profile.profileId);
+                  setPersonaSkillId('');
+                }}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-[var(--card-border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[11px] text-[var(--foreground)] transition-colors duration-150 cursor-pointer"
+              >
+                <span className="font-medium truncate max-w-[120px]">{profile.displayName}</span>
+                <OrganizationModelPill badge={resolveProfileModelBadge(profile)} />
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
       <div className="space-y-1">
         <label htmlFor={`org-add-member-role-${teamId}`} className={TW_FIELD_LABEL}>

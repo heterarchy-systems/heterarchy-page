@@ -2,6 +2,8 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TW_FOCUS_RING } from '../../styles/twTokens';
 import type { AgentProfileView } from '../types/uiModels';
+import { OrganizationModelPill } from './organization/OrganizationModelPill';
+import { resolveProfileModelBadge } from './organization/organizationModelBadges';
 import { roleLabelValid } from './organizationLedgerUi';
 import {
   normalizePersonaSkillId,
@@ -43,19 +45,22 @@ export function TeamBuilderMemberRow({
 
   return (
     <li className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2">
-      <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
-        <input
-          type="checkbox"
-          className="accent-[var(--foreground)]"
-          checked={draft !== undefined}
-          disabled={disabled}
-          aria-label={t('organization.teamBuilder.selectMember', { name: profile.displayName })}
-          onChange={onToggle}
-        />
-        <span className="text-xs font-medium text-[var(--foreground)] truncate">
-          {profile.displayName}
-        </span>
-      </label>
+      <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+        <label className="flex items-center gap-2 min-w-0 cursor-pointer">
+          <input
+            type="checkbox"
+            className="accent-[var(--foreground)]"
+            checked={draft !== undefined}
+            disabled={disabled}
+            aria-label={t('organization.teamBuilder.selectMember', { name: profile.displayName })}
+            onChange={onToggle}
+          />
+          <span className="text-xs font-medium text-[var(--foreground)] truncate">
+            {profile.displayName}
+          </span>
+        </label>
+        <OrganizationModelPill badge={resolveProfileModelBadge(profile)} />
+      </div>
       {draft !== undefined ? (
         <div className="flex flex-wrap items-center gap-2">
           <input
