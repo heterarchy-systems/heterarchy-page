@@ -19,7 +19,7 @@ import {
   doesRunInvolveTeam,
   extractLatestMemberDeliverable,
   extractLatestMemberVerdict,
-  isOpenTaskState,
+  isOpenTaskBundle,
   isRunRelevantToOrganization,
   isTeamMemberLeader,
   mapMemberLiveStatus,
@@ -80,7 +80,7 @@ function buildTaskSummary(
   let workingMemberCount = 0;
   let completedMemberCount = 0;
   for (const member of members) {
-    const status = mapMemberLiveStatus(member, bundle.run.state);
+    const status = mapMemberLiveStatus(member, bundle.run.state, bundle.inspection?.driverStatus);
     if (status === 'working' || status === 'queued') workingMemberCount += 1;
     else if (status === 'completed') completedMemberCount += 1;
   }
@@ -137,7 +137,7 @@ function buildActiveMemberActivity(
     personaSkillId: resolveMemberPersonaSkillId(teamMember, profiles),
     isLeader: isTeamMemberLeader(entry, teamMember),
     modelBadge: resolveMemberModelBadge(teamMember, profiles, runtimeModel),
-    status: mapMemberLiveStatus(dagMember, bundle.run.state),
+    status: mapMemberLiveStatus(dagMember, bundle.run.state, bundle.inspection?.driverStatus),
     rosterHandle: cleanRosterHandle(dagMember.rosterName),
     turnsUsed: dagMember.turnsUsed,
     liveStreamText: rawStream !== undefined && rawStream.trim().length > 0 ? rawStream : null,
@@ -190,7 +190,7 @@ function buildTeamFolderProjection(
   const selected =
     selectedRunId !== null ? teamRuns.find((b) => b.run.dagRunId === selectedRunId) : undefined;
   const currentBundle =
-    selected ?? teamRuns.find((b) => isOpenTaskState(b.run.state)) ?? teamRuns[0] ?? null;
+    selected ?? teamRuns.find((b) => isOpenTaskBundle(b)) ?? teamRuns[0] ?? null;
   const comm = currentBundle !== null ? (commByRunId.get(currentBundle.run.dagRunId) ?? null) : null;
   const members = entry.members.map((teamMember) => {
     const ref =
@@ -252,7 +252,7 @@ function inspectOrchestratorState(
     const member = findOrchestratorMember(bundle, commByRunId);
     if (member === null) continue;
     if (runtimeModel === null) runtimeModel = readObservedModel(member);
-    const status = mapMemberLiveStatus(member, bundle.run.state);
+    const status = mapMemberLiveStatus(member, bundle.run.state, bundle.inspection?.driverStatus);
     if (isActivelyRunningStatus(bundle.run.state, status)) workingCount = 1;
     else if (status === 'completed') hasCompleted = true;
   }
@@ -305,7 +305,7 @@ function buildCollaborationUnits(
       teamId: null,
       displayName: index.orchestratorDisplayName,
       subtitle: ORCHESTRATOR_SUBTITLE,
-      modelLabel: orchBadge.compactLabel,
+      modelLabel: orchBadge.shortDisplayLabel ?? orchBadge.compactLabel,
       status: orch.status,
       workingCount: orch.workingCount,
       memberCount: 1,
@@ -333,9 +333,16 @@ export function buildOrganizationLiveProjection(
   const { ledger, profiles, inspectedRuns, missionsByTeamId } = params;
   const selectedRunId = params.selectedRunId ?? null;
   const index = buildOrganizationUnitIndex(ledger, profiles);
-  const orgRuns = inspectedRuns
+  const allOrgRuns = inspectedRuns
     .filter((b) => isRunRelevantToOrganization(b, index))
     .sort(compareRunsNewestFirst);
+  const nonAbortedRuns = allOrgRuns.filter((b) => b.run.state !== 'ABORTED');
+  const orgRuns =
+    selectedRunId !== null && allOrgRuns.some((b) => b.run.dagRunId === selectedRunId)
+      ? allOrgRuns
+      : nonAbortedRuns.length > 0
+        ? nonAbortedRuns
+        : allOrgRuns;
   const commByRunId = new Map<string, RunCommunicationResult>();
   for (const bundle of orgRuns) {
     commByRunId.set(bundle.run.dagRunId, extractRunCommunication(bundle, index, profiles));

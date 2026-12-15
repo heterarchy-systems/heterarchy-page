@@ -16,10 +16,15 @@ import type {
   OutputStreamFrame,
 } from '../../src/renderer/api/types';
 import {
+  isOpenTaskState,
+  mapMemberLiveStatus,
+} from '../../src/renderer/components/center/organization/organizationActivityHelpers';
+import {
   ORCHESTRATOR_UNIT_ID,
   buildOrganizationLiveProjection,
   type InspectedOrganizationRunBundle,
 } from '../../src/renderer/components/center/organization/organizationCollaborationModel';
+import { resolveProfileModelBadge } from '../../src/renderer/components/center/organization/organizationModelBadges';
 import {
   useOrganizationLiveActivity,
   type OrganizationLiveClient,
@@ -745,6 +750,393 @@ describe('buildOrganizationLiveProjection', () => {
     expect(filtered.collaborationGraph.exchanges[0]?.toUnitId).toBe(TEAM_RESEARCH);
     expect(filtered.teamsById.get(TEAM_RESEARCH)?.currentTask?.dagRunId).toBe(RUN_SETTLED_ID);
     expect(filtered.teamsById.get(TEAM_OPS)?.currentTask?.dagRunId).toBe(RUN_LIVE_ID);
+  });
+
+  it('formats human-friendly shortDisplayLabel while keeping compactLabel and shortModelLabel intact', () => {
+    const cases: readonly {
+      readonly engine: 'claude' | 'agy' | 'codex';
+      readonly model: string;
+      readonly reasoning: string;
+      readonly expectedShort: string;
+      readonly expectedCompact: string;
+      readonly expectedRawShort: string;
+    }[] = [
+      {
+        engine: 'claude',
+        model: 'claude-fable-5-2',
+        reasoning: 'high',
+        expectedShort: 'Fable 5.2 · high',
+        expectedCompact: 'Claude · claude-fable-5-2 · high',
+        expectedRawShort: 'claude-fable-5-2 · high',
+      },
+      {
+        engine: 'claude',
+        model: 'claude-opus-5-5',
+        reasoning: 'high',
+        expectedShort: 'Opus 5.5 · high',
+        expectedCompact: 'Claude · claude-opus-5-5 · high',
+        expectedRawShort: 'claude-opus-5-5 · high',
+      },
+      {
+        engine: 'claude',
+        model: 'claude-sonnet-5-5',
+        reasoning: 'medium',
+        expectedShort: 'Sonnet 5.5 · medium',
+        expectedCompact: 'Claude · claude-sonnet-5-5 · medium',
+        expectedRawShort: 'claude-sonnet-5-5 · medium',
+      },
+      {
+        engine: 'claude',
+        model: 'claude-haiku-5-5',
+        reasoning: '',
+        expectedShort: 'Haiku 5.5',
+        expectedCompact: 'Claude · claude-haiku-5-5',
+        expectedRawShort: 'claude-haiku-5-5',
+      },
+      {
+        engine: 'agy',
+        model: 'gemini-4-neon',
+        reasoning: 'high',
+        expectedShort: 'Neon · high',
+        expectedCompact: 'AGY · gemini-4-neon · high',
+        expectedRawShort: 'gemini-4-neon · high',
+      },
+      {
+        engine: 'agy',
+        model: 'gemini-4-hydrogen',
+        reasoning: 'extra',
+        expectedShort: 'Hydrogen · extra',
+        expectedCompact: 'AGY · gemini-4-hydrogen · extra',
+        expectedRawShort: 'gemini-4-hydrogen · extra',
+      },
+      {
+        engine: 'agy',
+        model: 'gemini-4-carbon',
+        reasoning: 'high',
+        expectedShort: 'Carbon · high',
+        expectedCompact: 'AGY · gemini-4-carbon · high',
+        expectedRawShort: 'gemini-4-carbon · high',
+      },
+      {
+        engine: 'agy',
+        model: 'gemini-4-argon',
+        reasoning: 'low',
+        expectedShort: 'Argon · low',
+        expectedCompact: 'AGY · gemini-4-argon · low',
+        expectedRawShort: 'gemini-4-argon · low',
+      },
+      {
+        engine: 'agy',
+        model: 'agy/gemini-2.5-pro',
+        reasoning: 'high',
+        expectedShort: '2.5-pro · high',
+        expectedCompact: 'AGY · agy/gemini-2.5-pro · high',
+        expectedRawShort: 'agy/gemini-2.5-pro · high',
+      },
+      {
+        engine: 'claude',
+        model: 'claude/claude-3-7-sonnet',
+        reasoning: 'medium',
+        expectedShort: '3-7-sonnet · medium',
+        expectedCompact: 'Claude · claude/claude-3-7-sonnet · medium',
+        expectedRawShort: 'claude/claude-3-7-sonnet · medium',
+      },
+    ];
+
+    for (const tc of cases) {
+      const profile = makeProfile(PROFILE_CEO, 'Test Agent', tc.engine, tc.model, tc.reasoning);
+      const badge = resolveProfileModelBadge(profile);
+      expect(badge.shortDisplayLabel).toBe(tc.expectedShort);
+      expect(badge.compactLabel).toBe(tc.expectedCompact);
+      expect(badge.shortModelLabel).toBe(tc.expectedRawShort);
+    }
+
+    expect(resolveProfileModelBadge(makeProfile(PROFILE_CEO, 'No Model', 'claude', '', '')).shortDisplayLabel).toBe('Claude');
+    expect(resolveProfileModelBadge(undefined).shortDisplayLabel).toBe('—');
+
+    const { ledger, profiles } = buildQuantOrgFixture();
+    const proj = buildOrganizationLiveProjection({ ledger, profiles, inspectedRuns: [] });
+    const orchNode = proj.collaborationGraph.units.find((u) => u.unitId === ORCHESTRATOR_UNIT_ID);
+    expect(orchNode?.modelLabel).toBe('Opus 5.5 · high');
+  });
+
+  it('attributes SYSTEM-relayed Coordinator dispatches, Verifier replan requests, and formal DagRunVerdicts without duplicating direct verifier reports', () => {
+    const { ledger, profiles } = buildQuantOrgFixture();
+    const runId = parseDagRunId('30000000-0000-4000-8000-000000000021');
+    const mCeo = parseDagRunMemberId('63000000-0000-4000-8000-000000000001');
+    const mWorker1 = parseDagRunMemberId('63000000-0000-4000-8000-000000000002');
+    const mWorker2 = parseDagRunMemberId('63000000-0000-4000-8000-000000000003');
+    const mVerifier = parseDagRunMemberId('63000000-0000-4000-8000-000000000004');
+
+    const run = makeDagRun(runId, {
+      title: 'MANUAL_ROSTER SYSTEM 중계 검증 런',
+      state: 'SETTLED',
+      updatedAtMs: 1_700_000_500_000,
+    });
+    const members: readonly DagRunMember[] = [
+      makeDagMember({ memberId: mCeo, dagRunId: runId, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROFILE_CEO, memberState: 'STOPPED' }),
+      makeDagMember({ memberId: mWorker1, dagRunId: runId, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROFILE_MACRO, memberState: 'STOPPED' }),
+      makeDagMember({ memberId: mWorker2, dagRunId: runId, rosterName: 'worker-2', roleKind: 'WORKER', profileId: PROFILE_BACKTEST, memberState: 'STOPPED' }),
+      makeDagMember({ memberId: mVerifier, dagRunId: runId, rosterName: 'verifier-1', roleKind: 'VERIFIER', profileId: PROFILE_RISK, memberState: 'STOPPED' }),
+    ];
+
+    const events: readonly DagRunEvent[] = [
+      makeEvent(runId, 1, null, 'System', '@coordinator\nRun initialized. Flow: @coordinator -> @worker-1 -> @worker-2 -> @verifier-1', 1_700_000_401_000, 'SYSTEM'),
+      makeEvent(runId, 2, null, 'System', '@worker-1\n거시 레짐 가설을 수립하고 `@worker-2` 에 인계하세요. 흐름: @worker-1 -> @worker-2 -> @verifier-1', 1_700_000_402_000, 'SYSTEM'),
+      makeEvent(runId, 3, null, 'System', '@verifier-1\n독립 리스크 심사를 준비하세요. 대상: @worker-1, @worker-2', 1_700_000_403_000, 'SYSTEM'),
+      makeEvent(runId, 4, null, 'System', 'Wave 1 replan #1: @worker-1 @worker-2 비용 2배 스트레스 보완 재실행', 1_700_000_410_000, 'SYSTEM'),
+      makeEvent(runId, 5, mWorker1, 'worker-1', '### 거시 레짐 진단\n- **@worker-2 인계:** 동결 파라미터 전달 완료 (contact ops@example.com)', 1_700_000_420_000, 'MEMBER'),
+    ];
+    const promptReceipts: readonly EdgeDispatchedPromptReceipt[] = [
+      makeReceipt({
+        eventSeq: 1,
+        fromNodeId: 'System',
+        toNodeId: 'coordinator',
+        senderTurnSummary: '@coordinator\nBootstrap coordinator',
+        assembledCliPrompt: '@coordinator Run initialized',
+        sha256: SHA_DISPATCH,
+      }),
+      makeReceipt({
+        eventSeq: 2,
+        fromNodeId: 'System',
+        toNodeId: 'worker-1',
+        senderTurnSummary: '@worker-1\n거시 레짐 가설 수립 지시',
+        assembledCliPrompt: 'FULL PROMPT: @worker-1 거시 레짐 가설 수립',
+        sha256: SHA_HANDOFF,
+      }),
+      makeReceipt({
+        eventSeq: 4,
+        fromNodeId: 'System',
+        toNodeId: 'worker-1',
+        senderTurnSummary: 'Wave 1 replan #1: 비용 민감도 재검증 요청',
+        assembledCliPrompt: 'Wave 1 replan #1: @worker-1 비용 2배 스트레스 보완',
+        sha256: SHA_REJECT,
+      }),
+    ];
+
+    const baseVerdict = {
+      verdictId: parseDagRunVerdictId('70000000-0000-4000-8000-000000000021'),
+      requestId: parseRequestId('71000000-0000-4000-8000-000000000021'),
+      panelId: parseDagRunPanelId('72000000-0000-4000-8000-000000000021'),
+      dagRunId: runId,
+      verifierMemberId: mVerifier,
+      outcome: 'ACCEPTED' as const,
+      reviewedDiffDigestHex: 'e'.repeat(64),
+      rationale: '전 팀 백테스트 및 꼬리 위험 한도 통과 확인',
+      recordedAtMs: 1_700_000_490_000,
+      replayed: false,
+    };
+    const baseInspection: DagRunInspection = {
+      run,
+      members,
+      verificationPanel: null,
+      driverStatus: 'IDLE',
+      verdicts: [baseVerdict],
+      acceptanceCriteria: [],
+    };
+    const verdictBundle: InspectedOrganizationRunBundle = {
+      run,
+      inspection: baseInspection,
+      events,
+      promptReceipts,
+    };
+
+    const proj = buildOrganizationLiveProjection({ ledger, profiles, inspectedRuns: [verdictBundle] });
+    const edgeById = new Map(proj.collaborationGraph.edges.map((e) => [e.edgeId, e]));
+
+    // SYSTEM bootstrap to @worker-1 (receipt + event deduped to 1) & @verifier-1 (event-only) -> CEO [요청] Team
+    // Context mentions inside SYSTEM bootstrap bodies (e.g. @worker-2 inside seq=1/2/3) must NOT spawn spurious dispatches
+    expect(edgeById.get(`${ORCHESTRATOR_UNIT_ID}->${TEAM_RESEARCH}`)).toMatchObject({
+      requestCount: 1,
+      deliveryCount: 0,
+      dominantKind: 'request',
+      latestSummary: '거시 레짐 가설 수립 지시',
+    });
+    expect(edgeById.get(`${ORCHESTRATOR_UNIT_ID}->${TEAM_RISK}`)).toMatchObject({
+      requestCount: 1,
+      deliveryCount: 0,
+      dominantKind: 'request',
+    });
+    expect(edgeById.has(`${ORCHESTRATOR_UNIT_ID}->${TEAM_QUANT}`)).toBe(false);
+    // Markdown-bolded **@worker-2** in MEMBER deliverable creates 리서치팀 -> 퀀트팀 delivery
+    expect(edgeById.get(`${TEAM_RESEARCH}->${TEAM_QUANT}`)).toMatchObject({
+      deliveryCount: 1,
+      requestCount: 0,
+      dominantKind: 'delivery',
+    });
+    // Bootstrap to @coordinator must NOT emit self-edge
+    expect(edgeById.has(`${ORCHESTRATOR_UNIT_ID}->${ORCHESTRATOR_UNIT_ID}`)).toBe(false);
+
+    // Wave 1 replan #1 from System -> Verifier Team [요청] Worker Teams (both receipt-covered worker-1 & event-only worker-2)
+    expect(edgeById.get(`${TEAM_RISK}->${TEAM_RESEARCH}`)).toMatchObject({
+      requestCount: 1,
+      deliveryCount: 0,
+      dominantKind: 'request',
+    });
+    expect(edgeById.get(`${TEAM_RISK}->${TEAM_QUANT}`)).toMatchObject({
+      requestCount: 1,
+      deliveryCount: 0,
+      dominantKind: 'request',
+    });
+    const worker1Prompts = proj.teamsById
+      .get(TEAM_RESEARCH)
+      ?.members.find((m) => m.profileId === PROFILE_MACRO)?.receivedPrompts;
+    expect(worker1Prompts?.find((p) => p.seq === 2)?.fromUnitLabel).toBe('Team-Orchestrator');
+    expect(worker1Prompts?.find((p) => p.seq === 4)).toMatchObject({
+      fromUnitLabel: '리스크 관리팀 · 리스크 심사관',
+      kind: 'feedback',
+    });
+
+    // Formal ACCEPTED DagRunVerdict without explicit @coordinator event -> Verifier Team [전달] CEO
+    expect(edgeById.get(`${TEAM_RISK}->${ORCHESTRATOR_UNIT_ID}`)).toMatchObject({
+      deliveryCount: 1,
+      requestCount: 0,
+      dominantKind: 'delivery',
+      latestSummary: '전 팀 백테스트 및 꼬리 위험 한도 통과 확인',
+    });
+
+    // Formal NEEDS_CHANGES verdict maps to 'request'
+    const rejectedBundle: InspectedOrganizationRunBundle = {
+      ...verdictBundle,
+      inspection: {
+        ...baseInspection,
+        verdicts: [
+          {
+            ...baseVerdict,
+            verdictId: parseDagRunVerdictId('70000000-0000-4000-8000-000000000022'),
+            outcome: 'NEEDS_CHANGES',
+            rationale: '',
+          },
+        ],
+      },
+    };
+    const rejectedProj = buildOrganizationLiveProjection({ ledger, profiles, inspectedRuns: [rejectedBundle] });
+    expect(
+      rejectedProj.collaborationGraph.edges.find((e) => e.edgeId === `${TEAM_RISK}->${ORCHESTRATOR_UNIT_ID}`),
+    ).toMatchObject({
+      requestCount: 1,
+      deliveryCount: 0,
+      dominantKind: 'request',
+      latestSummary: 'NEEDS_CHANGES',
+    });
+
+    // When verifier ALREADY posted a direct @coordinator event, formal verdict must NOT duplicate the edge
+    const directReportBundle: InspectedOrganizationRunBundle = {
+      ...verdictBundle,
+      events: [
+        ...events,
+        makeEvent(runId, 6, mVerifier, 'verifier-1', '@coordinator [accepted] 최종 승인 보고', 1_700_000_485_000),
+      ],
+    };
+    const directProj = buildOrganizationLiveProjection({ ledger, profiles, inspectedRuns: [directReportBundle] });
+    expect(
+      directProj.collaborationGraph.edges.find((e) => e.edgeId === `${TEAM_RISK}->${ORCHESTRATOR_UNIT_ID}`),
+    ).toMatchObject({
+      deliveryCount: 1,
+      requestCount: 0,
+    });
+  });
+
+  it('prevents idle CANDIDATE_READY from overriding newer SETTLED runs, clears stale WAKE_QUEUED, and prefers substantive non-blocked deliverables', () => {
+    const { ledger, profiles } = buildQuantOrgFixture();
+    const staleCandidateId = parseDagRunId('30000000-0000-4000-8000-000000000031');
+    const newerSettledId = parseDagRunId('30000000-0000-4000-8000-000000000032');
+
+    expect(isOpenTaskState('CANDIDATE_READY')).toBe(false);
+    expect(isOpenTaskState('HUMAN_REVIEW')).toBe(true);
+
+    const staleMember = makeDagMember({
+      memberId: parseDagRunMemberId('64000000-0000-4000-8000-000000000001'),
+      dagRunId: staleCandidateId,
+      rosterName: 'worker-1',
+      roleKind: 'WORKER',
+      profileId: PROFILE_MACRO,
+      memberState: 'WAKE_QUEUED',
+      turnsUsed: 1,
+    });
+    expect(mapMemberLiveStatus(staleMember, 'CANDIDATE_READY', 'IDLE')).toBe('idle');
+    expect(mapMemberLiveStatus(staleMember, 'SETTLED', 'IDLE')).toBe('idle');
+    expect(mapMemberLiveStatus(staleMember, 'ABORTED', 'IDLE')).toBe('idle');
+    expect(mapMemberLiveStatus(staleMember, 'ACTIVE', 'RUNNING')).toBe('queued');
+
+    const staleRun = makeDagRun(staleCandidateId, {
+      title: '이전 유휴 CANDIDATE_READY 런',
+      state: 'CANDIDATE_READY',
+      updatedAtMs: 1_700_000_300_000,
+    });
+    const staleBundle: InspectedOrganizationRunBundle = {
+      run: staleRun,
+      inspection: {
+        run: staleRun,
+        members: [staleMember],
+        verificationPanel: null,
+        driverStatus: 'IDLE',
+        verdicts: [],
+        acceptanceCriteria: [],
+      },
+      events: [],
+      promptReceipts: [],
+    };
+
+    const mMacro = parseDagRunMemberId('64000000-0000-4000-8000-000000000002');
+    const mStrategy = parseDagRunMemberId('64000000-0000-4000-8000-000000000003');
+    const settledRun = makeDagRun(newerSettledId, {
+      title: '최신 완료 SETTLED 런',
+      state: 'SETTLED',
+      updatedAtMs: 1_700_000_600_000,
+    });
+    const substantiveMarkdown =
+      '### [리서치팀] 거시 유동성 레짐 진단\n- 실질금리 피크아웃 구간에서 비동조 모멘텀 알파 우위 확인\n- 반증 기준: 20일 변동성 레짐 2σ 초과 시 포지션 즉시 축소';
+    const settledBundle: InspectedOrganizationRunBundle = {
+      run: settledRun,
+      inspection: {
+        run: settledRun,
+        members: [
+          makeDagMember({ memberId: mMacro, dagRunId: newerSettledId, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROFILE_MACRO, memberState: 'STOPPED', turnsUsed: 2 }),
+          makeDagMember({ memberId: mStrategy, dagRunId: newerSettledId, rosterName: 'worker-2', roleKind: 'WORKER', profileId: PROFILE_STRATEGY, memberState: 'WAKE_QUEUED', turnsUsed: 2 }),
+        ],
+        verificationPanel: null,
+        driverStatus: 'IDLE',
+        verdicts: [],
+        acceptanceCriteria: [],
+      },
+      events: [
+        makeEvent(newerSettledId, 1, mMacro, 'worker-1', `@worker-2\n${substantiveMarkdown}`, 1_700_000_510_000),
+        makeEvent(newerSettledId, 2, mMacro, 'worker-1', '### Status: BLOCKED\nRead-only permissions prevent writing files in replan round.', 1_700_000_520_000),
+        makeEvent(newerSettledId, 3, mStrategy, 'worker-2', `@worker-1\n${substantiveMarkdown} (전략 보완본)`, 1_700_000_530_000),
+        makeEvent(newerSettledId, 4, mStrategy, 'worker-2', "I haven't made any changes because workspace write is disabled.", 1_700_000_540_000),
+      ],
+      promptReceipts: [],
+    };
+
+    const proj = buildOrganizationLiveProjection({
+      ledger,
+      profiles,
+      inspectedRuns: [staleBundle, settledBundle],
+    });
+    const researchTeam = proj.teamsById.get(TEAM_RESEARCH);
+    // Newer SETTLED run wins over older idle CANDIDATE_READY run
+    expect(researchTeam?.currentTask?.dagRunId).toBe(newerSettledId);
+    expect(researchTeam?.workingCount).toBe(0);
+    // Stale WAKE_QUEUED on SETTLED run maps to 'idle', never 'queued'
+    expect(researchTeam?.members.find((m) => m.profileId === PROFILE_STRATEGY)?.status).toBe('idle');
+    // Both blocked replan endings fall back to the latest substantive (>80 chars) Markdown deliverable
+    expect(researchTeam?.members.find((m) => m.profileId === PROFILE_MACRO)?.deliverableMarkdown).toBe(substantiveMarkdown);
+    expect(researchTeam?.members.find((m) => m.profileId === PROFILE_STRATEGY)?.deliverableMarkdown).toBe(
+      `${substantiveMarkdown} (전략 보완본)`,
+    );
+
+    // Even when explicitly viewing the idle CANDIDATE_READY run, it is not live and WAKE_QUEUED is idle
+    const staleSelected = buildOrganizationLiveProjection({
+      ledger,
+      profiles,
+      inspectedRuns: [staleBundle, settledBundle],
+      selectedRunId: staleCandidateId,
+    });
+    const staleTeam = staleSelected.teamsById.get(TEAM_RESEARCH);
+    expect(staleTeam?.currentTask?.isLive).toBe(false);
+    expect(staleTeam?.workingCount).toBe(0);
+    expect(staleTeam?.members.find((m) => m.profileId === PROFILE_MACRO)?.status).toBe('idle');
   });
 });
 

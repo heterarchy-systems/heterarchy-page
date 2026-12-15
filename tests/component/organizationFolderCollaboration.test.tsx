@@ -310,19 +310,20 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
       />,
     );
 
-    // 1. Model · Effect pills on Orchestrator and Team Folder members
+    // 1. Model · Effect pills on Orchestrator telemetry bar and active Right-Pane Team Folder
     const capacityStrip = screen.getByRole('region', { name: '조직 수용 한도' });
     expect(within(capacityStrip).getByTestId('org-orchestrator-name').textContent).toBe('퀀트 CEO');
     expect(within(capacityStrip).getByText(/claude-fable-5-2 · high/)).toBeTruthy();
 
+    expect(screen.getByTestId('org-workbench-shell')).toBeTruthy();
+    expect(screen.getByTestId(`org-tree-team-${TEAM_RESEARCH}`)).toBeTruthy();
     const researchFolder = screen.getByTestId(`org-team-folder-${TEAM_RESEARCH}`);
-    expect(within(researchFolder).getAllByText(/gemini-4-hydrogen · extra/).length).toBeGreaterThan(0);
-    expect(within(researchFolder).getAllByText(/claude-opus-5-5 · high/).length).toBeGreaterThan(0);
+    expect(within(researchFolder).getAllByText(/(Hydrogen|gemini-4-hydrogen) · extra/).length).toBeGreaterThan(0);
+    expect(within(researchFolder).getAllByText(/(Opus 5\.5|claude-opus-5-5) · high/).length).toBeGreaterThan(0);
     expect(await within(researchFolder).findByText('거시 레짐 전환 시그널 수집 및 가설 동결')).toBeTruthy();
     expect(within(researchFolder).getByText('Q4 멀티전략 협업 파이프라인')).toBeTruthy();
 
-    // 2. Folder expand / collapse all + live streaming output, deliverable Markdown, and SHA-256 prompt receipt
-    const quantFolder = screen.getByTestId(`org-team-folder-${TEAM_QUANT}`);
+    // 2. Left directory tree expand / collapse all toggles folder branches
     const opsToggle = screen.getByTestId(`org-team-folder-toggle-${TEAM_OPS}`);
     expect(opsToggle.getAttribute('aria-expanded')).toBe('false');
 
@@ -332,8 +333,9 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
     await user.click(screen.getByTestId('org-folders-collapse-all'));
     expect(screen.getByTestId(`org-team-folder-toggle-${TEAM_QUANT}`).getAttribute('aria-expanded')).toBe('false');
 
-    // 3. Inter-team SVG arrow map, [전달] vs [요청] edges, and jump-to-folder opening 퀀트팀 on 백테스트 엔지니어
+    // 3. Inter-team HTML flow pipeline (zero <svg><text>), [전달] vs [요청] edges, and jump-to-folder opening 퀀트팀 on 백테스트 엔지니어
     const svgMap = screen.getByTestId('org-collab-svg-map');
+    expect(svgMap.querySelectorAll('svg text')).toHaveLength(0);
     expect(within(svgMap).getByTestId(`org-collab-edge-${TEAM_RESEARCH}->${TEAM_QUANT}`)).toBeTruthy();
     expect(within(svgMap).getByTestId(`org-collab-edge-${TEAM_RISK}->${TEAM_QUANT}`)).toBeTruthy();
 
@@ -346,6 +348,7 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
     await user.click(within(researchToQuantRow).getByRole('button', { name: /폴더에서 활동 보기/ }));
 
     expect(screen.getByTestId(`org-team-folder-toggle-${TEAM_QUANT}`).getAttribute('aria-expanded')).toBe('true');
+    const quantFolder = screen.getByTestId(`org-team-folder-${TEAM_QUANT}`);
     expect(within(quantFolder).getByText('실시간 스트리밍 출력 중')).toBeTruthy();
     expect(within(quantFolder).getByText(/2024 OOS fold 3\/5 계산 완료/)).toBeTruthy();
     expect(within(quantFolder).getByText(/OOS Sharpe/)).toBeTruthy();

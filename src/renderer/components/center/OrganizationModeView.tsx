@@ -208,6 +208,7 @@ export function OrganizationModeView({
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [collabOpen, setCollabOpen] = useState(false);
+  const [runFilterMode, setRunFilterMode] = useState<'auto' | 'all' | 'pin'>('auto');
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const { focus, activeMissionFocus, tab, setTab } = useOrganizationFocusSync({
@@ -229,7 +230,8 @@ export function OrganizationModeView({
     online: online ?? true,
     refreshTick,
     realtimeTick: realtimeTick ?? 0,
-    selectedRunId,
+    selectedRunId: runFilterMode === 'pin' ? selectedRunId : null,
+    defaultToLatestRun: runFilterMode === 'auto',
   });
 
   const actions: OrganizationTeamActions = {
@@ -258,6 +260,7 @@ export function OrganizationModeView({
       request,
     });
     setCollabOpen(false);
+    setRunFilterMode('pin');
     setSelectedRunId(launched.run.dagRunId);
     liveActivity.refresh();
   };
@@ -304,7 +307,15 @@ export function OrganizationModeView({
                 onScheduleTeam,
                 teamsActivityById: liveActivity.teamsById,
                 collaborationGraph: liveActivity.collaborationGraph,
-                onSelectRunId: setSelectedRunId,
+                onSelectRunId: (dagRunId) => {
+                  if (dagRunId === null) {
+                    setRunFilterMode('all');
+                    setSelectedRunId(null);
+                  } else {
+                    setRunFilterMode('pin');
+                    setSelectedRunId(dagRunId);
+                  }
+                },
                 onOpenExecutionRun,
                 onOpenMultiTeamLaunch: canLaunchCollab ? () => { setCollabOpen(true); } : undefined,
               }}

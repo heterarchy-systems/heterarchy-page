@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertIcon, CheckIcon, CloseIcon } from '../../icons/MonolineIcons';
-import { OrganizationModelPill } from './OrganizationModelPill';
+import { TW_FOCUS_RING } from '../../../styles/twTokens';
+import { AlertIcon, CheckIcon } from '../../icons/MonolineIcons';
 import { TeamMemberInspectorTabs } from './TeamMemberInspectorTabs';
 import type {
   TeamFolderActivityProjection,
@@ -24,14 +24,6 @@ export interface TeamFolderActivityPanelProps {
     | undefined;
 }
 
-const MEMBER_STATUS_LABEL_KEYS = {
-  working: 'organization.folder.memberStatusWorking',
-  queued: 'organization.folder.memberStatusQueued',
-  completed: 'organization.folder.memberStatusCompleted',
-  failed: 'organization.folder.memberStatusFailed',
-  idle: 'organization.folder.memberStatusIdle',
-} as const satisfies Record<TeamMemberLiveActivityStatus, string>;
-
 function MemberStatusGlyph({
   status,
 }: {
@@ -39,9 +31,9 @@ function MemberStatusGlyph({
 }): ReactElement {
   if (status === 'working') {
     return (
-      <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--success)] opacity-75" />
-        <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--success)]" />
+      <span className="relative flex w-2 h-2 shrink-0" aria-hidden="true">
+        <span className="animate-ping absolute inline-flex w-full h-full rounded-full bg-[var(--success)] opacity-75" />
+        <span className="relative inline-flex w-2 h-2 rounded-full bg-[var(--success)]" />
       </span>
     );
   }
@@ -49,10 +41,10 @@ function MemberStatusGlyph({
     return <span className="w-2 h-2 rounded-full bg-[var(--warning)] shrink-0" aria-hidden="true" />;
   }
   if (status === 'completed') {
-    return <CheckIcon className="w-3.5 h-3.5 text-[var(--success)] shrink-0" />;
+    return <CheckIcon className="w-3 h-3 text-[var(--success)] shrink-0" />;
   }
   if (status === 'failed') {
-    return <AlertIcon className="w-3.5 h-3.5 text-[var(--error)] shrink-0" />;
+    return <AlertIcon className="w-3 h-3 text-[var(--error)] shrink-0" />;
   }
   return (
     <span className="w-2 h-2 rounded-full bg-[var(--muted-foreground)]/45 shrink-0" aria-hidden="true" />
@@ -86,96 +78,15 @@ function resolveSelectedMember(
   );
 }
 
-function FolderAgentRow({
-  member,
-  teamName,
-  selected,
-  editable,
-  busy,
-  onSelect,
-  onRemove,
-}: {
-  readonly member: TeamMemberLiveActivity;
-  readonly teamName: string;
-  readonly selected: boolean;
-  readonly editable: boolean;
-  readonly busy: boolean;
-  readonly onSelect: () => void;
-  readonly onRemove: () => void;
-}): ReactElement {
-  const { t } = useTranslation();
-  const rowSurface = selected
-    ? 'border-[var(--link)]/45 bg-[var(--link-soft)]/55'
-    : 'border-[var(--card-border)] bg-[var(--background)] hover:bg-[var(--sidebar)]';
-
-  return (
-    <li className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 transition-colors duration-150 ${rowSurface}`}>
-      <button
-        type="button"
-        aria-pressed={selected}
-        onClick={onSelect}
-        className="flex-1 min-w-0 text-left space-y-1.5 cursor-pointer"
-      >
-        <div className="flex flex-wrap items-center gap-1.5">
-          <MemberStatusGlyph status={member.status} />
-          <span className="text-xs font-semibold text-[var(--foreground)] truncate">
-            {member.displayName}
-          </span>
-          {member.isLeader ? (
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--secondary)] text-[var(--foreground)]">
-              {t('organization.team.leaderBadge')}
-            </span>
-          ) : null}
-          {member.role !== null && member.role.trim().length > 0 ? (
-            <span className="px-1.5 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
-              {member.role}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <OrganizationModelPill badge={member.modelBadge} />
-          {member.personaSkillId !== null ? (
-            <span
-              data-testid={`org-team-member-persona-${member.participationId}`}
-              className="px-2 py-0.5 rounded-full bg-[var(--link-soft)] font-mono text-[11px] font-medium text-[var(--link)]"
-            >
-              {member.personaSkillId}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
-          <span className="font-mono tabular-nums">
-            {t('organization.folder.memberTurns', { count: member.turnsUsed })}
-          </span>
-          <span>{t(MEMBER_STATUS_LABEL_KEYS[member.status])}</span>
-        </div>
-      </button>
-
-      {editable ? (
-        <button
-          type="button"
-          disabled={busy}
-          aria-label={t('organization.team.removeAria', { member: member.displayName, team: teamName })}
-          onClick={(event) => {
-            event.stopPropagation();
-            onRemove();
-          }}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] disabled:opacity-45 shrink-0 cursor-pointer"
-        >
-          <CloseIcon className="w-3 h-3" />
-          <span>{t('organization.team.remove')}</span>
-        </button>
-      ) : null}
-    </li>
-  );
+function compactModelLabel(member: TeamMemberLiveActivity): string {
+  const { modelBadge } = member;
+  if (modelBadge.modelId === null) return modelBadge.engineLabel;
+  return modelBadge.shortDisplayLabel ?? modelBadge.shortModelLabel;
 }
 
-/** Two-column folder explorer: clickable team agents on the left and live output/prompt inspector on the right. */
+/** Horizontal agent switcher strip synced with the left folder tree + flat live output inspector. */
 export function TeamFolderActivityPanel({
   teamName,
-  maxMembers,
   activity,
   selectedMemberProfileId,
   onSelectMemberProfile,
@@ -195,46 +106,64 @@ export function TeamFolderActivityPanel({
 
   if (activity.members.length === 0) {
     return (
-      <p className="text-xs text-[var(--muted-foreground)]">{t('organization.team.noMembers')}</p>
+      <p className="px-5 py-4 text-xs text-[var(--muted-foreground)]">
+        {t('organization.team.noMembers')}
+      </p>
     );
   }
 
   const selectedId = selectedMember !== undefined ? memberKey(selectedMember) : null;
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[minmax(280px,0.95fr)_minmax(360px,1.45fr)] gap-3 items-start">
-      <section className="space-y-2 min-w-0">
-        <h4 className="text-[11px] font-medium text-[var(--muted-foreground)] tabular-nums">
-          {t('organization.folder.memberRosterHeading', {
-            count: activity.members.length,
-            max: maxMembers,
-          })}
-        </h4>
-        <ul className="space-y-1.5">
-          {activity.members.map((member) => (
-            <FolderAgentRow
+    <div className="flex flex-col min-w-0">
+      <div
+        aria-label={t('organization.folder.memberRosterHeading', {
+          count: activity.members.length,
+          max: activity.members.length,
+        })}
+        className="flex flex-wrap items-center gap-1.5 px-5 py-2.5 border-b border-[var(--card-border)] bg-[var(--card)]"
+      >
+        {activity.members.map((member) => {
+          const isSelected = memberKey(member) === selectedId;
+          const pillCls = isSelected
+            ? 'bg-[var(--foreground)] text-[var(--background)]'
+            : 'bg-[var(--secondary)]/75 hover:bg-[var(--secondary)] text-[var(--foreground)]';
+          return (
+            <button
               key={member.participationId}
-              member={member}
-              teamName={teamName}
-              selected={memberKey(member) === selectedId}
-              editable={editable}
-              busy={busy}
-              onSelect={() => {
+              type="button"
+              data-testid={`org-folder-member-tab-${member.participationId}`}
+              aria-pressed={isSelected}
+              title={member.modelBadge.compactLabel}
+              onClick={() => {
                 setInternalKey(memberKey(member));
                 onSelectMemberProfile?.(member.profileId);
               }}
-              onRemove={() => {
-                onRemoveMember(member.participationId);
-              }}
-            />
-          ))}
-        </ul>
-      </section>
+              className={`inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${pillCls} ${TW_FOCUS_RING}`}
+            >
+              <MemberStatusGlyph status={member.status} />
+              <span className="font-medium truncate">{member.displayName}</span>
+              <span className="font-mono text-[11px] opacity-75 truncate">
+                {compactModelLabel(member)}
+              </span>
+              {member.turnsUsed > 0 ? (
+                <span className="font-mono text-[11px] tabular-nums opacity-75">
+                  {`· ${t('organization.folder.memberTurns', { count: member.turnsUsed })}`}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
 
       {selectedMember !== undefined ? (
         <TeamMemberInspectorTabs
+          teamName={teamName}
           member={selectedMember}
           currentTask={activity.currentTask}
+          editable={editable}
+          busy={busy}
+          onRemoveMember={onRemoveMember}
           onOpenRunInWorkbench={onOpenRunInWorkbench}
           onJumpToRecipient={onJumpToRecipient}
         />

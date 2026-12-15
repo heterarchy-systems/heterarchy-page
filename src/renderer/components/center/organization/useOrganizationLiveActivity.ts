@@ -11,6 +11,12 @@ import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam } from '../organizationLedgerUi';
 import type { NativeOrganizationsController } from '../useNativeOrganizations';
 import {
+  buildOrganizationUnitIndex,
+  compareRunsNewestFirst,
+  isOpenTaskBundle,
+  isRunRelevantToOrganization,
+} from './organizationActivityHelpers';
+import {
   buildOrganizationLiveProjection,
   createEmptyOrganizationLiveProjection,
   type InspectedOrganizationRunBundle,
@@ -23,7 +29,7 @@ import type {
 
 const DAG_RUN_LIST_LIMIT = 12;
 const MAX_INSPECTED_RUNS = 6;
-const DAG_EVENT_LIST_LIMIT = 200;
+const DAG_EVENT_LIST_LIMIT = 128;
 const LIVE_POLL_INTERVAL_MS = 2_000;
 const LIVE_STREAM_TIMEOUT_MS = 600;
 
@@ -58,6 +64,7 @@ export interface UseOrganizationLiveActivityParams {
   readonly refreshTick?: number | undefined;
   readonly realtimeTick?: number | undefined;
   readonly selectedRunId?: string | null | undefined;
+  readonly defaultToLatestRun?: boolean | undefined;
 }
 
 export interface OrganizationLiveActivityResult {
@@ -350,6 +357,19 @@ function useLiveActivityFetcher(params: {
   return { activeSnapshot, loading, hasLiveRun, refresh };
 }
 
+function resolveAutoLatestRunId(
+  ledger: NativeOrganizationLedger,
+  profiles: readonly AgentProfileView[],
+  inspectedRuns: readonly InspectedOrganizationRunBundle[],
+): string | null {
+  const index = buildOrganizationUnitIndex(ledger, profiles);
+  const candidates = inspectedRuns
+    .filter((b) => b.run.state !== 'ABORTED' && isRunRelevantToOrganization(b, index))
+    .sort(compareRunsNewestFirst);
+  const openRun = candidates.find((b) => isOpenTaskBundle(b));
+  return openRun?.run.dagRunId ?? candidates[0]?.run.dagRunId ?? null;
+}
+
 export function useOrganizationLiveActivity(
   params: UseOrganizationLiveActivityParams,
 ): OrganizationLiveActivityResult {
@@ -363,6 +383,7 @@ export function useOrganizationLiveActivity(
     refreshTick = 0,
     realtimeTick = 0,
     selectedRunId = null,
+    defaultToLatestRun = false,
   } = params;
   const parsedWorkspaceId = useMemo(() => tryParseWorkspaceId(workspaceId), [workspaceId]);
   const target = useMemo(
@@ -377,14 +398,19 @@ export function useOrganizationLiveActivity(
   });
   const projection = useMemo<OrganizationLiveProjection>(() => {
     if (ledger === null) return createEmptyOrganizationLiveProjection(selectedRunId);
+    const runs = activeSnapshot !== null ? activeSnapshot.inspectedRuns : [];
+    const effectiveRunId =
+      selectedRunId === null && defaultToLatestRun
+        ? resolveAutoLatestRunId(ledger, profiles, runs)
+        : selectedRunId;
     return buildOrganizationLiveProjection({
       ledger,
       profiles,
-      inspectedRuns: activeSnapshot !== null ? activeSnapshot.inspectedRuns : [],
+      inspectedRuns: runs,
       missionsByTeamId: activeSnapshot !== null ? activeSnapshot.missionsByTeamId : undefined,
-      selectedRunId,
+      selectedRunId: effectiveRunId,
     });
-  }, [ledger, profiles, activeSnapshot, selectedRunId]);
+  }, [ledger, profiles, activeSnapshot, selectedRunId, defaultToLatestRun]);
 
   return {
     projection,

@@ -9,6 +9,7 @@ export interface ResolvedAgentModelBadge {
   readonly reasoning: string | null;
   readonly compactLabel: string;
   readonly shortModelLabel: string;
+  readonly shortDisplayLabel?: string | undefined;
   readonly verifiedRuntimeModel?: string | null | undefined;
 }
 

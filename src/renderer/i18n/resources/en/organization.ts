@@ -215,6 +215,8 @@ export const enOrganization = {
     clearEdgeFilter: 'Show all exchanges',
     jumpToMember: 'Inspect in folder',
     orchestratorRole: 'CEO · Orchestrator',
+    collapseFlow: 'Collapse flow',
+    expandFlow: 'Expand flow',
   },
   errors: {
     organizationNotFound: 'This organization no longer exists. Refresh to see the current list.',

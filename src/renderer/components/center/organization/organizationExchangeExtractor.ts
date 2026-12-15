@@ -1,31 +1,17 @@
 import { isDagRunInProgressState } from '../../../../shared/executionContracts';
-import type { DagRunEvent, DagRunMember, EdgeDispatchedPromptReceipt } from '../../../api/types';
+import type { DagRunEvent, DagRunMember, DagRunVerdict, EdgeDispatchedPromptReceipt } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
 import {
-  ORCHESTRATOR_UNIT_ID,
-  buildRunMemberLookup,
-  classifyExchangeKind,
-  formatUnitActorLabel,
-  isRejectionFeedbackExchange,
-  isSystemActorName,
-  mergeBundlePromptReceipts,
-  normalizeHandle,
-  parseMentionsFromBody,
-  resolveRunMemberRef,
-  stripLeadingMentions,
-  summarizeExchangeBody,
-  truncateText,
-  type InspectedOrganizationRunBundle,
-  type OrganizationUnitIndex,
-  type RunMemberLookup,
-  type RunMemberRef,
+  ORCHESTRATOR_UNIT_ID, REPLAN_MARKER_RE, buildRunMemberLookup, classifyExchangeKind,
+  cleanPromptPreviewText, extractLeadingMentionPrefix, findRunRoleMember, formatUnitActorLabel,
+  isRejectionFeedbackExchange, isSystemActorName, mergeBundlePromptReceipts, normalizeHandle,
+  parseMentionsFromBody, resolveLogicalSystemSender, resolveRunMemberRef, summarizeExchangeBody,
+  truncateText, type InspectedOrganizationRunBundle, type OrganizationUnitIndex,
+  type RunMemberLookup, type RunMemberRef,
 } from './organizationActivityHelpers';
 import type {
-  CollaborationDirectedEdge,
-  CollaborationExchangeKind,
-  CollaborationExchangeRecord,
-  TeamMemberOutgoingEntry,
-  TeamMemberPromptEntry,
+  CollaborationDirectedEdge, CollaborationExchangeKind, CollaborationExchangeRecord,
+  TeamMemberOutgoingEntry, TeamMemberPromptEntry,
 } from './organizationViewContracts';
 
 const SUMMARY_MAX_CHARS = 140;
@@ -51,19 +37,19 @@ interface RunCommAcc {
 }
 
 interface ExchangeEmitInput {
-  readonly idPrefix: string;
-  readonly seq: number;
-  readonly fromRef: RunMemberRef | null;
-  readonly fallbackSenderName: string;
-  readonly toRef: RunMemberRef;
-  readonly textForClassification: string;
-  readonly hasRejectionFeedback: boolean;
-  readonly summary: string;
-  readonly fullPromptText: string;
-  readonly promptPreview: string;
-  readonly sha256: string | null;
-  readonly verifiedReceipt: boolean;
-  readonly timestampMs: number;
+  readonly idPrefix: string; readonly seq: number; readonly fromRef: RunMemberRef | null;
+  readonly fallbackSenderName: string; readonly toRef: RunMemberRef;
+  readonly textForClassification: string; readonly hasRejectionFeedback: boolean;
+  readonly summary: string; readonly fullPromptText: string; readonly promptPreview: string;
+  readonly sha256: string | null; readonly verifiedReceipt: boolean; readonly timestampMs: number;
+}
+
+interface CrossUnitRecordSpec {
+  readonly outId: string; readonly crossId: string; readonly seq: number | null;
+  readonly fromRef: RunMemberRef; readonly toRef: RunMemberRef;
+  readonly kind: CollaborationExchangeKind; readonly summary: string;
+  readonly promptPreview: string; readonly sha256: string | null;
+  readonly inFlight: boolean; readonly timestampMs: number;
 }
 
 export function pushMapListItem<K, V>(map: Map<K, V[]>, key: K, item: V): void {
@@ -79,18 +65,13 @@ function isMemberInFlight(member: DagRunMember): boolean {
 function markTargetCovered(acc: RunCommAcc, seq: number, toRef: RunMemberRef): void {
   const runId = acc.bundle.run.dagRunId;
   acc.coveredMemberTargets.add(`${runId}:${String(seq)}:${toRef.member.memberId}`);
-  if (toRef.unitId !== null) {
-    acc.coveredUnitTargets.add(`${runId}:${String(seq)}:${toRef.unitId}`);
-  }
+  if (toRef.unitId !== null) acc.coveredUnitTargets.add(`${runId}:${String(seq)}:${toRef.unitId}`);
 }
 
 function emitReceivedPrompt(acc: RunCommAcc, input: ExchangeEmitInput): void {
   const fromRole = input.fromRef !== null ? input.fromRef.member.roleKind : null;
   const isFeedback = isRejectionFeedbackExchange(
-    fromRole,
-    input.toRef.member.roleKind,
-    input.textForClassification,
-    input.hasRejectionFeedback,
+    fromRole, input.toRef.member.roleKind, input.textForClassification, input.hasRejectionFeedback,
   );
   pushMapListItem(acc.receivedByMemberId, input.toRef.member.memberId, {
     id: `${input.idPrefix}-${acc.bundle.run.dagRunId}-${String(input.seq)}-${input.toRef.member.memberId}`,
@@ -106,64 +87,52 @@ function emitReceivedPrompt(acc: RunCommAcc, input: ExchangeEmitInput): void {
   });
 }
 
+function recordOutgoingAndCrossUnit(acc: RunCommAcc, spec: CrossUnitRecordSpec): void {
+  const { fromRef, toRef } = spec;
+  pushMapListItem(acc.outgoingByMemberId, fromRef.member.memberId, {
+    id: spec.outId, seq: spec.seq, toUnitLabel: formatUnitActorLabel(toRef, toRef.displayName),
+    toTeamId: toRef.teamId, toProfileId: toRef.profileId, kind: spec.kind,
+    summary: spec.summary, sha256: spec.sha256, timestampMs: spec.timestampMs,
+  });
+  if (fromRef.unitId === null || toRef.unitId === null || fromRef.unitId === toRef.unitId) return;
+  acc.crossUnitExchanges.push({
+    id: spec.crossId, dagRunId: acc.bundle.run.dagRunId, runTitle: acc.bundle.run.title,
+    seq: spec.seq, kind: spec.kind, fromUnitId: fromRef.unitId,
+    fromUnitName: fromRef.unitName ?? fromRef.displayName, fromMemberName: fromRef.displayName,
+    toUnitId: toRef.unitId, toUnitName: toRef.unitName ?? toRef.displayName,
+    toMemberName: toRef.displayName, toTeamId: toRef.teamId, toProfileId: toRef.profileId,
+    summary: spec.summary, promptPreview: spec.promptPreview, sha256: spec.sha256,
+    inFlight: spec.inFlight, timestampMs: spec.timestampMs,
+  });
+}
+
 function emitOutgoingAndCrossUnit(acc: RunCommAcc, input: ExchangeEmitInput): void {
   const { fromRef, toRef } = input;
   if (fromRef === null) return;
   const runId = acc.bundle.run.dagRunId;
-  const exchangeKind = classifyExchangeKind(
-    fromRef.unitId,
-    fromRef.member.roleKind,
-    toRef.member.roleKind,
-    input.textForClassification,
-    input.hasRejectionFeedback,
+  const kind = classifyExchangeKind(
+    fromRef.unitId, fromRef.member.roleKind, toRef.member.roleKind,
+    input.textForClassification, input.hasRejectionFeedback,
   );
-  pushMapListItem(acc.outgoingByMemberId, fromRef.member.memberId, {
-    id: `${input.idPrefix}-out-${runId}-${String(input.seq)}-${toRef.member.memberId}`,
-    seq: input.seq,
-    toUnitLabel: formatUnitActorLabel(toRef, toRef.displayName),
-    toTeamId: toRef.teamId,
-    toProfileId: toRef.profileId,
-    kind: exchangeKind,
-    summary: input.summary,
-    sha256: input.sha256,
-    timestampMs: input.timestampMs,
-  });
-  if (fromRef.unitId === null || toRef.unitId === null || fromRef.unitId === toRef.unitId) return;
-  acc.crossUnitExchanges.push({
-    id: `${input.idPrefix}-x-${runId}-${String(input.seq)}-${fromRef.member.memberId}-${toRef.member.memberId}`,
-    dagRunId: runId,
-    runTitle: acc.bundle.run.title,
-    seq: input.seq,
-    kind: exchangeKind,
-    fromUnitId: fromRef.unitId,
-    fromUnitName: fromRef.unitName ?? fromRef.displayName,
-    fromMemberName: fromRef.displayName,
-    toUnitId: toRef.unitId,
-    toUnitName: toRef.unitName ?? toRef.displayName,
-    toMemberName: toRef.displayName,
-    toTeamId: toRef.teamId,
-    toProfileId: toRef.profileId,
-    summary: input.summary,
-    promptPreview: input.promptPreview,
-    sha256: input.sha256,
-    inFlight: acc.isActiveRun && isMemberInFlight(toRef.member),
-    timestampMs: input.timestampMs,
+  recordOutgoingAndCrossUnit(acc, {
+    outId: `${input.idPrefix}-out-${runId}-${String(input.seq)}-${toRef.member.memberId}`,
+    crossId: `${input.idPrefix}-x-${runId}-${String(input.seq)}-${fromRef.member.memberId}-${toRef.member.memberId}`,
+    seq: input.seq, fromRef, toRef, kind, summary: input.summary, promptPreview: input.promptPreview,
+    sha256: input.sha256, inFlight: acc.isActiveRun && isMemberInFlight(toRef.member), timestampMs: input.timestampMs,
   });
 }
 
 function buildReceiptTextFields(
-  receipt: EdgeDispatchedPromptReceipt,
-  matchingEvent: DagRunEvent | undefined,
+  receipt: EdgeDispatchedPromptReceipt, matchingEvent: DagRunEvent | undefined,
 ): { readonly summary: string; readonly fullPromptText: string; readonly classificationText: string } {
   const rawSummary = receipt.senderTurnSummary.trim();
   const bodyContext = matchingEvent !== undefined ? matchingEvent.body : receipt.assembledCliPrompt;
   const classificationText = rawSummary.length > 0 ? `${rawSummary}\n${bodyContext}` : bodyContext;
   const summary =
     rawSummary.length > 0
-      ? truncateText(rawSummary, SUMMARY_MAX_CHARS)
+      ? summarizeExchangeBody(rawSummary, SUMMARY_MAX_CHARS)
       : summarizeExchangeBody(bodyContext, SUMMARY_MAX_CHARS);
-  const fullPromptText =
-    receipt.assembledCliPrompt.trim().length > 0 ? receipt.assembledCliPrompt : bodyContext;
+  const fullPromptText = receipt.assembledCliPrompt.trim().length > 0 ? receipt.assembledCliPrompt : bodyContext;
   return { summary, fullPromptText, classificationText };
 }
 
@@ -174,13 +143,13 @@ function isMemberTargetCovered(acc: RunCommAcc, seq: number, toRef: RunMemberRef
 function registerReceiptExchange(acc: RunCommAcc, receipt: EdgeDispatchedPromptReceipt): void {
   const toRef = resolveRunMemberRef(receipt.toNodeId, acc.lookup);
   if (toRef === null || isMemberTargetCovered(acc, receipt.eventSeq, toRef)) return;
+  const matchingEvent = acc.eventBySeq.get(receipt.eventSeq);
+  const { summary, fullPromptText, classificationText } = buildReceiptTextFields(receipt, matchingEvent);
   const fromRef = isSystemActorName(receipt.fromNodeId)
-    ? null
+    ? resolveLogicalSystemSender(classificationText, toRef, acc.lookup)
     : resolveRunMemberRef(receipt.fromNodeId, acc.lookup);
   if (fromRef !== null && fromRef.member.memberId === toRef.member.memberId) return;
   markTargetCovered(acc, receipt.eventSeq, toRef);
-  const matchingEvent = acc.eventBySeq.get(receipt.eventSeq);
-  const { summary, fullPromptText, classificationText } = buildReceiptTextFields(receipt, matchingEvent);
   const input: ExchangeEmitInput = {
     idPrefix: 'rcpt',
     seq: receipt.eventSeq,
@@ -191,7 +160,7 @@ function registerReceiptExchange(acc: RunCommAcc, receipt: EdgeDispatchedPromptR
     hasRejectionFeedback: receipt.structuredHandoffPacket.rejectionFeedback.length > 0,
     summary,
     fullPromptText,
-    promptPreview: truncateText(fullPromptText, PROMPT_PREVIEW_MAX_CHARS),
+    promptPreview: truncateText(cleanPromptPreviewText(fullPromptText), PROMPT_PREVIEW_MAX_CHARS),
     sha256: receipt.dispatchedPromptSha256,
     verifiedReceipt: true,
     timestampMs: matchingEvent !== undefined ? matchingEvent.createdAtMs : acc.bundle.run.updatedAtMs,
@@ -200,26 +169,23 @@ function registerReceiptExchange(acc: RunCommAcc, receipt: EdgeDispatchedPromptR
   emitOutgoingAndCrossUnit(acc, input);
 }
 
+function isSystemAuthoredEvent(evt: DagRunEvent): boolean {
+  return evt.authorKind === 'SYSTEM' || isSystemActorName(evt.authorName);
+}
+
 function resolveEventAuthor(evt: DagRunEvent, lookup: RunMemberLookup): RunMemberRef | null {
-  if (evt.authorKind === 'SYSTEM' || isSystemActorName(evt.authorName)) return null;
+  if (isSystemAuthoredEvent(evt)) return null;
   if (evt.authorMemberId !== null) {
     const byId = lookup.byMemberId.get(evt.authorMemberId.toLowerCase());
     if (byId !== undefined) return byId;
   }
   const byName = resolveRunMemberRef(evt.authorName, lookup);
   if (byName !== null) return byName;
-  if (normalizeHandle(evt.authorName) === 'coordinator') {
-    return lookup.all.find((ref) => ref.member.roleKind === 'COORDINATOR') ?? null;
-  }
-  return null;
+  return normalizeHandle(evt.authorName) === 'coordinator' ? findRunRoleMember(lookup, 'COORDINATOR') : null;
 }
 
 function makeEventEmitInput(
-  idPrefix: string,
-  evt: DagRunEvent,
-  fromRef: RunMemberRef | null,
-  toRef: RunMemberRef,
-  summary: string,
+  idPrefix: string, evt: DagRunEvent, fromRef: RunMemberRef | null, toRef: RunMemberRef, summary: string,
 ): ExchangeEmitInput {
   return {
     idPrefix,
@@ -231,7 +197,7 @@ function makeEventEmitInput(
     hasRejectionFeedback: false,
     summary,
     fullPromptText: evt.body,
-    promptPreview: truncateText(stripLeadingMentions(evt.body), PROMPT_PREVIEW_MAX_CHARS),
+    promptPreview: truncateText(cleanPromptPreviewText(evt.body), PROMPT_PREVIEW_MAX_CHARS),
     sha256: null,
     verifiedReceipt: false,
     timestampMs: evt.createdAtMs,
@@ -239,10 +205,7 @@ function makeEventEmitInput(
 }
 
 function collectBroadcastTargetsByUnit(
-  acc: RunCommAcc,
-  evt: DagRunEvent,
-  fromRef: RunMemberRef,
-  summary: string,
+  acc: RunCommAcc, evt: DagRunEvent, fromRef: RunMemberRef, summary: string,
 ): ReadonlyMap<string, readonly RunMemberRef[]> {
   const runId = acc.bundle.run.dagRunId;
   const targetsByUnit = new Map<string, RunMemberRef[]>();
@@ -260,10 +223,7 @@ function collectBroadcastTargetsByUnit(
 }
 
 function registerMentionsAllDispatch(
-  acc: RunCommAcc,
-  evt: DagRunEvent,
-  fromRef: RunMemberRef,
-  summary: string,
+  acc: RunCommAcc, evt: DagRunEvent, fromRef: RunMemberRef, summary: string,
 ): void {
   const runId = acc.bundle.run.dagRunId;
   const targetsByUnit = collectBroadcastTargetsByUnit(acc, evt, fromRef, summary);
@@ -278,44 +238,95 @@ function registerMentionsAllDispatch(
 }
 
 function registerMentionRecipient(
-  acc: RunCommAcc,
-  evt: DagRunEvent,
-  fromRef: RunMemberRef | null,
-  recipient: string,
-  summary: string,
+  acc: RunCommAcc, evt: DagRunEvent, authorRef: RunMemberRef | null, recipient: string, summary: string,
 ): void {
   const toRef = resolveRunMemberRef(recipient, acc.lookup);
-  if (toRef === null) return;
+  if (toRef === null || isMemberTargetCovered(acc, evt.seq, toRef)) return;
+  const fromRef =
+    authorRef === null && isSystemAuthoredEvent(evt)
+      ? resolveLogicalSystemSender(evt.body, toRef, acc.lookup)
+      : authorRef;
   if (fromRef !== null && toRef.member.memberId === fromRef.member.memberId) return;
-  const memberKey = `${acc.bundle.run.dagRunId}:${String(evt.seq)}:${toRef.member.memberId}`;
-  if (acc.coveredMemberTargets.has(memberKey)) return;
   markTargetCovered(acc, evt.seq, toRef);
   const input = makeEventEmitInput('evt', evt, fromRef, toRef, summary);
   emitReceivedPrompt(acc, input);
   emitOutgoingAndCrossUnit(acc, input);
 }
 
-function isCoordinatorBroadcast(mentionsAll: boolean, fromRef: RunMemberRef | null): boolean {
-  if (!mentionsAll || fromRef === null) return false;
-  return fromRef.member.roleKind === 'COORDINATOR' || fromRef.unitId === ORCHESTRATOR_UNIT_ID;
+function resolveBroadcastAuthor(
+  evt: DagRunEvent, authorRef: RunMemberRef | null, lookup: RunMemberLookup,
+): RunMemberRef | null {
+  if (authorRef !== null) {
+    return authorRef.member.roleKind === 'COORDINATOR' || authorRef.unitId === ORCHESTRATOR_UNIT_ID
+      ? authorRef
+      : null;
+  }
+  if (!isSystemAuthoredEvent(evt)) return null;
+  if (REPLAN_MARKER_RE.test(evt.body)) {
+    return findRunRoleMember(lookup, 'VERIFIER') ?? findRunRoleMember(lookup, 'COORDINATOR');
+  }
+  return findRunRoleMember(lookup, 'COORDINATOR');
+}
+
+function parseEventRecipients(evt: DagRunEvent): { readonly recipients: readonly string[]; readonly mentionsAll: boolean } {
+  if (isSystemAuthoredEvent(evt)) {
+    const leading = extractLeadingMentionPrefix(evt.body);
+    if (leading !== null) return parseMentionsFromBody(leading);
+  }
+  return parseMentionsFromBody(evt.body);
 }
 
 function registerEventExchanges(acc: RunCommAcc, evt: DagRunEvent): void {
   const fromRef = resolveEventAuthor(evt, acc.lookup);
-  const { recipients, mentionsAll } = parseMentionsFromBody(evt.body);
+  const { recipients, mentionsAll } = parseEventRecipients(evt);
   const summary = summarizeExchangeBody(evt.body, SUMMARY_MAX_CHARS);
-  for (const recipient of recipients) {
-    registerMentionRecipient(acc, evt, fromRef, recipient, summary);
-  }
-  if (isCoordinatorBroadcast(mentionsAll, fromRef) && fromRef !== null) {
-    registerMentionsAllDispatch(acc, evt, fromRef, summary);
+  for (const recipient of recipients) registerMentionRecipient(acc, evt, fromRef, recipient, summary);
+  if (!mentionsAll) return;
+  const broadcastAuthor = resolveBroadcastAuthor(evt, fromRef, acc.lookup);
+  if (broadcastAuthor !== null) registerMentionsAllDispatch(acc, evt, broadcastAuthor, summary);
+}
+
+function resolveVerdictVerifier(
+  acc: RunCommAcc, verdict: DagRunVerdict, coordUnitId: string, preExistingUnits: ReadonlySet<string>,
+): RunMemberRef | null {
+  const ref = acc.lookup.byMemberId.get(verdict.verifierMemberId.toLowerCase());
+  if (ref === undefined || ref.unitId === null || ref.unitId === coordUnitId) return null;
+  return preExistingUnits.has(ref.unitId) ? null : ref;
+}
+
+function emitFormalVerdictExchange(
+  acc: RunCommAcc, verdict: DagRunVerdict, verifierRef: RunMemberRef, coordRef: RunMemberRef,
+): void {
+  const runId = acc.bundle.run.dagRunId;
+  const kind: CollaborationExchangeKind = verdict.outcome === 'ACCEPTED' ? 'delivery' : 'request';
+  const body = verdict.rationale.trim().length > 0 ? verdict.rationale.trim() : verdict.outcome;
+  recordOutgoingAndCrossUnit(acc, {
+    outId: `verdict-out-${runId}-${verdict.verdictId}`,
+    crossId: `verdict-x-${runId}-${verdict.verdictId}`,
+    seq: null, fromRef: verifierRef, toRef: coordRef, kind,
+    summary: summarizeExchangeBody(body, SUMMARY_MAX_CHARS),
+    promptPreview: truncateText(cleanPromptPreviewText(body), PROMPT_PREVIEW_MAX_CHARS),
+    sha256: null, inFlight: false, timestampMs: verdict.recordedAtMs,
+  });
+}
+
+function registerVerdictExchanges(acc: RunCommAcc): void {
+  const verdicts = acc.bundle.inspection?.verdicts ?? [];
+  const coordRef = findRunRoleMember(acc.lookup, 'COORDINATOR');
+  if (verdicts.length === 0 || coordRef === null || coordRef.unitId === null) return;
+  const coordUnitId = coordRef.unitId;
+  const preExistingUnits = new Set(
+    acc.crossUnitExchanges.filter((ex) => ex.toUnitId === coordUnitId).map((ex) => ex.fromUnitId),
+  );
+  const sorted = [...verdicts].sort((a, b) => a.recordedAtMs - b.recordedAtMs);
+  for (const verdict of sorted) {
+    const verifierRef = resolveVerdictVerifier(acc, verdict, coordUnitId, preExistingUnits);
+    if (verifierRef !== null) emitFormalVerdictExchange(acc, verdict, verifierRef, coordRef);
   }
 }
 
 export function extractRunCommunication(
-  bundle: InspectedOrganizationRunBundle,
-  index: OrganizationUnitIndex,
-  profiles: readonly AgentProfileView[],
+  bundle: InspectedOrganizationRunBundle, index: OrganizationUnitIndex, profiles: readonly AgentProfileView[],
 ): RunCommunicationResult {
   const lookup = buildRunMemberLookup(bundle, index, profiles);
   const acc: RunCommAcc = {
@@ -331,6 +342,7 @@ export function extractRunCommunication(
   };
   for (const receipt of mergeBundlePromptReceipts(bundle)) registerReceiptExchange(acc, receipt);
   for (const evt of [...bundle.events].sort((a, b) => a.seq - b.seq)) registerEventExchanges(acc, evt);
+  registerVerdictExchanges(acc);
   return {
     lookup,
     receivedByMemberId: acc.receivedByMemberId,
@@ -339,30 +351,20 @@ export function extractRunCommunication(
   };
 }
 
-export function compareExchangesChronologically(
-  a: CollaborationExchangeRecord,
-  b: CollaborationExchangeRecord,
-): number {
+export function compareExchangesChronologically(a: CollaborationExchangeRecord, b: CollaborationExchangeRecord): number {
   if (a.timestampMs !== b.timestampMs) return a.timestampMs - b.timestampMs;
   const seqDiff = (a.seq ?? 0) - (b.seq ?? 0);
   return seqDiff !== 0 ? seqDiff : a.id.localeCompare(b.id);
 }
 
-function buildDirectedEdge(
-  edgeId: string,
-  list: readonly CollaborationExchangeRecord[],
-): CollaborationDirectedEdge | null {
+function buildDirectedEdge(edgeId: string, list: readonly CollaborationExchangeRecord[]): CollaborationDirectedEdge | null {
   const first = list[0];
   const latest = list.at(-1);
   if (first === undefined || latest === undefined) return null;
   const deliveryCount = list.filter((item) => item.kind === 'delivery').length;
   const requestCount = list.length - deliveryCount;
   const dominantKind: CollaborationExchangeKind =
-    requestCount > deliveryCount
-      ? 'request'
-      : deliveryCount > requestCount
-        ? 'delivery'
-        : latest.kind;
+    requestCount > deliveryCount ? 'request' : deliveryCount > requestCount ? 'delivery' : latest.kind;
   return {
     edgeId,
     fromUnitId: first.fromUnitId,
@@ -388,8 +390,6 @@ export function aggregateDirectedEdges(
     if (edge !== null) edges.push(edge);
   }
   return edges.sort((a, b) =>
-    b.latestTimestampMs !== a.latestTimestampMs
-      ? b.latestTimestampMs - a.latestTimestampMs
-      : a.edgeId.localeCompare(b.edgeId),
+    b.latestTimestampMs !== a.latestTimestampMs ? b.latestTimestampMs - a.latestTimestampMs : a.edgeId.localeCompare(b.edgeId),
   );
 }

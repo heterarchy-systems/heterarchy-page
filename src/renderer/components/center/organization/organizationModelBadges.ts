@@ -6,6 +6,11 @@ import type {
   TeamModelMixChip,
 } from './organizationViewContracts';
 
+const VENDOR_SLASH_PREFIX_RE = /^(?:agy|claude)\//i;
+const GEMINI_FOUR_CODENAME_RE = /^gemini-4-(neon|hydrogen|carbon|argon)$/i;
+const CLAUDE_FAMILY_RE = /^claude-(fable|opus|sonnet|haiku)(?:-(\d+)(?:[.-](\d+))?)?(?:-\d{8})?$/i;
+const REDUNDANT_VENDOR_PREFIX_RE = /^(?:claude|gemini)-/i;
+
 function normalizeEngineKind(raw: string | null | undefined): AgentEngineKind {
   const lower = (raw ?? '').trim().toLowerCase();
   if (lower === 'claude' || lower.includes('anthropic')) return 'claude';
@@ -22,6 +27,60 @@ function formatEngineDisplay(engine: AgentEngineKind, fallbackFamily?: string): 
   return trimmed.length > 0 ? trimmed : 'CLI';
 }
 
+function capitalizeWord(word: string): string {
+  return word.length > 0 ? `${word.charAt(0).toUpperCase()}${word.slice(1).toLowerCase()}` : '';
+}
+
+function formatClaudeFamilyStem(stripped: string): string | null {
+  const match = CLAUDE_FAMILY_RE.exec(stripped);
+  const rawFamily = match?.[1];
+  if (rawFamily === undefined) return null;
+  const family = capitalizeWord(rawFamily);
+  const major = match?.[2];
+  if (major === undefined) return family;
+  const minor = match?.[3];
+  return minor !== undefined ? `${family} ${major}.${minor}` : `${family} ${major}`;
+}
+
+export function formatFriendlyModelStem(rawModelId: string): string {
+  const trimmed = rawModelId.trim();
+  if (trimmed.length === 0) return '';
+  const stripped = trimmed.replace(VENDOR_SLASH_PREFIX_RE, '');
+  const geminiCodename = GEMINI_FOUR_CODENAME_RE.exec(stripped)?.[1];
+  if (geminiCodename !== undefined) return capitalizeWord(geminiCodename);
+  const claudeStem = formatClaudeFamilyStem(stripped);
+  if (claudeStem !== null) return claudeStem;
+  const withoutVendor = stripped.replace(REDUNDANT_VENDOR_PREFIX_RE, '').trim();
+  return withoutVendor.length > 0 ? withoutVendor : trimmed;
+}
+
+function trimNonEmpty(raw: string | null | undefined): string | null {
+  const trimmed = (raw ?? '').trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function formatBadgeLabels(
+  engineLabel: string,
+  modelId: string | null,
+  reasoning: string | null,
+): {
+  readonly compactLabel: string;
+  readonly shortModelLabel: string;
+  readonly shortDisplayLabel: string;
+} {
+  if (modelId === null) {
+    return { compactLabel: engineLabel, shortModelLabel: engineLabel, shortDisplayLabel: engineLabel };
+  }
+  const suffix = reasoning !== null ? ` · ${reasoning}` : '';
+  const shortModelLabel = `${modelId}${suffix}`;
+  const friendlyStem = formatFriendlyModelStem(modelId);
+  return {
+    compactLabel: `${engineLabel} · ${shortModelLabel}`,
+    shortModelLabel,
+    shortDisplayLabel: `${friendlyStem}${suffix}`,
+  };
+}
+
 export function resolveProfileModelBadge(
   profile: AgentProfileView | undefined,
   verifiedRuntimeModel?: string | null,
@@ -34,6 +93,7 @@ export function resolveProfileModelBadge(
       reasoning: null,
       compactLabel: '—',
       shortModelLabel: '—',
+      shortDisplayLabel: '—',
       verifiedRuntimeModel: verifiedRuntimeModel ?? null,
     };
   }
@@ -41,27 +101,16 @@ export function resolveProfileModelBadge(
   const rawEngine = pref?.cliEngine ?? profile.cliEngine ?? profile.providerFamily;
   const engine = normalizeEngineKind(rawEngine);
   const engineLabel = formatEngineDisplay(engine, profile.providerFamily);
-  const rawModel = (pref?.preferredModel ?? profile.preferredModel ?? '').trim();
-  const modelId = rawModel.length > 0 ? rawModel : null;
-  const rawReasoning = (pref?.preferredReasoning ?? profile.preferredReasoning ?? '').trim();
-  const reasoning = rawReasoning.length > 0 ? rawReasoning : null;
-
-  const shortModelLabel =
-    modelId !== null
-      ? reasoning !== null
-        ? `${modelId} · ${reasoning}`
-        : modelId
-      : engineLabel;
-  const compactLabel =
-    modelId !== null ? `${engineLabel} · ${shortModelLabel}` : engineLabel;
+  const modelId = trimNonEmpty(pref?.preferredModel ?? profile.preferredModel);
+  const reasoning = trimNonEmpty(pref?.preferredReasoning ?? profile.preferredReasoning);
+  const labels = formatBadgeLabels(engineLabel, modelId, reasoning);
 
   return {
     engine,
     engineLabel,
     modelId,
     reasoning,
-    compactLabel,
-    shortModelLabel,
+    ...labels,
     verifiedRuntimeModel: verifiedRuntimeModel ?? null,
   };
 }

@@ -1,14 +1,14 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
-import { TW_SUB_CARD } from '../../styles/twTokens';
+import { OrganizationHierarchyIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView } from '../types/uiModels';
 import { OrganizationModelPill } from './organization/OrganizationModelPill';
 import { resolveProfileModelBadge } from './organization/organizationModelBadges';
 import { resolveProfileName } from './organizationLedgerUi';
 import { normalizePersonaSkillId } from './personaSkillOptions';
 
-function UsageTile(props: {
+function InlineUsageMetric(props: {
   readonly testId: string;
   readonly label: string;
   readonly used: number;
@@ -18,38 +18,40 @@ function UsageTile(props: {
   const { t } = useTranslation();
   const reached = props.used >= props.limit;
   const pct = props.limit > 0 ? Math.min(100, Math.round((props.used / props.limit) * 100)) : 100;
+
   return (
-    <div data-testid={props.testId} className={`${TW_SUB_CARD} px-3.5 py-3 space-y-1.5`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{props.label}</span>
-        <span className="font-mono text-xs font-semibold tabular-nums text-[var(--foreground)]">
-          {t('organization.overview.usage', { used: props.used, limit: props.limit })}
-        </span>
-      </div>
+    <div
+      data-testid={props.testId}
+      title={props.hint}
+      className="inline-flex items-center gap-2"
+    >
+      <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{props.label}</span>
+      <span className="font-mono text-xs font-semibold tabular-nums text-[var(--foreground)]">
+        {t('organization.overview.usage', { used: props.used, limit: props.limit })}
+      </span>
       <div
         role="progressbar"
         aria-label={props.label}
         aria-valuemin={0}
         aria-valuemax={props.limit}
         aria-valuenow={Math.min(props.used, props.limit)}
-        className="h-1.5 rounded-full bg-[var(--secondary)] overflow-hidden"
+        className="w-12 h-1 rounded-full bg-[var(--secondary)] overflow-hidden"
       >
         <div
           className={`h-full rounded-full ${reached ? 'bg-[var(--warning)]' : 'bg-[var(--foreground)]'}`}
           style={{ width: `${String(pct)}%` }}
         />
       </div>
-      <div className="text-[11px] text-[var(--muted-foreground)]">
-        {reached ? (
-          <span className="font-semibold text-[var(--foreground)]">{`${t('organization.overview.limitReached')} · `}</span>
-        ) : null}
-        {props.hint}
-      </div>
+      {reached ? (
+        <span className="text-[11px] font-semibold text-[var(--warning)]">
+          {t('organization.overview.limitReached')}
+        </span>
+      ) : null}
     </div>
   );
 }
 
-/** Caps and the Orchestrator at a glance, straight from the ledger's capacity object. */
+/** Single-row mission control telemetry bar: orchestrator identity + organization capacity quotas. */
 export function OrganizationCapacityStrip({
   ledger,
   profiles,
@@ -64,45 +66,70 @@ export function OrganizationCapacityStrip({
   );
   const orchestratorBadge = resolveProfileModelBadge(orchestratorProfile);
   const orchestratorPersona = normalizePersonaSkillId(orchestratorProfile?.personaSkillId);
+  const orchestratorName = resolveProfileName(
+    profiles,
+    organization.orchestrator.profileId,
+    organization.orchestrator.displayName,
+  );
+
   return (
-    <section aria-label={t('organization.overview.aria')} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-      <div className={`${TW_SUB_CARD} px-3.5 py-3 space-y-1.5`}>
-        <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-          {t('organization.overview.orchestrator')}
+    <section
+      aria-label={t('organization.overview.aria')}
+      className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)]"
+    >
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
+        <span
+          title={t('organization.overview.orchestratorHint')}
+          className="inline-flex items-center gap-1.5 shrink-0 text-[11px] font-medium text-[var(--muted-foreground)]"
+        >
+          <OrganizationHierarchyIcon className="w-3.5 h-3.5 text-[var(--foreground)]" />
+          <span>{t('organization.overview.orchestrator')}</span>
         </span>
-        <div data-testid="org-orchestrator-name" className="text-xs font-semibold text-[var(--foreground)] truncate">
-          {resolveProfileName(profiles, organization.orchestrator.profileId, organization.orchestrator.displayName)}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <OrganizationModelPill badge={orchestratorBadge} />
-          {orchestratorPersona !== null ? (
-            <span className="px-2 py-0.5 rounded-full bg-[var(--link-soft)] font-mono text-[11px] font-medium text-[var(--link)] truncate max-w-full">
-              {orchestratorPersona}
-            </span>
-          ) : null}
-        </div>
-        <div className="text-[11px] text-[var(--muted-foreground)]">{t('organization.overview.orchestratorHint')}</div>
+        <span
+          data-testid="org-orchestrator-name"
+          className="text-xs font-semibold text-[var(--foreground)] truncate"
+        >
+          {orchestratorName}
+        </span>
+        <OrganizationModelPill badge={orchestratorBadge} />
+        {orchestratorPersona !== null ? (
+          <span className="max-w-48 px-2 py-0.5 rounded-full bg-[var(--link-soft)] font-mono text-[11px] font-medium text-[var(--link)] truncate">
+            {orchestratorPersona}
+          </span>
+        ) : null}
       </div>
-      <UsageTile
-        testId="org-cap-teams"
-        label={t('organization.overview.teams')}
-        used={capacity.teamsUsed}
-        limit={capacity.teamsLimit}
-        hint={t('organization.overview.teamsHint')}
-      />
-      <UsageTile
-        testId="org-cap-agents"
-        label={t('organization.overview.agents')}
-        used={capacity.agentsUsed}
-        limit={capacity.agentsLimit}
-        hint={t('organization.overview.agentsHint')}
-      />
-      <div className={`${TW_SUB_CARD} px-3.5 py-3 space-y-1.5`}>
-        <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{t('organization.overview.perTeam')}</span>
-        <div data-testid="org-cap-per-team" className="font-mono text-xs font-semibold tabular-nums text-[var(--foreground)]">
-          {t('organization.overview.perTeamValue', { max: capacity.teamMembersLimit })}
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 shrink-0">
+        <InlineUsageMetric
+          testId="org-cap-teams"
+          label={t('organization.overview.teams')}
+          used={capacity.teamsUsed}
+          limit={capacity.teamsLimit}
+          hint={t('organization.overview.teamsHint')}
+        />
+        <span aria-hidden="true" className="hidden sm:block w-px h-3.5 bg-[var(--card-border)]" />
+        <InlineUsageMetric
+          testId="org-cap-agents"
+          label={t('organization.overview.agents')}
+          used={capacity.agentsUsed}
+          limit={capacity.agentsLimit}
+          hint={t('organization.overview.agentsHint')}
+        />
+        <span aria-hidden="true" className="hidden sm:block w-px h-3.5 bg-[var(--card-border)]" />
+        <div
+          title={t('organization.overview.perTeamHint')}
+          className="inline-flex items-center gap-1.5"
+        >
+          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
+            {t('organization.overview.perTeam')}
+          </span>
+          <span
+            data-testid="org-cap-per-team"
+            className="font-mono text-xs font-semibold tabular-nums text-[var(--foreground)]"
+          >
+            {t('organization.overview.perTeamValue', { max: capacity.teamMembersLimit })}
+          </span>
         </div>
-        <div className="text-[11px] text-[var(--muted-foreground)]">{t('organization.overview.perTeamHint')}</div>
       </div>
     </section>
   );

@@ -10,6 +10,7 @@ import type { AgentEngineKind, ResolvedAgentModelBadge } from './organizationVie
 
 export interface OrganizationModelPillProps {
   readonly badge: ResolvedAgentModelBadge;
+  readonly compact?: boolean | undefined;
   readonly className?: string | undefined;
   readonly testId?: string | undefined;
 }
@@ -34,15 +35,22 @@ export function EngineGlyph({
   }
 }
 
+function resolvePillLabel(badge: ResolvedAgentModelBadge, compact: boolean): string {
+  if (badge.modelId === null) return badge.engineLabel;
+  if (compact) return badge.shortDisplayLabel ?? badge.shortModelLabel;
+  return badge.compactLabel;
+}
+
 /** Compact model and reasoning-effect badge with engine glyph and optional runtime receipt dot. */
 export function OrganizationModelPill({
   badge,
+  compact = false,
   className,
   testId,
 }: OrganizationModelPillProps): ReactElement {
   const { t } = useTranslation();
   const hasModel = badge.modelId !== null;
-  const label = hasModel ? badge.compactLabel : badge.engineLabel;
+  const label = resolvePillLabel(badge, compact);
   const verifiedModel = badge.verifiedRuntimeModel?.trim() ?? '';
   const hasVerifiedReceipt = verifiedModel.length > 0;
 
@@ -60,13 +68,13 @@ export function OrganizationModelPill({
     <span
       data-testid={testId}
       title={titleText}
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-mono text-[11px] max-w-full ${surfaceClass} ${className ?? ''}`}
+      className={`inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 rounded-full border font-mono text-[11px] ${surfaceClass} ${className ?? ''}`}
     >
       <EngineGlyph engine={badge.engine} />
       <span className="truncate">{label}</span>
       {hasVerifiedReceipt ? (
         <span
-          className="w-1.5 h-1.5 rounded-full bg-[var(--success)] shrink-0"
+          className="w-1.5 h-1.5 shrink-0 rounded-full bg-[var(--success)]"
           aria-hidden="true"
         />
       ) : null}

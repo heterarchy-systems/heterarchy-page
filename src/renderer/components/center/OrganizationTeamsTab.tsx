@@ -3,12 +3,13 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../api/nativeOrganizationTypes';
 import type { ScheduledJobItem } from '../../api/types';
-import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_CARD } from '../../styles/twTokens';
-import { FolderClosedIcon, FolderOpenIcon, OrganizationHierarchyIcon, PlusIcon } from '../icons/MonolineIcons';
+import { TW_BTN_PRIMARY, TW_CARD } from '../../styles/twTokens';
+import { OrganizationHierarchyIcon, PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import { isRetiredTeam, teamCreateBlock, type TeamCreateBlock } from './organizationLedgerUi';
 import type { OrganizationTeamActions } from './OrganizationTeamCard';
 import { OrganizationCollaborationMap } from './organization/OrganizationCollaborationMap';
+import { OrganizationDirectoryTree } from './organization/OrganizationDirectoryTree';
 import { OrganizationTeamFolder } from './organization/OrganizationTeamFolder';
 import { buildOrganizationLiveProjection } from './organization/organizationCollaborationModel';
 import type {
@@ -80,14 +81,6 @@ function isFolderExpanded(
   return teamCount === 1 || teamId === firstActiveTeamId || activity?.status === 'working';
 }
 
-function scrollFolderIntoView(teamId: string): void {
-  if (typeof document === 'undefined') return;
-  const element = document.getElementById(`org-team-folder-${teamId}`);
-  if (element !== null && typeof element.scrollIntoView === 'function') {
-    element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-}
-
 function FormTeamButton({
   readOnly,
   disabled,
@@ -146,67 +139,6 @@ function EmptyTeamsState({
   );
 }
 
-function FolderExplorerToolbar({
-  allExpanded,
-  allCollapsed,
-  readOnly,
-  blocked,
-  blockText,
-  onOpenBuilder,
-  onExpandAll,
-  onCollapseAll,
-}: {
-  readonly allExpanded: boolean;
-  readonly allCollapsed: boolean;
-  readonly readOnly: boolean;
-  readonly blocked: boolean;
-  readonly blockText: string | null;
-  readonly onOpenBuilder: () => void;
-  readonly onExpandAll: () => void;
-  readonly onCollapseAll: () => void;
-}): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-xs font-semibold text-[var(--foreground)]">
-          {t('organization.folder.rootLabel')}
-        </h3>
-        <button
-          type="button"
-          data-testid="org-folders-expand-all"
-          disabled={allExpanded}
-          onClick={onExpandAll}
-          className={TW_BTN_SECONDARY}
-        >
-          <FolderOpenIcon className="w-3.5 h-3.5" />
-          <span>{t('organization.folder.expandAll')}</span>
-        </button>
-        <button
-          type="button"
-          data-testid="org-folders-collapse-all"
-          disabled={allCollapsed}
-          onClick={onCollapseAll}
-          className={TW_BTN_SECONDARY}
-        >
-          <FolderClosedIcon className="w-3.5 h-3.5" />
-          <span>{t('organization.folder.collapseAll')}</span>
-        </button>
-      </div>
-      {readOnly ? null : (
-        <div className="flex flex-wrap items-center gap-3">
-          {blockText !== null ? (
-            <p data-testid="org-team-create-block" className="text-xs text-[var(--muted-foreground)]">
-              {blockText}
-            </p>
-          ) : null}
-          <FormTeamButton readOnly={readOnly} disabled={blocked} onClick={onOpenBuilder} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 function useEffectiveLiveProjection(
   ledger: NativeOrganizationLedger,
   profiles: readonly AgentProfileView[],
@@ -235,7 +167,7 @@ function useEffectiveLiveProjection(
   };
 }
 
-/** Teams of a native organization: inter-team collaboration flow map + interactive team folder explorer. */
+/** Master-detail organization workbench: left folder tree + right HTML collaboration pipeline & active team detail. */
 export function OrganizationTeamsTab({
   ledger,
   profiles,
@@ -256,6 +188,8 @@ export function OrganizationTeamsTab({
   const [expandedOverrides, setExpandedOverrides] = useState<Readonly<Record<string, boolean>>>({});
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [mapFilterTeamId, setMapFilterTeamId] = useState<string | null>(null);
+  const [collabCollapsed, setCollabCollapsed] = useState(false);
   const [selectedMemberByTeam, setSelectedMemberByTeam] = useState<
     Readonly<Record<string, string | null>>
   >({});
@@ -275,6 +209,11 @@ export function OrganizationTeamsTab({
   }
 
   const firstActiveTeamId = resolveFirstActiveTeamId(ledger.teams);
+  const activeTeamEntry =
+    ledger.teams.find((entry) => entry.team.teamId === selectedTeamId) ??
+    ledger.teams.find((entry) => entry.team.teamId === firstActiveTeamId) ??
+    ledger.teams[0];
+  const activeTeamId = activeTeamEntry?.team.teamId ?? null;
   const launchEnabled = computeCanLaunchMultiTeam(
     ledger,
     readOnly,
@@ -299,36 +238,27 @@ export function OrganizationTeamsTab({
     setExpandedOverrides(next);
   };
 
-  const handleSelectTeamFolder = (teamId: string, profileId?: string | null): void => {
+  const selectTeamFolder = (teamId: string, profileId?: string | null, filterDrawer = false): void => {
     setSelectedTeamId(teamId);
+    if (filterDrawer) setMapFilterTeamId(teamId);
     setExpandedOverrides((prev) => ({ ...prev, [teamId]: true }));
     if (profileId !== undefined) {
       setSelectedMemberByTeam((prev) => ({ ...prev, [teamId]: profileId }));
     }
-    scrollFolderIntoView(teamId);
-  };
-
-  const handleJumpToRecipient = (toTeamId: string | null, toProfileId: string | null): void => {
-    if (toTeamId !== null) handleSelectTeamFolder(toTeamId, toProfileId);
   };
 
   return (
-    <div className="space-y-4">
-      <OrganizationCollaborationMap
-        graph={live.graph}
-        selectedEdgeId={selectedEdgeId}
-        selectedTeamId={selectedTeamId}
-        canLaunchMultiTeam={launchEnabled}
-        onSelectRunId={(dagRunId) => {
-          setSelectedEdgeId(null);
-          onSelectRunId?.(dagRunId);
-        }}
-        onSelectEdge={setSelectedEdgeId}
-        onSelectTeamFolder={handleSelectTeamFolder}
-        onOpenMultiTeamLaunch={() => onOpenMultiTeamLaunch?.()}
-      />
-
-      <FolderExplorerToolbar
+    <div
+      data-testid="org-workbench-shell"
+      className="grid grid-cols-1 lg:grid-cols-[324px_minmax(0,1fr)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--card-border)] rounded-2xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden min-h-[580px]"
+    >
+      <OrganizationDirectoryTree
+        ledger={ledger}
+        profiles={profiles}
+        teamsById={live.teamsById}
+        selectedTeamId={activeTeamId}
+        selectedMemberByTeam={selectedMemberByTeam}
+        expandedStates={expandedStates}
         allExpanded={allExpanded}
         allCollapsed={allCollapsed}
         readOnly={readOnly}
@@ -337,39 +267,66 @@ export function OrganizationTeamsTab({
         onOpenBuilder={onOpenBuilder}
         onExpandAll={() => setAllFolders(true)}
         onCollapseAll={() => setAllFolders(false)}
+        onFocusOrchestrator={() => {
+          setCollabCollapsed(false);
+          setSelectedEdgeId(null);
+          setMapFilterTeamId(null);
+        }}
+        onToggleTeamExpand={(teamId) => {
+          const idx = ledger.teams.findIndex((entry) => entry.team.teamId === teamId);
+          const current = idx >= 0 ? (expandedStates[idx] ?? false) : false;
+          setExpandedOverrides((prev) => ({ ...prev, [teamId]: !current }));
+        }}
+        onSelectTeam={(teamId) => selectTeamFolder(teamId)}
+        onSelectMember={(teamId, profileId) => selectTeamFolder(teamId, profileId)}
       />
 
-      <div className="space-y-3.5">
-        {ledger.teams.map((entry, index) => {
-          const teamId = entry.team.teamId;
-          const expanded = expandedStates[index] ?? false;
-          return (
-            <div key={teamId} id={`org-team-folder-${teamId}`} data-testid={`org-team-folder-${teamId}`}>
-              <OrganizationTeamFolder
-                entry={entry}
-                ledger={ledger}
-                profiles={profiles}
-                availableSkills={availableSkills}
-                activity={live.teamsById.get(teamId)}
-                expanded={expanded}
-                selectedMemberProfileId={selectedMemberByTeam[teamId] ?? null}
-                onToggleExpand={() => {
-                  setExpandedOverrides((prev) => ({ ...prev, [teamId]: !expanded }));
-                }}
-                onSelectMemberProfile={(profileId) => {
-                  setSelectedTeamId(teamId);
-                  setSelectedMemberByTeam((prev) => ({ ...prev, [teamId]: profileId }));
-                }}
-                onOpenRunInWorkbench={onOpenExecutionRun}
-                onJumpToRecipient={handleJumpToRecipient}
-                readOnly={readOnly}
-                actions={actions}
-                schedules={schedules}
-                onScheduleTeam={onScheduleTeam}
-              />
-            </div>
-          );
-        })}
+      <div className="flex flex-col min-w-0 bg-[var(--card)]">
+        <OrganizationCollaborationMap
+          graph={live.graph}
+          selectedEdgeId={selectedEdgeId}
+          selectedTeamId={mapFilterTeamId}
+          activeTeamId={activeTeamId}
+          canLaunchMultiTeam={launchEnabled}
+          collapsed={collabCollapsed}
+          onToggleCollapsed={() => setCollabCollapsed((prev) => !prev)}
+          onSelectRunId={(dagRunId) => {
+            setSelectedEdgeId(null);
+            setMapFilterTeamId(null);
+            onSelectRunId?.(dagRunId);
+          }}
+          onSelectEdge={setSelectedEdgeId}
+          onSelectTeamFolder={(teamId, profileId) => {
+            selectTeamFolder(teamId, profileId, profileId === undefined);
+          }}
+          onOpenMultiTeamLaunch={() => onOpenMultiTeamLaunch?.()}
+        />
+
+        {activeTeamEntry !== undefined ? (
+          <OrganizationTeamFolder
+            key={activeTeamEntry.team.teamId}
+            entry={activeTeamEntry}
+            ledger={ledger}
+            profiles={profiles}
+            availableSkills={availableSkills}
+            activity={live.teamsById.get(activeTeamEntry.team.teamId)}
+            selectedMemberProfileId={selectedMemberByTeam[activeTeamEntry.team.teamId] ?? null}
+            onSelectMemberProfile={(profileId) => {
+              setSelectedMemberByTeam((prev) => ({
+                ...prev,
+                [activeTeamEntry.team.teamId]: profileId,
+              }));
+            }}
+            onOpenRunInWorkbench={onOpenExecutionRun}
+            onJumpToRecipient={(toTeamId, toProfileId) => {
+              if (toTeamId !== null) selectTeamFolder(toTeamId, toProfileId);
+            }}
+            readOnly={readOnly}
+            actions={actions}
+            schedules={schedules}
+            onScheduleTeam={onScheduleTeam}
+          />
+        ) : null}
       </div>
     </div>
   );

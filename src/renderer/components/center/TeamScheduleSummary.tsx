@@ -12,6 +12,8 @@ export interface TeamScheduleSummaryProps {
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
   /** Opens the Scheduled view's create form for this team; absent hides the action. */
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
+  /** Renders flush without a bordered sub-card surface when embedded inside a metadata cell. */
+  readonly flat?: boolean | undefined;
 }
 
 function earliestNextRun(
@@ -40,10 +42,14 @@ export function TeamScheduleSummary(props: TeamScheduleSummaryProps): ReactEleme
       ? t('organization.schedules.nextRun', { time: formatScheduledTime(next.atMs, next.timezone) })
       : null;
 
+  const surfaceCls = props.flat === true
+    ? 'flex flex-wrap items-center justify-between gap-2 text-xs'
+    : 'flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/70 text-xs';
+
   return (
     <div
       data-testid={`org-team-schedules-${teamId}`}
-      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)]/70 text-xs"
+      className={surfaceCls}
     >
       <span className="flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
         <ScheduledIcon className="w-3.5 h-3.5 shrink-0" />

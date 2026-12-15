@@ -217,6 +217,8 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     clearEdgeFilter: '전체 협업 기록 보기',
     jumpToMember: '폴더에서 활동 보기',
     orchestratorRole: 'CEO · 오케스트레이터',
+    collapseFlow: '흐름도 접기',
+    expandFlow: '흐름도 펼치기',
   },
   errors: {
     organizationNotFound: '이 조직은 더 이상 없습니다. 새로고침해서 현재 목록을 확인하세요.',
