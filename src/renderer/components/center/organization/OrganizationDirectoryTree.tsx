@@ -305,9 +305,10 @@ export function OrganizationDirectoryTree(props: OrganizationDirectoryTreeProps)
         <button
           type="button"
           data-testid="org-tree-orchestrator"
+          aria-current={selectedTeamId === null ? 'page' : undefined}
           title={orchBadge.compactLabel}
           onClick={props.onFocusOrchestrator}
-          className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-lg text-left hover:bg-[var(--secondary)]/80 transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+          className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-lg text-left transition-colors duration-150 cursor-pointer ${selectedTeamId === null ? 'bg-[var(--link-soft)] text-[var(--foreground)]' : 'hover:bg-[var(--secondary)]/80 text-[var(--foreground)]'} ${TW_FOCUS_RING}`}
         >
           <OrganizationHierarchyIcon className="w-3.5 h-3.5 shrink-0 text-[var(--foreground)]" />
           <span className="flex-1 text-xs font-semibold text-[var(--foreground)] truncate">

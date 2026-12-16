@@ -9,6 +9,7 @@ import { OrganizationMissionCommands } from '../../src/renderer/api/organization
 import type { OrganizationMissionSummary } from '../../src/renderer/api/organizationMissionTypes';
 import type { DagRun, DagRunEvent, DagRunInspection, DagRunMember, DagRunRoleKind, EdgeDispatchedPromptReceipt } from '../../src/renderer/api/types';
 import { OrganizationModeView, type OrganizationModeClient } from '../../src/renderer/components/center/OrganizationModeView';
+import { clearOrganizationLiveActivityCaches } from '../../src/renderer/components/center/organization/useOrganizationLiveActivity';
 import type { NativeOrganizationsController } from '../../src/renderer/components/center/useNativeOrganizations';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
 import {
@@ -286,6 +287,7 @@ function buildMockClient(fixtures: ReturnType<typeof buildLiveRunFixtures>) {
 }
 
 afterEach(() => {
+  clearOrganizationLiveActivityCaches();
   cleanup();
 });
 
@@ -317,11 +319,22 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
 
     expect(screen.getByTestId('org-workbench-shell')).toBeTruthy();
     expect(screen.getByTestId(`org-tree-team-${TEAM_RESEARCH}`)).toBeTruthy();
+    // Initial view opens cleanly on Page 1 (Organization Overview) without cramming a Team Folder below
+    expect(screen.getByTestId('org-overview-teams-grid')).toBeTruthy();
+    expect(screen.queryByTestId(`org-team-folder-${TEAM_RESEARCH}`)).toBeNull();
+
+    // Clicking 리서치팀 opens Page 2 (Dedicated Team Workforce Page)
+    await user.click(screen.getByTestId(`org-overview-team-card-${TEAM_RESEARCH}`));
     const researchFolder = screen.getByTestId(`org-team-folder-${TEAM_RESEARCH}`);
+    expect(screen.queryByTestId('org-collab-svg-map')).toBeNull();
     expect(within(researchFolder).getAllByText(/(Hydrogen|gemini-4-hydrogen) · extra/).length).toBeGreaterThan(0);
     expect(within(researchFolder).getAllByText(/(Opus 5\.5|claude-opus-5-5) · high/).length).toBeGreaterThan(0);
     expect(await within(researchFolder).findByText('거시 레짐 전환 시그널 수집 및 가설 동결')).toBeTruthy();
     expect(within(researchFolder).getByText('Q4 멀티전략 협업 파이프라인')).toBeTruthy();
+
+    // Return to Page 1 (Organization Overview) via breadcrumb back button
+    await user.click(screen.getByTestId('org-team-back-to-overview'));
+    expect(screen.queryByTestId(`org-team-folder-${TEAM_RESEARCH}`)).toBeNull();
 
     // 2. Left directory tree expand / collapse all toggles folder branches
     const opsToggle = screen.getByTestId(`org-team-folder-toggle-${TEAM_OPS}`);
@@ -350,12 +363,15 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
     expect(screen.getByTestId(`org-team-folder-toggle-${TEAM_QUANT}`).getAttribute('aria-expanded')).toBe('true');
     const quantFolder = screen.getByTestId(`org-team-folder-${TEAM_QUANT}`);
     expect(within(quantFolder).getByText('실시간 스트리밍 출력 중')).toBeTruthy();
-    expect(within(quantFolder).getByText(/2024 OOS fold 3\/5 계산 완료/)).toBeTruthy();
-    expect(within(quantFolder).getByText(/OOS Sharpe/)).toBeTruthy();
+    expect(within(quantFolder).getAllByText(/2024 OOS fold 3\/5 계산 완료/).length).toBeGreaterThan(0);
+    expect(within(quantFolder).getAllByText(/OOS Sharpe/).length).toBeGreaterThan(0);
 
     await user.click(within(quantFolder).getByRole('tab', { name: /받은 지시 프롬프트/ }));
     expect(within(quantFolder).getByText(/프롬프트 SHA-256 · bbbbbbbbbbbb/)).toBeTruthy();
     expect(within(quantFolder).getByText(/리서치팀 전략 명세 전문/)).toBeTruthy();
+
+    // Return to Overview Page to launch Multi-team collaboration DAG
+    await user.click(screen.getByTestId('org-team-back-to-overview'));
 
     // 4. Multi-team collaboration DAG launch dispatches MANUAL_ROSTER slots without organizationId/teamId
     await user.click(screen.getByTestId('org-collab-launch-btn'));

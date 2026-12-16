@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TW_FOCUS_RING } from '../../../styles/twTokens';
-import { AlertIcon, CheckIcon } from '../../icons/MonolineIcons';
+import { AlertIcon, ArrowRightIcon, CheckIcon } from '../../icons/MonolineIcons';
 import { TeamMemberInspectorTabs } from './TeamMemberInspectorTabs';
 import type {
   TeamFolderActivityProjection,
@@ -84,7 +84,95 @@ function compactModelLabel(member: TeamMemberLiveActivity): string {
   return modelBadge.shortDisplayLabel ?? modelBadge.shortModelLabel;
 }
 
-/** Horizontal agent switcher strip synced with the left folder tree + flat live output inspector. */
+function summarizeWorkLine(member: TeamMemberLiveActivity, idleText: string): string {
+  const live = member.liveStreamText?.trim() ?? '';
+  if (member.status === 'working' && live.length > 0) {
+    return live.replace(/\s+/g, ' ').slice(0, 96);
+  }
+  const md = member.deliverableMarkdown?.trim() ?? '';
+  if (md.length > 0) {
+    const firstContent = md
+      .split('\n')
+      .map((line) => line.replace(/^[#>*`-\s]+/, '').trim())
+      .find((line) => line.length > 0 && !line.startsWith('@'));
+    if (firstContent !== undefined) return firstContent.slice(0, 96);
+  }
+  const prompt = member.receivedPrompts[0]?.summary.trim() ?? '';
+  return prompt.length > 0 ? prompt.slice(0, 96) : idleText;
+}
+
+function WorkforceStationCard(props: {
+  readonly member: TeamMemberLiveActivity;
+  readonly isSelected: boolean;
+  readonly onSelect: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  const { member, isSelected } = props;
+  const latestIn = member.receivedPrompts[0] ?? null;
+  const latestOut = member.outgoingExchanges[0] ?? null;
+  const preview = summarizeWorkLine(member, t('organization.collab.workforceIdleHint'));
+  const borderCls = isSelected
+    ? 'border-[var(--link)] bg-[var(--link-soft)]/35'
+    : 'border-[var(--card-border)] bg-[var(--background)]/55 hover:border-[var(--foreground)]/35';
+
+  return (
+    <button
+      type="button"
+      data-testid={`org-folder-member-tab-${member.participationId}`}
+      aria-pressed={isSelected}
+      title={member.modelBadge.compactLabel}
+      onClick={props.onSelect}
+      className={`flex flex-col justify-between gap-2 p-3.5 rounded-xl border text-left transition-colors duration-150 cursor-pointer ${borderCls} ${TW_FOCUS_RING}`}
+    >
+      <div className="space-y-1 min-w-0">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <MemberStatusGlyph status={member.status} />
+            <span className="text-xs font-semibold text-[var(--foreground)] truncate">
+              {member.displayName}
+            </span>
+          </div>
+          <span className="shrink-0 font-mono text-xs tabular-nums text-[var(--muted-foreground)]">
+            {compactModelLabel(member)}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+          {member.role !== null && member.role.trim().length > 0 ? (
+            <span>{member.role}</span>
+          ) : null}
+          {member.turnsUsed > 0 ? (
+            <span className="font-mono tabular-nums">
+              {`· ${t('organization.folder.memberTurns', { count: member.turnsUsed })}`}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <p className="text-xs text-[var(--foreground)]/85 line-clamp-2 leading-relaxed">
+        {preview}
+      </p>
+
+      {latestIn !== null || latestOut !== null ? (
+        <div className="pt-2 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-1.5 text-xs text-[var(--muted-foreground)]">
+          {latestIn !== null ? (
+            <span className="truncate max-w-[48%]">
+              {`← ${latestIn.fromUnitLabel}`}
+            </span>
+          ) : <span />}
+          {latestOut !== null ? (
+            <span className="inline-flex items-center gap-1 text-[var(--link)] truncate max-w-[48%]">
+              <ArrowRightIcon className="w-3 h-3 shrink-0" />
+              <span className="truncate">{latestOut.toUnitLabel}</span>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </button>
+  );
+}
+
+/** Dedicated Team Page workforce grid showing how specialists in this folder work together + absorbed full-width detail below. */
 export function TeamFolderActivityPanel({
   teamName,
   activity,
@@ -121,39 +209,24 @@ export function TeamFolderActivityPanel({
           count: activity.members.length,
           max: activity.members.length,
         })}
-        className="flex flex-wrap items-center gap-1.5 px-5 py-2.5 border-b border-[var(--card-border)] bg-[var(--card)]"
+        className="px-5 py-4 border-b border-[var(--card-border)] bg-[var(--card)] space-y-2.5"
       >
-        {activity.members.map((member) => {
-          const isSelected = memberKey(member) === selectedId;
-          const pillCls = isSelected
-            ? 'bg-[var(--foreground)] text-[var(--background)]'
-            : 'bg-[var(--secondary)]/75 hover:bg-[var(--secondary)] text-[var(--foreground)]';
-          return (
-            <button
+        <div className="text-xs font-medium text-[var(--muted-foreground)]">
+          {t('organization.collab.workforceHeading', { count: activity.members.length })}
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {activity.members.map((member) => (
+            <WorkforceStationCard
               key={member.participationId}
-              type="button"
-              data-testid={`org-folder-member-tab-${member.participationId}`}
-              aria-pressed={isSelected}
-              title={member.modelBadge.compactLabel}
-              onClick={() => {
+              member={member}
+              isSelected={memberKey(member) === selectedId}
+              onSelect={() => {
                 setInternalKey(memberKey(member));
                 onSelectMemberProfile?.(member.profileId);
               }}
-              className={`inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${pillCls} ${TW_FOCUS_RING}`}
-            >
-              <MemberStatusGlyph status={member.status} />
-              <span className="font-medium truncate">{member.displayName}</span>
-              <span className="font-mono text-[11px] opacity-75 truncate">
-                {compactModelLabel(member)}
-              </span>
-              {member.turnsUsed > 0 ? (
-                <span className="font-mono text-[11px] tabular-nums opacity-75">
-                  {`· ${t('organization.folder.memberTurns', { count: member.turnsUsed })}`}
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
+            />
+          ))}
+        </div>
       </div>
 
       {selectedMember !== undefined ? (

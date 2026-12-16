@@ -27,11 +27,16 @@ import type {
   TeamFolderActivityProjection,
 } from './organizationViewContracts';
 
-const DAG_RUN_LIST_LIMIT = 12;
-const MAX_INSPECTED_RUNS = 6;
+const DAG_RUN_LIST_LIMIT = 10;
+const MAX_INSPECTED_RUNS = 4;
 const DAG_EVENT_LIST_LIMIT = 128;
-const LIVE_POLL_INTERVAL_MS = 2_000;
-const LIVE_STREAM_TIMEOUT_MS = 600;
+const LIVE_POLL_INTERVAL_MS = 1_200;
+const LIVE_STREAM_TIMEOUT_MS = 280;
+const MAX_CACHED_SCOPES = 6;
+const MAX_CACHED_SETTLED_RUNS = 24;
+
+const SNAPSHOT_CACHE = new Map<string, LiveActivitySnapshot>();
+const SETTLED_RUN_CACHE = new Map<string, InspectedOrganizationRunBundle>();
 
 export interface OrganizationLiveClient {
   readonly listDagRuns: GatewayClient['listDagRuns'];
@@ -84,12 +89,26 @@ interface LiveActivitySnapshot {
   readonly lastSyncedAtMs: number;
 }
 
-interface LiveFetchTarget {
-  readonly client: OrganizationLiveClient;
+interface StableFetchScope {
   readonly workspaceId: WorkspaceId;
   readonly organizationId: string;
   readonly activeTeamIdsKey: string;
   readonly scopeKey: string;
+}
+
+function putBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > maxEntries) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+export function clearOrganizationLiveActivityCaches(): void {
+  SNAPSHOT_CACHE.clear();
+  SETTLED_RUN_CACHE.clear();
 }
 
 function selectRunsToInspect(
@@ -99,11 +118,18 @@ function selectRunsToInspect(
 ): readonly DagRun[] {
   const relevant = runs
     .filter((run) => run.organizationId === undefined || run.organizationId === null || run.organizationId === organizationId)
-    .sort((a, b) => b.updatedAtMs - a.updatedAtMs || b.createdAtMs - a.createdAtMs);
+    .sort((a, b) => {
+      const liveA = isDagRunInProgressState(a.state) ? 1 : 0;
+      const liveB = isDagRunInProgressState(b.state) ? 1 : 0;
+      if (liveA !== liveB) return liveB - liveA;
+      return b.updatedAtMs - a.updatedAtMs || b.createdAtMs - a.createdAtMs;
+    });
   const top = relevant.slice(0, MAX_INSPECTED_RUNS);
-  if (selectedRunId === null || top.some((run) => run.dagRunId === selectedRunId)) return top;
-  const selected = relevant.find((run) => run.dagRunId === selectedRunId);
-  return selected !== undefined ? [...top.slice(0, MAX_INSPECTED_RUNS - 1), selected] : top;
+  if (selectedRunId === null) return top;
+  const pinned = relevant.find((run) => run.dagRunId === selectedRunId);
+  if (pinned === undefined) return top;
+  const others = top.filter((run) => run.dagRunId !== selectedRunId);
+  return [pinned, ...others].slice(0, MAX_INSPECTED_RUNS);
 }
 
 async function consumeSsePrefixFrames(
@@ -132,9 +158,7 @@ async function readStreamViaSsePrefix(
   parentSignal: AbortSignal,
 ): Promise<string | null> {
   const localController = new AbortController();
-  const onParentAbort = (): void => {
-    localController.abort();
-  };
+  const onParentAbort = (): void => { localController.abort(); };
   parentSignal.addEventListener('abort', onParentAbort, { once: true });
   const timer = globalThis.setTimeout(onParentAbort, LIVE_STREAM_TIMEOUT_MS);
   try {
@@ -214,26 +238,34 @@ async function inspectSingleRunBundle(
   run: DagRun,
   signal: AbortSignal,
 ): Promise<InspectedOrganizationRunBundle> {
-  const convergencePromise =
-    typeof client.getDagRunConvergence === 'function'
-      ? client.getDagRunConvergence(workspaceId, run.dagRunId, signal).catch(() => null)
-      : Promise.resolve(null);
-  const [inspection, eventsPage, convergence] = await Promise.all([
+  const cacheKey = `${workspaceId}:${run.dagRunId}:${String(run.revision)}`;
+  const cached = SETTLED_RUN_CACHE.get(cacheKey);
+  if (cached !== undefined && !isDagRunInProgressState(run.state)) return cached;
+
+  const [inspection, eventsPage] = await Promise.all([
     client.inspectDagRun(workspaceId, run.dagRunId, signal).catch(() => null),
     client.listDagRunEvents(workspaceId, run.dagRunId, { limit: DAG_EVENT_LIST_LIMIT }, signal).catch(() => null),
-    convergencePromise,
   ]);
+  const needConvergence =
+    (inspection?.promptReceipts?.length ?? 0) === 0 && typeof client.getDagRunConvergence === 'function';
+  const convergence = needConvergence
+    ? await client.getDagRunConvergence(workspaceId, run.dagRunId, signal).catch(() => null)
+    : null;
   const liveStreamsByMemberId =
-    inspection !== null
+    inspection !== null && isDagRunInProgressState(inspection.run.state)
       ? await loadLiveStreamsForMembers(client, workspaceId, inspection.run, inspection.members, signal)
       : new Map<string, string>();
-  return {
+  const bundle: InspectedOrganizationRunBundle = {
     run: inspection !== null ? inspection.run : run,
     inspection,
     events: eventsPage !== null ? eventsPage.events : [],
     promptReceipts: resolveReceipts(convergence?.promptReceipts, inspection?.promptReceipts),
     liveStreamsByMemberId,
   };
+  if (!isDagRunInProgressState(bundle.run.state) && inspection !== null) {
+    putBoundedMap(SETTLED_RUN_CACHE, cacheKey, bundle, MAX_CACHED_SETTLED_RUNS);
+  }
+  return bundle;
 }
 
 async function loadTeamMissionsMap(
@@ -256,41 +288,76 @@ async function loadTeamMissionsMap(
   return map;
 }
 
-async function fetchOrganizationLiveSnapshot(
-  target: LiveFetchTarget,
-  missionsAccess: OrganizationLiveMissionsAccess | undefined,
-  selectedRunId: string | null,
-  signal: AbortSignal,
-): Promise<LiveActivitySnapshot> {
-  const activeTeamIds = target.activeTeamIdsKey.length > 0 ? target.activeTeamIdsKey.split(',') : [];
-  const [runs, missionsByTeamId] = await Promise.all([
-    target.client.listDagRuns(target.workspaceId, DAG_RUN_LIST_LIMIT, signal),
-    loadTeamMissionsMap(missionsAccess, target.organizationId, activeTeamIds, signal),
-  ]);
-  const selectedRuns = selectRunsToInspect(runs, target.organizationId, selectedRunId);
-  const inspectedRuns = await Promise.all(
-    selectedRuns.map((run) => inspectSingleRunBundle(target.client, target.workspaceId, run, signal)),
-  );
-  return { scopeKey: target.scopeKey, inspectedRuns, missionsByTeamId, lastSyncedAtMs: Date.now() };
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
 }
 
-function resolveFetchTarget(
-  client: OrganizationLiveClient | undefined,
+async function runTwoPhaseHydration(params: {
+  readonly scope: StableFetchScope;
+  readonly client: OrganizationLiveClient;
+  readonly missionsAccess: OrganizationLiveMissionsAccess | undefined;
+  readonly selectedRunId: string | null;
+  readonly existingMissions: ReadonlyMap<string, readonly OrganizationMissionSummary[]>;
+  readonly signal: AbortSignal;
+  readonly onSnapshot: (next: LiveActivitySnapshot) => void;
+}): Promise<void> {
+  const { scope, client, missionsAccess, selectedRunId, existingMissions, signal, onSnapshot } = params;
+  const activeTeamIds = scope.activeTeamIdsKey.length > 0 ? scope.activeTeamIdsKey.split(',') : [];
+  const missionsPromise = loadTeamMissionsMap(missionsAccess, scope.organizationId, activeTeamIds, signal);
+  const runs = await client.listDagRuns(scope.workspaceId, DAG_RUN_LIST_LIMIT, signal);
+  const selectedRuns = selectRunsToInspect(runs, scope.organizationId, selectedRunId);
+  const primaryRun = selectedRuns[0];
+
+  // Phase 1: Paint primary run immediately (~80ms) without waiting for historical runs or missions!
+  if (primaryRun !== undefined) {
+    const primaryBundle = await inspectSingleRunBundle(client, scope.workspaceId, primaryRun, signal);
+    if (isAborted(signal)) return;
+    const phase1: LiveActivitySnapshot = {
+      scopeKey: scope.scopeKey,
+      inspectedRuns: [primaryBundle],
+      missionsByTeamId: existingMissions,
+      lastSyncedAtMs: Date.now(),
+    };
+    onSnapshot(phase1);
+
+    // Phase 2: Hydrate remaining secondary runs & missions in background
+    const [restBundles, missionsByTeamId] = await Promise.all([
+      Promise.all(selectedRuns.slice(1).map((r) => inspectSingleRunBundle(client, scope.workspaceId, r, signal))),
+      missionsPromise,
+    ]);
+    if (isAborted(signal)) return;
+    onSnapshot({
+      scopeKey: scope.scopeKey,
+      inspectedRuns: [primaryBundle, ...restBundles],
+      missionsByTeamId,
+      lastSyncedAtMs: Date.now(),
+    });
+    return;
+  }
+
+  const missionsByTeamId = await missionsPromise;
+  if (isAborted(signal)) return;
+  onSnapshot({ scopeKey: scope.scopeKey, inspectedRuns: [], missionsByTeamId, lastSyncedAtMs: Date.now() });
+}
+
+function resolveStableScope(
+  hasClient: boolean,
   workspaceId: WorkspaceId | null,
   ledger: NativeOrganizationLedger | null,
   online: boolean,
-): LiveFetchTarget | null {
-  if (!online || client === undefined || workspaceId === null || ledger === null) return null;
+): StableFetchScope | null {
+  if (!online || !hasClient || workspaceId === null || ledger === null) return null;
   const organizationId = ledger.organization.organizationId;
   const activeTeamIdsKey = ledger.teams
     .filter((entry) => !isRetiredTeam(entry))
     .map((entry) => entry.team.teamId)
     .join(',');
-  return { client, workspaceId, organizationId, activeTeamIdsKey, scopeKey: `${workspaceId}:${organizationId}` };
+  return { workspaceId, organizationId, activeTeamIdsKey, scopeKey: `${workspaceId}:${organizationId}` };
 }
 
 function useLiveActivityFetcher(params: {
-  readonly target: LiveFetchTarget | null;
+  readonly scope: StableFetchScope | null;
+  readonly client: OrganizationLiveClient | undefined;
   readonly missionsAccess: OrganizationLiveMissionsAccess | undefined;
   readonly selectedRunId: string | null;
   readonly combinedTick: string;
@@ -300,34 +367,61 @@ function useLiveActivityFetcher(params: {
   readonly hasLiveRun: boolean;
   readonly refresh: () => void;
 } {
-  const { target, missionsAccess, selectedRunId, combinedTick } = params;
-  const [snapshot, setSnapshot] = useState<LiveActivitySnapshot | null>(null);
+  const { scope, client, missionsAccess, selectedRunId, combinedTick } = params;
+  const [snapshot, setSnapshot] = useState<LiveActivitySnapshot | null>(() =>
+    scope !== null ? (SNAPSHOT_CACHE.get(scope.scopeKey) ?? null) : null,
+  );
   const [failedScopeKey, setFailedScopeKey] = useState<string | null>(null);
   const [manualTick, setManualTick] = useState(0);
+  const clientRef = useRef(client);
+  const missionsRef = useRef(missionsAccess);
+  const snapshotRef = useRef(snapshot);
   const inFlightRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    clientRef.current = client;
+    missionsRef.current = missionsAccess;
+    snapshotRef.current = snapshot;
+  });
 
   const refresh = useCallback((): void => {
     setManualTick((prev) => prev + 1);
   }, []);
 
   useEffect(() => {
-    if (target === null) {
+    const activeClient = clientRef.current;
+    if (scope === null || activeClient === undefined) {
       inFlightRef.current?.abort();
       inFlightRef.current = null;
       return undefined;
     }
+    const cached = SNAPSHOT_CACHE.get(scope.scopeKey);
+    if (cached !== undefined && snapshotRef.current?.scopeKey !== scope.scopeKey) {
+      setSnapshot(cached);
+    }
     inFlightRef.current?.abort();
     const controller = new AbortController();
     inFlightRef.current = controller;
+    const prevMissions =
+      snapshotRef.current?.scopeKey === scope.scopeKey
+        ? snapshotRef.current.missionsByTeamId
+        : (cached?.missionsByTeamId ?? new Map());
 
-    void fetchOrganizationLiveSnapshot(target, missionsAccess, selectedRunId, controller.signal)
-      .then((next) => {
-        if (controller.signal.aborted) return;
+    void runTwoPhaseHydration({
+      scope,
+      client: activeClient,
+      missionsAccess: missionsRef.current,
+      selectedRunId,
+      existingMissions: prevMissions,
+      signal: controller.signal,
+      onSnapshot: (next) => {
+        putBoundedMap(SNAPSHOT_CACHE, scope.scopeKey, next, MAX_CACHED_SCOPES);
         setSnapshot(next);
         setFailedScopeKey(null);
-      })
+      },
+    })
       .catch(() => {
-        if (!controller.signal.aborted) setFailedScopeKey(target.scopeKey);
+        if (!controller.signal.aborted) setFailedScopeKey(scope.scopeKey);
       })
       .finally(() => {
         if (inFlightRef.current === controller) inFlightRef.current = null;
@@ -337,23 +431,28 @@ function useLiveActivityFetcher(params: {
       controller.abort();
       if (inFlightRef.current === controller) inFlightRef.current = null;
     };
-  }, [target, missionsAccess, selectedRunId, combinedTick, manualTick]);
+  }, [scope, selectedRunId, combinedTick, manualTick]);
 
-  const activeSnapshot = target !== null && snapshot?.scopeKey === target.scopeKey ? snapshot : null;
+  const activeSnapshot =
+    scope !== null
+      ? snapshot?.scopeKey === scope.scopeKey
+        ? snapshot
+        : (SNAPSHOT_CACHE.get(scope.scopeKey) ?? null)
+      : null;
   const hasLiveRun =
     activeSnapshot !== null && activeSnapshot.inspectedRuns.some((b) => isDagRunInProgressState(b.run.state));
 
   useEffect(() => {
-    if (target === null || !hasLiveRun) return undefined;
+    if (scope === null || !hasLiveRun) return undefined;
     const timer = globalThis.setInterval(() => {
       if (inFlightRef.current === null) setManualTick((prev) => prev + 1);
     }, LIVE_POLL_INTERVAL_MS);
     return () => {
       globalThis.clearInterval(timer);
     };
-  }, [target, hasLiveRun]);
+  }, [scope, hasLiveRun]);
 
-  const loading = target !== null && activeSnapshot === null && failedScopeKey !== target.scopeKey;
+  const loading = scope !== null && activeSnapshot === null && failedScopeKey !== scope.scopeKey;
   return { activeSnapshot, loading, hasLiveRun, refresh };
 }
 
@@ -386,12 +485,14 @@ export function useOrganizationLiveActivity(
     defaultToLatestRun = false,
   } = params;
   const parsedWorkspaceId = useMemo(() => tryParseWorkspaceId(workspaceId), [workspaceId]);
-  const target = useMemo(
-    () => resolveFetchTarget(client, parsedWorkspaceId, ledger, online),
-    [client, parsedWorkspaceId, ledger, online],
+  const hasClient = client !== undefined;
+  const scope = useMemo(
+    () => resolveStableScope(hasClient, parsedWorkspaceId, ledger, online),
+    [hasClient, parsedWorkspaceId, ledger, online],
   );
   const { activeSnapshot, loading, hasLiveRun, refresh } = useLiveActivityFetcher({
-    target,
+    scope,
+    client,
     missionsAccess,
     selectedRunId,
     combinedTick: `${String(refreshTick)}:${String(realtimeTick)}`,

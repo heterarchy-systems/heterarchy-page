@@ -41,7 +41,10 @@ interface PeerPortOrderEntry {
   readonly lane: number;
 }
 
-const SUMMARY_CLEAN_PREFIX = /^(?:@[a-z0-9_-]+\s+)+/gi;
+const SUMMARY_CLEAN_PREFIX = /^(?:`?@[a-z0-9_-]+`?[\s,:·-]*)+/gi;
+const BRACKET_TAG_PREFIX = /^(?:\[[^\]]*\]\s*)+/g;
+const ROLE_BOILERPLATE_PREFIX = /^(?:수신|발신|보고|전달|요청)\s*[:：]\s*/i;
+const INLINE_MENTION_TOKENS = /`?@[a-z0-9_-]+`?/gi;
 const ACCEPTED_TOKEN_PATTERN = /\[accepted\]|\bACCEPTED\b/i;
 const MAX_PILL_SUMMARY_CHARS = 18;
 const PORT_STEP_PX = 16;
@@ -106,14 +109,35 @@ function resolveRepresentativeSeq(edge: CollaborationDirectedEdge): number | nul
 }
 
 function cleanShortSummary(raw: string): string {
-  const stripped = raw
+  const firstLine = raw
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line.length > 0 && !/^(?:`?@[a-z0-9_-]+`?[\s,]*)+$/i.test(line)) ?? raw;
+  const stripped = firstLine
+    .replace(BRACKET_TAG_PREFIX, '')
+    .replace(SUMMARY_CLEAN_PREFIX, '')
+    .replace(BRACKET_TAG_PREFIX, '')
+    .replace(ROLE_BOILERPLATE_PREFIX, '')
     .replace(SUMMARY_CLEAN_PREFIX, '')
     .replace(/\[(?:accepted|changes_requested|rejected)\]/gi, '')
+    .replace(INLINE_MENTION_TOKENS, '')
     .replace(/[#*`]/g, '')
     .replace(/\s+/g, ' ')
+    .replace(/^[,:·\-–—\s]+/, '')
     .trim();
   if (stripped.length <= MAX_PILL_SUMMARY_CHARS) return stripped;
   return `${stripped.slice(0, MAX_PILL_SUMMARY_CHARS).trimEnd()}…`;
+}
+
+export function sortEdgesChronologically(
+  edges: readonly CollaborationDirectedEdge[],
+): readonly CollaborationDirectedEdge[] {
+  return [...edges].sort((a, b) => {
+    const seqA = resolveRepresentativeSeq(a) ?? Number.MAX_SAFE_INTEGER;
+    const seqB = resolveRepresentativeSeq(b) ?? Number.MAX_SAFE_INTEGER;
+    if (seqA !== seqB) return seqA - seqB;
+    return a.latestTimestampMs - b.latestTimestampMs;
+  });
 }
 
 export function formatReadableEdgePillLabel(

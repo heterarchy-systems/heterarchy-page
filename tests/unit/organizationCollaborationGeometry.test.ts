@@ -154,5 +154,17 @@ describe('organizationCollaborationGeometry (Option A planar layout & readable l
     expect(label).toContain('승인');
     expect(isEdgeInFocus(acceptedEdge, 'risk', null)).toBe(true);
     expect(isEdgeInFocus(acceptedEdge, 'quant', null)).toBe(false);
+
+    const noisyEdge = makeEdge(
+      'orch',
+      'research',
+      'request',
+      2,
+      '[Team: 리서치팀 | Role: 가설 검증관] `@worker-2` `@verifier-1` Alexandria 가설 반증 기준 요약',
+    );
+    const cleaned = formatReadableEdgePillLabel(stubT, noisyEdge);
+    expect(cleaned).not.toContain('[Team:');
+    expect(cleaned).not.toContain('@worker-2');
+    expect(cleaned).toContain('#2 Alexandria');
   });
 });

@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import type { ScheduledJobItem } from '../../../api/types';
 import { TW_BTN_CANCEL_PILL, TW_BTN_DANGER_CONFIRM_PILL, TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FOCUS_RING, TW_MODAL_BACKDROP, TW_MODAL_SURFACE } from '../../../styles/twTokens';
-import { AlertIcon, ExternalLinkIcon, FolderOpenIcon, GitBranchIcon, PlusIcon } from '../../icons/MonolineIcons';
+import { AlertIcon, ArrowLeftIcon, ExternalLinkIcon, FolderOpenIcon, GitBranchIcon, PlusIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels';
 import type { OrganizationTeamActions } from '../OrganizationTeamCard';
 import { OrganizationTeamMemberList } from '../OrganizationTeamMemberList';
@@ -15,7 +15,7 @@ import { countedAgentProfileIds, describeOrganizationError, eligibleMemberProfil
 import type { ScheduleTeamTarget } from '../scheduledFormHelpers';
 import { EngineGlyph } from './OrganizationModelPill';
 import { summarizeTeamModelMix } from './organizationModelBadges';
-import type { TeamFolderActivityProjection, TeamFolderLiveStatus, TeamModelMixChip } from './organizationViewContracts';
+import type { TeamActiveTaskSummary, TeamFolderActivityProjection, TeamFolderLiveStatus, TeamModelMixChip } from './organizationViewContracts';
 import { TeamFolderActivityPanel } from './TeamFolderActivityPanel';
 
 export interface OrganizationTeamFolderProps {
@@ -24,9 +24,10 @@ export interface OrganizationTeamFolderProps {
   readonly profiles: readonly AgentProfileView[];
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly activity?: TeamFolderActivityProjection | undefined;
-  readonly expanded?: boolean | undefined;
+  readonly selectedRunId?: string | null | undefined;
   readonly selectedMemberProfileId?: string | null | undefined;
-  readonly onToggleExpand?: (() => void) | undefined;
+  readonly onBackToOverview?: (() => void) | undefined;
+  readonly onSelectRunId?: ((dagRunId: string | null) => void) | undefined;
   readonly onSelectMemberProfile?: ((profileId: string | null) => void) | undefined;
   readonly onOpenRunInWorkbench?: ((dagRunId: string, profileId?: string | null) => void) | undefined;
   readonly onJumpToRecipient?: ((toTeamId: string | null, toProfileId: string | null) => void) | undefined;
@@ -111,6 +112,7 @@ function FolderHeaderBar(props: {
   readonly leadershipText: string;
   readonly editable: boolean;
   readonly addBlockReason: string | null;
+  readonly onBackToOverview?: (() => void) | undefined;
   readonly onToggleLaunch: () => void;
   readonly onToggleAdd: () => void;
   readonly onRequestRetire: () => void;
@@ -118,45 +120,80 @@ function FolderHeaderBar(props: {
   const { t } = useTranslation();
   const { team, members, maxMembers } = props.entry;
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--card-border)]">
-      <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-        <FolderOpenIcon className="w-4 h-4 shrink-0 text-[var(--link)]" />
-        <h3 className="text-sm font-semibold text-[var(--foreground)] truncate">{team.name}</h3>
-        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium ${FOLDER_STATUS_STYLE[props.status]}`}>
-          {props.status === 'working' ? (
-            <span className="relative flex w-2 h-2" aria-hidden="true">
-              <span className="animate-ping absolute inline-flex w-full h-full rounded-full bg-[var(--success)] opacity-75" />
-              <span className="relative inline-flex w-2 h-2 rounded-full bg-[var(--success)]" />
-            </span>
-          ) : null}
-          <span>{t(FOLDER_STATUS_LABEL_KEY[props.status], { count: props.workingCount })}</span>
-        </span>
-        <span className="font-mono text-[11px] font-medium text-[var(--muted-foreground)] tabular-nums">({String(members.length)}/{String(maxMembers)})</span>
-        {props.modelMix.map((chip) => (
-          <span key={chip.engine} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-            <EngineGlyph engine={chip.engine} />
-            <span>{chip.label}</span>
-          </span>
-        ))}
-        <span data-testid={`org-team-leadership-${team.teamId}`} className="text-[11px] text-[var(--muted-foreground)]">{props.leadershipText}</span>
-      </div>
-      {props.editable ? (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button type="button" data-testid={`org-launch-team-dag-${team.teamId}`} disabled={members.length === 0} title={members.length === 0 ? t('organization.team.runNeedsMembers') : undefined} onClick={props.onToggleLaunch} className={`${TW_BTN_PRIMARY} ${TW_FOCUS_RING}`}>
-            <GitBranchIcon className="w-3.5 h-3.5" />
-            <span>{t('organization.team.runDag')}</span>
+    <header className="px-5 py-3.5 border-b border-[var(--card-border)] space-y-2.5 bg-[var(--sidebar)]/35">
+      {props.onBackToOverview !== undefined ? (
+        <div className="flex items-center gap-2 text-xs">
+          <button
+            type="button"
+            data-testid="org-team-back-to-overview"
+            onClick={props.onBackToOverview}
+            className={`inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--link)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+          >
+            <ArrowLeftIcon className="w-3.5 h-3.5" />
+            <span>{t('organization.collab.backToOverview')}</span>
           </button>
-          <button type="button" disabled={props.addBlockReason !== null} title={props.addBlockReason ?? undefined} onClick={props.onToggleAdd} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
-            <PlusIcon className="w-3.5 h-3.5" />
-            <span>{t('organization.team.addMember')}</span>
-          </button>
-          <button type="button" onClick={props.onRequestRetire} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
-            <span>{t('organization.team.retire')}</span>
-          </button>
+          <span className="text-[var(--muted-foreground)]/50">/</span>
+          <span className="font-semibold text-[var(--foreground)]">{team.name}</span>
         </div>
       ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+          <FolderOpenIcon className="w-4 h-4 shrink-0 text-[var(--link)]" />
+          <h3 className="text-base font-semibold text-[var(--foreground)] truncate">{team.name}</h3>
+          <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ${FOLDER_STATUS_STYLE[props.status]}`}>
+            {props.status === 'working' ? (
+              <span className="relative flex w-2 h-2" aria-hidden="true">
+                <span className="animate-ping absolute inline-flex w-full h-full rounded-full bg-[var(--success)] opacity-75" />
+                <span className="relative inline-flex w-2 h-2 rounded-full bg-[var(--success)]" />
+              </span>
+            ) : null}
+            <span>{t(FOLDER_STATUS_LABEL_KEY[props.status], { count: props.workingCount })}</span>
+          </span>
+          <span className="font-mono text-xs font-medium text-[var(--muted-foreground)] tabular-nums">({String(members.length)}/{String(maxMembers)})</span>
+          {props.modelMix.map((chip) => (
+            <span key={chip.engine} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)] tabular-nums">
+              <EngineGlyph engine={chip.engine} />
+              <span>{chip.label}</span>
+            </span>
+          ))}
+          <span data-testid={`org-team-leadership-${team.teamId}`} className="text-xs text-[var(--muted-foreground)]">{props.leadershipText}</span>
+        </div>
+        {props.editable ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button type="button" data-testid={`org-launch-team-dag-${team.teamId}`} disabled={members.length === 0} title={members.length === 0 ? t('organization.team.runNeedsMembers') : undefined} onClick={props.onToggleLaunch} className={`${TW_BTN_PRIMARY} ${TW_FOCUS_RING}`}>
+              <GitBranchIcon className="w-3.5 h-3.5" />
+              <span>{t('organization.team.runDag')}</span>
+            </button>
+            <button type="button" disabled={props.addBlockReason !== null} title={props.addBlockReason ?? undefined} onClick={props.onToggleAdd} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
+              <PlusIcon className="w-3.5 h-3.5" />
+              <span>{t('organization.team.addMember')}</span>
+            </button>
+            <button type="button" onClick={props.onRequestRetire} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
+              <span>{t('organization.team.retire')}</span>
+            </button>
+          </div>
+        ) : null}
+      </div>
     </header>
   );
+}
+
+function collectTeamTasks(activity: TeamFolderActivityProjection | undefined): readonly TeamActiveTaskSummary[] {
+  if (activity === undefined) return [];
+  const list: TeamActiveTaskSummary[] = [];
+  const seen = new Set<string>();
+  if (activity.currentTask !== null) {
+    list.push(activity.currentTask);
+    seen.add(activity.currentTask.dagRunId);
+  }
+  for (const item of activity.recentTasks) {
+    if (!seen.has(item.dagRunId)) {
+      list.push(item);
+      seen.add(item.dagRunId);
+    }
+  }
+  return list;
 }
 
 function FolderMetadataStrip(props: {
@@ -165,8 +202,10 @@ function FolderMetadataStrip(props: {
   readonly purpose: string;
   readonly activeMission: TeamFolderActivityProjection['activeMission'];
   readonly activity: TeamFolderActivityProjection | undefined;
+  readonly selectedRunId?: string | null | undefined;
   readonly editable: boolean;
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
+  readonly onSelectRunId?: ((dagRunId: string | null) => void) | undefined;
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
   readonly onOpenRunInWorkbench?: ((dagRunId: string, profileId?: string | null) => void) | undefined;
 }): ReactElement {
@@ -174,27 +213,43 @@ function FolderMetadataStrip(props: {
   const { activeMission, activity, purpose } = props;
   const missionPurpose = activeMission?.purpose ?? purpose;
   const currentTask = activity?.currentTask ?? null;
+  const teamTasks = collectTeamTasks(activity);
   const purposeKey = activeMission !== null ? 'organization.folder.activeMissionHeading' : 'organization.folder.purposeHeading';
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--card-border)] border-b border-[var(--card-border)] bg-[var(--sidebar)]/40 text-xs">
+    <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--card-border)] border-b border-[var(--card-border)] bg-[var(--sidebar)]/20 text-xs">
       <div className="px-5 py-2.5 space-y-1 min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-medium text-[var(--muted-foreground)]">{t(purposeKey)}</span>
-          {activeMission !== null ? <span className="px-1.5 py-0.5 rounded-lg bg-[var(--link-soft)] font-mono text-[11px] font-medium text-[var(--link)]">{activeMission.planState ?? activeMission.state}</span> : null}
+          <span className="text-xs font-medium text-[var(--muted-foreground)]">{t(purposeKey)}</span>
+          {activeMission !== null ? <span className="px-1.5 py-0.5 rounded-lg bg-[var(--link-soft)] font-mono text-xs font-medium text-[var(--link)]">{activeMission.planState ?? activeMission.state}</span> : null}
         </div>
         {missionPurpose.length > 0 ? <p className="text-xs text-[var(--foreground)] leading-relaxed">{missionPurpose}</p> : null}
       </div>
-      <div className="px-5 py-2.5 space-y-1 min-w-0">
-        <span className="block text-[11px] font-medium text-[var(--muted-foreground)]">{t('organization.folder.currentTaskHeading')}</span>
+
+      <div className="px-5 py-2.5 space-y-1.5 min-w-0">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--muted-foreground)]">{t('organization.folder.currentTaskHeading')}</span>
+          {teamTasks.length > 1 && props.onSelectRunId !== undefined ? (
+            <select
+              aria-label={t('organization.collab.switchTaskLabel')}
+              value={props.selectedRunId ?? currentTask?.dagRunId ?? ''}
+              onChange={(e) => props.onSelectRunId?.(e.target.value === '' ? null : e.target.value)}
+              className={`h-6 max-w-48 px-2 truncate rounded-md border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] ${TW_FOCUS_RING}`}
+            >
+              {teamTasks.map((task) => (
+                <option key={task.dagRunId} value={task.dagRunId}>{task.title}</option>
+              ))}
+            </select>
+          ) : null}
+        </div>
         {currentTask !== null ? (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-medium text-[var(--foreground)] truncate max-w-full">{currentTask.title}</span>
-            <span className="font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
+            <span className="font-mono text-xs text-[var(--muted-foreground)] tabular-nums">
               {t('organization.folder.taskProgress', { turns: currentTask.turnsUsed, maxTurns: currentTask.maxTurns, completed: currentTask.completedMemberCount, total: currentTask.totalParticipatingCount })}
             </span>
             {props.onOpenRunInWorkbench !== undefined ? (
-              <button type="button" onClick={() => props.onOpenRunInWorkbench?.(currentTask.dagRunId, null)} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium text-[var(--link)] hover:bg-[var(--link-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}>
+              <button type="button" onClick={() => props.onOpenRunInWorkbench?.(currentTask.dagRunId, null)} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-medium text-[var(--link)] hover:bg-[var(--link-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}>
                 <ExternalLinkIcon className="w-3 h-3" />
                 <span>{t('organization.folder.openInWorkbench')}</span>
               </button>
@@ -204,6 +259,7 @@ function FolderMetadataStrip(props: {
           <p className="text-xs text-[var(--muted-foreground)]">{t('organization.folder.noActiveTask')}</p>
         )}
       </div>
+
       <div className="px-5 py-2.5 flex items-center min-w-0">
         <div className="w-full">
           <TeamScheduleSummary organizationId={props.organizationId} teamId={props.teamId} schedules={props.schedules} onScheduleTeam={props.editable ? props.onScheduleTeam : undefined} flat />
@@ -248,7 +304,7 @@ function FolderInlineFormsBand({ folderProps, editable, panel, addableCandidates
   );
 }
 
-/** Flat, hairline-divided right-pane Team Folder Detail view with live member activity inspector. */
+/** Dedicated full-panel Team Page with breadcrumb, naturally absorbed task switcher, and live workforce stations. */
 export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): ReactElement {
   const { entry, ledger, profiles, activity, actions } = props;
   const { t } = useTranslation();
@@ -268,8 +324,8 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
 
   return (
     <article id={`org-team-folder-${entry.team.teamId}`} data-testid={`org-team-folder-${entry.team.teamId}`} aria-label={t('organization.team.aria', { name: entry.team.name })} className="flex flex-col min-w-0">
-      <FolderHeaderBar entry={entry} status={status} workingCount={activity?.workingCount ?? 0} modelMix={modelMix} leadershipText={leadershipLine(t, entry, profiles)} editable={editable} addBlockReason={addBlockReason} onToggleLaunch={() => setPanel((prev) => (prev === 'launch' ? 'none' : 'launch'))} onToggleAdd={() => setPanel((prev) => (prev === 'add' ? 'none' : 'add'))} onRequestRetire={() => setConfirmRetire(true)} />
-      <FolderMetadataStrip organizationId={ledger.organization.organizationId} teamId={entry.team.teamId} purpose={entry.team.purpose} activeMission={activity?.activeMission ?? null} activity={activity} editable={editable} schedules={props.schedules} onScheduleTeam={props.onScheduleTeam} onOpenRunInWorkbench={props.onOpenRunInWorkbench} />
+      <FolderHeaderBar entry={entry} status={status} workingCount={activity?.workingCount ?? 0} modelMix={modelMix} leadershipText={leadershipLine(t, entry, profiles)} editable={editable} addBlockReason={addBlockReason} onBackToOverview={props.onBackToOverview} onToggleLaunch={() => setPanel((prev) => (prev === 'launch' ? 'none' : 'launch'))} onToggleAdd={() => setPanel((prev) => (prev === 'add' ? 'none' : 'add'))} onRequestRetire={() => setConfirmRetire(true)} />
+      <FolderMetadataStrip organizationId={ledger.organization.organizationId} teamId={entry.team.teamId} purpose={entry.team.purpose} activeMission={activity?.activeMission ?? null} activity={activity} selectedRunId={props.selectedRunId} editable={editable} schedules={props.schedules} onSelectRunId={props.onSelectRunId} onScheduleTeam={props.onScheduleTeam} onOpenRunInWorkbench={props.onOpenRunInWorkbench} />
       <FolderInlineFormsBand folderProps={props} editable={editable} panel={panel} addableCandidates={addable.candidates} addBlockReason={addBlockReason} busy={busy} error={error} onClosePanel={() => setPanel('none')} run={run} />
       {activity !== undefined ? (
         <TeamFolderActivityPanel teamName={entry.team.name} maxMembers={entry.maxMembers} activity={activity} selectedMemberProfileId={props.selectedMemberProfileId} onSelectMemberProfile={props.onSelectMemberProfile} editable={editable} busy={busy} onRemoveMember={removeMember} onOpenRunInWorkbench={props.onOpenRunInWorkbench} onJumpToRecipient={props.onJumpToRecipient} />
