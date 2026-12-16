@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon } from '../../icons/MonolineIcons';
+import { TEAM_SIZE_MIN } from '../../../api/nativeOrganizationWire';
+import { ArrowRightIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, UserMinusIcon } from '../../icons/MonolineIcons';
 import { TW_FOCUS_RING } from '../../../styles/twTokens';
 import { MarkdownContent } from '../../common/MarkdownContent';
 import { OrganizationModelPill } from './OrganizationModelPill';
@@ -14,6 +15,7 @@ import type {
 
 export interface TeamMemberInspectorTabsProps {
   readonly teamName: string;
+  readonly memberCount?: number | undefined;
   readonly member: TeamMemberLiveActivity;
   readonly currentTask: TeamActiveTaskSummary | null;
   readonly editable: boolean;
@@ -213,10 +215,14 @@ function MemberIdentityMeta({ member }: { readonly member: TeamMemberLiveActivit
 
 /** Flat hairline-divided activity, prompt receipt, and outgoing handoff inspector for the active agent. */
 export function TeamMemberInspectorTabs({
-  teamName, member, editable, busy, onRemoveMember, onJumpToRecipient,
+  teamName, memberCount, member, editable, busy, onRemoveMember, onJumpToRecipient,
 }: TeamMemberInspectorTabsProps): ReactElement {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<InspectorTabId>('output');
+  const minMembersLocked = memberCount !== undefined && memberCount <= TEAM_SIZE_MIN;
+  const removeDisabledReason = minMembersLocked
+    ? t('organization.team.removeMinMembersHint', { min: TEAM_SIZE_MIN })
+    : undefined;
   const tabs: readonly { readonly id: InspectorTabId; readonly label: string; readonly count: number | null }[] = [
     { id: 'output', label: t('organization.folder.tabOutput'), count: null },
     { id: 'prompt', label: t('organization.folder.tabPrompt'), count: member.receivedPrompts.length },
@@ -241,8 +247,16 @@ export function TeamMemberInspectorTabs({
             })}
           </div>
           {editable ? (
-            <button type="button" disabled={busy} aria-label={t('organization.team.removeAria', { member: member.displayName, team: teamName })} onClick={() => onRemoveMember(member.participationId)} className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}>
-              <CloseIcon className="w-3 h-3" />
+            <button
+              type="button"
+              data-testid={`org-request-remove-member-${member.participationId}`}
+              disabled={busy || minMembersLocked}
+              title={removeDisabledReason}
+              aria-label={t('organization.team.removeAria', { member: member.displayName, team: teamName })}
+              onClick={() => onRemoveMember(member.participationId)}
+              className={`ml-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs text-[var(--muted-foreground)] hover:bg-[var(--error-soft)] hover:text-[var(--error)] disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--muted-foreground)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+            >
+              <UserMinusIcon className="w-3.5 h-3.5" />
               <span>{t('organization.team.remove')}</span>
             </button>
           ) : null}

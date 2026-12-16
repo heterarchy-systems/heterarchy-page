@@ -26,6 +26,11 @@ import {
   resolveProfileName,
 } from './organizationLedgerUi';
 import { OrganizationTeamMemberList } from './OrganizationTeamMemberList';
+import { RemoveTeamMemberDialog } from './organization/RemoveTeamMemberDialog';
+import {
+  buildRemoveTargetFromTeamEntry,
+  type RemoveTeamMemberTarget,
+} from './organization/removeTeamMemberTarget';
 import type { TeamLaunchDagRequest } from './organizationTeamExecution';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import { TeamDagLaunchForm } from './TeamDagLaunchForm';
@@ -165,6 +170,7 @@ export function OrganizationTeamCard({
   const { t } = useTranslation();
   const [panel, setPanel] = useState<CardPanel>('none');
   const [confirmRetire, setConfirmRetire] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<RemoveTeamMemberTarget | null>(null);
   const { busy, error, run } = useCardAction();
   const { team, members } = entry;
   const retired = isRetiredTeam(entry);
@@ -300,9 +306,31 @@ export function OrganizationTeamCard({
         editable={editable}
         busy={busy}
         onRemove={(participationId) => {
-          run(() => actions.removeMember(team.teamId, { expectedTeamRevision: team.revision, participationId }));
+          setPendingRemove(buildRemoveTargetFromTeamEntry(entry, profiles, participationId));
         }}
       />
+
+      {pendingRemove !== null ? (
+        <RemoveTeamMemberDialog
+          teamName={team.name}
+          currentMemberCount={members.length}
+          target={pendingRemove}
+          busy={busy}
+          onCancel={() => {
+            setPendingRemove(null);
+          }}
+          onConfirm={() => {
+            const target = pendingRemove;
+            setPendingRemove(null);
+            run(() =>
+              actions.removeMember(team.teamId, {
+                expectedTeamRevision: team.revision,
+                participationId: target.participationId,
+              }),
+            );
+          }}
+        />
+      ) : null}
 
       {confirmRetire ? (
         <RetireTeamDialog

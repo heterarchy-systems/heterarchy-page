@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LaunchDagRunRequest, LaunchDagRunResponse } from '../../src/renderer/api/dagRunDriverTypes';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
@@ -411,6 +412,142 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
       modelId: 'gpt-5-codex',
       effect: 'medium',
       personaSkillId: 'persona-live-operator',
+    });
+  });
+
+  it('guards 2-member teams, requires explicit confirmation before removing a 3rd member, and supports 1-click undo', async () => {
+    const user = userEvent.setup();
+    const base = buildSkyQuantFixture();
+    const profileOrder = parseProfileId('20000000-0000-4000-8000-000000000008');
+    const profilePerf = parseProfileId('20000000-0000-4000-8000-000000000009');
+    const profiles: readonly AgentProfileView[] = [
+      ...base.profiles,
+      makeProfile(profileOrder, '주문 관리관', 'claude', 'claude-sonnet-5-5', 'high', 'persona-order-manager'),
+      makeProfile(profilePerf, '성과 분석가', 'agy', 'gemini-4-neon', 'high', 'persona-perf-attribution'),
+    ];
+    const initialOpsMembers: readonly OrganizationTeamMemberRecord[] = [
+      makeTeamMember(TEAM_OPS, 'part-ops', PROFILE_OPS, '실거래 관제관', '실거래'),
+      makeTeamMember(TEAM_OPS, 'part-order', profileOrder, '주문 관리관', '주문 관리'),
+      {
+        ...makeTeamMember(TEAM_OPS, 'part-perf', profilePerf, '성과 분석가', '성과 분석'),
+        personaSkillId: 'persona-perf-attribution',
+      },
+    ];
+    const initialLedger: NativeOrganizationLedger = {
+      ...base.ledger,
+      teams: base.ledger.teams.map((entry) =>
+        entry.team.teamId === TEAM_OPS
+          ? makeTeam(TEAM_OPS, '운용팀', '실거래·주문·성과 귀인', initialOpsMembers)
+          : entry,
+      ),
+    };
+    const removeSpy = vi.fn();
+    const addSpy = vi.fn();
+
+    function StatefulOrgHarness(): ReactElement {
+      const [currentLedger, setCurrentLedger] = useState(initialLedger);
+      const baseCtrl = buildMockController(currentLedger);
+      const controller: NativeOrganizationsController = {
+        ...baseCtrl,
+        removeMember: (teamId, input) => {
+          removeSpy(teamId, input);
+          setCurrentLedger((prev) => ({
+            ...prev,
+            teams: prev.teams.map((t) =>
+              t.team.teamId !== teamId
+                ? t
+                : {
+                    ...t,
+                    team: { ...t.team, revision: t.team.revision + 1 },
+                    members: t.members.filter((m) => m.participationId !== input.participationId),
+                  },
+            ),
+          }));
+          return Promise.resolve();
+        },
+        addMember: (teamId, input) => {
+          addSpy(teamId, input);
+          setCurrentLedger((prev) => ({
+            ...prev,
+            teams: prev.teams.map((t) =>
+              t.team.teamId !== teamId
+                ? t
+                : {
+                    ...t,
+                    team: { ...t.team, revision: t.team.revision + 1 },
+                    members: [
+                      ...t.members,
+                      {
+                        ...makeTeamMember(teamId, 'part-perf-restored', parseProfileId(input.profileId), '성과 분석가', input.role ?? ''),
+                        personaSkillId: input.personaSkillId ?? null,
+                      },
+                    ],
+                  },
+            ),
+          }));
+          return Promise.resolve();
+        },
+      };
+      return (
+        <OrganizationModeView
+          organizations={controller}
+          profiles={profiles}
+          onLaunchTeamDag={vi.fn(() => Promise.resolve())}
+          workspaceId={WORKSPACE_ID}
+          online={true}
+        />
+      );
+    }
+
+    render(<StatefulOrgHarness />);
+
+    // 1. 2-member team (리서치팀) disables removal so minimum 2 members cannot be broken
+    await user.click(screen.getByTestId(`org-collab-node-${TEAM_RESEARCH}`));
+    expect(
+      screen.getByTestId<HTMLButtonElement>('org-request-remove-member-part-macro').disabled,
+    ).toBe(true);
+
+    // 2. Navigate to 3-member 운용팀 and select 성과 분석가
+    await user.click(screen.getByTestId('org-team-back-to-overview'));
+    await user.click(screen.getByTestId(`org-collab-node-${TEAM_OPS}`));
+    await user.click(screen.getByTestId('org-folder-member-tab-part-perf'));
+
+    const removeBtn = screen.getByTestId<HTMLButtonElement>('org-request-remove-member-part-perf');
+    expect(removeBtn.disabled).toBe(false);
+    await user.click(removeBtn);
+
+    // Clicking '팀에서 제외' must NOT mutate immediately — opens confirmation modal showing exact model
+    expect(removeSpy).not.toHaveBeenCalled();
+    const dialog = screen.getByTestId('org-remove-member-dialog');
+    expect(within(dialog).getByText(/운용팀에서 성과 분석가 구성원을 제외할까요/)).toBeTruthy();
+    expect(within(dialog).getByText(/gemini-4-neon · high/)).toBeTruthy();
+
+    // Cancel keeps member intact
+    await user.click(within(dialog).getByRole('button', { name: '취소' }));
+    expect(screen.queryByTestId('org-remove-member-dialog')).toBeNull();
+    expect(removeSpy).not.toHaveBeenCalled();
+
+    // Confirming executes removeMember and surfaces 1-click Undo banner
+    await user.click(screen.getByTestId('org-request-remove-member-part-perf'));
+    await user.click(screen.getByTestId('org-confirm-remove-member'));
+    expect(removeSpy).toHaveBeenCalledWith(TEAM_OPS, {
+      expectedTeamRevision: 1,
+      participationId: 'part-perf',
+    });
+
+    const undoBanner = await screen.findByTestId('org-removed-member-undo-banner');
+    expect(within(undoBanner).getByText(/운용팀에서 성과 분석가 구성원이 제외되었습니다/)).toBeTruthy();
+
+    // Clicking Undo restores 성과 분석가 with exact profileId, role, and personaSkillId
+    await user.click(screen.getByTestId('org-undo-remove-member'));
+    expect(addSpy).toHaveBeenCalledWith(TEAM_OPS, {
+      expectedTeamRevision: 2,
+      profileId: profilePerf,
+      role: '성과 분석',
+      personaSkillId: 'persona-perf-attribution',
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('org-removed-member-undo-banner')).toBeNull();
     });
   });
 });

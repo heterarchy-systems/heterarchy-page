@@ -16,6 +16,14 @@ import type { ScheduleTeamTarget } from '../scheduledFormHelpers';
 import { EngineGlyph } from './OrganizationModelPill';
 import { summarizeTeamModelMix } from './organizationModelBadges';
 import type { TeamActiveTaskSummary, TeamFolderActivityProjection, TeamFolderLiveStatus, TeamModelMixChip } from './organizationViewContracts';
+import {
+  RemovedMemberUndoBanner,
+  RemoveTeamMemberDialog,
+} from './RemoveTeamMemberDialog';
+import {
+  buildRemoveTargetFromTeamEntry,
+  type RemoveTeamMemberTarget,
+} from './removeTeamMemberTarget';
 import { TeamFolderActivityPanel } from './TeamFolderActivityPanel';
 
 export interface OrganizationTeamFolderProps {
@@ -337,6 +345,8 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
   const { t } = useTranslation();
   const [panel, setPanel] = useState<FolderPanel>('none');
   const [confirmRetire, setConfirmRetire] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<RemoveTeamMemberTarget | null>(null);
+  const [lastRemoved, setLastRemoved] = useState<RemoveTeamMemberTarget | null>(null);
   const { busy, error, run } = useFolderAction();
 
   const retired = isRetiredTeam(entry);
@@ -345,20 +355,69 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
   const addBlockReason = addMemberBlockReason(t, entry, ledger, addable);
   const status: TeamFolderLiveStatus = retired ? 'retired' : (activity?.status ?? 'idle');
   const modelMix = activity?.modelMix ?? summarizeTeamModelMix(entry.members, profiles);
-  const removeMember = (participationId: string): void => {
-    run(() => actions.removeMember(entry.team.teamId, { expectedTeamRevision: entry.team.revision, participationId }));
+  const requestRemoveMember = (participationId: string): void => {
+    setPendingRemove(buildRemoveTargetFromTeamEntry(entry, profiles, participationId));
   };
+  const undoTarget =
+    editable &&
+    lastRemoved !== null &&
+    !entry.members.some((m) => m.profileId === lastRemoved.profileId)
+      ? lastRemoved
+      : null;
 
   return (
     <article id={`org-team-folder-${entry.team.teamId}`} data-testid={`org-team-folder-${entry.team.teamId}`} aria-label={t('organization.team.aria', { name: entry.team.name })} className="flex flex-col min-w-0 space-y-4">
       <FolderHeaderBar entry={entry} status={status} workingCount={activity?.workingCount ?? 0} modelMix={modelMix} leadershipText={leadershipLine(t, entry, profiles)} editable={editable} addBlockReason={addBlockReason} onBackToOverview={props.onBackToOverview} onToggleLaunch={() => setPanel((prev) => (prev === 'launch' ? 'none' : 'launch'))} onToggleAdd={() => setPanel((prev) => (prev === 'add' ? 'none' : 'add'))} onRequestRetire={() => setConfirmRetire(true)} />
+      {undoTarget !== null ? (
+        <RemovedMemberUndoBanner
+          teamName={entry.team.name}
+          target={undoTarget}
+          busy={busy}
+          onDismiss={() => setLastRemoved(null)}
+          onUndo={() => {
+            if (undoTarget.profileId === null) return;
+            const profileId = undoTarget.profileId;
+            run(
+              () =>
+                actions.addMember(entry.team.teamId, {
+                  expectedTeamRevision: entry.team.revision,
+                  profileId,
+                  role: undoTarget.role,
+                  personaSkillId: undoTarget.personaSkillId,
+                }),
+              () => setLastRemoved(null),
+            );
+          }}
+        />
+      ) : null}
       <FolderMetadataStrip organizationId={ledger.organization.organizationId} teamId={entry.team.teamId} purpose={entry.team.purpose} activeMission={activity?.activeMission ?? null} activity={activity} selectedRunId={props.selectedRunId} editable={editable} schedules={props.schedules} onSelectRunId={props.onSelectRunId} onScheduleTeam={props.onScheduleTeam} onOpenRunInWorkbench={props.onOpenRunInWorkbench} />
       <FolderInlineFormsBand folderProps={props} editable={editable} panel={panel} addableCandidates={addable.candidates} addBlockReason={addBlockReason} busy={busy} error={error} onClosePanel={() => setPanel('none')} run={run} />
       {activity !== undefined ? (
-        <TeamFolderActivityPanel teamName={entry.team.name} maxMembers={entry.maxMembers} activity={activity} selectedMemberProfileId={props.selectedMemberProfileId} onSelectMemberProfile={props.onSelectMemberProfile} editable={editable} busy={busy} onRemoveMember={removeMember} onOpenRunInWorkbench={props.onOpenRunInWorkbench} onJumpToRecipient={props.onJumpToRecipient} />
+        <TeamFolderActivityPanel teamName={entry.team.name} maxMembers={entry.maxMembers} activity={activity} selectedMemberProfileId={props.selectedMemberProfileId} onSelectMemberProfile={props.onSelectMemberProfile} editable={editable} busy={busy} onRemoveMember={requestRemoveMember} onOpenRunInWorkbench={props.onOpenRunInWorkbench} onJumpToRecipient={props.onJumpToRecipient} />
       ) : (
-        <div className="py-2"><OrganizationTeamMemberList entry={entry} profiles={profiles} editable={editable} busy={busy} onRemove={removeMember} /></div>
+        <div className="py-2"><OrganizationTeamMemberList entry={entry} profiles={profiles} editable={editable} busy={busy} onRemove={requestRemoveMember} /></div>
       )}
+      {pendingRemove !== null ? (
+        <RemoveTeamMemberDialog
+          teamName={entry.team.name}
+          currentMemberCount={entry.members.length}
+          target={pendingRemove}
+          busy={busy}
+          onCancel={() => setPendingRemove(null)}
+          onConfirm={() => {
+            const target = pendingRemove;
+            setPendingRemove(null);
+            run(
+              () =>
+                actions.removeMember(entry.team.teamId, {
+                  expectedTeamRevision: entry.team.revision,
+                  participationId: target.participationId,
+                }),
+              () => setLastRemoved(target),
+            );
+          }}
+        />
+      ) : null}
       {confirmRetire ? (
         <RetireTeamDialog teamName={entry.team.name} teamsLimit={ledger.capacity.teamsLimit} busy={busy} onCancel={() => setConfirmRetire(false)} onConfirm={() => { setConfirmRetire(false); run(() => actions.retireTeam(entry.team.teamId, entry.team.revision)); }} />
       ) : null}

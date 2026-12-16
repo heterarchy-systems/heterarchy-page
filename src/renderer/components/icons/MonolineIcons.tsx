@@ -1015,3 +1015,42 @@ export function FolderSettingsIcon({ className }: MonolineIconProps): ReactEleme
     </svg>
   );
 }
+
+/** Monoline person + minus glyph for removing a member from a team (distinct from panel close X). */
+export function UserMinusIcon({ className }: MonolineIconProps): ReactElement {
+  return (
+    <svg
+      className={iconClass(className)}
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="7.25" cy="6" r="2.6" />
+      <path d="M2.5 14.5c0-2.35 2.13-4.1 4.75-4.1s4.75 1.75 4.75 4.1" />
+      <line x1="12.5" y1="8.75" x2="16" y2="8.75" />
+    </svg>
+  );
+}
+
+/** Counter-clockwise undo arrow for instant member restoration. */
+export function UndoRotateIcon({ className }: MonolineIconProps): ReactElement {
+  return (
+    <svg
+      className={iconClass(className)}
+      viewBox="0 0 18 18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3.5 7.25h6.75a4.25 4.25 0 110 8.5H6.5" />
+      <path d="M6.25 4.5L3.5 7.25 6.25 10" />
+    </svg>
+  );
+}

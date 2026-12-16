@@ -94,6 +94,7 @@ export function TeamFolderActivityPanel({
       {selectedMember !== undefined ? (
         <TeamMemberInspectorTabs
           teamName={teamName}
+          memberCount={activity.members.length}
           member={selectedMember}
           currentTask={activity.currentTask}
           editable={editable}
