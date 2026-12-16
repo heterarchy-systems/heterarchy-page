@@ -217,6 +217,10 @@ export const enOrganization = {
     orchestratorRole: 'CEO · Orchestrator',
     collapseFlow: 'Collapse flow',
     expandFlow: 'Expand flow',
+    focusAll: 'All flows',
+    kindAccepted: 'Accepted',
+    inboundShort: 'In {{count}}',
+    outboundShort: 'Out {{count}}',
   },
   errors: {
     organizationNotFound: 'This organization no longer exists. Refresh to see the current list.',

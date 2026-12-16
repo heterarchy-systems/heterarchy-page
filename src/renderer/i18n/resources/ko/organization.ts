@@ -219,6 +219,10 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     orchestratorRole: 'CEO · 오케스트레이터',
     collapseFlow: '흐름도 접기',
     expandFlow: '흐름도 펼치기',
+    focusAll: '전체 흐름',
+    kindAccepted: '승인',
+    inboundShort: '수신 {{count}}',
+    outboundShort: '발신 {{count}}',
   },
   errors: {
     organizationNotFound: '이 조직은 더 이상 없습니다. 새로고침해서 현재 목록을 확인하세요.',
