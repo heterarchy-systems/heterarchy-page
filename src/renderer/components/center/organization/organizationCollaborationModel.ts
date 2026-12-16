@@ -5,6 +5,10 @@ import type {
   OrganizationTeamMemberRecord,
 } from '../../../api/nativeOrganizationTypes';
 import type { OrganizationMissionSummary } from '../../../api/organizationMissionTypes';
+import type {
+  OrganizationCollabInspection,
+  OrganizationCollabSession,
+} from '../../../api/organizationCollabTypes';
 import type { DagRunMember } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam, resolveMemberName } from '../organizationLedgerUi';
@@ -19,6 +23,7 @@ import {
   doesRunInvolveTeam,
   extractLatestMemberDeliverable,
   extractLatestMemberVerdict,
+  isBundleActivelyRunning,
   isOpenTaskBundle,
   isRunRelevantToOrganization,
   isTeamMemberLeader,
@@ -35,6 +40,17 @@ import {
   type MemberExchangeRecord,
   type RunCommunicationResult,
 } from './organizationExchangeExtractor';
+import {
+  buildActiveCollabSessionSummary,
+  buildAvailableGraphRunsWithCollab,
+  buildTeamOfficialOutbox,
+  extractLegacyFencedExchangesForRun,
+  isCollabSessionInProgress,
+  mapCollabSessionStateToFolderStatus,
+  projectCollabSessionExchanges,
+  resolveEffectiveCollabInspection,
+  resolveTeamBoundCollabRunId,
+} from './organizationCollabPacketProjection';
 import {
   resolveMemberModelBadge,
   resolveProfileModelBadge,
@@ -63,6 +79,8 @@ export interface BuildOrganizationLiveProjectionParams {
   readonly profiles: readonly AgentProfileView[];
   readonly inspectedRuns: readonly InspectedOrganizationRunBundle[];
   readonly missionsByTeamId?: ReadonlyMap<string, readonly OrganizationMissionSummary[]> | undefined;
+  readonly collabSessions?: readonly OrganizationCollabSession[] | undefined;
+  readonly activeCollabInspection?: OrganizationCollabInspection | null | undefined;
   readonly selectedRunId?: string | null | undefined;
 }
 
@@ -93,7 +111,7 @@ function buildTaskSummary(
     dagRunId: bundle.run.dagRunId,
     title: bundle.run.title,
     runState: bundle.run.state,
-    isLive: isDagRunInProgressState(bundle.run.state),
+    isLive: isBundleActivelyRunning(bundle),
     turnsUsed: bundle.run.totalTurnsUsed,
     maxTurns: bundle.run.maxTotalTurns,
     workingMemberCount,
@@ -203,32 +221,6 @@ function buildMemberFlowNode(member: TeamMemberLiveActivity): TeamInternalFlowNo
   };
 }
 
-function ensureExternalBridgeNode(
-  extMap: Map<string, TeamInternalFlowNode>,
-  unitKey: string,
-  unitName: string,
-  externalTeamId: string | null,
-  roleHint: string,
-): string {
-  const nodeId = `ext:${unitKey}`;
-  if (!extMap.has(nodeId)) {
-    extMap.set(nodeId, {
-      nodeId,
-      kind: 'external',
-      participationId: null,
-      profileId: null,
-      externalTeamId,
-      displayName: unitName,
-      roleLabel: roleHint,
-      modelLabel: '',
-      status: 'completed',
-      turnsUsed: 0,
-      isLeader: false,
-    });
-  }
-  return nodeId;
-}
-
 function aggregateInternalFlowEdges(
   grouped: ReadonlyMap<string, readonly MemberExchangeRecord[]>,
 ): readonly TeamInternalFlowEdge[] {
@@ -258,31 +250,19 @@ function buildTeamInternalFlow(
   members: readonly TeamMemberLiveActivity[],
   comm: RunCommunicationResult | null,
 ): TeamInternalFlowGraph {
-  const memberNodes = members.map(buildMemberFlowNode);
+  const nodes = members.map(buildMemberFlowNode);
   const nodeIdByProfile = new Map<string, string>();
   for (const m of members) {
     if (m.profileId !== null) nodeIdByProfile.set(m.profileId, `member:${m.participationId}`);
   }
-  const incomingExt = new Map<string, TeamInternalFlowNode>();
-  const outgoingExt = new Map<string, TeamInternalFlowNode>();
   const grouped = new Map<string, MemberExchangeRecord[]>();
   for (const ex of comm?.memberExchanges ?? []) {
     const fromLocal = ex.fromTeamId === teamId ? nodeIdByProfile.get(ex.fromProfileId) : undefined;
     const toLocal = ex.toTeamId === teamId ? nodeIdByProfile.get(ex.toProfileId) : undefined;
-    if (fromLocal === undefined && toLocal === undefined) continue;
-    const fromNodeId =
-      fromLocal ??
-      ensureExternalBridgeNode(incomingExt, ex.fromUnitId ?? ex.fromUnitName, ex.fromUnitName, ex.fromTeamId, ex.fromDisplayName);
-    const toNodeId =
-      toLocal ??
-      ensureExternalBridgeNode(outgoingExt, ex.toUnitId ?? ex.toUnitName, ex.toUnitName, ex.toTeamId, ex.toDisplayName);
-    if (fromNodeId !== toNodeId) pushMapListItem(grouped, `${fromNodeId}->${toNodeId}`, ex);
+    if (fromLocal !== undefined && toLocal !== undefined && fromLocal !== toLocal) {
+      pushMapListItem(grouped, `${fromLocal}->${toLocal}`, ex);
+    }
   }
-  const nodes: TeamInternalFlowNode[] = [
-    ...incomingExt.values(),
-    ...memberNodes,
-    ...[...outgoingExt.values()].filter((n) => !incomingExt.has(n.nodeId)),
-  ];
   return { nodes, edges: aggregateInternalFlowEdges(grouped) };
 }
 
@@ -293,14 +273,18 @@ function buildTeamFolderProjection(
   orgRuns: readonly InspectedOrganizationRunBundle[],
   commByRunId: ReadonlyMap<string, RunCommunicationResult>,
   missionsByTeamId: ReadonlyMap<string, readonly OrganizationMissionSummary[]> | undefined,
+  activeCollabInspection: OrganizationCollabInspection | null,
   selectedRunId: string | null,
 ): TeamFolderActivityProjection {
   const teamId = entry.team.teamId;
   const teamRuns = orgRuns.filter((b) => doesRunInvolveTeam(b, teamId, index));
+  const boundChildRunId = resolveTeamBoundCollabRunId(teamId, activeCollabInspection);
+  const boundChild =
+    boundChildRunId !== null ? teamRuns.find((b) => b.run.dagRunId === boundChildRunId) : undefined;
   const selected =
     selectedRunId !== null ? teamRuns.find((b) => b.run.dagRunId === selectedRunId) : undefined;
   const currentBundle =
-    selected ?? teamRuns.find((b) => isOpenTaskBundle(b)) ?? teamRuns[0] ?? null;
+    boundChild ?? selected ?? teamRuns.find((b) => isOpenTaskBundle(b)) ?? teamRuns[0] ?? null;
   const comm = currentBundle !== null ? (commByRunId.get(currentBundle.run.dagRunId) ?? null) : null;
   const members = entry.members.map((teamMember) => {
     const ref =
@@ -314,6 +298,7 @@ function buildTeamFolderProjection(
   const workingCount = members.filter((m) => m.status === 'working' || m.status === 'queued').length;
   const currentTask = currentBundle !== null ? buildTaskSummary(currentBundle, index, teamId) : null;
   const hasCompleted = members.some((m) => m.status === 'completed');
+  const officialOutbox = buildTeamOfficialOutbox(teamId, activeCollabInspection, currentBundle, index);
   return {
     teamId,
     teamName: entry.team.name,
@@ -326,6 +311,7 @@ function buildTeamFolderProjection(
     recentTasks: teamRuns.map((b) => buildTaskSummary(b, index, teamId)),
     members,
     internalFlow: buildTeamInternalFlow(teamId, members, comm),
+    ...(officialOutbox !== undefined ? { officialOutbox } : {}),
   };
 }
 
@@ -345,16 +331,14 @@ function findOrchestratorMember(
   return orchRef !== undefined ? orchRef.member : null;
 }
 
-function isActivelyRunningStatus(
-  runState: InspectedOrganizationRunBundle['run']['state'],
-  status: TeamMemberLiveActivity['status'],
-): boolean {
+function isActivelyRunningStatus(runState: InspectedOrganizationRunBundle['run']['state'], status: TeamMemberLiveActivity['status']): boolean {
   return isDagRunInProgressState(runState) && (status === 'working' || status === 'queued');
 }
 
 function inspectOrchestratorState(
   graphBundles: readonly InspectedOrganizationRunBundle[],
   commByRunId: ReadonlyMap<string, RunCommunicationResult>,
+  activeCollabInspection: OrganizationCollabInspection | null,
 ): { readonly runtimeModel: string | null; readonly workingCount: number; readonly status: TeamFolderLiveStatus } {
   let runtimeModel: string | null = null;
   let workingCount = 0;
@@ -367,16 +351,56 @@ function inspectOrchestratorState(
     if (isActivelyRunningStatus(bundle.run.state, status)) workingCount = 1;
     else if (status === 'completed') hasCompleted = true;
   }
+  if (activeCollabInspection !== null) {
+    const sessionStatus = mapCollabSessionStateToFolderStatus(activeCollabInspection.session.state);
+    const sessionWorking = isCollabSessionInProgress(activeCollabInspection.session.state) ? 1 : workingCount;
+    return { runtimeModel, workingCount: sessionWorking, status: sessionStatus };
+  }
   const status: TeamFolderLiveStatus = workingCount > 0 ? 'working' : hasCompleted ? 'completed' : 'idle';
   return { runtimeModel, workingCount, status };
+}
+
+function resolveTeamLeaderDisplay(
+  entry: NativeOrganizationTeam,
+  proj: TeamFolderActivityProjection | undefined,
+  profiles: readonly AgentProfileView[],
+): {
+  readonly hasActiveLeader: boolean;
+  readonly leaderName: string | null;
+  readonly leaderModelLabel: string | null;
+} {
+  if (entry.leadership.state !== 'ACTIVE') {
+    return { hasActiveLeader: false, leaderName: null, leaderModelLabel: null };
+  }
+  const projLeader = proj?.members.find((m) => m.isLeader);
+  if (projLeader !== undefined) {
+    return {
+      hasActiveLeader: true,
+      leaderName: projLeader.displayName,
+      leaderModelLabel: compactMemberModel(projLeader),
+    };
+  }
+  const entryLeader = entry.members.find((m) => isTeamMemberLeader(entry, m));
+  if (entryLeader !== undefined) {
+    const badge = resolveMemberModelBadge(entryLeader, profiles, null);
+    return {
+      hasActiveLeader: true,
+      leaderName: resolveMemberName(profiles, entryLeader),
+      leaderModelLabel:
+        badge.modelId === null ? badge.engineLabel : (badge.shortDisplayLabel ?? badge.shortModelLabel),
+    };
+  }
+  return { hasActiveLeader: true, leaderName: null, leaderModelLabel: null };
 }
 
 function buildTeamUnitNode(
   entry: NativeOrganizationTeam,
   proj: TeamFolderActivityProjection | undefined,
+  profiles: readonly AgentProfileView[],
 ): CollaborationUnitNode {
   const mix = proj !== undefined ? proj.modelMix : [];
   const status = proj !== undefined ? proj.status : isRetiredTeam(entry) ? 'retired' : 'idle';
+  const leader = resolveTeamLeaderDisplay(entry, proj, profiles);
   return {
     unitId: entry.team.teamId,
     kind: 'team',
@@ -387,6 +411,7 @@ function buildTeamUnitNode(
     status,
     workingCount: proj !== undefined ? proj.workingCount : 0,
     memberCount: entry.members.length,
+    ...leader,
   };
 }
 
@@ -398,13 +423,14 @@ function buildCollaborationUnits(
   graphBundles: readonly InspectedOrganizationRunBundle[],
   commByRunId: ReadonlyMap<string, RunCommunicationResult>,
   exchanges: readonly CollaborationExchangeRecord[],
+  activeCollabInspection: OrganizationCollabInspection | null,
 ): readonly CollaborationUnitNode[] {
   const exchangedUnits = new Set<string>();
   for (const ex of exchanges) {
     exchangedUnits.add(ex.fromUnitId);
     exchangedUnits.add(ex.toUnitId);
   }
-  const orch = inspectOrchestratorState(graphBundles, commByRunId);
+  const orch = inspectOrchestratorState(graphBundles, commByRunId, activeCollabInspection);
   const orchBadge = resolveProfileModelBadge(
     profiles.find((p) => p.profileId === index.orchestratorProfileId),
     orch.runtimeModel,
@@ -424,7 +450,7 @@ function buildCollaborationUnits(
   ];
   for (const entry of ledger.teams) {
     if (isRetiredTeam(entry) && !exchangedUnits.has(entry.team.teamId)) continue;
-    units.push(buildTeamUnitNode(entry, teamsById.get(entry.team.teamId)));
+    units.push(buildTeamUnitNode(entry, teamsById.get(entry.team.teamId), profiles));
   }
   return units;
 }
@@ -438,15 +464,27 @@ export function createEmptyOrganizationLiveProjection(
   };
 }
 
+function extractLegacyGraphExchanges(
+  graphBundles: readonly InspectedOrganizationRunBundle[],
+  commByRunId: ReadonlyMap<string, RunCommunicationResult>,
+  index: OrganizationUnitIndex,
+): readonly CollaborationExchangeRecord[] {
+  return graphBundles
+    .flatMap((bundle) => {
+      const fenced = extractLegacyFencedExchangesForRun(bundle, index);
+      return fenced.length > 0 ? fenced : (commByRunId.get(bundle.run.dagRunId)?.crossUnitExchanges ?? []);
+    })
+    .sort(compareExchangesChronologically);
+}
+
 export function buildOrganizationLiveProjection(
   params: BuildOrganizationLiveProjectionParams,
 ): OrganizationLiveProjection {
-  const { ledger, profiles, inspectedRuns, missionsByTeamId } = params;
+  const { ledger, profiles, inspectedRuns, missionsByTeamId, collabSessions } = params;
   const selectedRunId = params.selectedRunId ?? null;
+  const effectiveCollab = resolveEffectiveCollabInspection(params.activeCollabInspection, selectedRunId);
   const index = buildOrganizationUnitIndex(ledger, profiles);
-  const allOrgRuns = inspectedRuns
-    .filter((b) => isRunRelevantToOrganization(b, index))
-    .sort(compareRunsNewestFirst);
+  const allOrgRuns = inspectedRuns.filter((b) => isRunRelevantToOrganization(b, index)).sort(compareRunsNewestFirst);
   const nonAbortedRuns = allOrgRuns.filter((b) => b.run.state !== 'ABORTED');
   const orgRuns =
     selectedRunId !== null && allOrgRuns.some((b) => b.run.dagRunId === selectedRunId)
@@ -462,23 +500,33 @@ export function buildOrganizationLiveProjection(
   for (const entry of ledger.teams) {
     teamsById.set(
       entry.team.teamId,
-      buildTeamFolderProjection(entry, profiles, index, orgRuns, commByRunId, missionsByTeamId, selectedRunId),
+      buildTeamFolderProjection(entry, profiles, index, orgRuns, commByRunId, missionsByTeamId, effectiveCollab, selectedRunId),
     );
   }
   const availableBundles = orgRuns.slice(0, MAX_RECENT_GRAPH_RUNS);
-  const graphBundles =
-    selectedRunId !== null ? orgRuns.filter((b) => b.run.dagRunId === selectedRunId) : availableBundles;
-  const exchanges = graphBundles
-    .flatMap((b) => commByRunId.get(b.run.dagRunId)?.crossUnitExchanges ?? [])
-    .sort(compareExchangesChronologically);
+  const graphBundles = selectedRunId !== null ? orgRuns.filter((b) => b.run.dagRunId === selectedRunId) : availableBundles;
+  const exchanges =
+    effectiveCollab !== null
+      ? projectCollabSessionExchanges(effectiveCollab, index, teamsById)
+      : extractLegacyGraphExchanges(graphBundles, commByRunId, index);
+  const activeCollabSession = effectiveCollab !== null ? buildActiveCollabSessionSummary(effectiveCollab) : null;
+  const effectiveSelectedId =
+    effectiveCollab !== null && selectedRunId === null ? effectiveCollab.session.collabSessionId : selectedRunId;
   return {
     teamsById,
     collaborationGraph: {
-      units: buildCollaborationUnits(ledger, profiles, index, teamsById, graphBundles, commByRunId, exchanges),
+      units: buildCollaborationUnits(ledger, profiles, index, teamsById, graphBundles, commByRunId, exchanges, effectiveCollab),
       edges: aggregateDirectedEdges(exchanges),
       exchanges,
-      availableRuns: availableBundles.map((b) => buildTaskSummary(b, index)),
-      selectedRunId,
+      availableRuns: buildAvailableGraphRunsWithCollab({
+        collabSessions,
+        effectiveCollab,
+        availableBundles,
+        maxRuns: MAX_RECENT_GRAPH_RUNS,
+        buildBundleSummary: (b) => buildTaskSummary(b, index),
+      }),
+      selectedRunId: effectiveSelectedId,
+      ...(activeCollabSession !== null ? { activeCollabSession } : {}),
     },
   };
 }

@@ -5,8 +5,6 @@ import {
   AlertIcon,
   ArrowRightIcon,
   CheckIcon,
-  ExternalLinkIcon,
-  OrganizationHierarchyIcon,
 } from '../../icons/MonolineIcons';
 import { useRoundTableStageWidth } from './useRoundTableStageWidth';
 import {
@@ -84,6 +82,29 @@ function buildFallbackFlowGraph(activity: TeamFolderActivityProjection): TeamInt
   return { nodes, edges: [] };
 }
 
+function isInternalEdgeFocused(
+  edge: TeamInternalFlowEdge,
+  activeEdgeId: string | null,
+  focusedNodeId: string | null,
+): boolean {
+  if (activeEdgeId !== null) return activeEdgeId === edge.edgeId;
+  if (focusedNodeId === null) return true;
+  return edge.fromNodeId === focusedNodeId || edge.toNodeId === focusedNodeId;
+}
+
+function resolveInternalEdgeVisual(
+  edge: TeamInternalFlowEdge,
+  selected: boolean,
+  inFocus: boolean,
+): { readonly stroke: string; readonly suffix: string; readonly dashed: boolean } {
+  const dashed = edge.kind === 'request';
+  if (selected) return { stroke: 'var(--foreground)', suffix: 'selected', dashed };
+  if (!inFocus) return { stroke: 'var(--muted-foreground)', suffix: 'muted', dashed };
+  if (edge.kind === 'request') return { stroke: 'var(--warning)', suffix: 'request', dashed: true };
+  if (edge.kind === 'verdict') return { stroke: 'var(--success)', suffix: 'verdict', dashed: false };
+  return { stroke: 'var(--link)', suffix: 'delivery', dashed: false };
+}
+
 function TeamRoundTableSvg(props: {
   readonly orbit: RoundTableOrbit;
   readonly edges: readonly TeamInternalFlowEdge[];
@@ -98,6 +119,7 @@ function TeamRoundTableSvg(props: {
       <defs>
         <marker id={`${props.markerPrefix}-delivery`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 1 1.2 L 7.2 4 L 1 6.8 Z" fill="var(--link)" /></marker>
         <marker id={`${props.markerPrefix}-request`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 1 1.2 L 7.2 4 L 1 6.8 Z" fill="var(--warning)" /></marker>
+        <marker id={`${props.markerPrefix}-verdict`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 1 1.2 L 7.2 4 L 1 6.8 Z" fill="var(--success)" /></marker>
         <marker id={`${props.markerPrefix}-selected`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M 1 1.2 L 7.2 4 L 1 6.8 Z" fill="var(--foreground)" /></marker>
         <marker id={`${props.markerPrefix}-muted`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M 1 1.2 L 7.2 4 L 1 6.8 Z" fill="var(--muted-foreground)" /></marker>
       </defs>
@@ -113,25 +135,12 @@ function TeamRoundTableSvg(props: {
         const geo = props.geometryByEdgeId.get(edge.edgeId);
         if (geo === undefined) return null;
         const selected = props.activeEdgeId === edge.edgeId;
-        const inFocus =
-          props.activeEdgeId !== null
-            ? selected
-            : props.focusedNodeId === null ||
-              edge.fromNodeId === props.focusedNodeId ||
-              edge.toNodeId === props.focusedNodeId;
-        const isReq = edge.kind === 'request';
-        const stroke = selected
-          ? 'var(--foreground)'
-          : !inFocus
-            ? 'var(--muted-foreground)'
-            : isReq
-              ? 'var(--warning)'
-              : 'var(--link)';
-        const suffix = selected ? 'selected' : !inFocus ? 'muted' : isReq ? 'request' : 'delivery';
+        const inFocus = isInternalEdgeFocused(edge, props.activeEdgeId, props.focusedNodeId);
+        const { stroke, suffix, dashed } = resolveInternalEdgeVisual(edge, selected, inFocus);
         const showPulse = inFocus && (edge.inFlight || selected || props.focusedNodeId !== null);
         return (
           <g key={edge.edgeId}>
-            <path d={geo.pathD} fill="none" stroke={stroke} strokeWidth={selected ? 2.5 : inFocus ? 1.85 : 1.15} strokeDasharray={isReq ? '5 3' : undefined} strokeLinecap="round" opacity={!inFocus ? 0.16 : 0.94} markerEnd={`url(#${props.markerPrefix}-${suffix})`} />
+            <path d={geo.pathD} fill="none" stroke={stroke} strokeWidth={selected ? 2.5 : inFocus ? 1.85 : 1.15} strokeDasharray={dashed ? '5 3' : undefined} strokeLinecap="round" opacity={!inFocus ? 0.16 : 0.94} markerEnd={`url(#${props.markerPrefix}-${suffix})`} />
             {showPulse ? <path d={geo.pathD} fill="none" stroke={stroke} strokeWidth={2.3} pathLength={100} strokeDasharray="10 90" strokeLinecap="round" opacity={0.9} className="dag-ribbon-running-flow" /> : null}
           </g>
         );
@@ -150,23 +159,18 @@ function TeamRoundTableSeat(props: {
 }): ReactElement {
   const { t } = useTranslation();
   const { node, seat, isSelected, isDimmed } = props;
-  const isExternal = node.kind === 'external';
-  const isOrchExternal = isExternal && node.externalTeamId === null;
   const surfaceCls = isSelected
     ? 'bg-[var(--link-soft)] shadow-sm'
-    : isExternal
-      ? 'bg-[var(--secondary)]/80 hover:bg-[var(--secondary)] shadow-xs'
-      : 'bg-[var(--background)]/95 hover:bg-[var(--secondary)]/80 shadow-xs';
+    : 'bg-[var(--background)]/95 hover:bg-[var(--secondary)]/80 shadow-xs';
+  const badgeTone = isSelected
+    ? 'bg-[var(--background)]/85 text-[var(--link)]'
+    : 'bg-[var(--link-soft)] text-[var(--link)]';
 
   return (
     <button
       type="button"
-      data-testid={
-        node.participationId !== null
-          ? `org-folder-member-tab-${node.participationId}`
-          : `org-team-flow-ext-${node.nodeId}`
-      }
-      aria-pressed={!isExternal ? isSelected : undefined}
+      data-testid={`org-folder-member-tab-${node.participationId ?? node.nodeId}`}
+      aria-pressed={isSelected}
       title={`${node.displayName}${node.modelLabel.length > 0 ? ` · ${node.modelLabel}` : ''}`}
       onMouseEnter={() => props.onHover(node.nodeId)}
       onMouseLeave={() => props.onHover(null)}
@@ -183,20 +187,20 @@ function TeamRoundTableSeat(props: {
     >
       <div className="flex items-center justify-between gap-1.5 min-w-0">
         <div className="flex items-center gap-1.5 min-w-0">
-          {isExternal ? (
-            isOrchExternal ? (
-              <OrganizationHierarchyIcon className="w-3.5 h-3.5 shrink-0 text-[var(--muted-foreground)]" />
-            ) : (
-              <ExternalLinkIcon className="w-3 h-3 shrink-0 text-[var(--link)]" />
-            )
-          ) : (
-            <MemberStatusGlyph status={node.status} />
-          )}
+          <MemberStatusGlyph status={node.status} />
           <span className="text-xs font-semibold text-[var(--foreground)] truncate">
             {node.displayName}
           </span>
+          {node.isLeader ? (
+            <span
+              data-testid={`org-team-flow-leader-${node.participationId ?? node.nodeId}`}
+              className={`shrink-0 px-1.5 py-0.5 rounded-full text-[11px] font-medium ${badgeTone}`}
+            >
+              {t('organization.team.leaderBadge')}
+            </span>
+          ) : null}
         </div>
-        {!isExternal && node.turnsUsed > 0 ? (
+        {node.turnsUsed > 0 ? (
           <span className="shrink-0 font-mono text-xs tabular-nums text-[var(--muted-foreground)]">
             {t('organization.folder.memberTurns', { count: node.turnsUsed })}
           </span>
@@ -204,12 +208,8 @@ function TeamRoundTableSeat(props: {
       </div>
 
       <div className="mt-0.5 flex items-center justify-between gap-1.5 text-xs text-[var(--muted-foreground)]">
-        <span className="truncate">
-          {isExternal
-            ? (node.roleLabel ?? t('organization.collab.externalUnitBadge'))
-            : (node.roleLabel ?? node.modelLabel)}
-        </span>
-        {!isExternal && node.roleLabel !== null && node.modelLabel.length > 0 ? (
+        <span className="truncate">{node.roleLabel ?? node.modelLabel}</span>
+        {node.roleLabel !== null && node.modelLabel.length > 0 ? (
           <span className="shrink-0 font-mono tabular-nums">{node.modelLabel}</span>
         ) : null}
       </div>
@@ -222,7 +222,6 @@ export function TeamInternalRoundTable({
   activity,
   selectedMemberKey,
   onSelectMember,
-  onJumpToRecipient,
 }: TeamInternalRoundTableProps): ReactElement {
   const { t } = useTranslation();
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
@@ -232,10 +231,15 @@ export function TeamInternalRoundTable({
   const markerPrefix = useId().replace(/:/g, '');
   const stageWidth = useRoundTableStageWidth(stageWrapRef, 800);
 
-  const flow = useMemo(
-    () => activity.internalFlow ?? buildFallbackFlowGraph(activity),
-    [activity],
-  );
+  const flow = useMemo(() => {
+    const raw = activity.internalFlow ?? buildFallbackFlowGraph(activity);
+    const memberNodes = raw.nodes.filter((n) => n.kind === 'member');
+    const memberIds = new Set(memberNodes.map((n) => n.nodeId));
+    const memberEdges = raw.edges.filter(
+      (e) => memberIds.has(e.fromNodeId) && memberIds.has(e.toNodeId) && e.fromNodeId !== e.toNodeId,
+    );
+    return { nodes: memberNodes, edges: memberEdges };
+  }, [activity]);
   const memberByPartId = useMemo(
     () => new Map(activity.members.map((m) => [m.participationId, m])),
     [activity.members],
@@ -248,15 +252,15 @@ export function TeamInternalRoundTable({
   const { stage, geometryByEdgeId } = useMemo(() => {
     const specs: RoundTableSeatSpec[] = flow.nodes.map((node) => ({
       id: node.nodeId,
-      width: node.kind === 'external' ? 168 : 196,
-      height: node.kind === 'external' ? 52 : 60,
+      width: 204,
+      height: 60,
     }));
     const computedStage = computeRoundTableStage(specs, stageWidth, { compact: true });
     const chordInputs: GenericChordEdgeInput[] = flow.edges.map((e) => ({
       edgeId: e.edgeId,
       fromId: e.fromNodeId,
       toId: e.toNodeId,
-      tone: e.kind === 'request' ? 'request' : 'delivery',
+      tone: e.kind === 'request' ? 'request' : e.kind === 'verdict' ? 'accepted' : 'delivery',
     }));
     return {
       stage: computedStage,
@@ -332,11 +336,9 @@ export function TeamInternalRoundTable({
                 isDimmed={isDimmed}
                 onHover={setHoveredNodeId}
                 onClick={() => {
-                  if (node.kind === 'member' && node.participationId !== null) {
+                  if (node.participationId !== null) {
                     const found = memberByPartId.get(node.participationId);
                     if (found !== undefined) onSelectMember(found);
-                  } else if (node.kind === 'external' && node.externalTeamId !== null) {
-                    onJumpToRecipient?.(node.externalTeamId, null);
                   }
                 }}
               />
@@ -352,7 +354,9 @@ export function TeamInternalRoundTable({
               ? 'bg-[var(--foreground)] text-[var(--background)] z-30 shadow-sm'
               : edge.kind === 'request'
                 ? 'bg-[var(--warning-soft)] text-[var(--warning)] z-20 shadow-xs'
-                : 'bg-[var(--link-soft)] text-[var(--link)] z-20 shadow-xs';
+                : edge.kind === 'verdict'
+                  ? 'bg-[var(--success-soft)] text-[var(--success)] z-20 shadow-xs'
+                  : 'bg-[var(--link-soft)] text-[var(--link)] z-20 shadow-xs';
             return (
               <button
                 key={edge.edgeId}
@@ -383,10 +387,18 @@ export function TeamInternalRoundTable({
             className={`px-2 py-0.5 rounded-lg font-semibold ${
               activeEdge.kind === 'request'
                 ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                : 'bg-[var(--link-soft)] text-[var(--link)]'
+                : activeEdge.kind === 'verdict'
+                  ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                  : 'bg-[var(--link-soft)] text-[var(--link)]'
             }`}
           >
-            {t(activeEdge.kind === 'request' ? 'organization.collab.kindRequest' : 'organization.collab.kindDelivery')}
+            {t(
+              activeEdge.kind === 'request'
+                ? 'organization.collab.kindRequest'
+                : activeEdge.kind === 'verdict'
+                  ? 'organization.collab.kindVerdict'
+                  : 'organization.collab.kindDelivery',
+            )}
           </span>
           <span className="font-semibold text-[var(--foreground)]">
             {nodeNameById.get(activeEdge.fromNodeId) ?? activeEdge.fromNodeId}

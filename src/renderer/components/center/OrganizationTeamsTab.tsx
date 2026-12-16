@@ -66,7 +66,7 @@ function computeCanLaunchMultiTeam(
 ): boolean {
   if (explicit !== undefined) return explicit;
   if (readOnly || onOpenMultiTeamLaunch === undefined) return false;
-  return ledger.teams.filter((entry) => !isRetiredTeam(entry) && entry.members.length > 0).length >= 2;
+  return ledger.teams.filter((entry) => !isRetiredTeam(entry) && entry.members.length > 0).length >= 1;
 }
 
 function isFolderExpanded(

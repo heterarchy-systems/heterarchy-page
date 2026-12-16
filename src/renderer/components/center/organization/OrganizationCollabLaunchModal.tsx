@@ -1,13 +1,23 @@
 import { useEffect, useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
-import { TW_BTN_CANCEL_PILL, TW_BTN_PRIMARY, TW_FIELD_LABEL, TW_INPUT, TW_MODAL_BACKDROP } from '../../../styles/twTokens';
-import { AlertIcon, CloseIcon, GitBranchIcon } from '../../icons/MonolineIcons';
+import {
+  TW_BTN_CANCEL_PILL,
+  TW_BTN_PRIMARY,
+  TW_FIELD_LABEL,
+  TW_FOCUS_RING,
+  TW_INPUT,
+  TW_MODAL_BACKDROP,
+} from '../../../styles/twTokens';
+import { AlertIcon, CloseIcon, GitBranchIcon, ShieldIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
 import { describeOrganizationError, isRetiredTeam } from '../organizationLedgerUi';
 import { EngineGlyph } from './OrganizationModelPill';
 import { summarizeTeamModelMix } from './organizationModelBadges';
-import type { OrganizationMultiTeamLaunchRequest } from './organizationViewContracts';
+import type {
+  OrganizationCollabSelectionMode,
+  OrganizationMultiTeamLaunchRequest,
+} from './organizationViewContracts';
 
 export interface OrganizationCollabLaunchModalProps {
   readonly open?: boolean | undefined;
@@ -48,13 +58,13 @@ function CollabTeamRow({
   const mix = summarizeTeamModelMix(entry.members, profiles);
   const hasMembers = entry.members.length > 0;
   const rowClass = checked
-    ? 'border-[var(--link)]/45 bg-[var(--link-soft)]/50'
-    : 'border-[var(--card-border)] bg-[var(--background)]';
+    ? 'bg-[var(--link-soft)]/70'
+    : 'bg-[var(--secondary)]/35 hover:bg-[var(--secondary)]/55';
 
   return (
     <label
       title={!hasMembers ? t('organization.team.runNeedsMembers') : undefined}
-      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 cursor-pointer ${rowClass}`}
+      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 cursor-pointer transition-colors duration-150 ${rowClass}`}
     >
       <span className="flex items-center gap-2 min-w-0">
         <input
@@ -73,7 +83,7 @@ function CollabTeamRow({
         {mix.map((chip) => (
           <span
             key={chip.engine}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--background)]/85 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums"
           >
             <EngineGlyph engine={chip.engine} />
             <span>{chip.label}</span>
@@ -84,38 +94,156 @@ function CollabTeamRow({
   );
 }
 
-function CollabTeamChecklist({
+function TeamSelectionSection({
+  selectionMode,
   activeTeams,
+  activeTeamsWithMembersCount,
   profiles,
   selectedIds,
   busy,
-  onToggle,
+  onChangeMode,
+  onToggleTeam,
 }: {
+  readonly selectionMode: OrganizationCollabSelectionMode;
   readonly activeTeams: readonly NativeOrganizationTeam[];
+  readonly activeTeamsWithMembersCount: number;
   readonly profiles: readonly AgentProfileView[];
   readonly selectedIds: ReadonlySet<string>;
   readonly busy: boolean;
-  readonly onToggle: (teamId: string) => void;
+  readonly onChangeMode: (mode: OrganizationCollabSelectionMode) => void;
+  readonly onToggleTeam: (teamId: string) => void;
 }): ReactElement {
   const { t } = useTranslation();
+  const modeOptions = [
+    { id: 'CEO_AUTONOMOUS', labelKey: 'organization.collab.modeCeoAutonomous', testId: 'org-collab-mode-autonomous' },
+    { id: 'EXPLICIT_TEAMS', labelKey: 'organization.collab.modeExplicitTeams', testId: 'org-collab-mode-explicit' },
+  ] as const satisfies readonly {
+    readonly id: OrganizationCollabSelectionMode;
+    readonly labelKey: 'organization.collab.modeCeoAutonomous' | 'organization.collab.modeExplicitTeams';
+    readonly testId: string;
+  }[];
+
   return (
-    <div className="space-y-2">
-      <span className={TW_FIELD_LABEL}>{t('organization.collab.selectTeamsLabel')}</span>
-      <div className="space-y-1.5 max-h-48 overflow-y-auto codex-scroll">
-        {activeTeams.map((entry) => (
-          <CollabTeamRow
-            key={entry.team.teamId}
-            entry={entry}
-            profiles={profiles}
-            checked={selectedIds.has(entry.team.teamId)}
-            disabled={busy}
-            onToggle={() => onToggle(entry.team.teamId)}
-          />
-        ))}
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className={TW_FIELD_LABEL}>{t('organization.collab.teamSelectionLabel')}</span>
+        <div role="tablist" aria-label={t('organization.collab.teamSelectionLabel')} className="inline-flex items-center p-0.5 rounded-xl bg-[var(--secondary)]">
+          {modeOptions.map((option) => {
+            const active = selectionMode === option.id;
+            const cls = active
+              ? 'bg-[var(--background)] text-[var(--foreground)] font-semibold shadow-xs'
+              : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium';
+            return (
+              <button
+                key={option.id}
+                type="button"
+                role="tab"
+                data-testid={option.testId}
+                aria-selected={active}
+                disabled={busy}
+                onClick={() => onChangeMode(option.id)}
+                className={`px-2.5 py-1 rounded-lg text-xs transition-colors duration-150 cursor-pointer ${cls} ${TW_FOCUS_RING}`}
+              >
+                {t(option.labelKey)}
+              </button>
+            );
+          })}
+        </div>
       </div>
-      {selectedIds.size < 2 ? (
-        <p className="text-[11px] text-[var(--warning)]">{t('organization.collab.launchMinTeams')}</p>
-      ) : null}
+
+      {selectionMode === 'CEO_AUTONOMOUS' ? (
+        <p
+          data-testid="org-collab-autonomous-hint"
+          className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+            activeTeamsWithMembersCount > 0
+              ? 'bg-[var(--secondary)]/35 text-[var(--muted-foreground)]'
+              : 'bg-[var(--warning-soft)] text-[var(--warning)]'
+          }`}
+        >
+          {activeTeamsWithMembersCount > 0
+            ? t('organization.collab.modeAutonomousHint', { count: activeTeamsWithMembersCount })
+            : t('organization.collab.modeAutonomousNoTeams')}
+        </p>
+      ) : (
+        <div data-testid="org-collab-explicit-checklist" className="space-y-2">
+          <div className="space-y-1.5 max-h-44 overflow-y-auto codex-scroll">
+            {activeTeams.map((entry) => (
+              <CollabTeamRow
+                key={entry.team.teamId}
+                entry={entry}
+                profiles={profiles}
+                checked={selectedIds.has(entry.team.teamId)}
+                disabled={busy}
+                onToggle={() => onToggleTeam(entry.team.teamId)}
+              />
+            ))}
+          </div>
+          {selectedIds.size < 1 ? (
+            <p className="text-[11px] text-[var(--warning)]">{t('organization.collab.launchMinTeams')}</p>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CeoDelegationSwitchCard({
+  enabled,
+  busy,
+  onToggle,
+}: {
+  readonly enabled: boolean;
+  readonly busy: boolean;
+  readonly onToggle: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  const containerTone = enabled
+    ? 'bg-[var(--warning-soft)]/70'
+    : 'bg-[var(--secondary)]/35';
+  const badgeTone = enabled
+    ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+    : 'bg-[var(--background)]/85 text-[var(--muted-foreground)]';
+
+  return (
+    <div className={`rounded-2xl p-3.5 space-y-2 transition-colors duration-150 ${containerTone}`}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <ShieldIcon className={`w-3.5 h-3.5 shrink-0 ${enabled ? 'text-[var(--warning)]' : 'text-[var(--muted-foreground)]'}`} />
+          <span className="text-xs font-semibold text-[var(--foreground)]">
+            {t('organization.collab.ceoDelegationLabel')}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${badgeTone}`}>
+            {t(enabled ? 'organization.collab.ceoDelegationOnBadge' : 'organization.collab.ceoDelegationOffBadge')}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          aria-label={t('organization.collab.ceoDelegationLabel')}
+          data-testid="org-collab-ceo-delegation-switch"
+          disabled={busy}
+          onClick={onToggle}
+          className={`relative h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors duration-150 disabled:opacity-50 ${TW_FOCUS_RING} ${
+            enabled ? 'bg-[var(--warning)]' : 'bg-[var(--border)]'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`absolute top-1 left-1 h-4 w-4 rounded-full bg-[var(--background)] transition-transform duration-150 ${
+              enabled ? 'translate-x-4' : 'translate-x-0'
+            }`}
+          />
+        </button>
+      </div>
+      <p
+        aria-live="polite"
+        data-testid="org-collab-ceo-delegation-desc"
+        className="text-[11px] leading-relaxed text-[var(--muted-foreground)]"
+      >
+        {t(enabled ? 'organization.collab.ceoDelegationOnDesc' : 'organization.collab.ceoDelegationOffDesc')}
+      </p>
     </div>
   );
 }
@@ -137,7 +265,13 @@ function CollabLaunchFormBody({
 }): ReactElement {
   const { t } = useTranslation();
   const activeTeams = useMemo(() => ledger.teams.filter((e) => !isRetiredTeam(e)), [ledger.teams]);
+  const launchableCount = useMemo(
+    () => activeTeams.filter((entry) => entry.members.length > 0).length,
+    [activeTeams],
+  );
+  const [selectionMode, setSelectionMode] = useState<OrganizationCollabSelectionMode>('CEO_AUTONOMOUS');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultSelectedTeamIds(activeTeams));
+  const [ceoFullDelegation, setCeoFullDelegation] = useState(false);
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [touchedPrompt, setTouchedPrompt] = useState(false);
@@ -146,7 +280,8 @@ function CollabLaunchFormBody({
 
   const busy = externalBusy || submitting;
   const trimmedPrompt = prompt.trim();
-  const canSubmit = !busy && selectedIds.size >= 2 && trimmedPrompt.length > 0;
+  const hasTeams = selectionMode === 'CEO_AUTONOMOUS' ? launchableCount >= 1 : selectedIds.size >= 1;
+  const canSubmit = !busy && hasTeams && trimmedPrompt.length > 0;
   const errorText = externalError ?? localError;
 
   const toggleTeam = (teamId: string): void => {
@@ -164,10 +299,16 @@ function CollabLaunchFormBody({
     if (!canSubmit) return;
     setSubmitting(true);
     setLocalError(null);
+    const teamIds =
+      selectionMode === 'CEO_AUTONOMOUS'
+        ? []
+        : activeTeams.filter((e) => selectedIds.has(e.team.teamId)).map((e) => e.team.teamId);
     try {
       await onSubmit({
         organizationId: ledger.organization.organizationId,
-        teamIds: activeTeams.filter((e) => selectedIds.has(e.team.teamId)).map((e) => e.team.teamId),
+        teamIds,
+        selectionMode,
+        ceoFullDelegation,
         title: deriveCollabTitle(title, trimmedPrompt),
         prompt: trimmedPrompt,
       });
@@ -180,24 +321,63 @@ function CollabLaunchFormBody({
 
   return (
     <form data-testid="org-collab-launch-form" onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-      <CollabTeamChecklist activeTeams={activeTeams} profiles={profiles} selectedIds={selectedIds} busy={busy} onToggle={toggleTeam} />
-      <div className="space-y-1">
-        <label htmlFor="org-collab-task-title" className={TW_FIELD_LABEL}>{t('organization.collab.taskTitleLabel')}</label>
-        <input id="org-collab-task-title" data-testid="org-collab-title-input" type="text" value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} placeholder={t('organization.collab.taskTitlePlaceholder')} className={TW_INPUT} />
-      </div>
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         <label htmlFor="org-collab-task-prompt" className={TW_FIELD_LABEL}>{t('organization.collab.taskPromptLabel')}</label>
-        <textarea id="org-collab-task-prompt" data-testid="org-collab-prompt-input" rows={4} value={prompt} disabled={busy} onBlur={() => setTouchedPrompt(true)} onChange={(e) => setPrompt(e.target.value)} placeholder={t('organization.collab.taskPromptPlaceholder')} className={`${TW_INPUT} resize-y`} />
+        <textarea
+          id="org-collab-task-prompt"
+          data-testid="org-collab-prompt-input"
+          autoFocus
+          rows={4}
+          value={prompt}
+          disabled={busy}
+          onBlur={() => setTouchedPrompt(true)}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder={t('organization.collab.taskPromptPlaceholder')}
+          className={`${TW_INPUT} resize-y`}
+        />
         {touchedPrompt && trimmedPrompt.length === 0 ? (
           <p className="text-[11px] text-[var(--error)]">{t('organization.collab.launchPromptRequired')}</p>
         ) : null}
       </div>
+
+      <div className="space-y-1.5">
+        <label htmlFor="org-collab-task-title" className={TW_FIELD_LABEL}>{t('organization.collab.taskTitleLabel')}</label>
+        <input
+          id="org-collab-task-title"
+          data-testid="org-collab-title-input"
+          type="text"
+          value={title}
+          disabled={busy}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={t('organization.collab.taskTitlePlaceholder')}
+          className={TW_INPUT}
+        />
+      </div>
+
+      <TeamSelectionSection
+        selectionMode={selectionMode}
+        activeTeams={activeTeams}
+        activeTeamsWithMembersCount={launchableCount}
+        profiles={profiles}
+        selectedIds={selectedIds}
+        busy={busy}
+        onChangeMode={setSelectionMode}
+        onToggleTeam={toggleTeam}
+      />
+
+      <CeoDelegationSwitchCard
+        enabled={ceoFullDelegation}
+        busy={busy}
+        onToggle={() => setCeoFullDelegation((prev) => !prev)}
+      />
+
       {errorText !== null ? (
-        <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]">
+        <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--error-soft)] text-xs text-[var(--error)]">
           <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span>{errorText}</span>
         </div>
       ) : null}
+
       <div className="flex items-center justify-end gap-2 pt-1">
         <button type="button" disabled={busy} onClick={onClose} className={TW_BTN_CANCEL_PILL}>
           <span>{t('common.cancel')}</span>
@@ -211,7 +391,7 @@ function CollabLaunchFormBody({
   );
 }
 
-/** Modal dialog for launching an Orchestrator-led multi-team collaboration DAG run. */
+/** Goal-first modal dialog for launching a 2-tier organization collaboration session. */
 export function OrganizationCollabLaunchModal({
   open = true,
   ledger,

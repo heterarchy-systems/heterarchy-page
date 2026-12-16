@@ -1,12 +1,20 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TW_FOCUS_RING } from '../../../styles/twTokens';
-import { ArrowRightIcon, CheckIcon, FolderOpenIcon } from '../../icons/MonolineIcons';
+import { MarkdownContent } from '../../common/MarkdownContent';
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FolderOpenIcon,
+} from '../../icons/MonolineIcons';
 import type {
   CollaborationDirectedEdge,
   CollaborationExchangeKind,
   CollaborationExchangeRecord,
   CollaborationUnitNode,
+  OfficialExternalPacketKind,
 } from './organizationViewContracts';
 
 export interface OrganizationExchangeDrawerProps {
@@ -17,6 +25,21 @@ export interface OrganizationExchangeDrawerProps {
   readonly selectedTeamId: string | null;
   readonly onClearFilter: () => void;
   readonly onSelectTeamFolder: (teamId: string, profileId?: string | null) => void;
+}
+
+export interface OfficialPacketKindBadgeProps {
+  readonly packetKind?: OfficialExternalPacketKind | undefined;
+  readonly kind: CollaborationExchangeKind;
+  readonly compact?: boolean | undefined;
+}
+
+export interface PacketStructuredDetailsProps {
+  readonly bodyMarkdown?: string | null | undefined;
+  readonly fallbackPreview?: string | null | undefined;
+  readonly decisionRequest?: string | null | undefined;
+  readonly riskAndStatus?: string | null | undefined;
+  readonly acceptanceCriteria?: readonly string[] | undefined;
+  readonly worktreeSnapshotOid?: string | null | undefined;
 }
 
 const DEFAULT_VISIBLE_LIMIT = 8;
@@ -30,10 +53,190 @@ const KIND_BADGE_STYLES = {
     labelKey: 'organization.collab.kindRequest',
     className: 'bg-[var(--warning-soft)] text-[var(--warning)]',
   },
+  verdict: {
+    labelKey: 'organization.collab.kindVerdict',
+    className: 'bg-[var(--full-access-purple-soft)] text-[var(--full-access-purple)]',
+  },
 } as const satisfies Record<
   CollaborationExchangeKind,
   { readonly labelKey: string; readonly className: string }
 >;
+
+const PACKET_KIND_BADGE_STYLES = {
+  CEO_DISPATCH: {
+    labelKey: 'organization.collab.packetCeoDispatch',
+    shortKey: 'organization.collab.packetShortCeoDispatch',
+    className: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+  },
+  EXECUTIVE_REPORT: {
+    labelKey: 'organization.collab.packetExecutiveReport',
+    shortKey: 'organization.collab.packetShortExecutiveReport',
+    className: 'bg-[var(--success-soft)] text-[var(--success)]',
+  },
+  PEER_HANDOFF: {
+    labelKey: 'organization.collab.packetPeerHandoff',
+    shortKey: 'organization.collab.packetShortPeerHandoff',
+    className: 'bg-[var(--link-soft)] text-[var(--link)]',
+  },
+  PEER_REJECTION: {
+    labelKey: 'organization.collab.packetPeerRejection',
+    shortKey: 'organization.collab.packetShortPeerRejection',
+    className: 'bg-[var(--error-soft)] text-[var(--error)]',
+  },
+  CEO_ARBITRATION: {
+    labelKey: 'organization.collab.packetCeoArbitration',
+    shortKey: 'organization.collab.packetShortCeoArbitration',
+    className: 'bg-[var(--full-access-purple-soft)] text-[var(--full-access-purple)]',
+  },
+} as const satisfies Record<
+  OfficialExternalPacketKind,
+  { readonly labelKey: string; readonly shortKey: string; readonly className: string }
+>;
+
+/** Semantic pill badge distinguishing official 2-tier packets from fallback exchange kinds. */
+export function OfficialPacketKindBadge({
+  packetKind,
+  kind,
+  compact = false,
+}: OfficialPacketKindBadgeProps): ReactElement {
+  const { t } = useTranslation();
+  if (packetKind !== undefined) {
+    const meta = PACKET_KIND_BADGE_STYLES[packetKind];
+    if (compact) {
+      return <span className="font-sans font-semibold">{t(meta.shortKey)}</span>;
+    }
+    return (
+      <span
+        className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold shrink-0 ${meta.className}`}
+      >
+        {t(meta.labelKey)}
+      </span>
+    );
+  }
+  const fallback = KIND_BADGE_STYLES[kind];
+  return (
+    <span
+      className={`inline-flex items-center px-1.5 py-0.5 rounded-lg text-[11px] font-semibold shrink-0 ${fallback.className}`}
+    >
+      {t(fallback.labelKey)}
+    </span>
+  );
+}
+
+function PacketCriteriaRow({
+  criteria,
+  worktreeSnapshotOid,
+}: {
+  readonly criteria: readonly string[];
+  readonly worktreeSnapshotOid: string;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (criteria.length === 0 && worktreeSnapshotOid.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {worktreeSnapshotOid.length > 0 ? (
+        <span
+          title={worktreeSnapshotOid}
+          className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[var(--background)]/85 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums"
+        >
+          {t('organization.collab.worktreeSnapshotLabel', { oid: worktreeSnapshotOid.slice(0, 8) })}
+        </span>
+      ) : null}
+      {criteria.map((criterion, idx) => (
+        <span
+          key={`${criterion}-${String(idx)}`}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--background)]/85 text-[11px] text-[var(--foreground)]"
+        >
+          <CheckIcon className="w-3 h-3 shrink-0 text-[var(--success)]" />
+          <span>{criterion}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function PacketBodyContent({
+  markdown,
+  fallback,
+}: {
+  readonly markdown: string;
+  readonly fallback: string;
+}): ReactElement | null {
+  if (markdown.length > 0) {
+    return (
+      <div className="max-h-64 overflow-y-auto codex-scroll">
+        <MarkdownContent text={markdown} size="compact" />
+      </div>
+    );
+  }
+  if (fallback.length === 0) return null;
+  return (
+    <p className="text-xs leading-relaxed text-[var(--muted-foreground)] whitespace-pre-wrap">
+      {fallback}
+    </p>
+  );
+}
+
+function trimField(value: string | null | undefined): string {
+  return value === undefined || value === null ? '' : value.trim();
+}
+
+/** Borderless expandable inspection view for official executive reports and peer handoff specs. */
+export function PacketStructuredDetails({
+  bodyMarkdown,
+  fallbackPreview,
+  decisionRequest,
+  riskAndStatus,
+  acceptanceCriteria,
+  worktreeSnapshotOid,
+}: PacketStructuredDetailsProps): ReactElement | null {
+  const { t } = useTranslation();
+  const trimmedDecision = trimField(decisionRequest);
+  const trimmedRisk = trimField(riskAndStatus);
+  const trimmedMarkdown = trimField(bodyMarkdown);
+  const trimmedFallback = trimField(fallbackPreview);
+  const criteria = acceptanceCriteria ?? [];
+  const trimmedOid = trimField(worktreeSnapshotOid);
+
+  const hasContent =
+    trimmedDecision.length > 0 ||
+    trimmedRisk.length > 0 ||
+    criteria.length > 0 ||
+    trimmedOid.length > 0 ||
+    trimmedMarkdown.length > 0 ||
+    trimmedFallback.length > 0;
+
+  if (!hasContent) return null;
+
+  return (
+    <div className="mt-2 rounded-2xl bg-[var(--secondary)]/35 px-3.5 py-3 space-y-2.5">
+      {trimmedDecision.length > 0 ? (
+        <div className="rounded-xl bg-[var(--warning-soft)]/70 px-3 py-2 space-y-0.5 text-xs">
+          <div className="font-semibold text-[var(--warning)]">
+            {t('organization.collab.decisionRequestLabel')}
+          </div>
+          <p className="text-[var(--foreground)] leading-relaxed whitespace-pre-wrap">
+            {trimmedDecision}
+          </p>
+        </div>
+      ) : null}
+
+      {trimmedRisk.length > 0 ? (
+        <div className="rounded-xl bg-[var(--background)]/80 px-3 py-2 space-y-0.5 text-xs">
+          <div className="font-semibold text-[var(--muted-foreground)]">
+            {t('organization.collab.riskAndStatusLabel')}
+          </div>
+          <p className="text-[var(--foreground)] leading-relaxed whitespace-pre-wrap">
+            {trimmedRisk}
+          </p>
+        </div>
+      ) : null}
+
+      <PacketCriteriaRow criteria={criteria} worktreeSnapshotOid={trimmedOid} />
+      <PacketBodyContent markdown={trimmedMarkdown} fallback={trimmedFallback} />
+    </div>
+  );
+}
 
 function compareExchangesNewestFirst(
   a: CollaborationExchangeRecord,
@@ -62,7 +265,7 @@ function filterVisibleExchanges(
 ): readonly CollaborationExchangeRecord[] {
   if (selectedEdgeId !== null) {
     const matchedEdge = edges?.find((edge) => edge.edgeId === selectedEdgeId);
-    if (matchedEdge !== undefined) {
+    if (matchedEdge !== undefined && matchedEdge.exchanges.length > 0) {
       return [...matchedEdge.exchanges].sort(compareExchangesNewestFirst);
     }
     return exchanges
@@ -82,6 +285,17 @@ function filterVisibleExchanges(
       .sort(compareExchangesNewestFirst);
   }
   return [...exchanges].sort(compareExchangesNewestFirst).slice(0, DEFAULT_VISIBLE_LIMIT);
+}
+
+function hasInspectablePacketDetail(exchange: CollaborationExchangeRecord): boolean {
+  const trimmedPreview = exchange.promptPreview.trim();
+  const hasDistinctPreview = trimmedPreview.length > 0 && trimmedPreview !== exchange.summary;
+  const hasMarkdown = (exchange.bodyMarkdown?.trim().length ?? 0) > 0;
+  const hasDecision = (exchange.decisionRequest?.trim().length ?? 0) > 0;
+  const hasRisk = (exchange.riskAndStatus?.trim().length ?? 0) > 0;
+  const hasCriteria = (exchange.acceptanceCriteria?.length ?? 0) > 0;
+  const hasOid = (exchange.worktreeSnapshotOid?.trim().length ?? 0) > 0;
+  return hasDistinctPreview || hasMarkdown || hasDecision || hasRisk || hasCriteria || hasOid;
 }
 
 function ExchangeActorPath({
@@ -121,10 +335,11 @@ function ExchangeRow({
 }): ReactElement {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
-  const kindStyle = KIND_BADGE_STYLES[exchange.kind];
   const targetTeamId = exchange.toTeamId;
   const trimmedPreview = exchange.promptPreview.trim();
-  const hasDistinctPreview = trimmedPreview.length > 0 && trimmedPreview !== exchange.summary;
+  const distinctPreview =
+    trimmedPreview.length > 0 && trimmedPreview !== exchange.summary ? trimmedPreview : null;
+  const inspectable = hasInspectablePacketDetail(exchange);
 
   return (
     <li
@@ -133,11 +348,7 @@ function ExchangeRow({
     >
       <div className="flex items-center justify-between gap-3 min-w-0">
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span
-            className={`inline-flex items-center px-1.5 py-0.5 rounded-lg text-[11px] font-semibold shrink-0 ${kindStyle.className}`}
-          >
-            {t(kindStyle.labelKey)}
-          </span>
+          <OfficialPacketKindBadge packetKind={exchange.packetKind} kind={exchange.kind} />
           {exchange.inFlight ? (
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--link)] shrink-0">
               <span className="relative flex w-1.5 h-1.5">
@@ -150,12 +361,12 @@ function ExchangeRow({
           <ExchangeActorPath exchange={exchange} />
           <button
             type="button"
-            disabled={!hasDistinctPreview}
-            aria-expanded={hasDistinctPreview ? expanded : undefined}
+            disabled={!inspectable}
+            aria-expanded={inspectable ? expanded : undefined}
             title={exchange.summary}
             onClick={() => setExpanded((prev) => !prev)}
             className={`min-w-0 flex-1 text-left text-xs text-[var(--muted-foreground)] truncate ${
-              hasDistinctPreview ? 'cursor-pointer hover:text-[var(--foreground)]' : 'cursor-default'
+              inspectable ? 'cursor-pointer hover:text-[var(--foreground)]' : 'cursor-default'
             }`}
           >
             {exchange.summary}
@@ -166,7 +377,7 @@ function ExchangeRow({
           {exchange.sha256 !== null ? (
             <span
               title={t('organization.folder.verifiedPromptSha', { sha: exchange.sha256.slice(0, 12) })}
-              className="hidden xl:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--success-soft)] font-mono text-[10px] font-medium tabular-nums text-[var(--success)]"
+              className="hidden xl:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-[var(--success-soft)] font-mono text-[11px] font-medium tabular-nums text-[var(--success)]"
             >
               <CheckIcon className="w-2.5 h-2.5" />
               <span>{exchange.sha256.slice(0, 8)}</span>
@@ -176,6 +387,18 @@ function ExchangeRow({
             {exchange.seq !== null ? `#${String(exchange.seq)} · ` : ''}
             {formatExchangeTime(exchange.timestampMs)}
           </span>
+          {inspectable ? (
+            <button
+              type="button"
+              data-testid={`org-collab-inspect-${exchange.id}`}
+              aria-expanded={expanded}
+              aria-label={t(expanded ? 'organization.collab.hidePacket' : 'organization.collab.inspectPacket')}
+              onClick={() => setExpanded((prev) => !prev)}
+              className={`p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+            >
+              {expanded ? <ChevronDownIcon className="w-3.5 h-3.5" /> : <ChevronRightIcon className="w-3.5 h-3.5" />}
+            </button>
+          ) : null}
           {targetTeamId !== null ? (
             <button
               type="button"
@@ -191,16 +414,21 @@ function ExchangeRow({
         </div>
       </div>
 
-      {expanded && hasDistinctPreview ? (
-        <p className="w-full mt-1.5 pl-2 text-xs leading-relaxed text-[var(--muted-foreground)] whitespace-pre-wrap">
-          {trimmedPreview}
-        </p>
+      {expanded && inspectable ? (
+        <PacketStructuredDetails
+          bodyMarkdown={exchange.bodyMarkdown}
+          fallbackPreview={distinctPreview}
+          decisionRequest={exchange.decisionRequest}
+          riskAndStatus={exchange.riskAndStatus}
+          acceptanceCriteria={exchange.acceptanceCriteria}
+          worktreeSnapshotOid={exchange.worktreeSnapshotOid}
+        />
       ) : null}
     </li>
   );
 }
 
-/** Flat hairline-divided chronological log of cross-team artifact deliveries and requests. */
+/** Flat hairline-divided chronological log of cross-team official packets and exchanges. */
 export function OrganizationExchangeDrawer({
   exchanges,
   edges,
@@ -244,7 +472,7 @@ export function OrganizationExchangeDrawer({
         ) : null}
       </div>
 
-      <ul className="max-h-44 overflow-y-auto codex-scroll space-y-0.5">
+      <ul className="max-h-80 overflow-y-auto codex-scroll space-y-0.5">
         {visibleExchanges.map((exchange) => (
           <ExchangeRow
             key={exchange.id}

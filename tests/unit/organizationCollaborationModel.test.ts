@@ -592,6 +592,87 @@ describe('buildOrganizationLiveProjection', () => {
       requestCount: 0,
       dominantKind: 'delivery',
     });
+
+    // Top-level round table units expose active leader name + leader model
+    const researchUnit = collaborationGraph.units.find((u) => u.unitId === TEAM_RESEARCH);
+    expect(researchUnit).toMatchObject({
+      hasActiveLeader: true,
+      leaderName: '거시경제 분석가',
+      leaderModelLabel: 'Hydrogen · extra',
+    });
+
+    // Team internalFlow strictly contains ONLY that team's own members (zero ext:* bridge seats or cross-team edges)
+    const researchInternal = projection.teamsById.get(TEAM_RESEARCH)?.internalFlow;
+    expect(researchInternal?.nodes.map((n) => n.kind)).toEqual(['member', 'member']);
+    expect(researchInternal?.nodes.every((n) => !n.nodeId.startsWith('ext:'))).toBe(true);
+    expect(researchInternal?.edges).toEqual([]);
+
+    const opsInternal = projection.teamsById.get(TEAM_OPS)?.internalFlow;
+    expect(opsInternal?.nodes.map((n) => n.kind)).toEqual(['member']);
+    expect(opsInternal?.edges).toEqual([]);
+
+    // Adding an intra-team @mention inside TEAM_RESEARCH surfaces ONLY the intra-team edge while still excluding external units
+    const withIntraMention: InspectedOrganizationRunBundle = {
+      ...liveBundle,
+      events: [
+        ...liveBundle.events,
+        makeEvent(
+          RUN_LIVE_ID,
+          9,
+          parseDagRunMemberId('60000000-0000-4000-8000-000000000002'),
+          'macro-analyst',
+          '@strategy-architect 거시 레짐 요약 인계',
+          1_700_000_265_000,
+        ),
+      ],
+    };
+    const withIntraProjection = buildOrganizationLiveProjection({
+      ledger,
+      profiles,
+      inspectedRuns: [withIntraMention],
+    });
+    const researchWithIntra = withIntraProjection.teamsById.get(TEAM_RESEARCH)?.internalFlow;
+    expect(researchWithIntra?.nodes.every((n) => n.kind === 'member')).toBe(true);
+    expect(researchWithIntra?.edges.map((e) => e.edgeId)).toEqual(['member:part-macro->member:part-strategy']);
+  });
+
+  it('marks leaderless team units with hasActiveLeader=false and null leader metadata', () => {
+    const { ledger, profiles } = buildQuantOrgFixture();
+    const forcedLeaderless: NativeOrganizationLedger = {
+      ...ledger,
+      teams: ledger.teams.map((entry) =>
+        entry.team.teamId === TEAM_OPS
+          ? {
+              ...entry,
+              leadership: {
+                state: 'LEADERLESS',
+                leaderParticipationId: null,
+                leaderProfileId: null,
+                revision: 1,
+                basis: 'CREATED',
+                updatedAtMs: 1_700_000_000_000,
+              },
+            }
+          : entry,
+      ),
+    };
+
+    const projection = buildOrganizationLiveProjection({
+      ledger: forcedLeaderless,
+      profiles,
+      inspectedRuns: [],
+    });
+
+    expect(projection.collaborationGraph.units.find((u) => u.unitId === TEAM_OPS)).toMatchObject({
+      hasActiveLeader: false,
+      leaderName: null,
+      leaderModelLabel: null,
+    });
+    expect(projection.collaborationGraph.units.find((u) => u.unitId === TEAM_RESEARCH)).toMatchObject({
+      hasActiveLeader: true,
+      leaderName: '거시경제 분석가',
+      leaderModelLabel: 'Hydrogen · extra',
+    });
   });
 
   it('projects member deliverables, live stream text, received prompts, verdicts, missions, and runtime model badges', () => {

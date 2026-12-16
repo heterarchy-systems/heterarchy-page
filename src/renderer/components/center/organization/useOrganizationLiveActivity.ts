@@ -5,6 +5,10 @@ import { dagRunSnapshotFilter } from '../../../api/dagRunSnapshot';
 import type { GatewayClient } from '../../../api/gatewayClient';
 import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTypes';
 import type { OrganizationMissionSummary } from '../../../api/organizationMissionTypes';
+import type {
+  OrganizationCollabInspection,
+  OrganizationCollabSession,
+} from '../../../api/organizationCollabTypes';
 import { tryParseWorkspaceId } from '../../../api/snapshotOutputHelpers';
 import type { DagRun, DagRunMember, EdgeDispatchedPromptReceipt } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
@@ -13,9 +17,17 @@ import type { NativeOrganizationsController } from '../useNativeOrganizations';
 import {
   buildOrganizationUnitIndex,
   compareRunsNewestFirst,
+  isBundleActivelyRunning,
   isOpenTaskBundle,
   isRunRelevantToOrganization,
 } from './organizationActivityHelpers';
+import {
+  clearOrganizationCollabCache,
+  loadOrganizationCollabState,
+  selectRunsToInspectWithCollab,
+  type OrganizationCollabLiveClient,
+} from './organizationCollabHydration';
+import { isCollabSessionInProgress } from './organizationCollabPacketProjection';
 import {
   buildOrganizationLiveProjection,
   createEmptyOrganizationLiveProjection,
@@ -38,7 +50,7 @@ const MAX_CACHED_SETTLED_RUNS = 24;
 const SNAPSHOT_CACHE = new Map<string, LiveActivitySnapshot>();
 const SETTLED_RUN_CACHE = new Map<string, InspectedOrganizationRunBundle>();
 
-export interface OrganizationLiveClient {
+export interface OrganizationLiveClient extends OrganizationCollabLiveClient {
   readonly listDagRuns: GatewayClient['listDagRuns'];
   readonly inspectDagRun: GatewayClient['inspectDagRun'];
   readonly listDagRunEvents: GatewayClient['listDagRunEvents'];
@@ -86,6 +98,8 @@ interface LiveActivitySnapshot {
   readonly scopeKey: string;
   readonly inspectedRuns: readonly InspectedOrganizationRunBundle[];
   readonly missionsByTeamId: ReadonlyMap<string, readonly OrganizationMissionSummary[]>;
+  readonly collabSessions: readonly OrganizationCollabSession[];
+  readonly activeCollabInspection: OrganizationCollabInspection | null;
   readonly lastSyncedAtMs: number;
 }
 
@@ -109,27 +123,7 @@ function putBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: numbe
 export function clearOrganizationLiveActivityCaches(): void {
   SNAPSHOT_CACHE.clear();
   SETTLED_RUN_CACHE.clear();
-}
-
-function selectRunsToInspect(
-  runs: readonly DagRun[],
-  organizationId: string,
-  selectedRunId: string | null,
-): readonly DagRun[] {
-  const relevant = runs
-    .filter((run) => run.organizationId === undefined || run.organizationId === null || run.organizationId === organizationId)
-    .sort((a, b) => {
-      const liveA = isDagRunInProgressState(a.state) ? 1 : 0;
-      const liveB = isDagRunInProgressState(b.state) ? 1 : 0;
-      if (liveA !== liveB) return liveB - liveA;
-      return b.updatedAtMs - a.updatedAtMs || b.createdAtMs - a.createdAtMs;
-    });
-  const top = relevant.slice(0, MAX_INSPECTED_RUNS);
-  if (selectedRunId === null) return top;
-  const pinned = relevant.find((run) => run.dagRunId === selectedRunId);
-  if (pinned === undefined) return top;
-  const others = top.filter((run) => run.dagRunId !== selectedRunId);
-  return [pinned, ...others].slice(0, MAX_INSPECTED_RUNS);
+  clearOrganizationCollabCache();
 }
 
 async function consumeSsePrefixFrames(
@@ -298,29 +292,37 @@ async function runTwoPhaseHydration(params: {
   readonly missionsAccess: OrganizationLiveMissionsAccess | undefined;
   readonly selectedRunId: string | null;
   readonly existingMissions: ReadonlyMap<string, readonly OrganizationMissionSummary[]>;
+  readonly isColdLoad: boolean;
   readonly signal: AbortSignal;
   readonly onSnapshot: (next: LiveActivitySnapshot) => void;
 }): Promise<void> {
-  const { scope, client, missionsAccess, selectedRunId, existingMissions, signal, onSnapshot } = params;
+  const { scope, client, missionsAccess, selectedRunId, existingMissions, isColdLoad, signal, onSnapshot } = params;
   const activeTeamIds = scope.activeTeamIdsKey.length > 0 ? scope.activeTeamIdsKey.split(',') : [];
   const missionsPromise = loadTeamMissionsMap(missionsAccess, scope.organizationId, activeTeamIds, signal);
-  const runs = await client.listDagRuns(scope.workspaceId, DAG_RUN_LIST_LIMIT, signal);
-  const selectedRuns = selectRunsToInspect(runs, scope.organizationId, selectedRunId);
+  const [runs, collabState] = await Promise.all([
+    client.listDagRuns(scope.workspaceId, DAG_RUN_LIST_LIMIT, signal),
+    loadOrganizationCollabState(client, scope.organizationId, selectedRunId, signal),
+  ]);
+  const selectedRuns = selectRunsToInspectWithCollab(
+    runs,
+    scope.organizationId,
+    selectedRunId,
+    collabState.activeCollabInspection,
+    MAX_INSPECTED_RUNS,
+  );
   const primaryRun = selectedRuns[0];
 
-  // Phase 1: Paint primary run immediately (~80ms) without waiting for historical runs or missions!
-  if (primaryRun !== undefined) {
+  if (isColdLoad && primaryRun !== undefined) {
     const primaryBundle = await inspectSingleRunBundle(client, scope.workspaceId, primaryRun, signal);
     if (isAborted(signal)) return;
-    const phase1: LiveActivitySnapshot = {
+    onSnapshot({
       scopeKey: scope.scopeKey,
       inspectedRuns: [primaryBundle],
       missionsByTeamId: existingMissions,
+      collabSessions: collabState.collabSessions,
+      activeCollabInspection: collabState.activeCollabInspection,
       lastSyncedAtMs: Date.now(),
-    };
-    onSnapshot(phase1);
-
-    // Phase 2: Hydrate remaining secondary runs & missions in background
+    });
     const [restBundles, missionsByTeamId] = await Promise.all([
       Promise.all(selectedRuns.slice(1).map((r) => inspectSingleRunBundle(client, scope.workspaceId, r, signal))),
       missionsPromise,
@@ -330,14 +332,26 @@ async function runTwoPhaseHydration(params: {
       scopeKey: scope.scopeKey,
       inspectedRuns: [primaryBundle, ...restBundles],
       missionsByTeamId,
+      collabSessions: collabState.collabSessions,
+      activeCollabInspection: collabState.activeCollabInspection,
       lastSyncedAtMs: Date.now(),
     });
     return;
   }
 
-  const missionsByTeamId = await missionsPromise;
+  const [inspectedRuns, missionsByTeamId] = await Promise.all([
+    Promise.all(selectedRuns.map((r) => inspectSingleRunBundle(client, scope.workspaceId, r, signal))),
+    missionsPromise,
+  ]);
   if (isAborted(signal)) return;
-  onSnapshot({ scopeKey: scope.scopeKey, inspectedRuns: [], missionsByTeamId, lastSyncedAtMs: Date.now() });
+  onSnapshot({
+    scopeKey: scope.scopeKey,
+    inspectedRuns,
+    missionsByTeamId,
+    collabSessions: collabState.collabSessions,
+    activeCollabInspection: collabState.activeCollabInspection,
+    lastSyncedAtMs: Date.now(),
+  });
 }
 
 function resolveStableScope(
@@ -402,17 +416,15 @@ function useLiveActivityFetcher(params: {
     inFlightRef.current?.abort();
     const controller = new AbortController();
     inFlightRef.current = controller;
-    const prevMissions =
-      snapshotRef.current?.scopeKey === scope.scopeKey
-        ? snapshotRef.current.missionsByTeamId
-        : (cached?.missionsByTeamId ?? new Map());
-
+    const currentScopeSnapshot =
+      snapshotRef.current?.scopeKey === scope.scopeKey ? snapshotRef.current : cached;
     void runTwoPhaseHydration({
       scope,
       client: activeClient,
       missionsAccess: missionsRef.current,
       selectedRunId,
-      existingMissions: prevMissions,
+      existingMissions: currentScopeSnapshot?.missionsByTeamId ?? new Map(),
+      isColdLoad: currentScopeSnapshot === undefined,
       signal: controller.signal,
       onSnapshot: (next) => {
         putBoundedMap(SNAPSHOT_CACHE, scope.scopeKey, next, MAX_CACHED_SCOPES);
@@ -440,7 +452,10 @@ function useLiveActivityFetcher(params: {
         : (SNAPSHOT_CACHE.get(scope.scopeKey) ?? null)
       : null;
   const hasLiveRun =
-    activeSnapshot !== null && activeSnapshot.inspectedRuns.some((b) => isDagRunInProgressState(b.run.state));
+    activeSnapshot !== null &&
+    (activeSnapshot.inspectedRuns.some((b) => isBundleActivelyRunning(b)) ||
+      (activeSnapshot.activeCollabInspection !== null &&
+        isCollabSessionInProgress(activeSnapshot.activeCollabInspection.session.state)));
 
   useEffect(() => {
     if (scope === null || !hasLiveRun) return undefined;
@@ -460,7 +475,11 @@ function resolveAutoLatestRunId(
   ledger: NativeOrganizationLedger,
   profiles: readonly AgentProfileView[],
   inspectedRuns: readonly InspectedOrganizationRunBundle[],
+  activeCollabInspection: OrganizationCollabInspection | null,
 ): string | null {
+  if (activeCollabInspection !== null && activeCollabInspection.session.state !== 'ABORTED') {
+    return activeCollabInspection.session.collabSessionId;
+  }
   const index = buildOrganizationUnitIndex(ledger, profiles);
   const candidates = inspectedRuns
     .filter((b) => b.run.state !== 'ABORTED' && isRunRelevantToOrganization(b, index))
@@ -500,15 +519,20 @@ export function useOrganizationLiveActivity(
   const projection = useMemo<OrganizationLiveProjection>(() => {
     if (ledger === null) return createEmptyOrganizationLiveProjection(selectedRunId);
     const runs = activeSnapshot !== null ? activeSnapshot.inspectedRuns : [];
+    const collabSessions = activeSnapshot !== null ? activeSnapshot.collabSessions : [];
+    const activeCollabInspection =
+      activeSnapshot !== null ? activeSnapshot.activeCollabInspection : null;
     const effectiveRunId =
       selectedRunId === null && defaultToLatestRun
-        ? resolveAutoLatestRunId(ledger, profiles, runs)
+        ? resolveAutoLatestRunId(ledger, profiles, runs, activeCollabInspection)
         : selectedRunId;
     return buildOrganizationLiveProjection({
       ledger,
       profiles,
       inspectedRuns: runs,
       missionsByTeamId: activeSnapshot !== null ? activeSnapshot.missionsByTeamId : undefined,
+      collabSessions,
+      activeCollabInspection,
       selectedRunId: effectiveRunId,
     });
   }, [ledger, profiles, activeSnapshot, selectedRunId, defaultToLatestRun]);

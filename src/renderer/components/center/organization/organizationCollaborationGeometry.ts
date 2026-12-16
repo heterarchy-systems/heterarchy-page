@@ -332,8 +332,8 @@ export function buildOrganizationRoundTable(
   const orderedUnits = orderRoundTableUnits(units);
   const specs: RoundTableSeatSpec[] = orderedUnits.map((unit) => ({
     id: unit.unitId,
-    width: unit.kind === 'orchestrator' ? 196 : 184,
-    height: 60,
+    width: 196,
+    height: unit.kind === 'orchestrator' ? 60 : 72,
   }));
   const stage = computeRoundTableStage(specs, containerWidth);
   const chordInputs: GenericChordEdgeInput[] = edges.map((edge) => ({

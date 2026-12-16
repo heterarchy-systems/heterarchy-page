@@ -112,9 +112,10 @@ function emitReceivedPrompt(acc: RunCommAcc, input: ExchangeEmitInput): void {
 
 function recordOutgoingAndCrossUnit(acc: RunCommAcc, spec: CrossUnitRecordSpec): void {
   const { fromRef, toRef } = spec;
+  const outgoingKind: 'delivery' | 'request' = spec.kind === 'request' ? 'request' : 'delivery';
   pushMapListItem(acc.outgoingByMemberId, fromRef.member.memberId, {
     id: spec.outId, seq: spec.seq, toUnitLabel: formatUnitActorLabel(toRef, toRef.displayName),
-    toTeamId: toRef.teamId, toProfileId: toRef.profileId, kind: spec.kind,
+    toTeamId: toRef.teamId, toProfileId: toRef.profileId, kind: outgoingKind,
     summary: spec.summary, sha256: spec.sha256, timestampMs: spec.timestampMs,
   });
   acc.memberExchanges.push({
@@ -409,14 +410,26 @@ export function compareExchangesChronologically(a: CollaborationExchangeRecord, 
   return seqDiff !== 0 ? seqDiff : a.id.localeCompare(b.id);
 }
 
+function resolveDominantEdgeKind(
+  deliveryCount: number,
+  requestCount: number,
+  verdictCount: number,
+  latestKind: CollaborationExchangeKind,
+): CollaborationExchangeKind {
+  if (verdictCount > 0 && verdictCount >= deliveryCount && verdictCount >= requestCount) return 'verdict';
+  if (requestCount > deliveryCount) return 'request';
+  if (deliveryCount > requestCount) return 'delivery';
+  return latestKind;
+}
+
 function buildDirectedEdge(edgeId: string, list: readonly CollaborationExchangeRecord[]): CollaborationDirectedEdge | null {
   const first = list[0];
   const latest = list.at(-1);
   if (first === undefined || latest === undefined) return null;
   const deliveryCount = list.filter((item) => item.kind === 'delivery').length;
-  const requestCount = list.length - deliveryCount;
-  const dominantKind: CollaborationExchangeKind =
-    requestCount > deliveryCount ? 'request' : deliveryCount > requestCount ? 'delivery' : latest.kind;
+  const requestCount = list.filter((item) => item.kind === 'request').length;
+  const verdictCount = list.length - deliveryCount - requestCount;
+  const dominantKind = resolveDominantEdgeKind(deliveryCount, requestCount, verdictCount, latest.kind);
   return {
     edgeId,
     fromUnitId: first.fromUnitId,
@@ -424,7 +437,13 @@ function buildDirectedEdge(edgeId: string, list: readonly CollaborationExchangeR
     deliveryCount,
     requestCount,
     dominantKind,
+    ...(latest.packetKind !== undefined ? { packetKind: latest.packetKind } : {}),
     latestSummary: latest.summary,
+    ...(latest.bodyMarkdown !== undefined ? { bodyMarkdown: latest.bodyMarkdown } : {}),
+    ...(latest.decisionRequest !== undefined ? { decisionRequest: latest.decisionRequest } : {}),
+    ...(latest.riskAndStatus !== undefined ? { riskAndStatus: latest.riskAndStatus } : {}),
+    ...(latest.acceptanceCriteria !== undefined ? { acceptanceCriteria: latest.acceptanceCriteria } : {}),
+    ...(latest.worktreeSnapshotOid !== undefined ? { worktreeSnapshotOid: latest.worktreeSnapshotOid } : {}),
     inFlight: list.some((item) => item.inFlight),
     latestTimestampMs: latest.timestampMs,
     exchanges: list,

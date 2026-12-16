@@ -60,7 +60,7 @@ const FOLDER_STATUS_LABEL_KEY = {
   review: 'organization.folder.statusReview',
   completed: 'organization.folder.statusCompleted',
   retired: 'organization.team.stateRetired',
-  idle: 'organization.team.stateActive',
+  idle: 'organization.folder.statusIdle',
 } as const satisfies Record<TeamFolderLiveStatus, string>;
 
 function useFolderAction() {
@@ -156,7 +156,7 @@ function FolderHeaderBar(props: {
                 <span className="relative inline-flex w-2 h-2 rounded-full bg-[var(--success)]" />
               </span>
             ) : null}
-            <span>{t(FOLDER_STATUS_LABEL_KEY[props.status], { count: props.workingCount })}</span>
+            <span>{t(props.status === 'working' && props.workingCount === 0 ? 'organization.folder.statusWorkingLead' : FOLDER_STATUS_LABEL_KEY[props.status], { count: props.workingCount })}</span>
           </span>
           <span className="font-mono text-xs font-medium text-[var(--muted-foreground)] tabular-nums">({String(members.length)}/{String(maxMembers)})</span>
           {props.modelMix.map((chip) => (

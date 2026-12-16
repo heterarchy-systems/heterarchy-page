@@ -130,6 +130,44 @@ export interface TeamInternalFlowGraph {
   readonly edges: readonly TeamInternalFlowEdge[];
 }
 
+export type OfficialExternalPacketKind =
+  | 'CEO_DISPATCH'
+  | 'EXECUTIVE_REPORT'
+  | 'PEER_HANDOFF'
+  | 'PEER_REJECTION'
+  | 'CEO_ARBITRATION';
+
+export type OrganizationCollabSelectionMode = 'CEO_AUTONOMOUS' | 'EXPLICIT_TEAMS';
+
+export interface TeamOfficialExecutiveReportView {
+  readonly packetId: string;
+  readonly seq: number | null;
+  readonly summary: string;
+  readonly bodyMarkdown: string;
+  readonly decisionRequest: string | null;
+  readonly riskAndStatus: string | null;
+  readonly createdAtMs: number;
+}
+
+export interface TeamOfficialPeerPacketView {
+  readonly packetId: string;
+  readonly seq: number | null;
+  readonly packetKind: 'PEER_HANDOFF' | 'PEER_REJECTION';
+  readonly direction: 'OUTGOING' | 'INCOMING';
+  readonly peerTeamId: string | null;
+  readonly peerTeamName: string;
+  readonly summary: string;
+  readonly bodyMarkdown: string;
+  readonly acceptanceCriteria: readonly string[];
+  readonly worktreeSnapshotOid: string | null;
+  readonly createdAtMs: number;
+}
+
+export interface TeamOfficialOutboxView {
+  readonly executiveReport: TeamOfficialExecutiveReportView | null;
+  readonly peerPackets: readonly TeamOfficialPeerPacketView[];
+}
+
 export interface TeamFolderActivityProjection {
   readonly teamId: string;
   readonly teamName: string;
@@ -142,6 +180,7 @@ export interface TeamFolderActivityProjection {
   readonly recentTasks: readonly TeamActiveTaskSummary[];
   readonly members: readonly TeamMemberLiveActivity[];
   readonly internalFlow?: TeamInternalFlowGraph | undefined;
+  readonly officialOutbox?: TeamOfficialOutboxView | undefined;
 }
 
 export type CollaborationUnitKind = 'orchestrator' | 'team';
@@ -156,9 +195,12 @@ export interface CollaborationUnitNode {
   readonly status: TeamFolderLiveStatus;
   readonly workingCount: number;
   readonly memberCount: number;
+  readonly hasActiveLeader?: boolean | undefined;
+  readonly leaderName?: string | null | undefined;
+  readonly leaderModelLabel?: string | null | undefined;
 }
 
-export type CollaborationExchangeKind = 'delivery' | 'request';
+export type CollaborationExchangeKind = 'delivery' | 'request' | 'verdict';
 
 export interface CollaborationExchangeRecord {
   readonly id: string;
@@ -166,6 +208,7 @@ export interface CollaborationExchangeRecord {
   readonly runTitle: string;
   readonly seq: number | null;
   readonly kind: CollaborationExchangeKind;
+  readonly packetKind?: OfficialExternalPacketKind | undefined;
   readonly fromUnitId: string;
   readonly fromUnitName: string;
   readonly fromMemberName: string;
@@ -176,6 +219,11 @@ export interface CollaborationExchangeRecord {
   readonly toProfileId: string | null;
   readonly summary: string;
   readonly promptPreview: string;
+  readonly bodyMarkdown?: string | null | undefined;
+  readonly decisionRequest?: string | null | undefined;
+  readonly riskAndStatus?: string | null | undefined;
+  readonly acceptanceCriteria?: readonly string[] | undefined;
+  readonly worktreeSnapshotOid?: string | null | undefined;
   readonly sha256: string | null;
   readonly inFlight: boolean;
   readonly timestampMs: number;
@@ -188,10 +236,28 @@ export interface CollaborationDirectedEdge {
   readonly deliveryCount: number;
   readonly requestCount: number;
   readonly dominantKind: CollaborationExchangeKind;
+  readonly packetKind?: OfficialExternalPacketKind | undefined;
   readonly latestSummary: string;
+  readonly bodyMarkdown?: string | null | undefined;
+  readonly decisionRequest?: string | null | undefined;
+  readonly riskAndStatus?: string | null | undefined;
+  readonly acceptanceCriteria?: readonly string[] | undefined;
+  readonly worktreeSnapshotOid?: string | null | undefined;
   readonly inFlight: boolean;
   readonly latestTimestampMs: number;
   readonly exchanges: readonly CollaborationExchangeRecord[];
+}
+
+export interface ActiveOrganizationCollabSessionSummary {
+  readonly collabSessionId: string;
+  readonly title: string;
+  readonly state: string;
+  readonly selectionMode: OrganizationCollabSelectionMode;
+  readonly ceoFullDelegation: boolean;
+  readonly peerRejectionCount: number;
+  readonly maxPeerRejectionRounds: number;
+  readonly humanReviewReason: string | null;
+  readonly delegatedReceiptsCount: number;
 }
 
 export interface OrganizationCollaborationGraph {
@@ -200,11 +266,15 @@ export interface OrganizationCollaborationGraph {
   readonly exchanges: readonly CollaborationExchangeRecord[];
   readonly availableRuns: readonly TeamActiveTaskSummary[];
   readonly selectedRunId: string | null;
+  readonly activeCollabSession?: ActiveOrganizationCollabSessionSummary | null | undefined;
 }
 
 export interface OrganizationMultiTeamLaunchRequest {
   readonly organizationId: string;
   readonly teamIds: readonly string[];
+  readonly selectionMode?: OrganizationCollabSelectionMode | undefined;
+  readonly ceoFullDelegation?: boolean | undefined;
+  readonly maxPeerRejectionRounds?: number | undefined;
   readonly title: string;
   readonly prompt: string;
 }

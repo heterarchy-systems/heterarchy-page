@@ -155,6 +155,8 @@ import type {
   RetireNativeTeamRequest,
 } from './nativeOrganizationTypes';
 import { decodeOrganizationMissionDetail, decodeOrganizationMissionList, decodeOrganizationMissionMutation } from './organizationMissionDecoders';
+import { fetchOrganizationCollaborationDetail, fetchOrganizationCollaborations, postOrganizationCollaborationLaunch } from './organizationCollabCommands';
+import type { OrganizationCollabInspection, OrganizationCollabLaunchRequest, OrganizationCollabListResponse } from './organizationCollabTypes';
 import type { MissionCommand, OrganizationMission, OrganizationMissionList, OrganizationMissionMutationResponse } from './organizationMissionTypes';
 import { missionCommandRequest, organizationMissionPath, organizationMissionsPath } from './organizationMissionWire';
 import { decodeOrganizationGovernanceAdvance, decodeOrganizationGovernanceMutation, decodeOrganizationMotionDetail, decodeOrganizationTeamGovernance } from './organizationGovernanceDecoders';
@@ -1344,44 +1346,25 @@ requestId: string,
   }
 
   /** The gateway resolves the project's workspace; the client never sends one. */
-  public async createProjectOrganization(
-    projectId: string,
-    request: CreateNativeOrganizationRequest,
-    signal?: AbortSignal,
-  ): Promise<CreateNativeOrganizationResponse> {
-    const path = `${projectOrganizationPath(projectId)}/create`;
-    const raw = await this.requestJson('POST', path, 'project-provision', request, signal);
+  public async createProjectOrganization(projectId: string, request: CreateNativeOrganizationRequest, signal?: AbortSignal): Promise<CreateNativeOrganizationResponse> {
+    const raw = await this.requestJson('POST', `${projectOrganizationPath(projectId)}/create`, 'project-provision', request, signal);
     return decodeCreateNativeOrganizationResponse(raw, request);
   }
 
-  public async getNativeOrganizationLedger(
-    organizationId: string,
-    signal?: AbortSignal,
-  ): Promise<NativeOrganizationLedger> {
+  public async getNativeOrganizationLedger(organizationId: string, signal?: AbortSignal): Promise<NativeOrganizationLedger> {
     const raw = await this.requestJson('GET', organizationLedgerPath(organizationId), 'orchestration', undefined, signal);
     return decodeNativeOrganizationLedger(raw, organizationId);
   }
 
-  public async createNativeTeam(
-    organizationId: string,
-    request: CreateNativeTeamRequest,
-    signal?: AbortSignal,
-  ): Promise<NativeTeamMutationResponse> {
+  public async createNativeTeam(organizationId: string, request: CreateNativeTeamRequest, signal?: AbortSignal): Promise<NativeTeamMutationResponse> {
     assertNativeTeamCreateBody(request);
     const raw = await this.requestJson('POST', organizationTeamsPath(organizationId), 'orchestration', buildCreateNativeTeamWireBody(request), signal);
     return decodeNativeTeamMutationResponse(raw, organizationId, request.teamId);
   }
 
-  public async mutateNativeTeam(
-    organizationId: string,
-    teamId: string,
-    action: NativeTeamAction,
-    request: AddNativeTeamMemberRequest | RemoveNativeTeamMemberRequest | RetireNativeTeamRequest,
-    signal?: AbortSignal,
-  ): Promise<NativeTeamMutationResponse> {
+  public async mutateNativeTeam(organizationId: string, teamId: string, action: NativeTeamAction, request: AddNativeTeamMemberRequest | RemoveNativeTeamMemberRequest | RetireNativeTeamRequest, signal?: AbortSignal): Promise<NativeTeamMutationResponse> {
     assertExpectedTeamRevision(request.expectedTeamRevision);
-    const path = organizationTeamActionPath(organizationId, teamId, action);
-    const raw = await this.requestJson('POST', path, 'orchestration', buildMutateNativeTeamWireBody(action, request), signal);
+    const raw = await this.requestJson('POST', organizationTeamActionPath(organizationId, teamId, action), 'orchestration', buildMutateNativeTeamWireBody(action, request), signal);
     return decodeNativeTeamMutationResponse(raw, organizationId, teamId);
   }
 
@@ -1390,6 +1373,18 @@ requestId: string,
   public async listOrganizationMissions(organizationId: string, teamId: string, signal?: AbortSignal): Promise<OrganizationMissionList> {
     const raw = await this.requestJson('GET', organizationMissionsPath(organizationId, teamId), 'orchestration', undefined, signal);
     return decodeOrganizationMissionList(raw, teamId);
+  }
+
+  public launchOrganizationCollaboration(organizationId: string, request: OrganizationCollabLaunchRequest, signal?: AbortSignal): Promise<OrganizationCollabInspection> {
+    return postOrganizationCollaborationLaunch((m, p, a, b, s) => this.requestJson(m, p, a, b, s), organizationId, request, signal);
+  }
+
+  public listOrganizationCollaborations(organizationId: string, limit?: number, signal?: AbortSignal): Promise<OrganizationCollabListResponse> {
+    return fetchOrganizationCollaborations((m, p, a, b, s) => this.requestJson(m, p, a, b, s), organizationId, limit, signal);
+  }
+
+  public inspectOrganizationCollaboration(organizationId: string, collabSessionId: string, signal?: AbortSignal): Promise<OrganizationCollabInspection> {
+    return fetchOrganizationCollaborationDetail((m, p, a, b, s) => this.requestJson(m, p, a, b, s), organizationId, collabSessionId, signal);
   }
 
   public async getOrganizationMission(organizationId: string, teamId: string, missionId: string, signal?: AbortSignal): Promise<OrganizationMission> {

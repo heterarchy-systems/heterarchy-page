@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TeamInternalRoundTable } from './TeamInternalRoundTable';
 import { TeamMemberInspectorTabs } from './TeamMemberInspectorTabs';
+import { TeamOfficialOutboxStrip } from './TeamOfficialOutboxStrip';
 import type {
   TeamFolderActivityProjection,
   TeamMemberLiveActivity,
@@ -71,9 +72,16 @@ export function TeamFolderActivityPanel({
 
   if (activity.members.length === 0) {
     return (
-      <p className="py-4 text-xs text-[var(--muted-foreground)]">
-        {t('organization.team.noMembers')}
-      </p>
+      <div className="flex flex-col min-w-0 space-y-5">
+        <TeamOfficialOutboxStrip
+          teamName={teamName}
+          officialOutbox={activity.officialOutbox}
+          onJumpToRecipient={onJumpToRecipient}
+        />
+        <p className="py-4 text-xs text-[var(--muted-foreground)]">
+          {t('organization.team.noMembers')}
+        </p>
+      </div>
     );
   }
 
@@ -81,6 +89,11 @@ export function TeamFolderActivityPanel({
 
   return (
     <div className="flex flex-col min-w-0 space-y-5">
+      <TeamOfficialOutboxStrip
+        teamName={teamName}
+        officialOutbox={activity.officialOutbox}
+        onJumpToRecipient={onJumpToRecipient}
+      />
       <TeamInternalRoundTable
         activity={activity}
         selectedMemberKey={selectedId}

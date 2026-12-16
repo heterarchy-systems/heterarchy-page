@@ -251,18 +251,29 @@ export function formatUnitActorLabel(ref: RunMemberRef | null, fallbackName: str
   return ref.unitName !== null ? `${ref.unitName} · ${ref.displayName}` : ref.displayName;
 }
 
+export function isBundleActivelyRunning(bundle: InspectedOrganizationRunBundle): boolean {
+  if (bundle.inspection?.driverStatus === 'IDLE') {
+    return bundle.inspection.members.some((member) => member.memberState === 'WORKING');
+  }
+  if (isDagRunInProgressState(bundle.run.state)) return true;
+  return (
+    bundle.run.state === 'CANDIDATE_READY' &&
+    bundle.inspection?.driverStatus === 'RUNNING' &&
+    bundle.inspection.members.some((member) => member.memberState === 'WORKING')
+  );
+}
+
 export function isOpenTaskState(state: DagRunState): boolean {
   return isDagRunInProgressState(state) || state === 'HUMAN_REVIEW';
 }
 
 export function isOpenTaskBundle(bundle: InspectedOrganizationRunBundle): boolean {
-  if (isOpenTaskState(bundle.run.state)) return true;
-  if (bundle.run.state !== 'CANDIDATE_READY' || bundle.inspection?.driverStatus === 'IDLE') return false;
-  return (bundle.inspection?.members ?? []).some((member) => member.memberState === 'WORKING');
+  return isBundleActivelyRunning(bundle) || bundle.run.state === 'HUMAN_REVIEW';
 }
 
 function isWakeQueuedActive(runState: DagRunState | null, driverStatus?: DagRunDriverStatus): boolean {
-  if (runState === null) return driverStatus !== 'IDLE';
+  if (driverStatus === 'IDLE') return false;
+  if (runState === null) return true;
   if (isDagRunInProgressState(runState)) return true;
   return runState === 'CANDIDATE_READY' && driverStatus === 'RUNNING';
 }

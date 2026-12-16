@@ -1,0 +1,244 @@
+import {
+  WireDecodeError,
+  decodeArray,
+  expectBoolean,
+  expectEnum,
+  expectInteger,
+  expectNonEmptyString,
+  expectNullable,
+  expectOptionalField,
+  expectRecord,
+  expectString,
+} from '../../shared/decode';
+import { expectUuid, field, type FieldDecoder } from './nativeOrganizationDecoders';
+import type {
+  OrganizationCollabDelegatedReceipt,
+  OrganizationCollabDelegationTrigger,
+  OrganizationCollabInspection,
+  OrganizationCollabListResponse,
+  OrganizationCollabPacket,
+  OrganizationCollabPacketKind,
+  OrganizationCollabSelectionMode,
+  OrganizationCollabSession,
+  OrganizationCollabSessionState,
+  OrganizationCollabTeamRun,
+  OrganizationCollabTeamRunState,
+  OrganizationCollabUnitKind,
+} from './organizationCollabTypes';
+
+const SESSION_STATES: readonly OrganizationCollabSessionState[] = [
+  'PLANNING',
+  'ACTIVE',
+  'HUMAN_REVIEW',
+  'SETTLED',
+  'FAILED',
+  'ABORTED',
+];
+
+const TEAM_RUN_STATES: readonly OrganizationCollabTeamRunState[] = [
+  'PLANNING',
+  'ACTIVE',
+  'CONVERGING',
+  'CANDIDATE_READY',
+  'REPLAN_REQUESTED',
+  'HUMAN_REVIEW',
+  'SETTLED',
+  'FAILED',
+  'ABORTED',
+];
+
+const SELECTION_MODES: readonly OrganizationCollabSelectionMode[] = [
+  'CEO_AUTONOMOUS',
+  'EXPLICIT_TEAMS',
+];
+
+const UNIT_KINDS: readonly OrganizationCollabUnitKind[] = ['ORCHESTRATOR', 'TEAM'];
+
+const PACKET_KINDS: readonly OrganizationCollabPacketKind[] = [
+  'CEO_DISPATCH',
+  'EXECUTIVE_REPORT',
+  'PEER_HANDOFF',
+  'PEER_REJECTION',
+  'CEO_ARBITRATION',
+];
+
+const DELEGATION_TRIGGERS: readonly OrganizationCollabDelegationTrigger[] = [
+  'PEER_REJECTION_BUDGET_EXHAUSTED',
+  'CROSS_TEAM_VETO_DEADLOCK',
+  'FINAL_COLLAB_SIGN_OFF',
+];
+
+const nonNegativeInt: FieldDecoder<number> = (value, path) =>
+  expectInteger(value, path, { min: 0 });
+const positiveInt: FieldDecoder<number> = (value, path) =>
+  expectInteger(value, path, { min: 1 });
+
+function optionalNullable<T>(
+  rec: Record<string, unknown>,
+  key: string,
+  path: string,
+  decode: FieldDecoder<T>,
+): T | null {
+  return expectOptionalField(rec, key, path, (v, p) => expectNullable(v, p, decode)) ?? null;
+}
+
+function optionalStringArray(
+  rec: Record<string, unknown>,
+  key: string,
+  path: string,
+): readonly string[] {
+  return (
+    expectOptionalField(rec, key, path, (v, p) => decodeArray(v, p, expectString)) ?? []
+  );
+}
+
+export function decodeOrganizationCollabSession(
+  value: unknown,
+  path: string,
+): OrganizationCollabSession {
+  const rec = expectRecord(value, path);
+  return {
+    collabSessionId: field(rec, 'collabSessionId', path, expectNonEmptyString),
+    organizationId: field(rec, 'organizationId', path, expectUuid),
+    workspaceId: field(rec, 'workspaceId', path, expectNonEmptyString),
+    requestId: field(rec, 'requestId', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectString),
+    prompt: field(rec, 'prompt', path, expectString),
+    state: field(rec, 'state', path, (v, p) => expectEnum(v, p, SESSION_STATES)),
+    selectionMode: field(rec, 'selectionMode', path, (v, p) => expectEnum(v, p, SELECTION_MODES)),
+    selectedTeamIds: optionalStringArray(rec, 'selectedTeamIds', path),
+    ceoFullDelegation: field(rec, 'ceoFullDelegation', path, expectBoolean),
+    maxPeerRejectionRounds: field(rec, 'maxPeerRejectionRounds', path, nonNegativeInt),
+    peerRejectionCount: field(rec, 'peerRejectionCount', path, nonNegativeInt),
+    humanReviewReason: optionalNullable(rec, 'humanReviewReason', path, expectString),
+    ownerInboxItemId: optionalNullable(rec, 'ownerInboxItemId', path, expectNonEmptyString),
+    createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
+  };
+}
+
+function decodeOrganizationCollabTeamRun(
+  value: unknown,
+  path: string,
+): OrganizationCollabTeamRun {
+  const rec = expectRecord(value, path);
+  return {
+    teamRunOrdinal: field(rec, 'teamRunOrdinal', path, positiveInt),
+    teamId: field(rec, 'teamId', path, expectNonEmptyString),
+    teamName: field(rec, 'teamName', path, expectString),
+    dagRunId: field(rec, 'dagRunId', path, expectNonEmptyString),
+    attemptRound: field(rec, 'attemptRound', path, positiveInt),
+    runState: optionalNullable(rec, 'runState', path, (v, p) => expectEnum(v, p, TEAM_RUN_STATES)),
+    worktreeRef: optionalNullable(rec, 'worktreeRef', path, expectString),
+    promotedCommitOid: optionalNullable(rec, 'promotedCommitOid', path, expectString),
+    startedAtMs: field(rec, 'startedAtMs', path, nonNegativeInt),
+    settledAtMs: optionalNullable(rec, 'settledAtMs', path, nonNegativeInt),
+  };
+}
+
+function decodeOrganizationCollabPacket(
+  value: unknown,
+  path: string,
+): OrganizationCollabPacket {
+  const rec = expectRecord(value, path);
+  return {
+    packetId: field(rec, 'packetId', path, expectNonEmptyString),
+    collabSessionId: field(rec, 'collabSessionId', path, expectNonEmptyString),
+    seq: field(rec, 'seq', path, positiveInt),
+    packetKind: field(rec, 'packetKind', path, (v, p) => expectEnum(v, p, PACKET_KINDS)),
+    sourceDagRunId: optionalNullable(rec, 'sourceDagRunId', path, expectNonEmptyString),
+    fromUnitKind: field(rec, 'fromUnitKind', path, (v, p) => expectEnum(v, p, UNIT_KINDS)),
+    fromTeamId: optionalNullable(rec, 'fromTeamId', path, expectNonEmptyString),
+    fromDisplayName: field(rec, 'fromDisplayName', path, expectString),
+    toUnitKind: field(rec, 'toUnitKind', path, (v, p) => expectEnum(v, p, UNIT_KINDS)),
+    toTeamId: optionalNullable(rec, 'toTeamId', path, expectNonEmptyString),
+    toDisplayName: field(rec, 'toDisplayName', path, expectString),
+    summary: field(rec, 'summary', path, expectString),
+    bodyMarkdown: field(rec, 'bodyMarkdown', path, expectString),
+    decisionRequest: optionalNullable(rec, 'decisionRequest', path, expectString),
+    riskAndStatus: optionalNullable(rec, 'riskAndStatus', path, expectString),
+    acceptanceCriteria: optionalStringArray(rec, 'acceptanceCriteria', path),
+    worktreeSnapshotOid: optionalNullable(rec, 'worktreeSnapshotOid', path, expectString),
+    createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
+  };
+}
+
+function decodeOrganizationCollabDelegatedReceipt(
+  value: unknown,
+  path: string,
+): OrganizationCollabDelegatedReceipt {
+  const rec = expectRecord(value, path);
+  return {
+    receiptId: field(rec, 'receiptId', path, expectNonEmptyString),
+    collabSessionId: field(rec, 'collabSessionId', path, expectNonEmptyString),
+    seq: field(rec, 'seq', path, positiveInt),
+    triggerReason: field(rec, 'triggerReason', path, (v, p) =>
+      expectEnum(v, p, DELEGATION_TRIGGERS),
+    ),
+    decisionSummary: field(rec, 'decisionSummary', path, expectString),
+    rationaleMarkdown: field(rec, 'rationaleMarkdown', path, expectString),
+    withinWorkspaceSandbox: field(rec, 'withinWorkspaceSandbox', path, expectBoolean),
+    recordedAtMs: field(rec, 'recordedAtMs', path, nonNegativeInt),
+  };
+}
+
+export function decodeOrganizationCollabListResponse(
+  value: unknown,
+  expectedOrganizationId?: string,
+): OrganizationCollabListResponse {
+  const path = 'orchestration.organizationCollabList';
+  const rec = expectRecord(value, path);
+  const sessions = field(rec, 'sessions', path, (v, p) =>
+    decodeArray(v, p, decodeOrganizationCollabSession),
+  );
+  if (expectedOrganizationId !== undefined) {
+    const expected = expectedOrganizationId.toLowerCase();
+    for (let i = 0; i < sessions.length; i += 1) {
+      const session = sessions[i];
+      if (session !== undefined && session.organizationId !== expected) {
+        throw new WireDecodeError(
+          `${path}.sessions[${String(i)}].organizationId`,
+          'does not match requested organization',
+        );
+      }
+    }
+  }
+  return { sessions };
+}
+
+export function decodeOrganizationCollabInspection(
+  value: unknown,
+  expected?: {
+    readonly organizationId?: string | undefined;
+    readonly collabSessionId?: string | undefined;
+  },
+): OrganizationCollabInspection {
+  const path = 'orchestration.organizationCollabInspection';
+  const rec = expectRecord(value, path);
+  const session = field(rec, 'session', path, decodeOrganizationCollabSession);
+  if (
+    expected?.organizationId !== undefined &&
+    session.organizationId !== expected.organizationId.toLowerCase()
+  ) {
+    throw new WireDecodeError(`${path}.session.organizationId`, 'does not match requested organization');
+  }
+  if (
+    expected?.collabSessionId !== undefined &&
+    session.collabSessionId !== expected.collabSessionId
+  ) {
+    throw new WireDecodeError(`${path}.session.collabSessionId`, 'does not match requested session');
+  }
+  const teamRuns =
+    expectOptionalField(rec, 'teamRuns', path, (v, p) =>
+      decodeArray(v, p, decodeOrganizationCollabTeamRun),
+    ) ?? [];
+  const packets =
+    expectOptionalField(rec, 'packets', path, (v, p) =>
+      decodeArray(v, p, decodeOrganizationCollabPacket),
+    ) ?? [];
+  const delegatedReceipts =
+    expectOptionalField(rec, 'delegatedReceipts', path, (v, p) =>
+      decodeArray(v, p, decodeOrganizationCollabDelegatedReceipt),
+    ) ?? [];
+  return { session, teamRuns, packets, delegatedReceipts };
+}
