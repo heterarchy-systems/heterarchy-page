@@ -128,7 +128,7 @@ function OrganizationLedgerSection(props: {
       {props.justCreated && ledger.teams.length === 0 ? <CreatedNotice onFormTeam={props.onFormTeam} /> : null}
       {props.readOnly ? <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.archivedNotice')}</p> : null}
       <OrganizationCapacityStrip ledger={ledger} profiles={props.profiles} />
-      <div role="tablist" aria-label={t('organization.view.tabsAria')} className="flex flex-wrap items-center gap-1 border-b border-[var(--card-border)]">
+      <div role="tablist" aria-label={t('organization.view.tabsAria')} className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--secondary)]/55">
         {TABS.map((item) => (
           <button
             key={item.id}
@@ -140,8 +140,8 @@ function OrganizationLedgerSection(props: {
             onClick={() => { props.onTab(item.id); }}
             className={
               tab === item.id
-                ? 'px-3.5 py-2 text-xs font-semibold text-[var(--foreground)] border-b-2 border-[var(--foreground)] -mb-px'
-                : 'px-3.5 py-2 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] border-b-2 border-transparent -mb-px transition-colors duration-150'
+                ? 'px-3.5 py-1.5 rounded-lg bg-[var(--background)] text-xs font-semibold text-[var(--foreground)] shadow-xs cursor-pointer'
+                : 'px-3.5 py-1.5 rounded-lg text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors duration-150 cursor-pointer'
             }
           >
             {t(item.labelKey)}

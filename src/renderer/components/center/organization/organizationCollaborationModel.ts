@@ -31,6 +31,8 @@ import {
   aggregateDirectedEdges,
   compareExchangesChronologically,
   extractRunCommunication,
+  pushMapListItem,
+  type MemberExchangeRecord,
   type RunCommunicationResult,
 } from './organizationExchangeExtractor';
 import {
@@ -46,6 +48,9 @@ import type {
   TeamActiveTaskSummary,
   TeamFolderActivityProjection,
   TeamFolderLiveStatus,
+  TeamInternalFlowEdge,
+  TeamInternalFlowGraph,
+  TeamInternalFlowNode,
   TeamMemberLiveActivity,
 } from './organizationViewContracts';
 
@@ -176,6 +181,111 @@ function buildIdleMemberActivity(
   };
 }
 
+function compactMemberModel(member: TeamMemberLiveActivity): string {
+  const { modelBadge } = member;
+  if (modelBadge.modelId === null) return modelBadge.engineLabel;
+  return modelBadge.shortDisplayLabel ?? modelBadge.shortModelLabel;
+}
+
+function buildMemberFlowNode(member: TeamMemberLiveActivity): TeamInternalFlowNode {
+  return {
+    nodeId: `member:${member.participationId}`,
+    kind: 'member',
+    participationId: member.participationId,
+    profileId: member.profileId,
+    externalTeamId: null,
+    displayName: member.displayName,
+    roleLabel: member.role,
+    modelLabel: compactMemberModel(member),
+    status: member.status,
+    turnsUsed: member.turnsUsed,
+    isLeader: member.isLeader,
+  };
+}
+
+function ensureExternalBridgeNode(
+  extMap: Map<string, TeamInternalFlowNode>,
+  unitKey: string,
+  unitName: string,
+  externalTeamId: string | null,
+  roleHint: string,
+): string {
+  const nodeId = `ext:${unitKey}`;
+  if (!extMap.has(nodeId)) {
+    extMap.set(nodeId, {
+      nodeId,
+      kind: 'external',
+      participationId: null,
+      profileId: null,
+      externalTeamId,
+      displayName: unitName,
+      roleLabel: roleHint,
+      modelLabel: '',
+      status: 'completed',
+      turnsUsed: 0,
+      isLeader: false,
+    });
+  }
+  return nodeId;
+}
+
+function aggregateInternalFlowEdges(
+  grouped: ReadonlyMap<string, readonly MemberExchangeRecord[]>,
+): readonly TeamInternalFlowEdge[] {
+  const edges: TeamInternalFlowEdge[] = [];
+  for (const [edgeId, list] of grouped.entries()) {
+    const first = list[0];
+    const latest = list.at(-1);
+    if (first === undefined || latest === undefined) continue;
+    const [fromNodeId = '', toNodeId = ''] = edgeId.split('->');
+    edges.push({
+      edgeId,
+      fromNodeId,
+      toNodeId,
+      seq: latest.seq,
+      kind: latest.kind,
+      summary: latest.summary,
+      count: list.length,
+      inFlight: list.some((item) => item.inFlight),
+      timestampMs: latest.timestampMs,
+    });
+  }
+  return edges.sort((a, b) => (a.seq ?? 9999) - (b.seq ?? 9999) || a.timestampMs - b.timestampMs);
+}
+
+function buildTeamInternalFlow(
+  teamId: string,
+  members: readonly TeamMemberLiveActivity[],
+  comm: RunCommunicationResult | null,
+): TeamInternalFlowGraph {
+  const memberNodes = members.map(buildMemberFlowNode);
+  const nodeIdByProfile = new Map<string, string>();
+  for (const m of members) {
+    if (m.profileId !== null) nodeIdByProfile.set(m.profileId, `member:${m.participationId}`);
+  }
+  const incomingExt = new Map<string, TeamInternalFlowNode>();
+  const outgoingExt = new Map<string, TeamInternalFlowNode>();
+  const grouped = new Map<string, MemberExchangeRecord[]>();
+  for (const ex of comm?.memberExchanges ?? []) {
+    const fromLocal = ex.fromTeamId === teamId ? nodeIdByProfile.get(ex.fromProfileId) : undefined;
+    const toLocal = ex.toTeamId === teamId ? nodeIdByProfile.get(ex.toProfileId) : undefined;
+    if (fromLocal === undefined && toLocal === undefined) continue;
+    const fromNodeId =
+      fromLocal ??
+      ensureExternalBridgeNode(incomingExt, ex.fromUnitId ?? ex.fromUnitName, ex.fromUnitName, ex.fromTeamId, ex.fromDisplayName);
+    const toNodeId =
+      toLocal ??
+      ensureExternalBridgeNode(outgoingExt, ex.toUnitId ?? ex.toUnitName, ex.toUnitName, ex.toTeamId, ex.toDisplayName);
+    if (fromNodeId !== toNodeId) pushMapListItem(grouped, `${fromNodeId}->${toNodeId}`, ex);
+  }
+  const nodes: TeamInternalFlowNode[] = [
+    ...incomingExt.values(),
+    ...memberNodes,
+    ...[...outgoingExt.values()].filter((n) => !incomingExt.has(n.nodeId)),
+  ];
+  return { nodes, edges: aggregateInternalFlowEdges(grouped) };
+}
+
 function buildTeamFolderProjection(
   entry: NativeOrganizationTeam,
   profiles: readonly AgentProfileView[],
@@ -215,6 +325,7 @@ function buildTeamFolderProjection(
     currentTask,
     recentTasks: teamRuns.map((b) => buildTaskSummary(b, index, teamId)),
     members,
+    internalFlow: buildTeamInternalFlow(teamId, members, comm),
   };
 }
 

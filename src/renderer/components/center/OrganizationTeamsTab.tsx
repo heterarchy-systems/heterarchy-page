@@ -10,7 +10,6 @@ import { isRetiredTeam, teamCreateBlock, type TeamCreateBlock } from './organiza
 import type { OrganizationTeamActions } from './OrganizationTeamCard';
 import { OrganizationCollaborationMap } from './organization/OrganizationCollaborationMap';
 import { OrganizationDirectoryTree } from './organization/OrganizationDirectoryTree';
-import { OrganizationOverviewTeamsGrid } from './organization/OrganizationOverviewTeamsGrid';
 import { OrganizationTeamFolder } from './organization/OrganizationTeamFolder';
 import { buildOrganizationLiveProjection } from './organization/organizationCollaborationModel';
 import type {
@@ -266,7 +265,7 @@ export function OrganizationTeamsTab({
   return (
     <div
       data-testid="org-workbench-shell"
-      className="grid grid-cols-1 lg:grid-cols-[308px_minmax(0,1fr)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--card-border)] rounded-2xl border border-[var(--card-border)] bg-[var(--card)] overflow-hidden min-h-[580px]"
+      className="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start min-h-[560px]"
     >
       <OrganizationDirectoryTree
         ledger={ledger}
@@ -297,36 +296,24 @@ export function OrganizationTeamsTab({
         onSelectMember={(teamId, profileId) => openTeamPage(teamId, profileId)}
       />
 
-      <div className="flex flex-col min-w-0 bg-[var(--card)]">
+      <div className="flex flex-col min-w-0">
         {openedTeamEntry === null ? (
-          <>
-            <OrganizationCollaborationMap
-              graph={live.graph}
-              selectedEdgeId={selectedEdgeId}
-              selectedTeamId={null}
-              activeTeamId={null}
-              canLaunchMultiTeam={launchEnabled}
-              collapsed={collabCollapsed}
-              onToggleCollapsed={() => setCollabCollapsed((prev) => !prev)}
-              onSelectRunId={(dagRunId) => {
-                setSelectedEdgeId(null);
-                onSelectRunId?.(dagRunId);
-              }}
-              onSelectEdge={setSelectedEdgeId}
-              onSelectTeamFolder={(teamId, profileId) => openTeamPage(teamId, profileId)}
-              onOpenMultiTeamLaunch={() => onOpenMultiTeamLaunch?.()}
-            />
-            <OrganizationOverviewTeamsGrid
-              organizationId={ledger.organization.organizationId}
-              teams={ledger.teams}
-              profiles={profiles}
-              teamsById={live.teamsById}
-              readOnly={readOnly}
-              schedules={schedules}
-              onScheduleTeam={onScheduleTeam}
-              onOpenTeamPage={(teamId) => openTeamPage(teamId)}
-            />
-          </>
+          <OrganizationCollaborationMap
+            graph={live.graph}
+            selectedEdgeId={selectedEdgeId}
+            selectedTeamId={null}
+            activeTeamId={null}
+            canLaunchMultiTeam={launchEnabled}
+            collapsed={collabCollapsed}
+            onToggleCollapsed={() => setCollabCollapsed((prev) => !prev)}
+            onSelectRunId={(dagRunId) => {
+              setSelectedEdgeId(null);
+              onSelectRunId?.(dagRunId);
+            }}
+            onSelectEdge={setSelectedEdgeId}
+            onSelectTeamFolder={(teamId, profileId) => openTeamPage(teamId, profileId)}
+            onOpenMultiTeamLaunch={() => onOpenMultiTeamLaunch?.()}
+          />
         ) : (
           <OrganizationTeamFolder
             key={openedTeamEntry.team.teamId}

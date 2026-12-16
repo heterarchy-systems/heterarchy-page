@@ -85,8 +85,8 @@ function TeamBuilderDialog(props: {
 export function OrganizationViewHeader({ loading, onRefresh }: { readonly loading: boolean; readonly onRefresh: () => void }): ReactElement {
   const { t } = useTranslation();
   return (
-    <header className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[var(--card-border)]">
-      <div className="space-y-1">
+    <header className="flex flex-wrap items-start justify-between gap-3 pb-1">
+      <div className="space-y-0.5">
         <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.organizationTitle')}</h2>
         <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.subtitle')}</p>
       </div>

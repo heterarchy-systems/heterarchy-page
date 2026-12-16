@@ -82,8 +82,8 @@ function DeliverableFlatPane({ deliverableText }: { readonly deliverableText: st
 function LiveStreamBand({ liveText }: { readonly liveText: string }): ReactElement {
   const { t } = useTranslation();
   return (
-    <div className="pb-4 border-b border-[var(--card-border)] space-y-2">
-      <div className="flex items-center gap-2 text-[11px] font-medium text-[var(--success)]">
+    <div className="p-3.5 rounded-2xl bg-[var(--secondary)]/25 space-y-2">
+      <div className="flex items-center gap-2 text-xs font-medium text-[var(--success)]">
         <span className="relative flex w-2 h-2" aria-hidden="true">
           <span className="animate-ping absolute inline-flex w-full h-full rounded-full bg-[var(--success)] opacity-75" />
           <span className="relative inline-flex w-2 h-2 rounded-full bg-[var(--success)]" />
@@ -151,7 +151,7 @@ function InspectorPromptsPane({ prompts }: { readonly prompts: readonly TeamMemb
   const { t } = useTranslation();
   if (prompts.length === 0) return <p className="py-4 text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.folder.noPromptsYet')}</p>;
   return (
-    <ul className="max-h-96 overflow-y-auto codex-scroll divide-y divide-[var(--card-border)]">
+    <ul className="max-h-96 overflow-y-auto codex-scroll space-y-3">
       {prompts.map((prompt, index) => <PromptEntryRow key={prompt.id} prompt={prompt} defaultExpanded={index === 0} />)}
     </ul>
   );
@@ -164,7 +164,7 @@ function InspectorExchangesPane({ exchanges, onJumpToRecipient }: {
   const { t } = useTranslation();
   if (exchanges.length === 0) return <p className="py-4 text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.folder.noExchangesYet')}</p>;
   return (
-    <ul className="max-h-96 overflow-y-auto codex-scroll divide-y divide-[var(--card-border)]">
+    <ul className="max-h-96 overflow-y-auto codex-scroll space-y-2.5">
       {exchanges.map((exchange) => {
         const isDelivery = exchange.kind === 'delivery';
         const kindBadge = isDelivery ? 'bg-[var(--link-soft)] text-[var(--link)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]';
@@ -224,16 +224,16 @@ export function TeamMemberInspectorTabs({
   ];
 
   return (
-    <section className="flex flex-col min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 border-b border-[var(--card-border)]">
+    <section className="flex flex-col min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-2xl bg-[var(--secondary)]/30">
         <MemberIdentityMeta member={member} />
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div role="tablist" className="inline-flex items-center p-0.5 rounded-xl bg-[var(--secondary)]">
+          <div role="tablist" className="inline-flex items-center p-0.5 rounded-xl bg-[var(--secondary)]/80">
             {tabs.map((tab) => {
               const selected = activeTab === tab.id;
-              const tabCls = selected ? 'bg-[var(--card)] text-[var(--foreground)] font-semibold' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium';
+              const tabCls = selected ? 'bg-[var(--background)] text-[var(--foreground)] font-semibold shadow-xs' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium';
               return (
-                <button key={tab.id} type="button" role="tab" aria-selected={selected} onClick={() => setActiveTab(tab.id)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] transition-colors duration-150 cursor-pointer ${tabCls} ${TW_FOCUS_RING}`}>
+                <button key={tab.id} type="button" role="tab" aria-selected={selected} onClick={() => setActiveTab(tab.id)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs transition-colors duration-150 cursor-pointer ${tabCls} ${TW_FOCUS_RING}`}>
                   <span>{tab.label}</span>
                   {tab.count !== null ? <span className="font-mono tabular-nums opacity-75">{String(tab.count)}</span> : null}
                 </button>
@@ -241,14 +241,14 @@ export function TeamMemberInspectorTabs({
             })}
           </div>
           {editable ? (
-            <button type="button" disabled={busy} aria-label={t('organization.team.removeAria', { member: member.displayName, team: teamName })} onClick={() => onRemoveMember(member.participationId)} className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}>
+            <button type="button" disabled={busy} aria-label={t('organization.team.removeAria', { member: member.displayName, team: teamName })} onClick={() => onRemoveMember(member.participationId)} className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}>
               <CloseIcon className="w-3 h-3" />
               <span>{t('organization.team.remove')}</span>
             </button>
           ) : null}
         </div>
       </div>
-      <div role="tabpanel" className="px-5 py-4 min-w-0">
+      <div role="tabpanel" className="px-1 py-1 min-w-0">
         {activeTab === 'output' ? <InspectorOutputPane member={member} /> : null}
         {activeTab === 'prompt' ? <InspectorPromptsPane prompts={member.receivedPrompts} /> : null}
         {activeTab === 'exchanges' ? <InspectorExchangesPane exchanges={member.outgoingExchanges} onJumpToRecipient={onJumpToRecipient} /> : null}

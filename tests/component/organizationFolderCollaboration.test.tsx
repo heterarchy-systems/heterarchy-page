@@ -167,6 +167,7 @@ function makeReceipt(
 
 function buildLiveRunFixtures() {
   const mCeo = parseDagRunMemberId('60000000-0000-4000-8000-000000000001');
+  const mMacro = parseDagRunMemberId('60000000-0000-4000-8000-000000000002');
   const mStrategy = parseDagRunMemberId('60000000-0000-4000-8000-000000000003');
   const mBacktest = parseDagRunMemberId('60000000-0000-4000-8000-000000000004');
   const mRisk = parseDagRunMemberId('60000000-0000-4000-8000-000000000006');
@@ -195,20 +196,22 @@ function buildLiveRunFixtures() {
   };
   const members: readonly DagRunMember[] = [
     makeDagMember({ memberId: mCeo, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROFILE_CEO, memberState: 'WAITING' }),
+    makeDagMember({ memberId: mMacro, rosterName: 'macro-economist', roleKind: 'RESEARCHER', profileId: PROFILE_MACRO, memberState: 'STOPPED' }),
     makeDagMember({ memberId: mStrategy, rosterName: 'strategy-architect', roleKind: 'RESEARCHER', profileId: PROFILE_STRATEGY, memberState: 'STOPPED' }),
     makeDagMember({ memberId: mBacktest, rosterName: 'quant-backtester', roleKind: 'WORKER', profileId: PROFILE_BACKTEST, memberState: 'WORKING', activeSnapshotId: SNAPSHOT_BACKTEST }),
     makeDagMember({ memberId: mRisk, rosterName: 'risk-underwriter', roleKind: 'VERIFIER', profileId: PROFILE_RISK, memberState: 'WAITING' }),
   ];
   const events: readonly DagRunEvent[] = [
-    makeEvent(1, mCeo, 'coordinator', '@strategy-architect 거시 레짐 기반 전략 초안을 작성하세요.', 1_700_000_110_000),
-    makeEvent(2, mStrategy, 'strategy-architect', '@quant-backtester 동결된 추세-평균회귀 하이브리드 전략 명세를 전달합니다.', 1_700_000_140_000),
-    makeEvent(3, mBacktest, 'quant-backtester', '### 백테스트 결과 요약\n\nOOS Sharpe **1.84**, 최대 낙폭 -7.2% 확인 완료.', 1_700_000_190_000),
-    makeEvent(4, mRisk, 'risk-underwriter', '@quant-backtester [changes_requested] 거래비용 2배 스트레스 테스트 재검토 요청합니다.', 1_700_000_220_000),
+    makeEvent(1, mCeo, 'coordinator', '@macro-economist 거시 레짐 분석을 시작하세요.', 1_700_000_110_000),
+    makeEvent(2, mMacro, 'macro-economist', '@strategy-architect 거시 유동성 전환 지표를 인계합니다.', 1_700_000_125_000),
+    makeEvent(3, mStrategy, 'strategy-architect', '@quant-backtester 동결된 추세-평균회귀 하이브리드 전략 명세를 전달합니다.', 1_700_000_140_000),
+    makeEvent(4, mBacktest, 'quant-backtester', '### 백테스트 결과 요약\n\nOOS Sharpe **1.84**, 최대 낙폭 -7.2% 확인 완료.', 1_700_000_190_000),
+    makeEvent(5, mRisk, 'risk-underwriter', '@quant-backtester [changes_requested] 거래비용 2배 스트레스 테스트 재검토 요청합니다.', 1_700_000_220_000),
   ];
   const promptReceipts: readonly EdgeDispatchedPromptReceipt[] = [
-    makeReceipt(1, 'coordinator', 'strategy-architect', '거시 레짐 전략 초안 지시', 'CEO -> 전략 개발자 프롬프트 본문', SHA_DISPATCH),
-    makeReceipt(2, 'strategy-architect', 'quant-backtester', '전략 명세 전달 및 백테스트 핸드오프', '리서치팀 전략 명세 전문: 진입/청산 규칙 및 슬리피지 가정', SHA_HANDOFF),
-    makeReceipt(4, 'risk-underwriter', 'quant-backtester', '비용 2배 스트레스 재검토 요청', '리스크 심사관 반려 피드백: 비용 2배 가정 OOS 검증 필요', SHA_REJECT, ['거래비용 2배 스트레스 테스트 누락']),
+    makeReceipt(1, 'coordinator', 'macro-economist', '거시 레짐 분석 지시', 'CEO -> 거시경제 분석가 프롬프트 본문', SHA_DISPATCH),
+    makeReceipt(3, 'strategy-architect', 'quant-backtester', '전략 명세 전달 및 백테스트 핸드오프', '리서치팀 전략 명세 전문: 진입/청산 규칙 및 슬리피지 가정', SHA_HANDOFF),
+    makeReceipt(5, 'risk-underwriter', 'quant-backtester', '비용 2배 스트레스 재검토 요청', '리스크 심사관 반려 피드백: 비용 2배 가정 OOS 검증 필요', SHA_REJECT, ['거래비용 2배 스트레스 테스트 누락']),
   ];
   const inspection: DagRunInspection = { run, members, verdicts: [], verificationPanel: null, acceptanceCriteria: [], promptReceipts };
   return { run, inspection, events, promptReceipts };
@@ -319,14 +322,19 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
 
     expect(screen.getByTestId('org-workbench-shell')).toBeTruthy();
     expect(screen.getByTestId(`org-tree-team-${TEAM_RESEARCH}`)).toBeTruthy();
-    // Initial view opens cleanly on Page 1 (Organization Overview) without cramming a Team Folder below
-    expect(screen.getByTestId('org-overview-teams-grid')).toBeTruthy();
+    // Initial view opens cleanly on Page 1 (Organization Round Table) without cramming a Team Folder below
+    expect(screen.getByTestId('org-collab-svg-map')).toBeTruthy();
     expect(screen.queryByTestId(`org-team-folder-${TEAM_RESEARCH}`)).toBeNull();
 
-    // Clicking 리서치팀 opens Page 2 (Dedicated Team Workforce Page)
-    await user.click(screen.getByTestId(`org-overview-team-card-${TEAM_RESEARCH}`));
+    // Clicking 리서치팀 seat on the Round Table opens Page 2 (Dedicated Team Round-Table Page) with intra-team directional arrows
+    await user.click(screen.getByTestId(`org-collab-node-${TEAM_RESEARCH}`));
     const researchFolder = screen.getByTestId(`org-team-folder-${TEAM_RESEARCH}`);
     expect(screen.queryByTestId('org-collab-svg-map')).toBeNull();
+    const teamFlowMap = within(researchFolder).getByTestId('org-team-flow-map');
+    expect(teamFlowMap.querySelectorAll('svg text')).toHaveLength(0);
+    expect(
+      within(teamFlowMap).getByTestId('org-team-flow-edge-member:part-macro->member:part-strategy'),
+    ).toBeTruthy();
     expect(within(researchFolder).getAllByText(/(Hydrogen|gemini-4-hydrogen) · extra/).length).toBeGreaterThan(0);
     expect(within(researchFolder).getAllByText(/(Opus 5\.5|claude-opus-5-5) · high/).length).toBeGreaterThan(0);
     expect(await within(researchFolder).findByText('거시 레짐 전환 시그널 수집 및 가설 동결')).toBeTruthy();

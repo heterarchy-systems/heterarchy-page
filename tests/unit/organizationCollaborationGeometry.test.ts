@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TFunction } from 'i18next';
 import {
-  assignPeerEdgeLanes,
-  buildEdgeGeometryMap,
-  buildFallbackBoxMap,
-  buildOrderedUnits,
+  buildOrganizationRoundTable,
   detectEdgeTone,
+  formatCompactEdgeBadge,
   formatReadableEdgePillLabel,
   isEdgeInFocus,
   type EdgeCurveGeometry,
@@ -92,8 +90,8 @@ function requireGeo(
   return found;
 }
 
-describe('organizationCollaborationGeometry (Option A planar layout & readable labels)', () => {
-  it('routes upward approval reports to orchestrator side ports above the downward T-bus and keeps peer risers planar', () => {
+describe('organizationCollaborationGeometry (Round-Table circular seats & curved chords)', () => {
+  it('places Orchestrator at 12 o’clock, seats teams around a non-overlapping ring, and separates bidirectional chords', () => {
     const units: readonly CollaborationUnitNode[] = [
       makeUnit('orch', 'orchestrator', 'Team-Orchestrator'),
       makeUnit('research', 'team', '리서치팀'),
@@ -104,43 +102,43 @@ describe('organizationCollaborationGeometry (Option A planar layout & readable l
     const edges: readonly CollaborationDirectedEdge[] = [
       makeEdge('orch', 'research', 'request', 1, '3개 팀 병렬 배정'),
       makeEdge('research', 'quant', 'delivery', 2, '사전 동결 가설 반증 기준 인계'),
-      makeEdge('research', 'risk', 'delivery', 3, 'Alexandria 해시 증빙'),
-      makeEdge('quant', 'ops', 'delivery', 4, 'lab_status 리비전 전달'),
-      makeEdge('quant', 'risk', 'delivery', 5, '엔진 다이제스트 제출'),
-      makeEdge('ops', 'risk', 'delivery', 6, '4개 팀 원장 보고'),
-      makeEdge('risk', 'orch', 'delivery', 7, '@coordinator [accepted] 최종 심사 승인'),
+      makeEdge('quant', 'research', 'request', 3, '슬리피지 파라미터 재확인 요청'),
+      makeEdge('risk', 'orch', 'delivery', 4, '@coordinator [accepted] 최종 심사 승인'),
     ];
 
-    const { orchestrator, teams, slotByUnitId } = buildOrderedUnits(units);
-    const { laneByEdgeId, laneCount } = assignPeerEdgeLanes(edges, slotByUnitId);
-    expect(laneCount).toBe(3);
+    const { stage, geometryByEdgeId } = buildOrganizationRoundTable(units, edges, 880);
+    const orchSeat = stage.seatById.get('orch');
+    expect(orchSeat).toBeDefined();
+    expect(orchSeat?.cx).toBeCloseTo(stage.orbit.cx, 1);
 
-    const boxMap = buildFallbackBoxMap(orchestrator, teams, slotByUnitId);
-    const geoMap = buildEdgeGeometryMap(edges, boxMap, slotByUnitId, laneByEdgeId);
+    // Every pair of seats around the Round Table must have zero bounding-box overlap
+    for (let i = 0; i < stage.seats.length; i += 1) {
+      for (let j = i + 1; j < stage.seats.length; j += 1) {
+        const a = stage.seats[i];
+        const b = stage.seats[j];
+        if (a === undefined || b === undefined) continue;
+        if (orchSeat !== undefined && b.id !== 'orch') {
+          expect(orchSeat.cy).toBeLessThan(b.cy);
+        }
+        const overlapsX = a.x < b.right && a.right > b.x;
+        const overlapsY = a.y < b.bottom && a.bottom > b.y;
+        expect(overlapsX && overlapsY).toBe(false);
+      }
+    }
 
-    const dispatchGeo = requireGeo(geoMap, 'orch->research');
-    const approvalGeo = requireGeo(geoMap, 'risk->orch');
-    expect(dispatchGeo.tone).toBe('request');
+    const forwardGeo = requireGeo(geometryByEdgeId, 'research->quant');
+    const reverseGeo = requireGeo(geometryByEdgeId, 'quant->research');
+    const approvalGeo = requireGeo(geometryByEdgeId, 'risk->orch');
+    expect(forwardGeo.pathD).toContain(' Q ');
     expect(approvalGeo.tone).toBe('accepted');
-    expect(approvalGeo.labelY).toBeLessThan(dispatchGeo.labelY);
-
-    const startX = (pathD: string): number => Number(pathD.split(' ')[1]);
-    const endX = (pathD: string): number => {
-      const tokens = pathD.trim().split(' ');
-      return Number(tokens[tokens.length - 2]);
-    };
-    expect(startX(requireGeo(geoMap, 'research->risk').pathD)).toBeLessThan(
-      startX(requireGeo(geoMap, 'research->quant').pathD),
+    const badgeDist = Math.hypot(
+      forwardGeo.labelX - reverseGeo.labelX,
+      forwardGeo.labelY - reverseGeo.labelY,
     );
-    expect(endX(requireGeo(geoMap, 'ops->risk').pathD)).toBeLessThan(
-      endX(requireGeo(geoMap, 'quant->risk').pathD),
-    );
-    expect(endX(requireGeo(geoMap, 'quant->risk').pathD)).toBeLessThan(
-      endX(requireGeo(geoMap, 'research->risk').pathD),
-    );
+    expect(badgeDist).toBeGreaterThan(20);
   });
 
-  it('formats concise #seq + summary labels instead of generic repeated counts and filters focus edges', () => {
+  it('formats compact step chips and strips [Team: ...] / @worker tags from readable summaries', () => {
     const acceptedEdge = makeEdge(
       'risk',
       'orch',
@@ -149,6 +147,7 @@ describe('organizationCollaborationGeometry (Option A planar layout & readable l
       '@coordinator [accepted] 3개 팀 MCP 영수증 검증 완료 최종 승인',
     );
     expect(detectEdgeTone(acceptedEdge)).toBe('accepted');
+    expect(formatCompactEdgeBadge(acceptedEdge)).toBe('#7');
     const label = formatReadableEdgePillLabel(stubT, acceptedEdge);
     expect(label).toContain('#7');
     expect(label).toContain('승인');

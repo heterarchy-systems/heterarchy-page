@@ -120,7 +120,7 @@ function FolderHeaderBar(props: {
   const { t } = useTranslation();
   const { team, members, maxMembers } = props.entry;
   return (
-    <header className="px-5 py-3.5 border-b border-[var(--card-border)] space-y-2.5 bg-[var(--sidebar)]/35">
+    <header className="space-y-2">
       {props.onBackToOverview !== undefined ? (
         <div className="flex items-center gap-2 text-xs">
           <button
@@ -217,52 +217,79 @@ function FolderMetadataStrip(props: {
   const purposeKey = activeMission !== null ? 'organization.folder.activeMissionHeading' : 'organization.folder.purposeHeading';
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--card-border)] border-b border-[var(--card-border)] bg-[var(--sidebar)]/20 text-xs">
-      <div className="px-5 py-2.5 space-y-1 min-w-0">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs font-medium text-[var(--muted-foreground)]">{t(purposeKey)}</span>
-          {activeMission !== null ? <span className="px-1.5 py-0.5 rounded-lg bg-[var(--link-soft)] font-mono text-xs font-medium text-[var(--link)]">{activeMission.planState ?? activeMission.state}</span> : null}
+    <div className="space-y-2 text-xs">
+      {missionPurpose.length > 0 || activeMission !== null ? (
+        <div className="flex flex-wrap items-center gap-2 text-[var(--muted-foreground)]">
+          <span className="font-medium">{t(purposeKey)}</span>
+          {activeMission !== null ? (
+            <span className="px-1.5 py-0.5 rounded-lg bg-[var(--link-soft)] font-mono text-xs font-medium text-[var(--link)]">
+              {activeMission.planState ?? activeMission.state}
+            </span>
+          ) : null}
+          {missionPurpose.length > 0 ? (
+            <span className="text-[var(--foreground)]">{missionPurpose}</span>
+          ) : null}
         </div>
-        {missionPurpose.length > 0 ? <p className="text-xs text-[var(--foreground)] leading-relaxed">{missionPurpose}</p> : null}
-      </div>
+      ) : null}
 
-      <div className="px-5 py-2.5 space-y-1.5 min-w-0">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-[var(--muted-foreground)]">{t('organization.folder.currentTaskHeading')}</span>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-[var(--secondary)]/30">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="font-medium text-[var(--muted-foreground)]">
+            {t('organization.folder.currentTaskHeading')}
+          </span>
+          {currentTask !== null ? (
+            <>
+              <span className="font-medium text-[var(--foreground)] truncate max-w-md">
+                {currentTask.title}
+              </span>
+              <span className="font-mono text-[var(--muted-foreground)] tabular-nums">
+                {t('organization.folder.taskProgress', {
+                  turns: currentTask.turnsUsed,
+                  maxTurns: currentTask.maxTurns,
+                  completed: currentTask.completedMemberCount,
+                  total: currentTask.totalParticipatingCount,
+                })}
+              </span>
+              {props.onOpenRunInWorkbench !== undefined ? (
+                <button
+                  type="button"
+                  onClick={() => props.onOpenRunInWorkbench?.(currentTask.dagRunId, null)}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-medium text-[var(--link)] hover:bg-[var(--link-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+                >
+                  <ExternalLinkIcon className="w-3 h-3" />
+                  <span>{t('organization.folder.openInWorkbench')}</span>
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <span className="text-[var(--muted-foreground)]">
+              {t('organization.folder.noActiveTask')}
+            </span>
+          )}
           {teamTasks.length > 1 && props.onSelectRunId !== undefined ? (
             <select
               aria-label={t('organization.collab.switchTaskLabel')}
               value={props.selectedRunId ?? currentTask?.dagRunId ?? ''}
               onChange={(e) => props.onSelectRunId?.(e.target.value === '' ? null : e.target.value)}
-              className={`h-6 max-w-48 px-2 truncate rounded-md border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] ${TW_FOCUS_RING}`}
+              className={`h-6 max-w-52 px-2 truncate rounded-lg bg-[var(--background)]/85 text-xs text-[var(--foreground)] cursor-pointer ${TW_FOCUS_RING}`}
             >
               {teamTasks.map((task) => (
-                <option key={task.dagRunId} value={task.dagRunId}>{task.title}</option>
+                <option key={task.dagRunId} value={task.dagRunId}>
+                  {task.title}
+                </option>
               ))}
             </select>
           ) : null}
         </div>
-        {currentTask !== null ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-[var(--foreground)] truncate max-w-full">{currentTask.title}</span>
-            <span className="font-mono text-xs text-[var(--muted-foreground)] tabular-nums">
-              {t('organization.folder.taskProgress', { turns: currentTask.turnsUsed, maxTurns: currentTask.maxTurns, completed: currentTask.completedMemberCount, total: currentTask.totalParticipatingCount })}
-            </span>
-            {props.onOpenRunInWorkbench !== undefined ? (
-              <button type="button" onClick={() => props.onOpenRunInWorkbench?.(currentTask.dagRunId, null)} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-medium text-[var(--link)] hover:bg-[var(--link-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}>
-                <ExternalLinkIcon className="w-3 h-3" />
-                <span>{t('organization.folder.openInWorkbench')}</span>
-              </button>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-xs text-[var(--muted-foreground)]">{t('organization.folder.noActiveTask')}</p>
-        )}
-      </div>
 
-      <div className="px-5 py-2.5 flex items-center min-w-0">
-        <div className="w-full">
-          <TeamScheduleSummary organizationId={props.organizationId} teamId={props.teamId} schedules={props.schedules} onScheduleTeam={props.editable ? props.onScheduleTeam : undefined} flat />
+        <div className="shrink-0">
+          <TeamScheduleSummary
+            organizationId={props.organizationId}
+            teamId={props.teamId}
+            schedules={props.schedules}
+            onScheduleTeam={props.editable ? props.onScheduleTeam : undefined}
+            flat
+          />
         </div>
       </div>
     </div>
@@ -287,7 +314,7 @@ function FolderInlineFormsBand({ folderProps, editable, panel, addableCandidates
   if (error === null && !showAdd && !showLaunch) return null;
 
   return (
-    <div className="px-5 py-3.5 border-b border-[var(--card-border)] bg-[var(--sidebar)]/25 space-y-3">
+    <div className="p-4 rounded-2xl bg-[var(--secondary)]/30 space-y-3">
       {error !== null ? (
         <div role="alert" className="flex items-start gap-2 px-3 py-2 rounded-xl bg-[var(--error-soft)] text-xs text-[var(--error)]">
           <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -323,14 +350,14 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
   };
 
   return (
-    <article id={`org-team-folder-${entry.team.teamId}`} data-testid={`org-team-folder-${entry.team.teamId}`} aria-label={t('organization.team.aria', { name: entry.team.name })} className="flex flex-col min-w-0">
+    <article id={`org-team-folder-${entry.team.teamId}`} data-testid={`org-team-folder-${entry.team.teamId}`} aria-label={t('organization.team.aria', { name: entry.team.name })} className="flex flex-col min-w-0 space-y-4">
       <FolderHeaderBar entry={entry} status={status} workingCount={activity?.workingCount ?? 0} modelMix={modelMix} leadershipText={leadershipLine(t, entry, profiles)} editable={editable} addBlockReason={addBlockReason} onBackToOverview={props.onBackToOverview} onToggleLaunch={() => setPanel((prev) => (prev === 'launch' ? 'none' : 'launch'))} onToggleAdd={() => setPanel((prev) => (prev === 'add' ? 'none' : 'add'))} onRequestRetire={() => setConfirmRetire(true)} />
       <FolderMetadataStrip organizationId={ledger.organization.organizationId} teamId={entry.team.teamId} purpose={entry.team.purpose} activeMission={activity?.activeMission ?? null} activity={activity} selectedRunId={props.selectedRunId} editable={editable} schedules={props.schedules} onSelectRunId={props.onSelectRunId} onScheduleTeam={props.onScheduleTeam} onOpenRunInWorkbench={props.onOpenRunInWorkbench} />
       <FolderInlineFormsBand folderProps={props} editable={editable} panel={panel} addableCandidates={addable.candidates} addBlockReason={addBlockReason} busy={busy} error={error} onClosePanel={() => setPanel('none')} run={run} />
       {activity !== undefined ? (
         <TeamFolderActivityPanel teamName={entry.team.name} maxMembers={entry.maxMembers} activity={activity} selectedMemberProfileId={props.selectedMemberProfileId} onSelectMemberProfile={props.onSelectMemberProfile} editable={editable} busy={busy} onRemoveMember={removeMember} onOpenRunInWorkbench={props.onOpenRunInWorkbench} onJumpToRecipient={props.onJumpToRecipient} />
       ) : (
-        <div className="px-5 py-4"><OrganizationTeamMemberList entry={entry} profiles={profiles} editable={editable} busy={busy} onRemove={removeMember} /></div>
+        <div className="py-2"><OrganizationTeamMemberList entry={entry} profiles={profiles} editable={editable} busy={busy} onRemove={removeMember} /></div>
       )}
       {confirmRetire ? (
         <RetireTeamDialog teamName={entry.team.name} teamsLimit={ledger.capacity.teamsLimit} busy={busy} onCancel={() => setConfirmRetire(false)} onConfirm={() => { setConfirmRetire(false); run(() => actions.retireTeam(entry.team.teamId, entry.team.revision)); }} />

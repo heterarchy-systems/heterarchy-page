@@ -129,7 +129,7 @@ function ExchangeRow({
   return (
     <li
       data-testid={`org-collab-exchange-${exchange.id}`}
-      className="px-5 py-1.5 hover:bg-[var(--sidebar)]/55 transition-colors duration-150"
+      className="px-3 py-1.5 rounded-xl hover:bg-[var(--secondary)]/45 transition-colors duration-150"
     >
       <div className="flex items-center justify-between gap-3 min-w-0">
         <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -226,10 +226,10 @@ export function OrganizationExchangeDrawer({
     <section
       aria-label={t('organization.collab.exchangeLogTitle', { count: visibleExchanges.length })}
       data-testid="org-collab-exchange-drawer"
-      className="border-t border-[var(--card-border)] bg-[var(--sidebar)]/25"
+      className="pt-2 space-y-1.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-1.5 border-b border-[var(--card-border)]">
-        <h4 className="text-[11px] font-semibold text-[var(--muted-foreground)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <h4 className="text-xs font-medium text-[var(--muted-foreground)]">
           {t('organization.collab.exchangeLogTitle', { count: visibleExchanges.length })}
         </h4>
         {isFiltered ? (
@@ -237,14 +237,14 @@ export function OrganizationExchangeDrawer({
             type="button"
             data-testid="org-collab-clear-filter"
             onClick={onClearFilter}
-            className={`px-2 py-0.5 rounded-lg text-[11px] font-medium text-[var(--link)] hover:bg-[var(--link-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+            className={`px-2 py-0.5 rounded-lg text-xs font-medium text-[var(--link)] hover:bg-[var(--link-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
           >
             {t('organization.collab.clearEdgeFilter')}
           </button>
         ) : null}
       </div>
 
-      <ul className="max-h-40 overflow-y-auto codex-scroll divide-y divide-[var(--card-border)]">
+      <ul className="max-h-44 overflow-y-auto codex-scroll space-y-0.5">
         {visibleExchanges.map((exchange) => (
           <ExchangeRow
             key={exchange.id}

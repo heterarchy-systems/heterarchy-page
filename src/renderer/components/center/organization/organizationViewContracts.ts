@@ -99,6 +99,37 @@ export type TeamFolderLiveStatus =
   | 'idle'
   | 'retired';
 
+export interface TeamInternalFlowNode {
+  readonly nodeId: string;
+  readonly kind: 'member' | 'external';
+  readonly participationId: string | null;
+  readonly profileId: string | null;
+  readonly externalTeamId: string | null;
+  readonly displayName: string;
+  readonly roleLabel: string | null;
+  readonly modelLabel: string;
+  readonly status: TeamMemberLiveActivityStatus;
+  readonly turnsUsed: number;
+  readonly isLeader: boolean;
+}
+
+export interface TeamInternalFlowEdge {
+  readonly edgeId: string;
+  readonly fromNodeId: string;
+  readonly toNodeId: string;
+  readonly seq: number | null;
+  readonly kind: CollaborationExchangeKind;
+  readonly summary: string;
+  readonly count: number;
+  readonly inFlight: boolean;
+  readonly timestampMs: number;
+}
+
+export interface TeamInternalFlowGraph {
+  readonly nodes: readonly TeamInternalFlowNode[];
+  readonly edges: readonly TeamInternalFlowEdge[];
+}
+
 export interface TeamFolderActivityProjection {
   readonly teamId: string;
   readonly teamName: string;
@@ -110,6 +141,7 @@ export interface TeamFolderActivityProjection {
   readonly currentTask: TeamActiveTaskSummary | null;
   readonly recentTasks: readonly TeamActiveTaskSummary[];
   readonly members: readonly TeamMemberLiveActivity[];
+  readonly internalFlow?: TeamInternalFlowGraph | undefined;
 }
 
 export type CollaborationUnitKind = 'orchestrator' | 'team';

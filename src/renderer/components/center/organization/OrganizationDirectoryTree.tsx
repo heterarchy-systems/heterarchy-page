@@ -123,7 +123,7 @@ function TreeToolbar(props: {
 }): ReactElement {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-[var(--card-border)]">
+    <div className="flex items-center justify-between gap-2 px-2.5 pt-2 pb-1">
       <span className="text-xs font-semibold text-[var(--foreground)] truncate">
         {props.orgName}
       </span>
@@ -225,9 +225,8 @@ function TreeTeamBranch(props: {
       </div>
 
       {isExpanded && rows.length > 0 ? (
-        <div className="flex gap-2 ml-3.5 pl-2 mt-0.5 mb-1">
-          <span aria-hidden="true" className="w-px self-stretch shrink-0 bg-[var(--card-border)]" />
-          <ul className="flex-1 min-w-0 space-y-0.5">
+        <div className="ml-4 pl-2 mt-0.5 mb-1">
+          <ul className="min-w-0 space-y-0.5">
             {rows.map((member) => {
               const memberSelected =
                 isSelectedTeam &&
@@ -277,7 +276,7 @@ export function OrganizationDirectoryTree(props: OrganizationDirectoryTreeProps)
   return (
     <aside
       aria-label={ledger.organization.displayName}
-      className="flex flex-col min-w-0 bg-[var(--sidebar)]"
+      className="flex flex-col min-w-0 rounded-2xl bg-[var(--secondary)]/30 p-1.5"
     >
       <TreeToolbar
         orgName={ledger.organization.displayName}
@@ -295,31 +294,29 @@ export function OrganizationDirectoryTree(props: OrganizationDirectoryTreeProps)
         <p
           data-testid="org-team-create-block"
           title={props.blockText}
-          className="px-3 py-1.5 border-b border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)] truncate"
+          className="px-2.5 py-1 text-xs text-[var(--muted-foreground)] truncate"
         >
           {props.blockText}
         </p>
       ) : null}
 
-      <nav className="flex-1 overflow-y-auto codex-scroll p-2 space-y-1">
+      <nav className="flex-1 overflow-y-auto codex-scroll p-1.5 space-y-1.5">
         <button
           type="button"
           data-testid="org-tree-orchestrator"
           aria-current={selectedTeamId === null ? 'page' : undefined}
           title={orchBadge.compactLabel}
           onClick={props.onFocusOrchestrator}
-          className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-lg text-left transition-colors duration-150 cursor-pointer ${selectedTeamId === null ? 'bg-[var(--link-soft)] text-[var(--foreground)]' : 'hover:bg-[var(--secondary)]/80 text-[var(--foreground)]'} ${TW_FOCUS_RING}`}
+          className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-xl text-left transition-colors duration-150 cursor-pointer ${selectedTeamId === null ? 'bg-[var(--link-soft)] text-[var(--foreground)]' : 'hover:bg-[var(--secondary)]/80 text-[var(--foreground)]'} ${TW_FOCUS_RING}`}
         >
           <OrganizationHierarchyIcon className="w-3.5 h-3.5 shrink-0 text-[var(--foreground)]" />
           <span className="flex-1 text-xs font-semibold text-[var(--foreground)] truncate">
             {orchName}
           </span>
-          <span className="shrink-0 font-mono text-[11px] text-[var(--muted-foreground)] whitespace-nowrap">
+          <span className="shrink-0 font-mono text-xs text-[var(--muted-foreground)] whitespace-nowrap">
             {resolveCompactModelText(orchBadge)}
           </span>
         </button>
-
-        <div aria-hidden="true" className="h-px my-1 bg-[var(--card-border)]" />
 
         <ul className="space-y-0.5">
           {ledger.teams.map((entry, index) => {

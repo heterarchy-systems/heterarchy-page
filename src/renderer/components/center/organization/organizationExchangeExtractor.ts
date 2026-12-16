@@ -17,11 +17,33 @@ import type {
 const SUMMARY_MAX_CHARS = 140;
 const PROMPT_PREVIEW_MAX_CHARS = 360;
 
+export interface MemberExchangeRecord {
+  readonly id: string;
+  readonly seq: number | null;
+  readonly kind: CollaborationExchangeKind;
+  readonly fromMemberId: string;
+  readonly fromProfileId: string;
+  readonly fromDisplayName: string;
+  readonly fromTeamId: string | null;
+  readonly fromUnitId: string | null;
+  readonly fromUnitName: string;
+  readonly toMemberId: string;
+  readonly toProfileId: string;
+  readonly toDisplayName: string;
+  readonly toTeamId: string | null;
+  readonly toUnitId: string | null;
+  readonly toUnitName: string;
+  readonly summary: string;
+  readonly inFlight: boolean;
+  readonly timestampMs: number;
+}
+
 export interface RunCommunicationResult {
   readonly lookup: RunMemberLookup;
   readonly receivedByMemberId: ReadonlyMap<string, readonly TeamMemberPromptEntry[]>;
   readonly outgoingByMemberId: ReadonlyMap<string, readonly TeamMemberOutgoingEntry[]>;
   readonly crossUnitExchanges: readonly CollaborationExchangeRecord[];
+  readonly memberExchanges: readonly MemberExchangeRecord[];
 }
 
 interface RunCommAcc {
@@ -32,6 +54,7 @@ interface RunCommAcc {
   readonly receivedByMemberId: Map<string, TeamMemberPromptEntry[]>;
   readonly outgoingByMemberId: Map<string, TeamMemberOutgoingEntry[]>;
   readonly crossUnitExchanges: CollaborationExchangeRecord[];
+  readonly memberExchanges: MemberExchangeRecord[];
   readonly coveredMemberTargets: Set<string>;
   readonly coveredUnitTargets: Set<string>;
 }
@@ -94,6 +117,26 @@ function recordOutgoingAndCrossUnit(acc: RunCommAcc, spec: CrossUnitRecordSpec):
     toTeamId: toRef.teamId, toProfileId: toRef.profileId, kind: spec.kind,
     summary: spec.summary, sha256: spec.sha256, timestampMs: spec.timestampMs,
   });
+  acc.memberExchanges.push({
+    id: spec.outId,
+    seq: spec.seq,
+    kind: spec.kind,
+    fromMemberId: fromRef.member.memberId,
+    fromProfileId: fromRef.profileId,
+    fromDisplayName: fromRef.displayName,
+    fromTeamId: fromRef.teamId,
+    fromUnitId: fromRef.unitId,
+    fromUnitName: fromRef.unitName ?? fromRef.displayName,
+    toMemberId: toRef.member.memberId,
+    toProfileId: toRef.profileId,
+    toDisplayName: toRef.displayName,
+    toTeamId: toRef.teamId,
+    toUnitId: toRef.unitId,
+    toUnitName: toRef.unitName ?? toRef.displayName,
+    summary: spec.summary,
+    inFlight: spec.inFlight,
+    timestampMs: spec.timestampMs,
+  });
   if (fromRef.unitId === null || toRef.unitId === null || fromRef.unitId === toRef.unitId) return;
   acc.crossUnitExchanges.push({
     id: spec.crossId, dagRunId: acc.bundle.run.dagRunId, runTitle: acc.bundle.run.title,
@@ -145,8 +188,11 @@ function registerReceiptExchange(acc: RunCommAcc, receipt: EdgeDispatchedPromptR
   if (toRef === null || isMemberTargetCovered(acc, receipt.eventSeq, toRef)) return;
   const matchingEvent = acc.eventBySeq.get(receipt.eventSeq);
   const { summary, fullPromptText, classificationText } = buildReceiptTextFields(receipt, matchingEvent);
+  const eventAuthor = matchingEvent !== undefined ? resolveEventAuthor(matchingEvent, acc.lookup) : null;
   const fromRef = isSystemActorName(receipt.fromNodeId)
-    ? resolveLogicalSystemSender(classificationText, toRef, acc.lookup)
+    ? (eventAuthor !== null && eventAuthor.member.memberId !== toRef.member.memberId
+        ? eventAuthor
+        : resolveLogicalSystemSender(classificationText, toRef, acc.lookup))
     : resolveRunMemberRef(receipt.fromNodeId, acc.lookup);
   if (fromRef !== null && fromRef.member.memberId === toRef.member.memberId) return;
   markTargetCovered(acc, receipt.eventSeq, toRef);
@@ -210,14 +256,16 @@ function collectBroadcastTargetsByUnit(
   const runId = acc.bundle.run.dagRunId;
   const targetsByUnit = new Map<string, RunMemberRef[]>();
   for (const ref of acc.lookup.all) {
-    if (ref.member.memberId === fromRef.member.memberId) continue;
-    if (ref.unitId === null || ref.unitId === fromRef.unitId) continue;
+    if (ref.member.memberId === fromRef.member.memberId || ref.unitId === null) continue;
+    if (ref.unitId === fromRef.unitId && fromRef.teamId === null) continue;
     const memberKey = `${runId}:${String(evt.seq)}:${ref.member.memberId}`;
     if (!acc.coveredMemberTargets.has(memberKey)) {
       acc.coveredMemberTargets.add(memberKey);
-      emitReceivedPrompt(acc, makeEventEmitInput('all', evt, fromRef, ref, summary));
+      const input = makeEventEmitInput('all', evt, fromRef, ref, summary);
+      emitReceivedPrompt(acc, input);
+      if (ref.unitId === fromRef.unitId) emitOutgoingAndCrossUnit(acc, input);
     }
-    pushMapListItem(targetsByUnit, ref.unitId, ref);
+    if (ref.unitId !== fromRef.unitId) pushMapListItem(targetsByUnit, ref.unitId, ref);
   }
   return targetsByUnit;
 }
@@ -257,7 +305,9 @@ function resolveBroadcastAuthor(
   evt: DagRunEvent, authorRef: RunMemberRef | null, lookup: RunMemberLookup,
 ): RunMemberRef | null {
   if (authorRef !== null) {
-    return authorRef.member.roleKind === 'COORDINATOR' || authorRef.unitId === ORCHESTRATOR_UNIT_ID
+    return authorRef.member.roleKind === 'COORDINATOR' ||
+      authorRef.unitId === ORCHESTRATOR_UNIT_ID ||
+      authorRef.isLeader
       ? authorRef
       : null;
   }
@@ -337,6 +387,7 @@ export function extractRunCommunication(
     receivedByMemberId: new Map(),
     outgoingByMemberId: new Map(),
     crossUnitExchanges: [],
+    memberExchanges: [],
     coveredMemberTargets: new Set(),
     coveredUnitTargets: new Set(),
   };
@@ -348,6 +399,7 @@ export function extractRunCommunication(
     receivedByMemberId: acc.receivedByMemberId,
     outgoingByMemberId: acc.outgoingByMemberId,
     crossUnitExchanges: acc.crossUnitExchanges,
+    memberExchanges: acc.memberExchanges,
   };
 }
 

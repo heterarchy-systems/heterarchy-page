@@ -75,7 +75,7 @@ export function OrganizationCapacityStrip({
   return (
     <section
       aria-label={t('organization.overview.aria')}
-      className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 px-4 py-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)]"
+      className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 py-1"
     >
       <div className="flex flex-wrap items-center gap-2 min-w-0">
         <span
@@ -107,7 +107,6 @@ export function OrganizationCapacityStrip({
           limit={capacity.teamsLimit}
           hint={t('organization.overview.teamsHint')}
         />
-        <span aria-hidden="true" className="hidden sm:block w-px h-3.5 bg-[var(--card-border)]" />
         <InlineUsageMetric
           testId="org-cap-agents"
           label={t('organization.overview.agents')}
@@ -115,7 +114,6 @@ export function OrganizationCapacityStrip({
           limit={capacity.agentsLimit}
           hint={t('organization.overview.agentsHint')}
         />
-        <span aria-hidden="true" className="hidden sm:block w-px h-3.5 bg-[var(--card-border)]" />
         <div
           title={t('organization.overview.perTeamHint')}
           className="inline-flex items-center gap-1.5"
