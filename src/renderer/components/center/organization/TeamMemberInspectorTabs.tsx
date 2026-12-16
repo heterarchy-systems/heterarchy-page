@@ -68,11 +68,11 @@ function DeliverableFlatPane({ deliverableText }: { readonly deliverableText: st
           {t(rawView ? 'organization.folder.viewRendered' : 'organization.folder.viewRaw')}
         </button>
       </div>
-      <div className="max-h-96 overflow-y-auto codex-scroll max-w-[75ch]">
+      <div className="w-full max-h-[34rem] overflow-y-auto codex-scroll">
         {rawView ? (
-          <pre className="p-3 rounded-lg bg-[var(--sidebar)] whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--foreground)]">{deliverableText}</pre>
+          <pre className="w-full p-3 rounded-lg bg-[var(--sidebar)] whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--foreground)]">{deliverableText}</pre>
         ) : (
-          <MarkdownContent text={deliverableText} size="compact" />
+          <MarkdownContent text={deliverableText} size="compact" className="w-full" />
         )}
       </div>
     </div>
@@ -90,8 +90,8 @@ function LiveStreamBand({ liveText }: { readonly liveText: string }): ReactEleme
         </span>
         <span>{t('organization.folder.liveStreamingLabel')}</span>
       </div>
-      <div className="max-h-72 overflow-y-auto codex-scroll max-w-[75ch]">
-        <MarkdownContent text={liveText} size="compact" showTailCaret />
+      <div className="w-full max-h-96 overflow-y-auto codex-scroll">
+        <MarkdownContent text={liveText} size="compact" className="w-full" showTailCaret />
       </div>
     </div>
   );
@@ -109,7 +109,7 @@ function InspectorOutputPane({ member }: { readonly member: TeamMemberLiveActivi
   const { t } = useTranslation();
   const { liveText, deliverableText, hasOutput } = resolveMemberOutputContent(member);
   if (!hasOutput) {
-    return <p className="py-4 text-xs text-[var(--muted-foreground)] leading-relaxed max-w-[70ch]">{t('organization.folder.noOutputYet')}</p>;
+    return <p className="w-full py-4 text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.folder.noOutputYet')}</p>;
   }
   return (
     <div className="space-y-4">

@@ -192,7 +192,7 @@ function ExchangeRow({
       </div>
 
       {expanded && hasDistinctPreview ? (
-        <p className="mt-1.5 pl-2 text-[11px] leading-relaxed text-[var(--muted-foreground)] whitespace-pre-wrap max-w-[85ch]">
+        <p className="w-full mt-1.5 pl-2 text-xs leading-relaxed text-[var(--muted-foreground)] whitespace-pre-wrap">
           {trimmedPreview}
         </p>
       ) : null}
