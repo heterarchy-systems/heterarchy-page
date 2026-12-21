@@ -11,10 +11,12 @@ import {
   GitBranchIcon,
   NewChatPencilIcon,
   OrganizationHierarchyIcon,
+  ProfilesIcon,
   ShieldIcon,
 } from '../icons/MonolineIcons';
 import {
   OCCURRENCE_STATUS_KEYS,
+  describeScheduleOrganizer,
   describeScheduleTeamTarget,
   occurrenceBadgeClasses,
   type ScheduleTargetDirectory,
@@ -40,6 +42,7 @@ export function OccurrenceStatusBadge({
   const isError =
     occurrence.status === 'failed' ||
     occurrence.status === 'blocked' ||
+    occurrence.status === 'parked' ||
     occurrence.status === 'dispatch_unknown';
   return (
     <span
@@ -63,6 +66,7 @@ export function ScheduleOriginAndTeamBadges({
 }): ReactElement {
   const { t } = useTranslation();
   const teamLabel = describeScheduleTeamTarget(job, targetDirectory, t);
+  const organizerLabel = describeScheduleOrganizer(job, targetDirectory, t);
 
   return (
     <>
@@ -73,6 +77,16 @@ export function ScheduleOriginAndTeamBadges({
         >
           <OrganizationHierarchyIcon className="w-3 h-3 shrink-0" />
           <span>{teamLabel}</span>
+        </span>
+      ) : null}
+
+      {organizerLabel !== null && organizerLabel.length > 0 ? (
+        <span
+          data-testid={`schedule-organizer-badge-${job.scheduleId}`}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)] text-[11px] font-medium text-[var(--foreground)]"
+        >
+          <ProfilesIcon className="w-3 h-3 shrink-0 text-[var(--link)]" />
+          <span>{organizerLabel}</span>
         </span>
       ) : null}
 

@@ -111,7 +111,11 @@ export function deriveInboxBadgeState(
   if (gatewayHealth !== 'online' || loadState.kind !== 'loaded') {
     return { kind: 'unknown' };
   }
-  return { kind: 'loaded', totalCount: loadState.inbox.totalCount };
+  const { inbox } = loadState;
+  return {
+    kind: 'loaded',
+    totalCount: inbox.totalCount + inbox.dagRunEscalations.length + inbox.scheduleCircuits.length,
+  };
 }
 
 export function deriveInboxSwitcherState(

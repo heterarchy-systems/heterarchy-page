@@ -102,6 +102,8 @@ function fullInboxResponse(items: readonly Wire[] = [teamRecallInboxItem(), stal
       },
     ],
     decisions: items,
+    dagRunEscalations: [],
+    scheduleCircuits: [],
   };
 }
 

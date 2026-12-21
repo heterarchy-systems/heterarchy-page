@@ -1,6 +1,8 @@
 import { useState, type ReactElement } from 'react';
+import { DagWorkbenchEscalationBanner } from './DagWorkbenchEscalationBanner';
 import { DagWorkbenchNodeInspector } from './DagWorkbenchNodeInspector';
 import { DagWorkbenchStageFlow } from './DagWorkbenchStageFlow';
+import { shouldRenderEscalationBanner } from './workbenchModel';
 import type {
   WorkbenchEdgeModel,
   WorkbenchInspectorTab,
@@ -13,9 +15,12 @@ import type {
 export interface DagWorkbenchBodyProps {
   readonly model: WorkbenchModel;
   readonly layoutMode: WorkbenchLayoutMode;
+  readonly online?: boolean | undefined;
   readonly initialSelectedNodeId?: string | null | undefined;
   readonly onRequestEdgeReceipt?: ((eventSeq: number) => void) | undefined;
   readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
+  readonly onResumeRun?: ((signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly onAbortRun?: ((signal?: AbortSignal) => Promise<void>) | undefined;
 }
 
 function matchNodeByIdOrHandle(
@@ -41,9 +46,12 @@ function pickDefaultNode(nodes: readonly WorkbenchNodeModel[]): WorkbenchNodeMod
 export function DagWorkbenchBody({
   model,
   layoutMode,
+  online = true,
   initialSelectedNodeId,
   onRequestEdgeReceipt,
   onOpenDecisionInbox,
+  onResumeRun,
+  onAbortRun,
 }: DagWorkbenchBodyProps): ReactElement | null {
   const [pickedNodeId, setPickedNodeId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<WorkbenchInspectorTab>('deliverable');
@@ -53,7 +61,18 @@ export function DagWorkbenchBody({
   const [promptMode, setPromptMode] = useState<WorkbenchPromptMode>('brief');
 
   if (model.nodes.length === 0) {
-    return null;
+    if (!shouldRenderEscalationBanner(model)) {
+      return null;
+    }
+    return (
+      <DagWorkbenchEscalationBanner
+        model={model}
+        online={online}
+        onResumeRun={onResumeRun}
+        onAbortRun={onAbortRun}
+        onOpenDecisionInbox={onOpenDecisionInbox}
+      />
+    );
   }
 
   const selectedNode =
@@ -106,41 +125,55 @@ export function DagWorkbenchBody({
     ? 'min-w-0 border-b border-[var(--card-border)] lg:border-r lg:border-b-0'
     : 'min-w-0 border-b border-[var(--card-border)]';
 
+  const showEscalationBanner = shouldRenderEscalationBanner(model);
+
   return (
-    <div
-      data-testid="executions-direct-studio-canvas"
-      data-layout={layoutMode}
-      className={`min-w-0 ${gridCls}`}
-    >
-      <div className={graphWrapCls}>
-        <DagWorkbenchStageFlow
+    <div className="min-w-0">
+      {showEscalationBanner ? (
+        <DagWorkbenchEscalationBanner
           model={model}
-          selectedNodeId={selectedNode.nodeId}
-          selectedEdgeSeq={selectedEdgeSeq}
-          activeRound={activeRound}
-          onSelectRound={handleSelectRound}
+          online={online}
           onSelectNode={handleSelectNode}
-          onSelectEdge={handleSelectEdge}
+          onResumeRun={onResumeRun}
+          onAbortRun={onAbortRun}
           onOpenDecisionInbox={onOpenDecisionInbox}
         />
-      </div>
+      ) : null}
+      <div
+        data-testid="executions-direct-studio-canvas"
+        data-layout={layoutMode}
+        className={`min-w-0 ${gridCls}`}
+      >
+        <div className={graphWrapCls}>
+          <DagWorkbenchStageFlow
+            model={model}
+            selectedNodeId={selectedNode.nodeId}
+            selectedEdgeSeq={selectedEdgeSeq}
+            activeRound={activeRound}
+            onSelectRound={handleSelectRound}
+            onSelectNode={handleSelectNode}
+            onSelectEdge={handleSelectEdge}
+            onOpenDecisionInbox={onOpenDecisionInbox}
+          />
+        </div>
 
-      <DagWorkbenchNodeInspector
-        node={selectedNode}
-        allNodes={model.nodes}
-        activeTab={activeTab}
-        selectedEdgeSeq={selectedEdgeSeq}
-        markdownRawMode={markdownRawMode}
-        promptMode={promptMode}
-        onChangeTab={setActiveTab}
-        onToggleMarkdownRaw={() => {
-          setMarkdownRawMode((prev) => !prev);
-        }}
-        onChangePromptMode={setPromptMode}
-        onSelectNode={handleSelectNode}
-        onJumpToEdgePrompt={handleJumpToEdgePrompt}
-        onRequestEdgeReceipt={onRequestEdgeReceipt}
-      />
+        <DagWorkbenchNodeInspector
+          node={selectedNode}
+          allNodes={model.nodes}
+          activeTab={activeTab}
+          selectedEdgeSeq={selectedEdgeSeq}
+          markdownRawMode={markdownRawMode}
+          promptMode={promptMode}
+          onChangeTab={setActiveTab}
+          onToggleMarkdownRaw={() => {
+            setMarkdownRawMode((prev) => !prev);
+          }}
+          onChangePromptMode={setPromptMode}
+          onSelectNode={handleSelectNode}
+          onJumpToEdgePrompt={handleJumpToEdgePrompt}
+          onRequestEdgeReceipt={onRequestEdgeReceipt}
+        />
+      </div>
     </div>
   );
 }

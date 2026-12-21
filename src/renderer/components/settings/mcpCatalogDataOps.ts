@@ -13,6 +13,7 @@ export type McpCatalogClient = Partial<
   Pick<
     GatewayClient,
     | 'listMcpRegistry'
+    | 'probeMcpRegistryServer'
     | 'discoverMcpCandidates'
     | 'upsertMcpRegistryServer'
     | 'deleteMcpRegistryServer'
@@ -122,6 +123,30 @@ export function buildToggleEnabledRequest(
     enabled: !server.enabled,
     description: server.description,
   };
+}
+
+export function changesMcpPinnedToolTarget(
+  server: ConsoleMcpServerItem,
+  request: UpsertMcpRegistryServerRequest,
+): boolean {
+  const scope = request.scope ?? 'global';
+  const currentWorkspaceIds = server.scope === 'workspace'
+    ? server.workspaceIds.map((id) => id.trim().toLowerCase()).sort()
+    : [];
+  const nextWorkspaceIds = scope === 'workspace'
+    ? (request.workspaceIds ?? []).map((id) => id.trim().toLowerCase()).sort()
+    : [];
+  const currentArgs = server.transport === 'stdio' ? server.args : [];
+  const nextArgs = request.transport === 'stdio' ? (request.args ?? []) : [];
+  return server.transport !== request.transport ||
+    server.command !== (request.transport === 'stdio' ? (request.command ?? null) : null) ||
+    currentArgs.length !== nextArgs.length ||
+    currentArgs.some((arg, index) => arg !== nextArgs[index]) ||
+    server.url !== (request.transport === 'streamable_http' ? (request.url ?? null) : null) ||
+    server.accessClass !== request.accessClass ||
+    server.scope !== scope ||
+    currentWorkspaceIds.length !== nextWorkspaceIds.length ||
+    currentWorkspaceIds.some((id, index) => id !== nextWorkspaceIds[index]);
 }
 
 export function isCandidateRecommendedForWorkspace(

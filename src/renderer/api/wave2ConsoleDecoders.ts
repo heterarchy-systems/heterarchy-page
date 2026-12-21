@@ -21,7 +21,9 @@ import type {
   AutopilotPreflightCoverageResponse,
   ConsoleDoctorReceiptResponse,
   ConsoleDoctorStepResult,
-  ConsoleMcpRegistryResponse,
+  ConsoleMcpRegistryProbeResponse,
+  ConsoleMcpRegistryProbeStatus,
+ConsoleMcpRegistryResponse,
   ConsoleMcpServerItem,
   ConsoleSystemHealthResponse,
   DagMemoryAdmissionReceipt,
@@ -30,6 +32,7 @@ import type {
   DiscoveredMcpCandidatesResponse,
   DoctorActionKind,
   DoctorReceiptStatus,
+  McpPinnedTool,
   McpAccessClass,
   McpDiscoverySource,
   McpRegistryTransport,
@@ -116,6 +119,14 @@ const MCP_ROLE_TARGETS: readonly McpRoleScopeTarget[] = [
   'REVIEWER',
   'VERIFIER',
   'SYNTHESIZER',
+];
+const MCP_REGISTRY_PROBE_STATUSES: readonly ConsoleMcpRegistryProbeStatus[] = [
+  'ready',
+  'auth_pending',
+  'unverified',
+  'unavailable',
+  'not_synced',
+  'disabled',
 ];
 
 export const READ_ONLY_MCP_ROLE_TARGETS: readonly McpRoleScopeTarget[] = [
@@ -532,10 +543,34 @@ function decodeMcpServerItem(value: unknown, path: string): ConsoleMcpServerItem
         decodeArray(v, p, expectNonEmptyString),
       ) ?? [],
     enabled: expectBoolean(requireField(rec, 'enabled', path), `${path}.enabled`),
+    pinnedTools:
+      expectOptionalField(rec, 'pinnedTools', path, (v, p) =>
+        decodeArray(v, p, decodeMcpPinnedTool),
+      ) ?? [],
     description: expectString(requireField(rec, 'description', path), `${path}.description`),
     updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
       min: 0,
     }),
+  };
+}
+
+function decodeMcpPinnedTool(value: unknown, path: string): McpPinnedTool {
+  const rec = expectRecord(value, path);
+  const toolName = expectNonEmptyString(requireField(rec, 'toolName', path), `${path}.toolName`).trim();
+  if (toolName.length === 0) {
+    throw new WireDecodeError(`${path}.toolName`, 'expected non-empty tool name');
+  }
+  const inputSchemaHash = expectString(
+    requireField(rec, 'inputSchemaHash', path),
+    `${path}.inputSchemaHash`,
+  );
+  if (!/^[0-9a-f]{64}$/.test(inputSchemaHash)) {
+    throw new WireDecodeError(`${path}.inputSchemaHash`, 'expected lowercase SHA-256');
+  }
+  return {
+    toolName,
+    inputSchemaHash,
+    access: expectEnum(requireField(rec, 'access', path), `${path}.access`, ['READ', 'WRITE'] as const),
   };
 }
 
@@ -544,16 +579,68 @@ export function decodeConsoleMcpRegistryResponse(
   path = 'diagnostics.mcpRegistry',
 ): ConsoleMcpRegistryResponse {
   const rec = expectRecord(value, path);
+  const hasRunnerSyncStatus = Object.hasOwn(rec, 'runnerSyncStatus');
+  const hasRunnerSyncSnapshotHash = Object.hasOwn(rec, 'runnerSyncSnapshotHash');
+  if (hasRunnerSyncStatus !== hasRunnerSyncSnapshotHash) {
+    throw new WireDecodeError(path, 'Runner sync fields must be present together');
+  }
+  const runnerSyncStatus = hasRunnerSyncStatus
+    ? expectEnum(
+        requireField(rec, 'runnerSyncStatus', path),
+        `${path}.runnerSyncStatus`,
+        ['not_checked', 'applied', 'pending'] as const,
+      )
+    : 'not_checked';
+  const runnerSyncSnapshotHash = hasRunnerSyncSnapshotHash
+    ? expectNullable(
+        requireField(rec, 'runnerSyncSnapshotHash', path),
+        `${path}.runnerSyncSnapshotHash`,
+        expectNonEmptyString,
+      )
+    : null;
+  if (
+    (runnerSyncStatus === 'not_checked' && runnerSyncSnapshotHash !== null) ||
+    (runnerSyncStatus === 'applied' && runnerSyncSnapshotHash === null)
+  ) {
+    throw new WireDecodeError(path, 'Runner sync status and snapshot hash disagree');
+  }
   return {
     servers: decodeArray(requireField(rec, 'servers', path), `${path}.servers`, decodeMcpServerItem),
     catalogProfileHash: expectNonEmptyString(
       requireField(rec, 'catalogProfileHash', path),
       `${path}.catalogProfileHash`,
     ),
+    runnerSyncStatus,
+    runnerSyncSnapshotHash,
     discoveredCandidates:
       expectOptionalField(rec, 'discoveredCandidates', path, (v, p) =>
         decodeArray(v, p, decodeDiscoveredMcpCandidateItem),
       ) ?? [],
+  };
+}
+
+export function decodeConsoleMcpRegistryProbeResponse(
+  value: unknown,
+  path = 'diagnostics.mcpRegistryProbe',
+): ConsoleMcpRegistryProbeResponse {
+  const rec = expectRecord(value, path);
+  const status = expectEnum(
+    requireField(rec, 'status', path),
+    `${path}.status`,
+    MCP_REGISTRY_PROBE_STATUSES,
+  );
+  const toolsCount = expectNullable(
+    requireField(rec, 'toolsCount', path),
+    `${path}.toolsCount`,
+    (inner, innerPath) => expectInteger(inner, innerPath, { min: 0 }),
+  );
+  if ((status === 'ready') !== (toolsCount !== null)) {
+    throw new WireDecodeError(path, 'tool count does not match initialization status');
+  }
+  return {
+    serverId: expectNonEmptyString(requireField(rec, 'serverId', path), `${path}.serverId`),
+    status,
+    toolsCount,
   };
 }
 

@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import type { ScheduledJobItem } from '../../../api/types';
 import { TW_BTN_CANCEL_PILL, TW_BTN_DANGER_CONFIRM_PILL, TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FOCUS_RING, TW_MODAL_BACKDROP, TW_MODAL_SURFACE } from '../../../styles/twTokens';
-import { AlertIcon, ArrowLeftIcon, ExternalLinkIcon, FolderOpenIcon, GitBranchIcon, PlusIcon } from '../../icons/MonolineIcons';
+import { AlertIcon, ArrowLeftIcon, ExternalLinkIcon, FolderOpenIcon, GitBranchIcon, PackageBoxIcon, PlusIcon, TrashIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels';
 import type { OrganizationTeamActions } from '../OrganizationTeamCard';
 import { OrganizationTeamMemberList } from '../OrganizationTeamMemberList';
@@ -24,6 +24,8 @@ import {
   buildRemoveTargetFromTeamEntry,
   type RemoveTeamMemberTarget,
 } from './removeTeamMemberTarget';
+import { FolderStopTeamButton } from './OrganizationStopControls';
+import { hasOpenTeamRun, hasOwnedOpenTeamRun } from './useOrganizationLiveSync';
 import { TeamFolderActivityPanel } from './TeamFolderActivityPanel';
 
 export interface OrganizationTeamFolderProps {
@@ -43,6 +45,12 @@ export interface OrganizationTeamFolderProps {
   readonly actions: OrganizationTeamActions;
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
+  readonly onSaveTeamAsPreset?: ((entry: NativeOrganizationTeam) => Promise<void>) | undefined;
+  readonly onRequestDeleteTeam?: ((entry: NativeOrganizationTeam) => void) | undefined;
+  readonly stoppingTeam?: boolean | undefined;
+  readonly onStopTeam?: ((teamId: string) => void) | undefined;
+  readonly liveSyncActive?: boolean | undefined;
+  readonly stopAllAction?: ReactElement | null | undefined;
 }
 
 type FolderPanel = 'none' | 'add' | 'launch';
@@ -112,6 +120,123 @@ function RetireTeamDialog(props: { readonly teamName: string; readonly teamsLimi
   );
 }
 
+function FolderBreadcrumbRow(props: {
+  readonly teamName: string;
+  readonly onBackToOverview?: (() => void) | undefined;
+  readonly stopAllAction?: ReactElement | null | undefined;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (props.onBackToOverview === undefined && props.stopAllAction === undefined) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      {props.onBackToOverview !== undefined ? (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="org-team-back-to-overview"
+            onClick={props.onBackToOverview}
+            className={`inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--link)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+          >
+            <ArrowLeftIcon className="w-3.5 h-3.5" />
+            <span>{t('organization.collab.backToOverview')}</span>
+          </button>
+          <span className="text-[var(--muted-foreground)]/50">/</span>
+          <span className="font-semibold text-[var(--foreground)]">{props.teamName}</span>
+        </div>
+      ) : (
+        <span />
+      )}
+      {props.stopAllAction ?? null}
+    </div>
+  );
+}
+
+function FolderLiveSyncPill(props: {
+  readonly teamId: string;
+  readonly visible: boolean;
+}): ReactElement | null {
+  if (!props.visible) return null;
+  return (
+    <span
+      data-testid={`org-team-live-sync-${props.teamId}`}
+      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[11px] font-medium text-[var(--success)]"
+    >
+      <span className="relative flex w-1.5 h-1.5" aria-hidden="true">
+        <span className="animate-ping absolute inline-flex w-full h-full rounded-full bg-[var(--success)] opacity-75" />
+        <span className="relative inline-flex w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
+      </span>
+      <span>실시간 동기화 중</span>
+    </span>
+  );
+}
+
+function FolderHeaderActions(props: {
+  readonly teamId: string;
+  readonly memberCount: number;
+  readonly editable: boolean;
+  readonly addBlockReason: string | null;
+  readonly hasOpenRun: boolean;
+  readonly canStopTeam: boolean;
+  readonly stoppingTeam?: boolean | undefined;
+  readonly onToggleLaunch: () => void;
+  readonly onStopTeam?: (() => void) | undefined;
+  readonly onToggleAdd: () => void;
+  readonly onSavePreset?: (() => void) | undefined;
+  readonly onRequestRetire: () => void;
+  readonly onRequestDelete?: (() => void) | undefined;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (!props.editable && props.onRequestDelete === undefined) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 shrink-0">
+      {props.editable ? (
+        <>
+          <button type="button" data-testid={`org-launch-team-dag-${props.teamId}`} disabled={props.memberCount === 0} title={props.memberCount === 0 ? t('organization.team.runNeedsMembers') : undefined} onClick={props.onToggleLaunch} className={`${TW_BTN_PRIMARY} ${TW_FOCUS_RING}`}>
+            <GitBranchIcon className="w-3.5 h-3.5" />
+            <span>{t('organization.team.runDag')}</span>
+          </button>
+          {props.canStopTeam && props.onStopTeam !== undefined ? (
+            <FolderStopTeamButton
+              teamId={props.teamId}
+              busy={props.stoppingTeam}
+              onStop={props.onStopTeam}
+            />
+          ) : null}
+          <button type="button" disabled={props.addBlockReason !== null} title={props.addBlockReason ?? undefined} onClick={props.onToggleAdd} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
+            <PlusIcon className="w-3.5 h-3.5" />
+            <span>{t('organization.team.addMember')}</span>
+          </button>
+          {props.onSavePreset !== undefined && props.memberCount >= 2 ? (
+            <button
+              type="button"
+              data-testid={`org-save-team-preset-${props.teamId}`}
+              onClick={props.onSavePreset}
+              className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}
+            >
+              <PackageBoxIcon className="w-3.5 h-3.5" />
+              <span>{t('organization.team.savePreset')}</span>
+            </button>
+          ) : null}
+          <button type="button" onClick={props.onRequestRetire} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
+            <span>{t('organization.team.retire')}</span>
+          </button>
+        </>
+      ) : null}
+      {props.onRequestDelete !== undefined ? (
+        <button
+          type="button"
+          data-testid={`org-delete-team-${props.teamId}`}
+          onClick={props.onRequestDelete}
+          className={`${TW_BTN_SECONDARY} text-[var(--error)] hover:border-[var(--error)]/40 ${TW_FOCUS_RING}`}
+        >
+          <TrashIcon className="w-3.5 h-3.5" />
+          <span>{t('organization.team.delete')}</span>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function FolderHeaderBar(props: {
   readonly entry: NativeOrganizationTeam;
   readonly status: TeamFolderLiveStatus;
@@ -124,26 +249,29 @@ function FolderHeaderBar(props: {
   readonly onToggleLaunch: () => void;
   readonly onToggleAdd: () => void;
   readonly onRequestRetire: () => void;
+  readonly onSavePreset?: (() => void) | undefined;
+  readonly onRequestDelete?: (() => void) | undefined;
+  readonly hasOpenRun: boolean;
+  readonly canStopTeam: boolean;
+  readonly stoppingTeam?: boolean | undefined;
+  readonly onStopTeam?: (() => void) | undefined;
+  readonly liveSyncActive?: boolean | undefined;
+  readonly stopAllAction?: ReactElement | null | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const { team, members, maxMembers } = props.entry;
+  const statusLabelKey =
+    props.status === 'working' && props.workingCount === 0
+      ? 'organization.folder.statusWorkingLead'
+      : FOLDER_STATUS_LABEL_KEY[props.status];
+
   return (
     <header className="space-y-2">
-      {props.onBackToOverview !== undefined ? (
-        <div className="flex items-center gap-2 text-xs">
-          <button
-            type="button"
-            data-testid="org-team-back-to-overview"
-            onClick={props.onBackToOverview}
-            className={`inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--link)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
-          >
-            <ArrowLeftIcon className="w-3.5 h-3.5" />
-            <span>{t('organization.collab.backToOverview')}</span>
-          </button>
-          <span className="text-[var(--muted-foreground)]/50">/</span>
-          <span className="font-semibold text-[var(--foreground)]">{team.name}</span>
-        </div>
-      ) : null}
+      <FolderBreadcrumbRow
+        teamName={team.name}
+        onBackToOverview={props.onBackToOverview}
+        stopAllAction={props.stopAllAction}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
@@ -156,8 +284,12 @@ function FolderHeaderBar(props: {
                 <span className="relative inline-flex w-2 h-2 rounded-full bg-[var(--success)]" />
               </span>
             ) : null}
-            <span>{t(props.status === 'working' && props.workingCount === 0 ? 'organization.folder.statusWorkingLead' : FOLDER_STATUS_LABEL_KEY[props.status], { count: props.workingCount })}</span>
+            <span>{t(statusLabelKey, { count: props.workingCount })}</span>
           </span>
+          <FolderLiveSyncPill
+            teamId={team.teamId}
+            visible={props.liveSyncActive === true && (props.status === 'working' || props.hasOpenRun)}
+          />
           <span className="font-mono text-xs font-medium text-[var(--muted-foreground)] tabular-nums">({String(members.length)}/{String(maxMembers)})</span>
           {props.modelMix.map((chip) => (
             <span key={chip.engine} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)] tabular-nums">
@@ -167,21 +299,21 @@ function FolderHeaderBar(props: {
           ))}
           <span data-testid={`org-team-leadership-${team.teamId}`} className="text-xs text-[var(--muted-foreground)]">{props.leadershipText}</span>
         </div>
-        {props.editable ? (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button type="button" data-testid={`org-launch-team-dag-${team.teamId}`} disabled={members.length === 0} title={members.length === 0 ? t('organization.team.runNeedsMembers') : undefined} onClick={props.onToggleLaunch} className={`${TW_BTN_PRIMARY} ${TW_FOCUS_RING}`}>
-              <GitBranchIcon className="w-3.5 h-3.5" />
-              <span>{t('organization.team.runDag')}</span>
-            </button>
-            <button type="button" disabled={props.addBlockReason !== null} title={props.addBlockReason ?? undefined} onClick={props.onToggleAdd} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
-              <PlusIcon className="w-3.5 h-3.5" />
-              <span>{t('organization.team.addMember')}</span>
-            </button>
-            <button type="button" onClick={props.onRequestRetire} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
-              <span>{t('organization.team.retire')}</span>
-            </button>
-          </div>
-        ) : null}
+        <FolderHeaderActions
+          teamId={team.teamId}
+          memberCount={members.length}
+          editable={props.editable}
+          addBlockReason={props.addBlockReason}
+          hasOpenRun={props.hasOpenRun}
+          canStopTeam={props.canStopTeam}
+          stoppingTeam={props.stoppingTeam}
+          onToggleLaunch={props.onToggleLaunch}
+          onStopTeam={props.onStopTeam}
+          onToggleAdd={props.onToggleAdd}
+          onSavePreset={props.onSavePreset}
+          onRequestRetire={props.onRequestRetire}
+          onRequestDelete={props.onRequestDelete}
+        />
       </div>
     </header>
   );
@@ -204,6 +336,42 @@ function collectTeamTasks(activity: TeamFolderActivityProjection | undefined): r
   return list;
 }
 
+function formatTaskObservationTime(timeMs: number): string {
+  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(timeMs);
+}
+
+function buildTaskObservationLabels(
+  task: TeamActiveTaskSummary | null,
+  t: TFunction,
+): readonly string[] {
+  if (task === null) return [];
+  const labels: string[] = [];
+  if (task.latestEventAtMs !== null && task.latestEventAtMs !== undefined) {
+    labels.push(t('organization.folder.latestRunEvent', {
+      time: formatTaskObservationTime(task.latestEventAtMs),
+    }));
+  }
+  if (task.latestMemberUpdateAtMs !== null && task.latestMemberUpdateAtMs !== undefined) {
+    labels.push(t('organization.folder.latestMemberUpdate', {
+      time: formatTaskObservationTime(task.latestMemberUpdateAtMs),
+    }));
+  }
+  if (task.latestOutcomeAtMs !== null && task.latestOutcomeAtMs !== undefined) {
+    labels.push(t('organization.folder.latestOutcome', {
+      time: formatTaskObservationTime(task.latestOutcomeAtMs),
+    }));
+  }
+  const waitingReason = task.waitingReason ?? null;
+  if (waitingReason?.kind === 'human_review') {
+    labels.push(waitingReason.detail === null
+      ? t('organization.folder.waitingOwnerReview') + ' · ' + t('organization.folder.waitingReasonUnknown')
+      : t('organization.folder.waitingOwnerReviewReason', { reason: waitingReason.detail }));
+  } else if (waitingReason?.kind === 'paused') {
+    labels.push(t('organization.folder.driverPaused') + ' · ' + t('organization.folder.waitingReasonUnknown'));
+  }
+  return labels;
+}
+
 function FolderMetadataStrip(props: {
   readonly organizationId: string;
   readonly teamId: string;
@@ -222,6 +390,7 @@ function FolderMetadataStrip(props: {
   const missionPurpose = activeMission?.purpose ?? purpose;
   const currentTask = activity?.currentTask ?? null;
   const teamTasks = collectTeamTasks(activity);
+  const observations = buildTaskObservationLabels(currentTask, t);
   const purposeKey = activeMission !== null ? 'organization.folder.activeMissionHeading' : 'organization.folder.purposeHeading';
 
   return (
@@ -290,6 +459,12 @@ function FolderMetadataStrip(props: {
           ) : null}
         </div>
 
+        {observations.length === 0 ? null : (
+          <p className="basis-full text-[11px] text-[var(--muted-foreground)]">
+            {observations.join(' · ')}
+          </p>
+        )}
+
         <div className="shrink-0">
           <TeamScheduleSummary
             organizationId={props.organizationId}
@@ -339,6 +514,68 @@ function FolderInlineFormsBand({ folderProps, editable, panel, addableCandidates
   );
 }
 
+function resolveUndoMemberTarget(
+  editable: boolean,
+  entry: NativeOrganizationTeam,
+  lastRemoved: RemoveTeamMemberTarget | null,
+): RemoveTeamMemberTarget | null {
+  if (!editable || lastRemoved === null) return null;
+  return entry.members.some((m) => m.profileId === lastRemoved.profileId) ? null : lastRemoved;
+}
+
+function FolderDialogsHost(props: {
+  readonly entry: NativeOrganizationTeam;
+  readonly teamsLimit: number;
+  readonly busy: boolean;
+  readonly pendingRemove: RemoveTeamMemberTarget | null;
+  readonly confirmRetire: boolean;
+  readonly actions: OrganizationTeamActions;
+  readonly run: (action: () => Promise<void>, onDone?: () => void) => void;
+  readonly onCancelRemove: () => void;
+  readonly onRemovedMember: (target: RemoveTeamMemberTarget) => void;
+  readonly onCloseRetire: () => void;
+}): ReactElement {
+  const { entry, actions, run } = props;
+  return (
+    <>
+      {props.pendingRemove !== null ? (
+        <RemoveTeamMemberDialog
+          teamName={entry.team.name}
+          currentMemberCount={entry.members.length}
+          target={props.pendingRemove}
+          busy={props.busy}
+          onCancel={props.onCancelRemove}
+          onConfirm={() => {
+            const target = props.pendingRemove;
+            if (target === null) return;
+            props.onCancelRemove();
+            run(
+              () =>
+                actions.removeMember(entry.team.teamId, {
+                  expectedTeamRevision: entry.team.revision,
+                  participationId: target.participationId,
+                }),
+              () => props.onRemovedMember(target),
+            );
+          }}
+        />
+      ) : null}
+      {props.confirmRetire ? (
+        <RetireTeamDialog
+          teamName={entry.team.name}
+          teamsLimit={props.teamsLimit}
+          busy={props.busy}
+          onCancel={props.onCloseRetire}
+          onConfirm={() => {
+            props.onCloseRetire();
+            run(() => actions.retireTeam(entry.team.teamId, entry.team.revision));
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /** Dedicated full-panel Team Page with breadcrumb, naturally absorbed task switcher, and live workforce stations. */
 export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): ReactElement {
   const { entry, ledger, profiles, activity, actions } = props;
@@ -355,19 +592,43 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
   const addBlockReason = addMemberBlockReason(t, entry, ledger, addable);
   const status: TeamFolderLiveStatus = retired ? 'retired' : (activity?.status ?? 'idle');
   const modelMix = activity?.modelMix ?? summarizeTeamModelMix(entry.members, profiles);
+  const undoTarget = resolveUndoMemberTarget(editable, entry, lastRemoved);
+  const savePresetHandler = props.onSaveTeamAsPreset;
+  const deleteHandler = props.onRequestDeleteTeam;
+  const stopHandler = props.onStopTeam;
+  const canStopTeam = hasOwnedOpenTeamRun(activity, entry.team.teamId);
+
   const requestRemoveMember = (participationId: string): void => {
     setPendingRemove(buildRemoveTargetFromTeamEntry(entry, profiles, participationId));
   };
-  const undoTarget =
-    editable &&
-    lastRemoved !== null &&
-    !entry.members.some((m) => m.profileId === lastRemoved.profileId)
-      ? lastRemoved
-      : null;
 
   return (
     <article id={`org-team-folder-${entry.team.teamId}`} data-testid={`org-team-folder-${entry.team.teamId}`} aria-label={t('organization.team.aria', { name: entry.team.name })} className="flex flex-col min-w-0 space-y-4">
-      <FolderHeaderBar entry={entry} status={status} workingCount={activity?.workingCount ?? 0} modelMix={modelMix} leadershipText={leadershipLine(t, entry, profiles)} editable={editable} addBlockReason={addBlockReason} onBackToOverview={props.onBackToOverview} onToggleLaunch={() => setPanel((prev) => (prev === 'launch' ? 'none' : 'launch'))} onToggleAdd={() => setPanel((prev) => (prev === 'add' ? 'none' : 'add'))} onRequestRetire={() => setConfirmRetire(true)} />
+      <FolderHeaderBar
+        entry={entry}
+        status={status}
+        workingCount={activity?.workingCount ?? 0}
+        modelMix={modelMix}
+        leadershipText={leadershipLine(t, entry, profiles)}
+        editable={editable}
+        addBlockReason={addBlockReason}
+        onBackToOverview={props.onBackToOverview}
+        onToggleLaunch={() => setPanel((prev) => (prev === 'launch' ? 'none' : 'launch'))}
+        onToggleAdd={() => setPanel((prev) => (prev === 'add' ? 'none' : 'add'))}
+        onRequestRetire={() => setConfirmRetire(true)}
+        onSavePreset={savePresetHandler !== undefined ? () => run(() => savePresetHandler(entry)) : undefined}
+        onRequestDelete={deleteHandler !== undefined ? () => deleteHandler(entry) : undefined}
+        hasOpenRun={hasOpenTeamRun(activity)}
+        canStopTeam={canStopTeam}
+        stoppingTeam={props.stoppingTeam}
+        onStopTeam={
+          editable && canStopTeam && stopHandler !== undefined
+            ? () => stopHandler(entry.team.teamId)
+            : undefined
+        }
+        liveSyncActive={props.liveSyncActive}
+        stopAllAction={props.stopAllAction}
+      />
       {undoTarget !== null ? (
         <RemovedMemberUndoBanner
           teamName={entry.team.name}
@@ -397,30 +658,18 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
       ) : (
         <div className="py-2"><OrganizationTeamMemberList entry={entry} profiles={profiles} editable={editable} busy={busy} onRemove={requestRemoveMember} /></div>
       )}
-      {pendingRemove !== null ? (
-        <RemoveTeamMemberDialog
-          teamName={entry.team.name}
-          currentMemberCount={entry.members.length}
-          target={pendingRemove}
-          busy={busy}
-          onCancel={() => setPendingRemove(null)}
-          onConfirm={() => {
-            const target = pendingRemove;
-            setPendingRemove(null);
-            run(
-              () =>
-                actions.removeMember(entry.team.teamId, {
-                  expectedTeamRevision: entry.team.revision,
-                  participationId: target.participationId,
-                }),
-              () => setLastRemoved(target),
-            );
-          }}
-        />
-      ) : null}
-      {confirmRetire ? (
-        <RetireTeamDialog teamName={entry.team.name} teamsLimit={ledger.capacity.teamsLimit} busy={busy} onCancel={() => setConfirmRetire(false)} onConfirm={() => { setConfirmRetire(false); run(() => actions.retireTeam(entry.team.teamId, entry.team.revision)); }} />
-      ) : null}
+      <FolderDialogsHost
+        entry={entry}
+        teamsLimit={ledger.capacity.teamsLimit}
+        busy={busy}
+        pendingRemove={pendingRemove}
+        confirmRetire={confirmRetire}
+        actions={actions}
+        run={run}
+        onCancelRemove={() => setPendingRemove(null)}
+        onRemovedMember={setLastRemoved}
+        onCloseRetire={() => setConfirmRetire(false)}
+      />
     </article>
   );
 }

@@ -10,7 +10,6 @@ import type { NativeOrganizationsController } from './useNativeOrganizations';
 export type ScheduleTargetDirectory = Pick<NativeOrganizationsController, 'ledger'>;
 
 export const OCCURRENCE_STATUS_KEYS = {
-  queued: 'admin.scheduled.status.waiting',
   waiting_executor: 'admin.scheduled.status.waiting',
   skipped: 'admin.scheduled.status.skipped',
   blocked: 'admin.scheduled.status.blocked',
@@ -19,6 +18,7 @@ export const OCCURRENCE_STATUS_KEYS = {
   running: 'admin.scheduled.status.running',
   completed: 'admin.scheduled.status.completed',
   failed: 'admin.scheduled.status.failed',
+  parked: 'admin.scheduled.status.parked',
   dispatch_unknown: 'admin.scheduled.status.dispatchUnknown',
 } as const satisfies Readonly<Record<ScheduledOccurrenceStatus, string>>;
 
@@ -36,7 +36,7 @@ export function occurrenceBadgeClasses(status: ScheduledOccurrenceStatus): strin
   if (status === 'running' || status === 'run_created' || status === 'dispatching') {
     return 'bg-[var(--link)]/12 text-[var(--link)] border-[var(--link)]/30';
   }
-  if (status === 'waiting_executor' || status === 'queued') {
+  if (status === 'waiting_executor' || status === 'parked') {
     return 'bg-[var(--warning)]/12 text-[var(--warning)] border-[var(--warning)]/30';
   }
   if (status === 'failed' || status === 'blocked' || status === 'dispatch_unknown') {
@@ -88,13 +88,16 @@ export function scheduledHistoryOccurrences(job: ScheduledJobItem): readonly Sch
 }
 
 const UNRESOLVED_OCCURRENCE_STATUSES = new Set<ScheduledOccurrenceStatus>([
-  'queued',
   'waiting_executor',
   'dispatching',
   'run_created',
   'running',
   'dispatch_unknown',
 ]);
+
+export function isResolvableScheduleOccurrence(status: ScheduledOccurrenceStatus): boolean {
+  return status === 'dispatch_unknown' || status === 'parked';
+}
 
 export function runBlockReason(job: ScheduledJobItem, t: TFunction): string | null {
   if (job.approvalState === 'pending_ceo_approval') return t('admin.scheduled.runBlockedApprovalPending');
@@ -156,6 +159,51 @@ export function describeScheduleTeamTarget(
   return `${organizationName} / ${teamName}`;
 }
 
+function formatOrganizerBadgeText(name: string, role: string, t: TFunction): string {
+  return role.length > 0
+    ? t('admin.scheduled.organizerBadgeWithRole', { name, role })
+    : t('admin.scheduled.organizerBadge', { name });
+}
+
+function findLedgerOrganizerSummary(
+  directory: ScheduleTargetDirectory | undefined,
+  profileId: string,
+): { readonly name: string; readonly role: string } | null {
+  const ledger = directory?.ledger ?? null;
+  if (ledger === null) return null;
+  if (ledger.organization.orchestrator.profileId === profileId) {
+    return {
+      name: ledger.organization.orchestrator.displayName ?? 'Team-Orchestrator',
+      role: 'CEO · 오케스트레이터',
+    };
+  }
+  for (const entry of ledger.teams) {
+    const member = entry.members.find((item) => item.profileId === profileId);
+    if (member !== undefined) {
+      return { name: member.displayName ?? profileId, role: member.role?.trim() ?? '' };
+    }
+  }
+  return null;
+}
+
+export function describeScheduleOrganizer(
+  job: ScheduledJobItem,
+  directory: ScheduleTargetDirectory | undefined,
+  t: TFunction,
+): string | null {
+  const storedName = job.organizerName?.trim() ?? '';
+  if (storedName.length > 0) {
+    return formatOrganizerBadgeText(storedName, job.organizerRole?.trim() ?? '', t);
+  }
+  const pid = job.organizerProfileId?.trim() ?? '';
+  if (pid.length === 0) return null;
+  const resolved = findLedgerOrganizerSummary(directory, pid);
+  if (resolved !== null) {
+    return formatOrganizerBadgeText(resolved.name, resolved.role, t);
+  }
+  return t('admin.scheduled.organizerBadge', { name: pid.slice(0, 8) });
+}
+
 function loadedOrganizationName(
   directory: ScheduleTargetDirectory | undefined,
   organizationId: string,
@@ -181,6 +229,10 @@ const BLOCKED_REASON_KEYS = {
   blocked_team_roster_insufficient: 'admin.scheduled.blockedReason.rosterInsufficient',
   blocked_team_profile_unresolved: 'admin.scheduled.blockedReason.profileUnresolved',
   blocked_org_ledger: 'admin.scheduled.blockedReason.organizationUnreadable',
+  blocked_organizer_not_in_org: 'admin.scheduled.blockedReason.organizerNotInOrg',
+  blocked_organizer_profile_unresolved: 'admin.scheduled.blockedReason.organizerProfileUnresolved',
+  blocked_organizer_cli_disabled: 'admin.scheduled.blockedReason.organizerCliDisabled',
+  blocked_organizer_model_retired: 'admin.scheduled.blockedReason.organizerModelRetired',
 } as const;
 
 type BlockedReasonCode = keyof typeof BLOCKED_REASON_KEYS;
@@ -194,8 +246,10 @@ function isBlockedReasonCode(code: string): code is BlockedReasonCode {
  * `blocked_<reason>: <detail>`; known reasons say what to change, anything else is shown as sent.
  */
 export function describeOccurrenceError(error: string, t: TFunction): string {
-  if (error.trim() === 'Previous occurrence is still unresolved') return t('admin.scheduled.previousUnresolved');
-  const match = /^(blocked_[a-z_]+)(?::\s*(.*))?$/.exec(error.trim());
+  const trimmed = error.trim();
+  if (trimmed === 'Previous occurrence is still unresolved') return t('admin.scheduled.previousUnresolved');
+  if (trimmed === 'Previous occurrence is parked awaiting review') return t('admin.scheduled.previousParked');
+  const match = /^(blocked_[a-z_]+)(?::\s*(.*))?$/.exec(trimmed);
   if (match === null) return error;
   const code = match[1];
   if (code === undefined || !isBlockedReasonCode(code)) return error;

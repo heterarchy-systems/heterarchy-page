@@ -131,6 +131,7 @@ const FAILURE_MESSAGE_KEYS = {
   ORG_TEAM_MODEL_FORBIDDEN: 'organization.errors.teamModelForbidden',
   STALE_TEAM_REVISION: 'organization.errors.staleTeamRevision',
   TEAM_NOT_ACTIVE: 'organization.errors.teamNotActive',
+  TEAM_BUSY: 'organization.errors.teamBusy',
   ORGANIZATION_COORDINATOR_REQUIRED: 'organization.errors.coordinatorRequired',
   ORG_STAFFED_FORGE_SESSION_UNSUPPORTED: 'organization.errors.forgeSessionUnsupported',
   ORG_STAFFING_BIND_INCOMPLETE: 'organization.errors.staffingBindIncomplete',

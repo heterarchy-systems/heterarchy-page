@@ -180,6 +180,13 @@ export type McpRegistryTransport = 'stdio' | 'streamable_http';
 export type McpAccessClass = 'read_only' | 'write_capable';
 
 export type McpScope = 'global' | 'workspace';
+export type McpPinnedToolAccess = 'READ' | 'WRITE';
+
+export interface McpPinnedTool {
+  readonly toolName: string;
+  readonly inputSchemaHash: string;
+  readonly access: McpPinnedToolAccess;
+}
 
 export type McpDiscoverySource =
   | 'heterarchy_builtin'
@@ -209,6 +216,7 @@ export interface ConsoleMcpServerItem {
   readonly scope: McpScope;
   readonly workspaceIds: readonly string[];
   readonly enabled: boolean;
+  readonly pinnedTools: readonly McpPinnedTool[];
   readonly description: string;
   readonly updatedAtMs: number;
 }
@@ -216,9 +224,23 @@ export interface ConsoleMcpServerItem {
 export interface ConsoleMcpRegistryResponse {
   readonly servers: readonly ConsoleMcpServerItem[];
   readonly catalogProfileHash: string;
+  readonly runnerSyncStatus: 'not_checked' | 'applied' | 'pending';
+  readonly runnerSyncSnapshotHash: string | null;
   readonly discoveredCandidates?: readonly DiscoveredMcpCandidateItem[] | undefined;
 }
 
+export type ConsoleMcpRegistryProbeStatus =
+  | 'ready'
+  | 'auth_pending'
+  | 'unverified'
+  | 'unavailable'
+  | 'not_synced'
+  | 'disabled';
+export interface ConsoleMcpRegistryProbeResponse {
+  readonly serverId: string;
+  readonly status: ConsoleMcpRegistryProbeStatus;
+  readonly toolsCount: number | null;
+}
 export interface UpsertMcpRegistryServerRequest {
   readonly serverId: string;
   readonly displayName?: string | null | undefined;
@@ -231,6 +253,8 @@ export interface UpsertMcpRegistryServerRequest {
   readonly scope?: McpScope | undefined;
   readonly workspaceIds?: readonly string[] | undefined;
   readonly enabled?: boolean | undefined;
+  /** Omitted or null preserves the current pins. An explicit empty array clears them. */
+  readonly pinnedTools?: readonly McpPinnedTool[] | null | undefined;
   readonly description?: string | undefined;
 }
 

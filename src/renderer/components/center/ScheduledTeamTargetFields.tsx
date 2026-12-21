@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { ScheduledExecutionKind } from '../../api/types';
 import { AlertIcon, OrganizationHierarchyIcon } from '../icons/MonolineIcons';
 import { SCHEDULED_DISCUSSION_MIN_DEBATERS } from './organizationLedgerUi';
-import type { ScheduleFormTeamChoice } from './scheduledFormHelpers';
+import type { ScheduleFormTeamChoice, ScheduleOrganizerChoice } from './scheduledFormHelpers';
 
 const SELECT_CLASS =
   'w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-normal';
@@ -11,14 +11,18 @@ const SELECT_CLASS =
 export interface ScheduledTeamTargetFieldsProps {
   readonly kind: ScheduledExecutionKind;
   readonly teamChoices: readonly ScheduleFormTeamChoice[];
+  readonly organizerChoices?: readonly ScheduleOrganizerChoice[] | undefined;
   readonly teamId: string;
+  readonly organizerProfileId?: string | undefined;
   readonly onTeamChange: (teamId: string) => void;
+  readonly onOrganizerChange?: ((profileId: string) => void) | undefined;
 }
 
-/** Team a schedule runs as, from the project's organization ledger. */
+/** Team and organizer a schedule runs as, from the project's organization ledger. */
 export function ScheduledTeamTargetFields(props: ScheduledTeamTargetFieldsProps): ReactElement {
   const { t } = useTranslation();
   const selected = props.teamChoices.find((choice) => choice.teamId === props.teamId);
+  const organizerChoices = props.organizerChoices ?? [];
   const debaters = selected?.discussionDebaters ?? null;
   const discussionBlocked =
     props.kind === 'discussion' && debaters !== null && debaters < SCHEDULED_DISCUSSION_MIN_DEBATERS;
@@ -41,6 +45,27 @@ export function ScheduledTeamTargetFields(props: ScheduledTeamTargetFieldsProps)
             ))}
           </select>
         </label>
+
+        {selected !== undefined && organizerChoices.length > 0 && props.onOrganizerChange !== undefined ? (
+          <label className="space-y-1 text-xs font-medium text-[var(--foreground)]">
+            {t('admin.scheduledForm.organizerLabel')}
+            <select
+              value={props.organizerProfileId ?? ''}
+              onChange={(event) => props.onOrganizerChange?.(event.target.value)}
+              className={SELECT_CLASS}
+              data-testid="schedule-organizer-select"
+            >
+              <option value="">{t('admin.scheduledForm.organizerAuto')}</option>
+              {organizerChoices.map((choice) => (
+                <option key={choice.profileId} value={choice.profileId}>
+                  {choice.selection !== null
+                    ? `${choice.displayName} (${choice.role} · ${choice.selection.modelId})`
+                    : `${choice.displayName} (${choice.role})`}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
 
       {selected !== undefined ? (

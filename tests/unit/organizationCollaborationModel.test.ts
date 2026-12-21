@@ -721,6 +721,9 @@ describe('buildOrganizationLiveProjection', () => {
       purpose: 'Q4 거시 레짐 알파 가설 검증',
       state: 'OPEN',
     });
+expect(researchTeam?.currentTask?.latestEventAtMs).toBe(1_700_000_260_000);
+expect(researchTeam?.currentTask?.latestOutcomeAtMs).toBe(1_700_000_255_000);
+expect(researchTeam?.currentTask?.waitingReason).toBeNull();
     const strategyMember = researchTeam?.members.find((m) => m.profileId === PROFILE_STRATEGY);
     // Picks latest non-empty MEMBER event (seq=3), ignores SYSTEM seq=4, strips leading @quant-backtester
     expect(strategyMember?.deliverableMarkdown).toBe('## 최종 전략 명세\n- 진입: 금리 피크아웃 모멘텀\n- 손절: 1.5 ATR');
@@ -757,6 +760,33 @@ describe('buildOrganizationLiveProjection', () => {
     });
     expect(opsMember?.modelBadge.verifiedRuntimeModel).toBe('gpt-5-codex-2026-12');
     expect(opsMember?.modelBadge.compactLabel).toBe('Codex · gpt-5-codex · medium');
+  });
+
+  it('reports owner-review waiting state without inventing a reason when Orchestration omits one', () => {
+    const { ledger, profiles } = buildQuantOrgFixture();
+    const bundle = buildLiveFourTeamRunBundle();
+    if (bundle.inspection === null) throw new Error('Test bundle requires a run inspection');
+    const reviewRun = makeDagRun(RUN_LIVE_ID, { state: 'HUMAN_REVIEW', teamId: TEAM_RESEARCH });
+    const reviewBundle: InspectedOrganizationRunBundle = {
+      ...bundle,
+      run: reviewRun,
+      inspection: {
+        ...bundle.inspection,
+        run: reviewRun,
+        driverStatus: 'PAUSED',
+        activeEscalation: null,
+      },
+    };
+    const projection = buildOrganizationLiveProjection({
+      ledger,
+      profiles,
+      inspectedRuns: [reviewBundle],
+    });
+
+    expect(projection.teamsById.get(TEAM_RESEARCH)?.currentTask?.waitingReason).toEqual({
+      kind: 'human_review',
+      detail: null,
+    });
   });
 
   it('filters collaborationGraph by selectedRunId, excludes foreign org runs, and keeps team-leader coordinator attributed to team', () => {

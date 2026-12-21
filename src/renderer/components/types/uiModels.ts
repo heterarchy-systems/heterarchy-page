@@ -1,4 +1,9 @@
 import type { SnapshotId } from '../../../shared/ids';
+import type {
+  DagRunEscalation,
+  DagSettlementMode,
+  SettlementQualityKind,
+} from '../../api/dagRunDriverTypes';
 import type { ExecutionPreference } from '../../api/profileTypes';
 
 export type WorkspaceTabId = 'dag' | 'changes';
@@ -376,6 +381,9 @@ export interface DagRunView {
   readonly driverStatus?: DagRunDriverStatus | undefined;
   readonly terminalDisposition?: DagRunTerminalDisposition | null | undefined;
   readonly terminalSummary?: string | null | undefined;
+  readonly settlementMode?: DagSettlementMode | null | undefined;
+  readonly settlementQuality?: SettlementQualityKind | null | undefined;
+  readonly activeEscalation?: DagRunEscalation | null | undefined;
   /** Inspection-authoritative criteria ledger; `[]` when the run has none. */
   readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterion[] | undefined;
   readonly convergenceLoop?: ConvergenceLoopSpec | null | undefined;

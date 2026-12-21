@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
+import type { OrganizationCollabCandidateIntent } from '../../../api/organizationCollabTypes';
 import {
   TW_BTN_CANCEL_PILL,
   TW_BTN_PRIMARY,
@@ -11,6 +12,10 @@ import {
 } from '../../../styles/twTokens';
 import { AlertIcon, CloseIcon, GitBranchIcon, ShieldIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
+import {
+  OrganizationCollabCandidateIntentBuilder,
+} from './OrganizationCollabCandidateIntentBuilder';
+import type { OrganizationCollabCandidateIntentClient } from './organizationCollabCandidateIntentClient';
 import { describeOrganizationError, isRetiredTeam } from '../organizationLedgerUi';
 import { EngineGlyph } from './OrganizationModelPill';
 import { summarizeTeamModelMix } from './organizationModelBadges';
@@ -23,6 +28,8 @@ export interface OrganizationCollabLaunchModalProps {
   readonly open?: boolean | undefined;
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
+  readonly workspaceId?: string | null | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | null | undefined;
   readonly onSubmit: (request: OrganizationMultiTeamLaunchRequest) => Promise<void> | void;
@@ -251,6 +258,8 @@ function CeoDelegationSwitchCard({
 function CollabLaunchFormBody({
   ledger,
   profiles,
+  candidateClient,
+  workspaceId,
   externalBusy,
   externalError,
   onSubmit,
@@ -258,6 +267,8 @@ function CollabLaunchFormBody({
 }: {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
+  readonly workspaceId?: string | null | undefined;
   readonly externalBusy: boolean;
   readonly externalError: string | null;
   readonly onSubmit: (request: OrganizationMultiTeamLaunchRequest) => Promise<void> | void;
@@ -272,6 +283,7 @@ function CollabLaunchFormBody({
   const [selectionMode, setSelectionMode] = useState<OrganizationCollabSelectionMode>('CEO_AUTONOMOUS');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultSelectedTeamIds(activeTeams));
   const [ceoFullDelegation, setCeoFullDelegation] = useState(false);
+  const [candidateIntents, setCandidateIntents] = useState<readonly OrganizationCollabCandidateIntent[]>([]);
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [touchedPrompt, setTouchedPrompt] = useState(false);
@@ -281,7 +293,20 @@ function CollabLaunchFormBody({
   const busy = externalBusy || submitting;
   const trimmedPrompt = prompt.trim();
   const hasTeams = selectionMode === 'CEO_AUTONOMOUS' ? launchableCount >= 1 : selectedIds.size >= 1;
-  const canSubmit = !busy && hasTeams && trimmedPrompt.length > 0;
+  const selectedTeamIds =
+    selectionMode === 'CEO_AUTONOMOUS'
+      ? []
+      : activeTeams.filter((entry) => selectedIds.has(entry.team.teamId)).map((entry) => entry.team.teamId);
+  const candidateTeamConflict = candidateIntents.some(
+    (candidate) => !selectedTeamIds.includes(candidate.teamId),
+  );
+  const candidateDelegationConflict = candidateIntents.length > 0 && ceoFullDelegation;
+  const canSubmit =
+    !busy &&
+    hasTeams &&
+    trimmedPrompt.length > 0 &&
+    !candidateTeamConflict &&
+    !candidateDelegationConflict;
   const errorText = externalError ?? localError;
 
   const toggleTeam = (teamId: string): void => {
@@ -299,18 +324,15 @@ function CollabLaunchFormBody({
     if (!canSubmit) return;
     setSubmitting(true);
     setLocalError(null);
-    const teamIds =
-      selectionMode === 'CEO_AUTONOMOUS'
-        ? []
-        : activeTeams.filter((e) => selectedIds.has(e.team.teamId)).map((e) => e.team.teamId);
     try {
       await onSubmit({
         organizationId: ledger.organization.organizationId,
-        teamIds,
+        teamIds: selectedTeamIds,
         selectionMode,
         ceoFullDelegation,
         title: deriveCollabTitle(title, trimmedPrompt),
         prompt: trimmedPrompt,
+        ...(candidateIntents.length > 0 ? { candidateIntents } : {}),
       });
     } catch (failure: unknown) {
       setLocalError(describeOrganizationError(t, failure));
@@ -365,6 +387,34 @@ function CollabLaunchFormBody({
         onToggleTeam={toggleTeam}
       />
 
+      {candidateClient !== undefined && workspaceId !== null && workspaceId !== undefined ? (
+        <OrganizationCollabCandidateIntentBuilder
+          client={candidateClient}
+          workspaceId={workspaceId}
+          ledger={ledger}
+          profiles={profiles}
+          selectionMode={selectionMode}
+          selectedTeamIds={selectedTeamIds}
+          candidateIntents={candidateIntents}
+          busy={busy}
+          onAdd={(candidate) => setCandidateIntents((items) => [...items, candidate])}
+          onRemove={(teamId) =>
+            setCandidateIntents((items) => items.filter((candidate) => candidate.teamId !== teamId))
+          }
+        />
+      ) : null}
+
+      {candidateTeamConflict ? (
+        <p role="alert" className="text-xs text-[var(--warning)]">
+          {t('organization.collab.candidateSelectedTeamChanged')}
+        </p>
+      ) : null}
+      {candidateDelegationConflict ? (
+        <p role="alert" className="text-xs text-[var(--warning)]">
+          {t('organization.collab.candidateDisableFullDelegation')}
+        </p>
+      ) : null}
+
       <CeoDelegationSwitchCard
         enabled={ceoFullDelegation}
         busy={busy}
@@ -396,6 +446,8 @@ export function OrganizationCollabLaunchModal({
   open = true,
   ledger,
   profiles,
+  candidateClient,
+  workspaceId,
   busy = false,
   error = null,
   onSubmit,
@@ -437,7 +489,16 @@ export function OrganizationCollabLaunchModal({
             <CloseIcon className="w-4 h-4" />
           </button>
         </div>
-        <CollabLaunchFormBody ledger={ledger} profiles={profiles} externalBusy={busy} externalError={error} onSubmit={onSubmit} onClose={onClose} />
+        <CollabLaunchFormBody
+          ledger={ledger}
+          profiles={profiles}
+          candidateClient={candidateClient}
+          workspaceId={workspaceId}
+          externalBusy={busy}
+          externalError={error}
+          onSubmit={onSubmit}
+          onClose={onClose}
+        />
       </div>
     </div>
   );

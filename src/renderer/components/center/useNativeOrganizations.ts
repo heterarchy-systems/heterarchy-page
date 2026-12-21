@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GatewayClient } from '../../api/gatewayClient';
+import { GatewayHttpError } from '../../api/gatewayErrors';
 import {
   NativeOrganizationCommands,
   type CreateOrganizationInput,
@@ -44,6 +45,7 @@ export interface NativeOrganizationsController {
     input: { readonly expectedTeamRevision: number; readonly participationId: string },
   ) => Promise<void>;
   readonly retireTeam: (teamId: string, expectedTeamRevision: number) => Promise<void>;
+  readonly deleteTeam?: ((teamId: string, expectedTeamRevision: number) => Promise<void>) | undefined;
   readonly missions: OrganizationMissionAccess;
   readonly governance: OrganizationGovernanceAccess;
 }
@@ -77,6 +79,31 @@ interface ProjectOrganizationSnapshot {
   readonly projectId: string;
   readonly read: ProjectOrganization;
   readonly ledger: NativeOrganizationLedger | null;
+}
+
+function isTransientOrganizationLoadError(cause: unknown): boolean {
+  return (
+    cause instanceof GatewayHttpError &&
+    (cause.status === 502 || cause.status === 503 || cause.status === 504)
+  );
+}
+
+function waitAbortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /** The ledger with one team's leadership replaced. */
@@ -137,13 +164,30 @@ export function useNativeOrganizations(
     loadControllerRef.current = controller;
     setLoading(true);
     setFailure(null);
-    try {
+    const fetchSnapshotOnce = async (): Promise<ProjectOrganizationSnapshot> => {
       const read = await client.getProjectOrganization(target, controller.signal);
       const organizationId = read.organization?.organizationId ?? null;
       const nextLedger =
-        organizationId !== null ? await client.getNativeOrganizationLedger(organizationId, controller.signal) : null;
-      if (controller.signal.aborted) return;
-      setSnapshot({ projectId: target, read, ledger: nextLedger });
+        organizationId !== null
+          ? await client.getNativeOrganizationLedger(organizationId, controller.signal)
+          : null;
+      return { projectId: target, read, ledger: nextLedger };
+    };
+    const isAborted = (): boolean => controller.signal.aborted;
+    try {
+      let nextSnapshot: ProjectOrganizationSnapshot;
+      try {
+        nextSnapshot = await fetchSnapshotOnce();
+      } catch (firstError: unknown) {
+        if (isAborted() || !isTransientOrganizationLoadError(firstError)) {
+          throw firstError;
+        }
+        await waitAbortableDelay(300, controller.signal);
+        if (isAborted()) return;
+        nextSnapshot = await fetchSnapshotOnce();
+      }
+      if (isAborted()) return;
+      setSnapshot(nextSnapshot);
     } catch (cause: unknown) {
       if (!controller.signal.aborted) setFailure({ projectId: target, cause });
     } finally {
@@ -213,6 +257,10 @@ export function useNativeOrganizations(
     retireTeam: async (teamId, expectedTeamRevision) => {
       const input = { expectedTeamRevision };
       await afterTeamMutation(commands.retireTeam(requireOrganization(), teamId, input, signal()));
+    },
+    deleteTeam: async (teamId, expectedTeamRevision) => {
+      const input = { expectedTeamRevision };
+      await afterTeamMutation(commands.deleteTeam(requireOrganization(), teamId, input, signal()));
     },
     missions: { reader: client, commands: missionCommands, applyTeamLeadership },
     governance: { reader: client, commands: governanceCommands, applyTeamLeadership, onMutationSettled },

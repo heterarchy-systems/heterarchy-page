@@ -19,8 +19,9 @@ import type {
   UpdateScheduleRequest,
 } from '../../api/types';
 import { CloseIcon } from '../icons/MonolineIcons';
-import type { ApprovalMode } from '../types/uiModels';
+import type { AgentProfileView, ApprovalMode } from '../types/uiModels';
 import { ScheduledActionDetails } from './ScheduledActionDetails';
+import { ScheduledLivenessFields } from './ScheduledLivenessFields';
 import { ScheduledTeamTargetFields } from './ScheduledTeamTargetFields';
 import { ScheduledTriggerFields } from './ScheduledTriggerFields';
 import {
@@ -44,6 +45,7 @@ export interface ScheduledCreateFormProps {
   readonly skillPackages: readonly SkillPackageItem[];
   /** The project's organization ledger; absent means no organization team is offered. */
   readonly organizationSource?: ScheduleOrganizationSource | undefined;
+  readonly profiles?: readonly AgentProfileView[] | undefined;
   /** Organization team to preselect when creating, e.g. from a team card. */
   readonly initialTarget?: ScheduleTeamTarget | null | undefined;
   readonly editingJob?: ScheduledJobItem | null | undefined;
@@ -83,8 +85,22 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
   const [discussionEnableWebSearch, setDiscussionEnableWebSearch] = useState(
     initial.discussionEnableWebSearch,
   );
-  const target = useScheduleTeamTarget(props.organizationSource, props.editingJob, initial.selectedTeamId);
+  const target = useScheduleTeamTarget(
+    props.organizationSource,
+    props.editingJob,
+    initial.selectedTeamId,
+    initial.selectedOrganizerProfileId,
+    props.profiles,
+  );
   const [injectPriorSummary, setInjectPriorSummary] = useState(initial.injectPriorSummary);
+  const [onParked, setOnParked] = useState(initial.onParked);
+  const [maxTickDurationSeconds, setMaxTickDurationSeconds] = useState(
+    initial.maxTickDurationSeconds,
+  );
+  const [maxConsecutiveFailures, setMaxConsecutiveFailures] = useState(
+    initial.maxConsecutiveFailures,
+  );
+  const [dagSettlementMode, setDagSettlementMode] = useState(initial.dagSettlementMode);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timezone = props.editingJob?.trigger?.timezone ?? localTimezone();
@@ -141,6 +157,8 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         defaultDagSlots: props.defaultDagSlots,
         excludedModelIds: props.excludedModelIds,
         teamChoices: target.teamChoices,
+        organizerChoices: target.organizerChoices,
+        ledger: props.organizationSource?.ledger ?? null,
         title: cleanedTitle,
         prompt: cleanedPrompt,
         kind,
@@ -151,7 +169,12 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         discussionMaxRounds,
         discussionEnableWebSearch,
         selectedTeamId: target.teamId,
+        selectedOrganizerProfileId: target.organizerProfileId,
         injectPriorSummary,
+        onParked,
+        maxTickDurationSeconds,
+        maxConsecutiveFailures,
+        dagSettlementMode,
         onCreateSchedule: props.onCreateSchedule,
         onUpdateSchedule: props.onUpdateSchedule,
       });
@@ -233,8 +256,11 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       <ScheduledTeamTargetFields
         kind={kind}
         teamChoices={target.teamChoices}
+        organizerChoices={target.organizerChoices}
         teamId={target.teamId}
+        organizerProfileId={target.organizerProfileId}
         onTeamChange={target.onTeamChange}
+        onOrganizerChange={target.onOrganizerChange}
       />
       <ScheduledActionDetails
         kind={kind}
@@ -250,6 +276,17 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
         onDiscussionEnableWebSearchChange={setDiscussionEnableWebSearch}
         injectPriorSummary={injectPriorSummary}
         onInjectPriorSummaryChange={setInjectPriorSummary}
+      />
+      <ScheduledLivenessFields
+        kind={kind}
+        onParked={onParked}
+        onOnParkedChange={setOnParked}
+        maxTickDurationSeconds={maxTickDurationSeconds}
+        onMaxTickDurationSecondsChange={setMaxTickDurationSeconds}
+        maxConsecutiveFailures={maxConsecutiveFailures}
+        onMaxConsecutiveFailuresChange={setMaxConsecutiveFailures}
+        dagSettlementMode={dagSettlementMode}
+        onDagSettlementModeChange={setDagSettlementMode}
       />
       <label className="space-y-1 text-xs font-medium text-[var(--foreground)] block">
         {t(kind === 'discussion' ? 'admin.scheduledForm.promptDiscussion' : kind === 'dag' ? 'admin.scheduledForm.promptDag' : 'admin.scheduledForm.promptChat')}

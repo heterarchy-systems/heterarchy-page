@@ -30,6 +30,39 @@ export type DagRunTerminalDisposition =
   | 'NEEDS_USER_DECISION'
   | 'HOLD_UNRESOLVED';
 
+export type DagRunEscalationReasonCode =
+  | 'GATING_SEAT_FAILED'
+  | 'EFFECTOR_INDETERMINATE'
+  | 'VERIFIER_VETO_HARD_BOUNDARY'
+  | 'NODE_ATTEMPT_BUDGET_EXHAUSTED'
+  | 'REPLAN_BUDGET_EXHAUSTED'
+  | 'DISALLOWED_DEGRADED_ACTION_RISK'
+  | 'COORDINATOR_HOLD_UNRESOLVED'
+  | 'COORDINATOR_ESCALATE_OWNER_DECISION'
+  | 'MALFORMED_DECISION_RECEIPT'
+  | 'MANUAL_PAUSE_REQUESTED';
+
+export type EscalationLifecycleStatus =
+  | 'OPEN'
+  | 'RESOLVED_RESUMED'
+  | 'RESOLVED_ABORTED'
+  | 'RESOLVED_SETTLED';
+
+export type DagSettlementMode = 'FORGE_WORKTREE_COMMIT' | 'STRUCTURED_DECISION_RECEIPT';
+
+export type SettlementQualityKind = 'FULL' | 'DEGRADED_PARTIAL_ROSTER' | 'INDETERMINATE';
+
+export interface DagRunEscalation {
+  readonly escalationId: string;
+  readonly reasonCode: DagRunEscalationReasonCode;
+  readonly lifecycleStatus: EscalationLifecycleStatus;
+  readonly summary: string;
+  readonly failedMemberIds: readonly string[];
+  readonly openedAtMs: number;
+  readonly resolvedAtMs: number | null;
+  readonly resolvedBy: string | null;
+}
+
 /** Launch-side acceptance criterion: a checkable condition the Verifier must observe as met. */
 export interface DagRunAcceptanceCriterionInput {
   readonly id: string;

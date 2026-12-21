@@ -38,6 +38,7 @@ export function isTerminalScheduledOccurrenceStatus(status: ScheduledOccurrenceS
     status === 'failed' ||
     status === 'blocked' ||
     status === 'skipped' ||
+    status === 'parked' ||
     status === 'dispatch_unknown'
   );
 }

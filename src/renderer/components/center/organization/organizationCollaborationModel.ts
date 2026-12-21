@@ -99,7 +99,7 @@ function buildTaskSummary(
     filterTeamId !== undefined
       ? allMembers.filter((m) => attributeMemberToUnit(m, bundle.run, index) === filterTeamId)
       : allMembers;
-  const members = scoped.length > 0 ? scoped : allMembers;
+  const members = scoped;
   let workingMemberCount = 0;
   let completedMemberCount = 0;
   for (const member of members) {
@@ -109,6 +109,8 @@ function buildTaskSummary(
   }
   return {
     dagRunId: bundle.run.dagRunId,
+    ownerTeamId: bundle.run.teamId ?? null,
+    ownerOrganizationId: bundle.run.organizationId ?? null,
     title: bundle.run.title,
     runState: bundle.run.state,
     isLive: isBundleActivelyRunning(bundle),
@@ -118,6 +120,44 @@ function buildTaskSummary(
     completedMemberCount,
     totalParticipatingCount: members.length,
     updatedAtMs: bundle.run.updatedAtMs,
+    ...buildTaskProgressObservation(bundle, members),
+  };
+}
+
+function latestTimestamp(values: readonly (number | null | undefined)[]): number | null {
+  return values.reduce<number | null>(
+    (latest, value) =>
+      value === null || value === undefined || (latest !== null && value <= latest)
+        ? latest
+        : value,
+    null,
+  );
+}
+
+function buildTaskProgressObservation(
+  bundle: InspectedOrganizationRunBundle,
+  members: readonly DagRunMember[],
+): Pick<
+  TeamActiveTaskSummary,
+  'latestMemberUpdateAtMs' | 'latestEventAtMs' | 'latestOutcomeAtMs' | 'waitingReason'
+> {
+  const activeEscalation = bundle.inspection?.activeEscalation;
+  const waitingReason = bundle.run.state === 'HUMAN_REVIEW'
+    ? {
+        kind: 'human_review' as const,
+        detail: activeEscalation?.lifecycleStatus === 'OPEN' ? activeEscalation.summary : null,
+      }
+    : bundle.inspection?.driverStatus === 'PAUSED'
+      ? { kind: 'paused' as const, detail: null }
+      : null;
+  return {
+    latestMemberUpdateAtMs: latestTimestamp(members.map((member) => member.updatedAtMs)),
+    latestEventAtMs: latestTimestamp(bundle.events.map((event) => event.createdAtMs)),
+    latestOutcomeAtMs: latestTimestamp([
+      ...(bundle.inspection?.verdicts.map((verdict) => verdict.recordedAtMs) ?? []),
+      activeEscalation?.resolvedAtMs,
+    ]),
+    waitingReason,
   };
 }
 

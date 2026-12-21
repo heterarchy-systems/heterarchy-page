@@ -53,6 +53,7 @@ declare const GoalIdBrand: unique symbol;
 declare const NodeIdBrand: unique symbol;
 declare const DagRunIdBrand: unique symbol;
 declare const DagRunMemberIdBrand: unique symbol;
+declare const DagRunEscalationIdBrand: unique symbol;
 declare const DagRunEventIdBrand: unique symbol;
 declare const DagRunPanelIdBrand: unique symbol;
 declare const DagRunVerdictIdBrand: unique symbol;
@@ -70,6 +71,7 @@ export type GoalId = string & { readonly [GoalIdBrand]: true };
 export type NodeId = string & { readonly [NodeIdBrand]: true };
 export type DagRunId = string & { readonly [DagRunIdBrand]: true };
 export type DagRunMemberId = string & { readonly [DagRunMemberIdBrand]: true };
+export type DagRunEscalationId = string & { readonly [DagRunEscalationIdBrand]: true };
 export type DagRunEventId = string & { readonly [DagRunEventIdBrand]: true };
 export type DagRunPanelId = string & { readonly [DagRunPanelIdBrand]: true };
 export type DagRunVerdictId = string & { readonly [DagRunVerdictIdBrand]: true };
@@ -98,6 +100,12 @@ export function parseDagRunId(value: unknown, field = 'DagRunId'): DagRunId {
 }
 export function parseDagRunMemberId(value: unknown, field = 'DagRunMemberId'): DagRunMemberId {
   return assertUuidString(value, field, false) as DagRunMemberId;
+}
+export function parseDagRunEscalationId(
+  value: unknown,
+  field = 'DagRunEscalationId',
+): DagRunEscalationId {
+  return assertUuidString(value, field, false) as DagRunEscalationId;
 }
 export function parseDagRunEventId(value: unknown, field = 'DagRunEventId'): DagRunEventId {
   return assertUuidString(value, field, false) as DagRunEventId;

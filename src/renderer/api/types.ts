@@ -861,7 +861,10 @@ export type * from './dagRunDriverTypes';
 import type {
   DagRunAcceptanceCriterion,
   DagRunDriverStatus,
+  DagRunEscalation,
   DagRunTerminalDisposition,
+  DagSettlementMode,
+  SettlementQualityKind,
 } from './dagRunDriverTypes';
 
 export interface DagRunInspection {
@@ -873,6 +876,9 @@ export interface DagRunInspection {
   readonly terminalDisposition?: DagRunTerminalDisposition | null | undefined;
   readonly terminalSummary?: string | null | undefined;
   readonly acceptanceCriteria: readonly DagRunAcceptanceCriterion[];
+  readonly settlementMode?: DagSettlementMode | null | undefined;
+  readonly settlementQuality?: SettlementQualityKind | null | undefined;
+  readonly activeEscalation?: DagRunEscalation | null | undefined;
   readonly convergenceLoop?: ConvergenceLoopSpec | null | undefined;
   readonly convergenceRounds?: readonly ConvergenceRoundRecord[] | undefined;
   readonly promptReceipts?: readonly EdgeDispatchedPromptReceipt[] | undefined;
@@ -919,32 +925,6 @@ export interface ConvergeDagRunResponse {
 }
 
 // --- Mixed Composition Contracts ---
-
-export interface DagSettlementGovernance {
-  readonly workspaceId: WorkspaceId;
-  readonly goalId: GoalId;
-  readonly dagRevision: DagRevision;
-  readonly migrationId: MigrationId;
-  readonly sourceSequence: ForgeOutboxSequence;
-  readonly settlementId: SettlementId;
-  readonly coordinatorAgentId: string;
-  readonly coordinatorParticipantId: string | null;
-  readonly workspaceLeadershipRevision: number | null;
-  readonly acceptedWorkCreditCount: number;
-  readonly evaluatedAssignmentCount: number;
-  readonly startedMissionPlanId: string | null;
-  readonly startedMissionPlanRevision: number | null;
-  readonly settledAtMs: number;
-  readonly recallVoterFulfillmentEligible: boolean;
-}
-
-export interface MixedDagGovernanceResponse {
-  readonly workspaceId: WorkspaceId;
-  readonly goalId: GoalId;
-  readonly forgeRequestId: RequestId;
-  readonly forgeDag: ForgeDagCurrentResult;
-  readonly governance: DagSettlementGovernance;
-}
 
 export interface MixedDagRunOverviewResponse {
   readonly workspaceId: WorkspaceId;
@@ -1144,14 +1124,14 @@ export type {
   ScheduleApprovalState,
   ScheduleCreatorKind,
   ScheduleDiscussionHandoffRequest,
+  ScheduleLivenessProjection,
   ScheduleOccurrenceResolution,
+  ScheduleOnParkedPolicy,
   ScheduledAction,
-  ScheduledClaimResponse,
   ScheduledComposerAgentSlotSpec,
   ScheduledExecutionKind,
   ScheduledJobItem,
   ScheduledOccurrence,
-  ScheduledOccurrenceReportRequest,
   ScheduledOccurrenceStatus,
   ScheduledPendingRun,
   ScheduledPendingRunsResponse,
@@ -1461,6 +1441,26 @@ export interface CodexQuotaWindow {
 }
 
 export type CliQuotaState = 'available' | 'unavailable' | 'not_configured';
+export type CliQuotaIssue = 'unreported' | 'limited' | 'error' | 'invalid';
+export type CliErrorCode =
+  | 'CLI_BUSY'
+  | 'CLI_NOT_FOUND'
+  | 'CLI_AUTH_REQUIRED'
+  | 'CLI_ROUTE_UNAVAILABLE'
+  | 'CLI_RATE_LIMITED'
+  | 'CLI_QUOTA_EXHAUSTED'
+  | 'CLI_TIMEOUT'
+  | 'CLI_OUTPUT_LIMIT'
+  | 'CLI_OUTPUT_MISSING'
+  | 'CLI_CANCELLED'
+  | 'CLI_INVALID_WORKSPACE'
+  | 'CLI_FAILED';
+
+export interface CliRateLimitDetail {
+  readonly retryAfterSec: number | null;
+  readonly resetsAtSec: number | null;
+  readonly windowKind: string | null;
+}
 
 export interface AntigravityQuotaWindow {
   readonly group: 'gemini' | 'claude_gpt_oss';
@@ -1472,6 +1472,10 @@ export interface AntigravityQuotaWindow {
 export interface AntigravityQuotas {
   readonly state: CliQuotaState;
   readonly windows: readonly AntigravityQuotaWindow[];
+  readonly observedAtMs?: number | null | undefined;
+  readonly rateLimit?: CliRateLimitDetail | null | undefined;
+  readonly errorCode?: CliErrorCode | null | undefined;
+  readonly issue?: CliQuotaIssue | null | undefined;
 }
 
 export type ClaudeQuotaBucket = 'all_models' | 'fable' | 'sonnet' | 'opus';
@@ -1486,15 +1490,24 @@ export interface ClaudeQuotaWindow {
 export interface ClaudeQuotas {
   readonly state: CliQuotaState;
   readonly windows: readonly ClaudeQuotaWindow[];
+  readonly observedAtMs?: number | null | undefined;
+  readonly rateLimit?: CliRateLimitDetail | null | undefined;
+  readonly errorCode?: CliErrorCode | null | undefined;
+  readonly issue?: CliQuotaIssue | null | undefined;
 }
 
 export interface CliQuotasResponse {
   readonly codexState: CliQuotaState;
   readonly primary: CodexQuotaWindow | null;
   readonly secondary: CodexQuotaWindow | null;
+  readonly codexObservedAtMs?: number | null | undefined;
+  readonly codexAccountObservedAtMs?: number | null | undefined;
+  readonly codexRateLimit?: CliRateLimitDetail | null | undefined;
+  readonly codexErrorCode?: CliErrorCode | null | undefined;
+  readonly codexIssue?: CliQuotaIssue | null | undefined;
   readonly antigravity: AntigravityQuotas | null;
   readonly claude: ClaudeQuotas | null;
-  readonly observedAtMs: number;
+  readonly observedAtMs: number | null;
 }
 
 export interface OAuthMcpStatusResponse {
@@ -2031,6 +2044,8 @@ export type {
   ConsoleDoctorActionRequest,
   ConsoleDoctorReceiptResponse,
   ConsoleDoctorStepResult,
+  ConsoleMcpRegistryProbeResponse,
+  ConsoleMcpRegistryProbeStatus,
   ConsoleMcpRegistryResponse,
   ConsoleMcpServerItem,
   ConsoleSystemHealthResponse,
@@ -2041,6 +2056,8 @@ export type {
   DiscoveredMcpCandidatesResponse,
   DoctorActionKind,
   DoctorReceiptStatus,
+  McpPinnedTool,
+  McpPinnedToolAccess,
   McpAccessClass,
   McpDiscoverySource,
   McpRegistryTransport,

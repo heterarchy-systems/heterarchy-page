@@ -52,6 +52,7 @@ export interface OrganizationTeamActions {
     input: { readonly expectedTeamRevision: number; readonly participationId: string },
   ) => Promise<void>;
   readonly retireTeam: (teamId: string, expectedTeamRevision: number) => Promise<void>;
+  readonly deleteTeam?: ((teamId: string, expectedTeamRevision: number) => Promise<void>) | undefined;
   readonly launchTeamDag: (request: TeamLaunchDagRequest) => Promise<void>;
 }
 

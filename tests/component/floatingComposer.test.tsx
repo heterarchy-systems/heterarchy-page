@@ -214,8 +214,11 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     const astra = models.find((m) => m.id === 'gpt-6.3-astra');
     expect(astra?.effects).toEqual(['low', 'medium', 'high', 'xhigh', ...(legacyMax ? ['max'] : []), 'ultra']);
     const luna = models.find((m) => m.id === 'gpt-6-luna');
-    expect(luna?.effects).toEqual(['low', 'medium', 'high', 'xhigh', ...(legacyMax ? ['max'] : [])]);
+    expect(luna?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(luna?.effects).not.toContain('ultra');
+    const terra = models.find((m) => m.id === 'gpt-6.1-terra');
+    expect(terra?.effects).toContain('max');
+    expect(terra?.effects).toContain('ultra');
 
     // Gemini 4 Hydrogen and Gemini 4 Neon support up to 'extra' (no 'ultra' or 'xhigh')
     const hydrogen = models.find((m) => m.id === 'gemini-4-hydrogen');
@@ -1049,35 +1052,24 @@ it('auto-selects role-matched models in DAG and presents Coordinator-only ModelE
     await user.click(screen.getByRole('button', { name: 'GPT-6 Luna' }));
     expect(screen.getByTestId('fast-mode-toggle').getAttribute('data-provider')).toBe('codex');
 
-    if (getModelCatalogSnapshot().catalogVersion === '2026.12.2') {
-      await user.click(screen.getByLabelText('이펙트 max 선택'));
-      expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
-      expect(onDelegateFullAccess).not.toHaveBeenCalled();
-      expect(screen.getByTestId('model-effect-trigger').getAttribute('data-max')).toBe('codex');
-      expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-max')).toBe('codex');
-      expect(screen.getByTestId('effect-slider-fill').getAttribute('data-max')).toBe('codex');
-      expect(screen.getByTestId('effect-slider-thumb').getAttribute('data-max')).toBe('codex');
-      expect(screen.queryByTestId('max-solar-wave-animation')).toBeNull();
-      const codexMaxBanner = screen.getByTestId('max-active-status-banner');
-      expect(codexMaxBanner.getAttribute('data-max')).toBe('codex');
-      expect(codexMaxBanner.textContent).toContain('MAX 심층 추론 가동 중');
-      expect(codexMaxBanner.textContent).toContain('Codex Max Reasoning');
-      expect(onSelectionChange).toHaveBeenLastCalledWith({
-        modelId: 'gpt-6-luna',
-        provider: 'codex',
-        effect: 'max',
-        fastMode: false,
-      });
-    } else {
-      expect(screen.queryByLabelText('이펙트 max 선택')).toBeNull();
-      await user.click(screen.getByLabelText('이펙트 xhigh 선택'));
-      expect(screen.queryByTestId('max-active-status-banner')).toBeNull();
-      expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
-      expect(onDelegateFullAccess).not.toHaveBeenCalled();
-      expect(onSelectionChange).toHaveBeenLastCalledWith({
-        modelId: 'gpt-6-luna', provider: 'codex', effect: 'xhigh', fastMode: false,
-      });
-    }
+    await user.click(screen.getByLabelText('이펙트 max 선택'));
+    expect(screen.queryByTestId('ultra-access-warning')).toBeNull();
+    expect(onDelegateFullAccess).not.toHaveBeenCalled();
+    expect(screen.getByTestId('model-effect-trigger').getAttribute('data-max')).toBe('codex');
+    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-max')).toBe('codex');
+    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-max')).toBe('codex');
+    expect(screen.getByTestId('effect-slider-thumb').getAttribute('data-max')).toBe('codex');
+    expect(screen.queryByTestId('max-solar-wave-animation')).toBeNull();
+    const codexMaxBanner = screen.getByTestId('max-active-status-banner');
+    expect(codexMaxBanner.getAttribute('data-max')).toBe('codex');
+    expect(codexMaxBanner.textContent).toContain('MAX 심층 추론 가동 중');
+    expect(codexMaxBanner.textContent).toContain('Codex Max Reasoning');
+    expect(onSelectionChange).toHaveBeenLastCalledWith({
+      modelId: 'gpt-6-luna',
+      provider: 'codex',
+      effect: 'max',
+      fastMode: false,
+    });
 
     // 4. DiscussionEffectCallout renders provider-matched Claude orange vs Codex purple Max callouts
     cleanup();

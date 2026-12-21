@@ -65,6 +65,13 @@ function buildScheduledDagRequestWire(
     workspace_host_path: request.workspace_host_path,
     staged_dag_waves: request.staged_dag_waves,
     autonomous_coordinator: request.autonomous_coordinator,
+    ...(request.settlement_mode !== undefined ? { settlement_mode: request.settlement_mode } : {}),
+    ...(request.ceo_full_delegation !== undefined
+      ? { ceo_full_delegation: request.ceo_full_delegation }
+      : {}),
+    ...(request.allow_degraded_ceo_settlement !== undefined
+      ? { allow_degraded_ceo_settlement: request.allow_degraded_ceo_settlement }
+      : {}),
   };
 }
 
@@ -96,6 +103,37 @@ function buildScheduleTeamTargetWire(
   return { team_id: teamId, team_name: request.teamName ?? null, organization_id: organizationId };
 }
 
+function buildScheduleOrganizerWire(
+  request: Pick<CreateScheduleRequest, 'organizerProfileId' | 'organizerName' | 'organizerRole'>,
+): Record<string, unknown> {
+  const pid = request.organizerProfileId?.trim() ?? '';
+  if (pid.length === 0) {
+    return { organizer_profile_id: null, organizer_name: null, organizer_role: null };
+  }
+  return {
+    organizer_profile_id: pid,
+    organizer_name: request.organizerName ?? null,
+    organizer_role: request.organizerRole ?? null,
+  };
+}
+
+function buildScheduleLivenessWire(
+  request: Pick<
+    CreateScheduleRequest,
+    'onParked' | 'maxTickDurationSeconds' | 'maxConsecutiveFailures'
+  >,
+): Record<string, unknown> {
+  return {
+    ...(request.onParked !== undefined ? { on_parked: request.onParked } : {}),
+    ...(request.maxTickDurationSeconds !== undefined
+      ? { max_tick_duration_seconds: request.maxTickDurationSeconds }
+      : {}),
+    ...(request.maxConsecutiveFailures !== undefined
+      ? { max_consecutive_failures: request.maxConsecutiveFailures }
+      : {}),
+  };
+}
+
 export function buildCreateScheduleWireBody(request: CreateScheduleRequest): Record<string, unknown> {
   return {
     title: request.title,
@@ -106,11 +144,13 @@ export function buildCreateScheduleWireBody(request: CreateScheduleRequest): Rec
     trigger: buildScheduledTriggerWire(request.trigger),
     action: buildScheduledActionWire(request.action),
     ...buildScheduleTeamTargetWire(request),
+    ...buildScheduleOrganizerWire(request),
     created_by_kind: request.createdByKind ?? 'user',
     source_session_id: request.sourceSessionId ?? null,
     inject_prior_summary: request.injectPriorSummary ?? true,
     requires_ceo_approval: request.requiresCeoApproval ?? false,
     escalation_reason: request.escalationReason ?? null,
+    ...buildScheduleLivenessWire(request),
   };
 }
 
@@ -124,7 +164,9 @@ export function buildUpdateScheduleWireBody(request: UpdateScheduleRequest): Rec
     trigger: buildScheduledTriggerWire(request.trigger),
     action: buildScheduledActionWire(request.action),
     ...buildScheduleTeamTargetWire(request),
+    ...buildScheduleOrganizerWire(request),
     inject_prior_summary: request.injectPriorSummary ?? true,
     enabled: request.enabled ?? true,
+    ...buildScheduleLivenessWire(request),
   };
 }

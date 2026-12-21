@@ -55,6 +55,7 @@ export function McpCatalogSettingsCard({
   if (!active) return null;
 
   const allServers = ctrl.registry?.servers ?? [];
+  const onProbeServer = client?.probeMcpRegistryServer?.bind(client);
   const hasDiscoverySection =
     client?.discoverMcpCandidates !== undefined || ctrl.discovered.length > 0;
   const isOnline = gatewayHealth === 'online';
@@ -82,6 +83,7 @@ export function McpCatalogSettingsCard({
         onRefresh={() => {
           void ctrl.loadCatalogAndDiscovery();
         }}
+        onProbeServer={onProbeServer}
         onToggleEnabled={(server) => {
           void ctrl.handleToggleEnabled(server);
         }}
@@ -136,6 +138,7 @@ export function McpCatalogSettingsCard({
         activeHostPath={activeHostPath}
         busy={ctrl.busy}
         canSave={canSave}
+        pinnedToolsReviewRequired={ctrl.pinnedToolsReviewRequired}
         onCancelEdit={ctrl.resetForm}
         onSave={() => {
           void ctrl.handleSave();

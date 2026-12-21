@@ -9,6 +9,7 @@ import type {
   ConsoleMcpServerItem,
   DiscoveredMcpCandidateItem,
   McpAccessClass,
+  McpPinnedTool,
   McpRegistryTransport,
   McpRoleScopeTarget,
   McpScope,
@@ -32,6 +33,10 @@ export interface McpCatalogFormState {
   readonly workspaceIds: readonly string[];
   readonly enabled: boolean;
   readonly description: string;
+  readonly pinnedTools: readonly McpPinnedTool[];
+  readonly pinnedToolsTouched: boolean;
+  readonly reviewedPinsForTarget: boolean;
+  readonly pendingUnbind: boolean;
 }
 
 const EMPTY_MCP_FORM: McpCatalogFormState = {
@@ -47,6 +52,10 @@ const EMPTY_MCP_FORM: McpCatalogFormState = {
   workspaceIds: [],
   enabled: true,
   description: '',
+  pinnedTools: [],
+  pinnedToolsTouched: false,
+  reviewedPinsForTarget: false,
+  pendingUnbind: false,
 };
 
 function createEmptyMcpForm(
@@ -85,6 +94,10 @@ export function serverToMcpForm(server: ConsoleMcpServerItem): McpCatalogFormSta
     workspaceIds: [...server.workspaceIds],
     enabled: server.enabled,
     description: server.description,
+    pinnedTools: server.pinnedTools.map((pin) => ({ ...pin })),
+    pinnedToolsTouched: false,
+    reviewedPinsForTarget: false,
+    pendingUnbind: false,
   };
 }
 
@@ -125,6 +138,10 @@ export function resolveCandidateFormTarget(
           workspaceIds: [],
           enabled: true,
           description: candidate.description,
+          pinnedTools: [],
+          pinnedToolsTouched: false,
+          reviewedPinsForTarget: false,
+          pendingUnbind: false,
         };
   return {
     editingId: registered !== undefined ? registered.serverId : null,
@@ -212,6 +229,38 @@ function validateScopedWorkspaces(
   return { ok: true, scope: 'workspace', workspaceIds: normalized };
 }
 
+function validateMcpPinnedTools(
+  form: McpCatalogFormState,
+  url: string,
+  t: TFunction,
+):
+  | { readonly ok: true; readonly pinnedTools: readonly McpPinnedTool[] }
+  | { readonly ok: false; readonly error: string } {
+  const pinnedTools: McpPinnedTool[] = [];
+  for (const pin of form.pinnedTools) {
+    const toolName = pin.toolName.trim();
+    if (toolName.length === 0) return { ok: false, error: t('mcpCatalog.validationPinnedToolName') };
+    if (!/^[0-9a-f]{64}$/.test(pin.inputSchemaHash)) {
+      return { ok: false, error: t('mcpCatalog.validationPinnedToolHash', { name: toolName }) };
+    }
+    if (pin.access === 'WRITE' && form.accessClass === 'read_only') {
+      return {
+        ok: false,
+        error: t('mcpCatalog.validationPinnedToolWriteReadOnly', { name: toolName }),
+      };
+    }
+    pinnedTools.push({ toolName, inputSchemaHash: pin.inputSchemaHash, access: pin.access });
+  }
+  if (
+    pinnedTools.length > 0 &&
+    form.transport === 'streamable_http' &&
+    url.toLowerCase().startsWith('https://')
+  ) {
+    return { ok: false, error: t('mcpCatalog.validationPinnedToolsHttps') };
+  }
+  return { ok: true, pinnedTools };
+}
+
 export function validateMcpFormDraft(
   form: McpCatalogFormState,
   t: TFunction,
@@ -244,6 +293,9 @@ export function validateMcpFormDraft(
   const scopeCheck = validateScopedWorkspaces(form, t);
   if (!scopeCheck.ok) return scopeCheck;
 
+  const pinCheck = validateMcpPinnedTools(form, url, t);
+  if (!pinCheck.ok) return pinCheck;
+
   return {
     ok: true,
     request: {
@@ -258,6 +310,9 @@ export function validateMcpFormDraft(
       scope: scopeCheck.scope,
       workspaceIds: scopeCheck.workspaceIds,
       enabled: form.enabled,
+      ...(form.pinnedToolsTouched || form.reviewedPinsForTarget
+        ? { pinnedTools: pinCheck.pinnedTools }
+        : {}),
       description: form.description.trim(),
     },
   };

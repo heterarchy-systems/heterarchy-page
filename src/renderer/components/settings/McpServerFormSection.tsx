@@ -15,7 +15,8 @@ import {
   TW_INPUT,
 } from '../../styles/twTokens';
 import { FolderClosedIcon, PlusIcon, ShieldIcon } from '../icons/MonolineIcons';
-import { resolveActiveScopeLabel, type McpCatalogScopeMode } from './mcpCatalogDataOps';
+import { McpPinnedToolsEditor } from './McpPinnedToolsEditor';
+import { resolveActiveScopeLabel, resolveWorkspaceNames, type McpCatalogScopeMode } from './mcpCatalogDataOps';
 import type { McpCatalogFormState } from './mcpCatalogValidation';
 
 export interface McpServerFormSectionProps {
@@ -29,6 +30,7 @@ export interface McpServerFormSectionProps {
   readonly activeHostPath?: string | null | undefined;
   readonly busy: boolean;
   readonly canSave: boolean;
+  readonly pinnedToolsReviewRequired: boolean;
   readonly onCancelEdit: () => void;
   readonly onSave: () => void;
 }
@@ -60,6 +62,7 @@ export function McpServerFormSection({
   activeHostPath,
   busy,
   canSave,
+  pinnedToolsReviewRequired,
   onCancelEdit,
   onSave,
 }: McpServerFormSectionProps): ReactElement {
@@ -72,6 +75,14 @@ export function McpServerFormSection({
   );
   const trimmedHostPath = activeHostPath?.trim() ?? '';
   const heading = resolveFormHeading(scopeMode, editingId, activeName, t);
+  const remainingWorkspaceNames = resolveWorkspaceNames(
+    form.workspaceIds,
+    projects,
+    activeWorkspaceId,
+    activeProjectName,
+  );
+  const httpsPinsUnsupported =
+    form.transport === 'streamable_http' && form.url.trim().toLowerCase().startsWith('https://');
   const submitLabel = busy
     ? t('mcpCatalog.saving')
     : editingId !== null
@@ -92,11 +103,13 @@ export function McpServerFormSection({
             <ShieldIcon className="size-3.5 shrink-0 text-[var(--foreground)]" />
           )}
           <span className="font-medium">
-            {scopeMode === 'global'
-              ? t('mcpCatalog.formScopeGlobalStatic')
-              : t('mcpCatalog.formScopeProjectStatic', { name: activeName })}
+            {form.pendingUnbind
+              ? t('mcpCatalog.pinnedToolsAfterUnbind', { names: remainingWorkspaceNames })
+              : scopeMode === 'global'
+                ? t('mcpCatalog.formScopeGlobalStatic')
+                : t('mcpCatalog.formScopeProjectStatic', { name: activeName })}
           </span>
-          {scopeMode === 'project' && trimmedHostPath.length > 0 ? (
+          {scopeMode === 'project' && !form.pendingUnbind && trimmedHostPath.length > 0 ? (
             <span className="truncate font-mono text-[var(--muted-foreground)]">
               {trimmedHostPath}
             </span>
@@ -143,7 +156,7 @@ export function McpServerFormSection({
             onChange={(e) => {
               const value: McpRegistryTransport =
                 e.target.value === 'streamable_http' ? 'streamable_http' : 'stdio';
-              setForm((prev) => ({ ...prev, transport: value }));
+              setForm((prev) => ({ ...prev, transport: value, reviewedPinsForTarget: false }));
             }}
             className={TW_INPUT}
           >
@@ -161,7 +174,7 @@ export function McpServerFormSection({
             onChange={(e) => {
               const value: McpAccessClass =
                 e.target.value === 'write_capable' ? 'write_capable' : 'read_only';
-              setForm((prev) => ({ ...prev, accessClass: value }));
+              setForm((prev) => ({ ...prev, accessClass: value, reviewedPinsForTarget: false }));
             }}
             className={TW_INPUT}
           >
@@ -181,7 +194,7 @@ export function McpServerFormSection({
                 value={form.command}
                 placeholder="npx"
                 onChange={(e) => {
-                  setForm((prev) => ({ ...prev, command: e.target.value }));
+                  setForm((prev) => ({ ...prev, command: e.target.value, reviewedPinsForTarget: false }));
                 }}
                 className={TW_INPUT}
               />
@@ -195,7 +208,7 @@ export function McpServerFormSection({
                 value={form.argsText}
                 placeholder="-y, @modelcontextprotocol/server-filesystem"
                 onChange={(e) => {
-                  setForm((prev) => ({ ...prev, argsText: e.target.value }));
+                  setForm((prev) => ({ ...prev, argsText: e.target.value, reviewedPinsForTarget: false }));
                 }}
                 className={TW_INPUT}
               />
@@ -211,7 +224,7 @@ export function McpServerFormSection({
               value={form.url}
               placeholder="https://mcp.example.com/mcp"
               onChange={(e) => {
-                setForm((prev) => ({ ...prev, url: e.target.value }));
+                  setForm((prev) => ({ ...prev, url: e.target.value, reviewedPinsForTarget: false }));
               }}
               className={TW_INPUT}
             />
@@ -232,6 +245,14 @@ export function McpServerFormSection({
             className={TW_INPUT}
           />
         </label>
+
+        <McpPinnedToolsEditor
+          form={form}
+          setForm={setForm}
+          busy={busy}
+          reviewRequired={pinnedToolsReviewRequired}
+          httpsUnsupported={httpsPinsUnsupported}
+        />
 
         <label className="space-y-1 sm:col-span-2">
           <span className={TW_FIELD_LABEL}>{t('mcpCatalog.description')}</span>

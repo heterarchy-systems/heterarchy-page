@@ -7,14 +7,13 @@ import type {
   DagRunEvent,
 } from '../../api/types';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FOCUS_RING } from '../../styles/twTokens';
-import { dagRunStateLabelKey } from '../common/dagRunStateLabels';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { ArrowRightIcon } from '../icons/MonolineIcons';
+import { DagRunFolderTreeList } from './DagRunFolderTreeList';
 import { DagWorkbenchBody } from './DagWorkbenchBody';
+import type { OrganizationDagDirectory } from './dagRunFolderGrouping';
 import {
   formatRunTimestamp,
-  groupOfRun,
-  RUN_LIST_GROUPS,
   RUN_LIST_LIMIT,
 } from './projectRunsSelection';
 import type { RunEventWindow } from './runEvents';
@@ -153,41 +152,23 @@ export function BlueprintDetail({
 export function RunList({
   runs,
   selected,
+  dagDirectory,
   select,
 }: {
   readonly runs: readonly DagRun[];
   readonly selected: DagRun;
+  readonly dagDirectory?: OrganizationDagDirectory | undefined;
   readonly select: (run: DagRun) => void;
 }): ReactElement {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   return (
-    <nav aria-label={t('executions.list')} className="space-y-4 p-3">
-      {RUN_LIST_GROUPS.map((group) => {
-        const items = runs.filter((run) => groupOfRun(run) === group);
-        if (items.length === 0) return null;
-        return (
-          <section key={group}>
-            <h2 className={`px-3 py-1 text-xs font-semibold ${muted}`}>
-              {t(`executions.${group}`)} <span className={numeric}>{items.length}</span>
-            </h2>
-            {items.map((run) => (
-              <button
-                key={run.dagRunId}
-                type="button"
-                aria-current={selected === run ? 'true' : undefined}
-                onClick={() => { select(run); }}
-                className={`block w-full space-y-1 rounded-xl px-3 py-2 text-left hover:bg-[var(--secondary)] aria-current:bg-[var(--secondary)] ${TW_FOCUS_RING}`}
-              >
-                <span className="block truncate text-sm font-medium">{run.title}</span>
-                <span className={`flex flex-wrap justify-between gap-x-2 text-xs ${muted}`}>
-                  <span>{t(dagRunStateLabelKey(run.state))}</span>
-                  <span className={numeric}>{formatRunTimestamp(run.updatedAtMs, i18n.language)}</span>
-                </span>
-              </button>
-            ))}
-          </section>
-        );
-      })}
+    <nav aria-label={t('executions.list')} className="space-y-3 p-3">
+      <DagRunFolderTreeList
+        runs={runs}
+        selectedRunId={selected.dagRunId}
+        directory={dagDirectory}
+        onSelectRun={select}
+      />
       {runs.length >= RUN_LIST_LIMIT ? (
         <p className={`px-3 text-xs ${muted}`}>{t('executions.limit', { count: RUN_LIST_LIMIT })}</p>
       ) : null}

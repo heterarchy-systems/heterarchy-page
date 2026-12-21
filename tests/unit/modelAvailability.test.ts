@@ -199,6 +199,63 @@ describe('modelAvailability', () => {
     });
     expect(decodedPresent.claude?.windows).toHaveLength(2);
     expect(decodedPresent.claude?.windows[1]?.bucket).toBe('fable');
+
+  const codexUnreported = decodeCliQuotasResponse({
+    codex_state: 'available',
+    primary: null,
+    secondary: null,
+    codex_observed_at_ms: null,
+    antigravity: {
+      state: 'available',
+      windows: [{
+        group: 'gemini',
+        duration_minutes: 10_080,
+        remaining_fraction: 0.42,
+        resets_at_sec: 1_796_155_740,
+      }],
+      observed_at_ms: null,
+      rate_limit: null,
+      error_code: null,
+      issue: null,
+    },
+    claude: null,
+    observed_at_ms: null,
+  });
+  expect(codexUnreported.codexIssue).toBe('unreported');
+  expect(codexUnreported.codexObservedAtMs).toBeNull();
+  expect(codexUnreported.antigravity?.windows[0]?.durationMinutes).toBe(10_080);
+  expect(codexUnreported.antigravity?.windows[0]?.remainingFraction).toBe(0.42);
+  expect(codexUnreported.antigravity?.observedAtMs).toBeNull();
+  expect(codexUnreported.observedAtMs).toBeNull();
+
+  const codexWindowTimes = decodeCliQuotasResponse({
+    codex_state: 'available',
+    primary: { used_percent: 25, duration_minutes: 10_080, resets_at_sec: null },
+    secondary: null,
+    codex_observed_at_ms: 111_000,
+    codex_account_observed_at_ms: 222_000,
+    antigravity: null,
+    claude: null,
+    observed_at_ms: null,
+  });
+  expect(codexWindowTimes.codexObservedAtMs).toBe(111_000);
+  expect(codexWindowTimes.codexAccountObservedAtMs).toBe(222_000);
+
+  const invalidCodex = decodeCliQuotasResponse({
+    codex_state: 'available',
+    primary: { used_percent: 101, duration_minutes: 300, resets_at_sec: null },
+    secondary: null,
+    antigravity: null,
+    claude: {
+      state: 'available',
+      windows: [{ bucket: 'all_models', duration_minutes: 10_080, used_percent: 12, resets_at_sec: null }],
+      observed_at_ms: 1_796_155_740_000,
+    },
+    observed_at_ms: 1_796_155_740_000,
+  });
+  expect(invalidCodex.codexIssue).toBe('invalid');
+  expect(invalidCodex.primary).toBeNull();
+  expect(invalidCodex.claude?.windows[0]?.usedPercent).toBe(12);
   });
 
   it('marks models unavailable when the underlying CLI executable is invalid or logged out', () => {

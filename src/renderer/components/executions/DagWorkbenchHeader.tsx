@@ -139,7 +139,7 @@ function LayoutModeToggle({
         data-testid="workbench-layout-stack"
         aria-pressed={layoutMode === 'stack'}
         onClick={() => { onChangeLayout('stack'); }}
-        className={`rounded-md px-2.5 py-1 font-medium transition-colors ${TW_FOCUS_RING} ${
+        className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${TW_FOCUS_RING} ${
           layoutMode === 'stack' ? activeCls : idleCls
         }`}
       >
@@ -150,7 +150,7 @@ function LayoutModeToggle({
         data-testid="workbench-layout-split"
         aria-pressed={layoutMode === 'split'}
         onClick={() => { onChangeLayout('split'); }}
-        className={`rounded-md px-2.5 py-1 font-medium transition-colors ${TW_FOCUS_RING} ${
+        className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${TW_FOCUS_RING} ${
           layoutMode === 'split' ? activeCls : idleCls
         }`}
       >
@@ -199,6 +199,35 @@ function HeaderMetaStrip({
         </>
       ) : null}
       <IntegrityMetaChip model={model} />
+      {model.settlementMode !== null ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <span data-testid="workbench-header-settlement-mode" className="text-[11px] font-medium">
+            {t(
+              model.settlementMode === 'FORGE_WORKTREE_COMMIT'
+                ? 'dag.workbench.settlementModeWorktree'
+                : 'dag.workbench.settlementModeReceipt',
+            )}
+          </span>
+        </>
+      ) : null}
+      {model.settlementQuality === 'INDETERMINATE' ||
+      model.settlementQuality === 'DEGRADED_PARTIAL_ROSTER' ? (
+        <span
+          data-testid="workbench-header-settlement-quality"
+          className={`rounded-lg border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+            model.settlementQuality === 'INDETERMINATE'
+              ? 'border-[var(--error)]/40 bg-[var(--error)]/10 text-[var(--error)]'
+              : 'border-[var(--warning)]/40 bg-[var(--warning)]/12 text-[var(--warning)]'
+          }`}
+        >
+          {t(
+            model.settlementQuality === 'INDETERMINATE'
+              ? 'dag.workbench.settlementQualityIndeterminate'
+              : 'dag.workbench.settlementQualityDegraded',
+          )}
+        </span>
+      ) : null}
     </div>
   );
 }

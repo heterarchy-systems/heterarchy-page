@@ -19,6 +19,7 @@ import { syncModelCatalogSafely } from '../api/modelCatalogBootstrap';
 import type {
   ConsoleItemMeta,
   ConsoleProjectItem,
+  DagRun,
   DagRunEventsPage,
   ForgeDagCurrentResult,
   ForgeDagRunSettlementGetResult,
@@ -453,6 +454,56 @@ export interface LoadWorkspaceDetailParams {
   readonly setSelectedSnapshotId: Dispatch<SetStateAction<SnapshotId | null>>;
   readonly setGatewayHealth: Dispatch<SetStateAction<GatewayHealthTone>>;
   readonly setGatewayOfflineMessage: Dispatch<SetStateAction<string | null>>;
+}
+
+function isTerminalDagRunState(run: DagRun): boolean {
+  return run.state === 'ABORTED' || run.state === 'SETTLED';
+}
+
+function reconcileObservedDagRun(current: DagRun, observed: DagRun): DagRun {
+  if (current.workspaceId !== observed.workspaceId || current.dagRunId !== observed.dagRunId) {
+    return observed;
+  }
+  if (current.revision > observed.revision) return current;
+  if (isTerminalDagRunState(current) && !isTerminalDagRunState(observed)) {
+    return current;
+  }
+  if (
+    current.revision === observed.revision &&
+    isTerminalDagRunState(current) &&
+    isTerminalDagRunState(observed) &&
+    current.state !== observed.state
+  ) {
+    return current;
+  }
+  return observed;
+}
+
+export function mergeWorkspaceDagRunSnapshot(
+  previous: RawWorkspaceDagRunsState,
+  next: RawWorkspaceDagRunsState,
+): RawWorkspaceDagRunsState {
+  if (previous === next) return previous;
+  if (previous.workspaceId === null || previous.workspaceId !== next.workspaceId) return next;
+  const previousById = new Map(previous.runs.map((run) => [run.dagRunId, run]));
+  return {
+    ...next,
+    runs: next.runs.map((run) => {
+      const current = previousById.get(run.dagRunId);
+      return current !== undefined ? reconcileObservedDagRun(current, run) : run;
+    }),
+  };
+}
+
+export function observeTerminalWorkspaceDagRun(
+  state: RawWorkspaceDagRunsState,
+  observed: DagRun,
+): RawWorkspaceDagRunsState {
+  if (state.workspaceId !== observed.workspaceId || !isTerminalDagRunState(observed)) return state;
+  const runs = state.runs.map((current) =>
+    current.dagRunId === observed.dagRunId ? reconcileObservedDagRun(current, observed) : current,
+  );
+  return runs.some((run, index) => run !== state.runs[index]) ? { ...state, runs } : state;
 }
 
 export async function loadWorkspaceDetailAction(

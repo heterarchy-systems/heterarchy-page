@@ -1,11 +1,15 @@
 import {
   WireDecodeError,
   decodeArray,
+  expectEnum,
   expectInteger,
   expectNonEmptyString,
+  expectNullable,
   expectRecord,
   expectString,
+  hasOwnField,
 } from '../../shared/decode';
+import { decodeDagRunEscalation } from './dagRunEscalationDecoders';
 import {
   decodeNativeOrganization,
   expectUuid,
@@ -18,10 +22,17 @@ import { decodeNamedActor, decodeRecallReview } from './organizationRecallDecode
 import { decodeOwnerDecision } from './organizationSuccessionDecoders';
 import {
   inboxItemDecisionId,
+  type GatewayOpenDagRunEscalationItem,
   type GatewayOpenOwnerDecisionItem,
+  type GatewayOpenScheduleCircuitItem,
   type OwnerDecisionInbox,
   type ProjectOpenDecisionCount,
 } from './ownerDecisionInboxTypes';
+
+const BLOCKING_OCCURRENCE_STATUSES: readonly ('parked' | 'dispatch_unknown')[] = [
+  'parked',
+  'dispatch_unknown',
+];
 
 const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
 
@@ -154,6 +165,85 @@ function checkInboxCounts(inbox: OwnerDecisionInbox, path: string): void {
     workspaceSum += expectedCount;
   }
   check(workspaceSum + orphanCount === inbox.totalCount, `${path}.totalCount`, 'partition sum plus orphan count must equal totalCount');
+
+  const seenEscalationIds = new Set<string>();
+  for (const esc of inbox.dagRunEscalations) {
+    const idKey = esc.escalationId.toLowerCase();
+    check(!seenEscalationIds.has(idKey), `${path}.dagRunEscalations`, 'must not repeat escalationId');
+    seenEscalationIds.add(idKey);
+  }
+
+  const seenScheduleIds = new Set<string>();
+  for (const circuit of inbox.scheduleCircuits) {
+    check(!seenScheduleIds.has(circuit.scheduleId), `${path}.scheduleCircuits`, 'must not repeat scheduleId');
+    seenScheduleIds.add(circuit.scheduleId);
+  }
+}
+
+function decodeDagRunEscalationItem(
+  value: unknown,
+  path: string,
+): GatewayOpenDagRunEscalationItem {
+  const rec = expectRecord(value, path);
+  const projectId = nullableField(rec, 'projectId', path, expectNonEmptyString);
+  const projectName = nullableField(rec, 'projectName', path, expectNonEmptyString);
+  check((projectId === null) === (projectName === null), path, 'projectId and projectName must both be present or null');
+  const workspaceId = field(rec, 'workspaceId', path, expectCanonicalLowerUuid);
+  const dagRunId = field(rec, 'dagRunId', path, expectCanonicalLowerUuid);
+  const escalation = decodeDagRunEscalation(rec, path);
+  check(escalation.lifecycleStatus === 'OPEN', `${path}.lifecycleStatus`, 'inbox escalations must be OPEN');
+  return {
+    projectId,
+    projectName,
+    workspaceId,
+    dagRunId,
+    ...escalation,
+  };
+}
+
+function decodeScheduleCircuitItem(
+  value: unknown,
+  path: string,
+): GatewayOpenScheduleCircuitItem {
+  const rec = expectRecord(value, path);
+  const projectId = nullableField(rec, 'projectId', path, expectNonEmptyString);
+  const projectName = nullableField(rec, 'projectName', path, expectNonEmptyString);
+  check((projectId === null) === (projectName === null), path, 'projectId and projectName must both be present or null');
+  const blockingOccurrenceId = nullableField(rec, 'blockingOccurrenceId', path, expectNonEmptyString);
+  const blockingOccurrenceStatus = nullableField(rec, 'blockingOccurrenceStatus', path, (v, p) =>
+    expectEnum(v, p, BLOCKING_OCCURRENCE_STATUSES),
+  );
+  check(
+    (blockingOccurrenceId === null) === (blockingOccurrenceStatus === null),
+    path,
+    'blockingOccurrenceId and blockingOccurrenceStatus must both be present or null',
+  );
+  const hasDegraded =
+    hasOwnField(rec, 'consecutiveDegradedCount') && rec.consecutiveDegradedCount !== undefined;
+  const consecutiveDegradedCount = hasDegraded
+    ? nonNegativeInt(rec.consecutiveDegradedCount, `${path}.consecutiveDegradedCount`)
+    : undefined;
+  const hasDeadman =
+    hasOwnField(rec, 'deadmanAlertedAtMs') && rec.deadmanAlertedAtMs !== undefined;
+  const deadmanAlertedAtMs = hasDeadman
+    ? expectNullable(rec.deadmanAlertedAtMs, `${path}.deadmanAlertedAtMs`, nonNegativeInt)
+    : undefined;
+  return {
+    projectId,
+    projectName,
+    scheduleId: field(rec, 'scheduleId', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectNonEmptyString),
+    workspaceId: nullableField(rec, 'workspaceId', path, expectCanonicalLowerUuid),
+    circuitOpenAtMs: field(rec, 'circuitOpenAtMs', path, nonNegativeInt),
+    consecutiveFailures: field(rec, 'consecutiveFailures', path, nonNegativeInt),
+    ...(consecutiveDegradedCount !== undefined ? { consecutiveDegradedCount } : {}),
+    maxConsecutiveFailures: field(rec, 'maxConsecutiveFailures', path, nonNegativeInt),
+    ...(deadmanAlertedAtMs !== undefined ? { deadmanAlertedAtMs } : {}),
+    lastRunStatus: nullableField(rec, 'lastRunStatus', path, expectString),
+    blockingOccurrenceId,
+    blockingOccurrenceStatus,
+    blockingExecutionId: nullableField(rec, 'blockingExecutionId', path, expectNonEmptyString),
+  };
 }
 
 export function decodeOwnerDecisionInbox(value: unknown): OwnerDecisionInbox {
@@ -163,6 +253,12 @@ export function decodeOwnerDecisionInbox(value: unknown): OwnerDecisionInbox {
     totalCount: field(rec, 'totalCount', path, nonNegativeInt),
     byProject: field(rec, 'byProject', path, (v, p) => decodeArray(v, p, decodeProjectCount)),
     decisions: field(rec, 'decisions', path, (v, p) => decodeArray(v, p, decodeInboxItem)),
+    dagRunEscalations: field(rec, 'dagRunEscalations', path, (v, p) =>
+      decodeArray(v, p, decodeDagRunEscalationItem),
+    ),
+    scheduleCircuits: field(rec, 'scheduleCircuits', path, (v, p) =>
+      decodeArray(v, p, decodeScheduleCircuitItem),
+    ),
   };
   checkInboxCounts(inbox, path);
   return inbox;

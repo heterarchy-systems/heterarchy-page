@@ -8,6 +8,9 @@ import type {
   ClaudeQuotaWindow,
   CliQuotaState,
   CliQuotasResponse,
+  CliErrorCode,
+  CliQuotaIssue,
+  CliRateLimitDetail,
   CodexQuotaWindow,
 } from '../../api/types';
 import {
@@ -40,6 +43,10 @@ interface UsageGroup {
   readonly Icon: typeof CodexBadgeIcon;
   readonly status: string | null;
   readonly windows: readonly UsageWindow[];
+  readonly issue: CliQuotaIssue | null;
+  readonly observedAtMs: number | null;
+  readonly rateLimit: CliRateLimitDetail | null;
+  readonly errorCode: CliErrorCode | null;
 }
 
 const INTL_LOCALES: Readonly<Record<AppLocale, string>> = { ko: 'ko-KR', en: 'en-US' };
@@ -51,6 +58,7 @@ const RESET_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   hourCycle: 'h23',
 };
 const CHECKED_TIME_OPTIONS: Intl.DateTimeFormatOptions = { ...RESET_TIME_OPTIONS, month: 'numeric' };
+const STALE_AFTER_MS = 60_000;
 
 function formatResetTime(ms: number): string {
   return new Intl.DateTimeFormat(INTL_LOCALES[currentLocale()], RESET_TIME_OPTIONS).format(ms);
@@ -67,7 +75,15 @@ function windowLabel(minutes: number | null, fallback: string, t: TFunction): st
   return t('admin.cliUsage.windowMinutes', { n: minutes });
 }
 
-function quotaStatus(state: CliQuotaState, t: TFunction): string | null {
+function quotaStatus(
+  state: CliQuotaState,
+  issue: CliQuotaIssue | null,
+  t: TFunction,
+): string | null {
+  if (issue === 'limited') return t('admin.cliUsage.limited');
+  if (issue === 'error') return t('admin.cliUsage.providerError');
+  if (issue === 'invalid') return t('admin.cliUsage.invalid');
+  if (issue === 'unreported') return t('admin.cliUsage.notReported');
   switch (state) {
     case 'available':
       return t('admin.cliUsage.notReported');
@@ -151,51 +167,84 @@ function sortClaudeWindows(windows: readonly ClaudeQuotaWindow[]): readonly Clau
   });
 }
 
-function buildUsageGroups(data: CliQuotasResponse | null, t: TFunction): readonly UsageGroup[] {
-  const codexWindows = data === null
+function buildCodexUsageGroup(data: CliQuotasResponse | null, t: TFunction): UsageGroup {
+  const windows: UsageWindow[] = [];
+  if (data?.primary != null) {
+    windows.push(codexWindow(data.primary, 'primary', t('admin.cliUsage.primary'), t));
+  }
+  if (data?.secondary != null) {
+    windows.push(codexWindow(data.secondary, 'secondary', t('admin.cliUsage.secondary'), t));
+  }
+  const observedAtMs = data === null
+    ? null
+    : windows.length > 0
+      ? data.codexAccountObservedAtMs ?? null
+      : data.codexObservedAtMs ?? null;
+  return {
+    id: 'codex',
+    label: 'Codex',
+    Icon: CodexBadgeIcon,
+    status: data === null ? null : quotaStatus(data.codexState, data.codexIssue ?? null, t),
+    windows,
+    issue: data?.codexIssue ?? null,
+    observedAtMs,
+    rateLimit: data?.codexRateLimit ?? null,
+    errorCode: data?.codexErrorCode ?? null,
+  };
+}
+
+function buildAntigravityUsageGroup(data: CliQuotasResponse | null, t: TFunction): UsageGroup {
+  const provider = data?.antigravity;
+  const windows = provider === null || provider === undefined
     ? []
     : [
-        ...(data.primary === null ? [] : [codexWindow(data.primary, 'primary', t('admin.cliUsage.primary'), t)]),
-        ...(data.secondary === null ? [] : [codexWindow(data.secondary, 'secondary', t('admin.cliUsage.secondary'), t)]),
-      ];
-  const antigravity = data?.antigravity;
-  const antigravityStatus = antigravity === null || antigravity === undefined
-    ? t('admin.cliUsage.notReported')
-    : quotaStatus(antigravity.state, t);
-  const antigravityWindows = antigravity?.windows ?? [];
-  const unifiedAntigravityWindows = [
-    ...sortAntigravityBucket(antigravityWindows, 'gemini'),
-    ...sortAntigravityBucket(antigravityWindows, 'claude_gpt_oss'),
-  ].map((window) => antigravityWindow(window, t));
+        ...sortAntigravityBucket(provider.windows, 'gemini'),
+        ...sortAntigravityBucket(provider.windows, 'claude_gpt_oss'),
+      ].map((window) => antigravityWindow(window, t));
+  return {
+    id: 'antigravity',
+    label: 'Antigravity',
+    Icon: AntigravityBadgeIcon,
+    status: data === null
+      ? null
+      : provider === null || provider === undefined
+        ? t('admin.cliUsage.notReported')
+        : quotaStatus(provider.state, provider.issue ?? null, t),
+    windows,
+    issue: provider?.issue ?? null,
+    observedAtMs: provider?.observedAtMs ?? null,
+    rateLimit: provider?.rateLimit ?? null,
+    errorCode: provider?.errorCode ?? null,
+  };
+}
 
-  const claude = data?.claude;
-  const claudeStatus = claude === null || claude === undefined
-    ? t('admin.cliUsage.notReported')
-    : quotaStatus(claude.state, t);
-  const claudeWindows = sortClaudeWindows(claude?.windows ?? []).map((window) => claudeWindow(window, t));
+function buildClaudeUsageGroup(data: CliQuotasResponse | null, t: TFunction): UsageGroup {
+  const provider = data?.claude;
+  const windows = provider === null || provider === undefined
+    ? []
+    : sortClaudeWindows(provider.windows).map((window) => claudeWindow(window, t));
+  return {
+    id: 'claude',
+    label: 'Claude Code',
+    Icon: ClaudeBadgeIcon,
+    status: data === null
+      ? null
+      : provider === null || provider === undefined
+        ? t('admin.cliUsage.notReported')
+        : quotaStatus(provider.state, provider.issue ?? null, t),
+    windows,
+    issue: provider?.issue ?? null,
+    observedAtMs: provider?.observedAtMs ?? null,
+    rateLimit: provider?.rateLimit ?? null,
+    errorCode: provider?.errorCode ?? null,
+  };
+}
 
+function buildUsageGroups(data: CliQuotasResponse | null, t: TFunction): readonly UsageGroup[] {
   return [
-    {
-      id: 'codex',
-      label: 'Codex',
-      Icon: CodexBadgeIcon,
-      status: data === null ? null : quotaStatus(data.codexState, t),
-      windows: codexWindows,
-    },
-    {
-      id: 'antigravity',
-      label: 'Antigravity',
-      Icon: AntigravityBadgeIcon,
-      status: data === null ? null : antigravityStatus,
-      windows: unifiedAntigravityWindows,
-    },
-    {
-      id: 'claude',
-      label: 'Claude Code',
-      Icon: ClaudeBadgeIcon,
-      status: data === null ? null : claudeStatus,
-      windows: claudeWindows,
-    },
+    buildCodexUsageGroup(data, t),
+    buildAntigravityUsageGroup(data, t),
+    buildClaudeUsageGroup(data, t),
   ];
 }
 
@@ -234,6 +283,47 @@ function summaryResetLabel(resetsAtSec: number | null, nowMs: number, t: TFuncti
   return exactResetLabel(resetsAtSec, t);
 }
 
+function providerIssueLabel(group: UsageGroup, t: TFunction): string | null {
+  if (group.windows.length === 0 || group.issue === null) return null;
+  return quotaStatus('unavailable', group.issue, t) ?? t('admin.cliUsage.notReported');
+}
+
+function providerTimeLabels(group: UsageGroup, nowMs: number, t: TFunction): readonly string[] {
+  if (group.observedAtMs === null) return [t('admin.cliUsage.observationTimeUnknown')];
+  const labels = [checkedLabel(group.observedAtMs, nowMs, t)];
+  if (nowMs - group.observedAtMs >= STALE_AFTER_MS) labels.push(t('admin.cliUsage.stale'));
+  return labels;
+}
+
+function providerRateLimitLabels(group: UsageGroup, nowMs: number, t: TFunction): readonly string[] {
+  const rateLimit = group.rateLimit;
+  if (rateLimit === null) return [];
+  const labels: string[] = [];
+  if (rateLimit.windowKind !== null) labels.push(rateLimit.windowKind);
+  if (rateLimit.retryAfterSec !== null) {
+    labels.push(t('admin.cliUsage.retryAfter', { n: Math.ceil(rateLimit.retryAfterSec / 60) }));
+  }
+  if (rateLimit.resetsAtSec !== null) {
+    const reset = summaryResetLabel(rateLimit.resetsAtSec, nowMs, t);
+    if (reset !== null) labels.push(reset);
+  }
+  return labels;
+}
+
+function providerObservationDetails(group: UsageGroup, nowMs: number, t: TFunction): string {
+  const hasDetails = group.windows.length > 0 || group.issue !== null || group.observedAtMs !== null ||
+    group.rateLimit !== null || group.errorCode !== null;
+  if (!hasDetails) return '';
+  const issueLabel = providerIssueLabel(group, t);
+  const details = [
+    ...(issueLabel === null ? [] : [issueLabel]),
+    ...providerTimeLabels(group, nowMs, t),
+    ...providerRateLimitLabels(group, nowMs, t),
+    ...(group.errorCode === null ? [] : [t('admin.cliUsage.errorCode', { code: group.errorCode })]),
+  ];
+  return details.join(' · ');
+}
+
 function checkedLabel(observedAtMs: number, nowMs: number, t: TFunction): string {
   const ageMinutes = Math.max(0, Math.floor((nowMs - observedAtMs) / 60_000));
   if (ageMinutes < 1) return t('admin.cliUsage.checkedJustNow');
@@ -241,6 +331,36 @@ function checkedLabel(observedAtMs: number, nowMs: number, t: TFunction): string
   if (ageMinutes < 24 * 60) return t('admin.cliUsage.checkedHoursAgo', { n: Math.floor(ageMinutes / 60) });
   const time = new Intl.DateTimeFormat(INTL_LOCALES[currentLocale()], CHECKED_TIME_OPTIONS).format(observedAtMs);
   return t('admin.cliUsage.checkedAt', { time });
+}
+
+function useQuotaObservationClock(
+  data: CliQuotasResponse | null,
+  t: TFunction,
+): { readonly checked: string | null; readonly nowMs: number } {
+  const observedAtMs = data?.observedAtMs ?? null;
+  const observationTimes = [
+    data?.observedAtMs ?? null,
+    data?.codexObservedAtMs ?? null,
+    data?.antigravity?.observedAtMs ?? null,
+    data?.claude?.observedAtMs ?? null,
+  ].filter((time): time is number => time !== null);
+  const observationKey = observationTimes.join(':');
+  const [nowMs, setNowMs] = useState(Date.now);
+  useEffect(() => {
+    if (observationKey.length === 0) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [observationKey]);
+  const effectiveNowMs = Math.max(nowMs, ...observationTimes);
+  if (data === null) return { checked: null, nowMs: effectiveNowMs };
+  if (observedAtMs === null) {
+    return { checked: t('admin.cliUsage.observationTimeUnknown'), nowMs: effectiveNowMs };
+  }
+  const checked = checkedLabel(observedAtMs, effectiveNowMs, t);
+  const result = effectiveNowMs - observedAtMs >= STALE_AFTER_MS
+    ? checked + ' · ' + t('admin.cliUsage.stale')
+    : checked;
+  return { checked: result, nowMs: effectiveNowMs };
 }
 
 function barClass(remaining: number): string {
@@ -335,6 +455,7 @@ function UsageGroupView({
   const representative = mostRestrictive(group.windows);
   const remaining = representative?.remaining ?? null;
   const allDisabled = group.windows.length > 0 && group.windows.every((window) => window.disabled);
+  const observationDetails = providerObservationDetails(group, nowMs, t);
   const status = representative === null
     ? allDisabled
       ? t('admin.cliUsage.notApplied')
@@ -355,6 +476,9 @@ function UsageGroupView({
                 {representative.label}
                 {reset === null ? null : ' · ' + reset}
               </p>
+            )}
+            {observationDetails.length === 0 ? null : (
+              <p className="text-[11px] text-[var(--muted-foreground)]">{observationDetails}</p>
             )}
           </div>
         </div>
@@ -386,6 +510,9 @@ function UsageGroupView({
               <WindowRow key={window.id} groupLabel={group.label} window={window} />
             ))}
           </div>
+        )}
+        {observationDetails.length === 0 ? null : (
+          <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">{observationDetails}</p>
         )}
       </section>
     );
@@ -426,20 +553,10 @@ export function CliUsagePanel({
   detailed = false,
 }: CliUsagePanelProps): ReactElement {
   const { t } = useTranslation();
-  const observedAtMs = data?.observedAtMs ?? null;
-  const [nowMs, setNowMs] = useState(Date.now);
-  useEffect(() => {
-    if (observedAtMs === null) return;
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 60_000);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [observedAtMs]);
-  const effectiveNowMs = data === null ? nowMs : Math.max(nowMs, data.observedAtMs);
   const groups = buildUsageGroups(data, t);
-  const checked = data === null ? null : checkedLabel(data.observedAtMs, effectiveNowMs, t);
+  const observationClock = useQuotaObservationClock(data, t);
+  const checked: string | null = observationClock.checked;
+  const effectiveNowMs: number = observationClock.nowMs;
 
   return (
     <section

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type {
+  ConsoleMcpRegistryProbeResponse,
   ConsoleMcpRegistryResponse,
   ConsoleMcpServerItem,
   ConsoleProjectItem,
@@ -30,6 +31,13 @@ export interface McpRegisteredServersCardProps {
   readonly errorText: string | null;
   readonly onOpenCounterpartScope?: (() => void) | undefined;
   readonly onRefresh: () => void;
+  readonly onProbeServer?:
+    | ((
+        serverId: string,
+        workspaceId: string | null,
+        signal: AbortSignal,
+      ) => Promise<ConsoleMcpRegistryProbeResponse>)
+    | undefined;
   readonly onToggleEnabled: (server: ConsoleMcpServerItem) => void;
   readonly onEdit: (server: ConsoleMcpServerItem) => void;
   readonly onDelete: (server: ConsoleMcpServerItem) => void;
@@ -153,6 +161,61 @@ function InheritedGlobalStrip({
   );
 }
 
+const RUNNER_SYNC_STATUS_LABELS = {
+  not_checked: 'mcpCatalog.runnerSyncNotChecked',
+  applied: 'mcpCatalog.runnerSyncApplied',
+  pending: 'mcpCatalog.runnerSyncPending',
+} as const satisfies Record<ConsoleMcpRegistryResponse['runnerSyncStatus'], string>;
+
+const RUNNER_SYNC_STATUS_CLASSES: Readonly<
+  Record<ConsoleMcpRegistryResponse['runnerSyncStatus'], string>
+> = {
+  not_checked: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
+  applied: 'bg-[var(--success-soft)] text-[var(--success)]',
+  pending: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+};
+
+function RunnerSyncStatus({
+  registry,
+  t,
+}: {
+  readonly registry: ConsoleMcpRegistryResponse;
+  readonly t: TFunction;
+}): ReactElement {
+  return (
+    <div
+      data-testid="mcp-runner-sync-status"
+      data-state={registry.runnerSyncStatus}
+      role="status"
+      aria-live="polite"
+      className="space-y-1 rounded-lg bg-[var(--sidebar)] px-2.5 py-2 text-[11px]"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium text-[var(--foreground)]">{t('mcpCatalog.runnerSyncLabel')}</span>
+        <span
+          className={`rounded-full px-2 py-0.5 font-semibold ${
+            RUNNER_SYNC_STATUS_CLASSES[registry.runnerSyncStatus]
+          }`}
+        >
+          {t(RUNNER_SYNC_STATUS_LABELS[registry.runnerSyncStatus])}
+        </span>
+        {registry.runnerSyncSnapshotHash !== null ? (
+          <span
+            data-testid="mcp-runner-sync-snapshot-hash"
+            title={registry.runnerSyncSnapshotHash}
+            className="font-mono text-[var(--muted-foreground)]"
+          >
+            {t('mcpCatalog.runnerSyncSnapshotHash', {
+              hash: registry.runnerSyncSnapshotHash.slice(0, 12),
+            })}
+          </span>
+        ) : null}
+      </div>
+      <p className="text-[var(--muted-foreground)]">{t('mcpCatalog.runnerSyncNote')}</p>
+    </div>
+  );
+}
+
 function RegisteredServersBody({
   scopeMode,
   loading,
@@ -163,6 +226,8 @@ function RegisteredServersBody({
   activeWorkspaceId,
   activeProjectName,
   busy,
+  online,
+  onProbeServer,
   onToggleEnabled,
   onEdit,
   onDelete,
@@ -176,6 +241,14 @@ function RegisteredServersBody({
   readonly activeWorkspaceId?: string | null | undefined;
   readonly activeProjectName?: string | null | undefined;
   readonly busy: boolean;
+  readonly online: boolean;
+  readonly onProbeServer?:
+    | ((
+        serverId: string,
+        workspaceId: string | null,
+        signal: AbortSignal,
+      ) => Promise<ConsoleMcpRegistryProbeResponse>)
+    | undefined;
   readonly onToggleEnabled: (server: ConsoleMcpServerItem) => void;
   readonly onEdit: (server: ConsoleMcpServerItem) => void;
   readonly onDelete: (server: ConsoleMcpServerItem) => void;
@@ -202,13 +275,15 @@ function RegisteredServersBody({
     <div className="space-y-2">
       {visibleServers.map((server) => (
         <McpServerRow
-          key={server.serverId}
+          key={`${server.serverId}:${scopeMode}:${activeWorkspaceId?.trim() ?? ''}:${server.updatedAtMs}:${server.enabled ? 'enabled' : 'disabled'}`}
           scopeMode={scopeMode}
           server={server}
           projects={projects}
           activeWorkspaceId={activeWorkspaceId}
           activeProjectName={activeProjectName}
           busy={busy}
+          online={online}
+          onProbeServer={onProbeServer}
           onToggleEnabled={onToggleEnabled}
           onEdit={onEdit}
           onDelete={onDelete}
@@ -232,6 +307,7 @@ export function McpRegisteredServersCard({
   errorText,
   onOpenCounterpartScope,
   onRefresh,
+  onProbeServer,
   onToggleEnabled,
   onEdit,
   onDelete,
@@ -258,7 +334,6 @@ export function McpRegisteredServersCard({
     t,
   );
   const hostPathLine = scopeMode === 'project' ? (activeHostPath?.trim() ?? '') : '';
-
   return (
     <section className={`${TW_CARD} space-y-4 p-5`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -271,6 +346,9 @@ export function McpRegisteredServersCard({
               </span>
             ) : null}
           </div>
+          {registry !== null ? (
+            <RunnerSyncStatus registry={registry} t={t} />
+          ) : null}
           {hostPathLine.length > 0 ? (
             <p className="truncate font-mono text-[11px] text-[var(--muted-foreground)]">
               {hostPathLine}
@@ -299,6 +377,11 @@ export function McpRegisteredServersCard({
           {t('mcpCatalog.offlineNote')}
         </p>
       ) : null}
+      {onProbeServer !== undefined ? (
+        <p data-testid="mcp-probe-note" className="text-[11px] text-[var(--muted-foreground)]">
+          {t('mcpCatalog.probeNote')}
+        </p>
+      ) : null}
 
       {errorText !== null ? (
         <p data-testid="mcp-catalog-error" role="alert" className="text-xs text-[var(--error)]">
@@ -316,6 +399,8 @@ export function McpRegisteredServersCard({
         activeWorkspaceId={activeWorkspaceId}
         activeProjectName={activeProjectName}
         busy={busy}
+        online={gatewayHealth === 'online'}
+        onProbeServer={onProbeServer}
         onToggleEnabled={onToggleEnabled}
         onEdit={onEdit}
         onDelete={onDelete}

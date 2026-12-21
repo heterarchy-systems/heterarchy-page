@@ -1,7 +1,13 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import type { CreateOrganizationInput } from '../../api/nativeOrganizationCommands';
-import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
+import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../api/nativeOrganizationTypes';
+import {
+  buildOrganizationPresetDraftFromLedger,
+  upsertOrganizationPreset,
+} from '../../api/organizationPresetClient';
+import type { TeamPresetItem } from '../../api/teamPresetTypes';
 import type { ComposerApprovalMode, ScheduledJobItem } from '../../api/types';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import type { OrganizationGovernanceFocus } from '../../app/ownerDecisionInboxState';
@@ -15,6 +21,7 @@ import type { ScheduleTeamTarget } from './scheduledFormHelpers';
 import type { OrganizationTeamActions } from './OrganizationTeamCard';
 import { OrganizationTeamsTab, type OrganizationTeamsTabProps } from './OrganizationTeamsTab';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
+import { CeoExecutiveRoomTab } from './organization/ceo/CeoExecutiveRoomTab';
 import {
   CreatedNotice,
   OrganizationCreateArea,
@@ -26,18 +33,28 @@ import {
   launchOrganizationCollaborationDag,
   type OrganizationMultiTeamLaunchClient,
 } from './organization/launchOrganizationCollaborationDag';
+import {
+  isOrganizationCollabCandidateIntentClient,
+  type OrganizationCollabCandidateIntentClient,
+} from './organization/organizationCollabCandidateIntentClient';
 import type { OrganizationMultiTeamLaunchRequest } from './organization/organizationViewContracts';
 import {
   useOrganizationLiveActivity,
   type OrganizationLiveClient,
 } from './organization/useOrganizationLiveActivity';
 
-export type OrganizationModeClient = OrganizationLiveClient & OrganizationMultiTeamLaunchClient;
+export type OrganizationModeClient =
+  OrganizationLiveClient &
+  OrganizationMultiTeamLaunchClient &
+  Partial<OrganizationCollabCandidateIntentClient>;
 
 export interface OrganizationModeViewProps {
   readonly organizations: NativeOrganizationsController;
   readonly profiles: readonly AgentProfileView[];
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
+  readonly teamPresets?: readonly TeamPresetItem[] | undefined;
+  readonly onDeployTeamPreset?: ((presetId: string) => Promise<void>) | undefined;
+  readonly onSaveTeamAsPreset?: ((entry: NativeOrganizationTeam) => Promise<void>) | undefined;
   readonly onLaunchTeamDag: (request: TeamLaunchDagRequest) => Promise<void>;
   /** The project's schedules, to show what already runs as each team. */
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
@@ -52,11 +69,13 @@ export interface OrganizationModeViewProps {
   readonly workspaceHostPath?: string | null | undefined;
   readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly online?: boolean | undefined;
+  readonly gatewayUrl?: string | undefined;
   readonly realtimeTick?: number | null | undefined;
   readonly onOpenExecutionRun?: ((dagRunId: string, nodeId?: string | null) => void) | undefined;
+  readonly onControlStateChanged?: (() => void) | undefined;
 }
 
-type OrganizationTab = 'teams' | 'leadership' | 'missions' | 'governance';
+type OrganizationTab = 'teams' | 'ceo' | 'leadership' | 'missions' | 'governance';
 
 function resolveInitialOrganizationTab(
   governanceFocus: OrganizationGovernanceFocus | null,
@@ -69,6 +88,7 @@ function resolveInitialOrganizationTab(
 
 const TABS = [
   { id: 'teams', labelKey: 'organization.view.tabTeams' },
+  { id: 'ceo', labelKey: 'organization.view.tabCeoRoom' },
   { id: 'leadership', labelKey: 'organization.view.tabLeadership' },
   { id: 'missions', labelKey: 'organizationMission.tab' },
   { id: 'governance', labelKey: 'organizationGovernance.tab' },
@@ -79,6 +99,9 @@ function OrganizationTabPanel(props: {
   readonly ledger: NativeOrganizationLedger;
   readonly readOnly: boolean;
   readonly refreshTick: number;
+  readonly workspaceId: string | null;
+  readonly workspaceHostPath?: string | null | undefined;
+  readonly gatewayUrl?: string | undefined;
   readonly governanceFocus: OrganizationGovernanceFocus | null;
   readonly missionFocus: OrganizationMissionFocus | null;
   readonly controller: NativeOrganizationsController;
@@ -86,6 +109,20 @@ function OrganizationTabPanel(props: {
 }): ReactElement {
   const { tab, ledger, readOnly } = props;
   if (tab === 'teams') return <OrganizationTeamsTab ledger={ledger} readOnly={readOnly} {...props.teamsTab} />;
+  if (tab === 'ceo') {
+    const openRun = props.teamsTab.onOpenExecutionRun;
+    return (
+      <CeoExecutiveRoomTab
+        ledger={ledger}
+        profiles={props.teamsTab.profiles}
+        workspaceId={props.workspaceId ?? ledger.organization.workspaceId ?? ''}
+        workspaceHostPath={props.workspaceHostPath}
+        gatewayUrl={props.gatewayUrl}
+        readOnly={readOnly}
+        onOpenExecutionRun={openRun ? (dagRunId) => { openRun(dagRunId); } : undefined}
+      />
+    );
+  }
   if (tab === 'leadership') return <OrganizationLeadershipTab ledger={ledger} profiles={props.teamsTab.profiles} />;
   if (tab === 'governance') {
     return (
@@ -184,11 +221,41 @@ function useOrganizationFocusSync({
   return { focus, activeMissionFocus, tab, setTab };
 }
 
+function useSaveActiveOrganizationPreset(params: {
+  readonly gatewayUrl: string;
+  readonly ledger: NativeOrganizationLedger | null;
+  readonly profiles: readonly AgentProfileView[];
+  readonly formatSavedNotice: (name: string) => string;
+}) {
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [savedPresetNotice, setSavedPresetNotice] = useState<string | null>(null);
+
+  const savePreset = async (): Promise<void> => {
+    if (params.ledger === null || savingPreset) return;
+    setSavingPreset(true);
+    setSavedPresetNotice(null);
+    try {
+      const draft = buildOrganizationPresetDraftFromLedger(params.ledger, params.profiles);
+      await upsertOrganizationPreset(params.gatewayUrl, draft);
+      setSavedPresetNotice(params.formatSavedNotice(params.ledger.organization.displayName));
+    } catch (err: unknown) {
+      setSavedPresetNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingPreset(false);
+    }
+  };
+
+  return { savingPreset, savedPresetNotice, savePreset };
+}
+
 /** Organization screen: the selected project's organization, or the create area when it has none. */
 export function OrganizationModeView({
   organizations: controller,
   profiles,
   availableSkills,
+  teamPresets,
+  onDeployTeamPreset,
+  onSaveTeamAsPreset,
   onLaunchTeamDag,
   schedules,
   onScheduleTeam,
@@ -201,8 +268,10 @@ export function OrganizationModeView({
   workspaceHostPath,
   approvalMode,
   online,
+  gatewayUrl = DEFAULT_GATEWAY_URL,
   realtimeTick,
   onOpenExecutionRun,
+  onControlStateChanged,
 }: OrganizationModeViewProps): ReactElement {
   const { t } = useTranslation();
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -221,6 +290,14 @@ export function OrganizationModeView({
   const { projectOrganization, ledger } = controller;
   const readOnly = ledger?.organization.state !== 'ACTIVE';
   const effectiveWorkspaceId = workspaceId ?? ledger?.organization.workspaceId ?? null;
+  const candidateClient =
+    client !== undefined && isOrganizationCollabCandidateIntentClient(client) ? client : undefined;
+  const orgPresetSaver = useSaveActiveOrganizationPreset({
+    gatewayUrl,
+    ledger,
+    profiles,
+    formatSavedNotice: (name) => t('organization.view.savedOrgPresetNotice', { name }),
+  });
   const liveActivity = useOrganizationLiveActivity({
     client,
     workspaceId: effectiveWorkspaceId,
@@ -238,6 +315,7 @@ export function OrganizationModeView({
     addMember: controller.addMember,
     removeMember: controller.removeMember,
     retireTeam: controller.retireTeam,
+    deleteTeam: controller.deleteTeam,
     launchTeamDag: onLaunchTeamDag,
   };
   const canLaunchCollab = client !== undefined && effectiveWorkspaceId !== null && ledger !== null && !readOnly;
@@ -275,6 +353,9 @@ export function OrganizationModeView({
             setRefreshTick((tick) => tick + 1);
             liveActivity.refresh();
           }}
+          onSaveOrganizationPreset={ledger !== null && !readOnly ? () => { void orgPresetSaver.savePreset(); } : undefined}
+          savingPreset={orgPresetSaver.savingPreset}
+          savedPresetNotice={orgPresetSaver.savedPresetNotice}
         />
         <OrganizationLoadNotices controller={controller} />
         {projectOrganization !== null && projectOrganization.organization === null ? (
@@ -295,12 +376,18 @@ export function OrganizationModeView({
               ledger={ledger}
               readOnly={readOnly}
               refreshTick={refreshTick}
+              workspaceId={effectiveWorkspaceId}
+              workspaceHostPath={workspaceHostPath}
+              gatewayUrl={gatewayUrl}
               governanceFocus={focus}
               missionFocus={activeMissionFocus}
               controller={controller}
               teamsTab={{
                 profiles,
                 availableSkills,
+                teamPresets,
+                onDeployTeamPreset,
+                onSaveTeamAsPreset,
                 actions,
                 onOpenBuilder: () => { setBuilderOpen(true); },
                 schedules,
@@ -318,6 +405,17 @@ export function OrganizationModeView({
                 },
                 onOpenExecutionRun,
                 onOpenMultiTeamLaunch: canLaunchCollab ? () => { setCollabOpen(true); } : undefined,
+                gatewayUrl,
+                online: online ?? true,
+                onTeamCascadeDeleted: () => {
+                  liveActivity.refresh();
+                  onControlStateChanged?.();
+                },
+                onOrganizationStopped: () => {
+                  void controller.refresh();
+                  liveActivity.refresh();
+                  onControlStateChanged?.();
+                },
               }}
             />
           </OrganizationLedgerSection>
@@ -329,6 +427,8 @@ export function OrganizationModeView({
         ledger={ledger}
         readOnly={readOnly}
         profiles={profiles}
+          candidateClient={candidateClient}
+          workspaceId={effectiveWorkspaceId}
         availableSkills={availableSkills}
         onCreateTeam={controller.createTeam}
         onCloseBuilder={() => { setBuilderOpen(false); }}

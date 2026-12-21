@@ -754,7 +754,16 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
         }
         if (path === '/orchestrations/owner-decisions') {
           return Promise.resolve(
-            new Response(JSON.stringify({ totalCount: 0, byProject: [], decisions: [] }), { status: 200 }),
+            new Response(
+              JSON.stringify({
+                totalCount: 0,
+                byProject: [],
+                decisions: [],
+                dagRunEscalations: [],
+                scheduleCircuits: [],
+              }),
+              { status: 200 },
+            ),
           );
         }
         return Promise.resolve(new Response('{}', { status: 404 }));

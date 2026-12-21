@@ -17,16 +17,7 @@ import type { ContextSidebarMode } from '../../app/navigationLayout';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CheckIcon,
-  CloseIcon,
-  DiscussionIcon,
-  EditPencilIcon,
-  GitBranchForkIcon,
-  GitBranchIcon,
-  PlanCheckIcon,
   SearchIcon,
-  StarIcon,
-  TrashIcon,
 } from '../icons/MonolineIcons';
 import {
   NotificationMasterList,
@@ -37,9 +28,10 @@ import type { ProjectWorkspaceView, ThreadSummary } from '../types/uiModels';
 import {
   ExecutionsSidebarList,
   SchedulesSidebarList,
-  SidebarModeHeader,
 } from './SidebarModeLists';
-import { ThreadAgeLabel, ThreadExecutionStatusBadge } from './ThreadAgeLabel';
+import type { OrganizationDagDirectory } from '../executions/dagRunFolderGrouping';
+import { SidebarThreadsSection } from './SidebarThreadList';
+import type { GroupedThreadRow } from './sidebarThreadModel';
 
 export interface ProjectSidebarProps {
   readonly open: boolean;
@@ -52,6 +44,7 @@ export interface ProjectSidebarProps {
   readonly recentThreads: readonly ThreadSummary[];
   readonly workspaceRuns?: readonly DagRun[] | undefined;
   readonly selectedRunId?: string | null | undefined;
+  readonly dagDirectory?: OrganizationDagDirectory | undefined;
   readonly blueprintDrafts?: readonly DagBlueprintDraftItem[] | undefined;
   readonly selectedBlueprintId?: string | null | undefined;
   readonly workspaceSchedules?: readonly ScheduledJobItem[] | undefined;
@@ -137,17 +130,6 @@ function sortThreadsByFavorite(threads: readonly ThreadSummary[]): readonly Thre
   return [...threads].sort((a, b) => (a.favorite === true ? 0 : 1) - (b.favorite === true ? 0 : 1));
 }
 
-interface GroupedThreadRow {
-  readonly thread: ThreadSummary;
-  readonly isBranchChild: boolean;
-  readonly depth: number;
-  readonly isLastSibling: boolean;
-}
-
-function isExecutionThread(thread: ThreadSummary): boolean {
-  return thread.kind === 'execution' || thread.executionMode !== undefined;
-}
-
 function groupThreadsIntoForkTree(threads: readonly ThreadSummary[]): readonly GroupedThreadRow[] {
   const sorted = sortThreadsByFavorite(threads);
   const threadIds = new Set(sorted.map((thread) => thread.id));
@@ -208,24 +190,6 @@ function groupThreadsIntoForkTree(threads: readonly ThreadSummary[]): readonly G
     }
   }
   return ordered;
-}
-
-function formatThreadDisplayTitle(thread: ThreadSummary, isBranchChild: boolean): string {
-  if (!isBranchChild) {
-    return thread.title;
-  }
-  if (isExecutionThread(thread) || thread.kind !== 'discussion') {
-    return thread.title;
-  }
-  const trimmedTitle = thread.title.trim();
-  if (trimmedTitle.startsWith('Branch ')) {
-    return trimmedTitle;
-  }
-  const branchLabel = thread.branchLabel?.trim() ?? '';
-  if (branchLabel.length > 0) {
-    return `Branch ${branchLabel}`;
-  }
-  return thread.title;
 }
 
 function threadMatchesQuery(thread: ThreadSummary, normalizedQuery: string): boolean {
@@ -372,308 +336,6 @@ function filterThreadsPreservingTree(
   return threads.filter((thread) => includedIds.has(thread.id));
 }
 
-function renderExecutionThreadIcon(thread: ThreadSummary): ReactElement {
-  if (thread.executionMode === 'dag') {
-    return (
-      <GitBranchIcon
-        className="w-3.5 h-3.5 text-[var(--debate-sage-accent)] shrink-0"
-        active={thread.status === 'running'}
-      />
-    );
-  }
-  return <PlanCheckIcon className="w-3.5 h-3.5 text-[var(--debate-butter-accent)] shrink-0" />;
-}
-
-/**
- * Keyboard focus on a row's `.sidebar-row-select` button rings the whole row inside its bounds:
- * `.sidebar-project-row` uses `content-visibility`, which would clip an outer outline.
- */
-const ROW_SELECT_FOCUS_RING =
-  'has-[.sidebar-row-select:focus-visible]:ring-2 has-[.sidebar-row-select:focus-visible]:ring-inset has-[.sidebar-row-select:focus-visible]:ring-[var(--link)]';
-
-function resolveSidebarThreadLayout(
-  section: 'project' | 'recent',
-  isBranchChild: boolean,
-  depth: number,
-  isSelected: boolean,
-): { readonly rowIndent: string; readonly editPad: string; readonly textTone: string } {
-  const rowIndent =
-    section === 'project'
-      ? depth > 1 ? 'pl-10 pr-1.5 py-1' : 'pl-6 pr-1.5 py-1'
-      : isBranchChild ? (depth > 1 ? 'pl-6 pr-2.5 py-1.5' : 'pl-3 pr-2.5 py-1.5') : 'px-2.5 py-1.5';
-  const editPad =
-    section === 'project'
-      ? isBranchChild ? 'pl-9 pr-1 py-1' : 'pl-7 pr-1 py-1'
-      : isBranchChild ? 'pl-5 pr-1 py-1' : 'px-2 py-1';
-  const textTone =
-    section === 'project' && !isSelected
-      ? 'text-[var(--muted-foreground)] group-hover:text-[var(--foreground)]'
-      : 'font-medium text-[var(--foreground)]';
-  return { rowIndent, editPad, textTone };
-}
-
-const SidebarThreadRow = memo(function SidebarThreadRow({
-  thread,
-  section,
-  isSelected,
-  isBranchChild = false,
-  depth = 0,
-  isLastSibling = true,
-  onSelectThread,
-  onToggleFavoriteThread,
-  onRenameThread,
-  onDeleteThread,
-}: {
-  readonly thread: ThreadSummary;
-  readonly section: 'project' | 'recent';
-  readonly isSelected: boolean;
-  readonly isBranchChild?: boolean | undefined;
-  readonly depth?: number | undefined;
-  readonly isLastSibling?: boolean | undefined;
-  readonly onSelectThread: (thread: ThreadSummary) => void;
-  readonly onToggleFavoriteThread?: ((thread: ThreadSummary) => void) | undefined;
-  readonly onRenameThread?: ((thread: ThreadSummary, newTitle: string) => void) | undefined;
-  readonly onDeleteThread?: ((thread: ThreadSummary) => void) | undefined;
-}): ReactElement {
-  const { t } = useTranslation();
-  const [isEditing, setIsEditing] = useState(false);
-  const [draftTitle, setDraftTitle] = useState(thread.title);
-  const isFavorite = thread.favorite === true;
-  const isExecution = isExecutionThread(thread);
-  const displayTitle = formatThreadDisplayTitle(thread, isBranchChild);
-  const executionBadge = thread.executionMode === 'dag' ? 'DAG' : null;
-  const showPulseDot = thread.status === 'running' || (isBranchChild && thread.unread);
-  const { rowIndent: rowIndentClass, editPad: editRowPadClass, textTone: rowTextToneClass } =
-    resolveSidebarThreadLayout(section, isBranchChild, depth, isSelected);
-  const connectorStemLeftClass = section === 'project' ? 'left-1.5' : 'left-1';
-
-  const commitRename = (): void => {
-    const trimmed = draftTitle.trim();
-    setIsEditing(false);
-    if (trimmed.length > 0 && trimmed !== thread.title) {
-      onRenameThread?.(thread, trimmed);
-    } else {
-      setDraftTitle(thread.title);
-    }
-  };
-
-  return (
-    <div
-      data-testid={`sidebar-${section}-thread-${thread.id}`}
-      data-thread-branch={isBranchChild ? 'true' : 'false'}
-      data-parent-thread-id={thread.parentThreadId}
-      className={`group flex items-center gap-0.5 rounded-xl pr-1 ${ROW_SELECT_FOCUS_RING} transition-colors duration-150 ${isSelected ? 'bg-[var(--secondary)]' : 'hover:bg-[var(--secondary)]'}`}
-    >
-      {isEditing ? (
-        <div className={`flex-1 min-w-0 flex items-center gap-1 ${editRowPadClass}`}>
-          <input
-            type="text"
-            data-testid={`rename-${section}-thread-input-${thread.id}`}
-            aria-label={t('threads.renameInput')}
-            value={draftTitle}
-            onChange={(event) => {
-              setDraftTitle(event.target.value);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                commitRename();
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                setDraftTitle(thread.title);
-                setIsEditing(false);
-              }
-            }}
-            className="flex-1 min-w-0 px-2 py-0.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] focus:outline-none"
-          />
-          <button
-            type="button"
-            data-testid={`save-rename-${section}-thread-${thread.id}`}
-            aria-label={t('threads.renameSave')}
-            title={t('threads.renameSave')}
-            onClick={commitRename}
-            className="p-1 rounded-lg text-[var(--success)] hover:bg-[var(--card)] shrink-0"
-          >
-            <CheckIcon className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            data-testid={`cancel-rename-${section}-thread-${thread.id}`}
-            aria-label={t('threads.renameCancel')}
-            title={t('threads.renameCancel')}
-            onClick={() => {
-              setDraftTitle(thread.title);
-              setIsEditing(false);
-            }}
-            className="p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--card)] shrink-0"
-          >
-            <CloseIcon className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={() => {
-              onSelectThread(thread);
-            }}
-            title={
-              isBranchChild && isExecution && executionBadge !== null
-                ? t('threads.executionRoomTitle', { title: displayTitle, mode: executionBadge })
-                : isBranchChild && thread.forkedFromTurnSeq !== undefined
-                  ? t('threads.forkedTitle', { title: displayTitle, turn: thread.forkedFromTurnSeq })
-                  : displayTitle
-            }
-            className={`sidebar-row-select flex-1 min-w-0 text-left ${rowIndentClass} rounded-xl flex items-center justify-between gap-1.5 text-xs ${rowTextToneClass} transition-colors duration-150`}
-          >
-            <span className="inline-flex items-center gap-1.5 min-w-0">
-              {isBranchChild ? (
-                <>
-                  <span
-                    data-tree-connector={isLastSibling ? 'elbow' : 'tee'}
-                    aria-hidden="true"
-                    className="relative inline-flex w-4 h-5 shrink-0 items-center"
-                  >
-                    {isLastSibling ? (
-                      <span
-                        className={`absolute ${connectorStemLeftClass} -top-1.5 bottom-1/2 w-2.5 border-l border-b border-[var(--border)] rounded-bl-lg`}
-                      />
-                    ) : (
-                      <>
-                        <span
-                          className={`absolute ${connectorStemLeftClass} -top-1.5 -bottom-1.5 w-px bg-[var(--border)]`}
-                        />
-                        <span
-                          className={`absolute ${connectorStemLeftClass} top-1/2 w-2.5 h-px bg-[var(--border)]`}
-                        />
-                      </>
-                    )}
-                  </span>
-                  {showPulseDot ? (
-                    <span
-                      data-testid={`thread-pulse-dot-${thread.id}`}
-                      aria-hidden="true"
-                      className={
-                        thread.status === 'running'
-                          ? 'debate-spark-dot w-1.5 h-1.5 rounded-full bg-[var(--debate-butter-accent)] shrink-0'
-                          : 'debate-spark-dot w-1.5 h-1.5 rounded-full bg-[var(--link)] shrink-0'
-                      }
-                    />
-                  ) : null}
-                  {isExecution ? (
-                    renderExecutionThreadIcon(thread)
-                  ) : (
-                    <GitBranchForkIcon className="w-3 h-3 text-[var(--debate-muted)] shrink-0" />
-                  )}
-                </>
-              ) : thread.kind === 'discussion' ? (
-                <>
-                  {thread.status === 'running' ? (
-                    <span
-                      className="debate-spark-dot w-1.5 h-1.5 rounded-full bg-[var(--debate-butter-accent)] shrink-0"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  <DiscussionIcon className="w-3.5 h-3.5 text-[var(--debate-muted)] shrink-0" />
-                </>
-              ) : isExecution ? (
-                <>
-                  {showPulseDot ? (
-                    <span
-                      data-testid={`thread-pulse-dot-${thread.id}`}
-                      aria-hidden="true"
-                      className="debate-spark-dot w-1.5 h-1.5 rounded-full bg-[var(--debate-butter-accent)] shrink-0"
-                    />
-                  ) : null}
-                  {renderExecutionThreadIcon(thread)}
-                </>
-              ) : section === 'recent' && thread.unread ? (
-                <span
-                  className="w-1.5 h-1.5 rounded-full bg-[var(--link)] shrink-0"
-                  aria-hidden="true"
-                />
-              ) : null}
-              {isFavorite ? (
-                <StarIcon className="w-3 h-3 text-[var(--warning)] shrink-0" filled={true} />
-              ) : null}
-              <span className="truncate">{displayTitle}</span>
-            </span>
-            <span className="inline-flex items-center gap-1 shrink-0">
-              <ThreadExecutionStatusBadge thread={thread} isExecution={isExecution} />
-              {executionBadge !== null ? (
-                <span
-                  data-testid={`thread-execution-badge-${thread.id}`}
-                  className="rounded-full border border-[var(--debate-sage-border)] bg-[var(--debate-sage-bg)] px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium text-[var(--debate-sage-ink)]"
-                >
-                  {executionBadge}
-                </span>
-              ) : null}
-              <ThreadAgeLabel thread={thread} />
-            </span>
-          </button>
-
-          {onToggleFavoriteThread !== undefined ||
-          onRenameThread !== undefined ||
-          onDeleteThread !== undefined ? (
-            <div className="flex items-center gap-0.5 shrink-0 w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:opacity-100 transition-opacity duration-150">
-              {onToggleFavoriteThread !== undefined ? (
-                <button
-                  type="button"
-                  data-testid={`favorite-${section}-thread-${thread.id}`}
-                  aria-label={t('threads.favorite')}
-                  aria-pressed={isFavorite}
-                  title={t('threads.favorite')}
-                  onClick={() => {
-                    onToggleFavoriteThread(thread);
-                  }}
-                  className={
-                    isFavorite
-                      ? 'p-1 rounded-lg text-[var(--warning)] hover:bg-[var(--card)] shrink-0 transition-colors duration-150'
-                      : 'p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--warning)] shrink-0 transition-colors duration-150'
-                  }
-                >
-                  <StarIcon className="w-3.5 h-3.5" filled={isFavorite} />
-                </button>
-              ) : null}
-
-              {onRenameThread !== undefined ? (
-                <button
-                  type="button"
-                  data-testid={`rename-${section}-thread-${thread.id}`}
-                  aria-label={t('threads.rename')}
-                  title={t('threads.rename')}
-                  onClick={() => {
-                    setDraftTitle(thread.title);
-                    setIsEditing(true);
-                  }}
-                  className="p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--foreground)] shrink-0 transition-colors duration-150"
-                >
-                  <EditPencilIcon className="w-3.5 h-3.5" />
-                </button>
-              ) : null}
-
-              {onDeleteThread !== undefined ? (
-                <button
-                  type="button"
-                  data-testid={`delete-${section}-thread-${thread.id}`}
-                  aria-label={t('threads.delete')}
-                  title={t('threads.delete')}
-                  onClick={() => {
-                    onDeleteThread(thread);
-                  }}
-                  className="p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--error-soft)] hover:text-[var(--error)] shrink-0 transition-colors duration-150"
-                >
-                  <TrashIcon className="w-3.5 h-3.5" />
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        </>
-      )}
-    </div>
-  );
-});
-
 function filterThreadsForSidebarMode(
   threads: readonly ThreadSummary[],
   mode: ContextSidebarMode | undefined,
@@ -727,90 +389,12 @@ function resolveSidebarSearchTitleKey(mode: ContextSidebarMode): SidebarSearchTi
   }
 }
 
-function SidebarThreadsSection(props: {
-  readonly isDiscussion: boolean;
-  readonly groupedThreads: readonly GroupedThreadRow[];
-  readonly groupedRecents: readonly GroupedThreadRow[];
-  readonly normalizedQuery: string;
-  readonly activeThreadId: string | null;
-  readonly onNewChat: () => void;
-  readonly onNewDiscussion?: (() => void) | undefined;
-  readonly onSelectThread: (thread: ThreadSummary) => void;
-  readonly onToggleFavoriteThread?: ((thread: ThreadSummary) => void) | undefined;
-  readonly onRenameThread?: ((thread: ThreadSummary, newTitle: string) => void) | undefined;
-  readonly onDeleteThread?: ((thread: ThreadSummary) => void) | undefined;
-}): ReactElement {
-  const { t } = useTranslation();
-  const { isDiscussion, groupedThreads, groupedRecents, normalizedQuery } = props;
-  return (
-    <div className="space-y-3">
-      <SidebarModeHeader
-        title={t(isDiscussion ? 'sidebar.modes.discussionTitle' : 'sidebar.modes.chatTitle')}
-        count={groupedThreads.length}
-        actionLabel={t(isDiscussion ? 'sidebar.modes.discussionAction' : 'sidebar.modes.chatAction')}
-        actionTestId={isDiscussion ? 'sidebar-new-discussion-btn' : 'sidebar-new-chat-btn'}
-        onAction={isDiscussion ? (props.onNewDiscussion ?? props.onNewChat) : props.onNewChat}
-      />
-
-      {groupedThreads.length === 0 ? (
-        <p className="px-2 py-4 text-center text-xs text-[var(--muted-foreground)]">
-          {normalizedQuery.length > 0
-            ? t('sidebar.noMatches')
-            : t(isDiscussion ? 'sidebar.modes.discussionEmpty' : 'sidebar.modes.chatEmpty')}
-        </p>
-      ) : (
-        <div className="space-y-0.5">
-          {groupedThreads.map(({ thread, isBranchChild, depth, isLastSibling }) => (
-            <SidebarThreadRow
-              key={thread.id}
-              thread={thread}
-              section="project"
-              isSelected={props.activeThreadId === thread.id}
-              isBranchChild={isBranchChild}
-              depth={depth}
-              isLastSibling={isLastSibling}
-              onSelectThread={props.onSelectThread}
-              onToggleFavoriteThread={props.onToggleFavoriteThread}
-              onRenameThread={props.onRenameThread}
-              onDeleteThread={props.onDeleteThread}
-            />
-          ))}
-        </div>
-      )}
-
-      {groupedRecents.length > 0 ? (
-        <div data-testid="sidebar-other-threads" className="space-y-1 pt-2 border-t border-[var(--card-border)]">
-          <div className="px-2 text-[11px] font-medium text-[var(--muted-foreground)]">
-            {t('sidebar.recents')}
-          </div>
-          <div className="space-y-0.5">
-            {groupedRecents.map(({ thread, isBranchChild, depth, isLastSibling }) => (
-              <SidebarThreadRow
-                key={thread.id}
-                thread={thread}
-                section="recent"
-                isSelected={props.activeThreadId === thread.id}
-                isBranchChild={isBranchChild}
-                depth={depth}
-                isLastSibling={isLastSibling}
-                onSelectThread={props.onSelectThread}
-                onToggleFavoriteThread={props.onToggleFavoriteThread}
-                onRenameThread={props.onRenameThread}
-                onDeleteThread={props.onDeleteThread}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function SidebarMasterBody(props: {
   readonly effectiveMode: ContextSidebarMode;
   readonly notificationsPanel: ProjectSidebarProps['notificationsPanel'];
   readonly workspaceRuns: readonly DagRun[];
   readonly selectedRunId: string | null;
+  readonly dagDirectory?: OrganizationDagDirectory | undefined;
   readonly blueprintDrafts: readonly DagBlueprintDraftItem[];
   readonly selectedBlueprintId: string | null;
   readonly workspaceSchedules: readonly ScheduledJobItem[];
@@ -819,6 +403,8 @@ function SidebarMasterBody(props: {
   readonly groupedRecents: readonly GroupedThreadRow[];
   readonly normalizedQuery: string;
   readonly activeThreadId: string | null;
+  readonly workspaceId: string | null;
+  readonly gatewayUrl: string;
   readonly onNewChat: () => void;
   readonly onNewDiscussion?: (() => void) | undefined;
   readonly onNewDagRun?: (() => void) | undefined;
@@ -839,9 +425,12 @@ function SidebarMasterBody(props: {
       <ExecutionsSidebarList
         runs={props.workspaceRuns}
         selectedRunId={props.selectedRunId}
+        dagDirectory={props.dagDirectory}
         blueprintDrafts={props.blueprintDrafts}
         selectedBlueprintId={props.selectedBlueprintId}
         normalizedQuery={props.normalizedQuery}
+        workspaceId={props.workspaceId}
+        gatewayUrl={props.gatewayUrl}
         onSelectRun={(run) => {
           props.onSelectRun?.(run);
         }}
@@ -874,6 +463,8 @@ function SidebarMasterBody(props: {
       groupedRecents={props.groupedRecents}
       normalizedQuery={props.normalizedQuery}
       activeThreadId={props.activeThreadId}
+      workspaceId={props.workspaceId}
+      gatewayUrl={props.gatewayUrl}
       onNewChat={props.onNewChat}
       onNewDiscussion={props.onNewDiscussion}
       onSelectThread={props.onSelectThread}
@@ -894,6 +485,7 @@ function ProjectSidebarImpl({
   recentThreads,
   workspaceRuns = [],
   selectedRunId = null,
+  dagDirectory,
   blueprintDrafts = [],
   selectedBlueprintId = null,
   workspaceSchedules = [],
@@ -1130,6 +722,7 @@ function ProjectSidebarImpl({
           notificationsPanel={notificationsPanel}
           workspaceRuns={workspaceRuns}
           selectedRunId={selectedRunId}
+          dagDirectory={dagDirectory}
           blueprintDrafts={blueprintDrafts}
           selectedBlueprintId={selectedBlueprintId}
           workspaceSchedules={workspaceSchedules}
@@ -1138,6 +731,8 @@ function ProjectSidebarImpl({
           groupedRecents={groupedRecents}
           normalizedQuery={normalizedQuery}
           activeThreadId={activeThreadId}
+          workspaceId={projects[0]?.workspaceId ?? null}
+          gatewayUrl={gatewayUrl}
           onNewChat={onNewChat}
           onNewDiscussion={onNewDiscussion}
           onNewDagRun={onNewDagRun}

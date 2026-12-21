@@ -34,6 +34,8 @@ export interface OrganizationCollaborationMapProps {
   readonly onSelectEdge: (edgeId: string | null) => void;
   readonly onSelectTeamFolder: (teamId: string, profileId?: string | null) => void;
   readonly onOpenMultiTeamLaunch: () => void;
+  readonly liveSyncActive?: boolean | undefined;
+  readonly stopAllAction?: ReactElement | null | undefined;
 }
 
 const REPLAY_STEP_INTERVAL_MS = 1_350;
@@ -180,15 +182,18 @@ function RoundTableHeaderBar(props: {
   readonly graph: OrganizationCollaborationGraph;
   readonly collapsed: boolean;
   readonly hasLiveFlow: boolean;
+  readonly liveSyncActive: boolean;
   readonly replaying: boolean;
   readonly canLaunchMultiTeam: boolean;
+  readonly stopAllAction?: ReactElement | null | undefined;
   readonly onToggleCollapsed: () => void;
   readonly onToggleReplay: () => void;
   readonly onSelectRunId: (dagRunId: string | null) => void;
   readonly onOpenMultiTeamLaunch: () => void;
 }): ReactElement {
   const { t } = useTranslation();
-  const { graph, collapsed, hasLiveFlow, replaying } = props;
+  const { graph, collapsed, hasLiveFlow, liveSyncActive, replaying } = props;
+  const showActivePulse = hasLiveFlow || replaying || liveSyncActive;
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-2 pb-1">
@@ -206,12 +211,19 @@ function RoundTableHeaderBar(props: {
             <span>{t('organization.collab.sectionTitle')}</span>
           </button>
         </h3>
-        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${hasLiveFlow || replaying ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--secondary)]/70 text-[var(--muted-foreground)]'}`}>
+        <span
+          data-testid="org-collab-live-sync-pill"
+          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${showActivePulse ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--secondary)]/70 text-[var(--muted-foreground)]'}`}
+        >
           <span className="relative flex w-2 h-2" aria-hidden="true">
-            {hasLiveFlow || replaying ? <span className="animate-ping absolute inline-flex w-full h-full rounded-full bg-[var(--success)] opacity-75" /> : null}
-            <span className={`relative inline-flex w-2 h-2 rounded-full ${hasLiveFlow || replaying ? 'bg-[var(--success)]' : 'bg-[var(--success)]/75'}`} />
+            {showActivePulse ? <span className="animate-ping absolute inline-flex w-full h-full rounded-full bg-[var(--success)] opacity-75" /> : null}
+            <span className={`relative inline-flex w-2 h-2 rounded-full ${showActivePulse ? 'bg-[var(--success)]' : 'bg-[var(--success)]/75'}`} />
           </span>
-          <span>{t(hasLiveFlow ? 'organization.collab.liveSyncActive' : 'organization.collab.liveSyncReady')}</span>
+          <span>
+            {showActivePulse
+              ? t('organization.collab.liveSyncActive', '실시간 동기화 중')
+              : t('organization.collab.liveSyncReady', '실시간 동기화 대기')}
+          </span>
         </span>
         {!collapsed ? (
           <div className="hidden xl:inline-flex items-center gap-3 text-xs text-[var(--muted-foreground)]">
@@ -247,6 +259,7 @@ function RoundTableHeaderBar(props: {
           <GitBranchIcon className="w-3.5 h-3.5" />
           <span>{t('organization.collab.launchMultiTeam')}</span>
         </button>
+        {props.stopAllAction ?? null}
       </div>
     </header>
   );
@@ -258,6 +271,7 @@ function RoundTableSvgLayer(props: {
   readonly geometryByEdgeId: ReadonlyMap<string, EdgeCurveGeometry>;
   readonly selectedEdgeId: string | null;
   readonly focusedUnitId: string | null;
+  readonly hasLiveFlow: boolean;
   readonly markerPrefix: string;
 }): ReactElement {
   const { orbit } = props;
@@ -295,11 +309,14 @@ function RoundTableSvgLayer(props: {
         const { stroke, markerSuffix, dashed } = resolveEdgeStroke(edge, geometry.tone, selected, inFocus);
         const totalWeight = edge.deliveryCount + edge.requestCount;
         const baseWidth = selected ? 2.6 : inFocus ? (totalWeight > 1 ? 2.1 : 1.75) : 1.2;
-        const showLivePulse = inFocus && (edge.inFlight || selected || props.focusedUnitId !== null);
+        const showLivePulse = inFocus && (edge.inFlight || selected || props.focusedUnitId !== null || props.hasLiveFlow);
         return (
           <g key={edge.edgeId}>
+            {edge.inFlight && inFocus ? (
+              <path d={geometry.pathD} fill="none" stroke={stroke} strokeWidth={baseWidth + 3} strokeLinecap="round" opacity={0.18} />
+            ) : null}
             <path d={geometry.pathD} fill="none" stroke={stroke} strokeWidth={baseWidth} strokeDasharray={dashed ? '5 3' : undefined} strokeLinecap="round" opacity={!inFocus ? 0.14 : dashed && !selected ? 0.84 : 0.95} markerEnd={`url(#${props.markerPrefix}-${markerSuffix})`} />
-            {showLivePulse ? <path d={geometry.pathD} fill="none" stroke={stroke} strokeWidth={selected || edge.inFlight ? 2.6 : 2.1} pathLength={100} strokeDasharray="10 90" strokeLinecap="round" opacity={0.92} className="dag-ribbon-running-flow" /> : null}
+            {showLivePulse ? <path d={geometry.pathD} fill="none" stroke={stroke} strokeWidth={selected || edge.inFlight ? 2.6 : 2.1} pathLength={100} strokeDasharray={edge.inFlight ? '16 84' : '10 90'} strokeLinecap="round" opacity={0.94} className="dag-ribbon-running-flow" /> : null}
           </g>
         );
       })}
@@ -613,6 +630,7 @@ export function OrganizationCollaborationMap({
   graph, selectedEdgeId, selectedTeamId, activeTeamId, canLaunchMultiTeam,
   collapsed: controlledCollapsed, onToggleCollapsed, onSelectRunId,
   onSelectEdge, onSelectTeamFolder, onOpenMultiTeamLaunch,
+  liveSyncActive = false, stopAllAction,
 }: OrganizationCollaborationMapProps): ReactElement {
   const { t } = useTranslation();
   const [internalCollapsed, setInternalCollapsed] = useState(false);
@@ -666,8 +684,10 @@ export function OrganizationCollaborationMap({
         graph={graph}
         collapsed={collapsed}
         hasLiveFlow={hasLiveFlow}
+        liveSyncActive={liveSyncActive}
         replaying={replaying}
         canLaunchMultiTeam={canLaunchMultiTeam}
+        stopAllAction={stopAllAction}
         onToggleCollapsed={toggleCollapsed}
         onToggleReplay={toggleReplay}
         onSelectRunId={(runId) => {
@@ -683,7 +703,7 @@ export function OrganizationCollaborationMap({
         <div className="space-y-2.5">
           <div ref={stageWrapRef} className="overflow-x-auto codex-scroll rounded-3xl bg-[var(--secondary)]/20">
             <div data-testid="org-collab-svg-map" style={{ width: `${String(stage.orbit.stageWidth)}px`, height: `${String(stage.orbit.stageHeight)}px` }} className="relative mx-auto">
-              <RoundTableSvgLayer orbit={stage.orbit} edges={graph.edges} geometryByEdgeId={geometryByEdgeId} selectedEdgeId={activeEdgeFocus} focusedUnitId={focusedUnitId} markerPrefix={markerPrefix} />
+              <RoundTableSvgLayer orbit={stage.orbit} edges={graph.edges} geometryByEdgeId={geometryByEdgeId} selectedEdgeId={activeEdgeFocus} focusedUnitId={focusedUnitId} hasLiveFlow={hasLiveFlow} markerPrefix={markerPrefix} />
               {orderedUnits.map((unit) => {
                 const seat = stage.seatById.get(unit.unitId);
                 if (seat === undefined) return null;

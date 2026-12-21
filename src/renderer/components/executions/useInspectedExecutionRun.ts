@@ -8,7 +8,7 @@ export type ProjectRunsClient = Pick<GatewayClient, 'listDagRuns' | 'listDagRunE
   Partial<
     Pick<
       GatewayClient,
-      'inspectDagRun' | 'getDagRunConvergence' | 'getEdgeDispatchedPromptReceipt'
+      'inspectDagRun' | 'getDagRunConvergence' | 'getEdgeDispatchedPromptReceipt' | 'getDagRunUsage'
     >
   >;
 

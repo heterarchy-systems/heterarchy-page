@@ -2,6 +2,7 @@ import {
   isDagRunInProgressState,
   pickDagRunExecutionContractFields,
 } from '../../shared/executionContracts';
+import { i18n } from '../i18n';
 import type { GoalId, NodeId, SnapshotId } from '../../shared/ids';
 import type { ComposerDagTarget } from '../api/runComposerDag';
 import type {
@@ -43,7 +44,7 @@ export function derivePlannedExecutionTitle(planTitle: string | undefined, promp
     promptText
       .split(/\r?\n/)
       .map((line) => line.replace(/^[#>*\s]+/, '').trim())
-      .find((line) => line.length > 0 && !/^[-=]+$/.test(line)) ?? '구현 실행';
+      .find((line) => line.length > 0 && !/^[-=]+$/.test(line)) ?? i18n.t('dag.workbench.defaultRunTitle');
   return resolved.length > 64 ? resolved.slice(0, 64).trimEnd() : resolved;
 }
 
@@ -139,7 +140,17 @@ export function mapDagRunEvent(event: DagRunEvent): DagRunEventView {
 
 function pickInspectionOptionalDriverFields(
   inspection: DagRunInspection,
-): Partial<Pick<DagRunView, 'driverStatus' | 'terminalDisposition' | 'terminalSummary'>> {
+): Partial<
+  Pick<
+    DagRunView,
+    | 'driverStatus'
+    | 'terminalDisposition'
+    | 'terminalSummary'
+    | 'settlementMode'
+    | 'settlementQuality'
+    | 'activeEscalation'
+  >
+> {
   return {
     ...(inspection.driverStatus !== undefined ? { driverStatus: inspection.driverStatus } : {}),
     ...(inspection.terminalDisposition !== undefined
@@ -147,6 +158,13 @@ function pickInspectionOptionalDriverFields(
       : {}),
     ...(inspection.terminalSummary !== undefined
       ? { terminalSummary: inspection.terminalSummary }
+      : {}),
+    ...(inspection.settlementMode !== undefined ? { settlementMode: inspection.settlementMode } : {}),
+    ...(inspection.settlementQuality !== undefined
+      ? { settlementQuality: inspection.settlementQuality }
+      : {}),
+    ...(inspection.activeEscalation !== undefined
+      ? { activeEscalation: inspection.activeEscalation }
       : {}),
   };
 }

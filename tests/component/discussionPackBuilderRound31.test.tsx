@@ -464,6 +464,8 @@ describe('Round 31/32 Visual 3-Seat Triad Discussion Pack Builder & Exact Model 
 
     await waitFor(() => {
       expect(savedRequests).toHaveLength(2);
+      expect(screen.getByTestId('discussion-pack-builder-id')).toHaveProperty('disabled', true);
+      expect(screen.getByTestId('discussion-pack-builder-save-btn')).toHaveProperty('disabled', false);
     });
     expect(savedRequests[1]?.overwrite).not.toBe(true);
 

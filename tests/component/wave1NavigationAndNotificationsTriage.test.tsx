@@ -250,6 +250,8 @@ function createWave1GatewayClient(): GatewayClient {
                   orchestratorDecision: null,
                 },
               ],
+              dagRunEscalations: [],
+              scheduleCircuits: [],
             }),
             { status: 200 },
           ),

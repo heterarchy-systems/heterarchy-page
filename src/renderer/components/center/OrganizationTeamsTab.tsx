@@ -1,8 +1,10 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../api/nativeOrganizationTypes';
-import type { ScheduledJobItem } from '../../api/types';
+import type { TeamPresetItem } from '../../api/teamPresetTypes';
+import type { DagRun, ScheduledJobItem } from '../../api/types';
 import { TW_BTN_PRIMARY, TW_CARD } from '../../styles/twTokens';
 import { OrganizationHierarchyIcon, PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
@@ -11,17 +13,35 @@ import type { OrganizationTeamActions } from './OrganizationTeamCard';
 import { OrganizationCollaborationMap } from './organization/OrganizationCollaborationMap';
 import { OrganizationDirectoryTree } from './organization/OrganizationDirectoryTree';
 import { OrganizationTeamFolder } from './organization/OrganizationTeamFolder';
-import { buildOrganizationLiveProjection } from './organization/organizationCollaborationModel';
+import { TeamDeleteModalHost } from './organization/DeleteTeamDialog';
+import { useTeamDeleteModal } from './organization/useTeamDeleteModal';
+import {
+  OrganizationStopAllButton,
+  OrganizationStopAllDialog,
+  OrganizationStopFeedbackBanner,
+} from './organization/OrganizationStopControls';
+import {
+  hasActiveOrganizationTeams,
+  countOwnedOrganizationStopTargets,
+  useOrganizationLiveSync,
+  useOrganizationStopActions,
+  type OrganizationLiveSyncResult,
+  type OrganizationStopController,
+} from './organization/useOrganizationLiveSync';
 import type {
   OrganizationCollaborationGraph,
   TeamFolderActivityProjection,
 } from './organization/organizationViewContracts';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
+import { OrganizationTeamPresetShelf } from './TeamPresetsSection';
 
 export interface OrganizationTeamsTabProps {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
+  readonly teamPresets?: readonly TeamPresetItem[] | undefined;
+  readonly onDeployTeamPreset?: ((presetId: string) => Promise<void>) | undefined;
+  readonly onSaveTeamAsPreset?: ((entry: NativeOrganizationTeam) => Promise<void>) | undefined;
   readonly readOnly: boolean;
   readonly actions: OrganizationTeamActions;
   readonly onOpenBuilder: () => void;
@@ -33,6 +53,12 @@ export interface OrganizationTeamsTabProps {
   readonly onOpenExecutionRun?: ((dagRunId: string, nodeId?: string | null) => void) | undefined;
   readonly onOpenMultiTeamLaunch?: (() => void) | undefined;
   readonly canLaunchMultiTeam?: boolean | undefined;
+  readonly gatewayUrl?: string | undefined;
+  readonly dagRuns?: readonly DagRun[] | undefined;
+  readonly online?: boolean | undefined;
+  readonly liveSyncEnabled?: boolean | undefined;
+  readonly onTeamCascadeDeleted?: ((teamId: string) => void) | undefined;
+  readonly onOrganizationStopped?: (() => void) | undefined;
 }
 
 const BLOCK_MESSAGE_KEYS = {
@@ -139,48 +165,144 @@ function EmptyTeamsState({
   );
 }
 
-function useEffectiveLiveProjection(
+function canShowTeamPresetShelf(
   ledger: NativeOrganizationLedger,
-  profiles: readonly AgentProfileView[],
-  teamsActivityById: ReadonlyMap<string, TeamFolderActivityProjection> | undefined,
-  collaborationGraph: OrganizationCollaborationGraph | undefined,
-): {
-  readonly teamsById: ReadonlyMap<string, TeamFolderActivityProjection>;
-  readonly graph: OrganizationCollaborationGraph;
-} {
-  const fallback = useMemo(
-    () =>
-      teamsActivityById !== undefined && collaborationGraph !== undefined
-        ? null
-        : buildOrganizationLiveProjection({ ledger, profiles, inspectedRuns: [] }),
-    [ledger, profiles, teamsActivityById, collaborationGraph],
+  readOnly: boolean,
+  teamPresets: readonly TeamPresetItem[],
+  onDeployTeamPreset: ((presetId: string) => Promise<void>) | undefined,
+): onDeployTeamPreset is (presetId: string) => Promise<void> {
+  return (
+    !readOnly &&
+    onDeployTeamPreset !== undefined &&
+    teamPresets.length > 0 &&
+    ledger.teams.length < ledger.capacity.teamsLimit
   );
-  return {
-    teamsById: teamsActivityById ?? (fallback?.teamsById ?? new Map()),
-    graph: collaborationGraph ?? (fallback?.collaborationGraph ?? {
-      units: [],
-      edges: [],
-      exchanges: [],
-      availableRuns: [],
-      selectedRunId: null,
-    }),
-  };
 }
 
-/**
- * 2-Page Organization Workbench:
- * - Overview Page (`selectedTeamId === null`): Live inter-team collaboration flow + compact folder launchpad.
- * - Team Folder Page (`selectedTeamId !== null`): Dedicated full-pane page showing how specialists in that folder work.
- */
+function renderTeamPresetShelf(
+  ledger: NativeOrganizationLedger,
+  readOnly: boolean,
+  teamPresets: readonly TeamPresetItem[],
+  onDeployTeamPreset: ((presetId: string) => Promise<void>) | undefined,
+): ReactElement | null {
+  if (!canShowTeamPresetShelf(ledger, readOnly, teamPresets, onDeployTeamPreset)) {
+    return null;
+  }
+  return <OrganizationTeamPresetShelf presets={teamPresets} onDeployPreset={onDeployTeamPreset} />;
+}
 type OrganizationPageSelection =
   | { readonly kind: 'overview' }
   | { readonly kind: 'team'; readonly teamId: string }
   | null;
 
+function resolveOpenedTeamEntry(
+  ledger: NativeOrganizationLedger,
+  pageSelection: OrganizationPageSelection,
+): NativeOrganizationTeam | null {
+  const effectiveTeamId =
+    pageSelection?.kind === 'overview'
+      ? null
+      : pageSelection?.kind === 'team'
+        ? pageSelection.teamId
+        : ledger.teams.length === 1
+          ? (ledger.teams[0]?.team.teamId ?? null)
+          : null;
+  if (effectiveTeamId === null) return null;
+  return ledger.teams.find((entry) => entry.team.teamId === effectiveTeamId) ?? null;
+}
+
+function OrganizationTeamsMainPanel(props: {
+  readonly openedTeamEntry: NativeOrganizationTeam | null;
+  readonly ledger: NativeOrganizationLedger;
+  readonly profiles: readonly AgentProfileView[];
+  readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
+  readonly live: OrganizationLiveSyncResult;
+  readonly stopCtrl: OrganizationStopController;
+  readonly stopAllAction: ReactElement | null;
+  readonly selectedEdgeId: string | null;
+  readonly collabCollapsed: boolean;
+  readonly launchEnabled: boolean;
+  readonly selectedMemberByTeam: Readonly<Record<string, string | null>>;
+  readonly readOnly: boolean;
+  readonly actions: OrganizationTeamActions;
+  readonly schedules?: readonly ScheduledJobItem[] | undefined;
+  readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
+  readonly onSaveTeamAsPreset?: ((entry: NativeOrganizationTeam) => Promise<void>) | undefined;
+  readonly onRequestDeleteTeam?: ((entry: NativeOrganizationTeam) => void) | undefined;
+  readonly onToggleCollabCollapsed: () => void;
+  readonly onSelectRunId?: ((dagRunId: string | null) => void) | undefined;
+  readonly onSelectEdge: (edgeId: string | null) => void;
+  readonly onOpenTeamPage: (teamId: string, profileId?: string | null) => void;
+  readonly onBackToOverview: () => void;
+  readonly onSelectMemberProfile: (teamId: string, profileId: string | null) => void;
+  readonly onOpenExecutionRun?: ((dagRunId: string, nodeId?: string | null) => void) | undefined;
+  readonly onOpenMultiTeamLaunch?: (() => void) | undefined;
+}): ReactElement {
+  const { openedTeamEntry, live, stopCtrl } = props;
+  const liveSyncActive = live.hasLiveRun || live.sseConnected;
+  const stopTeamHandler = props.readOnly ? undefined : stopCtrl.requestStopTeam;
+
+  if (openedTeamEntry === null) {
+    return (
+      <OrganizationCollaborationMap
+        graph={live.collaborationGraph}
+        selectedEdgeId={props.selectedEdgeId}
+        selectedTeamId={null}
+        activeTeamId={null}
+        canLaunchMultiTeam={props.launchEnabled}
+        collapsed={props.collabCollapsed}
+        liveSyncActive={liveSyncActive}
+        stopAllAction={props.stopAllAction}
+        onToggleCollapsed={props.onToggleCollabCollapsed}
+        onSelectRunId={(dagRunId) => {
+          props.onSelectEdge(null);
+          props.onSelectRunId?.(dagRunId);
+        }}
+        onSelectEdge={props.onSelectEdge}
+        onSelectTeamFolder={props.onOpenTeamPage}
+        onOpenMultiTeamLaunch={() => props.onOpenMultiTeamLaunch?.()}
+      />
+    );
+  }
+  const teamId = openedTeamEntry.team.teamId;
+  return (
+    <OrganizationTeamFolder
+      key={teamId}
+      entry={openedTeamEntry}
+      ledger={props.ledger}
+      profiles={props.profiles}
+      availableSkills={props.availableSkills}
+      activity={live.teamsById.get(teamId)}
+      selectedRunId={live.collaborationGraph.selectedRunId}
+      selectedMemberProfileId={props.selectedMemberByTeam[teamId] ?? null}
+      onBackToOverview={props.onBackToOverview}
+      onSelectRunId={props.onSelectRunId}
+      onSelectMemberProfile={(profileId) => props.onSelectMemberProfile(teamId, profileId)}
+      onOpenRunInWorkbench={props.onOpenExecutionRun}
+      onJumpToRecipient={(toTeamId, toProfileId) => {
+        if (toTeamId !== null) props.onOpenTeamPage(toTeamId, toProfileId);
+      }}
+      readOnly={props.readOnly}
+      actions={props.actions}
+      schedules={props.schedules}
+      onScheduleTeam={props.onScheduleTeam}
+      onSaveTeamAsPreset={props.onSaveTeamAsPreset}
+      onRequestDeleteTeam={props.onRequestDeleteTeam}
+      stoppingTeam={stopCtrl.stoppingTeamId === teamId}
+      onStopTeam={stopTeamHandler}
+      liveSyncActive={liveSyncActive}
+      stopAllAction={props.stopAllAction}
+    />
+  );
+}
+
 export function OrganizationTeamsTab({
   ledger,
   profiles,
   availableSkills,
+  teamPresets = [],
+  onDeployTeamPreset,
+  onSaveTeamAsPreset,
   readOnly,
   actions,
   onOpenBuilder,
@@ -192,6 +314,12 @@ export function OrganizationTeamsTab({
   onOpenExecutionRun,
   onOpenMultiTeamLaunch,
   canLaunchMultiTeam,
+  gatewayUrl = DEFAULT_GATEWAY_URL,
+  dagRuns,
+  online = true,
+  liveSyncEnabled,
+  onTeamCascadeDeleted,
+  onOrganizationStopped,
 }: OrganizationTeamsTabProps): ReactElement {
   const { t } = useTranslation();
   const [expandedOverrides, setExpandedOverrides] = useState<Readonly<Record<string, boolean>>>({});
@@ -202,34 +330,71 @@ export function OrganizationTeamsTab({
     Readonly<Record<string, string | null>>
   >({});
 
-  const live = useEffectiveLiveProjection(ledger, profiles, teamsActivityById, collaborationGraph);
+  const live = useOrganizationLiveSync({
+    ledger,
+    profiles,
+    gatewayUrl,
+    online,
+    enabled: liveSyncEnabled,
+    selectedRunId: collaborationGraph?.selectedRunId ?? null,
+    parentDagRuns: dagRuns,
+    parentTeamsActivityById: teamsActivityById,
+    parentCollaborationGraph: collaborationGraph,
+  });
+  const handleAfterStop = useCallback((): void => {
+    live.refreshNow();
+    onOrganizationStopped?.();
+  }, [live, onOrganizationStopped]);
+  const stopCtrl = useOrganizationStopActions({
+    gatewayUrl,
+    organizationId: ledger.organization.organizationId,
+    readOnly,
+    onAfterStop: handleAfterStop,
+  });
   const { blocked, blockText } = resolveBlockMessage(t, ledger, profiles, readOnly);
+  const presetShelf = renderTeamPresetShelf(ledger, readOnly, teamPresets, onDeployTeamPreset);
+  const deleteModal = useTeamDeleteModal(
+    readOnly,
+    actions,
+    (deletedTeamId) => {
+      live.evictTeam(deletedTeamId);
+      setPageSelection({ kind: 'overview' });
+    },
+    onTeamCascadeDeleted,
+  );
+  const requestDeleteHandler = deleteModal.canDelete ? deleteModal.requestDelete : undefined;
 
   if (ledger.teams.length === 0) {
     return (
-      <EmptyTeamsState
-        readOnly={readOnly}
-        blocked={blocked}
-        blockText={blockText}
-        onOpenBuilder={onOpenBuilder}
-      />
+      <div className="space-y-4">
+        {presetShelf}
+        <EmptyTeamsState
+          readOnly={readOnly}
+          blocked={blocked}
+          blockText={blockText}
+          onOpenBuilder={onOpenBuilder}
+        />
+      </div>
     );
   }
 
+const stopTargets = countOwnedOrganizationStopTargets({
+  ledger,
+  teamsById: live.teamsById,
+  graph: live.collaborationGraph,
+  schedules,
+});
+const hasOwnedWork = stopTargets.runs > 0 || stopTargets.schedules > 0;
+const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger) && hasOwnedWork;
+  const stopAllAction = showStopAll ? (
+    <OrganizationStopAllButton
+      highlighted={hasOwnedWork}
+      busy={stopCtrl.stopAllBusy}
+      onClick={stopCtrl.openStopAll}
+    />
+  ) : null;
   const firstActiveTeamId = resolveFirstActiveTeamId(ledger.teams);
-  const effectiveTeamId =
-    pageSelection?.kind === 'overview'
-      ? null
-      : pageSelection?.kind === 'team'
-        ? pageSelection.teamId
-        : ledger.teams.length === 1
-          ? (ledger.teams[0]?.team.teamId ?? null)
-          : null;
-  const openedTeamEntry =
-    effectiveTeamId !== null
-      ? (ledger.teams.find((entry) => entry.team.teamId === effectiveTeamId) ?? null)
-      : null;
-  const openedTeamId = openedTeamEntry?.team.teamId ?? null;
+  const openedTeamEntry = resolveOpenedTeamEntry(ledger, pageSelection);
   const launchEnabled = computeCanLaunchMultiTeam(
     ledger,
     readOnly,
@@ -245,15 +410,11 @@ export function OrganizationTeamsTab({
       expandedOverrides,
     ),
   );
-  const allExpanded = expandedStates.every(Boolean);
-  const allCollapsed = expandedStates.every((value) => !value);
-
   const setAllFolders = (expanded: boolean): void => {
     const next: Record<string, boolean> = {};
     for (const entry of ledger.teams) next[entry.team.teamId] = expanded;
     setExpandedOverrides(next);
   };
-
   const openTeamPage = (teamId: string, profileId?: string | null): void => {
     setPageSelection({ kind: 'team', teamId });
     setExpandedOverrides((prev) => ({ ...prev, [teamId]: true }));
@@ -263,86 +424,92 @@ export function OrganizationTeamsTab({
   };
 
   return (
-    <div
-      data-testid="org-workbench-shell"
-      className="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start min-h-[560px]"
-    >
-      <OrganizationDirectoryTree
-        ledger={ledger}
-        profiles={profiles}
-        teamsById={live.teamsById}
-        selectedTeamId={openedTeamId}
-        selectedMemberByTeam={selectedMemberByTeam}
-        expandedStates={expandedStates}
-        allExpanded={allExpanded}
-        allCollapsed={allCollapsed}
-        readOnly={readOnly}
-        blocked={blocked}
-        blockText={blockText}
-        onOpenBuilder={onOpenBuilder}
-        onExpandAll={() => setAllFolders(true)}
-        onCollapseAll={() => setAllFolders(false)}
-        onFocusOrchestrator={() => {
-          setPageSelection({ kind: 'overview' });
-          setCollabCollapsed(false);
-          setSelectedEdgeId(null);
-        }}
-        onToggleTeamExpand={(teamId) => {
-          const idx = ledger.teams.findIndex((entry) => entry.team.teamId === teamId);
-          const current = idx >= 0 ? (expandedStates[idx] ?? false) : false;
-          setExpandedOverrides((prev) => ({ ...prev, [teamId]: !current }));
-        }}
-        onSelectTeam={(teamId) => openTeamPage(teamId)}
-        onSelectMember={(teamId, profileId) => openTeamPage(teamId, profileId)}
+    <div className="space-y-4">
+      {presetShelf}
+      <OrganizationStopFeedbackBanner
+        feedback={stopCtrl.feedback}
+        onDismiss={stopCtrl.dismissFeedback}
       />
+      <div
+        data-testid="org-workbench-shell"
+        className="grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start min-h-[560px]"
+      >
+        <OrganizationDirectoryTree
+          ledger={ledger}
+          profiles={profiles}
+          teamsById={live.teamsById}
+          selectedTeamId={openedTeamEntry?.team.teamId ?? null}
+          selectedMemberByTeam={selectedMemberByTeam}
+          expandedStates={expandedStates}
+          allExpanded={expandedStates.every(Boolean)}
+          allCollapsed={expandedStates.every((value) => !value)}
+          readOnly={readOnly}
+          blocked={blocked}
+          blockText={blockText}
+          onOpenBuilder={onOpenBuilder}
+          onExpandAll={() => setAllFolders(true)}
+          onCollapseAll={() => setAllFolders(false)}
+          onFocusOrchestrator={() => {
+            setPageSelection({ kind: 'overview' });
+            setCollabCollapsed(false);
+            setSelectedEdgeId(null);
+          }}
+          onToggleTeamExpand={(teamId) => {
+            const idx = ledger.teams.findIndex((entry) => entry.team.teamId === teamId);
+            const current = idx >= 0 ? (expandedStates[idx] ?? false) : false;
+            setExpandedOverrides((prev) => ({ ...prev, [teamId]: !current }));
+          }}
+          onSelectTeam={(teamId) => openTeamPage(teamId)}
+          onSelectMember={(teamId, profileId) => openTeamPage(teamId, profileId)}
+          onRequestDeleteTeam={requestDeleteHandler}
+          stoppingTeamId={stopCtrl.stoppingTeamId}
+          onStopTeam={readOnly ? undefined : stopCtrl.requestStopTeam}
+        />
 
-      <div className="flex flex-col min-w-0">
-        {openedTeamEntry === null ? (
-          <OrganizationCollaborationMap
-            graph={live.graph}
-            selectedEdgeId={selectedEdgeId}
-            selectedTeamId={null}
-            activeTeamId={null}
-            canLaunchMultiTeam={launchEnabled}
-            collapsed={collabCollapsed}
-            onToggleCollapsed={() => setCollabCollapsed((prev) => !prev)}
-            onSelectRunId={(dagRunId) => {
-              setSelectedEdgeId(null);
-              onSelectRunId?.(dagRunId);
-            }}
-            onSelectEdge={setSelectedEdgeId}
-            onSelectTeamFolder={(teamId, profileId) => openTeamPage(teamId, profileId)}
-            onOpenMultiTeamLaunch={() => onOpenMultiTeamLaunch?.()}
-          />
-        ) : (
-          <OrganizationTeamFolder
-            key={openedTeamEntry.team.teamId}
-            entry={openedTeamEntry}
+        <div className="flex flex-col min-w-0">
+          <OrganizationTeamsMainPanel
+            openedTeamEntry={openedTeamEntry}
             ledger={ledger}
             profiles={profiles}
             availableSkills={availableSkills}
-            activity={live.teamsById.get(openedTeamEntry.team.teamId)}
-            selectedRunId={live.graph.selectedRunId}
-            selectedMemberProfileId={selectedMemberByTeam[openedTeamEntry.team.teamId] ?? null}
-            onBackToOverview={() => setPageSelection({ kind: 'overview' })}
-            onSelectRunId={onSelectRunId}
-            onSelectMemberProfile={(profileId) => {
-              setSelectedMemberByTeam((prev) => ({
-                ...prev,
-                [openedTeamEntry.team.teamId]: profileId,
-              }));
-            }}
-            onOpenRunInWorkbench={onOpenExecutionRun}
-            onJumpToRecipient={(toTeamId, toProfileId) => {
-              if (toTeamId !== null) openTeamPage(toTeamId, toProfileId);
-            }}
+            live={live}
+            stopCtrl={stopCtrl}
+            stopAllAction={stopAllAction}
+            selectedEdgeId={selectedEdgeId}
+            collabCollapsed={collabCollapsed}
+            launchEnabled={launchEnabled}
+            selectedMemberByTeam={selectedMemberByTeam}
             readOnly={readOnly}
             actions={actions}
             schedules={schedules}
             onScheduleTeam={onScheduleTeam}
+            onSaveTeamAsPreset={onSaveTeamAsPreset}
+            onRequestDeleteTeam={requestDeleteHandler}
+            onToggleCollabCollapsed={() => setCollabCollapsed((prev) => !prev)}
+            onSelectRunId={onSelectRunId}
+            onSelectEdge={setSelectedEdgeId}
+            onOpenTeamPage={openTeamPage}
+            onBackToOverview={() => setPageSelection({ kind: 'overview' })}
+            onSelectMemberProfile={(teamId, profileId) => {
+              setSelectedMemberByTeam((prev) => ({ ...prev, [teamId]: profileId }));
+            }}
+            onOpenExecutionRun={onOpenExecutionRun}
+            onOpenMultiTeamLaunch={onOpenMultiTeamLaunch}
           />
-        )}
+        </div>
       </div>
+      <TeamDeleteModalHost modal={deleteModal} />
+      {stopCtrl.stopAllOpen ? (
+        <OrganizationStopAllDialog
+          organizationName={ledger.organization.displayName}
+          targetRunCount={stopTargets.runs}
+          targetScheduleCount={stopTargets.schedules}
+          busy={stopCtrl.stopAllBusy}
+          errorMessage={stopCtrl.stopAllError}
+          onCancel={stopCtrl.closeStopAll}
+          onConfirm={stopCtrl.confirmStopAll}
+        />
+      ) : null}
     </div>
   );
 }

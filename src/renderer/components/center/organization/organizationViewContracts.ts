@@ -1,4 +1,5 @@
 import type { DagRunState } from '../../../api/types';
+import type { OrganizationCollabCandidateIntent } from '../../../api/organizationCollabTypes';
 
 export type AgentEngineKind = 'claude' | 'agy' | 'codex' | 'unknown';
 
@@ -71,8 +72,16 @@ export interface TeamMemberLiveActivity {
   readonly updatedAtMs: number | null;
 }
 
+export interface TeamTaskWaitingReason {
+  readonly kind: 'human_review' | 'paused';
+  readonly detail: string | null;
+}
+
 export interface TeamActiveTaskSummary {
   readonly dagRunId: string;
+  /** Authoritative Orchestration owner scope for stop controls. */
+  readonly ownerTeamId?: string | null | undefined;
+  readonly ownerOrganizationId?: string | null | undefined;
   readonly title: string;
   readonly runState: DagRunState;
   readonly isLive: boolean;
@@ -82,6 +91,10 @@ export interface TeamActiveTaskSummary {
   readonly completedMemberCount: number;
   readonly totalParticipatingCount: number;
   readonly updatedAtMs: number;
+  readonly latestMemberUpdateAtMs?: number | null | undefined;
+  readonly latestEventAtMs?: number | null | undefined;
+  readonly latestOutcomeAtMs?: number | null | undefined;
+  readonly waitingReason?: TeamTaskWaitingReason | null | undefined;
 }
 
 export interface TeamActiveMissionBrief {
@@ -275,6 +288,7 @@ export interface OrganizationMultiTeamLaunchRequest {
   readonly selectionMode?: OrganizationCollabSelectionMode | undefined;
   readonly ceoFullDelegation?: boolean | undefined;
   readonly maxPeerRejectionRounds?: number | undefined;
+  readonly candidateIntents?: readonly OrganizationCollabCandidateIntent[] | undefined;
   readonly title: string;
   readonly prompt: string;
 }

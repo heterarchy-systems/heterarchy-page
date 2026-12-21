@@ -41,6 +41,10 @@ export const TW_BTN_PRIMARY =
 export const TW_BTN_SECONDARY =
   'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150';
 
+/** Destructive outline action pill button (`Abort run`, `Mark failed & reset`). */
+export const TW_BTN_DESTRUCTIVE_PILL =
+  'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[var(--error)]/40 bg-[var(--card)] hover:bg-[var(--error)]/10 text-xs font-medium text-[var(--error)] disabled:opacity-45 transition-colors duration-150';
+
 /** Standard form input control (`rounded-xl`). */
 export const TW_INPUT =
   'w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none';

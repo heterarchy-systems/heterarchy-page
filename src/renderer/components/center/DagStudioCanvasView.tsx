@@ -21,6 +21,7 @@ import {
   DagStudioAlertBanners,
   DagStudioEmptyState,
 } from './dag-studio/DagStudioBanners';
+import { DagStudioEscalationSlot } from './dag-studio/DagStudioEscalationSlot';
 import { buildDagNodeSubagentsToggleHandler } from './dag-studio/dagStudioGraphHelpers';
 import { DagStudioHeaderBar } from './dag-studio/DagStudioHeaderBar';
 import { DagStudioHybridShell } from './dag-studio/DagStudioHybridShell';
@@ -84,6 +85,9 @@ export interface DagStudioCanvasViewProps {
   readonly embeddedInExecutions?: boolean | undefined;
   readonly onRequestEdgeReceipt?: ((eventSeq: number) => void) | undefined;
   readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
+  readonly online?: boolean | undefined;
+  readonly onResumeDagRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly onAbortDagRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
 }
 
 function normalizeCanvasOptions(props: DagStudioCanvasViewProps) {
@@ -285,6 +289,16 @@ export function DagStudioCanvasView(props: DagStudioCanvasViewProps): ReactEleme
           shutdownErrorMessage={shutdown.shutdownErrorMessage}
           gateError={opts.gateError}
           dagProgressError={opts.dagProgressError}
+        />
+
+        <DagStudioEscalationSlot
+          embeddedInExecutions={opts.embeddedInExecutions}
+          linkedDagRun={opts.linkedDagRun}
+          convergenceProjection={opts.convergenceProjection}
+          online={props.online}
+          onResumeRun={props.onResumeDagRun}
+          onAbortRun={props.onAbortDagRun}
+          onOpenDecisionInbox={props.onOpenDecisionInbox}
         />
 
         <DagCompletedBannerSection

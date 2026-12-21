@@ -68,6 +68,11 @@ import type {
 } from '../../shared/ids';
 import { decodeDagRunAcceptanceCriteria } from './dagRunAcceptanceCriteria';
 import {
+  decodeDagRunEscalation,
+  decodeDagSettlementMode,
+  decodeSettlementQualityKind,
+} from './dagRunEscalationDecoders';
+import {
   decodeConsoleDagRunConvergenceResponse,
   decodeConvergenceLoopSpec,
   decodeConvergenceRoundRecord,
@@ -116,6 +121,9 @@ import type {
   BrokerMode,
   BrokerNodeStatus,
   BrokerSettingsResponse,
+  CliErrorCode,
+  CliQuotaIssue,
+  CliRateLimitDetail,
   ClaudeQuotaBucket,
   ClaudeQuotas,
   ClaudeQuotaWindow,
@@ -220,7 +228,6 @@ import type {
   DagLineageKind,
   DagNodeLifecycle,
   DagNodeStatus,
-  DagSettlementGovernance,
   ForgeActivityListResult,
   ForgeActivityLiveness,
   ForgeActivityProjection,
@@ -259,7 +266,6 @@ import type {
   LaunchLedgerStatus,
   LaunchUnknownReason,
   LocationState,
-  MixedDagGovernanceResponse,
   MixedDagRunOverviewResponse,
   LaunchDagRunResponse,
   OrchestrationRealtimeEvent,
@@ -1785,6 +1791,15 @@ export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection
   const promptReceipts = expectOptionalField(rec, 'promptReceipts', path, (v, p) =>
     decodeArray(v, p, decodeEdgeDispatchedPromptReceipt),
   );
+  const settlementMode = expectOptionalField(rec, 'settlementMode', path, (v, p) =>
+    expectNullable(v, p, decodeDagSettlementMode),
+  );
+  const settlementQuality = expectOptionalField(rec, 'settlementQuality', path, (v, p) =>
+    expectNullable(v, p, decodeSettlementQualityKind),
+  );
+  const activeEscalation = expectOptionalField(rec, 'activeEscalation', path, (v, p) =>
+    expectNullable(v, p, decodeDagRunEscalation),
+  );
   return {
     run: decodeDagRun(requireField(rec, 'run', path), `${path}.run`),
     members: decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeDagRunMember),
@@ -1802,6 +1817,9 @@ export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection
     ...(terminalDisposition !== undefined ? { terminalDisposition } : {}),
     ...(terminalSummary !== undefined ? { terminalSummary } : {}),
     acceptanceCriteria: decodeDagRunAcceptanceCriteria(rec, path),
+    ...(settlementMode !== undefined ? { settlementMode } : {}),
+    ...(settlementQuality !== undefined ? { settlementQuality } : {}),
+    ...(activeEscalation !== undefined ? { activeEscalation } : {}),
     ...(convergenceLoop !== undefined ? { convergenceLoop } : {}),
     ...(convergenceRounds !== undefined ? { convergenceRounds } : {}),
     ...(promptReceipts !== undefined ? { promptReceipts } : {}),
@@ -2211,95 +2229,6 @@ export function decodeConvergeDagRunResponse(value: unknown): ConvergeDagRunResp
 }
 
 // --- Mixed Composition Decoders ---
-
-function decodeDagSettlementGovernance(value: unknown, path: string): DagSettlementGovernance {
-  const rec = expectRecord(value, path);
-  return {
-    workspaceId: parseWorkspaceId(
-      requireField(rec, 'workspaceId', path),
-      `${path}.workspaceId`,
-    ),
-    goalId: parseGoalId(requireField(rec, 'goalId', path), `${path}.goalId`),
-    dagRevision: parseDagRevision(
-      requireField(rec, 'dagRevision', path),
-      `${path}.dagRevision`,
-    ),
-    migrationId: parseMigrationId(
-      requireField(rec, 'migrationId', path),
-      `${path}.migrationId`,
-    ),
-    sourceSequence: parseForgeOutboxSequence(
-      requireField(rec, 'sourceSequence', path),
-      `${path}.sourceSequence`,
-    ),
-    settlementId: parseSettlementId(
-      requireField(rec, 'settlementId', path),
-      `${path}.settlementId`,
-    ),
-    coordinatorAgentId: expectNonEmptyString(
-      requireField(rec, 'coordinatorAgentId', path),
-      `${path}.coordinatorAgentId`,
-    ),
-    coordinatorParticipantId: expectNullable(
-      requireField(rec, 'coordinatorParticipantId', path),
-      `${path}.coordinatorParticipantId`,
-      expectString,
-    ),
-    workspaceLeadershipRevision: expectNullable(
-      requireField(rec, 'workspaceLeadershipRevision', path),
-      `${path}.workspaceLeadershipRevision`,
-      (v, p) => expectInteger(v, p, { min: 0 }),
-    ),
-    acceptedWorkCreditCount: expectInteger(
-      requireField(rec, 'acceptedWorkCreditCount', path),
-      `${path}.acceptedWorkCreditCount`,
-      { min: 0 },
-    ),
-    evaluatedAssignmentCount: expectInteger(
-      requireField(rec, 'evaluatedAssignmentCount', path),
-      `${path}.evaluatedAssignmentCount`,
-      { min: 0 },
-    ),
-    startedMissionPlanId: expectNullable(
-      requireField(rec, 'startedMissionPlanId', path),
-      `${path}.startedMissionPlanId`,
-      expectString,
-    ),
-    startedMissionPlanRevision: expectNullable(
-      requireField(rec, 'startedMissionPlanRevision', path),
-      `${path}.startedMissionPlanRevision`,
-      (v, p) => expectInteger(v, p, { min: 0 }),
-    ),
-    settledAtMs: expectInteger(requireField(rec, 'settledAtMs', path), `${path}.settledAtMs`, {
-      min: 0,
-    }),
-    recallVoterFulfillmentEligible: expectBoolean(
-      requireField(rec, 'recallVoterFulfillmentEligible', path),
-      `${path}.recallVoterFulfillmentEligible`,
-    ),
-  };
-}
-
-export function decodeMixedDagGovernanceResponse(value: unknown): MixedDagGovernanceResponse {
-  const path = 'mixed.dagGovernance';
-  const rec = expectRecord(value, path);
-  return {
-    workspaceId: parseWorkspaceId(
-      requireField(rec, 'workspaceId', path),
-      `${path}.workspaceId`,
-    ),
-    goalId: parseGoalId(requireField(rec, 'goalId', path), `${path}.goalId`),
-    forgeRequestId: parseRequestId(
-      requireField(rec, 'forgeRequestId', path),
-      `${path}.forgeRequestId`,
-    ),
-    forgeDag: decodeForgeDagCurrentEnvelope(requireField(rec, 'forge', path)),
-    governance: decodeDagSettlementGovernance(
-      requireField(rec, 'governance', path),
-      `${path}.governance`,
-    ),
-  };
-}
 
 function decodeForgeDagRunSettlementReceipt(
   value: unknown,
@@ -3337,6 +3266,74 @@ function decodeCodexQuotaWindow(value: unknown, path: string): CodexQuotaWindow 
 }
 
 const CLI_QUOTA_STATES = ['available', 'unavailable', 'not_configured'] as const;
+const CLI_QUOTA_ISSUES = ['unreported', 'limited', 'error', 'invalid'] as const;
+const CLI_ERROR_CODES = [
+  'CLI_BUSY',
+  'CLI_NOT_FOUND',
+  'CLI_AUTH_REQUIRED',
+  'CLI_ROUTE_UNAVAILABLE',
+  'CLI_RATE_LIMITED',
+  'CLI_QUOTA_EXHAUSTED',
+  'CLI_TIMEOUT',
+  'CLI_OUTPUT_LIMIT',
+  'CLI_OUTPUT_MISSING',
+  'CLI_CANCELLED',
+  'CLI_INVALID_WORKSPACE',
+  'CLI_FAILED',
+] as const satisfies readonly CliErrorCode[];
+
+function decodeOptionalQuotaTimestamp(rec: Record<string, unknown>, key: string, path: string): number | null {
+  const value = rec[key];
+  if (value === undefined || value === null) return null;
+  return expectInteger(value, path + '.' + key, { min: 0, max: 253_402_300_799_000 });
+}
+
+function decodeOptionalQuotaIssue(rec: Record<string, unknown>, key: string, path: string): CliQuotaIssue | null {
+  const value = rec[key];
+  if (value === undefined || value === null) return null;
+  return expectEnum(value, path + '.' + key, CLI_QUOTA_ISSUES);
+}
+
+function decodeOptionalCliErrorCode(
+  rec: Record<string, unknown>,
+  key: string,
+  path: string,
+): CliErrorCode | null {
+  const value = rec[key];
+  if (value === undefined || value === null) return null;
+  return expectEnum(value, path + '.' + key, CLI_ERROR_CODES);
+}
+
+function decodeOptionalRateLimitDetail(
+  rec: Record<string, unknown>,
+  key: string,
+  path: string,
+): CliRateLimitDetail | null {
+  const value = rec[key];
+  if (value === undefined || value === null) return null;
+  const detail = expectRecord(value, path + '.' + key);
+  const retryAfterSec = detail.retry_after_sec;
+  const resetsAtSec = detail.resets_at_sec;
+  const windowKind = detail.window_kind;
+  const decodedWindowKind = windowKind === undefined || windowKind === null
+    ? null
+    : expectString(windowKind, path + '.' + key + '.window_kind');
+  if (decodedWindowKind !== null && decodedWindowKind.length > 128) {
+    throw new WireDecodeError(path + '.' + key + '.window_kind', 'expected at most 128 characters');
+  }
+  return {
+    retryAfterSec: retryAfterSec === undefined || retryAfterSec === null
+      ? null
+      : expectInteger(retryAfterSec, path + '.' + key + '.retry_after_sec', {
+          min: 0,
+          max: Number.MAX_SAFE_INTEGER,
+        }),
+    resetsAtSec: resetsAtSec === undefined || resetsAtSec === null
+      ? null
+      : expectInteger(resetsAtSec, path + '.' + key + '.resets_at_sec', { min: 0, max: 253_402_300_799 }),
+    windowKind: decodedWindowKind,
+  };
+}
 
 function decodeAntigravityQuotaWindow(value: unknown, path: string): AntigravityQuotaWindow {
   const rec = expectRecord(value, path);
@@ -3358,10 +3355,21 @@ function decodeAntigravityQuotas(value: unknown, path: string): AntigravityQuota
   const state = expectEnum(requireField(rec, 'state', path), path + '.state', CLI_QUOTA_STATES);
   const windows = decodeArray(requireField(rec, 'windows', path), path + '.windows', decodeAntigravityQuotaWindow);
   const keys = new Set(windows.map(({ group, durationMinutes }) => group + ':' + String(durationMinutes)));
-  if (windows.length > 4 || keys.size !== windows.length || (state === 'available') !== (windows.length > 0)) {
+  let issue = decodeOptionalQuotaIssue(rec, 'issue', path);
+  if (windows.length > 4 || keys.size !== windows.length ||
+      (state === 'available' && windows.length === 0 && issue === null) ||
+      (state !== 'available' && windows.length > 0 && issue === null)) {
     throw new WireDecodeError(path, 'invalid Antigravity quota windows');
   }
-  return { state, windows };
+  if (state === 'available' && windows.length === 0) issue = 'unreported';
+  return {
+    state,
+    windows,
+    observedAtMs: decodeOptionalQuotaTimestamp(rec, 'observed_at_ms', path),
+    rateLimit: decodeOptionalRateLimitDetail(rec, 'rate_limit', path),
+    errorCode: decodeOptionalCliErrorCode(rec, 'error_code', path),
+    issue,
+  };
 }
 
 const CLAUDE_QUOTA_BUCKETS: readonly ClaudeQuotaBucket[] = ['all_models', 'fable', 'sonnet', 'opus'];
@@ -3393,35 +3401,125 @@ function decodeClaudeQuotas(value: unknown, path: string): ClaudeQuotas {
   const state = expectEnum(requireField(rec, 'state', path), path + '.state', CLI_QUOTA_STATES);
   const windows = decodeArray(requireField(rec, 'windows', path), path + '.windows', decodeClaudeQuotaWindow);
   const keys = new Set(windows.map(({ bucket, durationMinutes }) => bucket + ':' + String(durationMinutes)));
-  if (windows.length > 8 || keys.size !== windows.length || (state === 'available') !== (windows.length > 0)) {
+  let issue = decodeOptionalQuotaIssue(rec, 'issue', path);
+  if (windows.length > 8 || keys.size !== windows.length ||
+      (state === 'available' && windows.length === 0 && issue === null) ||
+      (state !== 'available' && windows.length > 0 && issue === null)) {
     throw new WireDecodeError(path, 'invalid Claude quota windows');
   }
-  return { state, windows };
+  if (state === 'available' && windows.length === 0) issue = 'unreported';
+  return {
+    state,
+    windows,
+    observedAtMs: decodeOptionalQuotaTimestamp(rec, 'observed_at_ms', path),
+    rateLimit: decodeOptionalRateLimitDetail(rec, 'rate_limit', path),
+    errorCode: decodeOptionalCliErrorCode(rec, 'error_code', path),
+    issue,
+  };
+}
+
+function decodeProvider<T>(
+  value: unknown,
+  path: string,
+  decode: (value: unknown, path: string) => T,
+  invalid: T,
+): T | null {
+  if (value === undefined || value === null) return null;
+  try {
+    return decode(value, path);
+  } catch (error: unknown) {
+    if (!(error instanceof WireDecodeError)) throw error;
+    return invalid;
+  }
+}
+
+type CodexQuotaReading = Pick<
+  CliQuotasResponse,
+  | 'codexState'
+  | 'primary'
+  | 'secondary'
+  | 'codexObservedAtMs'
+  | 'codexAccountObservedAtMs'
+  | 'codexRateLimit'
+  | 'codexErrorCode'
+  | 'codexIssue'
+>;
+
+function decodeCodexQuotaReading(
+  rec: Record<string, unknown>,
+  path: string,
+): CodexQuotaReading {
+  try {
+    const codexState = expectEnum(
+      requireField(rec, 'codex_state', path),
+      path + '.codex_state',
+      CLI_QUOTA_STATES,
+    );
+    const primary = rec.primary === undefined
+      ? null
+      : expectNullable(rec.primary, path + '.primary', decodeCodexQuotaWindow);
+    const secondary = rec.secondary === undefined
+      ? null
+      : expectNullable(rec.secondary, path + '.secondary', decodeCodexQuotaWindow);
+    const issue = decodeOptionalQuotaIssue(rec, 'codex_issue', path);
+    const hasWindows = primary !== null || secondary !== null;
+    if (codexState !== 'available' && hasWindows && issue === null) {
+      throw new WireDecodeError(path, 'Codex state conflicts with the reported limit windows');
+    }
+    return {
+      codexState,
+      primary,
+      secondary,
+      codexObservedAtMs: decodeOptionalQuotaTimestamp(rec, 'codex_observed_at_ms', path),
+      codexAccountObservedAtMs: decodeOptionalQuotaTimestamp(
+        rec,
+        'codex_account_observed_at_ms',
+        path,
+      ),
+      codexRateLimit: decodeOptionalRateLimitDetail(rec, 'codex_rate_limit', path),
+      codexErrorCode: decodeOptionalCliErrorCode(rec, 'codex_error_code', path),
+      codexIssue: codexState === 'available' && !hasWindows && issue === null
+        ? 'unreported'
+        : issue,
+    };
+  } catch (error: unknown) {
+    if (!(error instanceof WireDecodeError)) throw error;
+    return {
+      codexState: 'unavailable',
+      primary: null,
+      secondary: null,
+      codexObservedAtMs: null,
+      codexAccountObservedAtMs: null,
+      codexRateLimit: null,
+      codexErrorCode: null,
+      codexIssue: 'invalid',
+    };
+  }
 }
 
 export function decodeCliQuotasResponse(value: unknown): CliQuotasResponse {
   const path = 'diagnostics.cli.quotas';
   const rec = expectRecord(value, path);
-  const codexState = expectEnum(requireField(rec, 'codex_state', path), path + '.codex_state', CLI_QUOTA_STATES);
-  const primary = expectNullable(requireField(rec, 'primary', path), path + '.primary', decodeCodexQuotaWindow);
-  const secondary = expectNullable(requireField(rec, 'secondary', path), path + '.secondary', decodeCodexQuotaWindow);
-  if ((codexState === 'available') !== (primary !== null || secondary !== null)) {
-    throw new WireDecodeError(path, 'Codex state does not match the reported limit windows');
-  }
+  const codex = decodeCodexQuotaReading(rec, path);
+  const antigravity = decodeProvider(
+    rec.antigravity,
+    path + '.antigravity',
+    decodeAntigravityQuotas,
+    { state: 'unavailable', windows: [], issue: 'invalid' },
+  );
+  const claude = decodeProvider(
+    rec.claude,
+    path + '.claude',
+    decodeClaudeQuotas,
+    { state: 'unavailable', windows: [], issue: 'invalid' },
+  );
   return {
-    codexState,
-    primary,
-    secondary,
-    antigravity:
-      expectOptionalField(rec, 'antigravity', path, (inner, innerPath) =>
-        expectNullable(inner, innerPath, decodeAntigravityQuotas),
-      ) ?? null,
-    claude:
-      expectOptionalField(rec, 'claude', path, (inner, innerPath) =>
-        expectNullable(inner, innerPath, decodeClaudeQuotas),
-      ) ?? null,
-    observedAtMs: expectInteger(requireField(rec, 'observed_at_ms', path), path + '.observed_at_ms',
-      { min: 0, max: 253_402_300_799_000 }),
+    ...codex,
+    antigravity,
+    claude,
+    observedAtMs: rec.observed_at_ms === undefined || rec.observed_at_ms === null
+      ? null
+      : expectInteger(rec.observed_at_ms, path + '.observed_at_ms', { min: 0, max: 253_402_300_799_000 }),
   };
 }
 

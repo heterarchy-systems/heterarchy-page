@@ -24,6 +24,18 @@ import {
   type ConsoleCatalogRequestJsonFn,
 } from './consoleCatalogClient';
 import {
+  applyConsoleTeamPreset,
+  deleteConsoleTeamPreset,
+  fetchConsoleTeamPresets,
+  upsertConsoleTeamPreset,
+} from './teamPresetClient';
+import type {
+  ApplyTeamPresetRequest,
+  ApplyTeamPresetResponse,
+  TeamPresetsResponse,
+  UpsertTeamPresetRequest,
+} from './teamPresetTypes';
+import {
   deleteMcpRegistryServer,
   fetchConsoleSystemHealth,
   fetchDiscoveredMcpCandidates,
@@ -33,11 +45,14 @@ import {
   postConsoleDoctorRun,
   postDecideMemoryAdmission,
   postResolveMcpRoleMount,
+  probeMcpRegistryServer,
   putMcpRegistryServer,
   type ListMcpRegistryOptions,
   type Wave2RequestJsonFn,
 } from './wave2ConsoleClient';
 import { scopedEvents, scopedInspection, scopedRunList } from './dagRunScope';
+import { decodeDagRunUsage } from './dagRunUsage';
+import type { DagRunUsage } from './dagRunUsage';
 import { CanonicalRpcMethod } from '../../shared/executionContracts';
 import {
   createRequestId,
@@ -104,7 +119,6 @@ import {
   decodeForgeWriterLeaseGetEnvelope,
   decodeHealthzResponse,
   decodeLaunchDagRunResponse,
-  decodeMixedDagGovernanceResponse,
   decodeMixedDagRunOverviewResponse,
   decodeOrchestrationSseFrame,
   decodeOutputStreamFrame,
@@ -317,7 +331,6 @@ import type {
   LaunchDagRunRequest,
   LaunchDagRunResponse,
   McpConnectionsResponse,
-  MixedDagGovernanceResponse,
   MixedDagRunOverviewResponse,
   OrchestrationSseMessage,
   OutputStreamFrame,
@@ -349,6 +362,7 @@ import type {
   AutopilotPreflightCoverageResponse,
   ConsoleDoctorActionRequest,
   ConsoleDoctorReceiptResponse,
+  ConsoleMcpRegistryProbeResponse,
   ConsoleMcpRegistryResponse,
   ConsoleSystemHealthResponse,
   DagMemoryAdmissionReceipt,
@@ -460,6 +474,18 @@ export class GatewayClient {
   public deleteSkillPackage(packageId: string, signal?: AbortSignal): Promise<SkillPackagesResponse> {
     return deleteConsoleSkillPackage(this.catalogReq, packageId, signal);
   }
+  public fetchTeamPresets(signal?: AbortSignal): Promise<TeamPresetsResponse> {
+    return fetchConsoleTeamPresets(this.catalogReq, signal);
+  }
+  public upsertTeamPreset(request: UpsertTeamPresetRequest, signal?: AbortSignal): Promise<TeamPresetsResponse> {
+    return upsertConsoleTeamPreset(this.catalogReq, request, signal);
+  }
+  public deleteTeamPreset(presetId: string, signal?: AbortSignal): Promise<TeamPresetsResponse> {
+    return deleteConsoleTeamPreset(this.catalogReq, presetId, signal);
+  }
+  public applyTeamPreset(presetId: string, request: ApplyTeamPresetRequest, signal?: AbortSignal): Promise<ApplyTeamPresetResponse> {
+    return applyConsoleTeamPreset(this.catalogReq, presetId, request, signal);
+  }
   public fetchSchedules(signal?: AbortSignal): Promise<SchedulesResponse> {
     return fetchConsoleSchedules(this.catalogReq, signal);
   }
@@ -470,61 +496,24 @@ export class GatewayClient {
     return toggleConsoleSchedule(this.catalogReq, scheduleId, enabled, signal);
   }
 
-  public async runScheduleNow(
-    scheduleId: string,
-requestId: string,
-    signal?: AbortSignal,
-  ): Promise<SchedulesResponse> {
-    const raw = await this.requestJson(
-      'POST',
-      `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/run-now`,
-      'none',
-{ request_id: requestId },
-      signal,
-    );
-    return decodeSchedulesResponse(raw);
+  public async runScheduleNow(scheduleId: string, requestId: string, signal?: AbortSignal): Promise<SchedulesResponse> {
+    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/run-now`, 'none', { request_id: requestId }, signal));
   }
 
-  public async updateSchedule(
-    scheduleId: string,
-    request: UpdateScheduleRequest,
-    signal?: AbortSignal,
-  ): Promise<SchedulesResponse> {
-    const raw = await this.requestJson('PUT', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`, 'none', buildUpdateScheduleWireBody(request), signal);
-    return decodeSchedulesResponse(raw);
+  public async updateSchedule(scheduleId: string, request: UpdateScheduleRequest, signal?: AbortSignal): Promise<SchedulesResponse> {
+    return decodeSchedulesResponse(await this.requestJson('PUT', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`, 'none', buildUpdateScheduleWireBody(request), signal));
   }
 
-  public async decideScheduleApproval(
-    scheduleId: string,
-    decision: ScheduleApprovalDecision,
-    signal?: AbortSignal,
-  ): Promise<SchedulesResponse> {
-    const raw = await this.requestJson('POST', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/approval`, 'none', { decision }, signal);
-    return decodeSchedulesResponse(raw);
+  public async decideScheduleApproval(scheduleId: string, decision: ScheduleApprovalDecision, signal?: AbortSignal): Promise<SchedulesResponse> {
+    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/approval`, 'none', { decision }, signal));
   }
 
-  public async resolveScheduleOccurrence(
-    occurrenceId: string,
-    resolution: ScheduleOccurrenceResolution,
-    note: string | null = null,
-    signal?: AbortSignal,
-  ): Promise<SchedulesResponse> {
-    const raw = await this.requestJson('POST', `/diagnostics/console/schedule-runs/${encodeURIComponent(occurrenceId)}/resolve`, 'none', { resolution, note }, signal);
-    return decodeSchedulesResponse(raw);
+  public async resolveScheduleOccurrence(occurrenceId: string, resolution: ScheduleOccurrenceResolution, note: string | null = null, signal?: AbortSignal): Promise<SchedulesResponse> {
+    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedule-runs/${encodeURIComponent(occurrenceId)}/resolve`, 'none', { resolution, note }, signal));
   }
 
-  public async deleteSchedule(
-    scheduleId: string,
-    signal?: AbortSignal,
-  ): Promise<SchedulesResponse> {
-    const raw = await this.requestJson(
-      'DELETE',
-      `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`,
-      'none',
-      undefined,
-      signal,
-    );
-    return decodeSchedulesResponse(raw);
+  public async deleteSchedule(scheduleId: string, signal?: AbortSignal): Promise<SchedulesResponse> {
+    return decodeSchedulesResponse(await this.requestJson('DELETE', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`, 'none', undefined, signal));
   }
 
 
@@ -2046,7 +2035,22 @@ requestId: string,
     return scopedInspection(decodeDagRunInspection(raw), workspaceId, dagRunId);
   }
 
-  public async getDagRunConvergence(
+public async getDagRunUsage(
+  workspaceId: WorkspaceId,
+  dagRunId: DagRunId,
+  signal?: AbortSignal,
+): Promise<DagRunUsage> {
+  const raw = await this.requestJson(
+    'GET',
+    `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/usage`,
+    'orchestration',
+    undefined,
+    signal,
+  );
+  return decodeDagRunUsage(raw, { workspaceId, dagRunId });
+}
+
+public async getDagRunConvergence(
     workspaceId: WorkspaceId,
     dagRunId: DagRunId,
     signal?: AbortSignal,
@@ -2086,6 +2090,13 @@ requestId: string,
     optionsOrSignal?: ListMcpRegistryOptions | AbortSignal,
   ): Promise<ConsoleMcpRegistryResponse> {
     return fetchMcpRegistry(this.wave2Req, optionsOrSignal);
+  }
+  public probeMcpRegistryServer(
+    serverId: string,
+    workspaceId?: string | null,
+    signal?: AbortSignal,
+  ): Promise<ConsoleMcpRegistryProbeResponse> {
+    return probeMcpRegistryServer(this.wave2Req, serverId, workspaceId, signal);
   }
   public discoverMcpCandidates(
     workspaceId?: string | null,
@@ -2232,38 +2243,6 @@ requestId: string,
   }
 
   // --- Mixed BFF Endpoints ---
-
-  public async fetchDagGovernanceOverview(
-    workspaceId: WorkspaceId,
-    scope: ForgeWorkspaceScope,
-    goalId: GoalId,
-    dagRevision: number,
-    signal?: AbortSignal,
-  ): Promise<MixedDagGovernanceResponse> {
-    const body = {
-      forge_request: {
-        forge_api: 1,
-        request_id: createRequestId(),
-        op: 'dag.read_current',
-        payload: {
-          scope,
-          goal_id: goalId,
-        },
-      },
-      governance_query: {
-        goalId,
-        dagRevision,
-      },
-    };
-    const raw = await this.requestJson(
-      'POST',
-      `/mixed/workspaces/${workspaceId}/dags/governance-overview`,
-      'mixed',
-      body,
-      signal,
-    );
-    return decodeMixedDagGovernanceResponse(raw);
-  }
 
   public async fetchDagRunOverview(
     workspaceId: WorkspaceId,

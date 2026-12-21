@@ -69,6 +69,21 @@ function dagRunWire(dagRunId: string, state: string, title: string, updatedAtMs:
   };
 }
 
+function emptyDagRunUsageWire(workspaceId: string, dagRunId: string): Wire {
+  const total = { total: null, receiptCount: 0 };
+  return {
+    workspaceId,
+    dagRunId,
+    snapshotCount: 0,
+    scannedSnapshotCount: 0,
+    unavailableSnapshotCount: 0,
+    usageReceiptCount: 0,
+    receipts: [],
+    totals: { inputTokens: total, cachedInputTokens: total, outputTokens: total },
+    currentContextUsage: null,
+  };
+}
+
 function orchestratorPendingGovWire(): Wire {
   return {
     organizationId: ORG_ID,
@@ -213,6 +228,8 @@ describe('ProjectHomeView boundary contracts', () => {
               totalCount: 0,
               byProject: [{ projectId: PROJECT_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 0, scheduleAttentionCount: 2 }],
               decisions: [],
+              dagRunEscalations: [],
+              scheduleCircuits: [],
             }),
           );
         }
@@ -322,13 +339,75 @@ describe('ProjectHomeView boundary contracts', () => {
     });
   });
 
-  it('rejects foreign runs and a late event page when a project adopts a different workspace', async () => {
+  it('reports a scoped terminal inspection to the workspace snapshot owner', async () => {
+    const workspaceId = parseWorkspaceId(PROJECT_WORKSPACE_ID);
+    const runId = DISMISSED_RUN_ID;
+    const activeRun = dagRunWire(runId, 'ACTIVE', 'Terminal owner task', 20_000);
+    const terminalRun = { ...dagRunWire(runId, 'ABORTED', 'Terminal owner task', 30_000), revision: 2 };
+    const root = `/orchestrations/workspaces/${workspaceId}/dag-runs`;
+    const project = {
+      projectId: parseWorkspaceId(PROJECT_ID),
+      workspaceId,
+      displayName: 'alpha',
+      hostPath: '/tmp/alpha',
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    };
+    const onTerminalRunObserved = vi.fn();
+    const client = new GatewayClient({
+      baseUrl: 'https://gateway.test',
+      fetchImpl: (input) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        if (url.pathname === root) return Promise.resolve(json({ runs: [activeRun] }));
+        if (url.pathname === `${root}/${runId}`) {
+          return Promise.resolve(json({
+            run: terminalRun,
+            members: [],
+            verificationPanel: null,
+            verdicts: [],
+            acceptanceCriteria: [],
+          }));
+        }
+        if (url.pathname === `${root}/${runId}/events`) {
+          return Promise.resolve(json({ events: [], nextAfterSeq: null, hasMore: false }));
+        }
+        if (url.pathname === `${root}/${runId}/usage`) {
+          return Promise.resolve(json(emptyDagRunUsageWire(workspaceId, runId)));
+        }
+        if (url.pathname === `/diagnostics/console/workspaces/${workspaceId}/dag-runs/${runId}/convergence`) {
+          return Promise.resolve(json({ workspaceId, dagRunId: runId, convergenceLoop: null, rounds: [], promptReceipts: [] }));
+        }
+        return Promise.resolve(json({}, 404));
+      },
+    });
+
+    render(
+      <ProjectRunsView
+        client={client}
+        project={project}
+        online
+        selectedRunId={runId}
+        onTerminalRunObserved={onTerminalRunObserved}
+      />,
+    );
+
+    await waitFor(() => { expect(onTerminalRunObserved).toHaveBeenCalledTimes(1); });
+    expect(onTerminalRunObserved).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId, dagRunId: runId, state: 'ABORTED' }),
+    );
+  });
+
+  it('rejects foreign runs and late inspection/event data after a workspace change', async () => {
     let deliver: (response: Response) => void = () => { throw new Error('No event request'); };
+    let deliverInspection: (response: Response) => void = () => { throw new Error('No inspection request'); };
     const response = new Promise<Response>((resolve) => { deliver = resolve; });
+    const inspectionResponse = new Promise<Response>((resolve) => { deliverInspection = resolve; });
     const project = { projectId: parseWorkspaceId(PROJECT_ID), workspaceId: parseWorkspaceId(PROJECT_WORKSPACE_ID),
       displayName: 'alpha', hostPath: '/tmp/alpha', createdAtMs: 1, updatedAtMs: 1 };
     const run = dagRunWire(DISMISSED_RUN_ID, 'ACTIVE', 'Alpha run', 20_000);
     let signal: AbortSignal | null | undefined;
+    let inspectionSignal: AbortSignal | null | undefined;
+    const onTerminalRunObserved = vi.fn();
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
       fetchImpl: (input, init) => {
@@ -337,18 +416,45 @@ describe('ProjectHomeView boundary contracts', () => {
           signal = init?.signal;
           return response;
         }
+        if (url.endsWith(`/${DISMISSED_RUN_ID}`)) {
+          inspectionSignal = init?.signal;
+          return inspectionResponse;
+        }
         return Promise.resolve(json({ runs: [run] }));
       },
     });
-    const view = (p: typeof project) => <ProjectRunsView client={client} project={p} online onOpen={vi.fn()} />;
+    const view = (p: typeof project) => (
+      <ProjectRunsView
+        client={client}
+        project={p}
+        online
+        onOpen={vi.fn()}
+        onTerminalRunObserved={onTerminalRunObserved}
+      />
+    );
     const ui = render(view(project));
-    await waitFor(() => { expect(signal?.aborted).toBe(false); });
+    await waitFor(() => {
+      expect(signal?.aborted).toBe(false);
+      expect(inspectionSignal?.aborted).toBe(false);
+    });
     expect(screen.getByRole('heading', { name: 'Alpha run' })).toBeTruthy();
     ui.rerender(view({ ...project, workspaceId: parseWorkspaceId(RETIRED_TEAM_ID) }));
     await screen.findByRole('alert');
-    await act(async () => { deliver(json({ events: [], nextAfterSeq: null, hasMore: false })); await response; });
+    await act(async () => {
+      deliver(json({ events: [], nextAfterSeq: null, hasMore: false }));
+      deliverInspection(json({
+        run: { ...run, state: 'ABORTED', updatedAtMs: 30_000 },
+        members: [],
+        verificationPanel: null,
+        verdicts: [],
+        acceptanceCriteria: [],
+      }));
+      await Promise.all([response, inspectionResponse]);
+    });
     expect(signal?.aborted).toBe(true);
+    expect(inspectionSignal?.aborted).toBe(true);
     expect(screen.queryByText('Alpha run')).toBeNull();
+    expect(onTerminalRunObserved).not.toHaveBeenCalled();
   });
 
   it('follows the event cursor once per page, auto-hydrates inspection, and fails closed on mismatched workspaceId', async () => {
@@ -370,6 +476,9 @@ describe('ProjectHomeView boundary contracts', () => {
           ? { events: [event(1), event(2)], nextAfterSeq: null, hasMore: false }
           : { events: [event(1)], nextAfterSeq: 1, hasMore: true }));
       }
+      if (url.pathname === `${root}/${DISMISSED_RUN_ID}/usage`) {
+        return Promise.resolve(json(emptyDagRunUsageWire(workspaceId, DISMISSED_RUN_ID)));
+      }
       if (url.pathname === `${root}/${DISMISSED_RUN_ID}`) {
         requested.push(url.pathname);
         return Promise.resolve(json({
@@ -388,6 +497,7 @@ describe('ProjectHomeView boundary contracts', () => {
     expect(within(list).queryByRole('button', { name: /DAG 열기|Open DAG/ })).toBeNull();
     const alert = await within(list).findByRole('alert');
     expect(alert.textContent).toContain(i18n.t('executions.error'));
+    expect(within(list).queryByText(i18n.t('executions.runUsage.error'))).toBeNull();
     expect(requested).toHaveLength(1);
     expect(screen.getByTestId('project-runs')).toBe(list);
   });
@@ -407,7 +517,7 @@ describe('ProjectHomeView boundary contracts', () => {
           return Promise.resolve(json({ code: 'ORCHESTRATION_UNAVAILABLE', message: 'down', retryable: true }, 503));
         }
         if (path === '/orchestrations/owner-decisions') {
-          return Promise.resolve(json({ totalCount: 0, byProject: [], decisions: [] }));
+          return Promise.resolve(json({ totalCount: 0, byProject: [], decisions: [], dagRunEscalations: [], scheduleCircuits: [] }));
         }
         return Promise.resolve(new Response('{}', { status: 404 }));
       },
@@ -455,7 +565,7 @@ describe('ProjectHomeView boundary contracts', () => {
         }
         if (path === '/orchestrations/owner-decisions') {
           g6Calls += 1;
-          return Promise.resolve(json({ totalCount: 0, byProject: [], decisions: [] }));
+          return Promise.resolve(json({ totalCount: 0, byProject: [], decisions: [], dagRunEscalations: [], scheduleCircuits: [] }));
         }
         if (path === `/orchestrations/projects/${PROJECT_ID}/organization`) {
           g1Calls += 1;

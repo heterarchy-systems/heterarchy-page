@@ -1,7 +1,9 @@
+import { WireDecodeError } from '../../shared/decode';
 import {
   decodeAutopilotPreflightCoverageResponse,
   decodeConsoleDoctorReceiptResponse,
-  decodeConsoleMcpRegistryResponse,
+  decodeConsoleMcpRegistryProbeResponse,
+decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
   decodeDagMemoryAdmissionReceipt,
   decodePendingMemoryAdmissionsResponse,
@@ -12,6 +14,7 @@ import type {
   AutopilotPreflightCoverageResponse,
   ConsoleDoctorActionRequest,
   ConsoleDoctorReceiptResponse,
+  ConsoleMcpRegistryProbeResponse,
   ConsoleMcpRegistryResponse,
   ConsoleSystemHealthResponse,
   DagMemoryAdmissionReceipt,
@@ -190,6 +193,29 @@ export async function fetchMcpRegistry(
   return decodeConsoleMcpRegistryResponse(raw);
 }
 
+export async function probeMcpRegistryServer(
+  requestJson: Wave2RequestJsonFn,
+  serverId: string,
+  workspaceId?: string | null,
+  signal?: AbortSignal,
+): Promise<ConsoleMcpRegistryProbeResponse> {
+  const trimmedWorkspaceId = workspaceId?.trim();
+  const raw = await requestJson(
+    'POST',
+    `/diagnostics/console/mcp-registry/${encodeURIComponent(serverId)}/probe`,
+    'orchestration',
+    trimmedWorkspaceId === undefined || trimmedWorkspaceId.length === 0
+      ? {}
+      : { workspaceId: trimmedWorkspaceId },
+    signal,
+  );
+  const response = decodeConsoleMcpRegistryProbeResponse(raw);
+  if (response.serverId !== serverId) {
+    throw new WireDecodeError('diagnostics.mcpRegistryProbe.serverId', 'does not match requested server');
+  }
+  return response;
+}
+
 export async function fetchDiscoveredMcpCandidates(
   requestJson: Wave2RequestJsonFn,
   workspaceId?: string | null,
@@ -222,6 +248,9 @@ export async function putMcpRegistryServer(
     workspaceIds: scope === 'workspace' ? [...(request.workspaceIds ?? [])] : [],
     enabled: request.enabled ?? true,
     description: request.description ?? '',
+    ...(request.pinnedTools === undefined || request.pinnedTools === null
+      ? {}
+      : { pinnedTools: request.pinnedTools.map((pin) => ({ ...pin })) }),
   };
   const raw = await requestJson(
     'PUT',

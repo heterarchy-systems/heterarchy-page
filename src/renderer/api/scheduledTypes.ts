@@ -1,10 +1,27 @@
-import type { ForgeWorkspaceScope } from './types';
-import type { ConsoleChatRequest, CreateDiscussionSessionRequest } from './types';
+import type {
+  ConsoleChatRequest,
+  CreateDiscussionSessionRequest,
+  DagSettlementMode,
+  ForgeWorkspaceScope,
+} from './types';
 
 export type ScheduleCreatorKind = 'user' | 'agent_mcp' | 'discussion_handoff';
 export type ScheduleApprovalState = 'approved' | 'pending_ceo_approval' | 'rejected';
 export type ScheduleApprovalDecision = 'approve' | 'reject';
 export type ScheduleOccurrenceResolution = 'mark_failed' | 'mark_completed';
+export type ScheduleOnParkedPolicy = 'skip' | 'continue' | 'safe_mode_tick';
+
+export interface ScheduleLivenessProjection {
+  readonly consecutiveFailures: number;
+  readonly consecutiveDegradedCount: number;
+  readonly maxConsecutiveFailures: number;
+  readonly circuitOpenAtMs: number | null;
+  readonly lastHealthyAtMs: number | null;
+  readonly deadmanAlertedAtMs: number | null;
+  readonly forcedFullAuditEveryK?: number | null | undefined;
+  readonly tier0TickCount?: number | undefined;
+  readonly tier0ScoutMissCount?: number | undefined;
+}
 
 export interface ScheduledJobItem {
   readonly scheduleId: string;
@@ -24,6 +41,9 @@ export interface ScheduledJobItem {
   readonly teamName: string | null;
   /** Native Organization owning `teamId`; null for no team or a legacy workspace team. Never set without `teamId`. */
   readonly organizationId: string | null;
+  readonly organizerProfileId?: string | null | undefined;
+  readonly organizerName?: string | null | undefined;
+  readonly organizerRole?: string | null | undefined;
   readonly createdByKind: ScheduleCreatorKind;
   readonly sourceSessionId: string | null;
   readonly approvalState: ScheduleApprovalState;
@@ -34,6 +54,10 @@ export interface ScheduledJobItem {
   readonly nextRunAtMs: number | null;
   readonly lastOccurrence: ScheduledOccurrence | null;
   readonly recentOccurrences: readonly ScheduledOccurrence[];
+  readonly onParked?: ScheduleOnParkedPolicy | undefined;
+  readonly maxTickDurationSeconds?: number | null | undefined;
+  readonly maxConsecutiveFailures?: number | null | undefined;
+  readonly liveness?: ScheduleLivenessProjection | null | undefined;
 }
 
 export type ScheduledTrigger =
@@ -42,7 +66,6 @@ export type ScheduledTrigger =
 
 export type ScheduledExecutionKind = 'chat' | 'discussion' | 'dag';
 export type ScheduledOccurrenceStatus =
-  | 'queued'
   | 'waiting_executor'
   | 'skipped'
   | 'blocked'
@@ -51,6 +74,7 @@ export type ScheduledOccurrenceStatus =
   | 'running'
   | 'completed'
   | 'failed'
+  | 'parked'
   | 'dispatch_unknown';
 
 export interface ScheduledOccurrence {
@@ -104,6 +128,9 @@ export interface ScheduledDagConfig {
   readonly workspace_host_path: string | null;
   readonly staged_dag_waves: boolean;
   readonly autonomous_coordinator: boolean;
+  readonly settlement_mode?: DagSettlementMode | null | undefined;
+  readonly ceo_full_delegation?: boolean | null | undefined;
+  readonly allow_degraded_ceo_settlement?: boolean | null | undefined;
 }
 
 export type ScheduledAction =
@@ -124,23 +151,6 @@ export interface ScheduledPendingRunsResponse {
   readonly runs: readonly ScheduledPendingRun[];
 }
 
-export interface ScheduledClaimResponse {
-  readonly claimed: boolean;
-  readonly occurrence: ScheduledOccurrence | null;
-  readonly claimToken: string | null;
-  readonly action: ScheduledAction | null;
-}
-
-export interface ScheduledOccurrenceReportRequest {
-  readonly claimToken: string;
-  readonly status: Extract<
-    ScheduledOccurrenceStatus,
-    'run_created' | 'running' | 'completed' | 'failed' | 'dispatch_unknown' | 'blocked'
-  >;
-  readonly executionId: string | null;
-  readonly error: string | null;
-}
-
 export interface SchedulesResponse {
   readonly schedules: readonly ScheduledJobItem[];
 }
@@ -159,11 +169,17 @@ export interface CreateScheduleRequest {
   readonly teamName?: string | null | undefined;
   /** Native Organization of `teamId`; sent only together with `teamId`. */
   readonly organizationId?: string | null | undefined;
+  readonly organizerProfileId?: string | null | undefined;
+  readonly organizerName?: string | null | undefined;
+  readonly organizerRole?: string | null | undefined;
   readonly createdByKind?: ScheduleCreatorKind | undefined;
   readonly sourceSessionId?: string | null | undefined;
   readonly injectPriorSummary?: boolean | undefined;
   readonly requiresCeoApproval?: boolean | undefined;
   readonly escalationReason?: string | null | undefined;
+  readonly onParked?: ScheduleOnParkedPolicy | undefined;
+  readonly maxTickDurationSeconds?: number | null | undefined;
+  readonly maxConsecutiveFailures?: number | null | undefined;
 }
 
 export interface UpdateScheduleRequest {
@@ -178,8 +194,14 @@ export interface UpdateScheduleRequest {
   readonly teamName?: string | null | undefined;
   /** Native Organization of `teamId`; sent only together with `teamId`. */
   readonly organizationId?: string | null | undefined;
+  readonly organizerProfileId?: string | null | undefined;
+  readonly organizerName?: string | null | undefined;
+  readonly organizerRole?: string | null | undefined;
   readonly injectPriorSummary?: boolean | undefined;
   readonly enabled?: boolean | undefined;
+  readonly onParked?: ScheduleOnParkedPolicy | undefined;
+  readonly maxTickDurationSeconds?: number | null | undefined;
+  readonly maxConsecutiveFailures?: number | null | undefined;
 }
 
 export interface ScheduleDiscussionHandoffRequest {

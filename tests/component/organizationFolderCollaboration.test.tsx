@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,10 +9,26 @@ import type { OrganizationCollabInspection, OrganizationCollabLaunchRequest } fr
 import { OrganizationGovernanceCommands } from '../../src/renderer/api/organizationGovernanceCommands';
 import { OrganizationMissionCommands } from '../../src/renderer/api/organizationMissionCommands';
 import type { OrganizationMissionSummary } from '../../src/renderer/api/organizationMissionTypes';
-import type { DagRun, DagRunEvent, DagRunInspection, DagRunMember, DagRunRoleKind, EdgeDispatchedPromptReceipt } from '../../src/renderer/api/types';
+import type {
+  DagRun,
+  DagRunEvent,
+  DagRunInspection,
+  DagRunMember,
+  DagRunRoleKind,
+  EdgeDispatchedPromptReceipt,
+  ForgeActivityProjection,
+  ForgeActivityScope,
+  ForgeDagCurrentFoundResult,
+  ForgeDagNode,
+  ForgeGoal,
+  ForgeWriterLeaseFoundResult,
+  RegisteredWorkspaceScope,
+} from '../../src/renderer/api/types';
 import { OrganizationModeView, type OrganizationModeClient } from '../../src/renderer/components/center/OrganizationModeView';
 import { OrganizationTeamsTab } from '../../src/renderer/components/center/OrganizationTeamsTab';
 import { OrganizationCollabLaunchModal } from '../../src/renderer/components/center/organization/OrganizationCollabLaunchModal';
+import { OrganizationCollabCandidateIntentBuilder } from '../../src/renderer/components/center/organization/OrganizationCollabCandidateIntentBuilder';
+import type { OrganizationCollabCandidateIntentClient } from '../../src/renderer/components/center/organization/organizationCollabCandidateIntentClient';
 import { OrganizationCollaborationMap } from '../../src/renderer/components/center/organization/OrganizationCollaborationMap';
 import { TeamFolderActivityPanel } from '../../src/renderer/components/center/organization/TeamFolderActivityPanel';
 import type {
@@ -25,7 +41,9 @@ import type { NativeOrganizationsController } from '../../src/renderer/component
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
 import {
   parseDagRunEventId, parseDagRunEventSeq, parseDagRunId, parseDagRunMemberId,
-  parseDagRunRevision, parseProfileId, parseSha256Hex, parseSnapshotId, parseWorkspaceId,
+parseActivityId, parseDagRevision, parseDagRunRevision, parseGoalId, parseLocationId,
+parseLocationRevision, parseNodeId, parseProfileId, parseScopeRevision, parseSha256Hex,
+parseSnapshotId, parseWorkspaceId, parseWorkspaceRevision,
   type DagRunMemberId, type ProfileId,
 } from '../../src/shared/ids';
 
@@ -1202,5 +1220,238 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
     const opsSeat = screen.getByTestId(`org-collab-node-${TEAM_OPS}`);
     expect(within(opsSeat).getByTestId(`org-collab-node-leader-${TEAM_OPS}`).textContent).toBe('리더 미선출 (CEO 조율)');
     expect(opsSeat.getAttribute('title')).toContain('Codex ×2');
+  });
+});
+
+describe('organization collaboration write candidate', () => {
+  it('adds an author only after current target and active lease readback', async () => {
+    const user = userEvent.setup();
+    const { ledger, profiles } = buildSkyQuantFixture();
+    const candidateLedger = {
+      ...ledger,
+      teams: ledger.teams.map((entry) =>
+        entry.team.teamId === TEAM_RESEARCH
+          ? {
+              ...entry,
+              members: [
+                ...entry.members,
+                makeTeamMember(TEAM_RESEARCH, 'part-ceo', PROFILE_CEO, '퀀트 CEO', 'CEO'),
+              ],
+            }
+          : entry,
+      ),
+    };
+    const activityId = parseActivityId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+    const goalId = parseGoalId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+    const nodeId = parseNodeId('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    const registeredScope: RegisteredWorkspaceScope = {
+      workspaceId: WORKSPACE_ID,
+      locationId: parseLocationId('dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
+      locationRevision: parseLocationRevision(2),
+      workspaceRevision: parseWorkspaceRevision(3),
+      locator: 'repo',
+      active: true,
+      revision: parseScopeRevision(1),
+      generation: 1,
+      updatedAtMs: 1,
+      replayed: false,
+    };
+    const activityScope: ForgeActivityScope = {
+      workspace_id: WORKSPACE_ID,
+      workspace_revision: registeredScope.workspaceRevision,
+      locator: registeredScope.locator,
+    };
+    const activity: ForgeActivityProjection = {
+      activity_id: activityId,
+      workspace_id: WORKSPACE_ID,
+      state: 'open',
+      liveness: 'available',
+      revision: 1,
+      created_at_ms: 1,
+      updated_at_ms: 1,
+      lease_owner_id: null,
+      lease_until_ms: null,
+      lease_revision: 1,
+    };
+    const goal: ForgeGoal = {
+      goalId,
+      workspaceId: WORKSPACE_ID,
+      revision: 1,
+      status: { kind: 'active', reason: null },
+      objective: 'Implement the exact selected change',
+      successCriteria: [],
+      constraints: [],
+      outOfScope: [],
+      verificationRequirements: [],
+      stopConditions: [],
+      createdAtMs: 1,
+      updatedAtMs: 1,
+    };
+    const node: ForgeDagNode = {
+      node_id: nodeId,
+      ordinal: 0,
+      title: 'Implement change',
+      objective: 'Implement the exact selected change',
+      acceptance: [],
+      lifecycle: 'active',
+      lifecycle_reason: null,
+      status: 'ready',
+      waiting_on: [],
+      revision: 2,
+      evidence_count: 0,
+      created_at_ms: 1,
+      updated_at_ms: 1,
+    };
+    const dag: ForgeDagCurrentFoundResult = {
+      found: true,
+      goal_id: goalId,
+      revision_id: 'revision-1',
+      base_goal_revision: 1,
+      dag_revision: parseDagRevision(3),
+      parent_revision: null,
+      created_at_ms: 1,
+      head_revision: parseDagRevision(3),
+      head_updated_at_ms: 1,
+      node_count: 1,
+      nodes: [node],
+      edges: [],
+      lineage: [],
+    };
+    let leaseActive = false;
+    let leaseReadbackRevision = 5;
+    const readForgeWriterLease = vi
+      .fn<GatewayClient['readForgeWriterLease']>()
+      .mockImplementation((request) => {
+        if (!leaseActive) return Promise.resolve({ found: false });
+        const readback: ForgeWriterLeaseFoundResult = {
+          found: true,
+          scope: request.scope,
+          writer_lease_id: request.writerLeaseId,
+          workspace_id: request.scope.workspace_id,
+          activity_id: activityId,
+          owner_activity_id: activityId,
+        agent_id: '60000000-0000-4000-8000-000000000007',
+          session_id: null,
+          owner_session_id: null,
+        revision: leaseReadbackRevision,
+          state: 'active',
+          observed_at_ms: 1,
+          status: 'active',
+          blocking_reason: null,
+          recovery_action: 'none',
+          acquired_at_ms: 1,
+          updated_at_ms: 1,
+          lease_until_ms: Date.now() + 60_000,
+          scopes: [],
+          total_scope_count: 0,
+          scope_offset: 0,
+          next_scope_offset: null,
+          scope_page_limit: 1,
+        };
+        return Promise.resolve(readback);
+      });
+    const candidateClient: OrganizationCollabCandidateIntentClient = {
+      listWorkspaceScopes: vi.fn<GatewayClient['listWorkspaceScopes']>().mockResolvedValue([registeredScope]),
+      listForgeActivities: vi.fn<GatewayClient['listForgeActivities']>().mockResolvedValue({
+        scope: activityScope,
+        activities: [activity],
+      }),
+      listForgeGoals: vi.fn<GatewayClient['listForgeGoals']>().mockResolvedValue({ goals: [goal] }),
+      readCurrentDag: vi.fn<GatewayClient['readCurrentDag']>().mockResolvedValue(dag),
+      readForgeWriterLease,
+    };
+    const onAdd = vi.fn();
+    render(
+      <OrganizationCollabCandidateIntentBuilder
+        client={candidateClient}
+        workspaceId={WORKSPACE_ID}
+        ledger={candidateLedger}
+        profiles={profiles}
+        selectionMode="EXPLICIT_TEAMS"
+        selectedTeamIds={[TEAM_RESEARCH]}
+        candidateIntents={[]}
+        busy={false}
+        onAdd={onAdd}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId('org-collab-candidate-toggle'));
+    await screen.findByTestId('org-collab-candidate-activity');
+    await user.selectOptions(screen.getByTestId('org-collab-candidate-team'), TEAM_RESEARCH);
+    expect(screen.queryByRole('option', { name: '거시경제 분석가' })).toBeNull();
+    expect(screen.queryByRole('option', { name: '퀀트 CEO' })).toBeNull();
+    await user.selectOptions(screen.getByTestId('org-collab-candidate-member'), PROFILE_STRATEGY);
+    await user.selectOptions(screen.getByTestId('org-collab-candidate-activity'), activityId);
+    await user.selectOptions(screen.getByTestId('org-collab-candidate-goal'), goalId);
+    await user.selectOptions(screen.getByTestId('org-collab-candidate-node'), nodeId);
+    await user.type(screen.getByTestId('org-collab-candidate-lease-id'), 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
+    await user.type(screen.getByTestId('org-collab-candidate-lease-revision'), '5');
+    fireEvent.change(screen.getByTestId('org-collab-candidate-capsule'), {
+      target: {
+        value: JSON.stringify({
+        scopedSource: {
+          repositories: [{ root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: [] }],
+        },
+        allowedPaths: ['src/example.ts'],
+        }),
+      },
+    });
+    expect(screen.getByTestId('org-collab-candidate-capsule-error')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('org-collab-candidate-capsule'), {
+      target: {
+        value: JSON.stringify({
+          agentId: '60000000-0000-4000-8000-000000000008',
+          expectedAgentRevision: 11,
+          scopedSource: {
+            repositories: [{ root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: [] }],
+          },
+          allowedPaths: ['src/example.ts'],
+        }),
+      },
+    });
+    await user.click(screen.getByTestId('org-collab-candidate-lease-verify'));
+    await waitFor(() => expect(readForgeWriterLease).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('org-collab-candidate-add').hasAttribute('disabled')).toBe(true);
+    expect(onAdd).not.toHaveBeenCalled();
+
+    leaseActive = true;
+    leaseReadbackRevision = 4;
+    await user.click(screen.getByTestId('org-collab-candidate-lease-verify'));
+    await waitFor(() => expect(readForgeWriterLease).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('org-collab-candidate-lease-error')).toBeTruthy();
+    leaseReadbackRevision = 5;
+    await user.click(screen.getByTestId('org-collab-candidate-lease-verify'));
+    await screen.findByTestId('org-collab-candidate-lease-verified');
+    expect(screen.getByTestId('org-collab-candidate-capsule-error')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('org-collab-candidate-capsule'), {
+      target: {
+        value: JSON.stringify({
+          agentId: '60000000-0000-4000-8000-000000000007',
+          expectedAgentRevision: 11,
+          scopedSource: {
+            repositories: [{ root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: [] }],
+          },
+          allowedPaths: ['src/example.ts'],
+        }),
+      },
+    });
+    await user.click(screen.getByTestId('org-collab-candidate-add'));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        teamId: TEAM_RESEARCH,
+        memberProfileId: PROFILE_STRATEGY,
+        activityId,
+        goalId,
+        dagRevision: 3,
+        nodeId,
+        expectedNodeRevision: 2,
+        expectedWriterLeaseRevision: 5,
+        expectedAgentRevision: 11,
+        allowedPaths: ['src/example.ts'],
+      }),
+    );
+    expect(onAdd.mock.calls[0]?.[0]).not.toHaveProperty('agentId');
   });
 });

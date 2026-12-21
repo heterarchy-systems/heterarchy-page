@@ -56,6 +56,8 @@ function createEmptyInboxController(): OwnerDecisionInboxController {
     totalCount: 0,
     byProject: [],
     decisions: [],
+    dagRunEscalations: [],
+    scheduleCircuits: [],
   });
   return {
     loadState: { kind: 'loaded', inbox },
@@ -683,6 +685,8 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     const user = userEvent.setup();
     let registryState: ConsoleMcpRegistryResponse = {
       catalogProfileHash: 'cat-hash-001',
+      runnerSyncStatus: 'not_checked',
+      runnerSyncSnapshotHash: null,
       servers: [
         {
           serverId: 'fs-write',
@@ -696,6 +700,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
           scope: 'global',
           workspaceIds: [],
           enabled: true,
+          pinnedTools: [],
           description: 'Writable workspace FS',
           updatedAtMs: 1_000,
         },
@@ -707,6 +712,8 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
         const nextScope = req.scope ?? 'global';
         registryState = {
           catalogProfileHash: 'cat-hash-002',
+          runnerSyncStatus: 'not_checked',
+          runnerSyncSnapshotHash: null,
           servers: [
             ...registryState.servers,
             {
@@ -721,6 +728,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
               scope: nextScope,
               workspaceIds: nextScope === 'workspace' ? [...(req.workspaceIds ?? [])] : [],
               enabled: req.enabled ?? true,
+              pinnedTools: [...(req.pinnedTools ?? [])],
               description: req.description ?? '',
               updatedAtMs: 2_000,
             },
@@ -824,6 +832,8 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
 
     let registryState: ConsoleMcpRegistryResponse = {
       catalogProfileHash: 'cat-r2plus-001',
+      runnerSyncStatus: 'not_checked',
+      runnerSyncSnapshotHash: null,
       servers: [
         {
           serverId: 'shared-dual',
@@ -837,6 +847,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
           scope: 'workspace',
           workspaceIds: [HERTERARCHY_WS, SKY_WS],
           enabled: true,
+          pinnedTools: [],
           description: 'Bound to two folders for smart unbind test',
           updatedAtMs: 1_500,
         },
@@ -922,11 +933,14 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
           scope: nextScope,
           workspaceIds: nextWs,
           enabled: req.enabled ?? true,
+      pinnedTools: [...(req.pinnedTools ?? [])],
           description: req.description ?? '',
           updatedAtMs: 2_000,
         };
         registryState = {
           catalogProfileHash: `cat-${registryState.servers.length + 1}`,
+      runnerSyncStatus: 'not_checked',
+      runnerSyncSnapshotHash: null,
           servers: [
             ...registryState.servers.filter((s) => s.serverId !== req.serverId),
             nextItem,
@@ -938,6 +952,8 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     const deleteMcpRegistryServer = vi.fn((serverId: string) => {
       registryState = {
         catalogProfileHash: `cat-del-${serverId}`,
+      runnerSyncStatus: 'not_checked',
+      runnerSyncSnapshotHash: null,
         servers: registryState.servers.filter((s) => s.serverId !== serverId),
       };
       return Promise.resolve(registryState);

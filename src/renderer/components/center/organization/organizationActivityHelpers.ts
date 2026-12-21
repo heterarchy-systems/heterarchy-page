@@ -252,6 +252,12 @@ export function formatUnitActorLabel(ref: RunMemberRef | null, fallbackName: str
 }
 
 export function isBundleActivelyRunning(bundle: InspectedOrganizationRunBundle): boolean {
+  if (
+    !isDagRunInProgressState(bundle.run.state) &&
+    bundle.run.state !== 'CANDIDATE_READY'
+  ) {
+    return false;
+  }
   if (bundle.inspection?.driverStatus === 'IDLE') {
     return bundle.inspection.members.some((member) => member.memberState === 'WORKING');
   }

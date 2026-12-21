@@ -7,6 +7,7 @@ import type { ScheduledJobItem } from '../../api/scheduledTypes';
 import type { DagRun } from '../../api/types';
 import type { DagRunView } from '../types/uiModels';
 import { isRetiredTeam } from './organizationLedgerUi';
+import { isResolvableScheduleOccurrence } from './scheduledViewHelpers';
 
 export interface HomeMissionRow {
   readonly missionId: string;
@@ -200,7 +201,9 @@ export function computeHomeScheduleSummary(
   const attentionNames: string[] = [];
   for (const job of projectSchedules) {
     const hasPendingApproval = job.approvalState === 'pending_ceo_approval';
-    const hasUnknownOccurrence = job.recentOccurrences.some((occ) => occ.status === 'dispatch_unknown');
+    const hasUnknownOccurrence = job.recentOccurrences.some((occ) =>
+      isResolvableScheduleOccurrence(occ.status),
+    );
     if (hasPendingApproval || hasUnknownOccurrence) {
       attentionNames.push(job.title);
     }

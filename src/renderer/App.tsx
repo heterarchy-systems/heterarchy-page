@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactElement,
+  type SetStateAction,
 } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +31,7 @@ import type {
   ConsoleProjectItem,
   CreateScheduleRequest,
   DagBlueprintDraftItem,
+  DagRun,
   ForgeDagProgressResponse,
   OrchestrationRealtimeEvent,
   ScheduleApprovalDecision,
@@ -68,6 +70,8 @@ import {
 import type { ComposerSubmitMeta } from './components/center/composerDocumentAttachments';
 import type { ConsoleMediaUploader } from './components/common/imageAttachments';
 import { AgentProfilesView } from './components/center/AgentProfilesView';
+import { useOrganizationDagDirectory } from './hooks/useOrganizationDagDirectory';
+import { useTeamPresetsController } from './hooks/useTeamPresetsController';
 import { DagStudioCanvasView } from './components/center/DagStudioCanvasView';
 import { restoreStudioSnapshotIfMissing } from './components/center/snapshotRestoreHelpers';
 import { useFullScreenStudioConvergence } from './app/useDagConvergenceProjection';
@@ -139,6 +143,12 @@ import {
   resolveSidebarChrome,
 } from './app/navigationLayout';
 import { dispatchNotificationDeepLink } from './app/notificationNavigation';
+import {
+  abortEscalatedDagRun,
+  canResumeEscalatedProject,
+  refreshEscalationState,
+  resumeEscalatedDagRun,
+} from './app/escalationControlActions';
 import { useGlobalNavigationShortcuts } from './app/useGlobalNavigationShortcuts';
 import { useNotificationsTriageState } from './app/useNotificationsTriageState';
 import {
@@ -241,6 +251,8 @@ import {
   inspectRawDagRunAction,
   loadForgeDagForWorkspaceAction,
   loadWorkspaceDetailAction,
+  mergeWorkspaceDagRunSnapshot,
+  observeTerminalWorkspaceDagRun,
   openMemberStreamIfReadyHelper,
 } from './app/workspaceLoaders';
 import {
@@ -319,6 +331,35 @@ function ProjectSettingsRouteSlot({
       onOpenGlobalSettings={onOpenGlobalSettings}
     />
   );
+}
+
+function resolveLedgerOrganizationName(
+  ledger: { readonly organization: { readonly displayName: string } } | null,
+): string | null {
+  return ledger !== null ? ledger.organization.displayName : null;
+}
+
+function resolveSelectedWorkspaceId(
+  project: { readonly workspaceId: string } | null,
+): string | null {
+  return project !== null ? project.workspaceId : null;
+}
+
+function applyMonotonicWorkspaceDagRunsUpdate(
+  previous: RawWorkspaceDagRunsState,
+  update: SetStateAction<RawWorkspaceDagRunsState>,
+): RawWorkspaceDagRunsState {
+  const next = typeof update === 'function' ? update(previous) : update;
+  return mergeWorkspaceDagRunSnapshot(previous, next);
+}
+
+function dispatchObservedTerminalDagRun(
+  selectedWorkspaceId: string | null,
+  run: DagRun,
+  setRuns: (update: SetStateAction<RawWorkspaceDagRunsState>) => void,
+): void {
+  if (selectedWorkspaceId !== run.workspaceId) return;
+  setRuns((previous) => observeTerminalWorkspaceDagRun(previous, run));
 }
 
 export interface AppProps {
@@ -554,6 +595,16 @@ export default function App(props: AppProps = {}): ReactElement {
   const activeWorkspace = selectedProjectRecord?.workspaceId === activeWorkspaceId
     ? selectedProjectRecord
     : workspaces.find((w) => w.workspaceId === activeWorkspaceId) ?? null;
+  const setRawWorkspaceDagRunsMonotonic = useCallback(
+    (update: SetStateAction<RawWorkspaceDagRunsState>): void => {
+      setRawWorkspaceDagRuns((previous) => applyMonotonicWorkspaceDagRunsUpdate(previous, update));
+    },
+    [],
+  );
+  const selectedWorkspaceId = resolveSelectedWorkspaceId(selectedProject);
+  const handleTerminalRunObserved = useCallback((run: DagRun): void => {
+    dispatchObservedTerminalDagRun(selectedWorkspaceId, run, setRawWorkspaceDagRunsMonotonic);
+  }, [selectedWorkspaceId, setRawWorkspaceDagRunsMonotonic]);
   // The project list is re-read after an organization is created (wire §5), never cached.
   const reloadProjects = useCallback((): void => {
     client.fetchConsoleProjects().then(
@@ -583,6 +634,17 @@ export default function App(props: AppProps = {}): ReactElement {
     reloadProjects,
     ownerDecisionInbox.notifyMutationSettled,
   );
+  const teamPresetsCtrl = useTeamPresetsController({
+    client,
+    centerView,
+    gatewayHealth,
+    skipInitialFetch: props.skipInitialFetch,
+    activeLedger: nativeOrganizations.ledger,
+    profiles: settingsCtrl.profiles,
+    onAfterApply: async () => {
+      await Promise.all([settingsCtrl.refreshProfiles(), nativeOrganizations.refresh()]);
+    },
+  });
 
   const modelCatalog = useModelCatalog();
   const modelCatalogSync = useModelCatalogAutoSync({
@@ -681,7 +743,7 @@ export default function App(props: AppProps = {}): ReactElement {
       setDagProgressError,
       setDagRun,
       setDagRunHistory,
-      setRawWorkspaceDagRuns,
+      setRawWorkspaceDagRuns: setRawWorkspaceDagRunsMonotonic,
       setDiffFiles,
       setGovernanceRevision,
       setThreadsByWorkspace,
@@ -2215,6 +2277,13 @@ export default function App(props: AppProps = {}): ReactElement {
     activeWorkspaceId,
     rawWorkspaceDagRuns,
   });
+  const dagDirectory = useOrganizationDagDirectory({
+    client,
+    activeLedger: nativeOrganizations.ledger,
+    runs: navContext.activeRuns,
+    gatewayHealth,
+    skipInitialFetch: props.skipInitialFetch,
+  });
   const notificationsTriage = useNotificationsTriageState({
     projects: navContext.listedProjects,
     activeWorkspaceId: navContext.effectiveWorkspaceId,
@@ -2681,6 +2750,7 @@ export default function App(props: AppProps = {}): ReactElement {
             recentThreads={outsideThreads}
             workspaceRuns={navContext.activeRuns}
             selectedRunId={selectedExecutionRunId}
+            dagDirectory={dagDirectory}
             blueprintDrafts={workspaceBlueprintDrafts}
             selectedBlueprintId={selectedBlueprintId}
             workspaceSchedules={projectSchedules}
@@ -2811,6 +2881,9 @@ export default function App(props: AppProps = {}): ReactElement {
             <AgentProfilesView
               profiles={settingsCtrl.profiles}
               availableSkills={mergedComposerSkills}
+              teamPresets={teamPresetsCtrl.viewBindings}
+              activeWorkspaceId={navContext.effectiveWorkspaceId}
+              activeOrganizationName={resolveLedgerOrganizationName(nativeOrganizations.ledger)}
               selectedProfileId={settingsCtrl.selectedProfileId}
               isLoading={settingsCtrl.profilesLoading}
               gatewayOnline={gatewayHealth === 'online'}
@@ -2819,8 +2892,14 @@ export default function App(props: AppProps = {}): ReactElement {
               onSelectProfile={(pid) => {
                 settingsCtrl.setSelectedProfileId(pid);
               }}
-              onRefreshProfiles={() => {
+               onRefreshProfiles={() => {
                 void settingsCtrl.refreshProfiles();
+                void teamPresetsCtrl.refresh();
+              }}
+              onOrganizationApplied={() => {
+                void settingsCtrl.refreshProfiles();
+                void teamPresetsCtrl.refresh();
+                void nativeOrganizations.refresh();
               }}
               onCreateProfile={settingsCtrl.handleCreateProfile}
               onUpdateProfile={settingsCtrl.handleUpdateProfile}
@@ -2848,6 +2927,7 @@ export default function App(props: AppProps = {}): ReactElement {
               selectedRunId={selectedExecutionRunId}
               selectedNodeId={selectedNodeId}
               hideRunList={sidebarChrome.hideExecutionRunList}
+              dagDirectory={dagDirectory}
               dagRunHistory={dagRunHistory}
               blueprintDrafts={workspaceBlueprintDrafts}
               selectedBlueprintId={selectedBlueprintId}
@@ -2857,8 +2937,33 @@ export default function App(props: AppProps = {}): ReactElement {
                 setSelectedBlueprintId(null);
                 setSelectedExecutionRunId(run.dagRunId);
               }}
+              onTerminalRunObserved={handleTerminalRunObserved}
               onLaunchBlueprint={handleLaunchBlueprintDraft}
               onOpenDecisionInbox={handleJumpFromStudioToDecisionInbox}
+              onResumeRun={async (workspaceId, dagRunId, signal) => {
+                const listedProjects =
+                  projectSelection.projects.status === 'ready' ? projectSelection.projects.projects : [];
+                await resumeEscalatedDagRun({ client, projects: listedProjects, workspaceId, dagRunId, signal });
+                refreshEscalationState({
+                  refreshConsoleHub: settingsCtrl.refreshConsoleHub,
+                  notifyInboxSettled: ownerDecisionInbox.notifyMutationSettled,
+                  refreshActiveWorkspace:
+                    activeWorkspace !== null
+                      ? () => loadWorkspaceDetail(activeWorkspace, settingsCtrl.profilesRef.current)
+                      : undefined,
+                });
+              }}
+              onAbortRun={async (workspaceId, dagRunId, signal) => {
+                await abortEscalatedDagRun({ client, workspaceId, dagRunId, signal });
+                refreshEscalationState({
+                  refreshConsoleHub: settingsCtrl.refreshConsoleHub,
+                  notifyInboxSettled: ownerDecisionInbox.notifyMutationSettled,
+                  refreshActiveWorkspace:
+                    activeWorkspace !== null
+                      ? () => loadWorkspaceDetail(activeWorkspace, settingsCtrl.profilesRef.current)
+                      : undefined,
+                });
+              }}
               onOpen={projectRun.open}
             />
           ) : null}
@@ -2948,6 +3053,57 @@ export default function App(props: AppProps = {}): ReactElement {
               profiles={settingsCtrl.profiles}
               unreadNotificationCount={notificationsTriage.unreadCount}
               onOpenNotifications={() => { handleSelectRailView('notifications'); }}
+              canResumeProject={(workspaceId, projectId) => {
+                const listedProjects =
+                  projectSelection.projects.status === 'ready' ? projectSelection.projects.projects : [];
+                return canResumeEscalatedProject(listedProjects, workspaceId, projectId);
+              }}
+              onOpenDagRun={projectRun.open}
+              onResumeDagRun={async (workspaceId, dagRunId, projectId, signal) => {
+                const listedProjects =
+                  projectSelection.projects.status === 'ready' ? projectSelection.projects.projects : [];
+                await resumeEscalatedDagRun({
+                  client,
+                  projects: listedProjects,
+                  workspaceId,
+                  dagRunId,
+                  projectId,
+                  signal,
+                });
+                refreshEscalationState({
+                  refreshConsoleHub: settingsCtrl.refreshConsoleHub,
+                  notifyInboxSettled: ownerDecisionInbox.notifyMutationSettled,
+                  refreshActiveWorkspace:
+                    activeWorkspace !== null
+                      ? () => loadWorkspaceDetail(activeWorkspace, settingsCtrl.profilesRef.current)
+                      : undefined,
+                });
+              }}
+              onAbortDagRun={async (workspaceId, dagRunId, signal) => {
+                await abortEscalatedDagRun({ client, workspaceId, dagRunId, signal });
+                refreshEscalationState({
+                  refreshConsoleHub: settingsCtrl.refreshConsoleHub,
+                  notifyInboxSettled: ownerDecisionInbox.notifyMutationSettled,
+                  refreshActiveWorkspace:
+                    activeWorkspace !== null
+                      ? () => loadWorkspaceDetail(activeWorkspace, settingsCtrl.profilesRef.current)
+                      : undefined,
+                });
+              }}
+              onResolveScheduleOccurrence={async (occurrenceId, resolution) => {
+                settingsCtrl.setSchedules(
+                  (await client.resolveScheduleOccurrence(occurrenceId, resolution, null)).schedules,
+                );
+                refreshEscalationState({
+                  refreshConsoleHub: settingsCtrl.refreshConsoleHub,
+                  notifyInboxSettled: ownerDecisionInbox.notifyMutationSettled,
+                  refreshActiveWorkspace:
+                    activeWorkspace !== null
+                      ? () => loadWorkspaceDetail(activeWorkspace, settingsCtrl.profilesRef.current)
+                      : undefined,
+                });
+              }}
+              onOpenScheduled={() => { handleSelectRailView('scheduled'); }}
             />
           ) : null}
 
@@ -2956,6 +3112,9 @@ export default function App(props: AppProps = {}): ReactElement {
               organizations={nativeOrganizations}
               profiles={settingsCtrl.profiles}
               availableSkills={mergedComposerSkills}
+              teamPresets={teamPresetsCtrl.presets}
+              onDeployTeamPreset={teamPresetsCtrl.deployToActiveOrg}
+              onSaveTeamAsPreset={teamPresetsCtrl.saveOrganizationTeam}
               onLaunchTeamDag={handleLaunchOrganizationTeamDag}
               schedules={projectSchedules}
               onScheduleTeam={handleOpenScheduledViewForTeam}
@@ -2968,9 +3127,13 @@ export default function App(props: AppProps = {}): ReactElement {
               workspaceHostPath={resolveWorkspaceHostPath(selectedProjectRecord)}
               approvalMode={approvalMode}
               online={gatewayHealth === 'online'}
+              gatewayUrl={resolvedGatewayUrl}
               realtimeTick={rightPaneFooterMeta.sseSequence}
               onOpenExecutionRun={(dagRunId, nodeId) => {
                 projectRun.open(dagRunId, undefined, { targetNodeId: nodeId });
+              }}
+              onControlStateChanged={() => {
+                void settingsCtrl.refreshConsoleHub();
               }}
             />
           ) : null}
@@ -3041,6 +3204,7 @@ export default function App(props: AppProps = {}): ReactElement {
               outsideSchedules={outsideSchedules}
               skillPackages={settingsCtrl.skillPackages}
               organizationSource={nativeOrganizations}
+              profiles={settingsCtrl.profiles}
               initialCreateTarget={pendingScheduleTarget}
               openCreateNonce={scheduleCreateNonce}
               focusScheduleId={scheduleFocusId}
@@ -3067,10 +3231,18 @@ export default function App(props: AppProps = {}): ReactElement {
                 resolution: ScheduleOccurrenceResolution,
                 note?: string | null,
               ) => {
-                commitSchedulesAndInbox(
+                settingsCtrl.setSchedules(
                   (await client.resolveScheduleOccurrence(occurrenceId, resolution, note ?? null))
                     .schedules,
                 );
+                refreshEscalationState({
+                  refreshConsoleHub: settingsCtrl.refreshConsoleHub,
+                  notifyInboxSettled: ownerDecisionInbox.notifyMutationSettled,
+                  refreshActiveWorkspace:
+                    activeWorkspace !== null
+                      ? () => loadWorkspaceDetail(activeWorkspace, settingsCtrl.profilesRef.current)
+                      : undefined,
+                });
               }}
               onToggleSchedule={async (scheduleId: string, enabled: boolean) => {
                 commitSchedulesAndInbox((await client.toggleSchedule(scheduleId, enabled)).schedules);
@@ -3269,6 +3441,31 @@ export default function App(props: AppProps = {}): ReactElement {
                 saveRunApprovalMode(activeLinkedDagRunId, next);
               }}
               onOpenDecisionInbox={handleJumpFromStudioToDecisionInbox}
+              online={gatewayHealth === 'online'}
+              onResumeDagRun={async (workspaceId, dagRunId, signal) => {
+                const listedProjects =
+                  projectSelection.projects.status === 'ready' ? projectSelection.projects.projects : [];
+                await resumeEscalatedDagRun({ client, projects: listedProjects, workspaceId, dagRunId, signal });
+                refreshEscalationState({
+                  refreshConsoleHub: settingsCtrl.refreshConsoleHub,
+                  notifyInboxSettled: ownerDecisionInbox.notifyMutationSettled,
+                  refreshActiveWorkspace:
+                    activeWorkspace !== null
+                      ? () => loadWorkspaceDetail(activeWorkspace, settingsCtrl.profilesRef.current)
+                      : undefined,
+                });
+              }}
+              onAbortDagRun={async (workspaceId, dagRunId, signal) => {
+                await abortEscalatedDagRun({ client, workspaceId, dagRunId, signal });
+                refreshEscalationState({
+                  refreshConsoleHub: settingsCtrl.refreshConsoleHub,
+                  notifyInboxSettled: ownerDecisionInbox.notifyMutationSettled,
+                  refreshActiveWorkspace:
+                    activeWorkspace !== null
+                      ? () => loadWorkspaceDetail(activeWorkspace, settingsCtrl.profilesRef.current)
+                      : undefined,
+                });
+              }}
               onBackToConversation={() => {
                 setDagStudioOpen(false);
               }}

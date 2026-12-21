@@ -76,6 +76,45 @@ function resolveSelectionMode(
   return request.teamIds.length > 0 ? 'EXPLICIT_TEAMS' : 'CEO_AUTONOMOUS';
 }
 
+function resolveCandidateIntents(
+  request: OrganizationMultiTeamLaunchRequest,
+  selectionMode: 'CEO_AUTONOMOUS' | 'EXPLICIT_TEAMS',
+  selectedTeamIds: readonly string[],
+): NonNullable<OrganizationMultiTeamLaunchRequest['candidateIntents']> {
+  const candidateIntents = request.candidateIntents ?? [];
+  if (candidateIntents.length === 0) return candidateIntents;
+  if (selectionMode !== 'EXPLICIT_TEAMS' || request.ceoFullDelegation === true) {
+    throw new Error('Forge candidate intents require explicit teams and CEO delegation disabled');
+  }
+  const selectedIds = new Set(selectedTeamIds);
+  const intentTeamIds = new Set<string>();
+  for (const intent of candidateIntents) {
+    if (!selectedIds.has(intent.teamId) || intentTeamIds.has(intent.teamId)) {
+      throw new Error('Forge candidate intents must name one author in each explicitly selected team');
+    }
+    intentTeamIds.add(intent.teamId);
+  }
+  return candidateIntents;
+}
+
+function buildCandidateLaunchFields(
+  candidateIntents: NonNullable<OrganizationMultiTeamLaunchRequest['candidateIntents']>,
+  permissions: ReturnType<typeof resolveDagRunExecutionPermissions> | undefined,
+  trimmedWorktree: string,
+): Pick<OrganizationCollabLaunchRequest, 'candidateIntents' | 'permissions' | 'mcpServers' | 'defaultWorktreePath'> {
+  if (candidateIntents.length > 0) {
+    return {
+      candidateIntents,
+      permissions: { allowWorkspaceWrite: false, allowLocalShell: false, allowNetwork: false },
+      mcpServers: [],
+    };
+  }
+  return {
+    ...(permissions !== undefined ? { permissions } : {}),
+    ...(trimmedWorktree.length > 0 ? { defaultWorktreePath: trimmedWorktree } : {}),
+  };
+}
+
 /**
  * Builds the 2-tier Organization Collaboration launch payload.
  *
@@ -103,10 +142,16 @@ export function buildOrganizationCollaborationLaunchRequest(params: {
   if (selectionMode === 'EXPLICIT_TEAMS' && explicitTeamIds.length === 0) {
     throw new Error('Explicit team collaboration requires at least 1 active team with members');
   }
+  const candidateIntents = resolveCandidateIntents(request, selectionMode, explicitTeamIds);
   const trimmedTitle = request.title.trim();
   const trimmedWorktree = workspaceHostPath?.trim() ?? '';
   const permissions =
     approvalMode !== undefined ? resolveDagRunExecutionPermissions(approvalMode) : undefined;
+  const candidateLaunchFields = buildCandidateLaunchFields(
+    candidateIntents,
+    permissions,
+    trimmedWorktree,
+  );
   return {
     requestId: createRequestId(),
     workspaceId,
@@ -117,8 +162,7 @@ export function buildOrganizationCollaborationLaunchRequest(params: {
     ...(request.maxPeerRejectionRounds !== undefined
       ? { maxPeerRejectionRounds: request.maxPeerRejectionRounds }
       : {}),
-    ...(permissions !== undefined ? { permissions } : {}),
-    ...(trimmedWorktree.length > 0 ? { defaultWorktreePath: trimmedWorktree } : {}),
+    ...candidateLaunchFields,
   };
 }
 
@@ -201,6 +245,15 @@ export async function launchOrganizationCollaborationDag(
     ledger: params.ledger,
     request: params.request,
   });
+
+  if (
+    (payload.candidateIntents !== undefined && payload.candidateIntents.length > 0) ||
+    payload.permissions?.allowWorkspaceWrite === true
+  ) {
+    if (typeof params.client.launchOrganizationCollaboration !== 'function') {
+      throw new Error('Workspace-write launches require the native Organization collaboration launch API');
+    }
+  }
 
   if (typeof params.client.launchOrganizationCollaboration === 'function') {
     const collabInspection = await params.client.launchOrganizationCollaboration(

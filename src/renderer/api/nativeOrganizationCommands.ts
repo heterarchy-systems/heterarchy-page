@@ -159,6 +159,23 @@ export class NativeOrganizationCommands {
     );
   }
 
+  public deleteTeam(
+    organizationId: string,
+    teamId: string,
+    input: { readonly expectedTeamRevision: number },
+    signal?: AbortSignal,
+  ): Promise<NativeTeamMutationResponse> {
+    return this.run(`team:delete:${teamId}`, input, (ids) =>
+      this.client.mutateNativeTeam(
+        organizationId,
+        teamId,
+        'delete',
+        { requestId: ids.requestId, expectedTeamRevision: input.expectedTeamRevision },
+        signal,
+      ),
+    );
+  }
+
   private async run<T>(
     scope: string,
     payload: unknown,

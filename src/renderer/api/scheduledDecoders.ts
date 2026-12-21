@@ -16,6 +16,7 @@ import {
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../shared/ids';
+import { decodeDagSettlementMode } from './dagRunEscalationDecoders';
 import {
   decodeDiscussionRound1Mode,
   decodeOptionalExtraSeatFields,
@@ -30,8 +31,9 @@ import type {
   ForgeWorkspaceScope,
   ScheduleApprovalState,
   ScheduleCreatorKind,
+  ScheduleLivenessProjection,
+  ScheduleOnParkedPolicy,
   ScheduledAction,
-  ScheduledClaimResponse,
   ScheduledOccurrence,
   ScheduledOccurrenceStatus,
   ScheduledPendingRun,
@@ -45,13 +47,17 @@ import type {
 const TRIGGER_KINDS = ['once', 'cron'] as const;
 const ACTION_KINDS = ['chat', 'discussion', 'dag'] as const;
 const CREATOR_KINDS: readonly ScheduleCreatorKind[] = ['user', 'agent_mcp', 'discussion_handoff'];
+const ON_PARKED_POLICIES: readonly ScheduleOnParkedPolicy[] = [
+  'skip',
+  'continue',
+  'safe_mode_tick',
+];
 const APPROVAL_STATES: readonly ScheduleApprovalState[] = [
   'approved',
   'pending_ceo_approval',
   'rejected',
 ];
 const OCCURRENCE_STATUSES: readonly ScheduledOccurrenceStatus[] = [
-  'queued',
   'waiting_executor',
   'skipped',
   'blocked',
@@ -60,6 +66,7 @@ const OCCURRENCE_STATUSES: readonly ScheduledOccurrenceStatus[] = [
   'running',
   'completed',
   'failed',
+  'parked',
   'dispatch_unknown',
 ];
 const CHAT_APPROVAL_MODES = ['read-only', 'workspace-write', 'full-access'] as const;
@@ -196,6 +203,133 @@ function decodeScheduleTeamTarget(
   };
 }
 
+function readPresentAlias<T>(
+  rec: Record<string, unknown>,
+  snake: string,
+  camel: string,
+  path: string,
+  decode: (value: unknown, fieldPath: string) => T,
+): T | undefined {
+  const key = hasOwnField(rec, snake) ? snake : hasOwnField(rec, camel) ? camel : null;
+  if (key === null || rec[key] === undefined) {
+    return undefined;
+  }
+  return decode(rec[key], `${path}.${key}`);
+}
+
+function expectNonNegativeInt(value: unknown, path: string): number {
+  return expectInteger(value, path, { min: 0 });
+}
+
+function decodeScheduleLiveness(value: unknown, path: string): ScheduleLivenessProjection {
+  const rec = expectRecord(value, path);
+  const forcedFullAuditEveryK = readPresentAlias(
+    rec,
+    'forced_full_audit_every_k',
+    'forcedFullAuditEveryK',
+    path,
+    (inner, innerPath) => expectNullable(inner, innerPath, expectNonNegativeInt),
+  );
+  const tier0TickCount = readPresentAlias(
+    rec,
+    'tier0_tick_count',
+    'tier0TickCount',
+    path,
+    expectNonNegativeInt,
+  );
+  const tier0ScoutMissCount = readPresentAlias(
+    rec,
+    'tier0_scout_miss_count',
+    'tier0ScoutMissCount',
+    path,
+    expectNonNegativeInt,
+  );
+  return {
+    consecutiveFailures: readAlias(
+      rec,
+      'consecutive_failures',
+      'consecutiveFailures',
+      path,
+      expectNonNegativeInt,
+    ),
+    consecutiveDegradedCount: readAlias(
+      rec,
+      'consecutive_degraded_count',
+      'consecutiveDegradedCount',
+      path,
+      expectNonNegativeInt,
+    ),
+    maxConsecutiveFailures: readAlias(
+      rec,
+      'max_consecutive_failures',
+      'maxConsecutiveFailures',
+      path,
+      expectNonNegativeInt,
+    ),
+    circuitOpenAtMs: readNullableAlias(
+      rec,
+      'circuit_open_at_ms',
+      'circuitOpenAtMs',
+      path,
+      expectNonNegativeInt,
+    ),
+    lastHealthyAtMs: readNullableAlias(
+      rec,
+      'last_healthy_at_ms',
+      'lastHealthyAtMs',
+      path,
+      expectNonNegativeInt,
+    ),
+    deadmanAlertedAtMs: readNullableAlias(
+      rec,
+      'deadman_alerted_at_ms',
+      'deadmanAlertedAtMs',
+      path,
+      expectNonNegativeInt,
+    ),
+    ...(forcedFullAuditEveryK !== undefined ? { forcedFullAuditEveryK } : {}),
+    ...(tier0TickCount !== undefined ? { tier0TickCount } : {}),
+    ...(tier0ScoutMissCount !== undefined ? { tier0ScoutMissCount } : {}),
+  };
+}
+
+function decodeOptionalScheduleLivenessFields(
+  rec: Record<string, unknown>,
+  path: string,
+): Partial<
+  Pick<
+    ScheduledJobItem,
+    'onParked' | 'maxTickDurationSeconds' | 'maxConsecutiveFailures' | 'liveness'
+  >
+> {
+  const onParked = readPresentAlias(rec, 'on_parked', 'onParked', path, (inner, innerPath) =>
+    expectEnum(inner, innerPath, ON_PARKED_POLICIES),
+  );
+  const maxTickDurationSeconds = readPresentAlias(
+    rec,
+    'max_tick_duration_seconds',
+    'maxTickDurationSeconds',
+    path,
+    (inner, innerPath) => expectNullable(inner, innerPath, expectNonNegativeInt),
+  );
+  const maxConsecutiveFailures = readPresentAlias(
+    rec,
+    'max_consecutive_failures',
+    'maxConsecutiveFailures',
+    path,
+    (inner, innerPath) => expectNullable(inner, innerPath, expectNonNegativeInt),
+  );
+  const liveness = readPresentAlias(rec, 'liveness', 'liveness', path, (inner, innerPath) =>
+    expectNullable(inner, innerPath, decodeScheduleLiveness),
+  );
+  return {
+    ...(onParked !== undefined ? { onParked } : {}),
+    ...(maxTickDurationSeconds !== undefined ? { maxTickDurationSeconds } : {}),
+    ...(maxConsecutiveFailures !== undefined ? { maxConsecutiveFailures } : {}),
+    ...(liveness !== undefined ? { liveness } : {}),
+  };
+}
+
 function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
   const rec = expectRecord(value, path);
   const trigger = readNullableAlias(rec, 'trigger', 'trigger', path, decodeTrigger);
@@ -237,6 +371,27 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       expectInteger,
     ),
     ...decodeScheduleTeamTarget(rec, path),
+    organizerProfileId: readOptionalNullableAlias(
+      rec,
+      'organizer_profile_id',
+      'organizerProfileId',
+      path,
+      expectString,
+    ),
+    organizerName: readOptionalNullableAlias(
+      rec,
+      'organizer_name',
+      'organizerName',
+      path,
+      expectString,
+    ),
+    organizerRole: readOptionalNullableAlias(
+      rec,
+      'organizer_role',
+      'organizerRole',
+      path,
+      expectString,
+    ),
     createdByKind: readOptionalAlias(
       rec,
       'created_by_kind',
@@ -287,6 +442,7 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       fallbackRecent,
       (inner, innerPath) => decodeArray(inner, innerPath, decodeOccurrence),
     ),
+    ...decodeOptionalScheduleLivenessFields(rec, path),
   };
 }
 
@@ -543,6 +699,46 @@ function decodeDagConfig(value: unknown, path: string): ScheduledDagConfig {
       path,
       expectBoolean,
     ),
+    ...decodeOptionalDagSettlementFields(rec, path),
+  };
+}
+
+function decodeOptionalDagSettlementFields(
+  rec: Record<string, unknown>,
+  path: string,
+): Partial<
+  Pick<
+    ScheduledDagConfig,
+    'settlement_mode' | 'ceo_full_delegation' | 'allow_degraded_ceo_settlement'
+  >
+> {
+  const settlementMode = readPresentAlias(
+    rec,
+    'settlement_mode',
+    'settlementMode',
+    path,
+    (inner, innerPath) => expectNullable(inner, innerPath, decodeDagSettlementMode),
+  );
+  const ceoFullDelegation = readPresentAlias(
+    rec,
+    'ceo_full_delegation',
+    'ceoFullDelegation',
+    path,
+    (inner, innerPath) => expectNullable(inner, innerPath, expectBoolean),
+  );
+  const allowDegradedCeoSettlement = readPresentAlias(
+    rec,
+    'allow_degraded_ceo_settlement',
+    'allowDegradedCeoSettlement',
+    path,
+    (inner, innerPath) => expectNullable(inner, innerPath, expectBoolean),
+  );
+  return {
+    ...(settlementMode !== undefined ? { settlement_mode: settlementMode } : {}),
+    ...(ceoFullDelegation !== undefined ? { ceo_full_delegation: ceoFullDelegation } : {}),
+    ...(allowDegradedCeoSettlement !== undefined
+      ? { allow_degraded_ceo_settlement: allowDegradedCeoSettlement }
+      : {}),
   };
 }
 
@@ -595,38 +791,6 @@ export function decodePendingScheduledRuns(value: unknown): ScheduledPendingRuns
       decodePendingRun,
     ),
   };
-}
-
-export function decodeScheduledClaim(value: unknown): ScheduledClaimResponse {
-  const rec = expectRecord(value, 'console.scheduleRuns.claim');
-  return {
-    claimed: expectBoolean(requireField(rec, 'claimed', 'console.scheduleRuns.claim'), 'console.scheduleRuns.claim.claimed'),
-    occurrence: readNullableAlias(
-      rec,
-      'occurrence',
-      'occurrence',
-      'console.scheduleRuns.claim',
-      decodeOccurrence,
-    ),
-    claimToken: readNullableAlias(
-      rec,
-      'claim_token',
-      'claimToken',
-      'console.scheduleRuns.claim',
-      expectString,
-    ),
-    action: readNullableAlias(
-      rec,
-      'action',
-      'action',
-      'console.scheduleRuns.claim',
-      decodeAction,
-    ),
-  };
-}
-
-export function decodeScheduledOccurrence(value: unknown): ScheduledOccurrence {
-  return decodeOccurrence(value, 'console.scheduleRuns.occurrence');
 }
 
 function expectTrimmedBoundedString(

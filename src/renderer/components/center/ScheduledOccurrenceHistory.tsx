@@ -13,6 +13,7 @@ import {
 import { OccurrenceStatusBadge } from './ScheduledBadges';
 import {
   formatScheduledTime,
+  isResolvableScheduleOccurrence,
   occurrenceReasonText,
   scheduledHistoryOccurrences,
 } from './scheduledViewHelpers';
@@ -77,7 +78,7 @@ export function ScheduledOccurrenceHistory(
               ) : null}
             </div>
 
-            {occurrence.status === 'dispatch_unknown' &&
+            {isResolvableScheduleOccurrence(occurrence.status) &&
             props.onResolveOccurrence !== undefined ? (
               <div
                 data-testid={`resolve-occurrence-${occurrence.occurrenceId}`}

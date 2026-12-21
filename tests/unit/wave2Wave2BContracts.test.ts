@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   decodeAutopilotPreflightCoverageResponse,
   decodeConsoleDoctorReceiptResponse,
+  decodeConsoleMcpRegistryProbeResponse,
   decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
   decodeDagMemoryAdmissionReceipt,
@@ -10,6 +11,7 @@ import {
   decodeResolveMcpRoleMountResponse,
 } from '../../src/renderer/api/wave2ConsoleDecoders';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { probeMcpRegistryServer, type Wave2RequestJsonFn } from '../../src/renderer/api/wave2ConsoleClient';
 import {
   mergeBlueprintDrafts,
   selectScopedExtraBlueprintDrafts,
@@ -209,6 +211,8 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     expect(() =>
       decodeConsoleMcpRegistryResponse({
         catalogProfileHash: 'hash-1',
+        runnerSyncStatus: 'not_checked',
+        runnerSyncSnapshotHash: null,
         servers: [
           {
             serverId: 'github',
@@ -258,7 +262,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     expect(mount.mountedServers[0]?.scope).toBe('workspace');
     expect(mount.excludedServerIds).toEqual(['filesystem-write']);
 
-    // Backward-compatible decode defaults for legacy payloads omitting scope/workspaceIds/outOfScope/discoveredCandidates
+    // Legacy server fields still default while the registry sync receipt remains explicit.
     const legacyRegistry = decodeConsoleMcpRegistryResponse({
       catalogProfileHash: 'legacy-hash',
       servers: [
@@ -279,7 +283,53 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     });
     expect(legacyRegistry.servers[0]?.scope).toBe('global');
     expect(legacyRegistry.servers[0]?.workspaceIds).toEqual([]);
+    expect(legacyRegistry.servers[0]?.pinnedTools).toEqual([]);
     expect(legacyRegistry.discoveredCandidates).toEqual([]);
+    expect(legacyRegistry.runnerSyncStatus).toBe('not_checked');
+    expect(legacyRegistry.runnerSyncSnapshotHash).toBeNull();
+    const pinnedRegistry = decodeConsoleMcpRegistryResponse({
+      catalogProfileHash: 'pinned-catalog',
+      servers: [
+        {
+          serverId: 'runner',
+          displayName: 'Runner',
+          transport: 'stdio',
+          command: 'runner',
+          args: [],
+          url: null,
+          envKeys: [],
+          accessClass: 'read_only',
+          enabled: true,
+          pinnedTools: [{ toolName: 'search', inputSchemaHash: SHA_256, access: 'READ' }],
+          description: '',
+          updatedAtMs: 1_000,
+        },
+      ],
+    });
+    expect(pinnedRegistry.servers[0]?.pinnedTools).toEqual([
+      { toolName: 'search', inputSchemaHash: SHA_256, access: 'READ' },
+    ]);
+
+    const appliedRegistry = decodeConsoleMcpRegistryResponse({
+      catalogProfileHash: 'catalog-current',
+      runnerSyncStatus: 'applied',
+      runnerSyncSnapshotHash: 'runner-snapshot-current',
+      servers: [],
+    });
+    expect(appliedRegistry.runnerSyncStatus).toBe('applied');
+    expect(appliedRegistry.runnerSyncSnapshotHash).toBe('runner-snapshot-current');
+    expect(() => decodeConsoleMcpRegistryResponse({
+      catalogProfileHash: 'catalog-current',
+      runnerSyncStatus: 'applied',
+      runnerSyncSnapshotHash: null,
+      servers: [],
+    })).toThrow(WireDecodeError);
+    expect(() => decodeConsoleMcpRegistryResponse({
+      catalogProfileHash: 'catalog-current',
+      runnerSyncStatus: 'not_checked',
+      runnerSyncSnapshotHash: 'stale-runner-snapshot',
+      servers: [],
+    })).toThrow(WireDecodeError);
 
     const legacyMount = decodeResolveMcpRoleMountResponse({
       role: 'VERIFIER',
@@ -294,6 +344,8 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     expect(() =>
       decodeConsoleMcpRegistryResponse({
         catalogProfileHash: 'bad-scope',
+        runnerSyncStatus: 'not_checked',
+        runnerSyncSnapshotHash: null,
         servers: [
           {
             serverId: 'alexandria',
@@ -378,6 +430,10 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       scope: 'global' as const,
       workspaceIds: [] as readonly string[],
       enabled: true,
+      pinnedTools: [],
+      pinnedToolsTouched: false,
+      reviewedPinsForTarget: false,
+      pendingUnbind: false,
       description: 'Read-only graph',
     };
 
@@ -473,6 +529,66 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
           ...baseStdio,
           transport: 'streamable_http',
           url: 'http://127.0.0.1:7440/mcp',
+        },
+        t,
+      ).ok,
+    ).toBe(true);
+  });
+
+  it('validates manually entered pins against access and transport boundaries', () => {
+    const t = i18n.getFixedT('en');
+    const baseForm = {
+      serverId: 'runner',
+      displayName: 'Runner',
+      transport: 'stdio' as const,
+      command: 'runner',
+      argsText: '',
+      url: '',
+      envKeysText: '',
+      accessClass: 'read_only' as const,
+      scope: 'global' as const,
+      workspaceIds: [] as readonly string[],
+      enabled: true,
+      description: '',
+      pinnedTools: [],
+      pinnedToolsTouched: true,
+      reviewedPinsForTarget: false,
+      pendingUnbind: false,
+    };
+    const readPin = { toolName: 'search', inputSchemaHash: SHA_256, access: 'READ' as const };
+    const valid = validateMcpFormDraft({ ...baseForm, pinnedTools: [readPin] }, t);
+    expect(valid.ok).toBe(true);
+    if (valid.ok) expect(valid.request.pinnedTools).toEqual([readPin]);
+
+    expect(
+      validateMcpFormDraft(
+        { ...baseForm, pinnedTools: [{ ...readPin, inputSchemaHash: SHA_256.toUpperCase() }] },
+        t,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateMcpFormDraft(
+        { ...baseForm, pinnedTools: [{ ...readPin, access: 'WRITE' }] },
+        t,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateMcpFormDraft(
+        {
+          ...baseForm,
+          transport: 'streamable_http',
+          url: 'https://runner.example/mcp',
+          pinnedTools: [readPin],
+        },
+        t,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateMcpFormDraft(
+        {
+          ...baseForm,
+          accessClass: 'write_capable',
+          pinnedTools: [{ ...readPin, access: 'WRITE' }],
         },
         t,
       ).ok,
@@ -584,7 +700,12 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
         );
       }
       return Promise.resolve(
-        new Response(JSON.stringify({ servers: [], catalogProfileHash: 'h-cat' }), {
+        new Response(JSON.stringify({
+          servers: [],
+          catalogProfileHash: 'h-cat',
+          runnerSyncStatus: 'not_checked',
+          runnerSyncSnapshotHash: null,
+        }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         }),
@@ -614,6 +735,26 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       scope: 'workspace',
       workspaceIds: [WORKSPACE_ID],
     });
+    await client.upsertMcpRegistryServer({
+      serverId: 'codegraph',
+      transport: 'stdio',
+      command: 'codegraph',
+      args: ['mcp'],
+      accessClass: 'read_only',
+      scope: 'workspace',
+      workspaceIds: [WORKSPACE_ID],
+      pinnedTools: null,
+    });
+    await client.upsertMcpRegistryServer({
+      serverId: 'codegraph',
+      transport: 'stdio',
+      command: 'codegraph',
+      args: ['mcp'],
+      accessClass: 'read_only',
+      scope: 'workspace',
+      workspaceIds: [WORKSPACE_ID],
+      pinnedTools: [],
+    });
     await client.listMcpRegistry();
     await client.listMcpRegistry({ workspaceId: WORKSPACE_ID });
     const legacyController = new AbortController();
@@ -630,6 +771,8 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       'GET /diagnostics/console/memory-admissions/pending',
       'POST /diagnostics/console/memory-admissions/dec-1/decide',
       'PUT /diagnostics/console/mcp-registry/codegraph',
+      'PUT /diagnostics/console/mcp-registry/codegraph',
+      'PUT /diagnostics/console/mcp-registry/codegraph',
       'GET /diagnostics/console/mcp-registry',
       `GET /diagnostics/console/mcp-registry?workspaceId=${WORKSPACE_ID}`,
       'GET /diagnostics/console/mcp-registry',
@@ -637,11 +780,14 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       'POST /diagnostics/console/mcp-registry/resolve-role-mount',
       'DELETE /diagnostics/console/mcp-registry/codegraph',
     ]);
-    const upsertCall = recorded.find((r) => r.method === 'PUT');
-    expect(upsertCall?.body).toMatchObject({
+    const upsertCalls = recorded.filter((r) => r.method === 'PUT');
+    expect(upsertCalls[0]?.body).toMatchObject({
       scope: 'workspace',
       workspaceIds: [WORKSPACE_ID],
     });
+    expect(upsertCalls[0]?.body).not.toHaveProperty('pinnedTools');
+    expect(upsertCalls[1]?.body).not.toHaveProperty('pinnedTools');
+    expect(upsertCalls[2]?.body).toMatchObject({ pinnedTools: [] });
     const mountCall = recorded.find(
       (r) => r.path === '/diagnostics/console/mcp-registry/resolve-role-mount',
     );
@@ -703,4 +849,56 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     expect(selectScopedExtraBlueprintDrafts(scoped, 'ws-a', 'proj-a')).toHaveLength(1);
     expect(selectScopedExtraBlueprintDrafts(scoped, 'ws-b', 'proj-b')).toHaveLength(0);
   });
+
+it('posts one MCP registry probe and rejects invalid or mismatched probe receipts', async () => {
+  const calls: {
+    readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    readonly path: string;
+    readonly authMode: 'orchestration';
+    readonly body: unknown;
+    readonly signal: AbortSignal | undefined;
+  }[] = [];
+  const requestJson: Wave2RequestJsonFn = (method, path, authMode, body, signal) => {
+    calls.push({ method, path, authMode, body, signal });
+    return Promise.resolve({ serverId: 'runner', status: 'ready', toolsCount: 0 });
+  };
+  const controller = new AbortController();
+  const response = await probeMcpRegistryServer(requestJson, 'runner', WORKSPACE_ID, controller.signal);
+
+  expect(response).toEqual({ serverId: 'runner', status: 'ready', toolsCount: 0 });
+  expect(calls[0]).toMatchObject({
+    method: 'POST',
+    path: '/diagnostics/console/mcp-registry/runner/probe',
+    authMode: 'orchestration',
+    body: { workspaceId: WORKSPACE_ID },
+  });
+  expect(calls[0]?.signal).toBe(controller.signal);
+  expect(() =>
+    decodeConsoleMcpRegistryProbeResponse({
+      serverId: 'runner',
+      status: 'connected',
+      toolsCount: 0,
+    }),
+  ).toThrow(WireDecodeError);
+  expect(() =>
+    decodeConsoleMcpRegistryProbeResponse({
+      serverId: 'runner',
+      status: 'ready',
+      toolsCount: null,
+    }),
+  ).toThrow(WireDecodeError);
+  expect(() =>
+    decodeConsoleMcpRegistryProbeResponse({
+      serverId: 'runner',
+      status: 'auth_pending',
+      toolsCount: 0,
+    }),
+  ).toThrow(WireDecodeError);
+  await expect(
+    probeMcpRegistryServer(
+      () => Promise.resolve({ serverId: 'other', status: 'ready', toolsCount: 1 }),
+      'runner',
+    ),
+  ).rejects.toBeInstanceOf(WireDecodeError);
+});
 });

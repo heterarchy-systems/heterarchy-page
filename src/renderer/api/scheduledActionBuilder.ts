@@ -24,6 +24,7 @@ import type {
   ConsoleChatApprovalMode,
   ConsoleChatRequest,
   CreateDiscussionSessionRequest,
+  DagSettlementMode,
   ForgeWorkspaceScope,
   ScheduledAction,
   ScheduledComposerAgentSlotSpec,
@@ -118,6 +119,7 @@ export interface ScheduledActionBuildInput {
   readonly dagAuthority?: ComposerDagAuthority | null | undefined;
   readonly excludedModelIds: readonly string[];
   readonly stagedDagWaves?: boolean | undefined;
+  readonly dagSettlementMode?: DagSettlementMode | null | undefined;
   readonly discussionMaxRounds?: number | undefined;
   readonly discussionEnableWebSearch?: boolean | undefined;
 }
@@ -301,6 +303,9 @@ export function buildScheduledAction(input: ScheduledActionBuildInput): Schedule
       workspace_host_path: input.workspacePath,
       staged_dag_waves: input.stagedDagWaves ?? true,
       autonomous_coordinator: input.dagSlots.length === 0,
+      ...(input.dagSettlementMode !== undefined && input.dagSettlementMode !== null
+        ? { settlement_mode: input.dagSettlementMode }
+        : {}),
     },
   };
 }

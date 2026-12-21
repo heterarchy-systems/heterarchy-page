@@ -17,9 +17,22 @@ import {
   type BaseWorkbenchNode,
 } from './workbenchNodeBuilder';
 import { buildWorkbenchConnections, type NodeLookupEntry } from './workbenchPromptBuilder';
-import type { WorkbenchModel, WorkbenchNodeModel } from './workbenchTypes';
+import type { WorkbenchModel, WorkbenchNodeModel, WorkbenchRunLevelAlert } from './workbenchTypes';
 
 export { formatDurationCompact, shortDigest } from './workbenchNodeBuilder';
+
+export function shouldRenderEscalationBanner(
+  model: Pick<WorkbenchModel, 'isBlueprint' | 'state' | 'activeEscalation' | 'runLevelAlerts'>,
+): boolean {
+  if (model.isBlueprint) {
+    return false;
+  }
+  return (
+    model.state === 'HUMAN_REVIEW' ||
+    model.activeEscalation !== null ||
+    model.runLevelAlerts.length > 0
+  );
+}
 
 function resolveBaseNodesForRun(params: {
   readonly run: DagRun;
@@ -89,9 +102,32 @@ function buildLookupEntries(
   }));
 }
 
-function isRunEscalated(state: DagRun['state'], rounds: readonly ConvergenceRoundRecord[]): boolean {
-  if (state === 'HUMAN_REVIEW') return true;
+function isRunEscalated(
+  state: DagRun['state'],
+  rounds: readonly ConvergenceRoundRecord[],
+  activeEscalation: DagRunInspection['activeEscalation'] | undefined,
+): boolean {
+  if (state === 'HUMAN_REVIEW' || (activeEscalation !== undefined && activeEscalation !== null)) {
+    return true;
+  }
   return rounds.some((r) => r.circuitTrippedKind !== null && r.circuitTrippedKind !== 'NONE');
+}
+
+export function collectRunLevelHoldAlerts(
+  events: readonly DagRunEventView[],
+): readonly WorkbenchRunLevelAlert[] {
+  return events
+    .filter(
+      (ev) =>
+        ev.authorKind === 'SYSTEM' &&
+        ev.body.trimStart().toLowerCase().startsWith('[hold]'),
+    )
+    .map((ev) => ({
+      seq: ev.seq,
+      authorName: ev.authorName,
+      body: ev.body.trim(),
+      createdAtMs: ev.createdAtMs,
+    }));
 }
 
 function computeRunDuration(run: DagRun): number | null {
@@ -133,6 +169,10 @@ export function buildRunWorkbenchModel(params: {
     outgoingHandoffs: connections.outgoingByNode.get(node.nodeId) ?? [],
   }));
   const hasLoopChrome = loopSpec !== null || rounds.length > 0 || connections.hasFeedbackEdge;
+  const activeEscalation = inspection?.activeEscalation ?? linked?.activeEscalation ?? null;
+  const settlementMode = inspection?.settlementMode ?? linked?.settlementMode ?? null;
+  const settlementQuality = inspection?.settlementQuality ?? linked?.settlementQuality ?? null;
+  const runLevelAlerts = collectRunLevelHoldAlerts(viewEvents);
 
   return {
     isBlueprint: false,
@@ -155,7 +195,11 @@ export function buildRunWorkbenchModel(params: {
     hasLoopChrome,
     loopSpec,
     rounds,
-    isEscalated: isRunEscalated(effectiveRun.state, rounds),
+    isEscalated: isRunEscalated(effectiveRun.state, rounds, activeEscalation),
+    activeEscalation,
+    settlementMode,
+    settlementQuality,
+    runLevelAlerts,
     hasFeedbackEdge: connections.hasFeedbackEdge,
     stages: buildStageColumns(nodes, effectiveRun.requiredVerifierQuorum),
     nodes,
@@ -218,6 +262,10 @@ export function buildBlueprintWorkbenchModel(
     loopSpec,
     rounds,
     isEscalated: false,
+    activeEscalation: null,
+    settlementMode: null,
+    settlementQuality: null,
+    runLevelAlerts: [],
     hasFeedbackEdge: false,
     stages: buildStageColumns(nodes, 1),
     nodes,

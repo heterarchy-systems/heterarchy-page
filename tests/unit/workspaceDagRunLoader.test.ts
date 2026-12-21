@@ -54,6 +54,11 @@ import {
   reconcileInspectedDagRunThreads,
 } from '../../src/renderer/api/workspaceDagRunLoader';
 import {
+  mergeWorkspaceDagRunSnapshot,
+  observeTerminalWorkspaceDagRun,
+} from '../../src/renderer/app/workspaceLoaders';
+import type { RawWorkspaceDagRunsState } from '../../src/renderer/app/appContracts';
+import {
   resolveDagRunExecutionState,
   type EffectiveDagNodeStatus,
 } from '../../src/renderer/components/center/dagStageGraphLayout';
@@ -63,6 +68,7 @@ import type {
 } from '../../src/renderer/components/types/uiModels';
 
 const WORKSPACE_ID: WorkspaceId = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
+const OTHER_WORKSPACE_ID = parseWorkspaceId('a7f60162-337a-4d34-9b93-4f9cb3f2c0a7');
 
 function makeDagRun(
   rawId: string,
@@ -121,6 +127,64 @@ function makeDagNode(nodeId: string, ordinal: number): DagNodeView {
 }
 
 describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
+  it('preserves scoped terminal run state and snapshot membership across stale observations', () => {
+    const runId = '410f3cdb-b928-54d9-8249-9a181106ea34';
+    const sibling = makeDagRun('4ae48862-b68c-59a4-afde-6ff61c541278', 'ACTIVE', 2_000);
+    const active = makeDagRun(runId, 'ACTIVE', 2_000);
+    const terminal = { ...makeDagRun(runId, 'ABORTED', 3_000), revision: parseDagRunRevision(2) };
+    const initial: RawWorkspaceDagRunsState = {
+      status: 'loaded',
+      workspaceId: WORKSPACE_ID,
+      runs: [active, sibling],
+      error: null,
+    };
+    expect(mergeWorkspaceDagRunSnapshot(initial, initial)).toBe(initial);
+    const sameRevisionMetadataSnapshot: RawWorkspaceDagRunsState = {
+      ...initial,
+      runs: [{ ...active, title: 'Updated active title', updatedAtMs: 2_500 }, sibling],
+    };
+    expect(mergeWorkspaceDagRunSnapshot(initial, sameRevisionMetadataSnapshot).runs[0]).toMatchObject({
+      title: 'Updated active title',
+      updatedAtMs: 2_500,
+    });
+
+    const terminalObserved = observeTerminalWorkspaceDagRun(initial, terminal);
+    expect(terminalObserved.runs.map((run) => run.dagRunId)).toEqual([active.dagRunId, sibling.dagRunId]);
+    expect(terminalObserved.runs[0]).toMatchObject({ state: 'ABORTED', revision: terminal.revision });
+    expect(terminalObserved.runs[1]).toBe(sibling);
+    const unlistedTerminal = makeDagRun('11111111-1111-4111-8111-111111111111', 'ABORTED', 3_000);
+    expect(observeTerminalWorkspaceDagRun(initial, unlistedTerminal)).toBe(initial);
+
+    const newerOpenSnapshot: RawWorkspaceDagRunsState = {
+      status: 'loaded',
+      workspaceId: WORKSPACE_ID,
+      runs: [{ ...active, revision: parseDagRunRevision(3), updatedAtMs: 4_000 }, sibling],
+      error: null,
+    };
+    const reconciled = mergeWorkspaceDagRunSnapshot(terminalObserved, newerOpenSnapshot);
+    expect(reconciled.runs[0]).toMatchObject({ state: 'ABORTED', revision: terminal.revision });
+    expect(reconciled.runs[1]).toBe(sibling);
+    expect(observeTerminalWorkspaceDagRun(reconciled, { ...active, state: 'HUMAN_REVIEW' })).toBe(reconciled);
+    const newerActive: RawWorkspaceDagRunsState = {
+      status: 'loaded',
+      workspaceId: WORKSPACE_ID,
+      runs: [{ ...active, revision: parseDagRunRevision(3), updatedAtMs: 4_000 }, sibling],
+      error: null,
+    };
+    const olderTerminal = { ...terminal, revision: parseDagRunRevision(2) };
+    expect(observeTerminalWorkspaceDagRun(newerActive, olderTerminal)).toBe(newerActive);
+
+    const nextWorkspaceRun = { ...makeDagRun('11111111-1111-4111-8111-111111111111', 'ACTIVE', 5_000), workspaceId: OTHER_WORKSPACE_ID };
+    const switched: RawWorkspaceDagRunsState = {
+      status: 'loaded',
+      workspaceId: OTHER_WORKSPACE_ID,
+      runs: [nextWorkspaceRun],
+      error: null,
+    };
+    expect(mergeWorkspaceDagRunSnapshot(reconciled, switched)).toEqual(switched);
+    expect(observeTerminalWorkspaceDagRun(switched, terminal)).toBe(switched);
+  });
+
   it('isolates a 503 failure on an old run, retries transient 503 on an active DAG run, and caps concurrency', async () => {
     const activeRun = makeDagRun(
       '410f3cdb-b928-54d9-8249-9a181106ea34',

@@ -1,3 +1,4 @@
+import type { DagRunEscalation } from './dagRunDriverTypes';
 import type { NativeOrganization } from './nativeOrganizationTypes';
 import type { OrchestratorDecision } from './orchestratorGovernanceTypes';
 import type { NamedActor, RecallReview } from './organizationRecallTypes';
@@ -38,10 +39,36 @@ export type GatewayOpenOwnerDecisionItem =
   | TeamOwnerDecisionInboxItem
   | OrchestratorOwnerDecisionInboxItem;
 
+export interface GatewayOpenDagRunEscalationItem extends DagRunEscalation {
+  readonly projectId: string | null;
+  readonly projectName: string | null;
+  readonly workspaceId: string;
+  readonly dagRunId: string;
+}
+
+export interface GatewayOpenScheduleCircuitItem {
+  readonly projectId: string | null;
+  readonly projectName: string | null;
+  readonly scheduleId: string;
+  readonly title: string;
+  readonly workspaceId: string | null;
+  readonly circuitOpenAtMs: number;
+  readonly consecutiveFailures: number;
+  readonly consecutiveDegradedCount?: number | undefined;
+  readonly maxConsecutiveFailures: number;
+  readonly deadmanAlertedAtMs?: number | null | undefined;
+  readonly lastRunStatus: string | null;
+  readonly blockingOccurrenceId: string | null;
+  readonly blockingOccurrenceStatus: 'parked' | 'dispatch_unknown' | null;
+  readonly blockingExecutionId: string | null;
+}
+
 export interface OwnerDecisionInbox {
   readonly totalCount: number;
   readonly byProject: readonly ProjectOpenDecisionCount[];
   readonly decisions: readonly GatewayOpenOwnerDecisionItem[];
+  readonly dagRunEscalations: readonly GatewayOpenDagRunEscalationItem[];
+  readonly scheduleCircuits: readonly GatewayOpenScheduleCircuitItem[];
 }
 
 export function inboxItemDecisionId(item: GatewayOpenOwnerDecisionItem): string {

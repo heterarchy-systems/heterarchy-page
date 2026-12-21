@@ -9,9 +9,11 @@ import type { OwnerDecisionInboxController } from '../../app/useOwnerDecisionInb
 import type { GatewayOnlineStatus, ResolvedDecisionReceipt } from '../../app/ownerDecisionInboxState';
 import { TW_BTN_SECONDARY, TW_CARD } from '../../styles/twTokens';
 import type { AgentProfileView } from '../types/uiModels';
+import type { ScheduleOccurrenceResolution } from '../../api/types';
 import { useNow } from './missions/useNow';
 import { formatDateTime } from './organizationLedgerUi';
 import { OwnerInboxDecisionCard, type OwnerInboxCardCallbacks } from './governance/OwnerInboxDecisionCard';
+import { OperationalEscalationsInboxSection } from './governance/OperationalEscalationsInboxSection';
 import type { OrganizationGovernanceAccess } from './governance/useTeamGovernance';
 import { useGovernanceFocusTarget } from './governance/useGovernanceFocusTarget';
 import {
@@ -35,6 +37,12 @@ export interface DecisionInboxViewProps {
   readonly focusTarget?: DecisionInboxFocusTarget | null | undefined;
   readonly onFocusConsumed?: (() => void) | undefined;
   readonly onOpenNotifications?: (() => void) | undefined;
+  readonly canResumeProject?: ((workspaceId: string, projectId: string | null) => boolean) | undefined;
+  readonly onOpenDagRun?: ((dagRunId: string, workspaceId: string) => void) | undefined;
+  readonly onResumeDagRun?: ((workspaceId: string, dagRunId: string, projectId: string | null, signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly onAbortDagRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly onResolveScheduleOccurrence?: ((occurrenceId: string, resolution: ScheduleOccurrenceResolution) => Promise<void>) | undefined;
+  readonly onOpenScheduled?: (() => void) | undefined;
 }
 
 type MergedInboxRow =
@@ -110,6 +118,10 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
   const handledFocusNonceRef = useRef<number | null>(null);
   const focusTarget = props.focusTarget ?? null;
   const loadedDecisions = inbox.loadState.kind === 'loaded' ? inbox.loadState.inbox.decisions : null;
+  const loadedEscalations =
+    inbox.loadState.kind === 'loaded' ? inbox.loadState.inbox.dagRunEscalations : [];
+  const loadedScheduleCircuits =
+    inbox.loadState.kind === 'loaded' ? inbox.loadState.inbox.scheduleCircuits : [];
   const focusTargetPresent =
     focusTarget !== null &&
     !inbox.resolvedReceipts.some(
@@ -200,7 +212,11 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
       );
     }
     if (rows.length === 0) {
-      if (pendingMemoryCount > 0) {
+      if (
+        pendingMemoryCount > 0 ||
+        loadedEscalations.length > 0 ||
+        loadedScheduleCircuits.length > 0
+      ) {
         return null;
       }
       return (
@@ -272,6 +288,21 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
           <p role="status" data-testid="inbox-focus-unavailable" className="text-xs text-[var(--muted-foreground)]">
             {t('inbox.status.focusUnavailable')}
           </p>
+        ) : null}
+        {gatewayHealth === 'online' ? (
+          <OperationalEscalationsInboxSection
+            dagRunEscalations={loadedEscalations}
+            scheduleCircuits={loadedScheduleCircuits}
+            gatewayHealth={gatewayHealth}
+            nowMs={nowMs}
+            canResumeProject={props.canResumeProject}
+            onOpenDagRun={props.onOpenDagRun}
+            onResumeDagRun={props.onResumeDagRun}
+            onAbortDagRun={props.onAbortDagRun}
+            onResolveScheduleOccurrence={props.onResolveScheduleOccurrence}
+            onOpenScheduled={props.onOpenScheduled}
+            onMutationSettled={inbox.notifyMutationSettled}
+          />
         ) : null}
         {renderBody()}
         {gatewayHealth === 'online' ? (

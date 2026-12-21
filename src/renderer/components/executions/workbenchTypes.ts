@@ -2,9 +2,12 @@ import type {
   CliExecutionUsageReceipt,
   ConvergenceLoopSpec,
   ConvergenceRoundRecord,
+  DagRunEscalation,
   DagRunEvent,
   DagRunState,
+  DagSettlementMode,
   EdgeDispatchedPromptReceipt,
+  SettlementQualityKind,
   StructuredHandoffPacket,
 } from '../../api/types';
 import type { DagRunRoleKindValue } from '../types/uiModels';
@@ -133,6 +136,13 @@ export interface WorkbenchEdgeModel {
   readonly receipt: EdgeDispatchedPromptReceipt | null;
 }
 
+export interface WorkbenchRunLevelAlert {
+  readonly seq: number;
+  readonly authorName: string;
+  readonly body: string;
+  readonly createdAtMs: number;
+}
+
 export interface WorkbenchStageColumn {
   readonly stageKind: WorkbenchStageKind;
   readonly stageNumber: number;
@@ -163,6 +173,10 @@ export interface WorkbenchModel {
   readonly loopSpec: ConvergenceLoopSpec | null;
   readonly rounds: readonly ConvergenceRoundRecord[];
   readonly isEscalated: boolean;
+  readonly activeEscalation: DagRunEscalation | null;
+  readonly settlementMode: DagSettlementMode | null;
+  readonly settlementQuality: SettlementQualityKind | null;
+  readonly runLevelAlerts: readonly WorkbenchRunLevelAlert[];
   readonly hasFeedbackEdge: boolean;
   readonly stages: readonly WorkbenchStageColumn[];
   readonly nodes: readonly WorkbenchNodeModel[];

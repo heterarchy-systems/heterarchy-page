@@ -11,7 +11,10 @@ import { TW_BTN_SECONDARY } from '../../styles/twTokens';
 import { RefreshIcon } from '../icons/MonolineIcons';
 import type { ApprovalMode, DagRunView } from '../types/uiModels';
 import { DagWorkbenchBody } from './DagWorkbenchBody';
+import { DagWorkbenchEscalationBanner } from './DagWorkbenchEscalationBanner';
 import { DagWorkbenchHeader } from './DagWorkbenchHeader';
+import { DagRunUsagePanel } from './DagRunUsagePanel';
+import type { OrganizationDagDirectory } from './dagRunFolderGrouping';
 import { buildExecutionsRunStudioData } from './executionsModel';
 import {
   BlueprintDetail,
@@ -25,7 +28,7 @@ import {
 } from './projectRunsSelection';
 import { readRunEvents, type RunEventWindow } from './runEvents';
 import { useInspectedExecutionRun, type ProjectRunsClient } from './useInspectedExecutionRun';
-import { buildRunWorkbenchModel } from './workbenchModel';
+import { buildRunWorkbenchModel, shouldRenderEscalationBanner } from './workbenchModel';
 import type { WorkbenchLayoutMode } from './workbenchTypes';
 
 export interface ProjectRunsProps {
@@ -35,6 +38,7 @@ export interface ProjectRunsProps {
   readonly selectedRunId?: string | null | undefined;
   readonly selectedNodeId?: string | null | undefined;
   readonly hideRunList?: boolean | undefined;
+  readonly dagDirectory?: OrganizationDagDirectory | undefined;
   readonly dagRunHistory?: readonly DagRunView[] | undefined;
   readonly blueprintDrafts?: readonly DagBlueprintDraftItem[] | undefined;
   readonly selectedBlueprintId?: string | null | undefined;
@@ -43,6 +47,9 @@ export interface ProjectRunsProps {
   readonly onSelectRun?: ((run: DagRun) => void) | undefined;
   readonly onLaunchBlueprint?: ((draft: DagBlueprintDraftItem) => void) | undefined;
   readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
+  readonly onResumeRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly onAbortRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly onTerminalRunObserved?: ((run: DagRun) => void) | undefined;
   readonly onOpen?: ((id: string, workspaceId: string) => void) | undefined;
 }
 
@@ -141,6 +148,9 @@ function RunDetail(props: {
   readonly selectedNodeId?: string | null | undefined;
   readonly onRefresh?: (() => void) | undefined;
   readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
+  readonly onResumeRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly onAbortRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly onTerminalRunObserved?: ((run: DagRun) => void) | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const { run, client, online, checked, cachedRun } = props;
@@ -157,7 +167,20 @@ function RunDetail(props: {
     refreshKey: checked,
   });
 
+  const { onTerminalRunObserved } = props;
   const safeInspection = scopeError ? null : inspection;
+  useEffect(() => {
+    const observed = safeInspection?.run;
+    if (
+      observed === undefined ||
+      observed.workspaceId !== run.workspaceId ||
+      observed.dagRunId !== run.dagRunId ||
+      (observed.state !== 'ABORTED' && observed.state !== 'SETTLED')
+    ) {
+      return;
+    }
+    onTerminalRunObserved?.(observed);
+  }, [onTerminalRunObserved, run.dagRunId, run.workspaceId, safeInspection]);
   const rawEvents = events?.entries ?? [];
   const studioData = buildExecutionsRunStudioData({
     run,
@@ -187,6 +210,7 @@ function RunDetail(props: {
         onToggleReceipt={() => { setReceiptOpen((open) => !open); }}
         onRefresh={props.onRefresh}
       />
+<DagRunUsagePanel client={client} run={run} online={online} />
 
       {scopeError ? (
         <p
@@ -203,12 +227,54 @@ function RunDetail(props: {
           key={workbench.runId}
           model={workbench}
           layoutMode={layoutMode}
+          online={online}
           initialSelectedNodeId={props.selectedNodeId}
           onRequestEdgeReceipt={onRequestEdgeReceipt}
           onOpenDecisionInbox={props.onOpenDecisionInbox}
+          onResumeRun={
+            props.onResumeRun !== undefined
+              ? async (signal) => {
+                  await props.onResumeRun?.(run.workspaceId, run.dagRunId, signal);
+                  props.onRefresh?.();
+                }
+              : undefined
+          }
+          onAbortRun={
+            props.onAbortRun !== undefined
+              ? async (signal) => {
+                  await props.onAbortRun?.(run.workspaceId, run.dagRunId, signal);
+                  props.onRefresh?.();
+                }
+              : undefined
+          }
         />
       ) : (
-        <FallbackEventFeed events={events} failed={failed} online={online} retry={retry} />
+        <>
+          {shouldRenderEscalationBanner(workbench) ? (
+            <DagWorkbenchEscalationBanner
+              model={workbench}
+              online={online}
+              onResumeRun={
+                props.onResumeRun !== undefined
+                  ? async (signal) => {
+                      await props.onResumeRun?.(run.workspaceId, run.dagRunId, signal);
+                      props.onRefresh?.();
+                    }
+                  : undefined
+              }
+              onAbortRun={
+                props.onAbortRun !== undefined
+                  ? async (signal) => {
+                      await props.onAbortRun?.(run.workspaceId, run.dagRunId, signal);
+                      props.onRefresh?.();
+                    }
+                  : undefined
+              }
+              onOpenDecisionInbox={props.onOpenDecisionInbox}
+            />
+          ) : null}
+          <FallbackEventFeed events={events} failed={failed} online={online} retry={retry} />
+        </>
       )}
     </article>
   );
@@ -263,6 +329,9 @@ function ProjectRunsContent(params: {
           selectedNodeId={props.selectedNodeId}
           onRefresh={params.onRefresh}
           onOpenDecisionInbox={props.onOpenDecisionInbox}
+          onResumeRun={props.onResumeRun}
+          onAbortRun={props.onAbortRun}
+          onTerminalRunObserved={props.onTerminalRunObserved}
         />
       </div>
     );
@@ -270,7 +339,12 @@ function ProjectRunsContent(params: {
   return (
     <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] @2xl:grid-cols-[minmax(16rem,30%)_minmax(0,1fr)] @2xl:grid-rows-1">
       <div className="codex-scroll overflow-y-auto border-b border-[var(--card-border)] @2xl:border-r @2xl:border-b-0">
-        <RunList runs={runs} selected={selected} select={params.onSelectRunChoice} />
+        <RunList
+          runs={runs}
+          selected={selected}
+          dagDirectory={props.dagDirectory}
+          select={params.onSelectRunChoice}
+        />
       </div>
       <div key={selected.dagRunId} className="codex-scroll overflow-y-auto">
         <RunDetail
@@ -282,7 +356,11 @@ function ProjectRunsContent(params: {
           checked={refreshKey}
           cachedRun={cachedRun}
           selectedNodeId={props.selectedNodeId}
+          onRefresh={params.onRefresh}
           onOpenDecisionInbox={props.onOpenDecisionInbox}
+          onResumeRun={props.onResumeRun}
+          onAbortRun={props.onAbortRun}
+          onTerminalRunObserved={props.onTerminalRunObserved}
         />
       </div>
     </div>

@@ -1,6 +1,7 @@
 import {
   WireDecodeError,
   decodeArray,
+  expectArray,
   expectBoolean,
   expectEnum,
   expectInteger,
@@ -9,9 +10,12 @@ import {
   expectOptionalField,
   expectRecord,
   expectString,
+  hasOwnField,
 } from '../../shared/decode';
 import { expectUuid, field, type FieldDecoder } from './nativeOrganizationDecoders';
 import type {
+  OrganizationCollabCandidateRepository,
+  OrganizationCollabCandidateScopeCapsule,
   OrganizationCollabDelegatedReceipt,
   OrganizationCollabDelegationTrigger,
   OrganizationCollabInspection,
@@ -25,6 +29,13 @@ import type {
   OrganizationCollabTeamRunState,
   OrganizationCollabUnitKind,
 } from './organizationCollabTypes';
+import {
+  ORGANIZATION_COLLAB_MAX_CANDIDATE_ALLOWED_PATH_BYTES,
+  ORGANIZATION_COLLAB_MAX_CANDIDATE_ALLOWED_PATHS,
+  ORGANIZATION_COLLAB_MAX_CANDIDATE_REPOSITORIES,
+  ORGANIZATION_COLLAB_MAX_CANDIDATE_REQUEST_BYTES,
+  ORGANIZATION_COLLAB_MAX_CANDIDATE_UNTRACKED_PATHS,
+} from './organizationCollabWire';
 
 const SESSION_STATES: readonly OrganizationCollabSessionState[] = [
   'PLANNING',
@@ -90,6 +101,109 @@ function optionalStringArray(
   return (
     expectOptionalField(rec, key, path, (v, p) => decodeArray(v, p, expectString)) ?? []
   );
+}
+
+function rejectUnknownFields(
+  record: Record<string, unknown>,
+  path: string,
+  allowed: ReadonlySet<string>,
+): void {
+  for (const key of Object.keys(record)) {
+    if (!allowed.has(key)) throw new WireDecodeError(`${path}.${key}`, 'unknown field');
+  }
+}
+
+function decodeCandidateCapsulePath(value: unknown, path: string): string {
+  const decoded = expectString(value, path);
+  if (decoded.trim().length === 0 || decoded.length > 4096) {
+    throw new WireDecodeError(path, 'expected a nonblank path no longer than 4096 characters');
+  }
+  return decoded;
+}
+
+function decodeCandidateRepository(value: unknown, path: string): OrganizationCollabCandidateRepository {
+  const record = expectRecord(value, path);
+  rejectUnknownFields(record, path, new Set(['root', 'expectedHeadCommitOid', 'untrackedPaths']));
+  const root = decodeCandidateCapsulePath(record.root, `${path}.root`);
+  const expectedHeadCommitOid = expectString(record.expectedHeadCommitOid, `${path}.expectedHeadCommitOid`);
+  if (!/^[0-9a-f]{40}$/.test(expectedHeadCommitOid)) {
+    throw new WireDecodeError(`${path}.expectedHeadCommitOid`, 'expected a canonical lowercase SHA-1 OID');
+  }
+  if (!hasOwnField(record, 'untrackedPaths')) return { root, expectedHeadCommitOid };
+  const rawPaths = expectArray(record.untrackedPaths, `${path}.untrackedPaths`);
+  if (rawPaths.length > ORGANIZATION_COLLAB_MAX_CANDIDATE_UNTRACKED_PATHS) {
+    throw new WireDecodeError(`${path}.untrackedPaths`, 'exceeds the 64-path bound');
+  }
+  const untrackedPaths = rawPaths.map((item, index) =>
+    decodeCandidateCapsulePath(item, `${path}.untrackedPaths[${String(index)}]`),
+  );
+  return { root, expectedHeadCommitOid, untrackedPaths };
+}
+
+/** Decode only the existing typed source capsule and exact path list pasted by the operator. */
+export function decodeOrganizationCollabCandidateScopeCapsule(
+  source: string,
+): OrganizationCollabCandidateScopeCapsule {
+  if (new TextEncoder().encode(source).byteLength > ORGANIZATION_COLLAB_MAX_CANDIDATE_REQUEST_BYTES) {
+    throw new WireDecodeError('organization.collab.candidateScope', 'exceeds the 128 KiB byte limit');
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(source);
+  } catch {
+    throw new WireDecodeError('organization.collab.candidateScope', 'expected valid JSON');
+  }
+  const path = 'organization.collab.candidateScope';
+  const record = expectRecord(value, path);
+  rejectUnknownFields(
+    record,
+    path,
+    new Set(['agentId', 'expectedAgentRevision', 'scopedSource', 'allowedPaths']),
+  );
+  if (!hasOwnField(record, 'agentId') || !hasOwnField(record, 'expectedAgentRevision')) {
+    throw new WireDecodeError(
+      `${path}.agentContext`,
+      'requires agentId and expectedAgentRevision from a Forge AgentInstance context readback',
+    );
+  }
+  const agentId = expectUuid(record.agentId, `${path}.agentId`);
+  const expectedAgentRevision = positiveInt(
+    record.expectedAgentRevision,
+    `${path}.expectedAgentRevision`,
+  );
+  const scopedSourceRecord = expectRecord(record.scopedSource, `${path}.scopedSource`);
+  rejectUnknownFields(scopedSourceRecord, `${path}.scopedSource`, new Set(['repositories']));
+  const rawRepositories = expectArray(
+    scopedSourceRecord.repositories,
+    `${path}.scopedSource.repositories`,
+  );
+  if (
+    rawRepositories.length < 1 ||
+    rawRepositories.length > ORGANIZATION_COLLAB_MAX_CANDIDATE_REPOSITORIES
+  ) {
+    throw new WireDecodeError(`${path}.scopedSource.repositories`, 'expected between 1 and 16 roots');
+  }
+  const repositories = rawRepositories.map((repository, index) =>
+    decodeCandidateRepository(repository, `${path}.scopedSource.repositories[${String(index)}]`),
+  );
+  const rawAllowedPaths = expectArray(record.allowedPaths, `${path}.allowedPaths`);
+  if (
+    rawAllowedPaths.length < 1 ||
+    rawAllowedPaths.length > ORGANIZATION_COLLAB_MAX_CANDIDATE_ALLOWED_PATHS
+  ) {
+    throw new WireDecodeError(`${path}.allowedPaths`, 'expected between 1 and 64 exact paths');
+  }
+  const allowedPaths = rawAllowedPaths.map((item, index) =>
+    decodeCandidateCapsulePath(item, `${path}.allowedPaths[${String(index)}]`),
+  );
+  const allowedPathBytes = allowedPaths.reduce(
+    (bytes, allowedPath) => bytes + new TextEncoder().encode(allowedPath).byteLength,
+    0,
+  );
+  if (allowedPathBytes > ORGANIZATION_COLLAB_MAX_CANDIDATE_ALLOWED_PATH_BYTES) {
+    throw new WireDecodeError(`${path}.allowedPaths`, 'exceeds the 64 KiB byte limit');
+  }
+  return { agentId, expectedAgentRevision, scopedSource: { repositories }, allowedPaths };
 }
 
 export function decodeOrganizationCollabSession(

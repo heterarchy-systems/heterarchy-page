@@ -401,42 +401,6 @@ describe('GatewayClient route contracts and error classification', () => {
         );
       }
 
-      if (url.includes('/mixed/workspaces/') && url.includes('/dags/governance-overview')) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              workspaceId: WS_ID,
-              goalId: GOAL_ID,
-              forgeRequestId: '66666666-6666-4666-8666-666666666666',
-              forge: {
-                forge_api: 1,
-                request_id: '66666666-6666-4666-8666-666666666666',
-                ok: true,
-                result: { found: false },
-              },
-              governance: {
-                workspaceId: WS_ID,
-                goalId: GOAL_ID,
-                dagRevision: 4,
-                migrationId: '99999999-9999-4999-8999-999999999999',
-                sourceSequence: 11,
-                settlementId: '88888888-8888-4888-8888-888888888888',
-                coordinatorAgentId: 'agent-1',
-                coordinatorParticipantId: null,
-                workspaceLeadershipRevision: 2,
-                acceptedWorkCreditCount: 1,
-                evaluatedAssignmentCount: 1,
-                startedMissionPlanId: null,
-                startedMissionPlanRevision: null,
-                settledAtMs: 1700000600,
-                recallVoterFulfillmentEligible: true,
-              },
-            }),
-            { status: 200 },
-          ),
-        );
-      }
-
       if (url.includes('/orchestrations/workspaces/') && url.endsWith('/events')) {
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
@@ -493,31 +457,13 @@ describe('GatewayClient route contracts and error classification', () => {
     expect(settled.state).toBe('applied');
     expect(settled.settled_file_count).toBe(2);
 
-    const gov = await client.fetchDagGovernanceOverview(
-      WS_ID,
-      {
-        workspace_id: WS_ID,
-        workspace_revision: parseWorkspaceRevision(1),
-        locator: {
-          location_id: locId,
-          expected_revision: parseLocationRevision(1),
-          relative_root: 'repo',
-        },
-      },
-      GOAL_ID,
-      4,
-    );
-    expect(gov.governance.sourceSequence).toBe(11);
-    expect(seenHeaders[1]?.get('x-forge-authorization')).toBe('Bearer f1');
-    expect(seenHeaders[1]?.get('x-orchestration-authorization')).toBe('Bearer o1');
-
     const events = [];
     for await (const ev of client.streamWorkspaceEvents(WS_ID, { lastEventId: '2:8' })) {
       events.push(ev);
     }
     expect(events).toHaveLength(1);
-    expect(seenUrls[2]).toBe(`http://127.0.0.1:7979/orchestrations/workspaces/${WS_ID}/events`);
-    expect(seenHeaders[2]?.get('last-event-id')).toBe('2:8');
+    expect(seenUrls[1]).toBe(`http://127.0.0.1:7979/orchestrations/workspaces/${WS_ID}/events`);
+    expect(seenHeaders[1]?.get('last-event-id')).toBe('2:8');
   });
 
   it('routes Vite loopback dev runtime through /__heterarchy_gateway and summarizes HTML 502 cleanly', async () => {

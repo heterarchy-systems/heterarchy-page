@@ -61,6 +61,8 @@ function inboxController(hasDecision: boolean): OwnerDecisionInboxController {
         ? [{ projectId: PROJECT_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 1, scheduleAttentionCount: 0 }]
         : [],
     decisions,
+    dagRunEscalations: [],
+    scheduleCircuits: [],
   });
   return {
     loadState: { kind: 'loaded', inbox },

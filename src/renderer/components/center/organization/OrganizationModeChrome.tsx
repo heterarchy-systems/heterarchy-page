@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CreateOrganizationInput } from '../../../api/nativeOrganizationCommands';
 import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTypes';
+import type { OrganizationCollabCandidateIntentClient } from './organizationCollabCandidateIntentClient';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_CARD, TW_MODAL_BACKDROP } from '../../../styles/twTokens';
 import { AlertIcon, CloseIcon, OrganizationHierarchyIcon, PlusIcon, RefreshIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels';
@@ -82,18 +83,50 @@ function TeamBuilderDialog(props: {
   );
 }
 
-export function OrganizationViewHeader({ loading, onRefresh }: { readonly loading: boolean; readonly onRefresh: () => void }): ReactElement {
+export function OrganizationViewHeader({
+  loading,
+  onRefresh,
+  onSaveOrganizationPreset,
+  savingPreset = false,
+  savedPresetNotice = null,
+}: {
+  readonly loading: boolean;
+  readonly onRefresh: () => void;
+  readonly onSaveOrganizationPreset?: (() => void) | undefined;
+  readonly savingPreset?: boolean | undefined;
+  readonly savedPresetNotice?: string | null | undefined;
+}): ReactElement {
   const { t } = useTranslation();
   return (
-    <header className="flex flex-wrap items-start justify-between gap-3 pb-1">
-      <div className="space-y-0.5">
-        <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.organizationTitle')}</h2>
-        <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.subtitle')}</p>
+    <header className="space-y-2 pb-1">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-0.5">
+          <h2 className="text-base font-semibold text-[var(--foreground)]">{t('pages.organizationTitle')}</h2>
+          <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.subtitle')}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {onSaveOrganizationPreset !== undefined ? (
+            <button
+              type="button"
+              data-testid="org-save-preset-btn"
+              onClick={onSaveOrganizationPreset}
+              disabled={savingPreset || loading}
+              className={TW_BTN_SECONDARY}
+            >
+              <span>{t(savingPreset ? 'organization.view.savingOrgPreset' : 'organization.view.saveOrgPreset')}</span>
+            </button>
+          ) : null}
+          <button type="button" onClick={onRefresh} disabled={loading} className={TW_BTN_SECONDARY}>
+            <RefreshIcon className="w-3.5 h-3.5" />
+            <span>{t(loading ? 'common.loading' : 'common.refresh')}</span>
+          </button>
+        </div>
       </div>
-      <button type="button" onClick={onRefresh} disabled={loading} className={TW_BTN_SECONDARY}>
-        <RefreshIcon className="w-3.5 h-3.5" />
-        <span>{t(loading ? 'common.loading' : 'common.refresh')}</span>
-      </button>
+      {savedPresetNotice !== null ? (
+        <p role="status" data-testid="org-saved-preset-notice" className="text-xs text-[var(--muted-foreground)]">
+          {savedPresetNotice}
+        </p>
+      ) : null}
     </header>
   );
 }
@@ -122,6 +155,8 @@ export function OrganizationModalsHost(props: {
   readonly ledger: NativeOrganizationLedger | null;
   readonly readOnly: boolean;
   readonly profiles: readonly AgentProfileView[];
+  readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
+  readonly workspaceId?: string | null | undefined;
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly onCreateTeam: NativeOrganizationsController['createTeam'];
   readonly onCloseBuilder: () => void;
@@ -144,6 +179,8 @@ export function OrganizationModalsHost(props: {
         open={props.collabOpen}
         ledger={props.ledger}
         profiles={props.profiles}
+        candidateClient={props.candidateClient}
+        workspaceId={props.workspaceId}
         onSubmit={props.onSubmitCollab}
         onClose={props.onCloseCollab}
       />

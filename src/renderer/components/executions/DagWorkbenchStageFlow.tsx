@@ -78,7 +78,7 @@ function StageNodeCard({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 rounded-md bg-[var(--secondary)] px-1.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)]">
+          <span className="shrink-0 rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 text-xs font-medium text-[var(--muted-foreground)]">
             {t(ROLE_LABEL_KEYS[node.roleBucket])}
           </span>
           <span className="truncate font-mono text-xs font-semibold text-[var(--foreground)]">
@@ -92,11 +92,13 @@ function StageNodeCard({
       </div>
 
       {node.subtitle.length > 0 ? (
-        <p className="mt-1.5 truncate text-xs text-[var(--muted-foreground)]">{node.subtitle}</p>
+        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-[var(--muted-foreground)]">
+          {node.subtitle}
+        </p>
       ) : null}
 
-      <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--card-border)] pt-2 font-mono text-xs tabular-nums text-[var(--muted-foreground)]">
-        <span className="truncate">{node.modelLabel}</span>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-[var(--card-border)] pt-2 font-mono text-xs tabular-nums text-[var(--muted-foreground)]">
+        <span className="min-w-0 break-all sm:break-normal">{node.modelLabel}</span>
         <span className="shrink-0">{turnsText}</span>
       </div>
     </button>
@@ -115,18 +117,18 @@ function StageConnectorColumn({
   readonly onSelectEdge: (edge: WorkbenchEdgeModel) => void;
 }): ReactElement {
   return (
-    <div className="flex w-24 shrink-0 flex-col items-center justify-center gap-3 px-1">
+    <div className="flex min-w-[5.25rem] max-w-[8.5rem] shrink-0 sm:flex-[0.24] flex-col items-center justify-center gap-3 px-1">
       {edges.length === 0 ? (
         <svg
-          className="h-4 w-16 text-[var(--muted-foreground)]"
-          viewBox="0 0 64 16"
+          className="h-4 w-full max-w-[6.5rem] text-[var(--muted-foreground)]"
+          viewBox="0 0 88 16"
           fill="none"
           stroke="currentColor"
           strokeWidth={1.5}
           aria-hidden="true"
         >
-          <path d="M2 8 H58" />
-          <path d="M53 4 L59 8 L53 12" />
+          <path d="M2 8 H82" />
+          <path d="M76 4 L83 8 L76 12" />
         </svg>
       ) : (
         edges.map((edge) => {
@@ -134,7 +136,7 @@ function StageConnectorColumn({
           const dimmed = activeRound !== 0 && edge.roundOrdinal !== activeRound;
           const dashed = edge.kind === 'sync';
           return (
-            <div key={edge.id} className="flex flex-col items-center gap-1">
+            <div key={edge.id} className="flex w-full flex-col items-center gap-1">
               <WorkbenchEdgePill
                 edge={edge}
                 isSelected={isSelected}
@@ -142,16 +144,16 @@ function StageConnectorColumn({
                 onSelectEdge={onSelectEdge}
               />
               <svg
-                className={`h-3.5 w-16 text-[var(--muted-foreground)] ${dimmed ? 'opacity-35' : ''}`}
-                viewBox="0 0 64 14"
+                className={`h-3.5 w-full max-w-[6.5rem] text-[var(--muted-foreground)] ${dimmed ? 'opacity-35' : ''}`}
+                viewBox="0 0 88 14"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth={1.5}
                 strokeDasharray={dashed ? '3 3' : undefined}
                 aria-hidden="true"
               >
-                <path d="M2 7 H58" />
-                <path d="M53 3 L59 7 L53 11" />
+                <path d="M2 7 H82" />
+                <path d="M76 3 L83 7 L76 11" />
               </svg>
             </div>
           );
@@ -250,7 +252,11 @@ export function DagWorkbenchStageFlow({
       ) : null}
 
       <div className="w-full overflow-x-auto pb-1">
-        <div className="flex min-w-max items-center">
+        <div
+          className={`flex w-full items-stretch gap-2 lg:gap-3 ${
+            model.stages.length >= 3 ? 'min-w-[44rem]' : 'min-w-0'
+          }`}
+        >
           {model.stages.map((stage, idx) => (
             <Fragment key={stage.stageKind}>
               {idx > 0 ? (
@@ -263,7 +269,7 @@ export function DagWorkbenchStageFlow({
               ) : null}
               <div
                 data-testid={`workbench-stage-${stage.stageKind}`}
-                className="w-56 shrink-0 space-y-2 sm:w-60"
+                className="min-w-[14.5rem] flex-1 basis-0 flex flex-col rounded-2xl bg-[var(--secondary)]/35 p-3 space-y-2.5"
               >
                 <div className="flex items-center justify-between px-0.5 text-xs text-[var(--muted-foreground)]">
                   <span className="font-medium text-[var(--foreground)]">
@@ -271,7 +277,7 @@ export function DagWorkbenchStageFlow({
                   </span>
                   <span className="font-mono tabular-nums">{resolveStageMetaLabel(stage, t)}</span>
                 </div>
-                <div className="space-y-2.5">
+                <div className="flex flex-1 flex-col justify-center space-y-2.5">
                   {stage.nodes.map((node) => (
                     <StageNodeCard
                       key={node.nodeId}

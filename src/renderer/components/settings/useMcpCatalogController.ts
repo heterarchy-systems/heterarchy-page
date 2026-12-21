@@ -2,22 +2,19 @@ import { useCallback, useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
 import type {
   ConsoleMcpRegistryResponse,
-  ConsoleMcpServerItem,
   DiscoveredMcpCandidateItem,
   McpRoleScopeTarget,
   ResolveMcpRoleMountResponse,
-  UpsertMcpRegistryServerRequest,
 } from '../../api/types';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import {
-  buildProjectUnbindRequest,
-  buildToggleEnabledRequest,
-  fetchDiscoveryCandidatesSafely,
+  changesMcpPinnedToolTarget,
   fetchMcpCatalogBundle,
   type McpCatalogClient,
   type McpCatalogLoadBundle,
   type McpCatalogScopeMode,
 } from './mcpCatalogDataOps';
+import { createMcpCatalogActions } from './mcpCatalogActions';
 import {
   buildModeDefaultMcpForm,
   enforceModeOnFormDraft,
@@ -91,6 +88,18 @@ export function useMcpCatalogController({
 
   const discoverWorkspaceId = scopeMode === 'project' ? activeWorkspaceId : undefined;
   const fallbackError = t('errors.unknownGateway');
+  const editingServer = editingId === null
+    ? undefined
+    : registry?.servers.find((server) => server.serverId === editingId);
+  const effectiveForm = form.pendingUnbind
+    ? form
+    : enforceModeOnFormDraft(form, scopeMode, activeWorkspaceId);
+  const validatedForm = validateMcpFormDraft(effectiveForm, t);
+  const pinnedToolsReviewRequired =
+    editingServer !== undefined &&
+    editingServer.pinnedTools.length > 0 &&
+    validatedForm.ok &&
+    changesMcpPinnedToolTarget(editingServer, validatedForm.request);
 
   const applyBundle = useCallback((bundle: McpCatalogLoadBundle): void => {
     if (bundle.registry !== null) setRegistry(bundle.registry);
@@ -119,86 +128,29 @@ export function useMcpCatalogController({
     }
   }, [applyBundle, client, discoverWorkspaceId, fallbackError, gatewayHealth]);
 
-  const runAction = async (action: () => Promise<void>): Promise<void> => {
-    setBusy(true);
-    setErrorText(null);
-    try {
-      await action();
-    } catch (error: unknown) {
-      setErrorText(error instanceof Error ? error.message : fallbackError);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const syncDiscoveryAfterMutation = async (): Promise<void> => {
-    const candidates = await fetchDiscoveryCandidatesSafely(client, discoverWorkspaceId);
-    if (candidates !== null) {
-      setDiscovered(candidates);
-      setDiscoverError(null);
-    }
-  };
-
-  const resetForm = (): void => {
-    setEditingId(null);
-    setForm(buildModeDefaultMcpForm(scopeMode, activeWorkspaceId));
-  };
-
-  const handleUpsert = async (
-    req: UpsertMcpRegistryServerRequest,
-    resetAfter: boolean,
-  ): Promise<void> => {
-    const upsert = client?.upsertMcpRegistryServer;
-    if (!upsert || gatewayHealth !== 'online') return;
-    await runAction(async () => {
-      setRegistry(await upsert.call(client, req));
-      if (resetAfter) resetForm();
-      await syncDiscoveryAfterMutation();
-    });
-  };
-
-  const handleSave = async (): Promise<void> => {
-    const validated = validateMcpFormDraft(
-      enforceModeOnFormDraft(form, scopeMode, activeWorkspaceId),
-      t,
-    );
-    if (!validated.ok) {
-      setErrorText(validated.error);
-      return;
-    }
-    await handleUpsert(validated.request, true);
-  };
-
-  const handleDeleteOrUnbind = async (server: ConsoleMcpServerItem): Promise<void> => {
-    if (gatewayHealth !== 'online') return;
-    const trimmedWs = activeWorkspaceId?.trim() ?? '';
-    const unbindReq =
-      scopeMode === 'project' && trimmedWs.length > 0
-        ? buildProjectUnbindRequest(server, trimmedWs)
-        : null;
-    if (unbindReq !== null) {
-      await handleUpsert(unbindReq, editingId === server.serverId);
-      return;
-    }
-    const del = client?.deleteMcpRegistryServer;
-    if (!del) return;
-    await runAction(async () => {
-      setRegistry(await del.call(client, server.serverId));
-      if (editingId === server.serverId) resetForm();
-      await syncDiscoveryAfterMutation();
-    });
-  };
-
-  const handlePreviewRoleMount = async (): Promise<void> => {
-    const resolveMount = client?.resolveMcpRoleMount;
-    if (!resolveMount || gatewayHealth !== 'online') return;
-    const previewWorkspaceId = scopeMode === 'project' ? activeWorkspaceId?.trim() || null : null;
-    await runAction(async () => {
-      setMountPreview(
-        await resolveMount.call(client, { role: previewRole, workspaceId: previewWorkspaceId }),
-      );
-    });
-  };
+  const actions = createMcpCatalogActions({
+    client,
+    gatewayHealth,
+    registry,
+    setRegistry,
+    setDiscovered,
+    setDiscoverError,
+    setBusy,
+    setErrorText,
+    setForm,
+    setEditingId,
+    setMountPreview,
+    scopeMode,
+    activeWorkspaceId,
+    discoverWorkspaceId,
+    fallbackError,
+    previewRole,
+    form,
+    effectiveForm,
+    editingId,
+    pinnedToolsReviewRequired,
+    t,
+  });
 
   const initialPending =
     active && gatewayHealth === 'online' && registry === null && errorText === null && Boolean(client?.listMcpRegistry);
@@ -207,8 +159,8 @@ export function useMcpCatalogController({
     registry, discovered, loading: loading || initialPending, discoverError,
     form, setForm, editingId, setEditingId, busy, errorText, setErrorText,
     previewRole, setPreviewRole, mountPreview,
-    loadCatalogAndDiscovery, handleUpsert, handleSave, handleDeleteOrUnbind, handlePreviewRoleMount,
-    handleToggleEnabled: (s: ConsoleMcpServerItem) => handleUpsert(buildToggleEnabledRequest(s), false),
-    resetForm,
+    loadCatalogAndDiscovery,
+    ...actions,
+    pinnedToolsReviewRequired,
   };
 }

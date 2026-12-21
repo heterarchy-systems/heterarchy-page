@@ -14,15 +14,17 @@ import {
 import type {
   ConsoleChatApprovalMode,
   CreateScheduleRequest,
+  DagSettlementMode,
   ForgeWorkspaceScope,
   ScheduledExecutionKind,
   ScheduledJobItem,
   ScheduledTrigger,
+  ScheduleOnParkedPolicy,
   UpdateScheduleRequest,
 } from '../../api/types';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
 import { i18n } from '../../i18n';
-import type { ApprovalMode } from '../types/uiModels';
+import type { AgentProfileView, ApprovalMode } from '../types/uiModels';
 import { isRetiredTeam, scheduledDiscussionDebaterCount } from './organizationLedgerUi';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
 
@@ -74,10 +76,16 @@ export function resolveDagApprovalMode(
 export function resolveProviderChoice(
   selection: ScheduledModelSelection,
 ): 'codex' | 'agy' | 'claude' {
-  if (selection.provider === 'agy' || selection.provider === 'claude') {
+  if (
+    (selection.provider === 'codex' ||
+      selection.provider === 'agy' ||
+      selection.provider === 'claude') &&
+    selection.modelId.trim().length > 0 &&
+    selection.effect.trim().length > 0
+  ) {
     return selection.provider;
   }
-  return 'codex';
+  throw new Error(i18n.t('admin.scheduledForm.modelRequired'));
 }
 
 export function buildScheduleFrequencyLabel(
@@ -150,7 +158,12 @@ export interface InitialScheduleFormState {
   readonly discussionMaxRounds: number;
   readonly discussionEnableWebSearch: boolean;
   readonly selectedTeamId: string;
+  readonly selectedOrganizerProfileId: string;
   readonly injectPriorSummary: boolean;
+  readonly onParked: ScheduleOnParkedPolicy;
+  readonly maxTickDurationSeconds: string;
+  readonly maxConsecutiveFailures: string;
+  readonly dagSettlementMode: DagSettlementMode | '';
 }
 
 /** A native Organization team a schedule can target. */
@@ -245,6 +258,7 @@ interface InitialJobMeta {
   readonly kind: ScheduledExecutionKind;
   readonly skillPackageId: string;
   readonly selectedTeamId: string;
+  readonly selectedOrganizerProfileId: string;
   readonly injectPriorSummary: boolean;
 }
 
@@ -259,6 +273,7 @@ function readNewJobMeta(
     kind: fallbackKind ?? (initialTarget !== null ? 'discussion' : 'chat'),
     skillPackageId: '',
     selectedTeamId: initialTarget?.teamId ?? '',
+    selectedOrganizerProfileId: '',
     injectPriorSummary: true,
   };
 }
@@ -277,6 +292,7 @@ function readInitialJobMeta(
     kind: fallbackKind ?? 'chat',
     skillPackageId: editingJob.skillPackageId ?? '',
     selectedTeamId: editingJob.teamId ?? '',
+    selectedOrganizerProfileId: editingJob.organizerProfileId ?? '',
     injectPriorSummary: editingJob.injectPriorSummary,
   };
 }
@@ -300,6 +316,19 @@ export function deriveInitialScheduleFormState(
     dagWriteAccess: actionFlags.dagWriteAccess,
     discussionMaxRounds: actionFlags.discussionMaxRounds,
     discussionEnableWebSearch: actionFlags.discussionEnableWebSearch,
+    onParked: editingJob?.onParked ?? 'skip',
+    maxTickDurationSeconds:
+      editingJob?.maxTickDurationSeconds !== undefined &&
+      editingJob.maxTickDurationSeconds !== null
+        ? String(editingJob.maxTickDurationSeconds)
+        : '',
+    maxConsecutiveFailures:
+      editingJob?.maxConsecutiveFailures !== undefined &&
+      editingJob.maxConsecutiveFailures !== null
+        ? String(editingJob.maxConsecutiveFailures)
+        : '3',
+    dagSettlementMode:
+      editingJob?.action?.kind === 'dag' ? (editingJob.action.request.settlement_mode ?? '') : '',
   };
 }
 
@@ -362,6 +391,94 @@ function existingJobTeamChoice(editingJob: ScheduledJobItem | null | undefined):
   };
 }
 
+export interface ScheduleOrganizerChoice {
+  readonly profileId: string;
+  readonly displayName: string;
+  readonly role: string;
+  readonly selection: ScheduledModelSelection | null;
+}
+
+function selectionFromAgentProfile(profile: AgentProfileView | undefined): ScheduledModelSelection | null {
+  if (profile === undefined || profile.lifecycleState !== 'active') return null;
+  const pref = profile.executionPreference ?? null;
+  const modelId = (pref?.preferredModel ?? profile.preferredModel ?? '').trim();
+  const effect = (pref?.preferredReasoning ?? profile.preferredReasoning ?? '').trim().toLowerCase();
+  const engine = pref?.cliEngine ?? profile.cliEngine;
+  if (modelId.length === 0 || effect.length === 0 || engine === undefined) return null;
+  return { modelId, provider: engine, effect, fastMode: false };
+}
+
+function formatMemberOrganizerRole(
+  teamName: string,
+  isLeader: boolean,
+  rawRole: string | null,
+): string {
+  const cleaned = rawRole?.trim() ?? '';
+  if (isLeader) {
+    return cleaned.length > 0 ? `${teamName} 리더 · ${cleaned}` : `${teamName} 리더`;
+  }
+  return cleaned.length > 0 ? cleaned : `${teamName} 구성원`;
+}
+
+function ledgerOrganizerChoices(
+  ledger: NativeOrganizationLedger,
+  cleanedTeamId: string,
+  profileMap: ReadonlyMap<string, AgentProfileView>,
+): ScheduleOrganizerChoice[] {
+  const orch = ledger.organization.orchestrator;
+  const orchProfile = profileMap.get(orch.profileId);
+  const choices: ScheduleOrganizerChoice[] = [
+    {
+      profileId: orch.profileId,
+      displayName: orch.displayName ?? orchProfile?.displayName ?? 'Team-Orchestrator',
+      role: 'CEO · 오케스트레이터',
+      selection: selectionFromAgentProfile(orchProfile),
+    },
+  ];
+  const matchedTeam = ledger.teams.find((entry) => entry.team.teamId === cleanedTeamId);
+  if (matchedTeam === undefined) return choices;
+  const activeLeaderId =
+    matchedTeam.leadership.state === 'ACTIVE' ? matchedTeam.leadership.leaderProfileId : null;
+  for (const member of matchedTeam.members) {
+    const pid = member.profileId;
+    if (pid === null || choices.some((item) => item.profileId === pid)) continue;
+    const memberProfile = profileMap.get(pid);
+    choices.push({
+      profileId: pid,
+      displayName: member.displayName ?? memberProfile?.displayName ?? pid,
+      role: formatMemberOrganizerRole(matchedTeam.team.name, activeLeaderId === pid, member.role),
+      selection: selectionFromAgentProfile(memberProfile),
+    });
+  }
+  return choices;
+}
+
+export function resolveFormOrganizerChoices(
+  ledger: NativeOrganizationLedger | null,
+  selectedTeamId: string,
+  profiles: readonly AgentProfileView[] | undefined,
+  editingJob: ScheduledJobItem | null | undefined,
+): readonly ScheduleOrganizerChoice[] {
+  const cleanedTeamId = selectedTeamId.trim();
+  if (cleanedTeamId.length === 0) return [];
+  const profileMap = new Map((profiles ?? []).map((item) => [item.profileId, item]));
+  const result =
+    ledger !== null && ledger.organization.state === 'ACTIVE'
+      ? ledgerOrganizerChoices(ledger, cleanedTeamId, profileMap)
+      : [];
+  const existingPid = editingJob?.organizerProfileId?.trim() ?? '';
+  if (existingPid.length > 0 && !result.some((item) => item.profileId === existingPid)) {
+    const existingProfile = profileMap.get(existingPid);
+    result.push({
+      profileId: existingPid,
+      displayName: editingJob?.organizerName ?? existingProfile?.displayName ?? existingPid,
+      role: editingJob?.organizerRole ?? '예약 주최자',
+      selection: selectionFromAgentProfile(existingProfile),
+    });
+  }
+  return result;
+}
+
 /** Team target fields for a request: all null when no offered team is selected. */
 function selectedTeamTarget(
   choices: readonly ScheduleFormTeamChoice[],
@@ -385,6 +502,8 @@ export interface SubmitScheduleFormContext {
   readonly defaultDagSlots: readonly ComposerAgentSlotSpec[];
   readonly excludedModelIds: readonly string[];
   readonly teamChoices: readonly ScheduleFormTeamChoice[];
+  readonly organizerChoices?: readonly ScheduleOrganizerChoice[] | undefined;
+  readonly ledger?: NativeOrganizationLedger | null | undefined;
   readonly title: string;
   readonly prompt: string;
   readonly kind: ScheduledExecutionKind;
@@ -395,7 +514,12 @@ export interface SubmitScheduleFormContext {
   readonly discussionMaxRounds: number;
   readonly discussionEnableWebSearch: boolean;
   readonly selectedTeamId: string;
+  readonly selectedOrganizerProfileId?: string | undefined;
   readonly injectPriorSummary: boolean;
+  readonly onParked?: ScheduleOnParkedPolicy | undefined;
+  readonly maxTickDurationSeconds?: string | undefined;
+  readonly maxConsecutiveFailures?: string | undefined;
+  readonly dagSettlementMode?: DagSettlementMode | '' | undefined;
   readonly onCreateSchedule: (request: CreateScheduleRequest) => Promise<void>;
   readonly onUpdateSchedule?:
     | ((scheduleId: string, request: UpdateScheduleRequest) => Promise<void>)
@@ -415,10 +539,78 @@ function resolveWorkspaceTarget(ctx: SubmitScheduleFormContext): {
   return { workspaceId, workspaceName };
 }
 
+function resolveSubmissionOrganizerAndModel(ctx: SubmitScheduleFormContext): {
+  readonly organizerFields: Pick<
+    CreateScheduleRequest,
+    'organizerProfileId' | 'organizerName' | 'organizerRole'
+  >;
+  readonly selection: ScheduledModelSelection;
+} {
+  const choices = ctx.organizerChoices ?? [];
+  const chosenPid = ctx.selectedOrganizerProfileId?.trim() ?? '';
+  if (chosenPid.length > 0) {
+    const matched = choices.find((item) => item.profileId === chosenPid);
+    if (matched !== undefined) {
+      return {
+        organizerFields: {
+          organizerProfileId: matched.profileId,
+          organizerName: matched.displayName,
+          organizerRole: matched.role,
+        },
+        selection: matched.selection ?? ctx.defaultSelection,
+      };
+    }
+  }
+  const ledger = ctx.ledger ?? null;
+  const cleanedTeamId = ctx.selectedTeamId.trim();
+  if (ledger !== null && cleanedTeamId.length > 0) {
+    const team = ledger.teams.find((entry) => entry.team.teamId === cleanedTeamId);
+    const dynamicPid =
+      team?.leadership.state === 'ACTIVE' && team.leadership.leaderProfileId !== null
+        ? team.leadership.leaderProfileId
+        : ledger.organization.orchestrator.profileId;
+    const dynamicSeat = choices.find((item) => item.profileId === dynamicPid);
+    if (dynamicSeat?.selection !== null && dynamicSeat?.selection !== undefined) {
+      return {
+        organizerFields: { organizerProfileId: null, organizerName: null, organizerRole: null },
+        selection: dynamicSeat.selection,
+      };
+    }
+  }
+  return {
+    organizerFields: { organizerProfileId: null, organizerName: null, organizerRole: null },
+    selection: ctx.defaultSelection,
+  };
+}
+
+function parseOptionalNonNegInt(raw: string | undefined): number | null {
+  const cleaned = raw?.trim() ?? '';
+  if (cleaned.length === 0) return null;
+  const parsed = Number(cleaned);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) return null;
+  return parsed;
+}
+
 export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext): Promise<void> {
   const { workspaceId, workspaceName } = resolveWorkspaceTarget(ctx);
   const teamTarget = selectedTeamTarget(ctx.teamChoices, ctx.selectedTeamId);
+  const { organizerFields, selection } = resolveSubmissionOrganizerAndModel(ctx);
   const selectedPackage = ctx.skillPackageId.trim().length > 0 ? ctx.skillPackageId : null;
+  const maxTickDurationSeconds =
+    ctx.maxTickDurationSeconds !== undefined
+      ? parseOptionalNonNegInt(ctx.maxTickDurationSeconds)
+      : undefined;
+  const parsedFailures =
+    ctx.maxConsecutiveFailures !== undefined
+      ? parseOptionalNonNegInt(ctx.maxConsecutiveFailures)
+      : null;
+  const maxConsecutiveFailures =
+    parsedFailures !== null ? Math.min(100, parsedFailures) : undefined;
+  const dagSettlementMode =
+    ctx.dagSettlementMode === 'FORGE_WORKTREE_COMMIT' ||
+    ctx.dagSettlementMode === 'STRUCTURED_DECISION_RECEIPT'
+      ? ctx.dagSettlementMode
+      : undefined;
   const action = buildScheduledAction({
     kind: ctx.kind,
     prompt: ctx.prompt,
@@ -426,10 +618,10 @@ export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext):
     workspaceName,
     workspacePath: ctx.activeWorkspacePath,
     workspaceScope: ctx.effectiveDagScope,
-    modelId: ctx.defaultSelection.modelId,
-    provider: resolveProviderChoice(ctx.defaultSelection),
-    effect: ctx.defaultSelection.effect,
-    fastMode: ctx.defaultSelection.fastMode,
+    modelId: selection.modelId,
+    provider: resolveProviderChoice(selection),
+    effect: selection.effect,
+    fastMode: selection.fastMode,
     chatApprovalMode: resolveChatApproval(ctx.defaultChatApprovalMode),
     dagApprovalMode: resolveDagApprovalMode(ctx.dagWriteAccess, ctx.defaultDagApprovalMode),
     dagCount: Math.max(1, Math.min(12, Math.trunc(ctx.defaultDagCount))),
@@ -437,6 +629,7 @@ export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext):
     dagAuthority: null,
     excludedModelIds: ctx.excludedModelIds,
     stagedDagWaves: true,
+    ...(dagSettlementMode !== undefined ? { dagSettlementMode } : {}),
     discussionMaxRounds: ctx.discussionMaxRounds,
     discussionEnableWebSearch: ctx.discussionEnableWebSearch,
   });
@@ -451,8 +644,12 @@ export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext):
       trigger: ctx.trigger,
       action,
       ...teamTarget,
+      ...organizerFields,
       injectPriorSummary: ctx.injectPriorSummary,
       enabled: true,
+      ...(ctx.onParked !== undefined ? { onParked: ctx.onParked } : {}),
+      ...(maxTickDurationSeconds !== undefined ? { maxTickDurationSeconds } : {}),
+      ...(maxConsecutiveFailures !== undefined ? { maxConsecutiveFailures } : {}),
     });
     return;
   }
@@ -468,7 +665,11 @@ export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext):
     trigger: ctx.trigger,
     action,
     ...teamTarget,
+    ...organizerFields,
     createdByKind: 'user',
     injectPriorSummary: ctx.injectPriorSummary,
+    ...(ctx.onParked !== undefined ? { onParked: ctx.onParked } : {}),
+    ...(maxTickDurationSeconds !== undefined ? { maxTickDurationSeconds } : {}),
+    ...(maxConsecutiveFailures !== undefined ? { maxConsecutiveFailures } : {}),
   });
 }

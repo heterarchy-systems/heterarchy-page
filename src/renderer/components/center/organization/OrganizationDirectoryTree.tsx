@@ -8,10 +8,13 @@ import {
   FolderOpenIcon,
   OrganizationHierarchyIcon,
   PlusIcon,
+  TrashIcon,
 } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam, resolveMemberName, resolveProfileName } from '../organizationLedgerUi';
 import { resolveMemberModelBadge, resolveProfileModelBadge } from './organizationModelBadges';
+import { TreeStopTeamButton } from './OrganizationStopControls';
+import { hasOpenTeamRun, hasOwnedOpenTeamRun } from './useOrganizationLiveSync';
 import type {
   ResolvedAgentModelBadge,
   TeamFolderActivityProjection,
@@ -38,6 +41,9 @@ export interface OrganizationDirectoryTreeProps {
   readonly onToggleTeamExpand: (teamId: string) => void;
   readonly onSelectTeam: (teamId: string) => void;
   readonly onSelectMember: (teamId: string, profileId: string | null) => void;
+  readonly onRequestDeleteTeam?: ((entry: NativeOrganizationTeam) => void) | undefined;
+  readonly stoppingTeamId?: string | null | undefined;
+  readonly onStopTeam?: ((teamId: string) => void) | undefined;
 }
 
 interface TreeMemberRow {
@@ -178,6 +184,9 @@ function TreeTeamBranch(props: {
   readonly onToggleExpand: () => void;
   readonly onSelectTeam: () => void;
   readonly onSelectMember: (profileId: string | null) => void;
+  readonly onRequestDelete?: (() => void) | undefined;
+  readonly stopping?: boolean | undefined;
+  readonly onStop?: (() => void) | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const { entry, activity, isExpanded, isSelectedTeam, selectedMemberProfileId } = props;
@@ -222,6 +231,26 @@ function TreeTeamBranch(props: {
             {`${String(members.length)}/${String(maxMembers)}`}
           </span>
         </button>
+        {props.onStop !== undefined && !isRetiredTeam(entry) && hasOpenTeamRun(activity) ? (
+          <TreeStopTeamButton
+            teamId={team.teamId}
+            teamName={team.name}
+            busy={props.stopping}
+            onStop={props.onStop}
+          />
+        ) : null}
+        {props.onRequestDelete !== undefined ? (
+          <button
+            type="button"
+            data-testid={`org-tree-delete-team-${team.teamId}`}
+            aria-label={t('organization.team.deleteAria', { name: team.name })}
+            title={t('organization.team.deleteAria', { name: team.name })}
+            onClick={props.onRequestDelete}
+            className={`p-1 shrink-0 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--error)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+          >
+            <TrashIcon className="w-3.5 h-3.5" />
+          </button>
+        ) : null}
       </div>
 
       {isExpanded && rows.length > 0 ? (
@@ -321,11 +350,12 @@ export function OrganizationDirectoryTree(props: OrganizationDirectoryTreeProps)
         <ul className="space-y-0.5">
           {ledger.teams.map((entry, index) => {
             const teamId = entry.team.teamId;
+            const activity = teamsById.get(teamId);
             return (
               <TreeTeamBranch
                 key={teamId}
                 entry={entry}
-                activity={teamsById.get(teamId)}
+                activity={activity}
                 profiles={profiles}
                 isExpanded={expandedStates[index] ?? false}
                 isSelectedTeam={selectedTeamId === teamId}
@@ -333,6 +363,19 @@ export function OrganizationDirectoryTree(props: OrganizationDirectoryTreeProps)
                 onToggleExpand={() => props.onToggleTeamExpand(teamId)}
                 onSelectTeam={() => props.onSelectTeam(teamId)}
                 onSelectMember={(profileId) => props.onSelectMember(teamId, profileId)}
+                onRequestDelete={
+                  props.onRequestDeleteTeam !== undefined
+                    ? () => props.onRequestDeleteTeam?.(entry)
+                    : undefined
+                }
+                stopping={props.stoppingTeamId === teamId}
+                onStop={
+                  !props.readOnly &&
+                  props.onStopTeam !== undefined &&
+                  hasOwnedOpenTeamRun(activity, teamId)
+                    ? () => props.onStopTeam?.(teamId)
+                    : undefined
+                }
               />
             );
           })}

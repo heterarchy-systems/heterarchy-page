@@ -19,6 +19,7 @@ import {
   OccurrenceStatusBadge,
   ScheduleOriginAndTeamBadges,
 } from './ScheduledBadges';
+import { ScheduledLivenessBadges } from './ScheduledLivenessBadges';
 import { ScheduledOccurrenceHistory } from './ScheduledOccurrenceHistory';
 import {
   actionName,
@@ -26,6 +27,7 @@ import {
   formatScheduledTime,
   formatTrigger,
   hasUnresolvedScheduleOccurrence,
+  isResolvableScheduleOccurrence,
   occurrenceReasonText,
   runBlockReason,
   scheduledHistoryOccurrences,
@@ -163,12 +165,123 @@ function ScheduledJobFooter({
   );
 }
 
+function ScheduledJobAlerts({
+  job,
+  showRunBlocked,
+  runBlockedReason,
+}: {
+  readonly job: ScheduledJobItem;
+  readonly showRunBlocked: boolean;
+  readonly runBlockedReason: string | null;
+}): ReactElement | null {
+  const { t } = useTranslation();
+  const hasIndeterminate = job.lastOccurrence?.error?.includes('INDETERMINATE') === true;
+  if (!hasIndeterminate && (!showRunBlocked || runBlockedReason === null)) {
+    return null;
+  }
+  return (
+    <>
+      {hasIndeterminate ? (
+        <p
+          role="alert"
+          data-testid={`schedule-indeterminate-warning-${job.scheduleId}`}
+          className="text-xs font-medium text-[var(--error)] leading-relaxed"
+        >
+          {t('admin.scheduled.indeterminateWarning')}
+        </p>
+      ) : null}
+      {showRunBlocked && runBlockedReason !== null ? (
+        <p className="text-xs text-[var(--warning)] leading-relaxed">
+          {runBlockedReason}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function ScheduledJobHeaderButtons({
+  job,
+  busy,
+  gatewayOnline,
+  runDisabled,
+  toggleDisabled,
+  runNowRetrying,
+  runBlockedReason,
+  onRunNow,
+  onToggle,
+  onEdit,
+  onDelete,
+}: {
+  readonly job: ScheduledJobItem;
+  readonly busy: boolean;
+  readonly gatewayOnline: boolean;
+  readonly runDisabled: boolean;
+  readonly toggleDisabled: boolean;
+  readonly runNowRetrying: boolean;
+  readonly runBlockedReason: string | null;
+  readonly onRunNow?: ((job: ScheduledJobItem) => void) | undefined;
+  readonly onToggle: (job: ScheduledJobItem) => void;
+  readonly onEdit?: ((job: ScheduledJobItem) => void) | undefined;
+  readonly onDelete: (job: ScheduledJobItem) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  const runLabel = busy
+    ? t('admin.scheduled.queuing')
+    : runNowRetrying && runBlockedReason === null
+      ? t('admin.scheduled.retryRunNow')
+      : t('admin.scheduled.runNow');
+  return (
+    <div className="flex max-w-full flex-wrap items-center gap-1.5">
+      {onRunNow !== undefined ? (
+        <button
+          type="button"
+          disabled={runDisabled}
+          title={t('admin.scheduled.runNowHelp')}
+          onClick={() => onRunNow(job)}
+          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
+        >
+          <PlayIcon className="w-3 h-3" />
+          <span>{runLabel}</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        disabled={toggleDisabled}
+        onClick={() => onToggle(job)}
+        className="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
+      >
+        {job.enabled ? t('admin.scheduled.pauseNewRuns') : t('admin.scheduled.enable')}
+      </button>
+      {onEdit !== undefined ? (
+        <button
+          type="button"
+          data-testid={`schedule-edit-${job.scheduleId}`}
+          disabled={busy || !gatewayOnline}
+          onClick={() => onEdit(job)}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
+        >
+          <EditPencilIcon className="w-3 h-3" />
+          <span>{t('admin.scheduled.edit')}</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => onDelete(job)}
+        className="px-2 py-1.5 rounded-xl text-xs text-[var(--muted-foreground)] hover:text-[var(--error)] disabled:opacity-45"
+      >
+        {t('admin.scheduled.delete')}
+      </button>
+    </div>
+  );
+}
+
 export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
   const { t } = useTranslation();
   const { job, busy } = props;
   const historyOccurrences = scheduledHistoryOccurrences(job);
   const hasDispatchUnknown = historyOccurrences.some(
-    (occ) => occ.status === 'dispatch_unknown',
+    (occ) => isResolvableScheduleOccurrence(occ.status),
   );
   const hasUnresolvedOccurrence = hasUnresolvedScheduleOccurrence(job);
   const [manualToggleOpen, setManualToggleOpen] = useState<boolean | null>(null);
@@ -205,6 +318,7 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
               </span>
             ) : null}
             <ScheduleOriginAndTeamBadges job={job} targetDirectory={props.targetDirectory} />
+            <ScheduledLivenessBadges job={job} />
             <span className="px-2 py-0.5 rounded-lg bg-[var(--secondary)] font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
               {formatTrigger(job, t)}
             </span>
@@ -219,61 +333,26 @@ export function ScheduledJobCard(props: ScheduledJobCardProps): ReactElement {
           </p>
         </div>
 
-        <div className="flex max-w-full flex-wrap items-center gap-1.5">
-          {props.onRunNow !== undefined ? (
-            <button
-              type="button"
-              disabled={runDisabled}
-              title={t('admin.scheduled.runNowHelp')}
-              onClick={() => props.onRunNow?.(job)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium hover:opacity-90 disabled:opacity-45"
-            >
-              <PlayIcon className="w-3 h-3" />
-              <span>
-                {busy
-                  ? t('admin.scheduled.queuing')
-                  : props.runNowRetrying && runBlockedReason === null
-                    ? t('admin.scheduled.retryRunNow')
-                    : t('admin.scheduled.runNow')}
-              </span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            disabled={toggleDisabled}
-            onClick={() => props.onToggle(job)}
-            className="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
-          >
-            {job.enabled ? t('admin.scheduled.pauseNewRuns') : t('admin.scheduled.enable')}
-          </button>
-          {props.onEdit !== undefined ? (
-            <button
-              type="button"
-              data-testid={`schedule-edit-${job.scheduleId}`}
-              disabled={busy || !props.gatewayOnline}
-              onClick={() => props.onEdit?.(job)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45"
-            >
-              <EditPencilIcon className="w-3 h-3" />
-              <span>{t('admin.scheduled.edit')}</span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => props.onDelete(job)}
-            className="px-2 py-1.5 rounded-xl text-xs text-[var(--muted-foreground)] hover:text-[var(--error)] disabled:opacity-45"
-          >
-            {t('admin.scheduled.delete')}
-          </button>
-        </div>
+        <ScheduledJobHeaderButtons
+          job={job}
+          busy={busy}
+          gatewayOnline={props.gatewayOnline}
+          runDisabled={runDisabled}
+          toggleDisabled={toggleDisabled}
+          runNowRetrying={props.runNowRetrying === true}
+          runBlockedReason={runBlockedReason}
+          onRunNow={props.onRunNow}
+          onToggle={props.onToggle}
+          onEdit={props.onEdit}
+          onDelete={props.onDelete}
+        />
       </div>
 
-      {props.onRunNow !== undefined && runBlockedReason !== null ? (
-        <p className="text-xs text-[var(--warning)] leading-relaxed">
-          {runBlockedReason}
-        </p>
-      ) : null}
+      <ScheduledJobAlerts
+        job={job}
+        showRunBlocked={props.onRunNow !== undefined}
+        runBlockedReason={runBlockedReason}
+      />
 
       <ScheduledJobFooter
         job={job}

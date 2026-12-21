@@ -28,6 +28,7 @@ export const NATIVE_ORGANIZATION_FAILURE_CODES = [
   'ORG_TEAM_MODEL_FORBIDDEN',
   'STALE_TEAM_REVISION',
   'TEAM_NOT_ACTIVE',
+  'TEAM_BUSY',
   'ORGANIZATION_COORDINATOR_REQUIRED',
   'ORG_STAFFED_FORGE_SESSION_UNSUPPORTED',
   'ORG_STAFFING_BIND_INCOMPLETE',
@@ -72,7 +73,7 @@ export function organizationTeamsPath(organizationId: string): string {
   return `${NATIVE_ORGANIZATIONS_PATH}/${encodeURIComponent(organizationId)}/teams`;
 }
 
-export type NativeTeamAction = 'members/add' | 'members/remove' | 'retire';
+export type NativeTeamAction = 'members/add' | 'members/remove' | 'retire' | 'delete';
 
 export function organizationTeamActionPath(
   organizationId: string,

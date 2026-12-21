@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { decodeOwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxDecoders';
 import type { OwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxTypes';
-import type { GatewayOnlineStatus } from '../../src/renderer/app/ownerDecisionInboxState';
+import { deriveInboxBadgeState, type GatewayOnlineStatus } from '../../src/renderer/app/ownerDecisionInboxState';
 import { useOwnerDecisionInbox } from '../../src/renderer/app/useOwnerDecisionInbox';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
@@ -26,6 +26,8 @@ const ORPHAN_WS_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ORPHAN_ORG_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const SECOND_DECISION_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const THIRD_DECISION_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const ESCALATION_ID = '11111111-1111-4111-8111-111111111111';
+const DAG_RUN_ID = '22222222-2222-4222-8222-222222222222';
 
 function orgWire(overrides: Wire = {}): Wire {
   return organizationWire({
@@ -100,6 +102,8 @@ function inboxWire(overrides: Wire = {}): Wire {
       { projectId: PROJECT_B_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 2, scheduleAttentionCount: 0 },
     ],
     decisions: [sharedA, sharedB, orphan],
+    dagRunEscalations: [],
+    scheduleCircuits: [],
     ...overrides,
   };
 }
@@ -184,6 +188,148 @@ describe('decodeOwnerDecisionInbox', () => {
         byProject: [{ projectId: PROJECT_A_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 1, scheduleAttentionCount: 0 }],
       }),
     ],
+    [
+      'duplicate escalationId in dagRunEscalations',
+      inboxWire({
+        decisions: [],
+        totalCount: 0,
+        byProject: [],
+        dagRunEscalations: [
+          {
+            projectId: null,
+            projectName: null,
+            workspaceId: PROJECT_WORKSPACE_ID,
+            dagRunId: DAG_RUN_ID,
+            escalationId: ESCALATION_ID,
+            reasonCode: 'GATING_SEAT_FAILED',
+            lifecycleStatus: 'OPEN',
+            summary: 'First',
+            failedMemberIds: [],
+            openedAtMs: OPENED_AT,
+          },
+          {
+            projectId: null,
+            projectName: null,
+            workspaceId: PROJECT_WORKSPACE_ID,
+            dagRunId: DAG_RUN_ID,
+            escalationId: ESCALATION_ID,
+            reasonCode: 'GATING_SEAT_FAILED',
+            lifecycleStatus: 'OPEN',
+            summary: 'Duplicate',
+            failedMemberIds: [],
+            openedAtMs: OPENED_AT,
+          },
+        ],
+      }),
+    ],
+    [
+      'non-OPEN escalation in dagRunEscalations',
+      inboxWire({
+        decisions: [],
+        totalCount: 0,
+        byProject: [],
+        dagRunEscalations: [
+          {
+            projectId: null,
+            projectName: null,
+            workspaceId: PROJECT_WORKSPACE_ID,
+            dagRunId: DAG_RUN_ID,
+            escalationId: ESCALATION_ID,
+            reasonCode: 'GATING_SEAT_FAILED',
+            lifecycleStatus: 'RESOLVED_ABORTED',
+            summary: 'Already closed',
+            failedMemberIds: [],
+            openedAtMs: OPENED_AT,
+          },
+        ],
+      }),
+    ],
+    [
+      'duplicate scheduleId in scheduleCircuits',
+      inboxWire({
+        decisions: [],
+        totalCount: 0,
+        byProject: [],
+        scheduleCircuits: [
+          {
+            projectId: null,
+            projectName: null,
+            workspaceId: null,
+            scheduleId: 'sched-dup',
+            title: 'A',
+            circuitOpenAtMs: 100,
+            consecutiveFailures: 3,
+            maxConsecutiveFailures: 3,
+            lastRunStatus: 'failed',
+            blockingOccurrenceId: null,
+            blockingOccurrenceStatus: null,
+            blockingExecutionId: null,
+          },
+          {
+            projectId: null,
+            projectName: null,
+            workspaceId: null,
+            scheduleId: 'sched-dup',
+            title: 'B',
+            circuitOpenAtMs: 200,
+            consecutiveFailures: 3,
+            maxConsecutiveFailures: 3,
+            lastRunStatus: 'failed',
+            blockingOccurrenceId: null,
+            blockingOccurrenceStatus: null,
+            blockingExecutionId: null,
+          },
+        ],
+      }),
+    ],
+    [
+      'unpaired blocking occurrence fields in scheduleCircuits',
+      inboxWire({
+        decisions: [],
+        totalCount: 0,
+        byProject: [],
+        scheduleCircuits: [
+          {
+            projectId: null,
+            projectName: null,
+            workspaceId: null,
+            scheduleId: 'sched-bad-occ',
+            title: 'Bad occ pair',
+            circuitOpenAtMs: 100,
+            consecutiveFailures: 3,
+            maxConsecutiveFailures: 3,
+            lastRunStatus: 'parked',
+            blockingOccurrenceId: 'occ-only',
+            blockingOccurrenceStatus: null,
+            blockingExecutionId: null,
+          },
+        ],
+      }),
+    ],
+    [
+      'non-UUID workspaceId in scheduleCircuits',
+      inboxWire({
+        decisions: [],
+        totalCount: 0,
+        byProject: [],
+        scheduleCircuits: [
+          {
+            projectId: null,
+            projectName: null,
+            workspaceId: 'not-a-uuid',
+            scheduleId: 'sched-bad-ws',
+            title: 'Bad ws',
+            circuitOpenAtMs: 100,
+            consecutiveFailures: 3,
+            maxConsecutiveFailures: 3,
+            lastRunStatus: 'failed',
+            blockingOccurrenceId: null,
+            blockingOccurrenceStatus: null,
+            blockingExecutionId: null,
+          },
+        ],
+      }),
+    ],
   ])('rejects %s', (_label, broken) => {
     expect(() => decodeOwnerDecisionInbox(broken)).toThrow(WireDecodeError);
   });
@@ -227,6 +373,66 @@ describe('useOwnerDecisionInbox gateway transitions', () => {
     });
     await waitFor(() => {
       expect(result.current.badgeState).toEqual({ kind: 'loaded', totalCount: 0 });
+    });
+  });
+
+  it('decodes dagRunEscalations and scheduleCircuits (with optional degraded and deadman fields) and adds them to badgeState', () => {
+    const valid = decodeOwnerDecisionInbox(
+      inboxWire({
+        totalCount: 0,
+        byProject: [
+          {
+            projectId: PROJECT_A_ID,
+            workspaceId: PROJECT_WORKSPACE_ID,
+            openDecisionCount: 0,
+            scheduleAttentionCount: 2,
+          },
+        ],
+        decisions: [],
+        dagRunEscalations: [
+          {
+            projectId: PROJECT_A_ID,
+            projectName: 'Alpha Project',
+            workspaceId: PROJECT_WORKSPACE_ID,
+            dagRunId: DAG_RUN_ID,
+            escalationId: ESCALATION_ID,
+            reasonCode: 'COORDINATOR_HOLD_UNRESOLVED',
+            lifecycleStatus: 'OPEN',
+            summary: 'Hold guard awaiting owner check',
+            failedMemberIds: [],
+            openedAtMs: OPENED_AT,
+          },
+        ],
+        scheduleCircuits: [
+          {
+            projectId: PROJECT_A_ID,
+            projectName: 'Alpha Project',
+            scheduleId: 'sched-1',
+            title: 'Hourly live strategy',
+            workspaceId: PROJECT_WORKSPACE_ID,
+            circuitOpenAtMs: OPENED_AT + 50,
+            consecutiveFailures: 3,
+            consecutiveDegradedCount: 2,
+            maxConsecutiveFailures: 3,
+            deadmanAlertedAtMs: OPENED_AT + 99,
+            lastRunStatus: 'parked',
+            blockingOccurrenceId: 'occ-1',
+            blockingOccurrenceStatus: 'parked',
+            blockingExecutionId: DAG_RUN_ID,
+          },
+        ],
+      }),
+    );
+
+    expect(valid.totalCount).toBe(0);
+    expect(valid.dagRunEscalations).toHaveLength(1);
+    expect(valid.dagRunEscalations[0]?.resolvedAtMs).toBeNull();
+    expect(valid.scheduleCircuits).toHaveLength(1);
+    expect(valid.scheduleCircuits[0]?.consecutiveDegradedCount).toBe(2);
+    expect(valid.scheduleCircuits[0]?.deadmanAlertedAtMs).toBe(OPENED_AT + 99);
+    expect(deriveInboxBadgeState({ kind: 'loaded', inbox: valid }, 'online')).toEqual({
+      kind: 'loaded',
+      totalCount: 2,
     });
   });
 });

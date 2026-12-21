@@ -22,7 +22,7 @@ import {
   RefreshIcon,
   ScheduledIcon,
 } from '../icons/MonolineIcons';
-import type { ApprovalMode } from '../types/uiModels';
+import type { AgentProfileView, ApprovalMode } from '../types/uiModels';
 import { ScheduledCeoApprovalQueue } from './ScheduledCeoApprovalQueue';
 import { ScheduledCreateForm } from './ScheduledCreateForm';
 import type { ScheduleOrganizationSource, ScheduleTeamTarget } from './scheduledFormHelpers';
@@ -39,6 +39,7 @@ export interface ScheduledViewProps {
   readonly outsideSchedules: readonly ScheduledJobItem[];
   readonly skillPackages: readonly SkillPackageItem[];
   readonly organizationSource?: ScheduleOrganizationSource | undefined;
+  readonly profiles?: readonly AgentProfileView[] | undefined;
   /** Schedule to bring into view after it is present; consumed once per mounted view. */
   readonly focusScheduleId?: string | null | undefined;
   /** Opens the create form preselected with this organization team (from a team card). */
@@ -320,6 +321,7 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
             activeWorkspaceScope={props.activeWorkspaceScope}
             skillPackages={props.skillPackages}
             organizationSource={props.organizationSource}
+            profiles={props.profiles}
             initialTarget={formState.mode === 'create' ? formState.initialTarget : null}
             editingJob={formState.mode === 'edit' ? formState.job : null}
             defaultSelection={props.defaultSelection}
