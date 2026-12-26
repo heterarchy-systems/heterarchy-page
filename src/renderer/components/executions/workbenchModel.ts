@@ -6,6 +6,7 @@ import type {
   DagRunEvent,
   DagRunInspection,
   EdgeDispatchedPromptReceipt,
+  SettlementQualityReason,
 } from '../../api/types';
 import { mapDagRunEvent } from '../../app/dagRunViewMappers';
 import type { DagRunEventView, DagRunVerdictView, DagRunView } from '../types/uiModels';
@@ -127,6 +128,41 @@ export function collectRunLevelHoldAlerts(
     }));
 }
 
+const DEGRADED_REASON_LABEL_KEYS = {
+  REVIEW_INCOMPLETE: 'dag.workbench.settlementQualityReviewIncomplete',
+  REVIEW_REJECTION_ACCEPTED_BY_CEO: 'dag.workbench.settlementQualityRejectionAcceptedByCeo',
+} as const satisfies Record<SettlementQualityReason, `dag.workbench.${string}`>;
+
+/** Translation key for a run's quality badge; `null` when the run shows no badge. */
+export function settlementQualityLabelKey(
+  quality: WorkbenchModel['settlementQuality'],
+  reason: WorkbenchModel['settlementQualityReason'],
+) {
+  if (quality === 'INDETERMINATE') {
+    return 'dag.workbench.settlementQualityIndeterminate';
+  }
+  if (quality === 'DEGRADED_PARTIAL_ROSTER') {
+    return reason === null
+      ? 'dag.workbench.settlementQualityDegraded'
+      : DEGRADED_REASON_LABEL_KEYS[reason];
+  }
+  return null;
+}
+
+function resolveSettlement(
+  inspection: DagRunInspection | null,
+  linked: DagRunView | null,
+): Pick<WorkbenchModel, 'settlementMode' | 'settlementQuality' | 'settlementQualityReason'> {
+  const settlementQuality = inspection?.settlementQuality ?? null;
+  // A reason explains the quality it arrived with, so both come from the same source.
+  const qualitySource = settlementQuality !== null ? inspection : linked;
+  return {
+    settlementMode: inspection?.settlementMode ?? linked?.settlementMode ?? null,
+    settlementQuality: qualitySource?.settlementQuality ?? null,
+    settlementQualityReason: qualitySource?.settlementQualityReason ?? null,
+  };
+}
+
 function computeRunDuration(run: DagRun): number | null {
   return run.updatedAtMs > run.createdAtMs ? run.updatedAtMs - run.createdAtMs : null;
 }
@@ -167,8 +203,6 @@ export function buildRunWorkbenchModel(params: {
   }));
   const hasLoopChrome = loopSpec !== null || rounds.length > 0 || connections.hasFeedbackEdge;
   const activeEscalation = inspection?.activeEscalation ?? linked?.activeEscalation ?? null;
-  const settlementMode = inspection?.settlementMode ?? linked?.settlementMode ?? null;
-  const settlementQuality = inspection?.settlementQuality ?? linked?.settlementQuality ?? null;
   const runLevelAlerts = collectRunLevelHoldAlerts(viewEvents);
 
   return {
@@ -192,8 +226,7 @@ export function buildRunWorkbenchModel(params: {
     rounds,
     isEscalated: isRunEscalated(effectiveRun.state, rounds, activeEscalation),
     activeEscalation,
-    settlementMode,
-    settlementQuality,
+    ...resolveSettlement(inspection, linked),
     runLevelAlerts,
     stages: buildStageColumns(nodes, effectiveRun.requiredVerifierQuorum),
     nodes,
@@ -256,6 +289,7 @@ export function buildBlueprintWorkbenchModel(
     activeEscalation: null,
     settlementMode: null,
     settlementQuality: null,
+    settlementQualityReason: null,
     runLevelAlerts: [],
     stages: buildStageColumns(nodes, 1),
     nodes,

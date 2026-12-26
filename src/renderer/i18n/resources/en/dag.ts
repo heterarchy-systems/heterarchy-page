@@ -554,7 +554,9 @@ export const enDag = {
     defaultRunTitle: 'Implementation run',
     settlementModeWorktree: 'Worktree commit',
     settlementModeReceipt: 'Decision receipt',
-    settlementQualityDegraded: 'DEGRADED_PARTIAL_ROSTER',
+    settlementQualityDegraded: 'Completed without results from some members',
+    settlementQualityReviewIncomplete: 'Completed without finishing the review',
+    settlementQualityRejectionAcceptedByCeo: 'Completed after the CEO accepted work the reviewer rejected',
     settlementQualityIndeterminate: 'INDETERMINATE',
   },
 };

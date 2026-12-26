@@ -17,6 +17,7 @@ import type {
   DagSettlementMode,
   EscalationLifecycleStatus,
   SettlementQualityKind,
+  SettlementQualityReason,
 } from './dagRunDriverTypes';
 
 const ESCALATION_REASON_CODES: readonly DagRunEscalationReasonCode[] = [
@@ -51,9 +52,16 @@ const SETTLEMENT_QUALITIES: readonly SettlementQualityKind[] = [
   'INDETERMINATE',
 ];
 
+const SETTLEMENT_QUALITY_REASONS: readonly SettlementQualityReason[] = [
+  'REVIEW_INCOMPLETE',
+  'REVIEW_REJECTION_ACCEPTED_BY_CEO',
+];
+
 export const decodeDagSettlementMode: FieldDecoder<DagSettlementMode> = enumOf(SETTLEMENT_MODES);
 
 export const decodeSettlementQualityKind: FieldDecoder<SettlementQualityKind> = enumOf(SETTLEMENT_QUALITIES);
+
+export const decodeSettlementQualityReason: FieldDecoder<SettlementQualityReason> = enumOf(SETTLEMENT_QUALITY_REASONS);
 
 export function decodeDagRunEscalation(value: unknown, path: string): DagRunEscalation {
   const rec = expectRecord(value, path);

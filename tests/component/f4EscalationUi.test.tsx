@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
@@ -86,6 +86,7 @@ function makeNonLoopModel(overrides: Partial<WorkbenchModel> = {}): WorkbenchMod
     },
     settlementMode: 'STRUCTURED_DECISION_RECEIPT',
     settlementQuality: null,
+    settlementQualityReason: null,
     runLevelAlerts: [],
     stages: [{ stageKind: 'prep', stageNumber: 1, nodes: [node], quorumMet: 0, quorumRequired: 1 }],
     nodes: [node],
@@ -254,6 +255,24 @@ describe('F4 escalation workbench banner, decision inbox, and parked resolution 
     );
     expect(screen.getByTestId('dag-settlement-quality-badge').textContent).toBe('INDETERMINATE');
     expect(screen.queryByTestId('dag-escalation-resume-btn')).toBeNull();
+
+    await act(async () => {
+      await i18n.changeLanguage('ko');
+    });
+    const degraded = makeNonLoopModel({ settlementQuality: 'DEGRADED_PARTIAL_ROSTER' });
+    rerender(<DagWorkbenchBody model={degraded} layoutMode="stack" />);
+    expect(screen.getByTestId('dag-settlement-quality-badge').textContent).toBe(
+      '일부 구성원의 결과 없이 완료됨',
+    );
+    rerender(
+      <DagWorkbenchBody
+        model={{ ...degraded, settlementQualityReason: 'REVIEW_INCOMPLETE' }}
+        layoutMode="stack"
+      />,
+    );
+    expect(screen.getByTestId('dag-settlement-quality-badge').textContent).toBe(
+      '검토를 마치지 못한 채 완료됨',
+    );
   });
 
   it('suppresses empty inbox placeholder and dispatches abort and circuit reset actions', async () => {

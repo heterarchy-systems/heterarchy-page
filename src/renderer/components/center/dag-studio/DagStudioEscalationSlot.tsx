@@ -50,6 +50,7 @@ function buildStudioEscalationModel(
     activeEscalation,
     settlementMode: run.settlementMode ?? null,
     settlementQuality: run.settlementQuality ?? null,
+    settlementQualityReason: run.settlementQualityReason ?? null,
     runLevelAlerts,
     stages: [],
     nodes: [],

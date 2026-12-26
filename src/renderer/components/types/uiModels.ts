@@ -6,6 +6,7 @@ import type {
   DagRunEscalation,
   DagSettlementMode,
   SettlementQualityKind,
+  SettlementQualityReason,
 } from '../../api/dagRunDriverTypes';
 import type { ExecutionPreference } from '../../api/profileTypes';
 
@@ -349,6 +350,7 @@ export interface DagRunView {
   readonly terminalSummary?: string | null | undefined;
   readonly settlementMode?: DagSettlementMode | null | undefined;
   readonly settlementQuality?: SettlementQualityKind | null | undefined;
+  readonly settlementQualityReason?: SettlementQualityReason | null | undefined;
   readonly activeEscalation?: DagRunEscalation | null | undefined;
   /** Inspection-authoritative criteria ledger; `[]` when the run has none. */
   readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterion[] | undefined;

@@ -554,7 +554,9 @@ export const koDag: LocaleShape<typeof enDag> = {
     defaultRunTitle: '구현 실행',
     settlementModeWorktree: '워크트리 커밋',
     settlementModeReceipt: '결정 영수증',
-    settlementQualityDegraded: 'DEGRADED_PARTIAL_ROSTER',
+    settlementQualityDegraded: '일부 구성원의 결과 없이 완료됨',
+    settlementQualityReviewIncomplete: '검토를 마치지 못한 채 완료됨',
+    settlementQualityRejectionAcceptedByCeo: '검토자가 반려했지만 CEO가 수용해 완료됨',
     settlementQualityIndeterminate: 'INDETERMINATE',
   },
 };

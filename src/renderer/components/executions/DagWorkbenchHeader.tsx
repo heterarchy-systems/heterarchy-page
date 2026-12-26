@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { TW_FOCUS_RING } from '../../styles/twTokens';
 import { dagRunStateLabelKey } from '../common/dagRunStateLabels';
 import { RefreshIcon } from '../icons/MonolineIcons';
-import { formatDurationCompact, shortDigest } from './workbenchModel';
+import { formatDurationCompact, settlementQualityLabelKey, shortDigest } from './workbenchModel';
 import type { WorkbenchLayoutMode, WorkbenchModel } from './workbenchTypes';
 import { formatRunTimestamp } from './projectRunsSelection';
 
@@ -168,6 +168,7 @@ function HeaderMetaStrip({
 }): ReactElement {
   const { t } = useTranslation();
   const durationLabel = formatDurationCompact(model.durationMs, locale);
+  const qualityLabelKey = settlementQualityLabelKey(model.settlementQuality, model.settlementQualityReason);
   return (
     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--muted-foreground)]">
       <span className="font-medium text-[var(--foreground)]">{projectDisplayName}</span>
@@ -208,8 +209,7 @@ function HeaderMetaStrip({
           </span>
         </>
       ) : null}
-      {model.settlementQuality === 'INDETERMINATE' ||
-      model.settlementQuality === 'DEGRADED_PARTIAL_ROSTER' ? (
+      {qualityLabelKey !== null ? (
         <span
           data-testid="workbench-header-settlement-quality"
           className={`rounded-lg border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
@@ -218,11 +218,7 @@ function HeaderMetaStrip({
               : 'border-[var(--warning)]/40 bg-[var(--warning)]/12 text-[var(--warning)]'
           }`}
         >
-          {t(
-            model.settlementQuality === 'INDETERMINATE'
-              ? 'dag.workbench.settlementQualityIndeterminate'
-              : 'dag.workbench.settlementQualityDegraded',
-          )}
+          {t(qualityLabelKey)}
         </span>
       ) : null}
     </div>

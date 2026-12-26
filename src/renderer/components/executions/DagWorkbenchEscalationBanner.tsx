@@ -7,7 +7,7 @@ import {
   TW_FOCUS_RING,
 } from '../../styles/twTokens';
 import { AlertIcon, BanSlashCircleIcon, ExternalLinkIcon, PlayIcon } from '../icons/MonolineIcons';
-import { shouldRenderEscalationBanner } from './workbenchModel';
+import { settlementQualityLabelKey, shouldRenderEscalationBanner } from './workbenchModel';
 import type { WorkbenchModel, WorkbenchNodeModel, WorkbenchRunLevelAlert } from './workbenchTypes';
 import { describeError } from '../../api/gatewayErrors';
 
@@ -109,9 +109,11 @@ function EscalationHoldAlertList({
 function SettlementBadges({
   settlementMode,
   settlementQuality,
+  settlementQualityReason,
 }: {
   readonly settlementMode: WorkbenchModel['settlementMode'];
   readonly settlementQuality: WorkbenchModel['settlementQuality'];
+  readonly settlementQualityReason: WorkbenchModel['settlementQualityReason'];
 }): ReactElement | null {
   const { t } = useTranslation();
   if (settlementMode === null && settlementQuality === null) {
@@ -129,12 +131,7 @@ function SettlementBadges({
       : settlementQuality === 'DEGRADED_PARTIAL_ROSTER'
         ? 'border-[var(--warning)]/40 bg-[var(--warning)]/12 text-[var(--warning)]'
         : null;
-  const qualityLabel =
-    settlementQuality === 'INDETERMINATE'
-      ? t('dag.workbench.settlementQualityIndeterminate')
-      : settlementQuality === 'DEGRADED_PARTIAL_ROSTER'
-        ? t('dag.workbench.settlementQualityDegraded')
-        : null;
+  const qualityLabelKey = settlementQualityLabelKey(settlementQuality, settlementQualityReason);
   return (
     <>
       {modeLabel !== null ? (
@@ -145,12 +142,12 @@ function SettlementBadges({
           {modeLabel}
         </span>
       ) : null}
-      {qualityLabel !== null && qualityTone !== null ? (
+      {qualityLabelKey !== null && qualityTone !== null ? (
         <span
           data-testid="dag-settlement-quality-badge"
           className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-semibold ${qualityTone}`}
         >
-          {qualityLabel}
+          {t(qualityLabelKey)}
         </span>
       ) : null}
     </>
@@ -237,6 +234,7 @@ export function DagWorkbenchEscalationBanner({
             <SettlementBadges
               settlementMode={model.settlementMode}
               settlementQuality={model.settlementQuality}
+              settlementQualityReason={model.settlementQualityReason}
             />
           </div>
           {esc !== null ? (

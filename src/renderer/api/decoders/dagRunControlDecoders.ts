@@ -2,7 +2,7 @@ import { enumOf, expectBoolean, expectOptionalField, expectRecord, field, listOf
 import { parseDagRunEventSeq, parseDagRunId, parseDagRunMemberId, parseWorkspaceId } from '../../../shared/ids';
 import { decodeConvergenceLoopSpec, decodeConvergenceRoundRecord, decodeEdgeDispatchedPromptReceipt } from '../dagConvergenceDecoders';
 import { decodeDagRunAcceptanceCriteria } from '../dagRunAcceptanceCriteria';
-import { decodeDagRunEscalation, decodeDagSettlementMode, decodeSettlementQualityKind } from '../dagRunEscalationDecoders';
+import { decodeDagRunEscalation, decodeDagSettlementMode, decodeSettlementQualityKind, decodeSettlementQualityReason } from '../dagRunEscalationDecoders';
 import { decodeDagRun, decodeDagRunConvergenceGate, decodeDagRunEvent, decodeDagRunMember, decodeDagRunVerdict, decodeDagRunVerificationPanel, decodeOptionalDriverStatus, decodeOptionalTerminalDisposition, decodeOptionalTerminalSummary } from './dagRunCoreDecoders';
 import { DAG_RUN_DRIVER_STATUSES } from './enumVocab';
 import { requireCorrelation } from './envelopeHelpers';
@@ -70,6 +70,7 @@ export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection
   const promptReceipts = expectOptionalField(rec, 'promptReceipts', path, listOf(decodeEdgeDispatchedPromptReceipt));
   const settlementMode = expectOptionalField(rec, 'settlementMode', path, nullableOf(decodeDagSettlementMode));
   const settlementQuality = expectOptionalField(rec, 'settlementQuality', path, nullableOf(decodeSettlementQualityKind));
+  const settlementQualityReason = expectOptionalField(rec, 'settlementQualityReason', path, nullableOf(decodeSettlementQualityReason));
   const activeEscalation = expectOptionalField(rec, 'activeEscalation', path, nullableOf(decodeDagRunEscalation));
   return {
     run: field(rec, 'run', path, decodeDagRun),
@@ -82,6 +83,7 @@ export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection
     acceptanceCriteria: decodeDagRunAcceptanceCriteria(rec, path),
     ...(settlementMode !== undefined ? { settlementMode } : {}),
     ...(settlementQuality !== undefined ? { settlementQuality } : {}),
+    ...(settlementQualityReason !== undefined ? { settlementQualityReason } : {}),
     ...(activeEscalation !== undefined ? { activeEscalation } : {}),
     ...(convergenceLoop !== undefined ? { convergenceLoop } : {}),
     ...(convergenceRounds !== undefined ? { convergenceRounds } : {}),

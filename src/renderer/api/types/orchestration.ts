@@ -3,7 +3,7 @@
 
 import type { DagRunEventId, DagRunEventSeq, DagRunId, DagRunMemberId, DagRunPanelId, DagRunVerdictId, LocationId, LocationRevision, RequestId, ScopeRevision, SseEpoch, SseSequence, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
 import type { ConvergenceLoopSpec, ConvergenceRoundRecord, EdgeDispatchedPromptReceipt } from '../dagConvergenceTypes';
-import type { DagRunAcceptanceCriterion, DagRunDriverStatus, DagRunEscalation, DagRunTerminalDisposition, DagSettlementMode, SettlementQualityKind } from '../dagRunDriverTypes';
+import type { DagRunAcceptanceCriterion, DagRunDriverStatus, DagRunEscalation, DagRunTerminalDisposition, DagSettlementMode, SettlementQualityKind, SettlementQualityReason } from '../dagRunDriverTypes';
 import type { DagRunMember } from './dagRunEntities';
 import type { DagRun, DagRunEventAuthorKind, DagRunPanelSeatKind, DagRunVerdictOutcome, RealtimeEventKind, RealtimeResyncReason } from './primitives';
 
@@ -94,6 +94,7 @@ export interface DagRunInspection {
   readonly acceptanceCriteria: readonly DagRunAcceptanceCriterion[];
   readonly settlementMode?: DagSettlementMode | null | undefined;
   readonly settlementQuality?: SettlementQualityKind | null | undefined;
+  readonly settlementQualityReason?: SettlementQualityReason | null | undefined;
   readonly activeEscalation?: DagRunEscalation | null | undefined;
   readonly convergenceLoop?: ConvergenceLoopSpec | null | undefined;
   readonly convergenceRounds?: readonly ConvergenceRoundRecord[] | undefined;

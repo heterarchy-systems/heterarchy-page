@@ -8,6 +8,7 @@ import type {
   EdgeDispatchedPromptReceipt,
   ExecutionSnapshotFilterParams,
   SettlementQualityKind,
+  SettlementQualityReason,
   StructuredHandoffPacket,
 } from '../../api/types';
 
@@ -167,6 +168,7 @@ export interface WorkbenchModel {
   readonly activeEscalation: DagRunEscalation | null;
   readonly settlementMode: DagSettlementMode | null;
   readonly settlementQuality: SettlementQualityKind | null;
+  readonly settlementQualityReason: SettlementQualityReason | null;
   readonly runLevelAlerts: readonly WorkbenchRunLevelAlert[];
   readonly stages: readonly WorkbenchStageColumn[];
   readonly nodes: readonly WorkbenchNodeModel[];

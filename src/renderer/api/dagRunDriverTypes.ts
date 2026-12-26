@@ -46,6 +46,8 @@ export type DagSettlementMode = 'FORGE_WORKTREE_COMMIT' | 'STRUCTURED_DECISION_R
 
 export type SettlementQualityKind = 'FULL' | 'DEGRADED_PARTIAL_ROSTER' | 'INDETERMINATE';
 
+export type SettlementQualityReason = 'REVIEW_INCOMPLETE' | 'REVIEW_REJECTION_ACCEPTED_BY_CEO';
+
 export interface DagRunEscalation {
   readonly escalationId: string;
   readonly reasonCode: DagRunEscalationReasonCode;

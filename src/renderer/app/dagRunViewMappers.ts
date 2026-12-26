@@ -93,6 +93,7 @@ function pickInspectionOptionalDriverFields(
     | 'terminalSummary'
     | 'settlementMode'
     | 'settlementQuality'
+    | 'settlementQualityReason'
     | 'activeEscalation'
   >
 > {
@@ -107,6 +108,9 @@ function pickInspectionOptionalDriverFields(
     ...(inspection.settlementMode !== undefined ? { settlementMode: inspection.settlementMode } : {}),
     ...(inspection.settlementQuality !== undefined
       ? { settlementQuality: inspection.settlementQuality }
+      : {}),
+    ...(inspection.settlementQualityReason !== undefined
+      ? { settlementQualityReason: inspection.settlementQualityReason }
       : {}),
     ...(inspection.activeEscalation !== undefined
       ? { activeEscalation: inspection.activeEscalation }
