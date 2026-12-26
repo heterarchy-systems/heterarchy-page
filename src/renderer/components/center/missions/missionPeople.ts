@@ -24,11 +24,6 @@ export function participantNamer(
     names.get(participationId) ?? resolveProfileName(profiles, profileId, null);
 }
 
-/** Members a plan can assign work to: the team's currently joined members. */
-export function assignableMembers(entry: NativeOrganizationTeam): readonly { id: string; profileId: string | null }[] {
-  return entry.members.map((member) => ({ id: member.participationId, profileId: member.profileId }));
-}
-
 /** Leader candidates may be chosen only on a team that has never had a leader. */
 export function candidatesAllowed(leadership: NativeTeamLeadership): boolean {
   return leadership.state === 'LEADERLESS' && leadership.basis === 'CREATED';

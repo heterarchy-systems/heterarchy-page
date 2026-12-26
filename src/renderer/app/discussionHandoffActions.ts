@@ -29,7 +29,6 @@ import type {
 } from '../components/types/uiModels';
 import type { ExecutionModelMode } from '../config/executionModelMode';
 import {
-  currentTimeMs,
   type ChatTurnSubmission,
   type ChatTurnSubmissionOverrides,
   type ComposerSelectionState,
@@ -102,8 +101,6 @@ export async function resetPriorPlanExecutionsAction(params: {
   readonly dagRun: DagRunView | null;
   readonly submissionRegistry: ThreadSubmissionRegistry;
   readonly consoleItemMetaByKeyRef: RefObject<Map<string, ConsoleItemMeta>>;
-  readonly dismissedDagRunIdsRef: RefObject<Set<string>>;
-  readonly dismissedThreadIdsRef: RefObject<Set<string>>;
   readonly setPausedRunIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly setDraftThreads: Dispatch<SetStateAction<readonly DraftThreadTurn[]>>;
   readonly setThreadsByWorkspace: Dispatch<
@@ -129,15 +126,11 @@ export async function resetPriorPlanExecutionsAction(params: {
     client: params.client,
     workspaceId: params.targetWorkspace?.workspaceId ?? null,
     gatewayOnline: params.gatewayHealth === 'online',
-    parentSessionId: payload.sessionId,
     dagRunIds: priorIds.dagRunIds,
     threadIds: priorIds.threadIds,
     dagRunHistory: params.dagRunHistory,
     dagRun: params.dagRun,
     metaByKey: params.consoleItemMetaByKeyRef.current,
-    dismissedDagRunIds: params.dismissedDagRunIdsRef.current,
-    dismissedThreadIds: params.dismissedThreadIdsRef.current,
-    nowMs: currentTimeMs(),
   });
   params.setPausedRunIds((prev) => prev.filter((id) => !priorIds.dagRunIds.has(id)));
   params.setDraftThreads((prev) =>

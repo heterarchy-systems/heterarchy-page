@@ -6,12 +6,10 @@ import type { ConsoleItemMeta, DiscussionPlanHistoryItem } from '../../api/types
 import type { DagRunView, ThreadSummary } from '../types/uiModels';
 import type { ThreadSubmissionRegistry } from './threadSubmissionRegistry';
 
-export interface DeleteAbortCleanupClient {
-  readonly abortDagRun?:
-    | ((workspaceId: WorkspaceId, dagRunId: ReturnType<typeof parseDagRunId>) => Promise<unknown>)
-    | undefined;
-  readonly purgeExecutionSnapshots?: GatewayClient['purgeExecutionSnapshots'] | undefined;
-}
+export type DeleteAbortCleanupClient = Pick<
+  GatewayClient,
+  'abortDagRun' | 'purgeExecutionSnapshots'
+>;
 
 export interface ReplaceableDraftThread {
   readonly threadId: string;
@@ -148,9 +146,6 @@ async function abortLiveDagRuns(params: {
   readonly dagRunHistory: readonly DagRunView[];
   readonly dagRun: DagRunView | null;
 }): Promise<void> {
-  if (typeof params.client.abortDagRun !== 'function') {
-    return;
-  }
   const abortPromises: Promise<unknown>[] = [];
   for (const rid of params.dagRunIds) {
     const parsedRunId = tryParseDagRunId(rid);
@@ -172,40 +167,22 @@ async function abortLiveDagRuns(params: {
   }
 }
 
-function persistDeletedItemEntry(params: {
+async function hardDeleteDagRuns(params: {
   readonly client: GatewayClient;
-  readonly gatewayOnline: boolean;
-  readonly metaByKey: Map<string, ConsoleItemMeta>;
-  readonly itemKind: 'dag' | 'thread';
-  readonly itemId: string;
-  readonly fallbackWorkspaceId: string;
-  readonly parentSessionId: string;
-  readonly nowMs: number;
-}): void {
-  const key = `${params.itemKind}:${params.itemId}`;
-  const oldMeta = params.metaByKey.get(key);
-  const resolvedWorkspaceId = oldMeta?.workspaceId ?? params.fallbackWorkspaceId;
-  params.metaByKey.set(key, {
-    itemKind: params.itemKind,
-    itemId: params.itemId,
-    workspaceId: resolvedWorkspaceId,
-    customTitle: oldMeta?.customTitle ?? null,
-    isFavorite: oldMeta?.isFavorite ?? false,
-    isDeleted: true,
-    updatedAtMs: params.nowMs,
-    parent_item_id: oldMeta?.parent_item_id ?? params.parentSessionId,
-    execution_mode: 'dag',
-  });
-  if (params.gatewayOnline && typeof params.client.upsertConsoleItemMetadata === 'function') {
-    void params.client
-      .upsertConsoleItemMetadata({
-        itemKind: params.itemKind,
-        itemId: params.itemId,
-        workspaceId: resolvedWorkspaceId,
-        isDeleted: true,
-        execution_mode: 'dag',
-      })
-      .catch(() => undefined);
+  readonly workspaceId: WorkspaceId;
+  readonly dagRunIds: ReadonlySet<string>;
+}): Promise<void> {
+  const deletes: Promise<unknown>[] = [];
+  for (const rid of params.dagRunIds) {
+    const parsedRunId = tryParseDagRunId(rid);
+    if (parsedRunId !== null) {
+      deletes.push(
+        params.client.deleteDagRun(params.workspaceId, parsedRunId).catch(() => undefined),
+      );
+    }
+  }
+  if (deletes.length > 0) {
+    await Promise.allSettled(deletes);
   }
 }
 
@@ -213,22 +190,18 @@ export async function abortAndPersistDeletedExecutions(params: {
   readonly client: GatewayClient;
   readonly workspaceId: WorkspaceId | null;
   readonly gatewayOnline: boolean;
-  readonly parentSessionId: string;
   readonly dagRunIds: ReadonlySet<string>;
   readonly threadIds: ReadonlySet<string>;
   readonly dagRunHistory: readonly DagRunView[];
   readonly dagRun: DagRunView | null;
   readonly metaByKey: Map<string, ConsoleItemMeta>;
-  readonly dismissedDagRunIds: Set<string>;
-  readonly dismissedThreadIds: Set<string>;
-  readonly nowMs: number;
 }): Promise<void> {
-  for (const tid of params.threadIds) {
-    params.dismissedThreadIds.add(tid);
-  }
   for (const rid of params.dagRunIds) {
-    params.dismissedDagRunIds.add(rid);
-    params.dismissedThreadIds.add(`exec-${rid}`);
+    params.metaByKey.delete(`dag:${rid}`);
+    params.metaByKey.delete(`thread:exec-${rid}`);
+  }
+  for (const tid of params.threadIds) {
+    params.metaByKey.delete(`thread:${tid}`);
   }
 
   if (params.gatewayOnline && params.workspaceId !== null) {
@@ -239,31 +212,10 @@ export async function abortAndPersistDeletedExecutions(params: {
       dagRunHistory: params.dagRunHistory,
       dagRun: params.dagRun,
     });
-  }
-
-  const fallbackWorkspaceId = params.workspaceId ?? '';
-  for (const rid of params.dagRunIds) {
-    persistDeletedItemEntry({
+    await hardDeleteDagRuns({
       client: params.client,
-      gatewayOnline: params.gatewayOnline,
-      metaByKey: params.metaByKey,
-      itemKind: 'dag',
-      itemId: rid,
-      fallbackWorkspaceId,
-      parentSessionId: params.parentSessionId,
-      nowMs: params.nowMs,
-    });
-  }
-  for (const tid of params.threadIds) {
-    persistDeletedItemEntry({
-      client: params.client,
-      gatewayOnline: params.gatewayOnline,
-      metaByKey: params.metaByKey,
-      itemKind: 'thread',
-      itemId: tid,
-      fallbackWorkspaceId,
-      parentSessionId: params.parentSessionId,
-      nowMs: params.nowMs,
+      workspaceId: params.workspaceId,
+      dagRunIds: params.dagRunIds,
     });
   }
 }

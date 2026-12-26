@@ -19,7 +19,6 @@ import type { DraftThreadTurn } from '../components/center/scheduledNavigation';
 import type { GatewayHealthTone, RailDestination } from '../components/rail/LeftIconRail';
 import {
   findDuplicateProject,
-  unhideWorkspaceIds,
   type ExistingProjectSummary,
 } from '../components/sidebar/projectUniqueness';
 import type {
@@ -39,7 +38,6 @@ import {
 export function applyUpgradedWorkspaceRecordAction(params: {
   readonly previousWorkspaceId: WorkspaceId;
   readonly upgraded: WorkspaceRecord;
-  readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly setWorkspaces: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setActiveWorkspaceId: Dispatch<SetStateAction<WorkspaceId | null>>;
@@ -47,17 +45,13 @@ export function applyUpgradedWorkspaceRecordAction(params: {
   readonly setDraftThreads: Dispatch<SetStateAction<readonly DraftThreadTurn[]>>;
 }): void {
   const { previousWorkspaceId, upgraded } = params;
-  unhideWorkspaceIds(params.hiddenWorkspaceIdsRef.current, [
-    previousWorkspaceId,
-    upgraded.workspaceId,
-  ]);
   params.setWorkspaces((prev) =>
     mergeAndDeduplicateWorkspaces([
       upgraded,
       ...prev.filter(
         (w) => w.workspaceId !== previousWorkspaceId && w.workspaceId !== upgraded.workspaceId,
       ),
-    ]).filter((w) => !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId)),
+    ]),
   );
   params.setLocalDrafts((prev) =>
     mergeAndDeduplicateWorkspaces(
@@ -95,7 +89,6 @@ function shouldUpsertMissingProjectBeforeProvision(
     target.hostPath !== undefined &&
     target.hostPath !== null &&
     target.hostPath.trim().length > 0 &&
-    typeof activeClient.upsertConsoleProject === 'function' &&
     swallowErrors !== true &&
     firstError.message !== 'Not Found' &&
     firstError.message !== 'Gateway returned HTTP 404'
@@ -181,8 +174,7 @@ async function registerUnmatchedWorkspaceScope(
 ): Promise<WorkspaceRecord | null> {
   if (
     target.scope === null ||
-    isRegisteredScopeMatching(target.scope, target.registeredScope, target.locator) ||
-    typeof activeClient.registerWorkspaceScope !== 'function'
+    isRegisteredScopeMatching(target.scope, target.registeredScope, target.locator)
   ) {
     return target;
   }
@@ -230,10 +222,7 @@ export async function ensureWorkspaceScopeReadyAction(params: {
   }
 
   try {
-    if (
-      (target.isLocalDraft || target.hostPath !== undefined) &&
-      typeof activeClient.ensureConsoleProjectScope === 'function'
-    ) {
+    if (target.isLocalDraft || target.hostPath !== undefined) {
       const upgraded = await provisionConsoleProjectScope({
         target,
         activeClient,
@@ -263,7 +252,6 @@ export async function createConsoleProjectAction(params: {
   readonly input: { readonly displayName: string; readonly hostPath: string };
   readonly existingProjectSummaries: readonly ExistingProjectSummary[];
   readonly createProjectInFlightRef: RefObject<boolean>;
-  readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly client: GatewayClient;
   readonly gatewayHealth: GatewayHealthTone;
   readonly skipInitialFetch: boolean | undefined;
@@ -314,11 +302,8 @@ export async function createConsoleProjectAction(params: {
     if (project === undefined) throw new Error(params.t('projects.create.registerFailed'));
     const persistedList = response.projects.map(consoleProjectToWorkspaceRecord);
     const resolvedRecord = consoleProjectToWorkspaceRecord(project);
-    unhideWorkspaceIds(params.hiddenWorkspaceIdsRef.current, persistedList.map((p) => p.workspaceId));
     const mergeIncoming = (prev: readonly WorkspaceRecord[]): readonly WorkspaceRecord[] =>
-      mergeAndDeduplicateWorkspaces([...persistedList, ...prev]).filter(
-        (w) => !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId),
-      );
+      mergeAndDeduplicateWorkspaces([...persistedList, ...prev]);
 
     params.setLocalDrafts(mergeIncoming);
     params.setWorkspaces(mergeIncoming);
@@ -368,7 +353,6 @@ async function persistProjectDeletionToGateway(params: {
   readonly expected: ConsoleProjectItem;
   readonly deleteSet: ReadonlySet<string>;
   readonly client: GatewayClient;
-  readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly t: TFunction;
 }): Promise<readonly ConsoleProjectItem[]> {
@@ -378,15 +362,12 @@ async function persistProjectDeletionToGateway(params: {
     if (res.projects.some((p) => p.projectId === params.expected.projectId)) {
       throw new Error(params.t('launcher.unknown'));
     }
-    for (const hiddenId of res.hiddenWorkspaceIds) {
-      params.hiddenWorkspaceIdsRef.current.add(hiddenId);
-    }
     const remainingPersisted = res.projects.map(consoleProjectToWorkspaceRecord);
     params.setLocalDrafts((prev) =>
       mergeAndDeduplicateWorkspaces([
         ...remainingPersisted,
         ...prev.filter((w) => !params.deleteSet.has(w.workspaceId)),
-      ]).filter((w) => !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId)),
+      ]),
     );
     return res.projects;
   } catch (error: unknown) {
@@ -438,7 +419,6 @@ export async function deleteConsoleProjectsAction(params: {
   readonly draftThreads: readonly DraftThreadTurn[];
   readonly discussionSessions: readonly DiscussionSessionSnapshot[];
   readonly client: GatewayClient;
-  readonly hiddenWorkspaceIdsRef: RefObject<Set<string>>;
   readonly setLocalDrafts: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setWorkspaces: Dispatch<SetStateAction<readonly WorkspaceRecord[]>>;
   readonly setThreadsByWorkspace: Dispatch<
@@ -466,7 +446,6 @@ export async function deleteConsoleProjectsAction(params: {
     expected: params.expected,
     deleteSet,
     client: params.client,
-    hiddenWorkspaceIdsRef: params.hiddenWorkspaceIdsRef,
     setLocalDrafts: params.setLocalDrafts,
     t: params.t,
   });
@@ -474,16 +453,9 @@ export async function deleteConsoleProjectsAction(params: {
   for (const item of listed) {
     deleteSet.delete(item.projectId);
     deleteSet.delete(item.workspaceId);
-    params.hiddenWorkspaceIdsRef.current.delete(item.workspaceId);
   }
-  const remainingWorkspaces = params.workspaces.filter(
-    (w) => !deleteSet.has(w.workspaceId) && !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId),
-  );
-  params.setLocalDrafts((prev) =>
-    prev.filter(
-      (w) => !deleteSet.has(w.workspaceId) && !params.hiddenWorkspaceIdsRef.current.has(w.workspaceId),
-    ),
-  );
+  const remainingWorkspaces = params.workspaces.filter((w) => !deleteSet.has(w.workspaceId));
+  params.setLocalDrafts((prev) => prev.filter((w) => !deleteSet.has(w.workspaceId)));
   params.setWorkspaces(remainingWorkspaces);
   params.setThreadsByWorkspace((prev) => {
     const next = new Map(prev);

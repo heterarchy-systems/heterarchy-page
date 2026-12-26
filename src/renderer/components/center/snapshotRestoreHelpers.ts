@@ -96,6 +96,7 @@ export function applyReusedSnapshotSeed(params: {
     readonly workspaceId: WorkspaceId;
     readonly nodeId?: NodeId;
     readonly text: string;
+    readonly exitCode: number | null;
   }) => void;
 }): void {
   const parsedNodeId = tryParseNodeId(params.memberId);
@@ -103,6 +104,7 @@ export function applyReusedSnapshotSeed(params: {
     snapshotId: params.snapshotId,
     workspaceId: params.workspaceId,
     text: params.reusedText,
+    exitCode: 0,
     ...(parsedNodeId !== null ? { nodeId: parsedNodeId } : {}),
   });
 }
@@ -180,7 +182,7 @@ export async function fetchAndBuildNodeRerunContextForRetry(params: {
         readonly workspaceId: WorkspaceId;
         readonly nodeId?: NodeId;
         readonly text: string;
-        readonly exitCode?: number | null;
+        readonly exitCode: number | null;
       }) => void)
     | undefined;
 }): Promise<NodeRerunContextResult> {
@@ -316,29 +318,6 @@ export function resolveRestorableDagNodeTarget(params: {
     snapshotId,
     filter,
     ...(parsedNodeId !== null ? { nodeId: parsedNodeId } : {}),
-  };
-}
-
-export function resolveRestorableDagRunMemberTarget(params: {
-  readonly member: DagRunMemberView | null;
-  readonly runWorkspaceId: string | null | undefined;
-  readonly fallbackWorkspaceId: string | null | undefined;
-}): RestorableSnapshotTarget | null {
-  if (params.member === null || params.member.snapshotFilter === undefined) {
-    return null;
-  }
-  const rawSnapshotId = resolveObservableMemberSnapshotId(params.member);
-  const snapshotId = tryParseSnapshotId(rawSnapshotId);
-  const workspaceId = tryParseWorkspaceId(
-    params.runWorkspaceId ?? params.fallbackWorkspaceId,
-  );
-  if (snapshotId === null || workspaceId === null) {
-    return null;
-  }
-  return {
-    workspaceId,
-    snapshotId,
-    filter: params.member.snapshotFilter,
   };
 }
 

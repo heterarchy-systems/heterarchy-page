@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createOrganizationModeClientStub } from '../helpers/gatewayMock';
 import type { LaunchDagRunRequest, LaunchDagRunResponse } from '../../src/renderer/api/dagRunDriverTypes';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type { NativeOrganizationLedger, NativeOrganizationTeam, OrganizationTeamMemberRecord } from '../../src/renderer/api/nativeOrganizationTypes';
@@ -269,9 +270,27 @@ function buildMockController(ledger: NativeOrganizationLedger): NativeOrganizati
       projectId: 'proj-sky-quant', workspaceId: WORKSPACE_ID, organization: ledger.organization,
       activity: { runningRuns: 1, openMissions: 1, openGovernance: 0, dispatchedTurns: 6 },
     },
+    organizations: [
+      {
+        organization: ledger.organization,
+        activity: { runningRuns: 1, openMissions: 1, openGovernance: 0, dispatchedTurns: 6 },
+        latestWorkTitle: ledger.organization.displayName,
+        hasActiveWork: true,
+        activeTeamCount: ledger.teams.length,
+        totalMemberCount: ledger.teams.reduce((sum, entry) => sum + entry.members.length, 0),
+      },
+    ],
+    selectedOrganizationId: ledger.organization.organizationId,
+    creatingNew: false,
     ledger, loading: false, failure: null,
     refresh: vi.fn(() => Promise.resolve()),
-    createOrganization: vi.fn(), createTeam: vi.fn(), addMember: vi.fn(), removeMember: vi.fn(), retireTeam: vi.fn(),
+    selectOrganization: vi.fn(),
+    startCreatingOrganization: vi.fn(),
+    cancelCreatingOrganization: vi.fn(),
+    createOrganization: vi.fn(),
+    deleteOrganization: vi.fn(() => Promise.resolve()),
+    handleOrganizationsRemoved: vi.fn(),
+    createTeam: vi.fn(), addMember: vi.fn(), removeMember: vi.fn(), retireTeam: vi.fn(),
     governance: {
       reader: dummyGateway,
       commands: new OrganizationGovernanceCommands(dummyGateway),
@@ -330,20 +349,97 @@ function buildMockClient(fixtures: ReturnType<typeof buildLiveRunFixtures>) {
       delegatedReceipts: [],
     }),
   );
-  const client: OrganizationModeClient = {
+  const client: OrganizationModeClient = createOrganizationModeClientStub({
     listDagRuns: vi.fn(() => Promise.resolve([fixtures.run])),
     inspectDagRun: vi.fn(() => Promise.resolve(fixtures.inspection)),
     listDagRunEvents: vi.fn(() => Promise.resolve({ events: fixtures.events, nextAfterSeq: null, hasMore: false })),
     getDagRunConvergence: vi.fn(() =>
       Promise.resolve({ workspaceId: WORKSPACE_ID, dagRunId: RUN_ID, convergenceLoop: null, rounds: [], promptReceipts: fixtures.promptReceipts }),
     ),
-    readExecutionStream: vi.fn((_wsId, snapshotId) =>
-      Promise.resolve(snapshotId === SNAPSHOT_BACKTEST ? { text: '실시간 시뮬레이션 중: 2024 OOS fold 3/5 계산 완료...' } : null),
-    ),
-    launchDagRun,
+    streamSnapshotOutput: vi.fn<GatewayClient['streamSnapshotOutput']>((wsId, snapshotId) => {
+      const text =
+        snapshotId === SNAPSHOT_BACKTEST
+          ? '실시간 시뮬레이션 중: 2024 OOS fold 3/5 계산 완료...'
+          : '';
+      async function* frames() {
+        await Promise.resolve();
+        if (text.length > 0) {
+          yield {
+            type: 'snapshot_prefix' as const,
+            payload: {
+              snapshotId,
+              workspaceId: wsId,
+              offset: new TextEncoder().encode(text).byteLength,
+              text,
+              status: 'EXITED' as const,
+            },
+          };
+        }
+        yield {
+          type: 'completed' as const,
+          payload: {
+            snapshotId,
+            totalBytes: new TextEncoder().encode(text).byteLength,
+            status: 'EXITED' as const,
+            exitCode: 0,
+          },
+        };
+      }
+      return frames();
+    }),
     launchOrganizationCollaboration,
-  };
+  });
   return { client, launchDagRun, launchOrganizationCollaboration };
+}
+
+type CollabUnit = OrganizationCollaborationGraph['units'][number];
+type CollabEdge = OrganizationCollaborationGraph['edges'][number];
+type CollabExchange = OrganizationCollaborationGraph['exchanges'][number];
+
+function makeCollabUnit(
+  overrides: Partial<CollabUnit> & Pick<CollabUnit, 'unitId' | 'kind' | 'displayName' | 'subtitle' | 'modelLabel' | 'status' | 'memberCount'>,
+): CollabUnit {
+  return { teamId: overrides.kind === 'team' ? overrides.unitId : null, workingCount: 0, ...overrides };
+}
+
+function makeCollabEdge(
+  overrides: Partial<CollabEdge> & Pick<CollabEdge, 'fromUnitId' | 'toUnitId' | 'dominantKind' | 'latestSummary' | 'latestTimestampMs'>,
+): CollabEdge {
+  return {
+    edgeId: `${overrides.fromUnitId}->${overrides.toUnitId}`,
+    deliveryCount: overrides.dominantKind === 'delivery' ? 1 : 0,
+    requestCount: overrides.dominantKind === 'request' ? 1 : 0,
+    inFlight: false,
+    exchanges: [],
+    ...overrides,
+  };
+}
+
+function makeCollabExchange(
+  overrides: Partial<CollabExchange> & Pick<CollabExchange, 'id' | 'seq' | 'kind' | 'fromUnitId' | 'fromUnitName' | 'toUnitId' | 'toUnitName' | 'summary' | 'timestampMs'>,
+): CollabExchange {
+  return {
+    dagRunId: 'run-collab-1',
+    runTitle: '2-tier collab',
+    fromMemberName: overrides.fromUnitName,
+    toMemberName: overrides.toUnitName,
+    toTeamId: overrides.toUnitId === 'orchestrator' ? null : overrides.toUnitId,
+    toProfileId: null,
+    promptPreview: overrides.summary,
+    fullPromptText: overrides.summary,
+    verifiedReceipt: false,
+    sha256: null,
+    inFlight: false,
+    ...overrides,
+  };
+}
+
+function makeCapsuleJson(extra: Readonly<Record<string, unknown>> = {}): string {
+  return JSON.stringify({
+    ...extra,
+    scopedSource: { repositories: [{ root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: [] }] },
+    allowedPaths: ['src/example.ts'],
+  });
 }
 
 afterEach(() => {
@@ -678,177 +774,20 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
     const user = userEvent.setup();
     const graph: OrganizationCollaborationGraph = {
       units: [
-        {
-          unitId: 'orchestrator',
-          kind: 'orchestrator',
-          teamId: null,
-          displayName: 'CEO',
-          subtitle: 'Orchestrator',
-          modelLabel: 'claude-fable-5-2 · high',
-          status: 'review',
-          workingCount: 0,
-          memberCount: 1,
-        },
-        {
-          unitId: TEAM_RESEARCH,
-          kind: 'team',
-          teamId: TEAM_RESEARCH,
-          displayName: '설계팀',
-          subtitle: '아키텍처 설계',
-          modelLabel: 'AGY ×2',
-          status: 'completed',
-          workingCount: 0,
-          memberCount: 2,
-        },
-        {
-          unitId: TEAM_QUANT,
-          kind: 'team',
-          teamId: TEAM_QUANT,
-          displayName: '검증팀',
-          subtitle: '구현 및 검증',
-          modelLabel: 'Codex ×2',
-          status: 'review',
-          workingCount: 0,
-          memberCount: 2,
-        },
+        makeCollabUnit({ unitId: 'orchestrator', kind: 'orchestrator', displayName: 'CEO', subtitle: 'Orchestrator', modelLabel: 'claude-fable-5-2 · high', status: 'review', memberCount: 1 }),
+        makeCollabUnit({ unitId: TEAM_RESEARCH, kind: 'team', displayName: '설계팀', subtitle: '아키텍처 설계', modelLabel: 'AGY ×2', status: 'completed', memberCount: 2 }),
+        makeCollabUnit({ unitId: TEAM_QUANT, kind: 'team', displayName: '검증팀', subtitle: '구현 및 검증', modelLabel: 'Codex ×2', status: 'review', memberCount: 2 }),
       ],
       edges: [
-        {
-          edgeId: `${TEAM_RESEARCH}->${TEAM_QUANT}`,
-          fromUnitId: TEAM_RESEARCH,
-          toUnitId: TEAM_QUANT,
-          deliveryCount: 1,
-          requestCount: 0,
-          dominantKind: 'delivery',
-          packetKind: 'PEER_HANDOFF',
-          latestSummary: 'API 계약 및 구현 스펙 인계',
-          bodyMarkdown: '### 인계 명세\n\n- 신규 엔드포인트 스키마 확정',
-          acceptanceCriteria: ['단위 테스트 통과', '타입 체크 0 오류'],
-          worktreeSnapshotOid: 'abcdef1234567890',
-          inFlight: false,
-          latestTimestampMs: 1_700_000_120_000,
-          exchanges: [],
-        },
-        {
-          edgeId: `${TEAM_QUANT}->${TEAM_RESEARCH}`,
-          fromUnitId: TEAM_QUANT,
-          toUnitId: TEAM_RESEARCH,
-          deliveryCount: 0,
-          requestCount: 1,
-          dominantKind: 'request',
-          packetKind: 'PEER_REJECTION',
-          latestSummary: '에러 코드 경계 보완 반려',
-          inFlight: false,
-          latestTimestampMs: 1_700_000_150_000,
-          exchanges: [],
-        },
-        {
-          edgeId: `${TEAM_RESEARCH}->orchestrator`,
-          fromUnitId: TEAM_RESEARCH,
-          toUnitId: 'orchestrator',
-          deliveryCount: 1,
-          requestCount: 0,
-          dominantKind: 'delivery',
-          packetKind: 'EXECUTIVE_REPORT',
-          latestSummary: '설계 합의 완료 및 검토 상신',
-          decisionRequest: '승인 기준 확정 요청',
-          riskAndStatus: '반려 1회 해소 후 재합의 진행',
-          inFlight: false,
-          latestTimestampMs: 1_700_000_170_000,
-          exchanges: [],
-        },
+        makeCollabEdge({ fromUnitId: TEAM_RESEARCH, toUnitId: TEAM_QUANT, dominantKind: 'delivery', packetKind: 'PEER_HANDOFF', latestSummary: 'API 계약 및 구현 스펙 인계', bodyMarkdown: '### 인계 명세\n\n- 신규 엔드포인트 스키마 확정', acceptanceCriteria: ['단위 테스트 통과', '타입 체크 0 오류'], worktreeSnapshotOid: 'abcdef1234567890', latestTimestampMs: 1_700_000_120_000 }),
+        makeCollabEdge({ fromUnitId: TEAM_QUANT, toUnitId: TEAM_RESEARCH, dominantKind: 'request', packetKind: 'PEER_REJECTION', latestSummary: '에러 코드 경계 보완 반려', latestTimestampMs: 1_700_000_150_000 }),
+        makeCollabEdge({ fromUnitId: TEAM_RESEARCH, toUnitId: 'orchestrator', dominantKind: 'delivery', packetKind: 'EXECUTIVE_REPORT', latestSummary: '설계 합의 완료 및 검토 상신', decisionRequest: '승인 기준 확정 요청', riskAndStatus: '반려 1회 해소 후 재합의 진행', latestTimestampMs: 1_700_000_170_000 }),
       ],
       exchanges: [
-        {
-          id: 'pkt-1',
-          dagRunId: 'run-collab-1',
-          runTitle: '2-tier collab',
-          seq: 1,
-          kind: 'request',
-          packetKind: 'CEO_DISPATCH',
-          fromUnitId: 'orchestrator',
-          fromUnitName: 'CEO',
-          fromMemberName: 'CEO',
-          toUnitId: TEAM_RESEARCH,
-          toUnitName: '설계팀',
-          toMemberName: '설계팀',
-          toTeamId: TEAM_RESEARCH,
-          toProfileId: null,
-          summary: '초기 설계 과제 시달',
-          promptPreview: '초기 설계 과제 시달',
-          sha256: null,
-          inFlight: false,
-          timestampMs: 1_700_000_100_000,
-        },
-        {
-          id: 'pkt-2',
-          dagRunId: 'run-collab-1',
-          runTitle: '2-tier collab',
-          seq: 2,
-          kind: 'delivery',
-          packetKind: 'PEER_HANDOFF',
-          fromUnitId: TEAM_RESEARCH,
-          fromUnitName: '설계팀',
-          fromMemberName: '설계팀',
-          toUnitId: TEAM_QUANT,
-          toUnitName: '검증팀',
-          toMemberName: '검증팀',
-          toTeamId: TEAM_QUANT,
-          toProfileId: null,
-          summary: 'API 계약 및 구현 스펙 인계',
-          promptPreview: 'API 계약 및 구현 스펙 인계',
-          bodyMarkdown: '### 인계 명세\n\n- 신규 엔드포인트 스키마 확정',
-          acceptanceCriteria: ['단위 테스트 통과'],
-          worktreeSnapshotOid: 'abcdef1234567890',
-          sha256: null,
-          inFlight: false,
-          timestampMs: 1_700_000_120_000,
-        },
-        {
-          id: 'pkt-3',
-          dagRunId: 'run-collab-1',
-          runTitle: '2-tier collab',
-          seq: 3,
-          kind: 'request',
-          packetKind: 'PEER_REJECTION',
-          fromUnitId: TEAM_QUANT,
-          fromUnitName: '검증팀',
-          fromMemberName: '검증팀',
-          toUnitId: TEAM_RESEARCH,
-          toUnitName: '설계팀',
-          toMemberName: '설계팀',
-          toTeamId: TEAM_RESEARCH,
-          toProfileId: null,
-          summary: '에러 코드 경계 보완 반려',
-          promptPreview: '에러 코드 경계 보완 반려',
-          sha256: null,
-          inFlight: false,
-          timestampMs: 1_700_000_150_000,
-        },
-        {
-          id: 'pkt-4',
-          dagRunId: 'run-collab-1',
-          runTitle: '2-tier collab',
-          seq: 4,
-          kind: 'delivery',
-          packetKind: 'EXECUTIVE_REPORT',
-          fromUnitId: TEAM_RESEARCH,
-          fromUnitName: '설계팀',
-          fromMemberName: '설계팀',
-          toUnitId: 'orchestrator',
-          toUnitName: 'CEO',
-          toMemberName: 'CEO',
-          toTeamId: null,
-          toProfileId: null,
-          summary: '설계 합의 완료 및 검토 상신',
-          promptPreview: '설계 합의 완료 및 검토 상신',
-          bodyMarkdown: '### CEO 보고 상세\n\n핵심 결론 정리 완료.',
-          decisionRequest: '승인 기준 확정 요청',
-          riskAndStatus: '반려 왕복 한도 임박',
-          sha256: null,
-          inFlight: false,
-          timestampMs: 1_700_000_170_000,
-        },
+        makeCollabExchange({ id: 'pkt-1', seq: 1, kind: 'request', packetKind: 'CEO_DISPATCH', fromUnitId: 'orchestrator', fromUnitName: 'CEO', toUnitId: TEAM_RESEARCH, toUnitName: '설계팀', summary: '초기 설계 과제 시달', timestampMs: 1_700_000_100_000 }),
+        makeCollabExchange({ id: 'pkt-2', seq: 2, kind: 'delivery', packetKind: 'PEER_HANDOFF', fromUnitId: TEAM_RESEARCH, fromUnitName: '설계팀', toUnitId: TEAM_QUANT, toUnitName: '검증팀', summary: 'API 계약 및 구현 스펙 인계', fullPromptText: '### 인계 명세\n\n- 신규 엔드포인트 스키마 확정', bodyMarkdown: '### 인계 명세\n\n- 신규 엔드포인트 스키마 확정', acceptanceCriteria: ['단위 테스트 통과'], worktreeSnapshotOid: 'abcdef1234567890', timestampMs: 1_700_000_120_000 }),
+        makeCollabExchange({ id: 'pkt-3', seq: 3, kind: 'request', packetKind: 'PEER_REJECTION', fromUnitId: TEAM_QUANT, fromUnitName: '검증팀', toUnitId: TEAM_RESEARCH, toUnitName: '설계팀', summary: '에러 코드 경계 보완 반려', timestampMs: 1_700_000_150_000 }),
+        makeCollabExchange({ id: 'pkt-4', seq: 4, kind: 'delivery', packetKind: 'EXECUTIVE_REPORT', fromUnitId: TEAM_RESEARCH, fromUnitName: '설계팀', toUnitId: 'orchestrator', toUnitName: 'CEO', summary: '설계 합의 완료 및 검토 상신', fullPromptText: '### CEO 보고 상세\n\n핵심 결론 정리 완료.', bodyMarkdown: '### CEO 보고 상세\n\n핵심 결론 정리 완료.', decisionRequest: '승인 기준 확정 요청', riskAndStatus: '반려 왕복 한도 임박', timestampMs: 1_700_000_170_000 }),
       ],
       availableRuns: [],
       selectedRunId: null,
@@ -907,147 +846,33 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
     const jumpSpy = vi.fn();
 
     const baseActivity: TeamFolderActivityProjection = {
-      teamId: TEAM_RESEARCH,
-      teamName: '설계팀',
-      charterPurpose: '시스템 설계 및 명세 작성',
-      activeMission: null,
-      status: 'completed',
-      workingCount: 0,
-      modelMix: [{ engine: 'agy', label: 'AGY ×1', count: 1 }],
-      currentTask: null,
-      recentTasks: [],
+      teamId: TEAM_RESEARCH, teamName: '설계팀', charterPurpose: '시스템 설계 및 명세 작성',
+      activeMission: null, status: 'completed', workingCount: 0,
+      modelMix: [{ engine: 'agy', label: 'AGY ×1', count: 1 }], currentTask: null, recentTasks: [],
       members: [
         {
-          participationId: 'part-a',
-          profileId: PROFILE_MACRO,
-          displayName: '설계 리드',
-          role: 'Lead',
-          personaSkillId: null,
-          isLeader: true,
-          modelBadge: {
-            engine: 'agy',
-            engineLabel: 'AGY',
-            modelId: 'gemini-4-hydrogen',
-            reasoning: 'extra',
-            compactLabel: 'gemini-4-hydrogen · extra',
-            shortModelLabel: 'gemini-4-hydrogen',
-          },
-          status: 'completed',
-          rosterHandle: 'worker-1',
-          turnsUsed: 2,
-          liveStreamText: null,
-          deliverableMarkdown: '설계 초안 완료',
-          verdictOutcome: null,
-          verdictRationale: null,
-          receivedPrompts: [],
-          outgoingExchanges: [],
-          updatedAtMs: 1_700_000_100_000,
+          participationId: 'part-a', profileId: PROFILE_MACRO, displayName: '설계 리드', role: 'Lead', personaSkillId: null, isLeader: true,
+          modelBadge: { engine: 'agy', engineLabel: 'AGY', modelId: 'gemini-4-hydrogen', reasoning: 'extra', compactLabel: 'gemini-4-hydrogen · extra', shortModelLabel: 'gemini-4-hydrogen' },
+          status: 'completed', rosterHandle: 'worker-1', turnsUsed: 2, liveStreamText: null, deliverableMarkdown: '설계 초안 완료',
+          verdictOutcome: null, verdictRationale: null, receivedPrompts: [], outgoingExchanges: [], updatedAtMs: 1_700_000_100_000,
         },
         {
-          participationId: 'part-b',
-          profileId: PROFILE_STRATEGY,
-          displayName: '검토자',
-          role: 'Reviewer',
-          personaSkillId: null,
-          isLeader: false,
-          modelBadge: {
-            engine: 'claude',
-            engineLabel: 'Claude',
-            modelId: 'claude-opus-5-5',
-            reasoning: 'high',
-            compactLabel: 'claude-opus-5-5 · high',
-            shortModelLabel: 'claude-opus-5-5',
-          },
-          status: 'completed',
-          rosterHandle: 'worker-2',
-          turnsUsed: 2,
-          liveStreamText: null,
-          deliverableMarkdown: '상호 검토 완료',
-          verdictOutcome: null,
-          verdictRationale: null,
-          receivedPrompts: [],
-          outgoingExchanges: [],
-          updatedAtMs: 1_700_000_120_000,
+          participationId: 'part-b', profileId: PROFILE_STRATEGY, displayName: '검토자', role: 'Reviewer', personaSkillId: null, isLeader: false,
+          modelBadge: { engine: 'claude', engineLabel: 'Claude', modelId: 'claude-opus-5-5', reasoning: 'high', compactLabel: 'claude-opus-5-5 · high', shortModelLabel: 'claude-opus-5-5' },
+          status: 'completed', rosterHandle: 'worker-2', turnsUsed: 2, liveStreamText: null, deliverableMarkdown: '상호 검토 완료',
+          verdictOutcome: null, verdictRationale: null, receivedPrompts: [], outgoingExchanges: [], updatedAtMs: 1_700_000_120_000,
         },
       ],
       internalFlow: {
         nodes: [
-          {
-            nodeId: 'ext:orchestrator',
-            kind: 'external',
-            participationId: null,
-            profileId: null,
-            externalTeamId: null,
-            displayName: 'CEO',
-            roleLabel: 'Orchestrator',
-            modelLabel: '',
-            status: 'completed',
-            turnsUsed: 0,
-            isLeader: false,
-          },
-          {
-            nodeId: 'member:part-a',
-            kind: 'member',
-            participationId: 'part-a',
-            profileId: PROFILE_MACRO,
-            externalTeamId: null,
-            displayName: '설계 리드',
-            roleLabel: 'Lead',
-            modelLabel: 'Hydrogen · extra',
-            status: 'completed',
-            turnsUsed: 2,
-            isLeader: true,
-          },
-          {
-            nodeId: 'member:part-b',
-            kind: 'member',
-            participationId: 'part-b',
-            profileId: PROFILE_STRATEGY,
-            externalTeamId: null,
-            displayName: '검토자',
-            roleLabel: 'Reviewer',
-            modelLabel: 'Opus 5.5 · high',
-            status: 'completed',
-            turnsUsed: 2,
-            isLeader: false,
-          },
-          {
-            nodeId: 'ext:peer-unresolved',
-            kind: 'external',
-            participationId: null,
-            profileId: null,
-            externalTeamId: null,
-            displayName: '외부 협력 팀',
-            roleLabel: 'External peer',
-            modelLabel: '',
-            status: 'completed',
-            turnsUsed: 0,
-            isLeader: false,
-          },
+          { nodeId: 'ext:orchestrator', kind: 'external', participationId: null, profileId: null, externalTeamId: null, displayName: 'CEO', roleLabel: 'Orchestrator', modelLabel: '', status: 'completed', turnsUsed: 0, isLeader: false },
+          { nodeId: 'member:part-a', kind: 'member', participationId: 'part-a', profileId: PROFILE_MACRO, externalTeamId: null, displayName: '설계 리드', roleLabel: 'Lead', modelLabel: 'Hydrogen · extra', status: 'completed', turnsUsed: 2, isLeader: true },
+          { nodeId: 'member:part-b', kind: 'member', participationId: 'part-b', profileId: PROFILE_STRATEGY, externalTeamId: null, displayName: '검토자', roleLabel: 'Reviewer', modelLabel: 'Opus 5.5 · high', status: 'completed', turnsUsed: 2, isLeader: false },
+          { nodeId: 'ext:peer-unresolved', kind: 'external', participationId: null, profileId: null, externalTeamId: null, displayName: '외부 협력 팀', roleLabel: 'External peer', modelLabel: '', status: 'completed', turnsUsed: 0, isLeader: false },
         ],
         edges: [
-          {
-            edgeId: 'member:part-a->member:part-b',
-            fromNodeId: 'member:part-a',
-            toNodeId: 'member:part-b',
-            seq: 4,
-            kind: 'request',
-            summary: '@worker-2 설계 경계 재확인 요청',
-            count: 2,
-            inFlight: false,
-            timestampMs: 1_700_000_115_000,
-          },
-          {
-            edgeId: 'ext:orchestrator->member:part-a',
-            fromNodeId: 'ext:orchestrator',
-            toNodeId: 'member:part-a',
-            seq: 1,
-            kind: 'request',
-            summary: '외부 CEO 시달은 팀 내부 원탁에서 제외',
-            count: 1,
-            inFlight: false,
-            timestampMs: 1_700_000_105_000,
-          },
+          { edgeId: 'member:part-a->member:part-b', fromNodeId: 'member:part-a', toNodeId: 'member:part-b', seq: 4, kind: 'request', summary: '@worker-2 설계 경계 재확인 요청', count: 2, inFlight: false, timestampMs: 1_700_000_115_000 },
+          { edgeId: 'ext:orchestrator->member:part-a', fromNodeId: 'ext:orchestrator', toNodeId: 'member:part-a', seq: 1, kind: 'request', summary: '외부 CEO 시달은 팀 내부 원탁에서 제외', count: 1, inFlight: false, timestampMs: 1_700_000_105_000 },
         ],
       },
     };
@@ -1158,45 +983,9 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
       <OrganizationCollaborationMap
         graph={{
           units: [
-            {
-              unitId: 'orchestrator',
-              kind: 'orchestrator',
-              teamId: null,
-              displayName: '퀀트 CEO',
-              subtitle: 'CEO · Team-Orchestrator',
-              modelLabel: 'Fable 5.2 · high',
-              status: 'idle',
-              workingCount: 0,
-              memberCount: 1,
-            },
-            {
-              unitId: TEAM_RESEARCH,
-              kind: 'team',
-              teamId: TEAM_RESEARCH,
-              displayName: '리서치팀',
-              subtitle: '거시 레짐 및 전략 가설 설계',
-              modelLabel: 'AGY ×1 · Claude ×1',
-              status: 'working',
-              workingCount: 1,
-              memberCount: 2,
-              hasActiveLeader: true,
-              leaderName: '거시경제 분석가',
-              leaderModelLabel: 'Hydrogen · extra',
-            },
-            {
-              unitId: TEAM_OPS,
-              kind: 'team',
-              teamId: TEAM_OPS,
-              displayName: '운용팀',
-              subtitle: '실거래 주문 실행',
-              modelLabel: 'Codex ×2',
-              status: 'idle',
-              workingCount: 0,
-              memberCount: 2,
-              hasActiveLeader: false,
-              leaderName: null,
-              leaderModelLabel: null,
-            },
+            makeCollabUnit({ unitId: 'orchestrator', kind: 'orchestrator', displayName: '퀀트 CEO', subtitle: 'CEO · Team-Orchestrator', modelLabel: 'Fable 5.2 · high', status: 'idle', memberCount: 1 }),
+            makeCollabUnit({ unitId: TEAM_RESEARCH, kind: 'team', displayName: '리서치팀', subtitle: '거시 레짐 및 전략 가설 설계', modelLabel: 'AGY ×1 · Claude ×1', status: 'working', workingCount: 1, memberCount: 2, hasActiveLeader: true, leaderName: '거시경제 분석가', leaderModelLabel: 'Hydrogen · extra' }),
+            makeCollabUnit({ unitId: TEAM_OPS, kind: 'team', displayName: '운용팀', subtitle: '실거래 주문 실행', modelLabel: 'Codex ×2', status: 'idle', memberCount: 2, hasActiveLeader: false, leaderName: null, leaderModelLabel: null }),
           ],
           edges: [],
           exchanges: [],
@@ -1245,111 +1034,28 @@ describe('organization collaboration write candidate', () => {
     const goalId = parseGoalId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
     const nodeId = parseNodeId('cccccccc-cccc-4ccc-8ccc-cccccccccccc');
     const registeredScope: RegisteredWorkspaceScope = {
-      workspaceId: WORKSPACE_ID,
-      locationId: parseLocationId('dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
-      locationRevision: parseLocationRevision(2),
-      workspaceRevision: parseWorkspaceRevision(3),
-      locator: 'repo',
-      active: true,
-      revision: parseScopeRevision(1),
-      generation: 1,
-      updatedAtMs: 1,
-      replayed: false,
+      workspaceId: WORKSPACE_ID, locationId: parseLocationId('dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
+      locationRevision: parseLocationRevision(2), workspaceRevision: parseWorkspaceRevision(3),
+      locator: 'repo', active: true, revision: parseScopeRevision(1), generation: 1, updatedAtMs: 1, replayed: false,
     };
-    const activityScope: ForgeActivityScope = {
-      workspace_id: WORKSPACE_ID,
-      workspace_revision: registeredScope.workspaceRevision,
-      locator: registeredScope.locator,
-    };
-    const activity: ForgeActivityProjection = {
-      activity_id: activityId,
-      workspace_id: WORKSPACE_ID,
-      state: 'open',
-      liveness: 'available',
-      revision: 1,
-      created_at_ms: 1,
-      updated_at_ms: 1,
-      lease_owner_id: null,
-      lease_until_ms: null,
-      lease_revision: 1,
-    };
-    const goal: ForgeGoal = {
-      goalId,
-      workspaceId: WORKSPACE_ID,
-      revision: 1,
-      status: { kind: 'active', reason: null },
-      objective: 'Implement the exact selected change',
-      successCriteria: [],
-      constraints: [],
-      outOfScope: [],
-      verificationRequirements: [],
-      stopConditions: [],
-      createdAtMs: 1,
-      updatedAtMs: 1,
-    };
-    const node: ForgeDagNode = {
-      node_id: nodeId,
-      ordinal: 0,
-      title: 'Implement change',
-      objective: 'Implement the exact selected change',
-      acceptance: [],
-      lifecycle: 'active',
-      lifecycle_reason: null,
-      status: 'ready',
-      waiting_on: [],
-      revision: 2,
-      evidence_count: 0,
-      created_at_ms: 1,
-      updated_at_ms: 1,
-    };
-    const dag: ForgeDagCurrentFoundResult = {
-      found: true,
-      goal_id: goalId,
-      revision_id: 'revision-1',
-      base_goal_revision: 1,
-      dag_revision: parseDagRevision(3),
-      parent_revision: null,
-      created_at_ms: 1,
-      head_revision: parseDagRevision(3),
-      head_updated_at_ms: 1,
-      node_count: 1,
-      nodes: [node],
-      edges: [],
-      lineage: [],
-    };
+    const activityScope: ForgeActivityScope = { workspace_id: WORKSPACE_ID, workspace_revision: registeredScope.workspaceRevision, locator: registeredScope.locator };
+    const activity: ForgeActivityProjection = { activity_id: activityId, workspace_id: WORKSPACE_ID, state: 'open', liveness: 'available', revision: 1, created_at_ms: 1, updated_at_ms: 1, lease_owner_id: null, lease_until_ms: null, lease_revision: 1 };
+    const goal: ForgeGoal = { goalId, workspaceId: WORKSPACE_ID, revision: 1, status: { kind: 'active', reason: null }, objective: 'Implement the exact selected change', successCriteria: [], constraints: [], outOfScope: [], verificationRequirements: [], stopConditions: [], createdAtMs: 1, updatedAtMs: 1 };
+    const node: ForgeDagNode = { node_id: nodeId, ordinal: 0, title: 'Implement change', objective: 'Implement the exact selected change', acceptance: [], lifecycle: 'active', lifecycle_reason: null, status: 'ready', waiting_on: [], revision: 2, evidence_count: 0, created_at_ms: 1, updated_at_ms: 1 };
+    const dag: ForgeDagCurrentFoundResult = { found: true, goal_id: goalId, revision_id: 'revision-1', base_goal_revision: 1, dag_revision: parseDagRevision(3), parent_revision: null, created_at_ms: 1, head_revision: parseDagRevision(3), head_updated_at_ms: 1, node_count: 1, nodes: [node], edges: [], lineage: [] };
     let leaseActive = false;
     let leaseReadbackRevision = 5;
-    const readForgeWriterLease = vi
-      .fn<GatewayClient['readForgeWriterLease']>()
-      .mockImplementation((request) => {
-        if (!leaseActive) return Promise.resolve({ found: false });
-        const readback: ForgeWriterLeaseFoundResult = {
-          found: true,
-          scope: request.scope,
-          writer_lease_id: request.writerLeaseId,
-          workspace_id: request.scope.workspace_id,
-          activity_id: activityId,
-          owner_activity_id: activityId,
-        agent_id: '60000000-0000-4000-8000-000000000007',
-          session_id: null,
-          owner_session_id: null,
-        revision: leaseReadbackRevision,
-          state: 'active',
-          observed_at_ms: 1,
-          status: 'active',
-          blocking_reason: null,
-          recovery_action: 'none',
-          acquired_at_ms: 1,
-          updated_at_ms: 1,
-          lease_until_ms: Date.now() + 60_000,
-          scopes: [],
-          total_scope_count: 0,
-          scope_offset: 0,
-          next_scope_offset: null,
-          scope_page_limit: 1,
-        };
-        return Promise.resolve(readback);
-      });
+    const readForgeWriterLease = vi.fn<GatewayClient['readForgeWriterLease']>().mockImplementation((request) => {
+      if (!leaseActive) return Promise.resolve({ found: false });
+      const readback: ForgeWriterLeaseFoundResult = {
+        found: true, scope: request.scope, writer_lease_id: request.writerLeaseId, workspace_id: request.scope.workspace_id,
+        activity_id: activityId, owner_activity_id: activityId, agent_id: '60000000-0000-4000-8000-000000000007',
+        session_id: null, owner_session_id: null, revision: leaseReadbackRevision, state: 'active', observed_at_ms: 1,
+        status: 'active', blocking_reason: null, recovery_action: 'none', acquired_at_ms: 1, updated_at_ms: 1,
+        lease_until_ms: Date.now() + 60_000, scopes: [], total_scope_count: 0, scope_offset: 0, next_scope_offset: null, scope_page_limit: 1,
+      };
+      return Promise.resolve(readback);
+    });
     const candidateClient: OrganizationCollabCandidateIntentClient = {
       listWorkspaceScopes: vi.fn<GatewayClient['listWorkspaceScopes']>().mockResolvedValue([registeredScope]),
       listForgeActivities: vi.fn<GatewayClient['listForgeActivities']>().mockResolvedValue({
@@ -1387,28 +1093,10 @@ describe('organization collaboration write candidate', () => {
     await user.selectOptions(screen.getByTestId('org-collab-candidate-node'), nodeId);
     await user.type(screen.getByTestId('org-collab-candidate-lease-id'), 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
     await user.type(screen.getByTestId('org-collab-candidate-lease-revision'), '5');
-    fireEvent.change(screen.getByTestId('org-collab-candidate-capsule'), {
-      target: {
-        value: JSON.stringify({
-        scopedSource: {
-          repositories: [{ root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: [] }],
-        },
-        allowedPaths: ['src/example.ts'],
-        }),
-      },
-    });
+    fireEvent.change(screen.getByTestId('org-collab-candidate-capsule'), { target: { value: makeCapsuleJson() } });
     expect(screen.getByTestId('org-collab-candidate-capsule-error')).toBeTruthy();
     fireEvent.change(screen.getByTestId('org-collab-candidate-capsule'), {
-      target: {
-        value: JSON.stringify({
-          agentId: '60000000-0000-4000-8000-000000000008',
-          expectedAgentRevision: 11,
-          scopedSource: {
-            repositories: [{ root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: [] }],
-          },
-          allowedPaths: ['src/example.ts'],
-        }),
-      },
+      target: { value: makeCapsuleJson({ agentId: '60000000-0000-4000-8000-000000000008', expectedAgentRevision: 11 }) },
     });
     await user.click(screen.getByTestId('org-collab-candidate-lease-verify'));
     await waitFor(() => expect(readForgeWriterLease).toHaveBeenCalledTimes(1));
@@ -1425,16 +1113,7 @@ describe('organization collaboration write candidate', () => {
     await screen.findByTestId('org-collab-candidate-lease-verified');
     expect(screen.getByTestId('org-collab-candidate-capsule-error')).toBeTruthy();
     fireEvent.change(screen.getByTestId('org-collab-candidate-capsule'), {
-      target: {
-        value: JSON.stringify({
-          agentId: '60000000-0000-4000-8000-000000000007',
-          expectedAgentRevision: 11,
-          scopedSource: {
-            repositories: [{ root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: [] }],
-          },
-          allowedPaths: ['src/example.ts'],
-        }),
-      },
+      target: { value: makeCapsuleJson({ agentId: '60000000-0000-4000-8000-000000000007', expectedAgentRevision: 11 }) },
     });
     await user.click(screen.getByTestId('org-collab-candidate-add'));
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));

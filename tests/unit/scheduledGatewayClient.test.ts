@@ -24,7 +24,7 @@ function makeChatAction() {
       fastMode: false,
       enableWebSearch: false,
       attachedSkills: [],
-      approval_mode: 'read-only' as const,
+      approvalMode: 'read-only' as const,
     },
   };
 }

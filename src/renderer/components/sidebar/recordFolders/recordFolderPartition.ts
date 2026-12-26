@@ -11,7 +11,7 @@ export function partitionRecordsByFolder<T>(
   const unfiled: T[] = [];
   for (const item of items) {
     const id = idOf(item);
-    if (controller.snapshot.deletedIds.has(id)) continue;
+    if (controller.removedIds.has(id)) continue;
     const folderId = controller.snapshot.assignments.get(id);
     if (folderId !== undefined && folderIds.has(folderId)) {
       const list = byFolder.get(folderId);

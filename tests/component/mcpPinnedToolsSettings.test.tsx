@@ -285,4 +285,45 @@ describe('MCP pinned tools settings', () => {
       pinnedTools: PINNED_TOOLS,
     });
   });
+
+  it('scans tools via sync-pins when editing a bridged server and hides scan for HTTPS servers', async () => {
+    const user = userEvent.setup();
+    const initial = makeServer({ accessClass: 'write_capable', pinnedTools: [] });
+    const refreshedPin: McpPinnedTool = {
+      toolName: 'lab_status',
+      inputSchemaHash: 'b'.repeat(64),
+      access: 'WRITE',
+    };
+    const syncedRegistry = makeRegistry(
+      makeServer({ accessClass: 'write_capable', pinnedTools: [refreshedPin] }),
+      'applied',
+      'snap-after-scan',
+    );
+    const syncMcpRegistryServerPins = vi.fn<
+      (...args: [serverId: string, signal?: AbortSignal]) => Promise<ConsoleMcpRegistryResponse>
+    >(() => Promise.resolve(syncedRegistry));
+    render(
+      <McpCatalogSettingsCard
+        gatewayHealth="online"
+        client={{
+          listMcpRegistry: () => Promise.resolve(makeRegistry(initial)),
+          syncMcpRegistryServerPins,
+        }}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('mcp-catalog-row-runner')).toBeTruthy());
+    await user.click(screen.getByTestId('mcp-edit-btn-runner'));
+    await user.click(screen.getByTestId('mcp-form-sync-pins-btn'));
+
+    await waitFor(() => expect(syncMcpRegistryServerPins).toHaveBeenCalledWith('runner'));
+    await waitFor(() =>
+      expect(screen.getByTestId('mcp-form-pin-name-0')).toHaveProperty('value', 'lab_status'),
+    );
+    expect(screen.getByTestId('mcp-form-pin-hash-0')).toHaveProperty('value', 'b'.repeat(64));
+
+    await user.selectOptions(screen.getByTestId('mcp-form-transport'), 'streamable_http');
+    await user.type(screen.getByTestId('mcp-form-url'), 'https://remote.example.com/mcp');
+    expect(screen.queryByTestId('mcp-form-sync-pins-btn')).toBeNull();
+  });
 });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import {
   getModelCatalogSnapshot,
   hydrateModelCatalog,
@@ -19,7 +20,6 @@ export interface ModelCatalogBannerState {
 export interface UseModelCatalogAutoSyncOptions {
   readonly client: ModelCatalogFetcher;
   readonly gatewayHealth: 'checking' | 'online' | 'offline';
-  readonly skipInitialFetch?: boolean | undefined;
   readonly loaded: boolean;
   readonly backoffScheduleMs?: readonly number[] | undefined;
 }
@@ -160,17 +160,17 @@ export async function syncModelCatalogSafely(
 export function useModelCatalogAutoSync({
   client,
   gatewayHealth,
-  skipInitialFetch,
   loaded,
   backoffScheduleMs = DEFAULT_BACKOFF_SCHEDULE_MS,
 }: UseModelCatalogAutoSyncOptions): UseModelCatalogAutoSyncResult {
+  const skipInitialFetch = useSkipInitialFetch();
   const [syncState, setSyncState] = useState<{
     readonly syncing: boolean;
     readonly lastError: string | null;
   }>({ syncing: false, lastError: null });
   const [retryNonce, setRetryNonce] = useState(0);
 
-  const shouldAutoSync = skipInitialFetch !== true && gatewayHealth === 'online' && !loaded;
+  const shouldAutoSync = !skipInitialFetch && gatewayHealth === 'online' && !loaded;
 
   const retryCatalogNow = useCallback((): void => {
     recentFailure = null;

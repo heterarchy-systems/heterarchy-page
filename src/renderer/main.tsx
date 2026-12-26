@@ -1,20 +1,13 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
+import { setBrowserGatewayTransportMode } from './api/gatewayErrors';
 import './i18n';
 import './config/uiFontScale';
 import 'katex/dist/katex.min.css';
 import './styles/codex.css';
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: false,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
+setBrowserGatewayTransportMode(import.meta.env.DEV ? 'vite-proxy' : 'direct');
 
 const rootElement = document.getElementById('root');
 if (rootElement === null) {
@@ -23,8 +16,6 @@ if (rootElement === null) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
+    <App />
   </StrictMode>,
 );

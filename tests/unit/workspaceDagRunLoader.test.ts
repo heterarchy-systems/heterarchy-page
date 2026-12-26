@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolveDagExecutionModeForRun } from '../../src/shared/executionContracts';
 import { i18n } from '../../src/renderer/i18n';
 import {
   parseDagRunEventSeq,
@@ -20,28 +19,18 @@ import {
   GatewayHttpError,
   GatewayOfflineError,
 } from '../../src/renderer/api/gatewayClient';
-import {
-  canResumeDagRun,
-  executeStudioDagResume,
-} from '../../src/renderer/api/resumeComposerDag';
+import { executeStudioDagResume } from '../../src/renderer/api/resumeComposerDag';
 import { classifyDagRunLifecycle } from '../../src/renderer/api/dagRunLifecycleAuthority';
 import {
   mapWireMemberToComposerMember,
   watchDagRunUntilSettled,
 } from '../../src/renderer/api/dagRunObserver';
-import {
-  formatDagRunStatusBadge,
-  normalizeDagRunViewForDisplay,
-} from '../../src/renderer/api/dagRunLiveSyncHelpers';
 import { buildDagRetryLaunchPlan } from '../../src/renderer/components/center/dagRunAuthority';
 import {
   buildFallbackExecutionActiveThread,
   extractCleanDagRunSummary,
 } from '../../src/renderer/components/center/executionFlowCompletion';
-import {
-  dagRunStateLabelKey,
-  resolveDagRunMemberDisplayState,
-} from '../../src/renderer/components/common/dagRunStateLabels';
+import { dagRunStateLabelKey } from '../../src/renderer/components/common/dagRunStateLabels';
 import type {
   ConsoleItemMeta,
   DagRun,
@@ -193,7 +182,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       '토론 세션 장애 복구와 중복 없는 재개',
     );
     const brokenOldRun = makeDagRun('4ae48862-b68c-59a4-afde-6ff61c541278', 'ABORTED', 3_000);
-    const deletedRun = makeDagRun('11111111-1111-4111-8111-111111111111', 'SETTLED', 4_000);
     const healthyOldRuns = [1, 2, 3, 4].map((idx) =>
       makeDagRun(
         `22222222-2222-4222-8222-22222222222${String(idx)}`,
@@ -205,11 +193,9 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
     let inFlight = 0;
     let peakInFlight = 0;
     let activeRunAttempts = 0;
-    const inspectedIds: string[] = [];
 
     const inspectDagRun = vi.fn(
       async (_wsId: WorkspaceId, runId: DagRunId): Promise<DagRunInspection> => {
-        inspectedIds.push(runId);
         inFlight += 1;
         peakInFlight = Math.max(peakInFlight, inFlight);
         await new Promise((resolve) => globalThis.setTimeout(resolve, 10));
@@ -239,36 +225,15 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
         }),
     );
 
-    const metaByKey = new Map<string, ConsoleItemMeta>([
-      [
-        `dag:${deletedRun.dagRunId}`,
-        {
-          itemKind: 'dag',
-          itemId: deletedRun.dagRunId,
-          workspaceId: WORKSPACE_ID,
-          customTitle: null,
-          isFavorite: false,
-          isDeleted: true,
-          updatedAtMs: 5_000,
-          parent_item_id: null,
-          execution_mode: 'dag',
-        },
-      ],
-    ]);
-
     const result = await inspectWorkspaceDagRunsBounded({
       client: { inspectDagRun, listDagRunEvents },
       workspaceId: WORKSPACE_ID,
-      runs: [deletedRun, brokenOldRun, ...healthyOldRuns, activeRun],
-      metaByKey,
-      dismissedDagRunIds: new Set(),
-      dismissedThreadIds: new Set(),
+      runs: [brokenOldRun, ...healthyOldRuns, activeRun],
       concurrency: 2,
       retryDelayMs: 5,
     });
 
     expect(peakInFlight).toBeLessThanOrEqual(2);
-    expect(inspectedIds).not.toContain(deletedRun.dagRunId);
     expect(activeRunAttempts).toBe(2);
     expect(result.at(0)?.runItem.dagRunId).toBe(activeRun.dagRunId);
     expect(result.map((entry) => entry.runItem.dagRunId)).not.toContain(brokenOldRun.dagRunId);
@@ -309,8 +274,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
           ],
         },
       ],
-      dismissedDagRunIds: new Set(),
-      dismissedThreadIds: new Set(),
       formatRelativeAge: () => '방금 전',
     });
 
@@ -337,9 +300,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
         },
         workspaceId: WORKSPACE_ID,
         runs: [activeRun],
-        metaByKey: new Map(),
-        dismissedDagRunIds: new Set(),
-        dismissedThreadIds: new Set(),
         retryDelayMs: 1,
       }),
     ).rejects.toBeInstanceOf(GatewayOfflineError);
@@ -397,37 +357,18 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
     expect(stillRunningCoordinator.retryTarget).toBeNull();
   });
 
-  it('surfaces newer or live unparented DAG runs despite a stale conv-workspace isDeleted tombstone', () => {
+  it('surfaces unparented DAG runs with workspace conversation thread metadata without client-side tombstone hiding', () => {
     const convKey = `thread:conv-${WORKSPACE_ID}`;
-    const staleTombstone: ConsoleItemMeta = {
+    const convMeta: ConsoleItemMeta = {
       itemKind: 'thread',
       itemId: `conv-${WORKSPACE_ID}`,
       workspaceId: WORKSPACE_ID,
       customTitle: null,
-      isFavorite: false,
-      isDeleted: true,
+      isFavorite: true,
       updatedAtMs: 5_000,
       parent_item_id: null,
       execution_mode: 'dag',
     };
-
-    const olderSettled = makeDagRun('33333333-3333-4333-8333-333333333331', 'SETTLED', 4_000);
-    const hiddenThreads = reconcileInspectedDagRunThreads({
-      workspaceId: WORKSPACE_ID,
-      orderedInspected: [
-        {
-          runItem: olderSettled,
-          insp: makeInspection(olderSettled),
-          eventsPage: { events: [], nextAfterSeq: null, hasMore: false },
-        },
-      ],
-      metaByKey: new Map([[convKey, staleTombstone]]),
-      discussionSessions: [],
-      dismissedDagRunIds: new Set(),
-      dismissedThreadIds: new Set(),
-      formatRelativeAge: () => '1분 전',
-    });
-    expect(hiddenThreads).toHaveLength(0);
 
     const newerCandidate = makeDagRun(
       'c5fcf6ce-58af-5929-9b5d-75086e42e627',
@@ -444,10 +385,8 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
           eventsPage: { events: [], nextAfterSeq: null, hasMore: false },
         },
       ],
-      metaByKey: new Map([[convKey, staleTombstone]]),
+      metaByKey: new Map([[convKey, convMeta]]),
       discussionSessions: [],
-      dismissedDagRunIds: new Set(),
-      dismissedThreadIds: new Set([`conv-${WORKSPACE_ID}`]),
       formatRelativeAge: () => '방금 전',
     });
     expect(visibleThreads).toHaveLength(1);
@@ -455,6 +394,7 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       id: `conv-${WORKSPACE_ID}`,
       dagRunId: newerCandidate.dagRunId,
       title: 'Multi-Party Discussion v0.2 DAG',
+      favorite: true,
     });
   });
 
@@ -545,7 +485,7 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
     expect(dispositions).toEqual(['DELIVERED']);
   });
 
-  it('quiesces stale WAKE_QUEUED/WORKING members on completed runs while preserving SUSPENDED_QUOTA', () => {
+  it('maps WAITING to COMPLETED on completed runs while preserving WAKE_QUEUED and SUSPENDED_QUOTA', () => {
     const candidateReadyView: DagRunView = {
       dagRunId: 'dag-done-1',
       workspaceId: WORKSPACE_ID,
@@ -595,18 +535,8 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       outboxSequence: null,
     };
 
-    const normalized = normalizeDagRunViewForDisplay(candidateReadyView);
-    expect(normalized.members[0]?.memberState).toBe('WAITING');
-    expect(resolveDagRunMemberDisplayState(normalized.members[0]?.memberState ?? 'WAITING', true)).toBe('COMPLETED');
-    expect(normalized.members[0]?.inflightTargetSeq).toBe(90);
-    expect(normalized.members[1]?.memberState).toBe('SUSPENDED_QUOTA');
-    expect(resolveDagRunMemberDisplayState('SUSPENDED_QUOTA', true)).toBe('SUSPENDED_QUOTA');
-    expect(formatDagRunStatusBadge('CANDIDATE_READY', false).label).toBe('완료');
-    expect(formatDagRunStatusBadge('SETTLED', false).label).toBe('완료');
-    expect(formatDagRunStatusBadge('ABORTED', false).label).toBe('중단됨');
-
     const withEvents: DagRunView = {
-      ...normalized,
+      ...candidateReadyView,
       events: [
         {
           eventId: 'e-op',
@@ -699,35 +629,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       classifyDagRunLifecycle({ state: 'HUMAN_REVIEW', members: idleMembers, driverStatus: 'IDLE' }),
     ).toBe('needs_decision');
 
-    expect(
-      canResumeDagRun({
-        dagRun: { state: 'HUMAN_REVIEW', members: idleMembers, driverStatus: 'IDLE' },
-        isPaused: false,
-        isLocallyDriving: false,
-      }),
-    ).toBe(true);
-    expect(
-      canResumeDagRun({
-        dagRun: { state: 'HUMAN_REVIEW', members: idleMembers, driverStatus: 'RUNNING' },
-        isPaused: false,
-        isLocallyDriving: false,
-      }),
-    ).toBe(false);
-    expect(
-      canResumeDagRun({
-        dagRun: { state: 'REPLAN_REQUESTED', members: idleMembers, driverStatus: 'RUNNING' },
-        isPaused: false,
-        isLocallyDriving: false,
-      }),
-    ).toBe(false);
-    expect(
-      canResumeDagRun({
-        dagRun: { state: 'REPLAN_REQUESTED', members: idleMembers, driverStatus: 'PAUSED' },
-        isPaused: false,
-        isLocallyDriving: false,
-      }),
-    ).toBe(true);
-
     const dispositions: { readonly d: string; readonly summary: string }[] = [];
     const inspectMock = vi.fn<GatewayClient['inspectDagRun']>();
     const reviewRun = makeDagRun('66666666-6666-4666-8666-666666666661', 'HUMAN_REVIEW', 4_000);
@@ -800,13 +701,9 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
     const prevLocale = i18n.language;
     try {
       await i18n.changeLanguage('ko');
-      expect(formatDagRunStatusBadge('REPLAN_REQUESTED', false).label).toBe('재계획 요청');
-      expect(formatDagRunStatusBadge('HUMAN_REVIEW', false).label).toBe('검토 대기');
       expect(i18n.t(dagRunStateLabelKey('HUMAN_REVIEW'))).toBe('검토 대기');
 
       await i18n.changeLanguage('en');
-      expect(formatDagRunStatusBadge('REPLAN_REQUESTED', false).label).toBe('Replanning');
-      expect(formatDagRunStatusBadge('HUMAN_REVIEW', false).label).toBe('Needs review');
       expect(i18n.t(dagRunStateLabelKey('REPLAN_REQUESTED'))).toBe('Replanning');
     } finally {
       await i18n.changeLanguage(prevLocale);
@@ -835,7 +732,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
           workspaceId: WORKSPACE_ID,
           customTitle: null,
           isFavorite: false,
-          isDeleted: false,
           updatedAtMs: 5_000,
           parent_item_id: 'disc-1',
           execution_mode: 'dag',
@@ -849,7 +745,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
           workspaceId: WORKSPACE_ID,
           customTitle: null,
           isFavorite: false,
-          isDeleted: false,
           updatedAtMs: 3_000,
           parent_item_id: 'disc-1',
           execution_mode: null,
@@ -866,8 +761,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       })),
       metaByKey,
       discussionSessions: [],
-      dismissedDagRunIds: new Set(),
-      dismissedThreadIds: new Set(),
       formatRelativeAge: () => 'now',
     });
 
@@ -897,16 +790,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       settledFileCount: null,
       outboxSequence: null,
     };
-
-    expect(
-      resolveDagExecutionModeForRun({
-        runId: baseDagRunView.dagRunId,
-        activeRun: baseDagRunView,
-        runHistory: [],
-        threads: [{ dagRunId: baseDagRunView.dagRunId, executionMode: 'dag' }],
-        drafts: [],
-      }),
-    ).toBe('dag');
 
     const singleCoordSlot = [
       {

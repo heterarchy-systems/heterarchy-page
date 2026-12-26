@@ -6,6 +6,11 @@ import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { i18n } from '../../src/renderer/i18n';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
+import { decodeOwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxDecoders';
+import { DecisionInboxView } from '../../src/renderer/components/center/DecisionInboxView';
+import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
+import type { OwnerDecisionInboxController } from '../../src/renderer/app/useOwnerDecisionInbox';
+import { MEMBER_A_PARTICIPATION_ID, MEMBER_A_PROFILE_ID } from '../fixtures/nativeOrganizationWire';
 import {
   ORCH_PARTICIPATION_ID,
   ORCH_PROFILE_ID,
@@ -445,5 +450,73 @@ describe('DecisionInboxView & global badges', () => {
       expect(within(card).queryByRole('alert')).toBeNull();
       expect(within(card).getByTestId('inbox-evidence-drawer')).toBeTruthy();
     });
+  });
+
+  it('focuses matching card on board jump and announces when the decision is no longer open', async () => {
+    const client = new GatewayClient({
+      baseUrl: 'https://gateway.test',
+      getAuth: () => ({ orchestrationToken: 'test-token' }),
+      fetchImpl: () => Promise.resolve(new Response('{}', { status: 404 })),
+    });
+    const makeCtrl = (hasDecision: boolean): OwnerDecisionInboxController => {
+      const decisions = hasDecision
+        ? [{
+            projectId: PROJECT_ID,
+            projectName: 'alpha',
+            organization: organizationWire(),
+            teamId: TEAM_ID,
+            teamName: 'Core Team',
+            teamDecision: ownerDecisionWire({ decisionId: DECISION_ID, kind: 'RECALL_REVIEW', leadershipRevisionAtOpen: 2, openedAtMs: OPENED_AT }),
+            review: recallReviewWire({ decisionId: DECISION_ID }),
+            leader: { participationId: MEMBER_A_PARTICIPATION_ID, profileId: MEMBER_A_PROFILE_ID, displayName: 'Sol' },
+            orchestratorDecision: null,
+          }]
+        : [];
+      const inbox = decodeOwnerDecisionInbox({
+        totalCount: decisions.length,
+        byProject: decisions.length > 0 ? [{ projectId: PROJECT_ID, workspaceId: PROJECT_WORKSPACE_ID, openDecisionCount: 1, scheduleAttentionCount: 0 }] : [],
+        decisions,
+        dagRunEscalations: [],
+        scheduleCircuits: [],
+      });
+      return {
+        loadState: { kind: 'loaded', inbox },
+        badgeState: { kind: 'loaded', totalCount: inbox.totalCount },
+        switcherState: { kind: 'loaded', byProject: inbox.byProject },
+        closingRefusals: new Map(),
+        retainedDriftNotes: new Map(),
+        resolvedReceipts: [],
+        governanceFocus: null,
+        refresh: vi.fn(async () => {}),
+        notifyMutationSettled: vi.fn(),
+        recordClosingRefusal: vi.fn(),
+        recordResolvedReceipt: vi.fn(),
+        dismissReceipt: vi.fn(),
+        clearReceipts: vi.fn(),
+        openGovernanceFocus: vi.fn(),
+        consumeGovernanceFocus: vi.fn(),
+      };
+    };
+    const Harness = ({ has, nonce, onConsumed }: { readonly has: boolean; readonly nonce: number; readonly onConsumed: () => void }) => {
+      const orgs = useNativeOrganizations(client, PROJECT_ID, () => {});
+      return (
+        <DecisionInboxView
+          inbox={makeCtrl(has)}
+          gatewayHealth="online"
+          governance={orgs.governance}
+          profiles={[]}
+          focusTarget={{ organizationId: ORG_ID, decisionId: DECISION_ID, nonce }}
+          onFocusConsumed={onConsumed}
+        />
+      );
+    };
+    const onConsumed = vi.fn();
+    const view = render(<Harness has nonce={1} onConsumed={onConsumed} />);
+    const card = await screen.findByTestId('owner-decision');
+    await waitFor(() => expect(document.activeElement).toBe(card));
+    expect(onConsumed).toHaveBeenCalledTimes(1);
+    view.rerender(<Harness has={false} nonce={2} onConsumed={onConsumed} />);
+    expect((await screen.findByTestId('inbox-focus-unavailable')).textContent).toContain('열린 결정함');
+    expect(onConsumed).toHaveBeenCalledTimes(1);
   });
 });

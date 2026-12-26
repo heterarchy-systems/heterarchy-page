@@ -232,9 +232,7 @@ export function OwnerInboxDecisionCard(props: {
     if (item.teamDecision !== null) {
       const teamDecision = item.teamDecision;
       const scope = { organizationId: item.organization.organizationId, teamId: item.teamId };
-      const teamActions: TeamGovernanceActions = {
-        openRecall: () => Promise.reject(new Error('unused in inbox')),
-        advance: () => Promise.reject(new Error('unused in inbox')),
+      const teamActions: Pick<TeamGovernanceActions, 'resolveOwnerDecision'> = {
         resolveOwnerDecision: async (decision, resolution: OwnerResolution) => {
           await runResolve(
             async () => (await callbacks.commands.resolveOwnerDecision(scope, decision, resolution)).decision.closedAtMs,

@@ -71,6 +71,7 @@ function makeChatResponse(threadId: string, reply: string): ConsoleChatResponse 
     reasoningSummary: null,
     events: [],
     messages: [],
+    mcpReceipt: null,
   };
 }
 
@@ -412,7 +413,7 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
       effect: 'medium',
       fastMode: false,
       attachedSkills: [] as const,
-      approval_mode: 'workspace-write' as const,
+      approvalMode: 'workspace-write' as const,
     };
 
     const pA = dispatchConsoleChatWithLiveStatus({
@@ -513,7 +514,7 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
           effect: 'medium',
           fastMode: false,
           attachedSkills: [],
-          approval_mode: 'workspace-write',
+          approvalMode: 'workspace-write',
         },
         () => {
           chatAbort.abort();
@@ -590,6 +591,7 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
       markAllConsoleNotificationsRead: () => Promise.reject(new Error('unused')),
       deleteConsoleNotification: () => Promise.reject(new Error('unused')),
       clearConsoleNotifications: () => Promise.reject(new Error('unused')),
+      triageConsoleNotifications: () => Promise.reject(new Error('unused')),
       streamConsoleNotifications: (_onEvent, signal) => {
         pubsubSignals.push(signal);
         return new Promise<void>((resolve) => {

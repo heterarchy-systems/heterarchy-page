@@ -65,10 +65,10 @@ async function dispatchNativeOsNotification(
   normalizedBody: string,
   dedupeKey: string | undefined,
 ): Promise<boolean> {
-  const sendViaBridge = window.heterarchyDesktop?.sendNotification;
-  if (sendViaBridge !== undefined) {
+  const desktopBridge = window.heterarchyDesktop;
+  if (desktopBridge !== undefined) {
     try {
-      return await sendViaBridge({
+      return await desktopBridge.sendNotification({
         title: normalizedTitle,
         body: normalizedBody,
         ...(dedupeKey !== undefined ? { dedupeKey } : {}),

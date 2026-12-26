@@ -19,7 +19,7 @@ export function OwnerDecisionCard(props: {
   readonly decision: OwnerDecision;
   /** The organization is active, so the owner may answer. */
   readonly actionable: boolean;
-  readonly actions: TeamGovernanceActions;
+  readonly actions: Pick<TeamGovernanceActions, 'resolveOwnerDecision'>;
   readonly heading?: string;
   readonly body?: ReactNode;
   /** Shown after the answers, e.g. what happens if nothing is chosen. */

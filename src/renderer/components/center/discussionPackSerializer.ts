@@ -8,8 +8,8 @@ import type {
 } from '../../api/types';
 import {
   findBenchmarkModelByIdOrName,
-  getModelCatalogSnapshot,
   isAllowedDiscussionAssistantModel,
+  requireLoadedModelCatalog,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
@@ -92,7 +92,7 @@ function resolveAssistantModelSpec(
   rawModelId: string | null | undefined,
   rawProvider: 'codex' | 'agy' | 'claude' | null | undefined,
 ): BenchmarkModelSpec {
-  const catalog = getModelCatalogSnapshot();
+  const catalog = requireLoadedModelCatalog();
   const trimmed = rawModelId?.trim() ?? '';
   if (trimmed.length === 0) {
     return catalog.defaultDiscussionAssistantModel;
@@ -105,7 +105,7 @@ function resolveAssistantModelSpec(
 }
 
 function pickDistinctModel(index: number): BenchmarkModelSpec {
-  const catalog = getModelCatalogSnapshot();
+  const catalog = requireLoadedModelCatalog();
   const pool = catalog.models.length > 0 ? catalog.models : [catalog.defaultModel];
   return pool[index % pool.length] ?? catalog.defaultModel;
 }
@@ -509,8 +509,8 @@ export function currentSetupToPackBuilderDraft(input: {
       effect: input.effects.moderator,
       attachedSkills: input.moderatorSkillIds,
       assistantCount: 0,
-      assistantModel: getModelCatalogSnapshot().defaultDiscussionAssistantModel,
-      assistantEffect: getModelCatalogSnapshot().defaultDiscussionAssistantModel.defaultEffect,
+      assistantModel: requireLoadedModelCatalog().defaultDiscussionAssistantModel,
+      assistantEffect: requireLoadedModelCatalog().defaultDiscussionAssistantModel.defaultEffect,
       assistantSkills: [],
     },
     debaters,
@@ -610,7 +610,7 @@ function serializeSeatConfigBlock(
   if (!isModerator) {
     lines.push(`assistant_count = ${String(seat.assistantCount)}`);
     if (seat.assistantCount > 0) {
-      const catalog = getModelCatalogSnapshot();
+      const catalog = requireLoadedModelCatalog();
       const safeAssistantModel = isAllowedDiscussionAssistantModel(
         seat.assistantModel.id,
         undefined,
@@ -714,4 +714,3 @@ export function serializeDiscussionPackToml(draft: DiscussionPackBuilderDraft): 
   ].join('\n\n');
 }
 
-export const serializePackBuilderDraftToToml = serializeDiscussionPackToml;

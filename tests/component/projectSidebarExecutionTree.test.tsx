@@ -337,4 +337,40 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
       }),
     );
   });
+
+  it('never drops threads when parentThreadId references form a cycle and matches branchLabel in search filter', async () => {
+    const user = userEvent.setup();
+    const cycle1 = makeDiscussionThread({
+      id: 'c-1',
+      workspaceId: '',
+      title: 'Branch 순환 1',
+      parentThreadId: 'c-2',
+      branchLabel: '특정키워드브런치',
+    });
+    const cycle2 = makeDiscussionThread({
+      id: 'c-2',
+      workspaceId: '',
+      title: 'Branch 순환 2',
+      parentThreadId: 'c-1',
+      branchLabel: '기타브런치',
+    });
+    render(
+      <ProjectSidebar
+        switcher={null}
+        open={true}
+        projects={[]}
+        activeThreadId={null}
+        recentThreads={[cycle1, cycle2]}
+        gatewayHealth="online"
+        onNewChat={() => undefined}
+        onSelectThread={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('sidebar-recent-thread-c-1')).toBeTruthy();
+    expect(screen.getByTestId('sidebar-recent-thread-c-2')).toBeTruthy();
+    await user.click(screen.getByLabelText('프로젝트와 채팅 검색'));
+    await user.type(screen.getByLabelText('프로젝트 검색'), '특정키워드브런치');
+    expect(screen.getByTestId('sidebar-recent-thread-c-1')).toBeTruthy();
+    expect(screen.queryByTestId('sidebar-recent-thread-c-2')).toBeNull();
+  });
 });

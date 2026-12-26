@@ -13,9 +13,6 @@ export const CanonicalRpcMethod = {
   WRITER_LEASE_GET: 'writer_lease.get',
 } as const;
 
-export type CanonicalRpcMethodValue =
-  (typeof CanonicalRpcMethod)[keyof typeof CanonicalRpcMethod];
-
 export const EXECUTION_PLAN_KINDS = ['GRAPH'] as const;
 export type ExecutionPlanKind = (typeof EXECUTION_PLAN_KINDS)[number];
 
@@ -107,44 +104,6 @@ export function resolveConsoleLaunchExecutionContract(params: {
     executionPlan: params.executionPlan ?? 'GRAPH',
     staffingPolicy: params.staffingPolicy ?? (params.autonomousCoordinator ? 'AUTO' : 'MANUAL'),
   };
-}
-
-/**
- * Looks up `'dag'` mode for a `dagRunId`, preferring durable `run.executionPlan`
- * (`GRAPH` -> `'dag'`) over thread/draft metadata.
- */
-export function resolveDagExecutionModeForRun(params: {
-  readonly runId: string;
-  readonly activeRun: {
-    readonly dagRunId: string;
-    readonly executionPlan?: ExecutionPlanKind | undefined;
-  } | null;
-  readonly runHistory: readonly {
-    readonly dagRunId: string;
-    readonly executionPlan?: ExecutionPlanKind | undefined;
-  }[];
-  readonly threads: readonly {
-    readonly dagRunId: string | null;
-    readonly executionMode?: 'dag' | undefined;
-  }[];
-  readonly drafts: readonly {
-    readonly dagRunId?: string | null | undefined;
-    readonly executionMode?: 'dag' | undefined;
-  }[];
-}): 'dag' | null {
-  const matchedRun =
-    (params.activeRun?.dagRunId === params.runId ? params.activeRun : undefined) ??
-    params.runHistory.find((r) => r.dagRunId === params.runId);
-  const fromPlan = executionPlanToUiMode(matchedRun?.executionPlan);
-  if (fromPlan !== null) {
-    return fromPlan;
-  }
-  const matchedThread = params.threads.find((t) => t.dagRunId === params.runId);
-  if (matchedThread?.executionMode !== undefined) {
-    return matchedThread.executionMode;
-  }
-  const matchedDraft = params.drafts.find((d) => d.dagRunId === params.runId);
-  return matchedDraft?.executionMode ?? null;
 }
 
 /**

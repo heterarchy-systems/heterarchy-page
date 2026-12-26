@@ -7,7 +7,10 @@ import type {
   VerifyDiscussionCitationsResponse,
 } from '../../api/types';
 import { TW_BTN_SECONDARY, TW_CARD, TW_SUB_CARD } from '../../styles/twTokens';
-import type { DiscussionSessionSnapshot } from '../center/DiscussionRoom';
+import type {
+  DiscussionCitationPreviewParams,
+  DiscussionSessionSnapshot,
+} from '../center/discussionSessionTypes';
 import type { DiscussionModelsMap } from '../center/discussionRoundtableSeats';
 import {
   chunkVerificationTargets,
@@ -30,12 +33,7 @@ import {
   discussionSessionStatusLabelKey,
 } from './discussionPaneHelpers';
 
-export interface DiscussionCitationPreviewParams {
-  readonly targetLabel: string;
-  readonly relativePath: string;
-  readonly startLine: number | null;
-  readonly endLine: number | null;
-}
+export type { DiscussionCitationPreviewParams };
 
 export interface DiscussionSourcesAndRecordsTabContentProps {
   readonly sessionId: string | null;
@@ -57,6 +55,59 @@ export interface DiscussionSourcesAndRecordsTabContentProps {
       ) => Promise<VerifyDiscussionCitationsResponse>)
     | undefined;
   readonly onOpenCitationPreview?: ((params: DiscussionCitationPreviewParams) => void) | undefined;
+}
+
+function CitationVerificationBadge({
+  verified,
+  verifiedRelativePath,
+  reason,
+  canPreviewFile,
+  onOpenPreview,
+}: {
+  readonly verified: boolean;
+  readonly verifiedRelativePath: string | null;
+  readonly reason: string | null;
+  readonly canPreviewFile: boolean;
+  readonly onOpenPreview: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  if (verified) {
+    if (canPreviewFile && verifiedRelativePath !== null) {
+      return (
+        <button
+          type="button"
+          data-testid="discussion-pane-citation-verified-badge"
+          aria-label={t('discussionOutcome.sources.verifiedPreviewAria')}
+          title={t('discussionOutcome.sources.previewTitle', { path: verifiedRelativePath })}
+          onClick={onOpenPreview}
+          className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg bg-transparent p-0.5 text-[var(--success)] transition-opacity duration-150 hover:opacity-75"
+        >
+          <CheckIcon className="size-3.5 shrink-0" />
+        </button>
+      );
+    }
+    return (
+      <span
+        role="img"
+        data-testid="discussion-pane-citation-verified-badge"
+        aria-label={t('discussionOutcome.sources.verified')}
+        className="inline-flex shrink-0 items-center justify-center bg-transparent p-0.5 text-[var(--success)]"
+      >
+        <CheckIcon className="size-3.5 shrink-0" />
+      </span>
+    );
+  }
+  return (
+    <span
+      role="img"
+      data-testid="discussion-pane-citation-unverified-badge"
+      aria-label={t('discussionOutcome.sources.unverified')}
+      title={reason ?? t('discussionOutcome.sources.unverified')}
+      className="inline-flex shrink-0 items-center justify-center bg-transparent p-0.5 text-[var(--error)]"
+    >
+      <BanSlashCircleIcon className="size-3.5 shrink-0" />
+    </span>
+  );
 }
 
 function CitationSourceRow({
@@ -138,39 +189,13 @@ function CitationSourceRow({
         </span>
       ) : null}
       {source.kind === 'file' && check !== undefined ? (
-        check.verified ? (
-          canPreviewFile ? (
-            <button
-              type="button"
-              data-testid="discussion-pane-citation-verified-badge"
-              aria-label={t('discussionOutcome.sources.verifiedPreviewAria')}
-              title={t('discussionOutcome.sources.previewTitle', { path: verifiedRelativePath })}
-              onClick={openPreview}
-              className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg bg-transparent p-0.5 text-[var(--success)] transition-opacity duration-150 hover:opacity-75"
-            >
-              <CheckIcon className="size-3.5 shrink-0" />
-            </button>
-          ) : (
-            <span
-              role="img"
-              data-testid="discussion-pane-citation-verified-badge"
-              aria-label={t('discussionOutcome.sources.verified')}
-              className="inline-flex shrink-0 items-center justify-center bg-transparent p-0.5 text-[var(--success)]"
-            >
-              <CheckIcon className="size-3.5 shrink-0" />
-            </span>
-          )
-        ) : (
-          <span
-            role="img"
-            data-testid="discussion-pane-citation-unverified-badge"
-            aria-label={t('discussionOutcome.sources.unverified')}
-            title={check.reason ?? t('discussionOutcome.sources.unverified')}
-            className="inline-flex shrink-0 items-center justify-center bg-transparent p-0.5 text-[var(--error)]"
-          >
-            <BanSlashCircleIcon className="size-3.5 shrink-0" />
-          </span>
-        )
+        <CitationVerificationBadge
+          verified={check.verified}
+          verifiedRelativePath={verifiedRelativePath}
+          reason={check.reason}
+          canPreviewFile={canPreviewFile}
+          onOpenPreview={openPreview}
+        />
       ) : null}
     </li>
   );
@@ -372,10 +397,10 @@ export function DiscussionSourcesAndRecordsTabContent({
     [turns, models],
   );
   const resolvedWorkspacePath = (workspacePath ?? '').trim();
-  const verificationTargets = useMemo(
+  const verificationTargets = useMemo<readonly string[]>(
     () =>
       isRunning
-        ? ([] as readonly string[])
+        ? []
         : collectUniqueVerificationTargets(citationSummary.groups),
     [isRunning, citationSummary.groups],
   );

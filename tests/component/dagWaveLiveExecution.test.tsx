@@ -8,16 +8,12 @@ import type { ForgeWorkspaceScope, RegisteredWorkspaceScope } from '../../src/re
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import {
-  parseActivityId,
-  parseAssignmentId,
   parseDagRunEventId,
   parseDagRunEventSeq,
   parseDagRunId,
   parseDagRunMemberId,
-  parseGoalId,
   parseLocationId,
   parseLocationRevision,
-  parseNodeId,
   parseProfileId,
   parseProfileRevision,
   parseRequestId,
@@ -25,18 +21,13 @@ import {
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
-import type {
-  DesktopAppInfo,
-  HeterarchyDesktopBridge,
-  TerminalCapabilityStatus,
-} from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 const PROJECT_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
 const LOCATION_ID = parseLocationId('10fa7019-aa41-4e67-a4a0-8095873028c8');
 const RUN_ID = parseDagRunId('22222222-2222-4222-8222-222222222222');
 const PROFILE_ID = parseProfileId('55555555-5555-4555-8555-555555555555');
-const ACTIVITY_ID = parseActivityId('88888888-8888-4888-8888-888888888888');
 const REQUEST_ID = parseRequestId('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
 const HOST_PATH = '/workspace/herterarchy';
 const FORGE_LOCATOR = `hf1:${LOCATION_ID}:1:aGVydGVyYXJjaHk`;
@@ -51,37 +42,7 @@ function createDeferred<T = void>(): Deferred<T> {
   const promise = new Promise<T>((resolve) => {
     resolveFn = resolve;
   });
-  return {
-    promise,
-    resolve: (value: T) => {
-      resolveFn?.(value);
-    },
-  };
-}
-
-function makeStubBridge(): HeterarchyDesktopBridge {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'http://127.0.0.1:7979',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'stub',
-  };
-  return {
-    pickDirectory: vi.fn(() => Promise.resolve(HOST_PATH)),
-    getAppInfo: vi.fn(() => Promise.resolve(appInfo)),
-    getTerminalCapability: vi.fn(() => Promise.resolve(terminalStatus)),
-    closeWindow: vi.fn(() => Promise.resolve()),
-  };
+  return { promise, resolve: (value: T) => resolveFn?.(value) };
 }
 
 function jsonResponse(value: unknown, status = 200): Response {
@@ -91,27 +52,25 @@ function jsonResponse(value: unknown, status = 200): Response {
   });
 }
 
-function makeSseResponse(chunks: readonly string[]): Response {
+function makeSnapshotSseResponse(snapshotId: string, text: string): Response {
+  const byteLen = new TextEncoder().encode(text).byteLength;
+  const chunks = [
+    `event: snapshot_prefix\ndata: ${JSON.stringify({ snapshotId, workspaceId: PROJECT_ID, offset: byteLen, text, status: 'EXITED' })}\n\n`,
+    `event: completed\ndata: ${JSON.stringify({ snapshotId, totalBytes: byteLen, status: 'EXITED', exitCode: 0 })}\n\n`,
+  ];
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      for (const chunk of chunks) {
-        controller.enqueue(encoder.encode(chunk));
-      }
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
       controller.close();
     },
   });
-  return new Response(stream, {
-    status: 200,
-    headers: { 'Content-Type': 'text/event-stream' },
-  });
+  return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
 }
 
 function parseJsonRecord(rawBody: string): Readonly<Record<string, unknown>> {
   const parsed: unknown = JSON.parse(rawBody || '{}');
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return {};
-  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
   return Object.fromEntries(Object.entries(parsed));
 }
 
@@ -152,38 +111,57 @@ function makeProfileWire(
 }
 
 function makeCliSettingsWire(): unknown {
+  const makeTool = (tool: 'codex' | 'agy', displayName: string) => ({
+    tool,
+    display_name: displayName,
+    configured_path: null,
+    effective_path: `/usr/bin/${tool}`,
+    source: 'path',
+    detected_candidates: [`/usr/bin/${tool}`],
+    executable_valid: true,
+    version: '1.0.0',
+    login_state: 'logged_in',
+    login_detail: 'authenticated',
+    json_stream_mode: 'jsonl',
+    notes: [],
+  });
   return {
-    tools: [
-      {
-        tool: 'codex',
-        display_name: 'Codex CLI',
-        configured_path: null,
-        effective_path: '/usr/bin/codex',
-        source: 'path',
-        detected_candidates: ['/usr/bin/codex'],
-        executable_valid: true,
-        version: '1.0.0',
-        login_state: 'logged_in',
-        login_detail: 'authenticated',
-        json_stream_mode: 'jsonl',
-        notes: [],
-      },
-      {
-        tool: 'agy',
-        display_name: 'Antigravity CLI',
-        configured_path: null,
-        effective_path: '/usr/bin/agy',
-        source: 'path',
-        detected_candidates: ['/usr/bin/agy'],
-        executable_valid: true,
-        version: '1.0.0',
-        login_state: 'logged_in',
-        login_detail: 'authenticated',
-        json_stream_mode: 'jsonl',
-        notes: [],
-      },
-    ],
+    tools: [makeTool('codex', 'Codex CLI'), makeTool('agy', 'Antigravity CLI')],
     detected_at_ms: 1_795_000_000_000,
+  };
+}
+
+function makeRunWire(overrides: {
+  readonly dagRunId?: string;
+  readonly title: string;
+  readonly state: 'ACTIVE' | 'SETTLED' | 'ABORTED';
+  readonly maxMembers?: number;
+  readonly maxTotalTurns?: number;
+  readonly totalTurnsUsed?: number;
+  readonly revision?: number;
+  readonly createdAtMs?: number;
+  readonly updatedAtMs?: number;
+}): Record<string, unknown> {
+  return {
+    dagRunId: overrides.dagRunId ?? RUN_ID,
+    workspaceId: PROJECT_ID,
+    title: overrides.title,
+    state: overrides.state,
+    maxMembers: overrides.maxMembers ?? 4,
+    maxSpawnDepth: 0,
+    maxTotalTurns: overrides.maxTotalTurns ?? 4,
+    totalTurnsUsed: overrides.totalTurnsUsed ?? 0,
+    requiredVerifierQuorum: 1,
+    baselineCommitOid: 'a'.repeat(40),
+    baselineTreeBlake3Hex: 'b'.repeat(64),
+    convergedCommitOid: null,
+    convergedTreeBlake3Hex: null,
+    convergedDiffDigestHex: null,
+    settlementRequestId: null,
+    revision: overrides.revision ?? 1,
+    createdAtMs: overrides.createdAtMs ?? 1_795_000_000_000,
+    updatedAtMs: overrides.updatedAtMs ?? 1_795_000_000_000,
+    replayed: false,
   };
 }
 
@@ -193,12 +171,15 @@ function makeMemberWire(params: {
   readonly rosterName: string;
   readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER';
   readonly profileId: string;
-  readonly memberState: 'WAITING' | 'WORKING';
-  readonly activeSnapshotId: string | null;
+  readonly memberState: 'WAITING' | 'WORKING' | 'KILLED' | 'WAKE_QUEUED';
+  readonly activeSnapshotId?: string | null | undefined;
   readonly latestSnapshotId?: string | null | undefined;
-  readonly attemptEpoch: number;
-  readonly turnsUsed: number;
-}): unknown {
+  readonly attemptEpoch?: number | undefined;
+  readonly turnsUsed?: number | undefined;
+  readonly executionPreference?: unknown;
+}): Record<string, unknown> {
+  const attemptEpoch = params.attemptEpoch ?? 0;
+  const turnsUsed = params.turnsUsed ?? 0;
   return {
     memberId: params.memberId,
     dagRunId: params.dagRunId ?? RUN_ID,
@@ -207,7 +188,7 @@ function makeMemberWire(params: {
     roleKind: params.roleKind,
     parentMemberId: null,
     spawnDepth: 0,
-    workspaceMode: 'INHERIT',
+    workspaceMode: params.roleKind === 'WORKER' ? 'SHARE' : 'INHERIT',
     worktreePath: null,
     memberState: params.memberState,
     identity: {
@@ -215,17 +196,18 @@ function makeMemberWire(params: {
       participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
       principal: { kind: 'trusted_stdio', id: '' },
     },
-    committedSeenSeq: params.turnsUsed > 0 ? 1 : 0,
+    ...(params.executionPreference !== undefined ? { executionPreference: params.executionPreference } : {}),
+    committedSeenSeq: turnsUsed > 0 ? 1 : 0,
     inflightTargetSeq: 1,
-    activeSnapshotId: params.activeSnapshotId,
+    activeSnapshotId: params.activeSnapshotId ?? null,
     ...(params.latestSnapshotId !== undefined
       ? {
           latestSnapshotId: params.latestSnapshotId,
-          latestSnapshotAttempt: params.latestSnapshotId !== null ? Math.max(1, params.attemptEpoch) : null,
+          latestSnapshotAttempt: params.latestSnapshotId !== null ? Math.max(1, attemptEpoch) : null,
         }
       : {}),
-    attemptEpoch: params.attemptEpoch,
-    turnsUsed: params.turnsUsed,
+    attemptEpoch,
+    turnsUsed,
     lastOutputCommitOid: null,
     lastOutputTreeBlake3Hex: null,
     createdAtMs: 1_795_000_000_000,
@@ -233,105 +215,192 @@ function makeMemberWire(params: {
   };
 }
 
-function makeDispatchReceiptWire(params: {
-  readonly dagRunId?: string | undefined;
-  readonly memberId: string;
-  readonly rosterName: string;
-  readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER';
-  readonly profileId: string;
-  readonly snapshotId: string;
-  readonly activityId?: string | undefined;
-  readonly engine: 'codex' | 'agy';
-  readonly modelId: string;
-  readonly effect: string;
-  readonly worktreePath: string;
-}): unknown {
-  const effectiveRunId = params.dagRunId ?? RUN_ID;
-  const memberWire = makeMemberWire({
-    dagRunId: effectiveRunId,
-    memberId: params.memberId,
-    rosterName: params.rosterName,
-    roleKind: params.roleKind,
-    profileId: params.profileId,
-    memberState: 'WAITING',
-    activeSnapshotId: params.snapshotId,
-    attemptEpoch: 2,
-    turnsUsed: 1,
-  });
-  return {
-    claimedBatch: {
-      dagRunId: effectiveRunId,
-      member: memberWire,
-      snapshotId: params.snapshotId,
-      committedSeenSeq: parseDagRunEventSeq(0),
-      inflightTargetSeq: parseDagRunEventSeq(1),
-      events: [],
-      totalBodyBytes: 0,
-    },
-    committedSnapshot: {
-      snapshotId: params.snapshotId,
-      workspaceId: PROJECT_ID,
-      goalId: parseGoalId(effectiveRunId),
-      dagRevision: 1,
-      nodeId: parseNodeId(effectiveRunId),
-      assignmentId: parseAssignmentId(params.memberId),
-      attempt: 2,
-      activityId: params.activityId ?? ACTIVITY_ID,
-      profileId: params.profileId,
-      profileRevision: parseProfileRevision(1),
-      resolvedEngine: params.engine,
-      resolvedModel: params.modelId,
-      resolvedReasoning: params.effect,
-      rolePromptDigestHex: null,
-      worktreePath: params.worktreePath,
-      leaseId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
-      leaseRevision: 1,
-      leaseExpiresAtMs: Date.now() + 60_000,
-      mcpGrant: null,
-      permissions: {
-        allowWorkspaceWrite: true,
-        allowLocalShell: false,
-        allowNetwork: false,
-      },
-      timeouts: {
-        startupTimeoutMs: 5_000,
-        executionTimeoutMs: 180_000,
-        terminationGraceMs: 2_000,
-      },
-      committedAtMs: Date.now(),
-    },
-    supervision: {
-      status: 'EXITED',
-      ledger: {
-        snapshotId: params.snapshotId,
+function makeLaunchEnvelope(
+  run: Record<string, unknown>,
+  members: readonly unknown[],
+  driverStatus: 'RUNNING' | 'IDLE',
+): Response {
+  return jsonResponse(
+    {
+      run,
+      members,
+      driverStatus,
+      replayed: false,
+      registeredScope: {
         workspaceId: PROJECT_ID,
-        goalId: parseGoalId(effectiveRunId),
-        dagRevision: 1,
-        nodeId: parseNodeId(effectiveRunId),
-        assignmentId: parseAssignmentId(params.memberId),
-        attempt: 2,
-        state: {
-          status: 'EXITED',
-          ownership: null,
-          exitCode: 0,
-          unknownReason: null,
-          observedAtMs: Date.now(),
-        },
-        revision: 1,
-        updatedAtMs: Date.now(),
+        locationId: LOCATION_ID,
+        locationRevision: 1,
+        workspaceRevision: 1,
+        locator: FORGE_LOCATOR,
       },
-      exitCode: 0,
-      termination: null,
-      unknownReason: null,
     },
-    disposition: {
-      kind: 'COMPLETED',
-      member: memberWire,
-      exitCode: 0,
-      timedOut: false,
-    },
-    usedParentSpawnerSlot: false,
+    201,
+  );
+}
+
+function makeBoardEvent(dagRunId: string, body: string): unknown {
+  return {
+    eventId: parseDagRunEventId('77777777-1111-4777-8777-777777777777'),
+    workspaceId: PROJECT_ID,
+    dagRunId,
+    seq: parseDagRunEventSeq(1),
+    authorKind: 'SYSTEM',
+    authorMemberId: null,
+    authorName: 'operator',
+    authorEpoch: null,
+    body,
+    createdAtMs: 1_795_490_446_200,
   };
+}
+
+function makeDiscussionSessionWire(
+  sessionId: string,
+  goal: string,
+  includeModels = false,
+): Record<string, unknown> {
+  return {
+    sessionId,
+    title: includeModels ? '부모 토론방' : goal,
+    goal,
+    presetId: includeModels ? 'standard-debate' : 'architecture',
+    status: 'completed',
+    workspaceId: PROJECT_ID,
+    workspaceName: 'herterarchy',
+    workspacePath: HOST_PATH,
+    models: includeModels
+      ? {
+          a: { id: 'gpt-6.2-sol', modelId: 'gpt-6.2-sol', provider: 'codex', effect: 'high', label: 'GPT 6.2 Sol' },
+          moderator: { id: 'gpt-6.2-sol', modelId: 'gpt-6.2-sol', provider: 'codex', effect: 'high', label: 'GPT 6.2 Sol' },
+          b: { id: 'gemini-4-carbon', modelId: 'gemini-4-carbon', provider: 'agy', effect: 'high', label: 'Gemini 4 Carbon' },
+        }
+      : {},
+    attachedSkills: [],
+    enableWebSearch: false,
+    steps: [],
+    turns: [],
+    currentStepIndex: null,
+    roundCounter: 2,
+    maxRounds: 3,
+    turnCount: 2,
+    unavailableMessage: null,
+    stoppedByUser: false,
+    favorite: false,
+    revision: 2,
+    startedAtMs: 1_795_000_000_000,
+    stepStartedAtMs: null,
+    createdAtMs: 1_795_000_000_000,
+    updatedAtMs: 1_795_000_001_000,
+  };
+}
+
+function makeBaseGatewayFallback(
+  url: string,
+  method: string,
+  options: {
+    readonly registeredScope?: boolean;
+    readonly discussions?: readonly Record<string, unknown>[];
+    readonly itemMetadata?: readonly Record<string, unknown>[];
+    readonly profiles?: readonly unknown[];
+  } = {},
+): Response {
+  if (url.endsWith('/healthz')) return jsonResponse({ status: 'alive', request_id: 'req-hz' });
+  if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
+    return jsonResponse({
+      projects: [
+        {
+          project_id: PROJECT_ID,
+          workspace_id: PROJECT_ID,
+          display_name: 'herterarchy',
+          host_path: HOST_PATH,
+          created_at_ms: 1_795_000_000_000,
+          updated_at_ms: 1_795_000_000_000,
+        },
+      ],
+    });
+  }
+  if (url.endsWith(`/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`)) {
+    return jsonResponse({
+      projectId: PROJECT_ID,
+      workspaceId: PROJECT_ID,
+      displayName: 'herterarchy',
+      hostPath: HOST_PATH,
+      locationId: LOCATION_ID,
+      locationRevision: 1,
+      workspaceRevision: 1,
+      locator: FORGE_LOCATOR,
+      scopeRevision: 1,
+      generation: 1,
+      active: true,
+    });
+  }
+  if (url.endsWith('/forges/locations/list')) {
+    return jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } });
+  }
+  if (url.endsWith('/forges/activities/list')) {
+    return jsonResponse({
+      forge_api: 1,
+      request_id: REQUEST_ID,
+      ok: true,
+      result: {
+        scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR },
+        activities: [],
+      },
+    });
+  }
+  if (url.endsWith('/forges/dags/current')) {
+    return jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { found: false } });
+  }
+  if (url.endsWith('/orchestrations/workspaces/scopes')) {
+    return jsonResponse(
+      options.registeredScope === true
+        ? [
+            {
+              workspaceId: PROJECT_ID,
+              locationId: LOCATION_ID,
+              locationRevision: 1,
+              workspaceRevision: 1,
+              locator: FORGE_LOCATOR,
+              active: true,
+              revision: 1,
+              generation: 1,
+              updatedAtMs: 1_795_000_000_000,
+              replayed: false,
+            },
+          ]
+        : [],
+    );
+  }
+  if (url.endsWith('/diagnostics/console/cli')) return jsonResponse(makeCliSettingsWire());
+  if (url.endsWith('/diagnostics/console/discussion/personas')) return jsonResponse({ personas: [] });
+  if (url.endsWith('/diagnostics/console/discussions') && method === 'GET') {
+    return jsonResponse({ sessions: options.discussions ?? [] });
+  }
+  if (url.endsWith('/diagnostics/console/item-metadata') && method === 'GET') {
+    return jsonResponse({ items: options.itemMetadata ?? [] });
+  }
+  if (url.endsWith('/orchestrations/profiles?limit=64') && method === 'GET') {
+    return jsonResponse(options.profiles ?? []);
+  }
+  if (url.endsWith('/diagnostics/console/notifications')) {
+    return jsonResponse({ redisConnected: false, channel: 'none', retentionDays: 3, items: [] });
+  }
+  if (url.includes('/mixed/workspace-skills')) {
+    return jsonResponse({ workspaceId: PROJECT_ID, skills: [], truncated: false });
+  }
+  return jsonResponse({}, 404);
+}
+
+function renderTestApp(fetchImpl: typeof fetch) {
+  rememberSelectedProject(PROJECT_ID);
+  return render(
+    <App
+      client={new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl })}
+      streamStore={new StreamBufferStore()}
+      realtimeStore={new RealtimeSyncStore()}
+      desktopBridge={createStubDesktopBridge({ pickedPath: HOST_PATH })}
+      initialCenterView="empty"
+    />,
+  );
 }
 
 describe('3-Wave DAG live execution, absolute worktree path, and Studio projection', () => {
@@ -386,16 +455,12 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
     const recordedWorktreePaths: string[] = [];
     const dispatchOrder: string[] = [];
-    const members = new Map<
-      string,
-      { readonly memberId: string; readonly rosterName: string; readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER' }
-    >();
-    const wave1Gate = createDeferred();
-    const outcomes: Array<{
+    const members: Array<{
+      readonly memberId: string;
       readonly rosterName: string;
-      readonly status: string;
-      readonly detail?: string | undefined;
+      readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER';
     }> = [];
+    const wave1Gate = createDeferred();
     let rejectWave1With400 = false;
 
     const client = new GatewayClient({
@@ -405,97 +470,34 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         const method = init?.method ?? 'GET';
         const rawBody = typeof init?.body === 'string' ? init.body : '';
 
-        if (url.endsWith('/forges/activities/list')) {
-          return Promise.resolve(
-            jsonResponse({
-              forge_api: 1,
-              request_id: REQUEST_ID,
-              ok: true,
-              result: {
-                scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR },
-                activities: [],
-              },
-            }),
-          );
-        }
-        if (url.endsWith('/diagnostics/console/cli')) {
-          return Promise.resolve(jsonResponse(makeCliSettingsWire()));
-        }
-        if (url.endsWith('/orchestrations/profiles?limit=64')) {
-          return Promise.resolve(jsonResponse([makeProfileWire('codex', 'gpt-6.2-astra', 'high')]));
-        }
         if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
-          const rec = parseJsonRecord(rawBody);
-          const worktree = readStr(rec, 'workspaceHostPath');
-          recordedWorktreePaths.push(worktree);
+          recordedWorktreePaths.push(readStr(parseJsonRecord(rawBody), 'workspaceHostPath'));
           if (rejectWave1With400) {
-            return Promise.resolve(
-              jsonResponse(
-                { code: 'INVALID_INPUT', message: 'worktreePath must be absolute' },
-                400,
-              ),
-            );
+            return Promise.resolve(jsonResponse({ code: 'INVALID_INPUT', message: 'worktreePath must be absolute' }, 400));
           }
-          const coordId = parseDagRunMemberId('11111111-1111-4111-8111-111111111101');
-          const w1Id = parseDagRunMemberId('11111111-1111-4111-8111-111111111102');
-          const w2Id = parseDagRunMemberId('11111111-1111-4111-8111-111111111103');
-          const verId = parseDagRunMemberId('11111111-1111-4111-8111-111111111104');
-          members.set(coordId, { memberId: coordId, rosterName: 'coordinator', roleKind: 'COORDINATOR' });
-          members.set(w1Id, { memberId: w1Id, rosterName: 'worker-1', roleKind: 'WORKER' });
-          members.set(w2Id, { memberId: w2Id, rosterName: 'worker-2', roleKind: 'WORKER' });
-          members.set(verId, { memberId: verId, rosterName: 'verifier-1', roleKind: 'VERIFIER' });
+          members.splice(
+            0,
+            members.length,
+            { memberId: parseDagRunMemberId('11111111-1111-4111-8111-111111111101'), rosterName: 'coordinator', roleKind: 'COORDINATOR' },
+            { memberId: parseDagRunMemberId('11111111-1111-4111-8111-111111111102'), rosterName: 'worker-1', roleKind: 'WORKER' },
+            { memberId: parseDagRunMemberId('11111111-1111-4111-8111-111111111103'), rosterName: 'worker-2', roleKind: 'WORKER' },
+            { memberId: parseDagRunMemberId('11111111-1111-4111-8111-111111111104'), rosterName: 'verifier-1', roleKind: 'VERIFIER' },
+          );
           dispatchOrder.push('coordinator');
           return Promise.resolve(
-            jsonResponse(
-              {
-                run: {
-                  dagRunId: RUN_ID,
-                  workspaceId: PROJECT_ID,
-                  title: '3-Wave DAG test',
-                  
-                  state: 'ACTIVE',
-                  maxMembers: 4,
-                  maxSpawnDepth: 0,
-                  maxTotalTurns: 4,
-                  totalTurnsUsed: 0,
-                  requiredVerifierQuorum: 1,
-                  
-                  baselineCommitOid: 'a'.repeat(40),
-                  baselineTreeBlake3Hex: 'b'.repeat(64),
-                  convergedCommitOid: null,
-                  convergedTreeBlake3Hex: null,
-                  convergedDiffDigestHex: null,
-                  
-                  settlementRequestId: null,
-                  revision: 1,
-                  createdAtMs: 1_795_000_000_000,
-                  updatedAtMs: 1_795_000_000_000,
-                  replayed: false,
-                },
-                members: Array.from(members.values()).map((m) =>
-                  makeMemberWire({
-                    memberId: m.memberId,
-                    rosterName: m.rosterName,
-                    roleKind: m.roleKind,
-                    profileId: PROFILE_ID,
-                    memberState: m.roleKind === 'COORDINATOR' ? 'WORKING' : 'WAITING',
-                    activeSnapshotId:
-                      m.roleKind === 'COORDINATOR' ? '77777777-7777-4777-8777-777777777701' : null,
-                    attemptEpoch: m.roleKind === 'COORDINATOR' ? 1 : 0,
-                    turnsUsed: 0,
-                  }),
-                ),
-                driverStatus: 'RUNNING',
-                replayed: false,
-                registeredScope: {
-                  workspaceId: PROJECT_ID,
-                  locationId: LOCATION_ID,
-                  locationRevision: 1,
-                  workspaceRevision: 1,
-                  locator: FORGE_LOCATOR,
-                },
-              },
-              201,
+            makeLaunchEnvelope(
+              makeRunWire({ title: '3-Wave DAG test', state: 'ACTIVE' }),
+              members.map((m) =>
+                makeMemberWire({
+                  ...m,
+                  profileId: PROFILE_ID,
+                  memberState: m.roleKind === 'COORDINATOR' ? 'WORKING' : 'WAITING',
+                  activeSnapshotId: m.roleKind === 'COORDINATOR' ? '77777777-7777-4777-8777-777777777701' : null,
+                  attemptEpoch: m.roleKind === 'COORDINATOR' ? 1 : 0,
+                  turnsUsed: 0,
+                }),
+              ),
+              'RUNNING',
             ),
           );
         }
@@ -503,45 +505,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           return wave1Gate.promise.then(() => {
             dispatchOrder.push('worker-1', 'worker-2', 'verifier-1');
             return jsonResponse({
-              run: {
-                dagRunId: RUN_ID,
-                workspaceId: PROJECT_ID,
-                title: '3-Wave DAG test',
-                
-                state: 'SETTLED',
-                maxMembers: 4,
-                maxSpawnDepth: 0,
-                maxTotalTurns: 4,
-                totalTurnsUsed: 4,
-                requiredVerifierQuorum: 1,
-                
-                baselineCommitOid: 'a'.repeat(40),
-                baselineTreeBlake3Hex: 'b'.repeat(64),
-                convergedCommitOid: null,
-                convergedTreeBlake3Hex: null,
-                convergedDiffDigestHex: null,
-                
-                settlementRequestId: null,
-                revision: 2,
-                createdAtMs: 1_795_000_000_000,
-                updatedAtMs: 1_795_000_001_000,
-                replayed: false,
-              },
-              
-              members: Array.from(members.values()).map((m) =>
-                makeMemberWire({
-                  memberId: m.memberId,
-                  rosterName: m.rosterName,
-                  roleKind: m.roleKind,
-                  profileId: PROFILE_ID,
-                  memberState: 'WAITING',
-                  activeSnapshotId: null,
-                  attemptEpoch: 1,
-                  turnsUsed: 1,
-                }),
+              run: makeRunWire({ title: '3-Wave DAG test', state: 'SETTLED', totalTurnsUsed: 4, revision: 2 }),
+              members: members.map((m) =>
+                makeMemberWire({ ...m, profileId: PROFILE_ID, memberState: 'WAITING', attemptEpoch: 1, turnsUsed: 1 }),
               ),
-              
-              
               acceptanceCriteria: [],
               verificationPanel: null,
               verdicts: [],
@@ -550,135 +517,11 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             });
           });
         }
-        if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
-          return Promise.resolve(
-            jsonResponse({
-              run: {
-                dagRunId: RUN_ID,
-                workspaceId: PROJECT_ID,
-                title: '3-Wave DAG test',
-                
-                state: 'ACTIVE',
-                maxMembers: 4,
-                maxSpawnDepth: 0,
-                maxTotalTurns: 4,
-                totalTurnsUsed: 0,
-                requiredVerifierQuorum: 1,
-                
-                baselineCommitOid: 'a'.repeat(40),
-                baselineTreeBlake3Hex: 'b'.repeat(64),
-                convergedCommitOid: null,
-                convergedTreeBlake3Hex: null,
-                convergedDiffDigestHex: null,
-                
-                settlementRequestId: null,
-                revision: 1,
-                createdAtMs: 1_795_000_000_000,
-                updatedAtMs: 1_795_000_000_000,
-                replayed: false,
-              },
-            }),
-          );
-        }
-        if (url.endsWith(`/dag-runs/${RUN_ID}/members`) && method === 'POST') {
-          const rec = parseJsonRecord(rawBody);
-          const memberId = parseDagRunMemberId(readStr(rec, 'memberId'));
-          const rosterName = readStr(rec, 'rosterName');
-          const rawRole = readStr(rec, 'roleKind');
-          const roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER' =
-            rawRole === 'coordinator' ? 'COORDINATOR' : rawRole === 'verifier' ? 'VERIFIER' : 'WORKER';
-          members.set(memberId, { memberId, rosterName, roleKind });
-          return Promise.resolve(
-            jsonResponse(
-              makeMemberWire({
-                memberId,
-                rosterName,
-                roleKind,
-                profileId: PROFILE_ID,
-                memberState: 'WAITING',
-                activeSnapshotId: null,
-                attemptEpoch: 0,
-                turnsUsed: 0,
-              }),
-            ),
-          );
-        }
-        if (url.endsWith(`/dag-runs/${RUN_ID}/events`) && method === 'POST') {
-          const rec = parseJsonRecord(rawBody);
-          return Promise.resolve(
-            jsonResponse({
-              event: {
-                eventId: parseDagRunEventId(readStr(rec, 'eventId') || '99999999-9999-4999-8999-999999999999'),
-                workspaceId: PROJECT_ID,
-                dagRunId: RUN_ID,
-                seq: parseDagRunEventSeq(1),
-                authorKind: 'SYSTEM',
-                authorMemberId: null,
-                authorName: 'operator',
-                authorEpoch: null,
-                body: readStr(rec, 'body'),
-                createdAtMs: 1_795_000_000_000,
-              },
-              wokenMemberIds: Array.from(members.keys()),
-              coalescedWakeMemberIds: [],
-              replayed: false,
-            }),
-          );
-        }
-        if (url.endsWith('/turns/dispatch') && method === 'POST') {
-          const rec = parseJsonRecord(rawBody);
-          const worktree = readStr(rec, 'defaultWorktreePath');
-          recordedWorktreePaths.push(worktree);
-          const memberId = url.split('/').at(-3) ?? '';
-          const member = members.get(memberId);
-          if (member === undefined) {
-            return Promise.resolve(jsonResponse({ code: 'NOT_FOUND', message: 'Missing member' }, 404));
-          }
-          dispatchOrder.push(member.rosterName);
-          if (rejectWave1With400 && member.roleKind === 'COORDINATOR') {
-            return Promise.resolve(
-              jsonResponse(
-                { code: 'INVALID_INPUT', message: 'worktreePath must be absolute' },
-                400,
-              ),
-            );
-          }
-          if (member.roleKind === 'COORDINATOR') {
-            return wave1Gate.promise.then(() =>
-              jsonResponse(
-                makeDispatchReceiptWire({
-                  memberId,
-                  rosterName: member.rosterName,
-                  roleKind: member.roleKind,
-                  profileId: PROFILE_ID,
-                  snapshotId: readStr(rec, 'snapshotId'),
-                  activityId: readStr(rec, 'activityId') || ACTIVITY_ID,
-                  engine: 'codex',
-                  modelId: 'gpt-6.2-astra',
-                  effect: 'high',
-                  worktreePath: worktree,
-                }),
-              ),
-            );
-          }
-          return Promise.resolve(
-            jsonResponse(
-              makeDispatchReceiptWire({
-                memberId,
-                rosterName: member.rosterName,
-                roleKind: member.roleKind,
-                profileId: PROFILE_ID,
-                snapshotId: readStr(rec, 'snapshotId'),
-                activityId: readStr(rec, 'activityId') || ACTIVITY_ID,
-                engine: 'codex',
-                modelId: 'gpt-6.2-astra',
-                effect: 'high',
-                worktreePath: worktree,
-              }),
-            ),
-          );
-        }
-        return Promise.resolve(jsonResponse({}, 404));
+        return Promise.resolve(
+          makeBaseGatewayFallback(url, method, {
+            profiles: [makeProfileWire('codex', 'gpt-6.2-astra', 'high')],
+          }),
+        );
       },
     });
 
@@ -705,14 +548,11 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         onCreateRequested: () => undefined,
         onRun: () => undefined,
         onSnapshot: () => undefined,
-        onOutcome: (member, status, detail) => {
-          outcomes.push({ rosterName: member.rosterName, status, detail });
-        },
+        onOutcome: () => undefined,
       },
       signal: controller.signal,
     });
 
-    // While Wave 1 (coordinator) is still gated, Wave 2 & Wave 3 MUST NOT have dispatched yet
     await waitFor(() => {
       expect(dispatchOrder).toEqual(['coordinator']);
     });
@@ -725,11 +565,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     expect(dispatchOrder.slice(1, 3).sort()).toEqual(['worker-1', 'worker-2']);
     expect(dispatchOrder[3]).toBe('verifier-1');
 
-    // Now simulate launch failing with HTTP 400 INVALID_INPUT -> rejects cleanly with message
     rejectWave1With400 = true;
-    dispatchOrder.length = 0;
-    outcomes.length = 0;
-    members.clear();
     await expect(
       runComposerDag({
         client,
@@ -747,9 +583,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           onCreateRequested: () => undefined,
           onRun: () => undefined,
           onSnapshot: () => undefined,
-          onOutcome: (member, status, detail) => {
-            outcomes.push({ rosterName: member.rosterName, status, detail });
-          },
+          onOutcome: () => undefined,
         },
         signal: controller.signal,
       }),
@@ -767,147 +601,33 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         readonly memberId: string;
         readonly rosterName: string;
         readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER';
-        readonly profileId: string;
         activeSnapshotId: string | null;
         turnsUsed: number;
       }
     >();
-    const profileMap = new Map<string, { readonly cliEngine: 'codex' | 'agy'; readonly modelId: string; readonly effect: string }>();
 
     const gatewayFetch: typeof fetch = vi.fn<typeof fetch>((input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const method = init?.method ?? 'GET';
       const rawBody = typeof init?.body === 'string' ? init.body : '';
 
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(jsonResponse({ status: 'alive', request_id: 'req-hz' }));
-      }
-      if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            projects: [
-              {
-                project_id: PROJECT_ID,
-                workspace_id: PROJECT_ID,
-                display_name: 'herterarchy',
-                host_path: HOST_PATH,
-                created_at_ms: 1_795_000_000_000,
-                updated_at_ms: 1_795_000_000_000,
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith(`/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`) && method === 'POST') {
-        return Promise.resolve(
-          jsonResponse({
-            projectId: PROJECT_ID,
-            workspaceId: PROJECT_ID,
-            displayName: 'herterarchy',
-            hostPath: HOST_PATH,
-            locationId: LOCATION_ID,
-            locationRevision: 1,
-            workspaceRevision: 1,
-            locator: FORGE_LOCATOR,
-            scopeRevision: 1,
-            generation: 1,
-            active: true,
-          }),
-        );
-      }
-      if (url.endsWith(`/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`) && method === 'POST') {
-        return Promise.resolve(
-          jsonResponse({
-            projectId: PROJECT_ID,
-            workspaceId: PROJECT_ID,
-            displayName: 'herterarchy',
-            hostPath: HOST_PATH,
-            locationId: LOCATION_ID,
-            locationRevision: 1,
-            workspaceRevision: 1,
-            locator: FORGE_LOCATOR,
-            scopeRevision: 1,
-            generation: 1,
-            active: true,
-          }),
-        );
-      }
-      if (url.endsWith('/forges/locations/list')) {
-        return Promise.resolve(jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } }));
-      }
-      if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(jsonResponse([]));
-      }
-      if (url.endsWith('/diagnostics/console/item-metadata')) {
-        return Promise.resolve(jsonResponse({ items: [] }));
-      }
-      if (url.endsWith('/diagnostics/console/discussions')) {
-        return Promise.resolve(jsonResponse({ sessions: [] }));
-      }
-      if (url.endsWith('/diagnostics/console/discussion/personas')) {
-        return Promise.resolve(jsonResponse({ personas: [] }));
-      }
-      if (url.includes('/diagnostics/console/discussion/harness')) {
-        return Promise.resolve(jsonResponse({}, 404));
-      }
-      if (url.endsWith('/diagnostics/console/cli')) {
-        return Promise.resolve(jsonResponse(makeCliSettingsWire()));
-      }
-      if (url.endsWith('/orchestrations/profiles?limit=64')) {
-        return Promise.resolve(jsonResponse([]));
-      }
-      if (url.endsWith('/orchestrations/profiles') && method === 'POST') {
-        const rec = parseJsonRecord(rawBody);
-        const pref = parseJsonRecord(JSON.stringify(rec.executionPreference ?? {}));
-        const model = readStr(rec, 'preferredModel') || 'gpt-6.2-astra';
-        const effect = readStr(rec, 'preferredReasoning') || 'high';
-        const cliEngine = readStr(pref, 'cliEngine') === 'agy' ? 'agy' : 'codex';
-        const newProfileId = parseProfileId(
-          `55555555-5555-4555-8555-${String(profileMap.size + 1).padStart(12, '0')}`,
-        );
-        profileMap.set(newProfileId, { cliEngine, modelId: model, effect });
-        return Promise.resolve(
-          jsonResponse({
-            profile: makeProfileWire(cliEngine, model, effect, newProfileId),
-            created: true,
-          }),
-        );
-      }
-      if (url.endsWith('/forges/activities/list')) {
-        return Promise.resolve(
-          jsonResponse({
-            forge_api: 1,
-            request_id: REQUEST_ID,
-            ok: true,
-            result: {
-              scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR },
-              activities: [],
-            },
-          }),
-        );
-      }
       if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
-        const rec = parseJsonRecord(rawBody);
-        dispatchWorktrees.push(readStr(rec, 'workspaceHostPath'));
+        dispatchWorktrees.push(readStr(parseJsonRecord(rawBody), 'workspaceHostPath'));
         const coordId = parseDagRunMemberId('11111111-1111-4111-8111-111111111201');
         const w1Id = parseDagRunMemberId('11111111-1111-4111-8111-111111111202');
         const w2Id = parseDagRunMemberId('11111111-1111-4111-8111-111111111203');
         const verId = parseDagRunMemberId('11111111-1111-4111-8111-111111111204');
-        const coordSnap = '77777777-7777-4777-8777-777777777201';
-        const w1Snap = '77777777-7777-4777-8777-777777777202';
-        const w2Snap = '77777777-7777-4777-8777-777777777203';
-        const verSnap = '77777777-7777-4777-8777-777777777204';
-        createdMembers.set(coordId, { memberId: coordId, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROFILE_ID, activeSnapshotId: coordSnap, turnsUsed: 0 });
-        createdMembers.set(w1Id, { memberId: w1Id, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROFILE_ID, activeSnapshotId: null, turnsUsed: 0 });
-        createdMembers.set(w2Id, { memberId: w2Id, rosterName: 'worker-2', roleKind: 'WORKER', profileId: PROFILE_ID, activeSnapshotId: null, turnsUsed: 0 });
-        createdMembers.set(verId, { memberId: verId, rosterName: 'verifier-1', roleKind: 'VERIFIER', profileId: PROFILE_ID, activeSnapshotId: null, turnsUsed: 0 });
+        createdMembers.set(coordId, { memberId: coordId, rosterName: 'coordinator', roleKind: 'COORDINATOR', activeSnapshotId: '77777777-7777-4777-8777-777777777201', turnsUsed: 0 });
+        createdMembers.set(w1Id, { memberId: w1Id, rosterName: 'worker-1', roleKind: 'WORKER', activeSnapshotId: null, turnsUsed: 0 });
+        createdMembers.set(w2Id, { memberId: w2Id, rosterName: 'worker-2', roleKind: 'WORKER', activeSnapshotId: null, turnsUsed: 0 });
+        createdMembers.set(verId, { memberId: verId, rosterName: 'verifier-1', roleKind: 'VERIFIER', activeSnapshotId: null, turnsUsed: 0 });
         void wave1Gate.promise.then(() => {
           const c = createdMembers.get(coordId);
           const w1 = createdMembers.get(w1Id);
           const w2 = createdMembers.get(w2Id);
           if (c) c.turnsUsed = 1;
-          if (w1) w1.activeSnapshotId = w1Snap;
-          if (w2) w2.activeSnapshotId = w2Snap;
+          if (w1) w1.activeSnapshotId = '77777777-7777-4777-8777-777777777202';
+          if (w2) w2.activeSnapshotId = '77777777-7777-4777-8777-777777777203';
         });
         void wave2Gate.promise.then(() => {
           const w1 = createdMembers.get(w1Id);
@@ -916,145 +636,23 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           if (w1) w1.turnsUsed = 1;
           if (w2) w2.turnsUsed = 1;
           if (v) {
-            v.activeSnapshotId = verSnap;
+            v.activeSnapshotId = '77777777-7777-4777-8777-777777777204';
             v.turnsUsed = 1;
           }
         });
         return Promise.resolve(
-          jsonResponse(
-            {
-              run: {
-                dagRunId: RUN_ID,
-                workspaceId: PROJECT_ID,
-                title: 'Live 3-Wave DAG Studio Verification',
-                
-                state: 'ACTIVE',
-                maxMembers: 4,
-                maxSpawnDepth: 0,
-                maxTotalTurns: 4,
-                totalTurnsUsed: 0,
-                requiredVerifierQuorum: 1,
-                
-                baselineCommitOid: 'a'.repeat(40),
-                baselineTreeBlake3Hex: 'b'.repeat(64),
-                convergedCommitOid: null,
-                convergedTreeBlake3Hex: null,
-                convergedDiffDigestHex: null,
-                
-                settlementRequestId: null,
-                revision: 1,
-                createdAtMs: 1_795_000_000_000,
-                updatedAtMs: 1_795_000_000_000,
-                replayed: false,
-              },
-              members: Array.from(createdMembers.values()).map((m) =>
-                makeMemberWire({
-                  memberId: m.memberId,
-                  rosterName: m.rosterName,
-                  roleKind: m.roleKind,
-                  profileId: m.profileId,
-                  memberState: m.roleKind === 'COORDINATOR' ? 'WORKING' : 'WAITING',
-                  activeSnapshotId: m.activeSnapshotId,
-                  attemptEpoch: m.activeSnapshotId !== null ? 2 : 0,
-                  turnsUsed: m.turnsUsed,
-                }),
-              ),
-              driverStatus: 'RUNNING',
-              replayed: false,
-              registeredScope: {
-                workspaceId: PROJECT_ID,
-                locationId: LOCATION_ID,
-                locationRevision: 1,
-                workspaceRevision: 1,
-                locator: FORGE_LOCATOR,
-              },
-            },
-            201,
+          makeLaunchEnvelope(
+            makeRunWire({ title: 'Live 3-Wave DAG Studio Verification', state: 'ACTIVE' }),
+            Array.from(createdMembers.values()).map((m) =>
+              makeMemberWire({
+                ...m,
+                profileId: PROFILE_ID,
+                memberState: m.roleKind === 'COORDINATOR' ? 'WORKING' : 'WAITING',
+                attemptEpoch: m.activeSnapshotId !== null ? 2 : 0,
+              }),
+            ),
+            'RUNNING',
           ),
-        );
-      }
-      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
-        return Promise.resolve(
-          jsonResponse({
-            run: {
-              dagRunId: RUN_ID,
-              workspaceId: PROJECT_ID,
-              title: 'Live 3-Wave DAG Studio Verification',
-              
-              state: 'ACTIVE',
-              maxMembers: 4,
-              maxSpawnDepth: 0,
-              maxTotalTurns: 4,
-              totalTurnsUsed: 0,
-              requiredVerifierQuorum: 1,
-              
-              baselineCommitOid: 'a'.repeat(40),
-              baselineTreeBlake3Hex: 'b'.repeat(64),
-              convergedCommitOid: null,
-              convergedTreeBlake3Hex: null,
-              convergedDiffDigestHex: null,
-              
-              settlementRequestId: null,
-              revision: 1,
-              createdAtMs: 1_795_000_000_000,
-              updatedAtMs: 1_795_000_000_000,
-              replayed: false,
-            },
-          }),
-        );
-      }
-      if (url.endsWith(`/dag-runs/${RUN_ID}/members`) && method === 'POST') {
-        const rec = parseJsonRecord(rawBody);
-        const identity = parseJsonRecord(JSON.stringify(rec.identity ?? {}));
-        const memberId = parseDagRunMemberId(readStr(rec, 'memberId'));
-        const rosterName = readStr(rec, 'rosterName');
-        const rawRole = readStr(rec, 'roleKind');
-        const roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER' =
-          rawRole === 'coordinator' ? 'COORDINATOR' : rawRole === 'verifier' ? 'VERIFIER' : 'WORKER';
-        const profileId = readStr(identity, 'profileId') || PROFILE_ID;
-        createdMembers.set(memberId, {
-          memberId,
-          rosterName,
-          roleKind,
-          profileId,
-          activeSnapshotId: null,
-          turnsUsed: 0,
-        });
-        return Promise.resolve(
-          jsonResponse(
-            makeMemberWire({
-              memberId,
-              rosterName,
-              roleKind,
-              profileId,
-              memberState: 'WAITING',
-              activeSnapshotId: null,
-              attemptEpoch: 0,
-              turnsUsed: 0,
-            }),
-          ),
-        );
-      }
-      if (url.endsWith(`/dag-runs/${RUN_ID}/events`) && method === 'POST') {
-        const rec = parseJsonRecord(rawBody);
-        return Promise.resolve(
-          jsonResponse({
-            event: {
-              eventId: parseDagRunEventId(readStr(rec, 'eventId') || '99999999-9999-4999-8999-999999999999'),
-              workspaceId: PROJECT_ID,
-              dagRunId: RUN_ID,
-              seq: parseDagRunEventSeq(1),
-              authorKind: 'SYSTEM',
-              authorMemberId: null,
-              authorName: 'operator',
-              authorEpoch: null,
-              body: readStr(rec, 'body'),
-              createdAtMs: 1_795_000_000_000,
-            },
-            wokenMemberIds: Array.from(createdMembers.keys()),
-            coalescedWakeMemberIds: [],
-            replayed: false,
-          }),
         );
       }
       if (url.endsWith(`/dag-runs/${RUN_ID}`) && method === 'GET') {
@@ -1062,46 +660,22 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         const allSettled = createdMembers.size === 4 && completedCount === 4;
         return Promise.resolve(
           jsonResponse({
-            run: {
-              dagRunId: RUN_ID,
-              workspaceId: PROJECT_ID,
+            run: makeRunWire({
               title: 'Live 3-Wave DAG Studio Verification',
-              
               state: allSettled ? 'SETTLED' : 'ACTIVE',
-              maxMembers: 4,
-              maxSpawnDepth: 0,
-              maxTotalTurns: 4,
               totalTurnsUsed: completedCount,
-              requiredVerifierQuorum: 1,
-              
-              baselineCommitOid: 'a'.repeat(40),
-              baselineTreeBlake3Hex: 'b'.repeat(64),
-              convergedCommitOid: null,
-              convergedTreeBlake3Hex: null,
-              convergedDiffDigestHex: null,
-              
-              settlementRequestId: null,
               revision: allSettled ? 3 : 2,
-              createdAtMs: 1_795_000_000_000,
-              updatedAtMs: 1_795_000_001_000,
-              replayed: false,
-            },
-            
+            }),
             members: Array.from(createdMembers.values()).map((m) =>
               makeMemberWire({
-                memberId: m.memberId,
-                rosterName: m.rosterName,
-                roleKind: m.roleKind,
-                profileId: m.profileId,
+                ...m,
+                profileId: PROFILE_ID,
                 memberState: m.activeSnapshotId !== null && m.turnsUsed === 0 ? 'WORKING' : 'WAITING',
                 activeSnapshotId: m.turnsUsed === 0 ? m.activeSnapshotId : null,
                 latestSnapshotId: m.activeSnapshotId,
                 attemptEpoch: m.activeSnapshotId !== null ? 2 : 0,
-                turnsUsed: m.turnsUsed,
               }),
             ),
-            
-            
             acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
@@ -1113,103 +687,23 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       if (url.includes(`/dag-runs/${RUN_ID}/events`) && method === 'GET') {
         return Promise.resolve(jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }));
       }
-      if (url.endsWith('/turns/dispatch') && method === 'POST') {
-        const rec = parseJsonRecord(rawBody);
-        const worktree = readStr(rec, 'defaultWorktreePath');
-        dispatchWorktrees.push(worktree);
-        const snapshotId = readStr(rec, 'snapshotId');
-        const activityId = readStr(rec, 'activityId') || ACTIVITY_ID;
-        const memberId = url.split('/').at(-3) ?? '';
-        const member = createdMembers.get(memberId);
-        if (member === undefined) {
-          return Promise.resolve(jsonResponse({}, 404));
-        }
-        member.activeSnapshotId = snapshotId;
-        const prof = profileMap.get(member.profileId) ?? {
-          cliEngine: 'codex' as const,
-          modelId: 'gpt-6.2-astra',
-          effect: 'high',
-        };
-        const buildReceipt = (): Response => {
-          member.turnsUsed = 1;
-          return jsonResponse(
-            makeDispatchReceiptWire({
-              memberId: member.memberId,
-              rosterName: member.rosterName,
-              roleKind: member.roleKind,
-              profileId: member.profileId,
-              snapshotId,
-              activityId,
-              engine: prof.cliEngine,
-              modelId: prof.modelId,
-              effect: prof.effect,
-              worktreePath: worktree,
-            }),
-          );
-        };
-        if (member.roleKind === 'COORDINATOR') {
-          return wave1Gate.promise.then(buildReceipt);
-        }
-        if (member.roleKind === 'WORKER') {
-          return wave2Gate.promise.then(buildReceipt);
-        }
-        return Promise.resolve(buildReceipt());
-      }
       if (url.includes('/execution-snapshots/') && url.includes('/output-stream')) {
         const snapshotId = url.split('/execution-snapshots/')[1]?.split('/')[0] ?? '';
-        const matched = Array.from(createdMembers.values()).find(
-          (m) => m.activeSnapshotId === snapshotId,
-        );
-        const text = `CLI output from @${matched?.rosterName ?? 'agent'}`;
+        const matched = Array.from(createdMembers.values()).find((m) => m.activeSnapshotId === snapshotId);
         return Promise.resolve(
-          makeSseResponse([
-            `event: snapshot_prefix\ndata: ${JSON.stringify({
-              snapshotId,
-              workspaceId: PROJECT_ID,
-              offset: new TextEncoder().encode(text).byteLength,
-              text,
-              status: 'EXITED',
-            })}\n\n`,
-            `event: completed\ndata: ${JSON.stringify({
-              snapshotId,
-              totalBytes: new TextEncoder().encode(text).byteLength,
-              status: 'EXITED',
-              exitCode: 0,
-            })}\n\n`,
-          ]),
+          makeSnapshotSseResponse(snapshotId, `CLI output from @${matched?.rosterName ?? 'agent'}`),
         );
       }
-      if (url.endsWith('/diagnostics/console/notifications')) {
-        return Promise.resolve(jsonResponse({ redisConnected: false, channel: 'none', retentionDays: 3, items: [] }));
-      }
-      if (url.includes('/mixed/workspace-skills')) {
-        return Promise.resolve(jsonResponse({ workspaceId: PROJECT_ID, skills: [], truncated: false }));
-      }
-      return Promise.resolve(jsonResponse({}, 404));
+      return Promise.resolve(makeBaseGatewayFallback(url, method));
     });
 
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: gatewayFetch,
-    });
-
-    rememberSelectedProject(PROJECT_ID);
-    render(
-      <App
-        client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
-        initialCenterView="empty"
-      />,
-    );
+    renderTestApp(gatewayFetch);
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     await waitFor(() => {
       expect(within(sidebar).getByTestId<HTMLSelectElement>('project-switcher').value).toBe(PROJECT_ID);
     });
 
-    // Switch FloatingComposer to DAG mode with 4 agents (1 Coordinator, 2 Workers, 1 Verifier) and submit
     await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
     await user.click(screen.getByTestId('agent-count-option-4'));
     await user.selectOptions(screen.getByTestId<HTMLSelectElement>('composer-slot-role-3'), 'WORKER');
@@ -1219,11 +713,9 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
     const studio = await screen.findByTestId('dag-studio-canvas-view');
     expect(studio.textContent).not.toContain('표시할 DAG 노드가 없습니다');
-    // Duplicate FloatingComposer / "DAG 실행 흐름 예시" box is NOT rendered underneath DagStudioCanvasView
     expect(screen.queryByRole('figure', { name: 'DAG 실행 흐름 예시' })).toBeNull();
     expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
 
-    // All 4 3-Wave nodes are rendered in the SVG pipeline
     await waitFor(() => {
       expect(createdMembers.size).toBe(4);
     });
@@ -1231,12 +723,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     const coord = allCreated.find((m) => m.roleKind === 'COORDINATOR');
     const workers = allCreated.filter((m) => m.roleKind === 'WORKER');
     const verifier = allCreated.find((m) => m.roleKind === 'VERIFIER');
-    const worker1 = workers[0];
-    const worker2 = workers[1];
-    expect(coord).toBeDefined();
-    expect(worker1).toBeDefined();
-    expect(worker2).toBeDefined();
-    expect(verifier).toBeDefined();
+    const [worker1, worker2] = workers;
     if (!coord || !worker1 || !worker2 || !verifier) {
       throw new Error('Missing expected 3-Wave members');
     }
@@ -1248,43 +735,27 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       expect(within(studio).getByTestId(`dag-studio-node-${verifier.memberId}`)).toBeTruthy();
     });
 
-    // Initial Wave 1 pending/running while Wave 2 & 3 stay pending
-    expect(
-      within(studio).getByTestId(`dag-studio-node-${worker1.memberId}`).getAttribute('data-node-status'),
-    ).toBe('pending');
-    expect(
-      within(studio).getByTestId(`dag-studio-node-${verifier.memberId}`).getAttribute('data-node-status'),
-    ).toBe('pending');
+    expect(within(studio).getByTestId(`dag-studio-node-${worker1.memberId}`).getAttribute('data-node-status')).toBe('pending');
+    expect(within(studio).getByTestId(`dag-studio-node-${verifier.memberId}`).getAttribute('data-node-status')).toBe('pending');
 
-    // Complete Wave 1 -> Wave 2 starts -> complete Wave 2 -> Wave 3 completes
     wave1Gate.resolve();
     await waitFor(() => {
-      expect(
-        within(studio).getByTestId(`dag-studio-node-${coord.memberId}`).getAttribute('data-node-status'),
-      ).toBe('verified');
+      expect(within(studio).getByTestId(`dag-studio-node-${coord.memberId}`).getAttribute('data-node-status')).toBe('verified');
     });
 
     wave2Gate.resolve();
     await waitFor(() => {
-      expect(
-        within(studio).getByTestId(`dag-studio-node-${verifier.memberId}`).getAttribute('data-node-status'),
-      ).toBe('verified');
+      expect(within(studio).getByTestId(`dag-studio-node-${verifier.memberId}`).getAttribute('data-node-status')).toBe('verified');
     });
 
-    // Absolute hostPath was forwarded on launchConsoleDagRun
     expect(dispatchWorktrees).toEqual([HOST_PATH]);
-
-    // KPI cards reflect 4 / 4 Verified & SETTLED
     expect(within(studio).getByTestId('dag-card-verified-nodes').textContent).toContain('4 / 4');
     expect(within(studio).getByTestId('dag-canonical-settlement-badge').textContent).toContain('원본 반영 완료');
 
-    // Clicking a node in DagStudioCanvasView keeps DagStudio open and displays its CLI output stream
     await user.click(within(studio).getByTestId(`dag-studio-node-${coord.memberId}`));
     expect(screen.getByTestId('dag-studio-canvas-view')).toBeTruthy();
     await waitFor(() => {
-      expect(within(studio).getByTestId('dag-agent-execution-screen').textContent).toContain(
-        'CLI output from @coordinator',
-      );
+      expect(within(studio).getByTestId('dag-agent-execution-screen').textContent).toContain('CLI output from @coordinator');
     });
   });
 
@@ -1299,217 +770,24 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     const SNAP_W1 = '77777777-7777-4777-8777-777777777772';
 
     const membersWire = [
-      makeMemberWire({
-        memberId: COORD_ID,
-        rosterName: 'coordinator',
-        roleKind: 'COORDINATOR',
-        profileId: PROFILE_ID,
-        memberState: 'WAITING',
-        activeSnapshotId: SNAP_COORD,
-        attemptEpoch: 2,
-        turnsUsed: 1,
-      }),
-      makeMemberWire({
-        memberId: WORKER_1_ID,
-        rosterName: 'worker-1',
-        roleKind: 'WORKER',
-        profileId: PROFILE_ID,
-        memberState: 'WAITING',
-        activeSnapshotId: SNAP_W1,
-        attemptEpoch: 2,
-        turnsUsed: 1,
-      }),
-      makeMemberWire({
-        memberId: WORKER_2_ID,
-        rosterName: 'worker-2',
-        roleKind: 'WORKER',
-        profileId: PROFILE_ID,
-        memberState: 'WAITING',
-        activeSnapshotId: null,
-        attemptEpoch: 0,
-        turnsUsed: 1,
-      }),
-      makeMemberWire({
-        memberId: VERIFIER_ID,
-        rosterName: 'verifier-1',
-        roleKind: 'VERIFIER',
-        profileId: PROFILE_ID,
-        memberState: 'WAITING',
-        activeSnapshotId: null,
-        attemptEpoch: 0,
-        turnsUsed: 1,
-      }),
+      makeMemberWire({ memberId: COORD_ID, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROFILE_ID, memberState: 'WAITING', activeSnapshotId: SNAP_COORD, attemptEpoch: 2, turnsUsed: 1 }),
+      makeMemberWire({ memberId: WORKER_1_ID, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROFILE_ID, memberState: 'WAITING', activeSnapshotId: SNAP_W1, attemptEpoch: 2, turnsUsed: 1 }),
+      makeMemberWire({ memberId: WORKER_2_ID, rosterName: 'worker-2', roleKind: 'WORKER', profileId: PROFILE_ID, memberState: 'WAITING', turnsUsed: 1 }),
+      makeMemberWire({ memberId: VERIFIER_ID, rosterName: 'verifier-1', roleKind: 'VERIFIER', profileId: PROFILE_ID, memberState: 'WAITING', turnsUsed: 1 }),
     ];
-
-    const runWire = {
-      dagRunId: RUN_ID,
-      workspaceId: PROJECT_ID,
-      title: '3-Wave 자식 DAG 브랜치 실행',
-      
-      state: 'SETTLED',
-      maxMembers: 4,
-      maxSpawnDepth: 0,
-      maxTotalTurns: 4,
-      totalTurnsUsed: 4,
-      requiredVerifierQuorum: 1,
-      
-      baselineCommitOid: 'a'.repeat(40),
-      baselineTreeBlake3Hex: 'b'.repeat(64),
-      convergedCommitOid: null,
-      convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
-      
-      settlementRequestId: null,
-      revision: 3,
-      createdAtMs: 1_795_000_000_000,
-      updatedAtMs: 1_795_000_010_000,
-      replayed: false,
-    };
+    const runWire = makeRunWire({ title: '3-Wave 자식 DAG 브랜치 실행', state: 'SETTLED', totalTurnsUsed: 4, revision: 3 });
 
     const reloadFetch: typeof fetch = vi.fn<typeof fetch>((input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const method = init?.method ?? 'GET';
 
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(jsonResponse({ status: 'alive', request_id: 'req-hz' }));
-      }
-      if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            projects: [
-              {
-                project_id: PROJECT_ID,
-                workspace_id: PROJECT_ID,
-                display_name: 'herterarchy',
-                host_path: HOST_PATH,
-                created_at_ms: 1_795_000_000_000,
-                updated_at_ms: 1_795_000_000_000,
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith(`/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`) && method === 'POST') {
-        return Promise.resolve(
-          jsonResponse({
-            projectId: PROJECT_ID,
-            workspaceId: PROJECT_ID,
-            displayName: 'herterarchy',
-            hostPath: HOST_PATH,
-            locationId: LOCATION_ID,
-            locationRevision: 1,
-            workspaceRevision: 1,
-            locator: FORGE_LOCATOR,
-            scopeRevision: 1,
-            generation: 1,
-            active: true,
-          }),
-        );
-      }
-      if (url.endsWith('/forges/locations/list')) {
-        return Promise.resolve(jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } }));
-      }
-      if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(
-          jsonResponse([
-            {
-              workspaceId: PROJECT_ID,
-              locationId: LOCATION_ID,
-              locationRevision: 1,
-              workspaceRevision: 1,
-              locator: FORGE_LOCATOR,
-              active: true,
-              revision: 1,
-              generation: 1,
-              updatedAtMs: 1_795_000_000_000,
-              replayed: false,
-            },
-          ]),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/item-metadata') && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            items: [
-              {
-                item_kind: 'dag',
-                item_id: RUN_ID,
-                workspace_id: PROJECT_ID,
-                custom_title: '3-Wave 자식 DAG 브랜치 실행',
-                is_favorite: false,
-                is_deleted: false,
-                updated_at_ms: 1_795_000_002_000,
-                parent_item_id: DISCUSSION_ID,
-                execution_mode: 'dag',
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/discussions') && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            sessions: [
-              {
-                sessionId: DISCUSSION_ID,
-                title: '부모 토론방',
-                goal: '3-Wave DAG 검증',
-                presetId: 'standard-debate',
-                status: 'completed',
-                workspaceId: PROJECT_ID,
-                workspaceName: 'herterarchy',
-                workspacePath: HOST_PATH,
-                models: {
-                  a: { id: 'gpt-6.2-sol', modelId: 'gpt-6.2-sol', provider: 'codex', effect: 'high', label: 'GPT 6.2 Sol' },
-                  moderator: { id: 'gpt-6.2-sol', modelId: 'gpt-6.2-sol', provider: 'codex', effect: 'high', label: 'GPT 6.2 Sol' },
-                  b: { id: 'gemini-4-carbon', modelId: 'gemini-4-carbon', provider: 'agy', effect: 'high', label: 'Gemini 4 Carbon' },
-                },
-                attachedSkills: [],
-                roundCounter: 2,
-                maxRounds: 3,
-                turnCount: 2,
-                unavailableMessage: null,
-                stoppedByUser: false,
-                favorite: false,
-                revision: 2,
-                startedAtMs: 1_795_000_000_000,
-                stepStartedAtMs: null,
-                createdAtMs: 1_795_000_000_000,
-                updatedAtMs: 1_795_000_001_000,
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith('/orchestrations/profiles?limit=64')) {
-        return Promise.resolve(jsonResponse([makeProfileWire('codex', 'gpt-6.2-astra', 'high')]));
-      }
-      if (url.endsWith('/diagnostics/console/cli')) {
-        return Promise.resolve(jsonResponse(makeCliSettingsWire()));
-      }
-      if (url.endsWith('/diagnostics/console/discussion/personas')) {
-        return Promise.resolve(jsonResponse({ personas: [] }));
-      }
       if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`)) {
         return Promise.resolve(jsonResponse({ runs: [runWire] }));
       }
       if (url.includes(`/dag-runs/${RUN_ID}/events`)) {
         return Promise.resolve(
           jsonResponse({
-            events: [
-              {
-                eventId: parseDagRunEventId('99999999-9999-4999-8999-999999999999'),
-                workspaceId: PROJECT_ID,
-                dagRunId: RUN_ID,
-                seq: parseDagRunEventSeq(1),
-                authorKind: 'SYSTEM',
-                authorMemberId: null,
-                authorName: 'operator',
-                authorEpoch: null,
-                body: '@all\ncoordinator: 설계 조율\nworker-1: 핵심 구현\nworker-2: 테스트 보강\nverifier-1: 최종 검증',
-                createdAtMs: 1_795_000_000_000,
-              },
-            ],
+            events: [makeBoardEvent(RUN_ID, '@all\ncoordinator: 설계 조율\nworker-1: 핵심 구현\nworker-2: 테스트 보강\nverifier-1: 최종 검증')],
             nextAfterSeq: null,
             hasMore: false,
           }),
@@ -1519,10 +797,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         return Promise.resolve(
           jsonResponse({
             run: runWire,
-            
             members: membersWire,
-            
-            
             acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [
@@ -1542,75 +817,37 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           }),
         );
       }
-      if (url.endsWith('/forges/activities/list')) {
-        return Promise.resolve(
-          jsonResponse({
-            forge_api: 1,
-            request_id: REQUEST_ID,
-            ok: true,
-            result: {
-              scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR },
-              activities: [],
-            },
-          }),
-        );
-      }
       if (url.includes('/execution-snapshots/') && url.includes('/output-stream')) {
         const snapshotId = url.split('/execution-snapshots/')[1]?.split('/')[0] ?? '';
-        const text =
-          snapshotId === SNAP_W1
-            ? 'Persisted output from @worker-1'
-            : 'Persisted output from @coordinator';
-        return Promise.resolve(
-          makeSseResponse([
-            `event: snapshot_prefix\ndata: ${JSON.stringify({
-              snapshotId,
-              workspaceId: PROJECT_ID,
-              offset: new TextEncoder().encode(text).byteLength,
-              text,
-              status: 'EXITED',
-            })}\n\n`,
-            `event: completed\ndata: ${JSON.stringify({
-              snapshotId,
-              totalBytes: new TextEncoder().encode(text).byteLength,
-              status: 'EXITED',
-              exitCode: 0,
-            })}\n\n`,
-          ]),
-        );
+        const text = snapshotId === SNAP_W1 ? 'Persisted output from @worker-1' : 'Persisted output from @coordinator';
+        return Promise.resolve(makeSnapshotSseResponse(snapshotId, text));
       }
-      if (url.endsWith('/diagnostics/console/notifications')) {
-        return Promise.resolve(jsonResponse({ redisConnected: false, channel: 'none', retentionDays: 3, items: [] }));
-      }
-      if (url.includes('/mixed/workspace-skills')) {
-        return Promise.resolve(jsonResponse({ workspaceId: PROJECT_ID, skills: [], truncated: false }));
-      }
-      return Promise.resolve(jsonResponse({}, 404));
+      return Promise.resolve(
+        makeBaseGatewayFallback(url, method, {
+          registeredScope: true,
+          discussions: [makeDiscussionSessionWire(DISCUSSION_ID, '3-Wave DAG 검증', true)],
+          itemMetadata: [
+            {
+              item_kind: 'dag',
+              item_id: RUN_ID,
+              workspace_id: PROJECT_ID,
+              custom_title: '3-Wave 자식 DAG 브랜치 실행',
+              is_favorite: false,
+              updated_at_ms: 1_795_000_002_000,
+              parent_item_id: DISCUSSION_ID,
+              execution_mode: 'dag',
+            },
+          ],
+          profiles: [makeProfileWire('codex', 'gpt-6.2-astra', 'high')],
+        }),
+      );
     });
 
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: reloadFetch,
-    });
-
-    rememberSelectedProject(PROJECT_ID);
-    render(
-      <App
-        client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
-        initialCenterView="empty"
-      />,
-    );
+    renderTestApp(reloadFetch);
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    const dagChildRow = await within(sidebar).findByTestId(
-      `sidebar-project-thread-exec-${RUN_ID}`,
-    );
-    await user.click(
-      within(dagChildRow).getByRole('button', { name: /3-Wave 자식 DAG 브랜치 실행/ }),
-    );
+    const dagChildRow = await within(sidebar).findByTestId(`sidebar-project-thread-exec-${RUN_ID}`);
+    await user.click(within(dagChildRow).getByRole('button', { name: /3-Wave 자식 DAG 브랜치 실행/ }));
 
     const studio = await screen.findByTestId('dag-studio-canvas-view');
     expect(studio.textContent).not.toContain('표시할 DAG 노드가 없습니다');
@@ -1620,13 +857,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     expect(within(studio).getByTestId(`dag-studio-node-${VERIFIER_ID}`)).toBeTruthy();
     expect(within(studio).getByTestId('dag-card-verified-nodes').textContent).toContain('4 / 4');
 
-    // Click @worker-1 node -> stays inside DagStudioCanvasView and binds its snapshot stream
     await user.click(within(studio).getByTestId(`dag-studio-node-${WORKER_1_ID}`));
     expect(screen.getByTestId('dag-studio-canvas-view')).toBeTruthy();
     await waitFor(() => {
-      expect(within(studio).getByTestId('dag-agent-execution-screen').textContent).toContain(
-        'Persisted output from @worker-1',
-      );
+      expect(within(studio).getByTestId('dag-agent-execution-screen').textContent).toContain('Persisted output from @worker-1');
     });
   });
 
@@ -1647,246 +881,42 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     const addedMembers: Array<{ readonly rosterName: string; readonly profileId: string }> = [];
     const postedBodies: string[] = [];
     const upsertedMeta: Array<Readonly<Record<string, unknown>>> = [];
+    const deletedRunIds: string[] = [];
 
     const profilesPayload = [
       makeProfileWire('agy', 'gemini-4-carbon', 'medium', PROF_CARBON),
       makeProfileWire('agy', 'gemini-4-neon', 'extra', PROF_NEON),
       makeProfileWire('codex', 'gpt-6.2-astra', 'high', PROF_ASTRA),
     ];
-
-    const makeRunMemberWire = (
-      dagRunId: string,
-      memberId: string,
-      rosterName: string,
-      roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER',
-      profileId: string,
-      memberState: 'KILLED' | 'WAITING',
-    ): unknown => ({
-      memberId,
-      dagRunId,
-      workspaceId: PROJECT_ID,
-      rosterName,
-      roleKind,
-      parentMemberId: null,
-      spawnDepth: 0,
-      workspaceMode: roleKind === 'WORKER' ? 'SHARE' : 'INHERIT',
-      worktreePath: null,
-      memberState,
-      identity: {
-        profileId,
-        participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-        principal: { kind: 'trusted_stdio', id: '' },
-      },
-      committedSeenSeq: 0,
-      inflightTargetSeq: 1,
-      activeSnapshotId: null,
-      attemptEpoch: 0,
-      turnsUsed: 0,
-      
-      
-      lastOutputCommitOid: null,
-      lastOutputTreeBlake3Hex: null,
-      createdAtMs: 1_795_490_446_109,
-      updatedAtMs: 1_795_490_469_343,
-    });
-
-    const failedRunWire = {
+    const failedRunWire = makeRunWire({
       dagRunId: FAILED_RUN_ID,
-      workspaceId: PROJECT_ID,
       title: '# 목표와 실행 범위',
-      
       state: 'ABORTED',
       maxMembers: 3,
-      maxSpawnDepth: 0,
       maxTotalTurns: 6,
       totalTurnsUsed: 2,
-      requiredVerifierQuorum: 1,
-      
-      baselineCommitOid: 'a'.repeat(40),
-      baselineTreeBlake3Hex: 'b'.repeat(64),
-      convergedCommitOid: null,
-      convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
-      
-      settlementRequestId: null,
       revision: 2,
-      createdAtMs: 1_795_490_446_109,
-      updatedAtMs: 1_795_490_469_343,
-      replayed: false,
-    };
-
-    const restartedRunWire = {
-      ...failedRunWire,
+    });
+    const restartedRunWire = makeRunWire({
       dagRunId: RESTARTED_RUN_ID,
+      title: '# 목표와 실행 범위',
       state: 'ACTIVE',
+      maxMembers: 3,
       maxTotalTurns: 12,
-      totalTurnsUsed: 0,
-      revision: 1,
-      createdAtMs: 1_795_494_500_000,
-      updatedAtMs: 1_795_494_500_000,
-    };
+    });
+    const discussionWire = makeDiscussionSessionWire(DISCUSSION_ID, '회차별 토론 종료 확정');
 
     const restartFetch: typeof fetch = vi.fn<typeof fetch>((input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const method = init?.method ?? 'GET';
       const bodyStr = typeof init?.body === 'string' ? init.body : '';
 
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(jsonResponse({ status: 'alive', request_id: 'req-hz' }));
-      }
-      if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            projects: [
-              {
-                project_id: PROJECT_ID,
-                workspace_id: PROJECT_ID,
-                display_name: 'herterarchy',
-                host_path: HOST_PATH,
-                created_at_ms: 1_795_000_000_000,
-                updated_at_ms: 1_795_000_000_000,
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith(`/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`) && method === 'POST') {
-        return Promise.resolve(
-          jsonResponse({
-            projectId: PROJECT_ID,
-            workspaceId: PROJECT_ID,
-            displayName: 'herterarchy',
-            hostPath: HOST_PATH,
-            locationId: LOCATION_ID,
-            locationRevision: 1,
-            workspaceRevision: 1,
-            locator: FORGE_LOCATOR,
-            scopeRevision: 1,
-            generation: 1,
-            active: true,
-          }),
-        );
-      }
-      if (url.endsWith('/forges/locations/list')) {
-        return Promise.resolve(
-          jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } }),
-        );
-      }
-      if (url.endsWith('/forges/activities/list')) {
-        return Promise.resolve(
-          jsonResponse({
-            forge_api: 1,
-            request_id: REQUEST_ID,
-            ok: true,
-            result: {
-              scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR },
-              activities: [],
-            },
-          }),
-        );
-      }
-      if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(
-          jsonResponse([
-            {
-              workspaceId: PROJECT_ID,
-              locationId: LOCATION_ID,
-              locationRevision: 1,
-              workspaceRevision: 1,
-              locator: FORGE_LOCATOR,
-              active: true,
-              revision: 1,
-              generation: 1,
-              updatedAtMs: 1_795_000_000_000,
-              replayed: false,
-            },
-          ]),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/cli')) {
-        return Promise.resolve(jsonResponse(makeCliSettingsWire()));
-      }
-      if (url.endsWith('/diagnostics/console/discussion/personas')) {
-        return Promise.resolve(jsonResponse({ personas: [] }));
-      }
-      if (url.endsWith('/diagnostics/console/item-metadata') && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            items: [
-              {
-                item_kind: 'dag',
-                item_id: FAILED_RUN_ID,
-                workspace_id: PROJECT_ID,
-                custom_title: '회차별 토론 종료 확정과 부재중 알림 복구',
-                is_favorite: false,
-                is_deleted: false,
-                updated_at_ms: 1_795_490_446_109,
-                parent_item_id: DISCUSSION_ID,
-                execution_mode: 'dag',
-              },
-            ],
-          }),
-        );
-      }
       if (url.endsWith('/diagnostics/console/item-metadata') && method === 'POST') {
         upsertedMeta.push(parseJsonRecord(bodyStr));
         return Promise.resolve(jsonResponse({ items: [] }));
       }
-      if (url.endsWith('/diagnostics/console/discussions') && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            sessions: [
-              {
-                sessionId: DISCUSSION_ID,
-                workspaceId: PROJECT_ID,
-                workspaceName: 'herterarchy',
-                workspacePath: HOST_PATH,
-                goal: '회차별 토론 종료 확정',
-                presetId: 'architecture',
-                maxRounds: 2,
-                enableWebSearch: false,
-                models: {},
-                attachedSkills: [],
-                steps: [],
-                turns: [],
-                currentStepIndex: null,
-                status: 'completed',
-                stoppedByUser: false,
-                roundCounter: 2,
-                favorite: false,
-                startedAtMs: 1_795_000_000_000,
-                stepStartedAtMs: null,
-                updatedAtMs: 1_795_000_001_000,
-              },
-            ],
-          }),
-        );
-      }
       if (url.includes(`/diagnostics/console/discussions/${DISCUSSION_ID}`) && method === 'PATCH') {
-        return Promise.resolve(
-          jsonResponse({
-            sessionId: DISCUSSION_ID,
-            workspaceId: PROJECT_ID,
-            workspaceName: 'herterarchy',
-            workspacePath: HOST_PATH,
-            goal: '회차별 토론 종료 확정',
-            presetId: 'architecture',
-            maxRounds: 2,
-            enableWebSearch: false,
-            models: {},
-            attachedSkills: [],
-            steps: [],
-            turns: [],
-            currentStepIndex: null,
-            status: 'completed',
-            stoppedByUser: false,
-            roundCounter: 2,
-            favorite: false,
-            startedAtMs: 1_795_000_000_000,
-            stepStartedAtMs: null,
-            updatedAtMs: 1_795_000_002_000,
-          }),
-        );
+        return Promise.resolve(jsonResponse(discussionWire));
       }
       if (url.includes('/orchestrations/profiles')) {
         return Promise.resolve(jsonResponse(profilesPayload));
@@ -1894,18 +924,19 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`) && method === 'GET') {
         return Promise.resolve(jsonResponse({ runs: [failedRunWire] }));
       }
+      if (url.endsWith(`/dag-runs/${FAILED_RUN_ID}`) && method === 'DELETE') {
+        deletedRunIds.push(FAILED_RUN_ID);
+        return Promise.resolve(jsonResponse({ workspaceId: PROJECT_ID, dagRunId: FAILED_RUN_ID, deleted: true }));
+      }
       if (url.endsWith(`/dag-runs/${FAILED_RUN_ID}`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
             run: failedRunWire,
-            
             members: [
-              makeRunMemberWire(FAILED_RUN_ID, COORD_ID, 'coordinator', 'COORDINATOR', PROF_CARBON, 'KILLED'),
-              makeRunMemberWire(FAILED_RUN_ID, WORKER_ID, 'worker-1', 'WORKER', PROF_NEON, 'KILLED'),
-              makeRunMemberWire(FAILED_RUN_ID, VERIFIER_ID, 'verifier-1', 'VERIFIER', PROF_ASTRA, 'KILLED'),
+              makeMemberWire({ dagRunId: FAILED_RUN_ID, memberId: COORD_ID, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROF_CARBON, memberState: 'KILLED' }),
+              makeMemberWire({ dagRunId: FAILED_RUN_ID, memberId: WORKER_ID, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROF_NEON, memberState: 'KILLED' }),
+              makeMemberWire({ dagRunId: FAILED_RUN_ID, memberId: VERIFIER_ID, rosterName: 'verifier-1', roleKind: 'VERIFIER', profileId: PROF_ASTRA, memberState: 'KILLED' }),
             ],
-            
-            
             acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
@@ -1916,18 +947,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         return Promise.resolve(
           jsonResponse({
             events: [
-              {
-                eventId: parseDagRunEventId('77777777-7777-4777-8777-777777777777'),
-                workspaceId: PROJECT_ID,
-                dagRunId: FAILED_RUN_ID,
-                seq: parseDagRunEventSeq(1),
-                authorKind: 'SYSTEM',
-                authorMemberId: null,
-                authorName: 'operator',
-                authorEpoch: null,
-                body: `@all\ncoordinator: Decompose task waves/slices, enforce disjoint write_files, and gate settlement.\nworker-1: Execute isolated slice\nverifier-1: Independently verify GateProof\nReturn your findings as your CLI response.\n\n${ORIGINAL_PLAN_PROMPT}`,
-                createdAtMs: 1_795_490_446_200,
-              },
+              makeBoardEvent(
+                FAILED_RUN_ID,
+                `@all\ncoordinator: Decompose task waves/slices, enforce disjoint write_files, and gate settlement.\nworker-1: Execute isolated slice\nverifier-1: Independently verify GateProof\nReturn your findings as your CLI response.\n\n${ORIGINAL_PLAN_PROMPT}`,
+              ),
             ],
             nextAfterSeq: null,
             hasMore: false,
@@ -1935,20 +958,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         );
       }
       if (url.endsWith(`/dag-runs/${RESTARTED_RUN_ID}`) && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            run: restartedRunWire,
-            members: [],
-            acceptanceCriteria: [],
-            verificationPanel: null,
-            verdicts: [],
-          }),
-        );
+        return Promise.resolve(jsonResponse({ run: restartedRunWire, members: [], acceptanceCriteria: [], verificationPanel: null, verdicts: [] }));
       }
       if (url.includes(`/dag-runs/${RESTARTED_RUN_ID}/events`) && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }),
-        );
+        return Promise.resolve(jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }));
       }
       if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
         const rec = parseJsonRecord(bodyStr);
@@ -1971,169 +984,65 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
           });
         }
         return Promise.resolve(
-          jsonResponse(
+          makeLaunchEnvelope(
+            { ...restartedRunWire, state: 'SETTLED' },
+            [
+              makeMemberWire({ dagRunId: RESTARTED_RUN_ID, memberId: COORD_ID, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROF_CARBON, memberState: 'WAITING' }),
+              makeMemberWire({ dagRunId: RESTARTED_RUN_ID, memberId: WORKER_ID, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROF_NEON, memberState: 'WAITING' }),
+              makeMemberWire({ dagRunId: RESTARTED_RUN_ID, memberId: VERIFIER_ID, rosterName: 'verifier-1', roleKind: 'VERIFIER', profileId: PROF_ASTRA, memberState: 'WAITING' }),
+            ],
+            'IDLE',
+          ),
+        );
+      }
+      return Promise.resolve(
+        makeBaseGatewayFallback(url, method, {
+          registeredScope: true,
+          discussions: [discussionWire],
+          itemMetadata: [
             {
-              run: { ...restartedRunWire, state: 'SETTLED' },
-              members: [
-                makeRunMemberWire(RESTARTED_RUN_ID, COORD_ID, 'coordinator', 'COORDINATOR', PROF_CARBON, 'WAITING'),
-                makeRunMemberWire(RESTARTED_RUN_ID, WORKER_ID, 'worker-1', 'WORKER', PROF_NEON, 'WAITING'),
-                makeRunMemberWire(RESTARTED_RUN_ID, VERIFIER_ID, 'verifier-1', 'VERIFIER', PROF_ASTRA, 'WAITING'),
-              ],
-              driverStatus: 'IDLE',
-              replayed: false,
-              registeredScope: {
-                workspaceId: PROJECT_ID,
-                locationId: LOCATION_ID,
-                locationRevision: 1,
-                workspaceRevision: 1,
-                locator: FORGE_LOCATOR,
-              },
+              item_kind: 'dag',
+              item_id: FAILED_RUN_ID,
+              workspace_id: PROJECT_ID,
+              custom_title: '회차별 토론 종료 확정과 부재중 알림 복구',
+              is_favorite: false,
+              updated_at_ms: 1_795_490_446_109,
+              parent_item_id: DISCUSSION_ID,
+              execution_mode: 'dag',
             },
-            201,
-          ),
-        );
-      }
-      if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
-        return Promise.resolve(
-          jsonResponse(
-            {
-              run: restartedRunWire,
-              replayed: false,
-            },
-            201,
-          ),
-        );
-      }
-      if (url.endsWith(`/dag-runs/${RESTARTED_RUN_ID}/members`) && method === 'POST') {
-        const rec = parseJsonRecord(bodyStr);
-        const identityRec =
-          typeof rec.identity === 'object' && rec.identity !== null && !Array.isArray(rec.identity)
-            ? Object.fromEntries(Object.entries(rec.identity))
-            : {};
-        const memberId = readStr(rec, 'memberId');
-        const rosterName = readStr(rec, 'rosterName');
-        const roleKindRaw = readStr(rec, 'roleKind').toUpperCase();
-        const roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER' =
-          roleKindRaw === 'COORDINATOR'
-            ? 'COORDINATOR'
-            : roleKindRaw === 'VERIFIER'
-              ? 'VERIFIER'
-              : 'WORKER';
-        const profileId = readStr(identityRec, 'profileId');
-        addedMembers.push({ rosterName, profileId });
-        return Promise.resolve(
-          jsonResponse(
-            makeRunMemberWire(
-              RESTARTED_RUN_ID,
-              memberId,
-              rosterName,
-              roleKind,
-              profileId,
-              'WAITING',
-            ),
-            201,
-          ),
-        );
-      }
-      if (url.endsWith(`/dag-runs/${RESTARTED_RUN_ID}/events`) && method === 'POST') {
-        const rec = parseJsonRecord(bodyStr);
-        const body = readStr(rec, 'body');
-        postedBodies.push(body);
-        return Promise.resolve(
-          jsonResponse(
-            {
-              event: {
-                eventId: parseDagRunEventId('77777777-7777-4777-8777-777777777788'),
-                workspaceId: PROJECT_ID,
-                dagRunId: RESTARTED_RUN_ID,
-                seq: parseDagRunEventSeq(1),
-                authorKind: 'SYSTEM',
-                authorMemberId: null,
-                authorName: 'operator',
-                authorEpoch: null,
-                body,
-                createdAtMs: 1_795_494_500_100,
-              },
-              wokenMemberIds: [],
-              coalescedWakeMemberIds: [],
-              replayed: false,
-            },
-            201,
-          ),
-        );
-      }
-      if (url.endsWith('/forges/dags/current')) {
-        return Promise.resolve(jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { found: false } }));
-      }
-      if (url.endsWith('/diagnostics/console/notifications')) {
-        return Promise.resolve(jsonResponse({ redisConnected: false, channel: 'none', retentionDays: 3, items: [] }));
-      }
-      if (url.includes('/mixed/workspace-skills')) {
-        return Promise.resolve(jsonResponse({ workspaceId: PROJECT_ID, skills: [], truncated: false }));
-      }
-      return Promise.resolve(jsonResponse({}, 404));
+          ],
+        }),
+      );
     });
 
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: restartFetch,
-    });
-
-    rememberSelectedProject(PROJECT_ID);
-    render(
-      <App
-        client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
-        initialCenterView="empty"
-      />,
-    );
+    renderTestApp(restartFetch);
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    const dagChildRow = await within(sidebar).findByTestId(
-      `sidebar-project-thread-exec-${FAILED_RUN_ID}`,
-    );
-    await user.click(
-      within(dagChildRow).getByRole('button', { name: /회차별 토론 종료 확정과 부재중 알림 복구/ }),
-    );
+    const dagChildRow = await within(sidebar).findByTestId(`sidebar-project-thread-exec-${FAILED_RUN_ID}`);
+    await user.click(within(dagChildRow).getByRole('button', { name: /회차별 토론 종료 확정과 부재중 알림 복구/ }));
 
     const studio = await screen.findByTestId('dag-studio-canvas-view');
-    expect(within(studio).getByTestId(`dag-studio-node-${COORD_ID}`).textContent).toContain(
-      'gemini-4-carbon · medium',
-    );
-    expect(within(studio).getByTestId(`dag-studio-node-${WORKER_ID}`).textContent).toContain(
-      'gemini-4-neon · extra',
-    );
-    expect(within(studio).getByTestId(`dag-studio-node-${VERIFIER_ID}`).textContent).toContain(
-      'gpt-6.2-astra · high',
-    );
+    expect(within(studio).getByTestId(`dag-studio-node-${COORD_ID}`).textContent).toContain('gemini-4-carbon · medium');
+    expect(within(studio).getByTestId(`dag-studio-node-${WORKER_ID}`).textContent).toContain('gemini-4-neon · extra');
+    expect(within(studio).getByTestId(`dag-studio-node-${VERIFIER_ID}`).textContent).toContain('gpt-6.2-astra · high');
 
-    await user.click(
-      within(studio).getByRole('button', { name: /실패 단계\(Stage 1\)부터 다시 시작/ }),
-    );
+    await user.click(within(studio).getByRole('button', { name: /실패 단계\(Stage 1\)부터 다시 시작/ }));
 
     await waitFor(() => {
       expect(addedMembers).toHaveLength(3);
     });
-
-    // Must preserve exact mixed AGY + Codex profiles (NOT revert to all-GPT!)
     expect(addedMembers).toEqual([
       { rosterName: 'coordinator', profileId: PROF_CARBON },
       { rosterName: 'worker-1', profileId: PROF_NEON },
       { rosterName: 'verifier-1', profileId: PROF_ASTRA },
     ]);
-
-    // Must preserve the original multi-line plan prompt (NOT fall back to short header title!)
     expect(postedBodies[0]).toContain('# 목표와 실행 범위');
     expect(postedBodies[0]).toContain('회차별 종료 커밋과 부재중 알림 복구를 검증한다.');
 
-    // Must retire superseded failed run in-place and keep parentThreadId attached
-    expect(
-      upsertedMeta.some(
-        (m) => m.item_kind === 'dag' && m.item_id === FAILED_RUN_ID && m.is_deleted === true,
-      ),
-    ).toBe(true);
+    await waitFor(() => {
+      expect(deletedRunIds).toContain(FAILED_RUN_ID);
+    });
+    expect(upsertedMeta.some((m) => 'is_deleted' in m)).toBe(false);
     expect(
       upsertedMeta.some(
         (m) =>
@@ -2156,434 +1065,84 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     const PROF_CARBON_MED = parseProfileId('aaaa1111-1111-4111-8111-111111111111');
     const PROF_NEON_EXTRA = parseProfileId('bbbb2222-2222-4222-8222-222222222222');
     const PROF_ASTRA_HIGH = parseProfileId('cccc3333-3333-4333-8333-333333333333');
-    const ORIGINAL_PROMPT =
-      'SQLite authority regression verification prompt for Stage 2 resume without memory refs.';
+    const ORIGINAL_PROMPT = 'SQLite authority regression verification prompt for Stage 2 resume without memory refs.';
 
     let liveRunState: 'ACTIVE' | 'ABORTED' = 'ACTIVE';
     let liveDriverStatus: 'RUNNING' | 'PAUSED' = 'RUNNING';
     const pauseCalls: string[] = [];
     const abortCalls: string[] = [];
     const singleProfileLookups: string[] = [];
-    const createdProfiles: Array<{
-      readonly profileId: string;
-      readonly cliEngine: 'codex' | 'agy';
-      readonly modelId: string;
-      readonly effect: string;
-    }> = [];
-    const resumedAddedMembers: Array<{ readonly rosterName: string; readonly profileId: string }> =
-      [];
+    const createdProfiles: Array<{ readonly cliEngine: 'codex' | 'agy'; readonly modelId: string; readonly effect: string }> = [];
+    const resumedAddedMembers: Array<{ readonly rosterName: string; readonly profileId: string }> = [];
     const resumedDispatchedRosters: string[] = [];
-    const resumedMembersById = new Map<string, { readonly rosterName: string; readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER'; readonly profileId: string }>();
     const liveBoardBody = `@all\ncoordinator: Decompose task waves/slices, enforce disjoint write_files, and gate settlement.\nworker-1: Execute Stage 2 implementation\nverifier-1: Verify Stage 3 gate\nReturn your findings as your CLI response.\n\n${ORIGINAL_PROMPT}`;
 
-    const carbonPref = {
-      cliEngine: 'agy' as const,
-      preferredModel: 'gemini-4-carbon',
-      preferredReasoning: 'medium',
-      capabilities: [],
-      rolePromptDigestHex: null,
-    };
-    const astraPref = {
-      cliEngine: 'codex' as const,
-      preferredModel: 'gpt-6.2-astra',
-      preferredReasoning: 'high',
-      capabilities: [],
-      rolePromptDigestHex: null,
-    };
+    const carbonPref = { cliEngine: 'agy' as const, preferredModel: 'gemini-4-carbon', preferredReasoning: 'medium', capabilities: [], rolePromptDigestHex: null };
+    const astraPref = { cliEngine: 'codex' as const, preferredModel: 'gpt-6.2-astra', preferredReasoning: 'high', capabilities: [], rolePromptDigestHex: null };
+    const discussionWire = makeDiscussionSessionWire('disc-pause-resume', 'Pause & SQLite Stage 2 Resume');
 
-    const makeLiveRunWire = (): unknown => ({
-      dagRunId: LIVE_RUN_ID,
-      workspaceId: PROJECT_ID,
-      title: 'Pause & SQLite Stage 2 Resume',
-      
-      state: liveRunState,
-      maxMembers: 3,
-      maxSpawnDepth: 0,
-      maxTotalTurns: 12,
-      totalTurnsUsed: 1,
-      requiredVerifierQuorum: 1,
-      
-      baselineCommitOid: 'a'.repeat(40),
-      baselineTreeBlake3Hex: 'b'.repeat(64),
-      convergedCommitOid: null,
-      convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
-      
-      settlementRequestId: null,
-      revision: liveRunState === 'ABORTED' ? 3 : 2,
-      createdAtMs: 1_795_490_446_109,
-      updatedAtMs: 1_795_490_469_343,
-      replayed: false,
-    });
-
-    const makeLiveMembersWire = (): readonly unknown[] => [
-      {
-        memberId: COORD_ID,
+    const makeLiveRun = () =>
+      makeRunWire({
         dagRunId: LIVE_RUN_ID,
-        workspaceId: PROJECT_ID,
-        rosterName: 'coordinator',
-        roleKind: 'COORDINATOR',
-        parentMemberId: null,
-        spawnDepth: 0,
-        workspaceMode: 'INHERIT',
-        worktreePath: null,
-        memberState: 'WAITING',
-        identity: {
-          profileId: PROF_CARBON_MED,
-          participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-          principal: { kind: 'trusted_stdio', id: '' },
-        },
-        executionPreference: carbonPref,
-        committedSeenSeq: 1,
-        inflightTargetSeq: 1,
-        activeSnapshotId: null,
-        attemptEpoch: 1,
-        turnsUsed: 1,
-        
-        
-        lastOutputCommitOid: null,
-        lastOutputTreeBlake3Hex: null,
-        createdAtMs: 1_795_490_446_109,
-        updatedAtMs: 1_795_490_450_000,
-      },
-      {
-        // Intentionally omit wire executionPreference (null) while listProfiles(64) returns []
-        // to prove pagination-proof single-profile lookup via GET /orchestrations/profiles/{profile_id}.
+        title: 'Pause & SQLite Stage 2 Resume',
+        state: liveRunState,
+        maxMembers: 3,
+        maxTotalTurns: 12,
+        totalTurnsUsed: 1,
+        revision: liveRunState === 'ABORTED' ? 3 : 2,
+      });
+
+    const makeLiveMembers = () => [
+      makeMemberWire({ dagRunId: LIVE_RUN_ID, memberId: COORD_ID, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROF_CARBON_MED, memberState: 'WAITING', attemptEpoch: 1, turnsUsed: 1, executionPreference: carbonPref }),
+      makeMemberWire({
+        dagRunId: LIVE_RUN_ID,
         memberId: WORKER_ID,
-        dagRunId: LIVE_RUN_ID,
-        workspaceId: PROJECT_ID,
         rosterName: 'worker-1',
         roleKind: 'WORKER',
-        parentMemberId: null,
-        spawnDepth: 0,
-        workspaceMode: 'SHARE',
-        worktreePath: null,
-        memberState:
-          liveRunState === 'ABORTED'
-            ? 'KILLED'
-            : liveDriverStatus === 'PAUSED'
-              ? 'WAKE_QUEUED'
-              : 'WORKING',
-        identity: {
-          profileId: PROF_NEON_EXTRA,
-          participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-          principal: { kind: 'trusted_stdio', id: '' },
-        },
-        executionPreference: null,
-        committedSeenSeq: 0,
-        inflightTargetSeq: 1,
-        activeSnapshotId: null,
+        profileId: PROF_NEON_EXTRA,
+        memberState: liveRunState === 'ABORTED' ? 'KILLED' : liveDriverStatus === 'PAUSED' ? 'WAKE_QUEUED' : 'WORKING',
         attemptEpoch: 1,
-        turnsUsed: 0,
-        
-        
-        lastOutputCommitOid: null,
-        lastOutputTreeBlake3Hex: null,
-        createdAtMs: 1_795_490_446_109,
-        updatedAtMs: 1_795_490_469_343,
-      },
-      {
-        memberId: VERIFIER_ID,
-        dagRunId: LIVE_RUN_ID,
-        workspaceId: PROJECT_ID,
-        rosterName: 'verifier-1',
-        roleKind: 'VERIFIER',
-        parentMemberId: null,
-        spawnDepth: 0,
-        workspaceMode: 'INHERIT',
-        worktreePath: null,
-        memberState: liveRunState === 'ABORTED' ? 'KILLED' : 'WAITING',
-        identity: {
-          profileId: PROF_ASTRA_HIGH,
-          participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-          principal: { kind: 'trusted_stdio', id: '' },
-        },
-        executionPreference: astraPref,
-        committedSeenSeq: 0,
-        inflightTargetSeq: 1,
-        activeSnapshotId: null,
-        attemptEpoch: 0,
-        turnsUsed: 0,
-        
-        
-        lastOutputCommitOid: null,
-        lastOutputTreeBlake3Hex: null,
-        createdAtMs: 1_795_490_446_109,
-        updatedAtMs: 1_795_490_469_343,
-      },
+        executionPreference: null,
+      }),
+      makeMemberWire({ dagRunId: LIVE_RUN_ID, memberId: VERIFIER_ID, rosterName: 'verifier-1', roleKind: 'VERIFIER', profileId: PROF_ASTRA_HIGH, memberState: liveRunState === 'ABORTED' ? 'KILLED' : 'WAITING', executionPreference: astraPref }),
     ];
 
-    const resumedRunWire = {
-      dagRunId: RESUMED_RUN_ID,
-      workspaceId: PROJECT_ID,
-      title: 'Pause & SQLite Stage 2 Resume',
-      
-      state: 'ACTIVE',
-      maxMembers: 3,
-      maxSpawnDepth: 0,
-      maxTotalTurns: 12,
-      totalTurnsUsed: 0,
-      requiredVerifierQuorum: 1,
-      
-      baselineCommitOid: 'a'.repeat(40),
-      baselineTreeBlake3Hex: 'b'.repeat(64),
-      convergedCommitOid: null,
-      convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
-      
-      settlementRequestId: null,
-      revision: 1,
-      createdAtMs: 1_795_495_000_000,
-      updatedAtMs: 1_795_495_000_000,
-      replayed: false,
-    };
+    const resumedRunWire = makeRunWire({ dagRunId: RESUMED_RUN_ID, title: 'Pause & SQLite Stage 2 Resume', state: 'ACTIVE', maxMembers: 3, maxTotalTurns: 12 });
 
     const makeBackendFetch = (): typeof fetch =>
       vi.fn<typeof fetch>((input, init) => {
-        const url =
-          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         const method = init?.method ?? 'GET';
         const bodyStr = typeof init?.body === 'string' ? init.body : '';
 
-        if (url.endsWith('/healthz')) {
-          return Promise.resolve(jsonResponse({ status: 'alive', request_id: 'req-hz' }));
-        }
-        if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
-          return Promise.resolve(
-            jsonResponse({
-              projects: [
-                {
-                  project_id: PROJECT_ID,
-                  workspace_id: PROJECT_ID,
-                  display_name: 'herterarchy',
-                  host_path: HOST_PATH,
-                  created_at_ms: 1_795_000_000_000,
-                  updated_at_ms: 1_795_000_000_000,
-                },
-              ],
-            }),
-          );
-        }
-        if (url.endsWith(`/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`)) {
-          return Promise.resolve(
-            jsonResponse({
-              projectId: PROJECT_ID,
-              workspaceId: PROJECT_ID,
-              displayName: 'herterarchy',
-              hostPath: HOST_PATH,
-              locationId: LOCATION_ID,
-              locationRevision: 1,
-              workspaceRevision: 1,
-              locator: FORGE_LOCATOR,
-              scopeRevision: 1,
-              generation: 1,
-              active: true,
-            }),
-          );
-        }
-        if (url.endsWith('/forges/locations/list')) {
-          return Promise.resolve(
-            jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } }),
-          );
-        }
-        if (url.endsWith('/forges/activities/list')) {
-          return Promise.resolve(
-            jsonResponse({
-              forge_api: 1,
-              request_id: REQUEST_ID,
-              ok: true,
-              result: {
-                scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR },
-                activities: [],
-              },
-            }),
-          );
-        }
-        if (url.endsWith('/orchestrations/workspaces/scopes')) {
-          return Promise.resolve(
-            jsonResponse([
-              {
-                workspaceId: PROJECT_ID,
-                locationId: LOCATION_ID,
-                locationRevision: 1,
-                workspaceRevision: 1,
-                locator: FORGE_LOCATOR,
-                active: true,
-                revision: 1,
-                generation: 1,
-                updatedAtMs: 1_795_000_000_000,
-                replayed: false,
-              },
-            ]),
-          );
-        }
-        if (url.endsWith('/diagnostics/console/cli')) {
-          return Promise.resolve(jsonResponse(makeCliSettingsWire()));
-        }
-        if (url.endsWith('/diagnostics/console/discussion/personas')) {
-          return Promise.resolve(jsonResponse({ personas: [] }));
-        }
-        if (url.endsWith('/diagnostics/console/discussions')) {
-          return Promise.resolve(
-            jsonResponse({
-              sessions: [
-                {
-                  sessionId: 'disc-pause-resume',
-                  workspaceId: PROJECT_ID,
-                  workspaceName: 'herterarchy',
-                  workspacePath: HOST_PATH,
-                  goal: 'Pause & SQLite Stage 2 Resume',
-                  presetId: 'architecture',
-                  maxRounds: 2,
-                  enableWebSearch: false,
-                  models: {},
-                  attachedSkills: [],
-                  steps: [],
-                  turns: [],
-                  currentStepIndex: null,
-                  status: 'completed',
-                  stoppedByUser: false,
-                  roundCounter: 2,
-                  favorite: false,
-                  startedAtMs: 1_795_000_000_000,
-                  stepStartedAtMs: null,
-                  updatedAtMs: 1_795_000_001_000,
-                },
-              ],
-            }),
-          );
-        }
         if (url.includes('/diagnostics/console/discussions/disc-pause-resume') && method === 'PATCH') {
-          return Promise.resolve(
-            jsonResponse({
-              sessionId: 'disc-pause-resume',
-              workspaceId: PROJECT_ID,
-              workspaceName: 'herterarchy',
-              workspacePath: HOST_PATH,
-              goal: 'Pause & SQLite Stage 2 Resume',
-              presetId: 'architecture',
-              maxRounds: 2,
-              enableWebSearch: false,
-              models: {},
-              attachedSkills: [],
-              steps: [],
-              turns: [],
-              currentStepIndex: null,
-              status: 'completed',
-              stoppedByUser: false,
-              roundCounter: 2,
-              favorite: false,
-              startedAtMs: 1_795_000_000_000,
-              stepStartedAtMs: null,
-              updatedAtMs: 1_795_000_002_000,
-            }),
-          );
-        }
-        if (url.endsWith('/diagnostics/console/item-metadata') && method === 'GET') {
-          return Promise.resolve(
-            jsonResponse({
-              items: [
-                {
-                  item_kind: 'dag',
-                  item_id: LIVE_RUN_ID,
-                  workspace_id: PROJECT_ID,
-                  custom_title: 'Pause & SQLite Stage 2 Resume',
-                  is_favorite: false,
-                  is_deleted: false,
-                  updated_at_ms: 1_795_490_446_109,
-                  parent_item_id: 'disc-pause-resume',
-                  execution_mode: 'dag',
-                },
-              ],
-            }),
-          );
+          return Promise.resolve(jsonResponse(discussionWire));
         }
         if (url.endsWith('/diagnostics/console/item-metadata') && method === 'POST') {
           return Promise.resolve(jsonResponse({ items: [] }));
         }
-        if (url.endsWith('/orchestrations/profiles?limit=64') && method === 'GET') {
-          // Intentionally empty (simulating >64 profiles pagination gap)
-          return Promise.resolve(jsonResponse([]));
-        }
         if (url.endsWith(`/orchestrations/profiles/${PROF_NEON_EXTRA}`) && method === 'GET') {
           singleProfileLookups.push(PROF_NEON_EXTRA);
-          return Promise.resolve(
-            jsonResponse(makeProfileWire('agy', 'gemini-4-neon', 'extra', PROF_NEON_EXTRA)),
-          );
-        }
-        if (url.endsWith('/orchestrations/profiles') && method === 'POST') {
-          const rec = parseJsonRecord(bodyStr);
-          const pref = parseJsonRecord(JSON.stringify(rec.executionPreference ?? {}));
-          const cliEngine: 'codex' | 'agy' = readStr(pref, 'cliEngine') === 'agy' ? 'agy' : 'codex';
-          const modelId = readStr(rec, 'preferredModel');
-          const effect = readStr(rec, 'preferredReasoning');
-          const newProfileId = parseProfileId(
-            `dddd4444-4444-4444-8444-${String(createdProfiles.length + 1).padStart(12, '0')}`,
-          );
-          createdProfiles.push({ profileId: newProfileId, cliEngine, modelId, effect });
-          return Promise.resolve(
-            jsonResponse({
-              profile: makeProfileWire(cliEngine, modelId, effect, newProfileId),
-              created: true,
-            }),
-          );
+          return Promise.resolve(jsonResponse(makeProfileWire('agy', 'gemini-4-neon', 'extra', PROF_NEON_EXTRA)));
         }
         if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`) && method === 'GET') {
-          return Promise.resolve(jsonResponse({ runs: [makeLiveRunWire()] }));
+          return Promise.resolve(jsonResponse({ runs: [makeLiveRun()] }));
         }
         if (url.endsWith(`/dag-runs/${LIVE_RUN_ID}/pause`) && method === 'POST') {
           pauseCalls.push(LIVE_RUN_ID);
           liveDriverStatus = 'PAUSED';
-          return Promise.resolve(
-            jsonResponse({
-              run: makeLiveRunWire(),
-              members: makeLiveMembersWire(),
-              driverStatus: 'PAUSED',
-              terminalDisposition: null,
-            }),
-          );
+          return Promise.resolve(jsonResponse({ run: makeLiveRun(), members: makeLiveMembers(), driverStatus: 'PAUSED', terminalDisposition: null }));
         }
         if (url.endsWith(`/dag-runs/${LIVE_RUN_ID}/abort`) && method === 'POST') {
           abortCalls.push(LIVE_RUN_ID);
           liveRunState = 'ABORTED';
-          return Promise.resolve(jsonResponse(makeLiveRunWire()));
+          return Promise.resolve(jsonResponse(makeLiveRun()));
         }
         if (url.endsWith(`/dag-runs/${LIVE_RUN_ID}`) && method === 'GET') {
-          return Promise.resolve(
-            jsonResponse({
-              run: makeLiveRunWire(),
-              
-              members: makeLiveMembersWire(),
-              
-              
-              acceptanceCriteria: [],
-              verificationPanel: null,
-              verdicts: [],
-              driverStatus: liveDriverStatus,
-            }),
-          );
+          return Promise.resolve(jsonResponse({ run: makeLiveRun(), members: makeLiveMembers(), acceptanceCriteria: [], verificationPanel: null, verdicts: [], driverStatus: liveDriverStatus }));
         }
         if (url.includes(`/dag-runs/${LIVE_RUN_ID}/events`) && method === 'GET') {
-          return Promise.resolve(
-            jsonResponse({
-              events: [
-                {
-                  eventId: parseDagRunEventId('77777777-1111-4777-8777-777777777777'),
-                  workspaceId: PROJECT_ID,
-                  dagRunId: LIVE_RUN_ID,
-                  seq: parseDagRunEventSeq(1),
-                  authorKind: 'SYSTEM',
-                  authorMemberId: null,
-                  authorName: 'operator',
-                  authorEpoch: null,
-                  body: liveBoardBody,
-                  createdAtMs: 1_795_490_446_200,
-                },
-              ],
-              nextAfterSeq: null,
-              hasMore: false,
-            }),
-          );
+          return Promise.resolve(jsonResponse({ events: [makeBoardEvent(LIVE_RUN_ID, liveBoardBody)], nextAfterSeq: null, hasMore: false }));
         }
         if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
           const rec = parseJsonRecord(bodyStr);
@@ -2595,278 +1154,91 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
             const modelId = readStr(slotRec, 'modelId');
             const effect = readStr(slotRec, 'effect');
             const rosterName = role === 'COORDINATOR' ? 'coordinator' : role === 'VERIFIER' ? 'verifier-1' : 'worker-1';
-            const profileId =
-              rosterName === 'coordinator' ? PROF_CARBON_MED : rosterName === 'worker-1' ? PROF_NEON_EXTRA : PROF_ASTRA_HIGH;
-            createdProfiles.push({ profileId, cliEngine: provider, modelId, effect });
+            const profileId = rosterName === 'coordinator' ? PROF_CARBON_MED : rosterName === 'worker-1' ? PROF_NEON_EXTRA : PROF_ASTRA_HIGH;
+            createdProfiles.push({ cliEngine: provider, modelId, effect });
             resumedAddedMembers.push({ rosterName, profileId });
             resumedDispatchedRosters.push(rosterName);
           }
           return Promise.resolve(
-            jsonResponse(
-              {
-                run: { ...resumedRunWire, state: 'SETTLED' },
-                members: makeLiveMembersWire().map((raw) => ({
-                  ...(typeof raw === 'object' && raw !== null ? raw : {}),
-                  dagRunId: RESUMED_RUN_ID,
-                  memberState: 'WAITING',
-                  turnsUsed: 1,
-                })),
-                driverStatus: 'IDLE',
-                replayed: false,
-                registeredScope: {
-                  workspaceId: PROJECT_ID,
-                  locationId: LOCATION_ID,
-                  locationRevision: 1,
-                  workspaceRevision: 1,
-                  locator: FORGE_LOCATOR,
-                },
-              },
-              201,
-            ),
-          );
-        }
-        if (url.endsWith(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs`) && method === 'POST') {
-          return Promise.resolve(
-            jsonResponse(
-              {
-                run: resumedRunWire,
-              },
-              201,
-            ),
-          );
-        }
-        if (url.endsWith(`/dag-runs/${RESUMED_RUN_ID}/members`) && method === 'POST') {
-          const rec = parseJsonRecord(bodyStr);
-          const identityRec = parseJsonRecord(JSON.stringify(rec.identity ?? {}));
-          const memberId = readStr(rec, 'memberId');
-          const rosterName = readStr(rec, 'rosterName');
-          const rawRole = readStr(rec, 'roleKind').toUpperCase();
-          const roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER' =
-            rawRole === 'COORDINATOR'
-              ? 'COORDINATOR'
-              : rawRole === 'VERIFIER'
-                ? 'VERIFIER'
-                : 'WORKER';
-          const profileId = readStr(identityRec, 'profileId');
-          resumedAddedMembers.push({ rosterName, profileId });
-          resumedMembersById.set(memberId, { rosterName, roleKind, profileId });
-          const matchedCreated = createdProfiles.find((p) => p.profileId === profileId);
-          return Promise.resolve(
-            jsonResponse(
-              {
-                memberId,
-                dagRunId: RESUMED_RUN_ID,
-                workspaceId: PROJECT_ID,
-                rosterName,
-                roleKind,
-                parentMemberId: null,
-                spawnDepth: 0,
-                workspaceMode: roleKind === 'WORKER' ? 'SHARE' : 'INHERIT',
-                worktreePath: null,
-                memberState: 'WAITING',
-                identity: {
-                  profileId,
-                  participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-                  principal: { kind: 'trusted_stdio', id: '' },
-                },
-                executionPreference:
-                  matchedCreated !== undefined
-                    ? {
-                        cliEngine: matchedCreated.cliEngine,
-                        preferredModel: matchedCreated.modelId,
-                        preferredReasoning: matchedCreated.effect,
-                        capabilities: [],
-                        rolePromptDigestHex: null,
-                      }
-                    : null,
-                committedSeenSeq: 0,
-                inflightTargetSeq: 1,
-                activeSnapshotId: null,
-                attemptEpoch: 0,
-                turnsUsed: 0,
-                
-                
-                lastOutputCommitOid: null,
-                lastOutputTreeBlake3Hex: null,
-                createdAtMs: 1_795_495_000_000,
-                updatedAtMs: 1_795_495_000_000,
-              },
-              201,
-            ),
-          );
-        }
-        if (url.endsWith(`/dag-runs/${RESUMED_RUN_ID}/events`) && method === 'POST') {
-          const rec = parseJsonRecord(bodyStr);
-          return Promise.resolve(
-            jsonResponse(
-              {
-                event: {
-                  eventId: parseDagRunEventId(readStr(rec, 'eventId') || '77777777-1111-4777-8777-777777777788'),
-                  workspaceId: PROJECT_ID,
-                  dagRunId: RESUMED_RUN_ID,
-                  seq: parseDagRunEventSeq(1),
-                  authorKind: 'SYSTEM',
-                  authorMemberId: null,
-                  authorName: 'operator',
-                  authorEpoch: null,
-                  body: readStr(rec, 'body'),
-                  createdAtMs: 1_795_495_000_100,
-                },
-                wokenMemberIds: Array.from(resumedMembersById.keys()),
-                coalescedWakeMemberIds: [],
-                replayed: false,
-              },
-              201,
+            makeLaunchEnvelope(
+              { ...resumedRunWire, state: 'SETTLED' },
+              makeLiveMembers().map((m) => ({ ...m, dagRunId: RESUMED_RUN_ID, memberState: 'WAITING', turnsUsed: 1 })),
+              'IDLE',
             ),
           );
         }
         if (url.endsWith(`/dag-runs/${RESUMED_RUN_ID}`) && method === 'GET') {
-          return Promise.resolve(
-            jsonResponse({
-              run: resumedRunWire,
-              members: [],
-              acceptanceCriteria: [],
-              verificationPanel: null,
-              verdicts: [],
-            }),
-          );
+          return Promise.resolve(jsonResponse({ run: resumedRunWire, members: [], acceptanceCriteria: [], verificationPanel: null, verdicts: [] }));
         }
         if (url.includes(`/dag-runs/${RESUMED_RUN_ID}/events`) && method === 'GET') {
-          return Promise.resolve(
-            jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }),
-          );
+          return Promise.resolve(jsonResponse({ events: [], nextAfterSeq: null, hasMore: false }));
         }
-        if (url.endsWith('/turns/dispatch') && method === 'POST') {
-          const rec = parseJsonRecord(bodyStr);
-          const memberId = url.split('/').at(-3) ?? '';
-          const member = resumedMembersById.get(memberId);
-          if (member === undefined) {
-            return Promise.resolve(jsonResponse({}, 404));
-          }
-          resumedDispatchedRosters.push(member.rosterName);
-          const prof = createdProfiles.find((p) => p.profileId === member.profileId);
-          return Promise.resolve(
-            jsonResponse(
-              makeDispatchReceiptWire({
-                dagRunId: RESUMED_RUN_ID,
-                memberId,
-                rosterName: member.rosterName,
-                roleKind: member.roleKind,
-                profileId: member.profileId,
-                snapshotId: readStr(rec, 'snapshotId'),
-                activityId: readStr(rec, 'activityId') || ACTIVITY_ID,
-                engine: prof?.cliEngine ?? 'codex',
-                modelId: prof?.modelId ?? 'gpt-6.2-astra',
-                effect: prof?.effect ?? 'high',
-                worktreePath: readStr(rec, 'defaultWorktreePath'),
-              }),
-            ),
-          );
-        }
-        if (url.endsWith('/diagnostics/console/notifications')) {
-          return Promise.resolve(
-            jsonResponse({ redisConnected: false, channel: 'none', retentionDays: 3, items: [] }),
-          );
-        }
-        if (url.includes('/mixed/workspace-skills')) {
-          return Promise.resolve(
-            jsonResponse({ workspaceId: PROJECT_ID, skills: [], truncated: false }),
-          );
-        }
-        return Promise.resolve(jsonResponse({}, 404));
+        return Promise.resolve(
+          makeBaseGatewayFallback(url, method, {
+            registeredScope: true,
+            discussions: [discussionWire],
+            itemMetadata: [
+              {
+                item_kind: 'dag',
+                item_id: LIVE_RUN_ID,
+                workspace_id: PROJECT_ID,
+                custom_title: 'Pause & SQLite Stage 2 Resume',
+                is_favorite: false,
+                updated_at_ms: 1_795_490_446_109,
+                parent_item_id: 'disc-pause-resume',
+                execution_mode: 'dag',
+              },
+            ],
+          }),
+        );
       });
 
-    // Session 1: Open running DAG, verify SQLite per-node model + reasoning (incl. single-profile lookup), and click Pause
-    rememberSelectedProject(PROJECT_ID);
-    const firstMount = render(
-      <App
-        client={new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl: makeBackendFetch() })}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
-        initialCenterView="empty"
-      />,
-    );
-
+    const firstMount = renderTestApp(makeBackendFetch());
     const sidebar1 = screen.getByLabelText('프로젝트와 최근 스레드');
     const row1 = await within(sidebar1).findByTestId(`sidebar-project-thread-exec-${LIVE_RUN_ID}`);
     await user.click(within(row1).getByRole('button', { name: /Pause & SQLite Stage 2 Resume/ }));
 
     const studio1 = await screen.findByTestId('dag-studio-canvas-view');
     await waitFor(() => {
-      expect(within(studio1).getByTestId(`dag-studio-node-${COORD_ID}`).textContent).toContain(
-        'gemini-4-carbon · medium',
-      );
-      expect(within(studio1).getByTestId(`dag-studio-node-${WORKER_ID}`).textContent).toContain(
-        'gemini-4-neon · extra',
-      );
-      expect(within(studio1).getByTestId(`dag-studio-node-${VERIFIER_ID}`).textContent).toContain(
-        'gpt-6.2-astra · high',
-      );
+      expect(within(studio1).getByTestId(`dag-studio-node-${COORD_ID}`).textContent).toContain('gemini-4-carbon · medium');
+      expect(within(studio1).getByTestId(`dag-studio-node-${WORKER_ID}`).textContent).toContain('gemini-4-neon · extra');
+      expect(within(studio1).getByTestId(`dag-studio-node-${VERIFIER_ID}`).textContent).toContain('gpt-6.2-astra · high');
     });
     expect(singleProfileLookups).toContain(PROF_NEON_EXTRA);
 
-    // Pause MUST call backend POST .../pause (NOT /abort!) AND keep paused UI (`일시 중단됨` + `중단 지점(Stage 2)부터 이어하기`)
     await user.click(within(studio1).getByTestId('dag-pause-button'));
     await waitFor(() => {
       expect(pauseCalls).toEqual([LIVE_RUN_ID]);
     });
     expect(abortCalls).toEqual([]);
     expect(within(studio1).getByTestId('dag-overall-verdict-pill').textContent).toContain('일시 중단됨');
-    expect(within(studio1).getByTestId('dag-retry-from-stage-button').textContent).toContain(
-      '중단 지점(Stage 2)부터 이어하기',
-    );
+    expect(within(studio1).getByTestId('dag-retry-from-stage-button').textContent).toContain('중단 지점(Stage 2)부터 이어하기');
 
-    // Session 2: Unmount completely (zero renderer memory state! Must NOT abort!) and reload from SQLite, then resume Stage 2
     firstMount.unmount();
     expect(abortCalls).toEqual([]);
 
-    rememberSelectedProject(PROJECT_ID);
-    render(
-      <App
-        client={new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl: makeBackendFetch() })}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
-        initialCenterView="empty"
-      />,
-    );
-
+    renderTestApp(makeBackendFetch());
     const sidebar2 = screen.getByLabelText('프로젝트와 최근 스레드');
     const row2 = await within(sidebar2).findByTestId(`sidebar-project-thread-exec-${LIVE_RUN_ID}`);
     await user.click(within(row2).getByRole('button', { name: /Pause & SQLite Stage 2 Resume/ }));
 
     const studio2 = await screen.findByTestId('dag-studio-canvas-view');
     await waitFor(() => {
-      expect(
-        within(studio2).getByTestId(`dag-studio-node-${COORD_ID}`).getAttribute('data-node-status'),
-      ).toBe('verified');
+      expect(within(studio2).getByTestId(`dag-studio-node-${COORD_ID}`).getAttribute('data-node-status')).toBe('verified');
       expect(within(studio2).getByTestId('dag-overall-verdict-pill').textContent).toContain('일시 중단됨');
     });
-    expect(within(studio2).getByTestId(`dag-studio-node-${WORKER_ID}`).textContent).toContain(
-      'gemini-4-neon · extra',
-    );
-    expect(within(studio2).getByTestId(`dag-studio-node-${VERIFIER_ID}`).textContent).toContain(
-      'gpt-6.2-astra · high',
-    );
+    expect(within(studio2).getByTestId(`dag-studio-node-${WORKER_ID}`).textContent).toContain('gemini-4-neon · extra');
+    expect(within(studio2).getByTestId(`dag-studio-node-${VERIFIER_ID}`).textContent).toContain('gpt-6.2-astra · high');
 
     await user.click(within(studio2).getByTestId('dag-retry-from-stage-button'));
-
     await waitFor(() => {
       expect(resumedAddedMembers).toHaveLength(3);
     });
-
-    // Exact SQLite profiles preserved (`medium` / `extra` / `high` — never defaulted to `carbon · high`)
-    expect(
-      createdProfiles.map(({ cliEngine, modelId, effect }) => ({ cliEngine, modelId, effect })),
-    ).toEqual([
+    expect(createdProfiles).toEqual([
       { cliEngine: 'agy', modelId: 'gemini-4-carbon', effect: 'medium' },
       { cliEngine: 'agy', modelId: 'gemini-4-neon', effect: 'extra' },
       { cliEngine: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
     ]);
-
-    // Stage 1 (@coordinator) is verified but this SQLite fixture exposes no persisted snapshot
-    // output for it, so reuse fails closed (no fabricated handoff) and it reruns with Stage 2/3.
     await waitFor(() => {
       expect(resumedDispatchedRosters).toEqual(['coordinator', 'worker-1', 'verifier-1']);
     });
@@ -2880,222 +1252,47 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     let createDagRunPostCount = 0;
     let brokenRunState: 'ACTIVE' | 'ABORTED' = 'ACTIVE';
 
-    const makeBrokenRunWire = (): unknown => ({
-      dagRunId: BROKEN_RUN_ID,
-      workspaceId: PROJECT_ID,
-      title: 'Unresolved Profile Fail-Closed Test',
-      
-      state: brokenRunState,
-      maxMembers: 1,
-      maxSpawnDepth: 0,
-      maxTotalTurns: 4,
-      totalTurnsUsed: 0,
-      requiredVerifierQuorum: 1,
-      
-      baselineCommitOid: 'a'.repeat(40),
-      baselineTreeBlake3Hex: 'b'.repeat(64),
-      convergedCommitOid: null,
-      convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
-      
-      settlementRequestId: null,
-      revision: brokenRunState === 'ABORTED' ? 3 : 2,
-      createdAtMs: 1_795_490_446_109,
-      updatedAtMs: 1_795_490_469_343,
-      replayed: false,
-    });
+    const makeBrokenRun = () =>
+      makeRunWire({
+        dagRunId: BROKEN_RUN_ID,
+        title: 'Unresolved Profile Fail-Closed Test',
+        state: brokenRunState,
+        maxMembers: 1,
+        revision: brokenRunState === 'ABORTED' ? 3 : 2,
+      });
 
     const failClosedFetch: typeof fetch = vi.fn<typeof fetch>((input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const method = init?.method ?? 'GET';
 
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(jsonResponse({ status: 'alive', request_id: 'req-hz' }));
-      }
-      if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
-        return Promise.resolve(
-          jsonResponse({
-            projects: [
-              {
-                project_id: PROJECT_ID,
-                workspace_id: PROJECT_ID,
-                display_name: 'herterarchy',
-                host_path: HOST_PATH,
-                created_at_ms: 1_795_000_000_000,
-                updated_at_ms: 1_795_000_000_000,
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith(`/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`)) {
-        return Promise.resolve(
-          jsonResponse({
-            projectId: PROJECT_ID,
-            workspaceId: PROJECT_ID,
-            displayName: 'herterarchy',
-            hostPath: HOST_PATH,
-            locationId: LOCATION_ID,
-            locationRevision: 1,
-            workspaceRevision: 1,
-            locator: FORGE_LOCATOR,
-            scopeRevision: 1,
-            generation: 1,
-            active: true,
-          }),
-        );
-      }
-      if (url.endsWith('/forges/locations/list')) {
-        return Promise.resolve(
-          jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } }),
-        );
-      }
-      if (url.endsWith('/forges/activities/list')) {
-        return Promise.resolve(
-          jsonResponse({
-            forge_api: 1,
-            request_id: REQUEST_ID,
-            ok: true,
-            result: {
-              scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR },
-              activities: [],
-            },
-          }),
-        );
-      }
-      if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(
-          jsonResponse([
-            {
-              workspaceId: PROJECT_ID,
-              locationId: LOCATION_ID,
-              locationRevision: 1,
-              workspaceRevision: 1,
-              locator: FORGE_LOCATOR,
-              active: true,
-              revision: 1,
-              generation: 1,
-              updatedAtMs: 1_795_000_000_000,
-              replayed: false,
-            },
-          ]),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/cli')) {
-        return Promise.resolve(jsonResponse(makeCliSettingsWire()));
-      }
-      if (url.endsWith('/diagnostics/console/discussion/personas')) {
-        return Promise.resolve(jsonResponse({ personas: [] }));
-      }
-      if (url.endsWith('/diagnostics/console/discussions')) {
-        return Promise.resolve(
-          jsonResponse({
-            sessions: [
-              {
-                sessionId: 'disc-fail-closed',
-                workspaceId: PROJECT_ID,
-                workspaceName: 'herterarchy',
-                workspacePath: HOST_PATH,
-                goal: 'Unresolved Profile Fail-Closed Test',
-                presetId: 'architecture',
-                maxRounds: 2,
-                enableWebSearch: false,
-                models: {},
-                attachedSkills: [],
-                steps: [],
-                turns: [],
-                currentStepIndex: null,
-                status: 'completed',
-                stoppedByUser: false,
-                roundCounter: 2,
-                favorite: false,
-                startedAtMs: 1_795_000_000_000,
-                stepStartedAtMs: null,
-                updatedAtMs: 1_795_000_001_000,
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/item-metadata')) {
-        return Promise.resolve(
-          jsonResponse({
-            items: [
-              {
-                item_kind: 'dag',
-                item_id: BROKEN_RUN_ID,
-                workspace_id: PROJECT_ID,
-                custom_title: 'Unresolved Profile Fail-Closed Test',
-                is_favorite: false,
-                is_deleted: false,
-                updated_at_ms: 1_795_490_446_109,
-                parent_item_id: 'disc-fail-closed',
-                execution_mode: 'dag',
-              },
-            ],
-          }),
-        );
-      }
-      if (url.endsWith('/orchestrations/profiles?limit=64')) {
-        return Promise.resolve(jsonResponse([]));
-      }
       if (url.endsWith(`/orchestrations/profiles/${MISSING_PROFILE_ID}`)) {
         return Promise.resolve(jsonResponse({ code: 'NOT_FOUND', message: 'Profile deleted' }, 404));
       }
       if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`) && method === 'GET') {
-        return Promise.resolve(jsonResponse({ runs: [makeBrokenRunWire()] }));
+        return Promise.resolve(jsonResponse({ runs: [makeBrokenRun()] }));
       }
       if (url.endsWith(`/dag-runs/${BROKEN_RUN_ID}/pause`) && method === 'POST') {
-        return Promise.resolve(
-          jsonResponse({
-            run: makeBrokenRunWire(),
-            members: [],
-            driverStatus: 'PAUSED',
-          }),
-        );
+        return Promise.resolve(jsonResponse({ run: makeBrokenRun(), members: [], driverStatus: 'PAUSED' }));
       }
       if (url.endsWith(`/dag-runs/${BROKEN_RUN_ID}/abort`) && method === 'POST') {
         brokenRunState = 'ABORTED';
-        return Promise.resolve(jsonResponse(makeBrokenRunWire()));
+        return Promise.resolve(jsonResponse(makeBrokenRun()));
       }
       if (url.endsWith(`/dag-runs/${BROKEN_RUN_ID}`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
-            run: makeBrokenRunWire(),
-            
+            run: makeBrokenRun(),
             members: [
-              {
-                memberId: COORD_ID,
+              makeMemberWire({
                 dagRunId: BROKEN_RUN_ID,
-                workspaceId: PROJECT_ID,
+                memberId: COORD_ID,
                 rosterName: 'coordinator',
                 roleKind: 'COORDINATOR',
-                parentMemberId: null,
-                spawnDepth: 0,
-                workspaceMode: 'INHERIT',
-                worktreePath: null,
+                profileId: MISSING_PROFILE_ID,
                 memberState: brokenRunState === 'ABORTED' ? 'KILLED' : 'WORKING',
-                identity: {
-                  profileId: MISSING_PROFILE_ID,
-                  participantId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-                  principal: { kind: 'trusted_stdio', id: '' },
-                },
                 executionPreference: null,
-                committedSeenSeq: 0,
-                inflightTargetSeq: 1,
-                activeSnapshotId: null,
-                attemptEpoch: 0,
-                turnsUsed: 0,
-                
-                
-                lastOutputCommitOid: null,
-                lastOutputTreeBlake3Hex: null,
-                createdAtMs: 1_795_490_446_109,
-                updatedAtMs: 1_795_490_469_343,
-              },
+              }),
             ],
-            
-            
             acceptanceCriteria: [],
             verificationPanel: null,
             verdicts: [],
@@ -3105,20 +1302,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       if (url.includes(`/dag-runs/${BROKEN_RUN_ID}/events`) && method === 'GET') {
         return Promise.resolve(
           jsonResponse({
-            events: [
-              {
-                eventId: parseDagRunEventId('77777777-2222-4777-8777-777777777777'),
-                workspaceId: PROJECT_ID,
-                dagRunId: BROKEN_RUN_ID,
-                seq: parseDagRunEventSeq(1),
-                authorKind: 'SYSTEM',
-                authorMemberId: null,
-                authorName: 'operator',
-                authorEpoch: null,
-                body: '@all\ncoordinator: Plan\nReturn your findings as your CLI response.\n\nOriginal prompt',
-                createdAtMs: 1_795_490_446_200,
-              },
-            ],
+            events: [makeBoardEvent(BROKEN_RUN_ID, '@all\ncoordinator: Plan\nReturn your findings as your CLI response.\n\nOriginal prompt')],
             nextAfterSeq: null,
             hasMore: false,
           }),
@@ -3132,29 +1316,27 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         createDagRunPostCount += 1;
         return Promise.resolve(jsonResponse({}, 500));
       }
-      if (url.endsWith('/diagnostics/console/notifications')) {
-        return Promise.resolve(
-          jsonResponse({ redisConnected: false, channel: 'none', retentionDays: 3, items: [] }),
-        );
-      }
-      if (url.includes('/mixed/workspace-skills')) {
-        return Promise.resolve(
-          jsonResponse({ workspaceId: PROJECT_ID, skills: [], truncated: false }),
-        );
-      }
-      return Promise.resolve(jsonResponse({}, 404));
+      return Promise.resolve(
+        makeBaseGatewayFallback(url, method, {
+          registeredScope: true,
+          discussions: [makeDiscussionSessionWire('disc-fail-closed', 'Unresolved Profile Fail-Closed Test')],
+          itemMetadata: [
+            {
+              item_kind: 'dag',
+              item_id: BROKEN_RUN_ID,
+              workspace_id: PROJECT_ID,
+              custom_title: 'Unresolved Profile Fail-Closed Test',
+              is_favorite: false,
+              updated_at_ms: 1_795_490_446_109,
+              parent_item_id: 'disc-fail-closed',
+              execution_mode: 'dag',
+            },
+          ],
+        }),
+      );
     });
 
-    rememberSelectedProject(PROJECT_ID);
-    render(
-      <App
-        client={new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl: failClosedFetch })}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
-        initialCenterView="empty"
-      />,
-    );
+    renderTestApp(failClosedFetch);
 
     const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
     const row = await within(sidebar).findByTestId(`sidebar-project-thread-exec-${BROKEN_RUN_ID}`);
@@ -3171,10 +1353,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     const banner = await within(studio).findByTestId('dag-gate-error-banner');
     expect(banner.textContent).toContain('기본 모델로 임의 대체하지 않습니다');
     expect(createDagRunPostCount).toBe(0);
-    // Paused UI state MUST remain intact when retry fails closed (never flips to `강제 종료됨`)
     expect(within(studio).getByTestId('dag-overall-verdict-pill').textContent).toContain('일시 중단됨');
-    expect(within(studio).getByTestId('dag-retry-from-stage-button').textContent).toContain(
-      '중단 지점(Stage 1)부터 이어하기',
-    );
+    expect(within(studio).getByTestId('dag-retry-from-stage-button').textContent).toContain('중단 지점(Stage 1)부터 이어하기');
   });
 });

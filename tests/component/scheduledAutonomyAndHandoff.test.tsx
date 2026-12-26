@@ -55,7 +55,7 @@ function makeJob(overrides: Partial<ScheduledJobItem>): ScheduledJobItem {
         fastMode: false,
         enableWebSearch: false,
         attachedSkills: [],
-        approval_mode: 'read-only',
+        approvalMode: 'read-only',
       },
     },
     nextRunAtMs: 1_800_000_000_000,

@@ -1,8 +1,13 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TW_FOCUS_RING } from '../../styles/twTokens';
+import { tryParseSnapshotId } from '../../api/snapshotOutputHelpers';
+import type { SnapshotStreamClient } from '../../stores/streamBufferStore';
 import { MarkdownContent } from '../common/MarkdownContent';
+import { McpConnectionProofStrip } from '../common/McpConnectionProofStrip';
+import { useSnapshotConsoleStream } from '../common/useSnapshotConsoleStream';
 import { CheckIcon } from '../icons/MonolineIcons';
+import { DagWorkbenchActivityTab } from './DagWorkbenchActivityTab';
 import { DagWorkbenchHandoffTab } from './DagWorkbenchHandoffTab';
 import { DagWorkbenchPromptTab } from './DagWorkbenchPromptTab';
 import { formatDurationCompact, shortDigest } from './workbenchModel';
@@ -17,6 +22,7 @@ import type {
 export interface DagWorkbenchNodeInspectorProps {
   readonly node: WorkbenchNodeModel;
   readonly allNodes: readonly WorkbenchNodeModel[];
+  readonly streamClient?: SnapshotStreamClient | undefined;
   readonly activeTab: WorkbenchInspectorTab;
   readonly selectedEdgeSeq: number | null;
   readonly markdownRawMode: boolean;
@@ -254,6 +260,7 @@ function InspectorTabBar({
   );
   const tabs: readonly { readonly id: WorkbenchInspectorTab; readonly label: string; readonly badge: string }[] = [
     { id: 'deliverable', label: t('dag.workbench.tabDeliverable'), badge: deliverableBadge },
+    { id: 'activity', label: '활동/콘솔', badge: node.snapshotId !== null ? 'LIVE' : '—' },
     { id: 'prompt', label: t('dag.workbench.tabPrompt'), badge: String(node.receivedPrompts.length) },
     { id: 'handoff', label: t('dag.workbench.tabHandoff'), badge: String(node.outgoingHandoffs.length) },
   ];
@@ -299,6 +306,14 @@ function InspectorTabBar({
 
 export function DagWorkbenchNodeInspector(props: DagWorkbenchNodeInspectorProps): ReactElement {
   const { node, activeTab, selectedEdgeSeq, markdownRawMode, promptMode } = props;
+  const snapshotId = tryParseSnapshotId(node.snapshotId);
+  const consoleStream = useSnapshotConsoleStream({
+    client: props.streamClient,
+    workspaceId: node.workspaceId ?? null,
+    snapshotId,
+    filter: node.snapshotFilter ?? null,
+    enabled: snapshotId !== null,
+  });
 
   return (
     <section
@@ -306,6 +321,13 @@ export function DagWorkbenchNodeInspector(props: DagWorkbenchNodeInspectorProps)
       className="flex min-w-0 flex-col bg-[var(--card)]"
     >
       <NodeSummaryBar node={node} allNodes={props.allNodes} onSelectNode={props.onSelectNode} />
+      {activeTab !== 'activity' ? (
+        <McpConnectionProofStrip
+          streamText={consoleStream.text}
+          compact
+          className="border-b border-[var(--card-border)] bg-[var(--secondary)]/20 px-4 py-2 sm:px-5"
+        />
+      ) : null}
       <InspectorTabBar
         node={node}
         activeTab={activeTab}
@@ -316,6 +338,12 @@ export function DagWorkbenchNodeInspector(props: DagWorkbenchNodeInspectorProps)
       <div className="min-w-0 p-4 sm:p-5">
         {activeTab === 'deliverable' ? (
           <DeliverableTabBody node={node} markdownRawMode={markdownRawMode} />
+        ) : activeTab === 'activity' ? (
+          <DagWorkbenchActivityTab
+            node={node}
+            streamClient={props.streamClient}
+            consoleStream={consoleStream}
+          />
         ) : activeTab === 'prompt' ? (
           <DagWorkbenchPromptTab
             node={node}

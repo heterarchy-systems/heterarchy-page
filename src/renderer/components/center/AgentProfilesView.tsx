@@ -1,7 +1,6 @@
 import {
   useCallback,
   useMemo,
-  useRef,
   useState,
   type KeyboardEvent,
   type ReactElement,
@@ -32,6 +31,10 @@ import {
   type OrganizationPresetsViewBindings,
 } from './presets/useOrganizationPresetsController';
 import { TeamPresetsSection, type TeamPresetsViewBindings } from './TeamPresetsSection';
+import {
+  useProfileDirectorySelection,
+  type ProfileDirectorySelectionState,
+} from './useProfileDirectorySelection';
 
 export type { AgentProfileViewItem, OrganizationPresetsViewBindings, TeamPresetsViewBindings };
 
@@ -67,41 +70,6 @@ export interface AgentProfilesViewProps {
   readonly onRecoverBrokerOwner?: (() => void | Promise<void>) | undefined;
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function applyProfileToggle(
-  prev: ReadonlySet<string>,
-  visibleProfileIds: readonly string[],
-  previousAnchor: number | null,
-  profileId: string,
-  index: number,
-  shiftKey: boolean,
-): Set<string> {
-  const next = new Set(prev);
-  const canRangeToggle =
-    shiftKey &&
-    previousAnchor !== null &&
-    previousAnchor >= 0 &&
-    previousAnchor < visibleProfileIds.length;
-  if (!canRangeToggle) {
-    if (next.has(profileId)) next.delete(profileId);
-    else next.add(profileId);
-    return next;
-  }
-  const start = Math.min(previousAnchor, index);
-  const end = Math.max(previousAnchor, index);
-  const targetChecked = !prev.has(profileId);
-  for (let cursor = start; cursor <= end; cursor += 1) {
-    const candidateId = visibleProfileIds[cursor];
-    if (candidateId === undefined) continue;
-    if (targetChecked) next.add(candidateId);
-    else next.delete(candidateId);
-  }
-  return next;
-}
-
 function ProfileSectionTabBar({
   activeSection,
   individualCount,
@@ -119,28 +87,11 @@ function ProfileSectionTabBar({
     readonly id: ProfileDirectorySection;
     readonly label: string;
     readonly count: number;
-    readonly badgeHint?: string;
     readonly icon: ReactElement;
   }[] = [
-    {
-      id: 'individual',
-      label: '개인 단위',
-      count: individualCount,
-      icon: <ProfilesIcon className="w-3.5 h-3.5" />,
-    },
-    {
-      id: 'team',
-      label: '팀 단위',
-      count: teamCount,
-      icon: <PackageBoxIcon className="w-3.5 h-3.5" />,
-    },
-    {
-      id: 'organization',
-      label: '조직 단위',
-      count: organizationCount,
-      badgeHint: 'CEO 포함 일괄 세팅',
-      icon: <OrganizationHierarchyIcon className="w-3.5 h-3.5" />,
-    },
+    { id: 'individual', label: '개인 단위', count: individualCount, icon: <ProfilesIcon className="w-3.5 h-3.5" /> },
+    { id: 'team', label: '팀 단위', count: teamCount, icon: <PackageBoxIcon className="w-3.5 h-3.5" /> },
+    { id: 'organization', label: '조직 단위', count: organizationCount, icon: <OrganizationHierarchyIcon className="w-3.5 h-3.5" /> },
   ];
 
   return (
@@ -192,46 +143,30 @@ function IndividualProfilesSection({
   showEphemeral,
   onToggleEphemeral,
   selectedProfileId,
-  selectedIds,
-  selectMode,
-  allVisibleSelected,
-  effectiveSelectedCount,
-  isBulkRetiring,
+  selection,
   isLoading,
   gatewayOnline,
   gatewayUrl,
   skillGroups,
-  onToggleSelectAll,
-  onExitSelectMode,
-  onBulkRetire,
   onSelectProfile,
-  onToggleProfileChecked,
   onUpdateProfile,
-  onRetireProfile,
+  hasRetireProfile,
 }: {
   readonly visibleProfiles: readonly AgentProfileViewItem[];
   readonly ephemeralCount: number;
   readonly showEphemeral: boolean;
   readonly onToggleEphemeral: () => void;
   readonly selectedProfileId: string | null;
-  readonly selectedIds: ReadonlySet<string>;
-  readonly selectMode: boolean;
-  readonly allVisibleSelected: boolean;
-  readonly effectiveSelectedCount: number;
-  readonly isBulkRetiring: boolean;
+  readonly selection: ProfileDirectorySelectionState;
   readonly isLoading: boolean;
   readonly gatewayOnline: boolean;
   readonly gatewayUrl: string;
   readonly skillGroups: PersonaSkillOptionGroups;
-  readonly onToggleSelectAll: () => void;
-  readonly onExitSelectMode: () => void;
-  readonly onBulkRetire: () => void;
   readonly onSelectProfile: (profileId: string) => void;
-  readonly onToggleProfileChecked: (profileId: string, index: number, shiftKey: boolean) => void;
   readonly onUpdateProfile?:
     | ((profileId: string, req: UpdateProfileConfigRequest) => void | Promise<void>)
     | undefined;
-  readonly onRetireProfile?: ((profileId: string, revision: number) => void) | undefined;
+  readonly hasRetireProfile: boolean;
 }): ReactElement {
   return (
     <div data-testid="individual-profiles-section" className="space-y-3">
@@ -256,14 +191,14 @@ function IndividualProfilesSection({
         </div>
       ) : null}
 
-      {selectMode ? (
+      {selection.selectMode ? (
         <ProfileBulkSelectToolbar
-          allVisibleSelected={allVisibleSelected}
-          selectedCount={effectiveSelectedCount}
-          isBulkRetiring={isBulkRetiring}
-          onToggleSelectAll={onToggleSelectAll}
-          onCancel={onExitSelectMode}
-          onBulkRetire={onBulkRetire}
+          allVisibleSelected={selection.allVisibleSelected}
+          selectedCount={selection.effectiveSelectedIds.length}
+          isBulkRetiring={selection.isBulkRetiring}
+          onToggleSelectAll={selection.handleToggleSelectAll}
+          onCancel={selection.exitSelectMode}
+          onBulkRetire={() => { void selection.handleBulkRetire(); }}
         />
       ) : null}
 
@@ -281,18 +216,120 @@ function IndividualProfilesSection({
               profile={profile}
               index={index}
               isSelected={selectedProfileId === profile.profileId}
-              isChecked={selectedIds.has(profile.profileId)}
-              selectMode={selectMode}
+              isChecked={selection.selectedIds.has(profile.profileId)}
+              selectMode={selection.selectMode}
               skillGroups={skillGroups}
               onSelectProfile={onSelectProfile}
-              onToggleChecked={onToggleProfileChecked}
+              onToggleChecked={selection.handleToggleProfileChecked}
               onUpdateProfile={onUpdateProfile}
-              onRetireProfile={onRetireProfile}
+              onRetireProfile={hasRetireProfile ? selection.handleRetireSingle : undefined}
             />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+function ProfileDirectoryBody({
+  activeSection,
+  visibleProfiles,
+  ephemeralCount,
+  showEphemeral,
+  onToggleEphemeral,
+  selectedProfileId,
+  selection,
+  isLoading,
+  gatewayOnline,
+  gatewayUrl,
+  skillGroups,
+  teamPresets,
+  orgBindings,
+  profiles,
+  availableSkills,
+  activeWorkspaceId,
+  activeOrganizationName,
+  onSelectProfile,
+  onUpdateProfile,
+  hasRetireProfile,
+  onRefreshProfiles,
+  onOrganizationApplied,
+}: {
+  readonly activeSection: ProfileDirectorySection;
+  readonly visibleProfiles: readonly AgentProfileViewItem[];
+  readonly ephemeralCount: number;
+  readonly showEphemeral: boolean;
+  readonly onToggleEphemeral: () => void;
+  readonly selectedProfileId: string | null;
+  readonly selection: ProfileDirectorySelectionState;
+  readonly isLoading: boolean;
+  readonly gatewayOnline: boolean;
+  readonly gatewayUrl: string;
+  readonly skillGroups: PersonaSkillOptionGroups;
+  readonly teamPresets: TeamPresetsViewBindings | undefined;
+  readonly orgBindings: OrganizationPresetsViewBindings;
+  readonly profiles: readonly AgentProfileViewItem[];
+  readonly availableSkills: readonly WorkspaceSkillView[];
+  readonly activeWorkspaceId: string | null;
+  readonly activeOrganizationName: string | null;
+  readonly onSelectProfile: (profileId: string) => void;
+  readonly onUpdateProfile:
+    | ((profileId: string, req: UpdateProfileConfigRequest) => void | Promise<void>)
+    | undefined;
+  readonly hasRetireProfile: boolean;
+  readonly onRefreshProfiles: () => void;
+  readonly onOrganizationApplied:
+    | ((receipt: ApplyOrganizationPresetResponse) => void | Promise<void>)
+    | undefined;
+}): ReactElement {
+  if (activeSection === 'individual') {
+    return (
+      <IndividualProfilesSection
+        visibleProfiles={visibleProfiles}
+        ephemeralCount={ephemeralCount}
+        showEphemeral={showEphemeral}
+        onToggleEphemeral={onToggleEphemeral}
+        selectedProfileId={selectedProfileId}
+        selection={selection}
+        isLoading={isLoading}
+        gatewayOnline={gatewayOnline}
+        gatewayUrl={gatewayUrl}
+        skillGroups={skillGroups}
+        onSelectProfile={onSelectProfile}
+        onUpdateProfile={onUpdateProfile}
+        hasRetireProfile={hasRetireProfile}
+      />
+    );
+  }
+  if (activeSection === 'team') {
+    return teamPresets !== undefined ? (
+      <TeamPresetsSection
+        bindings={teamPresets}
+        profiles={profiles}
+        availableSkills={availableSkills}
+      />
+    ) : (
+      <div className={`${TW_CARD} p-6 text-center text-xs text-[var(--muted-foreground)]`}>
+        팀 프리셋 컨트롤러가 연결되지 않았습니다.
+      </div>
+    );
+  }
+  const activeLedger = teamPresets?.activeLedger ?? null;
+  return (
+    <OrganizationPresetsSection
+      bindings={orgBindings}
+      savedTeamPresets={teamPresets?.presets ?? []}
+      activeLedger={activeLedger}
+      profiles={profiles}
+      availableSkills={availableSkills}
+      activeWorkspaceId={activeWorkspaceId ?? activeLedger?.organization.workspaceId ?? null}
+      activeOrganizationName={activeOrganizationName ?? activeLedger?.organization.displayName ?? null}
+      gatewayOnline={gatewayOnline}
+      onAfterApply={async (receipt) => {
+        onRefreshProfiles();
+        await onOrganizationApplied?.(receipt);
+      }}
+    />
   );
 }
 
@@ -322,12 +359,6 @@ export function AgentProfilesView({
   const [activeSection, setActiveSection] = useState<ProfileDirectorySection>('individual');
   const [showEphemeral, setShowEphemeral] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [selectMode, setSelectMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [isBulkRetiring, setIsBulkRetiring] = useState(false);
-  const [isRecoveringOwner, setIsRecoveringOwner] = useState(false);
-  const lastClickedIndexRef = useRef<number | null>(null);
 
   const orgCtrl = useOrganizationPresetsController({
     gatewayUrl,
@@ -356,23 +387,15 @@ export function AgentProfilesView({
     () => (showEphemeral ? activeProfiles : userProfiles),
     [activeProfiles, showEphemeral, userProfiles],
   );
-  const canDeleteProfiles = onRetireProfiles !== undefined || onRetireProfile !== undefined;
-  const visibleProfileIds = useMemo(
-    () => visibleProfiles.map((profile) => profile.profileId),
-    [visibleProfiles],
-  );
-  const effectiveSelectedIds = useMemo(
-    () => visibleProfileIds.filter((id) => selectedIds.has(id)),
-    [visibleProfileIds, selectedIds],
-  );
-  const allVisibleSelected =
-    visibleProfileIds.length > 0 && effectiveSelectedIds.length === visibleProfileIds.length;
 
-  const exitSelectMode = useCallback((): void => {
-    setSelectMode(false);
-    setSelectedIds(new Set());
-    lastClickedIndexRef.current = null;
-  }, []);
+  const selection = useProfileDirectorySelection({
+    visibleProfiles,
+    onRefreshProfiles,
+    onRetireProfile,
+    onRetireProfiles,
+    onRecoverBrokerOwner,
+  });
+  const { exitSelectMode } = selection;
 
   const handleSelectSection = useCallback(
     (section: ProfileDirectorySection): void => {
@@ -382,95 +405,15 @@ export function AgentProfilesView({
     [exitSelectMode],
   );
 
-  const handleToggleSelectMode = useCallback((): void => {
-    if (selectMode) {
-      exitSelectMode();
-      return;
-    }
-    setSelectedIds(new Set());
-    lastClickedIndexRef.current = null;
-    setSelectMode(true);
-  }, [selectMode, exitSelectMode]);
-
-  const handleToggleProfileChecked = useCallback(
-    (profileId: string, index: number, shiftKey: boolean): void => {
-      const previousAnchor = lastClickedIndexRef.current;
-      lastClickedIndexRef.current = index;
-      setSelectedIds((prev) =>
-        applyProfileToggle(prev, visibleProfileIds, previousAnchor, profileId, index, shiftKey),
-      );
-    },
-    [visibleProfileIds],
-  );
-
-  const handleToggleSelectAll = useCallback((): void => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      for (const id of visibleProfileIds) {
-        if (allVisibleSelected) next.delete(id);
-        else next.add(id);
-      }
-      return next;
-    });
-  }, [allVisibleSelected, visibleProfileIds]);
-
-  const handleBulkRetire = async (): Promise<void> => {
-    if (effectiveSelectedIds.length === 0 || isBulkRetiring) return;
-    const selectedSet = new Set(effectiveSelectedIds);
-    const targets = visibleProfiles
-      .filter((profile) => selectedSet.has(profile.profileId))
-      .map((profile) => ({ profileId: profile.profileId, revision: profile.revision }));
-    if (targets.length === 0) return;
-    setIsBulkRetiring(true);
-    setActionError(null);
-    try {
-      if (onRetireProfiles !== undefined) {
-        await onRetireProfiles(targets);
-      } else if (onRetireProfile !== undefined) {
-        for (const target of targets) {
-          await onRetireProfile(target.profileId, target.revision);
-        }
-      }
-      exitSelectMode();
-    } catch (error: unknown) {
-      setActionError(errorText(error));
-    } finally {
-      setIsBulkRetiring(false);
-    }
-  };
-
-  const handleInlineRecoverOwner = async (): Promise<void> => {
-    if (onRecoverBrokerOwner === undefined || isRecoveringOwner) return;
-    setIsRecoveringOwner(true);
-    setActionError(null);
-    try {
-      await onRecoverBrokerOwner();
-      onRefreshProfiles();
-    } catch (error: unknown) {
-      setActionError(errorText(error));
-    } finally {
-      setIsRecoveringOwner(false);
-    }
-  };
-
-  const handleRetireSingle = useCallback(
-    (profileId: string, revision: number): void => {
-      if (onRetireProfile === undefined) return;
-      setActionError(null);
-      void Promise.resolve(onRetireProfile(profileId, revision)).catch((error: unknown) => {
-        setActionError(errorText(error));
-      });
-    },
-    [onRetireProfile],
-  );
+  const canDeleteProfiles = onRetireProfiles !== undefined || onRetireProfile !== undefined;
 
   return (
     <section
       aria-label={t('pages.profilesAria')}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-        if (event.key === 'Escape' && selectMode && !isBulkRetiring) {
+        if (event.key === 'Escape' && selection.selectMode && !selection.isBulkRetiring) {
           event.preventDefault();
-          exitSelectMode();
+          selection.exitSelectMode();
         }
       }}
       className="flex-1 overflow-y-auto codex-scroll px-8 py-6"
@@ -480,11 +423,11 @@ export function AgentProfilesView({
           canSelectProfiles={
             activeSection === 'individual' && canDeleteProfiles && visibleProfiles.length > 0
           }
-          selectMode={selectMode}
+          selectMode={selection.selectMode}
           canCreateProfile={activeSection === 'individual' && onCreateProfile !== undefined}
           isLoading={isLoading}
           gatewayOnline={gatewayOnline}
-          onToggleSelectMode={handleToggleSelectMode}
+          onToggleSelectMode={selection.handleToggleSelectMode}
           onOpenAddModal={() => { setAddOpen(true); }}
           onRefreshProfiles={() => {
             onRefreshProfiles();
@@ -502,72 +445,36 @@ export function AgentProfilesView({
 
         <ProfileErrorBanners
           errorMessage={errorMessage}
-          actionError={actionError}
+          actionError={selection.actionError}
           canRecoverOwner={onRecoverBrokerOwner !== undefined}
-          isRecoveringOwner={isRecoveringOwner}
-          onRecoverOwner={() => { void handleInlineRecoverOwner(); }}
+          isRecoveringOwner={selection.isRecoveringOwner}
+          onRecoverOwner={() => { void selection.handleInlineRecoverOwner(); }}
         />
 
-        {activeSection === 'individual' ? (
-          <IndividualProfilesSection
-            visibleProfiles={visibleProfiles}
-            ephemeralCount={ephemeralProfiles.length}
-            showEphemeral={showEphemeral}
-            onToggleEphemeral={() => { setShowEphemeral((prev) => !prev); }}
-            selectedProfileId={selectedProfileId}
-            selectedIds={selectedIds}
-            selectMode={selectMode}
-            allVisibleSelected={allVisibleSelected}
-            effectiveSelectedCount={effectiveSelectedIds.length}
-            isBulkRetiring={isBulkRetiring}
-            isLoading={isLoading}
-            gatewayOnline={gatewayOnline}
-            gatewayUrl={gatewayUrl}
-            skillGroups={skillGroups}
-            onToggleSelectAll={handleToggleSelectAll}
-            onExitSelectMode={exitSelectMode}
-            onBulkRetire={() => { void handleBulkRetire(); }}
-            onSelectProfile={onSelectProfile}
-            onToggleProfileChecked={handleToggleProfileChecked}
-            onUpdateProfile={onUpdateProfile}
-            onRetireProfile={onRetireProfile !== undefined ? handleRetireSingle : undefined}
-          />
-        ) : null}
-
-        {activeSection === 'team' ? (
-          teamPresets !== undefined ? (
-            <TeamPresetsSection
-              bindings={teamPresets}
-              profiles={profiles}
-              availableSkills={availableSkills}
-            />
-          ) : (
-            <div className={`${TW_CARD} p-6 text-center text-xs text-[var(--muted-foreground)]`}>
-              팀 프리셋 컨트롤러가 연결되지 않았습니다.
-            </div>
-          )
-        ) : null}
-
-        {activeSection === 'organization' ? (
-          <OrganizationPresetsSection
-            bindings={orgCtrl.bindings}
-            savedTeamPresets={teamPresets?.presets ?? []}
-            activeLedger={teamPresets?.activeLedger ?? null}
-            profiles={profiles}
-            availableSkills={availableSkills}
-            activeWorkspaceId={
-              activeWorkspaceId ?? teamPresets?.activeLedger?.organization.workspaceId ?? null
-            }
-            activeOrganizationName={
-              activeOrganizationName ?? teamPresets?.activeLedger?.organization.displayName ?? null
-            }
-            gatewayOnline={gatewayOnline}
-            onAfterApply={async (receipt) => {
-              onRefreshProfiles();
-              await onOrganizationApplied?.(receipt);
-            }}
-          />
-        ) : null}
+        <ProfileDirectoryBody
+          activeSection={activeSection}
+          visibleProfiles={visibleProfiles}
+          ephemeralCount={ephemeralProfiles.length}
+          showEphemeral={showEphemeral}
+          onToggleEphemeral={() => { setShowEphemeral((prev) => !prev); }}
+          selectedProfileId={selectedProfileId}
+          selection={selection}
+          isLoading={isLoading}
+          gatewayOnline={gatewayOnline}
+          gatewayUrl={gatewayUrl}
+          skillGroups={skillGroups}
+          teamPresets={teamPresets}
+          orgBindings={orgCtrl.bindings}
+          profiles={profiles}
+          availableSkills={availableSkills}
+          activeWorkspaceId={activeWorkspaceId}
+          activeOrganizationName={activeOrganizationName}
+          onSelectProfile={onSelectProfile}
+          onUpdateProfile={onUpdateProfile}
+          hasRetireProfile={onRetireProfile !== undefined}
+          onRefreshProfiles={onRefreshProfiles}
+          onOrganizationApplied={onOrganizationApplied}
+        />
       </div>
 
       {addOpen && onCreateProfile !== undefined ? (

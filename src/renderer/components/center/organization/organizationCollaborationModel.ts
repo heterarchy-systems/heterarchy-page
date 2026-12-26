@@ -1,4 +1,5 @@
 import { isDagRunInProgressState } from '../../../../shared/executionContracts';
+import { dagRunSnapshotFilter } from '../../../api/dagRunSnapshot';
 import type {
   NativeOrganizationLedger,
   NativeOrganizationTeam,
@@ -81,6 +82,7 @@ export interface BuildOrganizationLiveProjectionParams {
   readonly missionsByTeamId?: ReadonlyMap<string, readonly OrganizationMissionSummary[]> | undefined;
   readonly collabSessions?: readonly OrganizationCollabSession[] | undefined;
   readonly activeCollabInspection?: OrganizationCollabInspection | null | undefined;
+  readonly allCollabChildRunIds?: ReadonlySet<string> | undefined;
   readonly selectedRunId?: string | null | undefined;
 }
 
@@ -109,6 +111,7 @@ function buildTaskSummary(
   }
   return {
     dagRunId: bundle.run.dagRunId,
+    entryKind: 'dag_run',
     ownerTeamId: bundle.run.teamId ?? null,
     ownerOrganizationId: bundle.run.organizationId ?? null,
     title: bundle.run.title,
@@ -192,6 +195,12 @@ function buildActiveMemberActivity(
       : null;
   const rawStream = bundle.liveStreamsByMemberId?.get(dagMember.memberId);
   const verdict = extractLatestMemberVerdict(dagMember.memberId, bundle.inspection);
+  const activeSnapshotId = dagMember.activeSnapshotId;
+  const latestSnapshotId = dagMember.latestSnapshotId ?? dagMember.activeSnapshotId;
+  const snapshotFilter =
+    activeSnapshotId !== null || latestSnapshotId !== null
+      ? dagRunSnapshotFilter(bundle.run, dagMember)
+      : null;
   return {
     participationId: teamMember.participationId,
     profileId: teamMember.profileId,
@@ -203,6 +212,10 @@ function buildActiveMemberActivity(
     status: mapMemberLiveStatus(dagMember, bundle.run.state, bundle.inspection?.driverStatus),
     rosterHandle: cleanRosterHandle(dagMember.rosterName),
     turnsUsed: dagMember.turnsUsed,
+    workspaceId: bundle.run.workspaceId,
+    activeSnapshotId,
+    latestSnapshotId,
+    snapshotFilter,
     liveStreamText: rawStream !== undefined && rawStream.trim().length > 0 ? rawStream : null,
     deliverableMarkdown: extractLatestMemberDeliverable(dagMember, bundle.events),
     verdictOutcome: verdict.outcome,
@@ -229,6 +242,10 @@ function buildIdleMemberActivity(
     status: 'idle',
     rosterHandle: null,
     turnsUsed: 0,
+    workspaceId: null,
+    activeSnapshotId: null,
+    latestSnapshotId: null,
+    snapshotFilter: null,
     liveStreamText: null,
     deliverableMarkdown: null,
     verdictOutcome: null,
@@ -561,6 +578,7 @@ export function buildOrganizationLiveProjection(
       availableRuns: buildAvailableGraphRunsWithCollab({
         collabSessions,
         effectiveCollab,
+        allCollabChildRunIds: params.allCollabChildRunIds,
         availableBundles,
         maxRuns: MAX_RECENT_GRAPH_RUNS,
         buildBundleSummary: (b) => buildTaskSummary(b, index),

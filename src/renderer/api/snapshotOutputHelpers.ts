@@ -87,13 +87,11 @@ export interface SnapshotOutputStreamReader {
 }
 
 export interface SnapshotPurgeClient {
-  purgeExecutionSnapshots?:
-    | ((
-        workspaceId: WorkspaceId,
-        request: PurgeExecutionSnapshotsRequest,
-        signal?: AbortSignal,
-      ) => Promise<PurgeExecutionSnapshotsResponse>)
-    | undefined;
+  purgeExecutionSnapshots(
+    workspaceId: WorkspaceId,
+    request: PurgeExecutionSnapshotsRequest,
+    signal?: AbortSignal,
+  ): Promise<PurgeExecutionSnapshotsResponse>;
 }
 
 export function decodePurgeExecutionSnapshotsResponse(
@@ -120,9 +118,6 @@ export async function readPersistedSnapshotOutputText(params: {
   readonly filter: Omit<ExecutionSnapshotFilterParams, 'fromOffset'>;
   readonly timeoutMs?: number | undefined;
 }): Promise<{ readonly text: string; readonly completed: boolean; readonly exitCode: number | null } | null> {
-  if (typeof params.client.streamSnapshotOutput !== 'function') {
-    return null;
-  }
   const controller = new AbortController();
   const timeoutMs = params.timeoutMs ?? 8_000;
   const timer = globalThis.setTimeout(() => {
@@ -165,9 +160,6 @@ export function purgeDagRunSnapshotsFireAndForget(params: {
   readonly workspaceId: string | null | undefined;
   readonly dagRunId: string | null | undefined;
 }): void {
-  if (typeof params.client.purgeExecutionSnapshots !== 'function') {
-    return;
-  }
   const workspaceId = tryParseWorkspaceId(params.workspaceId);
   const dagRunId = tryParseDagRunId(params.dagRunId);
   if (workspaceId === null || dagRunId === null || dagRunId === NIL_UUID) {
@@ -183,9 +175,6 @@ export function purgeSnapshotIdsFireAndForget(params: {
   readonly workspaceId: string | null | undefined;
   readonly rawSnapshotIds: readonly (string | null | undefined)[];
 }): void {
-  if (typeof params.client.purgeExecutionSnapshots !== 'function') {
-    return;
-  }
   const workspaceId = tryParseWorkspaceId(params.workspaceId);
   if (workspaceId === null) {
     return;

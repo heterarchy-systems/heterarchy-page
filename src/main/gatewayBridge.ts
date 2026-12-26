@@ -21,6 +21,7 @@ import {
 import { request as httpsRequest } from 'node:https';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { isPlainRecord } from '../shared/decode';
 import { loadDesktopRuntimeSettings, normalizePublicDomain } from './desktopRuntimeSettings';
 import {
   DEFAULT_GATEWAY_URL,
@@ -57,22 +58,38 @@ export interface LocalGatewayBridgeHandle {
   readonly close: () => Promise<void>;
 }
 
-function readSingleTokenFile(filePath: string): string | null {
-  if (!existsSync(filePath)) {
-    return null;
+export type TokenFileReadResult =
+  | { readonly kind: 'present'; readonly bearer: string }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'error'; readonly code: string; readonly filePath: string };
+
+function readErrorCode(error: unknown): string {
+  if (isPlainRecord(error) && typeof error.code === 'string' && error.code.length > 0) {
+    return error.code;
   }
+  return 'UNKNOWN';
+}
+
+function readSingleTokenFile(filePath: string): TokenFileReadResult {
   try {
     const raw = readFileSync(filePath, 'utf-8').trim();
     if (raw.length === 0) {
-      return null;
+      return { kind: 'absent' };
     }
-    return raw.startsWith('Bearer ') ? raw : `Bearer ${raw}`;
-  } catch {
-    return null;
+    return { kind: 'present', bearer: raw.startsWith('Bearer ') ? raw : `Bearer ${raw}` };
+  } catch (error: unknown) {
+    const code = readErrorCode(error);
+    if (code === 'ENOENT') {
+      return { kind: 'absent' };
+    }
+    return { kind: 'error', code, filePath };
   }
 }
 
-export function readLocalRuntimeBearer(fileName: string, envAuthDir?: string): string | null {
+export function readLocalRuntimeBearerStatus(
+  fileName: string,
+  envAuthDir?: string,
+): TokenFileReadResult {
   const explicitDir = envAuthDir?.trim();
   const baseHome = homedir();
   const candidateDirs =
@@ -83,18 +100,35 @@ export function readLocalRuntimeBearer(fileName: string, envAuthDir?: string): s
           join(baseHome, '.heterarchy', 'runtime', 'state', 'auth'),
         ];
 
+  let firstError: Extract<TokenFileReadResult, { readonly kind: 'error' }> | null = null;
   for (const dir of candidateDirs) {
-    const token = readSingleTokenFile(join(dir, fileName));
-    if (token !== null) {
-      return token;
+    const result = readSingleTokenFile(join(dir, fileName));
+    if (result.kind === 'present') {
+      return result;
     }
+    if (result.kind === 'error' && firstError === null) {
+      firstError = result;
+    }
+  }
+  return firstError ?? { kind: 'absent' };
+}
+
+export function readLocalRuntimeBearer(fileName: string, envAuthDir?: string): string | null {
+  const result = readLocalRuntimeBearerStatus(fileName, envAuthDir);
+  if (result.kind === 'present') {
+    return result.bearer;
+  }
+  if (result.kind === 'error') {
+    console.warn(
+      `[heterarchy-bridge] Failed to read local runtime token "${result.filePath}" (${result.code})`,
+    );
   }
   return null;
 }
 
 function probeLoopbackGatewayHealth(origin: string, timeoutMs: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const req = httpGet(`${origin}/healthz`, { timeout: timeoutMs }, (res) => {
+    const req = httpGet(`${origin}/health/ready`, { timeout: timeoutMs }, (res) => {
       res.resume();
       resolve(res.statusCode === 200);
     });

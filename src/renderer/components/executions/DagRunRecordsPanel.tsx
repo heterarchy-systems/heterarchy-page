@@ -25,6 +25,7 @@ export function DagRunRecordsPanel(props: {
   readonly directory?: OrganizationDagDirectory | undefined;
   readonly hasSearchQuery: boolean;
   readonly onSelectRun: (run: DagRun) => void;
+  readonly onRunsDeleted?: ((dagRunIds: readonly string[]) => void) | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const controller = useRecordFolders({
@@ -32,6 +33,7 @@ export function DagRunRecordsPanel(props: {
     workspaceId: props.workspaceId,
     gatewayUrl: props.gatewayUrl,
     enabled: props.workspaceId !== null,
+    onItemsRemoved: props.onRunsDeleted,
   });
   const [pending, setPending] = useState<PendingDelete | null>(null);
   const runsById = useMemo(() => new Map<string, DagRun>(props.runs.map((run) => [run.dagRunId, run])), [props.runs]);

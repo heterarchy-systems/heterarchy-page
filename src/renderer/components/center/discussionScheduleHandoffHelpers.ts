@@ -13,7 +13,7 @@ import type {
   ScheduledExecutionKind,
   ScheduledTrigger,
 } from '../../api/types';
-import { getModelCatalogSnapshot } from '../../config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
 import type { ApprovalMode } from '../types/uiModels';
 import { launchableTeamOptions, type OrganizationTeamOption } from './organizationTeamExecution';
@@ -151,7 +151,7 @@ function resolveHandoffSelection(
       fastMode: false,
     };
   }
-  const catalogDefault = getModelCatalogSnapshot().defaultModel;
+  const catalogDefault = requireLoadedModelCatalog().defaultModel;
   return {
     modelId: catalogDefault.id,
     provider: catalogDefault.provider,

@@ -1,9 +1,7 @@
-import type {
-  ConsoleChatRequest,
-  CreateDiscussionSessionRequest,
-  DagSettlementMode,
-  ForgeWorkspaceScope,
-} from './types';
+import type { ConsoleChatRequest } from './types/consoleChat';
+import type { CreateDiscussionSessionRequest } from './types/discussion';
+import type { DagSettlementMode } from './dagRunDriverTypes';
+import type { ForgeWorkspaceScope } from './types/primitives';
 
 export type ScheduleCreatorKind = 'user' | 'agent_mcp' | 'discussion_handoff';
 export type ScheduleApprovalState = 'approved' | 'pending_ceo_approval' | 'rejected';

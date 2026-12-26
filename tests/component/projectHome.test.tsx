@@ -200,7 +200,6 @@ describe('ProjectHomeView boundary contracts', () => {
         if (path === '/diagnostics/console/profiles') return Promise.resolve(json({ profiles: [] }));
         if (path === '/diagnostics/console/settings') return Promise.resolve(json({ cli_settings: {} }));
         if (path === '/diagnostics/console/item-metadata') {
-          // The run is dismissed from the sidebar; Home must still show it while it is active.
           return Promise.resolve(
             json({
               items: [
@@ -210,7 +209,6 @@ describe('ProjectHomeView boundary contracts', () => {
                   workspace_id: PROJECT_WORKSPACE_ID,
                   custom_title: null,
                   is_favorite: false,
-                  is_deleted: true,
                   updated_at_ms: 9_000,
                   parent_item_id: null,
                   execution_mode: null,

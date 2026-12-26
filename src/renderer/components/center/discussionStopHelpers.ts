@@ -39,9 +39,6 @@ async function tryFetchAuthoritativeSession(
   client: Pick<DiscussionRoomClient, 'getSession'>,
   sessionId: string,
 ): Promise<DiscussionSessionResponse | null> {
-  if (typeof client.getSession !== 'function') {
-    return null;
-  }
   try {
     return await client.getSession(sessionId);
   } catch {

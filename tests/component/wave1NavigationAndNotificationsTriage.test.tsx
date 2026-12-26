@@ -6,7 +6,7 @@ import { DESKTOP_NOTIFICATIONS_ENABLED_KEY } from '../../src/renderer/api/deskto
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type { ConsoleProjectItem } from '../../src/renderer/api/types';
 import { ComposerAgentSlotRow } from '../../src/renderer/components/center/ComposerAgentSlotRow';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { i18n } from '../../src/renderer/i18n';
 import { NotificationsTriageView } from '../../src/renderer/components/notifications/NotificationsTriageView';
 import { defaultNotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
@@ -343,6 +343,7 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
       ['대화', 'thread'],
       ['토론', 'discussion'],
       ['실행', 'executions'],
+      ['조직', 'organization'],
       ['스케줄', 'scheduled'],
     ];
     for (const [label, expectedMode] of masterDetailChecks) {
@@ -355,7 +356,7 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
     await user.click(within(nav).getByTestId('nav-rail-inbox'));
     expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
 
-    const fullWidthLabels = ['홈', '조직', '프로필', '스킬', '설정'] as const;
+    const fullWidthLabels = ['홈', '프로필', '스킬', '설정'] as const;
     for (const label of fullWidthLabels) {
       await user.click(within(nav).getByRole('button', { name: label }));
       expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
@@ -573,7 +574,7 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
   it('exposes all 6 first-class roles with role badge pills in ComposerAgentSlotRow', async () => {
     const user = userEvent.setup();
     const onChangeRole = vi.fn();
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
 
     render(
       <ComposerAgentSlotRow

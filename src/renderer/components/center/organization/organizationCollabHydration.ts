@@ -12,16 +12,15 @@ const MAX_CACHED_SETTLED_COLLABS = 16;
 
 const SETTLED_COLLAB_CACHE = new Map<string, OrganizationCollabInspection>();
 
-export interface OrganizationCollabLiveClient {
-  readonly listOrganizationCollaborations?: GatewayClient['listOrganizationCollaborations'] | undefined;
-  readonly inspectOrganizationCollaboration?:
-    | GatewayClient['inspectOrganizationCollaboration']
-    | undefined;
-}
+export type OrganizationCollabLiveClient = Pick<
+  GatewayClient,
+  'listOrganizationCollaborations' | 'inspectOrganizationCollaboration'
+>;
 
 export interface HydratedCollabState {
   readonly collabSessions: readonly OrganizationCollabSession[];
   readonly activeCollabInspection: OrganizationCollabInspection | null;
+  readonly allCollabChildRunIds: ReadonlySet<string>;
 }
 
 export function clearOrganizationCollabCache(): void {
@@ -64,7 +63,7 @@ export function pickCollabSessionToInspect(
 }
 
 async function inspectCachedCollabSession(
-  inspectFn: NonNullable<OrganizationCollabLiveClient['inspectOrganizationCollaboration']>,
+  client: OrganizationCollabLiveClient,
   organizationId: string,
   session: OrganizationCollabSession,
   signal: AbortSignal,
@@ -74,9 +73,9 @@ async function inspectCachedCollabSession(
     const cached = SETTLED_COLLAB_CACHE.get(cacheKey);
     if (cached !== undefined) return cached;
   }
-  const inspected = await inspectFn(organizationId, session.collabSessionId, signal).catch(
-    () => null,
-  );
+  const inspected = await client
+    .inspectOrganizationCollaboration(organizationId, session.collabSessionId, signal)
+    .catch(() => null);
   if (inspected !== null && isSettledCollabState(inspected.session.state)) {
     putBoundedCollab(cacheKey, inspected);
   }
@@ -89,24 +88,30 @@ export async function loadOrganizationCollabState(
   selectedRunId: string | null,
   signal: AbortSignal,
 ): Promise<HydratedCollabState> {
-  if (typeof client.listOrganizationCollaborations !== 'function') {
-    return { collabSessions: [], activeCollabInspection: null };
-  }
   const listResp = await client
     .listOrganizationCollaborations(organizationId, COLLAB_LIST_LIMIT, signal)
     .catch(() => null);
   const sessions = listResp !== null ? [...listResp.sessions].sort(compareCollabSessions) : [];
   const target = pickCollabSessionToInspect(sessions, selectedRunId);
-  if (target === null || typeof client.inspectOrganizationCollaboration !== 'function') {
-    return { collabSessions: sessions, activeCollabInspection: null };
+  if (target === null) {
+    return { collabSessions: sessions, activeCollabInspection: null, allCollabChildRunIds: new Set() };
   }
-  const activeCollabInspection = await inspectCachedCollabSession(
-    client.inspectOrganizationCollaboration,
-    organizationId,
-    target,
-    signal,
+  const inspections = await Promise.all(
+    sessions.map((session) => inspectCachedCollabSession(client, organizationId, session, signal)),
   );
-  return { collabSessions: sessions, activeCollabInspection };
+  const allCollabChildRunIds = new Set<string>();
+  let activeCollabInspection: OrganizationCollabInspection | null = null;
+  for (let i = 0; i < sessions.length; i += 1) {
+    const inspected = inspections[i] ?? null;
+    if (inspected === null) continue;
+    for (const teamRun of inspected.teamRuns) {
+      allCollabChildRunIds.add(teamRun.dagRunId);
+    }
+    if (sessions[i]?.collabSessionId === target.collabSessionId) {
+      activeCollabInspection = inspected;
+    }
+  }
+  return { collabSessions: sessions, activeCollabInspection, allCollabChildRunIds };
 }
 
 export function selectRunsToInspectWithCollab(

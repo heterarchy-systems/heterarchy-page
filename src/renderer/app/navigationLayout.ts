@@ -9,6 +9,7 @@ export type ContextSidebarMode =
   | 'thread'
   | 'discussion'
   | 'executions'
+  | 'organization'
   | 'scheduled';
 
 const MASTER_DETAIL_VIEWS: ReadonlySet<RailDestination> = new Set<RailDestination>([
@@ -17,13 +18,14 @@ const MASTER_DETAIL_VIEWS: ReadonlySet<RailDestination> = new Set<RailDestinatio
   'empty',
   'discussion',
   'executions',
+  'organization',
   'scheduled',
 ]);
 
 /**
  * Returns `true` when `view` uses the 2nd-column Master–Detail contextual list panel
- * (`알림`, `대화`, `토론`, `DAG`, `스케줄`), and `false` for Full-Width canvas views
- * (`홈`, `결정함`, `조직`, `프로필`, `스킬`, `설정`, `시작 화면`).
+ * (`알림`, `대화`, `토론`, `DAG`, `조직`, `스케줄`), and `false` for Full-Width canvas views
+ * (`홈`, `결정함`, `프로필`, `스킬`, `설정`, `시작 화면`).
  */
 export function isMasterDetailView(view: RailDestination): boolean {
   return MASTER_DETAIL_VIEWS.has(view);
@@ -41,12 +43,13 @@ export function resolveContextSidebarMode(view: RailDestination): ContextSidebar
       return 'discussion';
     case 'executions':
       return 'executions';
+    case 'organization':
+      return 'organization';
     case 'scheduled':
       return 'scheduled';
     case 'workspaces':
     case 'home':
     case 'inbox':
-    case 'organization':
     case 'profiles':
     case 'skills':
     case 'project_settings':

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactElement, type SubmitEvent } fro
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import type { OrganizationCollabCandidateIntent } from '../../../api/organizationCollabTypes';
+import type { ComposerApprovalMode } from '../../../api/types';
 import {
   TW_BTN_CANCEL_PILL,
   TW_BTN_PRIMARY,
@@ -30,6 +31,7 @@ export interface OrganizationCollabLaunchModalProps {
   readonly profiles: readonly AgentProfileView[];
   readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
   readonly workspaceId?: string | null | undefined;
+  readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | null | undefined;
   readonly onSubmit: (request: OrganizationMultiTeamLaunchRequest) => Promise<void> | void;
@@ -255,11 +257,59 @@ function CeoDelegationSwitchCard({
   );
 }
 
+function McpCapabilityModeBanner({
+  hasCandidates,
+  approvalMode,
+  ceoFullDelegation,
+}: {
+  readonly hasCandidates: boolean;
+  readonly approvalMode: ComposerApprovalMode | undefined;
+  readonly ceoFullDelegation: boolean;
+}): ReactElement {
+  const modeInfo = hasCandidates
+    ? {
+        badge: '후보 패치 격리',
+        tone: 'bg-[var(--secondary)]/55 text-[var(--foreground)]',
+        detail: 'Forge 후보 패치 모드에서는 MCP 도구와 로컬 셸·네트워크가 격리(비활성)됩니다.',
+      }
+    : approvalMode === 'ask_for_approval' && !ceoFullDelegation
+      ? {
+          badge: '읽기 전용 MCP',
+          tone: 'bg-[var(--secondary)]/55 text-[var(--muted-foreground)]',
+          detail: '승인 요청 모드입니다. 읽기 전용 및 READ-핀 MCP 도구만 허용됩니다.',
+        }
+      : ceoFullDelegation || approvalMode === 'full_access'
+        ? {
+            badge: '운영 MCP · 전체 위임',
+            tone: 'bg-[var(--warning-soft)]/60 text-[var(--foreground)]',
+            detail: 'Worker/Helper에 도메인 쓰기 MCP · 셸 · 네트워크 권한이 부여됩니다. CEO·리뷰어·검증자는 읽기 전용 MCP만 사용합니다.',
+          }
+        : {
+            badge: '운영 MCP 활성',
+            tone: 'bg-[var(--link-soft)]/65 text-[var(--foreground)]',
+            detail: 'Worker/Helper에 도메인 쓰기 MCP와 셸 권한이 부여됩니다. 직접 소스 수정은 Forge 후보 패치로 격리됩니다.',
+          };
+
+  return (
+    <div
+      data-testid="org-collab-mcp-capability-banner"
+      className={`rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center gap-2 text-[11px] leading-relaxed ${modeInfo.tone}`}
+    >
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--background)]/85 font-semibold text-[var(--foreground)] shrink-0">
+        <ShieldIcon className="w-3 h-3" />
+        <span>{modeInfo.badge}</span>
+      </span>
+      <span>{modeInfo.detail}</span>
+    </div>
+  );
+}
+
 function CollabLaunchFormBody({
   ledger,
   profiles,
   candidateClient,
   workspaceId,
+  approvalMode,
   externalBusy,
   externalError,
   onSubmit,
@@ -269,6 +319,7 @@ function CollabLaunchFormBody({
   readonly profiles: readonly AgentProfileView[];
   readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
   readonly workspaceId?: string | null | undefined;
+  readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly externalBusy: boolean;
   readonly externalError: string | null;
   readonly onSubmit: (request: OrganizationMultiTeamLaunchRequest) => Promise<void> | void;
@@ -421,6 +472,12 @@ function CollabLaunchFormBody({
         onToggle={() => setCeoFullDelegation((prev) => !prev)}
       />
 
+      <McpCapabilityModeBanner
+        hasCandidates={candidateIntents.length > 0}
+        approvalMode={approvalMode}
+        ceoFullDelegation={ceoFullDelegation}
+      />
+
       {errorText !== null ? (
         <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--error-soft)] text-xs text-[var(--error)]">
           <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -448,6 +505,7 @@ export function OrganizationCollabLaunchModal({
   profiles,
   candidateClient,
   workspaceId,
+  approvalMode,
   busy = false,
   error = null,
   onSubmit,
@@ -494,6 +552,7 @@ export function OrganizationCollabLaunchModal({
           profiles={profiles}
           candidateClient={candidateClient}
           workspaceId={workspaceId}
+          approvalMode={approvalMode}
           externalBusy={busy}
           externalError={error}
           onSubmit={onSubmit}

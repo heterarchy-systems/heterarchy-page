@@ -225,9 +225,6 @@ export async function executeDagRunPause(params: ExecuteDagRunPauseParams): Prom
   } catch {
     return;
   }
-  if (typeof params.client.pauseDagRun !== 'function') {
-    return;
-  }
   try {
     await params.client.pauseDagRun(params.workspaceId, parsedRunId, {
       requestId: createRequestId(),

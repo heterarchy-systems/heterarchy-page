@@ -5,12 +5,11 @@ import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { SettingsView } from '../../src/renderer/components/center/SettingsView';
 import type {
-  DesktopAppInfo,
   DesktopRuntimeSettings,
   DesktopRuntimeSettingsInput,
   HeterarchyDesktopBridge,
-  TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 
 afterEach(() => {
   cleanup();
@@ -26,44 +25,23 @@ function createRuntimeStubBridge(options?: {
     excludedBuildRoot: null,
     effectiveGatewayUrl: 'http://127.0.0.1:7979',
   };
-  return {
-    pickDirectory: vi.fn(() => Promise.resolve(options?.pickedPath ?? '/Volumes/ExternalSSD/RustBuild')),
-    getAppInfo: vi.fn(
-      (): Promise<DesktopAppInfo> =>
-        Promise.resolve({
-          appName: 'Heterarchy',
-          appVersion: '0.1.0',
-          electronVersion: '45.3.4',
-          platform: 'darwin',
-          gatewayUrl: initial.effectiveGatewayUrl,
-          sandboxed: true,
-          contextIsolated: true,
-          nodeIntegration: false,
-        }),
-    ),
-    getTerminalCapability: vi.fn(
-      (): Promise<TerminalCapabilityStatus> =>
-        Promise.resolve({
-          available: false,
-          mode: 'status-only',
-          defaultShell: '/bin/zsh',
-          reason: 'status-only',
-        }),
-    ),
-    closeWindow: vi.fn(() => Promise.resolve()),
-    getRuntimeSettings: vi.fn(() => Promise.resolve(initial)),
-    saveRuntimeSettings: vi.fn((input: DesktopRuntimeSettingsInput) =>
-      Promise.resolve(
-        options?.onSaveRuntime !== undefined
-          ? options.onSaveRuntime(input)
-          : {
-              publicDomain: input.publicDomain,
-              excludedBuildRoot: input.excludedBuildRoot,
-              effectiveGatewayUrl: input.publicDomain ?? 'http://127.0.0.1:7979',
-            },
+  return createStubDesktopBridge({
+    pickedPath: options?.pickedPath ?? '/Volumes/ExternalSSD/RustBuild',
+    initialRuntime: initial,
+    overrides: {
+      saveRuntimeSettings: vi.fn((input: DesktopRuntimeSettingsInput) =>
+        Promise.resolve(
+          options?.onSaveRuntime !== undefined
+            ? options.onSaveRuntime(input)
+            : {
+                publicDomain: input.publicDomain,
+                excludedBuildRoot: input.excludedBuildRoot,
+                effectiveGatewayUrl: input.publicDomain ?? 'http://127.0.0.1:7979',
+              },
+        ),
       ),
-    ),
-  };
+    },
+  });
 }
 
 describe('RuntimeEnvironmentSettingsCard & App integration', () => {

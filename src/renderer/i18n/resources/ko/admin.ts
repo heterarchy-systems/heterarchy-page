@@ -497,8 +497,8 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     personaSkillInvalid:
       '스킬 ID는 영문 소문자·숫자로 시작하는 1~64자의 소문자·숫자·하이픈(-)만 사용할 수 있습니다.',
     personaBadgePrefix: '페르소나:',
-    editPersona: '페르소나 변경',
-    editPersonaAria: '{{name}} 페르소나 변경',
+    editPersona: '모델 · 페르소나 변경',
+    editPersonaAria: '{{name}} 모델 · 페르소나 변경',
     savePersona: '저장',
     savingPersona: '저장 중...',
     adding: '추가 중...',

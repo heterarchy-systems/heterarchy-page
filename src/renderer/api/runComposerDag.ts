@@ -6,9 +6,6 @@ import {
 } from '../../shared/executionContracts';
 import {
   createRequestId,
-  parseGoalId,
-  parseNodeId,
-  parseSha256Hex,
   parseSnapshotId,
   type DagRevision,
   type GoalId,
@@ -16,7 +13,6 @@ import {
   type Sha256Hex,
   type WorkspaceId,
 } from '../../shared/ids';
-import { isExcludedBenchmarkModelId } from '../config/modelCatalog';
 import { i18n } from '../i18n';
 import type { GatewayClient } from './gatewayClient';
 import { GatewayHttpError } from './gatewayErrors';
@@ -110,38 +106,28 @@ export interface ComposerDagParams {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
-export function isComposerModelExcluded(
-  modelId: string,
-  excludedModelIds: readonly string[] | undefined,
-): boolean {
-  return isExcludedBenchmarkModelId(modelId, excludedModelIds);
-}
-
 export function mapApprovalModeToWire(
-  approvalMode?: ComposerApprovalMode,
-): 'read-only' | 'workspace-write' | 'full-access' | undefined {
+  approvalMode: ComposerApprovalMode,
+): 'read-only' | 'workspace-write' | 'full-access' {
   if (approvalMode === 'full_access') {
     return 'full-access';
   }
   if (approvalMode === 'approve_for_me') {
     return 'workspace-write';
   }
-  if (approvalMode === 'ask_for_approval') {
-    return 'read-only';
-  }
-  return undefined;
+  return 'read-only';
 }
 
 export function resolveDagRunExecutionPermissions(
-  approvalMode?: ComposerApprovalMode,
+  approvalMode: ComposerApprovalMode,
 ): DagRunExecutionPermissions {
   if (approvalMode === 'full_access') {
     return { allowWorkspaceWrite: true, allowLocalShell: true, allowNetwork: true };
   }
-  if (approvalMode === 'ask_for_approval') {
-    return { allowWorkspaceWrite: false, allowLocalShell: false, allowNetwork: false };
+  if (approvalMode === 'approve_for_me') {
+    return { allowWorkspaceWrite: true, allowLocalShell: true, allowNetwork: false };
   }
-  return { allowWorkspaceWrite: true, allowLocalShell: true, allowNetwork: false };
+  return { allowWorkspaceWrite: false, allowLocalShell: false, allowNetwork: false };
 }
 
 export function resolveDefaultWorktreePath(
@@ -156,53 +142,6 @@ export function resolveDefaultWorktreePath(
   return relative.length > 0 ? relative : '.';
 }
 
-/**
- * Resolves an explicit Composer DAG target fail-closed against Forge's current DAG.
- * Never fabricates a manifest digest and never swallows RPC or validation errors.
- */
-export async function resolveComposerDagTarget(
-  client: GatewayClient,
-  scope: ForgeWorkspaceScope,
-  target?: ComposerDagTarget | null,
-  signal?: AbortSignal,
-): Promise<ResolvedComposerDagTarget | null> {
-  const rawGoalId = target?.goalId.trim() ?? '';
-  const rawNodeId = target?.nodeId.trim() ?? '';
-  const rawManifestHex = target?.declaredWriteManifestBlake3Hex.trim() ?? '';
-
-  if (rawGoalId.length === 0) {
-    return null;
-  }
-
-  const goalId = parseGoalId(rawGoalId);
-  if (rawManifestHex.length === 0) {
-    throw new Error(i18n.t('dag.run.invalidManifestDigest'));
-  }
-  const declaredWriteManifestBlake3Hex = parseSha256Hex(rawManifestHex);
-  if (/^0+$/.test(declaredWriteManifestBlake3Hex)) {
-    throw new Error(i18n.t('dag.run.invalidManifestDigest'));
-  }
-
-  const dag = await client.readCurrentDag(scope, goalId, signal);
-  if (!dag.found || dag.goal_id !== goalId) {
-    throw new Error(i18n.t('dag.run.selectActiveNode'));
-  }
-  const activeNode =
-    rawNodeId.length > 0
-      ? dag.nodes.find((node) => node.node_id === parseNodeId(rawNodeId) && node.lifecycle === 'active')
-      : dag.nodes.find((node) => node.lifecycle === 'active');
-  if (activeNode === undefined) {
-    throw new Error(i18n.t('dag.run.selectActiveNode'));
-  }
-
-  return {
-    goalId,
-    nodeId: activeNode.node_id,
-    dagRevision: dag.dag_revision,
-    declaredWriteManifestBlake3Hex,
-  };
-}
-
 function requireUuid(value: string, label: string): string {
   const id = value.trim().toLowerCase();
   if (!UUID.test(id) || id === NIL_UUID) {
@@ -214,16 +153,26 @@ function requireUuid(value: string, label: string): string {
 function validateExplicitAuthority(
   authority: ComposerDagAuthority | undefined,
 ): ConsoleLaunchAuthorityInput | undefined {
-  const rawLeaseId = authority?.writerLeaseId.trim() ?? '';
+  if (authority === undefined) {
+    return undefined;
+  }
+  const rawLeaseId = authority.writerLeaseId.trim();
+  const rawParticipantId = authority.participantId.trim();
+  const rawRevision = authority.expectedLeaseRevision.trim();
   if (rawLeaseId.length === 0) {
+    if (rawParticipantId.length > 0 || rawRevision.length > 0) {
+      throw new RangeError(
+        'Partial Forge writer authority rejected: writerLeaseId is required when participantId or expectedLeaseRevision is provided',
+      );
+    }
     return undefined;
   }
   const writerLeaseId = requireUuid(rawLeaseId, 'Forge Writer Lease');
   const participantId = requireUuid(
-    authority?.participantId ?? '',
+    rawParticipantId,
     i18n.t('dag.run.workspaceParticipant'),
   );
-  const expectedLeaseRevision = Number((authority?.expectedLeaseRevision ?? '').trim());
+  const expectedLeaseRevision = Number(rawRevision);
   if (!Number.isSafeInteger(expectedLeaseRevision) || expectedLeaseRevision < 1) {
     throw new Error(i18n.t('dag.run.leaseRevision'));
   }
@@ -291,7 +240,7 @@ function prepareLaunchSlots(params: {
       i18n.t('dag.run.maxAgents', { max: ExecutionRuntimePolicy.MAX_LAUNCH_AGENTS }),
     );
   }
-  const isWriteCapable = approvalMode !== 'ask_for_approval';
+  const isWriteCapable = approvalMode === 'approve_for_me' || approvalMode === 'full_access';
   if (
     autonomousCoordinator &&
     !hasSlots &&
@@ -464,7 +413,11 @@ function buildConsoleLaunchPayload(
 ): ConsoleLaunchDagRunRequest {
   const trimmedTitle = params.title?.trim() ?? '';
   const trimmedTeamId = params.teamId?.trim() ?? '';
-  const trimmedOrganizationId = trimmedTeamId.length > 0 ? (params.organizationId?.trim() ?? '') : '';
+  const rawOrgId = params.organizationId?.trim() ?? '';
+  if (rawOrgId.length > 0 && trimmedTeamId.length === 0) {
+    throw new RangeError('organizationId requires an explicit teamId on DAG run launch');
+  }
+  const trimmedOrganizationId = rawOrgId;
   const normalizedExcluded = normalizeNonEmptyStrings(params.excludedModelIds);
 
   return {

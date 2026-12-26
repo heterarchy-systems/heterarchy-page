@@ -68,8 +68,6 @@ export type GroundsOf<S> =
   | { readonly origin: 'SIGNAL'; readonly signal: S; readonly ownerGrounds: null }
   | { readonly origin: 'OWNER_REQUEST'; readonly signal: null; readonly ownerGrounds: string | null };
 
-export type RecallGrounds = GroundsOf<RecallSignal>;
-
 /** How an agent-run vote runs (a team recall, an Orchestrator replacement): grounds, phase, real deadlines. */
 export type ProceedingsOf<S> = GroundsOf<S> & {
   readonly phase: RecallPhase;

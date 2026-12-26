@@ -86,21 +86,30 @@ const PROVIDER_FAMILIES: readonly ModelProviderFamilyTab[] = ['codex', 'agy', 'c
 const RETIRED_GPT5_MODEL_RE = /^gpt-5(?:[.\s-]|$)/i;
 const RETIRED_GPT6_SOL_RE = /^gpt-6[\s-]+sol(?:[\s-]|$)/i;
 const RETIRED_GEMINI_38_FLASH_RE = /^gemini[\s-]+3[.-]8[\s-]+flash(?:[\s-]|$)/i;
+const RETIRED_GEMINI_4_ARGON_RE = /^gemini[\s-]+4[\s-]+argon(?:[\s-]|$)/i;
 
 /**
  * Returns `true` for retired model identifiers/names (`gpt-5*` / `gpt-5.6*`, exact or
- * effort-suffixed `gpt-6-sol` [never `gpt-6.1-sol` / `gpt-6.2-sol`], and
- * `gemini-3.8-flash*` / `gemini-3-8-flash*`).
+ * effort-suffixed `gpt-6-sol` [never `gpt-6.1-sol` / `gpt-6.2-sol`],
+ * `gemini-3.8-flash*` / `gemini-3-8-flash*`, and `gemini-4-argon*`).
  */
 export function isRetiredBenchmarkModelId(rawId: string): boolean {
   const trimmed = rawId.trim();
   if (trimmed.length === 0) {
     return false;
   }
+  const normalized = trimmed
+    .replace(/^(?:agy|claude)\//i, '')
+    .replace(/:[^:\s]+$/, '')
+    .trim();
+  if (normalized.length === 0) {
+    return false;
+  }
   return (
-    RETIRED_GPT5_MODEL_RE.test(trimmed) ||
-    RETIRED_GPT6_SOL_RE.test(trimmed) ||
-    RETIRED_GEMINI_38_FLASH_RE.test(trimmed)
+    RETIRED_GPT5_MODEL_RE.test(normalized) ||
+    RETIRED_GPT6_SOL_RE.test(normalized) ||
+    RETIRED_GEMINI_38_FLASH_RE.test(normalized) ||
+    RETIRED_GEMINI_4_ARGON_RE.test(normalized)
   );
 }
 

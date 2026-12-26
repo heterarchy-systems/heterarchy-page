@@ -42,7 +42,7 @@ export function RecallReviewCard(props: {
   readonly review: RecallReview;
   readonly nameOf: ParticipantNamer;
   readonly actionable: boolean;
-  readonly actions: TeamGovernanceActions;
+  readonly actions: Pick<TeamGovernanceActions, 'resolveOwnerDecision'>;
   readonly onViewMotion: (motionId: string) => void;
   readonly statusNotice?: ReactNode;
 }): ReactElement {

@@ -5,10 +5,9 @@ import {
   DESKTOP_NOTIFICATION_BODY_MAX_CHARS,
   DESKTOP_NOTIFICATION_TITLE_MAX_CHARS,
   handleDesktopNotificationIpc,
-  type DesktopAppInfo,
   type HeterarchyDesktopBridge,
-  type TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
   areDesktopNotificationsEnabled,
@@ -140,29 +139,11 @@ function makeLegacySessionWire(overrides: Record<string, unknown> = {}): Record<
 function installDesktopBridgeStub(
   sendNotification: HeterarchyDesktopBridge['sendNotification'],
 ): void {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'https://gateway.example.com',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'Status-only',
-  };
-  const bridge: HeterarchyDesktopBridge = {
-    pickDirectory: () => Promise.resolve(null),
-    getAppInfo: () => Promise.resolve(appInfo),
-    getTerminalCapability: () => Promise.resolve(terminalStatus),
-    closeWindow: () => Promise.resolve(),
-    sendNotification,
-  };
+  const bridge = createStubDesktopBridge({
+    appInfo: { gatewayUrl: 'https://gateway.example.com' },
+    terminalCapability: { reason: 'Status-only' },
+    overrides: { sendNotification },
+  });
   Object.defineProperty(window, 'heterarchyDesktop', {
     value: bridge,
     configurable: true,
@@ -367,6 +348,16 @@ describe('Desktop notification IPC & renderer helper boundaries', () => {
           ok: true,
           redisConnected: true,
           unreadCount: 0,
+        }),
+      triageConsoleNotifications: () =>
+        Promise.resolve({
+          ok: true,
+          action: 'mark_read' as const,
+          affectedCount: 0,
+          affectedIds: [],
+          redisConnected: true,
+          unreadCount: 0,
+          revision: 1,
         }),
       streamConsoleNotifications: async (_onEvent, signal) => {
         await new Promise<void>((resolve) => {

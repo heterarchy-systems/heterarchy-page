@@ -262,7 +262,7 @@ void app.whenReady().then(async () => {
   registerSecurityHeaders();
   registerIpcHandlers();
   registerRuntimeSettingsIpc();
-  registerModuleControlIpc(gatewayOrigin, devServerOrigin);
+  registerModuleControlIpc(() => gatewayOrigin, devServerOrigin, rendererIndexFileUrl);
   createMainWindow();
 
   app.on('activate', () => {

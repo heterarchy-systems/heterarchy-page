@@ -11,6 +11,7 @@ import {
 } from '../../src/renderer/components/center/DagStudioStageGraph';
 import { computeDagStageGraphLayout } from '../../src/renderer/components/center/dagStageGraphLayout';
 import { StreamCatchupRenderer } from '../../src/renderer/components/center/StreamCatchupRenderer';
+import { describePlanBody, groupConsecutiveToolCalls } from '../../src/renderer/components/center/streamToolGroups';
 import type { DagNodeView } from '../../src/renderer/components/types/uiModels';
 
 describe('StreamCatchupRenderer & DagStudioStageGraph live UX', () => {
@@ -263,5 +264,24 @@ describe('StreamCatchupRenderer & DagStudioStageGraph live UX', () => {
     for (const edge of layout.edges) {
       expect(edge.pathD).toContain(' C ');
     }
+  });
+
+  it('groups only runs of 2+ consecutive tool calls and classifies search commands', () => {
+    const items = groupConsecutiveToolCalls([
+      { kind: 'plan', body: '/bin/zsh -lc "cargo test -p runtime"' },
+      { kind: 'plan', body: '/bin/zsh -lc "rg -n describePlanBody src"' },
+      { kind: 'plan', body: "read_file: 'src/a.ts'" },
+      { kind: 'plan', body: 'cargo build' },
+      { kind: 'response', body: 'Tests pass.' },
+      { kind: 'plan', body: 'git status' },
+      { kind: 'stderr', body: 'error: interrupted' },
+    ]);
+    expect(items.map((item) => item.type)).toEqual(['toolGroup', 'entry', 'entry', 'entry']);
+    const group = items[0];
+    if (group?.type !== 'toolGroup') throw new Error('expected toolGroup');
+    expect(group.summary.toolCount).toBe(4);
+    expect(describePlanBody('run_command: grep -n "fn x" src/a.rs').visualKind).toBe('search');
+    expect(describePlanBody('/bin/zsh -lc "find . -name x"').visualKind).toBe('search');
+    expect(describePlanBody('custom_tool: do things').visualKind).toBe('tool');
   });
 });

@@ -2,8 +2,10 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CreateOrganizationInput } from '../../../api/nativeOrganizationCommands';
 import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTypes';
+import type { ComposerApprovalMode } from '../../../api/types';
 import type { OrganizationCollabCandidateIntentClient } from './organizationCollabCandidateIntentClient';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_CARD, TW_MODAL_BACKDROP } from '../../../styles/twTokens';
+import { McpQuickConnectTrigger } from '../../common/mcp-quick/McpQuickConnectTrigger';
 import { AlertIcon, CloseIcon, OrganizationHierarchyIcon, PlusIcon, RefreshIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels';
 import { CreateOrganizationFlow } from '../CreateOrganizationFlow';
@@ -89,12 +91,18 @@ export function OrganizationViewHeader({
   onSaveOrganizationPreset,
   savingPreset = false,
   savedPresetNotice = null,
+  workspaceId,
+  gatewayUrl,
+  online = true,
 }: {
   readonly loading: boolean;
   readonly onRefresh: () => void;
   readonly onSaveOrganizationPreset?: (() => void) | undefined;
   readonly savingPreset?: boolean | undefined;
   readonly savedPresetNotice?: string | null | undefined;
+  readonly workspaceId?: string | null | undefined;
+  readonly gatewayUrl?: string | undefined;
+  readonly online?: boolean | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   return (
@@ -105,6 +113,13 @@ export function OrganizationViewHeader({
           <p className="text-xs text-[var(--muted-foreground)]">{t('organization.view.subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <McpQuickConnectTrigger
+            workspaceId={workspaceId}
+            gatewayUrl={gatewayUrl}
+            online={online}
+            placement="bottom-right"
+            testId="org-mcp-quick-trigger"
+          />
           {onSaveOrganizationPreset !== undefined ? (
             <button
               type="button"
@@ -157,6 +172,7 @@ export function OrganizationModalsHost(props: {
   readonly profiles: readonly AgentProfileView[];
   readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
   readonly workspaceId?: string | null | undefined;
+  readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly onCreateTeam: NativeOrganizationsController['createTeam'];
   readonly onCloseBuilder: () => void;
@@ -181,6 +197,7 @@ export function OrganizationModalsHost(props: {
         profiles={props.profiles}
         candidateClient={props.candidateClient}
         workspaceId={props.workspaceId}
+        approvalMode={props.approvalMode}
         onSubmit={props.onSubmitCollab}
         onClose={props.onCloseCollab}
       />
@@ -191,10 +208,21 @@ export function OrganizationModalsHost(props: {
 export function OrganizationCreateArea(props: {
   readonly profiles: readonly AgentProfileView[];
   readonly onCreate: (input: CreateOrganizationInput) => Promise<void>;
+  readonly startOpen?: boolean | undefined;
+  readonly onCancelCreate?: (() => void) | undefined;
 }): ReactElement {
   const [creating, setCreating] = useState(false);
-  if (creating) {
-    return <CreateOrganizationFlow profiles={props.profiles} onCreate={props.onCreate} onCancel={() => { setCreating(false); }} />;
+  if (props.startOpen === true || creating) {
+    return (
+      <CreateOrganizationFlow
+        profiles={props.profiles}
+        onCreate={props.onCreate}
+        onCancel={() => {
+          setCreating(false);
+          props.onCancelCreate?.();
+        }}
+      />
+    );
   }
   return <EmptyOrganizations onCreate={() => { setCreating(true); }} />;
 }

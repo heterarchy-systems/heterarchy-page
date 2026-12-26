@@ -279,6 +279,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
       streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
       submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
       stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
       planHandoff,
       createAdrDraft,
       commitAdr: vi.fn<NonNullable<DiscussionRoomClient['commitAdr']>>(),
@@ -440,6 +441,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
       streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
       submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
       stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
       createAdrDraft,
       commitAdr,
     };
@@ -545,6 +547,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
       streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
       submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
       stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
       planHandoff: vi.fn<NonNullable<DiscussionRoomClient['planHandoff']>>(() =>
         Promise.resolve(
           makePlanResponse({
@@ -614,6 +617,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
       streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
       submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
       stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
       planHandoff: vi.fn<NonNullable<DiscussionRoomClient['planHandoff']>>(() =>
         Promise.resolve(makePlanResponse({ recommendedMode: 'dag' })),
       ),

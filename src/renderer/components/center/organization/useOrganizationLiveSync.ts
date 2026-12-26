@@ -1,81 +1,49 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import {
-  isDagRunInProgressState,
-  isDagRunOpenState,
-} from '../../../../shared/executionContracts';
-import type { WorkspaceId } from '../../../../shared/ids';
 import { DEFAULT_GATEWAY_URL } from '../../../../shared/ipc';
 import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTypes';
-import type {
-  OrganizationCollabInspection,
-  OrganizationCollabSession,
-} from '../../../api/organizationCollabTypes';
-import {
-  fetchDagRunConvergenceLive,
-  fetchDagRunEventsLive,
-  fetchDagRunInspectionLive,
-  fetchOrganizationCollaborationDetailLive,
-  fetchOrganizationCollaborationsLive,
-  fetchWorkspaceDagRunsLive,
-  resolveOrganizationGatewayBaseUrl,
-  stopEntireOrganization,
-  stopOrganizationTeam,
-} from '../../../api/organizationControlClient';
+import { resolveOrganizationGatewayBaseUrl } from '../../../api/organizationControlClient';
 import { tryParseWorkspaceId } from '../../../api/snapshotOutputHelpers';
-import type { DagRun, EdgeDispatchedPromptReceipt, ScheduledJobItem } from '../../../api/types';
+import type { DagRun } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
-import { describeOrganizationError, isRetiredTeam } from '../organizationLedgerUi';
+import type { InspectedOrganizationRunBundle } from './organizationCollaborationModel';
 import {
-  buildOrganizationUnitIndex,
-  compareRunsNewestFirst,
-  isBundleActivelyRunning,
-  isOpenTaskBundle,
-  isRunRelevantToOrganization,
-} from './organizationActivityHelpers';
-import {
-  pickCollabSessionToInspect,
-  selectRunsToInspectWithCollab,
-} from './organizationCollabHydration';
-import { isCollabSessionInProgress } from './organizationCollabPacketProjection';
-import {
-  buildOrganizationLiveProjection,
-  type InspectedOrganizationRunBundle,
-} from './organizationCollaborationModel';
+  computeEffectiveProjection,
+  fetchLiveOrganizationSnapshot,
+  hasSnapshotActiveWork,
+  type LiveSyncScope,
+  type LiveSyncSnapshot,
+} from './organizationLiveSyncSnapshot';
 import type {
   OrganizationCollaborationGraph,
-  TeamActiveTaskSummary,
   TeamFolderActivityProjection,
 } from './organizationViewContracts';
+import {
+  countOwnedOrganizationStopTargets,
+  hasActiveOrganizationTeams,
+  hasOpenTeamRun,
+  hasOwnedOpenTeamRun,
+  useOrganizationStopActions,
+  type OrganizationStopController,
+  type OrganizationStopFeedback,
+  type OrganizationStopTargetCounts,
+} from './useOrganizationStopActions';
 
-const LIVE_RUN_LIST_LIMIT = 12;
-const LIVE_MAX_INSPECTED_RUNS = 4;
-const LIVE_EVENT_LIMIT = 128;
-const LIVE_COLLAB_LIMIT = 10;
+export {
+  countOwnedOrganizationStopTargets,
+  hasActiveOrganizationTeams,
+  hasOpenTeamRun,
+  hasOwnedOpenTeamRun,
+  useOrganizationStopActions,
+  type OrganizationStopController,
+  type OrganizationStopFeedback,
+  type OrganizationStopTargetCounts,
+};
+
 const ACTIVE_POLL_INTERVAL_MS = 1_500;
 const IDLE_POLL_INTERVAL_MS = 4_000;
 const ACTIVE_SSE_FALLBACK_POLL_INTERVAL_MS = 3_000;
 const IDLE_SSE_FALLBACK_POLL_INTERVAL_MS = 8_000;
 const SSE_DEBOUNCE_MS = 250;
-const MAX_CACHED_BUNDLES = 24;
-
-export interface OrganizationStopFeedback {
-  readonly tone: 'success' | 'error';
-  readonly message: string;
-}
-
-export interface OrganizationStopController {
-  readonly stoppingTeamId: string | null;
-  readonly stopAllOpen: boolean;
-  readonly stopAllBusy: boolean;
-  readonly stopAllError: string | null;
-  readonly feedback: OrganizationStopFeedback | null;
-  readonly requestStopTeam: (teamId: string) => void;
-  readonly openStopAll: () => void;
-  readonly closeStopAll: () => void;
-  readonly confirmStopAll: () => void;
-  readonly dismissFeedback: () => void;
-}
 
 export interface UseOrganizationLiveSyncParams {
   readonly ledger: NativeOrganizationLedger;
@@ -101,551 +69,7 @@ export interface OrganizationLiveSyncResult {
   readonly lastSyncedAtMs: number | null;
   readonly refreshNow: () => void;
   readonly evictTeam: (teamId: string) => void;
-}
-
-interface LiveSyncScope {
-  readonly workspaceId: WorkspaceId;
-  readonly organizationId: string;
-  readonly scopeKey: string;
-}
-
-interface LiveSyncSnapshot {
-  readonly scopeKey: string;
-  readonly inspectedRuns: readonly InspectedOrganizationRunBundle[];
-  readonly collabSessions: readonly OrganizationCollabSession[];
-  readonly activeCollabInspection: OrganizationCollabInspection | null;
-  readonly lastSyncedAtMs: number;
-}
-
-/** True when a team has any open/in-flight DAG run (`ACTIVE`, `CONVERGING`, `REPLAN_REQUESTED`, `HUMAN_REVIEW`). */
-export function hasOpenTeamRun(activity: TeamFolderActivityProjection | undefined): boolean {
-  if (activity === undefined) return false;
-  if (activity.status === 'working' || activity.status === 'review') return true;
-  if (activity.currentTask !== null && isDagRunOpenState(activity.currentTask.runState)) {
-    return true;
-  }
-  return activity.recentTasks.some((task) => isDagRunOpenState(task.runState));
-}
-
-export function hasOwnedOpenTeamRun(
-  activity: TeamFolderActivityProjection | undefined,
-  teamId: string,
-): boolean {
-  if (activity === undefined) return false;
-  const isOwnedOpenTask = (task: TeamActiveTaskSummary): boolean =>
-    task.ownerTeamId === teamId && isDagRunOpenState(task.runState);
-  if (activity.currentTask !== null && isOwnedOpenTask(activity.currentTask)) return true;
-  return activity.recentTasks.some(isOwnedOpenTask);
-}
-
-function hasEnabledOrgSchedule(
-  ledger: NativeOrganizationLedger,
-  schedules: readonly ScheduledJobItem[] | undefined,
-): boolean {
-  if (schedules === undefined || schedules.length === 0) return false;
-  const orgId = ledger.organization.organizationId;
-  const teamIds = new Set(ledger.teams.map((entry) => entry.team.teamId));
-  return schedules.some((job) => {
-    if (!job.enabled) return false;
-    if (job.organizationId === orgId) return true;
-    return job.teamId !== null && teamIds.has(job.teamId);
-  });
-}
-
-/** True when any team run, live collaboration flow, or enabled organization schedule is active. */
-export function hasActiveOrganizationWork(params: {
-  readonly ledger: NativeOrganizationLedger;
-  readonly teamsById: ReadonlyMap<string, TeamFolderActivityProjection>;
-  readonly graph: OrganizationCollaborationGraph;
-  readonly schedules?: readonly ScheduledJobItem[] | undefined;
-}): boolean {
-  const { ledger, teamsById, graph, schedules } = params;
-  for (const activity of teamsById.values()) {
-    if (hasOpenTeamRun(activity)) return true;
-  }
-  if (graph.edges.some((edge) => edge.inFlight)) return true;
-  if (graph.units.some((unit) => unit.status === 'working' || unit.status === 'review')) {
-    return true;
-  }
-  if (graph.availableRuns.some((run) => isDagRunOpenState(run.runState))) return true;
-  return hasEnabledOrgSchedule(ledger, schedules);
-}
-
-export interface OrganizationStopTargetCounts {
-  readonly runs: number;
-  readonly schedules: number;
-}
-
-/** Count unique open run ids and active schedules inside the Orchestration owner scope. */
-export function countOwnedOrganizationStopTargets(params: {
-  readonly ledger: NativeOrganizationLedger;
-  readonly teamsById: ReadonlyMap<string, TeamFolderActivityProjection>;
-  readonly graph: OrganizationCollaborationGraph;
-  readonly schedules?: readonly ScheduledJobItem[] | undefined;
-}): OrganizationStopTargetCounts {
-  const { ledger, teamsById, graph, schedules } = params;
-  const organizationId = ledger.organization.organizationId;
-  const teamIds = new Set(ledger.teams.map((entry) => entry.team.teamId));
-  const runIds = new Set<string>();
-  const includeOwnedOpenRun = (run: TeamActiveTaskSummary): void => {
-    const isOrganizationOwner = run.ownerOrganizationId === organizationId;
-    const isTeamOwner = run.ownerTeamId !== null && run.ownerTeamId !== undefined && teamIds.has(run.ownerTeamId);
-    if ((isOrganizationOwner || isTeamOwner) && isDagRunOpenState(run.runState)) {
-      runIds.add(run.dagRunId);
-    }
-  };
-  for (const entry of ledger.teams) {
-    const activity = teamsById.get(entry.team.teamId);
-    if (activity === undefined) continue;
-    if (activity.currentTask !== null) includeOwnedOpenRun(activity.currentTask);
-    for (const task of activity.recentTasks) includeOwnedOpenRun(task);
-  }
-  for (const run of graph.availableRuns) includeOwnedOpenRun(run);
-  const scheduleCount = schedules?.filter((job) =>
-    job.enabled && (
-      job.organizationId === organizationId ||
-      (job.teamId !== null && teamIds.has(job.teamId))
-    ),
-  ).length ?? 0;
-  return { runs: runIds.size, schedules: scheduleCount };
-}
-
-/** True only for active runs or schedules this organization owns and can stop. */
-export function hasOwnedActiveOrganizationWork(params: {
-  readonly ledger: NativeOrganizationLedger;
-  readonly teamsById: ReadonlyMap<string, TeamFolderActivityProjection>;
-  readonly graph: OrganizationCollaborationGraph;
-  readonly schedules?: readonly ScheduledJobItem[] | undefined;
-}): boolean {
-  const targets = countOwnedOrganizationStopTargets(params);
-  return targets.runs > 0 || targets.schedules > 0;
-}
-
-export function hasActiveOrganizationTeams(ledger: NativeOrganizationLedger): boolean {
-  return ledger.teams.some((entry) => !isRetiredTeam(entry));
-}
-
-/** Manages team-level stop and organization-wide emergency stop actions with immediate live refresh. */
-export function useOrganizationStopActions(params: {
-  readonly gatewayUrl?: string | undefined;
-  readonly organizationId: string;
-  readonly readOnly: boolean;
-  readonly onAfterStop: () => void;
-}): OrganizationStopController {
-  const { gatewayUrl = DEFAULT_GATEWAY_URL, organizationId, readOnly, onAfterStop } = params;
-  const { t } = useTranslation();
-  const [stoppingTeamId, setStoppingTeamId] = useState<string | null>(null);
-  const [stopAllOpen, setStopAllOpen] = useState(false);
-  const [stopAllBusy, setStopAllBusy] = useState(false);
-  const [stopAllError, setStopAllError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<OrganizationStopFeedback | null>(null);
-
-  const requestStopTeam = useCallback(
-    (teamId: string): void => {
-      if (readOnly || stoppingTeamId !== null || stopAllBusy) return;
-      setStoppingTeamId(teamId);
-      setFeedback(null);
-      void stopOrganizationTeam(gatewayUrl, organizationId, teamId, false)
-        .then((res) => {
-          const abortedCount = res.aborted_dag_run_ids.length;
-          setFeedback({
-            tone: abortedCount === 0 ? 'error' : 'success',
-            message: abortedCount === 0
-              ? t('organization.stop.noTargets')
-              : t('organization.stop.teamStopped', { count: abortedCount }),
-          });
-          onAfterStop();
-        })
-        .catch((err: unknown) => {
-          setFeedback({ tone: 'error', message: describeOrganizationError(t, err) });
-        })
-        .finally(() => {
-          setStoppingTeamId(null);
-        });
-    },
-    [gatewayUrl, organizationId, readOnly, stoppingTeamId, stopAllBusy, onAfterStop, t],
-  );
-
-  const openStopAll = useCallback((): void => {
-    if (readOnly || stopAllBusy) return;
-    setStopAllError(null);
-    setStopAllOpen(true);
-  }, [readOnly, stopAllBusy]);
-
-  const closeStopAll = useCallback((): void => {
-    if (stopAllBusy) return;
-    setStopAllError(null);
-    setStopAllOpen(false);
-  }, [stopAllBusy]);
-
-  const confirmStopAll = useCallback((): void => {
-    if (readOnly || stopAllBusy) return;
-    setStopAllBusy(true);
-    setStopAllError(null);
-    void stopEntireOrganization(gatewayUrl, organizationId, true)
-      .then((res) => {
-        const abortedCount = res.aborted_dag_run_ids.length;
-        const pausedCount = res.paused_schedule_ids.length;
-        if (abortedCount === 0 && pausedCount === 0) {
-          setStopAllError(t('organization.stop.noTargets'));
-          onAfterStop();
-          return;
-        }
-        setStopAllOpen(false);
-        setFeedback({
-          tone: 'success',
-          message: t('organization.stop.organizationStopped', {
-            runs: abortedCount,
-            schedules: pausedCount,
-          }),
-        });
-        onAfterStop();
-      })
-      .catch((err: unknown) => {
-        setStopAllError(describeOrganizationError(t, err));
-      })
-      .finally(() => {
-        setStopAllBusy(false);
-      });
-  }, [gatewayUrl, organizationId, readOnly, stopAllBusy, onAfterStop, t]);
-
-  const dismissFeedback = useCallback((): void => {
-    setFeedback(null);
-  }, []);
-
-  return {
-    stoppingTeamId,
-    stopAllOpen,
-    stopAllBusy,
-    stopAllError,
-    feedback,
-    requestStopTeam,
-    openStopAll,
-    closeStopAll,
-    confirmStopAll,
-    dismissFeedback,
-  };
-}
-
-function putBoundedBundle(
-  cache: Map<string, InspectedOrganizationRunBundle>,
-  key: string,
-  value: InspectedOrganizationRunBundle,
-): void {
-  if (cache.has(key)) cache.delete(key);
-  cache.set(key, value);
-  while (cache.size > MAX_CACHED_BUNDLES) {
-    const oldest = cache.keys().next().value;
-    if (oldest === undefined) break;
-    cache.delete(oldest);
-  }
-}
-
-function mergeDagRunsByFreshness(
-  liveRuns: readonly DagRun[],
-  parentRuns: readonly DagRun[] | undefined,
-): readonly DagRun[] {
-  if (parentRuns === undefined || parentRuns.length === 0) return liveRuns;
-  const byId = new Map<string, DagRun>();
-  for (const run of parentRuns) byId.set(run.dagRunId, run);
-  for (const run of liveRuns) {
-    const existing = byId.get(run.dagRunId);
-    if (
-      existing === undefined ||
-      run.revision > existing.revision ||
-      run.updatedAtMs >= existing.updatedAtMs
-    ) {
-      byId.set(run.dagRunId, run);
-    }
-  }
-  return Array.from(byId.values());
-}
-
-function resolvePromptReceipts(
-  convergenceReceipts: readonly EdgeDispatchedPromptReceipt[] | undefined,
-  inspectionReceipts: readonly EdgeDispatchedPromptReceipt[] | undefined,
-): readonly EdgeDispatchedPromptReceipt[] {
-  if (convergenceReceipts !== undefined && convergenceReceipts.length > 0) {
-    return convergenceReceipts;
-  }
-  return inspectionReceipts ?? [];
-}
-
-async function inspectRunBundleLive(params: {
-  readonly gatewayUrl: string;
-  readonly workspaceId: WorkspaceId;
-  readonly run: DagRun;
-  readonly cache: Map<string, InspectedOrganizationRunBundle>;
-  readonly signal: AbortSignal;
-  readonly fetchImpl?: typeof fetch | undefined;
-}): Promise<InspectedOrganizationRunBundle> {
-  const { gatewayUrl, workspaceId, run, cache, signal, fetchImpl } = params;
-  const cacheKey = `${workspaceId}:${run.dagRunId}:${String(run.revision)}`;
-  const cached = cache.get(cacheKey);
-  if (cached !== undefined && !isDagRunOpenState(run.state)) return cached;
-
-  const reqOpts = { signal, ...(fetchImpl !== undefined ? { fetchImpl } : {}) };
-  const [inspection, eventsPage] = await Promise.all([
-    fetchDagRunInspectionLive(gatewayUrl, workspaceId, run.dagRunId, reqOpts).catch(() => null),
-    fetchDagRunEventsLive(gatewayUrl, workspaceId, run.dagRunId, LIVE_EVENT_LIMIT, reqOpts).catch(
-      () => null,
-    ),
-  ]);
-  const effectiveRun = inspection !== null ? inspection.run : run;
-  const needConvergence =
-    (inspection?.promptReceipts?.length ?? 0) === 0 || isDagRunOpenState(effectiveRun.state);
-  const convergence = needConvergence
-    ? await fetchDagRunConvergenceLive(gatewayUrl, workspaceId, run.dagRunId, reqOpts).catch(
-        () => null,
-      )
-    : null;
-
-  const bundle: InspectedOrganizationRunBundle = {
-    run: effectiveRun,
-    inspection,
-    events: eventsPage !== null ? eventsPage.events : [],
-    promptReceipts: resolvePromptReceipts(convergence?.promptReceipts, inspection?.promptReceipts),
-  };
-  if (!isDagRunOpenState(effectiveRun.state) && inspection !== null) {
-    putBoundedBundle(cache, cacheKey, bundle);
-  }
-  return bundle;
-}
-
-async function fetchLiveOrganizationSnapshot(params: {
-  readonly gatewayUrl: string;
-  readonly scope: LiveSyncScope;
-  readonly selectedRunId: string | null;
-  readonly parentDagRuns: readonly DagRun[] | undefined;
-  readonly evictedTeamIds: ReadonlySet<string>;
-  readonly cache: Map<string, InspectedOrganizationRunBundle>;
-  readonly signal: AbortSignal;
-  readonly fetchImpl?: typeof fetch | undefined;
-}): Promise<LiveSyncSnapshot> {
-  const {
-    gatewayUrl,
-    scope,
-    selectedRunId,
-    parentDagRuns,
-    evictedTeamIds,
-    cache,
-    signal,
-    fetchImpl,
-  } = params;
-  const reqOpts = { signal, ...(fetchImpl !== undefined ? { fetchImpl } : {}) };
-  const [rawRuns, collabList] = await Promise.all([
-    fetchWorkspaceDagRunsLive(gatewayUrl, scope.workspaceId, LIVE_RUN_LIST_LIMIT, reqOpts),
-    fetchOrganizationCollaborationsLive(
-      gatewayUrl,
-      scope.organizationId,
-      LIVE_COLLAB_LIMIT,
-      reqOpts,
-    ).catch(() => null),
-  ]);
-
-  const collabSessions = collabList !== null ? collabList.sessions : [];
-  const pickedCollab = pickCollabSessionToInspect(collabSessions, selectedRunId);
-  const activeCollabInspection =
-    pickedCollab !== null
-      ? await fetchOrganizationCollaborationDetailLive(
-          gatewayUrl,
-          scope.organizationId,
-          pickedCollab.collabSessionId,
-          reqOpts,
-        ).catch(() => null)
-      : null;
-
-  const mergedRuns = mergeDagRunsByFreshness(rawRuns, parentDagRuns).filter(
-    (run) => run.teamId === null || run.teamId === undefined || !evictedTeamIds.has(run.teamId),
-  );
-  const runsToInspect = selectRunsToInspectWithCollab(
-    mergedRuns,
-    scope.organizationId,
-    selectedRunId,
-    activeCollabInspection,
-    LIVE_MAX_INSPECTED_RUNS,
-  );
-  const inspectedRuns = await Promise.all(
-    runsToInspect.map((run) =>
-      inspectRunBundleLive({
-        gatewayUrl,
-        workspaceId: scope.workspaceId,
-        run,
-        cache,
-        signal,
-        fetchImpl,
-      }),
-    ),
-  );
-  return {
-    scopeKey: scope.scopeKey,
-    inspectedRuns,
-    collabSessions,
-    activeCollabInspection,
-    lastSyncedAtMs: Date.now(),
-  };
-}
-
-function hasSnapshotActiveWork(snapshot: LiveSyncSnapshot | null): boolean {
-  if (snapshot === null) return false;
-  if (
-    snapshot.inspectedRuns.some(
-      (bundle) => isDagRunInProgressState(bundle.run.state) || isBundleActivelyRunning(bundle),
-    )
-  ) {
-    return true;
-  }
-  return (
-    snapshot.activeCollabInspection !== null &&
-    isCollabSessionInProgress(snapshot.activeCollabInspection.session.state)
-  );
-}
-
-function resolveAutoRunId(
-  ledger: NativeOrganizationLedger,
-  profiles: readonly AgentProfileView[],
-  snapshot: LiveSyncSnapshot,
-): string | null {
-  if (
-    snapshot.activeCollabInspection !== null &&
-    snapshot.activeCollabInspection.session.state !== 'ABORTED'
-  ) {
-    return snapshot.activeCollabInspection.session.collabSessionId;
-  }
-  const index = buildOrganizationUnitIndex(ledger, profiles);
-  const relevant = snapshot.inspectedRuns
-    .filter((bundle) => bundle.run.state !== 'ABORTED' && isRunRelevantToOrganization(bundle, index))
-    .sort(compareRunsNewestFirst);
-  const openRun = relevant.find((bundle) => isOpenTaskBundle(bundle));
-  return openRun?.run.dagRunId ?? relevant[0]?.run.dagRunId ?? null;
-}
-
-function preserveParentStreamAndMission(
-  liveTeamsById: ReadonlyMap<string, TeamFolderActivityProjection>,
-  parentTeamsById: ReadonlyMap<string, TeamFolderActivityProjection> | undefined,
-): ReadonlyMap<string, TeamFolderActivityProjection> {
-  if (parentTeamsById === undefined) return liveTeamsById;
-  const merged = new Map<string, TeamFolderActivityProjection>();
-  for (const [teamId, liveTeam] of liveTeamsById.entries()) {
-    const parentTeam = parentTeamsById.get(teamId);
-    if (parentTeam === undefined) {
-      merged.set(teamId, liveTeam);
-      continue;
-    }
-    const parentStreams = new Map(
-      parentTeam.members
-        .filter((m) => m.liveStreamText !== null)
-        .map((m) => [m.participationId, m.liveStreamText]),
-    );
-    const sameRun =
-      parentTeam.currentTask?.dagRunId === liveTeam.currentTask?.dagRunId &&
-      parentStreams.size > 0;
-    const members = sameRun
-      ? liveTeam.members.map((member) => {
-          const fallbackStream = parentStreams.get(member.participationId) ?? null;
-          return member.liveStreamText === null && fallbackStream !== null
-            ? { ...member, liveStreamText: fallbackStream }
-            : member;
-        })
-      : liveTeam.members;
-    merged.set(teamId, {
-      ...liveTeam,
-      activeMission: liveTeam.activeMission ?? parentTeam.activeMission,
-      members,
-    });
-  }
-  return merged;
-}
-
-function applyTeamEviction(
-  teamsById: ReadonlyMap<string, TeamFolderActivityProjection>,
-  graph: OrganizationCollaborationGraph,
-  evictedTeamIds: ReadonlySet<string>,
-): {
-  readonly teamsById: ReadonlyMap<string, TeamFolderActivityProjection>;
-  readonly graph: OrganizationCollaborationGraph;
-} {
-  if (evictedTeamIds.size === 0) return { teamsById, graph };
-  const nextTeams = new Map<string, TeamFolderActivityProjection>();
-  for (const [teamId, activity] of teamsById.entries()) {
-    if (!evictedTeamIds.has(teamId)) nextTeams.set(teamId, activity);
-  }
-  const units = graph.units.filter(
-    (unit) => unit.teamId === null || !evictedTeamIds.has(unit.teamId),
-  );
-  const validUnitIds = new Set(units.map((unit) => unit.unitId));
-  const edges = graph.edges.filter(
-    (edge) => validUnitIds.has(edge.fromUnitId) && validUnitIds.has(edge.toUnitId),
-  );
-  const exchanges = graph.exchanges.filter(
-    (ex) => validUnitIds.has(ex.fromUnitId) && validUnitIds.has(ex.toUnitId),
-  );
-  return {
-    teamsById: nextTeams,
-    graph: { ...graph, units, edges, exchanges },
-  };
-}
-
-function computeEffectiveProjection(params: {
-  readonly scopedSnapshot: LiveSyncSnapshot | null;
-  readonly selectedRunId: string | null;
-  readonly ledger: NativeOrganizationLedger;
-  readonly profiles: readonly AgentProfileView[];
-  readonly parentTeamsActivityById:
-    | ReadonlyMap<string, TeamFolderActivityProjection>
-    | undefined;
-  readonly parentCollaborationGraph: OrganizationCollaborationGraph | undefined;
-  readonly parentDagRuns: readonly DagRun[] | undefined;
-  readonly evictedTeamIds: ReadonlySet<string>;
-}): {
-  readonly teamsById: ReadonlyMap<string, TeamFolderActivityProjection>;
-  readonly graph: OrganizationCollaborationGraph;
-} {
-  const {
-    scopedSnapshot,
-    selectedRunId,
-    ledger,
-    profiles,
-    parentTeamsActivityById,
-    parentCollaborationGraph,
-    parentDagRuns,
-    evictedTeamIds,
-  } = params;
-  if (scopedSnapshot !== null) {
-    const effectiveRunId = selectedRunId ?? resolveAutoRunId(ledger, profiles, scopedSnapshot);
-    const projected = buildOrganizationLiveProjection({
-      ledger,
-      profiles,
-      inspectedRuns: scopedSnapshot.inspectedRuns,
-      collabSessions: scopedSnapshot.collabSessions,
-      activeCollabInspection: scopedSnapshot.activeCollabInspection,
-      selectedRunId: effectiveRunId,
-    });
-    const mergedTeams = preserveParentStreamAndMission(
-      projected.teamsById,
-      parentTeamsActivityById,
-    );
-    return applyTeamEviction(mergedTeams, projected.collaborationGraph, evictedTeamIds);
-  }
-
-  if (parentTeamsActivityById !== undefined && parentCollaborationGraph !== undefined) {
-    return applyTeamEviction(parentTeamsActivityById, parentCollaborationGraph, evictedTeamIds);
-  }
-
-  const fallbackRuns: readonly InspectedOrganizationRunBundle[] = (parentDagRuns ?? [])
-    .filter((r) => r.teamId === null || r.teamId === undefined || !evictedTeamIds.has(r.teamId))
-    .map((run) => ({ run, inspection: null, events: [], promptReceipts: [] }));
-  const fallback = buildOrganizationLiveProjection({
-    ledger,
-    profiles,
-    inspectedRuns: fallbackRuns,
-    selectedRunId,
-  });
-  return applyTeamEviction(
-    parentTeamsActivityById ?? fallback.teamsById,
-    parentCollaborationGraph ?? fallback.collaborationGraph,
-    evictedTeamIds,
-  );
+  readonly evictRun: (runId: string) => void;
 }
 
 function useWorkspaceRealtimeSse(params: {
@@ -812,7 +236,10 @@ export function useOrganizationLiveSync(
     fetchImpl,
   } = params;
 
-  const isEnabled = enabled ?? (import.meta.env.MODE !== 'test' || fetchImpl !== undefined);
+  const isEnabled =
+    enabled ??
+    (fetchImpl !== undefined ||
+      (parentTeamsActivityById === undefined && parentCollaborationGraph === undefined));
   const parsedWorkspaceId = useMemo(
     () => tryParseWorkspaceId(ledger.organization.workspaceId),
     [ledger.organization.workspaceId],
@@ -854,11 +281,30 @@ export function useOrganizationLiveSync(
     setRefreshNonce((prev) => prev + 1);
   }, []);
 
+  const evictRun = useCallback((runId: string): void => {
+    bundleCacheRef.current.clear();
+    setSnapshot((prev) => {
+      if (prev === null) return null;
+      const nextSessions = prev.collabSessions.filter((s) => s.collabSessionId !== runId);
+      const nextActive =
+        prev.activeCollabInspection?.session.collabSessionId === runId
+          ? null
+          : prev.activeCollabInspection;
+      return {
+        ...prev,
+        inspectedRuns: prev.inspectedRuns.filter((b) => b.run.dagRunId !== runId),
+        collabSessions: nextSessions,
+        activeCollabInspection: nextActive,
+      };
+    });
+    setRefreshNonce((prev) => prev + 1);
+  }, []);
+
   const sseConnected = useWorkspaceRealtimeSse({ scope, gatewayUrl, onEvent: refreshNow });
   useLiveSyncPollingLoop({
     scope,
     gatewayUrl,
-sseConnected,
+    sseConnected,
     selectedRunId,
     refreshNonce,
     parentDagRuns,
@@ -910,5 +356,6 @@ sseConnected,
     lastSyncedAtMs: scopedSnapshot !== null ? scopedSnapshot.lastSyncedAtMs : null,
     refreshNow,
     evictTeam,
+    evictRun,
   };
 }

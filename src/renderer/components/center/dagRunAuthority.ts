@@ -170,25 +170,18 @@ export async function resolveAuthoritativeProfilesForMembers(params: {
     return knownProfiles;
   }
 
-  if (typeof client.getProfile === 'function') {
-    const lookups = await Promise.allSettled(
-      missingIds.map((profileId) => client.getProfile(profileId, signal)),
-    );
-    for (const outcome of lookups) {
-      if (outcome.status === 'fulfilled') {
-        const mapped = mapAgentProfileToView(outcome.value);
-        merged.set(mapped.profileId, mapped);
-      }
+  const lookups = await Promise.allSettled(
+    missingIds.map((profileId) => client.getProfile(profileId, signal)),
+  );
+  for (const outcome of lookups) {
+    if (outcome.status === 'fulfilled') {
+      const mapped = mapAgentProfileToView(outcome.value);
+      merged.set(mapped.profileId, mapped);
     }
   }
 
   const stillMissing = missingIds.some((id) => !merged.has(id));
-  if (
-    stillMissing &&
-    refreshProfiles !== undefined &&
-    typeof client.listProfiles === 'function' &&
-    signal?.aborted !== true
-  ) {
+  if (stillMissing && refreshProfiles !== undefined && signal?.aborted !== true) {
     const refreshed = await refreshProfiles(signal);
     for (const profile of refreshed) {
       if (!merged.has(profile.profileId)) {

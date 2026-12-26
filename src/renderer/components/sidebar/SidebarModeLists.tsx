@@ -46,6 +46,7 @@ export function ExecutionsSidebarList(props: {
   readonly workspaceId?: string | null | undefined;
   readonly gatewayUrl?: string | undefined;
   readonly onSelectRun: (run: DagRun) => void;
+  readonly onRunsDeleted?: ((dagRunIds: readonly string[]) => void) | undefined;
   readonly onSelectBlueprint?: ((draft: DagBlueprintDraftItem) => void) | undefined;
   readonly onNewDagRun: () => void;
 }): ReactElement {
@@ -132,6 +133,7 @@ export function ExecutionsSidebarList(props: {
           directory={props.dagDirectory}
           hasSearchQuery={props.normalizedQuery.length > 0}
           onSelectRun={props.onSelectRun}
+          onRunsDeleted={props.onRunsDeleted}
         />
       ) : null}
     </div>

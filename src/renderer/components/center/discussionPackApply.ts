@@ -7,8 +7,8 @@ import type {
 } from '../../api/types';
 import {
   findBenchmarkModelByIdOrName,
-  getModelCatalogSnapshot,
   isAllowedDiscussionAssistantModel,
+  requireLoadedModelCatalog,
   type BenchmarkModelSpec,
 } from '../../config/modelCatalog';
 import type { AgentProfileView } from '../types/uiModels';
@@ -171,7 +171,7 @@ function resolveExtraPackSeats(input: {
   readonly assistants: Partial<Record<DiscussionExtraDebaterRole, DiscussionSeatAssistantConfig>>;
   readonly skills: Record<DiscussionExtraDebaterRole, readonly string[] | null>;
 } {
-  const modelCatalog = getModelCatalogSnapshot();
+  const modelCatalog = requireLoadedModelCatalog();
   const fallbackAssistant = createDefaultSeatAssistantConfig(undefined, modelCatalog);
   const models: Partial<Record<DiscussionExtraDebaterRole, BenchmarkModelSpec>> = {};
   const effects: Partial<Record<DiscussionExtraDebaterRole, string>> = {};

@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
   DiscussionCompactionItem,
@@ -13,9 +13,70 @@ import {
 } from '../../styles/twTokens';
 import { resolveDiscussionBudgetSpec } from '../center/discussionBudgetEstimator';
 import { MarkdownContent } from '../common/MarkdownContent';
-import { ArrowRightIcon, ChevronDownIcon, RefreshIcon } from '../icons/MonolineIcons';
-import { CompactionCopyButton } from './DiscussionIssuesTab';
+import { ArrowRightIcon, CheckIcon, ChevronDownIcon, CopyIcon, RefreshIcon } from '../icons/MonolineIcons';
 import { budgetBarColorClass, formatKiB } from './discussionPaneHelpers';
+
+function CompactionCopyButton({
+  text,
+  testId,
+}: {
+  readonly text: string;
+  readonly testId: string;
+}): ReactElement {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    },
+    [],
+  );
+
+  const handleCopy = (): void => {
+    try {
+      void navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          setCopied(true);
+          if (timerRef.current !== null) {
+            window.clearTimeout(timerRef.current);
+          }
+          timerRef.current = window.setTimeout(() => {
+            setCopied(false);
+            timerRef.current = null;
+          }, 1800);
+        })
+        .catch(() => undefined);
+    } catch {
+      // Ignore missing clipboard API in restricted test runtimes.
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-label={t(copied ? 'discussionOutcome.issues.copiedSummaryAria' : 'discussionOutcome.issues.copySummaryAria')}
+      onClick={handleCopy}
+      className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ${
+        copied
+          ? 'bg-[var(--success-soft)] text-[var(--success)]'
+          : 'text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]'
+      }`}
+    >
+      {copied ? (
+        <CheckIcon className="size-3 shrink-0 text-[var(--success)]" />
+      ) : (
+        <CopyIcon className="size-3 shrink-0" />
+      )}
+      <span>{t(copied ? 'discussionOutcome.issues.copied' : 'discussionOutcome.issues.copy')}</span>
+    </button>
+  );
+}
 
 export interface DiscussionCompactionTabContentProps {
   readonly sessionId: string | null;

@@ -1,3 +1,4 @@
+import type { WorkspaceId } from '../../../shared/ids';
 import type {
   CliExecutionUsageReceipt,
   ConvergenceLoopSpec,
@@ -7,13 +8,14 @@ import type {
   DagRunState,
   DagSettlementMode,
   EdgeDispatchedPromptReceipt,
+  ExecutionSnapshotFilterParams,
   SettlementQualityKind,
   StructuredHandoffPacket,
 } from '../../api/types';
 import type { DagRunRoleKindValue } from '../types/uiModels';
 
 export type WorkbenchLayoutMode = 'stack' | 'split';
-export type WorkbenchInspectorTab = 'deliverable' | 'prompt' | 'handoff';
+export type WorkbenchInspectorTab = 'deliverable' | 'activity' | 'prompt' | 'handoff';
 export type WorkbenchPromptMode = 'brief' | 'diff' | 'raw';
 export type WorkbenchNodeStatusTone = 'success' | 'active' | 'warning' | 'error' | 'muted';
 
@@ -59,6 +61,8 @@ export interface WorkbenchHandoffItem {
   readonly kind: 'handoff' | 'feedback' | 'sync' | 'settle';
   readonly sha256: string | null;
   readonly summary: string;
+  readonly fullPromptText: string;
+  readonly verifiedReceipt: boolean;
 }
 
 export interface WorkbenchVerdictBanner {
@@ -113,7 +117,9 @@ export interface WorkbenchNodeModel {
   readonly completed: boolean;
   readonly turnsUsed: number;
   readonly durationMs: number | null;
+  readonly workspaceId?: WorkspaceId | null | undefined;
   readonly snapshotId: string | null;
+  readonly snapshotFilter?: Omit<ExecutionSnapshotFilterParams, 'fromOffset'> | null | undefined;
   readonly deliverableKind: 'markdown' | 'receipt';
   readonly deliverableMd: string;
   readonly verdictBanner: WorkbenchVerdictBanner | null;

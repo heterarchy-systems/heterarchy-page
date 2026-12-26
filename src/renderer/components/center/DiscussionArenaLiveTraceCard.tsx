@@ -29,7 +29,7 @@ import {
   TerminalIcon,
 } from '../icons/MonolineIcons';
 import { DiscussionTurnCopyButton } from './DiscussionArenaTurnCard';
-import { DiscussionActivityTraceItem } from './DiscussionSeatAssistantControl';
+import { DiscussionActivityTraceItem } from './DiscussionAssistantTraceParts';
 import { DiscussionSeatEffectEmblem } from './ModelEffectVisuals';
 import { parseBackstageAssistantLabel } from './discussionAssistantConfig';
 import {

@@ -9,7 +9,6 @@ import type {
 } from '../../src/renderer/api/types';
 import { defaultDiscussionPersonaAssignmentsStore } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
 import { DiscussionRoom, type DiscussionRoomClient } from '../../src/renderer/components/center/DiscussionRoom';
-import { DiscussionIssuesTab } from '../../src/renderer/components/workspace/DiscussionIssuesTab';
 import { SettingsView } from '../../src/renderer/components/center/SettingsView';
 
 function makeHarness(): DiscussionHarnessTemplate {
@@ -462,7 +461,6 @@ function makeCompletedMultipartySession(): DiscussionSessionResponse {
 describe('Discussion v0.2 multi-party UI workflows', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    defaultDiscussionPersonaAssignmentsStore.resetAll();
   });
 
   afterEach(() => {
@@ -487,7 +485,7 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
         generatedAtMs: 5000,
       }),
     );
-    defaultDiscussionPersonaAssignmentsStore.toggleModeratorSkill('discussion-neutral-moderator');
+    defaultDiscussionPersonaAssignmentsStore.setModeratorSkills(['discussion-neutral-moderator']);
     const submitIntervention = vi.fn<DiscussionRoomClient['submitIntervention']>(() =>
       Promise.resolve({
         ...session,
@@ -518,6 +516,7 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
           streamSession: vi.fn(() => Promise.resolve()),
           submitIntervention,
           stopSession: vi.fn(() => Promise.resolve(session)),
+          getSession: vi.fn(() => Promise.resolve(session)),
           resumeSession,
           createAdrDraft,
         }}
@@ -629,6 +628,7 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
           streamSession: vi.fn(() => Promise.resolve()),
           submitIntervention: vi.fn(() => Promise.resolve(makeCompletedMultipartySession())),
           stopSession: vi.fn(() => Promise.resolve(makeCompletedMultipartySession())),
+          getSession: vi.fn(() => Promise.resolve(makeCompletedMultipartySession())),
         }}
       />,
     );
@@ -642,23 +642,6 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     expect(goalField instanceof HTMLTextAreaElement ? goalField.value : '').toBe(
       '스킬 미해석 오류 복구 확인',
     );
-  });
-
-  it('renders Issues & ResolutionDraft tab with active issues and backlog', () => {
-    const session = makeCompletedMultipartySession();
-
-    render(
-      <DiscussionIssuesTab
-        issues={session.issues ?? []}
-        phasePlans={session.phasePlans ?? []}
-        resolutionDrafts={session.resolutionDrafts ?? []}
-        onScrollToTurnSeq={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId('discussion-issue-card-iss-1')).toBeTruthy();
-    expect(screen.getByTestId('discussion-resolution-draft-iss-1-rev-2')).toBeTruthy();
-    expect(screen.getByTestId('discussion-backlog-issues-section')).toBeTruthy();
   });
 
   it('supports ModeratorSystemPrompt CRUD and Persona category filtering in SettingsView', async () => {

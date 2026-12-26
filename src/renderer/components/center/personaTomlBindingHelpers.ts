@@ -1,6 +1,7 @@
 import {
   findBenchmarkModelByIdOrName,
   getModelCatalogSnapshot,
+  type BenchmarkModelSpec,
   type ModelCatalogSnapshot,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
@@ -44,6 +45,50 @@ function normalizeProviderOrDefault(
   return fallback;
 }
 
+function buildFallbackBinding(
+  mode: 'none' | 'profile',
+  profileRef: string,
+  defaultModelSpec: BenchmarkModelSpec | null,
+): PersonaTomlBindingState {
+  if (defaultModelSpec === null) {
+    return { mode, profileRef, provider: 'codex', modelId: '', effect: '' };
+  }
+  return {
+    mode,
+    profileRef,
+    provider: defaultModelSpec.provider,
+    modelId: defaultModelSpec.id,
+    effect: defaultModelSpec.defaultEffect,
+  };
+}
+
+function resolveDirectModelBinding(
+  defaultProvider: string,
+  defaultModel: string,
+  defaultEffect: string,
+  catalog: ModelCatalogSnapshot,
+): PersonaTomlBindingState {
+  const providerHint =
+    defaultProvider === 'codex' || defaultProvider === 'agy' || defaultProvider === 'claude'
+      ? defaultProvider
+      : undefined;
+  const matched = findBenchmarkModelByIdOrName(defaultModel, providerHint, catalog);
+  const resolvedModel = matched ?? catalog.defaultModel;
+  const fallbackProvider = resolvedModel !== null ? resolvedModel.provider : 'codex';
+  const provider = normalizeProviderOrDefault(defaultProvider, fallbackProvider);
+  let effect = defaultEffect;
+  if (resolvedModel !== null && !resolvedModel.effects.includes(defaultEffect)) {
+    effect = resolvedModel.defaultEffect;
+  }
+  return {
+    mode: 'model',
+    profileRef: '',
+    provider,
+    modelId: matched !== undefined ? matched.id : defaultModel,
+    effect,
+  };
+}
+
 /**
  * Reads top-level `default_profile` or `default_provider`/`default_model`/`default_effect`
  * fields from a persona TOML draft.
@@ -52,50 +97,20 @@ export function readPersonaBindingFromToml(
   tomlContent: string,
   catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): PersonaTomlBindingState {
-  const defaultModelSpec = catalog.defaultModel;
   const defaultProfile = readBindingValue(tomlContent, 'default_profile');
-  const defaultProvider = readBindingValue(tomlContent, 'default_provider');
-  const defaultModel = readBindingValue(tomlContent, 'default_model');
-  const defaultEffect = readBindingValue(tomlContent, 'default_effect');
-
   if (defaultProfile.length > 0) {
-    return {
-      mode: 'profile',
-      profileRef: defaultProfile,
-      provider: defaultModelSpec.provider,
-      modelId: defaultModelSpec.id,
-      effect: defaultModelSpec.defaultEffect,
-    };
+    return buildFallbackBinding('profile', defaultProfile, catalog.defaultModel);
   }
-
+  const defaultModel = readBindingValue(tomlContent, 'default_model');
   if (defaultModel.length > 0) {
-    const providerHint =
-      defaultProvider === 'codex' || defaultProvider === 'agy' || defaultProvider === 'claude'
-        ? defaultProvider
-        : undefined;
-    const matched = findBenchmarkModelByIdOrName(defaultModel, providerHint, catalog);
-    const resolvedModel = matched ?? defaultModelSpec;
-    const provider = normalizeProviderOrDefault(defaultProvider, resolvedModel.provider);
-    const effect =
-      defaultEffect.length > 0 && resolvedModel.effects.includes(defaultEffect)
-        ? defaultEffect
-        : resolvedModel.defaultEffect;
-    return {
-      mode: 'model',
-      profileRef: '',
-      provider,
-      modelId: matched?.id ?? defaultModel,
-      effect,
-    };
+    return resolveDirectModelBinding(
+      readBindingValue(tomlContent, 'default_provider'),
+      defaultModel,
+      readBindingValue(tomlContent, 'default_effect'),
+      catalog,
+    );
   }
-
-  return {
-    mode: 'none',
-    profileRef: '',
-    provider: defaultModelSpec.provider,
-    modelId: defaultModelSpec.id,
-    effect: defaultModelSpec.defaultEffect,
-  };
+  return buildFallbackBinding('none', '', catalog.defaultModel);
 }
 
 /**

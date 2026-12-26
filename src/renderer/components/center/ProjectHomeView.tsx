@@ -9,6 +9,7 @@ import type { RawWorkspaceDagRunsState } from '../../app/appContracts';
 import { inboxDecisionsForWorkspace, type GatewayOnlineStatus } from '../../app/ownerDecisionInboxState';
 import type { OwnerDecisionInboxController } from '../../app/useOwnerDecisionInbox';
 import type { ProjectSituationBoardController } from '../../hooks/useProjectSituationBoard';
+import { useSkipInitialFetch } from '../../config/bootstrapPolicy';
 import type { AppNotificationItem } from '../../stores/notificationCenterStore';
 import type { RealtimeSyncStatus } from '../../stores/realtimeSyncStore';
 import { TW_BTN_SECONDARY, TW_CARD } from '../../styles/twTokens';
@@ -37,7 +38,6 @@ export interface ProjectHomeViewProps {
   readonly client: HomeActivityClient & Pick<GatewayClient, 'readProjectScopeAttempt'> & SystemHealthClient;
   readonly gatewayHealth: GatewayOnlineStatus;
   readonly realtimeStatus?: RealtimeSyncStatus | undefined;
-  readonly skipInitialFetch?: boolean | undefined;
   readonly inbox: OwnerDecisionInboxController;
   readonly organizations: NativeOrganizationsController;
   readonly profiles: readonly AgentProfileView[];
@@ -71,6 +71,7 @@ export interface ProjectHomeViewProps {
 
 export function ProjectHomeView(props: ProjectHomeViewProps): ReactElement {
   const { t } = useTranslation();
+  const skipInitialFetch = useSkipInitialFetch();
   const { project, inbox, organizations, gatewayHealth } = props;
   const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
   const historyExpanded = expandedProjectId === project.projectId;
@@ -80,7 +81,6 @@ export function ProjectHomeView(props: ProjectHomeViewProps): ReactElement {
     client: props.client,
     selectedProjectId: project.projectId,
     gatewayHealth,
-    skipInitialFetch: props.skipInitialFetch,
     organizations,
     historyExpanded,
   });
@@ -266,7 +266,7 @@ export function ProjectHomeView(props: ProjectHomeViewProps): ReactElement {
           key={`${project.projectId}/${project.workspaceId}`}
           project={project}
           client={props.client}
-          online={gatewayHealth === 'online' && props.skipInitialFetch !== true}
+          online={gatewayHealth === 'online' && !skipInitialFetch}
           gatewayHealth={gatewayHealth}
           realtimeStatus={props.realtimeStatus}
         />
@@ -276,7 +276,6 @@ export function ProjectHomeView(props: ProjectHomeViewProps): ReactElement {
           client={props.client}
           gatewayHealth={gatewayHealth}
           projectId={project.projectId}
-          skipInitialFetch={props.skipInitialFetch}
           compact={true}
         />
       </div>

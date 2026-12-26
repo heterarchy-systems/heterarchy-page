@@ -9,9 +9,9 @@ import {
 } from '../../../../shared/decode';
 import { requestConsoleJson, type ConsoleRequestOptions } from '../../../api/consoleJsonRequest';
 
-export type RecordKind = 'dag' | 'discussion';
+export type RecordKind = 'dag' | 'discussion' | 'organization';
 
-const RECORD_KINDS: readonly RecordKind[] = ['dag', 'discussion'];
+const RECORD_KINDS: readonly RecordKind[] = ['dag', 'discussion', 'organization'];
 
 export interface RecordFolder {
   readonly folderId: string;
@@ -25,14 +25,11 @@ export interface RecordFolderSnapshot {
   readonly folders: readonly RecordFolder[];
   /** Record ID -> folder ID for records filed into a user folder. */
   readonly assignments: ReadonlyMap<string, string>;
-  /** Records a person or agent deleted; lists must hide them. */
-  readonly deletedIds: ReadonlySet<string>;
 }
 
 export const EMPTY_RECORD_FOLDER_SNAPSHOT: RecordFolderSnapshot = {
   folders: [],
   assignments: new Map(),
-  deletedIds: new Set(),
 };
 
 function decodeFolder(value: unknown, path: string): RecordFolder {
@@ -61,9 +58,24 @@ export function decodeRecordFolderSnapshot(value: unknown, path = 'console.itemF
     assignments: new Map(
       decodeArray(requireField(rec, 'assignments', path), `${path}.assignments`, decodeAssignment),
     ),
-    deletedIds: new Set(
-      decodeArray(requireField(rec, 'deleted_item_ids', path), `${path}.deleted_item_ids`, expectString),
-    ),
+  };
+}
+
+export interface DeleteRecordFolderResult {
+  readonly removedItemIds: readonly string[];
+}
+
+function decodeDeleteRecordFolderResult(value: unknown): DeleteRecordFolderResult {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { removedItemIds: [] };
+  }
+  const rec = expectRecord(value, 'console.itemFolderDelete');
+  const raw = rec.deleted_item_ids;
+  if (!Array.isArray(raw)) {
+    return { removedItemIds: [] };
+  }
+  return {
+    removedItemIds: decodeArray(raw, 'console.itemFolderDelete.deleted_item_ids', expectString),
   };
 }
 
@@ -103,9 +115,10 @@ export async function deleteRecordFolder(
   folderId: string,
   deleteItems: boolean,
   options: ConsoleRequestOptions = {},
-): Promise<void> {
+): Promise<DeleteRecordFolderResult> {
   const path = `${FOLDERS_PATH}/${encodeURIComponent(folderId)}/delete`;
-  await requestConsoleJson('POST', path, { delete_items: deleteItems }, options);
+  const raw = await requestConsoleJson('POST', path, { delete_items: deleteItems }, options);
+  return decodeDeleteRecordFolderResult(raw);
 }
 
 export async function moveRecordsToFolder(
@@ -131,6 +144,16 @@ export async function deleteRecords(
     await requestConsoleJson('POST', '/diagnostics/console/dag-run-records/delete', body, options);
     return;
   }
+  if (kind === 'organization') {
+    const body = { workspace_id: workspaceId, organization_ids: [...itemIds] };
+    await requestConsoleJson(
+      'POST',
+      '/diagnostics/console/organization-records/delete',
+      body,
+      options,
+    );
+    return;
+  }
   const body = { session_ids: [...itemIds], workspace_id: workspaceId };
   await requestConsoleJson('POST', '/diagnostics/console/discussion-records/delete', body, options);
 }
@@ -145,6 +168,11 @@ export async function stopRecord(
     if (workspaceId === null) throw new Error('A workspace is required to stop a DAG run.');
     const body = { workspace_id: workspaceId, dag_run_id: itemId };
     await requestConsoleJson('POST', '/diagnostics/console/dag-run-records/stop', body, options);
+    return;
+  }
+  if (kind === 'organization') {
+    const path = `/diagnostics/console/organizations/${encodeURIComponent(itemId)}/stop`;
+    await requestConsoleJson('POST', path, { pause_schedules: true }, options);
     return;
   }
   const path = `/diagnostics/console/discussions/${encodeURIComponent(itemId)}/stop`;

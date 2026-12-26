@@ -10,6 +10,7 @@ export interface McpPinnedToolsEditorProps {
   readonly busy: boolean;
   readonly reviewRequired: boolean;
   readonly httpsUnsupported: boolean;
+  readonly onSyncPins?: (() => void) | undefined;
 }
 
 export function McpPinnedToolsEditor({
@@ -18,6 +19,7 @@ export function McpPinnedToolsEditor({
   busy,
   reviewRequired,
   httpsUnsupported,
+  onSyncPins,
 }: McpPinnedToolsEditorProps): ReactElement {
   const { t } = useTranslation();
   const updatePin = (
@@ -49,6 +51,17 @@ export function McpPinnedToolsEditor({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {onSyncPins !== undefined && !httpsUnsupported ? (
+            <button
+              type="button"
+              data-testid="mcp-form-sync-pins-btn"
+              disabled={busy}
+              onClick={onSyncPins}
+              className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer disabled:cursor-not-allowed disabled:opacity-45`}
+            >
+              {t('mcpCatalog.pinnedToolsScan')}
+            </button>
+          ) : null}
           {form.pinnedTools.length > 0 ? (
             <button
               type="button"

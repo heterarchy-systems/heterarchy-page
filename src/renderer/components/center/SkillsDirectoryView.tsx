@@ -87,6 +87,255 @@ function filterClientSkills(
   );
 }
 
+function deriveCodexSkills(
+  skillPackagesMeta: SkillPackagesResponse | null | undefined,
+  skills: readonly WorkspaceSkillView[],
+): readonly ClientSkillItem[] {
+  if (skillPackagesMeta?.codexSkills !== undefined) return skillPackagesMeta.codexSkills;
+  return skills
+    .filter((s) => s.scope === 'workspace')
+    .map((s): ClientSkillItem => ({
+      id: s.id,
+      name: s.name,
+      client: 'codex',
+      description: s.description,
+      sourcePath: s.relativePath,
+    }));
+}
+
+function deriveAntigravitySkills(
+  skillPackagesMeta: SkillPackagesResponse | null | undefined,
+  skills: readonly WorkspaceSkillView[],
+): readonly ClientSkillItem[] {
+  if (skillPackagesMeta?.antigravitySkills !== undefined) return skillPackagesMeta.antigravitySkills;
+  return skills.map((s): ClientSkillItem => ({
+    id: s.id,
+    name: s.name,
+    client: 'antigravity',
+    description: s.description,
+    sourcePath: s.relativePath,
+  }));
+}
+
+function useSkillPackageForm({
+  onUpsertSkillPackage,
+  onDeleteSkillPackage,
+}: {
+  readonly onUpsertSkillPackage: ((req: UpsertSkillPackageRequest) => Promise<void>) | undefined;
+  readonly onDeleteSkillPackage: ((packageId: string) => Promise<void>) | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  const [editingMode, setEditingMode] = useState(false);
+  const [pkgIdInput, setPkgIdInput] = useState('');
+  const [pkgNameInput, setPkgNameInput] = useState('');
+  const [pkgDescInput, setPkgDescInput] = useState('');
+  const [selectedSkills, setSelectedSkills] = useState<readonly string[]>([]);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const openNew = (): void => {
+    setEditingMode(false);
+    setPkgIdInput('');
+    setPkgNameInput('');
+    setPkgDescInput('');
+    setSelectedSkills([]);
+    setOpen(true);
+  };
+
+  const openEdit = (pkg: SkillPackageItem): void => {
+    setEditingMode(true);
+    setPkgIdInput(pkg.packageId);
+    setPkgNameInput(pkg.displayName);
+    setPkgDescInput(pkg.description);
+    setSelectedSkills([...pkg.skillIds]);
+    setOpen(true);
+  };
+
+  const removeSkillFromPackage = async (
+    pkg: SkillPackageItem,
+    skillIdToRemove: string,
+  ): Promise<void> => {
+    const remaining = pkg.skillIds.filter((s) => s !== skillIdToRemove);
+    if (remaining.length === 0) {
+      await onDeleteSkillPackage?.(pkg.packageId);
+      return;
+    }
+    await onUpsertSkillPackage?.({
+      packageId: pkg.packageId,
+      displayName: pkg.displayName,
+      description: pkg.description,
+      skillIds: remaining,
+    });
+  };
+
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    const cleanedSlug = pkgIdInput.trim().replace(/^\$+/, '').replace(/\s+/g, '_').toLowerCase();
+    if (cleanedSlug.length === 0 || selectedSkills.length === 0) return;
+    setIsSaving(true);
+    try {
+      await onUpsertSkillPackage?.({
+        packageId: cleanedSlug,
+        displayName: pkgNameInput.trim().length > 0 ? pkgNameInput.trim() : cleanedSlug,
+        description:
+          pkgDescInput.trim().length > 0 ? pkgDescInput.trim() : `$${cleanedSlug} 묶음 스킬 패키지`,
+        skillIds: selectedSkills,
+      });
+      setOpen(false);
+      setEditingMode(false);
+      setPkgIdInput('');
+      setPkgNameInput('');
+      setPkgDescInput('');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return {
+    open,
+    editingMode,
+    isSaving,
+    pkgIdInput,
+    pkgNameInput,
+    pkgDescInput,
+    selectedSkills,
+    setPkgIdInput,
+    setPkgNameInput,
+    setPkgDescInput,
+    setSelectedSkills,
+    openNew,
+    openEdit,
+    close: (): void => { setOpen(false); },
+    removeSkillFromPackage,
+    handleSubmit,
+  };
+}
+
+function SkillsDirectoryHeader({
+  trimmedProjectName,
+  isLoading,
+  gatewayOnline,
+  onOpenProjectMcp,
+  onOpenGlobalMcp,
+  onOpenNewPackage,
+  onRefreshSkills,
+}: {
+  readonly trimmedProjectName: string;
+  readonly isLoading: boolean;
+  readonly gatewayOnline: boolean;
+  readonly onOpenProjectMcp: (() => void) | undefined;
+  readonly onOpenGlobalMcp: (() => void) | undefined;
+  readonly onOpenNewPackage: () => void;
+  readonly onRefreshSkills: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--card-border)] pb-3">
+      <div className="space-y-1">
+        <h2 className="text-base font-semibold text-[var(--foreground)]">
+          {t('pages.skillsTitle')}
+        </h2>
+        <p className="text-xs text-[var(--muted-foreground)]">
+          <Trans
+            i18nKey="admin.skills.pageDescription"
+            values={{ name: CORE_SKILL_PACKAGE_NAME }}
+            components={{ code: <code className="font-mono text-[var(--foreground)]" /> }}
+          />
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {trimmedProjectName.length > 0 && onOpenProjectMcp !== undefined ? (
+          <button
+            type="button"
+            data-testid="skills-open-project-mcp-btn"
+            onClick={onOpenProjectMcp}
+            className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
+          >
+            <FolderSettingsIcon className="h-3.5 w-3.5" />
+            <span>{t('admin.skills.openProjectMcp', { name: trimmedProjectName })}</span>
+          </button>
+        ) : null}
+        {onOpenGlobalMcp !== undefined ? (
+          <button
+            type="button"
+            data-testid="skills-open-global-mcp-btn"
+            onClick={onOpenGlobalMcp}
+            className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
+          >
+            <SettingsIcon className="h-3.5 w-3.5" />
+            <span>{t('admin.skills.openGlobalMcp')}</span>
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={onOpenNewPackage}
+          className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
+        >
+          <PackageBoxIcon className="h-3.5 w-3.5" />
+          <span>{t('admin.skills.createPackage')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onRefreshSkills}
+          disabled={isLoading || !gatewayOnline}
+          className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
+        >
+          {isLoading ? t('common.syncing') : t('common.refresh')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SkillsScopeToolbar({
+  scopeFilter,
+  searchQuery,
+  onSelectScope,
+  onSearchChange,
+}: {
+  readonly scopeFilter: ScopeFilter;
+  readonly searchQuery: string;
+  readonly onSelectScope: (scope: ScopeFilter) => void;
+  readonly onSearchChange: (value: string) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="inline-flex items-center gap-1 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] p-1">
+        {SCOPE_TABS.map((tab) => {
+          const active = scopeFilter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              data-testid={`skills-tab-${tab.id}`}
+              onClick={() => { onSelectScope(tab.id); }}
+              className={`cursor-pointer rounded-xl px-3 py-1 text-xs font-medium transition-colors duration-150 ${TW_FOCUS_RING} ${
+                active
+                  ? 'bg-[var(--card)] text-[var(--foreground)] shadow-xs'
+                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+              }`}
+            >
+              {t(tab.labelKey)}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex min-w-[220px] items-center gap-2 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-1.5">
+        <SearchIcon className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />
+        <input
+          type="search"
+          value={searchQuery}
+          onChange={(event) => { onSearchChange(event.target.value); }}
+          placeholder={t('pages.skillsSearch')}
+          aria-label={t('pages.skillsSearchAria')}
+          className="w-full bg-transparent text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
+        />
+      </div>
+    </div>
+  );
+}
+
 /** Codex-style Skills directory (Codex & Antigravity skills + SQLite Skill Packages). */
 export function SkillsDirectoryView({
   skills,
@@ -112,38 +361,11 @@ export function SkillsDirectoryView({
   const [searchQuery, setSearchQuery] = useState('');
   const [codexSkillsOpen, setCodexSkillsOpen] = useState(true);
   const [antigravitySkillsOpen, setAntigravitySkillsOpen] = useState(true);
+  const pkgForm = useSkillPackageForm({ onUpsertSkillPackage, onDeleteSkillPackage });
 
-  const [createPackageOpen, setCreatePackageOpen] = useState(false);
-  const [editingPackageMode, setEditingPackageMode] = useState(false);
-  const [pkgIdInput, setPkgIdInput] = useState('');
-  const [pkgNameInput, setPkgNameInput] = useState('');
-  const [pkgDescInput, setPkgDescInput] = useState('');
-  const [pkgSelectedSkills, setPkgSelectedSkills] = useState<readonly string[]>([]);
-  const [isSavingPackage, setIsSavingPackage] = useState(false);
-
-  const effectivePackages =
-    skillPackages !== undefined ? skillPackages : (skillPackagesMeta?.packages ?? []);
-  const rawCodexSkills: readonly ClientSkillItem[] =
-    skillPackagesMeta?.codexSkills ??
-    skills
-      .filter((s) => s.scope === 'workspace')
-      .map((s) => ({
-        id: s.id,
-        name: s.name,
-        client: 'codex' as const,
-        description: s.description,
-        sourcePath: s.relativePath,
-      }));
-  const rawAntigravitySkills: readonly ClientSkillItem[] =
-    skillPackagesMeta?.antigravitySkills ??
-    skills.map((s) => ({
-      id: s.id,
-      name: s.name,
-      client: 'antigravity' as const,
-      description: s.description,
-      sourcePath: s.relativePath,
-    }));
-
+  const effectivePackages = skillPackages ?? skillPackagesMeta?.packages ?? [];
+  const rawCodexSkills = deriveCodexSkills(skillPackagesMeta, skills);
+  const rawAntigravitySkills = deriveAntigravitySkills(skillPackagesMeta, skills);
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredCodexSkills = filterClientSkills(rawCodexSkills, normalizedQuery);
   const filteredAntigravitySkills = filterClientSkills(rawAntigravitySkills, normalizedQuery);
@@ -152,7 +374,7 @@ export function SkillsDirectoryView({
     rawAntigravitySkills,
     skills,
   );
-  const trimmedProjectName = activeProjectName?.trim() ?? '';
+  const offlineLabel = t('admin.skills.gatewayOffline', { url: gatewayUrl });
 
   const handleApplyPackage = (pkg: SkillPackageItem): void => {
     if (onApplySkillPackage !== undefined) {
@@ -164,163 +386,28 @@ export function SkillsDirectoryView({
     }
   };
 
-  const handleOpenNewPackageModal = (): void => {
-    setEditingPackageMode(false);
-    setPkgIdInput('');
-    setPkgNameInput('');
-    setPkgDescInput('');
-    setPkgSelectedSkills([]);
-    setCreatePackageOpen(true);
-  };
-
-  const handleOpenEditPackageModal = (pkg: SkillPackageItem): void => {
-    setEditingPackageMode(true);
-    setPkgIdInput(pkg.packageId);
-    setPkgNameInput(pkg.displayName);
-    setPkgDescInput(pkg.description);
-    setPkgSelectedSkills([...pkg.skillIds]);
-    setCreatePackageOpen(true);
-  };
-
-  const handleRemoveSkillFromPackage = async (
-    pkg: SkillPackageItem,
-    skillIdToRemove: string,
-  ): Promise<void> => {
-    const remaining = pkg.skillIds.filter((s) => s !== skillIdToRemove);
-    if (remaining.length === 0) {
-      await onDeleteSkillPackage?.(pkg.packageId);
-      return;
-    }
-    await onUpsertSkillPackage?.({
-      packageId: pkg.packageId,
-      displayName: pkg.displayName,
-      description: pkg.description,
-      skillIds: remaining,
-    });
-  };
-
-  const handleCreatePackageSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
-    event.preventDefault();
-    const cleanedSlug = pkgIdInput.trim().replace(/^\$+/, '').replace(/\s+/g, '_').toLowerCase();
-    if (cleanedSlug.length === 0 || pkgSelectedSkills.length === 0) return;
-    setIsSavingPackage(true);
-    try {
-      await onUpsertSkillPackage?.({
-        packageId: cleanedSlug,
-        displayName: pkgNameInput.trim().length > 0 ? pkgNameInput.trim() : cleanedSlug,
-        description:
-          pkgDescInput.trim().length > 0 ? pkgDescInput.trim() : `$${cleanedSlug} 묶음 스킬 패키지`,
-        skillIds: pkgSelectedSkills,
-      });
-      setCreatePackageOpen(false);
-      setEditingPackageMode(false);
-      setPkgIdInput('');
-      setPkgNameInput('');
-      setPkgDescInput('');
-    } finally {
-      setIsSavingPackage(false);
-    }
-  };
-
   return (
     <section
       aria-label={t('pages.skillsAria')}
       className="codex-scroll flex-1 overflow-y-auto px-8 py-6"
     >
       <div className="w-full space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--card-border)] pb-3">
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold text-[var(--foreground)]">
-              {t('pages.skillsTitle')}
-            </h2>
-            <p className="text-xs text-[var(--muted-foreground)]">
-              <Trans
-                i18nKey="admin.skills.pageDescription"
-                values={{ name: CORE_SKILL_PACKAGE_NAME }}
-                components={{ code: <code className="font-mono text-[var(--foreground)]" /> }}
-              />
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {trimmedProjectName.length > 0 && onOpenProjectMcp !== undefined ? (
-              <button
-                type="button"
-                data-testid="skills-open-project-mcp-btn"
-                onClick={onOpenProjectMcp}
-                className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
-              >
-                <FolderSettingsIcon className="h-3.5 w-3.5" />
-                <span>{t('admin.skills.openProjectMcp', { name: trimmedProjectName })}</span>
-              </button>
-            ) : null}
-            {onOpenGlobalMcp !== undefined ? (
-              <button
-                type="button"
-                data-testid="skills-open-global-mcp-btn"
-                onClick={onOpenGlobalMcp}
-                className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
-              >
-                <SettingsIcon className="h-3.5 w-3.5" />
-                <span>{t('admin.skills.openGlobalMcp')}</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={handleOpenNewPackageModal}
-              className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
-            >
-              <PackageBoxIcon className="h-3.5 w-3.5" />
-              <span>{t('admin.skills.createPackage')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onRefreshSkills}
-              disabled={isLoading || !gatewayOnline}
-              className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
-            >
-              {isLoading ? t('common.syncing') : t('common.refresh')}
-            </button>
-          </div>
-        </div>
+        <SkillsDirectoryHeader
+          trimmedProjectName={activeProjectName?.trim() ?? ''}
+          isLoading={isLoading}
+          gatewayOnline={gatewayOnline}
+          onOpenProjectMcp={onOpenProjectMcp}
+          onOpenGlobalMcp={onOpenGlobalMcp}
+          onOpenNewPackage={pkgForm.openNew}
+          onRefreshSkills={onRefreshSkills}
+        />
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-1 rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] p-1">
-            {SCOPE_TABS.map((tab) => {
-              const active = scopeFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  data-testid={`skills-tab-${tab.id}`}
-                  onClick={() => {
-                    setScopeFilter(tab.id);
-                  }}
-                  className={`cursor-pointer rounded-xl px-3 py-1 text-xs font-medium transition-colors duration-150 ${TW_FOCUS_RING} ${
-                    active
-                      ? 'bg-[var(--card)] text-[var(--foreground)] shadow-xs'
-                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                  }`}
-                >
-                  {t(tab.labelKey)}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex min-w-[220px] items-center gap-2 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-1.5">
-            <SearchIcon className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => {
-                setSearchQuery(event.target.value);
-              }}
-              placeholder={t('pages.skillsSearch')}
-              aria-label={t('pages.skillsSearchAria')}
-              className="w-full bg-transparent text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none"
-            />
-          </div>
-        </div>
+        <SkillsScopeToolbar
+          scopeFilter={scopeFilter}
+          searchQuery={searchQuery}
+          onSelectScope={setScopeFilter}
+          onSearchChange={setSearchQuery}
+        />
 
         {scopeFilter === 'packages' ? (
           <SkillPackagesGrid
@@ -328,15 +415,11 @@ export function SkillsDirectoryView({
             equippedSkillIds={equippedSkillIds}
             canEdit={onUpsertSkillPackage !== undefined}
             canDelete={onDeleteSkillPackage !== undefined}
-            onCreateNew={handleOpenNewPackageModal}
+            onCreateNew={pkgForm.openNew}
             onApply={handleApplyPackage}
-            onEdit={handleOpenEditPackageModal}
-            onDelete={(packageId) => {
-              void onDeleteSkillPackage?.(packageId);
-            }}
-            onRemoveSkill={(pkg, sid) => {
-              void handleRemoveSkillFromPackage(pkg, sid);
-            }}
+            onEdit={pkgForm.openEdit}
+            onDelete={(packageId) => { void onDeleteSkillPackage?.(packageId); }}
+            onRemoveSkill={(pkg, sid) => { void pkgForm.removeSkillFromPackage(pkg, sid); }}
           />
         ) : null}
 
@@ -360,17 +443,11 @@ export function SkillsDirectoryView({
             <ClientSkillsAccordion
               testId="codex-skills-list"
               title={t('admin.skills.codexSkillsList')}
-              emptyLabel={
-                gatewayOnline
-                  ? t('admin.skills.noCodexMatches')
-                  : t('admin.skills.gatewayOffline', { url: gatewayUrl })
-              }
+              emptyLabel={gatewayOnline ? t('admin.skills.noCodexMatches') : offlineLabel}
               icon={<CodexBadgeIcon className="h-4 w-4" />}
               open={codexSkillsOpen}
               items={filteredCodexSkills}
-              onToggleOpen={() => {
-                setCodexSkillsOpen((prev) => !prev);
-              }}
+              onToggleOpen={() => { setCodexSkillsOpen((prev) => !prev); }}
             />
           </div>
         ) : null}
@@ -380,39 +457,31 @@ export function SkillsDirectoryView({
             <ClientSkillsAccordion
               testId="antigravity-skills-list"
               title={t('admin.skills.antigravitySkillsList')}
-              emptyLabel={
-                gatewayOnline
-                  ? t('admin.skills.noAntigravityMatches')
-                  : t('admin.skills.gatewayOffline', { url: gatewayUrl })
-              }
+              emptyLabel={gatewayOnline ? t('admin.skills.noAntigravityMatches') : offlineLabel}
               icon={<AntigravityBadgeIcon className="h-4 w-4" />}
               open={antigravitySkillsOpen}
               items={filteredAntigravitySkills}
-              onToggleOpen={() => {
-                setAntigravitySkillsOpen((prev) => !prev);
-              }}
+              onToggleOpen={() => { setAntigravitySkillsOpen((prev) => !prev); }}
             />
           </div>
         ) : null}
       </div>
 
       <SkillPackageModal
-        open={createPackageOpen}
-        editingMode={editingPackageMode}
-        isSaving={isSavingPackage}
-        pkgIdInput={pkgIdInput}
-        pkgNameInput={pkgNameInput}
-        pkgDescInput={pkgDescInput}
-        selectedSkills={pkgSelectedSkills}
+        open={pkgForm.open}
+        editingMode={pkgForm.editingMode}
+        isSaving={pkgForm.isSaving}
+        pkgIdInput={pkgForm.pkgIdInput}
+        pkgNameInput={pkgForm.pkgNameInput}
+        pkgDescInput={pkgForm.pkgDescInput}
+        selectedSkills={pkgForm.selectedSkills}
         selectableSkills={allSelectableSkills}
-        onChangeId={setPkgIdInput}
-        onChangeName={setPkgNameInput}
-        onChangeDesc={setPkgDescInput}
-        setSelectedSkills={setPkgSelectedSkills}
-        onClose={() => {
-          setCreatePackageOpen(false);
-        }}
-        onSubmit={handleCreatePackageSubmit}
+        onChangeId={pkgForm.setPkgIdInput}
+        onChangeName={pkgForm.setPkgNameInput}
+        onChangeDesc={pkgForm.setPkgDescInput}
+        setSelectedSkills={pkgForm.setSelectedSkills}
+        onClose={pkgForm.close}
+        onSubmit={pkgForm.handleSubmit}
       />
     </section>
   );

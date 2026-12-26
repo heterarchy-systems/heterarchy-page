@@ -384,7 +384,10 @@ function main() {
   const noRelaunch = args.has('--no-relaunch');
 
   const pkgJson = JSON.parse(readFileSync(join(PROJECT_ROOT, 'package.json'), 'utf-8'));
-  const version = typeof pkgJson.version === 'string' ? pkgJson.version : '0.1.0';
+  const version = typeof pkgJson.version === 'string' ? pkgJson.version.trim() : '';
+  if (version.length === 0) {
+    throw new Error('package.json version is required for macOS release packaging');
+  }
 
   if (!skipBuild) {
     console.log('1. Building production Electron main, preload, and renderer bundles...');

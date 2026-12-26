@@ -36,8 +36,6 @@ import type {
   ScheduledAction,
   ScheduledOccurrence,
   ScheduledOccurrenceStatus,
-  ScheduledPendingRun,
-  ScheduledPendingRunsResponse,
   ScheduledDagConfig,
   ScheduledTrigger,
   ScheduledJobItem,
@@ -392,12 +390,11 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       path,
       expectString,
     ),
-    createdByKind: readOptionalAlias(
+    createdByKind: readAlias(
       rec,
       'created_by_kind',
       'createdByKind',
       path,
-      'user',
       (inner, innerPath) => expectEnum(inner, innerPath, CREATOR_KINDS),
     ),
     sourceSessionId: readOptionalNullableAlias(
@@ -407,12 +404,11 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       path,
       expectString,
     ),
-    approvalState: readOptionalAlias(
+    approvalState: readAlias(
       rec,
       'approval_state',
       'approvalState',
       path,
-      'approved',
       (inner, innerPath) => expectEnum(inner, innerPath, APPROVAL_STATES),
     ),
     escalationReason: readOptionalNullableAlias(
@@ -480,7 +476,7 @@ function decodeChatRequest(value: unknown, path: string): ConsoleChatRequest {
       `${path}.attachedSkills`,
       expectString,
     ),
-    approval_mode: approval,
+    approvalMode: approval,
   };
 }
 
@@ -614,11 +610,11 @@ function decodeDagAuthority(
 
 function decodeDagConfig(value: unknown, path: string): ScheduledDagConfig {
   const rec = expectRecord(value, path);
-  const authorityRaw = Object.hasOwn(rec, 'authority') ? rec.authority : null;
-  const authority =
-    authorityRaw === null || authorityRaw === undefined
-      ? null
-      : decodeDagAuthority(authorityRaw, `${path}.authority`);
+  const authority = expectNullable(
+    requireField(rec, 'authority', path),
+    `${path}.authority`,
+    decodeDagAuthority,
+  );
   const slotsRaw = readAlias(rec, 'agent_slots', 'agentSlots', path, (inner) => inner);
   return {
     scope: decodeForgeScope(requireField(rec, 'scope', path), `${path}.scope`),
@@ -755,22 +751,6 @@ function decodeAction(value: unknown, path: string): ScheduledAction {
   return { kind, request: decodeDagConfig(request, `${path}.request`) };
 }
 
-function decodePendingRun(value: unknown, path: string): ScheduledPendingRun {
-  const rec = expectRecord(value, path);
-  return {
-    occurrence: decodeOccurrence(requireField(rec, 'occurrence', path), `${path}.occurrence`),
-    action: decodeAction(requireField(rec, 'action', path), `${path}.action`),
-    workspaceId: readNullableAlias(rec, 'workspace_id', 'workspaceId', path, expectString),
-    workspaceName: readAlias(rec, 'workspace_name', 'workspaceName', path, expectString),
-    promptText: readAlias(rec, 'prompt_text', 'promptText', path, expectString),
-    skillIds: decodeArray(
-      readAlias(rec, 'skill_ids', 'skillIds', path, (inner) => inner),
-      `${path}.skill_ids`,
-      expectString,
-    ),
-  };
-}
-
 export function decodeSchedulesResponse(value: unknown): SchedulesResponse {
   const rec = expectRecord(value, 'console.schedules');
   return {
@@ -778,17 +758,6 @@ export function decodeSchedulesResponse(value: unknown): SchedulesResponse {
       requireField(rec, 'schedules', 'console.schedules'),
       'console.schedules.schedules',
       decodeScheduledJob,
-    ),
-  };
-}
-
-export function decodePendingScheduledRuns(value: unknown): ScheduledPendingRunsResponse {
-  const rec = expectRecord(value, 'console.scheduleRuns.pending');
-  return {
-    runs: decodeArray(
-      requireField(rec, 'runs', 'console.scheduleRuns.pending'),
-      'console.scheduleRuns.pending.runs',
-      decodePendingRun,
     ),
   };
 }

@@ -5,6 +5,8 @@ import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { decodeNativeOrganizationLedger } from '../../src/renderer/api/nativeOrganizationDecoders';
 import { decodeAgentProfile } from '../../src/renderer/api/profileDecoders';
 import { AgentProfilesView } from '../../src/renderer/components/center/AgentProfilesView';
+import { OrganizationCapacityStrip } from '../../src/renderer/components/center/OrganizationCapacityStrip';
+import { OrganizationLeadershipTab } from '../../src/renderer/components/center/OrganizationLeadershipTab';
 import { OrganizationTeamMemberList } from '../../src/renderer/components/center/OrganizationTeamMemberList';
 import { TeamBuilderForm } from '../../src/renderer/components/center/TeamBuilderForm';
 import { TeamMemberAddForm } from '../../src/renderer/components/center/TeamMemberAddForm';
@@ -425,5 +427,107 @@ describe('personaSkillId binding across Agent Profiles and Organization Teams', 
     expect(() =>
       decodeAgentProfile({ ...baseProfileWire, personaSkillId: 42 }, 'test.profile'),
     ).toThrow(WireDecodeError);
+  });
+
+  it('switches model, reasoning, and executionPreference.cliEngine inline on both AgentProfilesView and Organization Orchestrator views', async () => {
+    const user = userEvent.setup();
+    const onUpdateProfile = vi.fn().mockResolvedValue(undefined);
+    const orchProfile: AgentProfileView = {
+      ...PROFILE_WITH_PERSONA,
+      profileId: ORCH_PROFILE_ID,
+      displayName: 'Team-Orchestrator',
+      preferredModel: 'claude-fable-5-2',
+      preferredReasoning: 'high',
+      executionPreference: {
+        cliEngine: 'claude',
+        preferredModel: 'claude-fable-5-2',
+        preferredReasoning: 'high',
+        capabilities: ['orchestration', 'gate-enforcement'],
+        rolePromptDigestHex: null,
+      },
+    };
+    const ledger = decodeNativeOrganizationLedger(
+      ledgerWire({ capacity: capacityWire({ teamsUsed: 0, agentsUsed: 1 }), teams: [] }),
+      ORG_ID,
+    );
+
+    render(
+      <div>
+        <AgentProfilesView
+          profiles={[orchProfile]}
+          availableSkills={INSTALLED_SKILLS}
+          selectedProfileId={null}
+          isLoading={false}
+          gatewayOnline={true}
+          errorMessage={null}
+          onSelectProfile={vi.fn()}
+          onRefreshProfiles={vi.fn()}
+          onUpdateProfile={onUpdateProfile}
+        />
+        <OrganizationCapacityStrip
+          ledger={ledger}
+          profiles={[orchProfile]}
+          onUpdateProfile={onUpdateProfile}
+        />
+        <OrganizationLeadershipTab
+          ledger={ledger}
+          profiles={[orchProfile]}
+          onUpdateProfile={onUpdateProfile}
+        />
+      </div>,
+    );
+
+    // 1. Update via Organization Capacity Strip (available across every Organization tab)
+    await user.click(screen.getByTestId('org-strip-orchestrator-model-edit-btn'));
+    await user.selectOptions(
+      screen.getByTestId('org-strip-orchestrator-model-select'),
+      'gemini-4-neon',
+    );
+    await user.selectOptions(
+      screen.getByTestId('org-strip-orchestrator-model-reasoning'),
+      'high',
+    );
+    await user.click(screen.getByTestId('org-strip-orchestrator-model-save'));
+
+    expect(onUpdateProfile).toHaveBeenCalledWith(ORCH_PROFILE_ID, {
+      expectedRevision: parseProfileRevision(3),
+      displayName: 'Team-Orchestrator',
+      preferredModel: 'gemini-4-neon',
+      preferredReasoning: 'high',
+      baseCapabilities: ['governance'],
+      executionPreference: {
+        cliEngine: 'agy',
+        preferredModel: 'gemini-4-neon',
+        preferredReasoning: 'high',
+        capabilities: ['orchestration', 'gate-enforcement'],
+        rolePromptDigestHex: null,
+      },
+      personaSkillId: 'persona-quant-ceo',
+    });
+
+    // 2. Update via AgentProfilesView card inline editor
+    onUpdateProfile.mockClear();
+    await user.click(screen.getByTestId(`edit-profile-persona-${ORCH_PROFILE_ID}`));
+    await user.selectOptions(
+      screen.getByTestId(`profile-model-edit-select-${ORCH_PROFILE_ID}`),
+      'claude-opus-5-5',
+    );
+    await user.click(screen.getByTestId(`save-profile-persona-${ORCH_PROFILE_ID}`));
+
+    expect(onUpdateProfile).toHaveBeenCalledWith(ORCH_PROFILE_ID, {
+      expectedRevision: parseProfileRevision(3),
+      displayName: 'Team-Orchestrator',
+      preferredModel: 'claude-opus-5-5',
+      preferredReasoning: 'high',
+      baseCapabilities: ['governance'],
+      executionPreference: {
+        cliEngine: 'claude',
+        preferredModel: 'claude-opus-5-5',
+        preferredReasoning: 'high',
+        capabilities: ['orchestration', 'gate-enforcement'],
+        rolePromptDigestHex: null,
+      },
+      personaSkillId: 'persona-quant-ceo',
+    });
   });
 });

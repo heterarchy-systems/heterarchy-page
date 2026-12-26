@@ -2,7 +2,12 @@ import type { ReactElement } from 'react';
 import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import type { ModelProviderFamilyTab } from '../../config/modelCatalog';
-import { resolveMaxEffectVariant, type MaxEffectVariant } from './modelEffectStyles';
+import {
+  resolveExtraEffectVariant,
+  resolveMaxEffectVariant,
+  type ExtraEffectVariant,
+  type MaxEffectVariant,
+} from './modelEffectStyles';
 
 /** Monoline SVG Neural Hyper-Reasoning emblem for GPT Ultra & Codex Max modes. */
 export function UltraHyperReasoningIcon({
@@ -78,6 +83,36 @@ export function ExtraQuantumResonanceIcon({
         d="M10 7.6 12.4 10 10 12.4 7.6 10Z"
         fill="currentColor"
       />
+    </svg>
+  );
+}
+
+/** Monoline SVG 1s² Helium Spectral emblem for Gemini Helium 'Extra High' mode. */
+export function HeliumSpectralIcon({
+  className = 'w-4 h-4',
+}: {
+  readonly className?: string;
+}): ReactElement {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      className={className}
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <g className="helium-orbital-ring-a">
+        <ellipse cx="10" cy="10" rx="7.6" ry="3.5" transform="rotate(-35 10 10)" />
+        <circle cx="16.2" cy="5.6" r="1.15" fill="currentColor" stroke="none" />
+      </g>
+      <g className="helium-orbital-ring-b">
+        <ellipse cx="10" cy="10" rx="7.6" ry="3.5" transform="rotate(35 10 10)" />
+        <circle cx="3.8" cy="14.4" r="1.15" fill="currentColor" stroke="none" />
+      </g>
+      <circle className="helium-orbital-core" cx="10" cy="10" r="1.85" fill="currentColor" />
     </svg>
   );
 }
@@ -175,12 +210,14 @@ export function ElectricBoltIcon({
 export function EffectLeadingIcon({
   isUltraActive,
   isExtraActive,
+  extraVariant,
   maxVariant,
   sizeClass,
   fallbackDotClass,
 }: {
   readonly isUltraActive: boolean;
   readonly isExtraActive: boolean;
+  readonly extraVariant?: ExtraEffectVariant | undefined;
   readonly maxVariant: MaxEffectVariant;
   readonly sizeClass: string;
   readonly fallbackDotClass?: string | undefined;
@@ -196,6 +233,9 @@ export function EffectLeadingIcon({
     );
   }
   if (isExtraActive) {
+    if (extraVariant === 'helium') {
+      return <HeliumSpectralIcon className={`${sizeClass} text-[var(--helium-rose)] shrink-0`} />;
+    }
     return <ExtraQuantumResonanceIcon className={`${sizeClass} text-[var(--link)] shrink-0`} />;
   }
   if (fallbackDotClass !== undefined) {
@@ -207,12 +247,14 @@ export function EffectLeadingIcon({
 export function EffectSliderFillOverlay({
   effectiveFastMode,
   isExtraActive,
+  extraVariant,
   maxVariant,
   provider,
   tid,
 }: {
   readonly effectiveFastMode: boolean;
   readonly isExtraActive: boolean;
+  readonly extraVariant?: ExtraEffectVariant | undefined;
   readonly maxVariant: MaxEffectVariant;
   readonly provider: ModelProviderFamilyTab;
   readonly tid: (base: string) => string;
@@ -292,9 +334,11 @@ export function EffectSliderFillOverlay({
   }
 
   if (isExtraActive) {
+    const isHelium = extraVariant === 'helium';
     return (
       <svg
         data-testid={tid('extra-quantum-wave-animation')}
+        data-extra-variant={isHelium ? 'helium' : 'quantum'}
         viewBox="0 0 240 32"
         preserveAspectRatio="none"
         className="w-full h-full pointer-events-none"
@@ -304,7 +348,7 @@ export function EffectSliderFillOverlay({
           className="extra-quantum-wave-1"
           d="M -20 16 Q 10 5, 40 16 T 100 16 T 160 16 T 220 16 T 280 16"
           fill="none"
-          stroke="#a7f3d0"
+          stroke={isHelium ? '#fda4af' : '#a7f3d0'}
           strokeWidth="1.5"
           strokeOpacity="0.65"
         />
@@ -312,7 +356,7 @@ export function EffectSliderFillOverlay({
           className="extra-quantum-wave-2"
           d="M -20 16 Q 10 27, 40 16 T 100 16 T 160 16 T 220 16 T 280 16"
           fill="none"
-          stroke="#67e8f9"
+          stroke={isHelium ? '#fcd34d' : '#67e8f9'}
           strokeWidth="1.5"
           strokeOpacity="0.65"
         />
@@ -326,11 +370,13 @@ export function EffectSliderFillOverlay({
 export function EffectStatusBanner({
   isUltraActive,
   isExtraActive,
+  extraVariant,
   maxVariant,
   tid,
 }: {
   readonly isUltraActive: boolean;
   readonly isExtraActive: boolean;
+  readonly extraVariant?: ExtraEffectVariant | undefined;
   readonly maxVariant: MaxEffectVariant;
   readonly tid: (base: string) => string;
 }): ReactElement | null {
@@ -395,19 +441,31 @@ export function EffectStatusBanner({
   }
 
   if (isExtraActive) {
+    const isHelium = extraVariant === 'helium';
+    const variantAttr = isHelium ? 'helium' : 'quantum';
     return (
       <div
         data-testid={tid('extra-active-status-banner')}
-        className="flex flex-wrap items-center justify-between overflow-hidden mt-1.5 px-2.5 py-1.5 gap-x-2 gap-y-1 rounded-xl border border-[var(--link)]/45 bg-[var(--link-soft)]"
+        data-extra-variant={variantAttr}
+        className={`flex flex-wrap items-center justify-between overflow-hidden mt-1.5 px-2.5 py-1.5 gap-x-2 gap-y-1 rounded-xl border ${
+          isHelium
+            ? 'border-[var(--helium-rose)]/45 bg-[var(--helium-rose-soft)]'
+            : 'border-[var(--link)]/45 bg-[var(--link-soft)]'
+        }`}
       >
         <span
           data-extra="true"
+          data-extra-variant={variantAttr}
           className="extra-neon-text min-w-0 text-[11px] font-bold tracking-tight"
         >
           {t('discussionSetup.effectVisuals.extraRunning')}
         </span>
-        <span className="shrink-0 font-mono text-[11px] font-semibold text-[var(--link)]">
-          Quantum Deep Synthesis
+        <span
+          className={`shrink-0 font-mono text-[11px] font-semibold ${
+            isHelium ? 'text-[var(--helium-rose-deep)]' : 'text-[var(--link)]'
+          }`}
+        >
+          {isHelium ? 'Helium Spectral Synthesis' : 'Quantum Deep Synthesis'}
         </span>
       </div>
     );
@@ -434,28 +492,111 @@ export function DiscussionSeatEffectEmblem({
   if (effect === 'ultra' || maxVariant === 'codex') {
     return <UltraHyperReasoningIcon className={`${className} text-[var(--full-access-purple)]`} />;
   }
-  if (effect === 'extra') {
+  const extraVariant = resolveExtraEffectVariant(effect, modelId);
+  if (extraVariant === 'helium') {
+    return <HeliumSpectralIcon className={`${className} text-[var(--helium-rose)]`} />;
+  }
+  if (extraVariant === 'quantum') {
     return <ExtraQuantumResonanceIcon className={`${className} text-[var(--link)]`} />;
   }
   return null;
+}
+
+function DiscussionExtraEffectCallout({
+  testIdSuffix,
+  extraVariant,
+  effectBurstKey,
+  reduceMotion,
+  activeLabel,
+}: {
+  readonly testIdSuffix: string;
+  readonly extraVariant: 'helium' | 'quantum';
+  readonly effectBurstKey: number;
+  readonly reduceMotion: boolean;
+  readonly activeLabel: string;
+}): ReactElement {
+  const isHelium = extraVariant === 'helium';
+  const entranceInitial = reduceMotion ? false : { opacity: 0, y: -4, scale: 0.98 };
+  return (
+    <motion.div
+      key={`extra-${extraVariant}-${testIdSuffix}-${String(effectBurstKey)}`}
+      data-testid={`discussion-seat-extra-effect-${testIdSuffix}`}
+      data-extra="true"
+      data-extra-variant={extraVariant}
+      initial={entranceInitial}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      className={`relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border px-2.5 py-1.5 ${
+        isHelium
+          ? 'border-[var(--helium-rose)]/45 bg-[var(--helium-rose-soft)]'
+          : 'border-[var(--link)]/45 bg-[var(--link-soft)]'
+      }`}
+    >
+      <svg
+        viewBox="0 0 240 28"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-45"
+      >
+        <path
+          className="extra-quantum-wave-1"
+          d="M -20 14 Q 10 4, 40 14 T 100 14 T 160 14 T 220 14 T 280 14"
+          fill="none"
+          stroke={isHelium ? 'var(--helium-extra-coral)' : 'var(--extra-emerald)'}
+          strokeWidth="1.5"
+        />
+        <path
+          className="extra-quantum-wave-2"
+          d="M -20 14 Q 10 24, 40 14 T 100 14 T 160 14 T 220 14 T 280 14"
+          fill="none"
+          stroke={isHelium ? 'var(--helium-extra-d3-gold)' : 'var(--extra-cyan)'}
+          strokeWidth="1.5"
+        />
+      </svg>
+      <span className="relative z-10 inline-flex min-w-0 items-center gap-1.5">
+        {isHelium ? (
+          <HeliumSpectralIcon className="size-3.5 shrink-0 text-[var(--helium-rose)]" />
+        ) : (
+          <ExtraQuantumResonanceIcon className="size-3.5 shrink-0 text-[var(--link)]" />
+        )}
+        <span
+          data-extra="true"
+          data-extra-variant={extraVariant}
+          className="extra-neon-text truncate text-[11px] font-bold tracking-tight"
+        >
+          {activeLabel}
+        </span>
+      </span>
+      <span
+        className={`relative z-10 shrink-0 font-mono text-[11px] font-semibold ${
+          isHelium ? 'text-[var(--helium-rose-deep)]' : 'text-[var(--link)]'
+        }`}
+      >
+        {isHelium ? 'Helium Spectral' : 'Quantum Resonance'}
+      </span>
+    </motion.div>
+  );
 }
 
 export function DiscussionEffectCallout({
   testIdSuffix,
   selectedEffect,
   provider = 'codex',
+  modelId,
   effectBurstKey,
   reduceMotion,
 }: {
   readonly testIdSuffix: string;
   readonly selectedEffect: string;
   readonly provider?: ModelProviderFamilyTab | undefined;
+  readonly modelId?: string | undefined;
   readonly effectBurstKey: number;
   readonly reduceMotion: boolean;
 }): ReactElement | null {
   const { t } = useTranslation();
   const entranceInitial = reduceMotion ? false : { opacity: 0, y: -4, scale: 0.98 };
-  const maxVariant = resolveMaxEffectVariant(selectedEffect, provider);
+  const maxVariant = resolveMaxEffectVariant(selectedEffect, provider, modelId);
+  const extraVariant = resolveExtraEffectVariant(selectedEffect, modelId);
 
   if (selectedEffect === 'ultra') {
     return (
@@ -558,50 +699,15 @@ export function DiscussionEffectCallout({
     );
   }
 
-  if (selectedEffect === 'extra') {
+  if (extraVariant !== null) {
     return (
-      <motion.div
-        key={`extra-${testIdSuffix}-${String(effectBurstKey)}`}
-        data-testid={`discussion-seat-extra-effect-${testIdSuffix}`}
-        initial={entranceInitial}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-        className="relative flex items-center justify-between gap-2 overflow-hidden rounded-xl border border-[var(--link)]/45 bg-[var(--link-soft)] px-2.5 py-1.5"
-      >
-        <svg
-          viewBox="0 0 240 28"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-45"
-        >
-          <path
-            className="extra-quantum-wave-1"
-            d="M -20 14 Q 10 4, 40 14 T 100 14 T 160 14 T 220 14 T 280 14"
-            fill="none"
-            stroke="var(--extra-emerald)"
-            strokeWidth="1.5"
-          />
-          <path
-            className="extra-quantum-wave-2"
-            d="M -20 14 Q 10 24, 40 14 T 100 14 T 160 14 T 220 14 T 280 14"
-            fill="none"
-            stroke="var(--extra-cyan)"
-            strokeWidth="1.5"
-          />
-        </svg>
-        <span className="relative z-10 inline-flex min-w-0 items-center gap-1.5">
-          <ExtraQuantumResonanceIcon className="size-3.5 shrink-0 text-[var(--link)]" />
-          <span
-            data-extra="true"
-            className="extra-neon-text truncate text-[11px] font-bold tracking-tight"
-          >
-            {t('discussionSetup.effectVisuals.extraActive')}
-          </span>
-        </span>
-        <span className="relative z-10 shrink-0 font-mono text-[11px] font-semibold text-[var(--link)]">
-          Quantum Resonance
-        </span>
-      </motion.div>
+      <DiscussionExtraEffectCallout
+        testIdSuffix={testIdSuffix}
+        extraVariant={extraVariant}
+        effectBurstKey={effectBurstKey}
+        reduceMotion={reduceMotion}
+        activeLabel={t('discussionSetup.effectVisuals.extraActive')}
+      />
     );
   }
 

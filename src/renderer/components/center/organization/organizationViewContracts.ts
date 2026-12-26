@@ -1,4 +1,5 @@
-import type { DagRunState } from '../../../api/types';
+import type { SnapshotId, WorkspaceId } from '../../../../shared/ids';
+import type { DagRunState, ExecutionSnapshotFilterParams } from '../../../api/types';
 import type { OrganizationCollabCandidateIntent } from '../../../api/organizationCollabTypes';
 
 export type AgentEngineKind = 'claude' | 'agy' | 'codex' | 'unknown';
@@ -48,6 +49,8 @@ export interface TeamMemberOutgoingEntry {
   readonly toProfileId: string | null;
   readonly kind: 'delivery' | 'request';
   readonly summary: string;
+  readonly fullPromptText: string;
+  readonly verifiedReceipt: boolean;
   readonly sha256: string | null;
   readonly timestampMs: number | null;
 }
@@ -63,6 +66,10 @@ export interface TeamMemberLiveActivity {
   readonly status: TeamMemberLiveActivityStatus;
   readonly rosterHandle: string | null;
   readonly turnsUsed: number;
+  readonly workspaceId?: WorkspaceId | null | undefined;
+  readonly activeSnapshotId?: SnapshotId | null | undefined;
+  readonly latestSnapshotId?: SnapshotId | null | undefined;
+  readonly snapshotFilter?: Omit<ExecutionSnapshotFilterParams, 'fromOffset'> | null | undefined;
   readonly liveStreamText: string | null;
   readonly deliverableMarkdown: string | null;
   readonly verdictOutcome: 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES' | null;
@@ -79,6 +86,8 @@ export interface TeamTaskWaitingReason {
 
 export interface TeamActiveTaskSummary {
   readonly dagRunId: string;
+  readonly entryKind?: 'collab_session' | 'dag_run' | undefined;
+  readonly collabSessionId?: string | undefined;
   /** Authoritative Orchestration owner scope for stop controls. */
   readonly ownerTeamId?: string | null | undefined;
   readonly ownerOrganizationId?: string | null | undefined;
@@ -232,6 +241,8 @@ export interface CollaborationExchangeRecord {
   readonly toProfileId: string | null;
   readonly summary: string;
   readonly promptPreview: string;
+  readonly fullPromptText: string;
+  readonly verifiedReceipt: boolean;
   readonly bodyMarkdown?: string | null | undefined;
   readonly decisionRequest?: string | null | undefined;
   readonly riskAndStatus?: string | null | undefined;

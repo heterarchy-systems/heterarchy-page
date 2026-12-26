@@ -59,7 +59,29 @@ import { discussionResponseToSnapshot } from './discussionSnapshotMappers';
 interface ThreadMetaPatch {
   readonly customTitle?: string | undefined;
   readonly isFavorite?: boolean | undefined;
-  readonly isDeleted?: boolean | undefined;
+}
+
+function tryParseWorkspaceUuid(raw: string | null | undefined): WorkspaceId | null {
+  if (raw === undefined || raw === null || raw.trim().length === 0) return null;
+  try {
+    return parseWorkspaceId(raw);
+  } catch {
+    return null;
+  }
+}
+
+function hardDeleteDagRunFireAndForget(
+  client: GatewayClient,
+  workspaceId: string | null | undefined,
+  rawDagRunId: string | null | undefined,
+): void {
+  if (rawDagRunId === undefined || rawDagRunId === null) {
+    return;
+  }
+  const parsedWorkspaceId = tryParseWorkspaceUuid(workspaceId);
+  const parsedDagRunId = safeParseDagRunId(rawDagRunId);
+  if (parsedWorkspaceId === null || parsedDagRunId === null) return;
+  void client.deleteDagRun(parsedWorkspaceId, parsedDagRunId).catch(() => undefined);
 }
 
 function upsertConsoleMetaEntry(params: {
@@ -81,27 +103,23 @@ function upsertConsoleMetaEntry(params: {
     workspaceId: params.resolvedWorkspaceId ?? existing?.workspaceId ?? null,
     customTitle: params.patch.customTitle ?? existing?.customTitle ?? null,
     isFavorite: params.patch.isFavorite ?? existing?.isFavorite ?? false,
-    isDeleted: params.patch.isDeleted ?? existing?.isDeleted ?? false,
     updatedAtMs: params.nowMs,
     parent_item_id: params.resolvedParentId,
     execution_mode: params.resolvedExecutionMode,
   });
-  if (typeof params.client.upsertConsoleItemMetadata === 'function') {
-    void params.client
-      .upsertConsoleItemMetadata({
-        itemKind: params.itemKind,
-        itemId: params.itemId,
-        workspaceId: params.resolvedWorkspaceId,
-        ...(params.patch.customTitle !== undefined ? { customTitle: params.patch.customTitle } : {}),
-        ...(params.patch.isFavorite !== undefined ? { isFavorite: params.patch.isFavorite } : {}),
-        ...(params.patch.isDeleted !== undefined ? { isDeleted: params.patch.isDeleted } : {}),
-        ...(params.resolvedParentId !== null ? { parent_item_id: params.resolvedParentId } : {}),
-        ...(params.resolvedExecutionMode !== null
-          ? { execution_mode: params.resolvedExecutionMode }
-          : {}),
-      })
-      .catch(() => undefined);
-  }
+  void params.client
+    .upsertConsoleItemMetadata({
+      itemKind: params.itemKind,
+      itemId: params.itemId,
+      workspaceId: params.resolvedWorkspaceId,
+      ...(params.patch.customTitle !== undefined ? { customTitle: params.patch.customTitle } : {}),
+      ...(params.patch.isFavorite !== undefined ? { isFavorite: params.patch.isFavorite } : {}),
+      ...(params.resolvedParentId !== null ? { parent_item_id: params.resolvedParentId } : {}),
+      ...(params.resolvedExecutionMode !== null
+        ? { execution_mode: params.resolvedExecutionMode }
+        : {}),
+    })
+    .catch(() => undefined);
 }
 
 export function persistNonDiscussionThreadMetaAction(params: {
@@ -167,7 +185,6 @@ export function deleteDagRunAction(params: {
   readonly dagRun: DagRunView | null;
   readonly submissionRegistry: ThreadSubmissionRegistry;
   readonly streamStore: StreamBufferStore;
-  readonly dismissedDagRunIdsRef: RefObject<Set<string>>;
   readonly handleDeleteOrchestrationDagRun: (dagRunId: string) => void;
   readonly setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
   readonly setSelectedSnapshotId: Dispatch<SetStateAction<SnapshotId | null>>;
@@ -183,7 +200,6 @@ export function deleteDagRunAction(params: {
     params.setActiveDagRunId((curr) => (curr === targetDagId ? null : curr));
     return;
   }
-  params.dismissedDagRunIdsRef.current.add(targetDagId);
   const dagSnapshotIds = collectForgeDagSnapshotIds(targetDagId, params.dagHistory, params.dagState);
   params.streamStore.evictSnapshots(
     dagSnapshotIds
@@ -222,9 +238,6 @@ export function deleteDagRunAction(params: {
     }
     return prev;
   });
-  void params.client
-    .upsertConsoleItemMetadata({ itemKind: 'dag', itemId: targetDagId, isDeleted: true })
-    .catch(() => undefined);
 }
 
 export function deleteOrchestrationDagRunAction(params: {
@@ -236,31 +249,36 @@ export function deleteOrchestrationDagRunAction(params: {
   readonly dagRun: DagRunView | null;
   readonly submissionRegistry: ThreadSubmissionRegistry;
   readonly streamStore: StreamBufferStore;
-  readonly dismissedDagRunIdsRef: RefObject<Set<string>>;
+  readonly consoleItemMetaByKeyRef: RefObject<Map<string, ConsoleItemMeta>>;
   readonly setDagRunHistory: Dispatch<SetStateAction<readonly DagRunView[]>>;
   readonly setDagRun: Dispatch<SetStateAction<DagRunView | null>>;
 }): void {
   const { targetDagRunId } = params;
-  params.dismissedDagRunIdsRef.current.add(targetDagRunId);
-  params.dismissedDagRunIdsRef.current.add(`dag-run-${targetDagRunId}`);
+  params.consoleItemMetaByKeyRef.current.delete(`dag:${targetDagRunId}`);
+  params.consoleItemMetaByKeyRef.current.delete(`thread:exec-${targetDagRunId}`);
   const deletedRun =
     params.dagRun?.dagRunId === targetDagRunId
       ? params.dagRun
       : params.dagRunHistory.find((item) => item.dagRunId === targetDagRunId);
   params.streamStore.evictSnapshots(collectDagRunSnapshotIds(deletedRun));
+  const resolvedWorkspaceId = resolveWorkspaceIdForDagRun(
+    targetDagRunId,
+    params.dagRun,
+    params.dagRunHistory,
+    params.activeWorkspace?.workspaceId,
+  );
   void abortOrchestrationDagRunBeforeDeleteAndPurge({
     client: params.client,
-    workspaceId: resolveWorkspaceIdForDagRun(
-      targetDagRunId,
-      params.dagRun,
-      params.dagRunHistory,
-      params.activeWorkspace?.workspaceId,
-    ),
+    workspaceId: resolvedWorkspaceId,
     gatewayOnline: params.gatewayHealth !== 'offline',
     dagRunId: targetDagRunId,
     dagRunHistory: params.dagRunHistory,
     dagRun: params.dagRun,
     submissionRegistry: params.submissionRegistry,
+  }).finally(() => {
+    if (params.gatewayHealth !== 'offline') {
+      hardDeleteDagRunFireAndForget(params.client, resolvedWorkspaceId, targetDagRunId);
+    }
   });
   params.setDagRunHistory((prev) => {
     const next = prev.filter((r) => r.dagRunId !== targetDagRunId);
@@ -269,9 +287,6 @@ export function deleteOrchestrationDagRunAction(params: {
     );
     return next;
   });
-  void params.client
-    .upsertConsoleItemMetadata({ itemKind: 'dag', itemId: targetDagRunId, isDeleted: true })
-    .catch(() => undefined);
 }
 
 export function deleteThreadAction(params: {
@@ -283,8 +298,7 @@ export function deleteThreadAction(params: {
   readonly dagRunHistory: readonly DagRunView[];
   readonly dagRun: DagRunView | null;
   readonly submissionRegistry: ThreadSubmissionRegistry;
-  readonly dismissedThreadIdsRef: RefObject<Set<string>>;
-  readonly dismissedDagRunIdsRef: RefObject<Set<string>>;
+  readonly consoleItemMetaByKeyRef: RefObject<Map<string, ConsoleItemMeta>>;
   readonly selectedDiscussionIdRef: RefObject<string | null>;
   readonly activeThreadIdRef: RefObject<string | null>;
   readonly centerViewRef: RefObject<RailDestination>;
@@ -300,25 +314,28 @@ export function deleteThreadAction(params: {
   readonly setWorkspacePaneOpen: Dispatch<SetStateAction<boolean>>;
   readonly setDiscussionSessionNonce: Dispatch<SetStateAction<number>>;
   readonly setCenterView: Dispatch<SetStateAction<RailDestination>>;
-  readonly persistNonDiscussionThreadMeta: (thread: ThreadSummary, patch: ThreadMetaPatch) => void;
 }): void {
   const { thread } = params;
   const executionThread = isExecutionThread(thread);
-  params.dismissedThreadIdsRef.current.add(thread.id);
+  params.consoleItemMetaByKeyRef.current.delete(`thread:${thread.id}`);
   if (executionThread && thread.dagRunId !== null) {
-    params.dismissedDagRunIdsRef.current.add(thread.dagRunId);
-    params.dismissedDagRunIdsRef.current.add(`dag-run-${thread.dagRunId}`);
-    params.dismissedThreadIdsRef.current.add(`exec-${thread.dagRunId}`);
+    params.consoleItemMetaByKeyRef.current.delete(`dag:${thread.dagRunId}`);
+    params.consoleItemMetaByKeyRef.current.delete(`thread:exec-${thread.dagRunId}`);
   }
+  const resolvedWorkspaceId = thread.workspaceId || params.activeWorkspace?.workspaceId;
   void abortOrchestrationDagRunBeforeDeleteAndPurge({
     client: params.client,
-    workspaceId: thread.workspaceId || params.activeWorkspace?.workspaceId,
+    workspaceId: resolvedWorkspaceId,
     gatewayOnline: params.gatewayHealth !== 'offline',
     dagRunId: thread.dagRunId,
     threadId: thread.id,
     dagRunHistory: params.dagRunHistory,
     dagRun: params.dagRun,
     submissionRegistry: params.submissionRegistry,
+  }).finally(() => {
+    if (executionThread && thread.dagRunId !== null && params.gatewayHealth !== 'offline') {
+      hardDeleteDagRunFireAndForget(params.client, resolvedWorkspaceId, thread.dagRunId);
+    }
   });
   if (params.selectedDiscussionIdRef.current === thread.id) {
     params.selectedDiscussionIdRef.current = null;
@@ -365,15 +382,12 @@ export function deleteThreadAction(params: {
     }
   }
   if (thread.kind === 'discussion') {
-    if (typeof params.client.deleteDiscussion === 'function') {
-      void params.client.deleteDiscussion(thread.id).catch(() => undefined);
-    }
+    void params.client.deleteDiscussion(thread.id).catch(() => undefined);
     return;
   }
   if (!executionThread && !thread.id.startsWith('exec-')) {
     void params.client.deleteConsoleChatThread(thread.id).catch(() => undefined);
   }
-  params.persistNonDiscussionThreadMeta(thread, { isDeleted: true });
 }
 
 export async function refreshDagRunForThreadAction(params: {
@@ -528,11 +542,7 @@ function selectDiscussionThread(deps: SelectThreadDeps, thread: ThreadSummary): 
     matchedSession === null ||
     matchedSession.requestId !== thread.id ||
     matchedSession.compactions === undefined;
-  if (
-    deps.gatewayHealth === 'online' &&
-    typeof deps.client.getDiscussion === 'function' &&
-    needsFullFetch
-  ) {
+  if (deps.gatewayHealth === 'online' && needsFullFetch) {
     const targetSessionId = thread.id;
     void deps.client
       .getDiscussion(targetSessionId)

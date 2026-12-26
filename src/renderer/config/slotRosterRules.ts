@@ -1,4 +1,4 @@
-import type { AddDagRunMemberRequest, ComposerAgentSlotSpec, ComposerSlotRole } from '../api/types';
+import type { ComposerAgentSlotSpec, ComposerSlotRole } from '../api/types';
 
 const CANONICAL_ROLE_HANDLE_RE =
   /^(coordinator|researcher|worker|reviewer|verifier|synthesizer|leader|team-lead|lead)(-\d+)?$/i;
@@ -81,19 +81,6 @@ export function createComposerRoleRecord<T>(factory: () => T): Record<ComposerSl
     VERIFIER: factory(),
     SYNTHESIZER: factory(),
     LEADER_CANDIDATE: factory(),
-  };
-}
-
-export function createEmptyRoleKindCounts(): Record<AddDagRunMemberRequest['roleKind'], number> {
-  return {
-    coordinator: 0,
-    researcher: 0,
-    worker: 0,
-    reviewer: 0,
-    verifier: 0,
-    synthesizer: 0,
-    helper: 0,
-    monitor: 0,
   };
 }
 
@@ -250,58 +237,3 @@ export function applySlotRoleUpdate(
   });
 }
 
-function mapSlotRoleToDagRunRoleKind(
-  slotRole: ComposerSlotRole,
-  index: number,
-  total: number,
-  coordinatorCount: number,
-): AddDagRunMemberRequest['roleKind'] {
-  switch (slotRole) {
-    case 'COORDINATOR':
-      return coordinatorCount === 0 ? 'coordinator' : 'worker';
-    case 'RESEARCHER':
-      return 'researcher';
-    case 'REVIEWER':
-      return 'reviewer';
-    case 'VERIFIER':
-      return 'verifier';
-    case 'SYNTHESIZER':
-      return 'synthesizer';
-    case 'LEADER_CANDIDATE':
-      return index === 0 && coordinatorCount === 0 ? 'coordinator' : 'worker';
-    case 'WORKER':
-      return index === 0 && total === 1 && coordinatorCount === 0 ? 'coordinator' : 'worker';
-  }
-}
-
-function formatCanonicalWireRoleHandle(
-  role: AddDagRunMemberRequest['roleKind'],
-  ordinal: number,
-): string {
-  if (role === 'coordinator') {
-    return 'coordinator';
-  }
-  return `${role}-${String(ordinal)}`;
-}
-
-export function normalizeDagRunRosterEntry(params: {
-  readonly slotRole: ComposerSlotRole;
-  readonly rawRosterName: string;
-  readonly index: number;
-  readonly total: number;
-  readonly roleCounts: Record<AddDagRunMemberRequest['roleKind'], number>;
-  readonly usedNames: Set<string>;
-}): {
-  readonly role: AddDagRunMemberRequest['roleKind'];
-  readonly rosterName: string;
-} {
-  const { slotRole, rawRosterName, index, total, roleCounts, usedNames } = params;
-  const role = mapSlotRoleToDagRunRoleKind(slotRole, index, total, roleCounts.coordinator);
-  roleCounts[role] += 1;
-  const canonical = formatCanonicalWireRoleHandle(role, roleCounts[role]);
-  const trimmed = rawRosterName.trim();
-  const preferred =
-    trimmed.length === 0 || CANONICAL_ROLE_HANDLE_RE.test(trimmed) ? canonical : trimmed;
-  const rosterName = allocateUniqueRosterName(preferred, canonical, usedNames);
-  return { role, rosterName };
-}

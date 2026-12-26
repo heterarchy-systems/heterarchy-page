@@ -18,11 +18,9 @@ import {
 } from '../../src/shared/ids';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
-import { resumeComposerDagRun } from '../../src/renderer/api/resumeComposerDag';
+import { executeStudioDagResume } from '../../src/renderer/api/resumeComposerDag';
 import {
-  isComposerModelExcluded,
   mapApprovalModeToWire,
-  resolveComposerDagTarget,
   resolveDagRunExecutionPermissions,
   runComposerDag,
   type ComposerDagRunMember,
@@ -552,9 +550,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     expect(launchedBodies[0]?.['mode']).toBeUndefined();
   });
 
-  it('resolves DAG targets fail-closed without fabricating manifest digests or swallowing Forge errors', async () => {
-    expect(isComposerModelExcluded('claude-sonnet-4-6', ['claude-sonnet'])).toBe(true);
-    expect(isComposerModelExcluded('gpt-6.2-astra', ['claude-sonnet'])).toBe(false);
+  it('maps approval modes and execution permissions cleanly', () => {
     expect(mapApprovalModeToWire('full_access')).toBe('full-access');
     expect(mapApprovalModeToWire('approve_for_me')).toBe('workspace-write');
     expect(mapApprovalModeToWire('ask_for_approval')).toBe('read-only');
@@ -568,91 +564,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       allowLocalShell: false,
       allowNetwork: false,
     });
-
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: () =>
-        Promise.resolve(
-          jsonResponse({
-            forge_api: 1,
-            request_id: 'dag-1',
-            ok: true,
-            result: {
-              found: true,
-              goal_id: GOAL_ID,
-              revision_id: 'rev-3',
-              base_goal_revision: 1,
-              dag_revision: 3,
-              parent_revision: 2,
-              created_at_ms: 1_000,
-              head_revision: 3,
-              head_updated_at_ms: 2_000,
-              node_count: 1,
-              nodes: [
-                {
-                  node_id: NODE_ID,
-                  ordinal: 1,
-                  title: 'Node 1',
-                  objective: 'Build',
-                  acceptance: [],
-                  lifecycle: 'active',
-                  lifecycle_reason: null,
-                  status: 'active',
-                  waiting_on: [],
-                  revision: 1,
-                  evidence_count: 0,
-                  created_at_ms: 1_000,
-                  updated_at_ms: 1_000,
-                },
-              ],
-              edges: [],
-              lineage: [],
-            },
-          }),
-        ),
-    });
-
-    const resolvedTarget = await resolveComposerDagTarget(client, SCOPE, {
-      goalId: GOAL_ID,
-      nodeId: NODE_ID,
-      declaredWriteManifestBlake3Hex: 'c'.repeat(64),
-    });
-    expect(resolvedTarget).toEqual({
-      goalId: GOAL_ID,
-      nodeId: NODE_ID,
-      dagRevision: 3,
-      declaredWriteManifestBlake3Hex: 'c'.repeat(64),
-    });
-
-    await expect(
-      resolveComposerDagTarget(client, SCOPE, {
-        goalId: GOAL_ID,
-        nodeId: NODE_ID,
-        declaredWriteManifestBlake3Hex: '',
-      }),
-    ).rejects.toThrow();
-    await expect(
-      resolveComposerDagTarget(client, SCOPE, {
-        goalId: GOAL_ID,
-        nodeId: NODE_ID,
-        declaredWriteManifestBlake3Hex: '0'.repeat(64),
-      }),
-    ).rejects.toThrow();
-
-    const failingClient = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: () => Promise.resolve(jsonResponse({ code: 'UPSTREAM', message: 'boom' }, 502)),
-    });
-    await expect(
-      resolveComposerDagTarget(failingClient, SCOPE, {
-        goalId: GOAL_ID,
-        nodeId: NODE_ID,
-        declaredWriteManifestBlake3Hex: 'c'.repeat(64),
-      }),
-    ).rejects.toThrow();
-
-    const absentTarget = await resolveComposerDagTarget(client, SCOPE, null);
-    expect(absentTarget).toBeNull();
   });
 
   it('auto-refreshes stale scope once via ensureConsoleProjectScope and retries launch when authority is unpinned', async () => {
@@ -818,7 +729,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     };
 
     const expectedMessage = i18n.t('dag.run.insufficientRosterForQuorum');
-    for (const writeMode of [undefined, 'approve_for_me', 'full_access'] as const) {
+    for (const writeMode of ['approve_for_me', 'full_access'] as const) {
       await expect(
         runComposerDag({
           client,
@@ -837,6 +748,21 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     }
     expect(fetchCalls).toBe(0);
     expect(createRequestedCalls).toBe(0);
+
+    // Omitted approvalMode must fail closed to read-only (never escalate to write).
+    await runComposerDag({
+      client,
+      scope: SCOPE,
+      count: 2,
+      autonomousCoordinator: true,
+      approvalMode: undefined,
+      provider: 'codex',
+      modelId: 'gpt-6.2-astra',
+      effect: 'high',
+      prompt: 'Omitted approvalMode fails closed to read-only',
+      signal: new AbortController().signal,
+      observer,
+    });
 
     await runComposerDag({
       client,
@@ -864,7 +790,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       signal: new AbortController().signal,
       observer,
     });
-    expect(fetchCalls).toBe(2);
+    expect(fetchCalls).toBe(3);
 
     rejectWithQuorumCode = true;
     await expect(
@@ -1023,24 +949,57 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         );
 
         resumeError = { status: 409, code: 'MISSING_EXECUTION_PREFERENCE', message: 'raw pref err' };
-        await expect(
-          resumeComposerDagRun({
-            client,
-            scope: SCOPE,
-            dagRunId: RUN_ID,
-            signal: new AbortController().signal,
-            observer: noopObserver,
-          }),
-        ).rejects.toSatisfy(
-          (err: unknown) =>
-            err instanceof GatewayHttpError &&
-            err.status === 409 &&
-            err.code === 'MISSING_EXECUTION_PREFERENCE' &&
-            err.message === expectedMissingPref,
-        );
+        let resumeErrMsg = '';
+        await executeStudioDagResume({
+          rawDagRunId: RUN_ID,
+          client,
+          scope: SCOPE,
+          workspaceHostPath: null,
+          approvalMode: undefined,
+          excludedModelIds: undefined,
+          acquireController: () => new AbortController(),
+          releaseController: () => undefined,
+          clearPausedRunId: () => undefined,
+          onRefreshRun: () => undefined,
+          onOpenSnapshotStream: () => undefined,
+          onError: (msg) => { resumeErrMsg = msg; },
+        });
+        expect(resumeErrMsg).toBe(expectedMissingPref);
       }
     } finally {
       await i18n.changeLanguage(prevLocale);
     }
+  });
+
+  it('rejects partial authority with RangeError instead of silently dropping it to undefined (P0 #4)', async () => {
+    const client = new GatewayClient({
+      baseUrl: 'http://127.0.0.1:7979',
+      fetchImpl: () => Promise.resolve(new Response('{}', { status: 200 })),
+    });
+    const noopObserver: ComposerDagRunObserver = {
+      onCreateRequested: () => undefined,
+      onRun: () => undefined,
+      onSnapshot: () => undefined,
+      onOutcome: () => undefined,
+    };
+    await expect(
+      runComposerDag({
+        client,
+        scope: SCOPE,
+        count: 1,
+        approvalMode: 'ask_for_approval',
+        provider: 'codex',
+        modelId: 'gpt-6.2-astra',
+        effect: 'high',
+        prompt: 'Partial authority check',
+        authority: {
+          writerLeaseId: '',
+          expectedLeaseRevision: '2',
+          participantId: 'part-1',
+        },
+        signal: new AbortController().signal,
+        observer: noopObserver,
+      }),
+    ).rejects.toThrow(RangeError);
   });
 });

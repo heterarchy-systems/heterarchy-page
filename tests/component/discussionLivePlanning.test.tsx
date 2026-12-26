@@ -243,6 +243,7 @@ function makeBaseRoomClient(
     streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
     submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
     stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+    getSession: vi.fn<DiscussionRoomClient['getSession']>(),
     planHandoff: vi.fn<NonNullable<DiscussionRoomClient['planHandoff']>>(() =>
       Promise.resolve(makePlanResponse()),
     ),
@@ -620,7 +621,7 @@ describe('Discussion Live Moderator Planning Inspector & streaming handoff', () 
 
     const onFrame = vi.fn();
     const controller = new AbortController();
-    await roomClient.streamPlanHandoff?.('disc-1', undefined, onFrame, controller.signal);
+    await roomClient.streamPlanHandoff('disc-1', undefined, onFrame, controller.signal);
 
     expect(streamSpy).toHaveBeenCalledWith('disc-1', {}, onFrame, controller.signal);
   });

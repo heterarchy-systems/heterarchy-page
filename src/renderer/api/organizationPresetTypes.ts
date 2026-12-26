@@ -31,6 +31,8 @@ export interface UpsertOrganizationPresetInput {
 
 export interface ApplyOrganizationPresetInput {
   readonly workspace_id: string;
+  readonly organization_id?: string | null | undefined;
+  readonly create_new?: boolean | undefined;
   readonly organization_name?: string | undefined;
   readonly replace_existing_teams?: boolean | undefined;
   readonly reuse_idle_profiles?: boolean | undefined;

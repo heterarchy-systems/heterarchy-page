@@ -248,6 +248,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
           scope: 'workspace',
           workspaceIds: [WORKSPACE_ID],
           enabled: true,
+          pinnedTools: [],
           description: 'CodeGraph read-only MCP',
           updatedAtMs: 2_000,
         },
@@ -262,31 +263,27 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     expect(mount.mountedServers[0]?.scope).toBe('workspace');
     expect(mount.excludedServerIds).toEqual(['filesystem-write']);
 
-    // Legacy server fields still default while the registry sync receipt remains explicit.
-    const legacyRegistry = decodeConsoleMcpRegistryResponse({
-      catalogProfileHash: 'legacy-hash',
-      servers: [
-        {
-          serverId: 'alexandria',
-          displayName: 'Alexandria',
-          transport: 'stdio',
-          command: 'heterarchy-alexandria',
-          args: [],
-          url: null,
-          envKeys: [],
-          accessClass: 'read_only',
-          enabled: true,
-          description: 'Legacy global entry',
-          updatedAtMs: 1_000,
-        },
-      ],
-    });
-    expect(legacyRegistry.servers[0]?.scope).toBe('global');
-    expect(legacyRegistry.servers[0]?.workspaceIds).toEqual([]);
-    expect(legacyRegistry.servers[0]?.pinnedTools).toEqual([]);
-    expect(legacyRegistry.discoveredCandidates).toEqual([]);
-    expect(legacyRegistry.runnerSyncStatus).toBe('not_checked');
-    expect(legacyRegistry.runnerSyncSnapshotHash).toBeNull();
+    // Omitted scope / workspaceIds / pinnedTools / outOfScopeServerIds MUST fail closed.
+    expect(() =>
+      decodeConsoleMcpRegistryResponse({
+        catalogProfileHash: 'legacy-hash',
+        servers: [
+          {
+            serverId: 'alexandria',
+            displayName: 'Alexandria',
+            transport: 'stdio',
+            command: 'heterarchy-alexandria',
+            args: [],
+            url: null,
+            envKeys: [],
+            accessClass: 'read_only',
+            enabled: true,
+            description: 'Legacy global entry',
+            updatedAtMs: 1_000,
+          },
+        ],
+      }),
+    ).toThrow(WireDecodeError);
     const pinnedRegistry = decodeConsoleMcpRegistryResponse({
       catalogProfileHash: 'pinned-catalog',
       servers: [
@@ -299,6 +296,8 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
           url: null,
           envKeys: [],
           accessClass: 'read_only',
+          scope: 'global',
+          workspaceIds: [],
           enabled: true,
           pinnedTools: [{ toolName: 'search', inputSchemaHash: SHA_256, access: 'READ' }],
           description: '',
@@ -331,15 +330,25 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       servers: [],
     })).toThrow(WireDecodeError);
 
-    const legacyMount = decodeResolveMcpRoleMountResponse({
+    expect(() =>
+      decodeResolveMcpRoleMountResponse({
+        role: 'VERIFIER',
+        readOnlyEnforced: true,
+        mountedServers: [],
+        excludedServerIds: [],
+        mcpProfileHash: 'legacy-mount',
+      }),
+    ).toThrow(WireDecodeError);
+    const explicitMount = decodeResolveMcpRoleMountResponse({
       role: 'VERIFIER',
       readOnlyEnforced: true,
       mountedServers: [],
+      outOfScopeServerIds: [],
       excludedServerIds: [],
-      mcpProfileHash: 'legacy-mount',
+      mcpProfileHash: 'explicit-mount',
     });
-    expect(legacyMount.workspaceId).toBeNull();
-    expect(legacyMount.outOfScopeServerIds).toEqual([]);
+    expect(explicitMount.workspaceId).toBeNull();
+    expect(explicitMount.outOfScopeServerIds).toEqual([]);
 
     expect(() =>
       decodeConsoleMcpRegistryResponse({
@@ -692,6 +701,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
               role: 'VERIFIER',
               readOnlyEnforced: true,
               mountedServers: [],
+              outOfScopeServerIds: [],
               excludedServerIds: ['fs-write'],
               mcpProfileHash: 'h-role',
             }),
@@ -734,6 +744,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       accessClass: 'read_only',
       scope: 'workspace',
       workspaceIds: [WORKSPACE_ID],
+      enabled: true,
     });
     await client.upsertMcpRegistryServer({
       serverId: 'codegraph',
@@ -743,6 +754,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       accessClass: 'read_only',
       scope: 'workspace',
       workspaceIds: [WORKSPACE_ID],
+      enabled: true,
       pinnedTools: null,
     });
     await client.upsertMcpRegistryServer({
@@ -753,6 +765,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       accessClass: 'read_only',
       scope: 'workspace',
       workspaceIds: [WORKSPACE_ID],
+      enabled: true,
       pinnedTools: [],
     });
     await client.listMcpRegistry();

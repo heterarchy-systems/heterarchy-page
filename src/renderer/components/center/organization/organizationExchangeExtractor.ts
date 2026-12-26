@@ -71,7 +71,8 @@ interface CrossUnitRecordSpec {
   readonly outId: string; readonly crossId: string; readonly seq: number | null;
   readonly fromRef: RunMemberRef; readonly toRef: RunMemberRef;
   readonly kind: CollaborationExchangeKind; readonly summary: string;
-  readonly promptPreview: string; readonly sha256: string | null;
+  readonly fullPromptText: string; readonly promptPreview: string;
+  readonly sha256: string | null; readonly verifiedReceipt: boolean;
   readonly inFlight: boolean; readonly timestampMs: number;
 }
 
@@ -116,7 +117,8 @@ function recordOutgoingAndCrossUnit(acc: RunCommAcc, spec: CrossUnitRecordSpec):
   pushMapListItem(acc.outgoingByMemberId, fromRef.member.memberId, {
     id: spec.outId, seq: spec.seq, toUnitLabel: formatUnitActorLabel(toRef, toRef.displayName),
     toTeamId: toRef.teamId, toProfileId: toRef.profileId, kind: outgoingKind,
-    summary: spec.summary, sha256: spec.sha256, timestampMs: spec.timestampMs,
+    summary: spec.summary, fullPromptText: spec.fullPromptText,
+    verifiedReceipt: spec.verifiedReceipt, sha256: spec.sha256, timestampMs: spec.timestampMs,
   });
   acc.memberExchanges.push({
     id: spec.outId,
@@ -145,7 +147,8 @@ function recordOutgoingAndCrossUnit(acc: RunCommAcc, spec: CrossUnitRecordSpec):
     fromUnitName: fromRef.unitName ?? fromRef.displayName, fromMemberName: fromRef.displayName,
     toUnitId: toRef.unitId, toUnitName: toRef.unitName ?? toRef.displayName,
     toMemberName: toRef.displayName, toTeamId: toRef.teamId, toProfileId: toRef.profileId,
-    summary: spec.summary, promptPreview: spec.promptPreview, sha256: spec.sha256,
+    summary: spec.summary, promptPreview: spec.promptPreview, fullPromptText: spec.fullPromptText,
+    verifiedReceipt: spec.verifiedReceipt, sha256: spec.sha256,
     inFlight: spec.inFlight, timestampMs: spec.timestampMs,
   });
 }
@@ -161,8 +164,9 @@ function emitOutgoingAndCrossUnit(acc: RunCommAcc, input: ExchangeEmitInput): vo
   recordOutgoingAndCrossUnit(acc, {
     outId: `${input.idPrefix}-out-${runId}-${String(input.seq)}-${toRef.member.memberId}`,
     crossId: `${input.idPrefix}-x-${runId}-${String(input.seq)}-${fromRef.member.memberId}-${toRef.member.memberId}`,
-    seq: input.seq, fromRef, toRef, kind, summary: input.summary, promptPreview: input.promptPreview,
-    sha256: input.sha256, inFlight: acc.isActiveRun && isMemberInFlight(toRef.member), timestampMs: input.timestampMs,
+    seq: input.seq, fromRef, toRef, kind, summary: input.summary, fullPromptText: input.fullPromptText,
+    promptPreview: input.promptPreview, sha256: input.sha256, verifiedReceipt: input.verifiedReceipt,
+    inFlight: acc.isActiveRun && isMemberInFlight(toRef.member), timestampMs: input.timestampMs,
   });
 }
 
@@ -356,8 +360,9 @@ function emitFormalVerdictExchange(
     crossId: `verdict-x-${runId}-${verdict.verdictId}`,
     seq: null, fromRef: verifierRef, toRef: coordRef, kind,
     summary: summarizeExchangeBody(body, SUMMARY_MAX_CHARS),
+    fullPromptText: body,
     promptPreview: truncateText(cleanPromptPreviewText(body), PROMPT_PREVIEW_MAX_CHARS),
-    sha256: null, inFlight: false, timestampMs: verdict.recordedAtMs,
+    sha256: null, verifiedReceipt: false, inFlight: false, timestampMs: verdict.recordedAtMs,
   });
 }
 

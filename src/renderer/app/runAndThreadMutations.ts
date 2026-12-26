@@ -158,11 +158,9 @@ export function toggleFavoriteThreadAction(params: {
     patch: { favorite: nextFav },
   });
   if (params.thread.kind === 'discussion') {
-    if (typeof params.client.updateDiscussion === 'function') {
-      void params.client
-        .updateDiscussion(params.thread.id, { title: null, favorite: nextFav })
-        .catch(() => undefined);
-    }
+    void params.client
+      .updateDiscussion(params.thread.id, { title: null, favorite: nextFav })
+      .catch(() => undefined);
     return;
   }
   params.persistNonDiscussionThreadMeta(params.thread, { isFavorite: nextFav });
@@ -201,11 +199,9 @@ export function renameThreadAction(params: {
     patch: { title: trimmed },
   });
   if (params.thread.kind === 'discussion') {
-    if (typeof params.client.updateDiscussion === 'function') {
-      void params.client
-        .updateDiscussion(params.thread.id, { title: trimmed, favorite: null })
-        .catch(() => undefined);
-    }
+    void params.client
+      .updateDiscussion(params.thread.id, { title: trimmed, favorite: null })
+      .catch(() => undefined);
     return;
   }
   params.persistNonDiscussionThreadMeta(params.thread, { customTitle: trimmed });

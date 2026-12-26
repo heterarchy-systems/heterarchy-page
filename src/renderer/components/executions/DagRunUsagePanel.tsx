@@ -4,7 +4,7 @@ import type { DagRunUsage } from '../../api/dagRunUsage';
 import type { GatewayClient } from '../../api/gatewayClient';
 import type { DagRun } from '../../api/types';
 
-type UsageClient = Partial<Pick<GatewayClient, 'getDagRunUsage'>>;
+type UsageClient = Pick<GatewayClient, 'getDagRunUsage'>;
 
 interface DagRunUsagePanelProps {
   readonly client: UsageClient;
@@ -19,7 +19,6 @@ export function DagRunUsagePanel({ client, run, online }: DagRunUsagePanelProps)
   const [request, setRequest] = useState(0);
 
   useEffect(() => {
-    if (client.getDagRunUsage === undefined) return;
     if (!online) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -38,7 +37,6 @@ export function DagRunUsagePanel({ client, run, online }: DagRunUsagePanelProps)
     return () => controller.abort();
   }, [client, online, request, run.dagRunId, run.workspaceId]);
 
-  if (client.getDagRunUsage === undefined) return null;
   const format = (value: number): string => new Intl.NumberFormat(i18n.language).format(value);
   const current = usage?.currentContextUsage;
 

@@ -1,6 +1,7 @@
 import { createRequestId } from '../../shared/ids';
 import {
   getModelCatalogSnapshot,
+  requireLoadedModelCatalog,
   type BenchmarkModelSpec,
   type ModelCatalogSnapshot,
 } from '../config/modelCatalog';
@@ -47,7 +48,7 @@ export const SCHEDULE_DISCUSSION_MAX_ROUNDS = 3;
 export function getScheduleDiscussionModelIds(
   catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): readonly [string, string, string] {
-  const { a, moderator, b } = catalog.discussionSeatDefaults;
+  const { a, moderator, b } = requireLoadedModelCatalog(catalog).discussionSeatDefaults;
   return [a.id, moderator.id, b.id];
 }
 
@@ -226,7 +227,7 @@ function buildChatRequest(input: ScheduledActionBuildInput): ConsoleChatRequest 
     fastMode: input.fastMode,
     enableWebSearch: false,
     attachedSkills: [],
-    approval_mode: input.chatApprovalMode,
+    approvalMode: input.chatApprovalMode,
   };
 }
 

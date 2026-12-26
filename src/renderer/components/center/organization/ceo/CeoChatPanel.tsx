@@ -6,8 +6,11 @@ import {
   type ReactElement,
 } from 'react';
 import type { NativeOrganizationLedger } from '../../../../api/nativeOrganizationTypes';
+import type { ChatLiveStatusView } from '../../../../api/types/consoleChat';
+import type { McpLiveCallEntry, MountedMcpReceiptItem } from '../../../../api/types/mcpReceipt';
 import { TW_CARD, TW_FOCUS_RING } from '../../../../styles/twTokens';
-import { MarkdownContent } from '../../../common/MarkdownContent';
+import { mapEngineToMcpCliTarget } from '../../../common/mcp-quick/mcpQuickClientAdapter';
+import { McpQuickConnectTrigger } from '../../../common/mcp-quick/McpQuickConnectTrigger';
 import {
   AlertIcon,
   ArrowUpIcon,
@@ -15,6 +18,7 @@ import {
   CloseIcon,
   DiscussionIcon,
   HorizontalExpandIcon,
+  StopSquareIcon,
   TrashIcon,
 } from '../../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../../types/uiModels';
@@ -22,14 +26,27 @@ import { normalizePersonaSkillId } from '../../personaSkillOptions';
 import { OrganizationModelPill } from '../OrganizationModelPill';
 import { formatFriendlyModelStem, resolveProfileModelBadge } from '../organizationModelBadges';
 import type { AgentEngineKind, ResolvedAgentModelBadge } from '../organizationViewContracts';
-import type { CeoChatMessageItem, CeoOrchestratorSummary } from './ceoRoomClient';
+import {
+  CeoChatBubbleRow,
+  CeoChatEmptyState,
+  CeoStreamingRow,
+} from './CeoChatMessageList';
+import {
+  QUICK_BRIEFING_PROMPTS,
+  type CeoChatMessageItem,
+  type CeoOrchestratorSummary,
+} from './ceoRoomClient';
 
 export interface CeoChatPanelProps {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly gatewayUrl?: string | undefined;
   readonly orchestratorSummary: CeoOrchestratorSummary | null;
   readonly messages: readonly CeoChatMessageItem[];
   readonly pendingUserMessage: CeoChatMessageItem | null;
+  readonly liveStatus?: ChatLiveStatusView | null | undefined;
+  readonly liveMountedMcpServers?: readonly MountedMcpReceiptItem[] | undefined;
+  readonly liveMcpCalls?: readonly McpLiveCallEntry[] | undefined;
   readonly loading: boolean;
   readonly sending: boolean;
   readonly clearing: boolean;
@@ -41,25 +58,12 @@ export interface CeoChatPanelProps {
   readonly onChangeDraft: (nextValue: string) => void;
   readonly onToggleFocus: () => void;
   readonly onSendMessage: (content: string) => Promise<boolean>;
+  readonly onAbortSend?: (() => void) | undefined;
   readonly onClearMessages: () => Promise<boolean>;
   readonly onDismissActionError: () => void;
 }
 
 const MAX_COMPOSER_HEIGHT_PX = 180;
-
-const QUICK_BRIEFING_PROMPTS: readonly string[] = [
-  '현재 각 팀 진행 상황과 핵심 이슈 보고해 줘',
-  '최근 알렉산드리아 매매·복기 일지와 손익 요약해 줘',
-  '현재 활성 스케줄과 리스크 통제 상태 점검해 줘',
-];
-
-function formatMessageTime(timestampMs: number): string {
-  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return '--:--';
-  return new Date(timestampMs).toLocaleTimeString('ko-KR', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 function normalizeEngineKind(raw: string): AgentEngineKind {
   const lower = raw.trim().toLowerCase();
@@ -138,6 +142,8 @@ function CeoChatHeader({
   displayName,
   badge,
   personaSkillId,
+  workspaceId,
+  gatewayUrl,
   sending,
   clearing,
   readOnly,
@@ -149,6 +155,8 @@ function CeoChatHeader({
   readonly displayName: string;
   readonly badge: ResolvedAgentModelBadge;
   readonly personaSkillId: string | null;
+  readonly workspaceId: string | null;
+  readonly gatewayUrl?: string | undefined;
   readonly sending: boolean;
   readonly clearing: boolean;
   readonly readOnly: boolean;
@@ -182,6 +190,13 @@ function CeoChatHeader({
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
+        <McpQuickConnectTrigger
+          workspaceId={workspaceId}
+          activeCli={mapEngineToMcpCliTarget(badge.engine)}
+          gatewayUrl={gatewayUrl}
+          placement="bottom-right"
+          testId="ceo-mcp-quick-trigger"
+        />
         <button
           type="button"
           aria-pressed={focused}
@@ -207,131 +222,17 @@ function CeoChatHeader({
   );
 }
 
-function ChatBubbleRow({
-  message,
-  ceoDisplayName,
-}: {
-  readonly message: CeoChatMessageItem;
-  readonly ceoDisplayName: string;
-}): ReactElement {
-  const timeText = formatMessageTime(message.created_at_ms);
-
-  if (message.role === 'user') {
-    return (
-      <div
-        data-testid={`ceo-chat-user-${message.message_id}`}
-        className="ml-auto max-w-[85%] rounded-2xl bg-[var(--secondary)] px-4 py-3 text-sm leading-relaxed text-[var(--foreground)] select-text space-y-1.5"
-      >
-        <MarkdownContent text={message.content} size="compact" />
-        <div className="flex items-center justify-end gap-2 font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
-          <span>{message.author_label.trim() || '오너'}</span>
-          <span>·</span>
-          <time>{timeText}</time>
-        </div>
-      </div>
-    );
-  }
-
-  const receipt = message.model_receipt?.trim() ?? '';
-  return (
-    <div
-      data-testid={`ceo-chat-assistant-${message.message_id}`}
-      className="mr-auto max-w-[94%] rounded-2xl border border-[var(--card-border)] bg-[var(--card)] px-4 py-3 space-y-2 select-text"
-    >
-      <div className="text-xs font-semibold text-[var(--foreground)]">
-        {message.author_label.trim() || ceoDisplayName}
-      </div>
-      <MarkdownContent text={message.content} size="compact" />
-      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--muted-foreground)]">
-        {receipt.length > 0 ? (
-          <>
-            <span className="px-2 py-0.5 rounded-lg bg-[var(--sidebar)] border border-[var(--card-border)]">
-              {receipt}
-            </span>
-            <span>·</span>
-          </>
-        ) : null}
-        <time>{timeText}</time>
-      </div>
-    </div>
-  );
-}
-
-function CeoThinkingRow(): ReactElement {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="ceo-chat-thinking"
-      className="mr-auto max-w-[90%] rounded-2xl border border-[var(--card-border)] bg-[var(--sidebar)] px-4 py-3 flex items-center gap-2.5 text-xs text-[var(--muted-foreground)]"
-    >
-      <span className="inline-flex items-center gap-1 shrink-0" aria-hidden="true">
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--link)] animate-pulse" />
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--link)] animate-pulse [animation-delay:150ms]" />
-        <span className="w-1.5 h-1.5 rounded-full bg-[var(--link)] animate-pulse [animation-delay:300ms]" />
-      </span>
-      <span>CEO가 조직 원장과 알렉산드리아 기록을 검토해 답변 작성 중…</span>
-    </div>
-  );
-}
-
-function CeoChatEmptyState({
-  ceoDisplayName,
-  loading,
-  readOnly,
-  sending,
-  onPickPrompt,
-}: {
-  readonly ceoDisplayName: string;
-  readonly loading: boolean;
-  readonly readOnly: boolean;
-  readonly sending: boolean;
-  readonly onPickPrompt: (prompt: string) => void;
-}): ReactElement {
-  return (
-    <div className="my-auto mx-auto max-w-lg py-8 px-4 text-center space-y-4">
-      <div className="w-10 h-10 mx-auto rounded-2xl bg-[var(--secondary)] flex items-center justify-center text-[var(--foreground)]">
-        <DiscussionIcon className="w-4 h-4" />
-      </div>
-      <div className="space-y-1">
-        <h4 className="text-sm font-semibold text-[var(--foreground)]">
-          {loading ? 'CEO 1:1 집무실을 여는 중입니다…' : `${ceoDisplayName}와의 1:1 대화`}
-        </h4>
-        <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-          {loading
-            ? '대화 이력과 오케스트레이터 상태를 불러오고 있습니다.'
-            : '조직 원장, 팀 보고서, 실행 스케줄과 알렉산드리아 기록을 근거로 CEO에게 직접 질문하고 지시할 수 있습니다.'}
-        </p>
-      </div>
-      {!loading ? (
-        <div className="grid grid-cols-1 gap-2 text-left">
-          {QUICK_BRIEFING_PROMPTS.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              disabled={readOnly || sending}
-              onClick={() => {
-                onPickPrompt(prompt);
-              }}
-              className={`flex items-center gap-2 rounded-xl border border-[var(--card-border)] bg-[var(--background)] hover:bg-[var(--secondary)] px-3.5 py-2.5 text-xs font-medium text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
-            >
-              <AutoSparkIcon className="w-3.5 h-3.5 shrink-0 text-[var(--link)]" />
-              <span className="truncate">{prompt}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/** Standard 1:1 chat room UX with the organization's CEO Orchestrator. */
+/** Standard 1:1 chat room UX with persistent background SSE streaming & verified MCP proof. */
 export function CeoChatPanel({
   ledger,
   profiles,
+  gatewayUrl,
   orchestratorSummary,
   messages,
   pendingUserMessage,
+  liveStatus = null,
+  liveMountedMcpServers = [],
+  liveMcpCalls = [],
   loading,
   sending,
   clearing,
@@ -343,6 +244,7 @@ export function CeoChatPanel({
   onChangeDraft,
   onToggleFocus,
   onSendMessage,
+  onAbortSend,
   onClearMessages,
   onDismissActionError,
 }: CeoChatPanelProps): ReactElement {
@@ -373,7 +275,7 @@ export function CeoChatPanel({
     const container = scrollRef.current;
     if (container === null) return;
     container.scrollTop = container.scrollHeight;
-  }, [visibleMessages.length, sending]);
+  }, [visibleMessages.length, sending, liveStatus?.textPreview, liveStatus?.actionLabel]);
 
   useEffect(() => {
     if (composerFocusNonce <= 0) return;
@@ -415,6 +317,8 @@ export function CeoChatPanel({
         displayName={identity.displayName}
         badge={identity.badge}
         personaSkillId={identity.personaSkillId}
+        workspaceId={ledger.organization.workspaceId}
+        gatewayUrl={gatewayUrl}
         sending={sending}
         clearing={clearing}
         readOnly={readOnly}
@@ -445,14 +349,21 @@ export function CeoChatPanel({
           />
         ) : (
           visibleMessages.map((msg) => (
-            <ChatBubbleRow
+            <CeoChatBubbleRow
               key={msg.message_id}
               message={msg}
               ceoDisplayName={identity.displayName}
             />
           ))
         )}
-        {sending ? <CeoThinkingRow /> : null}
+        {sending ? (
+          <CeoStreamingRow
+            ceoDisplayName={identity.displayName}
+            liveStatus={liveStatus}
+            mountedMcpServers={liveMountedMcpServers}
+            liveMcpCalls={liveMcpCalls}
+          />
+        ) : null}
       </div>
 
       <footer className="px-4 pb-3.5 pt-2 border-t border-[var(--card-border)] bg-[var(--background)] space-y-2 shrink-0">
@@ -521,18 +432,30 @@ export function CeoChatPanel({
               data-testid="ceo-chat-composer-textarea"
               className="w-full resize-none bg-transparent text-sm leading-relaxed whitespace-pre-wrap break-words text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none disabled:opacity-60 codex-scroll"
             />
-            <button
-              type="button"
-              disabled={!canSend}
-              data-testid="ceo-chat-send-button"
-              aria-label="메시지 전송"
-              onClick={() => {
-                void submitPrompt(draft);
-              }}
-              className={`w-8 h-8 shrink-0 rounded-full bg-[var(--foreground)] text-[var(--background)] flex items-center justify-center hover:opacity-90 disabled:opacity-35 disabled:pointer-events-none transition-opacity duration-150 cursor-pointer ${TW_FOCUS_RING}`}
-            >
-              <ArrowUpIcon className="w-4 h-4" />
-            </button>
+            {sending && onAbortSend !== undefined ? (
+              <button
+                type="button"
+                data-testid="ceo-chat-stop-button"
+                aria-label="응답 중지"
+                onClick={onAbortSend}
+                className={`w-8 h-8 shrink-0 rounded-full bg-[var(--danger-pill-bg)] text-[var(--danger-pill-fg)] flex items-center justify-center hover:opacity-90 transition-opacity duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+              >
+                <StopSquareIcon className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!canSend}
+                data-testid="ceo-chat-send-button"
+                aria-label="메시지 전송"
+                onClick={() => {
+                  void submitPrompt(draft);
+                }}
+                className={`w-8 h-8 shrink-0 rounded-full bg-[var(--foreground)] text-[var(--background)] flex items-center justify-center hover:opacity-90 disabled:opacity-35 disabled:pointer-events-none transition-opacity duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+              >
+                <ArrowUpIcon className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 

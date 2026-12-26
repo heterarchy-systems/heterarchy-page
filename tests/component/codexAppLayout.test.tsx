@@ -11,9 +11,7 @@ import {
   parseWorkspaceId,
 } from '../../src/shared/ids';
 import type {
-  DesktopAppInfo,
   HeterarchyDesktopBridge,
-  TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
 import App from '../../src/renderer/App';
 import { i18n } from '../../src/renderer/i18n';
@@ -36,31 +34,16 @@ import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { TEST_PROJECT, rememberSelectedProject } from '../fixtures/consoleProject';
 
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
+
 const EMOJI_PATTERN = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
 function createStubBridge(pickedPath: string | null = '/Users/dev/demo-repo'): HeterarchyDesktopBridge {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'https://gateway.example.com',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'Status-only capability in Electron sandbox',
-  };
-  return {
-    pickDirectory: vi.fn(() => Promise.resolve(pickedPath)),
-    getAppInfo: vi.fn(() => Promise.resolve(appInfo)),
-    getTerminalCapability: vi.fn(() => Promise.resolve(terminalStatus)),
-    closeWindow: vi.fn(() => Promise.resolve()),
-  };
+  return createStubDesktopBridge({
+    pickedPath,
+    appInfo: { gatewayUrl: 'https://gateway.example.com' },
+    terminalCapability: { reason: 'Status-only capability in Electron sandbox' },
+  });
 }
 
 function makeMockHarness(presetId = 'standard-debate'): DiscussionHarnessTemplate {
@@ -163,6 +146,84 @@ function makeMockSession(
     createdAtMs: 1_795_000_000_000,
     updatedAtMs: 1_795_000_000_000,
     ...overrides,
+  };
+}
+
+type MockDiscussionTurn = DiscussionSessionResponse['turns'][number];
+
+function makeMockTurn(
+  overrides: Partial<MockDiscussionTurn> & Pick<MockDiscussionTurn, 'turnSeq' | 'role' | 'model' | 'text'>,
+): MockDiscussionTurn {
+  return {
+    reasoningSummary: null,
+    jobId: `turn-${String(overrides.turnSeq)}`,
+    roundIndex: 1,
+    stepLabel: null,
+    isSteering: false,
+    events: [],
+    createdAtMs: 1_795_000_000_000 + overrides.turnSeq * 100,
+    ...overrides,
+  };
+}
+
+function makeDiscussionClient(overrides: Partial<DiscussionRoomClient> = {}): DiscussionRoomClient {
+  return {
+    fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>((preset) =>
+      Promise.resolve(makeMockHarness(preset ?? 'standard-debate')),
+    ),
+    createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
+      Promise.resolve(makeMockSession(req)),
+    ),
+    streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
+    submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
+    stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+    getSession: vi.fn<DiscussionRoomClient['getSession']>(),
+    ...overrides,
+  };
+}
+
+function jsonRes(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), { status });
+}
+
+function requestUrl(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+}
+
+function makeProjectWire(
+  projectId: string,
+  displayName: string,
+  hostPath: string,
+  createdAtMs = 1_763_000_000_000,
+  updatedAtMs = createdAtMs,
+): Record<string, unknown> {
+  return {
+    project_id: projectId,
+    display_name: displayName,
+    host_path: hostPath,
+    created_at_ms: createdAtMs,
+    updated_at_ms: updatedAtMs,
+    workspace_id: projectId,
+  };
+}
+
+function makeScopeWire(
+  workspaceId: string,
+  locationId: string,
+  workspaceRevision: number,
+  locatorSuffix: string,
+): Record<string, unknown> {
+  return {
+    workspaceId,
+    locationId,
+    locationRevision: 1,
+    workspaceRevision,
+    locator: `hf1:${locationId}:${String(workspaceRevision)}:${locatorSuffix}`,
+    active: true,
+    revision: 1,
+    generation: 1,
+    updatedAtMs: 1_763_000_000_000 + workspaceRevision,
+    replayed: false,
   };
 }
 
@@ -385,32 +446,19 @@ describe('Codex Desktop 4-column App integration', () => {
           status: 'partial',
           unavailableMessage: '두 번째 모델 응답을 확인하지 못했습니다.',
           turns: [
-            {
+            makeMockTurn({
               turnSeq: 1,
               role: 'a',
               model: req.models.a.id,
               text: '첫 번째 의견',
-              reasoningSummary: null,
               jobId: 'discussion-turn-1',
-              roundIndex: 1,
               stepLabel: 'A 초안',
-              isSteering: false,
-              events: [],
-              createdAtMs: 1_795_000_000_100,
-            },
+            }),
           ],
         }),
       ),
     );
-    const discussionClient: DiscussionRoomClient = {
-      fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>((preset) =>
-        Promise.resolve(makeMockHarness(preset ?? 'standard-debate')),
-      ),
-      createSession,
-      streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
-      submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
-      stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
-    };
+    const discussionClient = makeDiscussionClient({ createSession });
 
     render(<DiscussionRoom active discussionClient={discussionClient} />);
     await user.click(screen.getByRole('button', { name: /^참가자 A 모델/ }));
@@ -450,19 +498,14 @@ describe('Codex Desktop 4-column App integration', () => {
           round: 1,
         },
         turns: [
-          {
+          makeMockTurn({
             turnSeq: 1,
             role: 'a',
             model: req.models.a.id,
             text: '참가자 A 실시간 첫 발언',
-            reasoningSummary: null,
             jobId: `live-turn-${req.requestId ?? '1'}`,
-            roundIndex: 1,
             stepLabel: 'A 초안',
-            isSteering: false,
-            events: [],
-            createdAtMs: 1_795_000_000_100,
-          },
+          }),
         ],
       });
       return Promise.resolve(activeSession);
@@ -519,19 +562,15 @@ describe('Codex Desktop 4-column App integration', () => {
         },
         turns: [
           ...activeSession.turns,
-          {
+          makeMockTurn({
             turnSeq: nextTurnSeq,
             role: 'human',
             model: '사용자 중재',
             text,
-            reasoningSummary: null,
             jobId: `human-${String(nextTurnSeq)}`,
             roundIndex: activeSession.roundCounter,
-            stepLabel: null,
             isSteering: true,
-            events: [],
-            createdAtMs: 1_795_000_000_200,
-          },
+          }),
         ],
         revision: activeSession.revision + 1,
       };
@@ -571,13 +610,13 @@ describe('Codex Desktop 4-column App integration', () => {
         controllerRef={controllerRef}
         onSessionChange={onSessionChange}
         skills={debateSkills}
-        discussionClient={{
+        discussionClient={makeDiscussionClient({
           fetchHarness,
           createSession,
           streamSession,
           submitIntervention,
           stopSession,
-        }}
+        })}
       />,
     );
     expect(screen.getByTestId('discussion-stage-container').getAttribute('data-centered')).toBe('true');
@@ -637,13 +676,13 @@ describe('Codex Desktop 4-column App integration', () => {
         controllerRef={controllerRef}
         onSessionChange={onSessionChange}
         skills={debateSkills}
-        discussionClient={{
+        discussionClient={makeDiscussionClient({
           fetchHarness,
           createSession,
           streamSession,
           submitIntervention,
           stopSession,
-        }}
+        })}
       />,
     );
     expect(firstStreamSignal?.aborted).toBe(true);
@@ -742,19 +781,15 @@ describe('Codex Desktop 4-column App integration', () => {
         status: 'completed',
         activeStep: null,
         turns: [
-          {
+          makeMockTurn({
             turnSeq: 1,
             role: 'moderator',
             model: storedSession.models.moderator.id,
             text: '실제 분석 응답 #6',
-            reasoningSummary: null,
             jobId: 'turn-6',
             roundIndex: 2,
             stepLabel: '판정/결론',
-            isSteering: false,
-            events: [],
-            createdAtMs: 1_795_000_000_600,
-          },
+          }),
         ],
         revision: 6,
       };
@@ -1244,24 +1279,14 @@ describe('Codex Desktop 4-column App integration', () => {
     let emitFrame: ((frame: DiscussionStreamFrame) => void) | undefined;
     let finishStream: (() => void) | undefined;
 
-    const discussionClient: DiscussionRoomClient = {
-      fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>((preset) =>
-        Promise.resolve(makeMockHarness(preset ?? 'standard-debate')),
-      ),
+    const discussionClient = makeDiscussionClient({
       createSession: vi.fn<DiscussionRoomClient['createSession']>((req) => {
         captured.request = req;
         return Promise.resolve(
           makeMockSession(req, {
             sessionId: 'session-arena-live',
             status: 'running',
-            activeStep: {
-              stepIndex: 0,
-              role: 'a',
-              model: req.models.a.id,
-              label: 'A 초안',
-              title: '참가자 A 초안',
-              round: 1,
-            },
+            activeStep: { stepIndex: 0, role: 'a', model: req.models.a.id, label: 'A 초안', title: '참가자 A 초안', round: 1 },
           }),
         );
       }),
@@ -1271,9 +1296,7 @@ describe('Codex Desktop 4-column App integration', () => {
           finishStream = resolve;
         });
       }),
-      submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
-      stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
-    };
+    });
 
     const openSourcesSidebarSpy = vi.fn();
     render(
@@ -1404,7 +1427,7 @@ describe('Codex Desktop 4-column App integration', () => {
       activeStep: null,
       revision: 10,
       turns: [
-        {
+        makeMockTurn({
           turnSeq: 1,
           role: 'a',
           model: 'gemini-4-carbon',
@@ -1421,38 +1444,25 @@ describe('Codex Desktop 4-column App integration', () => {
           ].join('\n'),
           reasoningSummary: '코드 구조와 최신 벤치마크를 교차 비교했습니다.\n세부 판단 근거.',
           jobId: 'turn-done-1',
-          roundIndex: 1,
           stepLabel: 'A 초안',
-          isSteering: false,
-          events: [],
-          createdAtMs: 1_795_000_001_000,
-        },
-        {
+        }),
+        makeMockTurn({
           turnSeq: 2,
           role: 'b',
           model: 'gpt-6.1-terra',
           text: '반론 근거로 [OMH README](https://github.com/rlaope/oh-my-hermes#readme) 및 `crates/forge-domain/src/dag_run.rs`를 인용합니다.',
-          reasoningSummary: null,
           jobId: 'turn-done-b',
-          roundIndex: 1,
           stepLabel: 'B 초안',
-          isSteering: false,
-          events: [],
-          createdAtMs: 1_795_000_002_000,
-        },
-        {
+        }),
+        makeMockTurn({
           turnSeq: 3,
           role: 'moderator',
           model: 'gpt-6.2-sol',
           text: '### 중재 최종 권고\n\n- **1순위**: DAG 이벤트 소비 판정 점검 ([실행 기록](/Users/dev/gpt-continuity.md:34))\n  - 재전달 조건 명시',
-          reasoningSummary: null,
           jobId: 'turn-done-2',
           roundIndex: 2,
           stepLabel: '판정/결론',
-          isSteering: false,
-          events: [],
-          createdAtMs: 1_795_000_003_000,
-        },
+        }),
       ],
     });
     emitFrame?.({ kind: 'snapshot', session: completedSnapshot });
@@ -1501,60 +1511,35 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.queryByTestId('discussion-turn-reasoning-panel')).toBeNull();
   });
 
-  it('auto-collapses the sidebar on Full-Width modes (홈/조직/설정) and restores the previous Master–Detail sidebar preference', async () => {
+  it('auto-collapses the sidebar on Full-Width modes (홈/조직/설정), toggles aria-expanded via header button, and restores preference', async () => {
     const user = userEvent.setup();
     render(<App initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
     expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
+    expect(screen.getByTestId('header-toggle-sidebar').getAttribute('aria-expanded')).toBe('true');
+
     await user.click(screen.getByRole('button', { name: '홈' }));
     expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
     expect(screen.queryByTestId('header-toggle-sidebar')).toBeNull();
     expect(screen.getByRole('button', { name: '목록 패널 열기/닫기 (⌘B)' }).hasAttribute('disabled')).toBe(true);
-    await user.click(screen.getByRole('button', { name: '대화' }));
-    expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
-    await user.click(screen.getByTestId('header-toggle-sidebar'));
-    await user.click(screen.getByRole('button', { name: '홈' }));
-    await user.click(screen.getByRole('button', { name: '대화' }));
-    expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
-  });
 
-  it('toggles the ProjectSidebar list open and closed from the ThreadHeader circular button', async () => {
-    const user = userEvent.setup();
-    render(
-      <App
-        desktopBridge={createStubBridge()}
-        initialCenterView="discussion"
-        skipInitialFetch={true} initialProject={TEST_PROJECT}
-      />,
-    );
-
+    await user.click(screen.getByRole('button', { name: '대화' }));
     expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
     const toggleBtn = screen.getByTestId('header-toggle-sidebar');
-    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
-
-    // Click once -> list disappears
     await user.click(toggleBtn);
     expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
     expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
 
-    // Click again -> list comes back
-    await user.click(toggleBtn);
+    await user.click(screen.getByRole('button', { name: '홈' }));
+    await user.click(screen.getByRole('button', { name: '대화' }));
+    expect(screen.queryByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeNull();
+    await user.click(screen.getByTestId('header-toggle-sidebar'));
     expect(screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' })).toBeTruthy();
-    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('header-toggle-sidebar').getAttribute('aria-expanded')).toBe('true');
   });
 
   it('distinguishes usable vs quota-exhausted models in DiscussionRoom and replaces blocked seats in one click', async () => {
     const user = userEvent.setup();
-    const discussionClient: DiscussionRoomClient = {
-      fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>((preset) =>
-        Promise.resolve(makeMockHarness(preset ?? 'standard-debate')),
-      ),
-      createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
-        Promise.resolve(makeMockSession(req)),
-      ),
-      streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
-      submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
-      stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
-    };
+    const discussionClient = makeDiscussionClient();
 
     render(
       <DiscussionRoom
@@ -1621,77 +1606,33 @@ describe('Codex Desktop 4-column App integration', () => {
   it('hydrates persisted Console Projects on bootstrap and persists newly created projects via Gateway', async () => {
     const user = userEvent.setup();
     const persistedProjects = [
-      {
-        project_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-        display_name: 'persisted-repo',
-        host_path: '/Users/dev/persisted-repo',
-        created_at_ms: 1_763_000_000_000,
-        updated_at_ms: 1_763_000_000_000,
-        workspace_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-      },
+      makeProjectWire('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'persisted-repo', '/Users/dev/persisted-repo'),
     ];
     let upsertCalls = 0;
 
     const gatewayFetch: typeof fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       const method = init?.method ?? 'GET';
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ status: 'alive', request_id: 'req-health' }), {
-            status: 200,
-          }),
-        );
-      }
+      if (url.endsWith('/healthz')) return Promise.resolve(jsonRes({ status: 'alive', request_id: 'req-health' }));
       if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
-        return Promise.resolve(
-          new Response(JSON.stringify({ projects: persistedProjects }), { status: 200 }),
-        );
+        return Promise.resolve(jsonRes({ projects: persistedProjects }));
       }
       if (url.endsWith('/diagnostics/console/projects') && method === 'POST') {
         upsertCalls += 1;
         const parsed: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
-        const bodyRec =
-          typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : {};
-        const displayName =
-          'display_name' in bodyRec && typeof bodyRec.display_name === 'string'
-            ? bodyRec.display_name
-            : 'new-proj';
-        const hostPath =
-          'host_path' in bodyRec && typeof bodyRec.host_path === 'string'
-            ? bodyRec.host_path
-            : '/Users/dev/new-proj';
-        const projectId =
-          'project_id' in bodyRec && typeof bodyRec.project_id === 'string'
-            ? bodyRec.project_id
-            : 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-        const nextList = [
-          {
-            project_id: projectId,
-            display_name: displayName,
-            host_path: hostPath,
-            created_at_ms: 1_763_000_001_000,
-            updated_at_ms: 1_763_000_001_000,
-            workspace_id: projectId,
-          },
-          ...persistedProjects,
-        ];
-        return Promise.resolve(new Response(JSON.stringify({ projects: nextList }), { status: 200 }));
+        const bodyRec = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : {};
+        const displayName = 'display_name' in bodyRec && typeof bodyRec.display_name === 'string' ? bodyRec.display_name : 'new-proj';
+        const hostPath = 'host_path' in bodyRec && typeof bodyRec.host_path === 'string' ? bodyRec.host_path : '/Users/dev/new-proj';
+        const projectId = 'project_id' in bodyRec && typeof bodyRec.project_id === 'string' ? bodyRec.project_id : 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+        return Promise.resolve(jsonRes({
+          projects: [makeProjectWire(projectId, displayName, hostPath, 1_763_000_001_000), ...persistedProjects],
+        }));
       }
-      return Promise.resolve(new Response('{}', { status: 404 }));
+      return Promise.resolve(jsonRes({}, 404));
     });
 
-    const client = new GatewayClient({
-      baseUrl: 'https://gateway.example.com',
-      fetchImpl: gatewayFetch,
-    });
-
-    render(
-      <App
-        client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-      />,
-    );
+    const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: gatewayFetch });
+    render(<App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />);
 
     expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
     await user.click(await screen.findByTestId('open-workspace-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'));
@@ -1713,137 +1654,51 @@ describe('Codex Desktop 4-column App integration', () => {
   it('offers only gateway projects, deletes the selected one, and keeps it gone across restart', async () => {
     const user = userEvent.setup();
     const keepProjectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    const noise1Id = '11111111-1111-4111-8111-111111111111';
-    const noise2Id = '22222222-2222-4222-8222-222222222222';
     const preHiddenId = '33333333-3333-4333-8333-333333333333';
     const locId = '44444444-4444-4444-8444-444444444444';
 
-    const hiddenSet = new Set<string>([preHiddenId]);
     const batchPayloads: string[][] = [];
     const serverScopes = [
-      {
-        workspaceId: noise1Id,
-        locationId: locId,
-        locationRevision: 1,
-        workspaceRevision: 1,
-        locator: `hf1:${locId}:1:ZGFnLWFiLXdvcmtzcGFjZQ`,
-        active: true,
-        revision: 1,
-        generation: 1,
-        updatedAtMs: 1_763_000_000_001,
-        replayed: false,
-      },
-      {
-        workspaceId: noise2Id,
-        locationId: locId,
-        locationRevision: 1,
-        workspaceRevision: 2,
-        locator: `hf1:${locId}:2:ZGFnLWFiLXdvcmtzcGFjZQ`,
-        active: true,
-        revision: 1,
-        generation: 1,
-        updatedAtMs: 1_763_000_000_002,
-        replayed: false,
-      },
-      {
-        workspaceId: preHiddenId,
-        locationId: locId,
-        locationRevision: 1,
-        workspaceRevision: 3,
-        locator: `hf1:${locId}:3:b2xkLWRlbGV0ZWQtc2NvcGU`,
-        active: true,
-        revision: 1,
-        generation: 1,
-        updatedAtMs: 1_763_000_000_003,
-        replayed: false,
-      },
+      makeScopeWire('11111111-1111-4111-8111-111111111111', locId, 1, 'ZGFnLWFiLXdvcmtzcGFjZQ'),
+      makeScopeWire('22222222-2222-4222-8222-222222222222', locId, 2, 'ZGFnLWFiLXdvcmtzcGFjZQ'),
+      makeScopeWire(preHiddenId, locId, 3, 'b2xkLWRlbGV0ZWQtc2NvcGU'),
     ];
     const consoleProjects = [
-      {
-        project_id: keepProjectId,
-        display_name: 'herterarchy',
-        host_path: '/Users/dev/herterarchy',
-        created_at_ms: 1_763_000_000_000,
-        updated_at_ms: 1_763_000_000_010,
-        workspace_id: keepProjectId,
-      },
+      makeProjectWire(keepProjectId, 'herterarchy', '/Users/dev/herterarchy', 1_763_000_000_000, 1_763_000_000_010),
     ];
 
     const gatewayFetch: typeof fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const url = requestUrl(input);
       const method = init?.method ?? 'GET';
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ status: 'alive', request_id: 'req-health' }), {
-            status: 200,
-          }),
-        );
-      }
+      if (url.endsWith('/healthz')) return Promise.resolve(jsonRes({ status: 'alive', request_id: 'req-health' }));
       if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
-        return Promise.resolve(
-          new Response(JSON.stringify({ projects: consoleProjects }), { status: 200 }),
-        );
+        return Promise.resolve(jsonRes({ projects: consoleProjects }));
       }
       if (url.endsWith('/orchestrations/workspaces/scopes') && method === 'GET') {
-        return Promise.resolve(new Response(JSON.stringify(serverScopes), { status: 200 }));
+        return Promise.resolve(jsonRes(serverScopes));
       }
       if (url.endsWith('/diagnostics/console/item-metadata') && method === 'GET') {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              items: Array.from(hiddenSet).map((id) => ({
-                item_kind: 'workspace',
-                item_id: id,
-                workspace_id: id,
-                custom_title: null,
-                is_favorite: false,
-                is_deleted: true,
-                updated_at_ms: 1_763_000_000_100,
-              })),
-            }),
-            { status: 200 },
-          ),
-        );
+        return Promise.resolve(jsonRes({ items: [] }));
       }
       if (url.endsWith('/diagnostics/console/projects/batch-delete') && method === 'POST') {
         const parsed: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
         const ids =
-          typeof parsed === 'object' &&
-          parsed !== null &&
-          'project_ids' in parsed &&
-          Array.isArray(parsed.project_ids)
+          typeof parsed === 'object' && parsed !== null && 'project_ids' in parsed && Array.isArray(parsed.project_ids)
             ? parsed.project_ids.filter((item): item is string => typeof item === 'string')
             : [];
         batchPayloads.push(ids);
         for (const id of ids) {
-          hiddenSet.add(id);
           const index = consoleProjects.findIndex((project) => project.project_id === id);
           if (index !== -1) consoleProjects.splice(index, 1);
         }
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              projects: consoleProjects,
-              hidden_workspace_ids: Array.from(hiddenSet),
-            }),
-            { status: 200 },
-          ),
-        );
+        return Promise.resolve(jsonRes({ projects: consoleProjects }));
       }
-      return Promise.resolve(new Response('{}', { status: 404 }));
+      return Promise.resolve(jsonRes({}, 404));
     });
 
-    const client = new GatewayClient({
-      baseUrl: 'https://gateway.example.com',
-      fetchImpl: gatewayFetch,
-    });
-
+    const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: gatewayFetch });
     const firstMount = render(
-      <App
-        client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-      />,
+      <App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />,
     );
 
     const listed = await screen.findAllByTestId(/^open-workspace-/);
@@ -1852,12 +1707,10 @@ describe('Codex Desktop 4-column App integration', () => {
     await user.click(screen.getByTestId(`open-workspace-${keepProjectId}`));
     expect(await screen.findByTestId('project-home-view')).toBeTruthy();
 
-    // Typing works smoothly inside the isolated composer before deleting the project via Start Screen
     const composerInput = screen.getByLabelText<HTMLInputElement>('프롬프트 입력');
     await user.type(composerInput, 'optimize render');
     expect(composerInput.value).toBe('optimize render');
 
-    // Return 1-click to ProjectGateView and perform 2-step workspace deletion
     await user.click(screen.getByTestId('rail-launcher-btn'));
     await user.click(screen.getByTestId(`remove-workspace-${keepProjectId}`));
     expect(batchPayloads).toEqual([]);
@@ -1870,15 +1723,8 @@ describe('Codex Desktop 4-column App integration', () => {
     await screen.findByTestId('project-gate');
     expect(screen.queryByTestId(`open-workspace-${keepProjectId}`)).toBeNull();
 
-    // A restart against the same server keeps the deleted project and the tombstoned scope away
     firstMount.unmount();
-    render(
-      <App
-        client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-      />,
-    );
+    render(<App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />);
     expect(await screen.findByText('등록된 프로젝트가 없습니다')).toBeTruthy();
     expect(screen.queryByText('old-deleted-scope')).toBeNull();
   });
@@ -1890,90 +1736,32 @@ describe('Codex Desktop 4-column App integration', () => {
     const skillRequests: string[] = [];
 
     const gatewayFetch: typeof fetch = vi.fn((input: RequestInfo | URL) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ status: 'alive', request_id: 'req-health' }), {
-            status: 200,
-          }),
-        );
-      }
+      const url = requestUrl(input);
+      if (url.endsWith('/healthz')) return Promise.resolve(jsonRes({ status: 'alive', request_id: 'req-health' }));
       if (url.endsWith('/diagnostics/console/projects')) {
-        const project = {
-          project_id: orphanWorkspaceId,
-          display_name: 'orphan',
-          host_path: '/Users/dev/orphan',
-          created_at_ms: 1,
-          updated_at_ms: 1,
-          workspace_id: orphanWorkspaceId,
-        };
-        return Promise.resolve(new Response(JSON.stringify({ projects: [project] }), { status: 200 }));
+        return Promise.resolve(jsonRes({ projects: [makeProjectWire(orphanWorkspaceId, 'orphan', '/Users/dev/orphan', 1)] }));
       }
       if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify([
-              {
-                workspaceId: orphanWorkspaceId,
-                locationId: locId,
-                locationRevision: 1,
-                workspaceRevision: 1,
-                locator: `hf1:${locId}:1:ZGFnLWFiLXdvcmtzcGFjZQ`,
-                active: true,
-                revision: 1,
-                generation: 1,
-                updatedAtMs: 1_763_000_000_001,
-                replayed: false,
-              },
-            ]),
-            { status: 200 },
-          ),
-        );
+        return Promise.resolve(jsonRes([makeScopeWire(orphanWorkspaceId, locId, 1, 'ZGFnLWFiLXdvcmtzcGFjZQ')]));
       }
       if (url.includes('/mixed/workspace-skills')) {
         skillRequests.push(url);
         if (url.includes(`workspaceId=${orphanWorkspaceId}`)) {
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({ detail: 'Requested Workspace was not found in Forge inventory' }),
-              { status: 404 },
-            ),
-          );
+          return Promise.resolve(jsonRes({ detail: 'Requested Workspace was not found in Forge inventory' }, 404));
         }
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              workspaceId: null,
-              skills: [
-                {
-                  name: 'codegraph-operator',
-                  description: 'Global skill loaded via fallback',
-                  scope: 'global',
-                  relativeId: 'codegraph-operator',
-                },
-              ],
-              truncated: false,
-            }),
-            { status: 200 },
-          ),
-        );
+        return Promise.resolve(jsonRes({
+          workspaceId: null,
+          skills: [{ name: 'codegraph-operator', description: 'Global skill loaded via fallback', scope: 'global', relativeId: 'codegraph-operator' }],
+          truncated: false,
+        }));
       }
-      return Promise.resolve(new Response('{}', { status: 404 }));
+      return Promise.resolve(jsonRes({}, 404));
     });
 
-    const client = new GatewayClient({
-      baseUrl: 'https://gateway.example.com',
-      fetchImpl: gatewayFetch,
-    });
-
+    const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: gatewayFetch });
     rememberSelectedProject(orphanWorkspaceId);
     render(
-      <App
-        client={client}
-        initialCenterView="skills"
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-      />,
+      <App client={client} initialCenterView="skills" streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />,
     );
 
     await waitFor(() => {

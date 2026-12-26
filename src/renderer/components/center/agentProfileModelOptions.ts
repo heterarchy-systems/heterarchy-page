@@ -1,9 +1,11 @@
+import type { CliEngine, ExecutionPreference } from '../../api/types';
 import {
   formatNativeEffectTitle,
   type BenchmarkModelSpec,
   type ModelCatalogSnapshot,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
+import type { AgentProfileView } from '../types/uiModels';
 
 export const CUSTOM_MODEL_OPTION = 'custom';
 export const STANDARD_REASONING_TIERS: readonly string[] = [
@@ -90,5 +92,105 @@ export function resolveModelReasoningState(
     hasCatalogModels: true,
     reasoningOptions,
     effectiveReasoning,
+  };
+}
+
+export interface InitialProfileModelDraft {
+  readonly modelSelection: string;
+  readonly customModelId: string;
+  readonly preferredReasoning: string;
+}
+
+export function resolveInitialProfileModelDraft(
+  profile: AgentProfileView,
+  catalog: ModelCatalogSnapshot,
+): InitialProfileModelDraft {
+  const currentModel = (profile.executionPreference?.preferredModel ?? profile.preferredModel ?? '').trim();
+  const currentReasoning = (
+    profile.executionPreference?.preferredReasoning ??
+    profile.preferredReasoning ??
+    ''
+  ).trim();
+  if (currentModel.length === 0) {
+    return { modelSelection: '', customModelId: '', preferredReasoning: currentReasoning };
+  }
+  if (catalog.models.length === 0 || !catalog.modelsById.has(currentModel)) {
+    return {
+      modelSelection: CUSTOM_MODEL_OPTION,
+      customModelId: currentModel,
+      preferredReasoning: currentReasoning,
+    };
+  }
+  return {
+    modelSelection: currentModel,
+    customModelId: '',
+    preferredReasoning: currentReasoning,
+  };
+}
+
+function inferProfileCliEngine(
+  modelId: string,
+  catalog: ModelCatalogSnapshot,
+  fallback?: CliEngine | null,
+): CliEngine {
+  const catalogEntry = catalog.modelsById.get(modelId);
+  if (catalogEntry !== undefined) {
+    return catalogEntry.provider;
+  }
+  const lower = modelId.trim().toLowerCase();
+  if (lower.startsWith('agy/') || lower.startsWith('gemini') || lower.includes('agy')) {
+    return 'agy';
+  }
+  if (lower.startsWith('claude')) {
+    return 'claude';
+  }
+  if (lower.startsWith('gpt') || lower.startsWith('codex') || /^o\d/.test(lower)) {
+    return 'codex';
+  }
+  return fallback ?? 'codex';
+}
+
+export function resolveEditedModelAndReasoning(params: {
+  readonly hasCatalogModels: boolean;
+  readonly modelSelection: string;
+  readonly customModelId: string;
+  readonly effectiveReasoning: string;
+}): { readonly preferredModel: string | null; readonly preferredReasoning: string | null } {
+  const rawModel =
+    !params.hasCatalogModels || params.modelSelection === CUSTOM_MODEL_OPTION
+      ? params.customModelId.trim()
+      : params.modelSelection.trim();
+  const rawReasoning = params.effectiveReasoning.trim();
+  const preferredModel = rawModel.length > 0 ? rawModel : null;
+  const preferredReasoning = preferredModel !== null && rawReasoning.length > 0 ? rawReasoning : null;
+  return { preferredModel, preferredReasoning };
+}
+
+export function buildUpdatedExecutionPreference(
+  profile: AgentProfileView,
+  preferredModel: string | null,
+  preferredReasoning: string | null,
+  catalog: ModelCatalogSnapshot,
+): ExecutionPreference | null {
+  const prevModel = (profile.executionPreference?.preferredModel ?? profile.preferredModel ?? '').trim() || null;
+  const prevReasoning =
+    (profile.executionPreference?.preferredReasoning ?? profile.preferredReasoning ?? '').trim() || null;
+  if (preferredModel === prevModel && preferredReasoning === prevReasoning) {
+    return profile.executionPreference ?? null;
+  }
+  if (preferredModel === null) {
+    return null;
+  }
+  return {
+    cliEngine: inferProfileCliEngine(preferredModel, catalog, profile.executionPreference?.cliEngine),
+    preferredModel,
+    preferredReasoning,
+    capabilities:
+      profile.executionPreference !== undefined &&
+      profile.executionPreference !== null &&
+      profile.executionPreference.capabilities.length > 0
+        ? profile.executionPreference.capabilities
+        : profile.baseCapabilities,
+    rolePromptDigestHex: profile.executionPreference?.rolePromptDigestHex ?? null,
   };
 }

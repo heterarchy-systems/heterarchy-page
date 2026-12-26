@@ -97,10 +97,6 @@ export function densityText(member: Pick<SuccessorSelectionMember, 'acceptedWeig
   return (member.acceptedWeight / member.acceptedCount).toFixed(1);
 }
 
-export function statementOf(selection: SuccessorSelection, participationId: string): SuccessorStatement | null {
-  return selection.statements.find((statement) => statement.candidate.participationId === participationId) ?? null;
-}
-
 /** The candidate a verdict turn judged (its subject is the statement turn), or null for a statement turn. */
 export function verdictCandidate(statements: readonly SuccessorStatement[], turn: GovernanceTurn): GovernanceActor | null {
   if (turn.subjectKind !== 'SUCCESSOR_VERDICT' && turn.subjectKind !== 'ORCHESTRATOR_VERDICT') return null;

@@ -4,11 +4,17 @@ import type { GatewayClient } from '../../api/gatewayClient';
 import { isAbortError } from '../../api/gatewayErrors';
 import type { DagRun, DagRunInspection } from '../../api/types';
 
-export type ProjectRunsClient = Pick<GatewayClient, 'listDagRuns' | 'listDagRunEvents'> &
+export type ProjectRunsClient = Pick<
+  GatewayClient,
+  'listDagRuns' | 'listDagRunEvents' | 'streamSnapshotOutput'
+> &
   Partial<
     Pick<
       GatewayClient,
-      'inspectDagRun' | 'getDagRunConvergence' | 'getEdgeDispatchedPromptReceipt' | 'getDagRunUsage'
+      | 'inspectDagRun'
+      | 'getDagRunConvergence'
+      | 'getEdgeDispatchedPromptReceipt'
+      | 'getDagRunUsage'
     >
   >;
 

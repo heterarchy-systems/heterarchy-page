@@ -49,9 +49,11 @@ describe('modelAvailability', () => {
     const agyOpus = map.get('agy/claude-opus-5-5');
     const agySonnet = map.get('agy/claude-sonnet-5-5');
     const nativeFable = map.get('claude-fable-5-2');
+    const nativeOpus56 = map.get('claude-opus-5-6');
     const nativeOpus = map.get('claude-opus-5-5');
+    const nativeSonnet56 = map.get('claude-sonnet-5-6');
     const nativeSonnet = map.get('claude-sonnet-5-5');
-    const argon = map.get('gemini-4-argon');
+    const helium = map.get('gemini-helium');
 
     expect(codex?.status).toBe('low');
     expect(codex?.usable).toBe(true);
@@ -72,13 +74,17 @@ describe('modelAvailability', () => {
     expect(nativeFable?.status).toBe('exhausted');
     expect(nativeFable?.usable).toBe(false);
     expect(nativeFable?.group).toBe('claude');
+    expect(nativeOpus56?.status).toBe('available');
+    expect(nativeOpus56?.group).toBe('claude');
     expect(nativeOpus?.status).toBe('available');
     expect(nativeOpus?.usable).toBe(true);
     expect(nativeOpus?.badgeLabel).toBe('잔여 93%');
+    expect(nativeSonnet56?.status).toBe('available');
+    expect(nativeSonnet56?.group).toBe('claude');
     expect(nativeSonnet?.status).toBe('available');
     expect(nativeSonnet?.group).toBe('claude');
-    expect(argon?.status).toBe('available');
-    expect(argon?.group).toBe('gemini');
+    expect(helium?.status).toBe('available');
+    expect(helium?.group).toBe('gemini');
 
     const summaries = buildQuotaGroupSummaries(quotas, null, 'ko');
     expect(summaries.map((item) => [item.group, item.label, item.usable, item.status, item.badgeLabel])).toEqual([
@@ -92,7 +98,7 @@ describe('modelAvailability', () => {
       map,
       new Set(['gpt-6.2-sol']),
     );
-    expect(replacement?.id).toBe('claude-opus-5-5');
+    expect(replacement?.id).toBe('claude-opus-5-6');
   });
 
   it('unifies Antigravity summary, summarizes Claude Code quotas, decodes claude wire payloads, and normalizes epoch-0 reset timestamps to null', () => {
@@ -336,7 +342,7 @@ describe('modelAvailability', () => {
     expect(findBenchmarkModelByIdOrName('claude-opus-5-5')?.provider).toBe('claude');
 
     const catalog = getModelCatalogSnapshot();
-    expect(catalog.models).toHaveLength(17);
+    expect(catalog.models).toHaveLength(19);
     const codexIds = catalog.models.filter((m) => m.provider === 'codex').map((m) => m.id);
     const agyIds = catalog.models.filter((m) => m.provider === 'agy').map((m) => m.id);
     const claudeIds = catalog.models.filter((m) => m.provider === 'claude').map((m) => m.id);
@@ -355,11 +361,13 @@ describe('modelAvailability', () => {
       'gemini-4-hydrogen',
       'gemini-4-neon',
       'gemini-4-carbon',
-      'gemini-4-argon',
+      'gemini-helium',
     ]);
     expect(claudeIds).toEqual([
       'claude-fable-5-2',
+      'claude-opus-5-6',
       'claude-opus-5-5',
+      'claude-sonnet-5-6',
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
     ]);
@@ -368,6 +376,8 @@ describe('modelAvailability', () => {
       'gpt-6-luna',
       'gemini-4-hydrogen',
       'gemini-4-neon',
+      'gemini-helium',
+      'claude-sonnet-5-6',
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
     ]);
@@ -443,7 +453,7 @@ describe('modelAvailability', () => {
     expect(() => decodeModelCatalogResponse(retiredPayload)).toThrow(/Retired model id/i);
   });
 
-  it('retires gpt-5.6*, gpt-6-sol, and gemini-3.8-flash* without affecting gpt-6.1-sol/6.2-sol and migrates persisted UI seats', () => {
+  it('retires gpt-5.6*, gpt-6-sol, gemini-3.8-flash*, and gemini-4-argon* without affecting active models and migrates persisted UI seats', () => {
     for (const retired of [
       'gpt-5.6-sol',
       'gpt-5.6-terra',
@@ -455,6 +465,11 @@ describe('modelAvailability', () => {
       'gemini-3-8-flash',
       'gemini-3-8-flash-high',
       'Gemini 3.8 Flash',
+      'gemini-4-argon',
+      'gemini-4-argon-high',
+      'Gemini 4 Argon',
+      'agy/gemini-4-argon',
+      'agy/gemini-4-argon:high',
     ]) {
       expect(isRetiredBenchmarkModelId(retired)).toBe(true);
       expect(findBenchmarkModelByIdOrName(retired)).toBeUndefined();
@@ -466,7 +481,9 @@ describe('modelAvailability', () => {
       'gpt-6.1-terra',
       'gpt-6-astra',
       'gpt-6-luna',
-      'gemini-4-argon',
+      'gemini-helium',
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
     ]) {
       expect(isRetiredBenchmarkModelId(active)).toBe(false);
       expect(findBenchmarkModelByIdOrName(active)?.id).toBe(active);
@@ -477,12 +494,17 @@ describe('modelAvailability', () => {
     expect(migrateRetiredBenchmarkModelId('gpt-6-sol-xhigh')).toBe('gpt-6.1-sol');
     expect(migrateRetiredBenchmarkModelId('GPT-6 Sol')).toBe('gpt-6.1-sol');
     expect(migrateRetiredBenchmarkModelId('gpt-5.6-terra')).toBe('gpt-6.1-terra');
-    expect(migrateRetiredBenchmarkModelId('gemini-3.8-flash')).toBe('gemini-4-argon');
-    expect(migrateRetiredBenchmarkModelId('gemini-3-8-flash-high')).toBe('gemini-4-argon');
+    expect(migrateRetiredBenchmarkModelId('gemini-3.8-flash')).toBe('gemini-helium');
+    expect(migrateRetiredBenchmarkModelId('gemini-3-8-flash-high')).toBe('gemini-helium');
+    expect(migrateRetiredBenchmarkModelId('agy/gemini-3.8-flash')).toBe('gemini-helium');
+    expect(migrateRetiredBenchmarkModelId('gemini-4-argon')).toBe('gemini-helium');
+    expect(migrateRetiredBenchmarkModelId('gemini-4-argon-high')).toBe('gemini-helium');
+    expect(migrateRetiredBenchmarkModelId('agy/gemini-4-argon')).toBe('gemini-helium');
 
     expect(resolveAllowedBenchmarkModel('gpt-6-sol').id).toBe('gpt-6.1-sol');
     expect(resolveAllowedBenchmarkModel('gpt-5.6-terra').id).toBe('gpt-6.1-terra');
-    expect(resolveAllowedBenchmarkModel('gemini-3.8-flash').id).toBe('gemini-4-argon');
+    expect(resolveAllowedBenchmarkModel('gemini-3.8-flash').id).toBe('gemini-helium');
+    expect(resolveAllowedBenchmarkModel('gemini-4-argon').id).toBe('gemini-helium');
     expect(resolveAllowedBenchmarkModel('gpt-6-sol', ['gpt']).provider).toBe('agy');
 
     const hydrated = sessionToRequest({
@@ -522,6 +544,6 @@ describe('modelAvailability', () => {
     });
     expect(hydrated.models.a.id).toBe('gpt-6.1-sol');
     expect(hydrated.models.moderator.id).toBe('gpt-6.1-terra');
-    expect(hydrated.models.b.id).toBe('gemini-4-argon');
+    expect(hydrated.models.b.id).toBe('gemini-helium');
   });
 });

@@ -288,6 +288,7 @@ function filterVisibleExchanges(
 }
 
 function hasInspectablePacketDetail(exchange: CollaborationExchangeRecord): boolean {
+  const hasFullPrompt = exchange.fullPromptText.trim().length > 0;
   const trimmedPreview = exchange.promptPreview.trim();
   const hasDistinctPreview = trimmedPreview.length > 0 && trimmedPreview !== exchange.summary;
   const hasMarkdown = (exchange.bodyMarkdown?.trim().length ?? 0) > 0;
@@ -295,7 +296,7 @@ function hasInspectablePacketDetail(exchange: CollaborationExchangeRecord): bool
   const hasRisk = (exchange.riskAndStatus?.trim().length ?? 0) > 0;
   const hasCriteria = (exchange.acceptanceCriteria?.length ?? 0) > 0;
   const hasOid = (exchange.worktreeSnapshotOid?.trim().length ?? 0) > 0;
-  return hasDistinctPreview || hasMarkdown || hasDecision || hasRisk || hasCriteria || hasOid;
+  return hasFullPrompt || hasDistinctPreview || hasMarkdown || hasDecision || hasRisk || hasCriteria || hasOid;
 }
 
 function ExchangeActorPath({
@@ -336,9 +337,11 @@ function ExchangeRow({
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const targetTeamId = exchange.toTeamId;
-  const trimmedPreview = exchange.promptPreview.trim();
-  const distinctPreview =
-    trimmedPreview.length > 0 && trimmedPreview !== exchange.summary ? trimmedPreview : null;
+  const fullPromptBody =
+    exchange.fullPromptText.trim().length > 0
+      ? exchange.fullPromptText.trim()
+      : exchange.promptPreview.trim();
+  const fallbackBody = fullPromptBody.length > 0 ? fullPromptBody : null;
   const inspectable = hasInspectablePacketDetail(exchange);
 
   return (
@@ -394,9 +397,10 @@ function ExchangeRow({
               aria-expanded={expanded}
               aria-label={t(expanded ? 'organization.collab.hidePacket' : 'organization.collab.inspectPacket')}
               onClick={() => setExpanded((prev) => !prev)}
-              className={`p-1 rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium text-[var(--foreground)] bg-[var(--secondary)] hover:bg-[var(--secondary-hover)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
             >
-              {expanded ? <ChevronDownIcon className="w-3.5 h-3.5" /> : <ChevronRightIcon className="w-3.5 h-3.5" />}
+              {expanded ? <ChevronDownIcon className="w-3 h-3" /> : <ChevronRightIcon className="w-3 h-3" />}
+              <span>{expanded ? '접기' : '프롬프트/전문 보기'}</span>
             </button>
           ) : null}
           {targetTeamId !== null ? (
@@ -417,7 +421,7 @@ function ExchangeRow({
       {expanded && inspectable ? (
         <PacketStructuredDetails
           bodyMarkdown={exchange.bodyMarkdown}
-          fallbackPreview={distinctPreview}
+          fallbackPreview={fallbackBody}
           decisionRequest={exchange.decisionRequest}
           riskAndStatus={exchange.riskAndStatus}
           acceptanceCriteria={exchange.acceptanceCriteria}

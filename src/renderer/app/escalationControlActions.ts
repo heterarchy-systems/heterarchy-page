@@ -1,6 +1,10 @@
 import { createRequestId, parseDagRunId, parseWorkspaceId } from '../../shared/ids';
 import type { GatewayClient } from '../api/gatewayClient';
-import type { ConsoleProjectItem } from '../api/types';
+import {
+  mapApprovalModeToWire,
+  resolveDagRunExecutionPermissions,
+} from '../api/runComposerDag';
+import type { ComposerApprovalMode, ConsoleProjectItem } from '../api/types';
 import { i18n } from '../i18n';
 
 function findProjectForEscalation(
@@ -34,6 +38,7 @@ export async function resumeEscalatedDagRun(params: {
   readonly workspaceId: string;
   readonly dagRunId: string;
   readonly projectId?: string | null | undefined;
+  readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly signal?: AbortSignal | undefined;
 }): Promise<void> {
   const matched = findProjectForEscalation(
@@ -44,12 +49,15 @@ export async function resumeEscalatedDagRun(params: {
   if (matched === undefined || matched.hostPath.trim().length === 0) {
     throw new Error(i18n.t('inbox.escalations.hostPathUnavailable'));
   }
+  const effectiveApprovalMode: ComposerApprovalMode = params.approvalMode ?? 'ask_for_approval';
   await params.client.resumeDagRun(
     parseWorkspaceId(params.workspaceId),
     parseDagRunId(params.dagRunId),
     {
       requestId: createRequestId(),
       defaultWorktreePath: matched.hostPath,
+      approvalMode: mapApprovalModeToWire(effectiveApprovalMode),
+      permissions: resolveDagRunExecutionPermissions(effectiveApprovalMode),
     },
     params.signal,
   );

@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, type ReactElement } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { MarkdownContent } from '../common/MarkdownContent';
+import { McpConnectionProofStrip } from '../common/McpConnectionProofStrip';
 import { sanitizeLiveStreamPreview } from '../common/liveStreamPreview';
 import {
   extractDagUserDecision,
@@ -361,6 +362,7 @@ function AssistantChatBubble({
       {userDecision !== null && onSubmitDagUserDecision !== undefined ? (
         <DagUserDecisionCard payload={userDecision} onSubmitDecision={onSubmitDagUserDecision} />
       ) : null}
+      <McpConnectionProofStrip receipt={message.mcpReceipt} compact />
       <AssistantExecutionMetaDetails
         reasoningSummary={message.reasoningSummary}
         executionEvents={message.executionEvents}
@@ -450,6 +452,11 @@ function ThinkingIndicator({
           </span>
         ) : null}
       </div>
+      <McpConnectionProofStrip
+        mountedServers={liveStatus?.mountedMcpServers}
+        liveCalls={liveStatus?.liveMcpCalls}
+        compact
+      />
       {livePreview.proseText !== null ? (
         <div className="max-w-[94%]">
           <MarkdownContent

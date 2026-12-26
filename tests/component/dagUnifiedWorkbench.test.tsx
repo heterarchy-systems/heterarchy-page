@@ -1,5 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { emptyAsyncGenerator } from '../helpers/gatewayMock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
@@ -360,6 +361,7 @@ describe('Unified Single-Screen DAG Workbench (ProjectRunsView)', () => {
       listDagRuns: vi.fn().mockResolvedValue([run]),
       listDagRunEvents: vi.fn().mockResolvedValue({ events: [], nextAfterSeq: null, hasMore: false }),
       inspectDagRun: vi.fn().mockResolvedValue(foreignInspection),
+      streamSnapshotOutput: vi.fn(() => emptyAsyncGenerator()),
     };
 
     render(
@@ -456,6 +458,7 @@ describe('Unified Single-Screen DAG Workbench (ProjectRunsView)', () => {
       listDagRuns: vi.fn().mockResolvedValue([run]),
       listDagRunEvents: vi.fn().mockResolvedValue({ events: [], nextAfterSeq: null, hasMore: false }),
       getDagRunConvergence: vi.fn().mockResolvedValue(loopConvergence),
+      streamSnapshotOutput: vi.fn(() => emptyAsyncGenerator()),
     };
 
     render(

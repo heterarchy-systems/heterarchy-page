@@ -2,10 +2,9 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  DesktopAppInfo,
   HeterarchyDesktopBridge,
-  TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
@@ -16,35 +15,14 @@ import type {
 } from '../../src/renderer/api/types';
 import { DiscussionArenaView } from '../../src/renderer/components/center/DiscussionArenaView';
 import { resolveDiscussionChromeState } from '../../src/renderer/components/workspace/discussionPaneHelpers';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 
 const EMOJI_PATTERN = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
 function createStubBridge(): HeterarchyDesktopBridge {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'http://127.0.0.1:7979',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'stub',
-  };
-  return {
-    pickDirectory: vi.fn(() => Promise.resolve('/Users/dev/herterarchy')),
-    getAppInfo: vi.fn(() => Promise.resolve(appInfo)),
-    getTerminalCapability: vi.fn(() => Promise.resolve(terminalStatus)),
-    closeWindow: vi.fn(() => Promise.resolve()),
-  };
+  return createStubDesktopBridge({ pickedPath: '/Users/dev/herterarchy' });
 }
 
 function makeHarness(): DiscussionHarnessTemplate {
@@ -294,7 +272,7 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
 
   it('toggles individual participant & moderator cited source groups independently and supports turnSeq scroll targets', async () => {
     const user = userEvent.setup();
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const modelA = catalog.modelsById.get('gemini-4-carbon') ?? catalog.defaultModel;
     const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
     const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;
@@ -758,7 +736,7 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
 
   it('computes compaction budget percentage from UTF-8 bytes with preset byte fallback rather than mixing promptChars with token budgetChars', async () => {
     const user = userEvent.setup();
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const modelA = catalog.modelsById.get('gemini-4-carbon') ?? catalog.defaultModel;
     const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
     const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;

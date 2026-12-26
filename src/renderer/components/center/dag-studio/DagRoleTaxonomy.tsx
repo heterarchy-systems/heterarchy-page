@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { WaveRoleKind } from '../waveDagProjection';
+import type { WaveRoleKind } from './dagStudioTypes';
 import { ROLE_TAXONOMY_META, SIX_ROLE_ORDER } from './dagRoleMeta';
 
 export function DagRoleIcon({

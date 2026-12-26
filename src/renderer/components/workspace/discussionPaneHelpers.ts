@@ -1,8 +1,11 @@
 import type { DiscussionCompactionItem } from '../../api/types';
-import type { DiscussionSessionSnapshot } from '../center/DiscussionRoom';
+import type {
+  DiscussionRightTabId,
+  DiscussionSessionSnapshot,
+} from '../center/discussionSessionTypes';
 import type { DiscussionParticipantRole } from '../center/runDiscussion';
 
-export type DiscussionRightTabId = 'issues' | 'compaction' | 'artifacts';
+export type { DiscussionRightTabId };
 
 export function resolveDiscussionCompactionState(
   compactions?: readonly DiscussionCompactionItem[],

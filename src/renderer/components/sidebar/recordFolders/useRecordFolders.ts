@@ -17,7 +17,10 @@ const POLL_INTERVAL_MS = 15_000;
 export interface RecordFoldersController {
   readonly kind: RecordKind;
   readonly snapshot: RecordFolderSnapshot;
+  /** IDs confirmed hard-deleted during this view session before parent list reconciliation completes. */
+  readonly removedIds: ReadonlySet<string>;
   readonly error: string | null;
+  readonly refresh: () => Promise<void>;
   readonly createFolder: (name: string) => Promise<void>;
   readonly renameFolder: (folderId: string, name: string) => Promise<void>;
   readonly deleteFolder: (folderId: string, deleteItems: boolean) => Promise<void>;
@@ -43,15 +46,16 @@ function withAssignments(
   return { ...snapshot, assignments };
 }
 
-function withDeleted(snapshot: RecordFolderSnapshot, itemIds: readonly string[]): RecordFolderSnapshot {
-  const deletedIds = new Set(snapshot.deletedIds);
+function withoutAssignments(
+  snapshot: RecordFolderSnapshot,
+  itemIds: readonly string[],
+): RecordFolderSnapshot {
   const assignments = new Map(snapshot.assignments);
-  for (const id of itemIds) {
-    deletedIds.add(id);
-    assignments.delete(id);
-  }
-  return { ...snapshot, deletedIds, assignments };
+  for (const id of itemIds) assignments.delete(id);
+  return { ...snapshot, assignments };
 }
+
+const EMPTY_REMOVED_IDS: ReadonlySet<string> = new Set();
 
 /**
  * Owner of one record kind's folders for the selected workspace. Mutations apply optimistically and
@@ -62,16 +66,22 @@ export function useRecordFolders(params: {
   readonly workspaceId: string | null;
   readonly gatewayUrl?: string | undefined;
   readonly enabled: boolean;
+  readonly onItemsRemoved?: ((itemIds: readonly string[]) => void) | undefined;
 }): RecordFoldersController {
-  const { kind, workspaceId, gatewayUrl, enabled } = params;
+  const { kind, workspaceId, gatewayUrl, enabled, onItemsRemoved } = params;
   const scope = `${kind}:${workspaceId ?? ''}`;
   const [state, setState] = useState<{ readonly scope: string; readonly snapshot: RecordFolderSnapshot }>({
     scope,
     snapshot: EMPTY_RECORD_FOLDER_SNAPSHOT,
   });
+  const [removedState, setRemovedState] = useState<{
+    readonly scope: string;
+    readonly ids: ReadonlySet<string>;
+  }>({ scope, ids: EMPTY_REMOVED_IDS });
   const [error, setError] = useState<string | null>(null);
   const scopeRef = useRef(scope);
   const snapshot = state.scope === scope ? state.snapshot : EMPTY_RECORD_FOLDER_SNAPSHOT;
+  const removedIds = removedState.scope === scope ? removedState.ids : EMPTY_REMOVED_IDS;
   const options = { gatewayUrl };
 
   const refresh = useCallback(async (): Promise<void> => {
@@ -113,24 +123,49 @@ export function useRecordFolders(params: {
     await refresh();
   };
 
+  const markRemoved = (itemIds: readonly string[]): void => {
+    if (itemIds.length === 0) return;
+    setRemovedState((prev) => {
+      const next = new Set(prev.scope === scope ? prev.ids : []);
+      for (const id of itemIds) next.add(id);
+      return { scope, ids: next };
+    });
+    patch((prev) => withoutAssignments(prev, itemIds));
+    onItemsRemoved?.(itemIds);
+  };
+
   return {
     kind,
     snapshot,
+    removedIds,
     error,
+    refresh,
     createFolder: (name) => run(async () => { await createRecordFolder(kind, name, workspaceId, options); }),
     renameFolder: (folderId, name) => run(() => renameRecordFolder(folderId, name, options)),
     deleteFolder: (folderId, deleteItemsToo) =>
-      run(() => deleteRecordFolder(folderId, deleteItemsToo, options)),
+      run(async () => {
+        const filedInFolder = deleteItemsToo
+          ? Array.from(snapshot.assignments.entries())
+              .filter(([, assignedFolderId]) => assignedFolderId === folderId)
+              .map(([itemId]) => itemId)
+          : [];
+        const result = await deleteRecordFolder(folderId, deleteItemsToo, options);
+        if (deleteItemsToo) {
+          const merged = Array.from(new Set([...result.removedItemIds, ...filedInFolder]));
+          markRemoved(merged);
+        }
+      }),
     moveItems: (itemIds, folderId) => {
       patch((prev) => withAssignments(prev, itemIds, folderId));
       return run(async () => {
         await moveRecordsToFolder(kind, itemIds, folderId, workspaceId, options);
       });
     },
-    deleteItems: (itemIds) => {
-      patch((prev) => withDeleted(prev, itemIds));
-      return run(() => deleteRecords(kind, itemIds, workspaceId, options));
-    },
+    deleteItems: (itemIds) =>
+      run(async () => {
+        await deleteRecords(kind, itemIds, workspaceId, options);
+        markRemoved(itemIds);
+      }),
     stopItem: (itemId) => run(() => stopRecord(kind, itemId, workspaceId, options)),
   };
 }

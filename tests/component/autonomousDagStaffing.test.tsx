@@ -533,7 +533,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
 
     expect(screen.getByLabelText<HTMLSelectElement>('Slot 1 모델').value).toBe('gpt-6.2-astra');
     expect(screen.getByLabelText<HTMLSelectElement>('Slot 2 모델').value).toBe('gpt-6-luna');
-    expect(screen.getByLabelText<HTMLSelectElement>('Slot 3 모델').value).toBe('gemini-4-carbon');
+    expect(screen.getByLabelText<HTMLSelectElement>('Slot 3 모델').value).toBe('claude-sonnet-5-6');
     expect(screen.getByLabelText<HTMLSelectElement>('Slot 4 모델').value).toBe('gpt-6.2-sol');
 
     await user.click(screen.getByTestId('agent-count-option-5'));

@@ -99,4 +99,46 @@ describe('Native local module host', () => {
     mockHttpResponse(200, JSON.stringify({ status: 'alive', active_runs: 2 }));
     await expect(localModuleHost.assertIdle('runner')).rejects.toThrow('실행 중인 에이전트 작업이 있습니다.');
   });
+
+  it('probes Gateway /health/ready on inspect and passes explicit HETERARCHY_RUNNER_STATE_DIR when restarting Runner', async () => {
+    mockHttpResponse(200, JSON.stringify({ status: 'ready' }));
+    mocks.execute.mockResolvedValue({ stdout: '\tpid = 321\n' });
+    const status = await localModuleHost.inspect('gateway');
+    expect(status.healthy).toBe(true);
+    expect(mocks.httpGet).toHaveBeenCalledWith(
+      'http://127.0.0.1:7979/health/ready',
+      expect.objectContaining({ timeout: 1000 }),
+      expect.any(Function),
+    );
+
+    const runnerBinary = join(homedir(), '.heterarchy/runtime/bin/heterarchy-runner');
+    const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+    mocks.execute
+      .mockResolvedValueOnce({ stdout: '777\n' })
+      .mockResolvedValueOnce({ stdout: `${String(process.getuid?.())} ${runnerBinary}\n` })
+      .mockRejectedValueOnce({ code: 1, stdout: '' });
+    mocks.spawn.mockImplementation(() => {
+      const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
+      queueMicrotask(() => child.emit('spawn'));
+      return child;
+    });
+
+    await localModuleHost.restart('runner', {
+      module: 'runner',
+      available: true,
+      healthy: true,
+      restarting: false,
+      pid: 777,
+      reason: '',
+    });
+    expect(kill).toHaveBeenCalledWith(777, 'SIGTERM');
+    expect(mocks.spawn).toHaveBeenCalledTimes(1);
+    const spawnCall = mocks.spawn.mock.calls[0] as
+      | readonly [string, readonly string[], { readonly detached?: boolean; readonly env?: Record<string, string | undefined> }]
+      | undefined;
+    expect(spawnCall?.[0]).toBe('/bin/sh');
+    expect(spawnCall?.[1]).toEqual([join(homedir(), '.heterarchy/runtime/bin/start-heterarchy-runner.sh')]);
+    expect(spawnCall?.[2].detached).toBe(true);
+    expect(spawnCall?.[2].env?.HETERARCHY_RUNNER_STATE_DIR?.length).toBeGreaterThan(0);
+  });
 });

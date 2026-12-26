@@ -3,10 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  DesktopAppInfo,
   HeterarchyDesktopBridge,
-  TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
@@ -21,35 +20,14 @@ import {
   type DiscussionRoomClient,
   type DiscussionRoomHandle,
 } from '../../src/renderer/components/center/DiscussionRoom';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import type { ModelAvailability } from '../../src/renderer/config/modelAvailability';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 function createStubBridge(pickedPath = '/Users/dev/demo-repo'): HeterarchyDesktopBridge {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'http://127.0.0.1:7979',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'stub',
-  };
-  return {
-    pickDirectory: vi.fn(() => Promise.resolve(pickedPath)),
-    getAppInfo: vi.fn(() => Promise.resolve(appInfo)),
-    getTerminalCapability: vi.fn(() => Promise.resolve(terminalStatus)),
-    closeWindow: vi.fn(() => Promise.resolve()),
-  };
+  return createStubDesktopBridge({ pickedPath });
 }
 
 function makeHarness(presetId = 'standard-debate'): DiscussionHarnessTemplate {
@@ -404,6 +382,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
           streamSession,
           submitIntervention: vi.fn(),
           stopSession,
+          getSession: vi.fn<DiscussionRoomClient['getSession']>(),
           resumeSession,
         }}
       />,
@@ -554,6 +533,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
           streamSession,
           submitIntervention: vi.fn(),
           stopSession,
+          getSession: vi.fn<DiscussionRoomClient['getSession']>(),
           resumeSession,
         }}
       />,
@@ -609,6 +589,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
           streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
           submitIntervention: vi.fn(),
           stopSession: vi.fn(),
+          getSession: vi.fn<DiscussionRoomClient['getSession']>(),
         }}
       />,
     );
@@ -626,7 +607,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
     const projectId = '00000000-0000-4000-8000-000000000701';
     const locationId = '00000000-0000-4000-8000-000000000702';
     const sessionId = 'disc-sidebar-stopped-1';
-    const models = getModelCatalogSnapshot().models;
+    const models = requireLoadedModelCatalog().models;
     const modelA = models[0];
     const modelB = models[1];
     if (modelA === undefined || modelB === undefined) {
@@ -906,7 +887,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
       .spyOn(Element.prototype, 'scrollIntoView')
       .mockImplementation(() => undefined);
 
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const modelA = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
     const modelB = catalog.modelsById.get('gpt-6.1-terra') ?? catalog.defaultModel;
     const blockedMap = new Map<string, ModelAvailability>([
@@ -983,6 +964,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
           streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
           submitIntervention: vi.fn(),
           stopSession: vi.fn(),
+          getSession: vi.fn<DiscussionRoomClient['getSession']>(),
           resumeSession,
         }}
       />,

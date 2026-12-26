@@ -337,7 +337,7 @@ describe('F4 escalation workbench banner, decision inbox, and parked resolution 
           fastMode: false,
           enableWebSearch: false,
           attachedSkills: [],
-          approval_mode: 'read-only',
+          approvalMode: 'read-only',
         },
       },
       nextRunAtMs: null,

@@ -24,7 +24,6 @@ import type {
   SuccessorStatement,
 } from './organizationSuccessionTypes';
 
-export type OrchestratorSignalKind = 'POOR_DIRECT_RESULT' | 'VERIFIER_STANDING_LOST';
 export type OrchestratorSignalCloseReason =
   | 'REPLACED'
   | 'RETAINED'

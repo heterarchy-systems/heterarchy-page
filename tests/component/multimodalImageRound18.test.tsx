@@ -430,6 +430,7 @@ describe('Round 18 Multimodal Image Support (Magic-Byte Validation, Paste, Uploa
         }
         return Promise.resolve({ ...makeSession(req), status: 'partial', stoppedByUser: true });
       }),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
       uploadConsoleMedia,
     };
 

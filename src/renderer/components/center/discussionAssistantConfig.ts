@@ -9,6 +9,7 @@ import {
   clampBenchmarkModelEffect,
   getModelCatalogSnapshot,
   isAllowedDiscussionAssistantModel,
+  requireLoadedModelCatalog,
   resolveDefaultDiscussionAssistantModel,
   type BenchmarkModelSpec,
   type ModelCatalogSnapshot,
@@ -85,7 +86,10 @@ export function createDefaultSeatAssistantConfig(
   availabilityMap?: ReadonlyMap<string, { readonly usable: boolean }>,
   catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): DiscussionSeatAssistantConfig {
-  const defaultModel = resolveDefaultDiscussionAssistantModel(availabilityMap, catalog);
+  const defaultModel = resolveDefaultDiscussionAssistantModel(
+    availabilityMap,
+    requireLoadedModelCatalog(catalog),
+  );
   return { count: 0, model: defaultModel, effect: defaultModel.defaultEffect };
 }
 
@@ -109,7 +113,10 @@ export function createDefaultDiscussionAssistants(
   availabilityMap?: ReadonlyMap<string, { readonly usable: boolean }>,
   catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): DiscussionAssistantsMap {
-  const defaultModel = resolveDefaultDiscussionAssistantModel(availabilityMap, catalog);
+  const defaultModel = resolveDefaultDiscussionAssistantModel(
+    availabilityMap,
+    requireLoadedModelCatalog(catalog),
+  );
   return {
     a: { count: 0, model: defaultModel, effect: defaultModel.defaultEffect },
     b: { count: 0, model: defaultModel, effect: defaultModel.defaultEffect },
@@ -136,8 +143,9 @@ export function resolveSeatAssistantFromWire(
   assistant: DiscussionSeatAssistantSpec | null | undefined,
   catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): DiscussionSeatAssistantConfig {
+  const loaded = requireLoadedModelCatalog(catalog);
   const count = clampDiscussionAssistantCount(assistantCount);
-  const fallbackModel = catalog.defaultDiscussionAssistantModel;
+  const fallbackModel = loaded.defaultDiscussionAssistantModel;
   if (assistant === undefined || assistant === null) {
     return {
       count: 0,
@@ -146,8 +154,8 @@ export function resolveSeatAssistantFromWire(
     };
   }
   const matched =
-    findAllowedAssistantModel(assistant.modelId, catalog) ??
-    findAllowedAssistantModel(assistant.id, catalog) ??
+    findAllowedAssistantModel(assistant.modelId, loaded) ??
+    findAllowedAssistantModel(assistant.id, loaded) ??
     fallbackModel;
   const attachedSkills = normalizeDiscussionSkillList(assistant.attachedSkills);
   return {
@@ -192,8 +200,9 @@ export function toWireSeatAssistantFields(
   if (role === 'moderator' || config === undefined || config.count === 0) {
     return { assistantCount: 0, assistant: null };
   }
+  const loaded = requireLoadedModelCatalog(catalog);
   const safeModel =
-    findAllowedAssistantModel(config.model.id, catalog) ?? catalog.defaultDiscussionAssistantModel;
+    findAllowedAssistantModel(config.model.id, loaded) ?? loaded.defaultDiscussionAssistantModel;
   const attachedSkills = normalizeDiscussionSkillList(config.attachedSkills);
   return {
     assistantCount: clampDiscussionAssistantCount(config.count),

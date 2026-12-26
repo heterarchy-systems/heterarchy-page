@@ -15,6 +15,8 @@ import { parseWorkspaceId } from '../../shared/ids';
 import type {
   CreateNativeOrganizationRequest,
   CreateNativeOrganizationResponse,
+  DeleteOrganizationRecordsResponse,
+  DeleteOrganizationResponse,
   NativeOrganization,
   NativeOrganizationCapacity,
   NativeOrganizationLedger,
@@ -29,6 +31,8 @@ import type {
   OrganizationTeamMemberRecord,
   OrganizationTeamRecord,
   ProjectOrganization,
+  ProjectOrganizationsResponse,
+  WorkspaceOrganizationEntry,
 } from './nativeOrganizationTypes';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -123,12 +127,26 @@ export function decodeOrganizationTeamMemberWire(
   };
 }
 
+function decodeOptionalNullableString(
+  rec: Record<string, unknown>,
+  key: string,
+  path: string,
+): string | null | undefined {
+  return expectOptionalField(rec, key, path, (v, p) => expectNullable(v, p, expectString));
+}
+
 function decodeOrchestrator(value: unknown, path: string): NativeOrganizationOrchestrator {
   const rec = expectRecord(value, path);
+  const cliEngine = decodeOptionalNullableString(rec, 'cliEngine', path);
+  const modelId = decodeOptionalNullableString(rec, 'modelId', path);
+  const reasoningEffort = decodeOptionalNullableString(rec, 'reasoningEffort', path);
   return {
     profileId: field(rec, 'profileId', path, expectUuid),
     participationId: field(rec, 'participationId', path, expectUuid),
     displayName: nullableField(rec, 'displayName', path, expectString),
+    ...(cliEngine !== undefined ? { cliEngine } : {}),
+    ...(modelId !== undefined ? { modelId } : {}),
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
   };
 }
 
@@ -178,6 +196,79 @@ export function decodeProjectOrganization(value: unknown, expectedProjectId: str
     throw new WireDecodeError(`${path}.organization`, 'must be the ACTIVE organization of this workspace');
   }
   return { projectId, workspaceId, organization, activity };
+}
+
+function decodeWorkspaceOrganizationEntry(
+  value: unknown,
+  path: string,
+): WorkspaceOrganizationEntry {
+  const rec = expectRecord(value, path);
+  return {
+    organization: field(rec, 'organization', path, decodeNativeOrganization),
+    activity: field(rec, 'activity', path, decodeActivity),
+    latestWorkTitle: field(rec, 'latestWorkTitle', path, expectString),
+    hasActiveWork: field(rec, 'hasActiveWork', path, expectBoolean),
+    activeTeamCount: field(rec, 'activeTeamCount', path, nonNegativeInt),
+    totalMemberCount: field(rec, 'totalMemberCount', path, nonNegativeInt),
+  };
+}
+
+export function decodeProjectOrganizationsResponse(
+  value: unknown,
+  expectedProjectId: string,
+): ProjectOrganizationsResponse {
+  const path = 'orchestration.projectOrganizations';
+  const rec = expectRecord(value, path);
+  const projectId = field(rec, 'projectId', path, expectUuid);
+  if (projectId !== expectedProjectId.toLowerCase()) {
+    throw new WireDecodeError(`${path}.projectId`, 'does not match the requested project');
+  }
+  const workspaceId = field(rec, 'workspaceId', path, expectUuid);
+  const organizations = field(rec, 'organizations', path, (v, p) =>
+    decodeArray(v, p, decodeWorkspaceOrganizationEntry),
+  );
+  return { projectId, workspaceId, organizations };
+}
+
+export function decodeDeleteOrganizationResponse(value: unknown): DeleteOrganizationResponse {
+  const path = 'console.deleteOrganization';
+  const rec = expectRecord(value, path);
+  return {
+    organizationId: field(rec, 'organization_id', path, expectNonEmptyString),
+    deleted: field(rec, 'deleted', path, expectBoolean),
+    deletedDagRunIds: field(rec, 'deleted_dag_run_ids', path, (v, p) =>
+      decodeArray(v, p, expectString),
+    ),
+    deletedTeamIds: field(rec, 'deleted_team_ids', path, (v, p) =>
+      decodeArray(v, p, expectString),
+    ),
+    deletedScheduleIds: field(rec, 'deleted_schedule_ids', path, (v, p) =>
+      decodeArray(v, p, expectString),
+    ),
+    deletedCeoMessageCount: field(rec, 'deleted_ceo_message_count', path, nonNegativeInt),
+  };
+}
+
+export function decodeDeleteOrganizationRecordsResponse(
+  value: unknown,
+): DeleteOrganizationRecordsResponse {
+  const path = 'console.deleteOrganizationRecords';
+  const rec = expectRecord(value, path);
+  return {
+    deletedOrganizationIds: field(rec, 'deleted_organization_ids', path, (v, p) =>
+      decodeArray(v, p, expectString),
+    ),
+    deletedDagRunIds: field(rec, 'deleted_dag_run_ids', path, (v, p) =>
+      decodeArray(v, p, expectString),
+    ),
+    deletedTeamIds: field(rec, 'deleted_team_ids', path, (v, p) =>
+      decodeArray(v, p, expectString),
+    ),
+    deletedScheduleIds: field(rec, 'deleted_schedule_ids', path, (v, p) =>
+      decodeArray(v, p, expectString),
+    ),
+    deletedCeoMessageCount: field(rec, 'deleted_ceo_message_count', path, nonNegativeInt),
+  };
 }
 
 function decodeCapacity(value: unknown, path: string): NativeOrganizationCapacity {

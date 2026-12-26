@@ -1,9 +1,12 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CliUsagePanel } from '../../src/renderer/components/common/CliUsagePanel';
+import { LOCAL_MODULE_IDS, type LocalModuleRestartResult } from '../../src/shared/localModules';
 import type {
   BrokerSettingsRequest,
   BrokerSettingsResponse,
+  CliQuotasResponse,
   CliSettingsResponse,
   CliToolKey,
   DaemonLogsResponse,
@@ -439,5 +442,53 @@ describe('SettingsView feature-separated sections', () => {
 
     await user.click(screen.getByTestId('recover-broker-owner-btn'));
     expect(onRecoverBrokerOwner).toHaveBeenCalledTimes(1);
+  });
+
+  it('guards local module restarts against duplicates and explains absent desktop bridge', async () => {
+    let finish: (result: LocalModuleRestartResult) => void = () => undefined;
+    const restart = vi.fn(() => new Promise<LocalModuleRestartResult>((resolve) => { finish = resolve; }));
+    Object.defineProperty(window, 'heterarchyDesktop', { configurable: true, value: {
+      getLocalModules: () => Promise.resolve(LOCAL_MODULE_IDS.map((module) => ({ module, available: true, healthy: true, restarting: false, pid: 123, reason: '' }))),
+      restartLocalModule: restart,
+    } });
+    try {
+      render(<SettingsView {...BASE_PROPS} initialSection="system" />);
+      const button = await screen.findByRole('button', { name: 'Orchestration 재기동' });
+      await waitFor(() => { expect(button.hasAttribute('disabled')).toBe(false); });
+      await userEvent.click(button);
+      expect(restart).toHaveBeenCalledWith('orchestration');
+      expect(screen.getByRole('button', { name: 'Runner 재기동' }).hasAttribute('disabled')).toBe(true);
+      finish({ module: 'orchestration', outcome: 'failed', message: '정상 종료를 확인하지 못했습니다.' });
+      expect((await screen.findByRole('alert')).textContent).toContain('정상 종료를 확인하지 못했습니다.');
+      cleanup();
+      Object.defineProperty(window, 'heterarchyDesktop', { value: undefined, configurable: true });
+      render(<SettingsView {...BASE_PROPS} initialSection="system" />);
+      expect((await screen.findByRole('alert')).textContent).toContain('데스크톱 앱');
+    } finally {
+      Object.defineProperty(window, 'heterarchyDesktop', { value: undefined, configurable: true });
+    }
+  });
+
+  it('keeps CliUsagePanel observation times explicit and isolates provider-local errors', () => {
+    const data: CliQuotasResponse = {
+      codexState: 'unavailable',
+      primary: null,
+      secondary: null,
+      codexObservedAtMs: null,
+      codexRateLimit: null,
+      codexErrorCode: null,
+      codexIssue: 'invalid',
+      antigravity: null,
+      claude: {
+        state: 'available',
+        windows: [{ bucket: 'all_models', durationMinutes: 10_080, usedPercent: 62, resetsAtSec: null }],
+        observedAtMs: 1_796_155_740_000,
+        issue: null,
+      },
+      observedAtMs: 1_796_155_740_000,
+    };
+    render(<CliUsagePanel data={data} busy={false} error={null} onRefresh={() => undefined} />);
+    expect(screen.getByText('잘못된 제공자 응답')).toBeTruthy();
+    expect(screen.getAllByRole('progressbar').map((bar) => bar.getAttribute('aria-valuenow'))).toEqual(['38', '38']);
   });
 });

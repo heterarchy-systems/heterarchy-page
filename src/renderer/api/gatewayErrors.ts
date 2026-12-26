@@ -25,16 +25,24 @@ export function normalizeBaseUrl(rawBaseUrl: string | undefined): string {
   return base.replace(/\/+$/, '');
 }
 
+export type BrowserGatewayTransportMode = 'direct' | 'vite-proxy';
+
+let defaultBrowserGatewayTransportMode: BrowserGatewayTransportMode = 'direct';
+
+export function setBrowserGatewayTransportMode(mode: BrowserGatewayTransportMode): void {
+  defaultBrowserGatewayTransportMode = mode;
+}
+
 /**
  * Resolves GatewayClient transport options for renderer runtime:
- * when served from the Vite loopback dev server (`http://localhost:*` outside test mode),
+ * when transportMode is `'vite-proxy'` and served from the Vite loopback dev server (`http://localhost:*`),
  * routes Gateway requests through `/__heterarchy_gateway` so browser CORS
  * never obscures real upstream HTTP statuses while preserving `displayUrl` for UI banners.
  */
 export function resolveBrowserGatewayClientOptions(
   configuredGatewayUrl?: string,
   locationLike?: { readonly protocol: string; readonly hostname: string; readonly origin: string },
-  isTestRuntime = import.meta.env.MODE === 'test',
+  transportMode: BrowserGatewayTransportMode = defaultBrowserGatewayTransportMode,
   explicitProxyBaseUrl?: string,
 ): GatewayClientOptions {
   const canonicalUrl = normalizeBaseUrl(configuredGatewayUrl);
@@ -47,7 +55,7 @@ export function resolveBrowserGatewayClientOptions(
   const loc =
     locationLike ?? (typeof window !== 'undefined' ? window.location : undefined);
   if (
-    !isTestRuntime &&
+    transportMode === 'vite-proxy' &&
     loc !== undefined &&
     loc.protocol === 'http:' &&
     LOOPBACK_DEV_HOSTS.has(loc.hostname)

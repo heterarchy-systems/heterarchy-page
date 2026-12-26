@@ -13,7 +13,7 @@ import type {
   StreamDisplayState,
 } from '../types/uiModels';
 import type { ComposerAgentSlotSpec } from './orchestrationPromptBuilders';
-import type { EffectiveDagNodeStatus } from './DagStudioStageGraph';
+import type { EffectiveDagNodeStatus } from './dag-studio/dagStudioTypes';
 import type { SubagentRoleKind } from './SubagentPolicyToggle';
 
 export type NodePromptDeliveryPhase = 'executing' | 'delivered' | 'queued';

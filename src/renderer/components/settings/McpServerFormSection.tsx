@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type {
   ConsoleProjectItem,
   McpAccessClass,
+  McpCliEngineTarget,
   McpRegistryTransport,
 } from '../../api/types';
 import {
@@ -15,9 +16,12 @@ import {
   TW_INPUT,
 } from '../../styles/twTokens';
 import { FolderClosedIcon, PlusIcon, ShieldIcon } from '../icons/MonolineIcons';
+import { McpCliTargetSelector } from './McpCliSyncPills';
 import { McpPinnedToolsEditor } from './McpPinnedToolsEditor';
+import { McpQuickPasteBox } from './McpQuickPasteBox';
 import { resolveActiveScopeLabel, resolveWorkspaceNames, type McpCatalogScopeMode } from './mcpCatalogDataOps';
 import type { McpCatalogFormState } from './mcpCatalogValidation';
+import type { ParsedQuickMcpDraft } from './mcpQuickPasteParser';
 
 export interface McpServerFormSectionProps {
   readonly scopeMode: McpCatalogScopeMode;
@@ -31,6 +35,16 @@ export interface McpServerFormSectionProps {
   readonly busy: boolean;
   readonly canSave: boolean;
   readonly pinnedToolsReviewRequired: boolean;
+  readonly selectedFormClis?: readonly McpCliEngineTarget[] | undefined;
+  readonly onChangeFormClis?: ((next: readonly McpCliEngineTarget[]) => void) | undefined;
+  readonly onQuickConnect?:
+    | ((
+        drafts: readonly ParsedQuickMcpDraft[],
+        accessClass: McpAccessClass,
+        targetClis: readonly McpCliEngineTarget[],
+      ) => Promise<boolean>)
+    | undefined;
+  readonly onSyncPins?: ((serverId: string) => void) | undefined;
   readonly onCancelEdit: () => void;
   readonly onSave: () => void;
 }
@@ -51,6 +65,110 @@ function resolveFormHeading(
     : t('mcpCatalog.addProjectHeading', { name: activeName });
 }
 
+function applyQuickDraftToForm(
+  prev: McpCatalogFormState,
+  draft: ParsedQuickMcpDraft,
+  accessClass: McpAccessClass,
+): McpCatalogFormState {
+  return {
+    ...prev,
+    serverId: draft.serverId,
+    displayName: draft.displayName,
+    transport: draft.transport,
+    command: draft.command ?? '',
+    argsText: draft.args.join(', '),
+    url: draft.url ?? '',
+    envKeysText: draft.envKeys.join(', '),
+    accessClass,
+    description: draft.description,
+    reviewedPinsForTarget: false,
+  };
+}
+
+function McpFormFooterActions({
+  form,
+  setForm,
+  editingId,
+  busy,
+  canSave,
+  selectedFormClis,
+  onChangeFormClis,
+  onCancelEdit,
+  onSave,
+}: {
+  readonly form: McpCatalogFormState;
+  readonly setForm: Dispatch<SetStateAction<McpCatalogFormState>>;
+  readonly editingId: string | null;
+  readonly busy: boolean;
+  readonly canSave: boolean;
+  readonly selectedFormClis?: readonly McpCliEngineTarget[] | undefined;
+  readonly onChangeFormClis?: ((next: readonly McpCliEngineTarget[]) => void) | undefined;
+  readonly onCancelEdit: () => void;
+  readonly onSave: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  const submitLabel = busy
+    ? t('mcpCatalog.saving')
+    : editingId !== null
+      ? t('mcpCatalog.update')
+      : t('mcpCatalog.save');
+
+  return (
+    <>
+      {editingId === null && selectedFormClis !== undefined && onChangeFormClis !== undefined ? (
+        <div className="pt-1">
+          <McpCliTargetSelector
+            selectedClis={selectedFormClis}
+            onChange={onChangeFormClis}
+            label={t('mcpCatalog.formConnectClisLabel')}
+            disabled={busy || !canSave}
+            testIdPrefix="mcp-form-cli-target"
+          />
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--foreground)]">
+          <input
+            type="checkbox"
+            data-testid="mcp-form-enabled"
+            checked={form.enabled}
+            disabled={busy}
+            onChange={(e) => {
+              setForm((prev) => ({ ...prev, enabled: e.target.checked }));
+            }}
+            className="accent-[var(--foreground)]"
+          />
+          <span>{t('mcpCatalog.enabled')}</span>
+        </label>
+
+        <div className="flex items-center gap-2">
+          {editingId !== null ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onCancelEdit}
+              className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
+            >
+              {t('mcpCatalog.cancelEdit')}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            data-testid="mcp-form-submit-btn"
+            disabled={busy || !canSave}
+            onClick={onSave}
+            className={`${TW_BTN_PRIMARY} ${TW_FOCUS_RING} cursor-pointer`}
+          >
+            <PlusIcon className="size-3.5 shrink-0" />
+            <span>{submitLabel}</span>
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function McpServerFormSection({
   scopeMode,
   form,
@@ -63,6 +181,10 @@ export function McpServerFormSection({
   busy,
   canSave,
   pinnedToolsReviewRequired,
+  selectedFormClis,
+  onChangeFormClis,
+  onQuickConnect,
+  onSyncPins,
   onCancelEdit,
   onSave,
 }: McpServerFormSectionProps): ReactElement {
@@ -83,11 +205,6 @@ export function McpServerFormSection({
   );
   const httpsPinsUnsupported =
     form.transport === 'streamable_http' && form.url.trim().toLowerCase().startsWith('https://');
-  const submitLabel = busy
-    ? t('mcpCatalog.saving')
-    : editingId !== null
-      ? t('mcpCatalog.update')
-      : t('mcpCatalog.save');
 
   return (
     <section className={`${TW_CARD} space-y-3 p-5`}>
@@ -116,6 +233,19 @@ export function McpServerFormSection({
           ) : null}
         </div>
       </div>
+
+      {editingId === null && onQuickConnect !== undefined ? (
+        <McpQuickPasteBox
+          defaultTargetClis={selectedFormClis}
+          busy={busy}
+          disabled={!canSave}
+          onQuickConnect={onQuickConnect}
+          onFillForm={(draft, accessClass, targetClis) => {
+            setForm((prev) => applyQuickDraftToForm(prev, draft, accessClass));
+            onChangeFormClis?.(targetClis);
+          }}
+        />
+      ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="space-y-1">
@@ -252,6 +382,13 @@ export function McpServerFormSection({
           busy={busy}
           reviewRequired={pinnedToolsReviewRequired}
           httpsUnsupported={httpsPinsUnsupported}
+          onSyncPins={
+            editingId !== null && onSyncPins !== undefined
+              ? () => {
+                  onSyncPins(editingId);
+                }
+              : undefined
+          }
         />
 
         <label className="space-y-1 sm:col-span-2">
@@ -269,44 +406,17 @@ export function McpServerFormSection({
         </label>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--foreground)]">
-          <input
-            type="checkbox"
-            data-testid="mcp-form-enabled"
-            checked={form.enabled}
-            disabled={busy}
-            onChange={(e) => {
-              setForm((prev) => ({ ...prev, enabled: e.target.checked }));
-            }}
-            className="accent-[var(--foreground)]"
-          />
-          <span>{t('mcpCatalog.enabled')}</span>
-        </label>
-
-        <div className="flex items-center gap-2">
-          {editingId !== null ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onCancelEdit}
-              className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
-            >
-              {t('mcpCatalog.cancelEdit')}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            data-testid="mcp-form-submit-btn"
-            disabled={busy || !canSave}
-            onClick={onSave}
-            className={`${TW_BTN_PRIMARY} ${TW_FOCUS_RING} cursor-pointer`}
-          >
-            <PlusIcon className="size-3.5 shrink-0" />
-            <span>{submitLabel}</span>
-          </button>
-        </div>
-      </div>
+      <McpFormFooterActions
+        form={form}
+        setForm={setForm}
+        editingId={editingId}
+        busy={busy}
+        canSave={canSave}
+        selectedFormClis={selectedFormClis}
+        onChangeFormClis={onChangeFormClis}
+        onCancelEdit={onCancelEdit}
+        onSave={onSave}
+      />
     </section>
   );
 }

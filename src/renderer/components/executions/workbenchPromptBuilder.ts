@@ -110,8 +110,24 @@ function recordOutgoingDirectedEdge(params: {
   readonly receipt: EdgeDispatchedPromptReceipt | null;
   readonly sha256: string | null;
   readonly summary: string;
+  readonly fullPromptText: string;
+  readonly verifiedReceipt: boolean;
 }): void {
-  const { acc, idPrefix, seq, fromNodeId, toNodeId, isFeedback, roundOrdinal, attemptOrdinal, receipt, sha256, summary } = params;
+  const {
+    acc,
+    idPrefix,
+    seq,
+    fromNodeId,
+    toNodeId,
+    isFeedback,
+    roundOrdinal,
+    attemptOrdinal,
+    receipt,
+    sha256,
+    summary,
+    fullPromptText,
+    verifiedReceipt,
+  } = params;
   const toNode = acc.nodeById.get(toNodeId);
   if (fromNodeId === null || fromNodeId === toNodeId || toNode === undefined) return;
   const kind = isFeedback ? 'feedback' : 'handoff';
@@ -135,6 +151,8 @@ function recordOutgoingDirectedEdge(params: {
     kind,
     sha256,
     summary,
+    fullPromptText,
+    verifiedReceipt,
   });
 }
 
@@ -189,6 +207,8 @@ function registerSingleReceipt(
     receipt,
     sha256: receipt.dispatchedPromptSha256,
     summary: receipt.senderTurnSummary,
+    fullPromptText: receipt.assembledCliPrompt,
+    verifiedReceipt: true,
   });
 }
 
@@ -248,6 +268,8 @@ function registerSingleEventRecipient(
     receipt: null,
     sha256: null,
     summary,
+    fullPromptText: evt.body,
+    verifiedReceipt: false,
   });
 }
 
@@ -279,6 +301,8 @@ function addFallbackSyncPair(
     kind: 'sync',
     sha256: convergedTreeHex,
     summary: '',
+    fullPromptText: '',
+    verifiedReceipt: false,
   });
 }
 
@@ -321,6 +345,8 @@ function addVerifierSettlementHandoffs(acc: ConnectionAccumulator, runState: Dag
       kind: 'settle',
       sha256: node.verdict.reviewedDiffDigestHex,
       summary: '',
+      fullPromptText: node.verdict.rationale,
+      verifiedReceipt: false,
     });
   }
 }

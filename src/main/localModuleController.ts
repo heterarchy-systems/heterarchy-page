@@ -13,14 +13,21 @@ export class LocalModuleController {
   private completion: Promise<void> = Promise.resolve();
   private complete: (() => void) | null = null;
 
-  public constructor(private readonly host: LocalModuleHost, private readonly enabled: boolean) {}
+  private readonly isEnabledFn: () => boolean;
+
+  public constructor(
+    private readonly host: LocalModuleHost,
+    enabled: boolean | (() => boolean),
+  ) {
+    this.isEnabledFn = typeof enabled === 'function' ? enabled : () => enabled;
+  }
 
   public isRestarting(): boolean { return this.restarting !== null; }
 
   public whenIdle(): Promise<void> { return this.completion; }
 
   public async statuses(): Promise<readonly LocalModuleStatus[]> {
-    if (!this.enabled) {
+    if (!this.isEnabledFn()) {
       return LOCAL_MODULE_IDS.map((module) => ({ module, available: false, healthy: false,
         restarting: false, pid: null, reason: '로컬 macOS Gateway 연결에서 사용할 수 있습니다.' }));
     }
@@ -31,7 +38,7 @@ export class LocalModuleController {
 
   public async restart(rawModule: unknown, confirm: (module: LocalModuleId) => Promise<boolean>): Promise<LocalModuleRestartResult> {
     const module = decodeLocalModuleId(rawModule);
-    if (!this.enabled) return { module, outcome: 'failed', message: '로컬 모듈 재기동을 지원하지 않는 연결입니다.' };
+    if (!this.isEnabledFn()) return { module, outcome: 'failed', message: '로컬 모듈 재기동을 지원하지 않는 연결입니다.' };
     if (this.restarting !== null) return { module, outcome: 'failed', message: '다른 재기동이 진행 중입니다. 완료 후 다시 시도하세요.' };
     this.restarting = module;
     this.completion = new Promise<void>((resolve) => { this.complete = resolve; });

@@ -1,7 +1,8 @@
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   loadDesktopRuntimeSettings,
   normalizeExcludedBuildRoot,
@@ -12,12 +13,17 @@ import {
 import {
   buildUpdateRuntimeSettingsWireBody,
   decodeConsoleRuntimeSettingsResponse,
+  useConsoleRuntimeSettings,
+  type ConsoleRuntimeSettingsResponse,
+  type RuntimeSettingsClientContract,
 } from '../../src/renderer/api/runtimeSettingsHelpers';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
   decodeDesktopRuntimeSettings,
   decodeDesktopRuntimeSettingsInput,
+  type HeterarchyDesktopBridge,
 } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 
 const tempDirs: string[] = [];
 
@@ -172,5 +178,52 @@ describe('desktopRuntimeSettings validation and persistence', () => {
       public_domain: 'https://gateway.example.com',
       excluded_build_root: null,
     });
+  });
+
+  it('falls back to Gateway only on missing IPC handler and fails closed otherwise', async () => {
+    const req = { publicDomain: 'https://mcp.example.com', excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild' };
+    const gwResp: ConsoleRuntimeSettingsResponse = {
+      publicDomain: 'https://mcp.example.com',
+      effectiveGatewayOrigin: 'http://127.0.0.1:7979',
+      effectiveMcpOrigin: 'https://mcp.example.com',
+      mcpDomainRegistered: true,
+      excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild',
+      effectiveExcludedBuildRoots: ['/Volumes/ExternalSSD/RustBuild'],
+      updatedAtMs: 1_796_000_000_000,
+    };
+    const mkBridge = (saveRuntimeSettings: HeterarchyDesktopBridge['saveRuntimeSettings']): HeterarchyDesktopBridge =>
+      createStubDesktopBridge({
+        appInfo: { appName: 'H', appVersion: '0.1', electronVersion: '45' },
+        overrides: { saveRuntimeSettings },
+      });
+    const getRuntimeSettings = vi.fn(() => Promise.resolve(gwResp));
+    const updateRuntimeSettings = vi.fn(() => Promise.resolve(gwResp));
+    const onAfterSave = vi.fn(() => Promise.resolve());
+    const client: RuntimeSettingsClientContract = {
+      baseUrl: 'http://127.0.0.1:7979',
+      displayUrl: 'http://127.0.0.1:7979',
+      getRuntimeSettings,
+      updateRuntimeSettings,
+    };
+
+    const missing = renderHook(() => useConsoleRuntimeSettings({ client, injectedClient: client, skipInitialFetch: true, desktopBridge: mkBridge(() => Promise.reject(new Error("No handler registered for 'heterarchy:save-runtime-settings'"))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => client, setClient: vi.fn(), onAfterSave }));
+    await act(async () => { await missing.result.current.save(req); });
+    expect(updateRuntimeSettings).toHaveBeenCalledWith(req);
+    expect(missing.result.current.settings).toEqual(gwResp);
+
+    updateRuntimeSettings.mockClear();
+    const denied = renderHook(() => useConsoleRuntimeSettings({ client, injectedClient: client, skipInitialFetch: true, desktopBridge: mkBridge(() => Promise.reject(new Error('EACCES: denied'))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => client, setClient: vi.fn(), onAfterSave }));
+    await expect(act(async () => { await denied.result.current.save(req); })).rejects.toThrow('EACCES');
+    expect(updateRuntimeSettings).not.toHaveBeenCalled();
+
+    const failingGw: RuntimeSettingsClientContract = {
+      baseUrl: 'http://127.0.0.1:7979',
+      displayUrl: 'http://127.0.0.1:7979',
+      getRuntimeSettings: vi.fn(() => Promise.reject(new Error('Gateway unreachable'))),
+      updateRuntimeSettings: vi.fn(() => Promise.reject(new Error('Gateway unreachable'))),
+    };
+    const closed = renderHook(() => useConsoleRuntimeSettings({ client: failingGw, injectedClient: failingGw, skipInitialFetch: true, desktopBridge: mkBridge(() => Promise.reject(new Error("No handler registered for 'heterarchy:save-runtime-settings'"))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => failingGw, setClient: vi.fn(), onAfterSave }));
+    await expect(act(async () => { await closed.result.current.save(req); })).rejects.toThrow('Gateway unreachable');
+    cleanup();
   });
 });

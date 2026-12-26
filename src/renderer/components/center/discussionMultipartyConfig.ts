@@ -11,7 +11,6 @@ import type {
   DiscussionInterventionLifecycle,
   DiscussionInterventionReceipt,
   DiscussionIssue,
-  DiscussionIssueCategory,
   DiscussionIssueConsensusGrade,
   DiscussionIssueStatus,
   DiscussionMechanicalEvidenceStatus,
@@ -19,11 +18,9 @@ import type {
   DiscussionOutcomeAxes,
   DiscussionParticipantFailure,
   DiscussionParticipantSpec,
-  DiscussionParticipantSpecInput,
   DiscussionPhaseKind,
   DiscussionPhasePlan,
   DiscussionQuestionStatus,
-  DiscussionReferenceScopeInput,
   DiscussionResolutionDraft,
   DiscussionSessionResponse,
   DiscussionSpec,
@@ -31,16 +28,10 @@ import type {
   ModeratorSystemPromptItem,
 } from '../../api/types';
 import {
-  canonicalizeBenchmarkModelId,
-  getModelCatalogSnapshot,
   type BenchmarkModelSpec,
-  type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
-import { clampModelEffect } from './orchestrationPromptBuilders';
 import {
-  createDefaultDiscussionAssistants,
-  toWireSeatAssistantFields,
   type DiscussionAssistantCount,
   type DiscussionSeatAssistantConfig,
 } from './discussionAssistantConfig';
@@ -90,109 +81,6 @@ export const BUILTIN_MODERATOR_PROMPT_FALLBACKS: readonly ModeratorSystemPromptI
     updatedAtMs: 0,
   },
 ];
-
-export function createExtraDebaterSeat(
-  index1Based: number,
-  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
-): DiscussionRosterDebaterDraft {
-  const fallbackPool = catalog.models.length > 0 ? catalog.models : [catalog.defaultModel];
-  const model = fallbackPool[(index1Based - 1) % fallbackPool.length] ?? catalog.defaultModel;
-  const defaultAssistant = createDefaultDiscussionAssistants(undefined, catalog).a;
-  return {
-    participantId: `seat-${String(index1Based)}`,
-    displayName: `참가자 ${String(index1Based)}`,
-    model,
-    effect: model.defaultEffect,
-    profileId: null,
-    personaId: null,
-    attachedSkills: [],
-    assistantCount: 0,
-    assistant: defaultAssistant,
-  };
-}
-
-export function buildUnifiedParticipantsInput(input: {
-  readonly moderatorModel: BenchmarkModelSpec;
-  readonly moderatorEffect: string;
-  readonly moderatorPersonaId: string | null;
-  readonly moderatorSystemPromptId: string | null;
-  readonly moderatorSkills: readonly string[];
-  readonly seatAModel: BenchmarkModelSpec;
-  readonly seatAEffect: string;
-  readonly seatAPersonaId: string | null;
-  readonly seatASkills?: readonly string[] | undefined;
-  readonly seatAAssistant: DiscussionSeatAssistantConfig;
-  readonly seatBModel: BenchmarkModelSpec;
-  readonly seatBEffect: string;
-  readonly seatBPersonaId: string | null;
-  readonly seatBSkills?: readonly string[] | undefined;
-  readonly seatBAssistant: DiscussionSeatAssistantConfig;
-  readonly extraDebaters: readonly DiscussionRosterDebaterDraft[];
-  readonly roomReferenceScope?: DiscussionReferenceScopeInput | null | undefined;
-}): readonly DiscussionParticipantSpecInput[] {
-  const seatAAssistantWire = toWireSeatAssistantFields('a', input.seatAAssistant);
-  const seatBAssistantWire = toWireSeatAssistantFields('b', input.seatBAssistant);
-  const debaterA: DiscussionParticipantSpecInput = {
-    participantId: 'seat-1',
-    displayName: '참가자 1 (A)',
-    role: 'debater',
-    provider: input.seatAModel.provider,
-    modelId: canonicalizeBenchmarkModelId(input.seatAModel.id),
-    effect: clampModelEffect(input.seatAModel, input.seatAEffect),
-    personaId: input.seatAPersonaId,
-    moderatorSystemPromptId: null,
-    attachedSkills: input.seatASkills ?? [],
-    assistantCount: seatAAssistantWire.assistantCount,
-    assistant: seatAAssistantWire.assistant,
-  };
-  const debaterB: DiscussionParticipantSpecInput = {
-    participantId: 'seat-2',
-    displayName: '참가자 2 (B)',
-    role: 'debater',
-    provider: input.seatBModel.provider,
-    modelId: canonicalizeBenchmarkModelId(input.seatBModel.id),
-    effect: clampModelEffect(input.seatBModel, input.seatBEffect),
-    personaId: input.seatBPersonaId,
-    moderatorSystemPromptId: null,
-    attachedSkills: input.seatBSkills ?? [],
-    assistantCount: seatBAssistantWire.assistantCount,
-    assistant: seatBAssistantWire.assistant,
-  };
-  const extras: DiscussionParticipantSpecInput[] = input.extraDebaters.map((seat) => {
-    const wireAsst = toWireSeatAssistantFields('a', {
-      ...seat.assistant,
-      count: seat.assistantCount,
-    });
-    return {
-      participantId: seat.participantId,
-      displayName: seat.displayName.trim().length > 0 ? seat.displayName.trim() : seat.participantId,
-      role: 'debater',
-      provider: seat.model.provider,
-      modelId: canonicalizeBenchmarkModelId(seat.model.id),
-      effect: clampModelEffect(seat.model, seat.effect),
-      personaId: seat.personaId,
-      moderatorSystemPromptId: null,
-      attachedSkills: seat.attachedSkills,
-      assistantCount: wireAsst.assistantCount,
-      assistant: wireAsst.assistant,
-    };
-  });
-  const moderator: DiscussionParticipantSpecInput = {
-    participantId: 'moderator',
-    displayName: '중재자',
-    role: 'moderator',
-    provider: input.moderatorModel.provider,
-    modelId: canonicalizeBenchmarkModelId(input.moderatorModel.id),
-    effect: clampModelEffect(input.moderatorModel, input.moderatorEffect),
-    personaId: input.moderatorPersonaId,
-    moderatorSystemPromptId: input.moderatorSystemPromptId,
-    attachedSkills: input.moderatorSkills,
-    referenceScope: input.roomReferenceScope ?? null,
-    assistantCount: 0,
-    assistant: null,
-  };
-  return [debaterA, debaterB, ...extras, moderator];
-}
 
 export function extractDiscussionMultipartyFields(
   source: DiscussionMultipartySessionFields,
@@ -421,149 +309,6 @@ export interface SeatAssistantStatusSummary {
   readonly reasonLabel: string | null;
   readonly tooltip: string;
   readonly receiptCount: number;
-}
-
-function pickLatestStepReceipts(
-  receipts: readonly DiscussionAssistantReceipt[],
-): readonly DiscussionAssistantReceipt[] {
-  let latest = receipts[0];
-  for (const item of receipts) {
-    if (latest === undefined || item.updatedAtMs >= latest.updatedAtMs) {
-      latest = item;
-    }
-  }
-  if (latest === undefined) {
-    return [];
-  }
-  return receipts.filter((item) => item.stepId === latest.stepId);
-}
-
-function findPrimaryReasonLabel(
-  receipts: readonly DiscussionAssistantReceipt[],
-  preferredStatus: DiscussionAssistantRunStatus,
-): string | null {
-  for (const item of receipts) {
-    if (item.status === preferredStatus && item.reasonCode !== null) {
-      return formatAssistantReasonCodeLabel(item.reasonCode);
-    }
-  }
-  for (const item of receipts) {
-    if (item.reasonCode !== null) {
-      return formatAssistantReasonCodeLabel(item.reasonCode);
-    }
-  }
-  return null;
-}
-
-function resolveSeatAssistantKind(counts: {
-  readonly running: number;
-  readonly failed: number;
-  readonly cancelled: number;
-  readonly completed: number;
-}): DiscussionAssistantRunStatus {
-  if (counts.running > 0) return 'running';
-  if (counts.failed > 0) return 'failed';
-  if (counts.cancelled > 0) return 'cancelled';
-  if (counts.completed > 0) return 'completed';
-  return 'skipped';
-}
-
-function formatSeatAssistantBadgeText(input: {
-  readonly kind: DiscussionAssistantRunStatus;
-  readonly statusLabel: string;
-  readonly reasonLabel: string | null;
-  readonly completed: number;
-  readonly skipped: number;
-  readonly scopeLength: number;
-  readonly total: number;
-}): string {
-  if (input.kind === 'completed' && input.skipped > 0) {
-    return i18n.t('discussionRoom.seatAssistant.completedSkipped', {
-      completed: String(input.completed),
-      skipped: String(input.skipped),
-    });
-  }
-  if (input.reasonLabel !== null && input.kind !== 'completed') {
-    return `${input.statusLabel} · ${input.reasonLabel}`;
-  }
-  if (input.total > 1) {
-    const shown = input.completed > 0 ? input.completed : input.scopeLength;
-    return `${input.statusLabel} ${String(shown)}/${String(input.total)}`;
-  }
-  return input.statusLabel;
-}
-
-export function summarizeSeatAssistantStatus(
-  assistantCount: number,
-  seatReceipts: readonly DiscussionAssistantReceipt[],
-): SeatAssistantStatusSummary | null {
-  if (assistantCount <= 0 && seatReceipts.length === 0) {
-    return null;
-  }
-  if (seatReceipts.length === 0) {
-    return {
-      kind: 'waiting',
-      statusLabel: i18n.t('discussionRoom.assistantStatus.waiting'),
-      badgeText: i18n.t('discussionRoom.seatAssistant.waitingBadge', { total: String(assistantCount) }),
-      reasonLabel: null,
-      tooltip: i18n.t('discussionRoom.seatAssistant.waitingTooltip', { count: assistantCount }),
-      receiptCount: 0,
-    };
-  }
-  const runningReceipts = seatReceipts.filter((item) => item.status === 'running');
-  const scope = runningReceipts.length > 0 ? runningReceipts : pickLatestStepReceipts(seatReceipts);
-  const completed = scope.filter((item) => item.status === 'completed').length;
-  const skipped = scope.filter((item) => item.status === 'skipped').length;
-  const failed = scope.filter((item) => item.status === 'failed').length;
-  const cancelled = scope.filter((item) => item.status === 'cancelled').length;
-  const total = Math.max(scope.length, scope[0]?.assistantTotal ?? scope.length);
-  const kind = resolveSeatAssistantKind({
-    running: runningReceipts.length,
-    failed,
-    cancelled,
-    completed,
-  });
-  const statusLabel = formatAssistantRunStatusLabel(kind);
-  const reasonLabel = findPrimaryReasonLabel(scope, kind);
-  const badgeText = formatSeatAssistantBadgeText({
-    kind,
-    statusLabel,
-    reasonLabel,
-    completed,
-    skipped,
-    scopeLength: scope.length,
-    total,
-  });
-  const modelId = scope[0]?.modelId ?? '';
-  const tooltipParts = [
-    i18n.t('discussionRoom.seatAssistant.tooltipStatus', { status: statusLabel }),
-    ...(reasonLabel !== null ? [i18n.t('discussionRoom.reasonLine', { reason: reasonLabel })] : []),
-    ...(modelId.length > 0 ? [i18n.t('discussionRoom.seatAssistant.tooltipModel', { model: modelId })] : []),
-    i18n.t('discussionRoom.seatAssistant.tooltipReceipts', { count: seatReceipts.length }),
-  ];
-  return {
-    kind,
-    statusLabel,
-    badgeText,
-    reasonLabel,
-    tooltip: tooltipParts.join(' · '),
-    receiptCount: seatReceipts.length,
-  };
-}
-
-export function formatIssueCategoryLabel(category: DiscussionIssueCategory): string {
-  switch (category) {
-    case 'fact_conflict':
-      return i18n.t('discussionRoom.issueCategory.factConflict');
-    case 'causal_model_diff':
-      return i18n.t('discussionRoom.issueCategory.causalModelDiff');
-    case 'assumption_scope_diff':
-      return i18n.t('discussionRoom.issueCategory.assumptionScopeDiff');
-    case 'value_criteria_diff':
-      return i18n.t('discussionRoom.issueCategory.valueCriteriaDiff');
-    case 'missing_evidence':
-      return i18n.t('discussionRoom.issueCategory.missingEvidence');
-  }
 }
 
 export function formatIssueStatusLabel(status: DiscussionIssueStatus): string {

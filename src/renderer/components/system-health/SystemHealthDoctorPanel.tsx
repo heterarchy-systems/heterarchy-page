@@ -10,6 +10,7 @@ import type {
   SubsystemHealthState,
 } from '../../api/types';
 import type { GatewayOnlineStatus } from '../../app/ownerDecisionInboxState';
+import { useSkipInitialFetch } from '../../config/bootstrapPolicy';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_CARD } from '../../styles/twTokens';
 import { AlertIcon, CheckIcon, PlayIcon, RefreshIcon, ShieldIcon } from '../icons/MonolineIcons';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
@@ -22,7 +23,6 @@ export interface SystemHealthDoctorPanelProps {
   readonly client?: SystemHealthClient | undefined;
   readonly gatewayHealth: GatewayHealthTone | GatewayOnlineStatus;
   readonly projectId?: string | null | undefined;
-  readonly skipInitialFetch?: boolean | undefined;
   readonly compact?: boolean | undefined;
 }
 
@@ -414,10 +414,10 @@ function SystemHealthDoctorPanelInner({
   client,
   gatewayHealth,
   projectId,
-  skipInitialFetch = false,
   compact = false,
 }: SystemHealthDoctorPanelProps): ReactElement | null {
   const { t } = useTranslation();
+  const skipInitialFetch = useSkipInitialFetch();
   const state = useSystemHealthPanelController({
     client,
     gatewayHealth,

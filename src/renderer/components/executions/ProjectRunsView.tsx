@@ -210,7 +210,13 @@ function RunDetail(props: {
         onToggleReceipt={() => { setReceiptOpen((open) => !open); }}
         onRefresh={props.onRefresh}
       />
-<DagRunUsagePanel client={client} run={run} online={online} />
+      {client.getDagRunUsage !== undefined ? (
+        <DagRunUsagePanel
+          client={{ getDagRunUsage: client.getDagRunUsage.bind(client) }}
+          run={run}
+          online={online}
+        />
+      ) : null}
 
       {scopeError ? (
         <p
@@ -227,6 +233,7 @@ function RunDetail(props: {
           key={workbench.runId}
           model={workbench}
           layoutMode={layoutMode}
+          streamClient={client}
           online={online}
           initialSelectedNodeId={props.selectedNodeId}
           onRequestEdgeReceipt={onRequestEdgeReceipt}

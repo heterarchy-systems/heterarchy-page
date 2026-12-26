@@ -1,3 +1,4 @@
+import { dagRunSnapshotFilter } from '../../api/dagRunSnapshot';
 import type { DagRun, DagRunEvent, DagRunMember } from '../../api/types';
 import type {
   DagNodeView,
@@ -250,6 +251,8 @@ function mapSingleMemberNode(params: {
     isBlueprint: false,
   });
   const meta = pickMemberMeta(member, rawMember);
+  const snapshotFilter =
+    member.snapshotFilter ?? (rawMember !== undefined ? dagRunSnapshotFilter(run, rawMember) : null);
 
   return {
     nodeId: member.memberId,
@@ -260,6 +263,8 @@ function mapSingleMemberNode(params: {
     stageKind: BUCKET_TO_STAGE[roleBucket],
     subtitle: '',
     ...meta,
+    workspaceId: run.workspaceId,
+    snapshotFilter,
     modelLabel: member.modelLabel,
     workspaceMode: member.workspaceMode,
     statusTone: status.tone,

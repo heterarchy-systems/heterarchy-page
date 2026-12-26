@@ -155,15 +155,28 @@ export function toWireNotificationTargetMode(
   }
 }
 
-export interface ConsoleNotificationPubSubEvent {
-  readonly kind: ConsoleNotificationEventKind;
+interface ConsoleNotificationPubSubEventBase {
   readonly revision: number;
   readonly timestampMs: number;
   readonly redisConnected: boolean;
-  readonly item: ConsoleNotificationItem | null;
-  readonly items: readonly ConsoleNotificationItem[] | null;
-  readonly deletedId: string | null;
 }
+
+export type ConsoleNotificationPubSubEvent =
+  | (ConsoleNotificationPubSubEventBase & {
+      readonly kind: 'snapshot';
+      readonly items: readonly ConsoleNotificationItem[];
+    })
+  | (ConsoleNotificationPubSubEventBase & {
+      readonly kind: 'created' | 'updated';
+      readonly item: ConsoleNotificationItem | null;
+    })
+  | (ConsoleNotificationPubSubEventBase & {
+      readonly kind: 'deleted';
+      readonly deletedId: string | null;
+    })
+  | (ConsoleNotificationPubSubEventBase & {
+      readonly kind: 'read_all' | 'cleared';
+    });
 
 export function buildPublishNotificationWireBody(
   request: PublishConsoleNotificationRequest,

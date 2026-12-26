@@ -46,11 +46,6 @@ export const enDiscussionSetup = {
       'Estimated {{minCalls}}–{{maxCalls}} calls (6 on early convergence up to smart-gate & assistant upper bound) · {{promptBudgetK}}k tok prompt · {{seatSkillCapK}}k tok per-seat skills · {{sessionSkillCapK}}k tok unique session skills',
     duplicateSkillHint:
       'The same skill is attached to multiple seats. Attach it once to the shared common skills ($) bar below to share it automatically across all participants and assistants.',
-    callBudget: 'Call budget',
-    callBudgetAria: 'Call budget limit',
-    callBudgetAutoPlaceholder: 'Auto',
-    callBudgetAutoHint: 'Auto (backend computes it, assistants included)',
-    callBudgetOverrideHint: 'Manual override (1-256; range validated by the server)',
     autoReplaceBlocked: 'Replace with available models',
     refreshQuotaAria: 'Refresh model limits',
     reloadHarness: 'Reload',
@@ -109,8 +104,6 @@ export const enDiscussionSetup = {
   },
   effectBar: {
     title: 'Reasoning effort (Effect)',
-    groupAria: '{{seat}} Effect settings',
-    chipAria: '{{seat}} Effect {{effect}}',
   },
   personaBrowser: {
     noPacks: 'No discussion lineup packs registered.',
@@ -421,11 +414,6 @@ export const enDiscussionSetup = {
     round1ModeSequential: 'Sequential turns',
     seatsTitle: 'Seats',
     seatsCount: 'Moderator 1 · Debaters {{count}}',
-    addDebater: 'Add debater',
-    addSearch: 'Search personas',
-    addBlank: 'Empty seat (choose later)',
-    addLimit: 'Up to {{max}} debaters',
-    noMatches: 'No matching personas',
     tomlPreview: 'Advanced: TOML preview',
     cancel: 'Cancel',
     saving: 'Saving...',

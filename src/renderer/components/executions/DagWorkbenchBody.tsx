@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import type { SnapshotStreamClient } from '../../stores/streamBufferStore';
 import { DagWorkbenchEscalationBanner } from './DagWorkbenchEscalationBanner';
 import { DagWorkbenchNodeInspector } from './DagWorkbenchNodeInspector';
 import { DagWorkbenchStageFlow } from './DagWorkbenchStageFlow';
@@ -15,6 +16,7 @@ import type {
 export interface DagWorkbenchBodyProps {
   readonly model: WorkbenchModel;
   readonly layoutMode: WorkbenchLayoutMode;
+  readonly streamClient?: SnapshotStreamClient | undefined;
   readonly online?: boolean | undefined;
   readonly initialSelectedNodeId?: string | null | undefined;
   readonly onRequestEdgeReceipt?: ((eventSeq: number) => void) | undefined;
@@ -46,6 +48,7 @@ function pickDefaultNode(nodes: readonly WorkbenchNodeModel[]): WorkbenchNodeMod
 export function DagWorkbenchBody({
   model,
   layoutMode,
+  streamClient,
   online = true,
   initialSelectedNodeId,
   onRequestEdgeReceipt,
@@ -160,6 +163,7 @@ export function DagWorkbenchBody({
         <DagWorkbenchNodeInspector
           node={selectedNode}
           allNodes={model.nodes}
+          streamClient={streamClient}
           activeTab={activeTab}
           selectedEdgeSeq={selectedEdgeSeq}
           markdownRawMode={markdownRawMode}

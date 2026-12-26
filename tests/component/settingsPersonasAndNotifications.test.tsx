@@ -23,10 +23,9 @@ import {
   type NotificationPubSubTransport,
 } from '../../src/renderer/stores/notificationCenterStore';
 import type {
-  DesktopAppInfo,
   HeterarchyDesktopBridge,
-  TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 
 const BASE_PROPS: SettingsViewProps = {
   gatewayHealth: 'online',
@@ -78,30 +77,12 @@ const CUSTOM_PERSONA: DiscussionPersonaItem = {
 };
 
 function installBridge(sendNotification: HeterarchyDesktopBridge['sendNotification']): void {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'https://gateway.example.com',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'Status-only',
-  };
   Object.defineProperty(window, 'heterarchyDesktop', {
-    value: {
-      pickDirectory: () => Promise.resolve(null),
-      getAppInfo: () => Promise.resolve(appInfo),
-      getTerminalCapability: () => Promise.resolve(terminalStatus),
-      closeWindow: () => Promise.resolve(),
-      sendNotification,
-    } satisfies HeterarchyDesktopBridge,
+    value: createStubDesktopBridge({
+      appInfo: { gatewayUrl: 'https://gateway.example.com' },
+      terminalCapability: { reason: 'Status-only' },
+      overrides: { sendNotification },
+    }),
     configurable: true,
     writable: true,
   });
@@ -340,8 +321,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
             timestampMs: nowMs,
             redisConnected: true,
             item: serverItem,
-            items: null,
-            deletedId: null,
           });
           return Promise.resolve(serverItem);
         },
@@ -358,6 +337,17 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
       clearConsoleNotifications: vi.fn(() =>
         Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 }),
       ),
+      triageConsoleNotifications: vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          action: 'mark_read' as const,
+          affectedCount: 0,
+          affectedIds: [],
+          redisConnected: true,
+          unreadCount: 0,
+          revision: 1,
+        }),
+      ),
       streamConsoleNotifications: vi.fn(
         (
           onEvent: (event: ConsoleNotificationPubSubEvent) => void,
@@ -369,9 +359,7 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
             revision: 0,
             timestampMs: nowMs,
             redisConnected: true,
-            item: null,
             items: [],
-            deletedId: null,
           });
           return new Promise<void>((resolve) => {
             signal?.addEventListener('abort', () => resolve(), { once: true });
@@ -418,8 +406,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
           epochNumber: 2,
           dedupeKey: 'disc-epoch:disc-ext-99:2',
         },
-        items: null,
-        deletedId: null,
       });
     });
 
@@ -434,9 +420,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
         revision: 3,
         timestampMs: nowMs + 100,
         redisConnected: true,
-        item: null,
-        items: null,
-        deletedId: null,
       });
     });
     expect(store.getSnapshot().unreadCount).toBe(0);
@@ -447,9 +430,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
         revision: 4,
         timestampMs: nowMs + 150,
         redisConnected: true,
-        item: null,
-        items: null,
-        deletedId: null,
       });
     });
     expect(store.getSnapshot().items).toHaveLength(0);

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
   decodeDiscussionScheduleHandoffResponse,
-  decodePendingScheduledRuns,
   decodeSchedulesResponse,
 } from '../../src/renderer/api/scheduledDecoders';
 
@@ -35,10 +34,16 @@ const occurrence = {
   error: null,
 };
 
+const REQUIRED_SCHEDULE_GOVERNANCE_FIELDS = {
+  created_by_kind: 'user',
+  approval_state: 'approved',
+} as const;
+
 describe('Scheduled response decoders', () => {
   it('decodes action, timezone, and nullable workspaces from a saved schedule', () => {
     const response = decodeSchedulesResponse({
       schedules: [{
+        ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
         schedule_id: 'sched-1',
         title: 'Nightly conversation',
         workspace_id: null,
@@ -68,33 +73,10 @@ describe('Scheduled response decoders', () => {
     expect(response.schedules[0]?.lastOccurrence?.status).toBe('waiting_executor');
   });
 
-  it('decodes the pending executor snapshot and rejects an unknown occurrence state', () => {
-    const pending = decodePendingScheduledRuns({
-      runs: [{
-        occurrence,
-        action: chatAction,
-        workspace_id: null,
-        workspace_name: 'Personal',
-        prompt_text: 'Discuss the next milestone.',
-        skill_ids: ['safe-read'],
-      }],
-    });
-    expect(pending.runs[0]?.skillIds).toEqual(['safe-read']);
-    expect(pending.runs[0]?.action.kind).toBe('chat');
-
-    expect(() => decodePendingScheduledRuns({
-      runs: [{
-        occurrence: { ...occurrence, status: 'sent' },
-        action: chatAction,
-        workspace_id: null,
-        workspace_name: 'Personal',
-        prompt_text: 'Discuss the next milestone.',
-        skill_ids: [],
-      }],
-    })).toThrow(WireDecodeError);
-
+  it('omits skipped occurrences cleanly in schedule list decoding', () => {
     const skipped = decodeSchedulesResponse({
       schedules: [{
+        ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
         schedule_id: 'sched-1',
         title: 'Nightly conversation',
         workspace_id: null,
@@ -117,6 +99,7 @@ describe('Scheduled response decoders', () => {
     const coalesced = decodeSchedulesResponse({
       schedules: [
         {
+          ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
           schedule_id: 'sched-1',
           title: 'Nightly conversation',
           workspace_id: null,
@@ -142,6 +125,7 @@ describe('Scheduled response decoders', () => {
   it('decodes a DAG schedule action with optional pinned or null authority', () => {
     const response = decodeSchedulesResponse({
       schedules: [{
+        ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
         schedule_id: 'sched-dag',
         title: 'Workspace DAG',
         workspace_id: '11111111-1111-4111-8111-111111111111',
@@ -210,6 +194,7 @@ describe('Scheduled response decoders', () => {
 
     const leaseFreeResponse = decodeSchedulesResponse({
       schedules: [{
+        ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
         schedule_id: 'sched-dag-ro',
         title: 'Lease-free DAG',
         workspace_id: '11111111-1111-4111-8111-111111111111',
@@ -270,6 +255,7 @@ describe('Scheduled response decoders', () => {
     };
     expect(() => decodeSchedulesResponse({
       schedules: [{
+        ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
         schedule_id: 'sched-dag',
         title: 'Workspace DAG',
         workspace_id: '11111111-1111-4111-8111-111111111111',
@@ -293,25 +279,41 @@ describe('Scheduled response decoders', () => {
     })).toThrow(WireDecodeError);
   });
 
-  it('falls back safely on legacy fixtures while strictly validating present autonomy and approval fields', () => {
+  it('rejects omitted created_by_kind/approval_state/authority fail-closed and validates present autonomy fields', () => {
+    const baseMissingGovernance = {
+      schedule_id: 'sched-legacy',
+      title: 'Legacy schedule',
+      workspace_id: null,
+      workspace_name: 'Personal',
+      prompt_text: 'Run nightly summary.',
+      cron_expression: '0 22 * * *',
+      frequency_label: '매일 22:00',
+      skill_package_id: null,
+      enabled: true,
+      last_run_at_ms: null,
+      last_run_status: null,
+      created_at_ms: 1_700_000_000_000,
+      trigger: { kind: 'cron', cron_expression: '0 22 * * *', timezone: 'Asia/Seoul' },
+      action: chatAction,
+      next_run_at_ms: 1_800_000_000_000,
+      last_occurrence: occurrence,
+    };
+    expect(() => decodeSchedulesResponse({ schedules: [baseMissingGovernance] })).toThrow(WireDecodeError);
+    expect(() =>
+      decodeSchedulesResponse({
+        schedules: [{ ...baseMissingGovernance, created_by_kind: 'user' }],
+      }),
+    ).toThrow(WireDecodeError);
+    expect(() =>
+      decodeSchedulesResponse({
+        schedules: [{ ...baseMissingGovernance, approval_state: 'approved' }],
+      }),
+    ).toThrow(WireDecodeError);
+
     const legacyDecoded = decodeSchedulesResponse({
       schedules: [{
-        schedule_id: 'sched-legacy',
-        title: 'Legacy schedule',
-        workspace_id: null,
-        workspace_name: 'Personal',
-        prompt_text: 'Run nightly summary.',
-        cron_expression: '0 22 * * *',
-        frequency_label: '매일 22:00',
-        skill_package_id: null,
-        enabled: true,
-        last_run_at_ms: null,
-        last_run_status: null,
-        created_at_ms: 1_700_000_000_000,
-        trigger: { kind: 'cron', cron_expression: '0 22 * * *', timezone: 'Asia/Seoul' },
-        action: chatAction,
-        next_run_at_ms: 1_800_000_000_000,
-        last_occurrence: occurrence,
+        ...baseMissingGovernance,
+        ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
       }],
     });
     const legacyJob = legacyDecoded.schedules[0];
@@ -401,6 +403,7 @@ describe('Scheduled response decoders', () => {
 
   it('reads a native organization team target and rejects organization_id without team_id', () => {
     const nativeJob = {
+      ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
       schedule_id: 'sched-native',
       title: 'Weekly review council',
       workspace_id: null,

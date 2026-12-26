@@ -13,11 +13,9 @@ import {
   DISCUSSION_MAX_ATTACHED_SKILLS,
   DISCUSSION_PER_SKILL_CAP_TOKENS,
   computeDiscussionCallAndSkillSummary,
-  estimateTokensUtf8,
   resolveDiscussionBudgetSpec,
-  resolveDiscussionSkillLimits,
 } from '../../src/renderer/components/center/discussionBudgetEstimator';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { toCreateDiscussionSessionRequest } from '../../src/renderer/components/center/runDiscussion';
 import { WireDecodeError } from '../../src/shared/decode';
 
@@ -100,15 +98,7 @@ function makeBaseRawSummary(overrides: Record<string, unknown> = {}): Record<str
   };
 }
 
-describe('estimateTokensUtf8 & backend budget constant parity', () => {
-  it('matches the cross-repo Rust/Python/TS golden vectors exactly', () => {
-    expect(estimateTokensUtf8('')).toBe(0);
-    expect(estimateTokensUtf8('a')).toBe(1);
-    expect(estimateTokensUtf8('abcd')).toBe(2);
-    expect(estimateTokensUtf8('가나다')).toBe(3);
-    expect(estimateTokensUtf8('Hello 토론 123')).toBe(6);
-  });
-
+describe('backend budget constant parity', () => {
   it('aligns standard/deep prompt and skill budgets with orchestration and gateway', () => {
     expect(DISCUSSION_MAX_ATTACHED_SKILLS).toBe(32);
     expect(DISCUSSION_PER_SKILL_CAP_TOKENS).toBe(16_000);
@@ -177,10 +167,6 @@ describe('estimateTokensUtf8 & backend budget constant parity', () => {
       contextBudgets: null,
     });
     expect(legacyNull.contextBudgets).toBeNull();
-    expect(resolveDiscussionSkillLimits(legacyNull.contextBudgets)).toEqual({
-      maxAttachedSkills: 32,
-      perSkillCapTokens: 16_000,
-    });
 
     const serverBudgets = {
       standard: {
@@ -206,10 +192,6 @@ describe('estimateTokensUtf8 & backend budget constant parity', () => {
     expect(resolveDiscussionBudgetSpec('deep', decoded.contextBudgets)).toEqual({
       preset: 'deep',
       ...serverBudgets.deep,
-    });
-    expect(resolveDiscussionSkillLimits(decoded.contextBudgets)).toEqual({
-      maxAttachedSkills: 40,
-      perSkillCapTokens: 20_000,
     });
 
     const summary = computeDiscussionCallAndSkillSummary(
@@ -334,7 +316,7 @@ describe('contextPreset wire decoding & request forwarding boundaries', () => {
   });
 
   it('forwards optional contextPreset on create and fork wire bodies only when specified', () => {
-    const defaultModel = getModelCatalogSnapshot().defaultModel;
+    const defaultModel = requireLoadedModelCatalog().defaultModel;
     const baseReq = toCreateDiscussionSessionRequest({
       requestId: 'req-1',
       goal: '예산 검증',

@@ -1,6 +1,7 @@
 import type { DagRunId, WorkspaceId } from '../../shared/ids';
 import type { DagRunTaskLane } from './dagConvergenceTypes';
-import type { DagRunAcceptanceCriterionInput, DiscussionAdrReceipt } from './types';
+import type { DagRunAcceptanceCriterionInput } from './dagRunDriverTypes';
+import type { DiscussionAdrReceipt } from './types/primitives';
 
 /** S5 Core vs Auxiliary Console health classification. */
 export type SubsystemTier = 'CORE' | 'AUXILIARY';
@@ -191,6 +192,7 @@ export interface McpPinnedTool {
 export type McpDiscoverySource =
   | 'heterarchy_builtin'
   | 'codex_global'
+  | 'claude_global'
   | 'antigravity_global'
   | 'workspace_config';
 
@@ -250,9 +252,9 @@ export interface UpsertMcpRegistryServerRequest {
   readonly url?: string | null | undefined;
   readonly envKeys?: readonly string[] | undefined;
   readonly accessClass: McpAccessClass;
-  readonly scope?: McpScope | undefined;
+  readonly scope: McpScope;
   readonly workspaceIds?: readonly string[] | undefined;
-  readonly enabled?: boolean | undefined;
+  readonly enabled: boolean;
   /** Omitted or null preserves the current pins. An explicit empty array clears them. */
   readonly pinnedTools?: readonly McpPinnedTool[] | null | undefined;
   readonly description?: string | undefined;

@@ -1,14 +1,10 @@
 import { parseDagRunId, type SnapshotId, type WorkspaceId } from '../../shared/ids';
 import type {
   ChatOrchestrationCardView,
-  DagRunMemberView,
   DagRunView,
   ThreadSummary,
 } from '../components/types/uiModels';
 import type { GatewayClient } from './gatewayClient';
-import { i18n } from '../i18n';
-import { dagRunStateLabelKey } from '../components/common/dagRunStateLabels';
-import { isDagRunCompletedState, isDagRunMemberActivelyWorking } from './dagRunLifecycleAuthority';
 import type { ConsoleItemMeta, DagRun } from './types';
 
 export interface DagRunLiveSyncMember {
@@ -274,35 +270,6 @@ export interface DagRunFocusedSelection {
   readonly syncedRunId: string | null;
 }
 
-export function resolveDagRunActiveMember(params: {
-  readonly members: readonly DagRunMemberView[] | undefined;
-  readonly focusedSelection: DagRunFocusedSelection | null;
-  readonly selectedMemberName: string | null;
-  readonly currentRunId: string | null;
-}): DagRunMemberView | null {
-  const { members, focusedSelection, selectedMemberName, currentRunId } = params;
-  if (members === undefined || members.length === 0) {
-    return null;
-  }
-  const effectiveFocusedId =
-    focusedSelection !== null &&
-    focusedSelection.syncedSelectedName === selectedMemberName &&
-    focusedSelection.syncedRunId === currentRunId
-      ? focusedSelection.memberId
-      : null;
-  return (
-    (effectiveFocusedId !== null
-      ? members.find((m) => m.memberId === effectiveFocusedId)
-      : undefined) ??
-    (selectedMemberName !== null
-      ? members.find((m) => m.rosterName === selectedMemberName)
-      : undefined) ??
-    members.find((m) => m.memberState === 'WORKING' || m.memberState === 'WAKE_QUEUED') ??
-    members.at(0) ??
-    null
-  );
-}
-
 export interface HeaderStudioToggleVisibility {
   readonly showDagToggle: boolean;
 }
@@ -323,8 +290,6 @@ export function retireReplacedDagRun(params: {
   readonly nowMs: number;
   readonly client: GatewayClient;
   readonly consoleItemMetaByKey: Map<string, ConsoleItemMeta>;
-  readonly dismissedDagRunIds: Set<string>;
-  readonly dismissedThreadIds: Set<string>;
   readonly setThreadsByWorkspace: (
     updater: (prev: ReadonlyMap<string, readonly ThreadSummary[]>) => Map<string, readonly ThreadSummary[]>,
   ) => void;
@@ -334,68 +299,17 @@ export function retireReplacedDagRun(params: {
   const {
     replacedRunId,
     workspaceId,
-    resolvedTitle,
-    parentThreadId,
-    nowMs,
     client,
     consoleItemMetaByKey,
-    dismissedDagRunIds,
-    dismissedThreadIds,
   } = params;
   const oldExecThreadId = `exec-${replacedRunId}`;
-  const oldDagMeta = consoleItemMetaByKey.get(`dag:${replacedRunId}`);
-  const oldExecMeta = consoleItemMetaByKey.get(`thread:${oldExecThreadId}`);
-  dismissedDagRunIds.add(replacedRunId);
-  dismissedThreadIds.add(oldExecThreadId);
-  consoleItemMetaByKey.set(`dag:${replacedRunId}`, {
-    itemKind: 'dag',
-    itemId: replacedRunId,
-    workspaceId,
-    customTitle: oldDagMeta?.customTitle ?? resolvedTitle,
-    isFavorite: oldDagMeta?.isFavorite ?? false,
-    isDeleted: true,
-    updatedAtMs: nowMs,
-    parent_item_id: oldDagMeta?.parent_item_id ?? parentThreadId ?? null,
-    execution_mode: 'dag',
-  });
-  consoleItemMetaByKey.set(`thread:${oldExecThreadId}`, {
-    itemKind: 'thread',
-    itemId: oldExecThreadId,
-    workspaceId,
-    customTitle: oldExecMeta?.customTitle ?? resolvedTitle,
-    isFavorite: oldExecMeta?.isFavorite ?? false,
-    isDeleted: true,
-    updatedAtMs: nowMs,
-    parent_item_id: oldExecMeta?.parent_item_id ?? parentThreadId ?? null,
-    execution_mode: 'dag',
-  });
-  if (typeof client.upsertConsoleItemMetadata === 'function') {
-    void client
-      .upsertConsoleItemMetadata({
-        itemKind: 'dag',
-        itemId: replacedRunId,
-        workspaceId,
-        isDeleted: true,
-        execution_mode: 'dag',
-      })
-      .catch(() => undefined);
-    void client
-      .upsertConsoleItemMetadata({
-        itemKind: 'thread',
-        itemId: oldExecThreadId,
-        workspaceId,
-        isDeleted: true,
-        execution_mode: 'dag',
-      })
-      .catch(() => undefined);
-  }
+  consoleItemMetaByKey.delete(`dag:${replacedRunId}`);
+  consoleItemMetaByKey.delete(`thread:${oldExecThreadId}`);
   try {
     const parsedReplacedRunId = parseDagRunId(replacedRunId);
-    if (typeof client.abortDagRun === 'function') {
-      void client.abortDagRun(workspaceId, parsedReplacedRunId).catch(() => undefined);
-    }
+    void client.deleteDagRun(workspaceId, parsedReplacedRunId).catch(() => undefined);
   } catch {
-    // Non-UUID placeholder run IDs do not require server abort
+    // Non-UUID placeholder run IDs do not require server delete
   }
   params.setThreadsByWorkspace((prev) => {
     const next = new Map(prev);
@@ -408,55 +322,3 @@ export function retireReplacedDagRun(params: {
   params.setDagRun((curr) => (curr?.dagRunId === replacedRunId ? null : curr));
 }
 
-export function formatDagRunStatusBadge(
-  state: DagRunView['state'],
-  isPaused: boolean,
-): { readonly label: string; readonly cls: string } {
-  if (state === 'HUMAN_REVIEW') {
-    return {
-      label: i18n.t(dagRunStateLabelKey(state)),
-      cls: 'bg-[var(--warning-soft)] text-[var(--warning)]',
-    };
-  }
-  if (isPaused) {
-    return { label: i18n.t('dag.state.paused'), cls: 'bg-[var(--warning-soft)] text-[var(--warning)]' };
-  }
-  const label = i18n.t(dagRunStateLabelKey(state));
-  if (state === 'ABORTED') {
-    return { label, cls: 'bg-[var(--error-soft)] text-[var(--error)]' };
-  }
-  if (isDagRunCompletedState(state)) {
-    return { label, cls: 'bg-[var(--success-soft)] text-[var(--success)]' };
-  }
-  return { label, cls: 'bg-[var(--link-soft)] text-[var(--link)]' };
-}
-
-/**
- * Ensures completed (`SETTLED` / `CANDIDATE_READY`) or `ABORTED` runs never render
- * leftover unconsumed `WAKE_QUEUED` or stale `WORKING` indicators in UI rosters or graphs.
- */
-export function normalizeDagRunViewForDisplay(dagRun: DagRunView): DagRunView {
-  const isCompleted = isDagRunCompletedState(dagRun.state);
-  const isAborted = dagRun.state === 'ABORTED';
-  if (!isCompleted && !isAborted) {
-    return dagRun;
-  }
-  const hasStaleActive = dagRun.members.some((member) =>
-    isDagRunMemberActivelyWorking(member.memberState),
-  );
-  if (!hasStaleActive) {
-    return dagRun;
-  }
-  const targetIdleState: DagRunMemberView['memberState'] = isAborted ? 'STOPPED' : 'WAITING';
-  const members = dagRun.members.map((member) =>
-    isDagRunMemberActivelyWorking(member.memberState)
-      ? {
-          ...member,
-          memberState: targetIdleState,
-          activeSnapshotId: null,
-          inflightTargetSeq: member.committedSeenSeq,
-        }
-      : member,
-  );
-  return { ...dagRun, members };
-}

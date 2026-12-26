@@ -1,15 +1,12 @@
 import {
-  decodeMcpConnectionsResponse,
   decodeSchedulesResponse,
   decodeSkillPackagesResponse,
 } from './decoders';
 import { buildCreateScheduleWireBody } from './scheduledWireHelpers';
 import type {
   CreateScheduleRequest,
-  McpConnectionsResponse,
   SchedulesResponse,
   SkillPackagesResponse,
-  UpsertMcpConnectionRequest,
   UpsertSkillPackageRequest,
 } from './types';
 
@@ -20,39 +17,6 @@ export type ConsoleCatalogRequestJsonFn = (
   body: unknown,
   signal?: AbortSignal,
 ) => Promise<unknown>;
-
-export async function fetchConsoleMcpConnections(
-  req: ConsoleCatalogRequestJsonFn,
-  signal?: AbortSignal,
-): Promise<McpConnectionsResponse> {
-  return decodeMcpConnectionsResponse(
-    await req('GET', '/diagnostics/console/mcp-connections', 'none', undefined, signal),
-  );
-}
-
-export async function upsertConsoleMcpConnection(
-  req: ConsoleCatalogRequestJsonFn,
-  request: UpsertMcpConnectionRequest,
-  signal?: AbortSignal,
-): Promise<McpConnectionsResponse> {
-  return decodeMcpConnectionsResponse(
-    await req(
-      'POST',
-      '/diagnostics/console/mcp-connections',
-      'none',
-      {
-        id: request.id,
-        name: request.name,
-        description: request.description,
-        transport: request.transport,
-        endpoint: request.endpoint,
-        auth_kind: request.authKind,
-        target: request.target,
-      },
-      signal,
-    ),
-  );
-}
 
 export async function fetchConsoleSkillPackages(
   req: ConsoleCatalogRequestJsonFn,

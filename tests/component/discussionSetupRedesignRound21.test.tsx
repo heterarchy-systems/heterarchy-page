@@ -12,14 +12,14 @@ import {
   DiscussionRoom,
   type DiscussionRoomClient,
 } from '../../src/renderer/components/center/DiscussionRoom';
-import { defaultDiscussionPersonaAssignmentsStore } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
+import { DISCUSSION_SEAT_PERSONAS_STORAGE_KEY } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
 
 beforeEach(() => {
-  defaultDiscussionPersonaAssignmentsStore.resetAll();
+  window.localStorage.removeItem(DISCUSSION_SEAT_PERSONAS_STORAGE_KEY);
 });
 
 afterEach(() => {
-  defaultDiscussionPersonaAssignmentsStore.resetAll();
+  window.localStorage.removeItem(DISCUSSION_SEAT_PERSONAS_STORAGE_KEY);
   cleanup();
 });
 
@@ -203,6 +203,7 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
       streamSession: vi.fn(() => new Promise<void>(() => undefined)),
       submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
       stopSession: vi.fn(() => Promise.reject(new Error('unused'))),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
       listPersonas: vi.fn(() => Promise.resolve({ personas: SAMPLE_PERSONAS })),
     };
 
@@ -378,6 +379,7 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
       streamSession: vi.fn(() => new Promise<void>(() => undefined)),
       submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
       stopSession: vi.fn(() => Promise.reject(new Error('unused'))),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
       listPersonas: vi.fn(() => Promise.resolve({ personas: sixPackPersonas })),
     };
 

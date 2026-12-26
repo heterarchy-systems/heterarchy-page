@@ -403,7 +403,9 @@ export async function postDagRunEventAction(params: {
     knownProfiles: readonly AgentProfileView[],
   ) => Promise<void>;
 }): Promise<void> {
-  if (params.dagRun === null || params.activeWorkspace === null) return;
+  if (params.dagRun === null || params.activeWorkspace === null) {
+    throw new Error('Active DAG run and workspace are required to post a DAG run event.');
+  }
   params.realtimeStore.assertMutationsUnlocked();
   await params.client.postDagRunEvent(
     params.activeWorkspace.workspaceId,
@@ -431,7 +433,10 @@ export async function convergeCandidateAction(params: {
   ) => Promise<void>;
   readonly t: TFunction;
 }): Promise<void> {
-  if (params.dagRun === null || params.activeWorkspace === null) return;
+  if (params.dagRun === null || params.activeWorkspace === null) {
+    params.setGateError(params.t('errors.converge'));
+    return;
+  }
   params.realtimeStore.assertMutationsUnlocked();
   params.setGateError(null);
   params.setIsConverging(true);
@@ -478,7 +483,10 @@ export async function forgeSettleAction(params: {
   ) => Promise<void>;
   readonly t: TFunction;
 }): Promise<void> {
-  if (params.dagRun === null || params.activeWorkspace === null) return;
+  if (params.dagRun === null || params.activeWorkspace === null) {
+    params.setGateError(params.t('errors.settle'));
+    return;
+  }
   params.realtimeStore.assertMutationsUnlocked();
   params.setGateError(null);
   params.setIsSettling(true);

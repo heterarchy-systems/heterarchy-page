@@ -2,10 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  DesktopAppInfo,
   HeterarchyDesktopBridge,
-  TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
@@ -22,32 +21,15 @@ import {
   SIDEBAR_MIN_WIDTH,
   SIDEBAR_WIDTH_STORAGE_KEY,
 } from '../../src/renderer/components/sidebar/ProjectSidebar';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 function createStubBridge(pickedPath: string | null = '/Users/dev/herterarchy'): HeterarchyDesktopBridge {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'https://gateway.example.com',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'Status-only capability in Electron sandbox',
-  };
-  return {
-    pickDirectory: vi.fn(() => Promise.resolve(pickedPath)),
-    getAppInfo: vi.fn(() => Promise.resolve(appInfo)),
-    getTerminalCapability: vi.fn(() => Promise.resolve(terminalStatus)),
-    closeWindow: vi.fn(() => Promise.resolve()),
-  };
+  return createStubDesktopBridge({
+    pickedPath,
+    appInfo: { gatewayUrl: 'https://gateway.example.com' },
+    terminalCapability: { reason: 'Status-only capability in Electron sandbox' },
+  });
 }
 
 function makeHarness(): DiscussionHarnessTemplate {
@@ -365,7 +347,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
 
   it('renders editorial Live Feed (phase stepper, participant cards, focused issue, collapsible prior round, excerpts) and opens inline Full-Turn Reader while keeping header and right sidebar live', async () => {
     const user = userEvent.setup();
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const modelA = catalog.modelsById.get('gemini-4-carbon') ?? catalog.defaultModel;
     const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
     const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;
@@ -642,7 +624,7 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
 
   it('renders a concise h1 with a collapsed full-goal toggle for a 1000+ char goal and an actionable error card', async () => {
     const user = userEvent.setup();
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const modelA = catalog.modelsById.get('gemini-4-carbon') ?? catalog.defaultModel;
     const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
     const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;

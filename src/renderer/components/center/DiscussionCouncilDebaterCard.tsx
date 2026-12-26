@@ -21,7 +21,7 @@ import {
   DiscussionEffectCallout,
   DiscussionSeatEffectEmblem,
 } from './ModelEffectVisuals';
-import { resolveMaxEffectVariant } from './modelEffectStyles';
+import { resolveExtraEffectVariant, resolveMaxEffectVariant } from './modelEffectStyles';
 import {
   DISCUSSION_ASSISTANT_COUNTS,
   type DiscussionAssistantCount,
@@ -366,11 +366,14 @@ function DebaterCardExpandedBody({
         onSelectDirectEffect={onChangeEffect}
       />
 
-      {resolveMaxEffectVariant(selectedEffect, model.provider) !== null ? (
+      {selectedEffect === 'ultra' ||
+      selectedEffect === 'extra' ||
+      resolveMaxEffectVariant(selectedEffect, model.provider, model.id) !== null ? (
         <DiscussionEffectCallout
           testIdSuffix={seatKey}
           selectedEffect={selectedEffect}
           provider={model.provider}
+          modelId={model.id}
           effectBurstKey={0}
           reduceMotion={true}
         />
@@ -470,6 +473,7 @@ function DebaterCardHeaderRow({
             <DiscussionSeatEffectEmblem
               effect={selectedEffect}
               provider={model.provider}
+              modelId={model.id}
               className="size-3 shrink-0"
             />
             <span className="truncate">
@@ -614,7 +618,8 @@ export function DiscussionCouncilDebaterCard({
     assistantConfig.count > 0
       ? t('discussionSetup.debaterCard.assistantSummary', { people: String(assistantConfig.count) })
       : t('discussionSetup.shared.noAssistants');
-  const maxVariant = resolveMaxEffectVariant(selectedEffect, model.provider);
+  const maxVariant = resolveMaxEffectVariant(selectedEffect, model.provider, model.id);
+  const extraVariant = resolveExtraEffectVariant(selectedEffect, model.id);
   const handleSelectProfile = (
     profileId: string,
     nextModel: BenchmarkModelSpec,
@@ -634,6 +639,7 @@ export function DiscussionCouncilDebaterCard({
       data-speaking="false"
       data-ultra={selectedEffect === 'ultra' ? 'true' : 'false'}
       data-extra={selectedEffect === 'extra' ? 'true' : 'false'}
+      data-extra-variant={extraVariant ?? 'false'}
       data-max={maxVariant ?? 'false'}
       className={`rounded-2xl border bg-[var(--card)] transition-colors ${
         isPersonaTarget ? 'border-[var(--link)] ring-1 ring-[var(--link)]/25' : 'border-[var(--card-border)]'

@@ -2,13 +2,27 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import { LOCAL_MODULE_CHANNELS, LOCAL_MODULE_LABELS, type LocalModuleId } from '../shared/localModules';
 import { LocalModuleController } from './localModuleController';
 import { localModuleHost } from './localModuleHost';
-import { isTrustedIpcFrameUrl } from './security';
+import { isLoopbackHost, isTrustedMainFrameIpcSender } from './security';
 
-export function registerModuleControlIpc(gatewayOrigin: string, devServerOrigin: string | null): void {
-  const url = new URL(gatewayOrigin);
-  const enabled = process.platform === 'darwin' && url.protocol === 'http:' &&
-    ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.port === '7979';
-  const controller = new LocalModuleController(localModuleHost, enabled);
+function isLocalGatewayControlEnabled(gatewayOrigin: string): boolean {
+  if (process.platform !== 'darwin') return false;
+  try {
+    const url = new URL(gatewayOrigin);
+    return url.protocol === 'http:' && isLoopbackHost(url.hostname) && url.port === '7979';
+  } catch {
+    return false;
+  }
+}
+
+export function registerModuleControlIpc(
+  getGatewayOrigin: () => string,
+  devServerOrigin: string | null,
+  allowedFileUrl?: string,
+): void {
+  const controller = new LocalModuleController(
+    localModuleHost,
+    () => isLocalGatewayControlEnabled(getGatewayOrigin()),
+  );
   let quitting = false;
   app.on('before-quit', (event) => {
     if (!controller.isRestarting()) return;
@@ -19,8 +33,7 @@ export function registerModuleControlIpc(gatewayOrigin: string, devServerOrigin:
   });
   const authorize = (event: Electron.IpcMainInvokeEvent): Electron.BrowserWindow => {
     const window = BrowserWindow.fromWebContents(event.sender);
-    if (window === null || event.senderFrame !== event.sender.mainFrame ||
-      !isTrustedIpcFrameUrl(event.senderFrame.url, devServerOrigin)) {
+    if (window === null || !isTrustedMainFrameIpcSender(event, devServerOrigin, allowedFileUrl)) {
       throw new Error('Untrusted IPC caller rejected');
     }
     return window;

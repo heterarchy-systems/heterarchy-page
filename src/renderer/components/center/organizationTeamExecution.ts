@@ -22,6 +22,25 @@ export interface TeamLaunchDagRequest {
   readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
 }
 
+export interface OrganizationTeamActions {
+  readonly addMember: (
+    teamId: string,
+    input: {
+      readonly expectedTeamRevision: number;
+      readonly profileId: string;
+      readonly role: string | null;
+      readonly personaSkillId?: string | null | undefined;
+    },
+  ) => Promise<void>;
+  readonly removeMember: (
+    teamId: string,
+    input: { readonly expectedTeamRevision: number; readonly participationId: string },
+  ) => Promise<void>;
+  readonly retireTeam: (teamId: string, expectedTeamRevision: number) => Promise<void>;
+  readonly deleteTeam?: ((teamId: string, expectedTeamRevision: number) => Promise<void>) | undefined;
+  readonly launchTeamDag: (request: TeamLaunchDagRequest) => Promise<void>;
+}
+
 export function extractNativeTeamOptions(
   ledger: NativeOrganizationLedger | null,
 ): readonly OrganizationTeamOption[] {

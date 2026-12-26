@@ -78,8 +78,6 @@ export interface ChatTurnExecutionDeps {
   readonly activeThreadIdRef: RefObject<string | null>;
   readonly composerBridgeRef: RefObject<IsolatedComposerHandle | null>;
   readonly consoleItemMetaByKeyRef: RefObject<Map<string, ConsoleItemMeta>>;
-  readonly dismissedDagRunIdsRef: RefObject<Set<string>>;
-  readonly dismissedThreadIdsRef: RefObject<Set<string>>;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly activeWorkspace: WorkspaceRecord | null;
   readonly discussionSessions: readonly DiscussionSessionSnapshot[];
@@ -217,8 +215,6 @@ function retireAndPersistNativeRunLaunch(params: {
       nowMs: currentTimeMs(),
       client: deps.client,
       consoleItemMetaByKey: deps.consoleItemMetaByKeyRef.current,
-      dismissedDagRunIds: deps.dismissedDagRunIdsRef.current,
-      dismissedThreadIds: deps.dismissedThreadIdsRef.current,
       setThreadsByWorkspace: deps.setThreadsByWorkspace,
       setDagRunHistory: deps.setDagRunHistory,
       setDagRun: deps.setDagRun,
@@ -275,7 +271,7 @@ function handleNativeDagRunObserved(params: {
     run.dagRunId,
     resolveEffectiveApprovalMode(overrides?.approvalMode, deps.approvalMode),
   );
-  if (members.length > 0 && typeof deps.client.listProfiles === 'function') {
+  if (members.length > 0) {
     void deps.refreshProfiles();
   }
   params.runLiveSync.handleRun(run, members);

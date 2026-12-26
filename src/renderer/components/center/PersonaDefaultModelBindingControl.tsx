@@ -74,6 +74,9 @@ export function PersonaDefaultModelBindingControl({
       updateBinding({ ...currentBinding, mode: 'profile', profileRef: firstProfileRef });
       return;
     }
+    if (selectedModel === null) {
+      return;
+    }
     updateBinding({
       mode: 'model',
       profileRef: '',
@@ -183,8 +186,8 @@ export function PersonaDefaultModelBindingControl({
             <select
               aria-label={t('discussionSetup.personaBinding.modelAria')}
               data-testid="persona-default-model-select"
-              disabled={disabled}
-              value={selectedModel.id}
+              disabled={disabled || selectedModel === null}
+              value={selectedModel?.id ?? currentBinding.modelId}
               onChange={(event) => {
                 const picked = modelCatalog.modelsById.get(event.target.value);
                 if (picked === undefined) {
@@ -221,9 +224,12 @@ export function PersonaDefaultModelBindingControl({
             <select
               aria-label={t('discussionSetup.personaBinding.effortAria')}
               data-testid="persona-default-effect-select"
-              disabled={disabled}
+              disabled={disabled || selectedModel === null}
               value={currentBinding.effect}
               onChange={(event) => {
+                if (selectedModel === null) {
+                  return;
+                }
                 updateBinding({
                   mode: 'model',
                   profileRef: '',
@@ -234,7 +240,7 @@ export function PersonaDefaultModelBindingControl({
               }}
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-xs text-[var(--foreground)] focus:border-[var(--link)] focus:outline-none disabled:opacity-50"
             >
-              {selectedModel.effects.map((eff) => (
+              {(selectedModel?.effects ?? []).map((eff) => (
                 <option key={eff} value={eff}>
                   {formatNativeEffectTitle(eff)}
                 </option>

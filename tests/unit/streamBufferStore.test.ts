@@ -334,11 +334,13 @@ describe('StreamBufferStore', () => {
       workspaceId: WS_ID,
       nodeId: NODE_B,
       text: 'completed B',
+      exitCode: 0,
     });
     store.seedCompletedBuffer({
       snapshotId: snapC,
       workspaceId: WS_ID,
       text: 'completed C',
+      exitCode: 0,
     });
 
     expect(store.getBuffer(SNAP_A)).toBeDefined();
@@ -350,5 +352,20 @@ describe('StreamBufferStore', () => {
     expect(signals[0]?.aborted).toBe(true);
     expect(store.getBuffer(SNAP_A)).toBeUndefined();
     expect(store.getBufferForNode(NODE_A)).toBeUndefined();
+  });
+
+  it('preserves explicit exitCode: null verbatim on seedCompletedBuffer without coercing to 0 (P0 #5)', () => {
+    const store = new StreamBufferStore();
+    store.seedCompletedBuffer({
+      snapshotId: SNAP_A,
+      workspaceId: WS_ID,
+      nodeId: NODE_A,
+      text: 'Terminated by signal\n',
+      status: 'EXITED',
+      exitCode: null,
+    });
+    const entry = store.getBuffer(SNAP_A);
+    expect(entry?.isComplete).toBe(true);
+    expect(entry?.exitCode).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import type {
   UpsertDiscussionPersonaRequest,
 } from '../api/types';
 import { isAborted } from '../app/appContracts';
+import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import {
   discussionResponseToSnapshot,
   discussionSummaryToSnapshot,
@@ -27,12 +28,12 @@ import { useModeratorSystemPrompts } from './useModeratorSystemPrompts';
 function useDiscussionPersonasAndPrompts(params: {
   readonly client: GatewayClient;
   readonly gatewayHealth: GatewayHealthTone;
-  readonly skipInitialFetch: boolean | undefined;
   readonly setDagStudioOpen: Dispatch<SetStateAction<boolean>>;
   readonly setWorkspacePaneOpen: Dispatch<SetStateAction<boolean>>;
   readonly setCenterView: Dispatch<SetStateAction<RailDestination>>;
 }) {
-  const { client, gatewayHealth, skipInitialFetch } = params;
+  const skipInitialFetch = useSkipInitialFetch();
+  const { client, gatewayHealth } = params;
   const [discussionPersonas, setDiscussionPersonas] = useState<readonly DiscussionPersonaItem[]>([]);
   const moderatorPrompts = useModeratorSystemPrompts(client);
   const [settingsInitialSection, setSettingsInitialSection] =
@@ -45,7 +46,6 @@ function useDiscussionPersonasAndPrompts(params: {
   ): Promise<void> => {
     const activeClient = overrideClient ?? client;
     void moderatorPrompts.refresh(activeClient, signal);
-    if (typeof activeClient.listDiscussionPersonas !== 'function') return;
     try {
       const response = await activeClient.listDiscussionPersonas(signal);
       if (!isAborted(signal)) setDiscussionPersonas(response.personas);
@@ -57,13 +57,11 @@ function useDiscussionPersonasAndPrompts(params: {
   const handleUpsertDiscussionPersona = async (
     request: UpsertDiscussionPersonaRequest,
   ): Promise<void> => {
-    if (typeof client.upsertDiscussionPersona !== 'function') return;
     await client.upsertDiscussionPersona(request);
     await refreshDiscussionPersonas();
   };
 
   const handleDeleteDiscussionPersona = async (personaId: string): Promise<void> => {
-    if (typeof client.deleteDiscussionPersona !== 'function') return;
     await client.deleteDiscussionPersona(personaId);
     setDiscussionPersonas((prev) => prev.filter((item) => item.personaId !== personaId));
     await refreshDiscussionPersonas();
@@ -79,7 +77,7 @@ function useDiscussionPersonasAndPrompts(params: {
     params.setDagStudioOpen(false);
     params.setWorkspacePaneOpen(false);
     params.setCenterView('settings');
-    if (skipInitialFetch !== true && gatewayHealth === 'online') {
+    if (!skipInitialFetch && gatewayHealth === 'online') {
       void refreshDiscussionPersonas();
     }
   };
@@ -101,8 +99,6 @@ export interface UseDiscussionControllerParams {
   readonly client: GatewayClient;
   readonly centerView: RailDestination;
   readonly gatewayHealth: GatewayHealthTone;
-  readonly skipInitialFetch: boolean | undefined;
-  readonly dismissedThreadIdsRef: RefObject<Set<string>>;
   readonly consoleItemMetaByKeyRef: RefObject<Map<string, ConsoleItemMeta>>;
   readonly setActiveThreadId: Dispatch<SetStateAction<string | null>>;
   readonly setDagStudioOpen: Dispatch<SetStateAction<boolean>>;
@@ -143,7 +139,6 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
   const personasCtrl = useDiscussionPersonasAndPrompts({
     client,
     gatewayHealth,
-    skipInitialFetch: params.skipInitialFetch,
     setDagStudioOpen: params.setDagStudioOpen,
     setWorkspacePaneOpen: params.setWorkspacePaneOpen,
     setCenterView: params.setCenterView,
@@ -154,7 +149,6 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
     overrideClient?: GatewayClient,
   ): Promise<void> => {
     const activeClient = overrideClient ?? client;
-    if (typeof activeClient.listDiscussions !== 'function') return;
     try {
       const response = await activeClient.listDiscussions(null, signal);
       if (isAborted(signal)) return;
@@ -166,7 +160,6 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
           prev,
           summaries: response.sessions,
           summaryToSnapshot: discussionSummaryToSnapshot,
-          dismissedThreadIds: params.dismissedThreadIdsRef.current,
           metaByKey: params.consoleItemMetaByKeyRef.current,
           renamedDiscussionIds: renamedDiscussionIdsRef.current,
         }),
@@ -178,10 +171,7 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
 
   const handleDiscussionSessionChange = (snapshot: DiscussionSessionSnapshot): void => {
     const canonicalSessionId = snapshot.sessionId.trim();
-    if (
-      canonicalSessionId.length === 0 ||
-      params.dismissedThreadIdsRef.current.has(canonicalSessionId)
-    ) {
+    if (canonicalSessionId.length === 0) {
       return;
     }
     seenDiscussionIdsRef.current.add(canonicalSessionId);
@@ -202,7 +192,7 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
     sessionId: string,
     focusNote?: string | null,
   ): Promise<void> => {
-    if (discussionRoomClient?.createCompaction === undefined || discussionCompactionBusy) return;
+    if (discussionRoomClient === undefined || discussionCompactionBusy) return;
     setDiscussionCompactionBusy(true);
     try {
       const updated = await discussionRoomClient.createCompaction(sessionId, focusNote);

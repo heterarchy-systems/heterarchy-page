@@ -8,7 +8,7 @@
  */
 
 import type { DagRunId, Sha256Hex, WorkspaceId } from '../../shared/ids';
-import type { CliEngine, ComposerSlotRole } from './types';
+import type { CliEngine, ComposerSlotRole } from './types/primitives';
 
 export type DagRunTaskLane =
   | 'deep_architecture'

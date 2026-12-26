@@ -20,22 +20,19 @@ import {
   type PlanExecutionStatusIndex,
 } from '../../src/renderer/components/center/planExecutionStatus';
 import {
-  applySlotRoleUpdate,
   buildDefaultAgentSlots,
   reconcileAgentSlots,
   type ComposerAgentSlotSpec,
 } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import { projectOrchestrationWaveToDagState } from '../../src/renderer/components/center/waveDagProjection';
-import { normalizeDagRunRosterEntry } from '../../src/renderer/config/slotRosterRules';
 import type { DagRunView } from '../../src/renderer/components/types/uiModels';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
 import type {
-  DesktopAppInfo,
   HeterarchyDesktopBridge,
-  TerminalCapabilityStatus,
 } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
 
 const WORKSPACE_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
@@ -52,28 +49,7 @@ const HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
 };
 
 function makeStubBridge(): HeterarchyDesktopBridge {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'http://127.0.0.1:7979',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'stub',
-  };
-  return {
-    pickDirectory: vi.fn(() => Promise.resolve(HOST_PATH)),
-    getAppInfo: vi.fn(() => Promise.resolve(appInfo)),
-    getTerminalCapability: vi.fn(() => Promise.resolve(terminalStatus)),
-    closeWindow: vi.fn(() => Promise.resolve()),
-  };
+  return createStubDesktopBridge({ pickedPath: HOST_PATH });
 }
 
 function makeHarness(): DiscussionHarnessTemplate {
@@ -639,13 +615,13 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
 
   it('preserves all 4 DAG nodes with unique rosterNames when scaling 3->4 or configuring 2 verifiers', () => {
     // 1) Scaling 3인 -> 4인 inserts the 2nd worker in Stage 2 instead of duplicating @verifier-1
-    const threeSlots = buildDefaultAgentSlots(3, 'gemini-4-argon', 'high');
+    const threeSlots = buildDefaultAgentSlots(3, 'gemini-helium', 'high');
     expect(threeSlots.map((s) => `${s.role}:${s.rosterName}`)).toEqual([
       'COORDINATOR:coordinator',
       'WORKER:worker-1',
       'VERIFIER:verifier-1',
     ]);
-    const scaledFourSlots = reconcileAgentSlots(threeSlots, 4, 'gemini-4-argon', 'high');
+    const scaledFourSlots = reconcileAgentSlots(threeSlots, 4, 'gemini-helium', 'high');
     expect(scaledFourSlots).toHaveLength(4);
     expect(scaledFourSlots.map((s) => `${s.role}:${s.rosterName}`)).toEqual([
       'COORDINATOR:coordinator',
@@ -661,7 +637,7 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         rosterName: 'coordinator',
         role: 'COORDINATOR',
         provider: 'agy',
-        modelId: 'gemini-4-argon',
+        modelId: 'gemini-helium',
         effect: 'high',
         selectionMode: 'manual',
       },
@@ -697,43 +673,16 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     const repairedFourSlots = reconcileAgentSlots(
       collidingManualFourSlots,
       4,
-      'gemini-4-argon',
+      'gemini-helium',
       'high',
     );
     expect(repairedFourSlots).toHaveLength(4);
     expect(repairedFourSlots.map((s) => `${s.role}:${s.rosterName}:${s.modelId}`)).toEqual([
-      'COORDINATOR:coordinator:gemini-4-argon',
+      'COORDINATOR:coordinator:gemini-helium',
       'WORKER:worker-1:gemini-4-neon',
       'VERIFIER:verifier-1:claude-sonnet-5-5',
       'VERIFIER:verifier-2:gpt-6.2-sol',
     ]);
-
-    // 3) Wire-level defense-in-depth also deduplicates colliding handles and prevents >1 coordinator
-    const wireCounts = {
-      coordinator: 0,
-      researcher: 0,
-      worker: 0,
-      reviewer: 0,
-      verifier: 0,
-      synthesizer: 0,
-      helper: 0,
-      monitor: 0,
-    };
-    const wireUsed = new Set<string>();
-    const wireEntries = applySlotRoleUpdate(collidingManualFourSlots, 2, 'COORDINATOR').map(
-      (slot, index, arr) =>
-        normalizeDagRunRosterEntry({
-          slotRole: slot.role,
-          rawRosterName: slot.rosterName,
-          index,
-          total: arr.length,
-          roleCounts: wireCounts,
-          usedNames: wireUsed,
-        }),
-    );
-    expect(wireEntries).toHaveLength(4);
-    expect(wireEntries.filter((e) => e.role === 'coordinator')).toHaveLength(1);
-    expect(new Set(wireEntries.map((e) => e.rosterName)).size).toBe(4);
 
     // 4) DAG wave projection builds all 4 DAG nodes (Stage 1: 1, Stage 2: 1, Stage 3: 2)
     const dagRunWithFourMembers: DagRunView = {

@@ -13,6 +13,20 @@ export function projectOrganizationPath(projectId: string): string {
   return `/orchestrations/projects/${encodeURIComponent(projectId)}/organization`;
 }
 
+/** All ACTIVE organizations belonging to a project (`GET`). */
+export function projectOrganizationsPath(projectId: string): string {
+  return `/orchestrations/projects/${encodeURIComponent(projectId)}/organizations`;
+}
+
+/** Authoritative single-organization hard-delete endpoint (`DELETE`). */
+export function consoleOrganizationDeletePath(organizationId: string): string {
+  return `/diagnostics/console/organizations/${encodeURIComponent(organizationId)}`;
+}
+
+/** Authoritative bulk organization hard-delete endpoint (`POST`). */
+export const CONSOLE_ORGANIZATION_RECORDS_DELETE_PATH =
+  '/diagnostics/console/organization-records/delete';
+
 /** Organization failure codes (existing error envelope `code`). */
 export const NATIVE_ORGANIZATION_FAILURE_CODES = [
   'ORGANIZATION_NOT_FOUND',

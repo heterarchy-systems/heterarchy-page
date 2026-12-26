@@ -66,49 +66,12 @@ function compareDagRunPriority(a: DagRun, b: DagRun): number {
   return b.updatedAtMs - a.updatedAtMs;
 }
 
-function isDagRunMarkedDeleted(params: {
-  readonly dagRunId: string;
-  readonly metaByKey: ReadonlyMap<string, ConsoleItemMeta>;
-  readonly dismissedDagRunIds: ReadonlySet<string>;
-  readonly dismissedThreadIds: ReadonlySet<string>;
-}): boolean {
-  const { dagRunId, metaByKey, dismissedDagRunIds, dismissedThreadIds } = params;
-  const execThreadId = `exec-${dagRunId}`;
-  return (
-    dismissedDagRunIds.has(dagRunId) ||
-    dismissedThreadIds.has(execThreadId) ||
-    metaByKey.get(`dag:${dagRunId}`)?.isDeleted === true ||
-    metaByKey.get(`thread:${execThreadId}`)?.isDeleted === true
-  );
-}
-
 export function selectCandidateDagRunsForInspection(params: {
   readonly runs: readonly DagRun[];
-  readonly metaByKey: ReadonlyMap<string, ConsoleItemMeta>;
-  readonly dismissedDagRunIds: ReadonlySet<string>;
-  readonly dismissedThreadIds: ReadonlySet<string>;
   readonly maxRuns?: number | undefined;
 }): readonly DagRun[] {
-  const {
-    runs,
-    metaByKey,
-    dismissedDagRunIds,
-    dismissedThreadIds,
-    maxRuns = DEFAULT_MAX_INSPECTED_RUNS,
-  } = params;
-
-  return runs
-    .filter(
-      (run) =>
-        !isDagRunMarkedDeleted({
-          dagRunId: run.dagRunId,
-          metaByKey,
-          dismissedDagRunIds,
-          dismissedThreadIds,
-        }),
-    )
-    .sort(compareDagRunPriority)
-    .slice(0, Math.max(1, maxRuns));
+  const { runs, maxRuns = DEFAULT_MAX_INSPECTED_RUNS } = params;
+  return [...runs].sort(compareDagRunPriority).slice(0, Math.max(1, maxRuns));
 }
 
 function isRetryableInspectError(error: unknown): boolean {
@@ -206,9 +169,6 @@ export async function inspectWorkspaceDagRunsBounded(params: {
   readonly client: Pick<GatewayClient, 'inspectDagRun' | 'listDagRunEvents'>;
   readonly workspaceId: WorkspaceId;
   readonly runs: readonly DagRun[];
-  readonly metaByKey: ReadonlyMap<string, ConsoleItemMeta>;
-  readonly dismissedDagRunIds: ReadonlySet<string>;
-  readonly dismissedThreadIds: ReadonlySet<string>;
   readonly maxRuns?: number | undefined;
   readonly concurrency?: number | undefined;
   readonly retryDelayMs?: number | undefined;
@@ -218,9 +178,6 @@ export async function inspectWorkspaceDagRunsBounded(params: {
     client,
     workspaceId,
     runs,
-    metaByKey,
-    dismissedDagRunIds,
-    dismissedThreadIds,
     maxRuns = DEFAULT_MAX_INSPECTED_RUNS,
     concurrency = DEFAULT_INSPECT_CONCURRENCY,
     retryDelayMs = DEFAULT_RETRY_DELAY_MS,
@@ -229,9 +186,6 @@ export async function inspectWorkspaceDagRunsBounded(params: {
 
   const candidates = selectCandidateDagRunsForInspection({
     runs,
-    metaByKey,
-    dismissedDagRunIds,
-    dismissedThreadIds,
     maxRuns,
   });
   if (candidates.length === 0) {
@@ -395,26 +349,15 @@ function buildConversationThreadIfPresent(params: {
   readonly workspaceId: WorkspaceId;
   readonly unparentedRuns: readonly InspectedWorkspaceDagRunEntry[];
   readonly metaByKey: ReadonlyMap<string, ConsoleItemMeta>;
-  readonly dismissedThreadIds: Set<string>;
   readonly formatRelativeAge: (updatedAtMs: number) => string;
 }): ThreadSummary | null {
-  const { workspaceId, unparentedRuns, metaByKey, dismissedThreadIds, formatRelativeAge } =
-    params;
+  const { workspaceId, unparentedRuns, metaByKey, formatRelativeAge } = params;
   const primaryUnparented = unparentedRuns.at(0);
   if (primaryUnparented === undefined) {
     return null;
   }
   const convThreadId = `conv-${workspaceId}`;
   const convMeta = metaByKey.get(`thread:${convThreadId}`);
-  const hasNewerOrLiveRun =
-    isLiveDagRun(primaryUnparented.runItem) ||
-    primaryUnparented.runItem.updatedAtMs > (convMeta?.updatedAtMs ?? 0);
-  if (convMeta?.isDeleted === true && !hasNewerOrLiveRun) {
-    dismissedThreadIds.add(convThreadId);
-  }
-  if (!hasNewerOrLiveRun && dismissedThreadIds.has(convThreadId)) {
-    return null;
-  }
   const resolvedStatuses = unparentedRuns.map(resolveInspectedDagRunThreadStatus);
   const convStatus: NonNullable<ThreadSummary['status']> = resolvedStatuses.includes('running')
     ? 'running'
@@ -443,8 +386,6 @@ export function reconcileInspectedDagRunThreads(params: {
   readonly orderedInspected: readonly InspectedWorkspaceDagRunEntry[];
   readonly metaByKey: ReadonlyMap<string, ConsoleItemMeta>;
   readonly discussionSessions: readonly DiscussionLaunchLinkHint[];
-  readonly dismissedDagRunIds: Set<string>;
-  readonly dismissedThreadIds: Set<string>;
   readonly formatRelativeAge: (updatedAtMs: number) => string;
 }): readonly ThreadSummary[] {
   const {
@@ -452,8 +393,6 @@ export function reconcileInspectedDagRunThreads(params: {
     orderedInspected,
     metaByKey,
     discussionSessions,
-    dismissedDagRunIds,
-    dismissedThreadIds,
     formatRelativeAge,
   } = params;
 
@@ -465,12 +404,6 @@ export function reconcileInspectedDagRunThreads(params: {
     const execThreadId = `exec-${runItem.dagRunId}`;
     const dagMeta = metaByKey.get(`dag:${runItem.dagRunId}`);
     const execThreadMeta = metaByKey.get(`thread:${execThreadId}`);
-    const isDeleted = isDagRunMarkedDeleted({
-      dagRunId: runItem.dagRunId,
-      metaByKey,
-      dismissedDagRunIds,
-      dismissedThreadIds,
-    });
     const link = resolveDagRunParentLink({
       runItem,
       dagMeta,
@@ -479,11 +412,6 @@ export function reconcileInspectedDagRunThreads(params: {
     });
 
     if (link !== null) {
-      if (isDeleted) {
-        dismissedDagRunIds.add(runItem.dagRunId);
-        dismissedThreadIds.add(execThreadId);
-        continue;
-      }
       parentedThreadSummaries.push(
         buildParentedThreadSummary({
           workspaceId,
@@ -495,7 +423,7 @@ export function reconcileInspectedDagRunThreads(params: {
           formatRelativeAge,
         }),
       );
-    } else if (!isDeleted) {
+    } else {
       unparentedRuns.push(entry);
     }
   }
@@ -504,7 +432,6 @@ export function reconcileInspectedDagRunThreads(params: {
     workspaceId,
     unparentedRuns,
     metaByKey,
-    dismissedThreadIds,
     formatRelativeAge,
   });
   return convSummary !== null

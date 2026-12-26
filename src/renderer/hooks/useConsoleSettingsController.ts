@@ -22,6 +22,7 @@ import type {
 } from '../api/types';
 import type { CliQuotaUsage } from '../api/useCliQuotaUsage';
 import { isAborted } from '../app/appContracts';
+import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import { mapSkillMetadata } from '../app/dagRunViewMappers';
 import { mapAgentProfileToView } from '../components/center/dagRunAuthority';
 import {
@@ -51,7 +52,6 @@ function shouldFallbackToUnscopedSkills(
     targetWorkspaceId !== null &&
     error instanceof GatewayHttpError &&
     (error.status === 404 ||
-      error.status === 401 ||
       (error.status === 409 && error.code === 'FORGE_UNAVAILABLE'))
   );
 }
@@ -60,12 +60,12 @@ function useSkillsAndConsoleHub(params: {
   readonly client: GatewayClient;
   readonly centerView: RailDestination;
   readonly gatewayHealth: GatewayHealthTone;
-  readonly skipInitialFetch: boolean | undefined;
   readonly initialSkills: readonly WorkspaceSkillView[] | undefined;
   readonly gatewayErrors: GatewayErrorCallbacks;
   readonly t: TFunction;
 }) {
-  const { client, centerView, gatewayHealth, skipInitialFetch, gatewayErrors, t } = params;
+  const skipInitialFetch = useSkipInitialFetch();
+  const { client, centerView, gatewayHealth, gatewayErrors, t } = params;
   const [skills, setSkills] = useState<readonly WorkspaceSkillView[]>(params.initialSkills ?? []);
   const [skillsTruncated, setSkillsTruncated] = useState(false);
   const [skillsLoading, setSkillsLoading] = useState(false);
@@ -104,7 +104,7 @@ function useSkillsAndConsoleHub(params: {
       startScheduledViewRefreshLoop({
         enabled:
           gatewayHealth === 'online' &&
-          skipInitialFetch !== true &&
+          !skipInitialFetch &&
           (centerView === 'scheduled' || centerView === 'home' || activeSchedulePolling),
         client,
         onSchedules: setSchedules,
@@ -381,7 +381,6 @@ function useCliRuntimeAndLogsController(params: {
   readonly client: GatewayClient;
   readonly setClient: Dispatch<SetStateAction<GatewayClient>>;
   readonly injectedClient: GatewayClient | undefined;
-  readonly skipInitialFetch: boolean | undefined;
   readonly desktopBridge: HeterarchyDesktopBridge | undefined;
   readonly appInfo: DesktopAppInfo | null;
   readonly setAppInfo: Dispatch<SetStateAction<DesktopAppInfo | null>>;
@@ -445,7 +444,6 @@ function useCliRuntimeAndLogsController(params: {
   const runtimeSettingsState = useConsoleRuntimeSettings({
     client,
     injectedClient: params.injectedClient,
-    skipInitialFetch: params.skipInitialFetch,
     desktopBridge: params.desktopBridge,
     appInfo: params.appInfo,
     setAppInfo: params.setAppInfo,
@@ -497,7 +495,6 @@ export function useConsoleSettingsController(params: {
   readonly client: GatewayClient;
   readonly setClient: Dispatch<SetStateAction<GatewayClient>>;
   readonly injectedClient: GatewayClient | undefined;
-  readonly skipInitialFetch: boolean | undefined;
   readonly desktopBridge: HeterarchyDesktopBridge | undefined;
   readonly appInfo: DesktopAppInfo | null;
   readonly setAppInfo: Dispatch<SetStateAction<DesktopAppInfo | null>>;
@@ -517,7 +514,6 @@ export function useConsoleSettingsController(params: {
     client: params.client,
     centerView: params.centerView,
     gatewayHealth: params.gatewayHealth,
-    skipInitialFetch: params.skipInitialFetch,
     initialSkills: params.initialSkills,
     gatewayErrors,
     t: params.t,
@@ -535,7 +531,6 @@ export function useConsoleSettingsController(params: {
     client: params.client,
     setClient: params.setClient,
     injectedClient: params.injectedClient,
-    skipInitialFetch: params.skipInitialFetch,
     desktopBridge: params.desktopBridge,
     appInfo: params.appInfo,
     setAppInfo: params.setAppInfo,

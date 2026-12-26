@@ -8,7 +8,6 @@ export const enDiscussionRoom = {
     e: 'Participant E',
     moderator: 'Moderator',
     human: 'Direct user input',
-    moderatorSteering: 'Moderator steering',
   },
   reasonLine: 'Reason: {{reason}}',
   room: {
@@ -93,40 +92,14 @@ export const enDiscussionRoom = {
     unavailableHeading: 'Unavailable · Limit reached / CLI not connected',
   },
   triad: {
-    ethos: {
-      moderator: 'Balance and mediation',
-      a: 'Proposals and logic',
-      b: 'Listening and alternatives',
-    },
-    task: {
-      moderator: 'Pinpoints the issues and sets the next question.',
-      a: 'Proposes a solution and states its assumptions.',
-      b: 'Reviews from another angle and offers alternatives.',
-    },
-    speaking: 'Writing a turn',
-    concluded: 'Conclusion ready',
     turnCount: '{{count}} turns',
-    effectHeading: 'Reasoning strength (Effect)',
-    effectGroup: '{{seat}} Effect settings',
   },
   intervention: {
-    kindGeneral: 'General question · Add material',
     kindPremise: 'Change core premise',
-    premiseAfterPhase: 'Re-evaluate after the current phase',
-    premiseRestart: 'Replace premise and restart now',
-    generalBoundary: 'Expected boundary: next confirmed phase boundary (keeps the same-phase baseline)',
     title: 'Steer the moderator',
     queued: '{{count}} queued interventions will be applied as moderator steering.',
-    idleHint: "Send your input to the moderator to steer the participants' discussion.",
     close: 'Close intervention input',
     open: 'Intervene with the moderator',
-    inputLabel: 'Direct intervention input',
-    placeholderRunning:
-      'Enter a steering direction or question for the moderator (⌘V to attach images)',
-    placeholderIdle:
-      'Enter the next direction the moderator should give participants (⌘V to attach images)',
-    sendRunning: 'Send to moderator',
-    sendIdle: 'Intervene and continue',
   },
   recovery: {
     ariaLabel: 'Resume from the stop point and swap seat models',
@@ -186,16 +159,10 @@ export const enDiscussionRoom = {
   },
   header: {
     protocol: 'Protocol',
-    specRev: '· spec rev {{rev}}',
     running: 'Running:',
     budget: 'General {{generalUsed}}/{{generalLimit}} · Closing reserve {{closingUsed}}/{{closingLimit}} locked',
     isolatedCwd: 'Isolated cwd',
-    readOnlyProject: 'Read-only project',
-    seatsFilter: 'Roundtable seats · Filter',
-    allSeats: 'All ({{count}})',
     phase: 'Phase',
-    phaseFilterLabel: 'Filter by phase',
-    allPhases: 'All phases',
   },
   phase: {
     setup: 'Phase 0 · Spec freeze',
@@ -271,21 +238,6 @@ export const enDiscussionRoom = {
     executionError: 'Execution error',
     quotaExhausted: 'Quota exhausted',
     unknownOutcome: 'Outcome unknown',
-  },
-  seatAssistant: {
-    completedSkipped: 'Research done {{completed}} · Skipped {{skipped}}',
-    waitingBadge: 'Research pending (0/{{total}})',
-    waitingTooltip: '{{count}} research assistants configured · No research receipts yet.',
-    tooltipStatus: 'Assistant status: {{status}}',
-    tooltipModel: 'Model: {{model}}',
-    tooltipReceipts: '{{count}} receipts',
-  },
-  issueCategory: {
-    factConflict: 'Fact or data conflict',
-    causalModelDiff: 'Causal or reasoning difference',
-    assumptionScopeDiff: 'Assumption or scope difference',
-    valueCriteriaDiff: 'Goals or value criteria',
-    missingEvidence: 'Missing data or review',
   },
   issueStatus: {
     active: 'Active issue',

@@ -6,7 +6,6 @@ import { decodeDiscussionSessionResponse } from '../../src/renderer/api/decoders
 import { buildForkDiscussionWireBody } from '../../src/renderer/api/discussionGatewayHelpers';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
 import type {
-  DiscussionAssistantReceipt,
   DiscussionOutcomeAxes,
 } from '../../src/renderer/api/types';
 import { DiscussionMultipartyPauseBanner } from '../../src/renderer/components/center/DiscussionMultipartyPauseBanner';
@@ -17,12 +16,11 @@ import {
 } from '../../src/renderer/components/center/DiscussionRoom';
 import {
   formatEvidenceStatusLabel,
-  summarizeSeatAssistantStatus,
 } from '../../src/renderer/components/center/discussionMultipartyConfig';
 import { extractIncompatibleResumeError } from '../../src/renderer/components/center/discussionRoomMultipartyHelpers';
 import { buildDiscussionMarkdownExport } from '../../src/renderer/components/center/discussionSources';
 import type { DiscussionRoomClient } from '../../src/renderer/components/center/runDiscussion';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { WireDecodeError } from '../../src/shared/decode';
 
 afterEach(() => {
@@ -270,68 +268,6 @@ describe('P6 Discussion wire decoders and fork payload contracts', () => {
   });
 });
 
-describe('P6 Honest backstage assistant status rendering (AC08-AC09)', () => {
-  it('never labels assistantCount > 0 with zero receipts as completed, and renders honest per-seat receipt states', () => {
-    const waiting = summarizeSeatAssistantStatus(2, []);
-    expect(waiting?.kind).toBe('waiting');
-    expect(waiting?.badgeText).toContain('조사 대기');
-    expect(waiting?.badgeText).not.toContain('완료');
-
-    const receipts: readonly DiscussionAssistantReceipt[] = [
-      {
-        receiptId: 'r-1',
-        participantId: 'seat-2',
-        phaseId: 'phase-1',
-        stepId: 'step-1',
-        assistantIndex: 1,
-        assistantTotal: 1,
-        provider: 'codex',
-        modelId: 'gpt-6.2-luna',
-        status: 'skipped',
-        reasonCode: 'budget_protected',
-        inputSha256: 'hash-2',
-        budgetSettled: true,
-        latencyMs: null,
-        updatedAtMs: 100,
-      },
-      {
-        receiptId: 'r-2',
-        participantId: 'seat-3',
-        phaseId: 'phase-1',
-        stepId: 'step-1',
-        assistantIndex: 1,
-        assistantTotal: 1,
-        provider: 'codex',
-        modelId: 'gpt-6.2-luna',
-        status: 'failed',
-        reasonCode: 'timeout',
-        inputSha256: 'hash-3',
-        budgetSettled: true,
-        latencyMs: 30_000,
-        updatedAtMs: 110,
-      },
-    ];
-
-    const seat2Status = summarizeSeatAssistantStatus(
-      1,
-      receipts.filter((item) => item.participantId === 'seat-2'),
-    );
-    expect(seat2Status?.kind).toBe('skipped');
-    expect(seat2Status?.badgeText).toContain('조사 생략');
-    expect(seat2Status?.badgeText).toContain('예산 보호');
-
-    const seat3Status = summarizeSeatAssistantStatus(
-      1,
-      receipts.filter((item) => item.participantId === 'seat-3'),
-    );
-    expect(seat3Status?.kind).toBe('failed');
-    expect(seat3Status?.badgeText).toContain('조사 실패');
-    expect(seat3Status?.badgeText).toContain('시간 초과');
-
-    expect(summarizeSeatAssistantStatus(0, [])).toBeNull();
-  });
-});
-
 describe('P6 Evidence verification scope, unresolved questions, and redacted Markdown export (AC09, AC13-AC15)', () => {
   it('distinguishes mechanical source receipt from model semantic relation and renders unresolved questions', () => {
     expect(formatEvidenceStatusLabel('source_verified')).toBe(
@@ -415,7 +351,7 @@ describe('P6 Evidence verification scope, unresolved questions, and redacted Mar
     expect(questionRow.textContent).toContain('재질문 1회');
     expect(questionRow.textContent).toContain('no_direct_answer_after_reask');
 
-    const defaultModel = getModelCatalogSnapshot().defaultModel;
+    const defaultModel = requireLoadedModelCatalog().defaultModel;
     const exported = buildDiscussionMarkdownExport({
       title: '공개 보고서',
       goal: '근거 영수증 분리 검증',
@@ -687,9 +623,9 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
         maxRounds: initialSession.maxRounds,
         enableWebSearch: false,
         models: {
-          a: getModelCatalogSnapshot().defaultModel,
-          moderator: getModelCatalogSnapshot().defaultModel,
-          b: getModelCatalogSnapshot().defaultModel,
+          a: requireLoadedModelCatalog().defaultModel,
+          moderator: requireLoadedModelCatalog().defaultModel,
+          b: requireLoadedModelCatalog().defaultModel,
         },
         effects: { a: 'high', moderator: 'high', b: 'high' },
         attachedSkillIds: [],
@@ -698,7 +634,7 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
           {
             turnSeq: 1,
             role: 'a',
-            model: getModelCatalogSnapshot().defaultModel.id,
+            model: requireLoadedModelCatalog().defaultModel.id,
             text: '공개 발제 본문입니다.',
             jobId: 'job-1',
           },
@@ -711,7 +647,7 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
             {
               turnSeq: 1,
               role: 'a',
-              model: getModelCatalogSnapshot().defaultModel.id,
+              model: requireLoadedModelCatalog().defaultModel.id,
               text: '공개 발제 본문입니다.',
               jobId: 'job-1',
             },

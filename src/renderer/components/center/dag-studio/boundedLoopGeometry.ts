@@ -1,4 +1,3 @@
-import type { DagNodeView } from '../../types/uiModels';
 import type { EffectiveDagNodeStatus } from '../DagStudioStageGraph';
 import type { HybridEdgeConnection, HybridStudioModel } from './hybridStudioModel';
 
@@ -165,8 +164,4 @@ export function resolveBoundedLoopDerivedState(params: {
     hasPost,
     macroLayout: resolveMacroGridLayout(hasPre, hasPost),
   };
-}
-
-export function isLoopNodeEmpty(nodes: readonly DagNodeView[]): boolean {
-  return nodes.length === 0;
 }

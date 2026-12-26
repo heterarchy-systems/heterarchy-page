@@ -11,6 +11,7 @@ import {
   OrganizationExchangeDrawer,
   PacketStructuredDetails,
 } from './OrganizationExchangeDrawer';
+import { OrgRunFilterDropdown } from './OrgRunFilterDropdown';
 import { useRoundTableStageWidth } from './useRoundTableStageWidth';
 import {
   buildOrganizationRoundTable, cleanShortSummary, computeTrafficByUnit, formatCompactEdgeBadge,
@@ -19,7 +20,7 @@ import {
 } from './organizationCollaborationGeometry';
 import type {
   ActiveOrganizationCollabSessionSummary, CollaborationDirectedEdge, CollaborationUnitNode,
-  OfficialExternalPacketKind, OrganizationCollaborationGraph, TeamFolderLiveStatus,
+  OfficialExternalPacketKind, OrganizationCollaborationGraph, TeamActiveTaskSummary, TeamFolderLiveStatus,
 } from './organizationViewContracts';
 
 export interface OrganizationCollaborationMapProps {
@@ -31,6 +32,7 @@ export interface OrganizationCollaborationMapProps {
   readonly collapsed?: boolean | undefined;
   readonly onToggleCollapsed?: (() => void) | undefined;
   readonly onSelectRunId: (dagRunId: string | null) => void;
+  readonly onDeleteRun?: ((run: TeamActiveTaskSummary) => Promise<void>) | undefined;
   readonly onSelectEdge: (edgeId: string | null) => void;
   readonly onSelectTeamFolder: (teamId: string, profileId?: string | null) => void;
   readonly onOpenMultiTeamLaunch: () => void;
@@ -189,6 +191,7 @@ function RoundTableHeaderBar(props: {
   readonly onToggleCollapsed: () => void;
   readonly onToggleReplay: () => void;
   readonly onSelectRunId: (dagRunId: string | null) => void;
+  readonly onDeleteRun?: ((run: TeamActiveTaskSummary) => Promise<void>) | undefined;
   readonly onOpenMultiTeamLaunch: () => void;
 }): ReactElement {
   const { t } = useTranslation();
@@ -241,20 +244,12 @@ function RoundTableHeaderBar(props: {
             <span>{t(replaying ? 'organization.collab.replayStop' : 'organization.collab.replayStart')}</span>
           </button>
         ) : null}
-        <select
-          data-testid="org-collab-run-filter"
-          aria-label={t('organization.collab.filterAllRuns')}
-          value={graph.selectedRunId ?? ''}
-          onChange={(e) => props.onSelectRunId(e.target.value === '' ? null : e.target.value)}
-          className={`h-7 max-w-68 px-2.5 truncate rounded-xl bg-[var(--secondary)]/65 text-xs text-[var(--foreground)] cursor-pointer ${TW_FOCUS_RING}`}
-        >
-          <option value="">{t('organization.collab.filterAllRuns')}</option>
-          {graph.availableRuns.map((run) => (
-            <option key={run.dagRunId} value={run.dagRunId}>
-              {`${run.title} (${t('organization.folder.memberTurns', { count: run.turnsUsed })})`}
-            </option>
-          ))}
-        </select>
+        <OrgRunFilterDropdown
+          availableRuns={graph.availableRuns}
+          selectedRunId={graph.selectedRunId}
+          onSelectRunId={props.onSelectRunId}
+          onDeleteRun={props.onDeleteRun}
+        />
         <button type="button" data-testid="org-collab-launch-btn" disabled={!props.canLaunchMultiTeam} onClick={props.onOpenMultiTeamLaunch} className={`${TW_BTN_PRIMARY} ${TW_FOCUS_RING}`}>
           <GitBranchIcon className="w-3.5 h-3.5" />
           <span>{t('organization.collab.launchMultiTeam')}</span>
@@ -628,7 +623,7 @@ function TimelineSpotlightBar(props: {
 /** Antigravity Swarm-inspired borderless Round-Table collaboration canvas + timeline scrubber. */
 export function OrganizationCollaborationMap({
   graph, selectedEdgeId, selectedTeamId, activeTeamId, canLaunchMultiTeam,
-  collapsed: controlledCollapsed, onToggleCollapsed, onSelectRunId,
+  collapsed: controlledCollapsed, onToggleCollapsed, onSelectRunId, onDeleteRun,
   onSelectEdge, onSelectTeamFolder, onOpenMultiTeamLaunch,
   liveSyncActive = false, stopAllAction,
 }: OrganizationCollaborationMapProps): ReactElement {
@@ -694,6 +689,7 @@ export function OrganizationCollaborationMap({
           setFocusUnitOverride(null);
           onSelectRunId(runId);
         }}
+        onDeleteRun={onDeleteRun}
         onOpenMultiTeamLaunch={onOpenMultiTeamLaunch}
       />
 

@@ -20,15 +20,15 @@ import type {
 } from '../../src/renderer/components/center/discussionRoundtableSeats';
 import type { DiscussionActiveStep, DiscussionTurn } from '../../src/renderer/components/center/runDiscussion';
 import type { ModelAvailability } from '../../src/renderer/config/modelAvailability';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
-import { defaultDiscussionPersonaAssignmentsStore } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
+import { DISCUSSION_SEAT_PERSONAS_STORAGE_KEY } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
 
 beforeEach(() => {
-  defaultDiscussionPersonaAssignmentsStore.resetAll();
+  window.localStorage.removeItem(DISCUSSION_SEAT_PERSONAS_STORAGE_KEY);
 });
 
 afterEach(() => {
-  defaultDiscussionPersonaAssignmentsStore.resetAll();
+  window.localStorage.removeItem(DISCUSSION_SEAT_PERSONAS_STORAGE_KEY);
   cleanup();
 });
 
@@ -246,6 +246,7 @@ describe('Roundtable 4~6 seat desktop UI workflows', () => {
       createSession,
       streamSession: vi.fn(() => Promise.resolve()),
       submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
       stopSession: vi.fn(() => Promise.resolve(makeSessionResponse(createSession.mock.calls[0]?.[0] ?? {
         requestId: 'req-stop',
         presetId: 'standard-debate',
@@ -350,6 +351,7 @@ describe('Roundtable 4~6 seat desktop UI workflows', () => {
       streamSession: vi.fn(() => Promise.resolve()),
       submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
       stopSession: vi.fn(() => Promise.reject(new Error('unused'))),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
     };
 
     render(
@@ -411,7 +413,7 @@ describe('Roundtable 4~6 seat desktop UI workflows', () => {
 
   it('renders 5-seat parallel activeSteps, strips [CALL_SEATS] markers, and resumes after swapping quota-exhausted seat C', async () => {
     const user = userEvent.setup();
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const modelA = catalog.models[0] ?? catalog.defaultModel;
     const modelMod = catalog.models[1] ?? catalog.defaultModel;
     const modelB = catalog.models[2] ?? catalog.defaultModel;

@@ -78,7 +78,13 @@ function isSameLiveStatus(a: ChatLiveStatusView | undefined, b: ChatLiveStatusVi
   if (a === undefined) {
     return false;
   }
-  return a.actionLabel === b.actionLabel && a.detail === b.detail && a.textPreview === b.textPreview;
+  return (
+    a.actionLabel === b.actionLabel &&
+    a.detail === b.detail &&
+    a.textPreview === b.textPreview &&
+    a.mountedMcpServers === b.mountedMcpServers &&
+    a.liveMcpCalls === b.liveMcpCalls
+  );
 }
 
 /**

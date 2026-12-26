@@ -34,65 +34,47 @@ export interface DiscussionSeatDefaultsSnapshot {
   readonly b: BenchmarkModelSpec;
 }
 
-export interface ModelCatalogSnapshot {
-  readonly loaded: boolean;
-  readonly catalogVersion: string | null;
+interface ModelCatalogSnapshotBase {
   readonly models: readonly BenchmarkModelSpec[];
   readonly modelsById: ReadonlyMap<string, BenchmarkModelSpec>;
-  readonly defaultModelId: string;
-  readonly defaultModel: BenchmarkModelSpec;
   readonly discussionAssistantModelIds: readonly string[];
   readonly discussionAssistantModels: readonly BenchmarkModelSpec[];
-  readonly defaultDiscussionAssistantModel: BenchmarkModelSpec;
-  readonly discussionSeatDefaults: DiscussionSeatDefaultsSnapshot;
   readonly effectTitles: Readonly<Record<string, string>>;
   readonly effectRunnerEfforts: Readonly<Record<string, string>>;
   readonly canonicalMultiEffectBaseIds: ReadonlySet<string>;
 }
 
-const UNLOADED_PLACEHOLDER_MODEL: BenchmarkModelSpec = {
-  id: 'gpt-6.2-astra',
-  provider: 'codex',
-  displayName: 'GPT-6.2 Astra',
-  effects: ['high'],
-  defaultEffect: 'high',
-  supportsFastMode: true,
-  strengthLabel: '',
-  roleAffinity: {
-    COORDINATOR: 0,
-    RESEARCHER: 0,
-    LEADER_CANDIDATE: 0,
-    WORKER: 0,
-    REVIEWER: 0,
-    VERIFIER: 0,
-    SYNTHESIZER: 0,
-  },
-  recommendedEffects: {
-    COORDINATOR: 'high',
-    RESEARCHER: 'high',
-    LEADER_CANDIDATE: 'high',
-    WORKER: 'high',
-    REVIEWER: 'high',
-    VERIFIER: 'high',
-    SYNTHESIZER: 'high',
-  },
-};
+export interface UnloadedModelCatalogSnapshot extends ModelCatalogSnapshotBase {
+  readonly loaded: false;
+  readonly catalogVersion: null;
+  readonly defaultModelId: null;
+  readonly defaultModel: null;
+  readonly defaultDiscussionAssistantModel: null;
+  readonly discussionSeatDefaults: null;
+}
 
-const UNLOADED_SNAPSHOT: ModelCatalogSnapshot = {
+export interface LoadedModelCatalogSnapshot extends ModelCatalogSnapshotBase {
+  readonly loaded: true;
+  readonly catalogVersion: string;
+  readonly defaultModelId: string;
+  readonly defaultModel: BenchmarkModelSpec;
+  readonly defaultDiscussionAssistantModel: BenchmarkModelSpec;
+  readonly discussionSeatDefaults: DiscussionSeatDefaultsSnapshot;
+}
+
+export type ModelCatalogSnapshot = UnloadedModelCatalogSnapshot | LoadedModelCatalogSnapshot;
+
+const UNLOADED_SNAPSHOT: UnloadedModelCatalogSnapshot = {
   loaded: false,
   catalogVersion: null,
   models: [],
   modelsById: new Map<string, BenchmarkModelSpec>(),
-  defaultModelId: UNLOADED_PLACEHOLDER_MODEL.id,
-  defaultModel: UNLOADED_PLACEHOLDER_MODEL,
+  defaultModelId: null,
+  defaultModel: null,
   discussionAssistantModelIds: [],
   discussionAssistantModels: [],
-  defaultDiscussionAssistantModel: UNLOADED_PLACEHOLDER_MODEL,
-  discussionSeatDefaults: {
-    a: UNLOADED_PLACEHOLDER_MODEL,
-    moderator: UNLOADED_PLACEHOLDER_MODEL,
-    b: UNLOADED_PLACEHOLDER_MODEL,
-  },
+  defaultDiscussionAssistantModel: null,
+  discussionSeatDefaults: null,
   effectTitles: {},
   effectRunnerEfforts: {},
   canonicalMultiEffectBaseIds: new Set<string>(),
@@ -115,7 +97,8 @@ const AGY_CLAUDE_BASE_MAP: Readonly<Record<string, string>> = {
 const RETIRED_GPT6_SOL_RE = /^gpt-6[\s-]+sol(?:[\s-]|$)/i;
 const RETIRED_GPT56_SOL_RE = /^gpt-5\.6[\s-]+sol(?:[\s-]|$)/i;
 const RETIRED_GPT56_TERRA_RE = /^gpt-5\.6[\s-]+terra(?:[\s-]|$)/i;
-const RETIRED_GEMINI_38_FLASH_RE = /^gemini[\s-]+3[.-]8[\s-]+flash(?:[\s-]|$)/i;
+const RETIRED_GEMINI_38_FLASH_RE = /^(?:agy\/)?gemini[\s-]+3[.-]8[\s-]+flash(?:[\s-:]|$)/i;
+const RETIRED_GEMINI_4_ARGON_RE = /^(?:agy\/)?gemini[\s-]+4[\s-]+argon(?:[\s-:]|$)/i;
 
 const listeners = new Set<() => void>();
 let currentConfig: ModelCatalogConfig | null = null;
@@ -213,7 +196,11 @@ function areModelCatalogConfigsEqual(a: ModelCatalogConfig, b: ModelCatalogConfi
   return true;
 }
 
-function buildHydratedSnapshot(config: ModelCatalogConfig): ModelCatalogSnapshot {
+function buildHydratedSnapshot(config: ModelCatalogConfig): LoadedModelCatalogSnapshot {
+  const firstModel = config.models[0];
+  if (firstModel === undefined) {
+    throw new RangeError('Model catalog config must include at least one model');
+  }
   const modelsById = new Map<string, BenchmarkModelSpec>();
   const canonicalMultiEffectBaseIds = new Set<string>();
   for (const model of config.models) {
@@ -222,7 +209,6 @@ function buildHydratedSnapshot(config: ModelCatalogConfig): ModelCatalogSnapshot
       canonicalMultiEffectBaseIds.add(model.id.toLowerCase());
     }
   }
-  const firstModel = config.models[0] ?? UNLOADED_PLACEHOLDER_MODEL;
   const defaultModel = modelsById.get(config.defaultModelId) ?? firstModel;
   const discussionAssistantModels: BenchmarkModelSpec[] = [];
   for (const id of config.discussionAssistantModelIds) {
@@ -275,6 +261,15 @@ export function getModelCatalogSnapshot(): ModelCatalogSnapshot {
   return currentSnapshot;
 }
 
+export function requireLoadedModelCatalog(
+  catalog: ModelCatalogSnapshot = currentSnapshot,
+): LoadedModelCatalogSnapshot {
+  if (!catalog.loaded) {
+    throw new Error('Model catalog is not loaded yet');
+  }
+  return catalog;
+}
+
 export function useModelCatalog(): ModelCatalogSnapshot {
   return useSyncExternalStore(
     subscribeModelCatalog,
@@ -288,18 +283,23 @@ export function useModelCatalog(): ModelCatalogSnapshot {
  * Idempotent: when `config` equals the currently hydrated catalog, returns the exact existing
  * snapshot reference and emits zero subscriber notifications.
  */
-export function hydrateModelCatalog(config: ModelCatalogConfig): ModelCatalogSnapshot {
-  if (currentConfig !== null && areModelCatalogConfigsEqual(currentConfig, config)) {
+export function hydrateModelCatalog(config: ModelCatalogConfig): LoadedModelCatalogSnapshot {
+  if (
+    currentConfig !== null &&
+    currentSnapshot.loaded &&
+    areModelCatalogConfigsEqual(currentConfig, config)
+  ) {
     return currentSnapshot;
   }
   currentConfig = config;
-  currentSnapshot = buildHydratedSnapshot(config);
+  const nextSnapshot = buildHydratedSnapshot(config);
+  currentSnapshot = nextSnapshot;
   emitChange();
-  return currentSnapshot;
+  return nextSnapshot;
 }
 
 /**
- * Resets the model catalog store back to its unloaded state (`loaded: false`, `models: []`).
+ * Test-isolation helper: resets the module-level catalog singleton back to unloaded state.
  */
 export function resetModelCatalog(): void {
   if (currentConfig === null && currentSnapshot === UNLOADED_SNAPSHOT) {
@@ -358,7 +358,7 @@ export function canonicalizeBenchmarkModelId(
  * Migrates retired persisted UI model IDs/names to their active catalog successors:
  * - `gpt-5.6-sol` / `gpt-6-sol` -> `gpt-6.1-sol`
  * - `gpt-5.6-terra` -> `gpt-6.1-terra`
- * - `gemini-3.8-flash*` / `gemini-3-8-flash*` -> `gemini-4-argon`
+ * - `gemini-3.8-flash*` / `gemini-3-8-flash*` / `gemini-4-argon*` -> `gemini-helium`
  */
 export function migrateRetiredBenchmarkModelId(
   rawId: string,
@@ -375,8 +375,8 @@ export function migrateRetiredBenchmarkModelId(
   if (RETIRED_GPT56_TERRA_RE.test(trimmed)) {
     return 'gpt-6.1-terra';
   }
-  if (RETIRED_GEMINI_38_FLASH_RE.test(trimmed)) {
-    return 'gemini-4-argon';
+  if (RETIRED_GEMINI_38_FLASH_RE.test(trimmed) || RETIRED_GEMINI_4_ARGON_RE.test(trimmed)) {
+    return 'gemini-helium';
   }
   return canonicalizeBenchmarkModelId(trimmed, providerHint, catalog);
 }
@@ -419,10 +419,21 @@ export function isAllowedDiscussionAssistantModel(
  * first usable model in the assistant pool when the default is unavailable.
  */
 export function resolveDefaultDiscussionAssistantModel(
+  availabilityMap: ReadonlyMap<string, { readonly usable: boolean }> | undefined,
+  catalog: LoadedModelCatalogSnapshot,
+): BenchmarkModelSpec;
+export function resolveDefaultDiscussionAssistantModel(
+  availabilityMap?: ReadonlyMap<string, { readonly usable: boolean }>,
+  catalog?: ModelCatalogSnapshot,
+): BenchmarkModelSpec | null;
+export function resolveDefaultDiscussionAssistantModel(
   availabilityMap?: ReadonlyMap<string, { readonly usable: boolean }>,
   catalog: ModelCatalogSnapshot = currentSnapshot,
-): BenchmarkModelSpec {
+): BenchmarkModelSpec | null {
   const fallback = catalog.defaultDiscussionAssistantModel;
+  if (fallback === null) {
+    return null;
+  }
   if (availabilityMap === undefined) {
     return fallback;
   }

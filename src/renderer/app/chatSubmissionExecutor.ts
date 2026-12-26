@@ -293,6 +293,7 @@ function createMessageWriters(
         label: [event.eventType, event.itemType].filter((value) => value !== null).join(' · '),
         status: event.status,
       })),
+      ...(response.mcpReceipt !== null ? { mcpReceipt: response.mcpReceipt } : {}),
     });
   };
   return {
@@ -403,7 +404,7 @@ export async function executeChatTurnSubmission(
           effect: ctx.selection.effect,
           fastMode: ctx.selection.fastMode,
           attachedSkills: ctx.attachedCopy,
-          approval_mode: toConsoleChatWireApprovalMode(overrides?.approvalMode, deps.approvalMode),
+          approvalMode: toConsoleChatWireApprovalMode(overrides?.approvalMode, deps.approvalMode),
           message: outgoingMessage,
           ...(overrides?.imagePaths !== undefined && overrides.imagePaths.length > 0
             ? { imagePaths: overrides.imagePaths }

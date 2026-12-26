@@ -184,7 +184,12 @@ function RecordFolderRow(props: {
       {confirming ? (
         <RecordConfirmDialog
           title={t('sidebar.records.deleteFolderTitle', { name: folder.name })}
-          description={t('sidebar.records.deleteFolderDescription', { count: props.count })}
+          description={t(
+            controller.kind === 'organization'
+              ? 'sidebar.records.deleteOrgFolderDescription'
+              : 'sidebar.records.deleteFolderDescription',
+            { count: props.count },
+          )}
           cancelLabel={t('common.cancel')}
           onCancel={() => { setConfirming(false); }}
           actions={[

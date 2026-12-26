@@ -32,7 +32,7 @@ function buildScheduledChatRequestWire(
     fast_mode: request.fastMode,
     enable_web_search: request.enableWebSearch ?? false,
     attached_skills: [...request.attachedSkills],
-    approval_mode: request.approval_mode ?? request.approvalMode ?? 'read-only',
+    approval_mode: request.approvalMode,
   };
 }
 

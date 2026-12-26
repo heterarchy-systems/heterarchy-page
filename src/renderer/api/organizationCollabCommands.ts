@@ -1,8 +1,10 @@
 import {
+  decodeDeleteOrganizationCollabResponse,
   decodeOrganizationCollabInspection,
   decodeOrganizationCollabListResponse,
 } from './organizationCollabDecoders';
 import type {
+  DeleteOrganizationCollabResponse,
   OrganizationCollabInspection,
   OrganizationCollabLaunchRequest,
   OrganizationCollabListResponse,
@@ -15,7 +17,7 @@ import {
 } from './organizationCollabWire';
 
 export type OrganizationCollabRequestJsonFn = (
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   authMode: 'orchestration',
   body: unknown,
@@ -54,4 +56,15 @@ export async function fetchOrganizationCollaborationDetail(
   const path = organizationCollaborationDetailPath(organizationId, collabSessionId);
   const raw = await requestJson('GET', path, 'orchestration', undefined, signal);
   return decodeOrganizationCollabInspection(raw, { organizationId, collabSessionId });
+}
+
+export async function deleteOrganizationCollaborationCommand(
+  requestJson: OrganizationCollabRequestJsonFn,
+  organizationId: string,
+  collabSessionId: string,
+  signal?: AbortSignal,
+): Promise<DeleteOrganizationCollabResponse> {
+  const path = organizationCollaborationDetailPath(organizationId, collabSessionId);
+  const raw = await requestJson('DELETE', path, 'orchestration', undefined, signal);
+  return decodeDeleteOrganizationCollabResponse(raw, { organizationId, collabSessionId });
 }

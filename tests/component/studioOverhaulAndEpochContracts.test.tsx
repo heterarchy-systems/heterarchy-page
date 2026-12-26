@@ -14,7 +14,7 @@ import {
 } from '../../src/renderer/components/center/DiscussionRoom';
 import { buildPriorContextAndOutputsForReusedNodes } from '../../src/renderer/components/center/dagNodeRerunPlan';
 import { NotificationToastViewport } from '../../src/renderer/components/common/NotificationCenterUi';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { NotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
 
@@ -62,7 +62,7 @@ function makeHarnessTemplate(): DiscussionHarnessTemplate {
 function makeDiscussionSessionResponse(
   overrides: Partial<DiscussionSessionResponse> = {},
 ): DiscussionSessionResponse {
-  const catalog = getModelCatalogSnapshot();
+  const catalog = requireLoadedModelCatalog();
   const modelA = catalog.models[0] ?? catalog.defaultModel;
   const modelMod = catalog.models[1] ?? catalog.defaultModel;
   const modelB = catalog.models[2] ?? catalog.defaultModel;
@@ -252,9 +252,10 @@ describe('Studio overhaul & Discussion/Notification v4 contracts', () => {
       submitIntervention,
       submitExtensionDecision,
       stopSession: vi.fn(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
     };
 
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const modelA = catalog.models[0] ?? catalog.defaultModel;
     const modelMod = catalog.models[1] ?? catalog.defaultModel;
     const modelB = catalog.models[2] ?? catalog.defaultModel;

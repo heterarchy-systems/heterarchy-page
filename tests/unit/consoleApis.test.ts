@@ -7,6 +7,8 @@ import {
   decodeConsoleItemMetaListResponse,
   decodeOAuthMcpStatusResponse,
 } from '../../src/renderer/api/decoders';
+import { decodeRecordFolderSnapshot } from '../../src/renderer/components/sidebar/recordFolders/recordFolderClient';
+import { parseDagRunId, parseWorkspaceId } from '../../src/shared/ids';
 import { WireDecodeError } from '../../src/shared/decode';
 
 interface Captured {
@@ -177,6 +179,7 @@ describe('GatewayClient console endpoints', () => {
       effect: 'high',
       fastMode: true,
       attachedSkills: ['a'],
+      approvalMode: 'read-only',
     });
     expect(calls[0]?.url).toBe('https://gw.test/diagnostics/console/chat');
     expect(calls[0]?.method).toBe('POST');
@@ -190,6 +193,7 @@ describe('GatewayClient console endpoints', () => {
       effect: 'high',
       fast_mode: true,
       attached_skills: ['a'],
+      approval_mode: 'read-only',
     });
   });
 
@@ -242,7 +246,7 @@ describe('GatewayClient console endpoints', () => {
     });
   });
 
-  it('batch-deletes projects and decodes workspace item metadata contracts strictly', async () => {
+  it('hard-delete cutover: decodes cleaned console contracts without soft-delete fields and calls real delete endpoints', async () => {
     const batchClient = makeClient({
       projects: [
         {
@@ -254,7 +258,6 @@ describe('GatewayClient console endpoints', () => {
           workspace_id: '11111111-1111-4111-8111-111111111111',
         },
       ],
-      hidden_workspace_ids: ['ws-noise-1', 'ws-noise-2'],
     });
 
     const batchResult = await batchClient.client.batchDeleteConsoleProjects([
@@ -267,11 +270,8 @@ describe('GatewayClient console endpoints', () => {
       project_ids: ['ws-noise-1', 'ws-noise-2'],
     });
     expect(batchResult.projects.map((p) => p.displayName)).toEqual(['herterarchy']);
-    expect(batchResult.hiddenWorkspaceIds).toEqual(['ws-noise-1', 'ws-noise-2']);
+    expect(decodeBatchDeleteConsoleProjectsResponse({ projects: [] })).toEqual({ projects: [] });
 
-    expect(() =>
-      decodeBatchDeleteConsoleProjectsResponse({ projects: [] }),
-    ).toThrow(WireDecodeError);
     // workspace_id is sent lowercase; any other spelling would split one workspace into two ids.
     expect(() =>
       decodeBatchDeleteConsoleProjectsResponse({
@@ -285,24 +285,90 @@ describe('GatewayClient console endpoints', () => {
             workspace_id: 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
           },
         ],
-        hidden_workspace_ids: [],
       }),
     ).toThrow(WireDecodeError);
 
     const decodedMeta = decodeConsoleItemMetaListResponse({
       items: [
         {
-          item_kind: 'workspace',
-          item_id: 'ws-noise-1',
-          workspace_id: 'ws-noise-1',
-          custom_title: null,
-          is_favorite: false,
-          is_deleted: true,
+          item_kind: 'organization',
+          item_id: 'org-1',
+          workspace_id: '11111111-1111-4111-8111-111111111111',
+          custom_title: '퀀트 전략 조직',
+          is_favorite: true,
           updated_at_ms: 100,
         },
       ],
     });
-    expect(decodedMeta.items[0]?.itemKind).toBe('workspace');
-    expect(decodedMeta.items[0]?.isDeleted).toBe(true);
+    expect(decodedMeta.items[0]?.itemKind).toBe('organization');
+    expect(decodedMeta.items[0]?.customTitle).toBe('퀀트 전략 조직');
+    expect('isDeleted' in (decodedMeta.items[0] ?? {})).toBe(false);
+
+    const metaClient = makeClient({ items: [] });
+    await metaClient.client.upsertConsoleItemMetadata({
+      itemKind: 'organization',
+      itemId: 'org-1',
+      workspaceId: '11111111-1111-4111-8111-111111111111',
+      customTitle: '퀀트 전략 조직',
+      isFavorite: true,
+    });
+    expect(metaClient.calls[0]?.body).toEqual({
+      item_kind: 'organization',
+      item_id: 'org-1',
+      workspace_id: '11111111-1111-4111-8111-111111111111',
+      custom_title: '퀀트 전략 조직',
+      is_favorite: true,
+    });
+
+    const folderSnap = decodeRecordFolderSnapshot({
+      item_kind: 'organization',
+      folders: [
+        {
+          folder_id: 'fld-org-1',
+          item_kind: 'organization',
+          workspace_id: '11111111-1111-4111-8111-111111111111',
+          name: '리서치 그룹',
+          item_count: 1,
+        },
+      ],
+      assignments: [{ item_id: 'org-1', folder_id: 'fld-org-1' }],
+    });
+    expect(folderSnap.folders).toHaveLength(1);
+    expect(folderSnap.assignments.get('org-1')).toBe('fld-org-1');
+
+    const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
+    const runId = parseDagRunId('22222222-2222-4222-8222-222222222222');
+    const dagDelete = makeClient({ workspaceId: wsId, dagRunId: runId, deleted: true });
+    const dagRes = await dagDelete.client.deleteDagRun(wsId, runId);
+    expect(dagDelete.calls[0]?.method).toBe('DELETE');
+    expect(dagDelete.calls[0]?.url).toBe(`https://gw.test/orchestrations/workspaces/${wsId}/dag-runs/${runId}`);
+    expect(dagRes.deleted).toBe(true);
+
+    const collabDelete = makeClient({
+      organizationId: 'org-1',
+      collabSessionId: 'collab-1',
+      deleted: true,
+      deletedDagRunIds: [runId],
+    });
+    const collabRes = await collabDelete.client.deleteOrganizationCollaboration('org-1', 'collab-1');
+    expect(collabDelete.calls[0]?.method).toBe('DELETE');
+    expect(collabDelete.calls[0]?.url).toBe(
+      'https://gw.test/orchestrations/organizations/org-1/collaborations/collab-1',
+    );
+    expect(collabRes.deletedDagRunIds).toEqual([runId]);
+
+    const orgDelete = makeClient({
+      organization_id: 'org-1',
+      deleted: true,
+      deleted_dag_run_ids: [runId],
+      deleted_team_ids: ['team-1'],
+      deleted_schedule_ids: [],
+      deleted_ceo_message_count: 4,
+    });
+    const orgRes = await orgDelete.client.deleteOrganization('org-1');
+    expect(orgDelete.calls[0]?.method).toBe('DELETE');
+    expect(orgDelete.calls[0]?.url).toBe('https://gw.test/diagnostics/console/organizations/org-1');
+    expect(orgRes.deletedTeamIds).toEqual(['team-1']);
+    expect(orgRes.deletedCeoMessageCount).toBe(4);
   });
 });

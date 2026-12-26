@@ -10,7 +10,7 @@ import type {
   DiscussionHarnessTemplate,
   DiscussionSessionResponse,
 } from '../../src/renderer/api/types';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import {
   buildDiscussionMarkdownExport,
   collectUniqueVerificationTargets,
@@ -279,7 +279,7 @@ describe('Orchestration-backed Discussion contract & client', () => {
   });
 
   it('serializes CreateDiscussionSessionRequest with explicit nulls for StrictSchemaModel compatibility', () => {
-    const defaultModel = getModelCatalogSnapshot().defaultModel;
+    const defaultModel = requireLoadedModelCatalog().defaultModel;
     const req: DiscussionRequest = {
       requestId: 'req-123',
       goal: '핵심 설계 결정',
@@ -392,12 +392,20 @@ describe('Orchestration-backed Discussion contract & client', () => {
     expect(kinds).toEqual(['snapshot', 'live_event', 'snapshot', 'done']);
     expect(
       decodeDiscussionStreamFrame({
-        event: 'unknown_keepalive',
+        event: 'keepalive',
         data: '{}',
         id: null,
         retry: null,
       }),
     ).toBeNull();
+    expect(() =>
+      decodeDiscussionStreamFrame({
+        event: 'unknown_keepalive',
+        data: '{}',
+        id: null,
+        retry: null,
+      }),
+    ).toThrow(/unexpected SSE event/);
   });
 
   it('projects turns, steering metadata, live activity filtering, and unavailable results without mutating completed records', () => {
@@ -469,9 +477,9 @@ describe('Orchestration-backed Discussion contract & client', () => {
       maxRounds: 5,
       enableWebSearch: false,
       models: {
-        a: getModelCatalogSnapshot().defaultModel,
+        a: requireLoadedModelCatalog().defaultModel,
         moderator: {
-          ...getModelCatalogSnapshot().defaultModel,
+          ...requireLoadedModelCatalog().defaultModel,
           id: 'gemini-4-carbon',
           provider: 'agy',
           displayName: 'Gemini 4 Carbon',
@@ -479,7 +487,7 @@ describe('Orchestration-backed Discussion contract & client', () => {
           defaultEffect: 'high',
         },
         b: {
-          ...getModelCatalogSnapshot().defaultModel,
+          ...requireLoadedModelCatalog().defaultModel,
           id: 'claude-sonnet-5-5',
           provider: 'agy',
           displayName: 'Claude 5.5',
@@ -599,7 +607,7 @@ describe('Orchestration-backed Discussion contract & client', () => {
   });
 
   it('extracts line ranges, unique verification targets, markdown export, and safe export filenames', () => {
-    const defaultModel = getModelCatalogSnapshot().defaultModel;
+    const defaultModel = requireLoadedModelCatalog().defaultModel;
     const models = {
       a: defaultModel,
       moderator: defaultModel,

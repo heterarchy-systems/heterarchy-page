@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TFunction } from 'i18next';
-import type {
-  ConsoleMcpRegistryResponse,
-  DiscoveredMcpCandidateItem,
-  McpRoleScopeTarget,
-  ResolveMcpRoleMountResponse,
+import {
+  ALL_MCP_CLI_TARGETS,
+  type ConsoleMcpRegistryResponse,
+  type DiscoveredMcpCandidateItem,
+  type McpCliEngineTarget,
+  type McpRoleScopeTarget,
+  type ResolveMcpRoleMountResponse,
 } from '../../api/types';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import {
@@ -21,6 +23,7 @@ import {
   validateMcpFormDraft,
   type McpCatalogFormState,
 } from './mcpCatalogValidation';
+import { useMcpPreflightAndCliSync } from './useMcpPreflightAndCliSync';
 
 export interface UseMcpCatalogControllerParams {
   readonly active: boolean;
@@ -76,6 +79,7 @@ export function useMcpCatalogController({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [previewRole, setPreviewRole] = useState<McpRoleScopeTarget>('RESEARCHER');
   const [mountPreview, setMountPreview] = useState<ResolveMcpRoleMountResponse | null>(null);
+  const [selectedFormClis, setSelectedFormClis] = useState<readonly McpCliEngineTarget[]>(ALL_MCP_CLI_TARGETS);
   const [syncedContext, setSyncedContext] = useState({ scopeMode, activeWorkspaceId });
 
   if (scopeMode !== syncedContext.scopeMode || activeWorkspaceId !== syncedContext.activeWorkspaceId) {
@@ -128,6 +132,15 @@ export function useMcpCatalogController({
     }
   }, [applyBundle, client, discoverWorkspaceId, fallbackError, gatewayHealth]);
 
+  const preflight = useMcpPreflightAndCliSync({
+    active,
+    client,
+    gatewayHealth,
+    workspaceId: discoverWorkspaceId,
+    catalogProfileHash: registry?.catalogProfileHash ?? null,
+    onError: setErrorText,
+  });
+
   const actions = createMcpCatalogActions({
     client,
     gatewayHealth,
@@ -149,6 +162,8 @@ export function useMcpCatalogController({
     effectiveForm,
     editingId,
     pinnedToolsReviewRequired,
+    selectedFormClis,
+    connectClisForServer: preflight.cliSyncAvailable ? preflight.connectClisForServer : undefined,
     t,
   });
 
@@ -159,6 +174,8 @@ export function useMcpCatalogController({
     registry, discovered, loading: loading || initialPending, discoverError,
     form, setForm, editingId, setEditingId, busy, errorText, setErrorText,
     previewRole, setPreviewRole, mountPreview,
+    selectedFormClis, setSelectedFormClis,
+    preflight,
     loadCatalogAndDiscovery,
     ...actions,
     pinnedToolsReviewRequired,

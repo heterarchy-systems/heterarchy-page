@@ -120,43 +120,99 @@ export function normalizeExcludedBuildRoot(raw: string | null): string | null {
   return `/${segments.join('/')}`;
 }
 
-function safeNormalizeField(
+export type DesktopRuntimeSettingsLoadResult =
+  | { readonly kind: 'loaded'; readonly settings: PersistedDesktopRuntimeSettings }
+  | { readonly kind: 'missing'; readonly settings: PersistedDesktopRuntimeSettings }
+  | {
+      readonly kind: 'corrupt';
+      readonly reason: string;
+      readonly fallbackSettings: PersistedDesktopRuntimeSettings;
+    };
+
+const EMPTY_DESKTOP_SETTINGS: PersistedDesktopRuntimeSettings = {
+  publicDomain: null,
+  excludedBuildRoot: null,
+};
+
+function normalizeFieldChecked(
   raw: unknown,
+  fieldName: string,
   normalizer: (value: string | null) => string | null,
-): string | null {
+): { readonly ok: true; readonly value: string | null } | { readonly ok: false; readonly reason: string } {
   if (raw === null || raw === undefined) {
-    return null;
+    return { ok: true, value: null };
   }
   if (typeof raw !== 'string') {
-    return null;
+    return { ok: false, reason: `${fieldName} must be a string or null` };
   }
   try {
-    return normalizer(raw);
-  } catch {
-    return null;
+    return { ok: true, value: normalizer(raw) };
+  } catch (error: unknown) {
+    return {
+      ok: false,
+      reason: error instanceof Error ? error.message : `${fieldName} is invalid`,
+    };
   }
+}
+
+export function loadDesktopRuntimeSettingsDetailed(
+  options?: DesktopRuntimeSettingsStoreOptions,
+): DesktopRuntimeSettingsLoadResult {
+  const filePath = resolveDesktopRuntimeSettingsPath(options);
+  if (!existsSync(filePath)) {
+    return { kind: 'missing', settings: EMPTY_DESKTOP_SETTINGS };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(filePath, 'utf-8'));
+  } catch (error: unknown) {
+    return {
+      kind: 'corrupt',
+      reason: error instanceof Error ? error.message : 'Failed to read desktop runtime settings',
+      fallbackSettings: EMPTY_DESKTOP_SETTINGS,
+    };
+  }
+  if (!isPlainRecord(parsed)) {
+    return {
+      kind: 'corrupt',
+      reason: 'Desktop runtime settings root must be a JSON object',
+      fallbackSettings: EMPTY_DESKTOP_SETTINGS,
+    };
+  }
+  const domain = normalizeFieldChecked(parsed.publicDomain, 'publicDomain', normalizePublicDomain);
+  const root = normalizeFieldChecked(
+    parsed.excludedBuildRoot,
+    'excludedBuildRoot',
+    normalizeExcludedBuildRoot,
+  );
+  if (!domain.ok || !root.ok) {
+    const reasons = [!domain.ok ? domain.reason : null, !root.ok ? root.reason : null].filter(
+      (item): item is string => item !== null,
+    );
+    return {
+      kind: 'corrupt',
+      reason: reasons.join('; '),
+      fallbackSettings: {
+        publicDomain: domain.ok ? domain.value : null,
+        excludedBuildRoot: root.ok ? root.value : null,
+      },
+    };
+  }
+  return {
+    kind: 'loaded',
+    settings: { publicDomain: domain.value, excludedBuildRoot: root.value },
+  };
 }
 
 export function loadDesktopRuntimeSettings(
   options?: DesktopRuntimeSettingsStoreOptions,
 ): PersistedDesktopRuntimeSettings {
-  const filePath = resolveDesktopRuntimeSettingsPath(options);
-  if (!existsSync(filePath)) {
-    return { publicDomain: null, excludedBuildRoot: null };
+  const result = loadDesktopRuntimeSettingsDetailed(options);
+  if (result.kind === 'corrupt') {
+    console.warn(`[heterarchy-settings] Corrupt desktop runtime settings: ${result.reason}`);
+    return result.fallbackSettings;
   }
-  try {
-    const rawText = readFileSync(filePath, 'utf-8');
-    const parsed: unknown = JSON.parse(rawText);
-    if (!isPlainRecord(parsed)) {
-      return { publicDomain: null, excludedBuildRoot: null };
-    }
-    return {
-      publicDomain: safeNormalizeField(parsed.publicDomain, normalizePublicDomain),
-      excludedBuildRoot: safeNormalizeField(parsed.excludedBuildRoot, normalizeExcludedBuildRoot),
-    };
-  } catch {
-    return { publicDomain: null, excludedBuildRoot: null };
-  }
+  return result.settings;
 }
 
 export function saveDesktopRuntimeSettings(

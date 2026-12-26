@@ -4,6 +4,7 @@ import type { GatewayClient } from '../api/gatewayClient';
 import type { ProjectSituationBoardResponse } from '../api/situationBoardTypes';
 import type { OrchestrationRealtimeEvent } from '../api/types';
 import type { GatewayOnlineStatus } from '../app/ownerDecisionInboxState';
+import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 
 const BOARD_POLL_INTERVAL_MS = 15_000;
 const REALTIME_DEBOUNCE_MS = 1_000;
@@ -31,7 +32,6 @@ export interface UseProjectSituationBoardParams {
   readonly active: boolean;
   readonly gatewayHealth: GatewayOnlineStatus;
   readonly realtimeLastEvent: OrchestrationRealtimeEvent | null;
-  readonly skipInitialFetch?: boolean | undefined;
 }
 
 const IDLE_STATE: ProjectSituationBoardState = {
@@ -194,7 +194,8 @@ function useBoardRealtimeDebounce(params: {
 export function useProjectSituationBoard(
   params: UseProjectSituationBoardParams,
 ): ProjectSituationBoardController {
-  const { client, projectId, workspaceId, active, gatewayHealth, realtimeLastEvent, skipInitialFetch } = params;
+  const skipInitialFetch = useSkipInitialFetch();
+  const { client, projectId, workspaceId, active, gatewayHealth, realtimeLastEvent } = params;
   const [state, setState] = useState<ProjectSituationBoardState>(() =>
     initialStateFor({ projectId, active, gatewayHealth, skipInitialFetch }),
   );
@@ -248,7 +249,7 @@ export function useProjectSituationBoard(
   }, []);
 
   const canFetch = active && gatewayHealth === 'online' && projectId !== null && workspaceId !== null;
-  const pollingEnabled = canFetch && skipInitialFetch !== true;
+  const pollingEnabled = canFetch && !skipInitialFetch;
 
   useBoardVisibilityPolling({
     enabled: pollingEnabled,

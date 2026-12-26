@@ -24,7 +24,7 @@ import {
   DiscussionEffectCallout,
   DiscussionSeatEffectEmblem,
 } from './ModelEffectVisuals';
-import { resolveMaxEffectVariant } from './modelEffectStyles';
+import { resolveExtraEffectVariant, resolveMaxEffectVariant } from './modelEffectStyles';
 import { BUILTIN_MODERATOR_PROMPT_FALLBACKS } from './discussionMultipartyConfig';
 
 export interface DiscussionCouncilModeratorCardProps {
@@ -239,11 +239,14 @@ function ModeratorCardBody({
         onSelectDirectEffect={onChangeEffect}
       />
 
-      {resolveMaxEffectVariant(selectedEffect, model.provider) !== null ? (
+      {selectedEffect === 'ultra' ||
+      selectedEffect === 'extra' ||
+      resolveMaxEffectVariant(selectedEffect, model.provider, model.id) !== null ? (
         <DiscussionEffectCallout
           testIdSuffix="moderator"
           selectedEffect={selectedEffect}
           provider={model.provider}
+          modelId={model.id}
           effectBurstKey={0}
           reduceMotion={true}
         />
@@ -318,6 +321,7 @@ function ModeratorCardHeaderButton({
           <DiscussionSeatEffectEmblem
             effect={selectedEffect}
             provider={model.provider}
+            modelId={model.id}
             className="size-3 shrink-0"
           />
           <span className="truncate">
@@ -424,7 +428,8 @@ export function DiscussionCouncilModeratorCard({
     modelId: model.id,
     defaultTitle: t('discussionSetup.moderatorCard.defaultModerator'),
   });
-  const maxVariant = resolveMaxEffectVariant(selectedEffect, model.provider);
+  const maxVariant = resolveMaxEffectVariant(selectedEffect, model.provider, model.id);
+  const extraVariant = resolveExtraEffectVariant(selectedEffect, model.id);
   const handleSelectProfile = (
     profileId: string,
     nextModel: BenchmarkModelSpec,
@@ -445,6 +450,7 @@ export function DiscussionCouncilModeratorCard({
       data-speaking="false"
       data-ultra={selectedEffect === 'ultra' ? 'true' : 'false'}
       data-extra={selectedEffect === 'extra' ? 'true' : 'false'}
+      data-extra-variant={extraVariant ?? 'false'}
       data-max={maxVariant ?? 'false'}
       className={`rounded-2xl border bg-[var(--card)] transition-colors ${
         isPersonaTarget ? 'border-[var(--link)] ring-1 ring-[var(--link)]/25' : 'border-[var(--card-border)]'

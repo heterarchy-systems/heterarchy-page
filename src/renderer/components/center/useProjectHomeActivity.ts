@@ -5,6 +5,7 @@ import type { OrchestratorGovernance } from '../../api/orchestratorGovernanceTyp
 import type { OrganizationTeamGovernance } from '../../api/organizationGovernanceTypes';
 import type { OrganizationMissionSummary } from '../../api/organizationMissionTypes';
 import type { GatewayOnlineStatus } from '../../app/ownerDecisionInboxState';
+import { useSkipInitialFetch } from '../../config/bootstrapPolicy';
 import { isRetiredTeam } from './organizationLedgerUi';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
 
@@ -251,12 +252,12 @@ export function useProjectHomeActivity(params: {
   readonly client: HomeActivityClient;
   readonly selectedProjectId: string;
   readonly gatewayHealth: GatewayOnlineStatus;
-  readonly skipInitialFetch?: boolean | undefined;
   readonly organizations: NativeOrganizationsController;
   readonly historyExpanded: boolean;
 }): ProjectHomeActivityState {
+  const skipInitialFetch = useSkipInitialFetch();
   const { client, selectedProjectId, organizations, historyExpanded } = params;
-  const active = params.gatewayHealth === 'online' && params.skipInitialFetch !== true;
+  const active = params.gatewayHealth === 'online' && !skipInitialFetch;
   const [pollSeq, setPollSeq] = useState(0);
   const [retrySeq, setRetrySeq] = useState(0);
   const refreshOrganizations = organizations.refresh;

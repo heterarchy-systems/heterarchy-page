@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NativeOrganizationLedger } from '../api/nativeOrganizationTypes';
 import type { DagRun } from '../api/types';
 import { isAborted } from '../app/appContracts';
+import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import {
   buildOrganizationDagDirectory,
   type OrganizationDagDirectory,
@@ -9,9 +10,10 @@ import {
 import type { GatewayHealthTone } from '../components/rail/LeftIconRail';
 
 export interface OrganizationLedgerLookupClient {
-  readonly getNativeOrganizationLedger?:
-    | ((organizationId: string, signal?: AbortSignal) => Promise<NativeOrganizationLedger>)
-    | undefined;
+  readonly getNativeOrganizationLedger: (
+    organizationId: string,
+    signal?: AbortSignal,
+  ) => Promise<NativeOrganizationLedger>;
 }
 
 const MAX_ARCHIVED_ORGS_TO_RESOLVE = 8;
@@ -21,9 +23,9 @@ export function useOrganizationDagDirectory(params: {
   readonly activeLedger: NativeOrganizationLedger | null | undefined;
   readonly runs: readonly DagRun[];
   readonly gatewayHealth: GatewayHealthTone;
-  readonly skipInitialFetch?: boolean | undefined;
 }): OrganizationDagDirectory {
-  const { client, activeLedger, runs, gatewayHealth, skipInitialFetch } = params;
+  const skipInitialFetch = useSkipInitialFetch();
+  const { client, activeLedger, runs, gatewayHealth } = params;
   const gatewayOnline = gatewayHealth === 'online';
   const cacheRef = useRef<Map<string, NativeOrganizationLedger>>(new Map());
   const failedRef = useRef<Set<string>>(new Set());
@@ -44,12 +46,7 @@ export function useOrganizationDagDirectory(params: {
   }, [runs, activeOrgId]);
 
   useEffect(() => {
-    if (
-      skipInitialFetch === true ||
-      !gatewayOnline ||
-      candidateOrgIdsKey.length === 0 ||
-      typeof client.getNativeOrganizationLedger !== 'function'
-    ) {
+    if (skipInitialFetch || !gatewayOnline || candidateOrgIdsKey.length === 0) {
       return;
     }
     const targets = candidateOrgIdsKey
@@ -57,10 +54,11 @@ export function useOrganizationDagDirectory(params: {
       .filter((id) => id.length > 0 && !cacheRef.current.has(id) && !failedRef.current.has(id));
     if (targets.length === 0) return;
 
-    const fetchLedger = client.getNativeOrganizationLedger.bind(client);
     const ac = new AbortController();
 
-    void Promise.allSettled(targets.map((orgId) => fetchLedger(orgId, ac.signal))).then((results) => {
+    void Promise.allSettled(
+      targets.map((orgId) => client.getNativeOrganizationLedger(orgId, ac.signal)),
+    ).then((results) => {
       if (isAborted(ac.signal)) return;
       let addedCount = 0;
       results.forEach((res, idx) => {

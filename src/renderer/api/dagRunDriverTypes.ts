@@ -14,10 +14,10 @@ import type {
   ConsoleChatApprovalMode,
   DagRun,
   DagRunExecutionPermissions,
-  DagRunMember,
   DagRunWorkspaceQueryScope,
   ForgeWorkspaceScope,
-} from './types';
+} from './types/primitives';
+import type { DagRunMember } from './types/dagRunEntities';
 
 export type WorkspaceQueryScope = DagRunWorkspaceQueryScope;
 

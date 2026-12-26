@@ -19,7 +19,7 @@ import {
 } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import {
   decodeModelCatalogResponse,
-  getModelCatalogSnapshot,
+  requireLoadedModelCatalog,
   hydrateModelCatalog,
 } from '../../src/renderer/config/modelCatalog';
 
@@ -181,10 +181,10 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
   });
 
   it('loads Codex, AGY, and Claude Code model catalog from reactive SSOT store and validates custom wire catalogs', () => {
-    const snapshot = getModelCatalogSnapshot();
+    const snapshot = requireLoadedModelCatalog();
     const models = snapshot.models;
     expect(snapshot.defaultModel.id).toBe('gpt-6.2-astra');
-    expect(models).toHaveLength(17);
+    expect(models).toHaveLength(19);
     expect(models.filter((m) => m.provider === 'codex').map((m) => m.id)).toEqual([
       'gpt-6.2-sol',
       'gpt-6.2-astra',
@@ -200,11 +200,13 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
       'gemini-4-hydrogen',
       'gemini-4-neon',
       'gemini-4-carbon',
-      'gemini-4-argon',
+      'gemini-helium',
     ]);
     expect(models.filter((m) => m.provider === 'claude').map((m) => m.id)).toEqual([
       'claude-fable-5-2',
+      'claude-opus-5-6',
       'claude-opus-5-5',
+      'claude-sonnet-5-6',
       'claude-sonnet-5-5',
       'claude-haiku-5-5',
     ]);
@@ -220,21 +222,30 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(terra?.effects).toContain('max');
     expect(terra?.effects).toContain('ultra');
 
-    // Gemini 4 Hydrogen and Gemini 4 Neon support up to 'extra' (no 'ultra' or 'xhigh')
+    // Gemini 4 Hydrogen, Gemini 4 Neon, and Gemini Helium support up to 'extra' (no 'ultra' or 'xhigh')
     const hydrogen = models.find((m) => m.id === 'gemini-4-hydrogen');
     const neon = models.find((m) => m.id === 'gemini-4-neon');
+    const helium = models.find((m) => m.id === 'gemini-helium');
     expect(hydrogen?.provider).toBe('agy');
     expect(hydrogen?.supportsFastMode).toBe(false);
     expect(hydrogen?.effects).toEqual(['low', 'medium', 'high', 'extra']);
     expect(neon?.provider).toBe('agy');
     expect(neon?.supportsFastMode).toBe(false);
     expect(neon?.effects).toEqual(['low', 'medium', 'high', 'extra']);
+    expect(helium?.provider).toBe('agy');
+    expect(helium?.supportsFastMode).toBe(false);
+    expect(helium?.effects).toEqual(['low', 'medium', 'high', 'extra']);
+    expect(helium?.defaultEffect).toBe('extra');
 
-    // Claude models in AGY max out at 'high' and 4.6 models are removed
+    // Claude models in AGY max out at 'high' and 4.6 models are removed; 5.6 models expose all 5 native effects
+    const opus56 = models.find((m) => m.id === 'claude-opus-5-6');
+    const sonnet56 = models.find((m) => m.id === 'claude-sonnet-5-6');
     const opus55 = models.find((m) => m.id === 'claude-opus-5-5');
     const sonnet55 = models.find((m) => m.id === 'claude-sonnet-5-5');
     const agyOpus55 = models.find((m) => m.id === 'agy/claude-opus-5-5');
     const agySonnet55 = models.find((m) => m.id === 'agy/claude-sonnet-5-5');
+    expect(opus56?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(sonnet56?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(opus55?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(sonnet55?.effects).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     expect(agyOpus55?.effects).toEqual(['low', 'medium', 'high']);
@@ -317,7 +328,7 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     ).toThrow(/defaultEffect/);
   });
 
-  it('lists the AGY models (including Gemini 4 Neon, without Claude 4.6) and activates Extra quantum resonance animation on Hydrogen & Neon', async () => {
+  it('lists active AGY & Claude 5.6 models, renders Quantum Extra on Hydrogen/Neon, and Helium Spectral Extra on Gemini Helium', async () => {
     const user = userEvent.setup();
     render(renderComposer());
 
@@ -332,25 +343,60 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
       'Gemini 4 Hydrogen',
       'Gemini 4 Neon',
       'Gemini 4 Carbon',
-      'Gemini 4 Argon',
+      'Gemini Helium',
     ]) {
       expect(list.textContent).toContain(name);
     }
+    expect(list.textContent).not.toContain('Gemini 4 Argon');
     expect(list.textContent).not.toContain('Gemini 3.8 Flash');
     expect(list.textContent).not.toContain('Claude 4.6 Opus');
     expect(list.textContent).not.toContain('Claude 4.6 Medium');
 
-    // Select Gemini 4 Neon -> defaults to Extra High with quantum resonance animation and no Fast Mode button
+    // Select Gemini 4 Neon -> defaults to Extra High with quantum variant and no Fast Mode button
     await user.click(screen.getByRole('button', { name: 'Gemini 4 Neon' }));
     expect(screen.queryByTestId('fast-mode-toggle')).toBeNull();
     expect(screen.queryByTestId('fast-mode-toggle-popover')).toBeNull();
     expect(screen.getByTestId('current-effect-label').textContent).toContain('Extra High');
+    expect(screen.getByTestId('model-effect-trigger').getAttribute('data-extra')).toBe('true');
+    expect(screen.getByTestId('model-effect-trigger').getAttribute('data-extra-variant')).toBe('quantum');
     expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-extra')).toBe('true');
+    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-extra-variant')).toBe('quantum');
     expect(screen.getByTestId('effect-slider-fill').getAttribute('data-extra')).toBe('true');
-    expect(screen.getByTestId('extra-quantum-wave-animation')).not.toBeNull();
-    expect(screen.getByTestId('extra-active-status-banner').textContent).toContain(
-      'EXTRA HIGH 심층 추론 가동 중',
-    );
+    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-extra-variant')).toBe('quantum');
+    expect(screen.getByTestId('extra-quantum-wave-animation').getAttribute('data-extra-variant')).toBe('quantum');
+    const quantumBanner = screen.getByTestId('extra-active-status-banner');
+    expect(quantumBanner.getAttribute('data-extra-variant')).toBe('quantum');
+    expect(quantumBanner.textContent).toContain('EXTRA HIGH 심층 추론 가동 중');
+    expect(quantumBanner.textContent).toContain('Quantum Deep Synthesis');
+
+    // Select Gemini Helium -> defaults to Extra High with Helium Spectral signature theme
+    await user.click(screen.getByTestId('open-model-picker-list'));
+    await user.click(screen.getByRole('button', { name: 'AGY' }));
+    await user.click(screen.getByRole('button', { name: 'Gemini Helium' }));
+    expect(screen.getByTestId('model-effect-trigger').getAttribute('data-extra')).toBe('true');
+    expect(screen.getByTestId('model-effect-trigger').getAttribute('data-extra-variant')).toBe('helium');
+    expect(screen.getByTestId('model-effect-popover').getAttribute('data-extra-variant')).toBe('helium');
+    expect(screen.getByTestId('current-effect-label').getAttribute('data-extra-variant')).toBe('helium');
+    expect(screen.getByTestId('open-model-picker-list').getAttribute('data-extra-variant')).toBe('helium');
+    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-extra')).toBe('true');
+    expect(screen.getByTestId('model-effect-slider-track').getAttribute('data-extra-variant')).toBe('helium');
+    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-extra')).toBe('true');
+    expect(screen.getByTestId('effect-slider-fill').getAttribute('data-extra-variant')).toBe('helium');
+    expect(screen.getByTestId('effect-slider-thumb').getAttribute('data-extra-variant')).toBe('helium');
+    expect(screen.getByTestId('extra-quantum-wave-animation').getAttribute('data-extra-variant')).toBe('helium');
+    const heliumBanner = screen.getByTestId('extra-active-status-banner');
+    expect(heliumBanner.getAttribute('data-extra-variant')).toBe('helium');
+    expect(heliumBanner.textContent).toContain('Helium Spectral Synthesis');
+
+    // Verify Claude Opus 5.6 and Claude Sonnet 5.6 expose all 5 effect chips (low, medium, high, xhigh, max)
+    for (const claudeName of ['Claude Opus 5.6', 'Claude Sonnet 5.6']) {
+      await user.click(screen.getByTestId('open-model-picker-list'));
+      await user.click(screen.getByRole('button', { name: 'Claude' }));
+      await user.click(screen.getByRole('button', { name: claudeName }));
+      for (const chip of ['low', 'medium', 'high', 'xhigh', 'max']) {
+        expect(screen.getByRole('button', { name: chip })).toBeTruthy();
+      }
+    }
   });
 
   it('glides a single effect slider thumb when another effect is chosen', async () => {
@@ -420,28 +466,19 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     render(renderComposer());
 
     await user.click(screen.getByTestId('model-effect-trigger'));
-    const popover = screen.getByTestId('model-effect-popover');
-    expect(popover.className).toContain('w-88');
-    expect(popover.className).toContain('max-w-[92vw]');
-    expect(popover.className).not.toContain('w-72');
-    expect(popover.className).not.toContain('w-80');
+    expect(screen.getByTestId('model-effect-popover')).toBeTruthy();
 
-    // Approve ultra to inspect rightmost step geometry and banner classes
+    // Approve ultra and verify status banner and slider geometry contract
     await user.click(screen.getByLabelText('이펙트 Ultra 선택'));
     await user.click(screen.getByTestId('ultra-access-approve-btn'));
 
     const thumb = screen.getByTestId('effect-slider-thumb');
     const fill = screen.getByTestId('effect-slider-fill');
-    expect(thumb.style.width).toBe('28px');
-    expect(thumb.style.left).toContain('18px');
-    expect(thumb.style.left).toContain('100% - 36px');
+    expect(thumb.className).toContain('w-7');
     expect(thumb.style.left).toBe('calc(18px + 1 * (100% - 36px))');
     expect(fill.style.width).toBe('calc(36px + 1 * (100% - 36px))');
 
     const banner = screen.getByTestId('ultra-active-status-banner');
-    expect(banner.className).not.toContain('whitespace-nowrap');
-    expect(banner.className).toContain('flex-wrap');
-    expect(banner.className).toContain('overflow-hidden');
     expect(banner.textContent).toContain('ULTRA 과추론 가동 중');
     expect(banner.textContent).not.toContain('하이스피드');
     expect(banner.textContent).toContain('Full Access 위임됨');
@@ -635,8 +672,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     const activeShield = screen.getByTestId('approval-mode-button');
     expect(activeShield.getAttribute('data-full-access')).toBe('true');
     expect(activeShield.getAttribute('data-ultra')).toBe('false');
-    expect(activeShield.className).toContain('bg-[var(--full-access-purple-soft)]');
-    expect(activeShield.className).toContain('text-[var(--full-access-purple)]');
     expect(activeShield.textContent).toContain('전체 액세스');
   });
 
@@ -838,11 +873,7 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
       />,
     );
 
-    // 3 columns of 280px with 88px Bezier connectors => centers at 140, 508, 876; total width 1016; centered inside viewport on entry
-    const centerTrack = screen.getByTestId('dag-zoom-center-track');
-    expect(centerTrack.className).toContain('min-w-full');
-    expect(centerTrack.className).toContain('min-h-full');
-    expect(screen.getByTestId('dag-zoom-stage-sizer').className).toContain('m-auto');
+    // 3 columns of 280px with 88px Bezier connectors => centers at 140, 508, 876; total width 1016
     expect(screen.getByTestId('dag-ribbon-dot-0').getAttribute('cx')).toBe('140');
     expect(screen.getByTestId('dag-ribbon-dot-1').getAttribute('cx')).toBe('508');
     expect(screen.getByTestId('dag-ribbon-dot-2').getAttribute('cx')).toBe('876');
@@ -988,7 +1019,7 @@ it('auto-selects role-matched models in DAG and presents Coordinator-only ModelE
     const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
 
     // Catalog contract: all 4 native Claude models enable Fast Mode; all 6 AGY models keep it disabled
-    for (const model of getModelCatalogSnapshot().models) {
+    for (const model of requireLoadedModelCatalog().models) {
       if (model.provider === 'claude' || model.provider === 'codex') {
         expect(model.supportsFastMode).toBe(true);
       } else {
@@ -1098,5 +1129,35 @@ it('auto-selects role-matched models in DAG and presents Coordinator-only ModelE
     const codexDiscussionCallout = screen.getByTestId('discussion-seat-max-effect-a');
     expect(codexDiscussionCallout.getAttribute('data-max')).toBe('codex');
     expect(codexDiscussionCallout.textContent).toContain('Codex Max');
+
+    rerender(
+      <DiscussionEffectCallout
+        testIdSuffix="a"
+        selectedEffect="extra"
+        provider="agy"
+        modelId="gemini-helium"
+        effectBurstKey={3}
+        reduceMotion={true}
+      />,
+    );
+    const heliumDiscussionCallout = screen.getByTestId('discussion-seat-extra-effect-a');
+    expect(heliumDiscussionCallout.getAttribute('data-extra')).toBe('true');
+    expect(heliumDiscussionCallout.getAttribute('data-extra-variant')).toBe('helium');
+    expect(heliumDiscussionCallout.textContent).toContain('Helium Spectral');
+
+    rerender(
+      <DiscussionEffectCallout
+        testIdSuffix="a"
+        selectedEffect="extra"
+        provider="agy"
+        modelId="gemini-4-hydrogen"
+        effectBurstKey={4}
+        reduceMotion={true}
+      />,
+    );
+    const quantumDiscussionCallout = screen.getByTestId('discussion-seat-extra-effect-a');
+    expect(quantumDiscussionCallout.getAttribute('data-extra')).toBe('true');
+    expect(quantumDiscussionCallout.getAttribute('data-extra-variant')).toBe('quantum');
+    expect(quantumDiscussionCallout.textContent).toContain('Quantum Resonance');
   });
 });

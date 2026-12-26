@@ -709,7 +709,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     const listMcpRegistry = vi.fn(() => Promise.resolve(registryState));
     const upsertMcpRegistryServer = vi.fn(
       (req: Parameters<GatewayClient['upsertMcpRegistryServer']>[0]) => {
-        const nextScope = req.scope ?? 'global';
+        const nextScope = req.scope;
         registryState = {
           catalogProfileHash: 'cat-hash-002',
           runnerSyncStatus: 'not_checked',
@@ -727,7 +727,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
               accessClass: req.accessClass,
               scope: nextScope,
               workspaceIds: nextScope === 'workspace' ? [...(req.workspaceIds ?? [])] : [],
-              enabled: req.enabled ?? true,
+              enabled: req.enabled,
               pinnedTools: [...(req.pinnedTools ?? [])],
               description: req.description ?? '',
               updatedAtMs: 2_000,
@@ -919,7 +919,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     const discoverMcpCandidates = vi.fn(() => Promise.resolve(buildCandidates()));
     const upsertMcpRegistryServer = vi.fn(
       (req: Parameters<GatewayClient['upsertMcpRegistryServer']>[0]) => {
-        const nextScope = req.scope ?? 'global';
+        const nextScope = req.scope;
         const nextWs = nextScope === 'workspace' ? [...(req.workspaceIds ?? [])] : [];
         const nextItem = {
           serverId: req.serverId,
@@ -932,7 +932,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
           accessClass: req.accessClass,
           scope: nextScope,
           workspaceIds: nextWs,
-          enabled: req.enabled ?? true,
+          enabled: req.enabled,
       pinnedTools: [...(req.pinnedTools ?? [])],
           description: req.description ?? '',
           updatedAtMs: 2_000,

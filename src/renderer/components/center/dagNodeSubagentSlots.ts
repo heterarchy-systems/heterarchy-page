@@ -5,7 +5,7 @@ import type {
   ComposerSlotRole,
   ForgeDagProgressResponse,
 } from '../../api/types';
-import { getModelCatalogSnapshot } from '../../config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
 import type {
   ChatOrchestrationCardView,
@@ -156,7 +156,7 @@ function buildSynthesizedSlotForDagNode(
   const role = inferSlotRoleFromDagNode(node, stageIdx, stageCount);
   const rosterName =
     extractRosterNameFromNodeTitle(node.title) ?? `node-${String(node.ordinal)}`;
-  const defaultModel = getModelCatalogSnapshot().defaultModel;
+  const defaultModel = requireLoadedModelCatalog().defaultModel;
   return {
     slotIndex: node.ordinal,
     rosterName,
@@ -397,37 +397,6 @@ export function resolveProjectedDagCompletionStates(params: {
       dagCardState: params.dagCardState,
     }),
   };
-}
-
-export function resolveStreamStatusLabel(
-  isRunAborted: boolean,
-  isPaused: boolean,
-  fallback: string,
-): string {
-  if (isRunAborted) {
-    return 'SHUTDOWN · ABORTED';
-  }
-  return isPaused ? 'PAUSED' : fallback;
-}
-
-export function resolveDagRunMemberAllowSubagents(
-  member: DagRunMemberView,
-  agentSlots: readonly ComposerAgentSlotSpec[] | undefined,
-): boolean | undefined {
-  if (agentSlots === undefined || agentSlots.length === 0) {
-    return undefined;
-  }
-  const byRoster = agentSlots.find(
-    (slot) => slot.rosterName.trim().toLowerCase() === member.rosterName.trim().toLowerCase(),
-  );
-  if (byRoster !== undefined) {
-    return byRoster.allowSubagents === true;
-  }
-  if (member.roleKind === 'COORDINATOR') {
-    const coord = agentSlots.find((slot) => slot.role === 'COORDINATOR') ?? agentSlots[0];
-    return coord?.allowSubagents === true;
-  }
-  return undefined;
 }
 
 /**

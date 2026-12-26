@@ -4,7 +4,6 @@ import type {
   ModeratorSystemPromptItem,
   UpsertModeratorSystemPromptRequest,
 } from '../api/types';
-import { i18n } from '../i18n';
 
 export function useModeratorSystemPrompts(client: GatewayClient): {
   readonly prompts: readonly ModeratorSystemPromptItem[];
@@ -16,9 +15,6 @@ export function useModeratorSystemPrompts(client: GatewayClient): {
 
   const refresh = useCallback(
     async (activeClient: GatewayClient = client, signal?: AbortSignal): Promise<void> => {
-      if (typeof activeClient.listModeratorSystemPrompts !== 'function') {
-        return;
-      }
       try {
         const res = await activeClient.listModeratorSystemPrompts(signal);
         if (signal?.aborted === true) {
@@ -34,9 +30,6 @@ export function useModeratorSystemPrompts(client: GatewayClient): {
 
   const upsert = useCallback(
     async (request: UpsertModeratorSystemPromptRequest): Promise<void> => {
-      if (typeof client.upsertModeratorSystemPrompt !== 'function') {
-        throw new Error(i18n.t('discussionSetup.moderatorPrompts.unsupportedSave'));
-      }
       await client.upsertModeratorSystemPrompt(request);
       await refresh(client);
     },
@@ -45,9 +38,6 @@ export function useModeratorSystemPrompts(client: GatewayClient): {
 
   const remove = useCallback(
     async (promptId: string): Promise<void> => {
-      if (typeof client.deleteModeratorSystemPrompt !== 'function') {
-        throw new Error(i18n.t('discussionSetup.moderatorPrompts.unsupportedDelete'));
-      }
       await client.deleteModeratorSystemPrompt(promptId);
       await refresh(client);
     },

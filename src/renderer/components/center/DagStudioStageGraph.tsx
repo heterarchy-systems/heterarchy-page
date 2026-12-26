@@ -4,7 +4,8 @@ import type { CliExecutionUsageReceipt, ComposerSlotRole } from '../../api/types
 import { CheckIcon, PlayIcon } from '../icons/MonolineIcons';
 import type { DagNodeView } from '../types/uiModels';
 import { DagRoleIcon } from './dag-studio/DagRoleTaxonomy';
-import { normalizeWaveRoleKind } from './waveDagProjection';
+import { normalizeWaveRoleKind } from './dag-studio/dagRoleMeta';
+import type { EffectiveDagNodeStatus } from './dag-studio/dagStudioTypes';
 import {
   SubagentPolicyToggle,
   SubagentStatusBadge,
@@ -17,7 +18,6 @@ import {
   STAGE_PITCH_PX,
   type DagEdgeInput,
   type DagStageSummary,
-  type EffectiveDagNodeStatus,
   type PositionedDagEdge,
   type PositionedDagNode,
 } from './dagStageGraphLayout';

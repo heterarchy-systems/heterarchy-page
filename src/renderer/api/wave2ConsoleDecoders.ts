@@ -107,6 +107,7 @@ const MCP_SCOPES: readonly McpScope[] = ['global', 'workspace'];
 const MCP_DISCOVERY_SOURCES: readonly McpDiscoverySource[] = [
   'heterarchy_builtin',
   'codex_global',
+  'claude_global',
   'antigravity_global',
   'workspace_config',
 ];
@@ -536,17 +537,18 @@ function decodeMcpServerItem(value: unknown, path: string): ConsoleMcpServerItem
       `${path}.accessClass`,
       MCP_ACCESS_CLASSES,
     ),
-    scope:
-      expectOptionalField(rec, 'scope', path, (v, p) => expectEnum(v, p, MCP_SCOPES)) ?? 'global',
-    workspaceIds:
-      expectOptionalField(rec, 'workspaceIds', path, (v, p) =>
-        decodeArray(v, p, expectNonEmptyString),
-      ) ?? [],
+    scope: expectEnum(requireField(rec, 'scope', path), `${path}.scope`, MCP_SCOPES),
+    workspaceIds: decodeArray(
+      requireField(rec, 'workspaceIds', path),
+      `${path}.workspaceIds`,
+      expectNonEmptyString,
+    ),
     enabled: expectBoolean(requireField(rec, 'enabled', path), `${path}.enabled`),
-    pinnedTools:
-      expectOptionalField(rec, 'pinnedTools', path, (v, p) =>
-        decodeArray(v, p, decodeMcpPinnedTool),
-      ) ?? [],
+    pinnedTools: decodeArray(
+      requireField(rec, 'pinnedTools', path),
+      `${path}.pinnedTools`,
+      decodeMcpPinnedTool,
+    ),
     description: expectString(requireField(rec, 'description', path), `${path}.description`),
     updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
       min: 0,
@@ -664,10 +666,11 @@ export function decodeResolveMcpRoleMountResponse(
       `${path}.mountedServers`,
       decodeMcpServerItem,
     ),
-    outOfScopeServerIds:
-      expectOptionalField(rec, 'outOfScopeServerIds', path, (v, p) =>
-        decodeArray(v, p, expectString),
-      ) ?? [],
+    outOfScopeServerIds: decodeArray(
+      requireField(rec, 'outOfScopeServerIds', path),
+      `${path}.outOfScopeServerIds`,
+      expectString,
+    ),
     excludedServerIds: decodeArray(
       requireField(rec, 'excludedServerIds', path),
       `${path}.excludedServerIds`,

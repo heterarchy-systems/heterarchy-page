@@ -498,8 +498,8 @@ export const enAdmin = {
     personaSkillInvalid:
       'Skill IDs must be 1–64 lowercase letters, digits, or hyphens starting with a letter or digit.',
     personaBadgePrefix: 'Persona:',
-    editPersona: 'Change persona',
-    editPersonaAria: 'Change persona for {{name}}',
+    editPersona: 'Edit model & persona',
+    editPersonaAria: 'Edit model and persona for {{name}}',
     savePersona: 'Save',
     savingPersona: 'Saving...',
     adding: 'Adding...',

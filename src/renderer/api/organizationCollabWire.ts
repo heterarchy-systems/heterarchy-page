@@ -3,7 +3,6 @@ import type { OrganizationCollabLaunchRequest } from './organizationCollabTypes'
 
 export const ORGANIZATION_COLLAB_MAX_REJECTION_ROUNDS_MIN = 0;
 export const ORGANIZATION_COLLAB_MAX_REJECTION_ROUNDS_MAX = 4;
-export const ORGANIZATION_COLLAB_DEFAULT_LIST_LIMIT = 20;
 export const ORGANIZATION_COLLAB_MAX_CANDIDATE_REPOSITORIES = 16;
 export const ORGANIZATION_COLLAB_MAX_CANDIDATE_INTENTS = 16;
 export const ORGANIZATION_COLLAB_MAX_CANDIDATE_ALLOWED_PATHS = 64;
@@ -39,7 +38,8 @@ function assertCandidateLaunchAuthority(request: OrganizationCollabLaunchRequest
     request.permissions.allowLocalShell ||
     request.permissions.allowNetwork ||
     request.defaultWorktreePath !== undefined ||
-    request.mcpServers === undefined
+    !Array.isArray(request.mcpServers) ||
+    request.mcpServers.length > 0
   ) {
     throw new RangeError(
       'candidateIntents require explicit teams, false permissions, empty mcpServers and no defaultWorktreePath',

@@ -17,25 +17,40 @@ import type {
 } from '../api/types';
 
 export type StreamPhase =
-  | 'idle'
   | 'catching_up'
   | 'streaming'
   | 'completed'
   | 'aborted'
   | 'error';
 
-export interface StreamBufferEntry {
+interface StreamBufferEntryBase {
   readonly snapshotId: SnapshotId;
   readonly workspaceId: WorkspaceId;
   readonly nodeId: NodeId | null;
   readonly text: string;
   readonly offset: number;
   readonly status: LaunchLedgerStatus;
-  readonly isComplete: boolean;
-  readonly exitCode: number | null;
-  readonly streamPhase: StreamPhase;
-  readonly errorMessage: string | null;
 }
+
+export type StreamBufferEntry =
+  | (StreamBufferEntryBase & {
+      readonly streamPhase: 'catching_up' | 'streaming' | 'aborted';
+      readonly isComplete: false;
+      readonly exitCode: null;
+      readonly errorMessage: null;
+    })
+  | (StreamBufferEntryBase & {
+      readonly streamPhase: 'completed';
+      readonly isComplete: true;
+      readonly exitCode: number | null;
+      readonly errorMessage: null;
+    })
+  | (StreamBufferEntryBase & {
+      readonly streamPhase: 'error';
+      readonly isComplete: false;
+      readonly exitCode: null;
+      readonly errorMessage: string;
+    });
 
 export interface StreamStoreSnapshot {
   readonly entries: ReadonlyMap<SnapshotId, StreamBufferEntry>;
@@ -43,8 +58,10 @@ export interface StreamStoreSnapshot {
   readonly version: number;
 }
 
+export type SnapshotStreamClient = Pick<GatewayClient, 'streamSnapshotOutput'>;
+
 export interface OpenSnapshotStreamParams {
-  readonly client: GatewayClient;
+  readonly client: SnapshotStreamClient;
   readonly workspaceId: WorkspaceId;
   readonly snapshotId: SnapshotId;
   readonly filter: Omit<ExecutionSnapshotFilterParams, 'fromOffset'>;
@@ -57,7 +74,7 @@ export interface SeedCompletedSnapshotParams {
   readonly nodeId?: NodeId;
   readonly text: string;
   readonly status?: LaunchLedgerStatus;
-  readonly exitCode?: number | null;
+  readonly exitCode: number | null;
 }
 
 export interface StreamBufferStoreOptions {
@@ -140,7 +157,7 @@ export class StreamBufferStore {
       offset: utf8ByteLength(params.text),
       status: params.status ?? 'EXITED',
       isComplete: true,
-      exitCode: params.exitCode ?? 0,
+      exitCode: params.exitCode,
       streamPhase: 'completed',
       errorMessage: null,
     };
@@ -192,8 +209,14 @@ export class StreamBufferStore {
     const resumeOffset = existing?.offset ?? 0;
     const initialEntry: StreamBufferEntry = existing !== undefined
       ? {
-          ...existing,
+          snapshotId: existing.snapshotId,
+          workspaceId: existing.workspaceId,
           nodeId: nodeId ?? existing.nodeId,
+          text: existing.text,
+          offset: existing.offset,
+          status: existing.status,
+          isComplete: false,
+          exitCode: null,
           streamPhase: 'catching_up',
           errorMessage: null,
         }
@@ -247,14 +270,26 @@ export class StreamBufferStore {
         throw new Error('Snapshot output prefix did not match the requested byte range');
       }
 
-      const updated: StreamBufferEntry = {
-        ...existing,
-        text: fullPrefix ? prefix.text : existing.text + prefix.text,
-        offset: prefix.offset,
-        status: prefix.status,
-        streamPhase: existing.isComplete ? 'completed' : 'streaming',
-        errorMessage: null,
-      };
+      const nextText = fullPrefix ? prefix.text : existing.text + prefix.text;
+      const updated: StreamBufferEntry = existing.isComplete
+        ? {
+            ...existing,
+            text: nextText,
+            offset: prefix.offset,
+            status: prefix.status,
+          }
+        : {
+            snapshotId: existing.snapshotId,
+            workspaceId: existing.workspaceId,
+            nodeId: existing.nodeId,
+            text: nextText,
+            offset: prefix.offset,
+            status: prefix.status,
+            isComplete: false,
+            exitCode: null,
+            streamPhase: 'streaming',
+            errorMessage: null,
+          };
       this.putEntry(updated);
       return updated;
     }
@@ -278,9 +313,14 @@ export class StreamBufferStore {
       }
 
       const updated: StreamBufferEntry = {
-        ...existing,
+        snapshotId: existing.snapshotId,
+        workspaceId: existing.workspaceId,
+        nodeId: existing.nodeId,
         text: existing.text + chunk,
         offset: delta.offset,
+        status: existing.status,
+        isComplete: false,
+        exitCode: null,
         streamPhase: 'streaming',
         errorMessage: null,
       };
@@ -316,8 +356,16 @@ export class StreamBufferStore {
     const existing = this.entries.get(snapshotId);
     if (existing !== undefined && !existing.isComplete && existing.streamPhase !== 'aborted') {
       this.putEntry({
-        ...existing,
+        snapshotId: existing.snapshotId,
+        workspaceId: existing.workspaceId,
+        nodeId: existing.nodeId,
+        text: existing.text,
+        offset: existing.offset,
+        status: existing.status,
+        isComplete: false,
+        exitCode: null,
         streamPhase: 'aborted',
+        errorMessage: null,
       });
     }
   }
@@ -353,7 +401,7 @@ export class StreamBufferStore {
   }
 
   private async consumeOutputStream(
-    client: GatewayClient,
+    client: SnapshotStreamClient,
     workspaceId: WorkspaceId,
     snapshotId: SnapshotId,
     filter: ExecutionSnapshotFilterParams,
@@ -389,7 +437,14 @@ export class StreamBufferStore {
       if (existing !== undefined && !existing.isComplete) {
         const message = error instanceof Error ? error.message : 'Output stream failed';
         this.putEntry({
-          ...existing,
+          snapshotId: existing.snapshotId,
+          workspaceId: existing.workspaceId,
+          nodeId: existing.nodeId,
+          text: existing.text,
+          offset: existing.offset,
+          status: existing.status,
+          isComplete: false,
+          exitCode: null,
           streamPhase: 'error',
           errorMessage: message,
         });
@@ -466,3 +521,5 @@ export class StreamBufferStore {
     }
   }
 }
+
+export const defaultExecutionStreamBufferStore = new StreamBufferStore();

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MarkdownContent } from '../common/MarkdownContent';
+import { McpConnectionProofStrip } from '../common/McpConnectionProofStrip';
+import { parseMcpCallLinePayload } from '../../lib/mcpReceiptStreamParser';
 import { AutoSparkIcon, CheckIcon, ChevronRightIcon, TerminalIcon } from '../icons/MonolineIcons';
 import { PlanTimelineItem, ToolGroupTimelineItem } from './StreamPlanTimeline';
 import { groupConsecutiveToolCalls } from './streamToolGroups';
@@ -13,6 +15,7 @@ export interface StreamCatchupRendererProps {
   readonly isStreaming: boolean;
   readonly statusLabel: string;
   readonly errorMessage?: string | null | undefined;
+  readonly hideMcpProofStrip?: boolean | undefined;
 }
 
 interface InnerProps {
@@ -22,9 +25,18 @@ interface InnerProps {
   readonly isStreaming: boolean;
   readonly statusLabel: string;
   readonly errorMessage?: string | null | undefined;
+  readonly hideMcpProofStrip?: boolean | undefined;
 }
 
-type StructuredEntryKind = 'init' | 'thinking' | 'plan' | 'response' | 'result' | 'stderr' | 'step';
+type StructuredEntryKind =
+  | 'init'
+  | 'thinking'
+  | 'plan'
+  | 'mcp_call'
+  | 'response'
+  | 'result'
+  | 'stderr'
+  | 'step';
 
 interface StructuredStreamEntry {
   readonly kind: StructuredEntryKind;
@@ -33,13 +45,16 @@ interface StructuredStreamEntry {
   readonly count?: number | undefined;
 }
 
-const TAG_LINE_RE = /^\[(INIT|THINKING|PLAN|RESPONSE|RESULT|STDERR):([a-z0-9_-]+)\]\s?(.*)$/i;
-const RAW_TAG_START_RE = /^\[(INIT|THINKING|PLAN|RESPONSE|RESULT|STDERR):/m;
+const TAG_LINE_RE =
+  /^\[(INIT|THINKING|PLAN|TOOL|MCP_MOUNT|MCP_CALL|MCP_RECEIPT|RESPONSE|RESULT|STDERR):([a-z0-9_-]+)\]\s?(.*)$/i;
+const RAW_TAG_START_RE =
+  /^\[(INIT|THINKING|PLAN|TOOL|MCP_MOUNT|MCP_CALL|MCP_RECEIPT|RESPONSE|RESULT|STDERR):/m;
 
 function mapRawTagToKind(rawTag: string): StructuredEntryKind {
   if (rawTag === 'INIT') return 'init';
   if (rawTag === 'THINKING') return 'thinking';
-  if (rawTag === 'PLAN') return 'plan';
+  if (rawTag === 'PLAN' || rawTag === 'TOOL') return 'plan';
+  if (rawTag === 'MCP_CALL') return 'mcp_call';
   if (rawTag === 'RESULT') return 'result';
   return 'stderr';
 }
@@ -62,6 +77,9 @@ function appendTaggedEntry(
   engine: string,
   content: string,
 ): void {
+  if (rawTag === 'MCP_MOUNT' || rawTag === 'MCP_RECEIPT') {
+    return;
+  }
   const last = entries.at(-1);
   if (rawTag === 'RESPONSE' && content.trim() === 'agent_response') {
     if (last?.kind === 'step' && last.engine === engine) {
@@ -177,6 +195,48 @@ function ThinkingTimelineItem({
   );
 }
 
+function McpCallTimelineItem({
+  entry,
+  showCaret,
+}: {
+  readonly entry: StructuredStreamEntry;
+  readonly showCaret: boolean;
+}): ReactElement {
+  const parsed = parseMcpCallLinePayload(entry.body);
+  const statusLower = parsed?.status?.toLowerCase() ?? '';
+  const isErr =
+    statusLower.includes('fail') || statusLower.includes('error') || statusLower.includes('denied');
+  const title = parsed?.itemType ?? parsed?.actionLabel ?? entry.body.trim();
+  const detail = parsed?.detail;
+  const statusTag =
+    parsed?.status !== null && parsed?.status !== undefined ? ` [${parsed.status}]` : '';
+  const detailSuffix =
+    detail !== null && detail !== undefined ? ` — ${detail}` : '';
+  return (
+    <div
+      className={`flex min-w-0 items-start gap-2 py-0.5 text-xs font-mono ${
+        isErr ? 'text-[var(--error)]' : 'text-[var(--muted-foreground)]'
+      }`}
+      data-entry-kind="mcp_call"
+    >
+      <span
+        className={`mt-1.5 size-1.5 shrink-0 rounded-full ${
+          isErr ? 'bg-[var(--error)]' : 'bg-[var(--success)]'
+        }`}
+        aria-hidden="true"
+      />
+      <span className="shrink-0 font-sans font-medium text-[var(--foreground)]/85">MCP</span>
+      <span className="shrink-0 opacity-75">{` · ${entry.engine} · `}</span>
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed">
+        <span className="font-semibold text-[var(--foreground)]">{title}</span>
+        {statusTag}
+        {detailSuffix}
+        {showCaret ? <span className="stream-tail-caret" aria-hidden="true" /> : null}
+      </span>
+    </div>
+  );
+}
+
 function NonThinkingTimelineItem({
   entry,
   showCaret,
@@ -195,6 +255,10 @@ function NonThinkingTimelineItem({
 
   if (entry.kind === 'plan') {
     return <PlanTimelineItem entry={entry} showCaret={showCaret} />;
+  }
+
+  if (entry.kind === 'mcp_call') {
+    return <McpCallTimelineItem entry={entry} showCaret={showCaret} />;
   }
 
   if (entry.kind === 'result' || entry.kind === 'stderr') {
@@ -250,6 +314,7 @@ function StreamCatchupRendererInner({
   isStreaming,
   statusLabel,
   errorMessage,
+  hideMcpProofStrip = false,
 }: InnerProps): ReactElement {
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -335,6 +400,8 @@ function StreamCatchupRendererInner({
         </div>
         <span className="tabular-nums">offset {offset}</span>
       </div>
+
+      {!hideMcpProofStrip ? <McpConnectionProofStrip streamText={visibleText} compact /> : null}
 
       {errorMessage !== undefined && errorMessage !== null ? (
         <div
@@ -423,6 +490,7 @@ export function StreamCatchupRenderer(props: StreamCatchupRendererProps): ReactE
       isStreaming={props.isStreaming}
       statusLabel={props.statusLabel}
       errorMessage={props.errorMessage}
+      hideMcpProofStrip={props.hideMcpProofStrip}
     />
   );
 }

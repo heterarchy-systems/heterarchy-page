@@ -384,6 +384,16 @@ export async function applyOrganizationPreset(
     replace_existing_teams: input.replace_existing_teams ?? true,
     reuse_idle_profiles: input.reuse_idle_profiles ?? true,
   };
+  if (input.create_new === true) {
+    wireBody.create_new = true;
+  } else if (
+    input.organization_id !== undefined &&
+    input.organization_id !== null &&
+    input.organization_id.trim().length > 0
+  ) {
+    wireBody.organization_id = input.organization_id.trim();
+    wireBody.create_new = false;
+  }
   if (input.organization_name !== undefined && input.organization_name.trim().length > 0) {
     wireBody.organization_name = input.organization_name.trim();
   }

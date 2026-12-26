@@ -1,5 +1,9 @@
 import { WireDecodeError } from '../../shared/decode';
 import {
+  decodeMcpCliSyncOverviewResponse,
+  decodeMcpRegistryPreflightResponse,
+} from './decoders/mcpCliSyncDecoders';
+import {
   decodeAutopilotPreflightCoverageResponse,
   decodeConsoleDoctorReceiptResponse,
   decodeConsoleMcpRegistryProbeResponse,
@@ -9,6 +13,12 @@ decodeConsoleMcpRegistryResponse,
   decodePendingMemoryAdmissionsResponse,
   decodeResolveMcpRoleMountResponse,
 } from './wave2ConsoleDecoders';
+import type {
+  McpCliSyncOverviewResponse,
+  McpRegistryPreflightResponse,
+  PreflightMcpRegistryRequest,
+  SyncMcpServerCliTargetsRequest,
+} from './types/mcpCliSync';
 import type {
   AutopilotPreflightCoverageRequest,
   AutopilotPreflightCoverageResponse,
@@ -216,6 +226,21 @@ export async function probeMcpRegistryServer(
   return response;
 }
 
+export async function syncMcpRegistryServerPins(
+  requestJson: Wave2RequestJsonFn,
+  serverId: string,
+  signal?: AbortSignal,
+): Promise<ConsoleMcpRegistryResponse> {
+  const raw = await requestJson(
+    'POST',
+    `/diagnostics/console/mcp-registry/${encodeURIComponent(serverId)}/sync-pins`,
+    'orchestration',
+    {},
+    signal,
+  );
+  return decodeConsoleMcpRegistryResponse(raw);
+}
+
 export async function fetchDiscoveredMcpCandidates(
   requestJson: Wave2RequestJsonFn,
   workspaceId?: string | null,
@@ -234,7 +259,7 @@ export async function putMcpRegistryServer(
   request: UpsertMcpRegistryServerRequest,
   signal?: AbortSignal,
 ): Promise<ConsoleMcpRegistryResponse> {
-  const scope = request.scope ?? 'global';
+  const scope = request.scope;
   const wireBody = {
     serverId: request.serverId,
     displayName: request.displayName ?? null,
@@ -246,7 +271,7 @@ export async function putMcpRegistryServer(
     accessClass: request.accessClass,
     scope,
     workspaceIds: scope === 'workspace' ? [...(request.workspaceIds ?? [])] : [],
-    enabled: request.enabled ?? true,
+    enabled: request.enabled,
     description: request.description ?? '',
     ...(request.pinnedTools === undefined || request.pinnedTools === null
       ? {}
@@ -295,4 +320,78 @@ export async function postResolveMcpRoleMount(
     signal,
   );
   return decodeResolveMcpRoleMountResponse(raw);
+}
+
+function buildOptionalWorkspaceQuery(workspaceId: string | null | undefined): string {
+  const trimmed = workspaceId?.trim();
+  return trimmed !== undefined && trimmed.length > 0
+    ? `?workspaceId=${encodeURIComponent(trimmed)}`
+    : '';
+}
+
+export async function fetchMcpCliSyncStatus(
+  requestJson: Wave2RequestJsonFn,
+  workspaceId?: string | null,
+  signal?: AbortSignal,
+): Promise<McpCliSyncOverviewResponse> {
+  const qs = buildOptionalWorkspaceQuery(workspaceId);
+  const raw = await requestJson(
+    'GET',
+    `/diagnostics/console/mcp-registry/cli-status${qs}`,
+    'orchestration',
+    undefined,
+    signal,
+  );
+  return decodeMcpCliSyncOverviewResponse(raw);
+}
+
+export async function syncMcpServerCliTargets(
+  requestJson: Wave2RequestJsonFn,
+  serverId: string,
+  request: SyncMcpServerCliTargetsRequest,
+  signal?: AbortSignal,
+): Promise<McpCliSyncOverviewResponse> {
+  const trimmedWorkspaceId = request.workspaceId?.trim();
+  const wireBody = {
+    connectClis: [...request.connectClis],
+    disconnectClis: [...(request.disconnectClis ?? [])],
+    workspaceId:
+      trimmedWorkspaceId !== undefined && trimmedWorkspaceId.length > 0
+        ? trimmedWorkspaceId
+        : null,
+  };
+  const raw = await requestJson(
+    'POST',
+    `/diagnostics/console/mcp-registry/${encodeURIComponent(serverId)}/cli-sync`,
+    'orchestration',
+    wireBody,
+    signal,
+  );
+  return decodeMcpCliSyncOverviewResponse(raw);
+}
+
+export async function preflightMcpRegistry(
+  requestJson: Wave2RequestJsonFn,
+  request?: PreflightMcpRegistryRequest,
+  signal?: AbortSignal,
+): Promise<McpRegistryPreflightResponse> {
+  const trimmedWorkspaceId = request?.workspaceId?.trim();
+  const wireBody = {
+    workspaceId:
+      trimmedWorkspaceId !== undefined && trimmedWorkspaceId.length > 0
+        ? trimmedWorkspaceId
+        : null,
+    serverIds:
+      request?.serverIds !== undefined && request.serverIds !== null
+        ? [...request.serverIds]
+        : null,
+  };
+  const raw = await requestJson(
+    'POST',
+    '/diagnostics/console/mcp-registry/preflight',
+    'orchestration',
+    wireBody,
+    signal,
+  );
+  return decodeMcpRegistryPreflightResponse(raw);
 }

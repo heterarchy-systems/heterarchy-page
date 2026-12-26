@@ -4,8 +4,6 @@ import type {
 } from '../../api/types';
 import { normalizeDiscussionSkillList } from './discussionAssistantConfig';
 
-const UTF8_ENCODER = new TextEncoder();
-
 export const DISCUSSION_MAX_ATTACHED_SKILLS = 32;
 export const DISCUSSION_PER_SKILL_CAP_TOKENS = 16_000;
 export const DISCUSSION_MIN_ESTIMATED_CALLS = 6;
@@ -53,21 +51,6 @@ export function resolveDiscussionBudgetSpec(
     };
   }
   return DISCUSSION_CONTEXT_BUDGETS[preset];
-}
-
-export function resolveDiscussionSkillLimits(
-  contextBudgets?: DiscussionHarnessContextBudgets | null,
-): { readonly maxAttachedSkills: number; readonly perSkillCapTokens: number } {
-  if (contextBudgets !== undefined && contextBudgets !== null) {
-    return {
-      maxAttachedSkills: contextBudgets.maxAttachedSkills,
-      perSkillCapTokens: contextBudgets.perSkillCapTokens,
-    };
-  }
-  return {
-    maxAttachedSkills: DISCUSSION_MAX_ATTACHED_SKILLS,
-    perSkillCapTokens: DISCUSSION_PER_SKILL_CAP_TOKENS,
-  };
 }
 
 export type DiscussionSkillSlotKey =
@@ -123,15 +106,6 @@ export interface DiscussionCallAndSkillSummary {
   readonly duplicateSkillIds: readonly string[];
   readonly duplicateSlotsBySkill: Readonly<Record<string, readonly DiscussionSkillSlotKey[]>>;
   readonly hasDuplicateSkills: boolean;
-}
-
-/**
- * Canonical cross-repo UTF-8 byte-based token estimator matching
- * Rust (`text.len().div_ceil(3)`) and Python (`(len(text.encode("utf-8")) + 2) // 3`).
- */
-export function estimateTokensUtf8(text: string): number {
-  const byteLength = UTF8_ENCODER.encode(text).byteLength;
-  return Math.ceil(byteLength / 3);
 }
 
 function clampRounds(rawRounds: number): number {

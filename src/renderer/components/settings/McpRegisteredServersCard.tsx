@@ -6,6 +6,9 @@ import type {
   ConsoleMcpRegistryResponse,
   ConsoleMcpServerItem,
   ConsoleProjectItem,
+  McpCliEngineTarget,
+  McpServerCliSyncStatusItem,
+  McpServerPreflightItem,
 } from '../../api/types';
 import { TW_BTN_SECONDARY, TW_CARD, TW_FOCUS_RING } from '../../styles/twTokens';
 import { FolderClosedIcon, RefreshIcon, ShieldIcon } from '../icons/MonolineIcons';
@@ -31,6 +34,13 @@ export interface McpRegisteredServersCardProps {
   readonly errorText: string | null;
   readonly onOpenCounterpartScope?: (() => void) | undefined;
   readonly onRefresh: () => void;
+  readonly preflightById?: ReadonlyMap<string, McpServerPreflightItem> | undefined;
+  readonly preflightLoading?: boolean | undefined;
+  readonly onRunPreflightAll?: (() => void) | undefined;
+  readonly cliSyncById?: ReadonlyMap<string, McpServerCliSyncStatusItem> | undefined;
+  readonly syncingCliKey?: string | null | undefined;
+  readonly onToggleCli?: ((serverId: string, cli: McpCliEngineTarget, nextConnected: boolean) => void) | undefined;
+  readonly onConnectAllClis?: ((serverId: string) => void) | undefined;
   readonly onProbeServer?:
     | ((
         serverId: string,
@@ -227,6 +237,12 @@ function RegisteredServersBody({
   activeProjectName,
   busy,
   online,
+  preflightById,
+  preflightLoading,
+  cliSyncById,
+  syncingCliKey,
+  onToggleCli,
+  onConnectAllClis,
   onProbeServer,
   onToggleEnabled,
   onEdit,
@@ -242,6 +258,12 @@ function RegisteredServersBody({
   readonly activeProjectName?: string | null | undefined;
   readonly busy: boolean;
   readonly online: boolean;
+  readonly preflightById?: ReadonlyMap<string, McpServerPreflightItem> | undefined;
+  readonly preflightLoading?: boolean | undefined;
+  readonly cliSyncById?: ReadonlyMap<string, McpServerCliSyncStatusItem> | undefined;
+  readonly syncingCliKey?: string | null | undefined;
+  readonly onToggleCli?: ((serverId: string, cli: McpCliEngineTarget, nextConnected: boolean) => void) | undefined;
+  readonly onConnectAllClis?: ((serverId: string) => void) | undefined;
   readonly onProbeServer?:
     | ((
         serverId: string,
@@ -283,12 +305,62 @@ function RegisteredServersBody({
           activeProjectName={activeProjectName}
           busy={busy}
           online={online}
+          preflight={preflightById?.get(server.serverId)}
+          preflightLoading={preflightLoading}
+          cliSyncStatus={cliSyncById?.get(server.serverId)}
+          syncingCliKey={syncingCliKey}
+          onToggleCli={onToggleCli}
+          onConnectAllClis={onConnectAllClis}
           onProbeServer={onProbeServer}
           onToggleEnabled={onToggleEnabled}
           onEdit={onEdit}
           onDelete={onDelete}
         />
       ))}
+    </div>
+  );
+}
+
+function RegisteredHeaderActions({
+  online,
+  busy,
+  loading,
+  preflightLoading,
+  onRunPreflightAll,
+  onRefresh,
+}: {
+  readonly online: boolean;
+  readonly busy: boolean;
+  readonly loading: boolean;
+  readonly preflightLoading: boolean;
+  readonly onRunPreflightAll?: (() => void) | undefined;
+  readonly onRefresh: () => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+      {onRunPreflightAll !== undefined ? (
+        <button
+          type="button"
+          data-testid="mcp-catalog-preflight-all-btn"
+          disabled={!online || busy || preflightLoading}
+          onClick={onRunPreflightAll}
+          className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
+        >
+          <RefreshIcon className="size-3.5" />
+          <span>{t(preflightLoading ? 'mcpCatalog.preflightChecking' : 'mcpCatalog.preflightAllBtn')}</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        data-testid="mcp-catalog-refresh-btn"
+        disabled={!online || busy || loading}
+        onClick={onRefresh}
+        className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
+      >
+        <RefreshIcon className="size-3.5" />
+        <span>{t('mcpCatalog.refresh')}</span>
+      </button>
     </div>
   );
 }
@@ -307,6 +379,13 @@ export function McpRegisteredServersCard({
   errorText,
   onOpenCounterpartScope,
   onRefresh,
+  preflightById,
+  preflightLoading = false,
+  onRunPreflightAll,
+  cliSyncById,
+  syncingCliKey,
+  onToggleCli,
+  onConnectAllClis,
   onProbeServer,
   onToggleEnabled,
   onEdit,
@@ -360,16 +439,14 @@ export function McpRegisteredServersCard({
             <span>{t('mcpCatalog.policyNote')}</span>
           </p>
         </div>
-        <button
-          type="button"
-          data-testid="mcp-catalog-refresh-btn"
-          disabled={gatewayHealth !== 'online' || busy || loading}
-          onClick={onRefresh}
-          className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} shrink-0 cursor-pointer`}
-        >
-          <RefreshIcon className="size-3.5" />
-          <span>{t('mcpCatalog.refresh')}</span>
-        </button>
+        <RegisteredHeaderActions
+          online={gatewayHealth === 'online'}
+          busy={busy}
+          loading={loading}
+          preflightLoading={preflightLoading}
+          onRunPreflightAll={onRunPreflightAll}
+          onRefresh={onRefresh}
+        />
       </header>
 
       {gatewayHealth !== 'online' ? (
@@ -400,6 +477,12 @@ export function McpRegisteredServersCard({
         activeProjectName={activeProjectName}
         busy={busy}
         online={gatewayHealth === 'online'}
+        preflightById={preflightById}
+        preflightLoading={preflightLoading}
+        cliSyncById={cliSyncById}
+        syncingCliKey={syncingCliKey}
+        onToggleCli={onToggleCli}
+        onConnectAllClis={onConnectAllClis}
         onProbeServer={onProbeServer}
         onToggleEnabled={onToggleEnabled}
         onEdit={onEdit}

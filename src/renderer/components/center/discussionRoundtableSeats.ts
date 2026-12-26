@@ -8,7 +8,11 @@ import type {
   DiscussionRound1Mode,
 } from '../../api/types';
 import { pickReplacementUsableModel, type ModelAvailability } from '../../config/modelAvailability';
-import type { BenchmarkModelSpec, ModelCatalogSnapshot } from '../../config/modelCatalog';
+import {
+  requireLoadedModelCatalog,
+  type BenchmarkModelSpec,
+  type ModelCatalogSnapshot,
+} from '../../config/modelCatalog';
 import type { DiscussionSeatPersonaIdsMap } from '../../stores/discussionPersonaAssignmentsStore';
 import {
   createDefaultSeatAssistantConfig,
@@ -263,15 +267,16 @@ function pickInitialModelForExtraSeat(
   catalog: ModelCatalogSnapshot,
   availabilityMap: ReadonlyMap<string, ModelAvailability>,
 ): BenchmarkModelSpec {
+  const loaded = requireLoadedModelCatalog(catalog);
   const usedIds = new Set(
     getActiveParticipantRoles(models).map((role) => resolveSeatModelFromMap(models, role).id),
   );
-  const replaced = pickReplacementUsableModel(catalog.models, availabilityMap, usedIds);
+  const replaced = pickReplacementUsableModel(loaded.models, availabilityMap, usedIds);
   if (replaced !== null) {
     return replaced;
   }
-  const unused = catalog.models.find((item) => !usedIds.has(item.id));
-  return unused ?? catalog.defaultModel;
+  const unused = loaded.models.find((item) => !usedIds.has(item.id));
+  return unused ?? loaded.defaultModel;
 }
 
 export function addNextExtraSeatBundle(
@@ -507,7 +512,8 @@ export function resolveInitialDiscussionSeats(
   availabilityMap: ReadonlyMap<string, ModelAvailability>,
   disabledProviders: ReadonlySet<CliToolKey>,
 ): { readonly models: DiscussionModelsMap; readonly effects: DiscussionEffectsMap } {
-  const defaultModels: DiscussionModelsMap = catalog.discussionSeatDefaults;
+  const loaded = requireLoadedModelCatalog(catalog);
+  const defaultModels: DiscussionModelsMap = loaded.discussionSeatDefaults;
   const defaultEffects: DiscussionEffectsMap = {
     a: defaultModels.a.defaultEffect,
     moderator: defaultModels.moderator.defaultEffect,
@@ -516,7 +522,7 @@ export function resolveInitialDiscussionSeats(
   return replaceDisabledCliSeats(
     defaultModels,
     defaultEffects,
-    catalog.models,
+    loaded.models,
     availabilityMap,
     disabledProviders,
   );

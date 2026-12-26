@@ -1,10 +1,19 @@
-import { memo, useEffect, useRef, useState, type ReactElement, type SubmitEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject,
+  type SubmitEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { CloseIcon, FolderClosedIcon } from '../icons/MonolineIcons';
 import {
   findDuplicateProject,
   inferProjectDisplayName,
   type ExistingProjectSummary,
+  type ProjectDuplicateMatch,
 } from './projectUniqueness';
 
 export interface CreateProjectModalProps {
@@ -17,6 +26,146 @@ export interface CreateProjectModalProps {
   readonly onSelectExistingProject?: ((workspaceId: string) => void) | undefined;
   readonly onSubmit: (input: { readonly displayName: string; readonly hostPath: string }) => Promise<void>;
   readonly onClose: () => void;
+}
+
+function resolveProjectName(displayName: string, effectivePath: string | null): string {
+  const trimmedName = displayName.trim();
+  if (trimmedName.length > 0) {
+    return trimmedName;
+  }
+  if (effectivePath !== null) {
+    const inferred = inferProjectDisplayName(effectivePath);
+    if (inferred.length > 0) {
+      return inferred;
+    }
+  }
+  return '';
+}
+
+function formatErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function findProjectDuplicate(
+  existingProjects: readonly ExistingProjectSummary[],
+  effectivePath: string | null,
+  resolvedName: string,
+): ProjectDuplicateMatch | null {
+  if (effectivePath === null && resolvedName.length === 0) {
+    return null;
+  }
+  return findDuplicateProject(existingProjects, {
+    displayName: resolvedName,
+    hostPath: effectivePath ?? '',
+  });
+}
+
+function CreateProjectPathCard({
+  pathInputRef,
+  nativePickerAvailable,
+  isSubmitting,
+  hasEffectivePath,
+  manualPathInput,
+  onPick,
+  onChangePath,
+}: {
+  readonly pathInputRef: RefObject<HTMLInputElement | null>;
+  readonly nativePickerAvailable: boolean;
+  readonly isSubmitting: boolean;
+  readonly hasEffectivePath: boolean;
+  readonly manualPathInput: string;
+  readonly onPick: () => void;
+  readonly onChangePath: (value: string) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-4 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs text-[var(--muted-foreground)]">
+          <strong className="text-[var(--foreground)]">{t('projects.create.thisComputer')}</strong>
+          {t('projects.create.pickRealPath')}
+        </div>
+        {nativePickerAvailable ? (
+          <button
+            type="button"
+            onClick={onPick}
+            disabled={isSubmitting}
+            className="px-3 py-1 rounded-full bg-[var(--secondary)] hover:bg-[var(--secondary-hover)] text-xs font-medium text-[var(--foreground)] shrink-0 transition-colors duration-150"
+          >
+            {t(hasEffectivePath ? 'projects.create.changeFolder' : 'projects.create.pickFolder')}
+          </button>
+        ) : (
+          <span className="text-[11px] text-[var(--muted-foreground)]">
+            {t('projects.create.manualPath')}
+          </span>
+        )}
+      </div>
+
+      <input
+        ref={pathInputRef}
+        type="text"
+        value={manualPathInput}
+        onChange={(event) => {
+          onChangePath(event.target.value);
+        }}
+        placeholder="/Users/username/project-folder"
+        aria-label={t('projects.create.pathLabel')}
+        className="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--foreground)]"
+      />
+    </div>
+  );
+}
+
+function CreateProjectErrorAlert({
+  visibleError,
+  duplicateMatch,
+  onSelectExistingProject,
+  onOpenExisting,
+}: {
+  readonly visibleError: string;
+  readonly duplicateMatch: ProjectDuplicateMatch | null;
+  readonly onSelectExistingProject?: ((workspaceId: string) => void) | undefined;
+  readonly onOpenExisting: (workspaceId: string) => void;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div
+      role="alert"
+      data-testid={duplicateMatch !== null ? 'create-project-duplicate-error' : 'create-project-error'}
+      className="px-3 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)] space-y-2"
+    >
+      <div>{visibleError}</div>
+      {duplicateMatch !== null && onSelectExistingProject !== undefined ? (
+        <button
+          type="button"
+          data-testid="create-project-open-existing-btn"
+          onClick={() => {
+            onOpenExisting(duplicateMatch.existing.workspaceId);
+          }}
+          className="px-3 py-1 rounded-full border border-[var(--error)]/40 bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
+        >
+          {t('projects.create.openExisting', { name: duplicateMatch.existing.displayName })}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function useEscapeToClose(open: boolean, isSubmitting: boolean, onClose: () => void): void {
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !isSubmitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, isSubmitting, onClose]);
 }
 
 /** Codex "+ 프로젝트 만들기" modal supporting native Electron picker, direct path entry, and duplicate prevention. */
@@ -39,21 +188,7 @@ function CreateProjectModalImpl({
   const [pickerError, setPickerError] = useState<string | null>(null);
   const pathInputRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !isSubmitting) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open, isSubmitting, onClose]);
-
+  useEscapeToClose(open, isSubmitting, onClose);
   if (!open) {
     return null;
   }
@@ -100,33 +235,15 @@ function CreateProjectModalImpl({
         applySelectedPath(picked);
       }
     } catch (error: unknown) {
-      setPickerError(error instanceof Error ? error.message : t('projects.create.pickerFailed'));
+      setPickerError(formatErrorMessage(error, t('projects.create.pickerFailed')));
     }
   };
 
-  const effectivePath =
-    selectedPath ?? (manualPathInput.trim().length > 0 ? manualPathInput.trim() : null);
-
-  const resolvedName = (() => {
-    if (displayName.trim().length > 0) {
-      return displayName.trim();
-    }
-    if (effectivePath !== null) {
-      const inferred = inferProjectDisplayName(effectivePath);
-      if (inferred.length > 0) {
-        return inferred;
-      }
-    }
-    return '';
-  })();
-
-  const duplicateMatch =
-    effectivePath !== null || resolvedName.length > 0
-      ? findDuplicateProject(existingProjects, {
-          displayName: resolvedName,
-          hostPath: effectivePath ?? '',
-        })
-      : null;
+  const trimmedManualPath = manualPathInput.trim();
+  const effectivePath = selectedPath ?? (trimmedManualPath.length > 0 ? trimmedManualPath : null);
+  const resolvedName = resolveProjectName(displayName, effectivePath);
+  const duplicateMatch = findProjectDuplicate(existingProjects, effectivePath, resolvedName);
+  const visibleError = duplicateMatch?.message ?? errorMessage ?? pickerError;
 
   const handleSubmit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -138,16 +255,16 @@ function CreateProjectModalImpl({
       setPickerError(duplicateMatch.message);
       return;
     }
-    const finalName = resolvedName.length > 0 ? resolvedName : 'workspace';
     try {
-      await onSubmit({ displayName: finalName, hostPath: effectivePath });
+      await onSubmit({
+        displayName: resolvedName.length > 0 ? resolvedName : 'workspace',
+        hostPath: effectivePath,
+      });
       resetLocalFields();
     } catch (error: unknown) {
-      setPickerError(error instanceof Error ? error.message : t('projects.create.registerFailed'));
+      setPickerError(formatErrorMessage(error, t('projects.create.registerFailed')));
     }
   };
-
-  const visibleError = duplicateMatch?.message ?? errorMessage ?? pickerError;
 
   return (
     <div
@@ -199,64 +316,29 @@ function CreateProjectModalImpl({
             />
           </div>
 
-          <div className="rounded-xl border border-[var(--card-border)] bg-[var(--sidebar)] p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs text-[var(--muted-foreground)]">
-                <strong className="text-[var(--foreground)]">{t('projects.create.thisComputer')}</strong>
-                {t('projects.create.pickRealPath')}
-              </div>
-              {nativePickerAvailable ? (
-                <button
-                  type="button"
-                  onClick={() => void handlePick()}
-                  disabled={isSubmitting}
-                  className="px-3 py-1 rounded-full bg-[var(--secondary)] hover:bg-[var(--secondary-hover)] text-xs font-medium text-[var(--foreground)] shrink-0 transition-colors duration-150"
-                >
-                  {t(effectivePath !== null ? 'projects.create.changeFolder' : 'projects.create.pickFolder')}
-                </button>
-              ) : (
-                <span className="text-[11px] text-[var(--muted-foreground)]">{t('projects.create.manualPath')}</span>
-              )}
-            </div>
-
-            <input
-              ref={pathInputRef}
-              type="text"
-              value={manualPathInput}
-              onChange={(event) => {
-                applySelectedPath(event.target.value);
-              }}
-              placeholder="/Users/username/project-folder"
-              aria-label={t('projects.create.pathLabel')}
-              className="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--foreground)]"
-            />
-          </div>
+          <CreateProjectPathCard
+            pathInputRef={pathInputRef}
+            nativePickerAvailable={nativePickerAvailable}
+            isSubmitting={isSubmitting}
+            hasEffectivePath={effectivePath !== null}
+            manualPathInput={manualPathInput}
+            onPick={() => {
+              void handlePick();
+            }}
+            onChangePath={applySelectedPath}
+          />
 
           {visibleError !== null ? (
-            <div
-              role="alert"
-              data-testid={
-                duplicateMatch !== null ? 'create-project-duplicate-error' : 'create-project-error'
-              }
-              className="px-3 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)] space-y-2"
-            >
-              <div>{visibleError}</div>
-              {duplicateMatch !== null && onSelectExistingProject !== undefined ? (
-                <button
-                  type="button"
-                  data-testid="create-project-open-existing-btn"
-                  onClick={() => {
-                    const targetId = duplicateMatch.existing.workspaceId;
-                    resetLocalFields();
-                    onSelectExistingProject(targetId);
-                    onClose();
-                  }}
-                  className="px-3 py-1 rounded-full border border-[var(--error)]/40 bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] transition-colors duration-150"
-                >
-                  {t('projects.create.openExisting', { name: duplicateMatch.existing.displayName })}
-                </button>
-              ) : null}
-            </div>
+            <CreateProjectErrorAlert
+              visibleError={visibleError}
+              duplicateMatch={duplicateMatch}
+              onSelectExistingProject={onSelectExistingProject}
+              onOpenExisting={(workspaceId) => {
+                resetLocalFields();
+                onSelectExistingProject?.(workspaceId);
+                onClose();
+              }}
+            />
           ) : null}
 
           <div className="flex justify-end gap-2 pt-1">

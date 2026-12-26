@@ -35,7 +35,6 @@ export function useOrchestratorGovernance(access: OrganizationGovernanceAccess, 
   const source = useMemo(
     (): GovernanceSource<OrchestratorGovernance, OrchestratorMotion, OrchestratorSelection> => ({
       readState: (signal) => reader.getOrchestratorGovernance(organizationId, signal),
-      onState: () => undefined,
       toShow: orchestratorToShow,
       readMotion: (id, signal) => reader.getOrchestratorMotion(organizationId, id, signal),
       readSelection: (id, signal) => reader.getOrchestratorSelection(organizationId, id, signal),

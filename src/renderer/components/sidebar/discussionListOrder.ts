@@ -171,31 +171,16 @@ export function reconcileDiscussionListPreservingOrder<
   readonly prev: readonly TSnapshot[];
   readonly summaries: readonly DiscussionSessionSummary[];
   readonly summaryToSnapshot: (summary: DiscussionSessionSummary) => TSnapshot;
-  readonly dismissedThreadIds: Set<string>;
   readonly metaByKey: ReadonlyMap<string, ConsoleItemMeta>;
   readonly renamedDiscussionIds: ReadonlySet<string>;
 }): readonly TSnapshot[] {
-  const {
-    prev,
-    summaries,
-    summaryToSnapshot,
-    dismissedThreadIds,
-    metaByKey,
-    renamedDiscussionIds,
-  } = params;
+  const { prev, summaries, summaryToSnapshot, metaByKey, renamedDiscussionIds } = params;
   const previousById = new Map(prev.map((item) => [item.sessionId, item]));
   const reconciledById = new Map<string, TSnapshot>();
   const unseenEntries: TSnapshot[] = [];
 
   for (const summary of summaries) {
-    if (dismissedThreadIds.has(summary.sessionId)) {
-      continue;
-    }
     const persistedMeta = metaByKey.get(`thread:${summary.sessionId}`);
-    if (persistedMeta?.isDeleted === true) {
-      dismissedThreadIds.add(summary.sessionId);
-      continue;
-    }
     const existing = previousById.get(summary.sessionId);
     const entry = buildReconciledSummaryEntry({
       summary,

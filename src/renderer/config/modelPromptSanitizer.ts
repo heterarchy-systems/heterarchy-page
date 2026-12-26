@@ -3,6 +3,7 @@ import {
   getModelCatalogSnapshot,
   isExcludedBenchmarkModelId,
   migrateRetiredBenchmarkModelId,
+  requireLoadedModelCatalog,
   type BenchmarkModelSpec,
   type ModelCatalogSnapshot,
 } from './modelCatalog';
@@ -12,15 +13,16 @@ function pickBestRoleModel(
   excludedModelIds: readonly string[] | undefined,
   catalog: ModelCatalogSnapshot,
 ): BenchmarkModelSpec {
-  const allowed = catalog.models.filter(
-    (model) => !isExcludedBenchmarkModelId(model.id, excludedModelIds, catalog),
+  const loaded = requireLoadedModelCatalog(catalog);
+  const allowed = loaded.models.filter(
+    (model) => !isExcludedBenchmarkModelId(model.id, excludedModelIds, loaded),
   );
-  const pool = allowed.length > 0 ? allowed : [catalog.defaultModel];
+  const pool = allowed.length > 0 ? allowed : [loaded.defaultModel];
   const ranked = [...pool].sort((a, b) => {
     const diff = b.roleAffinity[role] - a.roleAffinity[role];
     return diff !== 0 ? diff : a.id.localeCompare(b.id);
   });
-  return ranked[0] ?? catalog.defaultModel;
+  return ranked[0] ?? loaded.defaultModel;
 }
 
 /**

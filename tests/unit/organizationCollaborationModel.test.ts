@@ -1,5 +1,19 @@
+import type { TFunction } from 'i18next';
+import {
+  buildOrganizationRoundTable,
+  detectEdgeTone,
+  formatCompactEdgeBadge,
+  formatReadableEdgePillLabel,
+  isEdgeInFocus,
+  type EdgeCurveGeometry,
+} from '../../src/renderer/components/center/organization/organizationCollaborationGeometry';
+import type {
+  CollaborationDirectedEdge,
+  CollaborationUnitNode,
+} from '../../src/renderer/components/center/organization/organizationViewContracts';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createOrganizationLiveClientStub } from '../helpers/gatewayMock';
 import type {
   NativeOrganizationLedger,
   NativeOrganizationTeam,
@@ -15,8 +29,8 @@ import type {
   EdgeDispatchedPromptReceipt,
   OutputStreamFrame,
 } from '../../src/renderer/api/types';
+import { isDagRunOpenState } from '../../src/shared/executionContracts';
 import {
-  isOpenTaskState,
   mapMemberLiveStatus,
 } from '../../src/renderer/components/center/organization/organizationActivityHelpers';
 import {
@@ -78,106 +92,41 @@ const SHA_HANDOFF = parseSha256Hex('b'.repeat(64));
 const SHA_REJECT = parseSha256Hex('c'.repeat(64));
 
 function makeProfile(
-  profileId: ProfileId,
-  displayName: string,
-  cliEngine: 'claude' | 'agy' | 'codex',
-  preferredModel: string,
-  preferredReasoning: string,
-  personaSkillId: string | null = null,
+  profileId: ProfileId, displayName: string, cliEngine: 'claude' | 'agy' | 'codex',
+  preferredModel: string, preferredReasoning: string, personaSkillId: string | null = null,
 ): AgentProfileView {
   return {
-    profileId,
-    stableName: displayName,
-    displayName,
-    providerFamily: cliEngine,
-    cliEngine,
-    preferredModel,
-    preferredReasoning,
-    lifecycleState: 'ACTIVE',
-    baseCapabilities: [],
-    revision: 1,
-    personaSkillId,
-    executionPreference: {
-      cliEngine,
-      preferredModel,
-      preferredReasoning,
-      capabilities: [],
-      rolePromptDigestHex: null,
-    },
+    profileId, stableName: displayName, displayName, providerFamily: cliEngine, cliEngine,
+    preferredModel, preferredReasoning, lifecycleState: 'ACTIVE', baseCapabilities: [], revision: 1, personaSkillId,
+    executionPreference: { cliEngine, preferredModel, preferredReasoning, capabilities: [], rolePromptDigestHex: null },
   };
 }
 
 function makeTeamMember(
-  teamId: string,
-  participationId: string,
-  profileId: ProfileId,
-  displayName: string,
-  role: string,
-  personaSkillId?: string,
+  teamId: string, participationId: string, profileId: ProfileId, displayName: string, role: string, personaSkillId?: string,
 ): OrganizationTeamMemberRecord {
   return {
-    workspaceId: WORKSPACE_ID,
-    teamId,
-    participationId,
-    profileId,
-    displayName,
-    role,
-    personaSkillId,
-    state: 'joined',
-    revision: 1,
-    joinedAtMs: 1_700_000_000_000,
-    leftAtMs: null,
+    workspaceId: WORKSPACE_ID, teamId, participationId, profileId, displayName, role, personaSkillId,
+    state: 'joined', revision: 1, joinedAtMs: 1_700_000_000_000, leftAtMs: null,
   };
 }
 
 function makeTeam(
-  teamId: string,
-  name: string,
-  purpose: string,
-  members: readonly OrganizationTeamMemberRecord[],
+  teamId: string, name: string, purpose: string, members: readonly OrganizationTeamMemberRecord[],
   options: { readonly state?: 'active' | 'retired'; readonly leaderParticipationId?: string | null } = {},
 ): NativeOrganizationTeam {
   const leaderId = options.leaderParticipationId ?? members[0]?.participationId ?? null;
   const leaderMember = members.find((m) => m.participationId === leaderId);
   return {
     team: {
-      teamId,
-      workspaceId: WORKSPACE_ID,
-      name,
-      purpose,
-      state: options.state ?? 'active',
-      revision: 1,
-      createdBy: {
-        key: 'owner',
-        displayName: 'Owner',
-        participationId: null,
-        profileId: null,
-        participantId: null,
-        sessionId: null,
-      },
-      createdAtMs: 1_700_000_000_000,
-      updatedAtMs: 1_700_000_000_000,
-      formedAtMs: 1_700_000_000_000,
+      teamId, workspaceId: WORKSPACE_ID, name, purpose, state: options.state ?? 'active', revision: 1,
+      createdBy: { key: 'owner', displayName: 'Owner', participationId: null, profileId: null, participantId: null, sessionId: null },
+      createdAtMs: 1_700_000_000_000, updatedAtMs: 1_700_000_000_000, formedAtMs: 1_700_000_000_000,
     },
     maxMembers: 5,
-    leadership:
-      leaderMember !== undefined
-        ? {
-            state: 'ACTIVE',
-            leaderParticipationId: leaderMember.participationId,
-            leaderProfileId: leaderMember.profileId,
-            revision: 1,
-            basis: 'MERIT_SELECTED',
-            updatedAtMs: 1_700_000_000_000,
-          }
-        : {
-            state: 'LEADERLESS',
-            leaderParticipationId: null,
-            leaderProfileId: null,
-            revision: 1,
-            basis: 'CREATED',
-            updatedAtMs: 1_700_000_000_000,
-          },
+    leadership: leaderMember !== undefined
+      ? { state: 'ACTIVE', leaderParticipationId: leaderMember.participationId, leaderProfileId: leaderMember.profileId, revision: 1, basis: 'MERIT_SELECTED', updatedAtMs: 1_700_000_000_000 }
+      : { state: 'LEADERLESS', leaderParticipationId: null, leaderProfileId: null, revision: 1, basis: 'CREATED', updatedAtMs: 1_700_000_000_000 },
     members,
   };
 }
@@ -246,136 +195,76 @@ function buildQuantOrgFixture(): {
   return { ledger, profiles };
 }
 
-function makeDagRun(
-  dagRunId: DagRunId,
-  overrides: Partial<DagRun> = {},
-): DagRun {
+function makeDagRun(dagRunId: DagRunId, overrides: Partial<DagRun> = {}): DagRun {
   return {
-    dagRunId,
-    workspaceId: WORKSPACE_ID,
-    title: 'Q4 멀티전략 협업 파이프라인',
-    state: 'ACTIVE',
-    maxMembers: 8,
-    maxSpawnDepth: 2,
-    maxTotalTurns: 24,
-    totalTurnsUsed: 6,
-    requiredVerifierQuorum: 1,
-    baselineCommitOid: '1'.repeat(40),
-    baselineTreeBlake3Hex: '2'.repeat(64),
-    convergedCommitOid: null,
-    convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
-    settlementRequestId: null,
-    revision: parseDagRunRevision(1),
-    createdAtMs: 1_700_000_100_000,
-    updatedAtMs: 1_700_000_200_000,
-    replayed: false,
-    organizationId: ORG_ID,
-    teamId: null,
-    ...overrides,
+    dagRunId, workspaceId: WORKSPACE_ID, title: 'Q4 멀티전략 협업 파이프라인', state: 'ACTIVE',
+    maxMembers: 8, maxSpawnDepth: 2, maxTotalTurns: 24, totalTurnsUsed: 6, requiredVerifierQuorum: 1,
+    baselineCommitOid: '1'.repeat(40), baselineTreeBlake3Hex: '2'.repeat(64),
+    convergedCommitOid: null, convergedTreeBlake3Hex: null, convergedDiffDigestHex: null, settlementRequestId: null,
+    revision: parseDagRunRevision(1), createdAtMs: 1_700_000_100_000, updatedAtMs: 1_700_000_200_000,
+    replayed: false, organizationId: ORG_ID, teamId: null, ...overrides,
   };
 }
 
 function makeDagMember(params: {
-  readonly memberId: DagRunMemberId;
-  readonly dagRunId: DagRunId;
-  readonly rosterName: string;
-  readonly roleKind: DagRunRoleKind;
-  readonly profileId: ProfileId;
-  readonly memberState?: DagRunMember['memberState'];
-  readonly turnsUsed?: number;
-  readonly activeSnapshotId?: DagRunMember['activeSnapshotId'];
-  readonly observedModelId?: string | null;
+  readonly memberId: DagRunMemberId; readonly dagRunId: DagRunId; readonly rosterName: string;
+  readonly roleKind: DagRunRoleKind; readonly profileId: ProfileId;
+  readonly memberState?: DagRunMember['memberState']; readonly turnsUsed?: number;
+  readonly activeSnapshotId?: DagRunMember['activeSnapshotId']; readonly observedModelId?: string | null;
   readonly updatedAtMs?: number;
 }): DagRunMember {
   return {
-    memberId: params.memberId,
-    dagRunId: params.dagRunId,
-    workspaceId: WORKSPACE_ID,
-    rosterName: params.rosterName,
-    roleKind: params.roleKind,
-    parentMemberId: null,
-    spawnDepth: 0,
-    workspaceMode: 'INHERIT',
-    worktreePath: null,
-    memberState: params.memberState ?? 'WAITING',
-    identity: {
-      profileId: params.profileId,
-      participantId: `participant-${params.rosterName}`,
-      principal: { kind: 'trusted_stdio', id: params.rosterName },
-    },
-    committedSeenSeq: parseDagRunEventSeq(0),
-    inflightTargetSeq: parseDagRunEventSeq(0),
-    activeSnapshotId: params.activeSnapshotId ?? null,
-    attemptEpoch: 1,
-    turnsUsed: params.turnsUsed ?? 1,
-    lastOutputCommitOid: null,
-    lastOutputTreeBlake3Hex: null,
-    usageReceipt:
-      params.observedModelId !== undefined
-        ? {
-            observedModelId: params.observedModelId,
-            inputTokens: 1200,
-            cachedInputTokens: 200,
-            outputTokens: 450,
-            reasoningTokens: 100,
-            toolCallCount: 2,
-            totalCostUsd: 0.04,
-          }
-        : null,
-    createdAtMs: 1_700_000_100_000,
-    updatedAtMs: params.updatedAtMs ?? 1_700_000_190_000,
+    memberId: params.memberId, dagRunId: params.dagRunId, workspaceId: WORKSPACE_ID,
+    rosterName: params.rosterName, roleKind: params.roleKind, parentMemberId: null, spawnDepth: 0,
+    workspaceMode: 'INHERIT', worktreePath: null, memberState: params.memberState ?? 'WAITING',
+    identity: { profileId: params.profileId, participantId: `participant-${params.rosterName}`, principal: { kind: 'trusted_stdio', id: params.rosterName } },
+    committedSeenSeq: parseDagRunEventSeq(0), inflightTargetSeq: parseDagRunEventSeq(0),
+    activeSnapshotId: params.activeSnapshotId ?? null, attemptEpoch: 1, turnsUsed: params.turnsUsed ?? 1,
+    lastOutputCommitOid: null, lastOutputTreeBlake3Hex: null,
+    usageReceipt: params.observedModelId !== undefined
+      ? { observedModelId: params.observedModelId, inputTokens: 1200, cachedInputTokens: 200, outputTokens: 450, reasoningTokens: 100, toolCallCount: 2, totalCostUsd: 0.04 }
+      : null,
+    createdAtMs: 1_700_000_100_000, updatedAtMs: params.updatedAtMs ?? 1_700_000_190_000,
   };
 }
 
 function makeEvent(
-  dagRunId: DagRunId,
-  seq: number,
-  authorMemberId: DagRunMemberId | null,
-  authorName: string,
-  body: string,
-  createdAtMs: number,
-  authorKind: DagRunEvent['authorKind'] = 'MEMBER',
+  dagRunId: DagRunId, seq: number, authorMemberId: DagRunMemberId | null, authorName: string,
+  body: string, createdAtMs: number, authorKind: DagRunEvent['authorKind'] = 'MEMBER',
 ): DagRunEvent {
-  const padded = String(seq).padStart(12, '0');
   return {
-    eventId: parseDagRunEventId(`50000000-0000-4000-8000-${padded}`),
-    workspaceId: WORKSPACE_ID,
-    dagRunId,
-    seq: parseDagRunEventSeq(seq),
-    authorKind,
-    authorMemberId,
-    authorName,
-    authorEpoch: authorKind === 'MEMBER' ? 1 : null,
-    body,
-    createdAtMs,
+    eventId: parseDagRunEventId(`50000000-0000-4000-8000-${String(seq).padStart(12, '0')}`),
+    workspaceId: WORKSPACE_ID, dagRunId, seq: parseDagRunEventSeq(seq), authorKind,
+    authorMemberId, authorName, authorEpoch: authorKind === 'MEMBER' ? 1 : null, body, createdAtMs,
   };
 }
 
 function makeReceipt(params: {
-  readonly eventSeq: number;
-  readonly fromNodeId: string;
-  readonly toNodeId: string;
-  readonly senderTurnSummary: string;
-  readonly assembledCliPrompt: string;
-  readonly sha256: EdgeDispatchedPromptReceipt['dispatchedPromptSha256'];
-  readonly rejectionFeedback?: readonly string[];
+  readonly eventSeq: number; readonly fromNodeId: string; readonly toNodeId: string;
+  readonly senderTurnSummary: string; readonly assembledCliPrompt: string;
+  readonly sha256: EdgeDispatchedPromptReceipt['dispatchedPromptSha256']; readonly rejectionFeedback?: readonly string[];
 }): EdgeDispatchedPromptReceipt {
   return {
-    eventSeq: params.eventSeq,
-    fromNodeId: params.fromNodeId,
-    toNodeId: params.toNodeId,
+    eventSeq: params.eventSeq, fromNodeId: params.fromNodeId, toNodeId: params.toNodeId,
     senderTurnSummary: params.senderTurnSummary,
-    structuredHandoffPacket: {
-      writeFiles: [],
-      acceptanceCriteria: [],
-      rejectionFeedback: params.rejectionFeedback ?? [],
-      contextPackIds: [],
-    },
-    assembledCliPrompt: params.assembledCliPrompt,
-    dispatchedPromptSha256: params.sha256,
-    roundOrdinal: 1,
-    attemptOrdinal: 1,
+    structuredHandoffPacket: { writeFiles: [], acceptanceCriteria: [], rejectionFeedback: params.rejectionFeedback ?? [], contextPackIds: [] },
+    assembledCliPrompt: params.assembledCliPrompt, dispatchedPromptSha256: params.sha256, roundOrdinal: 1, attemptOrdinal: 1,
+  };
+}
+
+function makeInspection(
+  run: DagRun, members: readonly DagRunMember[], overrides: Partial<DagRunInspection> = {},
+): DagRunInspection {
+  return { run, members, verificationPanel: null, verdicts: [], acceptanceCriteria: [], ...overrides };
+}
+
+function makeMission(
+  overrides: Partial<OrganizationMissionSummary> & Pick<OrganizationMissionSummary, 'missionId' | 'purpose' | 'state'>,
+): OrganizationMissionSummary {
+  return {
+    closeReason: null, createdAtMs: 1_700_000_300_000, closedAtMs: null,
+    planState: overrides.state === 'OPEN' ? 'STARTED' : 'DECIDED',
+    latestDispositionKind: null, meritOutcome: null, ...overrides,
   };
 }
 
@@ -678,35 +567,13 @@ describe('buildOrganizationLiveProjection', () => {
   it('projects member deliverables, live stream text, received prompts, verdicts, missions, and runtime model badges', () => {
     const { ledger, profiles } = buildQuantOrgFixture();
     const liveBundle = buildLiveFourTeamRunBundle();
-    const missionsByTeamId = new Map<string, readonly OrganizationMissionSummary[]>([
+    const missionsByTeamId = new Map<string, readonly OrganizationMissionSummary[]>([[
+      TEAM_RESEARCH,
       [
-        TEAM_RESEARCH,
-        [
-          {
-            missionId: 'mission-closed',
-            purpose: '종료된 과거 미션',
-            state: 'CLOSED',
-            closeReason: 'PLAN_DECIDED',
-            createdAtMs: 1_700_000_999_000,
-            closedAtMs: 1_700_000_999_500,
-            planState: 'DECIDED',
-            latestDispositionKind: 'DECIDED',
-            meritOutcome: 'SELECTED',
-          },
-          {
-            missionId: 'mission-open-new',
-            purpose: 'Q4 거시 레짐 알파 가설 검증',
-            state: 'OPEN',
-            closeReason: null,
-            createdAtMs: 1_700_000_500_000,
-            closedAtMs: null,
-            planState: 'STARTED',
-            latestDispositionKind: null,
-            meritOutcome: null,
-          },
-        ],
+        makeMission({ missionId: 'mission-closed', purpose: '종료된 과거 미션', state: 'CLOSED', closeReason: 'PLAN_DECIDED', createdAtMs: 1_700_000_999_000, closedAtMs: 1_700_000_999_500, latestDispositionKind: 'DECIDED', meritOutcome: 'SELECTED' }),
+        makeMission({ missionId: 'mission-open-new', purpose: 'Q4 거시 레짐 알파 가설 검증', state: 'OPEN', createdAtMs: 1_700_000_500_000 }),
       ],
-    ]);
+    ]]);
 
     const { teamsById } = buildOrganizationLiveProjection({
       ledger,
@@ -864,102 +731,27 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
   });
 
   it('formats human-friendly shortDisplayLabel while keeping compactLabel and shortModelLabel intact', () => {
-    const cases: readonly {
-      readonly engine: 'claude' | 'agy' | 'codex';
-      readonly model: string;
-      readonly reasoning: string;
-      readonly expectedShort: string;
-      readonly expectedCompact: string;
-      readonly expectedRawShort: string;
-    }[] = [
-      {
-        engine: 'claude',
-        model: 'claude-fable-5-2',
-        reasoning: 'high',
-        expectedShort: 'Fable 5.2 · high',
-        expectedCompact: 'Claude · claude-fable-5-2 · high',
-        expectedRawShort: 'claude-fable-5-2 · high',
-      },
-      {
-        engine: 'claude',
-        model: 'claude-opus-5-5',
-        reasoning: 'high',
-        expectedShort: 'Opus 5.5 · high',
-        expectedCompact: 'Claude · claude-opus-5-5 · high',
-        expectedRawShort: 'claude-opus-5-5 · high',
-      },
-      {
-        engine: 'claude',
-        model: 'claude-sonnet-5-5',
-        reasoning: 'medium',
-        expectedShort: 'Sonnet 5.5 · medium',
-        expectedCompact: 'Claude · claude-sonnet-5-5 · medium',
-        expectedRawShort: 'claude-sonnet-5-5 · medium',
-      },
-      {
-        engine: 'claude',
-        model: 'claude-haiku-5-5',
-        reasoning: '',
-        expectedShort: 'Haiku 5.5',
-        expectedCompact: 'Claude · claude-haiku-5-5',
-        expectedRawShort: 'claude-haiku-5-5',
-      },
-      {
-        engine: 'agy',
-        model: 'gemini-4-neon',
-        reasoning: 'high',
-        expectedShort: 'Neon · high',
-        expectedCompact: 'AGY · gemini-4-neon · high',
-        expectedRawShort: 'gemini-4-neon · high',
-      },
-      {
-        engine: 'agy',
-        model: 'gemini-4-hydrogen',
-        reasoning: 'extra',
-        expectedShort: 'Hydrogen · extra',
-        expectedCompact: 'AGY · gemini-4-hydrogen · extra',
-        expectedRawShort: 'gemini-4-hydrogen · extra',
-      },
-      {
-        engine: 'agy',
-        model: 'gemini-4-carbon',
-        reasoning: 'high',
-        expectedShort: 'Carbon · high',
-        expectedCompact: 'AGY · gemini-4-carbon · high',
-        expectedRawShort: 'gemini-4-carbon · high',
-      },
-      {
-        engine: 'agy',
-        model: 'gemini-4-argon',
-        reasoning: 'low',
-        expectedShort: 'Argon · low',
-        expectedCompact: 'AGY · gemini-4-argon · low',
-        expectedRawShort: 'gemini-4-argon · low',
-      },
-      {
-        engine: 'agy',
-        model: 'agy/gemini-2.5-pro',
-        reasoning: 'high',
-        expectedShort: '2.5-pro · high',
-        expectedCompact: 'AGY · agy/gemini-2.5-pro · high',
-        expectedRawShort: 'agy/gemini-2.5-pro · high',
-      },
-      {
-        engine: 'claude',
-        model: 'claude/claude-3-7-sonnet',
-        reasoning: 'medium',
-        expectedShort: '3-7-sonnet · medium',
-        expectedCompact: 'Claude · claude/claude-3-7-sonnet · medium',
-        expectedRawShort: 'claude/claude-3-7-sonnet · medium',
-      },
+    const cases: readonly (readonly ['claude' | 'agy' | 'codex', string, string, string, string, string])[] = [
+      ['claude', 'claude-fable-5-2', 'high', 'Fable 5.2 · high', 'Claude · claude-fable-5-2 · high', 'claude-fable-5-2 · high'],
+      ['claude', 'claude-opus-5-6', 'xhigh', 'Opus 5.6 · xhigh', 'Claude · claude-opus-5-6 · xhigh', 'claude-opus-5-6 · xhigh'],
+      ['claude', 'claude-opus-5-5', 'high', 'Opus 5.5 · high', 'Claude · claude-opus-5-5 · high', 'claude-opus-5-5 · high'],
+      ['claude', 'claude-sonnet-5-6', 'max', 'Sonnet 5.6 · max', 'Claude · claude-sonnet-5-6 · max', 'claude-sonnet-5-6 · max'],
+      ['claude', 'claude-sonnet-5-5', 'medium', 'Sonnet 5.5 · medium', 'Claude · claude-sonnet-5-5 · medium', 'claude-sonnet-5-5 · medium'],
+      ['claude', 'claude-haiku-5-5', '', 'Haiku 5.5', 'Claude · claude-haiku-5-5', 'claude-haiku-5-5'],
+      ['agy', 'gemini-4-neon', 'high', 'Neon · high', 'AGY · gemini-4-neon · high', 'gemini-4-neon · high'],
+      ['agy', 'gemini-4-hydrogen', 'extra', 'Hydrogen · extra', 'AGY · gemini-4-hydrogen · extra', 'gemini-4-hydrogen · extra'],
+      ['agy', 'gemini-4-carbon', 'high', 'Carbon · high', 'AGY · gemini-4-carbon · high', 'gemini-4-carbon · high'],
+      ['agy', 'gemini-helium', 'extra', 'Helium · extra', 'AGY · gemini-helium · extra', 'gemini-helium · extra'],
+      ['agy', 'gemini-4-argon', 'low', 'Argon · low', 'AGY · gemini-4-argon · low', 'gemini-4-argon · low'],
+      ['agy', 'agy/gemini-2.5-pro', 'high', '2.5-pro · high', 'AGY · agy/gemini-2.5-pro · high', 'agy/gemini-2.5-pro · high'],
+      ['claude', 'claude/claude-3-7-sonnet', 'medium', '3-7-sonnet · medium', 'Claude · claude/claude-3-7-sonnet · medium', 'claude/claude-3-7-sonnet · medium'],
     ];
 
-    for (const tc of cases) {
-      const profile = makeProfile(PROFILE_CEO, 'Test Agent', tc.engine, tc.model, tc.reasoning);
-      const badge = resolveProfileModelBadge(profile);
-      expect(badge.shortDisplayLabel).toBe(tc.expectedShort);
-      expect(badge.compactLabel).toBe(tc.expectedCompact);
-      expect(badge.shortModelLabel).toBe(tc.expectedRawShort);
+    for (const [engine, model, reasoning, expectedShort, expectedCompact, expectedRawShort] of cases) {
+      const badge = resolveProfileModelBadge(makeProfile(PROFILE_CEO, 'Test Agent', engine, model, reasoning));
+      expect(badge.shortDisplayLabel).toBe(expectedShort);
+      expect(badge.compactLabel).toBe(expectedCompact);
+      expect(badge.shortModelLabel).toBe(expectedRawShort);
     }
 
     expect(resolveProfileModelBadge(makeProfile(PROFILE_CEO, 'No Model', 'claude', '', '')).shortDisplayLabel).toBe('Claude');
@@ -1037,14 +829,7 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
       recordedAtMs: 1_700_000_490_000,
       replayed: false,
     };
-    const baseInspection: DagRunInspection = {
-      run,
-      members,
-      verificationPanel: null,
-      driverStatus: 'IDLE',
-      verdicts: [baseVerdict],
-      acceptanceCriteria: [],
-    };
+    const baseInspection = makeInspection(run, members, { driverStatus: 'IDLE', verdicts: [baseVerdict] });
     const verdictBundle: InspectedOrganizationRunBundle = {
       run,
       inspection: baseInspection,
@@ -1153,8 +938,8 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
     const staleCandidateId = parseDagRunId('30000000-0000-4000-8000-000000000031');
     const newerSettledId = parseDagRunId('30000000-0000-4000-8000-000000000032');
 
-    expect(isOpenTaskState('CANDIDATE_READY')).toBe(false);
-    expect(isOpenTaskState('HUMAN_REVIEW')).toBe(true);
+    expect(isDagRunOpenState('CANDIDATE_READY')).toBe(false);
+    expect(isDagRunOpenState('HUMAN_REVIEW')).toBe(true);
 
     const staleMember = makeDagMember({
       memberId: parseDagRunMemberId('64000000-0000-4000-8000-000000000001'),
@@ -1177,14 +962,7 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
     });
     const staleBundle: InspectedOrganizationRunBundle = {
       run: staleRun,
-      inspection: {
-        run: staleRun,
-        members: [staleMember],
-        verificationPanel: null,
-        driverStatus: 'IDLE',
-        verdicts: [],
-        acceptanceCriteria: [],
-      },
+      inspection: makeInspection(staleRun, [staleMember], { driverStatus: 'IDLE' }),
       events: [],
       promptReceipts: [],
     };
@@ -1200,17 +978,10 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
       '### [리서치팀] 거시 유동성 레짐 진단\n- 실질금리 피크아웃 구간에서 비동조 모멘텀 알파 우위 확인\n- 반증 기준: 20일 변동성 레짐 2σ 초과 시 포지션 즉시 축소';
     const settledBundle: InspectedOrganizationRunBundle = {
       run: settledRun,
-      inspection: {
-        run: settledRun,
-        members: [
-          makeDagMember({ memberId: mMacro, dagRunId: newerSettledId, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROFILE_MACRO, memberState: 'STOPPED', turnsUsed: 2 }),
-          makeDagMember({ memberId: mStrategy, dagRunId: newerSettledId, rosterName: 'worker-2', roleKind: 'WORKER', profileId: PROFILE_STRATEGY, memberState: 'WAKE_QUEUED', turnsUsed: 2 }),
-        ],
-        verificationPanel: null,
-        driverStatus: 'IDLE',
-        verdicts: [],
-        acceptanceCriteria: [],
-      },
+      inspection: makeInspection(settledRun, [
+        makeDagMember({ memberId: mMacro, dagRunId: newerSettledId, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROFILE_MACRO, memberState: 'STOPPED', turnsUsed: 2 }),
+        makeDagMember({ memberId: mStrategy, dagRunId: newerSettledId, rosterName: 'worker-2', roleKind: 'WORKER', profileId: PROFILE_STRATEGY, memberState: 'WAKE_QUEUED', turnsUsed: 2 }),
+      ], { driverStatus: 'IDLE' }),
       events: [
         makeEvent(newerSettledId, 1, mMacro, 'worker-1', `@worker-2\n${substantiveMarkdown}`, 1_700_000_510_000),
         makeEvent(newerSettledId, 2, mMacro, 'worker-1', '### Status: BLOCKED\nRead-only permissions prevent writing files in replan round.', 1_700_000_520_000),
@@ -1255,11 +1026,11 @@ describe('useOrganizationLiveActivity', () => {
   it('gracefully no-ops with zero requests when client is omitted or offline', () => {
     const { ledger, profiles } = buildQuantOrgFixture();
     const listDagRuns = vi.fn<OrganizationLiveClient['listDagRuns']>();
-    const client: OrganizationLiveClient = {
+    const client: OrganizationLiveClient = createOrganizationLiveClientStub({
       listDagRuns,
       inspectDagRun: vi.fn<OrganizationLiveClient['inspectDagRun']>(),
       listDagRunEvents: vi.fn<OrganizationLiveClient['listDagRunEvents']>(),
-    };
+    });
 
     const noClient = renderHook(() =>
       useOrganizationLiveActivity({ workspaceId: WORKSPACE_ID, ledger, profiles }),
@@ -1317,13 +1088,13 @@ describe('useOrganizationLiveActivity', () => {
       },
     );
 
-    const client: OrganizationLiveClient = {
+    const client: OrganizationLiveClient = createOrganizationLiveClientStub({
       listDagRuns,
       inspectDagRun,
       listDagRunEvents,
       getDagRunConvergence,
       streamSnapshotOutput,
-    };
+    });
 
     const { result, unmount } = renderHook(() =>
       useOrganizationLiveActivity({ client, workspaceId: WORKSPACE_ID, ledger, profiles }),
@@ -1333,7 +1104,12 @@ describe('useOrganizationLiveActivity', () => {
       expect(result.current.hasLiveRun).toBe(true);
     });
     const opsMember = result.current.teamsById.get(TEAM_OPS)?.members.find((m) => m.profileId === PROFILE_OPS);
-    expect(opsMember?.liveStreamText).toBe('Streaming live preflight balance check...');
+    expect(opsMember?.activeSnapshotId).toBe(SNAPSHOT_OPS);
+    expect(opsMember?.latestSnapshotId).toBe(SNAPSHOT_OPS);
+    expect(opsMember?.workspaceId).toBe(WORKSPACE_ID);
+    expect(opsMember?.snapshotFilter).not.toBeNull();
+    // Live stream consumption is owned by StreamBufferStore, never abort-polled inside useOrganizationLiveActivity.
+    expect(streamSnapshotOutput).not.toHaveBeenCalled();
     expect(listDagRuns).toHaveBeenCalledTimes(1);
 
     // Advances 2_000ms -> triggers automatic live poll
@@ -1368,34 +1144,18 @@ describe('useOrganizationLiveActivity', () => {
     const listOrganizationMissions = vi.fn((_orgId: string, teamId: string) =>
       Promise.resolve({
         teamId,
-        leadership: {
-          state: 'LEADERLESS' as const,
-          leaderParticipationId: null,
-          leaderProfileId: null,
-          revision: 1,
-          basis: 'CREATED' as const,
-          updatedAtMs: 1_700_000_000_000,
-        },
-        missions:
-          teamId === TEAM_RESEARCH
-            ? [
-                {
-                  missionId: 'mission-research-live',
-                  purpose: '거시 레짐 모니터링',
-                  state: 'OPEN' as const,
-                  closeReason: null,
-                  createdAtMs: 1_700_000_300_000,
-                  closedAtMs: null,
-                  planState: 'STARTED' as const,
-                  latestDispositionKind: null,
-                  meritOutcome: null,
-                },
-              ]
-            : [],
+        leadership: { state: 'LEADERLESS' as const, leaderParticipationId: null, leaderProfileId: null, revision: 1, basis: 'CREATED' as const, updatedAtMs: 1_700_000_000_000 },
+        missions: teamId === TEAM_RESEARCH
+          ? [makeMission({ missionId: 'mission-research-live', purpose: '거시 레짐 모니터링', state: 'OPEN' })]
+          : [],
       }),
     );
 
-    const client: OrganizationLiveClient = { listDagRuns, inspectDagRun, listDagRunEvents };
+    const client: OrganizationLiveClient = createOrganizationLiveClientStub({
+      listDagRuns,
+      inspectDagRun,
+      listDagRunEvents,
+    });
     const missionsAccess = {
       reader: {
         listOrganizationMissions,
@@ -1437,5 +1197,83 @@ describe('useOrganizationLiveActivity', () => {
       expect(listDagRuns).toHaveBeenCalledTimes(2);
     });
     unmount();
+  });
+});
+
+describe('organizationCollaborationGeometry (Round-Table circular seats & curved chords)', () => {
+  const stubT = ((key: string, opts?: Readonly<Record<string, number>>) => {
+    const count = typeof opts?.count === 'number' ? opts.count : 0;
+    if (key === 'organization.collab.kindAccepted') return '승인';
+    if (key === 'organization.collab.edgeSummaryDelivery') return `전달 ${String(count)}건`;
+    if (key === 'organization.collab.edgeSummaryRequest') return `요청 ${String(count)}건`;
+    return key;
+  }) as unknown as TFunction;
+
+  const makeUnit = (unitId: string, kind: 'orchestrator' | 'team', displayName: string): CollaborationUnitNode => ({
+    unitId, kind, teamId: kind === 'team' ? unitId : null, displayName, subtitle: '',
+    modelLabel: 'Claude ×1 · AGY ×2', status: 'completed', workingCount: 0, memberCount: 3,
+  });
+
+  const makeEdge = (
+    fromUnitId: string, toUnitId: string, dominantKind: 'delivery' | 'request', seq: number, summary: string,
+  ): CollaborationDirectedEdge => ({
+    edgeId: `${fromUnitId}->${toUnitId}`, fromUnitId, toUnitId,
+    deliveryCount: dominantKind === 'delivery' ? 1 : 0, requestCount: dominantKind === 'request' ? 1 : 0,
+    dominantKind, latestSummary: summary, inFlight: false, latestTimestampMs: 1_700_000_000_000 + seq * 1000,
+    exchanges: [{
+      id: `ex-${String(seq)}`, dagRunId: 'run-1', runTitle: 'Run 1', seq, kind: dominantKind,
+      fromUnitId, fromUnitName: fromUnitId, fromMemberName: fromUnitId,
+      toUnitId, toUnitName: toUnitId, toMemberName: toUnitId, toTeamId: toUnitId, toProfileId: null,
+      summary, promptPreview: summary, fullPromptText: summary, verifiedReceipt: false, sha256: null, inFlight: false, timestampMs: 1_700_000_000_000 + seq * 1000,
+    }],
+  });
+
+  const requireGeo = (geoMap: ReadonlyMap<string, EdgeCurveGeometry>, edgeId: string): EdgeCurveGeometry => {
+    const found = geoMap.get(edgeId);
+    if (found === undefined) throw new Error(`Missing geometry for ${edgeId}`);
+    return found;
+  };
+
+  it('places Orchestrator at 12 o’clock, keeps seats non-overlapping, separates bidirectional chords, and strips noise tags', () => {
+    const units = [
+      makeUnit('orch', 'orchestrator', 'Team-Orchestrator'),
+      makeUnit('research', 'team', '리서치팀'),
+      makeUnit('quant', 'team', '퀀트팀'),
+      makeUnit('ops', 'team', '운용팀'),
+      makeUnit('risk', 'team', '리스크 관리팀'),
+    ];
+    const edges = [
+      makeEdge('orch', 'research', 'request', 1, '3개 팀 병렬 배정'),
+      makeEdge('research', 'quant', 'delivery', 2, '사전 동결 가설 반증 기준 인계'),
+      makeEdge('quant', 'research', 'request', 3, '슬리피지 파라미터 재확인 요청'),
+      makeEdge('risk', 'orch', 'delivery', 4, '@coordinator [accepted] 최종 심사 승인'),
+    ];
+    const { stage, geometryByEdgeId } = buildOrganizationRoundTable(units, edges, 880);
+    const orchSeat = stage.seatById.get('orch');
+    expect(orchSeat?.cx).toBeCloseTo(stage.orbit.cx, 1);
+    for (let i = 0; i < stage.seats.length; i += 1) {
+      for (let j = i + 1; j < stage.seats.length; j += 1) {
+        const a = stage.seats[i];
+        const b = stage.seats[j];
+        if (!a || !b) continue;
+        expect(a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y).toBe(false);
+      }
+    }
+    const fwd = requireGeo(geometryByEdgeId, 'research->quant');
+    const rev = requireGeo(geometryByEdgeId, 'quant->research');
+    expect(fwd.pathD).toContain(' Q ');
+    expect(requireGeo(geometryByEdgeId, 'risk->orch').tone).toBe('accepted');
+    expect(Math.hypot(fwd.labelX - rev.labelX, fwd.labelY - rev.labelY)).toBeGreaterThan(20);
+
+    const accepted = makeEdge('risk', 'orch', 'delivery', 7, '@coordinator [accepted] 최종 승인');
+    expect(detectEdgeTone(accepted)).toBe('accepted');
+    expect(formatCompactEdgeBadge(accepted)).toBe('#7');
+    expect(formatReadableEdgePillLabel(stubT, accepted)).toContain('승인');
+    expect(isEdgeInFocus(accepted, 'risk', null)).toBe(true);
+    expect(isEdgeInFocus(accepted, 'quant', null)).toBe(false);
+    const cleaned = formatReadableEdgePillLabel(stubT, makeEdge('orch', 'research', 'request', 2, '[Team: 리서치팀 | Role: 검증] `@worker-2` Alexandria 요약'));
+    expect(cleaned).not.toContain('[Team:');
+    expect(cleaned).not.toContain('@worker-2');
+    expect(cleaned).toContain('#2 Alexandria');
   });
 });

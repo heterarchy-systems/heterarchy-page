@@ -1,7 +1,8 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { SnapshotStreamClient } from '../../../stores/streamBufferStore';
 import { TeamInternalRoundTable } from './TeamInternalRoundTable';
-import { TeamMemberInspectorTabs } from './TeamMemberInspectorTabs';
+import { TeamMemberInspectorTabs, type InspectorTabId } from './TeamMemberInspectorTabs';
 import { TeamOfficialOutboxStrip } from './TeamOfficialOutboxStrip';
 import type {
   TeamFolderActivityProjection,
@@ -12,14 +13,17 @@ export interface TeamFolderActivityPanelProps {
   readonly teamName: string;
   readonly maxMembers: number;
   readonly activity: TeamFolderActivityProjection;
+  readonly streamClient?: SnapshotStreamClient | undefined;
   readonly selectedMemberProfileId?: string | null | undefined;
+  readonly initialInspectorTab?: InspectorTabId | undefined;
+  readonly focusTabNonce?: number | undefined;
   readonly onSelectMemberProfile?: ((profileId: string | null) => void) | undefined;
   readonly editable: boolean;
   readonly busy: boolean;
   readonly onRemoveMember: (participationId: string) => void;
   readonly onOpenRunInWorkbench?: ((dagRunId: string, profileId?: string | null) => void) | undefined;
   readonly onJumpToRecipient?:
-    | ((toTeamId: string | null, toProfileId: string | null) => void)
+    | ((toTeamId: string | null, toProfileId: string | null, initialTab?: InspectorTabId) => void)
     | undefined;
 }
 
@@ -54,7 +58,10 @@ function resolveSelectedMember(
 export function TeamFolderActivityPanel({
   teamName,
   activity,
+  streamClient,
   selectedMemberProfileId,
+  initialInspectorTab,
+  focusTabNonce,
   onSelectMemberProfile,
   editable,
   busy,
@@ -110,6 +117,9 @@ export function TeamFolderActivityPanel({
           memberCount={activity.members.length}
           member={selectedMember}
           currentTask={activity.currentTask}
+          streamClient={streamClient}
+          initialTab={initialInspectorTab}
+          focusTabNonce={focusTabNonce}
           editable={editable}
           busy={busy}
           onRemoveMember={onRemoveMember}

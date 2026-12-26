@@ -1,3 +1,5 @@
+import type { ChatLiveStatusView } from '../../api/types/consoleChat';
+import type { RunMcpExecutionReceipt } from '../../api/types/mcpReceipt';
 import type { SnapshotId } from '../../../shared/ids';
 import type {
   DagRunEscalation,
@@ -196,14 +198,11 @@ readonly speakerLabel?: string | undefined;
 readonly executionErrorCode?: string | undefined;
 readonly reasoningSummary?: string | undefined;
 readonly executionEvents?: readonly CliChatEventView[] | undefined;
+readonly mcpReceipt?: RunMcpExecutionReceipt | null | undefined;
 readonly orchestrationCard?: ChatOrchestrationCard | undefined;
 }
 
-export interface ChatLiveStatusView {
-  readonly actionLabel: string;
-  readonly detail: string | null;
-  readonly textPreview: string | null;
-}
+export type { ChatLiveStatusView } from '../../api/types/consoleChat';
 
 export interface ActiveThreadView {
   readonly threadId: string;

@@ -48,11 +48,6 @@ export const koDiscussionSetup: LocaleShape<typeof enDiscussionSetup> = {
       '예상 호출 {{minCalls}}~{{maxCalls}}회 (조기 수렴 6회 ~ 스마트 게이트·조수 위임 상한) · 프롬프트 {{promptBudgetK}}k tok · 좌석 스킬 {{seatSkillCapK}}k tok · 세션 고유 스킬 {{sessionSkillCapK}}k tok',
     duplicateSkillHint:
       '동일 스킬이 여러 좌석에 중복 지정되어 있습니다. 하단 공통 스킬($)에 1번만 첨부하면 모든 참가자·조수에게 자동 공유됩니다.',
-    callBudget: '호출 예산',
-    callBudgetAria: '호출 예산 한도',
-    callBudgetAutoPlaceholder: '자동',
-    callBudgetAutoHint: '자동 (백엔드가 조수 포함해 계산)',
-    callBudgetOverrideHint: '직접 지정 (1~256, 범위는 서버가 검증)',
     autoReplaceBlocked: '가능한 모델로 교체',
     refreshQuotaAria: '모델 한도 새로고침',
     reloadHarness: '다시 불러오기',
@@ -111,8 +106,6 @@ export const koDiscussionSetup: LocaleShape<typeof enDiscussionSetup> = {
   },
   effectBar: {
     title: '추론 강도 (Effect)',
-    groupAria: '{{seat}} Effect 설정',
-    chipAria: '{{seat}} Effect {{effect}}',
   },
   personaBrowser: {
     noPacks: '등록된 토론 구성 팩이 없습니다.',
@@ -421,11 +414,6 @@ export const koDiscussionSetup: LocaleShape<typeof enDiscussionSetup> = {
     round1ModeSequential: '순차 발언',
     seatsTitle: '좌석 구성',
     seatsCount: '중재자 1 · 토론자 {{count}}',
-    addDebater: '토론자 추가',
-    addSearch: '페르소나 검색',
-    addBlank: '빈 좌석 (나중에 선택)',
-    addLimit: '토론자는 최대 {{max}}명입니다',
-    noMatches: '맞는 페르소나가 없습니다',
     tomlPreview: '고급 TOML 미리보기',
     cancel: '취소',
     saving: '저장 중...',

@@ -137,6 +137,32 @@ describe('organization stop ownership', () => {
     })).toEqual({ runs: 1, schedules: 0 });
   });
 
+  it('counts an active collab session when no individual runs are listed yet', () => {
+    const graph: OrganizationCollaborationGraph = {
+      units: [],
+      edges: [],
+      exchanges: [],
+      availableRuns: [],
+      selectedRunId: null,
+      activeCollabSession: {
+        collabSessionId: 'collab-active-1',
+        title: 'Active collab',
+        state: 'HUMAN_REVIEW',
+        selectionMode: 'EXPLICIT_TEAMS',
+        ceoFullDelegation: false,
+        peerRejectionCount: 0,
+        maxPeerRejectionRounds: 2,
+        humanReviewReason: 'Needs review',
+        delegatedReceiptsCount: 0,
+      },
+    };
+    expect(countOwnedOrganizationStopTargets({
+      ledger: ledger(),
+      teamsById: new Map(),
+      graph,
+    })).toEqual({ runs: 1, schedules: 0 });
+  });
+
   it('uses the event stream with a slower snapshot fallback and restores fast polling on disconnect', () => {
     expect(organizationPollingDelayMs(true, true)).toBe(3_000);
     expect(organizationPollingDelayMs(false, true)).toBe(8_000);

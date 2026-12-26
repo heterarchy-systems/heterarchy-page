@@ -14,24 +14,19 @@ export interface ConsoleRequestOptions {
   readonly fetchImpl?: typeof fetch | undefined;
 }
 
-export type ConsoleRequestMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+export type ConsoleRequestMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-async function resolveConsoleBaseUrl(gatewayUrl: string | undefined): Promise<string> {
-  if (
-    gatewayUrl !== undefined &&
-    gatewayUrl.trim().startsWith('https://') &&
-    typeof window !== 'undefined' &&
-    window.heterarchyDesktop?.getAppInfo !== undefined
-  ) {
-    try {
-      const info = await window.heterarchyDesktop.getAppInfo();
-      return normalizeBaseUrl(
-        resolveBrowserGatewayClientOptions(gatewayUrl, undefined, undefined, info.gatewayProxyUrl)
-          .baseUrl,
-      );
-    } catch {
-      // Fall back to standard URL resolution when the desktop info bridge is unavailable.
-    }
+export async function resolveConsoleBaseUrl(gatewayUrl: string | undefined): Promise<string> {
+  if (typeof window !== 'undefined' && window.heterarchyDesktop !== undefined) {
+    const info = await window.heterarchyDesktop.getAppInfo();
+    return normalizeBaseUrl(
+      resolveBrowserGatewayClientOptions(
+        gatewayUrl ?? info.gatewayUrl,
+        undefined,
+        undefined,
+        info.gatewayProxyUrl,
+      ).baseUrl,
+    );
   }
   return normalizeBaseUrl(resolveBrowserGatewayClientOptions(gatewayUrl).baseUrl);
 }

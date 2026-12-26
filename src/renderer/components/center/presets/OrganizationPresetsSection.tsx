@@ -202,6 +202,7 @@ function OrganizationPresetCard({
 function ApplyOrganizationPresetDialog({
   preset,
   initialWorkspaceId,
+  initialOrganizationId,
   initialOrgName,
   initialProjects,
   onLoadProjects,
@@ -210,6 +211,7 @@ function ApplyOrganizationPresetDialog({
 }: {
   readonly preset: OrganizationPresetItem;
   readonly initialWorkspaceId: string | null;
+  readonly initialOrganizationId: string | null;
   readonly initialOrgName: string | null;
   readonly initialProjects: readonly ConsoleProjectItem[];
   readonly onLoadProjects?: (() => Promise<readonly ConsoleProjectItem[]>) | undefined;
@@ -223,6 +225,7 @@ function ApplyOrganizationPresetDialog({
   const [organizationName, setOrganizationName] = useState(
     initialOrgName?.trim() || preset.display_name,
   );
+  const [createNewOrg, setCreateNewOrg] = useState(initialOrganizationId === null);
   const [replaceExistingTeams, setReplaceExistingTeams] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -254,8 +257,17 @@ function ApplyOrganizationPresetDialog({
     setSubmitting(true);
     setError(null);
     try {
+      const targetingExisting =
+        !createNewOrg &&
+        initialOrganizationId !== null &&
+        workspaceId.trim() === (initialWorkspaceId ?? '');
       await onConfirm({
         workspace_id: workspaceId.trim(),
+        ...(createNewOrg
+          ? { create_new: true }
+          : targetingExisting
+            ? { organization_id: initialOrganizationId, create_new: false }
+            : {}),
         organization_name: organizationName.trim() || preset.display_name,
         replace_existing_teams: replaceExistingTeams,
         reuse_idle_profiles: true,
@@ -338,6 +350,17 @@ function ApplyOrganizationPresetDialog({
               className={`${TW_INPUT} focus:border-[var(--link)] ${TW_FOCUS_RING}`}
             />
           </div>
+
+          <label className="flex items-center gap-2 text-xs text-[var(--foreground)] cursor-pointer">
+            <input
+              type="checkbox"
+              data-testid="org-preset-create-new-checkbox"
+              checked={createNewOrg}
+              onChange={(e) => { setCreateNewOrg(e.target.checked); }}
+              className="size-4 rounded accent-[var(--foreground)]"
+            />
+            <span>기존 조직을 유지하고 새 조직으로 추가 생성</span>
+          </label>
 
           <label className="flex items-center gap-2 text-xs text-[var(--foreground)] cursor-pointer">
             <input
@@ -475,17 +498,48 @@ function PresetsGridOrEmpty({
   );
 }
 
-export function OrganizationPresetsSection({
-  bindings,
-  savedTeamPresets = [],
-  activeLedger = null,
-  profiles = [],
-  availableSkills = [],
-  activeWorkspaceId = null,
-  activeOrganizationName = null,
-  gatewayOnline,
-  onAfterApply,
-}: {
+function buildPresetEditDraft(preset: OrganizationPresetItem): UpsertOrganizationPresetInput {
+  return {
+    preset_id: preset.preset_id,
+    display_name: preset.display_name,
+    description: preset.description,
+    organization_purpose: preset.organization_purpose,
+    orchestrator: preset.orchestrator,
+    teams: preset.teams,
+  };
+}
+
+function formatApplyPresetNotice(
+  presetDisplayName: string,
+  receipt: ApplyOrganizationPresetResponse,
+): string {
+  return `조직 블루프린트 "${presetDisplayName}" 세팅 완료 — 팀 ${receipt.created_team_ids.length}개 · 신규 프로필 ${receipt.created_profile_ids.length}개 · 재사용 ${receipt.reused_profile_ids.length}개`;
+}
+
+function resolveOrganizationPresetsContext(props: OrganizationPresetsSectionProps): {
+  readonly savedTeamPresets: readonly TeamPresetItem[];
+  readonly activeLedger: NativeOrganizationLedger | null;
+  readonly profiles: readonly AgentProfileView[];
+  readonly availableSkills: readonly WorkspaceSkillView[];
+  readonly initialWorkspaceId: string | null;
+  readonly initialOrganizationId: string | null;
+  readonly initialOrgName: string | null;
+  readonly initialProjects: readonly ConsoleProjectItem[];
+} {
+  const activeLedger = props.activeLedger ?? null;
+  return {
+    savedTeamPresets: props.savedTeamPresets ?? [],
+    activeLedger,
+    profiles: props.profiles ?? [],
+    availableSkills: props.availableSkills ?? [],
+    initialWorkspaceId: props.activeWorkspaceId ?? activeLedger?.organization.workspaceId ?? null,
+    initialOrganizationId: activeLedger?.organization.organizationId ?? null,
+    initialOrgName: props.activeOrganizationName ?? activeLedger?.organization.displayName ?? null,
+    initialProjects: props.bindings.projects ?? [],
+  };
+}
+
+interface OrganizationPresetsSectionProps {
   readonly bindings: OrganizationPresetsViewBindings;
   readonly savedTeamPresets?: readonly TeamPresetItem[] | undefined;
   readonly activeLedger?: NativeOrganizationLedger | null | undefined;
@@ -495,7 +549,11 @@ export function OrganizationPresetsSection({
   readonly activeOrganizationName?: string | null | undefined;
   readonly gatewayOnline: boolean;
   readonly onAfterApply?: ((receipt: ApplyOrganizationPresetResponse) => void | Promise<void>) | undefined;
-}): ReactElement {
+}
+
+export function OrganizationPresetsSection(props: OrganizationPresetsSectionProps): ReactElement {
+  const { bindings, gatewayOnline, onAfterApply } = props;
+  const ctx = resolveOrganizationPresetsContext(props);
   const [modalState, setModalState] = useState<
     | { readonly mode: 'create'; readonly draft?: UpsertOrganizationPresetInput | undefined }
     | { readonly mode: 'edit'; readonly draft: UpsertOrganizationPresetInput }
@@ -512,11 +570,16 @@ export function OrganizationPresetsSection({
     input: ApplyOrganizationPresetInput,
   ): Promise<void> => {
     const receipt = await bindings.onApplyPreset(preset.preset_id, input);
-    setNotice(
-      `조직 블루프린트 "${preset.display_name}" 세팅 완료 — 팀 ${receipt.created_team_ids.length}개 · 신규 프로필 ${receipt.created_profile_ids.length}개 · 재사용 ${receipt.reused_profile_ids.length}개`,
-    );
+    setNotice(formatApplyPresetNotice(preset.display_name, receipt));
     setActionError(null);
     await onAfterApply?.(receipt);
+  };
+
+  const handleDeletePreset = (presetId: string): void => {
+    setActionError(null);
+    void bindings.onDeletePreset(presetId).catch((err: unknown) => {
+      setActionError(err instanceof Error ? err.message : String(err));
+    });
   };
 
   return (
@@ -527,11 +590,11 @@ export function OrganizationPresetsSection({
     >
       <PresetsSectionHeader
         presetCount={bindings.presets.length}
-        activeLedger={activeLedger}
+        activeLedger={ctx.activeLedger}
         onSaveFromLedger={(ledger) => {
           setModalState({
             mode: 'create',
-            draft: buildOrganizationPresetDraftFromLedger(ledger, profiles),
+            draft: buildOrganizationPresetDraftFromLedger(ledger, ctx.profiles),
           });
         }}
         onCreateNew={() => { setModalState({ mode: 'create' }); }}
@@ -554,32 +617,17 @@ export function OrganizationPresetsSection({
         gatewayOnline={gatewayOnline}
         onApply={setApplyTarget}
         onEdit={(preset) => {
-          setModalState({
-            mode: 'edit',
-            draft: {
-              preset_id: preset.preset_id,
-              display_name: preset.display_name,
-              description: preset.description,
-              organization_purpose: preset.organization_purpose,
-              orchestrator: preset.orchestrator,
-              teams: preset.teams,
-            },
-          });
+          setModalState({ mode: 'edit', draft: buildPresetEditDraft(preset) });
         }}
-        onDelete={(presetId) => {
-          setActionError(null);
-          void bindings.onDeletePreset(presetId).catch((err: unknown) => {
-            setActionError(err instanceof Error ? err.message : String(err));
-          });
-        }}
+        onDelete={handleDeletePreset}
       />
 
       {modalState !== null ? (
         <OrganizationPresetModal
           mode={modalState.mode}
           initialPreset={modalState.draft}
-          savedTeamPresets={savedTeamPresets}
-          availableSkills={availableSkills}
+          savedTeamPresets={ctx.savedTeamPresets}
+          availableSkills={ctx.availableSkills}
           onSubmit={bindings.onUpsertPreset}
           onClose={() => { setModalState(null); }}
         />
@@ -588,9 +636,10 @@ export function OrganizationPresetsSection({
       {applyTarget !== null ? (
         <ApplyOrganizationPresetDialog
           preset={applyTarget}
-          initialWorkspaceId={activeWorkspaceId ?? activeLedger?.organization.workspaceId ?? null}
-          initialOrgName={activeOrganizationName ?? activeLedger?.organization.displayName ?? null}
-          initialProjects={bindings.projects ?? []}
+          initialWorkspaceId={ctx.initialWorkspaceId}
+          initialOrganizationId={ctx.initialOrganizationId}
+          initialOrgName={ctx.initialOrgName}
+          initialProjects={ctx.initialProjects}
           onLoadProjects={bindings.onLoadProjects}
           onConfirm={(input) => handleApplyConfirm(applyTarget, input)}
           onClose={() => { setApplyTarget(null); }}

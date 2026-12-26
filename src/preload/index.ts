@@ -28,7 +28,32 @@ import {
   type TerminalCapabilityStatus,
 } from '../shared/ipc';
 
-function decodeDesktopAppInfo(value: unknown): DesktopAppInfo {
+const LOOPBACK_PROXY_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+
+function decodeOptionalGatewayProxyUrl(rec: Record<string, unknown>): string | undefined {
+  if (!Object.hasOwn(rec, 'gatewayProxyUrl') || rec.gatewayProxyUrl === undefined) {
+    return undefined;
+  }
+  const raw = expectNonEmptyString(rec.gatewayProxyUrl, 'ipc.getAppInfo.gatewayProxyUrl').trim();
+  if (raw.length === 0) {
+    throw new WireDecodeError('ipc.getAppInfo.gatewayProxyUrl', 'expected non-empty loopback URL');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new WireDecodeError('ipc.getAppInfo.gatewayProxyUrl', 'invalid bridge URL');
+  }
+  if (parsed.protocol !== 'http:' || !LOOPBACK_PROXY_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new WireDecodeError(
+      'ipc.getAppInfo.gatewayProxyUrl',
+      'expected loopback http://127.0.0.1:<port>/... URL',
+    );
+  }
+  return raw;
+}
+
+export function decodeDesktopAppInfo(value: unknown): DesktopAppInfo {
   const rec = expectRecord(value, 'ipc.getAppInfo');
   const sandboxed = expectBoolean(requireField(rec, 'sandboxed', 'ipc.getAppInfo'), 'ipc.getAppInfo.sandboxed');
   const contextIsolated = expectBoolean(
@@ -42,11 +67,7 @@ function decodeDesktopAppInfo(value: unknown): DesktopAppInfo {
   if (!sandboxed || !contextIsolated || nodeIntegration) {
     throw new WireDecodeError('ipc.getAppInfo', 'security invariant flags must remain hardened');
   }
-  const rawProxyUrl = rec.gatewayProxyUrl;
-  const gatewayProxyUrl =
-    typeof rawProxyUrl === 'string' && rawProxyUrl.trim().length > 0
-      ? rawProxyUrl.trim()
-      : undefined;
+  const gatewayProxyUrl = decodeOptionalGatewayProxyUrl(rec);
   return {
     appName: expectNonEmptyString(requireField(rec, 'appName', 'ipc.getAppInfo'), 'ipc.getAppInfo.appName'),
     appVersion: expectNonEmptyString(

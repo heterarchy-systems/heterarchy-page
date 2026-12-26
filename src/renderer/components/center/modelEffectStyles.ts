@@ -5,6 +5,23 @@ import {
 } from '../../config/modelCatalog';
 
 export type MaxEffectVariant = 'claude' | 'codex' | null;
+export type ExtraEffectVariant = 'helium' | 'quantum' | null;
+
+const HELIUM_MODEL_RE = /^(?:agy\/)?gemini-(?:4-)?helium(?:[-:]|$)/i;
+
+export function isHeliumModelId(modelId: string | undefined): boolean {
+  return modelId !== undefined && HELIUM_MODEL_RE.test(modelId.trim());
+}
+
+export function resolveExtraEffectVariant(
+  effect: string,
+  modelId?: string,
+): ExtraEffectVariant {
+  if (effect !== 'extra') {
+    return null;
+  }
+  return isHeliumModelId(modelId) ? 'helium' : 'quantum';
+}
 
 export function resolveProviderForModelId(
   modelId: string | undefined,
@@ -49,6 +66,7 @@ export function resolveEffectPopoverBorderClass(
   isUltraActive: boolean,
   isExtraActive: boolean,
   maxVariant: MaxEffectVariant,
+  extraVariant?: ExtraEffectVariant,
 ): string {
   if (maxVariant === 'claude') {
     return 'border-[var(--claude-orange)]/60';
@@ -57,7 +75,9 @@ export function resolveEffectPopoverBorderClass(
     return 'border-[var(--full-access-purple)]/60';
   }
   if (isExtraActive) {
-    return 'border-[var(--link)]/60';
+    return extraVariant === 'helium'
+      ? 'border-[var(--helium-rose)]/60'
+      : 'border-[var(--link)]/60';
   }
   return 'border-[var(--border)]';
 }
@@ -66,6 +86,7 @@ export function resolveEffectChipClass(
   eff: string,
   active: boolean,
   provider: ModelProviderFamilyTab,
+  modelId?: string,
 ): string {
   if (eff === 'ultra') {
     return active
@@ -73,9 +94,13 @@ export function resolveEffectChipClass(
       : 'font-mono text-[11px] font-semibold text-[var(--full-access-purple)] hover:opacity-85';
   }
   if (eff === 'extra') {
-    return active
-      ? 'extra-neon-text font-mono text-[11px] font-extrabold underline'
-      : 'font-mono text-[11px] font-semibold text-[var(--link)] hover:opacity-85';
+    if (active) {
+      return 'extra-neon-text font-mono text-[11px] font-extrabold underline';
+    }
+    const accentClass = isHeliumModelId(modelId)
+      ? 'text-[var(--helium-rose)]'
+      : 'text-[var(--link)]';
+    return `font-mono text-[11px] font-semibold ${accentClass} hover:opacity-85`;
   }
   if (eff === 'max' && provider === 'claude') {
     return active

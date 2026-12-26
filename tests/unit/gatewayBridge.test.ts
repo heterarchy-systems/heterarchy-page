@@ -30,13 +30,13 @@ afterEach(() => {
 });
 
 describe('discoverEffectiveGatewayOrigin', () => {
-  it('recovers loopback Gateway when /healthz succeeds on retry during daemon restart', async () => {
+  it('recovers loopback Gateway when /health/ready succeeds on retry during daemon restart', async () => {
     let attempts = 0;
     const server = createServer((req, res) => {
       attempts += 1;
-      if (req.url === '/healthz' && attempts >= 2) {
+      if (req.url === '/health/ready' && attempts >= 2) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end('{"status":"alive"}');
+        res.end('{"status":"ready"}');
         return;
       }
       res.writeHead(503);

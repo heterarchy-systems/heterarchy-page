@@ -31,6 +31,28 @@ export interface McpCatalogSettingsCardProps {
   readonly onOpenCounterpartScope?: (() => void) | undefined;
 }
 
+function buildPreflightHandlers(
+  preflight: ReturnType<typeof useMcpCatalogController>['preflight'],
+) {
+  return {
+    preflightById: preflight.preflightById,
+    preflightLoading: preflight.preflightLoading,
+    onRunPreflightAll: preflight.preflightAvailable
+      ? () => { void preflight.runPreflightAll(); }
+      : undefined,
+    cliSyncById: preflight.cliSyncById,
+    syncingCliKey: preflight.syncingCliKey,
+    onToggleCli: preflight.cliSyncAvailable
+      ? (serverId: string, cli: 'codex' | 'claude' | 'gemini', nextConnected: boolean) => {
+          void preflight.toggleServerCliTarget(serverId, cli, nextConnected);
+        }
+      : undefined,
+    onConnectAllClis: preflight.cliSyncAvailable
+      ? (serverId: string) => { void preflight.syncAllClisForServer(serverId); }
+      : undefined,
+  };
+}
+
 export function McpCatalogSettingsCard({
   active = true,
   scopeMode = 'global',
@@ -60,6 +82,14 @@ export function McpCatalogSettingsCard({
     client?.discoverMcpCandidates !== undefined || ctrl.discovered.length > 0;
   const isOnline = gatewayHealth === 'online';
   const canSave = isOnline && client?.upsertMcpRegistryServer !== undefined;
+  const preflightHandlers = buildPreflightHandlers(ctrl.preflight);
+  const cliFormProps = ctrl.preflight.cliSyncAvailable
+    ? { selectedFormClis: ctrl.selectedFormClis, onChangeFormClis: ctrl.setSelectedFormClis }
+    : {};
+  const onSyncPins =
+    client?.syncMcpRegistryServerPins !== undefined
+      ? (serverId: string) => { void ctrl.handleSyncPins(serverId); }
+      : undefined;
 
   return (
     <div
@@ -83,6 +113,7 @@ export function McpCatalogSettingsCard({
         onRefresh={() => {
           void ctrl.loadCatalogAndDiscovery();
         }}
+        {...preflightHandlers}
         onProbeServer={onProbeServer}
         onToggleEnabled={(server) => {
           void ctrl.handleToggleEnabled(server);
@@ -110,8 +141,12 @@ export function McpCatalogSettingsCard({
           busy={ctrl.busy}
           online={isOnline}
           canImport={canSave}
-          onImport={(req) => {
-            void ctrl.handleUpsert(req, false);
+          cliSyncAvailable={ctrl.preflight.cliSyncAvailable}
+          onImport={(req, targetClis) => {
+            void ctrl.handleUpsert(req, false, false, targetClis);
+          }}
+          onBulkImport={(candidates, accessByKey, targetClis) => {
+            void ctrl.handleBulkImportCandidates(candidates, accessByKey, targetClis);
           }}
           onLoadIntoEditor={(candidate, registered) => {
             const target = resolveCandidateFormTarget(
@@ -139,6 +174,9 @@ export function McpCatalogSettingsCard({
         busy={ctrl.busy}
         canSave={canSave}
         pinnedToolsReviewRequired={ctrl.pinnedToolsReviewRequired}
+        {...cliFormProps}
+        onQuickConnect={canSave ? ctrl.handleQuickConnect : undefined}
+        onSyncPins={onSyncPins}
         onCancelEdit={ctrl.resetForm}
         onSave={() => {
           void ctrl.handleSave();

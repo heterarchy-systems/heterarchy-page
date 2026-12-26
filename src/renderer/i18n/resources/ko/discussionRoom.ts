@@ -10,7 +10,6 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
     e: '참가자 E',
     moderator: '중재자',
     human: '사용자 직접 개입',
-    moderatorSteering: '중재자 스티어링',
   },
   reasonLine: '사유: {{reason}}',
   room: {
@@ -95,40 +94,14 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
     unavailableHeading: '사용 불가 · 한도 소진 / CLI 미연결',
   },
   triad: {
-    ethos: {
-      moderator: '균형과 중재',
-      a: '제안과 논리',
-      b: '경청과 대안',
-    },
-    task: {
-      moderator: '쟁점을 짚고 다음 질문을 정합니다.',
-      a: '해결안을 제안하고 전제를 밝힙니다.',
-      b: '다른 관점에서 검토하고 대안을 제시합니다.',
-    },
-    speaking: '발언 작성 중',
-    concluded: '결론 정리 완료',
     turnCount: '발언 {{count}}회',
-    effectHeading: '추론 강도 (Effect)',
-    effectGroup: '{{seat}} Effect 설정',
   },
   intervention: {
-    kindGeneral: '일반 질문·자료 추가',
     kindPremise: '핵심 전제 변경',
-    premiseAfterPhase: '현재 단계 완료 후 재평가',
-    premiseRestart: '즉시 전제 교체 재시작',
-    generalBoundary: '예상 적용 경계: 다음 확정 단계 경계 (동일 단계 기준점 보존)',
     title: '중재자에게 방향 전달',
     queued: '대기 중인 개입 {{count}}건이 중재자 스티어링으로 반영됩니다.',
-    idleHint: '개입 내용을 중재자에게 보내 참가자들의 논의를 스티어링합니다.',
     close: '중재 입력창 닫기',
     open: '중재자에게 개입하기',
-    inputLabel: '직접 중재 입력',
-    placeholderRunning:
-      '중재자에게 전달할 스티어링 방향이나 질문을 입력하세요 (⌘V 이미지 첨부 가능)',
-    placeholderIdle:
-      '중재자가 참가자들에게 지시할 다음 논의 방향을 입력하세요 (⌘V 이미지 첨부 가능)',
-    sendRunning: '중재자에게 전달',
-    sendIdle: '개입 후 이어가기',
   },
   recovery: {
     ariaLabel: '중단 지점 이어하기 및 좌석 모델 교체',
@@ -187,16 +160,10 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
   },
   header: {
     protocol: '규약',
-    specRev: '· spec rev {{rev}}',
     running: '실행 중:',
     budget: '일반 {{generalUsed}}/{{generalLimit}} · 마감 예약 {{closingUsed}}/{{closingLimit}} 잠금',
     isolatedCwd: '격리 cwd',
-    readOnlyProject: '읽기 전용 프로젝트',
-    seatsFilter: '원탁 좌석 · 필터',
-    allSeats: '전체 ({{count}})',
     phase: '단계',
-    phaseFilterLabel: '단계별 필터',
-    allPhases: '전체 단계',
   },
   phase: {
     setup: '0단계 · 사양 동결',
@@ -272,21 +239,6 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
     executionError: '실행 오류',
     quotaExhausted: '할당량 소진',
     unknownOutcome: '결과 미확인',
-  },
-  seatAssistant: {
-    completedSkipped: '조사 완료 {{completed}} · 생략 {{skipped}}',
-    waitingBadge: '조사 대기 (0/{{total}})',
-    waitingTooltip: '탐색 조수 {{count}}명 설정됨 · 아직 실행된 조사 영수증이 없습니다.',
-    tooltipStatus: '조수 상태: {{status}}',
-    tooltipModel: '모델: {{model}}',
-    tooltipReceipts: '영수증 {{count}}건',
-  },
-  issueCategory: {
-    factConflict: '사실·자료 충돌',
-    causalModelDiff: '인과·추론 차이',
-    assumptionScopeDiff: '가정·범위 차이',
-    valueCriteriaDiff: '목표·가치 기준',
-    missingEvidence: '자료·검토 부족',
   },
   issueStatus: {
     active: '활성 쟁점',

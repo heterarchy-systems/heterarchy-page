@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createOrganizationLiveClientStub } from '../helpers/gatewayMock';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
   createRequestId,
@@ -531,6 +532,7 @@ describe('launchOrganizationCollaborationDag', () => {
       client: { launchOrganizationCollaboration },
       workspaceId: WORKSPACE_ID,
       workspaceHostPath: '/tmp/workspace',
+      approvalMode: 'full_access',
       ledger,
       profiles,
       request: {
@@ -552,9 +554,14 @@ describe('launchOrganizationCollaborationDag', () => {
     expect(calledPayload?.ceoFullDelegation).toBe(true);
     expect(calledPayload?.maxPeerRejectionRounds).toBe(3);
     expect(calledPayload?.defaultWorktreePath).toBe('/tmp/workspace');
+    expect(calledPayload?.permissions).toEqual({
+      allowWorkspaceWrite: false,
+      allowLocalShell: true,
+      allowNetwork: true,
+    });
   });
 
-  it('rejects EXPLICIT_TEAMS when no valid active team is selected, and supports legacy launchDagRun fallback', async () => {
+  it('rejects EXPLICIT_TEAMS when no valid active team is selected and aligns RC-4 operational MCP permissions', async () => {
     const { ledger, profiles } = makeLedger();
     const launchOrganizationCollaboration = vi
       .fn<NonNullable<OrganizationMultiTeamLaunchClient['launchOrganizationCollaboration']>>()
@@ -576,29 +583,30 @@ describe('launchOrganizationCollaborationDag', () => {
       }),
     ).rejects.toThrow('Explicit team collaboration requires at least 1 active team with members');
 
-    const legacyDagRun = makeDagRun(CHILD_RUN_ARCH, TEAM_ARCH_ID, 'ACTIVE');
-    const launchDagRun = vi
-      .fn<NonNullable<OrganizationMultiTeamLaunchClient['launchDagRun']>>()
-      .mockResolvedValue({ run: legacyDagRun, members: [], driverStatus: 'RUNNING', replayed: false });
-
-    const fallback = await launchOrganizationCollaborationDag({
-      client: { launchDagRun },
+    const result = await launchOrganizationCollaborationDag({
+      client: { launchOrganizationCollaboration },
       workspaceId: WORKSPACE_ID,
+      approvalMode: 'approve_for_me',
       ledger,
       profiles,
       request: {
         organizationId: ORG_ID,
         teamIds: [TEAM_ARCH_ID],
-        title: 'Fallback Test',
-        prompt: 'Verify legacy mock compatibility',
+        title: 'Operational MCP Test',
+        prompt: 'Run Worker operational MCP workflow',
       },
     });
-    expect(fallback.run.dagRunId).toBe(CHILD_RUN_ARCH);
-    expect(launchDagRun).toHaveBeenCalledTimes(1);
+    expect(result.run.dagRunId).toBe(COLLAB_SESSION_ID);
+    const [, calledPayload] = launchOrganizationCollaboration.mock.calls[0] ?? [];
+    expect(calledPayload?.permissions).toEqual({
+      allowWorkspaceWrite: false,
+      allowLocalShell: true,
+      allowNetwork: false,
+    });
   });
 
-  it('keeps candidate authors on explicit least-privilege native launches and never uses the legacy fallback', async () => {
-    const { ledger, profiles } = makeLedger();
+  it('keeps candidate authors on explicit least-privilege native launches and rejects non-empty mcpServers', () => {
+    const { ledger } = makeLedger();
     const candidateIntent: OrganizationCollabCandidateIntent = {
       teamId: TEAM_ARCH_ID,
       memberProfileId: ARCH_P1,
@@ -644,44 +652,11 @@ describe('launchOrganizationCollaborationDag', () => {
     expect(wire['mcpServers']).toEqual([]);
     expect('defaultWorktreePath' in wire).toBe(false);
 
-    const launchDagRun = vi
-      .fn<NonNullable<OrganizationMultiTeamLaunchClient['launchDagRun']>>()
-      .mockResolvedValue({
-        run: makeDagRun(CHILD_RUN_ARCH, TEAM_ARCH_ID, 'ACTIVE'),
-        members: [],
-        driverStatus: 'RUNNING',
-        replayed: false,
-      });
-    await expect(
-      launchOrganizationCollaborationDag({
-        client: { launchDagRun },
-        workspaceId: WORKSPACE_ID,
-        workspaceHostPath: '/tmp/workspace',
-        ledger,
-        profiles,
-        request,
-      }),
-    ).rejects.toThrow('Workspace-write launches require the native Organization collaboration launch API');
-    expect(launchDagRun).not.toHaveBeenCalled();
-
-    await expect(
-      launchOrganizationCollaborationDag({
-        client: { launchDagRun },
-        workspaceId: WORKSPACE_ID,
-        workspaceHostPath: '/tmp/workspace',
-        approvalMode: 'full_access',
-        ledger,
-        profiles,
-        request: {
-          organizationId: ORG_ID,
-          teamIds: [TEAM_ARCH_ID],
-          selectionMode: 'EXPLICIT_TEAMS',
-          title: 'Unscoped legacy writer',
-          prompt: 'Write without the native collaboration endpoint',
-        },
-      }),
-    ).rejects.toThrow('Workspace-write launches require the native Organization collaboration launch API');
-    expect(launchDagRun).not.toHaveBeenCalled();
+    const poisonedPayload = {
+      ...payload,
+      mcpServers: ['sky-backcraft'],
+    };
+    expect(() => buildOrganizationCollabLaunchWireBody(poisonedPayload)).toThrow(RangeError);
   });
 });
 
@@ -931,13 +906,13 @@ describe('2-tier live projection & separation invariants', () => {
       .fn<NonNullable<OrganizationLiveClient['inspectOrganizationCollaboration']>>()
       .mockResolvedValue(settledInspection);
 
-    const client: OrganizationLiveClient = {
+    const client: OrganizationLiveClient = createOrganizationLiveClientStub({
       listDagRuns,
       inspectDagRun,
       listDagRunEvents,
       listOrganizationCollaborations,
       inspectOrganizationCollaboration,
-    };
+    });
 
     const { result } = renderHook(() =>
       useOrganizationLiveActivity({
@@ -1008,7 +983,11 @@ describe('2-tier live projection & separation invariants', () => {
       hasMore: false,
     });
 
-    const client: OrganizationLiveClient = { listDagRuns, inspectDagRun, listDagRunEvents };
+    const client: OrganizationLiveClient = createOrganizationLiveClientStub({
+      listDagRuns,
+      inspectDagRun,
+      listDagRunEvents,
+    });
     const observedSecondaryStatuses: string[] = [];
 
     const { result, unmount } = renderHook(() => {

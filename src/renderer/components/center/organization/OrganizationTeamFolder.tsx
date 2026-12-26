@@ -6,7 +6,7 @@ import type { ScheduledJobItem } from '../../../api/types';
 import { TW_BTN_CANCEL_PILL, TW_BTN_DANGER_CONFIRM_PILL, TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FOCUS_RING, TW_MODAL_BACKDROP, TW_MODAL_SURFACE } from '../../../styles/twTokens';
 import { AlertIcon, ArrowLeftIcon, ExternalLinkIcon, FolderOpenIcon, GitBranchIcon, PackageBoxIcon, PlusIcon, TrashIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels';
-import type { OrganizationTeamActions } from '../OrganizationTeamCard';
+import type { OrganizationTeamActions } from '../organizationTeamExecution';
 import { OrganizationTeamMemberList } from '../OrganizationTeamMemberList';
 import { TeamDagLaunchForm } from '../TeamDagLaunchForm';
 import { TeamMemberAddForm } from '../TeamMemberAddForm';
@@ -26,7 +26,9 @@ import {
 } from './removeTeamMemberTarget';
 import { FolderStopTeamButton } from './OrganizationStopControls';
 import { hasOpenTeamRun, hasOwnedOpenTeamRun } from './useOrganizationLiveSync';
+import type { SnapshotStreamClient } from '../../../stores/streamBufferStore';
 import { TeamFolderActivityPanel } from './TeamFolderActivityPanel';
+import type { InspectorTabId } from './TeamMemberInspectorTabs';
 
 export interface OrganizationTeamFolderProps {
   readonly entry: NativeOrganizationTeam;
@@ -34,13 +36,18 @@ export interface OrganizationTeamFolderProps {
   readonly profiles: readonly AgentProfileView[];
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly activity?: TeamFolderActivityProjection | undefined;
+  readonly streamClient?: SnapshotStreamClient | undefined;
   readonly selectedRunId?: string | null | undefined;
   readonly selectedMemberProfileId?: string | null | undefined;
+  readonly initialInspectorTab?: InspectorTabId | undefined;
+  readonly focusTabNonce?: number | undefined;
   readonly onBackToOverview?: (() => void) | undefined;
   readonly onSelectRunId?: ((dagRunId: string | null) => void) | undefined;
   readonly onSelectMemberProfile?: ((profileId: string | null) => void) | undefined;
   readonly onOpenRunInWorkbench?: ((dagRunId: string, profileId?: string | null) => void) | undefined;
-  readonly onJumpToRecipient?: ((toTeamId: string | null, toProfileId: string | null) => void) | undefined;
+  readonly onJumpToRecipient?:
+    | ((toTeamId: string | null, toProfileId: string | null, initialTab?: InspectorTabId) => void)
+    | undefined;
   readonly readOnly: boolean;
   readonly actions: OrganizationTeamActions;
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
@@ -654,7 +661,21 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
       <FolderMetadataStrip organizationId={ledger.organization.organizationId} teamId={entry.team.teamId} purpose={entry.team.purpose} activeMission={activity?.activeMission ?? null} activity={activity} selectedRunId={props.selectedRunId} editable={editable} schedules={props.schedules} onSelectRunId={props.onSelectRunId} onScheduleTeam={props.onScheduleTeam} onOpenRunInWorkbench={props.onOpenRunInWorkbench} />
       <FolderInlineFormsBand folderProps={props} editable={editable} panel={panel} addableCandidates={addable.candidates} addBlockReason={addBlockReason} busy={busy} error={error} onClosePanel={() => setPanel('none')} run={run} />
       {activity !== undefined ? (
-        <TeamFolderActivityPanel teamName={entry.team.name} maxMembers={entry.maxMembers} activity={activity} selectedMemberProfileId={props.selectedMemberProfileId} onSelectMemberProfile={props.onSelectMemberProfile} editable={editable} busy={busy} onRemoveMember={requestRemoveMember} onOpenRunInWorkbench={props.onOpenRunInWorkbench} onJumpToRecipient={props.onJumpToRecipient} />
+        <TeamFolderActivityPanel
+          teamName={entry.team.name}
+          maxMembers={entry.maxMembers}
+          activity={activity}
+          streamClient={props.streamClient}
+          selectedMemberProfileId={props.selectedMemberProfileId}
+          initialInspectorTab={props.initialInspectorTab}
+          focusTabNonce={props.focusTabNonce}
+          onSelectMemberProfile={props.onSelectMemberProfile}
+          editable={editable}
+          busy={busy}
+          onRemoveMember={requestRemoveMember}
+          onOpenRunInWorkbench={props.onOpenRunInWorkbench}
+          onJumpToRecipient={props.onJumpToRecipient}
+        />
       ) : (
         <div className="py-2"><OrganizationTeamMemberList entry={entry} profiles={profiles} editable={editable} busy={busy} onRemove={requestRemoveMember} /></div>
       )}

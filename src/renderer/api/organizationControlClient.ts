@@ -23,10 +23,12 @@ import {
   resolveBrowserGatewayClientOptions,
 } from './gatewayErrors';
 import {
+  decodeDeleteOrganizationCollabResponse,
   decodeOrganizationCollabInspection,
   decodeOrganizationCollabListResponse,
 } from './organizationCollabDecoders';
 import type {
+  DeleteOrganizationCollabResponse,
   OrganizationCollabInspection,
   OrganizationCollabListResponse,
 } from './organizationCollabTypes';
@@ -108,7 +110,7 @@ function decodeStopEntireOrganizationResponse(value: unknown): StopEntireOrganiz
 
 async function requestControlJson(params: {
   readonly gatewayUrl: string;
-  readonly method: 'GET' | 'POST';
+  readonly method: 'GET' | 'POST' | 'DELETE';
   readonly path: string;
   readonly body?: Record<string, unknown> | undefined;
   readonly options?: OrganizationControlRequestOptions | undefined;
@@ -268,4 +270,19 @@ export async function fetchOrganizationCollaborationDetailLive(
     options,
   });
   return decodeOrganizationCollabInspection(raw, { organizationId, collabSessionId });
+}
+
+export async function deleteOrganizationCollaborationLive(
+  gatewayUrl: string,
+  organizationId: string,
+  collabSessionId: string,
+  options?: OrganizationControlRequestOptions,
+): Promise<DeleteOrganizationCollabResponse> {
+  const raw = await requestControlJson({
+    gatewayUrl,
+    method: 'DELETE',
+    path: organizationCollaborationDetailPath(organizationId, collabSessionId),
+    options,
+  });
+  return decodeDeleteOrganizationCollabResponse(raw, { organizationId, collabSessionId });
 }

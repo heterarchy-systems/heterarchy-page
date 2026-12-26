@@ -8,15 +8,24 @@ import type {
   UpsertTeamPresetRequest,
 } from '../api/teamPresetTypes';
 import { isAborted } from '../app/appContracts';
+import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import type { TeamPresetsViewBindings } from '../components/center/TeamPresetsSection';
 import type { GatewayHealthTone, RailDestination } from '../components/rail/LeftIconRail';
 import type { AgentProfileView } from '../components/types/uiModels';
 
 export interface TeamPresetsClient {
-  readonly fetchTeamPresets?: ((signal?: AbortSignal) => Promise<{ readonly presets: readonly TeamPresetItem[] }>) | undefined;
-  readonly upsertTeamPreset?: ((request: UpsertTeamPresetRequest, signal?: AbortSignal) => Promise<{ readonly presets: readonly TeamPresetItem[] }>) | undefined;
-  readonly deleteTeamPreset?: ((presetId: string, signal?: AbortSignal) => Promise<{ readonly presets: readonly TeamPresetItem[] }>) | undefined;
-  readonly applyTeamPreset?: ((
+  readonly fetchTeamPresets: (
+    signal?: AbortSignal,
+  ) => Promise<{ readonly presets: readonly TeamPresetItem[] }>;
+  readonly upsertTeamPreset: (
+    request: UpsertTeamPresetRequest,
+    signal?: AbortSignal,
+  ) => Promise<{ readonly presets: readonly TeamPresetItem[] }>;
+  readonly deleteTeamPreset: (
+    presetId: string,
+    signal?: AbortSignal,
+  ) => Promise<{ readonly presets: readonly TeamPresetItem[] }>;
+  readonly applyTeamPreset: (
     presetId: string,
     request: {
       readonly organizationId: string;
@@ -25,7 +34,7 @@ export interface TeamPresetsClient {
       readonly reuseIdleProfiles?: boolean | undefined;
     },
     signal?: AbortSignal,
-  ) => Promise<ApplyTeamPresetResponse>) | undefined;
+  ) => Promise<ApplyTeamPresetResponse>;
 }
 
 export interface TeamPresetsController {
@@ -49,16 +58,15 @@ export function useTeamPresetsController(params: {
   readonly client: GatewayClient | TeamPresetsClient;
   readonly centerView: RailDestination;
   readonly gatewayHealth: GatewayHealthTone;
-  readonly skipInitialFetch: boolean | undefined;
   readonly activeLedger?: NativeOrganizationLedger | null | undefined;
   readonly profiles?: readonly AgentProfileView[] | undefined;
   readonly onAfterApply?: (() => void | Promise<void>) | undefined;
 }): TeamPresetsController {
+  const skipInitialFetch = useSkipInitialFetch();
   const {
     client,
     centerView,
     gatewayHealth,
-    skipInitialFetch,
     activeLedger = null,
     profiles = [],
     onAfterApply,
@@ -69,7 +77,6 @@ export function useTeamPresetsController(params: {
 
   const refresh = useCallback(
     async (signal?: AbortSignal): Promise<void> => {
-      if (typeof client.fetchTeamPresets !== 'function') return;
       setLoading(true);
       setError(null);
       try {
@@ -87,9 +94,8 @@ export function useTeamPresetsController(params: {
   );
 
   useEffect(() => {
-    if (skipInitialFetch === true || gatewayHealth !== 'online') return;
+    if (skipInitialFetch || gatewayHealth !== 'online') return;
     if (centerView !== 'profiles' && centerView !== 'organization') return;
-    if (typeof client.fetchTeamPresets !== 'function') return;
     const ac = new AbortController();
     void client
       .fetchTeamPresets(ac.signal)
@@ -111,7 +117,6 @@ export function useTeamPresetsController(params: {
 
   const upsert = useCallback(
     async (request: UpsertTeamPresetRequest): Promise<void> => {
-      if (typeof client.upsertTeamPreset !== 'function') return;
       const res = await client.upsertTeamPreset(request);
       setPresets(res.presets);
       setError(null);
@@ -121,7 +126,6 @@ export function useTeamPresetsController(params: {
 
   const remove = useCallback(
     async (presetId: string): Promise<void> => {
-      if (typeof client.deleteTeamPreset !== 'function') return;
       const res = await client.deleteTeamPreset(presetId);
       setPresets(res.presets);
       setError(null);
@@ -135,9 +139,6 @@ export function useTeamPresetsController(params: {
       organizationId: string,
       options?: { readonly teamName?: string | undefined; readonly purpose?: string | undefined },
     ): Promise<ApplyTeamPresetResponse> => {
-      if (typeof client.applyTeamPreset !== 'function') {
-        throw new Error('Team preset deployment is unavailable on this client.');
-      }
       const res = await client.applyTeamPreset(presetId, {
         organizationId,
         teamName: options?.teamName ?? null,

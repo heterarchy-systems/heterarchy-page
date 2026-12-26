@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { WireDecodeError } from '../../src/shared/decode';
 import { CanonicalRpcMethod } from '../../src/shared/executionContracts';
 import {
-  parseActivityId,
   parseAssignmentId,
   parseDagRevision,
   parseGoalId,
@@ -10,7 +9,6 @@ import {
   parseLocationRevision,
   parseNodeId,
   parseScopeRevision,
-  parseSettlementId,
   parseSnapshotId,
   parseDagRunId,
   parseWorkspaceId,
@@ -19,7 +17,7 @@ import {
 import { decodeDagRun } from '../../src/renderer/api/decoders';
 import {
   GatewayClient,
-  type GatewayHttpError,
+  GatewayHttpError,
   GatewayOfflineError,
   resolveBrowserGatewayClientOptions,
   resolveDesktopGatewayClientSwap,
@@ -431,39 +429,13 @@ describe('GatewayClient route contracts and error classification', () => {
       getAuth: () => ({ forgeToken: 'f1', orchestrationToken: 'o1' }),
     });
 
-    const locId = parseLocationId('77777777-7777-4777-8777-777777777777');
-    const settled = await client.settleDag({
-      scope: {
-        workspace_id: WS_ID,
-        workspace_revision: parseWorkspaceRevision(1),
-        locator: {
-          location_id: locId,
-          expected_revision: parseLocationRevision(1),
-          relative_root: 'repo',
-        },
-      },
-      activity_id: parseActivityId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-      actor: {
-        session_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-        principal: { kind: 'trusted_stdio', token_id: null, grant_id: null },
-        workspace_id: WS_ID,
-      },
-      goal_id: GOAL_ID,
-      expected_goal_revision: 1,
-      expected_dag_revision: parseDagRevision(4),
-      settlement_id: parseSettlementId('88888888-8888-4888-8888-888888888888'),
-      observed_at_ms: 1700000400,
-    });
-    expect(settled.state).toBe('applied');
-    expect(settled.settled_file_count).toBe(2);
-
     const events = [];
     for await (const ev of client.streamWorkspaceEvents(WS_ID, { lastEventId: '2:8' })) {
       events.push(ev);
     }
     expect(events).toHaveLength(1);
-    expect(seenUrls[1]).toBe(`http://127.0.0.1:7979/orchestrations/workspaces/${WS_ID}/events`);
-    expect(seenHeaders[1]?.get('last-event-id')).toBe('2:8');
+    expect(seenUrls[0]).toBe(`http://127.0.0.1:7979/orchestrations/workspaces/${WS_ID}/events`);
+    expect(seenHeaders[0]?.get('last-event-id')).toBe('2:8');
   });
 
   it('routes Vite loopback dev runtime through /__heterarchy_gateway and summarizes HTML 502 cleanly', async () => {
@@ -474,7 +446,7 @@ describe('GatewayClient route contracts and error classification', () => {
         hostname: 'localhost',
         origin: 'http://localhost:5173',
       },
-      false,
+      'vite-proxy',
     );
     expect(devOpts.baseUrl).toBe('http://localhost:5173/__heterarchy_gateway');
     expect(devOpts.displayUrl).toBe('https://gateway.example.com');
@@ -486,7 +458,7 @@ describe('GatewayClient route contracts and error classification', () => {
         hostname: '',
         origin: 'file://',
       },
-      false,
+      'vite-proxy',
     );
     expect(packagedOpts.baseUrl).toBe('https://gateway.example.com');
     expect(packagedOpts.displayUrl).toBe('https://gateway.example.com');
@@ -516,7 +488,7 @@ describe('GatewayClient route contracts and error classification', () => {
       resolveBrowserGatewayClientOptions(
         gatewayUrl,
         { protocol: 'http:', hostname: 'localhost', origin: 'http://localhost:5173' },
-        false,
+        'vite-proxy',
       ),
     ).toEqual({
       baseUrl: 'http://localhost:5173/__heterarchy_gateway',
@@ -657,9 +629,13 @@ describe('GatewayClient route contracts and error classification', () => {
     });
     expect(failClosedPaths).toEqual(['/forges/workspaces/scope-snapshot']);
 
-    // 3. Mock client omitting listForgeWorkspaceScopeSnapshot falls back cleanly to listForgeWorkspaces.
+    // 3. HTTP 405 on listForgeWorkspaceScopeSnapshot falls back cleanly to listForgeWorkspaces.
     const legacyMockResult = await fetchLocationWorkspacesWithFallback(
-      { listForgeWorkspaces: () => Promise.resolve(liveList) },
+      {
+        listForgeWorkspaceScopeSnapshot: () =>
+          Promise.reject(new GatewayHttpError(405, 'METHOD_NOT_ALLOWED', 'not allowed', false)),
+        listForgeWorkspaces: () => Promise.resolve(liveList),
+      },
       locId,
       locRev,
     );

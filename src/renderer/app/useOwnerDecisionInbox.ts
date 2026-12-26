@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { GatewayClient } from '../api/gatewayClient';
+import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import {
   deriveInboxBadgeState,
   deriveInboxSwitcherState,
@@ -30,13 +31,13 @@ function isDocumentVisible(): boolean {
 
 function useInboxVisibilityPolling(params: {
   readonly gatewayHealth: GatewayOnlineStatus;
-  readonly skipInitialFetch?: boolean | undefined;
   readonly minValidSeqRef: RefObject<number>;
   readonly seqRef: RefObject<number>;
   readonly activeControllerRef: RefObject<AbortController | null>;
   readonly executeRead: () => Promise<void>;
 }): void {
-  const { gatewayHealth, skipInitialFetch, minValidSeqRef, seqRef, activeControllerRef, executeRead } = params;
+  const skipInitialFetch = useSkipInitialFetch();
+  const { gatewayHealth, minValidSeqRef, seqRef, activeControllerRef, executeRead } = params;
   useEffect(() => {
     if (gatewayHealth !== 'online') {
       minValidSeqRef.current = seqRef.current;
@@ -44,7 +45,7 @@ function useInboxVisibilityPolling(params: {
       activeControllerRef.current = null;
       return;
     }
-    if (skipInitialFetch === true) return;
+    if (skipInitialFetch) return;
     let timerId: ReturnType<typeof setInterval> | null = null;
     const startIfVisible = (): void => {
       if (!isDocumentVisible()) return;
@@ -94,10 +95,9 @@ export interface OwnerDecisionInboxController {
 export function useOwnerDecisionInbox(params: {
   readonly client: Pick<GatewayClient, 'getOwnerDecisionInbox'>;
   readonly gatewayHealth: GatewayOnlineStatus;
-  readonly skipInitialFetch?: boolean | undefined;
   readonly onOpenGovernanceProject: (projectId: string) => void;
 }): OwnerDecisionInboxController {
-  const { client, gatewayHealth, skipInitialFetch, onOpenGovernanceProject } = params;
+  const { client, gatewayHealth, onOpenGovernanceProject } = params;
   const [loadState, setLoadState] = useState<InboxLoadState>({ kind: 'loading' });
   const [closingRefusals, setClosingRefusals] = useState<ReadonlyMap<string, ClosingRefusalEntry>>(
     () => new Map(),
@@ -162,7 +162,7 @@ export function useOwnerDecisionInbox(params: {
     }
   }, [client]);
 
-  useInboxVisibilityPolling({ gatewayHealth, skipInitialFetch, minValidSeqRef, seqRef, activeControllerRef, executeRead });
+  useInboxVisibilityPolling({ gatewayHealth, minValidSeqRef, seqRef, activeControllerRef, executeRead });
 
   const notifyMutationSettled = useCallback((): void => {
     minValidSeqRef.current = seqRef.current;

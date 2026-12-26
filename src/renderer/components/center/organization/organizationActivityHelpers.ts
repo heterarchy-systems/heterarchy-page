@@ -269,10 +269,6 @@ export function isBundleActivelyRunning(bundle: InspectedOrganizationRunBundle):
   );
 }
 
-export function isOpenTaskState(state: DagRunState): boolean {
-  return isDagRunInProgressState(state) || state === 'HUMAN_REVIEW';
-}
-
 export function isOpenTaskBundle(bundle: InspectedOrganizationRunBundle): boolean {
   return isBundleActivelyRunning(bundle) || bundle.run.state === 'HUMAN_REVIEW';
 }

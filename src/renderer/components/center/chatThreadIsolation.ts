@@ -3,6 +3,8 @@ import type {
   ConsoleChatLiveEvent,
   ConsoleChatRequest,
   ConsoleChatResponse,
+  McpLiveCallEntry,
+  MountedMcpReceiptItem,
 } from '../../api/types';
 import type { StreamBufferEntry } from '../../stores/streamBufferStore';
 import type {
@@ -231,6 +233,33 @@ export function resolveActiveDraftThreadView(params: {
   };
 }
 
+function toLiveMcpCall(event: ConsoleChatLiveEvent): McpLiveCallEntry {
+  return {
+    sequence: event.sequence,
+    eventType: event.eventType,
+    itemType: event.itemType,
+    status: event.status,
+    actionLabel: event.actionLabel,
+    detail: event.detail,
+  };
+}
+
+function mergeStartedMcpServers(
+  prev: ChatLiveStatusView | null,
+  mountedMcpServers: readonly MountedMcpReceiptItem[],
+): ChatLiveStatusView | null {
+  if (mountedMcpServers.length === 0) {
+    return prev;
+  }
+  return {
+    actionLabel: prev?.actionLabel ?? '',
+    detail: prev?.detail ?? null,
+    textPreview: prev?.textPreview ?? null,
+    mountedMcpServers,
+    ...(prev?.liveMcpCalls !== undefined ? { liveMcpCalls: prev.liveMcpCalls } : {}),
+  };
+}
+
 function mergeLiveChatEvent(
   prev: ChatLiveStatusView | null,
   event: ConsoleChatLiveEvent,
@@ -240,10 +269,18 @@ function mergeLiveChatEvent(
     event.textPreview !== null && event.textPreview.trim().length > 0
       ? event.textPreview
       : previousPreview;
+  const nextCalls =
+    event.eventType === 'mcp_bridge'
+      ? [...(prev?.liveMcpCalls ?? []), toLiveMcpCall(event)]
+      : prev?.liveMcpCalls;
   return {
     actionLabel: event.actionLabel,
     detail: event.detail,
     textPreview: incomingPreview,
+    ...(prev?.mountedMcpServers !== undefined && prev.mountedMcpServers.length > 0
+      ? { mountedMcpServers: prev.mountedMcpServers }
+      : {}),
+    ...(nextCalls !== undefined && nextCalls.length > 0 ? { liveMcpCalls: nextCalls } : {}),
   };
 }
 
@@ -260,18 +297,22 @@ export async function dispatchConsoleChatWithLiveStatus(params: {
   const threadId = request.threadId;
   updateLiveChatStatus(threadId, () => null);
   try {
-    if (typeof client.sendConsoleChatStream === 'function') {
-      return await client.sendConsoleChatStream(
-        request,
-        (event) => {
-          if (!signal.aborted) {
-            updateLiveChatStatus(threadId, (prev) => mergeLiveChatEvent(prev, event));
-          }
-        },
-        signal,
-      );
-    }
-    return await client.sendConsoleChat(request, signal);
+    return await client.sendConsoleChatStream(
+      request,
+      (event) => {
+        if (!signal.aborted) {
+          updateLiveChatStatus(threadId, (prev) => mergeLiveChatEvent(prev, event));
+        }
+      },
+      signal,
+      (started) => {
+        if (!signal.aborted && started.mountedMcpServers.length > 0) {
+          updateLiveChatStatus(threadId, (prev) =>
+            mergeStartedMcpServers(prev, started.mountedMcpServers),
+          );
+        }
+      },
+    );
   } finally {
     updateLiveChatStatus(threadId, () => null);
   }

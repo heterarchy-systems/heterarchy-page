@@ -1,5 +1,4 @@
 import { createRequestId, parseWorkspaceId, type WorkspaceId } from '../../../../shared/ids';
-import type { LaunchDagRunRequest, LaunchDagRunResponse } from '../../../api/dagRunDriverTypes';
 import type { GatewayClient } from '../../../api/gatewayClient';
 import type {
   NativeOrganizationLedger,
@@ -9,22 +8,15 @@ import type {
   OrganizationCollabInspection,
   OrganizationCollabLaunchRequest,
 } from '../../../api/organizationCollabTypes';
-import {
-  mapApprovalModeToWire,
-  resolveDagRunExecutionPermissions,
-} from '../../../api/runComposerDag';
-import type { CliEngine, ComposerApprovalMode } from '../../../api/types';
+import type { ComposerApprovalMode, DagRunExecutionPermissions } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam } from '../organizationLedgerUi';
 import type { OrganizationMultiTeamLaunchRequest } from './organizationViewContracts';
 
-export type OrganizationMultiTeamLaunchClient = Partial<
-  Pick<GatewayClient, 'launchOrganizationCollaboration' | 'launchDagRun'>
-> &
-  (
-    | Pick<GatewayClient, 'launchOrganizationCollaboration'>
-    | Pick<GatewayClient, 'launchDagRun'>
-  );
+export type OrganizationMultiTeamLaunchClient = Pick<
+  GatewayClient,
+  'launchOrganizationCollaboration'
+>;
 
 export interface LaunchOrganizationCollaborationDagParams {
   readonly client: OrganizationMultiTeamLaunchClient;
@@ -39,14 +31,8 @@ export interface LaunchOrganizationCollaborationDagParams {
 
 export interface OrganizationCollaborationLaunchResult {
   readonly run: { readonly dagRunId: string };
-  readonly collabInspection?: OrganizationCollabInspection | undefined;
-  readonly legacyLaunch?: LaunchDagRunResponse | undefined;
+  readonly collabInspection: OrganizationCollabInspection;
 }
-
-const DEFAULT_PROVIDER: CliEngine = 'claude';
-const DEFAULT_MODEL_ID = 'claude-sonnet-5-5';
-const DEFAULT_EFFECT = 'high';
-const VALID_EFFECTS = new Set(['low', 'medium', 'high', 'xhigh', 'extra', 'max']);
 
 function activeStaffedTeams(ledger: NativeOrganizationLedger): readonly NativeOrganizationTeam[] {
   return ledger.teams.filter((entry) => !isRetiredTeam(entry) && entry.members.length > 0);
@@ -97,11 +83,38 @@ function resolveCandidateIntents(
   return candidateIntents;
 }
 
+/**
+ * Resolves operational MCP permissions for non-candidate 2-tier Organization Collaborations.
+ *
+ * Local FS direct edits remain disabled (`allowWorkspaceWrite: false` — source edits require
+ * explicit Forge candidate intents), while operational/MCP collaborations preserve shell &
+ * domain-MCP write permissions for Worker/Helper roles under `approve_for_me`, `full_access`,
+ * or `ceoFullDelegation === true` (matching Orchestration RC-4 contract).
+ */
+export function resolveOperationalCollabPermissions(
+  approvalMode: ComposerApprovalMode | undefined,
+  ceoFullDelegation: boolean,
+): DagRunExecutionPermissions {
+  if (approvalMode === 'ask_for_approval' && !ceoFullDelegation) {
+    return { allowWorkspaceWrite: false, allowLocalShell: false, allowNetwork: false };
+  }
+  const allowNetwork = approvalMode === 'full_access' || ceoFullDelegation;
+  return {
+    allowWorkspaceWrite: false,
+    allowLocalShell: true,
+    allowNetwork,
+  };
+}
+
 function buildCandidateLaunchFields(
   candidateIntents: NonNullable<OrganizationMultiTeamLaunchRequest['candidateIntents']>,
-  permissions: ReturnType<typeof resolveDagRunExecutionPermissions> | undefined,
+  approvalMode: ComposerApprovalMode | undefined,
+  ceoFullDelegation: boolean,
   trimmedWorktree: string,
-): Pick<OrganizationCollabLaunchRequest, 'candidateIntents' | 'permissions' | 'mcpServers' | 'defaultWorktreePath'> {
+): Pick<
+  OrganizationCollabLaunchRequest,
+  'candidateIntents' | 'permissions' | 'mcpServers' | 'defaultWorktreePath'
+> {
   if (candidateIntents.length > 0) {
     return {
       candidateIntents,
@@ -109,8 +122,9 @@ function buildCandidateLaunchFields(
       mcpServers: [],
     };
   }
+  const permissions = resolveOperationalCollabPermissions(approvalMode, ceoFullDelegation);
   return {
-    ...(permissions !== undefined ? { permissions } : {}),
+    permissions,
     ...(trimmedWorktree.length > 0 ? { defaultWorktreePath: trimmedWorktree } : {}),
   };
 }
@@ -145,18 +159,18 @@ export function buildOrganizationCollaborationLaunchRequest(params: {
   const candidateIntents = resolveCandidateIntents(request, selectionMode, explicitTeamIds);
   const trimmedTitle = request.title.trim();
   const trimmedWorktree = workspaceHostPath?.trim() ?? '';
-  const permissions =
-    approvalMode !== undefined ? resolveDagRunExecutionPermissions(approvalMode) : undefined;
+  const ceoFullDelegation = request.ceoFullDelegation === true;
   const candidateLaunchFields = buildCandidateLaunchFields(
     candidateIntents,
-    permissions,
+    approvalMode,
+    ceoFullDelegation,
     trimmedWorktree,
   );
   return {
     requestId: createRequestId(),
     workspaceId,
     prompt: trimmedPrompt,
-    ceoFullDelegation: request.ceoFullDelegation === true,
+    ceoFullDelegation,
     ...(trimmedTitle.length > 0 ? { title: trimmedTitle } : {}),
     ...(explicitTeamIds.length > 0 ? { teamIds: explicitTeamIds } : {}),
     ...(request.maxPeerRejectionRounds !== undefined
@@ -166,69 +180,9 @@ export function buildOrganizationCollaborationLaunchRequest(params: {
   };
 }
 
-function resolveCliEngine(raw: string): CliEngine {
-  const lower = raw.trim().toLowerCase();
-  if (lower === 'agy' || lower.includes('antigravity') || lower.includes('gemini')) return 'agy';
-  if (lower === 'codex' || lower.includes('openai')) return 'codex';
-  return DEFAULT_PROVIDER;
-}
-
-function firstNonEmptyString(values: readonly (string | null | undefined)[]): string {
-  for (const candidate of values) {
-    if (typeof candidate === 'string' && candidate.trim().length > 0) {
-      return candidate.trim();
-    }
-  }
-  return '';
-}
-
-function resolveLegacyOrchestratorSpec(
-  ledger: NativeOrganizationLedger,
-  profiles: readonly AgentProfileView[],
-): { readonly provider: CliEngine; readonly modelId: string; readonly effect: string } {
-  const profile = profiles.find(
-    (item) => item.profileId === ledger.organization.orchestrator.profileId,
-  );
-  if (profile === undefined) {
-    return { provider: DEFAULT_PROVIDER, modelId: DEFAULT_MODEL_ID, effect: DEFAULT_EFFECT };
-  }
-  const pref = profile.executionPreference;
-  const rawProvider = firstNonEmptyString([pref?.cliEngine, profile.cliEngine, profile.providerFamily]);
-  const rawModel = firstNonEmptyString([pref?.preferredModel, profile.preferredModel]);
-  const rawEffect = firstNonEmptyString([pref?.preferredReasoning, profile.preferredReasoning]).toLowerCase();
-  return {
-    provider: resolveCliEngine(rawProvider),
-    modelId: rawModel.length > 0 ? rawModel : DEFAULT_MODEL_ID,
-    effect: VALID_EFFECTS.has(rawEffect) ? rawEffect : DEFAULT_EFFECT,
-  };
-}
-
-function buildLegacyFallbackDagRequest(
-  params: LaunchOrganizationCollaborationDagParams,
-  collabRequest: OrganizationCollabLaunchRequest,
-): LaunchDagRunRequest {
-  const spec = resolveLegacyOrchestratorSpec(params.ledger, params.profiles);
-  const wireApproval = mapApprovalModeToWire(params.approvalMode);
-  const worktree = params.workspaceHostPath?.trim() ?? '';
-  return {
-    requestId: collabRequest.requestId,
-    title: collabRequest.title ?? params.ledger.organization.displayName,
-    prompt: collabRequest.prompt,
-    executionStyle: 'AUTONOMOUS',
-    count: Math.max(1, collabRequest.teamIds?.length ?? activeStaffedTeams(params.ledger).length),
-    coordinatorProvider: spec.provider,
-    coordinatorModelId: spec.modelId,
-    coordinatorEffect: spec.effect,
-    ...(wireApproval !== undefined ? { approvalMode: wireApproval } : {}),
-    ...(collabRequest.permissions !== undefined ? { permissions: collabRequest.permissions } : {}),
-    defaultWorktreePath: worktree.length > 0 ? worktree : '.',
-  };
-}
-
 /**
  * Dispatches a 2-tier Organization collaboration session through Gateway
- * (`/orchestrations/organizations/{organizationId}/collaborations/launch`),
- * falling back to `launchDagRun` only for legacy test mocks without the 2-tier method.
+ * (`/orchestrations/organizations/{organizationId}/collaborations/launch`).
  */
 export async function launchOrganizationCollaborationDag(
   params: LaunchOrganizationCollaborationDagParams,
@@ -245,36 +199,13 @@ export async function launchOrganizationCollaborationDag(
     ledger: params.ledger,
     request: params.request,
   });
-
-  if (
-    (payload.candidateIntents !== undefined && payload.candidateIntents.length > 0) ||
-    payload.permissions?.allowWorkspaceWrite === true
-  ) {
-    if (typeof params.client.launchOrganizationCollaboration !== 'function') {
-      throw new Error('Workspace-write launches require the native Organization collaboration launch API');
-    }
-  }
-
-  if (typeof params.client.launchOrganizationCollaboration === 'function') {
-    const collabInspection = await params.client.launchOrganizationCollaboration(
-      organizationId,
-      payload,
-      params.signal,
-    );
-    return {
-      run: { dagRunId: collabInspection.session.collabSessionId },
-      collabInspection,
-    };
-  }
-
-  if (typeof params.client.launchDagRun === 'function') {
-    const legacyPayload = buildLegacyFallbackDagRequest(params, payload);
-    const legacyLaunch = await params.client.launchDagRun(workspaceId, legacyPayload, params.signal);
-    return {
-      run: { dagRunId: legacyLaunch.run.dagRunId },
-      legacyLaunch,
-    };
-  }
-
-  throw new Error('Gateway client does not support launching organization collaborations');
+  const collabInspection = await params.client.launchOrganizationCollaboration(
+    organizationId,
+    payload,
+    params.signal,
+  );
+  return {
+    run: { dagRunId: collabInspection.session.collabSessionId },
+    collabInspection,
+  };
 }

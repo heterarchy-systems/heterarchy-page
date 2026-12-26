@@ -164,7 +164,7 @@ export function OrganizationStopAllDialog({
           <button
             type="button"
             data-testid="org-confirm-stop-all-btn"
-            disabled={busy || targetRunCount + targetScheduleCount === 0}
+            disabled={busy}
             onClick={onConfirm}
             className={TW_BTN_DANGER_CONFIRM_PILL}
           >

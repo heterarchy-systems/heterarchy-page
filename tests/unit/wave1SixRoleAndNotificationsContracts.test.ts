@@ -11,12 +11,9 @@ import {
 } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import {
   decodeModelCatalogResponse,
-  getModelCatalogSnapshot,
+  requireLoadedModelCatalog,
 } from '../../src/renderer/config/modelCatalog';
-import {
-  normalizeDagRunRosterEntry,
-  resolveSlotRosterName,
-} from '../../src/renderer/config/slotRosterRules';
+import { resolveSlotRosterName } from '../../src/renderer/config/slotRosterRules';
 import type { TriageConsoleNotificationsRequest } from '../../src/renderer/api/types';
 import {
   NotificationCenterStore,
@@ -99,27 +96,6 @@ describe('Wave 1 G2 6-role roster & model catalog contracts', () => {
       usedNames: used,
     });
     expect(preserved).toBe('security-auditor');
-
-    const counts = {
-      coordinator: 0,
-      researcher: 0,
-      worker: 0,
-      reviewer: 0,
-      verifier: 0,
-      synthesizer: 0,
-      helper: 0,
-      monitor: 0,
-    };
-    const normalizedSynth = normalizeDagRunRosterEntry({
-      slotRole: 'SYNTHESIZER',
-      rawRosterName: 'synthesizer-1',
-      index: 3,
-      total: 4,
-      roleCounts: counts,
-      usedNames: new Set<string>(),
-    });
-    expect(normalizedSynth.role).toBe('synthesizer');
-    expect(normalizedSynth.rosterName).toBe('synthesizer-1');
   });
 
   it('derives deterministic 6-role affinities for legacy 4-role wire catalogs and fails closed on invalid explicit 6-role values', () => {
@@ -192,7 +168,7 @@ describe('Wave 1 G2 6-role roster & model catalog contracts', () => {
       'VERIFIER',
       'SYNTHESIZER',
     ]);
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const reviewer1 = recommendModelForSlotRole('REVIEWER', { roleOrdinal: 1, catalog });
     const reviewer2 = recommendModelForSlotRole('REVIEWER', {
       roleOrdinal: 2,
@@ -477,9 +453,7 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
       revision: 1,
       timestampMs: Date.now(),
       redisConnected: true,
-      item: null,
       items: [baseItem],
-      deletedId: null,
     });
     expect(store.getSnapshot().items[0]?.archived).toBeUndefined();
 
@@ -496,8 +470,6 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
       timestampMs: Date.now(),
       redisConnected: true,
       item: { ...baseItem, read: true, archived: false },
-      items: null,
-      deletedId: null,
     });
     expect(store.getSnapshot().items[0]?.archived).toBe(true);
 
@@ -506,9 +478,7 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
       revision: 3,
       timestampMs: Date.now(),
       redisConnected: true,
-      item: null,
       items: [{ ...baseItem, read: false, archived: false }],
-      deletedId: null,
     });
     expect(store.getSnapshot().items[0]?.archived).toBe(true);
     expect(store.getSnapshot().items[0]?.read).toBe(true);
@@ -521,8 +491,6 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
       timestampMs: Date.now(),
       redisConnected: true,
       item: { ...baseItem, read: true, archived: true },
-      items: null,
-      deletedId: null,
     });
     expect(store.getSnapshot().items[0]?.archived).toBe(true);
 

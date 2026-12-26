@@ -70,14 +70,22 @@ export function buildRendererCsp(
   const scriptSources = ["'self'"];
 
   if (localBridgeOrigin !== null) {
-    const bridgeUrl = new URL(resolveLoopbackDevServerOrigin(localBridgeOrigin) ?? '');
+    const resolvedBridge = resolveLoopbackDevServerOrigin(localBridgeOrigin);
+    if (resolvedBridge === null) {
+      throw new Error('Invalid localBridgeOrigin: expected loopback http: origin');
+    }
+    const bridgeUrl = new URL(resolvedBridge);
     if (!connectSources.includes(bridgeUrl.origin)) {
       connectSources.push(bridgeUrl.origin);
     }
   }
 
   if (devServerOrigin !== null) {
-    const devUrl = new URL(resolveLoopbackDevServerOrigin(devServerOrigin) ?? '');
+    const resolvedDev = resolveLoopbackDevServerOrigin(devServerOrigin);
+    if (resolvedDev === null) {
+      throw new Error('Invalid devServerOrigin: expected loopback http: origin');
+    }
+    const devUrl = new URL(resolvedDev);
     connectSources.push(devUrl.origin);
     connectSources.push(`ws://${devUrl.host}`);
     scriptSources.push("'unsafe-inline'");

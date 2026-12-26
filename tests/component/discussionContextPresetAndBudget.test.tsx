@@ -14,15 +14,15 @@ import {
   type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
 import type { WorkspaceSkillView } from '../../src/renderer/components/types/uiModels';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
-import { defaultDiscussionPersonaAssignmentsStore } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
+import { DISCUSSION_SEAT_PERSONAS_STORAGE_KEY } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
 
 beforeEach(() => {
-  defaultDiscussionPersonaAssignmentsStore.resetAll();
+  window.localStorage.removeItem(DISCUSSION_SEAT_PERSONAS_STORAGE_KEY);
 });
 
 afterEach(() => {
-  defaultDiscussionPersonaAssignmentsStore.resetAll();
+  window.localStorage.removeItem(DISCUSSION_SEAT_PERSONAS_STORAGE_KEY);
   cleanup();
 });
 
@@ -155,6 +155,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
       streamSession: vi.fn(() => new Promise<void>(() => undefined)),
       submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
       stopSession: vi.fn(() => Promise.reject(new Error('unused'))),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
     };
 
     render(<DiscussionRoom active discussionClient={client} skills={SAMPLE_SKILLS} />);
@@ -199,6 +200,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
       streamSession: vi.fn(() => new Promise<void>(() => undefined)),
       submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
       stopSession: vi.fn(() => Promise.reject(new Error('unused'))),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
     };
 
     render(<DiscussionRoom active discussionClient={client} skills={SAMPLE_SKILLS} />);
@@ -235,6 +237,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
       streamSession: vi.fn(() => new Promise<void>(() => undefined)),
       submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
       stopSession: vi.fn(() => Promise.reject(new Error('unused'))),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
     };
 
     const controllerRef = createRef<DiscussionRoomHandle>();
@@ -243,7 +246,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
     );
     await screen.findByTestId('discussion-context-preset-standard');
 
-    const defaultModel = getModelCatalogSnapshot().defaultModel;
+    const defaultModel = requireLoadedModelCatalog().defaultModel;
     const deepSnapshot: DiscussionSessionSnapshot = {
       sessionId: 'disc-deep-restored',
       workspaceId: null,
@@ -325,6 +328,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
       streamSession: vi.fn(() => new Promise<void>(() => undefined)),
       submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
       stopSession: vi.fn(() => Promise.reject(new Error('unused'))),
+      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
     };
 
     render(<DiscussionRoom active discussionClient={client} skills={SAMPLE_SKILLS} />);

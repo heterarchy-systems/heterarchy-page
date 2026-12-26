@@ -11,7 +11,7 @@ import {
   createEmptyPackBuilderDraft,
   createPackBuilderExtraDebaterDraft,
   personaItemToPackBuilderDraft,
-  serializePackBuilderDraftToToml,
+  serializeDiscussionPackToml,
 } from '../../src/renderer/components/center/discussionPackSerializer';
 import { buildDerivedPersonaToml } from '../../src/renderer/components/center/personaCategoryHelpers';
 import {
@@ -21,7 +21,7 @@ import {
 import { validatePersonaTomlDraft } from '../../src/renderer/components/center/personaTomlValidator';
 import type { DiscussionModelsMap } from '../../src/renderer/components/center/discussionRoundtableSeats';
 import type { DiscussionTurn } from '../../src/renderer/components/center/runDiscussion';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 
 const BASE_WIRE_MODELS: DiscussionModelsSpec = {
   a: { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', provider: 'agy', modelId: 'gemini-4-carbon', effect: 'high' },
@@ -146,6 +146,8 @@ describe('Roundtable 4~6 seat wire decoders & serialization', () => {
         quotaExhaustedRole: 'c',
         personas: {
           a: { personaId: 'deb-a', displayName: '성능 엔지니어', roleScope: 'debater', builtIn: true },
+          moderator: null,
+          b: null,
           c: { personaId: 'deb-c', displayName: '제품 전략가', roleScope: 'c', builtIn: true },
           d: { personaId: 'deb-d', displayName: '운영 리드', roleScope: 'd', builtIn: true },
         },
@@ -280,7 +282,7 @@ describe('Roundtable pack TOML serialization & validation', () => {
       catalog: PACK_CATALOG,
       profiles: [],
     });
-    const toml = serializePackBuilderDraftToToml({
+    const toml = serializeDiscussionPackToml({
       ...base,
       id: 'roundtable-5-pack',
       displayName: '5인 합동 회의 팩',
@@ -426,7 +428,7 @@ describe('Roundtable pack TOML serialization & validation', () => {
       catalog: [inlineFourPack, ...PACK_CATALOG],
       profiles: [],
     });
-    const builderToml = serializePackBuilderDraftToToml(builderDraft);
+    const builderToml = serializeDiscussionPackToml(builderDraft);
     expect(builderToml).toContain('round1_mode = "parallel"');
     expect(builderToml).not.toContain('persona_id =');
     const builderValidation = validatePersonaTomlDraft(builderToml, [inlineFourPack, ...PACK_CATALOG]);
@@ -456,7 +458,7 @@ describe('Control marker stripping & 4~6 seat Markdown export', () => {
   });
 
   it('extracts sources and builds markdown export with C/D seats while keeping 3-seat export to 3 groups', () => {
-    const catalog = getModelCatalogSnapshot();
+    const catalog = requireLoadedModelCatalog();
     const m0 = catalog.models[0] ?? catalog.defaultModel;
     const m1 = catalog.models[1] ?? catalog.defaultModel;
     const m2 = catalog.models[2] ?? catalog.defaultModel;

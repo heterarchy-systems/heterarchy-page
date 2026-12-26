@@ -5,9 +5,14 @@ import type {
   ConsoleMcpRegistryProbeStatus,
   ConsoleMcpServerItem,
   ConsoleProjectItem,
+  McpCliEngineTarget,
+  McpServerCliSyncStatusItem,
+  McpServerPreflightItem,
 } from '../../api/types';
 import { TW_BTN_SECONDARY, TW_FOCUS_RING } from '../../styles/twTokens';
 import { EditPencilIcon, FolderClosedIcon, TrashIcon } from '../icons/MonolineIcons';
+import { McpCliSyncPills } from './McpCliSyncPills';
+import { McpPreflightBadgeAndTools } from './McpPreflightBadgeAndTools';
 import { resolveWorkspaceNames, type McpCatalogScopeMode } from './mcpCatalogDataOps';
 
 type McpProbeState =
@@ -233,10 +238,66 @@ export interface McpServerRowProps {
   readonly activeProjectName?: string | null | undefined;
   readonly busy: boolean;
   readonly online: boolean;
+  readonly preflight?: McpServerPreflightItem | undefined;
+  readonly preflightLoading?: boolean | undefined;
+  readonly cliSyncStatus?: McpServerCliSyncStatusItem | undefined;
+  readonly syncingCliKey?: string | null | undefined;
+  readonly onToggleCli?: ((serverId: string, cli: McpCliEngineTarget, nextConnected: boolean) => void) | undefined;
+  readonly onConnectAllClis?: ((serverId: string) => void) | undefined;
   readonly onProbeServer?: McpProbeHandler | undefined;
   readonly onToggleEnabled: (server: ConsoleMcpServerItem) => void;
   readonly onEdit: (server: ConsoleMcpServerItem) => void;
   readonly onDelete: (server: ConsoleMcpServerItem) => void;
+}
+
+function McpServerRowPreflightAndCli({
+  serverId,
+  preflight,
+  preflightLoading,
+  cliSyncStatus,
+  syncingCliKey,
+  busy,
+  online,
+  onToggleCli,
+  onConnectAllClis,
+}: {
+  readonly serverId: string;
+  readonly preflight: McpServerPreflightItem | undefined;
+  readonly preflightLoading: boolean;
+  readonly cliSyncStatus: McpServerCliSyncStatusItem | undefined;
+  readonly syncingCliKey: string | null | undefined;
+  readonly busy: boolean;
+  readonly online: boolean;
+  readonly onToggleCli?: ((serverId: string, cli: McpCliEngineTarget, nextConnected: boolean) => void) | undefined;
+  readonly onConnectAllClis?: ((serverId: string) => void) | undefined;
+}): ReactElement {
+  return (
+    <>
+      {preflight !== undefined || preflightLoading ? (
+        <McpPreflightBadgeAndTools
+          serverId={serverId}
+          preflight={preflight}
+          loading={preflightLoading}
+        />
+      ) : null}
+      {onToggleCli !== undefined ? (
+        <McpCliSyncPills
+          serverId={serverId}
+          status={cliSyncStatus}
+          syncingKey={syncingCliKey}
+          disabled={busy || !online}
+          onToggleCli={(cli, nextConnected) => {
+            onToggleCli(serverId, cli, nextConnected);
+          }}
+          onConnectAll={
+            onConnectAllClis !== undefined
+              ? () => { onConnectAllClis(serverId); }
+              : undefined
+          }
+        />
+      ) : null}
+    </>
+  );
 }
 
 export function McpServerRow({
@@ -247,6 +308,12 @@ export function McpServerRow({
   activeProjectName,
   busy,
   online,
+  preflight,
+  preflightLoading = false,
+  cliSyncStatus,
+  syncingCliKey,
+  onToggleCli,
+  onConnectAllClis,
   onProbeServer,
   onToggleEnabled,
   onEdit,
@@ -351,6 +418,17 @@ export function McpServerRow({
         {server.description.length > 0 ? (
           <p className="text-[11px] text-[var(--muted-foreground)]">{server.description}</p>
         ) : null}
+        <McpServerRowPreflightAndCli
+          serverId={server.serverId}
+          preflight={preflight}
+          preflightLoading={preflightLoading}
+          cliSyncStatus={cliSyncStatus}
+          syncingCliKey={syncingCliKey}
+          busy={busy}
+          online={online}
+          onToggleCli={onToggleCli}
+          onConnectAllClis={onConnectAllClis}
+        />
       </div>
 
       <McpServerRowActions

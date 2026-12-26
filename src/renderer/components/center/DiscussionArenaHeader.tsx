@@ -16,7 +16,7 @@ import {
   WorkspaceToggleIcon,
 } from '../icons/MonolineIcons';
 import { ColumnsCompareIcon } from '../icons/MockupIcons';
-import { DiscussionArenaAssistantBadge } from './DiscussionSeatAssistantControl';
+import { DiscussionArenaAssistantBadge } from './DiscussionAssistantTraceParts';
 import { DiscussionStopControls, DiscussionStopErrorBanner } from './DiscussionStopControls';
 import { DiscussionSeatEffectEmblem } from './ModelEffectVisuals';
 import type { DiscussionAssistantsMap } from './discussionAssistantConfig';

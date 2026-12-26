@@ -84,16 +84,22 @@ function makeWireDagRun(overrides: Record<string, unknown> = {}): Record<string,
 }
 
 describe('CLI enable/disable wire contracts and availability precedence', () => {
-  it('decodes explicit enabled flags and defaults omitted enabled to true, and POSTs updateCliEnabled', async () => {
+  it('decodes explicit enabled flags, rejects omitted enabled fail-closed, and POSTs updateCliEnabled', async () => {
     const decoded = decodeCliSettingsResponse({
       detected_at_ms: 1_700_000_000_000,
       tools: [
         makeWireCliTool('codex', { enabled: false }),
-        makeWireCliTool('agy'),
+        makeWireCliTool('agy', { enabled: true }),
       ],
     });
     expect(decoded.tools[0]?.enabled).toBe(false);
     expect(decoded.tools[1]?.enabled).toBe(true);
+    expect(() =>
+      decodeCliSettingsResponse({
+        detected_at_ms: 1_700_000_000_000,
+        tools: [makeWireCliTool('agy')],
+      }),
+    ).toThrow(/enabled/);
 
     const captured: { readonly method: string; readonly path: string; readonly body: unknown }[] = [];
     const client = new GatewayClient({
@@ -363,26 +369,27 @@ describe('Organization team-staffed DAG launch contracts', () => {
       pollIntervalMs: 5,
     });
 
-    await runComposerDag({
-      client,
-      scope,
-      registeredScope,
-      count: 3,
-      provider: 'claude',
-      modelId: 'claude-sonnet-5-5',
-      effect: 'high',
-      prompt: 'Execute auto DAG',
-      teamId: null,
-      organizationId: ORGANIZATION_ID,
-      observer,
-      signal: controller.signal,
-      pollIntervalMs: 5,
-    });
+    await expect(
+      runComposerDag({
+        client,
+        scope,
+        registeredScope,
+        count: 3,
+        provider: 'claude',
+        modelId: 'claude-sonnet-5-5',
+        effect: 'high',
+        prompt: 'Execute invalid org-only DAG',
+        teamId: null,
+        organizationId: ORGANIZATION_ID,
+        observer,
+        signal: controller.signal,
+        pollIntervalMs: 5,
+      }),
+    ).rejects.toThrow(RangeError);
 
+    expect(launchedBodies).toHaveLength(1);
     expect(launchedBodies[0]?.teamId).toBe(TEAM_ID);
     expect(launchedBodies[0]?.organizationId).toBe(ORGANIZATION_ID);
-    expect(Object.hasOwn(launchedBodies[1] ?? {}, 'teamId')).toBe(false);
-    expect(Object.hasOwn(launchedBodies[1] ?? {}, 'organizationId')).toBe(false);
   });
 
   it('forwards a discussion handoff team as organizationId plus teamId, and an unteamed handoff as neither', async () => {

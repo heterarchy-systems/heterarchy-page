@@ -14,6 +14,7 @@ import {
 } from '../../shared/decode';
 import { expectUuid, field, type FieldDecoder } from './nativeOrganizationDecoders';
 import type {
+  DeleteOrganizationCollabResponse,
   OrganizationCollabCandidateRepository,
   OrganizationCollabCandidateScopeCapsule,
   OrganizationCollabDelegatedReceipt,
@@ -91,16 +92,6 @@ function optionalNullable<T>(
   decode: FieldDecoder<T>,
 ): T | null {
   return expectOptionalField(rec, key, path, (v, p) => expectNullable(v, p, decode)) ?? null;
-}
-
-function optionalStringArray(
-  rec: Record<string, unknown>,
-  key: string,
-  path: string,
-): readonly string[] {
-  return (
-    expectOptionalField(rec, key, path, (v, p) => decodeArray(v, p, expectString)) ?? []
-  );
 }
 
 function rejectUnknownFields(
@@ -220,7 +211,7 @@ export function decodeOrganizationCollabSession(
     prompt: field(rec, 'prompt', path, expectString),
     state: field(rec, 'state', path, (v, p) => expectEnum(v, p, SESSION_STATES)),
     selectionMode: field(rec, 'selectionMode', path, (v, p) => expectEnum(v, p, SELECTION_MODES)),
-    selectedTeamIds: optionalStringArray(rec, 'selectedTeamIds', path),
+    selectedTeamIds: field(rec, 'selectedTeamIds', path, (v, p) => decodeArray(v, p, expectString)),
     ceoFullDelegation: field(rec, 'ceoFullDelegation', path, expectBoolean),
     maxPeerRejectionRounds: field(rec, 'maxPeerRejectionRounds', path, nonNegativeInt),
     peerRejectionCount: field(rec, 'peerRejectionCount', path, nonNegativeInt),
@@ -271,7 +262,9 @@ function decodeOrganizationCollabPacket(
     bodyMarkdown: field(rec, 'bodyMarkdown', path, expectString),
     decisionRequest: optionalNullable(rec, 'decisionRequest', path, expectString),
     riskAndStatus: optionalNullable(rec, 'riskAndStatus', path, expectString),
-    acceptanceCriteria: optionalStringArray(rec, 'acceptanceCriteria', path),
+    acceptanceCriteria: field(rec, 'acceptanceCriteria', path, (v, p) =>
+      decodeArray(v, p, expectString),
+    ),
     worktreeSnapshotOid: optionalNullable(rec, 'worktreeSnapshotOid', path, expectString),
     createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
   };
@@ -342,17 +335,44 @@ export function decodeOrganizationCollabInspection(
   ) {
     throw new WireDecodeError(`${path}.session.collabSessionId`, 'does not match requested session');
   }
-  const teamRuns =
-    expectOptionalField(rec, 'teamRuns', path, (v, p) =>
-      decodeArray(v, p, decodeOrganizationCollabTeamRun),
-    ) ?? [];
-  const packets =
-    expectOptionalField(rec, 'packets', path, (v, p) =>
-      decodeArray(v, p, decodeOrganizationCollabPacket),
-    ) ?? [];
-  const delegatedReceipts =
-    expectOptionalField(rec, 'delegatedReceipts', path, (v, p) =>
-      decodeArray(v, p, decodeOrganizationCollabDelegatedReceipt),
-    ) ?? [];
+  const teamRuns = field(rec, 'teamRuns', path, (v, p) =>
+    decodeArray(v, p, decodeOrganizationCollabTeamRun),
+  );
+  const packets = field(rec, 'packets', path, (v, p) =>
+    decodeArray(v, p, decodeOrganizationCollabPacket),
+  );
+  const delegatedReceipts = field(rec, 'delegatedReceipts', path, (v, p) =>
+    decodeArray(v, p, decodeOrganizationCollabDelegatedReceipt),
+  );
   return { session, teamRuns, packets, delegatedReceipts };
+}
+
+export function decodeDeleteOrganizationCollabResponse(
+  value: unknown,
+  expected?: {
+    readonly organizationId?: string | undefined;
+    readonly collabSessionId?: string | undefined;
+  },
+): DeleteOrganizationCollabResponse {
+  const path = 'orchestration.organizationCollabDelete';
+  const rec = expectRecord(value, path);
+  const organizationId = field(rec, 'organizationId', path, expectNonEmptyString);
+  const collabSessionId = field(rec, 'collabSessionId', path, expectNonEmptyString);
+  if (
+    expected?.organizationId !== undefined &&
+    organizationId.toLowerCase() !== expected.organizationId.toLowerCase()
+  ) {
+    throw new WireDecodeError(`${path}.organizationId`, 'does not match requested organization');
+  }
+  if (
+    expected?.collabSessionId !== undefined &&
+    collabSessionId !== expected.collabSessionId
+  ) {
+    throw new WireDecodeError(`${path}.collabSessionId`, 'does not match requested session');
+  }
+  const deleted = field(rec, 'deleted', path, expectBoolean);
+  const deletedDagRunIds = field(rec, 'deletedDagRunIds', path, (v, p) =>
+    decodeArray(v, p, expectString),
+  );
+  return { organizationId, collabSessionId, deleted, deletedDagRunIds };
 }

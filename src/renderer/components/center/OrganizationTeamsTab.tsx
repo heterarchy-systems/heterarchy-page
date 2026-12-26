@@ -5,14 +5,16 @@ import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../api/nativeOrganizationTypes';
 import type { TeamPresetItem } from '../../api/teamPresetTypes';
 import type { DagRun, ScheduledJobItem } from '../../api/types';
+import type { SnapshotStreamClient } from '../../stores/streamBufferStore';
 import { TW_BTN_PRIMARY, TW_CARD } from '../../styles/twTokens';
 import { OrganizationHierarchyIcon, PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import { isRetiredTeam, teamCreateBlock, type TeamCreateBlock } from './organizationLedgerUi';
-import type { OrganizationTeamActions } from './OrganizationTeamCard';
+import type { OrganizationTeamActions } from './organizationTeamExecution';
 import { OrganizationCollaborationMap } from './organization/OrganizationCollaborationMap';
 import { OrganizationDirectoryTree } from './organization/OrganizationDirectoryTree';
 import { OrganizationTeamFolder } from './organization/OrganizationTeamFolder';
+import type { InspectorTabId } from './organization/TeamMemberInspectorTabs';
 import { TeamDeleteModalHost } from './organization/DeleteTeamDialog';
 import { useTeamDeleteModal } from './organization/useTeamDeleteModal';
 import {
@@ -28,8 +30,12 @@ import {
   type OrganizationLiveSyncResult,
   type OrganizationStopController,
 } from './organization/useOrganizationLiveSync';
+import { deleteOrganizationCollaborationLive } from '../../api/organizationControlClient';
+import { deleteRecords } from '../sidebar/recordFolders/recordFolderClient';
+import { clearOrganizationLiveActivityCaches } from './organization/useOrganizationLiveActivity';
 import type {
   OrganizationCollaborationGraph,
+  TeamActiveTaskSummary,
   TeamFolderActivityProjection,
 } from './organization/organizationViewContracts';
 import type { ScheduleTeamTarget } from './scheduledFormHelpers';
@@ -49,7 +55,9 @@ export interface OrganizationTeamsTabProps {
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
   readonly teamsActivityById?: ReadonlyMap<string, TeamFolderActivityProjection> | undefined;
   readonly collaborationGraph?: OrganizationCollaborationGraph | undefined;
+  readonly streamClient?: SnapshotStreamClient | undefined;
   readonly onSelectRunId?: ((dagRunId: string | null) => void) | undefined;
+  readonly onDeleteRun?: ((run: TeamActiveTaskSummary) => Promise<void>) | undefined;
   readonly onOpenExecutionRun?: ((dagRunId: string, nodeId?: string | null) => void) | undefined;
   readonly onOpenMultiTeamLaunch?: (() => void) | undefined;
   readonly canLaunchMultiTeam?: boolean | undefined;
@@ -223,6 +231,9 @@ function OrganizationTeamsMainPanel(props: {
   readonly collabCollapsed: boolean;
   readonly launchEnabled: boolean;
   readonly selectedMemberByTeam: Readonly<Record<string, string | null>>;
+  readonly streamClient?: SnapshotStreamClient | undefined;
+  readonly jumpTargetTab?: InspectorTabId | undefined;
+  readonly jumpTabNonce: number;
   readonly readOnly: boolean;
   readonly actions: OrganizationTeamActions;
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
@@ -231,8 +242,9 @@ function OrganizationTeamsMainPanel(props: {
   readonly onRequestDeleteTeam?: ((entry: NativeOrganizationTeam) => void) | undefined;
   readonly onToggleCollabCollapsed: () => void;
   readonly onSelectRunId?: ((dagRunId: string | null) => void) | undefined;
+  readonly onDeleteRun?: ((run: TeamActiveTaskSummary) => Promise<void>) | undefined;
   readonly onSelectEdge: (edgeId: string | null) => void;
-  readonly onOpenTeamPage: (teamId: string, profileId?: string | null) => void;
+  readonly onOpenTeamPage: (teamId: string, profileId?: string | null, initialTab?: InspectorTabId) => void;
   readonly onBackToOverview: () => void;
   readonly onSelectMemberProfile: (teamId: string, profileId: string | null) => void;
   readonly onOpenExecutionRun?: ((dagRunId: string, nodeId?: string | null) => void) | undefined;
@@ -258,6 +270,7 @@ function OrganizationTeamsMainPanel(props: {
           props.onSelectEdge(null);
           props.onSelectRunId?.(dagRunId);
         }}
+        onDeleteRun={props.onDeleteRun}
         onSelectEdge={props.onSelectEdge}
         onSelectTeamFolder={props.onOpenTeamPage}
         onOpenMultiTeamLaunch={() => props.onOpenMultiTeamLaunch?.()}
@@ -273,14 +286,17 @@ function OrganizationTeamsMainPanel(props: {
       profiles={props.profiles}
       availableSkills={props.availableSkills}
       activity={live.teamsById.get(teamId)}
+      streamClient={props.streamClient}
       selectedRunId={live.collaborationGraph.selectedRunId}
       selectedMemberProfileId={props.selectedMemberByTeam[teamId] ?? null}
+      initialInspectorTab={props.jumpTargetTab}
+      focusTabNonce={props.jumpTabNonce}
       onBackToOverview={props.onBackToOverview}
       onSelectRunId={props.onSelectRunId}
       onSelectMemberProfile={(profileId) => props.onSelectMemberProfile(teamId, profileId)}
       onOpenRunInWorkbench={props.onOpenExecutionRun}
-      onJumpToRecipient={(toTeamId, toProfileId) => {
-        if (toTeamId !== null) props.onOpenTeamPage(toTeamId, toProfileId);
+      onJumpToRecipient={(toTeamId, toProfileId, initialTab) => {
+        if (toTeamId !== null) props.onOpenTeamPage(toTeamId, toProfileId, initialTab);
       }}
       readOnly={props.readOnly}
       actions={props.actions}
@@ -310,7 +326,9 @@ export function OrganizationTeamsTab({
   onScheduleTeam,
   teamsActivityById,
   collaborationGraph,
+  streamClient,
   onSelectRunId,
+  onDeleteRun,
   onOpenExecutionRun,
   onOpenMultiTeamLaunch,
   canLaunchMultiTeam,
@@ -329,6 +347,8 @@ export function OrganizationTeamsTab({
   const [selectedMemberByTeam, setSelectedMemberByTeam] = useState<
     Readonly<Record<string, string | null>>
   >({});
+  const [jumpTargetTab, setJumpTargetTab] = useState<InspectorTabId | undefined>(undefined);
+  const [jumpTabNonce, setJumpTabNonce] = useState(0);
 
   const live = useOrganizationLiveSync({
     ledger,
@@ -345,6 +365,37 @@ export function OrganizationTeamsTab({
     live.refreshNow();
     onOrganizationStopped?.();
   }, [live, onOrganizationStopped]);
+  const handleDeleteRun = useCallback(
+    async (run: TeamActiveTaskSummary): Promise<void> => {
+      if (onDeleteRun !== undefined) {
+        await onDeleteRun(run);
+      } else if (run.entryKind === 'collab_session') {
+        await deleteOrganizationCollaborationLive(
+          gatewayUrl,
+          ledger.organization.organizationId,
+          run.collabSessionId ?? run.dagRunId,
+        );
+      } else {
+        await deleteRecords('dag', [run.dagRunId], ledger.organization.workspaceId, { gatewayUrl });
+      }
+      clearOrganizationLiveActivityCaches();
+      live.evictRun(run.dagRunId);
+      setSelectedEdgeId(null);
+      if (onDeleteRun === undefined && live.collaborationGraph.selectedRunId === run.dagRunId) {
+        onSelectRunId?.(null);
+      }
+      onOrganizationStopped?.();
+    },
+    [
+      onDeleteRun,
+      gatewayUrl,
+      ledger.organization.organizationId,
+      ledger.organization.workspaceId,
+      live,
+      onSelectRunId,
+      onOrganizationStopped,
+    ],
+  );
   const stopCtrl = useOrganizationStopActions({
     gatewayUrl,
     organizationId: ledger.organization.organizationId,
@@ -385,7 +436,7 @@ const stopTargets = countOwnedOrganizationStopTargets({
   schedules,
 });
 const hasOwnedWork = stopTargets.runs > 0 || stopTargets.schedules > 0;
-const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger) && hasOwnedWork;
+const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger);
   const stopAllAction = showStopAll ? (
     <OrganizationStopAllButton
       highlighted={hasOwnedWork}
@@ -415,11 +466,19 @@ const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger) && hasOwnedW
     for (const entry of ledger.teams) next[entry.team.teamId] = expanded;
     setExpandedOverrides(next);
   };
-  const openTeamPage = (teamId: string, profileId?: string | null): void => {
+  const openTeamPage = (
+    teamId: string,
+    profileId?: string | null,
+    initialTab?: InspectorTabId,
+  ): void => {
     setPageSelection({ kind: 'team', teamId });
     setExpandedOverrides((prev) => ({ ...prev, [teamId]: true }));
     if (profileId !== undefined) {
       setSelectedMemberByTeam((prev) => ({ ...prev, [teamId]: profileId }));
+    }
+    if (initialTab !== undefined) {
+      setJumpTargetTab(initialTab);
+      setJumpTabNonce((prev) => prev + 1);
     }
   };
 
@@ -479,6 +538,9 @@ const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger) && hasOwnedW
             collabCollapsed={collabCollapsed}
             launchEnabled={launchEnabled}
             selectedMemberByTeam={selectedMemberByTeam}
+            streamClient={streamClient}
+            jumpTargetTab={jumpTargetTab}
+            jumpTabNonce={jumpTabNonce}
             readOnly={readOnly}
             actions={actions}
             schedules={schedules}
@@ -487,6 +549,7 @@ const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger) && hasOwnedW
             onRequestDeleteTeam={requestDeleteHandler}
             onToggleCollabCollapsed={() => setCollabCollapsed((prev) => !prev)}
             onSelectRunId={onSelectRunId}
+            onDeleteRun={readOnly ? undefined : handleDeleteRun}
             onSelectEdge={setSelectedEdgeId}
             onOpenTeamPage={openTeamPage}
             onBackToOverview={() => setPageSelection({ kind: 'overview' })}

@@ -248,7 +248,7 @@ describe('Project-first navigation', () => {
     const client = gatewayListing(listed, (method, path, body) => {
       if (method !== 'POST' || path !== '/diagnostics/console/projects/batch-delete') return undefined;
       deleted.push(body);
-      return new Response(JSON.stringify({ projects: [listed[0]], hidden_workspace_ids: [] }), { status: 200 });
+      return new Response(JSON.stringify({ projects: [listed[0]] }), { status: 200 });
     });
     render(
       <App

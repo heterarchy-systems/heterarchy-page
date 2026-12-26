@@ -35,7 +35,6 @@ export function persistDagLaunchMetadata(params: {
     workspaceId,
     customTitle: resolvedTitle,
     isFavorite,
-    isDeleted: false,
     updatedAtMs: nowMs,
     parent_item_id: parentThreadId,
     execution_mode: 'dag',
@@ -48,41 +47,38 @@ export function persistDagLaunchMetadata(params: {
       workspaceId,
       customTitle: resolvedTitle,
       isFavorite,
-      isDeleted: false,
       updatedAtMs: nowMs,
       parent_item_id: parentThreadId,
       execution_mode: 'dag',
     });
   }
-  if (typeof client.upsertConsoleItemMetadata === 'function') {
-    if (shouldSyncRemote) {
-      void client
-        .upsertConsoleItemMetadata({
-          itemKind: 'dag',
-          itemId: dagRunId,
-          workspaceId,
-          customTitle: resolvedTitle,
-          ...(isFavorite ? { isFavorite: true } : {}),
-          ...(parentThreadId !== null ? { parent_item_id: parentThreadId } : {}),
-          execution_mode: 'dag',
-        })
-        .catch(() => undefined);
-    }
-    if (parentThreadId !== null) {
-      void client
-        .upsertConsoleItemMetadata({
-          itemKind: 'thread',
-          itemId: threadId,
-          workspaceId,
-          customTitle: resolvedTitle,
-          ...(isFavorite ? { isFavorite: true } : {}),
-          parent_item_id: parentThreadId,
-          execution_mode: 'dag',
-        })
-        .catch(() => undefined);
-    }
+  if (shouldSyncRemote) {
+    void client
+      .upsertConsoleItemMetadata({
+        itemKind: 'dag',
+        itemId: dagRunId,
+        workspaceId,
+        customTitle: resolvedTitle,
+        ...(isFavorite ? { isFavorite: true } : {}),
+        ...(parentThreadId !== null ? { parent_item_id: parentThreadId } : {}),
+        execution_mode: 'dag',
+      })
+      .catch(() => undefined);
   }
-  if (parentThreadId !== null && typeof client.updateDiscussion === 'function') {
+  if (parentThreadId !== null) {
+    void client
+      .upsertConsoleItemMetadata({
+        itemKind: 'thread',
+        itemId: threadId,
+        workspaceId,
+        customTitle: resolvedTitle,
+        ...(isFavorite ? { isFavorite: true } : {}),
+        parent_item_id: parentThreadId,
+        execution_mode: 'dag',
+      })
+      .catch(() => undefined);
+  }
+  if (parentThreadId !== null) {
     void client
       .updateDiscussion(parentThreadId, {
         planLaunch: {

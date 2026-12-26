@@ -7,7 +7,7 @@ import type {
 } from './organizationViewContracts';
 
 const VENDOR_SLASH_PREFIX_RE = /^(?:agy|claude)\//i;
-const GEMINI_FOUR_CODENAME_RE = /^gemini-4-(neon|hydrogen|carbon|argon)$/i;
+const GEMINI_CODENAME_RE = /^gemini-(?:4-)?(neon|hydrogen|carbon|helium|argon)$/i;
 const CLAUDE_FAMILY_RE = /^claude-(fable|opus|sonnet|haiku)(?:-(\d+)(?:[.-](\d+))?)?(?:-\d{8})?$/i;
 const REDUNDANT_VENDOR_PREFIX_RE = /^(?:claude|gemini)-/i;
 
@@ -46,7 +46,7 @@ export function formatFriendlyModelStem(rawModelId: string): string {
   const trimmed = rawModelId.trim();
   if (trimmed.length === 0) return '';
   const stripped = trimmed.replace(VENDOR_SLASH_PREFIX_RE, '');
-  const geminiCodename = GEMINI_FOUR_CODENAME_RE.exec(stripped)?.[1];
+  const geminiCodename = GEMINI_CODENAME_RE.exec(stripped)?.[1];
   if (geminiCodename !== undefined) return capitalizeWord(geminiCodename);
   const claudeStem = formatClaudeFamilyStem(stripped);
   if (claudeStem !== null) return claudeStem;

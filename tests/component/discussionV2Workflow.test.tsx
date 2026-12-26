@@ -2,7 +2,8 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DesktopAppInfo, HeterarchyDesktopBridge, TerminalCapabilityStatus } from '../../src/shared/ipc';
+import type { HeterarchyDesktopBridge } from '../../src/shared/ipc';
+import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
@@ -22,11 +23,10 @@ import {
 } from '../../src/renderer/components/center/DiscussionRoom';
 import { triggerDesktopNotification } from '../../src/renderer/api/desktopNotifications';
 import {
-  defaultNotificationCenterStore,
   NOTIFICATION_HISTORY_STORAGE_KEY,
   NOTIFICATION_RETENTION_MS,
 } from '../../src/renderer/stores/notificationCenterStore';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { TEST_PROJECT } from '../fixtures/consoleProject';
@@ -41,36 +41,19 @@ function setDesktopBridgeStub(bridge: HeterarchyDesktopBridge | undefined): void
 function makeStubBridge(
   sendNotificationSpy?: (input: { readonly title: string; readonly body: string }) => void,
 ): HeterarchyDesktopBridge {
-  const appInfo: DesktopAppInfo = {
-    appName: 'Heterarchy',
-    appVersion: '0.1.0',
-    electronVersion: '45.3.4',
-    platform: 'darwin',
-    gatewayUrl: 'http://127.0.0.1:7979',
-    sandboxed: true,
-    contextIsolated: true,
-    nodeIntegration: false,
-  };
-  const terminalStatus: TerminalCapabilityStatus = {
-    available: false,
-    mode: 'status-only',
-    defaultShell: '/bin/zsh',
-    reason: 'stub',
-  };
-  return {
-    pickDirectory: vi.fn(() => Promise.resolve('/Users/dev/demo-repo')),
-    getAppInfo: vi.fn(() => Promise.resolve(appInfo)),
-    getTerminalCapability: vi.fn(() => Promise.resolve(terminalStatus)),
-    closeWindow: vi.fn(() => Promise.resolve()),
+  return createStubDesktopBridge({
+    pickedPath: '/Users/dev/demo-repo',
     ...(sendNotificationSpy !== undefined
       ? {
-          sendNotification: (input: { readonly title: string; readonly body: string }) => {
-            sendNotificationSpy(input);
-            return Promise.resolve(true);
+          overrides: {
+            sendNotification: (input) => {
+              sendNotificationSpy(input);
+              return Promise.resolve(true);
+            },
           },
         }
       : {}),
-  };
+  });
 }
 
 function makeHarness(presetId = 'standard-debate'): DiscussionHarnessTemplate {
@@ -409,6 +392,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       }),
       submitIntervention: vi.fn(),
       stopSession: vi.fn(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
     };
 
     render(
@@ -554,18 +538,18 @@ describe('Discussion Arena v2 workflows and invariants', () => {
             enableWebSearch: true,
             models: req?.models ?? {
               a: {
-                id: getModelCatalogSnapshot().defaultModel.id,
-                modelId: getModelCatalogSnapshot().defaultModel.id,
-                provider: getModelCatalogSnapshot().defaultModel.provider,
-                effect: getModelCatalogSnapshot().defaultModel.defaultEffect,
-                label: getModelCatalogSnapshot().defaultModel.displayName,
+                id: requireLoadedModelCatalog().defaultModel.id,
+                modelId: requireLoadedModelCatalog().defaultModel.id,
+                provider: requireLoadedModelCatalog().defaultModel.provider,
+                effect: requireLoadedModelCatalog().defaultModel.defaultEffect,
+                label: requireLoadedModelCatalog().defaultModel.displayName,
               },
               moderator: {
-                id: getModelCatalogSnapshot().defaultModel.id,
-                modelId: getModelCatalogSnapshot().defaultModel.id,
-                provider: getModelCatalogSnapshot().defaultModel.provider,
-                effect: getModelCatalogSnapshot().defaultModel.defaultEffect,
-                label: getModelCatalogSnapshot().defaultModel.displayName,
+                id: requireLoadedModelCatalog().defaultModel.id,
+                modelId: requireLoadedModelCatalog().defaultModel.id,
+                provider: requireLoadedModelCatalog().defaultModel.provider,
+                effect: requireLoadedModelCatalog().defaultModel.defaultEffect,
+                label: requireLoadedModelCatalog().defaultModel.displayName,
               },
               b: {
                 id: 'claude-sonnet-5-5',
@@ -617,6 +601,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       }),
       submitIntervention: vi.fn(),
       stopSession: vi.fn(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
       resumeSession,
     };
 
@@ -638,9 +623,9 @@ describe('Discussion Arena v2 workflows and invariants', () => {
         title: '과거 완료 토론',
         goal: '과거 완료 토론',
         models: {
-          a: getModelCatalogSnapshot().models[0] ?? getModelCatalogSnapshot().defaultModel,
-          moderator: getModelCatalogSnapshot().defaultModel,
-          b: getModelCatalogSnapshot().models[1] ?? getModelCatalogSnapshot().defaultModel,
+          a: requireLoadedModelCatalog().models[0] ?? requireLoadedModelCatalog().defaultModel,
+          moderator: requireLoadedModelCatalog().defaultModel,
+          b: requireLoadedModelCatalog().models[1] ?? requireLoadedModelCatalog().defaultModel,
         },
         effects: { a: 'high', moderator: 'high', b: 'high' },
         attachedSkillIds: [],
@@ -854,6 +839,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       streamSession: vi.fn(() => Promise.resolve()),
       submitIntervention: vi.fn(),
       stopSession: vi.fn(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
       verifyCitations,
       readSourceSnippet,
       createAdrDraft,
@@ -968,6 +954,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
       submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
       stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
       planHandoff: vi.fn<NonNullable<DiscussionRoomClient['planHandoff']>>(() =>
         Promise.resolve(planDraft),
       ),
@@ -1233,7 +1220,6 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     );
 
     // Expired (> 3 days) notification was pruned automatically -> zero unread badge on LeftIconRail 알림.
-    defaultNotificationCenterStore.pruneExpired(Date.now());
     expect(screen.getByTestId('nav-rail-notifications')).toBeTruthy();
     expect(screen.queryByTestId('notifications-rail-badge')).toBeNull();
 

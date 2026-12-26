@@ -5,8 +5,10 @@ import type {
   NativeOrganizationTeam,
   NativeTeamLeadershipBasis,
 } from '../../api/nativeOrganizationTypes';
+import type { UpdateProfileConfigRequest } from '../../api/types';
 import { TW_CARD, TW_SUB_CARD } from '../../styles/twTokens';
 import type { AgentProfileView } from '../types/uiModels';
+import { OrchestratorModelInlineEditor } from './organization/OrchestratorModelInlineEditor';
 import { OrganizationModelPill } from './organization/OrganizationModelPill';
 import {
   resolveMemberModelBadge,
@@ -18,6 +20,10 @@ import { normalizePersonaSkillId, resolveMemberPersonaSkillId } from './personaS
 export interface OrganizationLeadershipTabProps {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly readOnly?: boolean | undefined;
+  readonly onUpdateProfile?:
+    | ((profileId: string, req: UpdateProfileConfigRequest) => void | Promise<void>)
+    | undefined;
 }
 
 const BASIS_KEYS = {
@@ -113,12 +119,19 @@ function LeadershipTeamRow({
 export function OrganizationLeadershipTab({
   ledger,
   profiles,
+  readOnly = false,
+  onUpdateProfile,
 }: OrganizationLeadershipTabProps): ReactElement {
   const { t } = useTranslation();
   const { orchestrator } = ledger.organization;
   const orchestratorProfile = profiles.find((p) => p.profileId === orchestrator.profileId);
   const orchestratorBadge = resolveProfileModelBadge(orchestratorProfile);
   const orchestratorPersona = normalizePersonaSkillId(orchestratorProfile?.personaSkillId);
+  const orchestratorName = resolveProfileName(
+    profiles,
+    orchestrator.profileId,
+    orchestrator.displayName,
+  );
 
   return (
     <section aria-label={t('organization.leadership.aria')} className="space-y-4">
@@ -128,9 +141,16 @@ export function OrganizationLeadershipTab({
         </h3>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-[var(--foreground)]">
-            {resolveProfileName(profiles, orchestrator.profileId, orchestrator.displayName)}
+            {orchestratorName}
           </span>
           <OrganizationModelPill badge={orchestratorBadge} />
+          <OrchestratorModelInlineEditor
+            profile={orchestratorProfile}
+            orchestratorName={orchestratorName}
+            readOnly={readOnly}
+            testIdPrefix="org-leadership-orchestrator-model"
+            onUpdateProfile={onUpdateProfile}
+          />
           {orchestratorPersona !== null ? (
             <span className="px-2 py-0.5 rounded-full bg-[var(--link-soft)] font-mono text-[11px] font-medium text-[var(--link)]">
               {orchestratorPersona}

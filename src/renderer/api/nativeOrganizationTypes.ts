@@ -52,6 +52,9 @@ export interface NativeOrganizationOrchestrator {
   readonly profileId: string;
   readonly participationId: string;
   readonly displayName: string | null;
+  readonly cliEngine?: string | null | undefined;
+  readonly modelId?: string | null | undefined;
+  readonly reasoningEffort?: string | null | undefined;
 }
 
 export interface NativeOrganization {
@@ -81,6 +84,42 @@ export interface ProjectOrganization {
   readonly workspaceId: string;
   readonly organization: NativeOrganization | null;
   readonly activity: OrganizationActivity | null;
+}
+
+/** One entry in `GET /orchestrations/projects/{projectId}/organizations`. */
+export interface WorkspaceOrganizationEntry {
+  readonly organization: NativeOrganization;
+  readonly activity: OrganizationActivity;
+  readonly latestWorkTitle: string;
+  readonly hasActiveWork: boolean;
+  readonly activeTeamCount: number;
+  readonly totalMemberCount: number;
+}
+
+/** `GET /orchestrations/projects/{projectId}/organizations`: all ACTIVE organizations of a project. */
+export interface ProjectOrganizationsResponse {
+  readonly projectId: string;
+  readonly workspaceId: string;
+  readonly organizations: readonly WorkspaceOrganizationEntry[];
+}
+
+/** `DELETE /diagnostics/console/organizations/{organizationId}` hard-delete receipt. */
+export interface DeleteOrganizationResponse {
+  readonly organizationId: string;
+  readonly deleted: boolean;
+  readonly deletedDagRunIds: readonly string[];
+  readonly deletedTeamIds: readonly string[];
+  readonly deletedScheduleIds: readonly string[];
+  readonly deletedCeoMessageCount: number;
+}
+
+/** `POST /diagnostics/console/organization-records/delete` bulk hard-delete receipt. */
+export interface DeleteOrganizationRecordsResponse {
+  readonly deletedOrganizationIds: readonly string[];
+  readonly deletedDagRunIds: readonly string[];
+  readonly deletedTeamIds: readonly string[];
+  readonly deletedScheduleIds: readonly string[];
+  readonly deletedCeoMessageCount: number;
 }
 
 export interface NativeOrganizationCapacity {

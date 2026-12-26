@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import { describeOrganizationError } from '../organizationLedgerUi';
-import type { OrganizationTeamActions } from '../OrganizationTeamCard';
+import type { OrganizationTeamActions } from '../organizationTeamExecution';
 
 export interface TeamDeleteModalController {
   readonly canDelete: boolean;

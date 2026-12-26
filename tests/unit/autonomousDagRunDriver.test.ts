@@ -25,7 +25,6 @@ import { runComposerDag } from '../../src/renderer/api/runComposerDag';
 import {
   createDagRunLiveSyncController,
   mergeNativeCardAgentsOnRun,
-  resolveDagRunActiveMember,
 } from '../../src/renderer/api/dagRunLiveSyncHelpers';
 import type {
   DagRun,
@@ -33,7 +32,6 @@ import type {
   ForgeWorkspaceScope,
   RegisteredWorkspaceScope,
 } from '../../src/renderer/api/types';
-import type { DagRunMemberView } from '../../src/renderer/components/types/uiModels';
 
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const OTHER_WORKSPACE_ID = parseWorkspaceId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
@@ -135,28 +133,6 @@ function makeWireMember(
     lastOutputTreeBlake3Hex: null,
     createdAtMs: 1_000,
     updatedAtMs: 2_000,
-  };
-}
-
-function makeMemberView(
-  id: string,
-  rosterName: string,
-  state: DagRunMemberView['memberState'],
-): DagRunMemberView {
-  return {
-    memberId: id,
-    rosterName,
-    roleKind: rosterName === 'coordinator' ? 'COORDINATOR' : 'WORKER',
-    profileId: `profile-${id}`,
-    modelLabel: 'gpt-6-luna',
-    memberState: state,
-    workspaceMode: rosterName === 'coordinator' ? 'INHERIT' : 'SHARE',
-    worktreePath: null,
-    committedSeenSeq: 1,
-    inflightTargetSeq: 0,
-    activeSnapshotId: null,
-    latestSnapshotId: null,
-    turnsUsed: 0,
   };
 }
 
@@ -395,21 +371,5 @@ describe('DAG-run live observer sync helpers', () => {
     expect(card1.agents[0]?.status).toBe('DONE');
     expect(card1.agents[0]?.snapshotId).toBe(snap1);
     expect(card1.agents[1]?.status).toBe('WAITING');
-
-    const membersView = [
-      makeMemberView('m-coord', 'coordinator', 'WAITING'),
-      makeMemberView('m-worker', 'worker-1', 'WORKING'),
-    ];
-    const resolvedAfterAutoFocus = resolveDagRunActiveMember({
-      members: membersView,
-      focusedSelection: {
-        memberId: 'm-coord',
-        syncedSelectedName: 'coordinator',
-        syncedRunId: run.dagRunId,
-      },
-      selectedMemberName: 'worker-1',
-      currentRunId: run.dagRunId,
-    });
-    expect(resolvedAfterAutoFocus?.rosterName).toBe('worker-1');
   });
 });

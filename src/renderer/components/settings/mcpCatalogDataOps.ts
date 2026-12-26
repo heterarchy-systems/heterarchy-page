@@ -14,10 +14,14 @@ export type McpCatalogClient = Partial<
     GatewayClient,
     | 'listMcpRegistry'
     | 'probeMcpRegistryServer'
+    | 'syncMcpRegistryServerPins'
     | 'discoverMcpCandidates'
     | 'upsertMcpRegistryServer'
     | 'deleteMcpRegistryServer'
     | 'resolveMcpRoleMount'
+    | 'fetchMcpCliSyncStatus'
+    | 'syncMcpServerCliTargets'
+    | 'preflightMcpRegistry'
   >
 >;
 
@@ -129,7 +133,7 @@ export function changesMcpPinnedToolTarget(
   server: ConsoleMcpServerItem,
   request: UpsertMcpRegistryServerRequest,
 ): boolean {
-  const scope = request.scope ?? 'global';
+  const scope = request.scope;
   const currentWorkspaceIds = server.scope === 'workspace'
     ? server.workspaceIds.map((id) => id.trim().toLowerCase()).sort()
     : [];

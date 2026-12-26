@@ -42,14 +42,10 @@ interface Call {
 }
 
 function stubGateway(calls: Call[]): void {
-  const deleted: string[] = [];
   vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
     const url = new URL(input);
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : null;
     calls.push({ method: init.method ?? 'GET', path: url.pathname, body });
-    if (url.pathname === '/diagnostics/console/dag-run-records/delete') {
-      deleted.push(DONE_RUN);
-    }
     const payload =
       url.pathname === '/diagnostics/console/item-folders'
         ? {
@@ -66,7 +62,6 @@ function stubGateway(calls: Call[]): void {
               },
             ],
             assignments: [{ item_id: OPEN_RUN, folder_id: 'fld-alpha' }],
-            deleted_item_ids: [...deleted],
           }
         : {};
     return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));

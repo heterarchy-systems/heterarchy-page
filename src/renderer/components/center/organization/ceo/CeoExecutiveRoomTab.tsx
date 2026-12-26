@@ -42,7 +42,6 @@ export function CeoExecutiveRoomTab({
   onOpenExecutionRun,
 }: CeoExecutiveRoomTabProps): ReactElement {
   const [layoutMode, setLayoutMode] = useState<RoomLayoutMode>('split');
-  const [draft, setDraft] = useState('');
   const [composerFocusNonce, setComposerFocusNonce] = useState(0);
 
   const roomState = useCeoExecutiveRoom({
@@ -57,7 +56,7 @@ export function CeoExecutiveRoomTab({
   const messages = roomState.room?.messages ?? [];
 
   const handleAskCeoAboutReport = (report: CeoExecutiveReportItem): void => {
-    setDraft(buildReportQuestionDraft(report));
+    roomState.setDraft(buildReportQuestionDraft(report));
     if (layoutMode === 'reports') {
       setLayoutMode('split');
     }
@@ -136,22 +135,27 @@ export function CeoExecutiveRoomTab({
             <CeoChatPanel
               ledger={ledger}
               profiles={profiles}
+              gatewayUrl={gatewayUrl}
               orchestratorSummary={roomState.room?.orchestrator ?? null}
               messages={messages}
               pendingUserMessage={roomState.pendingUserMessage}
+              liveStatus={roomState.liveStatus}
+              liveMountedMcpServers={roomState.liveMountedMcpServers}
+              liveMcpCalls={roomState.liveMcpCalls}
               loading={roomState.loading}
               sending={roomState.sending}
               clearing={roomState.clearing}
               actionError={roomState.actionError}
               readOnly={readOnly}
-              draft={draft}
+              draft={roomState.draft}
               composerFocusNonce={composerFocusNonce}
               focused={layoutMode === 'chat'}
-              onChangeDraft={setDraft}
+              onChangeDraft={roomState.setDraft}
               onToggleFocus={() => {
                 setLayoutMode((prev) => (prev === 'chat' ? 'split' : 'chat'));
               }}
               onSendMessage={roomState.sendMessage}
+              onAbortSend={roomState.abortSend}
               onClearMessages={roomState.clearMessages}
               onDismissActionError={roomState.dismissActionError}
             />

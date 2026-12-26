@@ -1,8 +1,10 @@
 import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
+import type { UpdateProfileConfigRequest } from '../../api/types';
 import { OrganizationHierarchyIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView } from '../types/uiModels';
+import { OrchestratorModelInlineEditor } from './organization/OrchestratorModelInlineEditor';
 import { OrganizationModelPill } from './organization/OrganizationModelPill';
 import { resolveProfileModelBadge } from './organization/organizationModelBadges';
 import { resolveProfileName } from './organizationLedgerUi';
@@ -55,9 +57,15 @@ function InlineUsageMetric(props: {
 export function OrganizationCapacityStrip({
   ledger,
   profiles,
+  readOnly = false,
+  onUpdateProfile,
 }: {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
+  readonly readOnly?: boolean | undefined;
+  readonly onUpdateProfile?:
+    | ((profileId: string, req: UpdateProfileConfigRequest) => void | Promise<void>)
+    | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const { capacity, organization } = ledger;
@@ -92,6 +100,13 @@ export function OrganizationCapacityStrip({
           {orchestratorName}
         </span>
         <OrganizationModelPill badge={orchestratorBadge} />
+        <OrchestratorModelInlineEditor
+          profile={orchestratorProfile}
+          orchestratorName={orchestratorName}
+          readOnly={readOnly}
+          testIdPrefix="org-strip-orchestrator-model"
+          onUpdateProfile={onUpdateProfile}
+        />
         {orchestratorPersona !== null ? (
           <span className="max-w-48 px-2 py-0.5 rounded-full bg-[var(--link-soft)] font-mono text-[11px] font-medium text-[var(--link)] truncate">
             {orchestratorPersona}

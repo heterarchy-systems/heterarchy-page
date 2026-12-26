@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import {
   decodeArray,
   expectBoolean,
@@ -29,7 +30,7 @@ export interface ConsoleRuntimeSettingsResponse {
   readonly mcpDomainRegistered: boolean;
   readonly excludedBuildRoot: string | null;
   readonly effectiveExcludedBuildRoots: readonly string[];
-  readonly updatedAtMs: number;
+  readonly updatedAtMs: number | null;
 }
 
 export interface UpdateConsoleRuntimeSettingsRequest {
@@ -91,8 +92,7 @@ export function decodeConsoleRuntimeSettingsResponse(
       `${path}.effective_excluded_build_roots`,
       expectString,
     ),
-    updatedAtMs:
-      rawUpdated === null ? 0 : expectNumber(rawUpdated, `${path}.updated_at_ms`),
+    updatedAtMs: expectNullable(rawUpdated, `${path}.updated_at_ms`, expectNumber),
   };
 }
 
@@ -208,22 +208,18 @@ export function desktopSettingsToConsoleRuntimeSettings(
     excludedBuildRoot: desktop.excludedBuildRoot,
     effectiveExcludedBuildRoots:
       desktop.excludedBuildRoot !== null ? [desktop.excludedBuildRoot] : [],
-    updatedAtMs: 0,
+    updatedAtMs: null,
   };
 }
 
 export interface RuntimeSettingsClientContract {
   readonly baseUrl: string;
   readonly displayUrl: string;
-  readonly getRuntimeSettings?:
-    | ((signal?: AbortSignal) => Promise<ConsoleRuntimeSettingsResponse>)
-    | undefined;
-  readonly updateRuntimeSettings?:
-    | ((
-        request: UpdateConsoleRuntimeSettingsRequest,
-        signal?: AbortSignal,
-      ) => Promise<ConsoleRuntimeSettingsResponse>)
-    | undefined;
+  readonly getRuntimeSettings: (signal?: AbortSignal) => Promise<ConsoleRuntimeSettingsResponse>;
+  readonly updateRuntimeSettings: (
+    request: UpdateConsoleRuntimeSettingsRequest,
+    signal?: AbortSignal,
+  ) => Promise<ConsoleRuntimeSettingsResponse>;
 }
 
 export async function refreshOAuthMcpStatusSafely<TStatus>(
@@ -252,7 +248,7 @@ async function tryLoadDesktopFallback(
 ): Promise<ConsoleRuntimeSettingsResponse | null> {
   const effectiveBridge =
     bridge ?? (typeof window !== 'undefined' ? window.heterarchyDesktop : undefined);
-  if (effectiveBridge?.getRuntimeSettings === undefined) {
+  if (effectiveBridge === undefined) {
     return null;
   }
   try {
@@ -268,14 +264,13 @@ function isMissingElectronIpcHandlerError(err: unknown): boolean {
 }
 
 async function invokeDesktopSaveWithGatewayFallback(
-  saveRuntimeSettings: NonNullable<HeterarchyDesktopBridge['saveRuntimeSettings']>,
+  saveRuntimeSettings: HeterarchyDesktopBridge['saveRuntimeSettings'],
   request: UpdateConsoleRuntimeSettingsRequest,
-  hasGatewayUpdate: boolean,
 ): Promise<DesktopRuntimeSettings | null> {
   try {
     return await saveRuntimeSettings(request);
   } catch (err: unknown) {
-    if (isMissingElectronIpcHandlerError(err) && hasGatewayUpdate) {
+    if (isMissingElectronIpcHandlerError(err)) {
       return null;
     }
     throw err;
@@ -285,7 +280,7 @@ async function invokeDesktopSaveWithGatewayFallback(
 export interface UseConsoleRuntimeSettingsOptions<TClient extends RuntimeSettingsClientContract> {
   readonly client: TClient;
   readonly injectedClient: TClient | undefined;
-  readonly skipInitialFetch: boolean | undefined;
+  readonly skipInitialFetch?: boolean | undefined;
   readonly desktopBridge: HeterarchyDesktopBridge | undefined;
   readonly appInfo: DesktopAppInfo | null;
   readonly setAppInfo: (updater: (prev: DesktopAppInfo | null) => DesktopAppInfo | null) => void;
@@ -316,13 +311,6 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
     async (signal?: AbortSignal, overrideClient?: TClient): Promise<void> => {
       const current = latestOptionsRef.current;
       const activeClient = overrideClient ?? current.client;
-      if (typeof activeClient.getRuntimeSettings !== 'function') {
-        const fallback = await tryLoadDesktopFallback(current.desktopBridge);
-        if (signal?.aborted !== true && fallback !== null) {
-          setSettings(fallback);
-        }
-        return;
-      }
       try {
         const loaded = await activeClient.getRuntimeSettings(signal);
         if (signal?.aborted === true) {
@@ -334,19 +322,21 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
         if (isAbortError(err, signal)) {
           return;
         }
+        const gatewayMessage =
+          err instanceof Error ? err.message : i18n.t('admin.runtimeErrors.loadFailed');
         const fallback = await tryLoadDesktopFallback(current.desktopBridge);
         if (signal?.aborted === true) {
           return;
         }
         if (fallback !== null) {
           setSettings(fallback);
-          setError(null);
+          setError(gatewayMessage);
           return;
         }
         if (err instanceof GatewayHttpError && err.status === 404) {
           return;
         }
-        setError(err instanceof Error ? err.message : i18n.t('admin.runtimeErrors.loadFailed'));
+        setError(gatewayMessage);
       }
     },
     [],
@@ -358,13 +348,12 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
       const bridge =
         current.desktopBridge ??
         (typeof window !== 'undefined' ? window.heterarchyDesktop : undefined);
-      if (bridge?.saveRuntimeSettings === undefined) {
+      if (bridge === undefined) {
         return current.client;
       }
       const savedDesktop = await invokeDesktopSaveWithGatewayFallback(
         bridge.saveRuntimeSettings,
         request,
-        typeof current.client.updateRuntimeSettings === 'function',
       );
       if (savedDesktop === null) {
         return current.client;
@@ -400,10 +389,8 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
       setError(null);
       try {
         const targetClient = await applyDesktopSave(request);
-        if (typeof targetClient.updateRuntimeSettings === 'function') {
-          const updated = await targetClient.updateRuntimeSettings(request);
-          setSettings(updated);
-        }
+        const updated = await targetClient.updateRuntimeSettings(request);
+        setSettings(updated);
         await latestOptionsRef.current.onAfterSave(targetClient);
       } catch (err: unknown) {
         const message =
@@ -417,8 +404,11 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
     [applyDesktopSave],
   );
 
+  const contextSkipInitialFetch = useSkipInitialFetch();
+  const skipInitialFetch = options.skipInitialFetch ?? contextSkipInitialFetch;
+
   useEffect(() => {
-    if (options.skipInitialFetch === true) {
+    if (skipInitialFetch) {
       return undefined;
     }
     const controller = new AbortController();
@@ -430,7 +420,7 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
     return () => {
       controller.abort();
     };
-  }, [options.client, options.skipInitialFetch, refresh]);
+  }, [options.client, skipInitialFetch, refresh]);
 
   return {
     settings,

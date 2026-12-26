@@ -154,12 +154,11 @@ function partitionHybridNodes(
 } {
   const nodeRoleById = new Map<string, WaveRoleKind>();
   const usageByNodeId = new Map<string, CliExecutionUsageReceipt>();
-  const buckets = {
-    preNodes: [] as DagNodeView[],
-    loopLeftNodes: [] as DagNodeView[],
-    loopRightNodes: [] as DagNodeView[],
-    postNodes: [] as DagNodeView[],
-  };
+  const preNodes: DagNodeView[] = [];
+  const loopLeftNodes: DagNodeView[] = [];
+  const loopRightNodes: DagNodeView[] = [];
+  const postNodes: DagNodeView[] = [];
+  const buckets = { preNodes, loopLeftNodes, loopRightNodes, postNodes };
 
   for (const node of nodes) {
     const role = resolveDagNodeRoleKind(node, linkedDagRun);

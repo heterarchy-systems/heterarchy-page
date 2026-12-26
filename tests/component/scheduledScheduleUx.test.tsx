@@ -71,6 +71,7 @@ function scheduledJob(overrides: Partial<ScheduledJobItem> = {}): ScheduledJobIt
         effect: 'high',
         fastMode: false,
         attachedSkills: [],
+        approvalMode: 'read-only',
       },
     },
     nextRunAtMs: Date.parse('2026-12-13T09:00:00Z'),

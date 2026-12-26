@@ -80,7 +80,7 @@ export interface OrganizationCollabLaunchRequest {
   readonly maxPeerRejectionRounds?: number | undefined;
   readonly permissions?: DagRunExecutionPermissions | undefined;
   readonly defaultWorktreePath?: string | undefined;
-  readonly mcpServers?: readonly [] | undefined;
+  readonly mcpServers?: readonly (string | Readonly<Record<string, unknown>>)[] | undefined;
   readonly candidateIntents?: readonly OrganizationCollabCandidateIntent[] | undefined;
 }
 
@@ -157,4 +157,11 @@ export interface OrganizationCollabInspection {
 
 export interface OrganizationCollabListResponse {
   readonly sessions: readonly OrganizationCollabSession[];
+}
+
+export interface DeleteOrganizationCollabResponse {
+  readonly organizationId: string;
+  readonly collabSessionId: string;
+  readonly deleted: boolean;
+  readonly deletedDagRunIds: readonly string[];
 }

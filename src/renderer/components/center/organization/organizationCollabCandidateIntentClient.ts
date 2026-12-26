@@ -10,18 +10,6 @@ export type OrganizationCollabCandidateIntentClient = Pick<
   'listWorkspaceScopes' | 'listForgeActivities' | 'listForgeGoals' | 'readCurrentDag' | 'readForgeWriterLease'
 >;
 
-export function isOrganizationCollabCandidateIntentClient(
-  client: Partial<OrganizationCollabCandidateIntentClient>,
-): client is OrganizationCollabCandidateIntentClient {
-  return (
-    typeof client.listWorkspaceScopes === 'function' &&
-    typeof client.listForgeActivities === 'function' &&
-    typeof client.listForgeGoals === 'function' &&
-    typeof client.readCurrentDag === 'function' &&
-    typeof client.readForgeWriterLease === 'function'
-  );
-}
-
 function scopeMatches(a: ForgeWorkspaceScope, b: ForgeWorkspaceScope): boolean {
   return (
     a.workspace_id === b.workspace_id &&

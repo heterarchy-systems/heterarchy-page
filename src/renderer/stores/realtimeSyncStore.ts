@@ -33,16 +33,48 @@ export type RealtimeSyncStatus =
   | 'error'
   | 'aborted';
 
-export interface RealtimeSyncState {
-  readonly workspaceId: WorkspaceId | null;
-  readonly status: RealtimeSyncStatus;
-  readonly mutationsLocked: boolean;
+interface RealtimeSyncStateBase {
   readonly lastCursor: SseCursor | null;
   readonly lastEvent: OrchestrationRealtimeEvent | null;
-  readonly resyncNotice: OrchestrationResyncNotice | null;
-  readonly errorMessage: string | null;
   readonly resyncGeneration: number;
 }
+
+export type RealtimeSyncState =
+  | (RealtimeSyncStateBase & {
+      readonly status: 'idle';
+      readonly workspaceId: null;
+      readonly mutationsLocked: false;
+      readonly resyncNotice: null;
+      readonly errorMessage: null;
+    })
+  | (RealtimeSyncStateBase & {
+      readonly status: 'connecting' | 'live';
+      readonly workspaceId: WorkspaceId | null;
+      readonly mutationsLocked: false;
+      readonly resyncNotice: null;
+      readonly errorMessage: null;
+    })
+  | (RealtimeSyncStateBase & {
+      readonly status: 'resync_required';
+      readonly workspaceId: WorkspaceId | null;
+      readonly mutationsLocked: true;
+      readonly resyncNotice: OrchestrationResyncNotice | null;
+      readonly errorMessage: string | null;
+    })
+  | (RealtimeSyncStateBase & {
+      readonly status: 'offline' | 'error';
+      readonly workspaceId: WorkspaceId;
+      readonly mutationsLocked: boolean;
+      readonly resyncNotice: OrchestrationResyncNotice | null;
+      readonly errorMessage: string;
+    })
+  | (RealtimeSyncStateBase & {
+      readonly status: 'aborted';
+      readonly workspaceId: WorkspaceId | null;
+      readonly mutationsLocked: boolean;
+      readonly resyncNotice: OrchestrationResyncNotice | null;
+      readonly errorMessage: string | null;
+    });
 
 export class ResyncLockActiveError extends Error {
   public readonly notice: OrchestrationResyncNotice | null;
@@ -97,7 +129,50 @@ type StreamAttemptResult =
   | { readonly kind: 'retryable_failure'; readonly hadAcceptedEvent: boolean }
   | { readonly kind: 'fatal_error' };
 
-const INITIAL_STATE: RealtimeSyncState = {
+interface StreamAttemptProgress {
+  hadAcceptedEvent: boolean;
+  resyncMessage: OrchestrationSseMessage | null;
+}
+
+function buildStreamOptions(
+  lastCursor: SseCursor | null,
+  sessionId: string | undefined,
+): { readonly lastEventId?: string; readonly sessionId?: string } {
+  const lastEventId =
+    lastCursor !== null && lastCursor.sequence > 0 ? formatSseCursor(lastCursor) : undefined;
+  return {
+    ...(lastEventId !== undefined ? { lastEventId } : {}),
+    ...(sessionId !== undefined ? { sessionId } : {}),
+  };
+}
+
+function resolveAttemptStartStatus(reconnectAttempt: number): 'connecting' | 'live' {
+  return reconnectAttempt > 0 ? 'connecting' : 'live';
+}
+
+function computeResyncBackoffMs(
+  consecutiveResyncs: number,
+  retryMs: number | null,
+  config: ResolvedBackoffConfig,
+): number {
+  const backoffMs = computeBackoffDelayMs(consecutiveResyncs - 2, config);
+  if (retryMs !== null && retryMs > 0) {
+    return Math.min(config.maxDelayMs, Math.max(retryMs, backoffMs));
+  }
+  return backoffMs;
+}
+
+function isTerminalAttemptResult(
+  result: StreamAttemptResult,
+): result is Extract<StreamAttemptResult, { readonly kind: 'aborted' | 'resync_failed' | 'fatal_error' }> {
+  return (
+    result.kind === 'aborted' ||
+    result.kind === 'resync_failed' ||
+    result.kind === 'fatal_error'
+  );
+}
+
+const INITIAL_STATE: Extract<RealtimeSyncState, { readonly status: 'idle' }> = {
   workspaceId: null,
   status: 'idle',
   mutationsLocked: false,
@@ -227,17 +302,11 @@ export class RealtimeSyncStore {
     const workspaceChanged = this.state.workspaceId !== workspaceId;
     if (workspaceChanged) {
       this.activeEpoch = null;
-      this.setState({
-        ...INITIAL_STATE,
-        workspaceId,
-        status: 'connecting',
-      });
+      this.setState({ ...INITIAL_STATE, workspaceId, status: 'connecting' });
+    } else if (this.state.mutationsLocked) {
+      this.setState({ ...this.baseState(), status: 'resync_required', workspaceId, mutationsLocked: true, resyncNotice: this.state.resyncNotice, errorMessage: null });
     } else {
-      this.setState({
-        ...this.state,
-        status: 'connecting',
-        errorMessage: null,
-      });
+      this.setState({ ...this.baseState(), status: 'connecting', workspaceId, mutationsLocked: false, resyncNotice: null, errorMessage: null });
     }
 
     void this.runStreamLoop(workspaceId, client, callbacks, controller.signal);
@@ -259,12 +328,7 @@ export class RealtimeSyncStore {
     this.activeAbortController?.abort();
     this.activeAbortController = resyncController;
 
-    this.setState({
-      ...this.state,
-      status: 'resync_required',
-      mutationsLocked: true,
-      errorMessage: null,
-    });
+    this.setState({ ...this.baseState(), status: 'resync_required', workspaceId: args.workspaceId, mutationsLocked: true, resyncNotice: notice, errorMessage: null });
 
     try {
       await args.callbacks.onResyncRequired(notice, resyncController.signal);
@@ -273,14 +337,13 @@ export class RealtimeSyncStore {
       }
       this.activeEpoch = notice !== null ? notice.currentEpoch : null;
       this.setState({
-        ...this.state,
+        ...this.baseState(),
         status: 'connecting',
+        workspaceId: args.workspaceId,
         mutationsLocked: false,
         resyncNotice: null,
-        lastCursor:
-          notice !== null
-            ? { epoch: notice.currentEpoch, sequence: notice.lastDeliveredSequence }
-            : null,
+        errorMessage: null,
+        lastCursor: notice !== null ? { epoch: notice.currentEpoch, sequence: notice.lastDeliveredSequence } : null,
         resyncGeneration: this.state.resyncGeneration + 1,
       });
       void this.runStreamLoop(
@@ -294,12 +357,7 @@ export class RealtimeSyncStore {
         return;
       }
       const message = error instanceof Error ? error.message : 'Canonical resync failed';
-      this.setState({
-        ...this.state,
-        status: 'resync_required',
-        mutationsLocked: true,
-        errorMessage: message,
-      });
+      this.setState({ ...this.baseState(), status: 'resync_required', workspaceId: args.workspaceId, mutationsLocked: true, resyncNotice: notice, errorMessage: message });
     }
   }
 
@@ -334,13 +392,7 @@ export class RealtimeSyncStore {
     onStateChanged?: (event: OrchestrationRealtimeEvent) => void,
   ): 'accepted' | 'duplicate' | 'resync_required' {
     if (message.type === 'resync_required') {
-      this.setState({
-        ...this.state,
-        status: 'resync_required',
-        mutationsLocked: true,
-        resyncNotice: message.notice,
-        errorMessage: null,
-      });
+      this.setState({ ...this.baseState(), status: 'resync_required', workspaceId: this.state.workspaceId, mutationsLocked: true, resyncNotice: message.notice, errorMessage: null });
       return 'resync_required';
     }
 
@@ -349,18 +401,12 @@ export class RealtimeSyncStore {
       return 'duplicate';
     }
     if (this.activeEpoch !== null && this.activeEpoch !== event.epoch) {
-      // Epoch change within a single logical session requires canonical refetch, not gap replay.
       const syntheticNotice: OrchestrationResyncNotice = {
         reason: 'observation_gap',
         currentEpoch: event.epoch,
         lastDeliveredSequence: this.state.lastCursor?.sequence ?? event.sequence,
       };
-      this.setState({
-        ...this.state,
-        status: 'resync_required',
-        mutationsLocked: true,
-        resyncNotice: syntheticNotice,
-      });
+      this.setState({ ...this.baseState(), status: 'resync_required', workspaceId: this.state.workspaceId, mutationsLocked: true, resyncNotice: syntheticNotice, errorMessage: this.state.errorMessage });
       return 'resync_required';
     }
 
@@ -374,13 +420,13 @@ export class RealtimeSyncStore {
     }
 
     this.activeEpoch = event.epoch;
-    this.setState({
-      ...this.state,
-      status: this.state.mutationsLocked ? 'resync_required' : 'live',
-      lastCursor: { epoch: event.epoch, sequence: event.sequence },
-      lastEvent: event,
-      errorMessage: null,
-    });
+    const nextCursor: SseCursor = { epoch: event.epoch, sequence: event.sequence };
+    const nextWorkspaceId = this.state.workspaceId ?? event.workspaceId;
+    this.setState(
+      this.state.mutationsLocked
+        ? { ...this.baseState(), status: 'resync_required', workspaceId: nextWorkspaceId, mutationsLocked: true, resyncNotice: this.state.resyncNotice, errorMessage: null, lastCursor: nextCursor, lastEvent: event }
+        : { ...this.baseState(), status: 'live', workspaceId: nextWorkspaceId, mutationsLocked: false, resyncNotice: null, errorMessage: null, lastCursor: nextCursor, lastEvent: event },
+    );
     onStateChanged?.(event);
     return 'accepted';
   }
@@ -402,44 +448,42 @@ export class RealtimeSyncStore {
         signal,
         reconnectAttempt,
       );
-
-      if (
-        isAborted(signal) ||
-        result.kind === 'aborted' ||
-        result.kind === 'resync_failed' ||
-        result.kind === 'fatal_error'
-      ) {
+      if (isAborted(signal) || isTerminalAttemptResult(result)) {
         return;
       }
-
       if (result.kind === 'resync_completed') {
         reconnectAttempt = 0;
         consecutiveResyncs = result.hadAcceptedEvent ? 1 : consecutiveResyncs + 1;
-        if (consecutiveResyncs > 1) {
-          const backoffMs = computeBackoffDelayMs(consecutiveResyncs - 2, this.backoff);
-          const delayMs =
-            result.retryMs !== null && result.retryMs > 0
-              ? Math.min(this.backoff.maxDelayMs, Math.max(result.retryMs, backoffMs))
-              : backoffMs;
-          const shouldContinue = await waitForBackoff(delayMs, signal);
-          if (!shouldContinue) {
-            return;
-          }
+        const shouldContinue = await this.waitAfterResync(
+          consecutiveResyncs,
+          result.retryMs,
+          signal,
+        );
+        if (!shouldContinue) {
+          return;
         }
         continue;
       }
-
       consecutiveResyncs = 0;
-      if (result.hadAcceptedEvent) {
-        reconnectAttempt = 0;
-      }
+      reconnectAttempt = result.hadAcceptedEvent ? 0 : reconnectAttempt;
       const delayMs = computeBackoffDelayMs(reconnectAttempt, this.backoff);
       reconnectAttempt += 1;
-      const shouldContinue = await waitForBackoff(delayMs, signal);
-      if (!shouldContinue) {
+      if (!(await waitForBackoff(delayMs, signal))) {
         return;
       }
     }
+  }
+
+  private async waitAfterResync(
+    consecutiveResyncs: number,
+    retryMs: number | null,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    if (consecutiveResyncs <= 1) {
+      return true;
+    }
+    const delayMs = computeResyncBackoffMs(consecutiveResyncs, retryMs, this.backoff);
+    return waitForBackoff(delayMs, signal);
   }
 
   private async consumeStreamAttempt(
@@ -452,101 +496,122 @@ export class RealtimeSyncStore {
     if (isAborted(signal)) {
       return { kind: 'aborted' };
     }
-
-    const lastEventId =
-      this.state.lastCursor !== null && this.state.lastCursor.sequence > 0
-        ? formatSseCursor(this.state.lastCursor)
-        : undefined;
-    const streamOptions: { readonly lastEventId?: string; readonly sessionId?: string } = {
-      ...(lastEventId !== undefined ? { lastEventId } : {}),
-      ...(callbacks.sessionId !== undefined ? { sessionId: callbacks.sessionId } : {}),
-    };
-
-    const nextStatus: RealtimeSyncStatus = this.state.mutationsLocked
-      ? 'resync_required'
-      : reconnectAttempt > 0
-        ? 'connecting'
-        : 'live';
-    this.setState({
-      ...this.state,
-      status: nextStatus,
-      errorMessage: null,
-    });
+    const streamOptions = buildStreamOptions(this.state.lastCursor, callbacks.sessionId);
+    this.setState(
+      this.state.mutationsLocked
+        ? { ...this.baseState(), status: 'resync_required', workspaceId, mutationsLocked: true, resyncNotice: this.state.resyncNotice, errorMessage: null }
+        : { ...this.baseState(), status: resolveAttemptStartStatus(reconnectAttempt), workspaceId, mutationsLocked: false, resyncNotice: null, errorMessage: null },
+    );
 
     const attemptController = new AbortController();
     const onConnectionAbort = (): void => {
       attemptController.abort();
     };
     signal.addEventListener('abort', onConnectionAbort, { once: true });
-
-    let hadAcceptedEvent = false;
-    let resyncMessage: OrchestrationSseMessage | null = null;
+    const progress: StreamAttemptProgress = { hadAcceptedEvent: false, resyncMessage: null };
 
     try {
-      for await (const msg of client.streamWorkspaceEvents(
+      const aborted = await this.drainStreamAttempt(
         workspaceId,
+        client,
+        callbacks,
+        signal,
+        attemptController,
         streamOptions,
-        attemptController.signal,
-      )) {
-        if (isAborted(signal)) {
-          return { kind: 'aborted' };
-        }
-        const outcome = this.applySseMessage(msg, callbacks.onStateChanged);
-        if (outcome === 'accepted') {
-          hadAcceptedEvent = true;
-        } else if (outcome === 'resync_required') {
-          resyncMessage = msg;
-          attemptController.abort();
-          break;
-        }
-      }
-
-      if (isAborted(signal)) {
+        progress,
+      );
+      if (aborted || isAborted(signal)) {
         return { kind: 'aborted' };
       }
-      if (resyncMessage !== null) {
-        const resyncOk = await this.executeResyncCallback(callbacks, signal);
-        if (isAborted(signal)) {
-          return { kind: 'aborted' };
-        }
-        if (!resyncOk) {
-          return { kind: 'resync_failed' };
-        }
-        return {
-          kind: 'resync_completed',
-          retryMs: resyncMessage.type === 'resync_required' ? resyncMessage.retryMs : null,
-          hadAcceptedEvent,
-        };
+      if (progress.resyncMessage !== null) {
+        return await this.finishResyncAttempt(
+          workspaceId,
+          progress.resyncMessage,
+          callbacks,
+          signal,
+          progress.hadAcceptedEvent,
+        );
       }
-      return { kind: 'eof', hadAcceptedEvent };
+      return { kind: 'eof', hadAcceptedEvent: progress.hadAcceptedEvent };
     } catch (error: unknown) {
       if (isAbortError(error, signal)) {
         return { kind: 'aborted' };
       }
-      if (error instanceof GatewayOfflineError) {
-        this.setState({
-          ...this.state,
-          status: 'offline',
-          errorMessage: error.message,
-        });
-        return { kind: 'retryable_failure', hadAcceptedEvent };
-      }
-      const message = error instanceof Error ? error.message : 'SSE connection error';
-      this.setState({
-        ...this.state,
-        status: 'error',
-        errorMessage: message,
-      });
-      return isNonRetryableStreamError(error)
-        ? { kind: 'fatal_error' }
-        : { kind: 'retryable_failure', hadAcceptedEvent };
+      return this.recordStreamAttemptError(workspaceId, error, progress.hadAcceptedEvent);
     } finally {
       attemptController.abort();
       signal.removeEventListener('abort', onConnectionAbort);
     }
   }
 
+  private async drainStreamAttempt(
+    workspaceId: WorkspaceId,
+    client: GatewayClient,
+    callbacks: RealtimeSyncCallbacks,
+    signal: AbortSignal,
+    attemptController: AbortController,
+    streamOptions: { readonly lastEventId?: string; readonly sessionId?: string },
+    progress: StreamAttemptProgress,
+  ): Promise<boolean> {
+    for await (const msg of client.streamWorkspaceEvents(
+      workspaceId,
+      streamOptions,
+      attemptController.signal,
+    )) {
+      if (isAborted(signal)) {
+        return true;
+      }
+      const outcome = this.applySseMessage(msg, callbacks.onStateChanged);
+      if (outcome === 'accepted') {
+        progress.hadAcceptedEvent = true;
+      } else if (outcome === 'resync_required') {
+        progress.resyncMessage = msg;
+        attemptController.abort();
+        break;
+      }
+    }
+    return false;
+  }
+
+  private async finishResyncAttempt(
+    workspaceId: WorkspaceId,
+    resyncMessage: OrchestrationSseMessage,
+    callbacks: RealtimeSyncCallbacks,
+    signal: AbortSignal,
+    hadAcceptedEvent: boolean,
+  ): Promise<StreamAttemptResult> {
+    const resyncOk = await this.executeResyncCallback(workspaceId, callbacks, signal);
+    if (isAborted(signal)) {
+      return { kind: 'aborted' };
+    }
+    if (!resyncOk) {
+      return { kind: 'resync_failed' };
+    }
+    return {
+      kind: 'resync_completed',
+      retryMs: resyncMessage.type === 'resync_required' ? resyncMessage.retryMs : null,
+      hadAcceptedEvent,
+    };
+  }
+
+  private recordStreamAttemptError(
+    workspaceId: WorkspaceId,
+    error: unknown,
+    hadAcceptedEvent: boolean,
+  ): StreamAttemptResult {
+    if (error instanceof GatewayOfflineError) {
+      this.setState({ ...this.baseState(), status: 'offline', workspaceId, mutationsLocked: this.state.mutationsLocked, resyncNotice: this.state.resyncNotice, errorMessage: error.message });
+      return { kind: 'retryable_failure', hadAcceptedEvent };
+    }
+    const message = error instanceof Error ? error.message : 'SSE connection error';
+    this.setState({ ...this.baseState(), status: 'error', workspaceId, mutationsLocked: this.state.mutationsLocked, resyncNotice: this.state.resyncNotice, errorMessage: message });
+    return isNonRetryableStreamError(error)
+      ? { kind: 'fatal_error' }
+      : { kind: 'retryable_failure', hadAcceptedEvent };
+  }
+
   private async executeResyncCallback(
+    workspaceId: WorkspaceId,
     callbacks: RealtimeSyncCallbacks,
     signal: AbortSignal,
   ): Promise<boolean> {
@@ -558,14 +623,13 @@ export class RealtimeSyncStore {
       const notice = this.state.resyncNotice;
       this.activeEpoch = notice !== null ? notice.currentEpoch : null;
       this.setState({
-        ...this.state,
+        ...this.baseState(),
         status: 'live',
+        workspaceId,
         mutationsLocked: false,
         resyncNotice: null,
-        lastCursor:
-          notice !== null
-            ? { epoch: notice.currentEpoch, sequence: notice.lastDeliveredSequence }
-            : null,
+        errorMessage: null,
+        lastCursor: notice !== null ? { epoch: notice.currentEpoch, sequence: notice.lastDeliveredSequence } : null,
         resyncGeneration: this.state.resyncGeneration + 1,
       });
       return true;
@@ -574,14 +638,17 @@ export class RealtimeSyncStore {
         return false;
       }
       const message = error instanceof Error ? error.message : 'Canonical resync failed';
-      this.setState({
-        ...this.state,
-        status: 'resync_required',
-        mutationsLocked: true,
-        errorMessage: message,
-      });
+      this.setState({ ...this.baseState(), status: 'resync_required', workspaceId, mutationsLocked: true, resyncNotice: this.state.resyncNotice, errorMessage: message });
       return false;
     }
+  }
+
+  private baseState(): RealtimeSyncStateBase {
+    return {
+      lastCursor: this.state.lastCursor,
+      lastEvent: this.state.lastEvent,
+      resyncGeneration: this.state.resyncGeneration,
+    };
   }
 
   private setState(next: RealtimeSyncState): void {

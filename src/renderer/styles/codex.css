@@ -690,103 +690,6 @@ body,
    Discussion Web Search Toggle:
    Unmistakable ON/OFF pill + roving magnifying-loupe & globe radar scan
    --------------------------------------------------------------------------- */
-.web-search-pill {
-  position: relative;
-  overflow: hidden;
-  background-color: var(--sidebar);
-  border-color: var(--debate-border);
-  color: var(--muted-foreground);
-  transition:
-    color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.web-search-pill:hover:enabled {
-  color: var(--foreground);
-  border-color: color-mix(in srgb, var(--debate-border) 65%, var(--foreground));
-}
-
-.web-search-pill:active:enabled {
-  transform: scale(0.975);
-}
-
-.web-search-pill[data-active="true"] {
-  color: color-mix(in srgb, var(--link) 76%, var(--foreground));
-  border-color: color-mix(in srgb, var(--link) 52%, var(--electric-cyan));
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--link) 10%, var(--card)),
-    color-mix(in srgb, var(--electric-cyan) 12%, var(--link-soft))
-  );
-  box-shadow:
-    0 2px 10px -2px color-mix(in srgb, var(--link) 24%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.72);
-}
-
-.web-search-pill[data-active="true"]:hover:enabled {
-  border-color: color-mix(in srgb, var(--link) 68%, var(--electric-cyan));
-}
-
-.web-search-pill::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transform: translateX(-115%);
-  background: linear-gradient(
-    105deg,
-    transparent 20%,
-    color-mix(in srgb, var(--electric-cyan) 28%, rgba(255, 255, 255, 0.75)) 50%,
-    transparent 80%
-  );
-}
-
-@keyframes web-search-pill-sheen {
-  0% {
-    opacity: 0;
-    transform: translateX(-115%);
-  }
-  20% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(115%);
-  }
-}
-
-.web-search-pill[data-burst="true"][data-active="true"]::after {
-  animation: web-search-pill-sheen 640ms cubic-bezier(0.16, 1, 0.3, 1) 1 both;
-}
-
-.web-search-switch-track {
-  background-color: var(--secondary-hover);
-  border-color: color-mix(in srgb, var(--debate-border) 80%, transparent);
-  transition:
-    background-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.web-search-pill[data-active="true"] .web-search-switch-track {
-  background-color: var(--link);
-  border-color: color-mix(in srgb, var(--link) 75%, var(--electric-cyan));
-}
-
-.web-search-switch-thumb {
-  background-color: var(--card);
-  transform: translateX(0);
-  box-shadow: 0 1px 2px rgba(20, 20, 23, 0.2);
-  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.web-search-pill[data-active="true"] .web-search-switch-thumb {
-  transform: translateX(12px);
-}
-
 .web-search-scan-icon {
   overflow: visible;
 }
@@ -987,118 +890,6 @@ body,
 
 .web-search-scan-icon[data-burst="true"][data-active="false"] .web-search-loupe {
   animation: web-search-loupe-park 180ms cubic-bezier(0.16, 1, 0.3, 1) 1 both;
-}
-
-/* Notification Bell Chime Swing */
-@keyframes notification-bell-chime {
-  0% {
-    transform: rotate(0deg) scale(1);
-  }
-  18% {
-    transform: rotate(16deg) scale(1.08);
-  }
-  38% {
-    transform: rotate(-14deg) scale(1.08);
-  }
-  58% {
-    transform: rotate(9deg) scale(1.04);
-  }
-  78% {
-    transform: rotate(-5deg) scale(1.02);
-  }
-  100% {
-    transform: rotate(0deg) scale(1);
-  }
-}
-
-.notification-bell-icon {
-  transform-origin: 50% 18%;
-}
-
-.notification-bell-icon[data-burst="true"] {
-  animation: notification-bell-chime 560ms cubic-bezier(0.16, 1, 0.3, 1) 1 both;
-}
-
-/* ---------------------------------------------------------------------------
-   Settings Triad Persona Injection Stage:
-   Refined Sage / Butter / Lavender orbital nodes + rotating halo + injection wave
-   --------------------------------------------------------------------------- */
-.triad-persona-stage-surface {
-  background:
-    radial-gradient(circle at 50% 18%, color-mix(in srgb, var(--debate-butter-soft) 55%, transparent), transparent 46%),
-    radial-gradient(circle at 18% 82%, color-mix(in srgb, var(--debate-sage-soft) 62%, transparent), transparent 48%),
-    radial-gradient(circle at 82% 82%, color-mix(in srgb, var(--debate-lavender-soft) 62%, transparent), transparent 48%),
-    var(--card);
-}
-
-.triad-persona-circle-a {
-  background: linear-gradient(145deg, var(--card), var(--debate-sage-bg));
-  border-color: var(--debate-sage-border);
-  color: var(--debate-sage-ink);
-  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--debate-sage-accent) 28%, transparent);
-}
-
-.triad-persona-circle-a[data-selected="true"],
-.triad-persona-circle-a[data-injected="true"] {
-  border-color: var(--debate-sage-accent);
-  background: linear-gradient(145deg, var(--debate-sage-bg), var(--debate-sage-soft));
-  box-shadow: 0 10px 26px -8px color-mix(in srgb, var(--debate-sage-accent) 38%, transparent);
-}
-
-.triad-persona-circle-moderator {
-  background: linear-gradient(145deg, var(--card), var(--debate-butter-bg));
-  border-color: var(--debate-butter-border);
-  color: var(--debate-butter-ink);
-  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--debate-butter-accent) 28%, transparent);
-}
-
-.triad-persona-circle-moderator[data-selected="true"],
-.triad-persona-circle-moderator[data-injected="true"] {
-  border-color: var(--debate-butter-accent);
-  background: linear-gradient(145deg, var(--debate-butter-bg), var(--debate-butter-soft));
-  box-shadow: 0 10px 26px -8px color-mix(in srgb, var(--debate-butter-accent) 38%, transparent);
-}
-
-.triad-persona-circle-b {
-  background: linear-gradient(145deg, var(--card), var(--debate-lavender-bg));
-  border-color: var(--debate-lavender-border);
-  color: var(--debate-lavender-ink);
-  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--debate-lavender-accent) 28%, transparent);
-}
-
-.triad-persona-circle-b[data-selected="true"],
-.triad-persona-circle-b[data-injected="true"] {
-  border-color: var(--debate-lavender-accent);
-  background: linear-gradient(145deg, var(--debate-lavender-bg), var(--debate-lavender-soft));
-  box-shadow: 0 10px 26px -8px color-mix(in srgb, var(--debate-lavender-accent) 38%, transparent);
-}
-
-@keyframes triad-orbit-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes triad-persona-inject-wave {
-  0% {
-    opacity: 0.9;
-    transform: scale(0.88);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.32);
-  }
-}
-
-.triad-persona-orbit-ring {
-  animation: triad-orbit-spin 18s linear infinite;
-}
-
-.triad-persona-inject-ring {
-  animation: triad-persona-inject-wave 620ms cubic-bezier(0.16, 1, 0.3, 1) 1 both;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1478,6 +1269,109 @@ body,
 }
 
 /* ---------------------------------------------------------------------------
+   Helium Extra High Signature Theme: Geissler Spectral Rose-Coral + D3 Gold
+   --------------------------------------------------------------------------- */
+:root {
+  --helium-rose: #e11d48;
+  --helium-rose-deep: #be123c;
+  --helium-rose-soft: rgba(225, 29, 72, 0.12);
+  --helium-extra-deep: #881337;
+  --helium-extra-crimson: #be123c;
+  --helium-extra-primary: #f43f5e;
+  --helium-extra-coral: #fb7185;
+  --helium-extra-d3-gold: #fbbf24;
+}
+
+.extra-slider-track[data-extra="true"][data-extra-variant="helium"] {
+  background: linear-gradient(
+    90deg,
+    rgba(190, 18, 60, 0.16) 0%,
+    rgba(244, 63, 94, 0.24) 55%,
+    rgba(251, 191, 36, 0.26) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px rgba(244, 63, 94, 0.45),
+    0 0 16px -2px rgba(225, 29, 72, 0.42),
+    0 0 28px -4px rgba(251, 191, 36, 0.3);
+}
+
+.effect-slider-fill[data-extra="true"][data-extra-variant="helium"] {
+  background-image: linear-gradient(
+    90deg,
+    var(--helium-extra-deep) 0%,
+    var(--helium-extra-crimson) 14%,
+    var(--helium-extra-primary) 28%,
+    var(--helium-extra-coral) 44%,
+    var(--helium-extra-d3-gold) 56%,
+    var(--helium-extra-crimson) 68%,
+    var(--foreground) 82%,
+    var(--foreground) 100%
+  );
+  background-size: 300% 100%;
+  background-position: 0% 50%;
+  animation:
+    ultra-purple-creep-fill 640ms cubic-bezier(0.22, 1, 0.36, 1) 1,
+    ultra-plasma-flow 2.4s ease-in-out 640ms infinite;
+  box-shadow:
+    0 0 12px rgba(244, 63, 94, 0.62),
+    0 0 22px rgba(251, 191, 36, 0.38);
+}
+
+.effect-slider-thumb[data-extra="true"][data-extra-variant="helium"] {
+  border-color: var(--helium-extra-primary);
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #fff1f2 55%, #fecdd3 100%);
+  box-shadow:
+    0 0 0 2px rgba(244, 63, 94, 0.45),
+    0 0 14px rgba(225, 29, 72, 0.72),
+    0 0 24px rgba(251, 191, 36, 0.42);
+}
+
+.extra-neon-text[data-extra="true"][data-extra-variant="helium"] {
+  background: linear-gradient(
+    90deg,
+    #9f1239 0%,
+    #e11d48 25%,
+    #f43f5e 50%,
+    #f59e0b 75%,
+    #e11d48 100%
+  );
+  background-size: 240% auto;
+  color: #e11d48;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: ultra-text-dye-wave 2.6s ease-in-out infinite;
+}
+
+.extra-trigger-pill[data-extra="true"][data-extra-variant="helium"] {
+  border-color: rgba(225, 29, 72, 0.62);
+  background: linear-gradient(
+    135deg,
+    rgba(190, 18, 60, 0.12) 0%,
+    rgba(244, 63, 94, 0.18) 60%,
+    rgba(251, 191, 36, 0.14) 100%
+  );
+  box-shadow:
+    0 0 0 1px rgba(225, 29, 72, 0.28),
+    0 0 14px -2px rgba(225, 29, 72, 0.45);
+}
+
+.helium-orbital-ring-a {
+  transform-origin: center;
+  animation: ultra-neural-spin 2.2s linear infinite;
+}
+
+.helium-orbital-ring-b {
+  transform-origin: center;
+  animation: ultra-neural-counter-spin 1.7s linear infinite;
+}
+
+.helium-orbital-core {
+  transform-origin: center;
+  animation: ultra-core-pulse 950ms ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------------------
    Provider-Aware 'Max' Effect:
    - data-max="claude": Warm Terracotta-Orange Primary Solar Dye + Ember Corona
    - data-max="codex":  Signature Codex Purple Hyper-Reasoning Palette
@@ -1717,25 +1611,6 @@ body,
     border-color 150ms ease;
 }
 
-.ceo-stepper-fill {
-  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: width;
-}
-
-.ceo-step-transition {
-  transition:
-    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.ceo-card-cascade {
-  transition:
-    opacity 280ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 220ms ease,
-    border-color 180ms ease;
-}
-
 /* ---------------------------------------------------------------------------
    Heterarchy DAG Mode Choreography:
    - DAG Mode: directed topological wave sweep & sequential node cascade
@@ -1894,190 +1769,6 @@ body,
     color 180ms ease-out;
 }
 
-/* ---------------------------------------------------------------------------
-   Discussion Triad Unified Blended Surfaces & Live Solid Circuit:
-   Sage Green + Pastel Lavender + Butter Yellow unified harmony
-   --------------------------------------------------------------------------- */
-.debate-harmony-card {
-  background:
-    radial-gradient(
-      circle at 88% 12%,
-      color-mix(in srgb, var(--debate-butter-soft) 56%, transparent) 0%,
-      transparent 48%
-    ),
-    linear-gradient(
-      132deg,
-      var(--debate-sage-bg) 0%,
-      color-mix(in srgb, var(--debate-butter-bg) 72%, var(--card)) 48%,
-      var(--debate-lavender-bg) 100%
-    );
-  border-color: var(--debate-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    var(--shadow-composer);
-}
-
-.debate-harmony-card[data-speaking="true"] {
-  border-color: var(--debate-butter-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    var(--shadow-floating);
-}
-
-.debate-harmony-composer {
-  background:
-    radial-gradient(
-      circle at 92% 16%,
-      color-mix(in srgb, var(--debate-butter-soft) 48%, transparent) 0%,
-      transparent 44%
-    ),
-    linear-gradient(
-      128deg,
-      color-mix(in srgb, var(--debate-sage-bg) 56%, var(--card)) 0%,
-      var(--card) 48%,
-      color-mix(in srgb, var(--debate-lavender-bg) 60%, var(--card)) 100%
-    );
-  border-color: var(--debate-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    var(--shadow-floating);
-}
-
-.debate-harmony-composer[data-running="true"] {
-  border-color: var(--debate-butter-border);
-}
-
-.debate-harmony-badge-icon {
-  background: linear-gradient(
-    135deg,
-    var(--debate-sage-bg) 0%,
-    var(--debate-butter-bg) 52%,
-    var(--debate-lavender-bg) 100%
-  );
-  border-color: var(--debate-border);
-  color: var(--debate-ink);
-}
-
-.debate-harmony-rostrum {
-  background:
-    radial-gradient(
-      circle at 50% 0%,
-      color-mix(in srgb, var(--debate-butter-soft) 68%, transparent) 0%,
-      transparent 65%
-    ),
-    linear-gradient(
-      135deg,
-      var(--debate-sage-bg) 0%,
-      var(--card) 50%,
-      var(--debate-lavender-bg) 100%
-    );
-  border-color: var(--debate-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    var(--shadow-composer);
-}
-
-.debate-harmony-rostrum[data-speaking="true"] {
-  border-color: var(--debate-butter-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    var(--shadow-floating);
-}
-
-/* Orbital Moderator Dial (A+B Hybrid Variant 1) */
-.debate-orbital-inner {
-  width: 4.375rem;
-  height: 4.375rem;
-}
-
-@keyframes debate-orbital-halo-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.32;
-  }
-  50% {
-    transform: scale(1.08);
-    opacity: 0.78;
-  }
-}
-
-@keyframes debate-beam-forward {
-  0% {
-    stroke-dashoffset: 0.28;
-    opacity: 0;
-  }
-  20%,
-  78% {
-    opacity: 1;
-  }
-  100% {
-    stroke-dashoffset: -1;
-    opacity: 0;
-  }
-}
-
-@keyframes debate-beam-backward {
-  0% {
-    stroke-dashoffset: -1;
-    opacity: 0;
-  }
-  20%,
-  78% {
-    opacity: 1;
-  }
-  100% {
-    stroke-dashoffset: 0.28;
-    opacity: 0;
-  }
-}
-
-.debate-orbital-halo {
-  animation: debate-orbital-halo-pulse 2.4s ease-in-out infinite;
-}
-
-.debate-beam-l2c,
-.debate-beam-out-right {
-  stroke-dasharray: 0.26 1.2;
-  animation: debate-beam-forward 1.65s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-.debate-beam-r2c,
-.debate-beam-out-left {
-  stroke-dasharray: 0.26 1.2;
-  animation: debate-beam-backward 1.65s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-@keyframes debate-live-glide {
-  0% {
-    stroke-dashoffset: 1.24;
-    opacity: 0;
-  }
-  16%,
-  84% {
-    opacity: 0.95;
-  }
-  100% {
-    stroke-dashoffset: 0;
-    opacity: 0;
-  }
-}
-
-@keyframes debate-live-glide-reverse {
-  0% {
-    stroke-dashoffset: 0;
-    opacity: 0;
-  }
-  16%,
-  84% {
-    opacity: 0.95;
-  }
-  100% {
-    stroke-dashoffset: 1.24;
-    opacity: 0;
-  }
-}
-
 @keyframes debate-spark-pulse {
   0%,
   100% {
@@ -2090,70 +1781,16 @@ body,
   }
 }
 
-.debate-live-signal {
-  stroke-dasharray: 0.24 1;
-  animation: debate-live-glide 2.2s cubic-bezier(0.32, 0, 0.24, 1) infinite;
-}
-
-.debate-live-signal-fast {
-  stroke-dasharray: 0.28 1;
-  animation: debate-live-glide 1.35s cubic-bezier(0.28, 0, 0.22, 1) infinite;
-}
-
-.debate-live-signal-reverse {
-  stroke-dasharray: 0.24 1;
-  animation: debate-live-glide-reverse 2.4s cubic-bezier(0.32, 0, 0.24, 1) 420ms infinite;
-}
-
-.debate-live-signal-reverse-fast {
-  stroke-dasharray: 0.28 1;
-  animation: debate-live-glide-reverse 1.45s cubic-bezier(0.28, 0, 0.22, 1) 240ms infinite;
-}
-
 .debate-spark-dot {
   animation: debate-spark-pulse 1.5s ease-in-out infinite;
-}
-
-/* Smooth vertical alpha masks for scrollable reasoning streams */
-.debate-reasoning-fade-top {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22px, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 22px, #000 100%);
-}
-
-.debate-reasoning-fade-bottom {
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 26px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 26px), transparent 100%);
-}
-
-.debate-reasoning-fade-both {
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0%,
-    #000 22px,
-    #000 calc(100% - 26px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0%,
-    #000 22px,
-    #000 calc(100% - 26px),
-    transparent 100%
-  );
 }
 
 @media (prefers-reduced-motion: reduce) {
   .effect-slider-thumb,
   .effect-slider-fill,
-  .ceo-stepper-fill,
-  .ceo-step-transition,
-  .ceo-card-cascade,
   .full-access-shield-pill,
   .composer-form-surface,
   .execution-mode-choice,
-  .web-search-pill,
-  .web-search-switch-track,
-  .web-search-switch-thumb,
   .web-search-globe,
   .web-search-loupe-lens {
     transition: none;
@@ -2171,6 +1808,12 @@ body,
   .ultra-purple-text[data-ultra="true"],
   .ultra-purple-text[data-max="codex"],
   .extra-neon-text[data-extra="true"],
+  .extra-neon-text[data-extra="true"][data-extra-variant="helium"],
+  .effect-slider-fill[data-extra="true"],
+  .effect-slider-fill[data-extra="true"][data-extra-variant="helium"],
+  .helium-orbital-ring-a,
+  .helium-orbital-ring-b,
+  .helium-orbital-core,
   .max-orange-text[data-max="claude"],
   .effect-slider-fill[data-max="claude"],
   .effect-slider-fill[data-max="codex"],
@@ -2188,17 +1831,7 @@ body,
   .dag-mode-wave-surface::before,
   .dag-preview-signal,
   .dag-preview-node,
-  .debate-live-signal,
-  .debate-live-signal-fast,
-  .debate-live-signal-reverse,
-  .debate-live-signal-reverse-fast,
-  .debate-orbital-halo,
-  .debate-beam-l2c,
-  .debate-beam-r2c,
-  .debate-beam-out-left,
-  .debate-beam-out-right,
   .debate-spark-dot,
-  .web-search-pill[data-burst="true"][data-active="true"]::after,
   .web-search-scan-icon[data-active="true"] .web-search-loupe,
   .web-search-scan-icon[data-active="true"] .web-search-node-2,
   .web-search-scan-icon[data-burst="true"][data-active="true"] .web-search-loupe,
@@ -2207,10 +1840,7 @@ body,
   .web-search-scan-icon[data-burst="true"][data-active="true"] .web-search-node-1,
   .web-search-scan-icon[data-burst="true"][data-active="true"] .web-search-node-2,
   .web-search-scan-icon[data-burst="true"][data-active="true"] .web-search-node-3,
-  .web-search-scan-icon[data-burst="true"][data-active="false"] .web-search-loupe,
-  .notification-bell-icon[data-burst="true"],
-  .triad-persona-orbit-ring,
-  .triad-persona-inject-ring {
+  .web-search-scan-icon[data-burst="true"][data-active="false"] .web-search-loupe {
     animation: none;
   }
 

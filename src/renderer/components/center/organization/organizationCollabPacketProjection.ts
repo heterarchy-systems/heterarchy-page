@@ -107,6 +107,8 @@ export function buildCollabSessionTaskSummary(
   const totalCount = Math.max(session.selectedTeamIds.length, teamRuns.length);
   return {
     dagRunId: session.collabSessionId,
+    entryKind: 'collab_session',
+    collabSessionId: session.collabSessionId,
     title: session.title,
     runState: mapCollabSessionStateToDagState(session.state),
     isLive: isCollabSessionInProgress(session.state),
@@ -199,6 +201,8 @@ export function projectCollabSessionExchanges(
       toProfileId: null,
       summary: packet.summary,
       promptPreview: truncateText(cleanPromptPreviewText(previewSource), PROMPT_PREVIEW_MAX_CHARS),
+      fullPromptText: previewSource,
+      verifiedReceipt: false,
       bodyMarkdown: packet.bodyMarkdown,
       decisionRequest: packet.decisionRequest,
       riskAndStatus: packet.riskAndStatus,
@@ -470,6 +474,8 @@ export function extractLegacyFencedExchangesForRun(
       toProfileId: null,
       summary: report.summary,
       promptPreview: truncateText(cleanPromptPreviewText(report.bodyMarkdown), PROMPT_PREVIEW_MAX_CHARS),
+      fullPromptText: report.bodyMarkdown,
+      verifiedReceipt: false,
       bodyMarkdown: report.bodyMarkdown,
       decisionRequest: report.decisionRequest,
       riskAndStatus: report.riskAndStatus,
@@ -497,6 +503,8 @@ export function extractLegacyFencedExchangesForRun(
       toProfileId: null,
       summary: peer.summary,
       promptPreview: truncateText(cleanPromptPreviewText(peer.bodyMarkdown), PROMPT_PREVIEW_MAX_CHARS),
+      fullPromptText: peer.bodyMarkdown,
+      verifiedReceipt: false,
       bodyMarkdown: peer.bodyMarkdown,
       acceptanceCriteria: peer.acceptanceCriteria,
       worktreeSnapshotOid: peer.worktreeSnapshotOid,
@@ -524,17 +532,33 @@ export function resolveEffectiveCollabInspection(
 export function buildAvailableGraphRunsWithCollab(params: {
   readonly collabSessions: readonly OrganizationCollabSession[] | undefined;
   readonly effectiveCollab: OrganizationCollabInspection | null;
+  readonly allCollabChildRunIds?: ReadonlySet<string> | undefined;
   readonly availableBundles: readonly InspectedOrganizationRunBundle[];
   readonly maxRuns: number;
   readonly buildBundleSummary: (bundle: InspectedOrganizationRunBundle) => TeamActiveTaskSummary;
 }): readonly TeamActiveTaskSummary[] {
-  const { collabSessions, effectiveCollab, availableBundles, maxRuns, buildBundleSummary } = params;
-  const childRunIds = new Set((effectiveCollab?.teamRuns ?? []).map((tr) => tr.dagRunId));
+  const {
+    collabSessions,
+    effectiveCollab,
+    allCollabChildRunIds,
+    availableBundles,
+    maxRuns,
+    buildBundleSummary,
+  } = params;
+  const childRunIds = new Set<string>(allCollabChildRunIds ?? []);
+  for (const teamRun of effectiveCollab?.teamRuns ?? []) {
+    childRunIds.add(teamRun.dagRunId);
+  }
+  const hasCollabSessions = (collabSessions?.length ?? 0) > 0;
   const sessionTasks = (collabSessions ?? []).map((session) =>
     buildCollabSessionTaskSummary(session, effectiveCollab),
   );
   const standaloneTasks = availableBundles
-    .filter((b) => !childRunIds.has(b.run.dagRunId))
+    .filter((b) => {
+      if (childRunIds.has(b.run.dagRunId)) return false;
+      if (hasCollabSessions && b.run.title.trimStart().startsWith('[Collab]')) return false;
+      return true;
+    })
     .map(buildBundleSummary);
   return [...sessionTasks, ...standaloneTasks].slice(0, maxRuns);
 }

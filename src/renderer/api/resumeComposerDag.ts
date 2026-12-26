@@ -5,7 +5,6 @@ import {
   type DagRunId,
   type SnapshotId,
 } from '../../shared/ids';
-import type { DagRunView } from '../components/types/uiModels';
 import { i18n } from '../i18n';
 import type { GatewayClient } from './gatewayClient';
 import {
@@ -27,7 +26,7 @@ export interface ResumeComposerDagParams {
   readonly client: GatewayClient;
   readonly scope: ForgeWorkspaceScope;
   readonly dagRunId: DagRunId;
-  readonly approvalMode?: ComposerApprovalMode | undefined;
+  readonly approvalMode: ComposerApprovalMode;
   readonly excludedModelIds?: readonly string[] | undefined;
   readonly workspaceHostPath?: string | null | undefined;
   readonly forgeSessionId?: string | undefined;
@@ -48,43 +47,10 @@ function tryParseDagRunId(raw: string | undefined): DagRunId | null {
 }
 
 /**
- * Determines whether a DAG run can be resumed by the backend Autonomous DAG-Run Driver.
- */
-export function canResumeDagRun(params: {
-  readonly dagRun: Pick<DagRunView, 'state' | 'members' | 'driverStatus'> | null | undefined;
-  readonly isPaused: boolean;
-  readonly isLocallyDriving: boolean;
-}): boolean {
-  const { dagRun, isPaused, isLocallyDriving } = params;
-  if (dagRun === null || dagRun === undefined) {
-    return false;
-  }
-  if (dagRun.state === 'HUMAN_REVIEW') {
-    return dagRun.driverStatus !== 'RUNNING';
-  }
-  if (dagRun.state !== 'ACTIVE' && dagRun.state !== 'REPLAN_REQUESTED') {
-    return false;
-  }
-  if (isPaused || dagRun.driverStatus === 'PAUSED') {
-    return true;
-  }
-  if (dagRun.driverStatus === 'RUNNING') {
-    return false;
-  }
-  if (dagRun.driverStatus === 'IDLE') {
-    return !isLocallyDriving;
-  }
-  if (isLocallyDriving || dagRun.members.some((m) => m.memberState === 'WORKING')) {
-    return false;
-  }
-  return dagRun.members.some((m) => m.memberState === 'WAKE_QUEUED');
-}
-
-/**
  * Resumes an existing `ACTIVE` DAG run on the backend Autonomous DAG-Run Driver
  * (`POST .../dag-runs/${dagRunId}/resume`) and passively watches progress until completion or pause.
  */
-export async function resumeComposerDagRun(params: ResumeComposerDagParams): Promise<void> {
+async function resumeComposerDagRun(params: ResumeComposerDagParams): Promise<void> {
   const {
     client,
     scope,
@@ -111,7 +77,7 @@ export async function resumeComposerDagRun(params: ResumeComposerDagParams): Pro
       {
         requestId: createRequestId(),
         defaultWorktreePath: resolveDefaultWorktreePath(workspaceHostPath, scope),
-        ...(wireApprovalMode !== undefined ? { approvalMode: wireApprovalMode } : {}),
+        approvalMode: wireApprovalMode,
         permissions: resolveDagRunExecutionPermissions(approvalMode),
         ...(normalizedExcluded.length > 0 ? { excludedModels: normalizedExcluded } : {}),
         ...(forgeSessionId !== undefined && forgeSessionId.trim().length > 0
@@ -186,7 +152,8 @@ export async function executeStudioDagResume(
       client: options.client,
       scope: options.scope,
       dagRunId: parsedRunId,
-      approvalMode: options.approvalMode,
+      // Fail closed to read-only when caller did not carry an explicit approval mode.
+      approvalMode: options.approvalMode ?? 'ask_for_approval',
       excludedModelIds: options.excludedModelIds,
       workspaceHostPath: options.workspaceHostPath,
       signal: controller.signal,

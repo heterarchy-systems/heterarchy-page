@@ -21,7 +21,7 @@ export interface GovernanceDetailFailure {
 export interface GovernanceSource<G, M, S> {
   readonly readState: (signal: AbortSignal) => Promise<G>;
   /** Hands a fresh read to the rest of the screen (for example the team's leadership). */
-  readonly onState: (state: G) => void;
+  readonly onState?: ((state: G) => void) | undefined;
   /** The vote and selection to show for this state and the operator's focus. */
   readonly toShow: (state: G, focus: Focus) => Focus;
   readonly readMotion: (id: string, signal: AbortSignal) => Promise<M>;
@@ -172,7 +172,7 @@ export function useGovernanceReads<G, M, S>(source: GovernanceSource<G, M, S>): 
       if (superseded()) return;
       setState(next);
       setFailure(null);
-      source.onState(next);
+      source.onState?.(next);
       const details = await loadShown(source, next, focusRef.current, controller.signal);
       if (superseded()) return;
       const applied = applyDetailRead(source, details, shownRef.current);

@@ -14,7 +14,6 @@ import {
 } from '../../src/renderer/api/scheduledActionBuilder';
 import { DiscussionHandoffPanel } from '../../src/renderer/components/center/DiscussionHandoffPanel';
 import { DiscussionRoom } from '../../src/renderer/components/center/DiscussionRoom';
-import { DiscussionSeatAssistantControl } from '../../src/renderer/components/center/DiscussionSeatAssistantControl';
 import { FloatingComposer } from '../../src/renderer/components/center/FloatingComposer';
 import { validatePersonaTomlDraft } from '../../src/renderer/components/center/personaTomlValidator';
 import {
@@ -750,25 +749,6 @@ verifier = "deep"
     expect(screen.getByTestId('model-effect-trigger').textContent).toContain('Gemini 5 Xenon');
     expect(screen.getByRole('button', { name: /Deep/ })).toBeEnabled();
     unmount();
-
-    render(
-      <DiscussionSeatAssistantControl
-        role="a"
-        seatLabel="참가자 A"
-        assistants={{
-          a: { count: 1, model: xenonModel, effect: 'deep' },
-          b: { count: 0, model: xenonModel, effect: 'deep' },
-        }}
-        running={false}
-        concluded={false}
-      />,
-    );
-
-    const assistantList = screen.getByTestId('discussion-seat-assistant-model-list-a');
-    expect(within(assistantList).getAllByRole('button')).toHaveLength(snapshot.discussionAssistantModels.length);
-    const xenonAssistantBtn = screen.getByTestId('discussion-seat-assistant-model-a-gemini-5-xenon');
-    expect(xenonAssistantBtn.textContent).toContain('Gemini 5 Xenon');
-    expect(screen.getByTestId('discussion-seat-assistant-effect-a').textContent).toContain('Deep');
 
     const validSingle = validatePersonaTomlDraft(
       [

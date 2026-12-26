@@ -8,15 +8,12 @@ import {
 } from '../../src/renderer/api/decoders';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { WireDecodeError } from '../../src/shared/decode';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
+import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import {
-  buildUnifiedParticipantsInput,
-  createExtraDebaterSeat,
   filterArenaTurnsBySelection,
   formatInterventionReceiptStatusLine,
   resolveTurnPersonaDisplayName,
 } from '../../src/renderer/components/center/discussionMultipartyConfig';
-import { createDefaultDiscussionAssistants } from '../../src/renderer/components/center/discussionAssistantConfig';
 import {
   sessionToActiveSteps,
   sessionToResult,
@@ -459,7 +456,7 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
     expect(result?.participantFailures).toHaveLength(1);
     expect(result?.outcomeAxes?.participationCompleteness.complete).toBe(false);
 
-    const defaultModel = getModelCatalogSnapshot().defaultModel;
+    const defaultModel = requireLoadedModelCatalog().defaultModel;
     const exported = buildDiscussionMarkdownExport({
       title: decoded.title,
       goal: decoded.goal,
@@ -643,7 +640,7 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
     expect(filterArenaTurnsBySelection(legacyTurns, 'seat-1', 'all')).toHaveLength(0);
     expect(filterArenaTurnsBySelection(legacyTurns, 'a', 'all')).toHaveLength(1);
 
-    const defaultModel = getModelCatalogSnapshot().defaultModel;
+    const defaultModel = requireLoadedModelCatalog().defaultModel;
     const legacyExport = buildDiscussionMarkdownExport({
       title: legacySession.title,
       goal: legacySession.goal,
@@ -790,35 +787,9 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
     expect(fresh.phasePlans?.[0]?.assignments[0]?.askedByParticipantId).toBe('seat-2');
   });
 
-  it('builds unified participants allowing duplicate models, moderator-only system prompt, and passes an explicit call budget through', () => {
-    const catalog = getModelCatalogSnapshot();
+  it('serializes duplicate models, moderator-only system prompt, and per-seat skills via toCreateDiscussionSessionRequest', () => {
+    const catalog = requireLoadedModelCatalog();
     const sameModel = catalog.models[0] ?? catalog.defaultModel;
-    const assistants = createDefaultDiscussionAssistants();
-    const participants = buildUnifiedParticipantsInput({
-      moderatorModel: sameModel,
-      moderatorEffect: sameModel.defaultEffect,
-      moderatorPersonaId: 'neutral-chair',
-      moderatorSystemPromptId: 'comparison',
-      moderatorSkills: ['discussion-neutral-moderator'],
-      seatAModel: sameModel,
-      seatAEffect: sameModel.defaultEffect,
-      seatAPersonaId: 'macro-bull',
-      seatAAssistant: assistants.a,
-      seatBModel: sameModel,
-      seatBEffect: sameModel.defaultEffect,
-      seatBPersonaId: 'macro-bear',
-      seatBAssistant: assistants.b,
-      extraDebaters: [createExtraDebaterSeat(3)],
-    });
-
-    expect(participants).toHaveLength(4);
-    const debaters = participants.filter((p) => p.role === 'debater');
-    const moderator = participants.find((p) => p.role === 'moderator');
-    expect(debaters).toHaveLength(3);
-    expect(debaters.every((d) => d.moderatorSystemPromptId === null)).toBe(true);
-    expect(moderator?.moderatorSystemPromptId).toBe('comparison');
-    expect(moderator?.assistantCount).toBe(0);
-
     const wireReq = toCreateDiscussionSessionRequest({
       requestId: 'req-1',
       goal: '동일 모델 3자 토론 테스트',
@@ -828,7 +799,6 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
         a: ['$code-review'],
         b: [],
       },
-      participants,
       moderatorSystemPromptId: 'comparison',
       totalCallBudget: 15,
       maxConcurrency: 2,

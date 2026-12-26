@@ -222,11 +222,6 @@ declare const DagRunEventSeqBrand: unique symbol;
 
 export type DagRunEventSeq = number & { readonly [DagRunEventSeqBrand]: true };
 
-export interface DagRunMemberWatermark {
-  readonly committedSeenSeq: DagRunEventSeq;
-  readonly inflightTargetSeq: DagRunEventSeq;
-}
-
 export function parseDagRunEventSeq(value: unknown, field = 'DagRunEventSeq'): DagRunEventSeq {
   return assertNonNegativeSafeInt(value, field, 0) as DagRunEventSeq;
 }

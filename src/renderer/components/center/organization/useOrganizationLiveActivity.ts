@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isDagRunInProgressState } from '../../../../shared/executionContracts';
-import type { SnapshotId, WorkspaceId } from '../../../../shared/ids';
-import { dagRunSnapshotFilter } from '../../../api/dagRunSnapshot';
+import type { WorkspaceId } from '../../../../shared/ids';
 import type { GatewayClient } from '../../../api/gatewayClient';
 import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTypes';
 import type { OrganizationMissionSummary } from '../../../api/organizationMissionTypes';
@@ -10,10 +9,10 @@ import type {
   OrganizationCollabSession,
 } from '../../../api/organizationCollabTypes';
 import { tryParseWorkspaceId } from '../../../api/snapshotOutputHelpers';
-import type { DagRun, DagRunMember, EdgeDispatchedPromptReceipt } from '../../../api/types';
+import type { DagRun, EdgeDispatchedPromptReceipt } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam } from '../organizationLedgerUi';
-import type { NativeOrganizationsController } from '../useNativeOrganizations';
+import type { OrganizationMissionAccess } from '../missions/useTeamMissions';
 import {
   buildOrganizationUnitIndex,
   compareRunsNewestFirst,
@@ -43,7 +42,6 @@ const DAG_RUN_LIST_LIMIT = 10;
 const MAX_INSPECTED_RUNS = 4;
 const DAG_EVENT_LIST_LIMIT = 128;
 const LIVE_POLL_INTERVAL_MS = 1_200;
-const LIVE_STREAM_TIMEOUT_MS = 280;
 const MAX_CACHED_SCOPES = 6;
 const MAX_CACHED_SETTLED_RUNS = 24;
 
@@ -54,20 +52,13 @@ export interface OrganizationLiveClient extends OrganizationCollabLiveClient {
   readonly listDagRuns: GatewayClient['listDagRuns'];
   readonly inspectDagRun: GatewayClient['inspectDagRun'];
   readonly listDagRunEvents: GatewayClient['listDagRunEvents'];
-  readonly getDagRunConvergence?: GatewayClient['getDagRunConvergence'] | undefined;
-  readonly streamSnapshotOutput?: GatewayClient['streamSnapshotOutput'] | undefined;
-  readonly readExecutionStream?:
-    | ((
-        workspaceId: WorkspaceId,
-        snapshotId: SnapshotId,
-        fromOffset?: number,
-        signal?: AbortSignal,
-      ) => Promise<{ readonly text: string } | string | null>)
-    | undefined;
+  readonly getDagRunConvergence: GatewayClient['getDagRunConvergence'];
+  readonly streamSnapshotOutput: GatewayClient['streamSnapshotOutput'];
+  readonly deleteOrganizationCollaboration: GatewayClient['deleteOrganizationCollaboration'];
 }
 
 export type OrganizationLiveMissionsAccess = Pick<
-  NativeOrganizationsController['missions'],
+  OrganizationMissionAccess,
   'reader'
 >;
 
@@ -100,6 +91,7 @@ interface LiveActivitySnapshot {
   readonly missionsByTeamId: ReadonlyMap<string, readonly OrganizationMissionSummary[]>;
   readonly collabSessions: readonly OrganizationCollabSession[];
   readonly activeCollabInspection: OrganizationCollabInspection | null;
+  readonly allCollabChildRunIds: ReadonlySet<string>;
   readonly lastSyncedAtMs: number;
 }
 
@@ -126,98 +118,6 @@ export function clearOrganizationLiveActivityCaches(): void {
   clearOrganizationCollabCache();
 }
 
-async function consumeSsePrefixFrames(
-  stream: ReturnType<NonNullable<OrganizationLiveClient['streamSnapshotOutput']>>,
-): Promise<string> {
-  let text = '';
-  for await (const frame of stream) {
-    if (frame.type === 'snapshot_prefix') {
-      text = frame.payload.text;
-      if (text.length > 0) break;
-    } else if (frame.type === 'delta') {
-      text += frame.payload.chunk;
-    } else {
-      break;
-    }
-  }
-  return text;
-}
-
-async function readStreamViaSsePrefix(
-  streamSnapshotOutput: NonNullable<OrganizationLiveClient['streamSnapshotOutput']>,
-  workspaceId: WorkspaceId,
-  run: DagRun,
-  member: DagRunMember,
-  snapshotId: SnapshotId,
-  parentSignal: AbortSignal,
-): Promise<string | null> {
-  const localController = new AbortController();
-  const onParentAbort = (): void => { localController.abort(); };
-  parentSignal.addEventListener('abort', onParentAbort, { once: true });
-  const timer = globalThis.setTimeout(onParentAbort, LIVE_STREAM_TIMEOUT_MS);
-  try {
-    const filter = { ...dagRunSnapshotFilter(run, member), fromOffset: 0 };
-    const text = await consumeSsePrefixFrames(
-      streamSnapshotOutput(workspaceId, snapshotId, filter, localController.signal),
-    );
-    return text.trim().length > 0 ? text : null;
-  } catch {
-    return null;
-  } finally {
-    globalThis.clearTimeout(timer);
-    parentSignal.removeEventListener('abort', onParentAbort);
-    localController.abort();
-  }
-}
-
-async function readViaExecutionStreamFn(
-  readFn: NonNullable<OrganizationLiveClient['readExecutionStream']>,
-  workspaceId: WorkspaceId,
-  snapshotId: SnapshotId,
-  signal: AbortSignal,
-): Promise<string | null> {
-  const raw = await readFn(workspaceId, snapshotId, 0, signal).catch(() => null);
-  const text = typeof raw === 'string' ? raw : raw !== null ? raw.text : '';
-  return text.trim().length > 0 ? text : null;
-}
-
-async function readWorkingMemberStream(
-  client: OrganizationLiveClient,
-  workspaceId: WorkspaceId,
-  run: DagRun,
-  member: DagRunMember,
-  signal: AbortSignal,
-): Promise<readonly [string, string] | null> {
-  const snapshotId = member.activeSnapshotId;
-  if (member.memberState !== 'WORKING' || snapshotId === null) return null;
-  const text =
-    typeof client.readExecutionStream === 'function'
-      ? await readViaExecutionStreamFn(client.readExecutionStream, workspaceId, snapshotId, signal)
-      : typeof client.streamSnapshotOutput === 'function'
-        ? await readStreamViaSsePrefix(client.streamSnapshotOutput, workspaceId, run, member, snapshotId, signal)
-        : null;
-  return text !== null ? [member.memberId, text] : null;
-}
-
-async function loadLiveStreamsForMembers(
-  client: OrganizationLiveClient,
-  workspaceId: WorkspaceId,
-  run: DagRun,
-  members: readonly DagRunMember[],
-  signal: AbortSignal,
-): Promise<ReadonlyMap<string, string>> {
-  const working = members.filter((m) => m.memberState === 'WORKING' && m.activeSnapshotId !== null);
-  if (working.length === 0) return new Map();
-  const entries = await Promise.all(
-    working.map((member) => readWorkingMemberStream(client, workspaceId, run, member, signal)),
-  );
-  const map = new Map<string, string>();
-  for (const entry of entries) {
-    if (entry !== null) map.set(entry[0], entry[1]);
-  }
-  return map;
-}
-
 function resolveReceipts(
   convergenceReceipts: readonly EdgeDispatchedPromptReceipt[] | undefined,
   inspectionReceipts: readonly EdgeDispatchedPromptReceipt[] | undefined,
@@ -240,21 +140,15 @@ async function inspectSingleRunBundle(
     client.inspectDagRun(workspaceId, run.dagRunId, signal).catch(() => null),
     client.listDagRunEvents(workspaceId, run.dagRunId, { limit: DAG_EVENT_LIST_LIMIT }, signal).catch(() => null),
   ]);
-  const needConvergence =
-    (inspection?.promptReceipts?.length ?? 0) === 0 && typeof client.getDagRunConvergence === 'function';
+  const needConvergence = (inspection?.promptReceipts?.length ?? 0) === 0;
   const convergence = needConvergence
     ? await client.getDagRunConvergence(workspaceId, run.dagRunId, signal).catch(() => null)
     : null;
-  const liveStreamsByMemberId =
-    inspection !== null && isDagRunInProgressState(inspection.run.state)
-      ? await loadLiveStreamsForMembers(client, workspaceId, inspection.run, inspection.members, signal)
-      : new Map<string, string>();
   const bundle: InspectedOrganizationRunBundle = {
     run: inspection !== null ? inspection.run : run,
     inspection,
     events: eventsPage !== null ? eventsPage.events : [],
     promptReceipts: resolveReceipts(convergence?.promptReceipts, inspection?.promptReceipts),
-    liveStreamsByMemberId,
   };
   if (!isDagRunInProgressState(bundle.run.state) && inspection !== null) {
     putBoundedMap(SETTLED_RUN_CACHE, cacheKey, bundle, MAX_CACHED_SETTLED_RUNS);
@@ -321,6 +215,7 @@ async function runTwoPhaseHydration(params: {
       missionsByTeamId: existingMissions,
       collabSessions: collabState.collabSessions,
       activeCollabInspection: collabState.activeCollabInspection,
+      allCollabChildRunIds: collabState.allCollabChildRunIds,
       lastSyncedAtMs: Date.now(),
     });
     const [restBundles, missionsByTeamId] = await Promise.all([
@@ -334,6 +229,7 @@ async function runTwoPhaseHydration(params: {
       missionsByTeamId,
       collabSessions: collabState.collabSessions,
       activeCollabInspection: collabState.activeCollabInspection,
+      allCollabChildRunIds: collabState.allCollabChildRunIds,
       lastSyncedAtMs: Date.now(),
     });
     return;
@@ -350,6 +246,7 @@ async function runTwoPhaseHydration(params: {
     missionsByTeamId,
     collabSessions: collabState.collabSessions,
     activeCollabInspection: collabState.activeCollabInspection,
+    allCollabChildRunIds: collabState.allCollabChildRunIds,
     lastSyncedAtMs: Date.now(),
   });
 }
@@ -533,6 +430,7 @@ export function useOrganizationLiveActivity(
       missionsByTeamId: activeSnapshot !== null ? activeSnapshot.missionsByTeamId : undefined,
       collabSessions,
       activeCollabInspection,
+      allCollabChildRunIds: activeSnapshot !== null ? activeSnapshot.allCollabChildRunIds : undefined,
       selectedRunId: effectiveRunId,
     });
   }, [ledger, profiles, activeSnapshot, selectedRunId, defaultToLatestRun]);

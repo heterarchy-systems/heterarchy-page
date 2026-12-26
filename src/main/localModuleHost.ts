@@ -14,6 +14,20 @@ const PORTS: Readonly<Record<LocalModuleId, number>> = { gateway: 7979, forge: 8
 const LABELS = { gateway: 'systems.heterarchy.gateway', orchestration: 'systems.heterarchy.orchestration.backend' } as const;
 const RESTART_TIMEOUT_MS = 30_000;
 
+export function resolveRunnerStateDir(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env.HETERARCHY_RUNNER_STATE_DIR?.trim();
+  if (explicit !== undefined && explicit.length > 0) {
+    return explicit;
+  }
+  return join(homedir(), '.heterarchy', 'runtime', 'state', 'runner');
+}
+
+function healthPathForModule(module: LocalModuleId): string {
+  if (module === 'gateway') return '/health/ready';
+  if (module === 'orchestration') return '/health';
+  return '/healthz';
+}
+
 async function command(program: string, args: readonly string[]): Promise<string> {
   try {
     const result = await execute(program, args, { timeout: 3_000, maxBuffer: 512 * 1024, encoding: 'utf8' });
@@ -111,7 +125,7 @@ function loopbackGet(url: string, timeoutMs: number): Promise<{ status: number; 
 
 async function healthy(module: LocalModuleId): Promise<boolean> {
   try {
-    const path = module === 'orchestration' ? '/health' : '/healthz';
+    const path = healthPathForModule(module);
     const response = await loopbackGet(`http://127.0.0.1:${String(PORTS[module])}${path}`, 1_000);
     return response.status >= 200 && response.status < 300;
   } catch { return false; }
@@ -151,9 +165,17 @@ async function restartStandalone(module: 'forge' | 'runner', previous: LocalModu
     if (Date.now() >= deadline) throw new Error('정상 종료 대기 시간이 지났습니다. 강제 종료하지 않았습니다.');
     await setTimeout(250);
   }
-  // The installed script owns the module environment, config and append-only logs.
+  // The installed script owns the module config and append-only logs; pass explicit Runner state dir.
+  const childEnv: NodeJS.ProcessEnv =
+    module === 'runner'
+      ? { ...process.env, HETERARCHY_RUNNER_STATE_DIR: resolveRunnerStateDir(process.env) }
+      : { ...process.env };
   await new Promise<void>((resolve, reject) => {
-    const child = spawn('/bin/sh', [scriptPath(module)], { detached: true, stdio: 'ignore' });
+    const child = spawn('/bin/sh', [scriptPath(module)], {
+      detached: true,
+      stdio: 'ignore',
+      env: childEnv,
+    });
     child.once('error', () => reject(new Error('설치된 모듈 실행 스크립트를 시작하지 못했습니다.')));
     child.once('spawn', () => { child.unref(); resolve(); });
   });
