@@ -109,7 +109,6 @@ function decodeOrganizationCollabTeamRun(
     attemptRound: field(rec, 'attemptRound', path, positiveInt),
     runState: optionalNullableField(rec, 'runState', path, enumOf(TEAM_RUN_STATES)),
     worktreeRef: optionalNullableField(rec, 'worktreeRef', path, expectString),
-    promotedCommitOid: optionalNullableField(rec, 'promotedCommitOid', path, expectString),
     startedAtMs: field(rec, 'startedAtMs', path, nonNegativeInt),
     settledAtMs: optionalNullableField(rec, 'settledAtMs', path, nonNegativeInt),
   };

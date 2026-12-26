@@ -279,9 +279,6 @@ export interface DiscussionBudgetState {
   readonly generalPoolLimit: number;
   readonly generalCallsUsed: number;
   readonly closingCallsUsed: number;
-  readonly assistantCallsUsed: number;
-  readonly retryCallsUsed: number;
-  readonly formatRepairCallsUsed: number;
   readonly extraReviewCyclesUsed: number;
   readonly maxExtraReviewCycles: number;
   readonly draftPublished: boolean;

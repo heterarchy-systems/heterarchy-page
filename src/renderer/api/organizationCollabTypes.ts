@@ -75,7 +75,6 @@ export interface OrganizationCollabTeamRun {
   readonly attemptRound: number;
   readonly runState: OrganizationCollabTeamRunState | null;
   readonly worktreeRef: string | null;
-  readonly promotedCommitOid: string | null;
   readonly startedAtMs: number;
   readonly settledAtMs: number | null;
 }
