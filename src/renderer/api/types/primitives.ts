@@ -36,7 +36,6 @@ export type DagRunVerdictOutcome = 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES';
 export type RealtimeEventKind =
   | 'agent_state_changed'
   | 'agent_profile_state_changed'
-  | 'logical_session_changed'
   | 'team_changed'
   | 'membership_changed'
   | 'leadership_changed'

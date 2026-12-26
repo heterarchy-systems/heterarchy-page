@@ -64,7 +64,6 @@ export const DAG_RUN_TERMINAL_DISPOSITIONS: readonly DagRunTerminalDisposition[]
 export const REALTIME_EVENT_KINDS: readonly RealtimeEventKind[] = [
   'agent_state_changed',
   'agent_profile_state_changed',
-  'logical_session_changed',
   'team_changed',
   'membership_changed',
   'leadership_changed',
