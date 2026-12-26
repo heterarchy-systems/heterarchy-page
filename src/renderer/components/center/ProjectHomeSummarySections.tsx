@@ -434,16 +434,19 @@ export function HomeFolderCard({
   online,
   gatewayHealth = online ? 'online' : 'offline',
   realtimeStatus,
+  onReconnect,
 }: {
   readonly project: ConsoleProjectItem;
   readonly client: Pick<GatewayClient, 'readProjectScopeAttempt'>;
   readonly online: boolean;
   readonly gatewayHealth?: GatewayOnlineStatus | undefined;
   readonly realtimeStatus?: RealtimeSyncStatus | undefined;
+  readonly onReconnect: () => Promise<void>;
 }): ReactElement {
   const { t } = useTranslation();
   const [attempt, setAttempt] = useState<ScopeReadback | 'failed' | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [reconnecting, setReconnecting] = useState(false);
   const gwChip = gatewayHealthChipMeta(gatewayHealth);
   const rtChip = realtimeHealthChipMeta(realtimeStatus);
   useEffect(() => {
@@ -456,6 +459,15 @@ export function HomeFolderCard({
     );
     return () => { controller.abort(); };
   }, [client, project, online, refresh]);
+  const reread = (): void => { setRefresh((n) => n + 1); };
+  const reconnect = (): void => {
+    setReconnecting(true);
+    // Success or failure, the newest recorded attempt is what the card then shows.
+    void onReconnect().finally(() => {
+      setReconnecting(false);
+      reread();
+    });
+  };
   return (
     <section aria-label={t('home.folder.title')} data-testid="home-folder-card" className={`${TW_CARD} p-4 flex flex-wrap items-center justify-between gap-3`}>
       <div className="min-w-0 space-y-0.5">
@@ -484,8 +496,8 @@ export function HomeFolderCard({
               </>
             )}
           </div>
-          <button type="button" className={TW_BTN_SECONDARY} onClick={() => { setRefresh((n) => n + 1); }}>
-            {t('launcher.checkHistory')}
+          <button type="button" className={TW_BTN_SECONDARY} disabled={reconnecting} onClick={attempt === 'failed' ? reread : reconnect}>
+            {t(attempt === 'failed' ? 'launcher.checkHistory' : 'launcher.reconnect')}
           </button>
         </div>
       ) : null}

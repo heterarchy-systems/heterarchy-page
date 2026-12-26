@@ -544,10 +544,11 @@ export const enCore = {
   launcher: {
     list: 'Workspaces',
     checkHistory: 'Refresh connection history',
+    reconnect: 'Check folder connection again',
     readFailed: 'Could not read the folder connection history.',
     pending: 'The last folder connection request is still pending.',
     forgeIssue: 'Forge could not verify the folder on the last attempt. New DAG runs may be affected.',
-    unconfirmed: 'The last folder connection is unconfirmed. New DAG runs may be affected.',
+    unconfirmed: 'The last folder connection is unconfirmed.',
     subtitle: 'Open a folder to get started or register a new one.',
     recent: 'Last opened',
     search: 'Search by name or path',

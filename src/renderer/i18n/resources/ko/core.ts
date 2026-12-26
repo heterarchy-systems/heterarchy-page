@@ -546,10 +546,11 @@ export const koCore: LocaleShape<typeof enCore> = {
   launcher: {
     list: '워크스페이스 목록',
     checkHistory: '연결 기록 새로고침',
+    reconnect: '폴더 연결 다시 확인',
     readFailed: '폴더 연결 기록을 불러오지 못했습니다.',
     pending: '최근 폴더 연결 요청이 처리 중입니다.',
     forgeIssue: '마지막 연결 시 Forge에서 폴더를 확인하지 못했습니다. 새 DAG 실행에 영향을 줄 수 있습니다.',
-    unconfirmed: '마지막 폴더 연결 결과가 확인되지 않았습니다. 새 DAG 실행에 영향을 줄 수 있습니다.',
+    unconfirmed: '마지막 폴더 연결 결과가 확인되지 않았습니다.',
     subtitle: '작업할 폴더를 열거나 새 폴더를 등록하세요.',
     recent: '최근 사용',
     search: '이름 또는 경로로 찾기',

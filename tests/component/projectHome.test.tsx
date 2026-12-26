@@ -154,7 +154,7 @@ describe('ProjectHomeView boundary contracts', () => {
   it('selects an adopted project from the launcher, submits on home with project.workspaceId + forceNewThread -> thread, renders dismissed active run, replacement, "외 3건", and active-only team counts', async () => {
     rememberSelectedProject(PROJECT_ID);
     const seen: { method: string; path: string; body: unknown }[] = [];
-    let folderReadbacks = 0;
+    let folderStatus = 'UNCERTAIN';
     const thirtyTwoMissions = Array.from({ length: 32 }, (_, idx) =>
       summaryWire({ missionId: `00000000-0000-4000-8000-${String(idx).padStart(12, '0')}`, purpose: `Mission ${String(idx)}` }),
     );
@@ -229,14 +229,27 @@ describe('ProjectHomeView boundary contracts', () => {
           );
         }
         if (path === '/diagnostics/console/projects/scope-intents') {
-          folderReadbacks += 1;
           return Promise.resolve(json({
             corrupted_count: 0,
             items: [{
-              project_id: PROJECT_ID, project_exists: true, workspace_id: null, delete_requested: false,
-              status: folderReadbacks === 1 ? 'UNCERTAIN' : 'IN_FLIGHT',
-              updated_at_ms: 10000, uncertain_reason: folderReadbacks === 1 ? 'forge_upstream_error' : null,
+              project_id: PROJECT_ID, project_exists: true, workspace_id: PROJECT_WORKSPACE_ID, delete_requested: false,
+              status: folderStatus,
+              updated_at_ms: 10000, uncertain_reason: folderStatus === 'UNCERTAIN' ? 'forge_upstream_error' : null,
             }],
+          }));
+        }
+        if (path === '/forges/locations/list' || path === '/forges/workspaces/scope-snapshot') {
+          // Forge already holds this project's workspace.
+          const entry = path.includes('/locations/')
+            ? { location_id: PROJECT_WORKSPACE_ID, display_name: 'root', revision: 1, state: 'enabled' }
+            : { workspace_id: PROJECT_WORKSPACE_ID, display_name: 'adopted-repo', workspace_revision: 1, locator: 'adopted-repo' };
+          return Promise.resolve(json({ forge_api: 1, request_id: PROJECT_ID, ok: true, result: { entries: [entry] } }));
+        }
+        if (path === `/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`) {
+          folderStatus = 'CONFIRMED';
+          return Promise.resolve(json({
+            projectId: PROJECT_ID, workspaceId: PROJECT_WORKSPACE_ID, displayName: 'adopted-repo', hostPath: '/tmp/adopted-repo',
+            locationId: PROJECT_WORKSPACE_ID, locationRevision: 1, workspaceRevision: 1, locator: 'adopted-repo',
           }));
         }
         if (path === `/orchestrations/workspaces/${PROJECT_WORKSPACE_ID}/dag-runs`) {
@@ -302,9 +315,11 @@ describe('ProjectHomeView boundary contracts', () => {
 
     const folder = within(homeView).getByTestId('home-folder-card');
     expect(await within(folder).findByText(i18n.t('launcher.forgeIssue'))).toBeTruthy();
-    await user.click(within(folder).getByRole('button', { name: i18n.t('launcher.checkHistory') }));
-    expect(await within(folder).findByText(i18n.t('launcher.pending'))).toBeTruthy();
-    expect(seen.some((entry) => entry.path.endsWith('/ensure-scope'))).toBe(false);
+    await user.click(within(folder).getByRole('button', { name: i18n.t('launcher.reconnect') }));
+    await waitFor(() => { expect(within(folder).queryByRole('status')).toBeNull(); });
+    expect(seen.filter((entry) => entry.path.endsWith('/ensure-scope'))).toEqual([
+      { method: 'POST', path: `/diagnostics/console/projects/${PROJECT_ID}/ensure-scope`, body: undefined },
+    ]);
 
     // Submitting from IsolatedFloatingComposer on Home sends project.workspaceId (NOT project.projectId) and switches to 'thread'.
     const input = screen.getByLabelText('프롬프트 입력');

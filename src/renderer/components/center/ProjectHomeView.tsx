@@ -52,6 +52,7 @@ export interface ProjectHomeViewProps {
   readonly onSituationDrillDown?: ((drillDown: SituationBoardDrillDown) => void) | undefined;
   readonly onRefreshRuns: () => void;
   readonly onRefreshSchedules: () => void;
+  readonly onReconnectFolder: () => Promise<void>;
   readonly onOpenDagRun: (dagRunId: string) => void;
   readonly onOpenScheduled: () => void;
   readonly onOpenOrganization: () => void;
@@ -269,6 +270,7 @@ export function ProjectHomeView(props: ProjectHomeViewProps): ReactElement {
           online={gatewayHealth === 'online' && !skipInitialFetch}
           gatewayHealth={gatewayHealth}
           realtimeStatus={props.realtimeStatus}
+          onReconnect={props.onReconnectFolder}
         />
 
         <SystemHealthDoctorPanel

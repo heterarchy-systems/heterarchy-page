@@ -11,7 +11,7 @@ import { ProjectHomeView } from '../components/center/ProjectHomeView';
 import { scheduledWorkspaceScope } from '../components/center/scheduledNavigation';
 import { SkillsDirectoryView } from '../components/center/SkillsDirectoryView';
 import { NotificationsTriageView } from '../components/notifications/NotificationsTriageView';
-import { resolveLedgerOrganizationName } from './appStateHelpers';
+import { resolveLedgerOrganizationName, resolveProjectRecordForItem } from './appStateHelpers';
 import { resolveDecisionBadgeCount } from './navigationLayout';
 import type { AppDerivedViewState } from './useAppDerivedViewState';
 import type { AppNavigationActions } from './useAppNavigationActions';
@@ -153,6 +153,13 @@ export function ProjectHomeRouteSlot({
         }
       }}
       onRefreshSchedules={() => { void gateway.settingsCtrl.refreshSchedules(); }}
+      onReconnectFolder={async () => {
+        // A record that already holds a scope is not provisioned again, so ask without it.
+        const target = { ...resolveProjectRecordForItem(domain.workspaces, project), scope: null };
+        const ready = await gateway.ensureWorkspaceScopeReady(target, undefined, undefined, { swallowErrors: true });
+        // Forge may answer with a workspace it already held for this folder: the listed project is then stale.
+        if (ready !== null && ready.workspaceId !== project.workspaceId) gateway.reloadProjects();
+      }}
       onOpenDagRun={nav.projectRun.open}
       onOpenScheduled={nav.handleOpenScheduledView}
       onOpenOrganization={() => { nav.handleSelectRailView('organization'); }}
