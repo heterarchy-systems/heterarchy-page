@@ -133,13 +133,6 @@ readonly label: string;
 readonly status: string | null;
 }
 
-export interface ChatOrchestrationBoardPreviewItem {
-  readonly sequence: number;
-  readonly author: string;
-  readonly target: string;
-  readonly text: string;
-}
-
 export type OrchestrationTopologyLabelKey =
   | 'dag.liveSync.dagTopology'
   | 'dag.completion.dagTopology';
@@ -160,7 +153,6 @@ export interface ChatOrchestrationCardView {
     | 'FAILED'
     | 'UNKNOWN';
   readonly agents: readonly ChatOrchestrationAgentView[];
-  readonly boardPreview?: readonly ChatOrchestrationBoardPreviewItem[] | undefined;
 }
 
 export type ChatOrchestrationCard = ChatOrchestrationCardView;

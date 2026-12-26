@@ -276,7 +276,7 @@ export function addNextExtraSeatBundle(
   current: RoundtableSeatMutableBundle,
   catalog: ModelCatalogSnapshot,
   availabilityMap: ReadonlyMap<string, ModelAvailability>,
-): { readonly addedRole: DiscussionExtraDebaterRole; readonly bundle: RoundtableSeatMutableBundle } | null {
+): { readonly bundle: RoundtableSeatMutableBundle } | null {
   const activeExtras = getActiveExtraDebaterRoles(current.models);
   const nextRole = DISCUSSION_EXTRA_DEBATER_ROLES[activeExtras.length];
   if (nextRole === undefined) {
@@ -285,7 +285,6 @@ export function addNextExtraSeatBundle(
   const pickedModel = pickInitialModelForExtraSeat(current.models, catalog, availabilityMap);
   const defaultAssistant = createDefaultSeatAssistantConfig(availabilityMap, catalog);
   return {
-    addedRole: nextRole,
     bundle: {
       models: { ...current.models, [nextRole]: pickedModel },
       effects: { ...current.effects, [nextRole]: pickedModel.defaultEffect },

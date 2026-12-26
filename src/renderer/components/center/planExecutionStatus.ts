@@ -269,7 +269,6 @@ export function resolvePlanHistoryEntryBadge(params: {
 export function resolvePlanRerunGuard(params: {
   readonly sessionId: string;
   readonly targetPlan: PlanHistoryBadgeInput | null;
-  readonly requestedMode?: 'dag' | undefined;
   readonly index?: PlanExecutionStatusIndex | undefined;
 }): PlanRerunGuardState | null {
   const { sessionId, targetPlan, index } = params;

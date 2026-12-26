@@ -482,7 +482,7 @@ export function useDiscussionHandoffState(
     const targetPlan = planHistory?.find((item) =>
       resolvedPlanId !== null ? item.planId === resolvedPlanId : item.generatedAtMs === planDraft.generatedAtMs && item.planTitle === planDraft.planTitle,
     ) ?? null;
-    const rerunGuard = resolvePlanRerunGuard({ sessionId, targetPlan, requestedMode: 'dag', index: executionStatusIndex });
+    const rerunGuard = resolvePlanRerunGuard({ sessionId, targetPlan, index: executionStatusIndex });
     if (rerunGuard !== null) {
       setPendingRerunGuard(rerunGuard);
       return;

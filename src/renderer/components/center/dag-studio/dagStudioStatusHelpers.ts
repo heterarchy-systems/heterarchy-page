@@ -36,7 +36,6 @@ interface NodeVerdictSpec {
     | 'dag.verdict.unknownShort';
   readonly badgeClass: string;
   readonly dotClass: string;
-  readonly accentVar: string;
 }
 
 const NODE_VERDICT_SPECS: Readonly<Record<EffectiveDagNodeStatus, NodeVerdictSpec>> = {
@@ -45,56 +44,48 @@ const NODE_VERDICT_SPECS: Readonly<Record<EffectiveDagNodeStatus, NodeVerdictSpe
     shortLabelKey: 'dag.verdict.verifiedShort',
     badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]',
     dotClass: 'bg-[var(--success)]',
-    accentVar: 'var(--success)',
   },
   stopped: {
     labelKey: 'dag.verdict.stopped',
     shortLabelKey: 'dag.verdict.stoppedShort',
     badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]',
     dotClass: 'bg-[var(--warning)]',
-    accentVar: 'var(--warning)',
   },
   running: {
     labelKey: 'dag.verdict.running',
     shortLabelKey: 'dag.verdict.runningShort',
     badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]',
     dotClass: 'bg-[var(--link)]',
-    accentVar: 'var(--link)',
   },
   pending: {
     labelKey: 'dag.verdict.pending',
     shortLabelKey: 'dag.verdict.pendingShort',
     badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
     dotClass: 'bg-[var(--border)]',
-    accentVar: 'var(--muted-foreground)',
   },
   blocked: {
     labelKey: 'dag.verdict.blocked',
     shortLabelKey: 'dag.verdict.blocked',
     badgeClass: 'bg-[var(--warning-soft)] text-[var(--warning)]',
     dotClass: 'bg-[var(--warning)]',
-    accentVar: 'var(--warning)',
   },
   failed: {
     labelKey: 'dag.verdict.failed',
     shortLabelKey: 'dag.verdict.failedShort',
     badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]',
     dotClass: 'bg-[var(--error)]',
-    accentVar: 'var(--error)',
   },
   cancelled: {
     labelKey: 'dag.verdict.cancelled',
     shortLabelKey: 'dag.verdict.cancelledShort',
     badgeClass: 'bg-[var(--error-soft)] text-[var(--error)]',
     dotClass: 'bg-[var(--error)]',
-    accentVar: 'var(--error)',
   },
   unknown: {
     labelKey: 'dag.verdict.unknown',
     shortLabelKey: 'dag.verdict.unknownShort',
     badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
     dotClass: 'bg-[var(--muted-foreground)]',
-    accentVar: 'var(--muted-foreground)',
   },
 };
 

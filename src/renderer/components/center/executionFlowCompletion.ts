@@ -130,16 +130,6 @@ function buildHydratedOrchestrationCard(
   dagRun: DagRunView,
   cardState: ChatOrchestrationCardView['state'],
 ): ChatOrchestrationCardView {
-  const boardPreview = dagRun.events
-    .slice(-4)
-    .map((evt) => ({
-      sequence: evt.seq,
-      author: evt.authorName,
-      target: evt.mentionsAll ? '@all' : (evt.recipients[0] ?? 'run'),
-      text: cleanEventBody(evt.body).slice(0, 140),
-    }))
-    .filter((entry) => entry.text.length > 0);
-
   return {
     mode: 'dag',
     runId: dagRun.dagRunId,
@@ -156,7 +146,6 @@ function buildHydratedOrchestrationCard(
       status: mapDagRunMemberToCardAgentStatus(member, dagRun.state),
       modelLabel: member.modelLabel,
     })),
-    ...(boardPreview.length > 0 ? { boardPreview } : {}),
   };
 }
 

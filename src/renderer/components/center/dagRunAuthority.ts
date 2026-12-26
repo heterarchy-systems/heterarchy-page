@@ -212,7 +212,6 @@ export type AuthoritativeDagRetryResult =
   | {
       readonly kind: 'ok';
       readonly dagRun: DagRunView;
-      readonly resolvedProfiles: readonly AgentProfileView[];
       readonly slots: readonly ComposerAgentSlotSpec[];
       readonly eventsPrompt: string | null;
     }
@@ -270,7 +269,6 @@ export async function loadAuthoritativeDagRetryContext(params: {
   return {
     kind: 'ok',
     dagRun: mappedDagRun,
-    resolvedProfiles,
     slots,
     eventsPrompt: extractPromptFromDagRunEvents(mappedDagRun.events),
   };

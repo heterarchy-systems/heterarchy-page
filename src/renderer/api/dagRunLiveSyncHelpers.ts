@@ -21,7 +21,6 @@ export interface DagRunLiveSyncController {
   readonly handleSnapshot: (member: DagRunLiveSyncMember, snapshotId: SnapshotId) => void;
   readonly handleOutcome: (member: DagRunLiveSyncMember) => void;
   readonly handleFinally: (fallbackRunId: string | null) => void;
-  readonly getRunId: () => string | null;
 }
 
 export interface CreateDagRunLiveSyncParams {
@@ -119,7 +118,6 @@ export function createDagRunLiveSyncController(
     handleFinally: (fallbackRunId) => {
       triggerRefresh(dagRunId ?? fallbackRunId);
     },
-    getRunId: () => dagRunId,
   };
 }
 

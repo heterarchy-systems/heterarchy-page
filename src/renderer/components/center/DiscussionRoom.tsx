@@ -58,7 +58,6 @@ export type {
 };
 
 function resolveRoomWorkspaceContext(state: DiscussionState, props: DiscussionRoomProps): {
-  readonly effectiveWorkspacePath: string | null;
   readonly effectiveWorkspaceName: string | null;
   readonly trimmedWorkspacePath: string;
 } {
@@ -67,7 +66,6 @@ function resolveRoomWorkspaceContext(state: DiscussionState, props: DiscussionRo
   const effectiveWorkspacePath = state.kind === 'idle' ? basePath : (state.request.workspacePath ?? basePath);
   const effectiveWorkspaceName = state.kind === 'idle' ? baseName : (state.request.workspaceName ?? baseName);
   return {
-    effectiveWorkspacePath,
     effectiveWorkspaceName,
     trimmedWorkspacePath: effectiveWorkspacePath?.trim() ?? '',
   };

@@ -26,7 +26,6 @@ export interface UseModelCatalogAutoSyncOptions {
 export interface UseModelCatalogAutoSyncResult {
   readonly syncing: boolean;
   readonly lastError: string | null;
-  readonly retryCatalogNow: () => void;
   readonly banner: ModelCatalogBannerState | null;
 }
 
@@ -242,7 +241,6 @@ export function useModelCatalogAutoSync({
   return {
     syncing: shouldAutoSync && syncState.syncing,
     lastError: shouldAutoSync ? syncState.lastError : null,
-    retryCatalogNow,
     banner,
   };
 }
