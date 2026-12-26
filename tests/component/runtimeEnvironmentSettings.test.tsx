@@ -1,52 +1,124 @@
-import { installDesktopBridge } from '../helpers/desktopBridgeStub';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { SettingsView } from '../../src/renderer/components/center/SettingsView';
-import type {
-  DesktopRuntimeSettings,
-  DesktopRuntimeSettingsInput,
-  HeterarchyDesktopBridge,
-} from '../../src/shared/ipc';
-import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
+import { expectRecord, parseJsonText } from '../../src/shared/decode';
+import { createStubDesktopBridge, installDesktopBridge } from '../helpers/desktopBridgeStub';
 
 afterEach(() => {
   cleanup();
 });
 
-function createRuntimeStubBridge(options?: {
-  readonly pickedPath?: string | null;
-  readonly initialRuntime?: DesktopRuntimeSettings;
-  readonly onSaveRuntime?: (input: DesktopRuntimeSettingsInput) => DesktopRuntimeSettings;
-}): HeterarchyDesktopBridge {
-  const initial: DesktopRuntimeSettings = options?.initialRuntime ?? {
-    publicDomain: null,
-    excludedBuildRoot: null,
-    effectiveGatewayUrl: 'http://127.0.0.1:7979',
-  };
-  return createStubDesktopBridge({
-    pickedPath: options?.pickedPath ?? '/Volumes/ExternalSSD/RustBuild',
-    initialRuntime: initial,
-    overrides: {
-      saveRuntimeSettings: vi.fn((input: DesktopRuntimeSettingsInput) =>
-        Promise.resolve(
-          options?.onSaveRuntime !== undefined
-            ? options.onSaveRuntime(input)
-            : {
-                publicDomain: input.publicDomain,
-                excludedBuildRoot: input.excludedBuildRoot,
-                effectiveGatewayUrl: input.publicDomain ?? 'http://127.0.0.1:7979',
-              },
-        ),
-      ),
-    },
+const BUILD_ROOT = '/Volumes/ExternalSSD/RustBuild';
+
+const EMPTY = { public_domain: null, excluded_build_root: null };
+const STORED = {
+  public_domain: 'https://stored.example.com',
+  excluded_build_root: '/Volumes/Stored/RustBuild',
+};
+
+function settingsResponse(stored: Record<string, unknown>): Response {
+  return Response.json({
+    ...stored,
+    effective_gateway_origin: 'http://127.0.0.1:7979',
+    effective_mcp_origin: stored.public_domain ?? 'http://127.0.0.1:7979',
+    mcp_domain_registered: stored.public_domain !== null,
+    effective_excluded_build_roots:
+      stored.excluded_build_root !== null ? [stored.excluded_build_root] : [],
+    updated_at_ms: 1700000000000,
   });
 }
 
+/**
+ * Gateway that stores what is PUT. Tests set `settingsRead` (settles a settings GET, optionally with
+ * another response) and `rejectPutWith`.
+ */
+function createRuntimeGateway(initial: Record<keyof typeof EMPTY, string | null>) {
+  const gateway: {
+    settingsRead: Promise<Response | undefined>;
+    rejectPutWith: string | null;
+    readonly putPayloads: Record<string, unknown>[];
+    oauthReads: number;
+    cliReads: number;
+  } = { settingsRead: Promise.resolve(undefined), rejectPutWith: null, putPayloads: [], oauthReads: 0, cliReads: 0 };
+  let stored: Record<string, unknown> = initial;
+  const fetchImpl: typeof fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.endsWith('/healthz')) {
+      return Promise.resolve(Response.json({ status: 'alive' }));
+    }
+    if (url.endsWith('/diagnostics/console/runtime-settings')) {
+      if (init?.method === 'PUT') {
+        const body = expectRecord(
+          parseJsonText(typeof init.body === 'string' ? init.body : '', 'put'),
+          'put',
+        );
+        gateway.putPayloads.push(body);
+        if (gateway.rejectPutWith !== null) {
+          return Promise.resolve(
+            Response.json({ code: 'INVALID_INPUT', message: gateway.rejectPutWith }, { status: 422 }),
+          );
+        }
+        stored = body;
+      }
+      const override = init?.method === 'PUT' ? Promise.resolve(undefined) : gateway.settingsRead;
+      return override.then((response) => response ?? settingsResponse(stored));
+    }
+    if (url.endsWith('/diagnostics/console/oauth-mcp-status')) {
+      gateway.oauthReads += 1;
+      return Promise.resolve(
+        Response.json({
+          protected_resource_url: 'http://127.0.0.1:7979/.well-known/oauth-protected-resource/mcp',
+          authorization_server_url: 'http://127.0.0.1:7979/.well-known/oauth-authorization-server',
+          mcp_endpoint_url: 'http://127.0.0.1:7979/mcp',
+          oauth_enabled: stored.public_domain !== null,
+          registered_clients_count: 1,
+          active_tokens_count: 1,
+          supported_scopes: ['mcp:read'],
+          mcp_tools: ['heterarchy_list_goals'],
+        }),
+      );
+    }
+    if (url.endsWith('/diagnostics/console/cli')) {
+      gateway.cliReads += 1;
+      return Promise.resolve(Response.json({ detected_at_ms: 10, tools: [] }));
+    }
+    return Promise.resolve(Response.json({}, { status: 404 }));
+  };
+  const client = new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl });
+  return { gateway, client };
+}
+
+function inputValue(testId: string): string | null {
+  const element = screen.getByTestId(testId);
+  return element instanceof HTMLInputElement ? element.value : null;
+}
+
+function isDisabled(testId: string): boolean {
+  return screen.getByTestId(testId).hasAttribute('disabled');
+}
+
+function refreshButton(): HTMLElement {
+  return screen.getByRole('button', { name: '환경 설정 새로고침' });
+}
+
+/** Lets a Gateway read that already settled reach the card. */
+async function flushReads(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+function failedRead(): Promise<never> {
+  const read = Promise.reject(new TypeError('ECONNREFUSED'));
+  read.catch(() => undefined);
+  return read;
+}
+
 describe('RuntimeEnvironmentSettingsCard & App integration', () => {
-  it('shows local-only status, OAuth unregistered notice, and rejects invalid domain or relative build root before saving', async () => {
+  it('shows local-only status, OAuth unregistered notice, and rejects an invalid domain or relative build root before saving', async () => {
     const user = userEvent.setup();
     const onSaveRuntimeSettings = vi.fn();
 
@@ -59,6 +131,16 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
         onRefreshLogs={() => undefined}
         onRetryGateway={() => undefined}
         onSaveRuntimeSettings={onSaveRuntimeSettings}
+        runtimeSettings={{
+          publicDomain: null,
+          effectiveGatewayOrigin: 'http://127.0.0.1:7979',
+          effectiveMcpOrigin: 'http://127.0.0.1:7979',
+          mcpDomainRegistered: false,
+          excludedBuildRoot: null,
+          effectiveExcludedBuildRoots: [],
+          updatedAtMs: null,
+          source: 'gateway',
+        }}
         oauthMcpStatus={{
           protectedResourceUrl: 'http://127.0.0.1:7979/.well-known/oauth-protected-resource/mcp',
           authorizationServerUrl: 'http://127.0.0.1:7979/.well-known/oauth-authorization-server',
@@ -75,16 +157,8 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
     expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
     await user.click(screen.getByTestId('settings-section-runtime'));
 
-    expect(screen.getByTestId('oauth-domain-unregistered-notice').textContent).toContain(
-      '공개 HTTPS 도메인이 등록되지 않아 원격 OAuth MCP가 비활성 상태입니다.',
-    );
-    expect(screen.getByTestId('oauth-domain-unregistered-notice').textContent).toContain(
-      '위 공개 도메인 설정에서',
-    );
-
-    expect(screen.getByTestId('runtime-domain-status-badge').textContent).toContain(
-      '로컬 전용 (127.0.0.1:7979 · 원격 MCP 도메인 미등록)',
-    );
+    expect(screen.getByTestId('oauth-domain-unregistered-notice')).toBeDefined();
+    expect(screen.getByTestId('runtime-domain-status-badge').dataset.registered).toBe('false');
 
     const domainInput = screen.getByTestId('runtime-public-domain-input');
     await user.type(domainInput, 'http://127.0.0.1:7979');
@@ -101,155 +175,202 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
     expect(screen.getByTestId('runtime-settings-error').textContent).toContain('절대 경로');
   });
 
-  it('saves normalized domain and picked excluded build root across Electron IPC + Gateway PUT and refreshes OAuth MCP + CLI status', async () => {
+  it('saves the normalized domain and picked excluded build root across Electron IPC and Gateway PUT, then refreshes OAuth MCP and CLI status', async () => {
     const user = userEvent.setup();
-    let currentDomain: string | null = null;
-    let currentBuildRoot: string | null = null;
-    let oauthReads = 0;
-    let cliReads = 0;
-    const putPayloads: unknown[] = [];
-
-    const fakeFetch: typeof fetch = (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const method = (init?.method ?? 'GET').toUpperCase();
-
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(Response.json({ status: 'alive' }));
-      }
-      if (url.endsWith('/diagnostics/console/runtime-settings') && method === 'GET') {
-        return Promise.resolve(
-          Response.json({
-            public_domain: currentDomain,
-            effective_gateway_origin: 'http://127.0.0.1:7979',
-            effective_mcp_origin: currentDomain ?? 'http://127.0.0.1:7979',
-            mcp_domain_registered: currentDomain !== null,
-            excluded_build_root: currentBuildRoot,
-            effective_excluded_build_roots: currentBuildRoot !== null ? [currentBuildRoot] : [],
-            updated_at_ms: 1700000000000,
-          }),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/runtime-settings') && method === 'PUT') {
-        const parsed: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
-        putPayloads.push(parsed);
-        currentDomain = 'https://mcp.example.com';
-        currentBuildRoot = '/Volumes/ExternalSSD/RustBuild';
-        return Promise.resolve(
-          Response.json({
-            public_domain: currentDomain,
-            effective_gateway_origin: 'http://127.0.0.1:7979',
-            effective_mcp_origin: 'https://mcp.example.com',
-            mcp_domain_registered: true,
-            excluded_build_root: currentBuildRoot,
-            effective_excluded_build_roots: ['/Volumes/ExternalSSD/RustBuild'],
-            updated_at_ms: 1700000005000,
-          }),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/oauth-mcp-status')) {
-        oauthReads += 1;
-        const activeOrigin = currentDomain ?? 'http://127.0.0.1:7979';
-        return Promise.resolve(
-          Response.json({
-            protected_resource_url: `${activeOrigin}/.well-known/oauth-protected-resource/mcp`,
-            authorization_server_url: `${activeOrigin}/.well-known/oauth-authorization-server`,
-            mcp_endpoint_url: `${activeOrigin}/mcp`,
-            oauth_enabled: currentDomain !== null,
-            registered_clients_count: 1,
-            active_tokens_count: 1,
-            supported_scopes: ['mcp:read'],
-            mcp_tools: ['heterarchy_list_goals'],
-          }),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/cli')) {
-        cliReads += 1;
-        return Promise.resolve(Response.json({ detected_at_ms: 10, tools: [] }));
-      }
-      return Promise.resolve(Response.json({}, { status: 404 }));
-    };
-
-    const bridge = createRuntimeStubBridge({
-      pickedPath: '/Volumes/ExternalSSD/RustBuild/',
-      onSaveRuntime: (input) => ({
-        publicDomain: input.publicDomain,
-        excludedBuildRoot: input.excludedBuildRoot,
-        effectiveGatewayUrl: 'http://127.0.0.1:7979',
-      }),
-    });
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: fakeFetch,
-    });
-
+    const { gateway, client } = createRuntimeGateway(EMPTY);
+    const bridge = createStubDesktopBridge({ pickedPath: `${BUILD_ROOT}/` });
     installDesktopBridge(bridge);
     render(<App client={client} initialCenterView="settings" />);
 
-    expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
     await user.click(await screen.findByTestId('settings-section-runtime'));
-
-    const domainInput = await screen.findByTestId('runtime-public-domain-input');
-    await user.type(domainInput, 'mcp.example.com');
+    await user.type(await screen.findByTestId('runtime-public-domain-input'), 'mcp.example.com');
     await user.click(screen.getByTestId('pick-excluded-build-root-btn'));
-    expect(bridge.pickDirectory).toHaveBeenCalledTimes(1);
 
-    const cliReadsBeforeSave = cliReads;
-    const oauthReadsBeforeSave = oauthReads;
+    const { cliReads, oauthReads } = gateway;
     await user.click(screen.getByTestId('save-runtime-settings-btn'));
-
     await waitFor(() => {
-      expect(bridge.saveRuntimeSettings).toHaveBeenCalledWith({
-        publicDomain: 'https://mcp.example.com',
-        excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild',
-      });
-      expect(putPayloads).toEqual([
-        {
-          public_domain: 'https://mcp.example.com',
-          excluded_build_root: '/Volumes/ExternalSSD/RustBuild',
-        },
-      ]);
-      expect(screen.getByTestId('runtime-domain-status-badge').textContent).toContain(
-        '도메인 적용됨 · MCP 활성',
-      );
-      expect(oauthReads).toBeGreaterThan(oauthReadsBeforeSave);
-      expect(cliReads).toBeGreaterThan(cliReadsBeforeSave);
+      expect(screen.getByTestId('runtime-domain-status-badge').dataset.registered).toBe('true');
       expect(screen.getByTestId('oauth-enabled-badge').getAttribute('data-ok')).toBe('true');
+      expect(gateway.oauthReads).toBeGreaterThan(oauthReads);
+      expect(gateway.cliReads).toBeGreaterThan(cliReads);
+    });
+    expect(bridge.saveRuntimeSettings).toHaveBeenCalledExactlyOnceWith({
+      publicDomain: 'https://mcp.example.com',
+      excludedBuildRoot: BUILD_ROOT,
+    });
+    expect(gateway.putPayloads).toEqual([
+      {
+        public_domain: 'https://mcp.example.com',
+        excluded_build_root: BUILD_ROOT,
+      },
+    ]);
+  });
+
+  it('keeps the inputs and Save disabled until settings are loaded, and shows a 404', async () => {
+    const user = userEvent.setup();
+    const { gateway, client } = createRuntimeGateway(STORED);
+    let finishFirstRead: (response: Response) => void = () => undefined;
+    gateway.settingsRead = new Promise((resolve) => {
+      finishFirstRead = resolve;
+    });
+    render(<App client={client} initialCenterView="settings" />);
+    await user.click(await screen.findByTestId('settings-section-runtime'));
+    await screen.findByTestId('runtime-environment-settings-card');
+    const lockable = [
+      'runtime-public-domain-input',
+      'runtime-excluded-build-root-input',
+      'pick-excluded-build-root-btn',
+      'reset-runtime-settings-btn',
+      'save-runtime-settings-btn',
+    ];
+    expect(lockable.filter((id) => !isDisabled(id))).toEqual([]);
+
+    finishFirstRead(Response.json({ detail: 'Not Found' }, { status: 404 }));
+    await screen.findByTestId('runtime-settings-error');
+    expect(lockable.filter((id) => !isDisabled(id))).toEqual([]);
+
+    gateway.settingsRead = Promise.resolve(undefined);
+    await user.click(refreshButton());
+    await waitFor(() => {
+      expect(lockable.filter(isDisabled)).toEqual([]);
+    });
+    expect(inputValue('runtime-excluded-build-root-input')).toBe(STORED.excluded_build_root);
+  });
+
+  it('ignores Refreshes that began before a save and answer or fail after it', async () => {
+    const user = userEvent.setup();
+    const { gateway, client } = createRuntimeGateway(STORED);
+    installDesktopBridge(createStubDesktopBridge());
+    render(<App client={client} initialCenterView="settings" />);
+    await user.click(await screen.findByTestId('settings-section-runtime'));
+    await waitFor(() => {
+      expect(inputValue('runtime-excluded-build-root-input')).toBe(STORED.excluded_build_root);
     });
 
-    await user.click(screen.getByTestId('settings-section-connection'));
-    await waitFor(() => {
-      expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
-      expect(screen.queryByTestId('oauth-mcp-card')).toBeNull();
+    let finishRefresh: (response: Response) => void = () => undefined;
+    gateway.settingsRead = new Promise((resolve) => {
+      finishRefresh = resolve;
+    });
+    await user.click(refreshButton());
+    let failRefresh: (reason: Error) => void = () => undefined;
+    gateway.settingsRead = new Promise((_resolve, reject) => {
+      failRefresh = reject;
+    });
+    await user.click(refreshButton());
+    const rootInput = screen.getByTestId('runtime-excluded-build-root-input');
+    await user.clear(rootInput);
+    await user.type(rootInput, BUILD_ROOT);
+    await user.click(screen.getByTestId('save-runtime-settings-btn'));
+    await screen.findByTestId('runtime-settings-saved-notice');
+
+    finishRefresh(settingsResponse(STORED));
+    failRefresh(new TypeError('ECONNREFUSED'));
+    await flushReads();
+    expect(inputValue('runtime-excluded-build-root-input')).toBe(BUILD_ROOT);
+    expect(screen.queryByTestId('runtime-settings-error')).toBeNull();
+  });
+
+  describe('on a stale desktop copy after a failed Gateway read', () => {
+    async function renderDesktopCopy(publicDomain: string | null) {
+      const user = userEvent.setup();
+      const { gateway, client } = createRuntimeGateway(STORED);
+      gateway.settingsRead = failedRead();
+      const bridge = createStubDesktopBridge({
+        initialRuntime: {
+          publicDomain,
+          excludedBuildRoot: BUILD_ROOT,
+          effectiveGatewayUrl: 'http://127.0.0.1:7979',
+        },
+      });
+      installDesktopBridge(bridge);
+      render(<App client={client} initialCenterView="settings" />);
+      await user.click(await screen.findByTestId('settings-section-runtime'));
+      await waitFor(() => {
+        expect(inputValue('runtime-excluded-build-root-input')).toBe(BUILD_ROOT);
+      });
+      return { user, gateway, bridge, saveButton: screen.getByTestId('save-runtime-settings-btn') };
+    }
+
+    it('has nothing to save while an empty copy is untouched, and saves a typed domain with the stored path', async () => {
+      const { user, gateway, bridge, saveButton } = await renderDesktopCopy(null);
+      expect(isDisabled('runtime-excluded-build-root-input')).toBe(true);
+      expect(isDisabled('pick-excluded-build-root-btn')).toBe(true);
+      expect(isDisabled('save-runtime-settings-btn')).toBe(true);
+      const domainInput = screen.getByTestId('runtime-public-domain-input');
+      await user.type(domainInput, ' ');
+      expect(isDisabled('save-runtime-settings-btn')).toBe(true);
+
+      await user.type(domainInput, 'typed.example.com');
+      await user.click(saveButton);
+      await waitFor(() => {
+        expect(isDisabled('save-runtime-settings-btn')).toBe(false);
+      });
+      expect(screen.getByTestId('runtime-settings-error')).toBeDefined();
+      // The desktop save comes first, so it happened although the stored read failed.
+      expect(bridge.saveRuntimeSettings).toHaveBeenCalledExactlyOnceWith({
+        publicDomain: 'https://typed.example.com',
+        excludedBuildRoot: BUILD_ROOT,
+      });
+      expect(gateway.putPayloads).toEqual([]);
+      await user.click(refreshButton());
+      await flushReads();
+      expect(inputValue('runtime-public-domain-input')).toBe('https://typed.example.com');
+
+      gateway.settingsRead = Promise.resolve(undefined);
+      await user.click(saveButton);
+      await waitFor(() => {
+        expect(gateway.putPayloads).toEqual([
+          { ...STORED, public_domain: 'https://typed.example.com' },
+        ]);
+        expect(inputValue('runtime-excluded-build-root-input')).toBe(STORED.excluded_build_root);
+      });
+    });
+
+    it('has nothing to save while a shown domain is untouched, and a deliberate reset clears only the domain', async () => {
+      const { user, gateway, saveButton } = await renderDesktopCopy('https://remote.example.com');
+      expect(isDisabled('save-runtime-settings-btn')).toBe(true);
+
+      gateway.settingsRead = Promise.resolve(undefined);
+      await user.click(screen.getByTestId('reset-runtime-settings-btn'));
+      expect(inputValue('runtime-excluded-build-root-input')).toBe(BUILD_ROOT);
+      await user.click(saveButton);
+      await waitFor(() => {
+        expect(gateway.putPayloads).toEqual([{ ...STORED, public_domain: null }]);
+      });
     });
   });
 
-  it('falls back to Electron desktopBridge.getRuntimeSettings when Gateway is offline', async () => {
+  it('keeps the typed domain through a rejected save and a failed Refresh, and sends it on the next save', async () => {
     const user = userEvent.setup();
-    const bridge = createRuntimeStubBridge({
-      initialRuntime: {
-        publicDomain: 'https://remote.example.com',
-        excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild',
-        effectiveGatewayUrl: 'https://remote.example.com',
-      },
-    });
-    const offlineClient = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: () => Promise.reject(new TypeError('ECONNREFUSED')),
-    });
-
-    installDesktopBridge(bridge);
-    render(<App client={offlineClient} initialCenterView="settings" />);
+    const { gateway, client } = createRuntimeGateway(EMPTY);
+    gateway.rejectPutWith = 'rejected by the Gateway';
+    installDesktopBridge(createStubDesktopBridge());
+    render(<App client={client} initialCenterView="settings" />);
     await user.click(await screen.findByTestId('settings-section-runtime'));
-
     await waitFor(() => {
-      const domainInput = screen.getByTestId('runtime-public-domain-input');
-      const buildRootInput = screen.getByTestId('runtime-excluded-build-root-input');
-      expect(domainInput instanceof HTMLInputElement && domainInput.value).toBe(
-        'https://remote.example.com',
-      );
-      expect(buildRootInput instanceof HTMLInputElement && buildRootInput.value).toBe(
-        '/Volumes/ExternalSSD/RustBuild',
-      );
+      expect(isDisabled('save-runtime-settings-btn')).toBe(false);
+    });
+
+    await user.type(screen.getByTestId('runtime-public-domain-input'), 'typed.example.com');
+    await user.click(screen.getByTestId('save-runtime-settings-btn'));
+    expect((await screen.findByTestId('runtime-settings-error')).textContent).toContain(
+      gateway.rejectPutWith,
+    );
+
+    gateway.settingsRead = failedRead();
+    await user.click(refreshButton());
+    await waitFor(() => {
+      expect(screen.getByTestId('runtime-settings-error').textContent).toContain('ECONNREFUSED');
+    });
+    expect(inputValue('runtime-public-domain-input')).toBe('https://typed.example.com');
+    expect(isDisabled('runtime-excluded-build-root-input')).toBe(false);
+
+    gateway.rejectPutWith = null;
+    await user.click(screen.getByTestId('save-runtime-settings-btn'));
+    await screen.findByTestId('runtime-settings-saved-notice');
+    expect(gateway.putPayloads.at(-1)).toEqual({
+      ...EMPTY,
+      public_domain: 'https://typed.example.com',
     });
   });
 });

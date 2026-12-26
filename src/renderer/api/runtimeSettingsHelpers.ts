@@ -18,7 +18,6 @@ import type {
 } from '../../shared/ipc';
 import { i18n } from '../i18n';
 import {
-  GatewayHttpError,
   isAbortError,
   resolveDesktopGatewayClientSwap,
   type GatewayClientOptions,
@@ -33,6 +32,11 @@ export interface ConsoleRuntimeSettingsResponse {
   readonly excludedBuildRoot: string | null;
   readonly effectiveExcludedBuildRoots: readonly string[];
   readonly updatedAtMs: number | null;
+}
+
+export interface RuntimeSettingsView extends ConsoleRuntimeSettingsResponse {
+  /** `desktop` is the desktop app's own copy, shown when the Gateway could not be read. It may be stale. */
+  readonly source: 'gateway' | 'desktop';
 }
 
 export interface UpdateConsoleRuntimeSettingsRequest {
@@ -85,11 +89,9 @@ export function buildUpdateRuntimeSettingsWireBody(
   readonly public_domain: string | null;
   readonly excluded_build_root: string | null;
 } {
-  const domain = request.publicDomain?.trim() ?? '';
-  const buildRoot = request.excludedBuildRoot?.trim() ?? '';
   return {
-    public_domain: domain.length > 0 ? domain : null,
-    excluded_build_root: buildRoot.length > 0 ? buildRoot : null,
+    public_domain: request.publicDomain,
+    excluded_build_root: request.excludedBuildRoot,
   };
 }
 
@@ -178,11 +180,9 @@ export function validateRuntimeSettingsDraft(draft: {
       excludedBuildRoot: rootRes.value,
     },
   };
-  }
+}
 
-export function desktopSettingsToConsoleRuntimeSettings(
-  desktop: DesktopRuntimeSettings,
-): ConsoleRuntimeSettingsResponse {
+function desktopSettingsToView(desktop: DesktopRuntimeSettings): RuntimeSettingsView {
   return {
     publicDomain: desktop.publicDomain,
     effectiveGatewayOrigin: desktop.effectiveGatewayUrl,
@@ -192,6 +192,7 @@ export function desktopSettingsToConsoleRuntimeSettings(
     effectiveExcludedBuildRoots:
       desktop.excludedBuildRoot !== null ? [desktop.excludedBuildRoot] : [],
     updatedAtMs: null,
+    source: 'desktop',
   };
 }
 
@@ -228,7 +229,7 @@ export async function refreshOAuthMcpStatusSafely<TStatus>(
 
 async function tryLoadDesktopFallback(
   bridge: HeterarchyDesktopBridge | undefined,
-): Promise<ConsoleRuntimeSettingsResponse | null> {
+): Promise<RuntimeSettingsView | null> {
   const effectiveBridge =
     bridge ?? (typeof window !== 'undefined' ? window.heterarchyDesktop : undefined);
   if (effectiveBridge === undefined) {
@@ -236,7 +237,7 @@ async function tryLoadDesktopFallback(
   }
   try {
     const local = await effectiveBridge.getRuntimeSettings();
-    return desktopSettingsToConsoleRuntimeSettings(local);
+    return desktopSettingsToView(local);
   } catch {
     return null;
   }
@@ -274,16 +275,17 @@ export interface UseConsoleRuntimeSettingsOptions<TClient extends RuntimeSetting
 export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientContract>(
   options: UseConsoleRuntimeSettingsOptions<TClient>,
 ): {
-  readonly settings: ConsoleRuntimeSettingsResponse | null;
+  readonly settings: RuntimeSettingsView | null;
   readonly busy: boolean;
   readonly error: string | null;
   readonly refresh: (signal?: AbortSignal, overrideClient?: TClient) => Promise<void>;
   readonly save: (request: UpdateConsoleRuntimeSettingsRequest) => Promise<void>;
   readonly pickDirectory: (() => Promise<string | null>) | undefined;
 } {
-  const [settings, setSettings] = useState<ConsoleRuntimeSettingsResponse | null>(null);
+  const [settings, setSettings] = useState<RuntimeSettingsView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const savesRef = useRef({ started: 0, finished: 0 });
   const latestOptionsRef = useRef(options);
   useEffect(() => {
     latestOptionsRef.current = options;
@@ -293,12 +295,18 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
     async (signal?: AbortSignal, overrideClient?: TClient): Promise<void> => {
       const current = latestOptionsRef.current;
       const activeClient = overrideClient ?? current.client;
+      // A save decides what the card shows: a load counts only if every save started so far had
+      // already finished when the load began.
+      // shortcut: after a different Gateway rejects a save, the next save sends it the first Gateway's excluded path, upgrade when two separate Gateways are in use
+      const finishedBefore = savesRef.current.finished;
+      const isStale = (): boolean =>
+        signal?.aborted === true || savesRef.current.started !== finishedBefore;
       try {
         const loaded = await activeClient.getRuntimeSettings(signal);
-        if (signal?.aborted === true) {
+        if (isStale()) {
           return;
         }
-        setSettings(loaded);
+        setSettings({ ...loaded, source: 'gateway' });
         setError(null);
       } catch (err: unknown) {
         if (isAbortError(err, signal)) {
@@ -307,17 +315,11 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
         const gatewayMessage =
           describeError(err, i18n.t('admin.runtimeErrors.loadFailed'));
         const fallback = await tryLoadDesktopFallback(current.desktopBridge);
-        if (signal?.aborted === true) {
+        if (isStale()) {
           return;
         }
-        if (fallback !== null) {
-          setSettings(fallback);
-          setError(gatewayMessage);
-          return;
-        }
-        if (err instanceof GatewayHttpError && err.status === 404) {
-          return;
-        }
+        // First load only: replacing settings already shown would also drop what the user typed.
+        setSettings((prev) => prev ?? fallback);
         setError(gatewayMessage);
       }
     },
@@ -340,7 +342,6 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
       if (savedDesktop === null) {
         return current.client;
       }
-      setSettings(desktopSettingsToConsoleRuntimeSettings(savedDesktop));
       current.setAppInfo((prev) =>
         prev !== null ? { ...prev, gatewayUrl: savedDesktop.effectiveGatewayUrl } : prev,
       );
@@ -365,14 +366,23 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
     [],
   );
 
+  const showsDesktopCopy = settings?.source === 'desktop';
   const save = useCallback(
     async (request: UpdateConsoleRuntimeSettingsRequest): Promise<void> => {
+      savesRef.current.started += 1;
       setBusy(true);
       setError(null);
       try {
         const targetClient = await applyDesktopSave(request);
-        const updated = await targetClient.updateRuntimeSettings(request);
-        setSettings(updated);
+        const updated = await targetClient.updateRuntimeSettings(
+          showsDesktopCopy
+            ? {
+                ...request,
+                excludedBuildRoot: (await targetClient.getRuntimeSettings()).excludedBuildRoot,
+              }
+            : request,
+        );
+        setSettings({ ...updated, source: 'gateway' });
         await latestOptionsRef.current.onAfterSave(targetClient);
       } catch (err: unknown) {
         const message =
@@ -380,10 +390,11 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
         setError(message);
         throw err instanceof Error ? err : new Error(message);
       } finally {
+        savesRef.current.finished += 1;
         setBusy(false);
       }
     },
-    [applyDesktopSave],
+    [applyDesktopSave, showsDesktopCopy],
   );
 
   const skipInitialFetch = useSkipInitialFetch();

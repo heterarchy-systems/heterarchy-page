@@ -3,7 +3,7 @@
 
 import type { AgentProfile, ExecutionPreference } from '../profileTypes';
 
-export type { ConsoleRuntimeSettingsResponse, UpdateConsoleRuntimeSettingsRequest } from '../runtimeSettingsHelpers';
+export type { RuntimeSettingsView, UpdateConsoleRuntimeSettingsRequest } from '../runtimeSettingsHelpers';
 
 export interface CreateProfileRequest {
   readonly stableName: string;

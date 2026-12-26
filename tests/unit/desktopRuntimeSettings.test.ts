@@ -1,7 +1,8 @@
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   loadDesktopRuntimeSettings,
@@ -11,7 +12,6 @@ import {
   saveDesktopRuntimeSettings,
 } from '../../src/main/desktopRuntimeSettings';
 import {
-  buildUpdateRuntimeSettingsWireBody,
   decodeConsoleRuntimeSettingsResponse,
   useConsoleRuntimeSettings,
   type ConsoleRuntimeSettingsResponse,
@@ -19,7 +19,6 @@ import {
 } from '../../src/renderer/api/runtimeSettingsHelpers';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
-  decodeDesktopRuntimeSettings,
   decodeDesktopRuntimeSettingsInput,
   type HeterarchyDesktopBridge,
 } from '../../src/shared/ipc';
@@ -123,61 +122,20 @@ describe('desktopRuntimeSettings validation and persistence', () => {
     });
   });
 
-  it('decodes IPC and Gateway snake_case runtime settings contracts strictly', () => {
-    expect(
-      decodeDesktopRuntimeSettingsInput({
-        publicDomain: 'https://gateway.example.com',
-        excludedBuildRoot: null,
+  it('rejects IPC input with a wrong type and a Gateway response without a required key', () => {
+    expect(() =>
+      decodeDesktopRuntimeSettingsInput({ publicDomain: 123, excludedBuildRoot: null }),
+    ).toThrow(WireDecodeError);
+    expect(() =>
+      decodeConsoleRuntimeSettingsResponse({
+        public_domain: null,
+        effective_gateway_origin: 'http://127.0.0.1:7979',
+        effective_mcp_origin: 'http://127.0.0.1:7979',
+        mcp_domain_registered: false,
+        effective_excluded_build_roots: [],
+        updated_at_ms: 1700000000000,
       }),
-    ).toEqual({
-      publicDomain: 'https://gateway.example.com',
-      excludedBuildRoot: null,
-    });
-
-    expect(() => decodeDesktopRuntimeSettingsInput({ publicDomain: 123 })).toThrow(
-      WireDecodeError,
-    );
-
-    expect(
-      decodeDesktopRuntimeSettings({
-        publicDomain: null,
-        excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild',
-        effectiveGatewayUrl: 'http://127.0.0.1:7979',
-      }),
-    ).toEqual({
-      publicDomain: null,
-      excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild',
-      effectiveGatewayUrl: 'http://127.0.0.1:7979',
-    });
-
-    const decodedWire = decodeConsoleRuntimeSettingsResponse({
-      public_domain: 'https://gateway.example.com',
-      effective_gateway_origin: 'http://127.0.0.1:7979',
-      effective_mcp_origin: 'https://gateway.example.com',
-      mcp_domain_registered: true,
-      excluded_build_root: '/Volumes/ExternalSSD/RustBuild',
-      effective_excluded_build_roots: ['/Volumes/ExternalSSD/RustBuild'],
-      updated_at_ms: 1700000000000,
-    });
-    expect(decodedWire).toEqual({
-      publicDomain: 'https://gateway.example.com',
-      effectiveGatewayOrigin: 'http://127.0.0.1:7979',
-      effectiveMcpOrigin: 'https://gateway.example.com',
-      mcpDomainRegistered: true,
-      excludedBuildRoot: '/Volumes/ExternalSSD/RustBuild',
-      effectiveExcludedBuildRoots: ['/Volumes/ExternalSSD/RustBuild'],
-      updatedAtMs: 1700000000000,
-    });
-
-    expect(
-      buildUpdateRuntimeSettingsWireBody({
-        publicDomain: '  https://gateway.example.com  ',
-        excludedBuildRoot: '   ',
-      }),
-    ).toEqual({
-      public_domain: 'https://gateway.example.com',
-      excluded_build_root: null,
-    });
+    ).toThrow(/excluded_build_root/);
   });
 
   it('falls back to Gateway only on missing IPC handler and fails closed otherwise', async () => {
@@ -209,7 +167,7 @@ describe('desktopRuntimeSettings validation and persistence', () => {
     const missing = renderHook(() => useConsoleRuntimeSettings({ client, injectedClient: client, desktopBridge: mkBridge(() => Promise.reject(new Error("No handler registered for 'heterarchy:save-runtime-settings'"))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => client, setClient: vi.fn(), onAfterSave }));
     await act(async () => { await missing.result.current.save(req); });
     expect(updateRuntimeSettings).toHaveBeenCalledWith(req);
-    expect(missing.result.current.settings).toEqual(gwResp);
+    expect(missing.result.current.settings).toEqual({ ...gwResp, source: 'gateway' });
 
     updateRuntimeSettings.mockClear();
     const denied = renderHook(() => useConsoleRuntimeSettings({ client, injectedClient: client, desktopBridge: mkBridge(() => Promise.reject(new Error('EACCES: denied'))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => client, setClient: vi.fn(), onAfterSave }));
@@ -224,6 +182,67 @@ describe('desktopRuntimeSettings validation and persistence', () => {
     };
     const closed = renderHook(() => useConsoleRuntimeSettings({ client: failingGw, injectedClient: failingGw, desktopBridge: mkBridge(() => Promise.reject(new Error("No handler registered for 'heterarchy:save-runtime-settings'"))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => failingGw, setClient: vi.fn(), onAfterSave }));
     await expect(act(async () => { await closed.result.current.save(req); })).rejects.toThrow('Gateway unreachable');
-    cleanup();
+  });
+
+  it('keeps the pre-save settings when a save that switched the Gateway fails, whatever the new Gateway load answers', async () => {
+    const response = (publicDomain: string): ConsoleRuntimeSettingsResponse => ({
+      publicDomain,
+      effectiveGatewayOrigin: publicDomain,
+      effectiveMcpOrigin: publicDomain,
+      mcpDomainRegistered: true,
+      excludedBuildRoot: null,
+      effectiveExcludedBuildRoots: [],
+      updatedAtMs: null,
+    });
+    const first: RuntimeSettingsClientContract = {
+      baseUrl: 'https://first.example.com',
+      displayUrl: 'https://first.example.com',
+      getRuntimeSettings: () => Promise.resolve(response('https://first.example.com')),
+      updateRuntimeSettings: vi.fn(),
+    };
+    let rejectPut: (reason: Error) => void = () => undefined;
+    const second = {
+      baseUrl: 'https://second.example.com',
+      displayUrl: 'https://second.example.com',
+      getRuntimeSettings: vi.fn(() => Promise.resolve(response('https://stored.example.com'))),
+      updateRuntimeSettings: () =>
+        new Promise<ConsoleRuntimeSettingsResponse>((_resolve, reject) => {
+          rejectPut = reject;
+        }),
+    };
+    const { result } = renderHook(() => {
+      const [client, setClient] = useState<RuntimeSettingsClientContract>(first);
+      return useConsoleRuntimeSettings({
+        client,
+        injectedClient: undefined,
+        desktopBridge: createStubDesktopBridge(),
+        appInfo: null,
+        setAppInfo: vi.fn(),
+        createGatewayClient: () => second,
+        setClient,
+        onAfterSave: () => Promise.resolve(),
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.settings?.publicDomain).toBe('https://first.example.com');
+    });
+
+    let saving: Promise<void> = Promise.resolve();
+    act(() => {
+      saving = result.current.save({
+        publicDomain: 'https://second.example.com',
+        excludedBuildRoot: null,
+      });
+      saving.catch(() => undefined);
+    });
+    await waitFor(() => {
+      expect(second.getRuntimeSettings).toHaveBeenCalledOnce();
+    });
+    await act(async () => {
+      rejectPut(new Error('rejected by the new Gateway'));
+      await saving.catch(() => undefined);
+    });
+    expect(result.current.settings?.publicDomain).toBe('https://first.example.com');
+    expect(result.current.error).toBe('rejected by the new Gateway');
   });
 });

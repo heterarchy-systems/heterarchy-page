@@ -2,13 +2,13 @@ import { useId, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   validateRuntimeSettingsDraft,
-  type ConsoleRuntimeSettingsResponse,
+  type RuntimeSettingsView,
   type UpdateConsoleRuntimeSettingsRequest,
 } from '../../api/runtimeSettingsHelpers';
 import { FolderOpenIcon, RefreshIcon } from '../icons/MonolineIcons';
 
 export interface RuntimeEnvironmentSettingsCardProps {
-  readonly settings: ConsoleRuntimeSettingsResponse | null | undefined;
+  readonly settings: RuntimeSettingsView | null | undefined;
   readonly busy?: boolean | undefined;
   readonly error?: string | null | undefined;
   readonly onRefresh?: (() => void | Promise<void>) | undefined;
@@ -62,7 +62,7 @@ function DomainLiveStatusBadge({
 function EffectiveRuntimeSummary({
   settings,
 }: {
-  readonly settings: ConsoleRuntimeSettingsResponse;
+  readonly settings: RuntimeSettingsView;
 }): ReactElement {
   const { t } = useTranslation();
   return (
@@ -101,6 +101,13 @@ function EffectiveRuntimeSummary({
   );
 }
 
+/** The domain is the only editable value on a desktop copy; saving it unchanged could clear the stored one. */
+function isUnchangedDesktopCopy(settings: RuntimeSettingsView, draftPublicDomain: string): boolean {
+  return (
+    settings.source === 'desktop' && draftPublicDomain.trim() === (settings.publicDomain ?? '')
+  );
+}
+
 export function RuntimeEnvironmentSettingsCard({
   settings,
   busy = false,
@@ -123,9 +130,14 @@ export function RuntimeEnvironmentSettingsCard({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [savedFeedback, setSavedFeedback] = useState(false);
 
+  const isLoaded = settings !== null && settings !== undefined;
+  // Before a load the empty inputs are not the stored values; saving them would erase those.
+  const locked = busy || !isLoaded;
+  // The desktop copy of this path may be stale and is never sent, so it cannot be edited.
+  const rootLocked = locked || settings.source === 'desktop';
   if (settings !== syncedSettings) {
     setSyncedSettings(settings);
-    if (settings !== null && settings !== undefined) {
+    if (isLoaded) {
       setDraftPublicDomain(settings.publicDomain ?? '');
       setDraftExcludedBuildRoot(settings.excludedBuildRoot ?? '');
       setValidationError(null);
@@ -149,7 +161,9 @@ export function RuntimeEnvironmentSettingsCard({
 
   const handleReset = (): void => {
     setDraftPublicDomain('');
-    setDraftExcludedBuildRoot('');
+    if (!rootLocked) {
+      setDraftExcludedBuildRoot('');
+    }
     setValidationError(null);
     setSavedFeedback(false);
   };
@@ -175,7 +189,7 @@ export function RuntimeEnvironmentSettingsCard({
     }
   };
 
-  const displayError = validationError ?? error ?? null;
+  const displayError = validationError ?? error;
 
   return (
     <div
@@ -227,7 +241,7 @@ export function RuntimeEnvironmentSettingsCard({
             data-testid="runtime-public-domain-input"
             type="text"
             value={draftPublicDomain}
-            disabled={busy}
+            disabled={locked}
             onChange={(event) => {
               setDraftPublicDomain(event.target.value);
               setValidationError(null);
@@ -252,7 +266,7 @@ export function RuntimeEnvironmentSettingsCard({
               data-testid="runtime-excluded-build-root-input"
               type="text"
               value={draftExcludedBuildRoot}
-              disabled={busy}
+              disabled={rootLocked}
               onChange={(event) => {
                 setDraftExcludedBuildRoot(event.target.value);
                 setValidationError(null);
@@ -264,7 +278,7 @@ export function RuntimeEnvironmentSettingsCard({
             <button
               type="button"
               data-testid="pick-excluded-build-root-btn"
-              disabled={busy}
+              disabled={rootLocked}
               onClick={() => {
                 void handlePickFolder();
               }}
@@ -276,7 +290,7 @@ export function RuntimeEnvironmentSettingsCard({
             <button
               type="button"
               data-testid="reset-runtime-settings-btn"
-              disabled={busy}
+              disabled={locked}
               onClick={handleReset}
               className={SECONDARY_BTN_CLASS}
             >
@@ -285,7 +299,9 @@ export function RuntimeEnvironmentSettingsCard({
             <button
               type="button"
               data-testid="save-runtime-settings-btn"
-              disabled={busy || onSave === undefined}
+              disabled={
+                locked || onSave === undefined || isUnchangedDesktopCopy(settings, draftPublicDomain)
+              }
               onClick={() => {
                 void handleSave();
               }}
@@ -306,7 +322,7 @@ export function RuntimeEnvironmentSettingsCard({
           </div>
         ) : null}
 
-        {settings !== null && settings !== undefined ? (
+        {isLoaded ? (
           <EffectiveRuntimeSummary settings={settings} />
         ) : null}
       </div>

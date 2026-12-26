@@ -7,11 +7,11 @@ import type {
   CliSettingsResponse,
   CliToolKey,
   ConsoleProjectItem,
-  ConsoleRuntimeSettingsResponse,
   DaemonLogsResponse,
   DiscussionPersonaItem,
   ModeratorSystemPromptItem,
   OAuthMcpStatusResponse,
+  RuntimeSettingsView,
   SkillPackageItem,
   UpdateConsoleRuntimeSettingsRequest,
   UpsertDiscussionPersonaRequest,
@@ -70,7 +70,7 @@ export interface SettingsViewProps {
   readonly oauthMcpStatus?: OAuthMcpStatusResponse | null | undefined;
   readonly oauthMcpError?: string | null | undefined;
   readonly onRefreshOAuthMcpStatus?: (() => void | Promise<void>) | undefined;
-  readonly runtimeSettings?: ConsoleRuntimeSettingsResponse | null | undefined;
+  readonly runtimeSettings?: RuntimeSettingsView | null | undefined;
   readonly runtimeSettingsBusy?: boolean | undefined;
   readonly runtimeSettingsError?: string | null | undefined;
   readonly onRefreshRuntimeSettings?: (() => void | Promise<void>) | undefined;
