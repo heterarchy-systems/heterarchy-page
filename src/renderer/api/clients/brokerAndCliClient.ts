@@ -1,13 +1,13 @@
 // Domain client (brokerAndCliClient) — split from src/renderer/api/gatewayClient.ts.
 
 import { createRequestId } from '../../../shared/ids';
-import { decodeBrokerSettingsResponse, decodeCliQuotasResponse, decodeCliSettingsResponse, decodeCreateProfileResponse, decodeOAuthMcpStatusResponse, decodeRetireProfileResponse, decodeUpdateProfileConfigResponse } from '../decoders';
+import { decodeBrokerSettingsResponse, decodeCliQuotasResponse, decodeCliSettingsResponse, decodeCreateProfileResponse, decodeOAuthMcpStatusResponse, decodeRetireProfileResponse, decodeTurnLimitsResponse, decodeUpdateProfileConfigResponse } from '../decoders';
 import { buildUpdateProfileConfigWireBody } from '../profileDecoders';
 import { buildUpdateRuntimeSettingsWireBody, decodeConsoleRuntimeSettingsResponse } from '../runtimeSettingsHelpers';
 import { deleteMcpRegistryServer as deleteMcpRegistryServerWire, fetchConsoleSystemHealth, fetchDiscoveredMcpCandidates, fetchMcpCliSyncStatus as fetchMcpCliSyncStatusWire, fetchMcpRegistry, fetchPendingMemoryAdmissions, postAutopilotPreflightCoverage, postConsoleDoctorRun, postDecideMemoryAdmission, postResolveMcpRoleMount, preflightMcpRegistry as preflightMcpRegistryWire, probeMcpRegistryServer as probeMcpRegistryServerWire, putMcpRegistryServer, syncMcpRegistryServerPins as syncMcpRegistryServerPinsWire, syncMcpServerCliTargets as syncMcpServerCliTargetsWire } from '../wave2ConsoleClient';
 import type { ProfileId, ProfileRevision } from '../../../shared/ids';
 import type { ConsoleRuntimeSettingsResponse, UpdateConsoleRuntimeSettingsRequest } from '../runtimeSettingsHelpers';
-import type { BrokerSettingsRequest, BrokerSettingsResponse, CliQuotasResponse, CliSettingsResponse, CliToolKey, CreateProfileRequest, CreateProfileResponse, McpCliSyncOverviewResponse, McpRegistryPreflightResponse, OAuthMcpStatusResponse, PreflightMcpRegistryRequest, RetireProfileResponse, SyncMcpServerCliTargetsRequest, UpdateProfileConfigRequest, UpdateProfileConfigResponse } from '../types';
+import type { BrokerSettingsRequest, BrokerSettingsResponse, CliQuotasResponse, CliSettingsResponse, CliToolKey, CreateProfileRequest, CreateProfileResponse, McpCliSyncOverviewResponse, McpRegistryPreflightResponse, OAuthMcpStatusResponse, PreflightMcpRegistryRequest, RetireProfileResponse, SyncMcpServerCliTargetsRequest, TurnLimitsResponse, UpdateProfileConfigRequest, UpdateProfileConfigResponse } from '../types';
 import type { ListMcpRegistryOptions } from '../wave2ConsoleClient';
 import type { AutopilotPreflightCoverageRequest, AutopilotPreflightCoverageResponse, ConsoleDoctorActionRequest, ConsoleDoctorReceiptResponse, ConsoleMcpRegistryProbeResponse, ConsoleMcpRegistryResponse, ConsoleSystemHealthResponse, DagMemoryAdmissionReceipt, DecideDeferredMemoryRequest, DiscoveredMcpCandidatesResponse, PendingMemoryAdmissionsResponse, ResolveMcpRoleMountRequest, ResolveMcpRoleMountResponse, UpsertMcpRegistryServerRequest } from '../wave2ConsoleTypes';
 import type { GatewayClientContext } from './clientContext';
@@ -157,6 +157,16 @@ export async function updateRuntimeSettings(ctx: GatewayClientContext, request: 
       signal,
     );
     return decodeConsoleRuntimeSettingsResponse(raw);
+  }
+
+export async function getTurnLimits(ctx: GatewayClientContext, signal?: AbortSignal): Promise<TurnLimitsResponse> {
+    const raw = await ctx.requestJson('GET', '/diagnostics/console/turn-limits', undefined, signal);
+    return decodeTurnLimitsResponse(raw);
+  }
+
+export async function updateTurnLimits(ctx: GatewayClientContext, verdictTurnMinutes: number, signal?: AbortSignal): Promise<TurnLimitsResponse> {
+    const raw = await ctx.requestJson('PUT', '/diagnostics/console/turn-limits', { verdictTurnMinutes }, signal);
+    return decodeTurnLimitsResponse(raw);
   }
 
 export function getSystemHealth(ctx: GatewayClientContext, projectId?: string | null, signal?: AbortSignal): Promise<ConsoleSystemHealthResponse> {

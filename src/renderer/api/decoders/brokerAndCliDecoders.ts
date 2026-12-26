@@ -1,5 +1,5 @@
 import { decodeStringList, enumOf, expectBoolean, expectEnum, expectInteger, expectNullable, expectNumber, expectOptionalField, expectRecord, expectString, field, listOf, nullableField, nullableOf, requireField, WireDecodeError } from '../../../shared/decode';
-import type { AntigravityQuotaWindow, AntigravityQuotas, BrokerMode, BrokerNodeStatus, BrokerSettingsResponse, ClaudeQuotaBucket, ClaudeQuotaWindow, ClaudeQuotas, CliErrorCode, CliLoginState, CliPathSource, CliQuotaIssue, CliQuotasResponse, CliRateLimitDetail, CliSettingsResponse, CliToolKey, CliToolStatus, CodexQuotaWindow, OAuthMcpStatusResponse } from '../types';
+import type { AntigravityQuotaWindow, AntigravityQuotas, BrokerMode, BrokerNodeStatus, BrokerSettingsResponse, ClaudeQuotaBucket, ClaudeQuotaWindow, ClaudeQuotas, CliErrorCode, CliLoginState, CliPathSource, CliQuotaIssue, CliQuotasResponse, CliRateLimitDetail, CliSettingsResponse, CliToolKey, CliToolStatus, CodexQuotaWindow, OAuthMcpStatusResponse, TurnLimitsResponse } from '../types';
 
 const WIRE_BROKER_MODES = ['single', 'single_node', 'cluster'] as const;
 
@@ -347,6 +347,17 @@ export function decodeCliQuotasResponse(value: unknown): CliQuotasResponse {
     observedAtMs: rec.observed_at_ms === undefined || rec.observed_at_ms === null
       ? null
       : expectInteger(rec.observed_at_ms, `${path}.observed_at_ms`, { min: 0, max: 253_402_300_799_000 }),
+  };
+}
+
+export function decodeTurnLimitsResponse(value: unknown): TurnLimitsResponse {
+  const path = 'diagnostics.turnLimits';
+  const rec = expectRecord(value, path);
+  return {
+    verdictTurnMinutes: field(rec, 'verdictTurnMinutes', path, expectInteger),
+    defaultVerdictTurnMinutes: field(rec, 'defaultVerdictTurnMinutes', path, expectInteger),
+    minMinutes: field(rec, 'minMinutes', path, expectInteger),
+    maxMinutes: field(rec, 'maxMinutes', path, expectInteger),
   };
 }
 

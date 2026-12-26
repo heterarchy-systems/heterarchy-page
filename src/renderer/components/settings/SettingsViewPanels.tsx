@@ -40,6 +40,7 @@ import { DaemonLogsSection } from './DaemonLogsSection';
 import { DesktopNotificationSettingsCard } from './DesktopNotificationSettingsCard';
 import type { McpCatalogClient } from './mcpCatalogDataOps';
 import { OAuthMcpStatusCard } from './OAuthMcpStatusCard';
+import { TurnLimitsSettingsCard, type TurnLimitsClient } from './TurnLimitsSettingsCard';
 
 export type SettingsSectionId =
   | 'appearance'
@@ -105,7 +106,7 @@ export interface SettingsViewProps {
     | undefined;
   readonly onDeleteModeratorSystemPrompt?: ((promptId: string) => Promise<void>) | undefined;
   readonly onRefreshModeratorSystemPrompts?: (() => void) | undefined;
-  readonly client?: (SystemHealthClient & McpCatalogClient) | undefined;
+  readonly client?: (SystemHealthClient & McpCatalogClient & TurnLimitsClient) | undefined;
   readonly projects?: readonly ConsoleProjectItem[] | undefined;
   readonly activeWorkspaceId?: string | null | undefined;
   readonly activeProjectName?: string | null | undefined;
@@ -293,6 +294,7 @@ export function SettingsSectionPanel({
             onSave={props.onSaveRuntimeSettings}
             onPickDirectory={props.onPickDirectory}
           />
+          <TurnLimitsSettingsCard client={props.client} />
           <OAuthMcpStatusCard
             status={props.oauthMcpStatus}
             error={props.oauthMcpError}

@@ -296,6 +296,18 @@ export const enAdmin = {
     saveFailed: 'Could not save runtime settings.',
     oauthLoadFailed: 'Failed to load OAuth / MCP status',
   },
+  turnLimits: {
+    title: 'Verifier time limit',
+    label: 'Time limit for one verifier turn (minutes)',
+    range: 'Enter {{min}} to {{max}} minutes. The default is {{standard}}.',
+    hint: 'A saved value applies to verifier turns started afterwards.',
+    saving: 'Saving...',
+    save: 'Save time limit',
+    saved: 'Time limit saved.',
+    outOfRange: 'Enter a whole number from {{min}} to {{max}}.',
+    loadFailed: 'Could not load the verifier time limit.',
+    saveFailed: 'Could not save the verifier time limit.',
+  },
   moduleRestart: {
     title: 'Restart modules',
     subtitle: 'Restart modules running on this Mac one at a time.',

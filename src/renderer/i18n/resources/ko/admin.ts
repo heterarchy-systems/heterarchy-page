@@ -295,6 +295,18 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     saveFailed: '런타임 환경 설정 저장에 실패했습니다.',
     oauthLoadFailed: 'OAuth / MCP 상태를 불러오지 못했습니다.',
   },
+  turnLimits: {
+    title: '검증자 제한 시간',
+    label: '검증자 턴 한 번의 제한 시간 (분)',
+    range: '{{min}}분부터 {{max}}분까지 입력할 수 있습니다. 기본값은 {{standard}}분입니다.',
+    hint: '저장한 값은 이후에 시작하는 검증자 턴부터 적용됩니다.',
+    saving: '저장 중...',
+    save: '제한 시간 저장',
+    saved: '제한 시간을 저장했습니다.',
+    outOfRange: '{{min}}부터 {{max}}까지의 정수를 입력하세요.',
+    loadFailed: '검증자 제한 시간을 불러오지 못했습니다.',
+    saveFailed: '검증자 제한 시간을 저장하지 못했습니다.',
+  },
   moduleRestart: {
     title: '모듈 재기동',
     subtitle: '이 Mac에서 실행 중인 모듈을 개별로 재기동합니다.',

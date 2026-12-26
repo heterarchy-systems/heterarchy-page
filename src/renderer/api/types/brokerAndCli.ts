@@ -176,6 +176,14 @@ export interface CliQuotasResponse {
   readonly observedAtMs: number | null;
 }
 
+/** The value, its default and its bounds are decided by Orchestration. */
+export interface TurnLimitsResponse {
+  readonly verdictTurnMinutes: number;
+  readonly defaultVerdictTurnMinutes: number;
+  readonly minMinutes: number;
+  readonly maxMinutes: number;
+}
+
 export interface OAuthMcpStatusResponse {
   readonly protectedResourceUrl: string;
   readonly authorizationServerUrl: string;

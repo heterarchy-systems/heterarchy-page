@@ -6,6 +6,7 @@ import {
   decodeConsoleChatResponse,
   decodeConsoleItemMetaListResponse,
   decodeOAuthMcpStatusResponse,
+  decodeTurnLimitsResponse,
 } from '../../src/renderer/api/decoders';
 import { decodeRecordFolderSnapshot } from '../../src/renderer/components/sidebar/recordFolders/recordFolderClient';
 import { parseDagRunId, parseWorkspaceId } from '../../src/shared/ids';
@@ -122,6 +123,14 @@ expect(legacy.errorCode).toBeNull();
       mcp_tools: ['alexandria.search'],
     });
     expect(oauth.mcpTools).toEqual(['alexandria.search']);
+  });
+
+  it('refuses a turn limits answer with a missing or non-integer field', () => {
+    const withoutMax = { verdictTurnMinutes: 60, defaultVerdictTurnMinutes: 60, minMinutes: 5 };
+    const answer = { ...withoutMax, maxMinutes: 720 };
+    expect(decodeTurnLimitsResponse(answer)).toEqual(answer);
+    expect(() => decodeTurnLimitsResponse({ ...answer, verdictTurnMinutes: 60.5 })).toThrow(WireDecodeError);
+    expect(() => decodeTurnLimitsResponse(withoutMax)).toThrow(WireDecodeError);
   });
 
   it('decodes live gateway single_node broker mode and numeric node_id', () => {
