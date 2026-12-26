@@ -3,7 +3,8 @@ import { decodeDagBlueprintHandoff } from '../dagConvergenceDecoders';
 import { decodeDiscussionInterventionReceiptMultipartyFields, decodeDiscussionMultipartySessionFields, decodeOptionalDiscussionContextPreset } from '../discussionMultipartyDecoders';
 import { decodeDiscussionActiveStepRecord, decodeDiscussionAdrReceipt, decodeDiscussionCompactionItem, decodeDiscussionLiveEvent, decodeDiscussionStepRecord, decodeDiscussionTurnRecord } from './discussionArtifactDecoders';
 import { DISCUSSION_HANDOFF_MODES, DISCUSSION_SESSION_STATUSES, decodeDiscussionAppliedPersonas, decodeDiscussionHarnessRole, decodeDiscussionModelsSpec } from './discussionHarnessDecoders';
-import type { DiscussionConsensusOutcome, DiscussionDeleteResponse, DiscussionEpochCompletion, DiscussionEpochTerminationReason, DiscussionInterventionDisposition, DiscussionInterventionReceipt, DiscussionListResponse, DiscussionPendingExtension, DiscussionPlanHistoryItem, DiscussionPlanLaunchRecord, DiscussionSessionResponse, DiscussionSessionSummary } from '../types';
+import { DAG_RUN_ROLE_KINDS } from './enumVocab';
+import type { DiscussionConsensusOutcome, DiscussionDeleteResponse, DiscussionEpochCompletion, DiscussionEpochTerminationReason, DiscussionInterventionDisposition, DiscussionInterventionReceipt, DiscussionListResponse, DiscussionOpener, DiscussionOrigin, DiscussionPendingExtension, DiscussionPlanHistoryItem, DiscussionPlanLaunchRecord, DiscussionSessionResponse, DiscussionSessionSummary } from '../types';
 
 const DISCUSSION_EPOCH_TERMINATION_REASONS = [
   'converged',
@@ -22,6 +23,8 @@ const DISCUSSION_INTERVENTION_DISPOSITIONS = [
   'current_epoch',
   'next_epoch',
 ] as const satisfies readonly DiscussionInterventionDisposition[];
+
+const DISCUSSION_OPENER_KINDS = ['member', 'operator'] as const satisfies readonly DiscussionOpener['kind'][];
 
 function decodeDiscussionEpochCompletion(
   value: unknown,
@@ -103,6 +106,25 @@ function decodeDiscussionPlanHistoryItem(
   };
 }
 
+function decodeDiscussionOpener(value: unknown, path: string): DiscussionOpener {
+  const rec = expectRecord(value, path);
+  const kind = field(rec, 'kind', path, enumOf(DISCUSSION_OPENER_KINDS));
+  if (kind === 'operator') return { kind };
+  return {
+    kind,
+    rosterName: field(rec, 'rosterName', path, expectNonEmptyString),
+    roleKind: field(rec, 'roleKind', path, enumOf(DAG_RUN_ROLE_KINDS)),
+  };
+}
+
+function decodeDiscussionOrigin(value: unknown, path: string): DiscussionOrigin {
+  const rec = expectRecord(value, path);
+  return {
+    purpose: field(rec, 'purpose', path, expectNonEmptyString),
+    openedBy: field(rec, 'openedBy', path, decodeDiscussionOpener),
+  };
+}
+
 export function decodeDiscussionSessionResponse(
   value: unknown,
   path = 'diagnostics.discussionSession',
@@ -175,6 +197,7 @@ export function decodeDiscussionSessionResponse(
     parentSessionId: optionalNullableField(rec, 'parentSessionId', path, expectNonEmptyString),
     forkedFromTurnSeq: optionalNullableField(rec, 'forkedFromTurnSeq', path, positiveInt),
     branchLabel: optionalNullableField(rec, 'branchLabel', path, expectString),
+    origin: optionalNullableField(rec, 'origin', path, decodeDiscussionOrigin),
     quotaExhaustedRole: optionalNullableField(rec, 'quotaExhaustedRole', path, decodeDiscussionHarnessRole),
     adrReceipt: optionalNullableField(rec, 'adrReceipt', path, decodeDiscussionAdrReceipt),
     compactions,
@@ -220,6 +243,7 @@ function decodeDiscussionSessionSummary(value: unknown, path: string): Discussio
     parentSessionId: optionalNullableField(rec, 'parentSessionId', path, expectNonEmptyString),
     forkedFromTurnSeq: optionalNullableField(rec, 'forkedFromTurnSeq', path, positiveInt),
     branchLabel: optionalNullableField(rec, 'branchLabel', path, expectString),
+    origin: optionalNullableField(rec, 'origin', path, decodeDiscussionOrigin),
     latestCompletion,
     pendingExtension,
     ...(planCount !== undefined ? { planCount } : {}),

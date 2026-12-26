@@ -1,4 +1,5 @@
 import type { ChatLiveStatusView } from '../../api/types/consoleChat';
+import type { DiscussionOrigin } from '../../api/types/discussion';
 import type { RunMcpExecutionReceipt } from '../../api/types/mcpReceipt';
 import type { SnapshotId } from '../../../shared/ids';
 import type {
@@ -38,6 +39,7 @@ export interface ThreadSummary {
   readonly parentThreadId?: string | undefined;
   readonly branchLabel?: string | undefined;
   readonly forkedFromTurnSeq?: number | undefined;
+  readonly origin?: DiscussionOrigin | undefined;
 }
 
 export interface ProjectWorkspaceView {

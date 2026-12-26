@@ -1,6 +1,7 @@
 import type {
   ConsoleItemMeta,
   DiscussionCompactionItem,
+  DiscussionOrigin,
   DiscussionPlanHistoryItem,
   DiscussionSessionStatus,
   DiscussionSessionSummary,
@@ -17,6 +18,7 @@ export interface OrderableDiscussionSnapshot {
   readonly parentSessionId?: string | null | undefined;
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly branchLabel?: string | null | undefined;
+  readonly origin?: DiscussionOrigin | null | undefined;
   readonly roundCounter: number;
   readonly unavailableMessage: string | null;
   readonly turns: readonly unknown[];
@@ -155,6 +157,7 @@ function buildReconciledSummaryEntry<TSnapshot extends OrderableDiscussionSnapsh
     ...(base.parentSessionId !== undefined ? { parentSessionId: base.parentSessionId } : {}),
     ...(base.forkedFromTurnSeq !== undefined ? { forkedFromTurnSeq: base.forkedFromTurnSeq } : {}),
     ...(base.branchLabel !== undefined ? { branchLabel: base.branchLabel } : {}),
+    ...(base.origin !== undefined ? { origin: base.origin } : {}),
     roundCounter: base.roundCounter,
     unavailableMessage: base.unavailableMessage,
     updatedAtMs: Math.max(existing.updatedAtMs, base.updatedAtMs),

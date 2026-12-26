@@ -6,6 +6,7 @@ import type {
   DiscussionEpochCompletion,
   DiscussionInterventionReceipt,
   DiscussionMultipartySessionFields,
+  DiscussionOrigin,
   DiscussionPendingExtension,
   DiscussionPlanHistoryItem,
 } from '../../api/types';
@@ -59,6 +60,7 @@ export interface DiscussionSessionSnapshot extends DiscussionMultipartySessionFi
   readonly parentSessionId?: string | null | undefined;
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly branchLabel?: string | null | undefined;
+  readonly origin?: DiscussionOrigin | null | undefined;
   readonly quotaExhaustedRole?: DiscussionParticipantRole | null | undefined;
   readonly adrReceipt?: DiscussionAdrReceipt | null | undefined;
   readonly compactions?: readonly DiscussionCompactionItem[] | undefined;

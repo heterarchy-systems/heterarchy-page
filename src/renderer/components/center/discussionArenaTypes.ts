@@ -4,6 +4,7 @@ import type {
   DiscussionContextPreset,
   DiscussionHarnessContextBudgets,
   DiscussionMultipartySessionFields,
+  DiscussionOrigin,
   ResumeDiscussionSessionRequest,
   SubmitDiscussionInterventionOptions,
   VerifyDiscussionCitationsRequest,
@@ -53,6 +54,7 @@ export interface DiscussionArenaViewProps {
   readonly appliedPersonas?: DiscussionAppliedPersonas | undefined;
   readonly parentSessionId?: string | null | undefined;
   readonly branchLabel?: string | null | undefined;
+  readonly origin?: DiscussionOrigin | null | undefined;
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly quotaExhaustedRole?: DiscussionParticipantRole | null | undefined;
   readonly adrReceipt?: DiscussionAdrReceipt | null | undefined;

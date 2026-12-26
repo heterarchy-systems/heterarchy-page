@@ -4,12 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { TW_FOCUS_RING } from '../../styles/twTokens';
 import { ConvergenceLoopBanner, WorkbenchEdgePill } from './DagWorkbenchLoopBanner';
 import { formatDurationCompact } from './workbenchModel';
+import { ROLE_LABEL_KEYS } from './workbenchRoles';
 import type {
   WorkbenchEdgeModel,
   WorkbenchModel,
   WorkbenchNodeModel,
   WorkbenchNodeStatusTone,
-  WorkbenchRoleBucket,
   WorkbenchStageColumn,
   WorkbenchStageKind,
 } from './workbenchTypes';
@@ -24,15 +24,6 @@ export interface DagWorkbenchStageFlowProps {
   readonly onSelectEdge: (edge: WorkbenchEdgeModel) => void;
   readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
 }
-
-const ROLE_LABEL_KEYS = {
-  COORDINATOR: 'dag.workbench.roleCoordinator',
-  RESEARCHER: 'dag.workbench.roleResearcher',
-  WORKER: 'dag.workbench.roleWorker',
-  REVIEWER: 'dag.workbench.roleReviewer',
-  VERIFIER: 'dag.workbench.roleVerifier',
-  SYNTHESIZER: 'dag.workbench.roleSynthesizer',
-} as const satisfies Readonly<Record<WorkbenchRoleBucket, string>>;
 
 const STAGE_TITLE_KEYS = {
   prep: 'dag.workbench.stagePrep',

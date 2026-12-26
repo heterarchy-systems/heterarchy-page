@@ -1,6 +1,7 @@
 import { memo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
+import { formatDiscussionOpener } from '../center/discussionOpener';
 import { StarIcon } from '../icons/MonolineIcons';
 import type { ThreadSummary } from '../types/uiModels';
 import { RecordFolderSection, RecordUnfileDropZone } from './recordFolders/RecordFolderSection';
@@ -107,6 +108,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
   const displayTitle = formatThreadDisplayTitle(thread, isBranchChild);
   const executionBadge = thread.executionMode === 'dag' ? 'DAG' : null;
   const showPulseDot = thread.status === 'running' || (isBranchChild && thread.unread);
+  const originLine =
+    thread.origin === undefined
+      ? null
+      : `${formatDiscussionOpener(t, thread.origin.openedBy)} · ${thread.origin.purpose}`;
+  const titleText = <span className="truncate">{displayTitle}</span>;
   const layout = resolveSidebarThreadLayout(section, isBranchChild, depth, isSelected);
   const hasActions =
     onToggleFavoriteThread !== undefined || onRenameThread !== undefined || onDeleteThread !== undefined;
@@ -151,7 +157,20 @@ const SidebarThreadRow = memo(function SidebarThreadRow({
               {thread.favorite === true ? (
                 <StarIcon className="w-3 h-3 text-[var(--warning)] shrink-0" filled={true} />
               ) : null}
-              <span className="truncate">{displayTitle}</span>
+              {originLine === null ? (
+                titleText
+              ) : (
+                <span className="flex min-w-0 flex-col">
+                  {titleText}
+                  <span
+                    data-testid={`thread-origin-${thread.id}`}
+                    title={originLine}
+                    className="truncate text-[11px] font-normal text-[var(--muted-foreground)]"
+                  >
+                    {originLine}
+                  </span>
+                </span>
+              )}
             </span>
             <span className="inline-flex items-center gap-1 shrink-0">
               <ThreadExecutionStatusBadge thread={thread} isExecution={isExecution} />

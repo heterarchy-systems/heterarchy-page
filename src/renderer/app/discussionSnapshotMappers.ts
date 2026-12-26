@@ -120,6 +120,7 @@ export function discussionSnapshotToThreadSummary(
     updatedAtMs: session.updatedAtMs,
     unread: false,
     ...pickDiscussionThreadBranchFields(session, trimmedBranchLabel),
+    ...(session.origin != null ? { origin: session.origin } : {}),
     favorite: session.favorite,
   };
 }
@@ -133,6 +134,7 @@ function pickSummaryLineageFields(
     | 'parentSessionId'
     | 'forkedFromTurnSeq'
     | 'branchLabel'
+    | 'origin'
     | 'latestCompletion'
     | 'pendingExtension'
     | 'stepStartedAtMs'
@@ -145,6 +147,7 @@ function pickSummaryLineageFields(
       ? { forkedFromTurnSeq: summary.forkedFromTurnSeq }
       : {}),
     ...(summary.branchLabel !== undefined ? { branchLabel: summary.branchLabel } : {}),
+    ...(summary.origin !== undefined ? { origin: summary.origin } : {}),
     ...(summary.latestCompletion !== undefined
       ? { latestCompletion: summary.latestCompletion }
       : {}),
@@ -196,6 +199,7 @@ function pickResponseLineageFields(
     | 'parentSessionId'
     | 'forkedFromTurnSeq'
     | 'branchLabel'
+    | 'origin'
     | 'quotaExhaustedRole'
     | 'stepStartedAtMs'
   >
@@ -208,6 +212,7 @@ function pickResponseLineageFields(
       ? { forkedFromTurnSeq: session.forkedFromTurnSeq }
       : {}),
     ...(session.branchLabel !== undefined ? { branchLabel: session.branchLabel } : {}),
+    ...(session.origin !== undefined ? { origin: session.origin } : {}),
     ...(session.quotaExhaustedRole !== undefined
       ? { quotaExhaustedRole: session.quotaExhaustedRole }
       : {}),

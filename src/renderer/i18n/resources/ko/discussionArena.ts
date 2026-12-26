@@ -30,6 +30,11 @@ export const koDiscussionArena: LocaleShape<typeof enDiscussionArena> = {
     sourcesHintAfter: '건은 우측 패널(출처·기록)에서 열람할 수 있어요.',
     openSources: '출처·기록 보기',
   },
+  opener: {
+    member: '{{name}} ({{role}}) 개설',
+    operator: '운영자 개설',
+    purposeLabel: '목적:',
+  },
   header: {
     statusRunning: '진행 중',
     statusConcluded: '결론 완료',

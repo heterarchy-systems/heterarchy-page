@@ -4,7 +4,6 @@ import type {
   DagNodeView,
   DagRunEventView,
   DagRunMemberView,
-  DagRunRoleKindValue,
   DagRunVerdictView,
 } from '../types/uiModels';
 import type {
@@ -17,21 +16,11 @@ import type {
   WorkbenchStatusKey,
   WorkbenchVerdictBanner,
 } from './workbenchTypes';
+import { ROLE_TO_BUCKET } from './workbenchRoles';
 
 export type BaseWorkbenchNode = Omit<WorkbenchNodeModel, 'receivedPrompts' | 'outgoingHandoffs'>;
 
 const STAGE_ORDER: readonly WorkbenchStageKind[] = ['prep', 'execute', 'verify', 'synthesize'];
-
-const ROLE_TO_BUCKET: Readonly<Record<DagRunRoleKindValue, WorkbenchRoleBucket>> = {
-  RESEARCHER: 'RESEARCHER',
-  COORDINATOR: 'COORDINATOR',
-  WORKER: 'WORKER',
-  HELPER: 'WORKER',
-  REVIEWER: 'REVIEWER',
-  VERIFIER: 'VERIFIER',
-  MONITOR: 'VERIFIER',
-  SYNTHESIZER: 'SYNTHESIZER',
-};
 
 const BUCKET_TO_STAGE: Readonly<Record<WorkbenchRoleBucket, WorkbenchStageKind>> = {
   RESEARCHER: 'prep',

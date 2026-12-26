@@ -471,6 +471,17 @@ describe('Discussion v2 decoders & GatewayClient boundaries', () => {
     ).toThrow(WireDecodeError);
   });
 
+  it('refuses an unknown discussion opener kind and a member opener without its name', () => {
+    for (const openedBy of [
+      { kind: 'schedule', rosterName: 'worker-1', roleKind: 'WORKER' },
+      { kind: 'member', roleKind: 'WORKER' },
+    ]) {
+      expect(() =>
+        decodeDiscussionSessionResponse(makeLegacySessionWire({ origin: { purpose: '경계 확인', openedBy } })),
+      ).toThrow(WireDecodeError);
+    }
+  });
+
   it('serializes and decodes all Discussion v2 persona, lifecycle, ADR, and citation endpoints', async () => {
     const personaWire = {
       personaId: 'triad-audit',

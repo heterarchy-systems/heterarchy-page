@@ -309,6 +309,7 @@ function buildSnapshotIdentityV2(
     ...pickOptional('parentSessionId', resolveV2Value(stateV2?.parentSessionId, meta.parentSessionId)),
     ...pickOptional('forkedFromTurnSeq', resolveV2Value(stateV2?.forkedFromTurnSeq, meta.forkedFromTurnSeq)),
     ...pickOptional('branchLabel', resolveV2Value(stateV2?.branchLabel, meta.branchLabel)),
+    ...pickOptional('origin', resolveV2Value(stateV2?.origin, meta.origin)),
     ...pickOptional(
       'quotaExhaustedRole',
       resolveV2Value(resolveV2Value(stateV2?.quotaExhaustedRole, meta.quotaExhaustedRole), stateResult?.quotaExhaustedRole),

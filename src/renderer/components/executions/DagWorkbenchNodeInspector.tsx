@@ -11,11 +11,11 @@ import { DagWorkbenchActivityTab } from './DagWorkbenchActivityTab';
 import { DagWorkbenchHandoffTab } from './DagWorkbenchHandoffTab';
 import { DagWorkbenchPromptTab } from './DagWorkbenchPromptTab';
 import { formatDurationCompact, shortDigest } from './workbenchModel';
+import { ROLE_LABEL_KEYS } from './workbenchRoles';
 import type {
   WorkbenchInspectorTab,
   WorkbenchNodeModel,
   WorkbenchPromptMode,
-  WorkbenchRoleBucket,
   WorkbenchVerdictBanner,
 } from './workbenchTypes';
 
@@ -34,15 +34,6 @@ export interface DagWorkbenchNodeInspectorProps {
   readonly onJumpToEdgePrompt: (targetNodeId: string, seq: number, isFeedback: boolean) => void;
   readonly onRequestEdgeReceipt?: ((eventSeq: number) => void) | undefined;
 }
-
-const ROLE_LABEL_KEYS = {
-  COORDINATOR: 'dag.workbench.roleCoordinator',
-  RESEARCHER: 'dag.workbench.roleResearcher',
-  WORKER: 'dag.workbench.roleWorker',
-  REVIEWER: 'dag.workbench.roleReviewer',
-  VERIFIER: 'dag.workbench.roleVerifier',
-  SYNTHESIZER: 'dag.workbench.roleSynthesizer',
-} as const satisfies Readonly<Record<WorkbenchRoleBucket, string>>;
 
 const VERDICT_LABEL_KEYS = {
   ACCEPTED: 'dag.workbench.verdictBannerAccepted',

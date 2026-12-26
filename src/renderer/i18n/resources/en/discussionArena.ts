@@ -28,6 +28,11 @@ export const enDiscussionArena = {
     sourcesHintAfter: ' sources cited by participants are in the right panel (Sources & records).',
     openSources: 'View sources & records',
   },
+  opener: {
+    member: 'Opened by {{name}} ({{role}})',
+    operator: 'Opened by the operator',
+    purposeLabel: 'Purpose:',
+  },
   header: {
     statusRunning: 'In progress',
     statusConcluded: 'Concluded',

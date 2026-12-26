@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { DiscussionMultipartySessionFields } from '../../api/types';
+import type { DiscussionMultipartySessionFields, DiscussionOrigin } from '../../api/types';
 import { formatNativeEffectTitle } from '../../config/modelCatalog';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY } from '../../styles/twTokens';
 import {
@@ -21,6 +21,7 @@ import { DiscussionStopControls, DiscussionStopErrorBanner } from './DiscussionS
 import { DiscussionSeatEffectEmblem } from './ModelEffectVisuals';
 import type { DiscussionAssistantsMap } from './discussionAssistantConfig';
 import { formatPhaseKindLabel } from './discussionMultipartyConfig';
+import { formatDiscussionOpener } from './discussionOpener';
 import { getSeatAccentClasses } from './discussionRoundtableSeats';
 import {
   deriveConciseDiscussionTitle,
@@ -34,6 +35,7 @@ export interface DiscussionArenaHeaderProps {
   readonly activeWorkspaceName: string | null;
   readonly attachedSkillIds: readonly string[];
   readonly branchLabel: string | null;
+  readonly origin: DiscussionOrigin | null;
   readonly forkedFromTurnSeq: number | null;
   readonly running: boolean;
   readonly hasConclusion: boolean;
@@ -455,6 +457,18 @@ function TopicHeadlineAndBrief(props: {
   );
 }
 
+function DiscussionOriginNote({ origin }: { readonly origin: DiscussionOrigin }): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div data-testid="discussion-origin-note" className="max-w-3xl text-xs text-[var(--muted-foreground)]">
+      <span className="font-medium break-words text-[var(--foreground)]">{formatDiscussionOpener(t, origin.openedBy)}</span>
+      <p className="codex-scroll max-h-20 overflow-y-auto leading-relaxed break-words whitespace-pre-wrap">
+        {t('discussionArena.opener.purposeLabel')} {origin.purpose}
+      </p>
+    </div>
+  );
+}
+
 /** Persistent neutral editorial top frame visible in both Feed View and Full-Turn Reader View. */
 export function DiscussionArenaHeader(props: DiscussionArenaHeaderProps): ReactElement {
   const { t } = useTranslation();
@@ -551,6 +565,8 @@ export function DiscussionArenaHeader(props: DiscussionArenaHeaderProps): ReactE
               </button>
             ) : null}
           </div>
+
+          {props.origin !== null ? <DiscussionOriginNote origin={props.origin} /> : null}
 
           {hasLongGoal && goalExpanded ? (
             <div

@@ -5,7 +5,7 @@ import type { DagBlueprintHandoff } from '../dagConvergenceTypes';
 import type { DiscussionAppliedPersonas, DiscussionContextPreset, DiscussionHarnessRole, DiscussionModelsSpec, DiscussionRequestedPersonas, DiscussionRole, DiscussionRound1Mode, DiscussionSystemHarness } from '../discussionAssistantTypes';
 import type { DiscussionCompactionItem, DiscussionHarnessContextBudgets, DiscussionInterventionKind, DiscussionInterventionLifecycle, DiscussionMultipartySessionFields, DiscussionPauseResolutionAction, DiscussionReferenceScopeInput, ParticipantModelSwapInput } from '../discussionMultipartyTypes';
 import type { ConsoleChatEvent, ConsoleChatLiveEvent } from './consoleChat';
-import type { DiscussionAdrReceipt, DiscussionCitationKind, DiscussionHandoffRecommendedMode, DiscussionSessionStatus, DiscussionStepStatus } from './primitives';
+import type { DagRunRoleKind, DiscussionAdrReceipt, DiscussionCitationKind, DiscussionHandoffRecommendedMode, DiscussionSessionStatus, DiscussionStepStatus } from './primitives';
 
 export type { DiscussionAppliedPersona, DiscussionAppliedPersonas, DiscussionContextPreset, DiscussionDebaterRole, DiscussionExtraDebaterRole, DiscussionHarnessRole, DiscussionModelsSpec, DiscussionRequestedPersonas, DiscussionRole, DiscussionRound1Mode, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness } from '../discussionAssistantTypes';
 export type * from '../discussionMultipartyTypes';
@@ -353,6 +353,21 @@ export interface DiscussionTurnRecord {
   readonly createdAtMs: number;
 }
 
+export type DiscussionOpener =
+  | {
+      readonly kind: 'member';
+      readonly rosterName: string;
+      readonly roleKind: DagRunRoleKind;
+    }
+  | { readonly kind: 'operator' };
+
+/** Who opened the discussion and why. Absent for rooms the owner, a schedule or a fork started. */
+export interface DiscussionOrigin {
+  /** Written by the opener, so it is shown as plain text only. */
+  readonly purpose: string;
+  readonly openedBy: DiscussionOpener;
+}
+
 export interface DiscussionSessionResponse extends DiscussionMultipartySessionFields {
   readonly sessionId: string;
   readonly requestId: string;
@@ -387,6 +402,7 @@ export interface DiscussionSessionResponse extends DiscussionMultipartySessionFi
   readonly parentSessionId?: string | null | undefined;
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly branchLabel?: string | null | undefined;
+  readonly origin?: DiscussionOrigin | null | undefined;
   readonly quotaExhaustedRole?: DiscussionHarnessRole | null | undefined;
   readonly adrReceipt?: DiscussionAdrReceipt | null | undefined;
   readonly compactions?: readonly DiscussionCompactionItem[] | undefined;
@@ -424,6 +440,7 @@ export interface DiscussionSessionSummary {
   readonly parentSessionId?: string | null | undefined;
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly branchLabel?: string | null | undefined;
+  readonly origin?: DiscussionOrigin | null | undefined;
   readonly latestCompletion?: DiscussionEpochCompletion | null | undefined;
   readonly pendingExtension?: DiscussionPendingExtension | null | undefined;
   readonly planCount?: number | undefined;

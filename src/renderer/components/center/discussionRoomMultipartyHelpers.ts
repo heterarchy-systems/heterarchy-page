@@ -8,6 +8,7 @@ import type {
   DiscussionEpochCompletion,
   DiscussionInterventionReceipt,
   DiscussionMultipartySessionFields,
+  DiscussionOrigin,
   DiscussionPendingExtension,
   DiscussionPlanHistoryItem,
   DiscussionReferenceScopeInput,
@@ -31,6 +32,7 @@ export interface DiscussionSessionV2Meta extends DiscussionMultipartySessionFiel
   readonly parentSessionId?: string | null | undefined;
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly branchLabel?: string | null | undefined;
+  readonly origin?: DiscussionOrigin | null | undefined;
   readonly quotaExhaustedRole?: DiscussionParticipantRole | null | undefined;
   readonly adrReceipt?: DiscussionAdrReceipt | null | undefined;
   readonly compactions?: readonly DiscussionCompactionItem[] | undefined;
@@ -57,6 +59,7 @@ export interface ActiveSessionMeta extends DiscussionMultipartySessionFields {
   readonly parentSessionId?: string | null | undefined;
   readonly forkedFromTurnSeq?: number | null | undefined;
   readonly branchLabel?: string | null | undefined;
+  readonly origin?: DiscussionOrigin | null | undefined;
   readonly quotaExhaustedRole?: DiscussionParticipantRole | null | undefined;
   readonly adrReceipt?: DiscussionAdrReceipt | null | undefined;
   readonly compactions?: readonly DiscussionCompactionItem[] | undefined;
@@ -80,6 +83,7 @@ export function extractV2Meta(
       ? { forkedFromTurnSeq: session.forkedFromTurnSeq }
       : {}),
     ...(session.branchLabel !== undefined ? { branchLabel: session.branchLabel } : {}),
+    ...(session.origin !== undefined ? { origin: session.origin } : {}),
     ...(session.quotaExhaustedRole !== undefined
       ? { quotaExhaustedRole: session.quotaExhaustedRole }
       : {}),

@@ -40,6 +40,7 @@ export function buildArenaHeaderProps(params: {
     activeWorkspaceName: props.activeWorkspaceName,
     attachedSkillIds: props.attachedSkillIds,
     branchLabel: props.branchLabel ?? null,
+    origin: props.origin ?? null,
     forkedFromTurnSeq: props.forkedFromTurnSeq ?? null,
     running: props.running,
     hasConclusion: props.conclusion !== undefined,

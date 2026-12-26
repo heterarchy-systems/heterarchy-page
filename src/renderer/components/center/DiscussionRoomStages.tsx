@@ -223,6 +223,7 @@ function resolveV2Meta(
 ) {
   return {
     branchLabel: v2?.branchLabel ?? null,
+    origin: v2?.origin ?? null,
     forkedFromTurnSeq: v2?.forkedFromTurnSeq ?? null,
     quotaExhaustedRole: v2?.quotaExhaustedRole ?? result?.quotaExhaustedRole ?? null,
     adrReceipt: v2?.adrReceipt ?? null,
@@ -274,7 +275,7 @@ export function DiscussionArenaStage(params: ArenaStageParams): ReactElement {
         activeWorkspaceName={params.effectiveWorkspaceName} attachedSkillIds={meta.attachedSkillIds}
         models={state.request.models} effects={normalizeActiveEffects(state.request.models, state.request.effects)}
         assistants={state.request.assistants} appliedPersonas={meta.appliedPersonas}
-        branchLabel={meta.branchLabel} forkedFromTurnSeq={meta.forkedFromTurnSeq}
+        origin={meta.origin} branchLabel={meta.branchLabel} forkedFromTurnSeq={meta.forkedFromTurnSeq}
         quotaExhaustedRole={meta.quotaExhaustedRole} adrReceipt={meta.adrReceipt}
         allSessions={props.allSessions} compactionBusy={props.compactionBusy === true}
         externalRightTabRequest={props.externalRightTabRequest ?? null}
