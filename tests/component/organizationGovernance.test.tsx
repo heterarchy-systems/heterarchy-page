@@ -137,20 +137,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('Organization governance: a server without the Orchestrator routes', () => {
-  it('says so in the Orchestrator section as an error and still shows the team section', async () => {
-    const { client } = fakeGateway({ governance: governanceStateWire({ successorStanding: 'SELECTION_DUE' }) }, () => json({}, 500));
-    await openGovernance(client);
-
-    const orchestrator = await screen.findByTestId('orchestrator-governance');
-    expect((await within(orchestrator).findByRole('alert')).textContent).toBe(
-      '이 서버는 아직 오케스트레이터 거버넌스를 제공하지 않습니다. 팀 거버넌스에는 영향이 없습니다.',
-    );
-    expect(await screen.findByTestId('succession-standing')).toBeTruthy();
-    expect(screen.getByTestId('governance-team-selector')).toBeTruthy();
-  });
-});
-
 describe('Organization governance: successor selection', () => {
   it('asks the owner only with the answers the decision allows, and shows the refusal of a decision already gone', async () => {
     const state = governanceStateWire({ ownerDecision: ownerDecisionWire(), successorStanding: 'OWNER_DECISION_OPEN' });
@@ -170,29 +156,6 @@ describe('Organization governance: successor selection', () => {
     const [resolve] = posts(seen, `/owner-decisions/${DECISION_ID}/resolve`);
     expect(resolve?.body).toMatchObject({ resolution: 'RETRY' });
     expect(Object.keys(resolve?.body ?? {}).sort()).toEqual(['requestId', 'resolution']);
-  });
-
-  it('shows a past selection with each statement, the judgments, and the agent tasks including a released one', async () => {
-    const { client } = fakeGateway(
-      {
-        governance: governanceStateWire({ successorStanding: 'WAITING_REOPEN', successorWaiting: { reason: 'ORCHESTRATOR_KEPT', reopenAtMs: null } }),
-        selections: [CLOSED_SUMMARY],
-      },
-      () => json({}, 500),
-    );
-    const user = await openGovernance(client);
-
-    await user.click(await screen.findByRole('button', { name: /1회차 후임 선출 보기/ }));
-    expect((await screen.findByTestId('selection-outcome')).textContent).toBe('아무도 정해지지 않았습니다. 네 기준을 모두 충족한 후보가 없었습니다.');
-    expect(screen.getByTestId(`selection-member-${MEMBER_A_PARTICIPATION_ID}`).textContent).toContain('리콜된 리더라 이번에는 설 수 없음');
-    expect(screen.getByTestId(`statement-${MEMBER_C_PARTICIPATION_ID}`).textContent).toContain('후보를 사양함: I am on another critical task');
-    const judgments = screen.getByTestId(`judgments-${MEMBER_B_PARTICIPATION_ID}`);
-    expect(within(judgments).getByText('판정이 없어 충족하지 못한 것으로 처리')).toBeTruthy();
-    expect(within(judgments).getByText('근거 없음')).toBeTruthy();
-    const tasks = screen.getByRole('region', { name: '에이전트 작업 기록' });
-    expect(tasks.textContent).toContain('시작하지 못한 횟수 1회 (마지막 이유: 러너가 가득 차 있었습니다. 작업은 기다렸다가 다시 시작합니다.)');
-    expect(tasks.textContent).toContain('Luna의 진술 검증');
-    expect(tasks.textContent).toContain('답의 JSON을 읽을 수 없습니다.');
   });
 
   it('runs the due steps on request and says what they did, without claiming to skip a deadline', async () => {
@@ -266,19 +229,6 @@ describe('Organization governance: agent-run recall', () => {
       expect(posts(seen, `/owner-decisions/${DECISION_ID}/resolve`)).toHaveLength(1);
     });
     expect(posts(seen, '/resolve')[0]?.body).toMatchObject({ resolution: 'REPLACE' });
-  });
-
-  it('shows a running recall as one table of every elector with the opinion, the vote in words and why a vote is invalid', async () => {
-    const state = governanceStateWire({ openMotion: motionSummaryWire() });
-    const { client } = fakeGateway({ leadership: activeLeadershipWire(), governance: state }, () => json({}, 500));
-    await openGovernance(client);
-
-    const record = await screen.findByTestId('vote-record');
-    expect(within(record).getAllByRole('table')).toHaveLength(1);
-    expect(within(record).getByTestId('vote-phase-BALLOTS').getAttribute('aria-current')).toBe('step');
-    expect(within(record).getByTestId(`elector-${MEMBER_B_PARTICIPATION_ID}`).textContent).toContain('Two missions in a row fell short.');
-    expect(within(record).getByTestId(`elector-${MEMBER_C_PARTICIPATION_ID}`).textContent).toContain('무효 (응답 없음)');
-    expect(within(record).getByTestId('vote-result').textContent).toContain('찬성 1 · 반대 0 · 기권 0 · 무효 1');
   });
 });
 

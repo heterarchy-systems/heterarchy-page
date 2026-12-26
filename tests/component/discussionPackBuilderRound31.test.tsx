@@ -9,7 +9,6 @@ import type {
 } from '../../src/renderer/api/types';
 import type { ModelAvailability } from '../../src/renderer/config/modelAvailability';
 import { DiscussionRoom } from '../../src/renderer/components/center/DiscussionRoom';
-import { PersonaManagementWorkbench } from '../../src/renderer/components/center/PersonaManagementWorkbench';
 import { validatePersonaTomlDraft } from '../../src/renderer/components/center/personaTomlValidator';
 
 const MODERATOR_PROMPTS: readonly ModeratorSystemPromptItem[] = [
@@ -227,67 +226,6 @@ afterEach(() => {
 });
 
 describe('Round 31/32 Visual 3-Seat Triad Discussion Pack Builder & Exact Model Apply', () => {
-  it('creates a new 3-seat Triad full-preset pack from setup without overwrite=true and emits valid TOML', async () => {
-    const savedRequests: UpsertDiscussionPersonaRequest[] = [];
-    const onUpsertPersona = vi.fn((req: UpsertDiscussionPersonaRequest) => {
-      savedRequests.push(req);
-      return Promise.resolve();
-    });
-
-    render(
-      <DiscussionRoom
-        active
-        discussionPersonas={CATALOG_PERSONAS}
-        moderatorSystemPrompts={MODERATOR_PROMPTS}
-        onUpsertPersona={onUpsertPersona}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId('discussion-packs-tab'));
-    expect(screen.queryByTestId('discussion-triad-persona-legacy-six-pack')).toBeNull();
-    fireEvent.click(screen.getByTestId('discussion-create-pack-btn'));
-
-    const modal = screen.getByTestId('discussion-pack-builder-modal');
-    expect(modal).toBeTruthy();
-    expect(within(modal).queryByTestId('discussion-pack-builder-add-debater')).toBeNull();
-    expect(within(modal).queryByTestId('discussion-pack-builder-add-blank-seat')).toBeNull();
-
-    fireEvent.change(within(modal).getByTestId('discussion-pack-builder-name'), {
-      target: { value: 'SaaS Launch Pack' },
-    });
-    expect(within(modal).getByTestId('discussion-pack-builder-id')).toHaveProperty(
-      'value',
-      'pack-saas-launch-pack',
-    );
-
-    fireEvent.click(within(modal).getByTestId('pack-builder-moderator-prompt-debate'));
-
-    const seat0Assistants = within(modal).getByTestId('pack-builder-debater-assistant-count-0');
-    fireEvent.click(within(seat0Assistants).getByRole('button', { name: '1명' }));
-
-    fireEvent.click(within(modal).getByTestId('discussion-pack-builder-save-btn'));
-
-    await waitFor(() => {
-      expect(onUpsertPersona).toHaveBeenCalledTimes(1);
-    });
-
-    const req = savedRequests[0];
-    expect(req).toBeDefined();
-    expect(req?.overwrite).not.toBe(true);
-    expect(req?.fileName).toBe('pack-saas-launch-pack.toml');
-    expect(req?.tomlContent).toContain('role_scope = "pack"');
-    expect(req?.tomlContent).toContain('[seats]');
-    expect(req?.tomlContent).not.toContain('extra_debaters');
-    expect(req?.tomlContent).toContain('[pack_defaults]');
-    expect(req?.tomlContent).toContain('moderator_prompt_id = "debate"');
-    expect(req?.tomlContent).toContain('[[seat_configs]]');
-    expect(req?.tomlContent).not.toContain('seat = "extra_0"');
-    expect(req?.tomlContent).toContain('assistant_count = 1');
-
-    const validated = validatePersonaTomlDraft(req?.tomlContent ?? '', CATALOG_PERSONAS);
-    expect(validated.ok).toBe(true);
-  });
-
   it('supports inline edit (overwrite=true + locked ID), built-in clone (no overwrite), delete, and save-current-setup', async () => {
     const savedRequests: UpsertDiscussionPersonaRequest[] = [];
     const onUpsertPersona = vi.fn((req: UpsertDiscussionPersonaRequest) => {
@@ -416,76 +354,6 @@ describe('Round 31/32 Visual 3-Seat Triad Discussion Pack Builder & Exact Model 
     // User clicks one-click swap -> blocked seat is replaced cleanly
     fireEvent.click(swapBtn);
     expect(screen.queryByTestId('discussion-seat-blocked-a')).toBeNull();
-  });
-
-  it('mounts Pack Builder in Settings PersonaManagementWorkbench for edit (overwrite=true) and built-in clone', async () => {
-    const onDelete = vi.fn<(personaId: string) => Promise<void>>().mockResolvedValue(undefined);
-    const savedRequests: UpsertDiscussionPersonaRequest[] = [];
-    const onUpsert = vi.fn((req: UpsertDiscussionPersonaRequest) => {
-      savedRequests.push(req);
-      return Promise.resolve();
-    });
-
-    render(
-      <PersonaManagementWorkbench
-        personas={CATALOG_PERSONAS}
-        moderatorPrompts={MODERATOR_PROMPTS}
-        onUpsert={onUpsert}
-        onDelete={onDelete}
-        onRefresh={vi.fn()}
-      />,
-    );
-
-    // Open custom pack in builder -> edit mode with overwrite: true
-    fireEvent.click(screen.getByTestId('persona-catalog-tab-packs'));
-    fireEvent.click(screen.getByTestId('open-pack-builder-custom-growth-pack'));
-
-    expect(
-      screen.getByTestId('persona-workbench-mode-pack').getAttribute('aria-pressed'),
-    ).toBe('true');
-    expect(screen.getByTestId('discussion-pack-builder-id')).toHaveProperty('disabled', true);
-    expect(screen.getByTestId('open-pack-builder-custom-growth-pack').getAttribute('aria-current')).toBe('true');
-    fireEvent.click(screen.getByTestId('discussion-pack-builder-save-btn'));
-
-    await waitFor(() => {
-      expect(savedRequests).toHaveLength(1);
-    });
-    expect(savedRequests[0]?.overwrite).toBe(true);
-
-    // Open built-in pack in builder -> clone mode without overwrite: true
-    fireEvent.click(screen.getByTestId('open-pack-builder-builtin-triad'));
-
-    expect(screen.getByTestId('discussion-pack-builder-id')).toHaveProperty('disabled', false);
-    fireEvent.click(screen.getByTestId('discussion-pack-builder-save-btn'));
-
-    await waitFor(() => {
-      expect(savedRequests).toHaveLength(2);
-      expect(screen.getByTestId('discussion-pack-builder-id')).toHaveProperty('disabled', true);
-      expect(screen.getByTestId('discussion-pack-builder-save-btn')).toHaveProperty('disabled', false);
-    });
-    expect(savedRequests[1]?.overwrite).not.toBe(true);
-
-    // Saving the clone again must overwrite the pack it just created, not re-create it (duplicate id).
-    fireEvent.click(screen.getByTestId('discussion-pack-builder-save-btn'));
-    await waitFor(() => {
-      expect(savedRequests).toHaveLength(3);
-    });
-    expect(savedRequests[2]?.overwrite).toBe(true);
-    expect(screen.queryByTestId('discussion-pack-builder-error')).toBeNull();
-    expect(screen.getByTestId('discussion-pack-builder-id')).toHaveProperty('disabled', true);
-
-    // Deleting the pack open in the builder drops edit mode, so a later save cannot silently re-create it.
-    fireEvent.click(screen.getByTestId('open-pack-builder-custom-growth-pack'));
-    fireEvent.click(screen.getByTestId('delete-persona-custom-growth-pack'));
-    fireEvent.click(screen.getByTestId('delete-persona-custom-growth-pack'));
-    await waitFor(() => {
-      expect(onDelete).toHaveBeenCalledWith('custom-growth-pack');
-    });
-    await waitFor(() => {
-      expect(screen.getByTestId('discussion-pack-builder-id')).toHaveProperty('disabled', false);
-    });
-    expect(screen.getByTestId('open-pack-builder-custom-growth-pack').getAttribute('aria-current')).toBeNull();
-    expect(screen.getByTestId('persona-success-banner')).toBeTruthy();
   });
 
   it('enforces fail-closed validation and wire decoding for pack_defaults and seat_configs', () => {

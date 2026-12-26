@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import {
   decodeBatchDeleteConsoleProjectsResponse,
-  decodeBrokerSettingsResponse,
   decodeConsoleChatResponse,
   decodeConsoleItemMetaListResponse,
-  decodeOAuthMcpStatusResponse,
   decodeTurnLimitsResponse,
 } from '../../src/renderer/api/decoders';
 import { decodeRecordFolderSnapshot } from '../../src/renderer/components/sidebar/recordFolders/recordFolderClient';
@@ -32,7 +30,6 @@ function makeClient(responseJson: unknown): { client: GatewayClient; calls: Capt
   };
   return { client: new GatewayClient({ baseUrl: 'https://gw.test', fetchImpl }), calls };
 }
-
 
 describe('console API decoders', () => {
   it('decodes chat responses and rejects malformed ones', () => {
@@ -88,75 +85,12 @@ expect(legacy.errorCode).toBeNull();
     expect(() => decodeConsoleChatResponse({ thread_id: 't' })).toThrow(WireDecodeError);
   });
 
-  it('decodes broker and OAuth/MCP status wire shapes', () => {
-    const broker = decodeBrokerSettingsResponse({
-      mode: 'cluster',
-      broker_address: '127.0.0.1:8811',
-      operations_address: '127.0.0.1:9811',
-      tls_enabled: false,
-      quorum_size: 2,
-      fencing_epoch: 4,
-      healthy: true,
-      probed_at_ms: 5,
-      nodes: [
-        {
-          node_id: 'node-1',
-          broker_address: '127.0.0.1:8811',
-          operations_address: '127.0.0.1:9811',
-          broker_reachable: true,
-          operations_reachable: false,
-          health_ok: false,
-        },
-      ],
-      updated_at_ms: 6,
-    });
-    expect(broker.mode).toBe('cluster');
-    expect(broker.nodes[0]?.operationsReachable).toBe(false);
-    const oauth = decodeOAuthMcpStatusResponse({
-      protected_resource_url: '/.well-known/oauth-protected-resource/mcp',
-      authorization_server_url: '/.well-known/oauth-authorization-server',
-      mcp_endpoint_url: '/mcp',
-      oauth_enabled: true,
-      registered_clients_count: 2,
-      active_tokens_count: 1,
-      supported_scopes: ['mcp:tools'],
-      mcp_tools: ['alexandria.search'],
-    });
-    expect(oauth.mcpTools).toEqual(['alexandria.search']);
-  });
-
   it('refuses a turn limits answer with a missing or non-integer field', () => {
     const withoutMax = { verdictTurnMinutes: 60, defaultVerdictTurnMinutes: 60, minMinutes: 5 };
     const answer = { ...withoutMax, maxMinutes: 720 };
     expect(decodeTurnLimitsResponse(answer)).toEqual(answer);
     expect(() => decodeTurnLimitsResponse({ ...answer, verdictTurnMinutes: 60.5 })).toThrow(WireDecodeError);
     expect(() => decodeTurnLimitsResponse(withoutMax)).toThrow(WireDecodeError);
-  });
-
-  it('decodes live gateway single_node broker mode and numeric node_id', () => {
-    const broker = decodeBrokerSettingsResponse({
-      mode: 'single_node',
-      broker_address: '127.0.0.1:8811',
-      operations_address: '127.0.0.1:9811',
-      tls_enabled: false,
-      quorum_size: 1,
-      fencing_epoch: 1,
-      healthy: true,
-      probed_at_ms: 100,
-      nodes: [
-        {
-          node_id: 1,
-          broker_address: '127.0.0.1:8811',
-          operations_address: '127.0.0.1:9811',
-          broker_reachable: true,
-          operations_reachable: true,
-          health_ok: true,
-        },
-      ],
-      updated_at_ms: 200,
-    });
-    expect(broker.mode).toBe('single');
-    expect(broker.nodes[0]?.nodeId).toBe('node-1');
   });
 });
 

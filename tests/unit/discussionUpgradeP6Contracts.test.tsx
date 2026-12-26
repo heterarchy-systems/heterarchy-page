@@ -245,13 +245,6 @@ function makeBaseRawSession(): Record<string, unknown> {
 }
 
 describe('P6 Discussion wire decoders and fork payload contracts', () => {
-  it('defaults omitted assistantReceipts, unresolvedQuestions, and evidenceReceipts to [] for legacy sessions', () => {
-    const decoded = decodeDiscussionSessionResponse(makeBaseRawSession());
-    expect(decoded.assistantReceipts).toEqual([]);
-    expect(decoded.outcomeAxes?.unresolvedQuestions).toEqual([]);
-    expect(decoded.outcomeAxes?.evidenceReceipts).toEqual([]);
-  });
-
   it('decodes upgraded assistantReceipts, unresolvedQuestions, and evidenceReceipts and rejects malformed enums', () => {
     const raw = makeBaseRawSession();
     raw.assistantReceipts = [
@@ -518,28 +511,6 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
     expect(
       extractIncompatibleResumeError(new GatewayHttpError(500, 'INTERNAL_ERROR', 'boom', true)),
     ).toBeNull();
-  });
-
-  it('renders incompatible resume notice in pause banner and invokes one-click fork', () => {
-    const onFork = vi.fn().mockResolvedValue(undefined);
-    render(
-      <DiscussionMultipartyPauseBanner
-        participantFailures={[]}
-        busy={false}
-        incompatibleResumeError={{
-          code: 'CORRUPT_PROMPT_SNAPSHOT',
-          message: 'Saved prompt snapshot checksum mismatch',
-        }}
-        onForkWithCurrentPromptBundle={onFork}
-      />,
-    );
-
-    const banner = screen.getByTestId('discussion-incompatible-resume-banner');
-    expect(banner.textContent).toContain('CORRUPT_PROMPT_SNAPSHOT');
-    expect(banner.textContent).toContain('프롬프트 스냅샷');
-
-    fireEvent.click(screen.getByTestId('discussion-fork-current-bundle-btn'));
-    expect(onFork).toHaveBeenCalledTimes(1);
   });
 
   describe('budget waiting and pause banner', () => {

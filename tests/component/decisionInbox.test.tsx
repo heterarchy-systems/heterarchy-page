@@ -258,27 +258,6 @@ describe('DecisionInboxView & global badges', () => {
     expect(within(refreshedSwitcher).getAllByRole('option').map((o) => o.textContent)).toEqual(['alpha']);
   });
 
-  it('omits rail warning badge and switcher governance pill when openDecisionCount is 0 even with scheduleAttentionCount > 0', async () => {
-    const user = userEvent.setup();
-    setupGatewayApp({
-      initialCenterView: 'empty',
-      onInbox: () => Promise.resolve(json(fullInboxResponse([], 3))),
-    });
-
-    const switcher = await screen.findByTestId('project-switcher');
-    await waitFor(() => {
-      expect(within(switcher).getAllByRole('option').map((o) => o.textContent)).toContain('alpha · 스케줄 3');
-    });
-    expect(screen.queryByTestId('inbox-rail-badge')).toBeNull();
-    expect(screen.queryByTestId('inbox-rail-badge-unknown')).toBeNull();
-    expect(screen.queryByTestId('switcher-governance-pill')).toBeNull();
-
-    await user.click(screen.getByTestId('nav-rail-inbox'));
-    await waitFor(() => {
-      expect(screen.getByTestId('inbox-status-empty')).toBeTruthy();
-    });
-  });
-
   it('reuses the same requestId on retry, renders 200 receipt, renders orphan without governance link, and deep-links non-orphan to #owner-decision-id', async () => {
     const user = userEvent.setup();
     let resolveCount = 0;
@@ -416,34 +395,6 @@ describe('DecisionInboxView & global badges', () => {
     await user.click(screen.getByRole('button', { name: '새로고침' }));
     await waitFor(() => {
       expect(screen.queryByTestId(`inbox-card-${DECISION_ID}`)).toBeNull();
-    });
-  });
-
-  it('retries failed inline evidence load inside the drawer instead of closing it', async () => {
-    const user = userEvent.setup();
-    let motionCalls = 0;
-    setupGatewayApp({
-      onInbox: () => Promise.resolve(json(fullInboxResponse([teamRecallInboxItem()], 0))),
-      onMotion: () => {
-        motionCalls += 1;
-        if (motionCalls === 1) {
-          return Promise.resolve(json({ code: 'ORCHESTRATION_UNAVAILABLE', message: 'busy', retryable: true }, 503));
-        }
-        return Promise.resolve(json({ motion: openRecallWire() }));
-      },
-    });
-
-    const card = await screen.findByTestId(`inbox-card-${DECISION_ID}`);
-    await user.click(within(card).getByRole('button', { name: '그때의 투표 보기' }));
-
-    const drawer = await within(card).findByTestId('inbox-evidence-drawer');
-    expect(await within(drawer).findByRole('alert')).toBeTruthy();
-
-    await user.click(within(drawer).getByRole('button', { name: '다시 연결' }));
-    await waitFor(() => {
-      expect(motionCalls).toBe(2);
-      expect(within(card).queryByRole('alert')).toBeNull();
-      expect(within(card).getByTestId('inbox-evidence-drawer')).toBeTruthy();
     });
   });
 

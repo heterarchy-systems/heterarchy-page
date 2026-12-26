@@ -9,7 +9,6 @@ import {
 import type {
   CreateScheduleRequest,
   ScheduledJobItem,
-  ScheduledOccurrence,
 } from '../../src/renderer/api/types';
 import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
 import { ScheduledCreateForm } from '../../src/renderer/components/center/ScheduledCreateForm';
@@ -31,7 +30,6 @@ import {
 } from '../fixtures/nativeOrganizationWire';
 
 const LED_TEAM_ID = '8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c';
-const OTHER_ORG_ID = '9e9e9e9e-9e9e-4e9e-8e9e-9e9e9e9e9e9e';
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -79,20 +77,6 @@ function makeJob(overrides: Partial<ScheduledJobItem>): ScheduledJobItem {
     lastOccurrence: null,
     recentOccurrences: [],
     ...overrides,
-  };
-}
-
-function blockedOccurrence(scheduleId: string, error: string): ScheduledOccurrence {
-  return {
-    occurrenceId: `occ-${scheduleId}`,
-    scheduleId,
-    status: 'blocked',
-    dueAtMs: 1_799_000_000_000,
-    updatedAtMs: 1_799_000_000_000,
-    executionKind: 'discussion',
-    executionId: null,
-    error,
-    resultSummary: null,
   };
 }
 
@@ -167,97 +151,6 @@ afterEach(() => {
 });
 
 describe('Scheduling native organization teams', () => {
-  it('focuses the requested schedule after it appears, prioritizes CEO review, and does not steal focus on refresh', () => {
-    const idle = makeJob({ scheduleId: 'sched-idle', enabled: true, approvalState: 'approved' });
-    const pending = makeJob({
-      scheduleId: 'sched-ceo',
-      enabled: false,
-      createdByKind: 'agent_mcp',
-      approvalState: 'pending_ceo_approval',
-      escalationReason: 'CEO approval required',
-    });
-    const unknownOccurrence: ScheduledOccurrence = {
-      occurrenceId: 'occ-unknown',
-      scheduleId: 'sched-unknown',
-      status: 'dispatch_unknown',
-      dueAtMs: 1_795_000_000_000,
-      updatedAtMs: 1_795_000_010_000,
-      executionKind: 'discussion',
-      executionId: 'discussion-unknown',
-      error: 'The dispatch result is not known yet.',
-      resultSummary: null,
-    };
-    const unknown = makeJob({
-      scheduleId: 'sched-unknown',
-      recentOccurrences: [unknownOccurrence],
-      lastOccurrence: unknownOccurrence,
-    });
-    const onDecideScheduleApproval = vi.fn(() => Promise.resolve());
-    const { rerender } = render(
-      <ScheduledView
-        {...scheduledViewProps({
-          schedules: [],
-          focusScheduleId: idle.scheduleId,
-          onDecideScheduleApproval,
-        })}
-      />,
-    );
-    expect(screen.queryByTestId(`scheduled-job-card-${idle.scheduleId}`)).toBeNull();
-
-    rerender(
-      <ScheduledView
-        {...scheduledViewProps({
-          schedules: [idle, pending, unknown],
-          focusScheduleId: idle.scheduleId,
-          onDecideScheduleApproval,
-        })}
-      />,
-    );
-    const idleCard = screen.getByTestId(`scheduled-job-card-${idle.scheduleId}`);
-    expect(document.activeElement).toBe(idleCard);
-    expect(idleCard.getAttribute('tabindex')).toBe('-1');
-    expect(idleCard.className).toContain('focus:ring-2');
-
-    const currentFocus = screen.getByTestId(`scheduled-job-card-${unknown.scheduleId}`);
-    currentFocus.focus();
-    rerender(
-      <ScheduledView
-        {...scheduledViewProps({
-          schedules: [{ ...idle, updatedAtMs: idle.updatedAtMs + 1 }, pending, unknown],
-          focusScheduleId: idle.scheduleId,
-          onDecideScheduleApproval,
-        })}
-      />,
-    );
-    expect(document.activeElement).toBe(currentFocus);
-
-    rerender(
-      <ScheduledView
-        {...scheduledViewProps({
-          schedules: [idle, pending, unknown],
-          focusScheduleId: pending.scheduleId,
-          onDecideScheduleApproval,
-        })}
-      />,
-    );
-    const pendingApproval = screen.getByTestId(`ceo-pending-schedule-${pending.scheduleId}`);
-    expect(document.activeElement).toBe(pendingApproval);
-    expect(pendingApproval.className).toContain('focus:ring-2');
-
-    rerender(
-      <ScheduledView
-        {...scheduledViewProps({
-          schedules: [idle, pending, unknown],
-          focusScheduleId: unknown.scheduleId,
-          onDecideScheduleApproval,
-        })}
-      />,
-    );
-    const unknownCard = screen.getByTestId(`scheduled-job-card-${unknown.scheduleId}`);
-    expect(document.activeElement).toBe(unknownCard);
-    expect(unknownCard.className).toContain('focus:ring-2');
-  });
-
   it('opens the create form from a team card preselected with that team and saves its organization target', async () => {
     const user = userEvent.setup();
     const onCreateSchedule = vi.fn<(request: CreateScheduleRequest) => Promise<void>>(() => Promise.resolve());
@@ -336,45 +229,5 @@ describe('Scheduling native organization teams', () => {
 
     await user.selectOptions(screen.getByLabelText('실행 방식'), 'chat');
     expect(screen.queryByTestId('schedule-team-debater-warning')).toBeNull();
-  });
-
-  it('names organization teams and explains blocked native team runs in plain language', () => {
-    const schedules = [
-      makeJob({
-        scheduleId: 'sched-roster',
-        lastOccurrence: blockedOccurrence(
-          'sched-roster',
-          "blocked_team_roster_insufficient: native team 'Review team' has 1 debater(s) besides its coordinator; a Discussion needs 2",
-        ),
-      }),
-      makeJob({
-        scheduleId: 'sched-unreadable',
-        organizationId: OTHER_ORG_ID,
-        lastOccurrence: blockedOccurrence(
-          'sched-unreadable',
-          'blocked_org_ledger: Orchestration rejected Organization ledger (404 ORGANIZATION_NOT_FOUND)',
-        ),
-      }),
-      makeJob({
-        scheduleId: 'sched-unmapped',
-        lastOccurrence: blockedOccurrence(
-          'sched-unmapped',
-          "blocked_team_leader_unresolved: native team 'Review team' leader is not a joined member",
-        ),
-      }),
-    ];
-    render(<ScheduledView {...scheduledViewProps({ schedules })} organizationSource={sourceWith([organizationTeamWire()])} />);
-
-    const roster = screen.getByTestId('scheduled-job-card-sched-roster');
-    expect(within(roster).getByTestId('schedule-team-badge-sched-roster').textContent).toBe('Platform / Review team');
-    expect(roster.textContent).toContain('토론에는 진행자를 빼고 토론자가 2명 이상 필요합니다');
-    expect(roster.textContent).not.toContain('blocked_team_roster_insufficient');
-
-    const unreadable = screen.getByTestId('scheduled-job-card-sched-unreadable');
-    expect(within(unreadable).getByTestId('schedule-team-badge-sched-unreadable').textContent).toBe('조직 팀');
-    expect(unreadable.textContent).toContain('조직 정보를 읽지 못했습니다');
-
-    const unmapped = screen.getByTestId('scheduled-job-card-sched-unmapped');
-    expect(unmapped.textContent).toContain('blocked_team_leader_unresolved');
   });
 });

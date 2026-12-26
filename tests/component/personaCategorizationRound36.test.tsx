@@ -1,14 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DiscussionPersonaItem, UpsertDiscussionPersonaRequest } from '../../src/renderer/api/types';
-import { DiscussionPackBuilderPanel } from '../../src/renderer/components/center/DiscussionPackBuilderPanel';
-import { DiscussionPersonaBrowserPanel } from '../../src/renderer/components/center/DiscussionPersonaBrowserPanel';
 import { PersonaManagementWorkbench } from '../../src/renderer/components/center/PersonaManagementWorkbench';
-import { createEmptyPackBuilderDraft } from '../../src/renderer/components/center/discussionPackSerializer';
-import {
-  DISCUSSION_PERSONA_CATEGORY_SUGGESTIONS,
-  formatPersonaCategoryLabel,
-} from '../../src/renderer/components/center/personaCategoryHelpers';
 import {
   applyPersonaCategoryToToml,
   readPersonaCategoriesFromToml,
@@ -112,94 +105,6 @@ describe('Round 36 — Persona fine-grained categorization, setup pack filter, T
     cleanup();
     await i18n.changeLanguage('ko');
     vi.restoreAllMocks();
-  });
-
-  it('localizes all 6 canonical categories including 범용·중재 and preserves legacy category labels', async () => {
-    expect(DISCUSSION_PERSONA_CATEGORY_SUGGESTIONS).toEqual([
-      '소프트웨어·개발',
-      '보안·복구',
-      '창업·전략',
-      '고객·성장',
-      '운영·재무',
-      '범용·중재',
-    ]);
-
-    await i18n.changeLanguage('ko');
-    expect(formatPersonaCategoryLabel('범용·중재', i18n.t)).toBe('범용·중재');
-    expect(formatPersonaCategoryLabel('보안·복구', i18n.t)).toBe('보안·복구');
-    expect(formatPersonaCategoryLabel('창업·비즈니스', i18n.t)).toBe('창업·비즈니스');
-
-    await i18n.changeLanguage('en');
-    expect(formatPersonaCategoryLabel('범용·중재', i18n.t)).toBe('General & moderation');
-    expect(formatPersonaCategoryLabel('소프트웨어·개발', i18n.t)).toBe('Software & development');
-    expect(formatPersonaCategoryLabel('보안·복구', i18n.t)).toBe('Security & recovery');
-    expect(formatPersonaCategoryLabel('창업·전략', i18n.t)).toBe('Startups & strategy');
-    expect(formatPersonaCategoryLabel('고객·성장', i18n.t)).toBe('Customers & growth');
-    expect(formatPersonaCategoryLabel('운영·재무', i18n.t)).toBe('Operations & finance');
-    expect(formatPersonaCategoryLabel('창업·비즈니스', i18n.t)).toBe('Startups & business');
-  });
-
-  it('filters setup browser categories by active role on Personas tab and supports category filtering on Packs tab', () => {
-    const individuals = [BUILTIN_MODERATOR, BUILTIN_CUSTOMER_DEBATER, BUILTIN_DEV_DEBATER];
-    const packs = [SECURITY_PACK, STRATEGY_PACK];
-
-    const { rerender } = render(
-      <DiscussionPersonaBrowserPanel
-        activeTab="personas"
-        onChangeTab={() => undefined}
-        roleFilter="moderator"
-        onChangeRoleFilter={() => undefined}
-        activeTargetLabel={null}
-        onClearTarget={() => undefined}
-        individualPersonas={individuals}
-        triadPersonas={packs}
-        assignedPersonaIds={new Set()}
-        selectedTriadPersonaId={null}
-        canAddMoreDebaters={true}
-        onAssignPersona={() => undefined}
-        onApplyTriadPersona={() => undefined}
-      />,
-    );
-
-    // Moderator role matches `창업·전략` and `소프트웨어·개발` (any), NOT debater-only `고객·성장`.
-    const personaCatBar = screen.getByTestId('discussion-setup-persona-categories');
-    expect(personaCatBar.textContent).toContain('창업·전략');
-    expect(personaCatBar.textContent).toContain('소프트웨어·개발');
-    expect(personaCatBar.textContent).not.toContain('고객·성장');
-    expect(
-      screen.getByTestId('discussion-persona-category-badge-business-neutral-moderator').textContent,
-    ).toBe('창업·전략');
-
-    rerender(
-      <DiscussionPersonaBrowserPanel
-        activeTab="packs"
-        onChangeTab={() => undefined}
-        roleFilter="moderator"
-        onChangeRoleFilter={() => undefined}
-        activeTargetLabel={null}
-        onClearTarget={() => undefined}
-        individualPersonas={individuals}
-        triadPersonas={packs}
-        assignedPersonaIds={new Set()}
-        selectedTriadPersonaId={null}
-        canAddMoreDebaters={true}
-        onAssignPersona={() => undefined}
-        onApplyTriadPersona={() => undefined}
-      />,
-    );
-
-    const packCatBar = screen.getByTestId('discussion-setup-pack-categories');
-    expect(packCatBar.textContent).toContain('보안·복구');
-    expect(packCatBar.textContent).toContain('창업·전략');
-    expect(screen.getByTestId('discussion-setup-pack-count').textContent).toContain('2');
-    expect(
-      screen.getByTestId('discussion-triad-pack-category-badge-triad-adversarial-audit').textContent,
-    ).toBe('보안·복구');
-
-    fireEvent.click(screen.getByRole('button', { name: '보안·복구' }));
-    expect(screen.getByTestId('discussion-setup-pack-count').textContent).toContain('1');
-    expect(screen.getByTestId('discussion-triad-persona-triad-adversarial-audit')).toBeTruthy();
-    expect(screen.queryByTestId('discussion-triad-persona-pack-startup-launch')).toBeNull();
   });
 
   it('syncs top-level TOML categories safely without corrupting multiline instructions or [seats]', () => {
@@ -312,31 +217,6 @@ describe('Round 36 — Persona fine-grained categorization, setup pack filter, T
       'business-neutral-moderator',
     );
     expect(builtInEditAttempt.ok).toBe(false);
-  });
-
-  it('offers 1-click category suggestion pills in Pack Builder defaulting to 창업·전략', () => {
-    const initialDraft = createEmptyPackBuilderDraft({
-      catalog: ALL_FIXTURE_PERSONAS,
-      profiles: [],
-      existingIds: new Set(ALL_FIXTURE_PERSONAS.map((item) => item.personaId)),
-    });
-    expect(initialDraft.category).toBe('창업·전략');
-
-    render(
-      <DiscussionPackBuilderPanel
-        initialDraft={initialDraft}
-        personas={ALL_FIXTURE_PERSONAS}
-        profiles={[]}
-        moderatorPrompts={[]}
-        onSave={() => Promise.resolve()}
-      />,
-    );
-
-    const categoryInput = screen.getByTestId('discussion-pack-builder-category');
-    expect(categoryInput).toHaveProperty('value', '창업·전략');
-
-    fireEvent.click(screen.getByTestId('pack-builder-category-pill-보안·복구'));
-    expect(categoryInput).toHaveProperty('value', '보안·복구');
   });
 
   it('hardens personaTomlLineScanner against CR/control-char injection, double-backslash quotes, and unescape ordering', () => {

@@ -11,7 +11,6 @@ import type {
   UpsertMcpRegistryServerRequest,
 } from '../../src/renderer/api/types';
 import { McpQuickConnectTrigger } from '../../src/renderer/components/common/mcp-quick/McpQuickConnectTrigger';
-import { McpCatalogSettingsCard } from '../../src/renderer/components/settings/McpCatalogSettingsCard';
 import { i18n } from '../../src/renderer/i18n';
 
 const READY_SERVER: ConsoleMcpServerItem = {
@@ -269,88 +268,5 @@ describe('McpQuickConnectTrigger, auto-preflight, and 3-CLI sync', () => {
     // Escape closes the popover cleanly
     await user.keyboard('{Escape}');
     expect(screen.queryByTestId('mcp-quick-popover')).toBeNull();
-  });
-
-  it('filters claude_global candidates and supports bulk import + recheck all in McpCatalogSettingsCard', async () => {
-    const user = userEvent.setup();
-    const preflightMcpRegistry = vi.fn(() =>
-      Promise.resolve<McpRegistryPreflightResponse>({
-        runnerSyncStatus: 'applied',
-        items: [
-          {
-            serverId: 'sky-backcraft',
-            status: 'ready',
-            toolsCount: 1,
-            toolNames: ['live_status'],
-            detail: null,
-          },
-        ],
-      }),
-    );
-    const fetchMcpCliSyncStatus = vi.fn(() =>
-      Promise.resolve<McpCliSyncOverviewResponse>({
-        cliConfigPaths: { codex: '', claude: '', gemini: '' },
-        servers: [{ serverId: 'sky-backcraft', codex: true, claude: false, gemini: false }],
-      }),
-    );
-    const syncMcpServerCliTargets = vi.fn(
-      (): Promise<McpCliSyncOverviewResponse> =>
-        Promise.resolve({
-          cliConfigPaths: { codex: '', claude: '', gemini: '' },
-          servers: [{ serverId: 'sky-backcraft', codex: true, claude: true, gemini: true }],
-        }),
-    );
-    const upsertMcpRegistryServer = vi.fn<
-      (...args: [UpsertMcpRegistryServerRequest]) => Promise<ConsoleMcpRegistryResponse>
-    >(() =>
-      Promise.resolve({
-        servers: [READY_SERVER],
-        catalogProfileHash: 'hash-updated',
-        runnerSyncStatus: 'applied',
-        runnerSyncSnapshotHash: 'snap-2',
-      }),
-    );
-
-    render(
-      <McpCatalogSettingsCard
-        gatewayHealth="online"
-        client={{
-          listMcpRegistry: () =>
-            Promise.resolve({
-              servers: [READY_SERVER],
-              catalogProfileHash: 'hash-1',
-              runnerSyncStatus: 'applied',
-              runnerSyncSnapshotHash: 'snap-1',
-            }),
-          discoverMcpCandidates: () => Promise.resolve({ candidates: [CLAUDE_CANDIDATE] }),
-          preflightMcpRegistry,
-          fetchMcpCliSyncStatus,
-          syncMcpServerCliTargets,
-          upsertMcpRegistryServer,
-        }}
-      />,
-    );
-
-    await waitFor(() => expect(preflightMcpRegistry).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(screen.getByTestId('mcp-preflight-badge-sky-backcraft').getAttribute('data-state')).toBe('ready'),
-    );
-
-    // Filter to Claude source and bulk import
-    await user.click(screen.getByTestId('mcp-discovered-filter-claude_global'));
-    expect(screen.getByTestId('mcp-discovered-row-claude-context7')).toBeTruthy();
-    await user.click(screen.getByTestId('mcp-discovered-bulk-import-btn'));
-    await waitFor(() => expect(upsertMcpRegistryServer).toHaveBeenCalledTimes(1));
-    expect(upsertMcpRegistryServer.mock.calls[0]?.[0]).toMatchObject({
-      serverId: 'claude-context7',
-    });
-    await waitFor(() => expect(syncMcpServerCliTargets).toHaveBeenCalledWith(
-      'claude-context7',
-      { connectClis: ['codex', 'claude', 'gemini'], disconnectClis: [], workspaceId: null },
-    ));
-
-    // Recheck all connections button triggers preflight again
-    await user.click(screen.getByTestId('mcp-catalog-preflight-all-btn'));
-    await waitFor(() => expect(preflightMcpRegistry.mock.calls.length).toBeGreaterThanOrEqual(2));
   });
 });

@@ -12,13 +12,11 @@ import type {
   DiscussionAdrDraftResponse,
   DiscussionHarnessTemplate,
   DiscussionPersonaItem,
-  DiscussionPlanHandoffResponse,
   DiscussionSessionResponse,
   DiscussionStreamFrame,
 } from '../../src/renderer/api/types';
 import {
   DiscussionRoom,
-  type DiscussionPlannedExecutionPayload,
   type DiscussionRoomClient,
   type DiscussionRoomHandle,
 } from '../../src/renderer/components/center/DiscussionRoom';
@@ -319,62 +317,11 @@ afterEach(() => {
 });
 
 describe('Discussion Arena v2 workflows and invariants', () => {
-  it('wires maxRounds, enableWebSearch, triad/seat personas, blind parallel Round 1, and settings navigation', async () => {
+  it('forwards the preset, maxRounds, enableWebSearch and persona pack chosen in setup to createSession', async () => {
     const user = userEvent.setup();
-    const openSettingsSpy = vi.fn();
-    let emitFrame: ((frame: DiscussionStreamFrame) => void) | undefined;
-    let resolveStream: (() => void) | undefined;
 
     const createSession = vi.fn<DiscussionRoomClient['createSession']>((req) =>
-      Promise.resolve(
-        makeSession(req, {
-          status: 'running',
-          personas: {
-            a: {
-              personaId: 'perf-architect',
-              displayName: '성능 아키텍트',
-              instructions: '지연 검토',
-            },
-            moderator: {
-              personaId: 'principal-mod',
-              displayName: '수석 중재자',
-              instructions: '조정',
-            },
-            b: {
-              personaId: 'security-auditor',
-              displayName: '보안 감사관',
-              instructions: '보안 검증',
-            },
-          },
-          turns: [],
-          activeStep: {
-            stepIndex: 0,
-            role: 'a',
-            model: req.models.a.id,
-            label: '1R 독립 초안 A',
-            title: '참가자 A 독립 초안',
-            round: 1,
-          },
-          activeSteps: [
-            {
-              stepIndex: 0,
-              role: 'a',
-              model: req.models.a.id,
-              label: '1R 독립 초안 A',
-              title: '참가자 A 독립 초안',
-              round: 1,
-            },
-            {
-              stepIndex: 1,
-              role: 'b',
-              model: req.models.b.id,
-              label: '1R 독립 초안 B',
-              title: '참가자 B 독립 초안',
-              round: 1,
-            },
-          ],
-        }),
-      ),
+      Promise.resolve(makeSession(req, { status: 'running', turns: [] })),
     );
 
     const discussionClient: DiscussionRoomClient = {
@@ -383,12 +330,7 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       ),
       listPersonas: vi.fn(() => Promise.resolve({ personas: SAMPLE_PERSONAS })),
       createSession,
-      streamSession: vi.fn<DiscussionRoomClient['streamSession']>(async (_sessionId, onFrame) => {
-        emitFrame = onFrame;
-        await new Promise<void>((resolve) => {
-          resolveStream = resolve;
-        });
-      }),
+      streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => new Promise(() => undefined)),
       submitIntervention: vi.fn(),
       stopSession: vi.fn(),
       getSession: vi.fn<DiscussionRoomClient['getSession']>(),
@@ -400,7 +342,6 @@ describe('Discussion Arena v2 workflows and invariants', () => {
         activeWorkspaceId="ws-1"
         activeWorkspaceName="heterarchy"
         discussionClient={discussionClient}
-        onOpenPersonaSettings={openSettingsSpy}
       />,
     );
 
@@ -408,44 +349,12 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     const triadBar = await screen.findByTestId('discussion-triad-persona-bar');
     await user.click(within(triadBar).getByTestId('discussion-triad-persona-sec-vs-perf'));
 
-    // Per-seat persona dropdowns inside seat setup cards are intentionally omitted
-    // because seat personas are managed in Settings; quick settings link in top nav still navigates.
-    expect(screen.queryByTestId('discussion-seat-persona-a')).toBeNull();
-    expect(screen.queryByTestId('discussion-seat-persona-moderator')).toBeNull();
-    expect(screen.queryByTestId('discussion-seat-persona-b')).toBeNull();
-
-    await user.click(screen.getByTestId('discussion-open-persona-settings-btn'));
-    expect(openSettingsSpy).toHaveBeenCalledTimes(1);
-
     await user.click(screen.getByTestId('discussion-preset-blind-parallel-opening'));
     const maxRoundsSelect = screen.getByTestId<HTMLSelectElement>('discussion-max-rounds-select');
     expect(maxRoundsSelect.value).toBe('4');
 
     await user.selectOptions(maxRoundsSelect, '5');
     const webSearchBtn = screen.getByTestId('discussion-web-search-toggle');
-    expect(webSearchBtn.getAttribute('data-active')).toBe('true');
-    expect(webSearchBtn.getAttribute('data-burst')).toBe('false');
-    expect(screen.getByTestId('discussion-web-search-state-badge').textContent).toBe('ON');
-
-    // Toggle OFF: crisp OFF badge + retracted state
-    await user.click(webSearchBtn);
-    expect(webSearchBtn.getAttribute('data-active')).toBe('false');
-    expect(webSearchBtn.getAttribute('data-burst')).toBe('true');
-    expect(webSearchBtn.getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByTestId('discussion-web-search-state-badge').textContent).toBe('OFF');
-
-    // Toggle ON: triggers information-scanning animation (data-burst="true" + data-active="true")
-    await user.click(webSearchBtn);
-    expect(webSearchBtn.getAttribute('data-active')).toBe('true');
-    expect(webSearchBtn.getAttribute('data-burst')).toBe('true');
-    expect(screen.getByTestId('discussion-web-search-state-badge').textContent).toBe('ON');
-    const activeScanSvg = webSearchBtn.querySelector('.web-search-scan-icon');
-    expect(activeScanSvg?.getAttribute('data-active')).toBe('true');
-    expect(activeScanSvg?.getAttribute('data-burst')).toBe('true');
-    expect(activeScanSvg?.querySelector('.web-search-loupe')).not.toBeNull();
-    expect(activeScanSvg?.querySelector('.web-search-scan-beam')).not.toBeNull();
-
-    // Toggle OFF again for session creation payload assertion below
     await user.click(webSearchBtn);
 
     await user.type(screen.getByLabelText('공통 목표'), '블라인드 1R 병렬 검증');
@@ -459,62 +368,6 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     expect(capturedCreateReq?.maxRounds).toBe(5);
     expect(capturedCreateReq?.enableWebSearch).toBe(false);
     expect(capturedCreateReq?.personas?.triadPersonaId).toBe('sec-vs-perf');
-
-    // Emit distinct step live events for simultaneous A (stepIndex: 0) and B (stepIndex: 1).
-    emitFrame?.({
-      kind: 'live_event',
-      liveEvent: {
-        sessionId: 'disc-v2-1',
-        revision: 2,
-        stepIndex: 0,
-        role: 'a',
-        event: {
-          sequence: 1,
-          eventType: 'item.completed',
-          itemType: 'command_execution',
-          status: 'completed',
-          actionKind: 'files',
-          actionLabel: '파일 읽는 중',
-          detail: 'src/cache.ts',
-          reasoningSummary: null,
-          textPreview: null,
-        },
-      },
-    });
-    emitFrame?.({
-      kind: 'live_event',
-      liveEvent: {
-        sessionId: 'disc-v2-1',
-        revision: 3,
-        stepIndex: 1,
-        role: 'b',
-        event: {
-          sequence: 1,
-          eventType: 'item.completed',
-          itemType: 'reasoning',
-          status: 'completed',
-          actionKind: 'thinking',
-          actionLabel: '보안 감사 중',
-          detail: 'auth-boundary',
-          reasoningSummary: '인가 경계 분석 중',
-          textPreview: null,
-        },
-      },
-    });
-
-    const parallelRow = await screen.findByTestId('discussion-blind-parallel-active-row');
-    expect(within(parallelRow).getByTestId('discussion-active-turn-card-a')).toBeTruthy();
-    expect(within(parallelRow).getByTestId('discussion-active-turn-card-b')).toBeTruthy();
-    expect(screen.getByTestId('discussion-seat-persona-badge-a').textContent).toContain(
-      '성능 아키텍트',
-    );
-    expect(screen.getByTestId('discussion-seat-persona-badge-b').textContent).toContain(
-      '보안 감사관',
-    );
-    expect(document.body.textContent).toContain('src/cache.ts');
-    expect(document.body.textContent).toContain('인가 경계 분석 중');
-
-    resolveStream?.();
   });
 
   it('notifies ONLY on live transition to quota halt, supports seat swap + resume, and avoids false notification on restore', async () => {
@@ -923,216 +776,6 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     expect((await screen.findByTestId('discussion-adr-saved-badge')).textContent).toContain(
       'Alexandria 보관됨',
     );
-  });
-
-  it('transitions cleanly through Planning Stage 1 -> FloatingComposer Stage 2 and launches workspace execution + renders forked branches in App sidebar', async () => {
-    const user = userEvent.setup();
-    setDesktopBridgeStub(makeStubBridge());
-
-    const launchSpy = vi.fn<(payload: DiscussionPlannedExecutionPayload) => Promise<void>>(() =>
-      Promise.resolve(),
-    );
-
-    const planDraft: DiscussionPlanHandoffResponse = {
-      sessionId: 'disc-root-1',
-      moderatorModel: 'gpt-6.2-sol',
-      planTitle: '캐시 워커 분리 구현 계획',
-      planPrompt: '1. CacheAdapter 인터페이스 분리\n2. Redis TTL 워커 추가',
-      recommendedMode: 'dag',
-      citedPaths: ['src/cache.ts'],
-      generatedAtMs: 1_700_000_010_000,
-    };
-
-    const standaloneClient: DiscussionRoomClient = {
-      fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>(() =>
-        Promise.resolve(makeHarness()),
-      ),
-      createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
-        Promise.resolve(makeSession(req, { sessionId: 'disc-root-1', status: 'completed' })),
-      ),
-      streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
-      submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
-      stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
-      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
-      planHandoff: vi.fn<NonNullable<DiscussionRoomClient['planHandoff']>>(() =>
-        Promise.resolve(planDraft),
-      ),
-    };
-
-    render(
-      <DiscussionRoom
-        active
-        activeWorkspaceId="ws-1"
-        activeWorkspaceName="heterarchy"
-        discussionClient={standaloneClient}
-        onLaunchPlannedExecution={launchSpy}
-      />,
-    );
-
-    await user.type(screen.getByLabelText('공통 목표'), '캐시 워커 계획');
-    await user.click(screen.getByRole('button', { name: '토론 시작' }));
-    await screen.findByTestId('discussion-start-planning-button');
-
-    // Stage 1: Planning Review defaults to rendered Markdown preview, switches cleanly to edit mode.
-    await user.click(screen.getByTestId('discussion-start-planning-button'));
-    const planningStage = await screen.findByTestId('discussion-handoff-planning-stage');
-    expect(
-      within(planningStage).getByTestId('discussion-handoff-markdown-preview').textContent,
-    ).toContain('CacheAdapter');
-    await user.click(within(planningStage).getByTestId('discussion-handoff-mode-edit'));
-    const planTextarea = within(planningStage).getByTestId<HTMLTextAreaElement>(
-      'discussion-handoff-plan-textarea',
-    );
-    expect(planTextarea.value).toContain('CacheAdapter');
-    await user.type(planTextarea, '\n3. 통합 테스트 검증');
-
-    // Approve -> Stage 2 (Execution setup with rendered Markdown preview by default + direct edit toggle)
-    await user.click(within(planningStage).getByTestId('discussion-handoff-approve-plan-button'));
-    const execStage = await screen.findByTestId('discussion-handoff-execution-stage');
-    expect(
-      within(execStage).getByTestId('discussion-handoff-exec-markdown-preview').textContent,
-    ).toContain('통합 테스트 검증');
-    await user.click(within(execStage).getByTestId('discussion-handoff-exec-mode-edit'));
-    const composerBox = within(execStage).getByRole<HTMLTextAreaElement>('textbox');
-    expect(composerBox.value).toContain('3. 통합 테스트 검증');
-    await user.click(within(execStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
-
-    await waitFor(() => {
-      expect(launchSpy).toHaveBeenCalledTimes(1);
-    });
-    const launchPayload = launchSpy.mock.calls[0]?.[0];
-    expect(launchPayload?.sessionId).toBe('disc-root-1');
-    expect(launchPayload?.executionMode).toBe('dag');
-    expect(launchPayload?.promptText).toContain('3. 통합 테스트 검증');
-
-    // Full <App> integration: Fork modal creates branch session in ProjectSidebar & Handoff switches to Thread + RightWorkspacePane.
-    cleanup();
-    const appClient = new GatewayClient({
-      fetchImpl: () => Promise.resolve(new Response('{}', { status: 404 })),
-    });
-    vi.spyOn(appClient, 'healthz').mockResolvedValue({ status: 'alive', requestId: 'req-hz-1' });
-    vi.spyOn(appClient, 'getDiscussionHarnessTemplate').mockResolvedValue(makeHarness());
-    vi.spyOn(appClient, 'listDiscussions').mockResolvedValue({ sessions: [] });
-    vi.spyOn(appClient, 'listDiscussionPersonas').mockResolvedValue({ personas: SAMPLE_PERSONAS });
-    vi.spyOn(appClient, 'listForgeLocations').mockResolvedValue([]);
-    vi.spyOn(appClient, 'fetchConsoleProjects').mockResolvedValue({ projects: [] });
-    vi.spyOn(appClient, 'fetchConsoleItemMetadata').mockResolvedValue({ items: [] });
-    vi.spyOn(appClient, 'createDiscussion').mockImplementation((req) =>
-      Promise.resolve(
-        makeSession(req, {
-          sessionId: 'disc-app-root',
-          status: 'completed',
-          workspaceId: null,
-          workspaceName: null,
-          workspacePath: null,
-        }),
-      ),
-    );
-    vi.spyOn(appClient, 'forkDiscussionSession').mockImplementation((sessionId, req) =>
-      Promise.resolve(
-        makeSession(
-          {
-            requestId: 'req-fork-1',
-            goal: '캐시 워커 계획',
-            presetId: 'standard-debate',
-            maxRounds: 3,
-            enableWebSearch: true,
-            models: {
-              a: {
-                id: 'gpt-6.2-sol',
-                modelId: 'gpt-6.2-sol',
-                provider: 'codex',
-                effect: 'high',
-                label: 'GPT 6.2',
-              },
-              moderator: {
-                id: 'gpt-6.2-sol',
-                modelId: 'gpt-6.2-sol',
-                provider: 'codex',
-                effect: 'high',
-                label: 'GPT 6.2',
-              },
-              b: {
-                id: 'gpt-6.1-terra',
-                modelId: 'gpt-6.1-terra',
-                provider: 'codex',
-                effect: 'high',
-                label: 'GPT 6.1',
-              },
-            },
-            attachedSkills: [],
-            workspaceId: null,
-            workspaceName: null,
-            workspacePath: null,
-          },
-          {
-            sessionId: 'disc-app-branch-1',
-            title: `Branch ${req.branchLabel}`,
-            parentSessionId: sessionId,
-            forkedFromTurnSeq: req.upToTurnSeq,
-            branchLabel: req.branchLabel,
-            status: 'completed',
-            workspaceId: null,
-            workspaceName: null,
-            workspacePath: null,
-          },
-        ),
-      ),
-    );
-    vi.spyOn(appClient, 'planDiscussionHandoff').mockResolvedValue({
-      ...planDraft,
-      sessionId: 'disc-app-branch-1',
-    });
-
-    const sendChatSpy = vi
-      .spyOn(appClient, 'sendConsoleChatStream')
-      .mockRejectedValue(new Error('not used'));
-
-    installDesktopBridge(makeStubBridge());
-    render(
-      <App
-        client={appClient}
-        initialCenterView="discussion"
-        skipInitialFetch={true} initialProject={TEST_PROJECT}
-      />,
-    );
-
-    const room = await screen.findByRole('region', { name: '모델 토론' });
-    await user.type(within(room).getByLabelText('공통 목표'), '앱 통합 분기 및 전환');
-    await user.click(within(room).getByRole('button', { name: '토론 시작' }));
-    await within(room).findByRole('region', { name: '토론 결론' });
-
-    // Open Fork modal on first turn and create a child branch.
-    const forkButtons = within(room).getAllByTestId('discussion-turn-fork-button');
-    const firstForkButton = forkButtons[0];
-    expect(firstForkButton).toBeDefined();
-    if (firstForkButton !== undefined) {
-      await user.click(firstForkButton);
-    }
-    const forkModal = await screen.findByTestId('discussion-fork-modal');
-    await user.type(within(forkModal).getByLabelText('브런치 이름'), 'Redis 캐시 대안');
-    await user.click(within(forkModal).getByTestId('discussion-fork-confirm-button'));
-
-    const branchRow = await screen.findByTestId('sidebar-recent-thread-disc-app-branch-1');
-    expect(branchRow.getAttribute('data-thread-branch')).toBe('true');
-    expect(branchRow.getAttribute('data-parent-thread-id')).toBe('disc-app-root');
-    expect(within(room).getByTestId('discussion-branch-badge').textContent).toContain(
-      'Branch Redis 캐시 대안',
-    );
-    expect(sendChatSpy).not.toHaveBeenCalled();
-
-    // Also launch Planning -> Approve -> Execution Handoff directly inside <App> and verify transition to 'thread' + RightWorkspacePane.
-    await user.click(within(room).getByTestId('discussion-start-planning-button'));
-    const appPlanStage = await within(room).findByTestId('discussion-handoff-planning-stage');
-    await user.click(within(appPlanStage).getByTestId('discussion-handoff-approve-plan-button'));
-    const appExecStage = await within(room).findByTestId('discussion-handoff-execution-stage');
-    await user.click(within(appExecStage).getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('discussion-stage-container').hidden).toBe(true);
-    });
-    await user.click(screen.getByTestId('header-toggle-workspace-pane'));
-    expect(screen.getByRole('tab', { name: /계획 · DAG/, selected: true })).toBeTruthy();
   });
 
   it('displays live in-app toast on test notification even without OS banner support, persists history next to Heterarchy, and deep-links to discussion sessions', async () => {

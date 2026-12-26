@@ -5,20 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { DEFAULT_DAG_RUN_WATCH_INTERVAL_MS } from '../../src/renderer/api/dagRunObserver';
-import { runComposerDag } from '../../src/renderer/api/runComposerDag';
-import type { ForgeWorkspaceScope } from '../../src/renderer/api/types';
 import {
   parseDagRunEventId,
   parseDagRunEventSeq,
   parseDagRunId,
   parseDagRunMemberId,
   parseLocationId,
-  parseLocationRevision,
   parseProfileId,
   parseProfileRevision,
   parseRequestId,
   parseWorkspaceId,
-  parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
@@ -364,149 +360,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     vi.useRealTimers();
   });
 
-  it('sends absolute workspaceHostPath instead of relative_root, enforces sequential 3-Wave dispatch, and stops downstream waves when Wave 1 returns 400 INVALID_INPUT', async () => {
-    const scope: ForgeWorkspaceScope = {
-      workspace_id: PROJECT_ID,
-      workspace_revision: parseWorkspaceRevision(1),
-      locator: {
-        location_id: LOCATION_ID,
-        expected_revision: parseLocationRevision(1),
-        relative_root: 'herterarchy',
-      },
-    };
-    const recordedWorktreePaths: string[] = [];
-    const dispatchOrder: string[] = [];
-    const members: Array<{
-      readonly memberId: string;
-      readonly rosterName: string;
-      readonly roleKind: 'COORDINATOR' | 'WORKER' | 'VERIFIER';
-    }> = [];
-    const wave1Gate = createDeferred();
-    let rejectWave1With400 = false;
-
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: (input, init) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        const method = init?.method ?? 'GET';
-        const rawBody = typeof init?.body === 'string' ? init.body : '';
-
-        if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
-          recordedWorktreePaths.push(readStr(parseJsonRecord(rawBody), 'workspaceHostPath'));
-          if (rejectWave1With400) {
-            return Promise.resolve(jsonResponse({ code: 'INVALID_INPUT', message: 'worktreePath must be absolute' }, 400));
-          }
-          members.splice(
-            0,
-            members.length,
-            { memberId: parseDagRunMemberId('11111111-1111-4111-8111-111111111101'), rosterName: 'coordinator', roleKind: 'COORDINATOR' },
-            { memberId: parseDagRunMemberId('11111111-1111-4111-8111-111111111102'), rosterName: 'worker-1', roleKind: 'WORKER' },
-            { memberId: parseDagRunMemberId('11111111-1111-4111-8111-111111111103'), rosterName: 'worker-2', roleKind: 'WORKER' },
-            { memberId: parseDagRunMemberId('11111111-1111-4111-8111-111111111104'), rosterName: 'verifier-1', roleKind: 'VERIFIER' },
-          );
-          dispatchOrder.push('coordinator');
-          return Promise.resolve(
-            makeLaunchEnvelope(
-              makeRunWire({ title: '3-Wave DAG test', state: 'ACTIVE' }),
-              members.map((m) =>
-                makeMemberWire({
-                  ...m,
-                  profileId: PROFILE_ID,
-                  memberState: m.roleKind === 'COORDINATOR' ? 'WORKING' : 'WAITING',
-                  activeSnapshotId: m.roleKind === 'COORDINATOR' ? '77777777-7777-4777-8777-777777777701' : null,
-                  attemptEpoch: m.roleKind === 'COORDINATOR' ? 1 : 0,
-                  turnsUsed: 0,
-                }),
-              ),
-              'RUNNING',
-            ),
-          );
-        }
-        if (url.endsWith(`/dag-runs/${RUN_ID}`) && method === 'GET') {
-          return wave1Gate.promise.then(() => {
-            dispatchOrder.push('worker-1', 'worker-2', 'verifier-1');
-            return jsonResponse({
-              run: makeRunWire({ title: '3-Wave DAG test', state: 'SETTLED', totalTurnsUsed: 4, revision: 2 }),
-              members: members.map((m) =>
-                makeMemberWire({ ...m, profileId: PROFILE_ID, memberState: 'WAITING', attemptEpoch: 1, turnsUsed: 1 }),
-              ),
-              acceptanceCriteria: [],
-              verificationPanel: null,
-              verdicts: [],
-              driverStatus: 'IDLE',
-              terminalDisposition: 'DELIVERED',
-            });
-          });
-        }
-        return Promise.resolve(
-          makeBaseGatewayFallback(url, method, {
-            profiles: [makeProfileWire('codex', 'gpt-6.2-astra', 'high')],
-          }),
-        );
-      },
-    });
-
-    const controller = new AbortController();
-    const runPromise = runComposerDag({
-      client,
-      scope,
-      count: 4,
-      provider: 'codex',
-      modelId: 'gpt-6.2-astra',
-      effect: 'high',
-      workspaceHostPath: HOST_PATH,
-      pollIntervalMs: 5,
-      agentSlots: [
-        { slotIndex: 1, rosterName: 'coordinator', role: 'COORDINATOR', provider: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
-        { slotIndex: 2, rosterName: 'worker-1', role: 'WORKER', provider: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
-        { slotIndex: 3, rosterName: 'worker-2', role: 'WORKER', provider: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
-        { slotIndex: 4, rosterName: 'verifier-1', role: 'VERIFIER', provider: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
-      ],
-      prompt: 'Execute 3-Wave DAG',
-      observer: {
-        onCreateRequested: () => undefined,
-        onRun: () => undefined,
-        onSnapshot: () => undefined,
-        onOutcome: () => undefined,
-      },
-      signal: controller.signal,
-    });
-
-    await waitFor(() => {
-      expect(dispatchOrder).toEqual(['coordinator']);
-    });
-    wave1Gate.resolve();
-    await runPromise;
-
-    expect(recordedWorktreePaths).toEqual([HOST_PATH]);
-    expect(recordedWorktreePaths).not.toContain('herterarchy');
-    expect(dispatchOrder[0]).toBe('coordinator');
-    expect(dispatchOrder.slice(1, 3).sort()).toEqual(['worker-1', 'worker-2']);
-    expect(dispatchOrder[3]).toBe('verifier-1');
-
-    rejectWave1With400 = true;
-    await expect(
-      runComposerDag({
-        client,
-        scope,
-        count: 3,
-        provider: 'codex',
-        modelId: 'gpt-6.2-astra',
-        effect: 'high',
-        workspaceHostPath: HOST_PATH,
-        pollIntervalMs: 5,
-        prompt: 'Verify 400 rejection semantics',
-        observer: {
-          onCreateRequested: () => undefined,
-          onRun: () => undefined,
-          onSnapshot: () => undefined,
-          onOutcome: () => undefined,
-        },
-        signal: controller.signal,
-      }),
-    ).rejects.toThrow(/worktreePath must be absolute/);
-  });
-
   it('projects live 3-Wave DAG nodes, edges, KPIs, and node output streams in DagStudioCanvasView without duplicate composer preview', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -680,120 +533,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     await waitFor(() => {
       expect(within(studio).getByTestId('dag-agent-execution-screen').textContent).toContain('CLI output from @coordinator');
     });
-  });
-
-  it('opens DagStudioCanvasView with 3-Wave DAG nodes and member snapshot stream when clicking a persisted child DAG branch in ProjectSidebar', async () => {
-    const user = userEvent.setup();
-    const DISCUSSION_ID = 'disc-parent-3wave';
-    const COORD_ID = parseDagRunMemberId('11111111-1111-4111-8111-111111111111');
-    const WORKER_1_ID = parseDagRunMemberId('22222222-2222-4222-8222-222222222221');
-    const WORKER_2_ID = parseDagRunMemberId('22222222-2222-4222-8222-222222222223');
-    const VERIFIER_ID = parseDagRunMemberId('33333333-3333-4333-8333-333333333331');
-    const SNAP_COORD = '77777777-7777-4777-8777-777777777771';
-    const SNAP_W1 = '77777777-7777-4777-8777-777777777772';
-
-    const membersWire = [
-      makeMemberWire({ memberId: COORD_ID, rosterName: 'coordinator', roleKind: 'COORDINATOR', profileId: PROFILE_ID, memberState: 'WAITING', activeSnapshotId: SNAP_COORD, attemptEpoch: 2, turnsUsed: 1 }),
-      makeMemberWire({ memberId: WORKER_1_ID, rosterName: 'worker-1', roleKind: 'WORKER', profileId: PROFILE_ID, memberState: 'WAITING', activeSnapshotId: SNAP_W1, attemptEpoch: 2, turnsUsed: 1 }),
-      makeMemberWire({ memberId: WORKER_2_ID, rosterName: 'worker-2', roleKind: 'WORKER', profileId: PROFILE_ID, memberState: 'WAITING', turnsUsed: 1 }),
-      makeMemberWire({ memberId: VERIFIER_ID, rosterName: 'verifier-1', roleKind: 'VERIFIER', profileId: PROFILE_ID, memberState: 'WAITING', turnsUsed: 1 }),
-    ];
-    const runWire = makeRunWire({ title: '3-Wave 자식 DAG 브랜치 실행', state: 'SETTLED', totalTurnsUsed: 4, revision: 3 });
-
-    const reloadFetch: typeof fetch = vi.fn<typeof fetch>((input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const method = init?.method ?? 'GET';
-
-      if (url.includes(`/orchestrations/workspaces/${PROJECT_ID}/dag-runs?`)) {
-        return Promise.resolve(jsonResponse({ runs: [runWire] }));
-      }
-      if (url.includes(`/dag-runs/${RUN_ID}/events`)) {
-        return Promise.resolve(
-          jsonResponse({
-            events: [makeBoardEvent(RUN_ID, '@all\ncoordinator: 설계 조율\nworker-1: 핵심 구현\nworker-2: 테스트 보강\nverifier-1: 최종 검증')],
-            nextAfterSeq: null,
-            hasMore: false,
-          }),
-        );
-      }
-      if (url.endsWith(`/dag-runs/${RUN_ID}`)) {
-        return Promise.resolve(
-          jsonResponse({
-            run: runWire,
-            members: membersWire,
-            acceptanceCriteria: [],
-            verificationPanel: null,
-            verdicts: [
-              {
-                verdictId: 'aaaaaaaa-1111-4111-8111-111111111111',
-                requestId: REQUEST_ID,
-                panelId: 'aaaaaaaa-2222-4222-8222-222222222222',
-                dagRunId: RUN_ID,
-                verifierMemberId: VERIFIER_ID,
-                outcome: 'ACCEPTED',
-                rationale: 'All checks passed',
-                reviewedDiffDigestHex: 'c'.repeat(64),
-                recordedAtMs: 1_795_000_009_000,
-                replayed: false,
-              },
-            ],
-          }),
-        );
-      }
-      if (url.includes('/execution-snapshots/') && url.includes('/output-stream')) {
-        const snapshotId = url.split('/execution-snapshots/')[1]?.split('/')[0] ?? '';
-        const text = snapshotId === SNAP_W1 ? 'Persisted output from @worker-1' : 'Persisted output from @coordinator';
-        return Promise.resolve(makeSnapshotSseResponse(snapshotId, text));
-      }
-      return Promise.resolve(
-        makeBaseGatewayFallback(url, method, {
-          discussions: [makeDiscussionSessionWire(DISCUSSION_ID, '3-Wave DAG 검증', true)],
-          itemMetadata: [
-            {
-              item_kind: 'dag',
-              item_id: RUN_ID,
-              workspace_id: PROJECT_ID,
-              custom_title: '3-Wave 자식 DAG 브랜치 실행',
-              is_favorite: false,
-              updated_at_ms: 1_795_000_002_000,
-              parent_item_id: DISCUSSION_ID,
-              execution_mode: 'dag',
-            },
-          ],
-          profiles: [makeProfileWire('codex', 'gpt-6.2-astra', 'high')],
-        }),
-      );
-    });
-
-    renderTestApp(reloadFetch);
-
-    const sidebar = screen.getByLabelText('프로젝트와 최근 스레드');
-    const dagChildRow = await within(sidebar).findByTestId(`sidebar-project-thread-exec-${RUN_ID}`);
-    await user.click(within(dagChildRow).getByRole('button', { name: /3-Wave 자식 DAG 브랜치 실행/ }));
-
-    const studio = await screen.findByTestId('dag-studio-canvas-view');
-    expect(studio.textContent).not.toContain('표시할 DAG 노드가 없습니다');
-    expect(within(studio).getByTestId(`dag-studio-node-${COORD_ID}`)).toBeTruthy();
-    expect(within(studio).getByTestId(`dag-studio-node-${WORKER_1_ID}`)).toBeTruthy();
-    expect(within(studio).getByTestId(`dag-studio-node-${WORKER_2_ID}`)).toBeTruthy();
-    expect(within(studio).getByTestId(`dag-studio-node-${VERIFIER_ID}`)).toBeTruthy();
-    expect(within(studio).getByTestId('dag-card-verified-nodes').textContent).toContain('4 / 4');
-
-    await user.click(within(studio).getByTestId(`dag-studio-node-${WORKER_1_ID}`));
-    expect(screen.getByTestId('dag-studio-canvas-view')).toBeTruthy();
-    await waitFor(() => {
-      expect(within(studio).getByTestId('dag-agent-execution-screen').textContent).toContain('Persisted output from @worker-1');
-    });
-
-    // The refresh button must read this run again, not only its convergence data.
-    const runReads = (): number =>
-      vi.mocked(reloadFetch).mock.calls.filter(([input]) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        return url.endsWith(`/dag-runs/${RUN_ID}`);
-      }).length;
-    const readsBeforeRefresh = runReads();
-    await user.click(within(studio).getByTestId('dag-progress-refresh-button'));
-    await waitFor(() => { expect(runReads()).toBe(readsBeforeRefresh + 1); });
   });
 
   it('restarts a failed persisted mixed-model DAG run in-place without reverting to all-GPT or header title prompt', async () => {

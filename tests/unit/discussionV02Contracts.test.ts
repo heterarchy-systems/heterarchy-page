@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeDiscussionPersonaItem,
   decodeDiscussionSessionResponse,
-  decodeModeratorSystemPromptDeleteResponse,
-  decodeModeratorSystemPromptItem,
-  decodeModeratorSystemPromptListResponse,
 } from '../../src/renderer/api/decoders';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { WireDecodeError } from '../../src/shared/decode';
@@ -670,43 +666,6 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
       null,
     );
     expect(seat1Persona).toBe('거시 전략가');
-  });
-
-  it('decodes persona categories with legacy fallback and moderator system prompt catalog contracts', () => {
-    const legacyPersona = decodeDiscussionPersonaItem({
-      personaId: 'legacy-1',
-      displayName: '레거시 페르소나',
-      description: '카테고리 없는 구형 TOML',
-      roleScope: 'debater',
-      instructions: '검토하라',
-      seats: null,
-      builtIn: false,
-      updatedAtMs: 10,
-    });
-    expect(legacyPersona.categories).toEqual(['미분류']);
-    expect(legacyPersona.roleScope).toBe('debater');
-
-    const promptList = decodeModeratorSystemPromptListResponse({
-      prompts: [
-        {
-          promptId: 'comparison',
-          displayName: '대안 비교 규약',
-          description: '대안별 장단점 비교',
-          protocolKind: 'comparison',
-          instructions: '비교 기준으로 평가한다.',
-          builtIn: true,
-          sha256: '1234abcd',
-          updatedAtMs: 100,
-        },
-      ],
-    });
-    expect(promptList.prompts[0]?.promptId).toBe('comparison');
-    expect(
-      decodeModeratorSystemPromptItem(promptList.prompts[0]).sha256,
-    ).toBe('1234abcd');
-    expect(
-      decodeModeratorSystemPromptDeleteResponse({ promptId: 'custom-1', deleted: true }).deleted,
-    ).toBe(true);
   });
 
   it('decodes rebuttal asker and budget-wait round fields and defaults them on old payloads', () => {

@@ -147,44 +147,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
     vi.restoreAllMocks();
   });
 
-  it('classifies run lifecycle from authoritative backend driverStatus and terminalDisposition without prose regexes', () => {
-    const idle = makeDagRun().members;
-    const unstarted = idle.map((m) => ({ ...m, turnsUsed: 0 }));
-    expect(
-      classifyDagRunLifecycle({ state: 'ACTIVE', members: idle, events: [], driverStatus: 'RUNNING' }),
-    ).toBe('running');
-    expect(
-      classifyDagRunLifecycle({ state: 'ACTIVE', members: idle, events: [], driverStatus: 'PAUSED' }),
-    ).toBe('terminated');
-    expect(
-      classifyDagRunLifecycle({
-        state: 'ACTIVE',
-        members: unstarted,
-        events: [],
-        driverStatus: 'IDLE',
-        terminalDisposition: null,
-      }),
-    ).toBe('running');
-    expect(
-      classifyDagRunLifecycle({
-        state: 'ACTIVE',
-        members: idle,
-        events: [],
-        driverStatus: 'IDLE',
-        terminalDisposition: 'NEEDS_USER_DECISION',
-      }),
-    ).toBe('needs_decision');
-    expect(
-      classifyDagRunLifecycle({
-        state: 'ACTIVE',
-        members: idle,
-        events: [],
-        driverStatus: 'IDLE',
-        terminalDisposition: 'HOLD_UNRESOLVED',
-      }),
-    ).toBe('incomplete');
-  });
-
   it('dagRunLifecycleAuthority never reports an unsettled run as completed and ignores client prose heuristics', () => {
     const idle = makeDagRun().members;
     const coordinatorPost = (body: string, authorName = 'coordinator') => [
@@ -196,6 +158,19 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       [
         'ACTIVE + working member',
         { state: 'ACTIVE', members: idle.map((m) => ({ ...m, memberState: 'WORKING' as const })), events: [] },
+        'running',
+      ],
+      ['idle + driver RUNNING', { state: 'ACTIVE', members: idle, events: [], driverStatus: 'RUNNING' }, 'running'],
+      ['idle + driver PAUSED', { state: 'ACTIVE', members: idle, events: [], driverStatus: 'PAUSED' }, 'terminated'],
+      [
+        'driver IDLE before any member started',
+        {
+          state: 'ACTIVE',
+          members: idle.map((m) => ({ ...m, turnsUsed: 0 })),
+          events: [],
+          driverStatus: 'IDLE',
+          terminalDisposition: null,
+        },
         'running',
       ],
       [

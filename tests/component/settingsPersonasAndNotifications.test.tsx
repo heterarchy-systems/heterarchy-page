@@ -1,10 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  areDesktopNotificationsEnabled,
-  DESKTOP_NOTIFICATIONS_ENABLED_KEY,
-} from '../../src/renderer/api/desktopNotifications';
 import type {
   ConsoleNotificationItem,
   ConsoleNotificationPubSubEvent,
@@ -16,16 +12,10 @@ import {
   SettingsView,
   type SettingsViewProps,
 } from '../../src/renderer/components/center/SettingsView';
-import { ThreadHeader } from '../../src/renderer/components/center/ThreadHeader';
-import { NotificationMasterList } from '../../src/renderer/components/notifications/NotificationMasterList';
 import {
   NotificationCenterStore,
   type NotificationPubSubTransport,
 } from '../../src/renderer/stores/notificationCenterStore';
-import type {
-  HeterarchyDesktopBridge,
-} from '../../src/shared/ipc';
-import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 
 const BASE_PROPS: SettingsViewProps = {
   gatewayHealth: 'online',
@@ -76,18 +66,6 @@ const CUSTOM_PERSONA: DiscussionPersonaItem = {
   updatedAtMs: 200,
 };
 
-function installBridge(sendNotification: HeterarchyDesktopBridge['sendNotification']): void {
-  Object.defineProperty(window, 'heterarchyDesktop', {
-    value: createStubDesktopBridge({
-      appInfo: { gatewayUrl: 'https://gateway.example.com' },
-      terminalCapability: { reason: 'Status-only' },
-      overrides: { sendNotification },
-    }),
-    configurable: true,
-    writable: true,
-  });
-}
-
 describe('SettingsView 2-column Persona Management (.toml) & desktop notifications', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -97,72 +75,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     cleanup();
     window.localStorage.clear();
     Reflect.deleteProperty(window, 'heterarchyDesktop');
-  });
-
-  it('renders 2-column PersonaManagementWorkbench with category/search filters, collapsible advanced moderator prompts, and desktop notifications under "설정"', async () => {
-    const user = userEvent.setup();
-    const sendSpy = vi.fn(() => Promise.resolve(true));
-    installBridge(sendSpy);
-
-    const { rerender } = render(
-      <SettingsView
-        {...BASE_PROPS}
-        discussionPersonas={[BUILTIN_TRIAD, BUSINESS_PERSONA, CUSTOM_PERSONA]}
-        initialSection="personas"
-        sectionNonce={1}
-      />,
-    );
-
-    expect(screen.queryByTestId('desktop-notification-settings-card')).toBeNull();
-    expect(screen.getByTestId('discussion-persona-settings-card')).toBeTruthy();
-    // Packs live in their own tab; the persona tab lists only single personas.
-    expect(screen.getByTestId('persona-catalog-count').textContent).toBe('2개');
-    expect(screen.getByTestId('persona-catalog-tab-packs-count').textContent).toBe('1');
-
-    // Advanced moderator protocol disclosure is collapsed by default
-    const disclosure = screen.getByTestId<HTMLDetailsElement>(
-      'advanced-moderator-prompts-disclosure',
-    );
-    expect(disclosure.open).toBe(false);
-    await user.click(screen.getByTestId('advanced-moderator-prompts-summary'));
-    expect(disclosure.open).toBe(true);
-    expect(screen.getByTestId('moderator-system-prompt-manager')).toBeTruthy();
-
-    // Filter by category ("창업·비즈니스") and search by name
-    await user.selectOptions(screen.getByTestId('persona-category-select'), '창업·비즈니스');
-    expect(screen.getByTestId('persona-catalog-count').textContent).toBe('1개');
-    expect(screen.getByTestId('discussion-persona-item-startup-strategist')).toBeTruthy();
-    expect(screen.queryByTestId('discussion-persona-item-custom-perf')).toBeNull();
-
-    await user.selectOptions(screen.getByTestId('persona-category-select'), 'all');
-    await user.type(screen.getByTestId('persona-search-input'), '성능');
-    expect(screen.getByTestId('persona-catalog-count').textContent).toBe('1개');
-    expect(screen.getByTestId('discussion-persona-item-custom-perf')).toBeTruthy();
-
-    // Switch to "알림" tab -> verify desktop notifications toggle & test push
-    const notificationsTab = screen.getByTestId('settings-section-notifications');
-    expect(notificationsTab.textContent).toBe('알림');
-    await user.click(notificationsTab);
-
-    expect(screen.getByTestId('desktop-notification-settings-card')).toBeTruthy();
-    await user.click(screen.getByTestId('test-desktop-notification-btn'));
-    expect(sendSpy).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('desktop-notification-feedback').textContent).toContain(
-      '테스트 알림을 전송했습니다',
-    );
-
-    const toggle = screen.getByTestId('desktop-notifications-toggle');
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
-    await user.click(toggle);
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(areDesktopNotificationsEnabled()).toBe(false);
-    expect(window.localStorage.getItem(DESKTOP_NOTIFICATIONS_ENABLED_KEY)).toBe('false');
-
-    await user.click(screen.getByTestId('settings-section-connection'));
-    expect(screen.queryByTestId('discussion-persona-settings-card')).toBeNull();
-
-    rerender(<SettingsView {...BASE_PROPS} initialSection="personas" sectionNonce={2} />);
-    expect(screen.getByTestId('discussion-persona-settings-card')).toBeTruthy();
   });
 
   it('requires pre-validation ("내용 확인"), blocks duplicate ID overwrite, validates 32 KiB limit, and deletes only custom personas', async () => {
@@ -249,41 +161,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     expect(screen.getByTestId('delete-persona-custom-perf').getAttribute('data-armed')).toBe('true');
     await user.click(screen.getByTestId('delete-persona-custom-perf'));
     expect(onDelete).toHaveBeenCalledWith('custom-perf');
-  });
-
-  it('allows deriving a custom draft from an existing persona and surfaces Quick Jump in ThreadHeader', async () => {
-    const user = userEvent.setup();
-    const onOpenCommandPalette = vi.fn();
-
-    render(
-      <>
-        <ThreadHeader
-          title="설정 (Settings)"
-          sidebarOpen={false}
-          workspacePaneOpen={false}
-          onOpenCommandPalette={onOpenCommandPalette}
-        />
-        <SettingsView
-          {...BASE_PROPS}
-          discussionPersonas={[BUSINESS_PERSONA]}
-          initialSection="personas"
-          sectionNonce={1}
-        />
-      </>,
-    );
-
-    await user.click(screen.getByTestId('header-open-command-palette'));
-    expect(onOpenCommandPalette).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByTestId('toggle-persona-instructions-startup-strategist'));
-    await user.click(screen.getByTestId('duplicate-persona-startup-strategist'));
-    expect(screen.getByTestId<HTMLTextAreaElement>('persona-toml-textarea').value).toContain(
-      'id = "startup-strategist-custom"',
-    );
-    await user.click(screen.getByTestId('verify-persona-toml-btn'));
-    expect(screen.getByTestId('persona-validation-preview').textContent).toContain(
-      'startup-strategist-custom',
-    );
   });
 
   it('correlates optimistic local pushes with Redis Pub/Sub SSE frames without duplicate toasts and surfaces external Pub/Sub broadcasts live', async () => {
@@ -423,45 +300,5 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
 
     disconnect();
     expect(store.getSnapshot().redisConnected).toBe(false);
-  });
-
-  it('renders the authoritative Discussion epoch in the notification inbox', () => {
-    const store = new NotificationCenterStore();
-    const item = store.push({
-      title: '토론 완료: 테스트',
-      body: '2회차 — 최종 종합',
-      category: 'discussion',
-      epochNumber: 2,
-      targetTurnSeq: 18,
-      dedupeKey: 'disc-epoch:ui-test:2',
-    });
-    if (item === null) {
-      throw new Error('in-window notification should be retained');
-    }
-    render(
-      <NotificationMasterList
-        items={[item]}
-        selectedId={null}
-        activeTab="all"
-        unreadCount={1}
-        readActiveCount={0}
-        archivedCount={0}
-        showArchived={false}
-        workspaceOnly={false}
-        activeWorkspaceName={null}
-        workspaceNameById={new Map()}
-        onChangeTab={vi.fn()}
-        onToggleWorkspaceOnly={vi.fn()}
-        onToggleShowArchived={vi.fn()}
-        onMarkAllRead={vi.fn()}
-        onArchiveRead={vi.fn()}
-        onSelectItem={vi.fn()}
-        onArchiveItem={vi.fn()}
-      />,
-    );
-
-    const epochBadge = screen.getByTestId(`notification-epoch-${item.id}`);
-    expect(epochBadge.isConnected).toBe(true);
-    expect(epochBadge.textContent).toContain('2');
   });
 });

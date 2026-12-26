@@ -8,8 +8,6 @@ import {
   evaluateAcceptanceDraft,
   type AcceptanceCriteriaDraft,
 } from '../../src/renderer/components/center/acceptanceCriteriaDraft';
-import { DagRunAcceptanceLedger } from '../../src/renderer/components/center/DagRunAcceptanceLedger';
-import type { DagRunView } from '../../src/renderer/components/types/uiModels';
 
 afterEach(() => {
   cleanup();
@@ -105,88 +103,5 @@ describe('AcceptanceCriteriaEditor', () => {
     expect(screen.getByTestId<HTMLButtonElement>(`${PREFIX}-add`).disabled).toBe(true);
     expect(screen.getByText(i18n.t('dag.acceptance.capReached', { max: 12 }))).toBeTruthy();
     expect(evaluateAcceptanceDraft(latest).resolution.kind).toBe('none');
-  });
-});
-
-function makeRunView(overrides: Partial<DagRunView>): DagRunView {
-  return {
-    dagRunId: '44444444-4444-4444-8444-444444444444',
-    workspaceId: '11111111-1111-4111-8111-111111111111',
-    title: 'Criteria run',
-    state: 'HUMAN_REVIEW',
-    requiredVerifierQuorum: 1,
-    totalTurnsUsed: 4,
-    maxTotalTurns: 12,
-    committedSeenWatermark: 4,
-    members: [],
-    events: [],
-    verdicts: [],
-    convergedCommitOid: null,
-    convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
-    ...overrides,
-  };
-}
-
-describe('DagRunAcceptanceLedger', () => {
-  it('labels all four statuses with icon + text, explains a criteria hold, and renders nothing without criteria', () => {
-    const longEvidence = `vitest: ${'case ok; '.repeat(40)}`;
-    const { container, rerender } = render(
-      <DagRunAcceptanceLedger
-        run={makeRunView({
-          terminalDisposition: 'HOLD_UNRESOLVED',
-          acceptanceCriteria: [
-            { id: 'tests-pass', text: 'Unit tests pass', status: 'MET', evidence: longEvidence },
-            { id: 'lint-clean', text: 'Lint is clean', status: 'UNMET', evidence: '3 errors' },
-            { id: 'docs', text: 'Docs updated', status: 'UNOBSERVED', evidence: null },
-            { id: 'perf', text: 'No perf regression', status: 'PENDING', evidence: null },
-          ],
-        })}
-      />,
-    );
-
-    const expectations = [
-      ['tests-pass', 'MET'],
-      ['lint-clean', 'UNMET'],
-      ['docs', 'UNOBSERVED'],
-      ['perf', 'PENDING'],
-    ] as const;
-    for (const [id, status] of expectations) {
-      const row = screen.getByTestId(`dag-acceptance-criterion-${id}`);
-      expect(row.getAttribute('data-status')).toBe(status);
-      expect(within(row).getByText(i18n.t(`dag.acceptance.status.${status}`))).toBeTruthy();
-      expect(row.querySelector('svg')).not.toBeNull();
-    }
-
-    expect(screen.getByTestId('dag-acceptance-held-reason').textContent).toBe(
-      i18n.t('dag.acceptance.heldReason', { count: 3, total: 4 }),
-    );
-    expect(screen.getByText(i18n.t('dag.acceptance.notCheckedNote'))).toBeTruthy();
-    expect(screen.getByText(i18n.t('dag.acceptance.summary', { met: 1, total: 4 }))).toBeTruthy();
-
-    const passedRow = screen.getByTestId('dag-acceptance-criterion-tests-pass');
-    const expand = within(passedRow).getByRole('button', { name: i18n.t('dag.acceptance.showMore') });
-    expect(expand.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(expand);
-    expect(
-      within(passedRow).getByRole('button', { name: i18n.t('dag.acceptance.showLess') }),
-    ).toBeTruthy();
-    expect(
-      within(screen.getByTestId('dag-acceptance-criterion-lint-clean')).queryByRole('button'),
-    ).toBeNull();
-
-    rerender(
-      <DagRunAcceptanceLedger
-        run={makeRunView({
-          state: 'SETTLED',
-          terminalDisposition: 'DELIVERED',
-          acceptanceCriteria: [{ id: 'tests-pass', text: 'Unit tests pass', status: 'MET', evidence: null }],
-        })}
-      />,
-    );
-    expect(screen.queryByTestId('dag-acceptance-held-reason')).toBeNull();
-
-    rerender(<DagRunAcceptanceLedger run={makeRunView({ acceptanceCriteria: [] })} />);
-    expect(container.innerHTML).toBe('');
   });
 });

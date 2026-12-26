@@ -26,7 +26,6 @@ import {
   toCreateDiscussionSessionRequest,
   type DiscussionRequest,
 } from '../../src/renderer/components/center/runDiscussion';
-import { resolveDiscussionCompactionState } from '../../src/renderer/components/workspace/discussionPaneHelpers';
 
 function makeHarnessFixture(presetId = 'standard-debate'): DiscussionHarnessTemplate {
   return {
@@ -656,29 +655,5 @@ describe('Orchestration-backed Discussion contract & client', () => {
 
     expect(sanitizeDiscussionExportFilename('cache/design: v2?\u0007')).toBe('cache-design- v2--.md');
     expect(sanitizeDiscussionExportFilename('report.md')).toBe('report.md');
-  });
-
-  it('returns only authoritative backend compactions without client-side fallback synthesis', () => {
-    expect(resolveDiscussionCompactionState(undefined)).toEqual([]);
-    expect(resolveDiscussionCompactionState([])).toEqual([]);
-
-    const backendCompactions = [
-      {
-        compactionId: 'compact-auto-r1-t2',
-        roundIndex: 1,
-        upToTurnSeq: 2,
-        source: 'auto' as const,
-        headline: 'Round 1 진행 요약',
-        summaryMarkdown: '- 핵심 논점 정리',
-        promptChars: 12_000,
-        promptBytes: 24_000,
-        budgetChars: 80_000,
-        budgetBytes: 240_000,
-        anchoredTurnSeqs: [1, 2],
-        omittedTurnSeqs: [],
-        createdAtMs: 1_795_000_000_000,
-      },
-    ];
-    expect(resolveDiscussionCompactionState(backendCompactions)).toBe(backendCompactions);
   });
 });

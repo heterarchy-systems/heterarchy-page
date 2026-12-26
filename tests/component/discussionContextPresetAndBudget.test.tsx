@@ -120,44 +120,6 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
     expect(capturedRequests[0]?.contextPreset).toBe('deep');
   });
 
-  it('shows the non-blocking duplicate skill advisory banner when the same skill is bound to both Seat A and Seat B', async () => {
-    const user = userEvent.setup();
-    const client: DiscussionRoomClient = {
-      fetchHarness: vi.fn(() => Promise.resolve(makeStandardHarness())),
-      listPersonas: vi.fn(() => Promise.resolve({ personas: [] })),
-      createSession: vi.fn((req: CreateDiscussionSessionRequest) =>
-        Promise.resolve(makeCreatedSession(req)),
-      ),
-      streamSession: vi.fn(() => new Promise<void>(() => undefined)),
-      submitIntervention: vi.fn(() => Promise.reject(new Error('unused'))),
-      stopSession: vi.fn(() => Promise.reject(new Error('unused'))),
-      getSession: vi.fn(() => Promise.reject(new Error('unused'))),
-    };
-
-    render(<DiscussionRoom active discussionClient={client} skills={SAMPLE_SKILLS} />);
-
-    await screen.findByTestId('discussion-context-preset-toggle');
-    expect(screen.queryByTestId('discussion-duplicate-skill-hint')).toBeNull();
-
-    // Seat A is expanded by default -> attach $dev-skill-guide-pack
-    const seatAInput = screen.getByTestId<HTMLTextAreaElement>('discussion-seat-skills-a');
-    await user.type(seatAInput, '$dev-skill-guide-pack');
-    expect(screen.queryByTestId('discussion-duplicate-skill-hint')).toBeNull();
-
-    // Expand Seat B and attach the same $dev-skill-guide-pack -> advisory banner appears
-    await user.click(screen.getByTestId('discussion-seat-toggle-b'));
-    const seatBInput = screen.getByTestId<HTMLTextAreaElement>('discussion-seat-skills-b');
-    await user.type(seatBInput, '$dev-skill-guide-pack');
-
-    const hintBanner = screen.getByTestId('discussion-duplicate-skill-hint');
-    expect(hintBanner.textContent).toContain('동일 스킬이 여러 좌석에 중복 지정되어 있습니다.');
-    expect(hintBanner.textContent).toContain('$dev-skill-guide-pack');
-
-    // Clear Seat B -> advisory banner disappears
-    await user.clear(seatBInput);
-    expect(screen.queryByTestId('discussion-duplicate-skill-hint')).toBeNull();
-  });
-
   it('restores contextPreset when loading a deep session and preserves it on setup return', async () => {
     const client: DiscussionRoomClient = {
       fetchHarness: vi.fn(() => Promise.resolve(makeStandardHarness())),

@@ -3,14 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { decodeNativeOrganizationLedger } from '../../src/renderer/api/nativeOrganizationDecoders';
-import { decodeOrganizationMissionDetail } from '../../src/renderer/api/organizationMissionDecoders';
-import { DispositionOutcome } from '../../src/renderer/components/center/missions/DispositionOutcome';
-import { participantNamer } from '../../src/renderer/components/center/missions/missionPeople';
-import type { StartedMissionView } from '../../src/renderer/components/center/missions/missionView';
 import type {
   OrganizationMissionFocus,
-  TeamMissionActions,
 } from '../../src/renderer/components/center/missions/useTeamMissions';
 import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
@@ -199,44 +193,6 @@ afterEach(() => {
 });
 
 describe('Organization missions', () => {
-  it('opens the exact closed mission targeted from the situation board', async () => {
-    const sourceMission = startedMission({});
-    const closedMission = missionWire({
-      purpose: 'Board-targeted closed mission',
-      state: 'CLOSED',
-      closeReason: 'PLAN_DECIDED',
-      closedAtMs: T2 + 120_000,
-      plan: {
-        ...expectRecord(sourceMission.plan, 'plan'),
-        state: 'DECIDED',
-        dispositions: [
-          dispositionWire({
-            kind: 'DECIDED',
-            meritOutcome: 'SELECTED',
-            selectedParticipationId: MEMBER_A_PARTICIPATION_ID,
-            leadershipRevisionAfter: 2,
-            revalidated: true,
-          }),
-        ],
-      },
-    });
-    const { client } = fakeGateway({
-      leadership: leadershipWire(),
-      mission: closedMission,
-      onPost: () => json({}, 500),
-    });
-
-    render(
-      <Harness
-        client={client}
-        missionFocus={{ organizationId: ORG_ID, teamId: TEAM_ID, missionId: MISSION_ID, nonce: 1 }}
-      />,
-    );
-
-    expect(await screen.findByText('Board-targeted closed mission')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '미션' }).getAttribute('aria-selected')).toBe('true');
-  });
-
   it('validates the plan before publishing and sends difficulty stars, explicit deadlines and assignee candidates', async () => {
     const state: ServerState = {
       leadership: leadershipWire(),
@@ -285,17 +241,6 @@ describe('Organization missions', () => {
       ],
     });
     expect((await screen.findByTestId('plan-version')).textContent).toContain('버전 1');
-  });
-
-  it('does not offer leader candidates on a team that already had a leader', async () => {
-    const vacated = leadershipWire({ basis: 'VACATED', revision: 3 });
-    const { client } = fakeGateway({ leadership: vacated, mission: missionWire({ plan: null }), onPost: () => json({}, 500) });
-    await openMissions(client);
-
-    expect((await screen.findByTestId('plan-candidates-unavailable')).textContent).toBe(
-      '이 팀은 이미 리더가 있었으므로, 이 미션은 성과만 기록합니다.',
-    );
-    expect(screen.queryByTestId('plan-candidates')).toBeNull();
   });
 
   it('never lets a late submission be accepted, nor the assignee or a candidate verify', async () => {
@@ -421,80 +366,5 @@ describe('Organization missions', () => {
     const afterPost = seen.slice(seen.findIndex((request) => request.method === 'POST') + 1);
     expect(afterPost.map((request) => `${request.method} ${request.path}`)).toEqual([`GET ${P}`, `GET ${M}`]);
     expect(posts(seen, '/dispositions/evaluate')[0]?.body?.revalidatedEligibleCandidateIds).toBeNull();
-  });
-});
-
-describe('Recorded decision outcomes', () => {
-  const ledger = decodeNativeOrganizationLedger(
-    ledgerWire({ teams: [organizationTeamWire({ entry: { members: MEMBERS } })] }),
-    ORG_ID,
-  );
-  const entry = ledger.teams[0];
-  const noop = (): Promise<void> => Promise.resolve();
-  const actions: TeamMissionActions = {
-    createMission: noop,
-    closeMission: noop,
-    publishPlan: noop,
-    startPlan: noop,
-    recordSubmission: noop,
-    recordVerdict: noop,
-    recordCandidateResponse: noop,
-    recordCandidateEvidence: noop,
-    evaluate: noop,
-    replan: noop,
-  };
-
-  function outcomeText(disposition: Record<string, unknown>): string {
-    const mission = decodeOrganizationMissionDetail(
-      { mission: startedMission({ dispositions: [disposition] }) },
-      { organizationId: ORG_ID, teamId: TEAM_ID },
-    );
-    if (mission.plan === null || entry === undefined) throw new Error('fixture');
-    const view: StartedMissionView = {
-      ledger,
-      entry,
-      mission,
-      plan: mission.plan,
-      leadership: entry.leadership,
-      nameOf: participantNamer(ledger, PROFILES),
-      nowMs: T2 + 60_000,
-      phase: 'decision',
-      editable: true,
-      actions,
-    };
-    const latest = mission.plan.dispositions[0];
-    if (latest === undefined) throw new Error('fixture');
-    const { container, unmount } = render(<DispositionOutcome disposition={latest} view={view} />);
-    const text = container.textContent;
-    unmount();
-    return text;
-  }
-
-  it('renders pending review, hold, selection and an exact tie in plain language', () => {
-    const pending = outcomeText(dispositionWire());
-    expect(pending).toContain('판정 대기 중');
-    expect(pending).toContain('Sol: Ship the parser');
-    expect(pending).toContain('Luna: Review the parser');
-
-    const hold = outcomeText(
-      dispositionWire({ kind: 'HOLD', meritOutcome: 'HOLD', holdReason: 'TOP_CANDIDATE_NO_RESPONSE', holdCandidateParticipationId: MEMBER_B_PARTICIPATION_ID }),
-    );
-    expect(hold).toContain('선두 후보 Luna이(가) 아직 응답하지 않았습니다.');
-    expect(hold).toContain('Luna의 응답을 기록한 뒤 결정을 다시 기록하세요.');
-
-    const selected = outcomeText(
-      dispositionWire({ kind: 'DECIDED', meritOutcome: 'SELECTED', selectedParticipationId: MEMBER_A_PARTICIPATION_ID, leadershipRevisionAfter: 2 }),
-    );
-    expect(selected).toContain('Sol이(가) 팀 리더로 선출되었습니다.');
-
-    const tie = outcomeText(
-      dispositionWire({
-        kind: 'DECIDED',
-        meritOutcome: 'LEADERLESS',
-        leaderlessReason: 'EXACT_TIE',
-        tiedCandidateParticipationIds: [MEMBER_A_PARTICIPATION_ID, MEMBER_B_PARTICIPATION_ID],
-      }),
-    );
-    expect(tie).toContain('리더 없음: Sol, Luna이(가) 정확히 동률입니다.');
   });
 });

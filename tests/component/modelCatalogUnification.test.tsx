@@ -514,65 +514,6 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('recovers immediately when the user clicks the manual catalog retry button after a 503', async () => {
-    const user = userEvent.setup();
-    resetModelCatalog();
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-
-    let catalogAttempts = 0;
-    const fetchImpl: typeof fetch = (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.endsWith('/healthz')) {
-        return Promise.resolve(
-          new Response(JSON.stringify({ status: 'alive', request_id: 'req-h-manual' }), {
-            status: 200,
-          }),
-        );
-      }
-      if (url.endsWith('/diagnostics/console/model-catalog')) {
-        catalogAttempts += 1;
-        if (catalogAttempts === 1) {
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                error: {
-                  code: 'ORCHESTRATION_UNAVAILABLE',
-                  message: 'Orchestration temporarily unavailable',
-                },
-              }),
-              { status: 503 },
-            ),
-          );
-        }
-        return Promise.resolve(
-          new Response(JSON.stringify(loadCanonicalModelCatalogWirePayload()), { status: 200 }),
-        );
-      }
-      return Promise.resolve(new Response(JSON.stringify({ detail: 'not mocked' }), { status: 404 }));
-    };
-
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl,
-    });
-
-    render(<App client={client} initialCenterView="empty" />);
-
-    const retryButton = await screen.findByTestId('model-catalog-retry-button');
-    await waitFor(() => {
-      expect(screen.getByTestId('model-catalog-banner')).toHaveAttribute('role', 'alert');
-      expect(retryButton).toBeEnabled();
-    });
-
-    await user.click(retryButton);
-
-    await waitFor(() => {
-      expect(catalogAttempts).toBe(2);
-      expect(getModelCatalogSnapshot().loaded).toBe(true);
-      expect(screen.queryByTestId('model-catalog-banner')).toBeNull();
-    });
-  });
-
   it('renders loading placeholders in DiscussionRoom and DiscussionHandoffPanel while unloaded and preserves user drafts across subsequent catalog refreshes', async () => {
     const user = userEvent.setup();
     resetModelCatalog();

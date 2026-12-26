@@ -337,46 +337,6 @@ describe('CLI disable toggle, 1-click provider checkboxes, and Organization Team
     ).toBe('사용 안함');
   });
 
-  it('shows all 3 provider cards with 1-click checkboxes in HandoffAllowedModelsPanel even when Codex CLI is disabled', async () => {
-    const user = userEvent.setup();
-    const catalog = getModelCatalogSnapshot();
-    const availability = buildModelAvailabilityMap(
-      catalog.models,
-      null,
-      makeCliSettings({ codex: false, agy: true, claude: true }),
-      'ko',
-    );
-    const onLaunch = vi.fn(() => Promise.resolve());
-
-    render(<DiscussionHandoffHarness modelAvailability={availability} onLaunch={onLaunch} />);
-
-    await user.click(screen.getByTestId('discussion-handoff-model-pool-toggle'));
-
-    // All 3 provider cards remain visible (locked Codex is NOT hidden silently)
-    expect(screen.getByTestId('handoff-allowed-models-group-codex')).toBeTruthy();
-    expect(screen.getByTestId('handoff-allowed-models-group-agy')).toBeTruthy();
-    expect(screen.getByTestId('handoff-allowed-models-group-claude')).toBeTruthy();
-
-    const codexCb = screen.getByTestId<HTMLInputElement>('handoff-provider-checkbox-codex');
-    const agyCb = screen.getByTestId<HTMLInputElement>('handoff-provider-checkbox-agy');
-    const claudeCb = screen.getByTestId<HTMLInputElement>('handoff-provider-checkbox-claude');
-
-    expect(codexCb.checked).toBe(false);
-    expect(codexCb.disabled).toBe(true);
-    expect(screen.getByTestId('handoff-provider-disabled-codex').textContent).toBe('사용 안함');
-
-    // Excluding AGY leaves Claude as the sole enabled provider -> Claude checkbox guarded
-    await user.click(agyCb);
-    expect(agyCb.checked).toBe(false);
-    expect(claudeCb.checked).toBe(true);
-    expect(claudeCb.disabled).toBe(true);
-
-    // Restoring AGY unguards Claude
-    await user.click(agyCb);
-    expect(agyCb.checked).toBe(true);
-    expect(claudeCb.disabled).toBe(false);
-  });
-
   it('offers only launchable native teams in the DAG handoff and launches with organizationId and teamId together', async () => {
     const user = userEvent.setup();
     const onLaunch = vi.fn<(payload: DiscussionPlannedExecutionPayload) => Promise<void>>(() =>

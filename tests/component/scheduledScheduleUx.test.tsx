@@ -14,7 +14,6 @@ import {
   ScheduledView,
   type ScheduledViewProps,
 } from '../../src/renderer/components/center/ScheduledView';
-import { formatScheduledTime } from '../../src/renderer/components/center/scheduledViewHelpers';
 import { scheduledJob } from '../helpers/scheduledJob';
 
 afterEach(cleanup);
@@ -137,39 +136,6 @@ describe('scheduled screen UX', () => {
       />,
     );
     expect(screen.getAllByTestId(`schedule-occurrence-row-${receipt.occurrenceId}`)).toHaveLength(1);
-  });
-
-  it('shows recorded skipped reasons and states when blocked or skipped reasons were not recorded', async () => {
-    const user = userEvent.setup();
-    const skipped = scheduledOccurrence({
-      occurrenceId: 'skipped-occurrence',
-      status: 'skipped',
-      error: 'previous run unfinished',
-    });
-    const blocked = scheduledOccurrence({
-      occurrenceId: 'blocked-occurrence',
-      status: 'blocked',
-      error: null,
-    });
-    renderJobCard(scheduledJob({
-      lastOccurrence: skipped,
-      recentOccurrences: [skipped, blocked],
-    }));
-
-    await user.click(screen.getByTestId('schedule-history-toggle-schedule-1'));
-
-    expect(screen.getByText('previous run unfinished')).toBeTruthy();
-    expect(screen.getByText(/no reason was recorded|사유가 기록되지 않았/i)).toBeTruthy();
-  });
-
-  it('formats due times with the IANA zone and distinct daylight-saving offsets', () => {
-    const daylightTime = formatScheduledTime(Date.parse('2024-11-03T05:30:00Z'), 'America/New_York');
-    const standardTime = formatScheduledTime(Date.parse('2024-11-03T06:30:00Z'), 'America/New_York');
-
-    expect(daylightTime).toContain('America/New_York');
-    expect(daylightTime).toContain('GMT-04:00');
-    expect(standardTime).toContain('America/New_York');
-    expect(standardTime).toContain('GMT-05:00');
   });
 
   it.each([

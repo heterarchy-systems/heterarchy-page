@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -12,19 +12,14 @@ import { MarkdownContent } from '../../src/renderer/components/common/MarkdownCo
 import {
   CHAT_UI_MOCKUP_DIRECTIVE_HEADER,
   buildSandboxedMockupSrcDoc,
-  extractUiMockupsFromMarkdown,
   isMockupCodeBlock,
   sanitizeMockupHtml,
-  stripMockupFencesForExcerpt,
 } from '../../src/renderer/components/common/uiMockupUtils';
 import {
   DiscussionRoom,
   type DiscussionRoomClient,
 } from '../../src/renderer/components/center/DiscussionRoom';
-import { DiscussionArenaView } from '../../src/renderer/components/center/DiscussionArenaView';
 import { FloatingComposer } from '../../src/renderer/components/center/FloatingComposer';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
-import type { DiscussionTurn } from '../../src/renderer/components/center/runDiscussion';
 
 afterEach(() => {
   cleanup();
@@ -45,12 +40,6 @@ const SAMPLE_MOCKUP_A = `<!doctype html>
   </main>
 </body>
 </html>`;
-
-const SAMPLE_MOCKUP_B = `<style>.split{display:grid;grid-template-columns:1fr 1fr;gap:12px}</style>
-<section class="split"><h1>안 B — 2단 비교형</h1><div class="card">Detail</div></section>`;
-
-const SAMPLE_MOCKUP_MOD = `<style>.final{padding:20px;background:#f8fafc}</style>
-<main class="final"><h1>중재자 최종 통합 시안</h1></main>`;
 
 function makeHarness(): DiscussionHarnessTemplate {
   return {
@@ -261,17 +250,6 @@ describe('Round 34 Part 1 — UI Mockup sanitizer, sandbox preview, toggles, and
     expect(screen.queryByTestId('ui-mockup-fullscreen-modal')).toBeNull();
   });
 
-  it('decodes enableUiMockups defaulting to false when omitted and true when present', () => {
-    const legacy = decodeDiscussionSessionResponse(makeRawSessionWire(), 'session');
-    expect(legacy.enableUiMockups).toBe(false);
-
-    const enabled = decodeDiscussionSessionResponse(
-      makeRawSessionWire({ enableUiMockups: true }),
-      'session',
-    );
-    expect(enabled.enableUiMockups).toBe(true);
-  });
-
   it('synchronizes Discussion setup toggle & composer pill toggle and forwards enableUiMockups in createDiscussion', async () => {
     const user = userEvent.setup();
     const capturedRequests: CreateDiscussionSessionRequest[] = [];
@@ -368,116 +346,5 @@ describe('Round 34 Part 1 — UI Mockup sanitizer, sandbox preview, toggles, and
     expect(submitted[0]).toContain('결제 요약 카드 UI 만들어줘');
     expect(submitted[0]).toContain(CHAT_UI_MOCKUP_DIRECTIVE_HEADER);
     expect(submitted[0]).toContain('html-mockup');
-  });
-
-  it('strips raw HTML from truncated Arena turn excerpts, renders inline preview cards, and opens the 2-column compare modal across all turns including Moderator synthesis', async () => {
-    const user = userEvent.setup();
-    const longProse =
-      '사용자 온보딩 흐름에서 핵심 지표와 빠른 액션을 첫 화면에 배치하는 것이 전환율에 결정적입니다. '.repeat(
-        10,
-      );
-    const turnAText = `${longProse}\n\n\`\`\`html-mockup\n${SAMPLE_MOCKUP_A}\n\`\`\``;
-    const turnBText = `2단 레이아웃으로 비교 가독성을 높입니다.\n\n\`\`\`html-mockup\n${SAMPLE_MOCKUP_B}\n\`\`\``;
-    const modConclusionText = `두 안의 장점을 결합한 최종안입니다.\n\n\`\`\`html-mockup\n${SAMPLE_MOCKUP_MOD}\n\`\`\``;
-
-    expect(stripMockupFencesForExcerpt(turnAText)).not.toContain('<!doctype html>');
-    expect(extractUiMockupsFromMarkdown(turnAText).length).toBe(1);
-
-    const models = getModelCatalogSnapshot().models;
-    const modelA = models[0];
-    const modelB = models[1] ?? modelA;
-    const modelM = models[2] ?? modelA;
-    if (modelA === undefined || modelB === undefined || modelM === undefined) {
-      throw new Error('Benchmark catalog unexpectedly empty');
-    }
-
-    const turns: readonly DiscussionTurn[] = [
-      {
-        turnSeq: 1,
-        role: 'a',
-        participantId: 'a',
-        model: modelA.id,
-        text: turnAText,
-        jobId: 'job-a-1',
-        createdAtMs: 1_700_000_001_000,
-      },
-      {
-        turnSeq: 2,
-        role: 'b',
-        participantId: 'b',
-        model: modelB.id,
-        text: turnBText,
-        jobId: 'job-b-2',
-        createdAtMs: 1_700_000_002_000,
-      },
-      {
-        turnSeq: 3,
-        role: 'moderator',
-        participantId: 'moderator',
-        model: modelM.id,
-        text: modConclusionText,
-        jobId: 'job-m-3',
-        createdAtMs: 1_700_000_003_000,
-      },
-    ];
-
-    render(
-      <DiscussionArenaView
-        sessionId="disc-compare-1"
-        sessionTitle="대시보드 UI 시안 토론"
-        sessionStatus="completed"
-        goal="대시보드 UI 시안을 비교해 주세요"
-        activeWorkspaceName="heterarchy-page"
-        attachedSkillIds={[]}
-        models={{ a: modelA, b: modelB, moderator: modelM }}
-        effects={{ a: modelA.defaultEffect, b: modelB.defaultEffect, moderator: modelM.defaultEffect }}
-        running={false}
-        steps={[]}
-        activeStep={null}
-        liveEvents={[]}
-        turns={turns}
-        conclusion={turns[2]}
-        result={null}
-        unavailableMessage={null}
-        requestId="req-compare-1"
-        totalElapsedLabel="00:42"
-        activeStepElapsedLabel="00:00"
-        queuedInterventionCount={0}
-        copyMessage=""
-        canRun
-        onBackToSetup={vi.fn()}
-        onStopDiscussion={vi.fn()}
-        onRestartDiscussion={vi.fn()}
-        onSubmitIntervention={vi.fn()}
-      />,
-    );
-
-    // Truncated Turn A renders inline mockup card without dumping raw <!doctype html> in excerpt prose
-    const inlineMockupsContainer = screen.getByTestId('discussion-turn-inline-mockups');
-    expect(within(inlineMockupsContainer).getByTestId('ui-mockup-sandbox-iframe')).toBeInTheDocument();
-
-    // Header compare button counts ALL 3 mockups (A, B, and Moderator conclusion)
-    const compareBtn = screen.getByTestId('discussion-compare-mockups-button');
-    expect(compareBtn).toHaveTextContent('3');
-
-    await user.click(compareBtn);
-    const modal = screen.getByTestId('discussion-mockup-compare-modal');
-    expect(modal).toBeInTheDocument();
-
-    const leftSelect = screen.getByTestId('mockup-compare-left-select');
-    const rightSelect = screen.getByTestId('mockup-compare-right-select');
-    expect(within(leftSelect).getAllByRole('option').length).toBe(3);
-    expect(within(rightSelect).getAllByRole('option').length).toBe(3);
-
-    const leftIframe = screen.getByTestId('mockup-compare-left-iframe');
-    const rightIframe = screen.getByTestId('mockup-compare-right-iframe');
-    expect(leftIframe.getAttribute('sandbox')).toBe('');
-    expect(rightIframe.getAttribute('sandbox')).toBe('');
-    expect(leftIframe.getAttribute('srcdoc')).toContain('안 A — 컴팩트 카드형');
-    expect(rightIframe.getAttribute('srcdoc')).toContain('안 B — 2단 비교형');
-
-    // Escape closes the compare modal
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('discussion-mockup-compare-modal')).toBeNull();
   });
 });

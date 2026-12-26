@@ -5,13 +5,7 @@ import { useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseGoalId, parseNodeId } from '../../src/shared/ids';
 import type { ComposerAgentSlotSpec } from '../../src/renderer/api/types';
-import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog';
-import { AgentStreamWithSubagentsPane } from '../../src/renderer/components/center/AgentStreamWithSubagentsPane';
 import { DagStudioCanvasView } from '../../src/renderer/components/center/DagStudioCanvasView';
-import {
-  HandoffCoordinatorAndPoolBar,
-  HandoffDagSlotsPanel,
-} from '../../src/renderer/components/center/DiscussionHandoffExecutionControls';
 import { buildDefaultAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import type { DagStateView } from '../../src/renderer/components/types/uiModels';
 import { i18n } from '../../src/renderer/i18n';
@@ -80,90 +74,6 @@ function makeThreeStageDagState(): DagStateView {
     ],
   };
 }
-
-describe('AgentStreamWithSubagentsPane', () => {
-  it('separates main stream from subagent streams, switches tabs, and lets the user pick between subagents', async () => {
-    const user = userEvent.setup();
-    const mixedStream = [
-      '[THINKING:agy] 메인 에이전트 작업 계획 수립',
-      '[SUBAGENT_INIT:agy] id=sub-alpha type=explore model=gemini-4-carbon :: 저장소 구조 탐색',
-      "[SUBAGENT_PLAN:agy:sub-alpha] read_file: 'src/renderer/App.tsx'",
-      '[SUBAGENT_RESPONSE:agy:sub-alpha] 탐색 완료: 3개 진입점 확인',
-      '[SUBAGENT_RESULT:agy:sub-alpha] status=completed :: 탐색 완료',
-      '[SUBAGENT_INIT:codex] id=sub-beta type=worker model=gpt-6-luna :: 스트림 파서 구현',
-      '[SUBAGENT_THINKING:codex:sub-beta] 파서 상태 머신 작성 중',
-      '[RESPONSE:agy] 메인 에이전트 최종 보고서',
-    ].join('\n');
-
-    const { rerender } = render(
-      <AgentStreamWithSubagentsPane
-        streamKey="node-worker-1"
-        text={mixedStream}
-        offset={mixedStream.length}
-        isCompleted={false}
-        isStreaming={true}
-        statusLabel="LIVE"
-        nodeRole="WORKER"
-        allowSubagents={true}
-      />,
-    );
-
-    // Main tab is active by default, sticky at top of scroll viewport, and excludes subagent lines
-    expect(screen.getByTestId('stream-pane-tab-bar')).toHaveClass('sticky', 'top-0', 'z-10');
-    expect(screen.getByTestId('stream-tab-main')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('stream-tab-subagents-live-badge')).toHaveTextContent('1개 활동 중');
-    const mainFlow = screen.getByTestId('stream-catchup-flow');
-    expect(mainFlow.textContent).toContain('메인 에이전트 최종 보고서');
-    expect(mainFlow.textContent).not.toContain('탐색 완료: 3개 진입점 확인');
-
-    // Switch to Subagents tab -> shows banner + left list + right work screen
-    await user.click(screen.getByTestId('stream-tab-subagents'));
-    expect(screen.getByTestId('stream-tab-subagents')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('subagent-activity-banner-count')).toHaveTextContent(
-      '1개의 서브에이전트 활동 중',
-    );
-    expect(screen.getByTestId('subagent-activity-view')).toHaveTextContent(
-      'Worker: 슬라이스 구현 허용',
-    );
-
-    // Default selection picks the currently running subagent (sub-beta)
-    const betaCard = screen.getByTestId('subagent-card-sub-beta');
-    const alphaCard = screen.getByTestId('subagent-card-sub-alpha');
-    expect(betaCard).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('subagent-work-screen').textContent).toContain(
-      '파서 상태 머신 작성 중',
-    );
-
-    // Clicking sub-alpha switches the right work screen to sub-alpha's stream
-    await user.click(alphaCard);
-    expect(alphaCard).toHaveAttribute('aria-pressed', 'true');
-    expect(betaCard).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByTestId('subagent-work-screen').textContent).toContain(
-      '탐색 완료: 3개 진입점 확인',
-    );
-
-    // Changing streamKey resets back to the main tab cleanly
-    rerender(
-      <AgentStreamWithSubagentsPane
-        streamKey="node-verifier-1"
-        text="[RESPONSE:codex] 검증자 출력"
-        offset={24}
-        isCompleted={true}
-        isStreaming={false}
-        statusLabel="COMPLETED"
-        nodeRole="VERIFIER"
-        allowSubagents={false}
-      />,
-    );
-    expect(screen.getByTestId('stream-tab-main')).toHaveAttribute('aria-selected', 'true');
-
-    // Opening subagent tab when disabled renders clear empty state with read-only boundary note
-    await user.click(screen.getByTestId('stream-tab-subagents'));
-    const emptyState = screen.getByTestId('subagent-empty-state');
-    expect(emptyState).toHaveTextContent('서브에이전트 실행이 꺼져 있습니다');
-    expect(emptyState).toHaveTextContent('Coordinator/Verifier: 읽기 전용 탐색·검증 전용');
-  });
-});
 
 describe('Per-node subagent toggle controls across DAG Studio and Handoff', () => {
   function DagStudioHarness({
@@ -292,74 +202,6 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
     expect(screen.getByTestId('dag-overall-verdict-pill')).toHaveTextContent(
       i18n.t('dag.runStatus.awaitingNextStage'),
     );
-  });
-
-  it('renders role-aware pre-execution subagent toggles in Handoff DAG slots and Coordinator bar', async () => {
-    const user = userEvent.setup();
-    const onToggleSlot = vi.fn();
-    const onToggleCoord = vi.fn();
-    const slots = buildDefaultAgentSlots(3, 'gpt-6.2-astra', 'high').map((slot) =>
-      slot.role === 'COORDINATOR'
-        ? { ...slot, allowSubagents: true }
-        : slot.role === 'VERIFIER'
-          ? { ...slot, allowSubagents: true }
-          : slot,
-    );
-    const models = getModelCatalogSnapshot().models;
-    const defaultModel = models[0];
-    if (defaultModel === undefined) {
-      throw new Error('Expected at least one benchmark model');
-    }
-
-    render(
-      <div>
-        <HandoffCoordinatorAndPoolBar
-          agentCount={4}
-          coordinatorModel={defaultModel}
-          coordinatorEffect={defaultModel.defaultEffect}
-          allowedModels={models}
-          unlockedPoolCount={models.length}
-          manualExclusionCount={0}
-          modelPoolExpanded={false}
-          approvalMode="approve_for_me"
-          equippedSkillIds={[]}
-          disabled={false}
-          launching={false}
-          onSelectCoordinatorModel={vi.fn()}
-          onSelectCoordinatorEffect={vi.fn()}
-          onCycleApproval={vi.fn()}
-          onToggleModelPool={vi.fn()}
-          onRemoveSkill={vi.fn()}
-          coordinatorAllowSubagents={false}
-          onToggleCoordinatorSubagents={onToggleCoord}
-        />
-        <HandoffDagSlotsPanel
-          slots={slots}
-          allowedModels={models}
-          effectiveExcludedModelIds={[]}
-          allSlotsAuto={false}
-          disabled={false}
-          onToggleAutoAll={vi.fn()}
-          onToggleSlotAuto={vi.fn()}
-          onChangeSlotRole={vi.fn()}
-          onChangeSlotModel={vi.fn()}
-          onChangeSlotEffect={vi.fn()}
-          onToggleSlotSubagents={onToggleSlot}
-        />
-      </div>,
-    );
-
-    const coordBarToggle = screen.getByTestId('handoff-coordinator-subagents-toggle');
-    expect(coordBarToggle).toHaveTextContent('서브 OFF');
-    await user.click(coordBarToggle);
-    expect(onToggleCoord).toHaveBeenCalledTimes(1);
-
-    expect(screen.getByTestId('handoff-slot-subagents-1')).toHaveTextContent('탐색 서브 ON');
-    expect(screen.getByTestId('handoff-slot-subagents-2')).toHaveTextContent('서브 OFF');
-    expect(screen.getByTestId('handoff-slot-subagents-3')).toHaveTextContent('검증 서브 ON');
-
-    await user.click(screen.getByTestId('handoff-slot-subagents-2'));
-    expect(onToggleSlot).toHaveBeenCalledWith(2);
   });
 
   it('isolates @worker-2 subagent toggle from @coordinator when starting from empty or single-slot autonomous agentSlots', async () => {

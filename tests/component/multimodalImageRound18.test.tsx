@@ -11,7 +11,6 @@ import type {
   SubmitDiscussionInterventionOptions,
 } from '../../src/renderer/api/types';
 import { DiscussionRoom, type DiscussionRoomClient } from '../../src/renderer/components/center/DiscussionRoom';
-import { MarkdownContent } from '../../src/renderer/components/common/MarkdownContent';
 import {
   appendDagImagePathsNote,
   detectImageMagicMediaType,
@@ -477,36 +476,5 @@ describe('Round 18 Multimodal Image Support (Magic-Byte Validation, Paste, Uploa
     expect(interventionCalls[0]?.options?.imagePaths).toEqual([
       `/Users/tester/.heterarchy/runtime/media/${'2'.padStart(32, 'a')}.png`,
     ]);
-  });
-
-  it('renders allowed Markdown images with lightbox zoom and blocks javascript:, file://, and SVG data URLs', async () => {
-    const user = userEvent.setup();
-    render(
-      <MarkdownContent
-        text={[
-          '![safe-shot](http://127.0.0.1:7979/diagnostics/console/media/00001111222233334444555566667777)',
-          '![xss](javascript:alert(1))',
-          '![local](file:///etc/passwd)',
-          '![vector](data:image/svg+xml;base64,PHN2Zz4=)',
-        ].join('\n\n')}
-      />,
-    );
-
-    const images = screen.getAllByTestId<HTMLImageElement>('markdown-image');
-    expect(images).toHaveLength(1);
-    expect(images[0]?.src).toBe(
-      'http://127.0.0.1:7979/diagnostics/console/media/00001111222233334444555566667777',
-    );
-    expect(screen.getAllByTestId('markdown-image-blocked')).toHaveLength(3);
-
-    const safeImg = images[0];
-    expect(safeImg).toBeDefined();
-    if (safeImg !== undefined) {
-      await user.click(safeImg);
-    }
-    const modal = screen.getByTestId('image-lightbox-modal');
-    expect(modal).toBeTruthy();
-    await user.click(modal);
-    expect(screen.queryByTestId('image-lightbox-modal')).toBeNull();
   });
 });

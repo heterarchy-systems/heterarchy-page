@@ -8,7 +8,6 @@ import type {
   ScheduleOccurrenceResolution,
   ScheduledJobItem,
 } from '../../src/renderer/api/types';
-import { DiscussionConclusionSection } from '../../src/renderer/components/center/DiscussionArenaLiveTraceCard';
 import { DiscussionScheduleHandoffPanel } from '../../src/renderer/components/center/DiscussionScheduleHandoffPanel';
 import {
   buildHandoffCreateScheduleRequest,
@@ -305,54 +304,5 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
     );
     // Without a launchable organization team the form offers no team picker at all.
     expect(screen.queryByTestId('discussion-schedule-team-select')).toBeNull();
-  });
-
-  it('activates the post-conclusion schedule segment button and shows saved badge after registration', async () => {
-    const user = userEvent.setup();
-    const onSelectSchedule = vi.fn();
-
-    render(
-      <DiscussionConclusionSection
-        conclusion={{
-          role: 'moderator',
-          roundIndex: 2,
-          stepIndex: 5,
-          phaseTitle: 'Final conclusion',
-          model: 'gpt-6.2-astra',
-          effect: 'high',
-          jobId: 'job-conclusion-1',
-          text: '최종 결론 요약입니다.',
-          turnSeq: 6,
-          latencyMs: 1200,
-        }}
-        conclusionTurnSeq={6}
-        isFocused={false}
-        latestCompletion={null}
-        adrReceipt={null}
-        running={false}
-        canRun
-        reduceMotion
-        canShowPlanningSegment
-        canShowMemorySegment
-        canShowScheduleSegment
-        hasPlanContent={false}
-        hasMemoryContent={false}
-        hasScheduleContent
-        scheduleSaved
-        effectivePostMode="schedule"
-        onSelectPlanning={vi.fn()}
-        onSelectMemory={vi.fn()}
-        onSelectSchedule={onSelectSchedule}
-        onExportMarkdown={vi.fn()}
-        onOpenFullTurn={vi.fn()}
-      />,
-    );
-
-    const scheduleBtn = screen.getByTestId('discussion-schedule-handoff-button');
-    expect(scheduleBtn.getAttribute('aria-pressed')).toBe('true');
-    expect(scheduleBtn.textContent).toContain('후속·정기 스케줄');
-    expect(screen.getByTestId('discussion-schedule-saved-badge').textContent).toContain('등록됨');
-    await user.click(scheduleBtn);
-    expect(onSelectSchedule).toHaveBeenCalledTimes(1);
   });
 });

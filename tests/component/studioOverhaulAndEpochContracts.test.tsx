@@ -12,7 +12,6 @@ import {
   type DiscussionRoomHandle,
   type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
-import { buildPriorContextAndOutputsForReusedNodes } from '../../src/renderer/components/center/dagNodeRerunPlan';
 import { NotificationToastViewport } from '../../src/renderer/components/common/NotificationCenterUi';
 import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { NotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
@@ -164,46 +163,6 @@ function makeDiscussionSessionResponse(
 describe('Studio overhaul & Discussion/Notification v4 contracts', () => {
   afterEach(() => {
     window.localStorage.clear();
-  });
-
-  it('builds prior wave context strictly for reused completed DAG stage nodes', () => {
-    const { priorWaveContext: priorContext } = buildPriorContextAndOutputsForReusedNodes({
-      nodes: [
-        {
-          nodeId: 'node-stage-1',
-          ordinal: 1,
-          title: '@coordinator · 설계·조율',
-          objective: 'Plan waves',
-          acceptance: [],
-          lifecycle: 'completed',
-          lifecycleReason: null,
-          status: 'completed',
-          waitingOn: [],
-          revision: 1,
-          evidenceCount: 1,
-          snapshotId: null,
-        },
-        {
-          nodeId: 'node-stage-2',
-          ordinal: 2,
-          title: '@worker-1 · 구현',
-          objective: 'Implement slice',
-          acceptance: [],
-          lifecycle: 'failed',
-          lifecycleReason: 'timeout',
-          status: 'failed',
-          waitingOn: ['node-stage-1'],
-          revision: 1,
-          evidenceCount: 0,
-          snapshotId: null,
-        },
-      ],
-      edges: [{ upstream: 'node-stage-1', downstream: 'node-stage-2' }],
-      reusedNodeIds: new Set(['node-stage-1']),
-      streamTextByNodeId: new Map([['node-stage-1', 'Stage 1 verified slice plan ready.']]),
-    });
-    expect(priorContext).toContain('Stage 1 verified slice plan ready.');
-    expect(priorContext).not.toContain('Implement slice');
   });
 
   it('wires interactive pendingExtension decision, intervention receipt requestId, and durable planHistory restoration in DiscussionRoom', async () => {

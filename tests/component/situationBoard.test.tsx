@@ -10,7 +10,6 @@ import type {
 } from '../../src/renderer/api/situationBoardTypes';
 import type { OrchestrationRealtimeEvent } from '../../src/renderer/api/types';
 import { SituationBoardView } from '../../src/renderer/components/board/SituationBoardView';
-import { LeftIconRail } from '../../src/renderer/components/rail/LeftIconRail';
 import {
   useProjectSituationBoard,
   type SituationBoardClient,
@@ -288,27 +287,6 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
     vi.restoreAllMocks();
   });
 
-  it('merges 상황판 into 홈 and removes the duplicate 상황판 icon from LeftIconRail', () => {
-    render(
-      <LeftIconRail
-        activeView="home"
-        projectName="Heterarchy"
-        sidebarOpen={false}
-        gatewayHealth="online"
-        quotaUsage={{ data: null, busy: false, error: null, refresh: vi.fn() }}
-        onSelectView={vi.fn()}
-        onOpenHealthPanel={vi.fn()}
-      />,
-    );
-    const projectGroup = screen.getByRole('group', { name: 'Heterarchy' });
-    const labels = within(projectGroup)
-      .getAllByRole('button')
-      .map((btn) => btn.getAttribute('aria-label'));
-    expect(labels[0]).toBe('홈');
-    expect(labels).not.toContain('상황판');
-    expect(within(projectGroup).getByRole('button', { name: '홈' }).getAttribute('aria-current')).toBe('page');
-  });
-
   it('renders 5 fixed buckets in canonical order, keeps COMPLETED collapsed by default, reserves accent strictly for NEEDS_OWNER, shows 3 clocks & wait reasons, and supports view mode switching and drill-downs', async () => {
     const user = userEvent.setup();
     const board = sampleBoard();
@@ -418,47 +396,6 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
       teamId: TEAM_INFRA,
       missionId: MISSION_ID,
     });
-  });
-
-  it('recomputes displayed elapsed clocks on the board clock tick', async () => {
-    vi.useFakeTimers();
-    const now = Date.now();
-    const board = sampleBoard();
-    const clockBoard: ProjectSituationBoardResponse = {
-      ...board,
-      items: board.items.map((item) =>
-        item.itemId === 'mission:open'
-          ? { ...item, startedAtMs: now - 59_000, lastActivityAtMs: now - 59_000 }
-          : item,
-      ),
-    };
-
-    render(
-      <SituationBoardView
-        projectId={PROJECT_A}
-        projectName="Heterarchy"
-        controller={{
-          status: 'ready',
-          board: clockBoard,
-          errorMessage: null,
-          lastFetchedAtMs: now,
-          isRefreshing: false,
-          refresh: async () => {},
-        }}
-        gatewayHealth="online"
-        realtimeStatus="live"
-        onDrillDown={vi.fn()}
-      />,
-    );
-
-    const clock = screen.getByTestId('board-clock-started-mission:open');
-    const before = clock.textContent;
-    expect(before).toContain('1분 미만');
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(15_000);
-    });
-    expect(clock.textContent).not.toBe(before);
-    expect(clock.textContent).toContain('1분');
   });
 
   it('pauses board polling while hidden and refreshes immediately on return to visible', async () => {

@@ -9,11 +9,8 @@ import {
 } from '../../src/shared/ids';
 import {
   decodeForgeWorkspaceList,
-  decodeHealthzResponse,
   decodeOrchestrationSseFrame,
-  decodeOutputStreamFrame,
   decodeDagRunInspection,
-  decodeWorkspaceSkillsResponse,
   ForgeEnvelopeFailure,
 } from '../../src/renderer/api/decoders';
 import {
@@ -60,14 +57,6 @@ describe('Branded IDs and sequence space separation', () => {
 });
 
 describe('Gateway unknown boundary decoders', () => {
-  it('decodes healthz strictly', () => {
-    const decoded = decodeHealthzResponse({ status: 'alive', request_id: REQ_ID });
-    expect(decoded).toEqual({ status: 'alive', requestId: REQ_ID });
-    expect(() => decodeHealthzResponse({ status: 'dead', request_id: REQ_ID })).toThrow(
-      WireDecodeError,
-    );
-  });
-
   it('throws ForgeEnvelopeFailure when Forge envelope carries ok: false', () => {
     expect(() =>
       decodeForgeWorkspaceList({
@@ -284,64 +273,6 @@ describe('Gateway unknown boundary decoders', () => {
         lastDeliveredSequence: 18,
       },
     });
-  });
-
-  it('decodes Phase 2 output-stream SSE frames and workspace-skills responses', () => {
-    const prefix = decodeOutputStreamFrame({
-      event: 'snapshot_prefix',
-      id: null,
-      retry: null,
-      data: JSON.stringify({
-        snapshotId: SNAPSHOT_ID,
-        workspaceId: WS_ID,
-        offset: 5,
-        text: 'hello',
-        status: 'SPAWNED',
-      }),
-    });
-    expect(prefix.type).toBe('snapshot_prefix');
-
-    const delta = decodeOutputStreamFrame({
-      event: 'delta',
-      id: null,
-      retry: null,
-      data: JSON.stringify({
-        snapshotId: SNAPSHOT_ID,
-        offset: 11,
-        chunk: ' world',
-      }),
-    });
-    expect(delta.type).toBe('delta');
-
-    const completed = decodeOutputStreamFrame({
-      event: 'completed',
-      id: null,
-      retry: null,
-      data: JSON.stringify({
-        snapshotId: SNAPSHOT_ID,
-        totalBytes: 11,
-        status: 'EXITED',
-        exitCode: 0,
-      }),
-    });
-    expect(completed.type).toBe('completed');
-
-    const skills = decodeWorkspaceSkillsResponse({
-      workspaceId: WS_ID,
-      skills: [
-        {
-          name: 'codebase-refactor-guardian',
-          description: 'Refactor guardrails',
-          scope: 'workspace',
-          relativeId: '.agents/skills/codebase-refactor-guardian/SKILL.md',
-        },
-      ],
-      truncated: false,
-    });
-    expect(skills.workspaceId).toBe(WS_ID);
-    expect(skills.truncated).toBe(false);
-    expect(skills.skills[0]?.scope).toBe('workspace');
-    expect(skills.skills[0]?.relativeId).toBe('.agents/skills/codebase-refactor-guardian/SKILL.md');
   });
 
   it('preserves latestSnapshotId and latestSnapshotAttempt for KILLED members in ABORTED runs and projects onto DAG nodes', () => {

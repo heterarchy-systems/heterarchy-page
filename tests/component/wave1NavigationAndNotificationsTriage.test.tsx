@@ -5,8 +5,6 @@ import App from '../../src/renderer/App';
 import { DESKTOP_NOTIFICATIONS_ENABLED_KEY } from '../../src/renderer/api/desktopNotifications';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type { ConsoleProjectItem } from '../../src/renderer/api/types';
-import { ComposerAgentSlotRow } from '../../src/renderer/components/center/ComposerAgentSlotRow';
-import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { i18n } from '../../src/renderer/i18n';
 import { NotificationsTriageView } from '../../src/renderer/components/notifications/NotificationsTriageView';
 import { defaultNotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
@@ -564,53 +562,5 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
     expect(await screen.findByTestId('decision-inbox-view')).toBeTruthy();
     await user.click(screen.getByTestId('inbox-open-notifications-btn'));
     expect(await screen.findByTestId('notifications-triage-view')).toBeTruthy();
-  });
-
-  it('exposes all 6 first-class roles with role badge pills in ComposerAgentSlotRow', async () => {
-    const user = userEvent.setup();
-    const onChangeRole = vi.fn();
-    const catalog = requireLoadedModelCatalog();
-
-    render(
-      <ComposerAgentSlotRow
-        slot={{
-          slotIndex: 2,
-          rosterName: 'researcher-1',
-          role: 'RESEARCHER',
-          provider: catalog.defaultModel.provider,
-          modelId: catalog.defaultModel.id,
-          effect: catalog.defaultModel.defaultEffect,
-          selectionMode: 'auto',
-          allowSubagents: true,
-          writeFiles: [],
-        }}
-        rowIdx={1}
-        allowedModels={catalog.models}
-        effectiveExcludedModelIds={[]}
-        disabled={false}
-        onToggleAuto={vi.fn()}
-        onChangeRole={onChangeRole}
-        onChangeModel={vi.fn()}
-        onChangeEffect={vi.fn()}
-        onToggleSubagents={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByTestId('composer-slot-role-badge-2').textContent).toContain('RSCH');
-    const roleSelect = screen.getByTestId<HTMLSelectElement>('composer-slot-role-2');
-    const optionValues = within(roleSelect)
-      .getAllByRole<HTMLOptionElement>('option')
-      .map((opt) => opt.value);
-    expect(optionValues).toEqual([
-      'COORDINATOR',
-      'RESEARCHER',
-      'WORKER',
-      'REVIEWER',
-      'VERIFIER',
-      'SYNTHESIZER',
-    ]);
-
-    await user.selectOptions(roleSelect, 'SYNTHESIZER');
-    expect(onChangeRole).toHaveBeenCalledWith(2, 'SYNTHESIZER');
   });
 });

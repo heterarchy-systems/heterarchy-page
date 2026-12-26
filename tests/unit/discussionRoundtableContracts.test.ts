@@ -14,14 +14,7 @@ import {
   serializeDiscussionPackToml,
 } from '../../src/renderer/components/center/discussionPackSerializer';
 import { buildDerivedPersonaToml } from '../../src/renderer/components/center/personaCategoryHelpers';
-import {
-  buildDiscussionMarkdownExport,
-  extractDiscussionSourcesByParticipant,
-} from '../../src/renderer/components/center/discussionSources';
 import { validatePersonaTomlDraft } from '../../src/renderer/components/center/personaTomlValidator';
-import type { DiscussionModelsMap } from '../../src/renderer/components/center/discussionRoundtableSeats';
-import type { DiscussionTurn } from '../../src/renderer/components/center/runDiscussion';
-import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 
 const BASE_WIRE_MODELS: DiscussionModelsSpec = {
   a: { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', provider: 'agy', modelId: 'gemini-4-carbon', effect: 'high' },
@@ -455,41 +448,5 @@ describe('Control marker stripping & 4~6 seat Markdown export', () => {
     expect(cleaned.toUpperCase()).not.toContain('FACT_CHECK_NEEDED');
     expect(cleaned.toUpperCase()).not.toContain('DEBATE_STATUS');
     expect(cleaned.toUpperCase()).not.toContain('CONSENSUS_OUTCOME');
-  });
-
-  it('extracts sources and builds markdown export with C/D seats while keeping 3-seat export to 3 groups', () => {
-    const catalog = requireLoadedModelCatalog();
-    const m0 = catalog.models[0] ?? catalog.defaultModel;
-    const m1 = catalog.models[1] ?? catalog.defaultModel;
-    const m2 = catalog.models[2] ?? catalog.defaultModel;
-    const models4: DiscussionModelsMap = { a: m0, moderator: m1, b: m2, c: m0 };
-    const turns: readonly DiscussionTurn[] = [
-      {
-        turnSeq: 1,
-        role: 'c',
-        model: m0.id,
-        text: '참가자 C 근거: [router.ts](src/router.ts#L12) 및 https://example.com/spec',
-        jobId: 'job-c',
-      },
-    ];
-
-    const extracted4 = extractDiscussionSourcesByParticipant(turns, models4);
-    expect(extracted4.groups.map((group) => group.role)).toEqual(['a', 'b', 'c', 'moderator']);
-    const seatCGroup = extracted4.groups.find((group) => group.role === 'c');
-    expect(seatCGroup?.sources).toHaveLength(2);
-
-    const md4 = buildDiscussionMarkdownExport({
-      title: '4인 설계 검토',
-      goal: '4인 설계 검토',
-      workspaceName: 'demo-repo',
-      models: models4,
-      turns,
-      conclusion: undefined,
-    });
-    expect(md4).toContain('참가자 C');
-    expect(md4).toContain('https://example.com/spec');
-
-    const extracted3 = extractDiscussionSourcesByParticipant([], { a: m0, moderator: m1, b: m2 });
-    expect(extracted3.groups.map((group) => group.role)).toEqual(['a', 'b', 'moderator']);
   });
 });

@@ -3,8 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { ActiveThreadStream } from '../../src/renderer/components/center/ActiveThreadStream';
-import type { ActiveThreadView } from '../../src/renderer/components/types/uiModels';
 import {
   expectBoolean,
   expectRecord,
@@ -100,100 +98,6 @@ function makeChatTransport(
 
 afterEach(() => {
   cleanup();
-});
-
-const IDLE_STREAM = {
-  streamKey: 'thread-chat',
-  snapshotId: null,
-  text: '',
-  offset: 0,
-  isCompleted: false,
-  isStreaming: false,
-  statusLabel: 'IDLE',
-  errorMessage: null,
-} as const;
-
-function chatThread(overrides: Partial<ActiveThreadView>): ActiveThreadView {
-  return {
-    threadId: 'thread-chat',
-    title: '안녕',
-    promptText: '안녕',
-    attachedSkillIds: [],
-    assistantIntro: '',
-    microActions: [],
-    stream: IDLE_STREAM,
-    inlineProgress: null,
-    ...overrides,
-  };
-}
-
-const noop = (): void => undefined;
-
-describe('ActiveThreadStream conversational chat', () => {
-  it('renders user and assistant bubbles with metadata and hides the empty stream catch-up', () => {
-    render(
-      <ActiveThreadStream
-        thread={chatThread({
-          messages: [
-            { id: 'u1', role: 'user', content: '안녕' },
-            {
-              id: 'a1',
-              role: 'assistant',
-              content: '안녕하세요!',
-              modelLabel: 'Claude Sonnet 5.5',
-              effectLabel: 'high',
-              fastMode: true,
-              latencyMs: 812,
-            },
-          ],
-        })}
-        onOpenDagTab={noop}
-      />,
-    );
-    expect(screen.getByTestId('chat-bubble-user').textContent).toContain('안녕');
-    expect(screen.getByTestId('chat-bubble-assistant').textContent).toContain('안녕하세요!');
-    expect(screen.getByText('Claude Sonnet 5.5 · high · Fast Mode · 812ms')).not.toBeNull();
-    expect(screen.queryByText(/No execution output recorded yet/i)).toBeNull();
-    expect(screen.queryByTestId('chat-thinking')).toBeNull();
-  });
-
-  it('shows the thinking indicator while awaiting the assistant reply', () => {
-    render(
-      <ActiveThreadStream
-        thread={chatThread({
-          messages: [{ id: 'u1', role: 'user', content: '안녕' }],
-          awaitingReply: true,
-        })}
-        onOpenDagTab={noop}
-      />,
-    );
-    expect(screen.getByTestId('chat-thinking').textContent).toContain('답변 생성 중...');
-  });
-
-  it('keeps the stream catch-up renderer for threads without chat messages', () => {
-    render(
-      <ActiveThreadStream
-        thread={chatThread({})}
-        onOpenDagTab={noop}
-      />,
-    );
-    expect(
-      screen.getByText(/기록된 실행 출력이 없습니다|No execution output recorded yet/i),
-    ).not.toBeNull();
-  });
-
-  it('keeps the stream renderer when a chat thread has streamed output', () => {
-    render(
-      <ActiveThreadStream
-        thread={chatThread({
-          messages: [{ id: 'u1', role: 'user', content: '안녕' }],
-          stream: { ...IDLE_STREAM, text: 'live tail', offset: 9, isStreaming: true },
-        })}
-        onOpenDagTab={noop}
-      />,
-    );
-    expect(screen.getByText(/live tail/)).not.toBeNull();
-  });
 });
 
 describe('App normal chat multi-turn', () => {

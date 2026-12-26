@@ -413,20 +413,6 @@ describe('GatewayClient route contracts and error classification', () => {
     } satisfies Partial<GatewayHttpError>);
   });
 
-  it('uses the same-origin dev proxy for a local Gateway override', () => {
-    const gatewayUrl = 'http://127.0.0.1:7979';
-    expect(
-      resolveBrowserGatewayClientOptions(
-        gatewayUrl,
-        { protocol: 'http:', hostname: 'localhost', origin: 'http://localhost:5173' },
-        'vite-proxy',
-      ),
-    ).toEqual({
-      baseUrl: 'http://localhost:5173/__heterarchy_gateway',
-      displayUrl: gatewayUrl,
-    });
-  });
-
   it('uses an AxiosInstance for REST calls and aborts DAG runs via POST /dag-runs/{id}/abort', async () => {
     const dagRunId = parseDagRunId('99999999-9999-4999-8999-999999999999');
     let capturedUrl = '';

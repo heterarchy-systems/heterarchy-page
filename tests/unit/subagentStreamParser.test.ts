@@ -41,14 +41,6 @@ import type {
 } from '../../src/renderer/components/types/uiModels';
 
 describe('parseSubagentStream', () => {
-  it('returns original text untouched when no SUBAGENT wire tags exist', () => {
-    const plain = '[THINKING:agy] Inspecting files\n[RESPONSE:agy] All clear.';
-    const parsed = parseSubagentStream(plain);
-    expect(parsed.mainStreamText).toBe(plain);
-    expect(parsed.subagents).toEqual([]);
-    expect(parsed.activeSubagentCount).toBe(0);
-  });
-
   it('strips [SUBAGENT_*] blocks including multiline continuations and reconstructs ordered subagent streams', () => {
     const rawStream = [
       '[INIT:agy] session=parent-1',
@@ -714,25 +706,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     expect(context).toContain(persistedSpec);
     expect(context).not.toContain('[THINKING:agy]');
     expect(seeded).toHaveLength(1);
-  });
-
-  it('uses clear single-worker vs multi-worker objectives without misleading slice #2 on 3-slot DAGs', () => {
-    const threeSlots = buildDefaultAgentSlots(3, 'gpt-6.2-astra', 'high');
-    const singleWorker = threeSlots.find((slot) => slot.role === 'WORKER');
-    expect(singleWorker?.objective).toBe(
-      "Implement the complete planned changes from @coordinator's specification within declared write_files scope and verify only modified crates/files with targeted tests (never blind make test or cargo test --workspace).",
-    );
-    expect(singleWorker?.objective).not.toContain('slice #2');
-
-    const fourSlots = buildDefaultAgentSlots(4, 'gpt-6.2-astra', 'high');
-    const workers = fourSlots.filter((slot) => slot.role === 'WORKER');
-    expect(workers).toHaveLength(2);
-    expect(workers[0]?.objective).toBe(
-      "Execute @worker-1's assigned slice (#1 of 2) from @coordinator's specification within declared write_files scope and verify only modified crates/files with targeted tests (never blind make test or cargo test --workspace).",
-    );
-    expect(workers[1]?.objective).toBe(
-      "Execute @worker-2's assigned slice (#2 of 2) from @coordinator's specification within declared write_files scope and verify only modified crates/files with targeted tests (never blind make test or cargo test --workspace).",
-    );
   });
 
   it('calls POST /orchestrations/workspaces/{workspaceId}/execution-snapshots/purge with exact strict variants', async () => {

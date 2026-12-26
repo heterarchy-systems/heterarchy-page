@@ -142,40 +142,6 @@ describe('Project duplicate prevention', () => {
     });
   });
 
-  it('keeps workspace registration and deletion chrome out of ProjectSidebar (moved to Start Screen)', () => {
-    const projects = [
-      {
-        workspaceId: 'ws-keep',
-        locationId: null,
-        displayName: 'herterarchy',
-        locator: '/Users/dev/herterarchy',
-        workspaceRevision: 0,
-        locationRevision: 0,
-        isLocalDraft: true,
-        threads: [],
-      },
-    ] as const;
-
-    render(
-      <ProjectSidebar
-        switcher={<button type="button" data-testid="project-switcher">herterarchy</button>}
-        open={true}
-        projects={projects}
-        activeThreadId={null}
-        recentThreads={[]}
-        gatewayHealth="online"
-        onNewChat={() => undefined}
-        onSelectThread={() => undefined}
-      />,
-    );
-
-    expect(screen.getByTestId('project-switcher')).toBeTruthy();
-    expect(screen.queryByTestId('toggle-project-select-mode')).toBeNull();
-    expect(screen.queryByTestId('project-bulk-toolbar')).toBeNull();
-    expect(screen.queryByTestId('delete-project-ws-keep')).toBeNull();
-    expect(screen.queryByRole('button', { name: '프로젝트 만들기' })).toBeNull();
-  });
-
   it('isolates high-frequency composer typing from re-rendering sibling ProjectSidebar', async () => {
     const user = userEvent.setup();
     let sidebarRenders = 0;

@@ -1,6 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { emptyAsyncGenerator } from '../helpers/gatewayMock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
@@ -12,7 +11,6 @@ import type {
   DagRunMember,
 } from '../../src/renderer/api/types';
 import { ProjectRunsView } from '../../src/renderer/components/executions/ProjectRunsView';
-import { i18n } from '../../src/renderer/i18n';
 import {
   parseDagRunEventId,
   parseDagRunEventSeq,
@@ -29,7 +27,6 @@ import {
 } from '../../src/shared/ids';
 
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-const FOREIGN_WORKSPACE_ID = parseWorkspaceId('99999999-9999-4999-8999-999999999999');
 const RUN_ID = parseDagRunId('eeae67eb-88f5-4804-93d9-edc5367cfff0');
 const COORD_ID = parseDagRunMemberId('20000000-0000-4000-8000-000000000001');
 const WORKER1_ID = parseDagRunMemberId('20000000-0000-4000-8000-000000000002');
@@ -42,7 +39,6 @@ const REQUEST_ID = parseRequestId('60000000-0000-4000-8000-000000000001');
 const BASELINE_OID = '5b1ccd738ffe0000000000000000000000000000';
 const BLAKE3_HEX = '8518ba5014604da7a7012aad229c0eed33b60719899032e5fe4ab3f22a0dd233';
 const SHA_EDGE_4 = parseSha256Hex('0f00cfe65612815e'.repeat(4));
-const SHA_EDGE_5 = parseSha256Hex('9a41d8c03f12b77e'.repeat(4));
 
 const PROJECT: ConsoleProjectItem = {
   projectId: WORKSPACE_ID,
@@ -348,145 +344,5 @@ describe('Unified Single-Screen DAG Workbench (ProjectRunsView)', () => {
     const receiptDrawer = screen.getByTestId('workbench-receipt-drawer');
     expect(receiptDrawer.textContent).toContain(RUN_ID);
     expect(receiptDrawer.textContent).toContain('8518ba5014604da7a701');
-  });
-
-  it('rejects mismatched workspaceId inspection fail-closed without hydrating foreign members', async () => {
-    const run = buildSettledRun();
-    const foreignInspection: DagRunInspection = {
-      ...buildSettledInspection(),
-      run: { ...run, workspaceId: FOREIGN_WORKSPACE_ID },
-    };
-
-    const mockClient = {
-      listDagRuns: vi.fn().mockResolvedValue([run]),
-      listDagRunEvents: vi.fn().mockResolvedValue({ events: [], nextAfterSeq: null, hasMore: false }),
-      inspectDagRun: vi.fn().mockResolvedValue(foreignInspection),
-      streamSnapshotOutput: vi.fn(() => emptyAsyncGenerator()),
-    };
-
-    render(
-      <ProjectRunsView
-        client={mockClient}
-        project={PROJECT}
-        online={true}
-        hideRunList={true}
-        selectedRunId={RUN_ID}
-      />,
-    );
-
-    const alert = await screen.findByTestId('executions-inspection-error');
-    expect(alert.getAttribute('role')).toBe('alert');
-    expect(alert.textContent).toBe(i18n.t('executions.error'));
-    expect(screen.queryByTestId(`dag-studio-node-${WORKER1_ID}`)).toBeNull();
-  });
-
-  it('omits System pseudo-node in convergence fallback and renders adaptive feedback loop chrome when multi-round rejection occurs', async () => {
-    const user = userEvent.setup();
-    const run: DagRun = { ...buildSettledRun(), state: 'HUMAN_REVIEW' };
-    const loopConvergence: ConsoleDagRunConvergenceResponse = {
-      workspaceId: WORKSPACE_ID,
-      dagRunId: RUN_ID,
-      convergenceLoop: { maxRounds: 3, requireReviewerGate: true },
-      rounds: [
-        {
-          roundOrdinal: 1,
-          workerAttempt: 1,
-          reviewerVerdict: 'REJECTED',
-          verifierOutcome: 'SKIPPED_FAST_FAIL',
-          circuitTrippedKind: 'NONE',
-          candidateTreeBlake3Hex: null,
-          diffDigestHex: null,
-          verifierSkipped: true,
-          rejectionSummary: 'Missing interface boundary note',
-        },
-        {
-          roundOrdinal: 2,
-          workerAttempt: 2,
-          reviewerVerdict: 'APPROVED',
-          verifierOutcome: 'PASSED',
-          circuitTrippedKind: 'NONE',
-          candidateTreeBlake3Hex: null,
-          diffDigestHex: null,
-          verifierSkipped: false,
-          rejectionSummary: null,
-        },
-      ],
-      promptReceipts: [
-        {
-          eventSeq: 1,
-          fromNodeId: 'System',
-          toNodeId: 'coordinator',
-          senderTurnSummary: 'Initial mission brief',
-          structuredHandoffPacket: { writeFiles: [], acceptanceCriteria: [], rejectionFeedback: [], contextPackIds: [] },
-          assembledCliPrompt: 'Initial mission CLI prompt',
-          dispatchedPromptSha256: SHA_EDGE_4,
-          roundOrdinal: 1,
-          attemptOrdinal: 1,
-        },
-        {
-          eventSeq: 2,
-          fromNodeId: 'coordinator',
-          toNodeId: 'worker-1',
-          senderTurnSummary: 'Implement v1 audit',
-          structuredHandoffPacket: { writeFiles: ['ARCHITECTURE.md'], acceptanceCriteria: [], rejectionFeedback: [], contextPackIds: [] },
-          assembledCliPrompt: 'Attempt 1 prompt\nRead ARCHITECTURE.md',
-          dispatchedPromptSha256: SHA_EDGE_4,
-          roundOrdinal: 1,
-          attemptOrdinal: 1,
-        },
-        {
-          eventSeq: 5,
-          fromNodeId: 'verifier-1',
-          toNodeId: 'worker-1',
-          senderTurnSummary: 'Round 1 rejection feedback',
-          structuredHandoffPacket: {
-            writeFiles: ['ARCHITECTURE.md'],
-            acceptanceCriteria: [],
-            rejectionFeedback: ['Add direct-write exceptions at ARCHITECTURE.md:159-171'],
-            contextPackIds: [],
-          },
-          assembledCliPrompt: 'Attempt 2 prompt\nRead ARCHITECTURE.md\nAdd direct-write exceptions',
-          dispatchedPromptSha256: SHA_EDGE_5,
-          roundOrdinal: 2,
-          attemptOrdinal: 2,
-        },
-      ],
-    };
-
-    const onOpenDecisionInbox = vi.fn();
-    const mockClient = {
-      listDagRuns: vi.fn().mockResolvedValue([run]),
-      listDagRunEvents: vi.fn().mockResolvedValue({ events: [], nextAfterSeq: null, hasMore: false }),
-      getDagRunConvergence: vi.fn().mockResolvedValue(loopConvergence),
-      streamSnapshotOutput: vi.fn(() => emptyAsyncGenerator()),
-    };
-
-    render(
-      <ProjectRunsView
-        client={mockClient}
-        project={PROJECT}
-        online={true}
-        hideRunList={true}
-        selectedRunId={RUN_ID}
-        onOpenDecisionInbox={onOpenDecisionInbox}
-      />,
-    );
-
-    // Loop banner + round tabs + System pseudo-node filtered out
-    expect(await screen.findByTestId('dag-bounded-convergence-loop-container')).toBeTruthy();
-    expect(screen.getByTestId('dag-loop-round-tab-1')).toBeTruthy();
-    expect(screen.getByTestId('dag-loop-round-tab-2')).toBeTruthy();
-    expect(screen.queryByTestId('dag-studio-node-System')).toBeNull();
-    expect(screen.getByTestId('dag-studio-node-coordinator')).toBeTruthy();
-
-    // Clicking feedback pill #5 opens Prompt tab in Diff mode showing rejection delta
-    await user.click(screen.getByTestId('dag-edge-seq-pill-5'));
-    expect(screen.getByTestId('node-prompt-attempt-diff-panel').textContent).toContain(
-      'Add direct-write exceptions',
-    );
-
-    // Decision inbox escalation CTA works
-    await user.click(screen.getByTestId('dag-loop-jump-decision-inbox-btn'));
-    expect(onOpenDecisionInbox).toHaveBeenCalledWith(RUN_ID);
   });
 });

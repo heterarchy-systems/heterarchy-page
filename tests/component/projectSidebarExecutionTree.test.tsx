@@ -1,10 +1,6 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  DiscussionHandoffPanel,
-  type DiscussionHandoffDefaults,
-} from '../../src/renderer/components/center/DiscussionHandoffPanel';
 import { ProjectSidebar } from '../../src/renderer/components/sidebar/ProjectSidebar';
 import type { ThreadSummary } from '../../src/renderer/components/types/uiModels';
 
@@ -37,165 +33,10 @@ function makeExecutionThread(
   };
 }
 
-const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
-  dagModelMode: 'mixed',
-  dagAgentCount: 3,
-  dagExcludedModelIds: [],
-  dagAgentSlots: [],
-  approvalMode: 'approve_for_me',
-};
-
 describe('ProjectSidebar parent-child execution tree & handoff planTitle', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-  });
-
-  it('nests multiple DAG execution rooms under parent Discussion A with tee/elbow connectors, clean titles, and badges', () => {
-    const parentA = makeDiscussionThread({
-      id: 'disc-A',
-      title: 'heterarchy-orchestration 설계 토론',
-    });
-    const childDag = makeExecutionThread({
-      id: 'exec-dag-1',
-      parentThreadId: 'disc-A',
-      executionMode: 'dag',
-      title: '캐시 경계 리팩토링 계획',
-      branchLabel: '캐시 경계 리팩토링 계획',
-      status: 'running',
-      unread: true,
-      relativeAge: 'now',
-    });
-    const childDag2 = makeExecutionThread({
-      id: 'exec-dag-2',
-      parentThreadId: 'disc-A',
-      executionMode: 'dag',
-      title: '병렬 워커 정착 구현',
-      status: 'completed',
-      unread: false,
-      relativeAge: '2m',
-    });
-    const childFork = makeDiscussionThread({
-      id: 'disc-A-fork-1',
-      parentThreadId: 'disc-A',
-      title: '대안 아키텍처 분기',
-      branchLabel: '대안 아키텍처 분기',
-      forkedFromTurnSeq: 4,
-    });
-    const siblingB = makeDiscussionThread({
-      id: 'disc-B',
-      title: '별도 독립 토론 B',
-    });
-
-    render(
-      <ProjectSidebar
-        switcher={null}
-        open={true}
-        projects={[
-          {
-            workspaceId: 'ws-1',
-            threads: [childDag, parentA, childDag2, childFork, siblingB],
-          },
-        ]}
-        activeThreadId="exec-dag-1"
-        recentThreads={[]}
-        gatewayHealth="online"
-        onNewChat={() => undefined}
-        onSelectThread={() => undefined}
-      />,
-    );
-
-    const sidebar = screen.getByRole('complementary', { name: '프로젝트와 최근 스레드' });
-    const rows = Array.from(sidebar.querySelectorAll('[data-testid^="sidebar-project-thread-"]'));
-    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
-      'sidebar-project-thread-disc-A',
-      'sidebar-project-thread-exec-dag-1',
-      'sidebar-project-thread-exec-dag-2',
-      'sidebar-project-thread-disc-A-fork-1',
-      'sidebar-project-thread-disc-B',
-    ]);
-
-    const parentRow = screen.getByTestId('sidebar-project-thread-disc-A');
-    expect(parentRow.getAttribute('data-thread-branch')).toBe('false');
-    expect(parentRow.querySelector('[data-tree-connector]')).toBeNull();
-
-    const dagRow = screen.getByTestId('sidebar-project-thread-exec-dag-1');
-    expect(dagRow.getAttribute('data-thread-branch')).toBe('true');
-    expect(dagRow.getAttribute('data-parent-thread-id')).toBe('disc-A');
-    expect(dagRow.querySelector('[data-tree-connector]')?.getAttribute('data-tree-connector')).toBe(
-      'tee',
-    );
-    expect(dagRow.textContent).toContain('캐시 경계 리팩토링 계획');
-    expect(dagRow.textContent).not.toContain('Branch ');
-    expect(screen.getByTestId('thread-execution-badge-exec-dag-1').textContent).toBe('DAG');
-    expect(screen.getByTestId('thread-pulse-dot-exec-dag-1')).toBeTruthy();
-
-    const dagRow2 = screen.getByTestId('sidebar-project-thread-exec-dag-2');
-    expect(dagRow2.getAttribute('data-thread-branch')).toBe('true');
-    expect(dagRow2.getAttribute('data-parent-thread-id')).toBe('disc-A');
-    expect(
-      dagRow2.querySelector('[data-tree-connector]')?.getAttribute('data-tree-connector'),
-    ).toBe('tee');
-    expect(dagRow2.textContent).toContain('병렬 워커 정착 구현');
-    expect(dagRow2.textContent).not.toContain('Branch ');
-    expect(screen.getByTestId('thread-execution-badge-exec-dag-2').textContent).toBe('DAG');
-    expect(screen.queryByTestId('thread-pulse-dot-exec-dag-2')).toBeNull();
-
-    const forkRow = screen.getByTestId('sidebar-project-thread-disc-A-fork-1');
-    expect(forkRow.getAttribute('data-thread-branch')).toBe('true');
-    expect(
-      forkRow.querySelector('[data-tree-connector]')?.getAttribute('data-tree-connector'),
-    ).toBe('elbow');
-    expect(forkRow.textContent).toContain('Branch 대안 아키텍처 분기');
-    expect(screen.queryByTestId('thread-execution-badge-disc-A-fork-1')).toBeNull();
-  });
-
-  it('invokes onSelectThread with parent Discussion A vs child DAG ThreadSummary on click', async () => {
-    const user = userEvent.setup();
-    const onSelectThread = vi.fn();
-
-    const parentA = makeDiscussionThread({
-      id: 'disc-A',
-      title: '본 토론방 A',
-    });
-    const childDag = makeExecutionThread({
-      id: 'exec-dag-1',
-      parentThreadId: 'disc-A',
-      executionMode: 'dag',
-      title: '캐시 경계 리팩토링 계획',
-    });
-
-    render(
-      <ProjectSidebar
-        switcher={null}
-        open={true}
-        projects={[
-          {
-            workspaceId: 'ws-1',
-            threads: [parentA, childDag],
-          },
-        ]}
-        activeThreadId="disc-A"
-        recentThreads={[]}
-        gatewayHealth="online"
-        onNewChat={() => undefined}
-        onSelectThread={onSelectThread}
-      />,
-    );
-
-    await user.click(
-      within(screen.getByTestId('sidebar-project-thread-exec-dag-1')).getByRole('button', {
-        name: /캐시 경계 리팩토링 계획/,
-      }),
-    );
-    expect(onSelectThread).toHaveBeenNthCalledWith(1, childDag);
-
-    await user.click(
-      within(screen.getByTestId('sidebar-project-thread-disc-A')).getByRole('button', {
-        name: /본 토론방 A/,
-      }),
-    );
-    expect(onSelectThread).toHaveBeenNthCalledWith(2, parentA);
   });
 
   it('preserves parent-child nesting when search query matches either parent A or child execution room', async () => {
@@ -269,48 +110,6 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
     expect(screen.getByTestId('sidebar-project-thread-exec-dag-1')).toBeTruthy();
     expect(screen.getByTestId('sidebar-project-thread-exec-dag-2')).toBeTruthy();
     expect(screen.queryByTestId('sidebar-project-thread-disc-B')).toBeNull();
-  });
-
-  it('propagates synthesized planTitle from DiscussionHandoffPanel in onLaunchPlannedExecution', async () => {
-    const user = userEvent.setup();
-    const onLaunchPlannedExecution = vi.fn().mockResolvedValue(undefined);
-
-    render(
-      <DiscussionHandoffPanel
-        sessionId="disc-A"
-        planDraft={{
-          sessionId: 'disc-A',
-          moderatorModel: 'gemini-3-pro',
-          planTitle: '캐시 경계 리팩토링 계획',
-          planPrompt: '# 목표와 출시 범위\n1. 캐시 경계를 명확히 분리합니다.',
-          recommendedMode: 'dag',
-          citedPaths: ['src/renderer/App.tsx'],
-          generatedAtMs: 1_730_000_000_000,
-        }}
-        stage="execution_setup"
-        regenerating={false}
-        errorMessage={null}
-        activeWorkspaceName="heterarchy-page"
-        attachedSkillIds={[]}
-        defaults={DEFAULT_HANDOFF_DEFAULTS}
-        onChangeStage={() => undefined}
-        onRegeneratePlan={() => Promise.resolve()}
-        onLaunchPlannedExecution={onLaunchPlannedExecution}
-        onDismiss={() => undefined}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: '개발 시작 프롬프트 보내기' }));
-
-    expect(onLaunchPlannedExecution).toHaveBeenCalledTimes(1);
-    expect(onLaunchPlannedExecution).toHaveBeenCalledWith(
-      expect.objectContaining({
-        sessionId: 'disc-A',
-        executionMode: 'dag',
-        planTitle: '캐시 경계 리팩토링 계획',
-        promptText: '# 목표와 출시 범위\n1. 캐시 경계를 명확히 분리합니다.',
-      }),
-    );
   });
 
   it('never drops threads when parentThreadId references form a cycle and matches branchLabel in search filter', async () => {

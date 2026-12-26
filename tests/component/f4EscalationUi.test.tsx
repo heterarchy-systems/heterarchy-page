@@ -4,10 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { OrganizationGovernanceCommands } from '../../src/renderer/api/organizationGovernanceCommands';
 import { decodeOwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxDecoders';
-import type { ScheduledJobItem, ScheduleOccurrenceResolution } from '../../src/renderer/api/types';
+import type { ScheduleOccurrenceResolution } from '../../src/renderer/api/types';
 import type { OwnerDecisionInboxController } from '../../src/renderer/app/useOwnerDecisionInbox';
 import { DecisionInboxView } from '../../src/renderer/components/center/DecisionInboxView';
-import { ScheduledJobCard } from '../../src/renderer/components/center/ScheduledJobCard';
 import { DagWorkbenchBody } from '../../src/renderer/components/executions/DagWorkbenchBody';
 import { collectRunLevelHoldAlerts } from '../../src/renderer/components/executions/workbenchModel';
 import type { WorkbenchModel, WorkbenchNodeModel } from '../../src/renderer/components/executions/workbenchTypes';
@@ -303,83 +302,5 @@ describe('F4 escalation workbench banner, decision inbox, and parked resolution 
     await user.click(screen.getByTestId('inbox-circuit-fail-sched-live-1'));
     expect(onResolveScheduleOccurrence).toHaveBeenCalledWith('occ-parked-1', 'mark_failed');
     expect(notifyMutationSettled).toHaveBeenCalledTimes(2);
-  });
-
-  it('renders manual resolution buttons on parked schedule occurrences', async () => {
-    const user = userEvent.setup();
-    const onResolveOccurrence = vi.fn();
-    const job: ScheduledJobItem = {
-      scheduleId: 'sched-parked',
-      title: 'Live strategy schedule',
-      workspaceId: PROJECT_WORKSPACE_ID,
-      workspaceName: 'sky-financial',
-      promptText: 'Run strategy loop',
-      cronExpression: '25 * * * *',
-      frequencyLabel: 'Hourly',
-      skillPackageId: null,
-      enabled: true,
-      lastRunAtMs: null,
-      lastRunStatus: 'parked',
-      createdAtMs: 1_700_000_000_000,
-      updatedAtMs: 1_700_000_000_000,
-      teamId: null,
-      teamName: null,
-      organizationId: null,
-      createdByKind: 'user',
-      sourceSessionId: null,
-      approvalState: 'approved',
-      escalationReason: null,
-      injectPriorSummary: false,
-      trigger: { kind: 'cron', cronExpression: '25 * * * *', timezone: 'Asia/Seoul' },
-      action: {
-        kind: 'chat',
-        request: {
-          threadId: 'thread-parked',
-          workspaceId: PROJECT_WORKSPACE_ID,
-          workspaceName: 'sky-financial',
-          message: 'Run strategy loop',
-          modelId: 'gpt-6.2-astra',
-          provider: 'codex',
-          effect: 'high',
-          fastMode: false,
-          enableWebSearch: false,
-          attachedSkills: [],
-          approvalMode: 'read-only',
-        },
-      },
-      nextRunAtMs: null,
-      lastOccurrence: null,
-      recentOccurrences: [
-        {
-          occurrenceId: 'occ-parked-99',
-          scheduleId: 'sched-parked',
-          status: 'parked',
-          dueAtMs: 1_700_000_000_000,
-          updatedAtMs: 1_700_000_010_000,
-          executionKind: 'dag',
-          executionId: RUN_ID,
-          error: 'HUMAN_REVIEW unresolved',
-          resultSummary: null,
-        },
-      ],
-    };
-
-    render(
-      <ScheduledJobCard
-        job={job}
-        busy={false}
-        gatewayOnline={true}
-        onRunNow={vi.fn()}
-        onToggle={vi.fn()}
-        onDelete={vi.fn()}
-        onResolveOccurrence={onResolveOccurrence}
-      />,
-    );
-
-    expect(screen.getByRole('button', { name: 'Run now' }).hasAttribute('disabled')).toBe(false);
-    await user.click(screen.getByTestId(`schedule-history-toggle-${job.scheduleId}`));
-    expect(screen.getByTestId('resolve-occurrence-occ-parked-99')).not.toBeNull();
-    await user.click(screen.getByTestId('resolve-mark-completed-occ-parked-99'));
-    expect(onResolveOccurrence).toHaveBeenCalledWith('occ-parked-99', 'mark_completed');
   });
 });

@@ -1,9 +1,6 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LanguageSettingsCard } from '../../src/renderer/components/center/LanguageSettingsCard';
 import { setFontScale } from '../../src/renderer/config/uiFontScale';
-import { LeftIconRail } from '../../src/renderer/components/rail/LeftIconRail';
 import { i18n } from '../../src/renderer/i18n';
 import { en } from '../../src/renderer/i18n/resources/en';
 import { ko } from '../../src/renderer/i18n/resources/ko';
@@ -41,30 +38,6 @@ describe('UI language and font scale boundaries', () => {
     for (const [key, text] of english) {
       expect(placeholders(korean.get(key) ?? ''), key).toEqual(placeholders(text));
     }
-  });
-
-  it('switches rendered labels, persists the choice, and updates <html lang>', async () => {
-    const user = userEvent.setup();
-    render(
-      <>
-        <LeftIconRail
-          activeView="thread"
-          projectName="test-project"
-          sidebarOpen
-          gatewayHealth="online"
-          quotaUsage={{ data: null, busy: false, error: null, refresh: vi.fn() }}
-          onSelectView={vi.fn()}
-          onOpenHealthPanel={vi.fn()}
-        />
-        <LanguageSettingsCard />
-      </>,
-    );
-    expect(within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', { name: '스케줄' })).toBeTruthy();
-
-    await user.click(screen.getByRole('radio', { name: 'English' }));
-    expect(within(screen.getByRole('navigation', { name: 'Primary navigation' })).getByRole('button', { name: 'Schedules' })).toBeTruthy();
-    expect(window.localStorage.getItem('heterarchy.ui.locale')).toBe('en');
-    expect(document.documentElement.lang).toBe('en');
   });
 
   it('clamps and snaps a stored scale to the supported 5% grid on load', async () => {

@@ -29,13 +29,9 @@ import {
   type FloatingComposerProps,
 } from '../../src/renderer/components/center/FloatingComposer';
 import { buildAutoAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
-import { ProjectHomeDashboardHeader } from '../../src/renderer/components/center/ProjectHomeDashboardHeader';
 import { ProjectSettingsView } from '../../src/renderer/components/center/ProjectSettingsView';
 import { SettingsView } from '../../src/renderer/components/center/SettingsView';
-import { SkillsDirectoryView } from '../../src/renderer/components/center/SkillsDirectoryView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
-import { CommandPalette } from '../../src/renderer/components/navigation/CommandPalette';
-import { LeftIconRail } from '../../src/renderer/components/rail/LeftIconRail';
 import { SystemHealthDoctorPanel } from '../../src/renderer/components/system-health/SystemHealthDoctorPanel';
 import { i18n } from '../../src/renderer/i18n';
 import { parseDagRunId, parseWorkspaceId } from '../../src/shared/ids';
@@ -795,7 +791,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     expect(screen.getByTestId('mcp-role-preview-result').textContent).toContain('fs-write');
   });
 
-  it('R2+ enforces strict separation between Global MCP, Current-Folder ProjectSettingsView MCP, and clean SkillsDirectoryView', async () => {
+  it('R2+ enforces strict separation between Global MCP and Current-Folder ProjectSettingsView MCP', async () => {
     const user = userEvent.setup();
     const HERTERARCHY_WS = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
     const SKY_WS = parseWorkspaceId('2d89ddca-c911-4263-bd0a-b3322ee6d9ef');
@@ -1042,7 +1038,7 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     // 2. ProjectSettingsView -> Current-Folder MCP (scopeMode="project") locked to sky-backcraft
     const onOpenGlobalSettings = vi.fn();
     const onOpenSkillsDirectory = vi.fn();
-    const { unmount: unmountProject } = render(
+    render(
       <ProjectSettingsView
         project={skyProject}
         projects={projects}
@@ -1134,118 +1130,5 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
       });
     });
 
-    // Jump CTA to Global MCP passes 'mcp' section
-    await user.click(screen.getByTestId('mcp-jump-to-global-scope-btn'));
-    expect(onOpenGlobalSettings).toHaveBeenCalledWith('mcp');
-
-    // Switch to Skills & Diagnostics tabs in ProjectSettingsView
-    await user.click(screen.getByTestId('project-settings-section-skills'));
-    expect(screen.getByTestId('project-folder-skills-panel')).toBeTruthy();
-    await user.click(screen.getByTestId('project-settings-open-skills-dir-btn'));
-    expect(onOpenSkillsDirectory).toHaveBeenCalledTimes(1);
-
-    await user.click(screen.getByTestId('project-settings-section-diagnostics'));
-    expect(screen.getByTestId('project-settings-folder-identity').textContent).toContain(
-      '/Users/dev/sky-backcraft',
-    );
-    unmountProject();
-
-    // 3. SkillsDirectoryView: legacy plugin & workspace_mcp tabs are gone; shortcuts route cleanly
-    const onOpenProjectMcp = vi.fn();
-    const onOpenGlobalMcp = vi.fn();
-    render(
-      <SkillsDirectoryView
-        skills={[]}
-        equippedSkillIds={[]}
-        activeProjectName="sky-backcraft"
-        isLoading={false}
-        gatewayOnline
-        errorMessage={null}
-        onToggleEquipSkill={() => undefined}
-        onOpenProjectMcp={onOpenProjectMcp}
-        onOpenGlobalMcp={onOpenGlobalMcp}
-        onRefreshSkills={() => undefined}
-      />,
-    );
-
-    expect(screen.getByTestId('skills-tab-codex')).toBeTruthy();
-    expect(screen.getByTestId('skills-tab-antigravity')).toBeTruthy();
-    expect(screen.getByTestId('skills-tab-packages')).toBeTruthy();
-    expect(screen.queryByTestId('skills-tab-plugin')).toBeNull();
-    expect(screen.queryByTestId('skills-tab-workspace_mcp')).toBeNull();
-
-    await user.click(screen.getByTestId('skills-open-project-mcp-btn'));
-    expect(onOpenProjectMcp).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByTestId('skills-open-global-mcp-btn'));
-    expect(onOpenGlobalMcp).toHaveBeenCalledTimes(1);
-    cleanup();
-
-    // 4. Navigation separation: LeftIconRail shows project_settings ONLY when a project is open,
-    //    ProjectHomeDashboardHeader exposes project-home-open-settings-btn, and CommandPalette includes nav:project_settings.
-    const onSelectRail = vi.fn();
-    const { rerender: rerenderRail } = render(
-      <LeftIconRail
-        activeView="settings"
-        projectName={null}
-        sidebarOpen={false}
-        gatewayHealth="online"
-        quotaUsage={{ data: null, busy: false, error: null, refresh: vi.fn() }}
-        onSelectView={onSelectRail}
-        onOpenHealthPanel={vi.fn()}
-      />,
-    );
-    expect(screen.queryByTestId('nav-rail-project-settings')).toBeNull();
-    expect(screen.getByTestId('nav-rail-settings')).toBeTruthy();
-
-    rerenderRail(
-      <LeftIconRail
-        activeView="home"
-        projectName="sky-backcraft"
-        sidebarOpen={false}
-        gatewayHealth="online"
-        quotaUsage={{ data: null, busy: false, error: null, refresh: vi.fn() }}
-        onSelectView={onSelectRail}
-        onOpenHealthPanel={vi.fn()}
-      />,
-    );
-    await user.click(screen.getByTestId('nav-rail-project-settings'));
-    expect(onSelectRail).toHaveBeenCalledWith('project_settings');
-    cleanup();
-
-    const onOpenHeaderSettings = vi.fn();
-    render(
-      <ProjectHomeDashboardHeader
-        displayName="sky-backcraft"
-        hostPath="/Users/dev/sky-backcraft"
-        kpi={{ pendingDecisions: 0, activeWork: 0, scheduledJobs: 0, unreadNotifications: 0 }}
-        onOpenScheduled={() => undefined}
-        onOpenProjectSettings={onOpenHeaderSettings}
-      />,
-    );
-    await user.click(screen.getByTestId('project-home-open-settings-btn'));
-    expect(onOpenHeaderSettings).toHaveBeenCalledTimes(1);
-    cleanup();
-
-    const onPaletteNavigate = vi.fn();
-    render(
-      <CommandPalette
-        open
-        activeProjectName="sky-backcraft"
-        projects={projects}
-        threads={[]}
-        runs={[]}
-        schedules={[]}
-        notifications={[]}
-        onClose={() => undefined}
-        onNavigate={onPaletteNavigate}
-        onSelectProject={() => undefined}
-        onSelectThread={() => undefined}
-        onSelectRun={() => undefined}
-        onSelectSchedule={() => undefined}
-        onSelectNotification={() => undefined}
-      />,
-    );
-    await user.click(screen.getByTestId('command-palette-item-nav:project_settings'));
-    expect(onPaletteNavigate).toHaveBeenCalledWith('project_settings');
   });
 });

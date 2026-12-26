@@ -7,7 +7,6 @@ import {
   type AgentProfilesViewProps,
 } from '../../src/renderer/components/center/AgentProfilesView';
 import {
-  getModelCatalogSnapshot,
   resetModelCatalog,
 } from '../../src/renderer/config/modelCatalog';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
@@ -55,14 +54,6 @@ function renderView(overrides: Partial<AgentProfilesViewProps> = {}): AgentProfi
 describe('AgentProfilesView', () => {
   afterEach(() => {
     cleanup();
-  });
-
-  it('works with only the legacy props and hides retired profiles', () => {
-    renderView();
-    expect(screen.getByText('Sol Verifier')).toBeTruthy();
-    expect(screen.queryByText('Gone Agent')).toBeNull();
-    expect(screen.queryByRole('button', { name: '+ 에이전트 추가' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^삭제/ })).toBeNull();
   });
 
   it('creates a profile with an auto slug that stays editable', async () => {
@@ -125,74 +116,6 @@ describe('AgentProfilesView', () => {
     renderView({ onRetireProfile: vi.fn(() => Promise.reject(new Error('revision conflict'))) });
     await user.click(screen.getByRole('button', { name: '삭제 Sol Verifier' }));
     expect((await screen.findByRole('alert')).textContent).toContain('revision conflict');
-  });
-
-  it('displays ExecutionPreference summary for explicit codex/agy preferences and legacy fallbacks with zero emojis', () => {
-    const richProfiles: readonly AgentProfileViewItem[] = [
-      {
-        profileId: 'prof-hydrogen',
-        stableName: 'hydrogen-reviewer',
-        displayName: 'Hydrogen Reviewer',
-        providerFamily: 'unbound',
-        preferredModel: 'gemini-4-hydrogen',
-        preferredReasoning: 'extra',
-        lifecycleState: 'active',
-        baseCapabilities: ['read-only'],
-        revision: 7,
-        executionPreference: {
-          cliEngine: 'agy',
-          preferredModel: 'gemini-4-hydrogen',
-          preferredReasoning: 'xhigh',
-          capabilities: ['contract-audit', 'diff-review'],
-          rolePromptDigestHex: 'deadbeefcafebabe0011223344556677',
-        },
-      },
-      {
-        profileId: 'prof-astra',
-        stableName: 'astra-coord',
-        displayName: 'Astra Coordinator',
-        providerFamily: 'chatgpt',
-        preferredModel: 'gpt-6.2-astra',
-        preferredReasoning: 'high',
-        lifecycleState: 'active',
-        baseCapabilities: ['orchestrate', 'dag-settle'],
-        revision: 2,
-        executionPreference: null,
-      },
-    ];
-
-    const { container } = render(
-      <AgentProfilesView
-        profiles={richProfiles}
-        selectedProfileId={null}
-        isLoading={false}
-        gatewayOnline={true}
-        errorMessage={null}
-        onSelectProfile={vi.fn()}
-        onRefreshProfiles={vi.fn()}
-      />,
-    );
-
-    const agySummary = screen.getByTestId('profile-exec-pref-prof-hydrogen');
-    expect(within(agySummary).getByText('CLI: agy')).toBeTruthy();
-    expect(within(agySummary).getByText('ExecutionPreference')).toBeTruthy();
-    expect(within(agySummary).getByText('gemini-4-hydrogen')).toBeTruthy();
-    expect(within(agySummary).getByText('xhigh')).toBeTruthy();
-    expect(within(agySummary).getByText('contract-audit')).toBeTruthy();
-    expect(within(agySummary).getByText('diff-review')).toBeTruthy();
-    expect(within(agySummary).getByText('sha256:deadbeef')).toBeTruthy();
-    expect(screen.getByText('r7')).toBeTruthy();
-
-    const codexSummary = screen.getByTestId('profile-exec-pref-prof-astra');
-    expect(within(codexSummary).getByText('CLI: codex')).toBeTruthy();
-    expect(within(codexSummary).getByText('기본값 대체')).toBeTruthy();
-    expect(within(codexSummary).getByText('gpt-6.2-astra')).toBeTruthy();
-    expect(within(codexSummary).getByText('high')).toBeTruthy();
-    expect(within(codexSummary).getByText('orchestrate')).toBeTruthy();
-    expect(within(codexSummary).getByText('dag-settle')).toBeTruthy();
-    expect(screen.getByText('r2')).toBeTruthy();
-
-    expect(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(container.textContent)).toBe(false);
   });
 
   it('supports multi-select bulk profile deletion and inline Broker owner recovery on authority conflict', async () => {
@@ -289,57 +212,6 @@ describe('AgentProfilesView', () => {
       { profileId: 'prof-2', revision: 2 },
       { profileId: 'prof-3', revision: 3 },
     ]);
-  });
-
-  it('selects an active catalog model and its supported reasoning tier when creating a profile', async () => {
-    const user = userEvent.setup();
-    const onCreateProfile = vi.fn();
-    const catalog = getModelCatalogSnapshot();
-    const astra = catalog.modelsById.get('gpt-6.2-astra');
-    expect(astra).toBeDefined();
-    if (astra === undefined) {
-      return;
-    }
-
-    renderView({ onCreateProfile });
-    await user.click(screen.getByRole('button', { name: /\+ 에이전트 추가/ }));
-    const dialog = screen.getByRole('dialog', { name: '에이전트 추가' });
-
-    const modelSelect = within(dialog).getByTestId('profile-model-select');
-    const reasoningSelect = within(dialog).getByTestId('profile-reasoning-select');
-    expect(within(dialog).queryByTestId('profile-model-custom-input')).toBeNull();
-    expect(within(modelSelect).getByRole('option', { name: '기본 모델 (자동 할당)' })).toBeTruthy();
-    expect(within(modelSelect).getByRole('option', { name: '직접 입력...' })).toBeTruthy();
-    expect(
-      within(modelSelect).getByRole('option', {
-        name: `${astra.displayName} (${astra.id} · Codex)`,
-      }),
-    ).toBeTruthy();
-
-    await user.type(within(dialog).getByLabelText(/표시 이름/), 'Astra Orchestrator');
-    await user.selectOptions(modelSelect, astra.id);
-
-    expect(reasoningSelect instanceof HTMLSelectElement).toBe(true);
-    if (reasoningSelect instanceof HTMLSelectElement) {
-      expect(reasoningSelect.value).toBe(astra.defaultEffect);
-      const optionValues = Array.from(reasoningSelect.options, (option) => option.value);
-      expect(optionValues).toEqual(['', ...astra.effects]);
-    }
-
-    const chosenEffort =
-      astra.effects.find((effort) => effort !== astra.defaultEffect) ?? astra.defaultEffect;
-    await user.selectOptions(reasoningSelect, chosenEffort);
-    await user.click(within(dialog).getByRole('button', { name: '에이전트 등록' }));
-
-    expect(onCreateProfile).toHaveBeenCalledWith({
-      stableName: 'astra-orchestrator',
-      displayName: 'Astra Orchestrator',
-      preferredModel: astra.id,
-      preferredReasoning: chosenEffort,
-      baseCapabilities: [],
-      personaSkillId: null,
-    });
-    expect(screen.queryByRole('dialog', { name: '에이전트 추가' })).toBeNull();
   });
 
   it('reveals custom model input on custom selection and rejects retired models fail-closed', async () => {

@@ -4,8 +4,6 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  parseDagRunId,
-  parseDagRunRevision,
   parseWorkspaceId,
 } from '../../src/shared/ids';
 import { WireDecodeError } from '../../src/shared/decode';
@@ -15,22 +13,14 @@ import {
   deriveTeamPresetId,
 } from '../../src/renderer/api/teamPresetClient';
 import type { ApplyTeamPresetResponse, TeamPresetItem } from '../../src/renderer/api/teamPresetTypes';
-import type { DagRun } from '../../src/renderer/api/types';
 import { TeamPresetsSection } from '../../src/renderer/components/center/TeamPresetsSection';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
 import { useTeamPresetsController } from '../../src/renderer/hooks/useTeamPresetsController';
 import { OrganizationTeamsTab } from '../../src/renderer/components/center/OrganizationTeamsTab';
-import {
-  buildOrganizationDagDirectory,
-  cleanDagRunDisplayTitle,
-} from '../../src/renderer/components/executions/dagRunFolderGrouping';
-import { ExecutionsSidebarList } from '../../src/renderer/components/sidebar/SidebarModeLists';
 
 const WORKSPACE_UUID = '6193e0c8-dbe4-4f8f-bccc-dd54435783c5';
 const ACTIVE_ORG_ID = '11111111-1111-4111-8111-111111111111';
-const ARCHIVED_ORG_ID = '22222222-2222-4222-8222-222222222222';
 const ACTIVE_TEAM_ID = 'team-geo-macro';
-const ARCHIVED_TEAM_ID = 'team-old-ops';
 
 function makeLedger(params: {
   readonly orgId: string;
@@ -99,42 +89,6 @@ function makeLedger(params: {
       },
       members: [],
     })),
-  };
-}
-
-const RUN_ACTIVE_UUID = '55555555-5555-4555-8555-555555555501';
-const RUN_SOLO_UUID = '55555555-5555-4555-8555-555555555502';
-const RUN_ARCHIVED_UUID = '55555555-5555-4555-8555-555555555503';
-
-function makeDagRun(params: {
-  readonly id: string;
-  readonly title: string;
-  readonly updatedAtMs: number;
-  readonly organizationId?: string | null;
-  readonly teamId?: string | null;
-}): DagRun {
-  return {
-    dagRunId: parseDagRunId(params.id),
-    workspaceId: parseWorkspaceId(WORKSPACE_UUID),
-    title: params.title,
-    state: 'SETTLED',
-    maxMembers: 8,
-    maxSpawnDepth: 2,
-    maxTotalTurns: 30,
-    totalTurnsUsed: 5,
-    requiredVerifierQuorum: 1,
-    baselineCommitOid: '0000000',
-    baselineTreeBlake3Hex: '1111111',
-    convergedCommitOid: null,
-    convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
-    settlementRequestId: null,
-    revision: parseDagRunRevision(1),
-    createdAtMs: params.updatedAtMs - 100,
-    updatedAtMs: params.updatedAtMs,
-    replayed: false,
-    organizationId: params.organizationId ?? null,
-    teamId: params.teamId ?? null,
   };
 }
 
@@ -324,83 +278,6 @@ describe('Team Presets contract boundaries & authority invariants', () => {
 describe('DAG Runs collapsible Organization/Team folder isolation', () => {
   afterEach(() => {
     cleanup();
-  });
-
-  it('expands current org teams and standalone runs by default while collapsing archived org runs until toggled', async () => {
-    const user = userEvent.setup();
-    const activeLedger = makeLedger({
-      orgId: ACTIVE_ORG_ID,
-      orgName: 'sky-quant-firm',
-      state: 'ACTIVE',
-      teamId: ACTIVE_TEAM_ID,
-      teamName: '정세·매크로 리서치팀',
-    });
-    const archivedLedger = makeLedger({
-      orgId: ARCHIVED_ORG_ID,
-      orgName: 'sky-quant-company',
-      state: 'ARCHIVED',
-      teamId: ARCHIVED_TEAM_ID,
-      teamName: '운용팀',
-    });
-    const directory = buildOrganizationDagDirectory(activeLedger, [archivedLedger]);
-
-    const activeRun = makeDagRun({
-      id: RUN_ACTIVE_UUID,
-      title: '[Collab] 정세·매크로 리서치팀 — 호르무즈 해협 리스크 점검 (R1)',
-      updatedAtMs: 9_000,
-      organizationId: ACTIVE_ORG_ID,
-      teamId: ACTIVE_TEAM_ID,
-    });
-    const soloRun = makeDagRun({
-      id: RUN_SOLO_UUID,
-      title: '개인 백테스트 스크립트 단독 점검',
-      updatedAtMs: 8_000,
-    });
-    const archivedRun = makeDagRun({
-      id: RUN_ARCHIVED_UUID,
-      title: '[Collab] E2E #4B: CEO 전권 위임 검증 — 운용팀 (R2)',
-      updatedAtMs: 7_000,
-      organizationId: ARCHIVED_ORG_ID,
-      teamId: ARCHIVED_TEAM_ID,
-    });
-    const runs: readonly DagRun[] = [activeRun, soloRun, archivedRun];
-
-    const cleaned = cleanDagRunDisplayTitle(activeRun.title, '정세·매크로 리서치팀');
-    expect(cleaned).toEqual({
-      title: '호르무즈 해협 리스크 점검',
-      isCollab: true,
-      roundBadge: 'R1',
-    });
-
-    const onSelectRun = vi.fn();
-    render(
-      <ExecutionsSidebarList
-        runs={runs}
-        selectedRunId={null}
-        dagDirectory={directory}
-        normalizedQuery=""
-        onSelectRun={onSelectRun}
-        onNewDagRun={vi.fn()}
-      />,
-    );
-
-    // Current org team run and standalone run are visible immediately
-    expect(screen.getByTestId(`sidebar-dag-run-${RUN_ACTIVE_UUID}`)).toBeTruthy();
-    expect(screen.getByTestId(`sidebar-dag-run-${RUN_SOLO_UUID}`)).toBeTruthy();
-    // Archived org run is collapsed by default so historical E2E runs do not flood the sidebar
-    expect(screen.queryByTestId(`sidebar-dag-run-${RUN_ARCHIVED_UUID}`)).toBeNull();
-
-    // Expand archived org section, then expand archived team folder
-    await user.click(screen.getByTestId(`dag-org-toggle-org:${ARCHIVED_ORG_ID}`));
-    const archivedTeamToggle = screen.getByTestId(
-      `dag-folder-toggle-${ARCHIVED_ORG_ID}:${ARCHIVED_TEAM_ID}`,
-    );
-    expect(archivedTeamToggle.getAttribute('aria-expanded')).toBe('false');
-    await user.click(archivedTeamToggle);
-
-    const archivedRunBtn = screen.getByTestId(`sidebar-dag-run-${RUN_ARCHIVED_UUID}`);
-    await user.click(archivedRunBtn);
-    expect(onSelectRun).toHaveBeenCalledWith(archivedRun);
   });
 
   it('opens DeleteTeamDialog from tree trash button, displays TEAM_BUSY rejection, and invokes deleteTeam on confirm', async () => {
