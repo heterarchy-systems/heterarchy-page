@@ -44,6 +44,9 @@ export function decodeOrchestrationResyncNotice(value: unknown): OrchestrationRe
 export function decodeOrchestrationSseFrame(frame: RawSseFrame): OrchestrationSseMessage {
   const parsed = parseJsonText(frame.data, 'sse.data');
   if (frame.event === 'state_changed') {
+    const kind = field(expectRecord(parsed, 'sse.state_changed'), 'kind', 'sse.state_changed', expectString);
+    // Throwing on a kind from another Orchestration version would end the stream again on every replay.
+    if (!REALTIME_EVENT_KINDS.some((known) => known === kind)) return { type: 'unknown_kind' };
     const event = decodeOrchestrationRealtimeEvent(parsed);
     if (frame.id === null) {
       throw new WireDecodeError('sse.id', 'state_changed frame requires id cursor');

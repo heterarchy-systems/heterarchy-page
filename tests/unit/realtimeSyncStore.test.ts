@@ -391,12 +391,18 @@ describe('RealtimeSyncStore', () => {
     if (liveStream === undefined) {
       throw new Error('Expected recovered SSE stream controller');
     }
+    // A kind this Page does not know is skipped; the known event after it is still accepted.
+    liveStream.enqueue(
+      encoder.encode(
+        `event: state_changed\nid: 1:4\ndata: ${JSON.stringify({ epoch: 1, sequence: 4, kind: 'kind_from_another_version' })}\n\n`,
+      ),
+    );
     liveStream.enqueue(
       encoder.encode(
         `event: state_changed\nid: 1:5\ndata: ${JSON.stringify({
           epoch: 1,
           sequence: 5,
-          kind: 'workspace_scope_changed',
+          kind: 'dag_run_changed',
           resourceId: RESOURCE_ID,
           resourceRevision: 1,
           workspaceId: WS_ID,

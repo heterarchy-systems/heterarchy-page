@@ -127,4 +127,5 @@ export type OrchestrationSseMessage =
       readonly type: 'resync_required';
       readonly retryMs: number | null;
       readonly notice: OrchestrationResyncNotice;
-    };
+    }
+  | { readonly type: 'unknown_kind' };

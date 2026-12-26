@@ -314,6 +314,8 @@ export class RealtimeSyncStore {
       return 'resync_required';
     }
 
+    if (message.type === 'unknown_kind') return 'duplicate';
+
     const { event } = message;
     if (this.state.workspaceId !== null && event.workspaceId !== this.state.workspaceId) {
       return 'duplicate';
@@ -589,7 +591,6 @@ export function isDagRunRealtimeEvent(kind: RealtimeEventKind): boolean {
 
 export function isDagOrGovernanceRealtimeEvent(kind: RealtimeEventKind): boolean {
   return (
-    kind === 'workspace_scope_changed' ||
     kind === 'reviewer_assignment_changed' ||
     kind === 'reviewer_verdict_recorded' ||
     kind === 'execution_snapshot_committed'

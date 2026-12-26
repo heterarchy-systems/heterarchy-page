@@ -46,7 +46,6 @@ export type RealtimeEventKind =
   | 'approval_policy_changed'
   | 'agent_request_state_changed'
   | 'scheduling_changed'
-  | 'workspace_scope_changed'
   | 'reviewer_assignment_changed'
   | 'reviewer_verdict_recorded'
   | 'execution_snapshot_committed'
