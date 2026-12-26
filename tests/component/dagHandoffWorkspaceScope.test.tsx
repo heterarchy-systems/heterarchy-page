@@ -602,23 +602,6 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
           ),
         );
       }
-      if (url.endsWith('/forges/activities/list')) {
-        return Promise.resolve(
-          jsonResponse({
-            forge_api: 1,
-            request_id: REQUEST_ID,
-            ok: true,
-            result: {
-              scope: {
-                workspace_id: PROJECT_ID,
-                workspace_revision: 1,
-                locator: FORGE_LOCATOR,
-              },
-              activities: [],
-            },
-          }),
-        );
-      }
       if (url.endsWith(`/diagnostics/console/workspaces/${PROJECT_ID}/dag-runs/launch`) && method === 'POST') {
         createDagRunCalls.push(url);
         dispatchCalls.push(url);

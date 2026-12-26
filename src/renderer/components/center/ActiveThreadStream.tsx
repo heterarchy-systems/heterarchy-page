@@ -50,18 +50,13 @@ function agentStatusLabelKey(
 
 export interface ActiveThreadStreamProps {
   readonly thread: ActiveThreadView;
-  readonly onOpenFileDiff: (filePath: string) => void;
   readonly onOpenDagTab: () => void;
   readonly onOpenDagStudioForRun?: ((goalOrRunId: string) => void) | undefined;
   readonly onShutdownDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onSubmitDagUserDecision?: ((formattedMessage: string) => void | Promise<void>) | undefined;
 }
 
-function renderMicroAction(
-  action: ThreadMicroAction,
-  onOpenFileDiff: (filePath: string) => void,
-  t: TFunction,
-): ReactElement {
+function renderMicroAction(action: ThreadMicroAction, t: TFunction): ReactElement {
   switch (action.kind) {
     case 'thought':
       return <div key={action.id}>{action.label}</div>;
@@ -73,23 +68,6 @@ function renderMicroAction(
       );
     case 'explored':
       return <div key={action.id}>{t('chat.exploredFiles', { count: action.fileCount })}</div>;
-    case 'edited':
-      return (
-        <div key={action.id} className="flex items-center gap-1.5 flex-wrap">
-          <span>{t('chat.edited')}</span>
-          <button
-            type="button"
-            onClick={() => {
-              onOpenFileDiff(action.filePath);
-            }}
-            className="text-[var(--link)] hover:underline font-mono"
-          >
-            {action.filePath}
-          </button>
-          <span className="text-[var(--success)] font-mono tabular-nums">+{action.addedLines}</span>
-          <span className="text-[var(--error)] font-mono tabular-nums">-{action.deletedLines}</span>
-        </div>
-      );
   }
 }
 
@@ -242,7 +220,7 @@ function ChatOrchestrationCard({
             data-testid="chat-card-open-dag-studio"
             onClick={() => {
               if (onOpenDagStudioForRun !== undefined) {
-                onOpenDagStudioForRun(card.goalId ?? card.runId);
+                onOpenDagStudioForRun(card.runId);
               } else {
                 onOpenDagTab();
               }
@@ -528,7 +506,6 @@ function InlineThreadProgressFooter({
 /** Pure borderless Codex active thread stream with micro-action rows, orchestration cards, and catch-up stream. */
 function ActiveThreadStreamImpl({
   thread,
-  onOpenFileDiff,
   onOpenDagTab,
   onOpenDagStudioForRun,
   onShutdownDagRun,
@@ -601,7 +578,7 @@ function ActiveThreadStreamImpl({
 
           {thread.microActions.length > 0 ? (
             <div className="space-y-1 text-xs text-[var(--muted-foreground)] pl-0.5">
-              {thread.microActions.map((action) => renderMicroAction(action, onOpenFileDiff, t))}
+              {thread.microActions.map((action) => renderMicroAction(action, t))}
             </div>
           ) : null}
 

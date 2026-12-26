@@ -404,7 +404,6 @@ describe('Verified MCP connection proof parser and renderer', () => {
           },
           inlineProgress: null,
         }}
-        onOpenFileDiff={() => undefined}
         onOpenDagTab={() => undefined}
       />,
     );

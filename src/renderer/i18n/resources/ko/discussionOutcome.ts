@@ -236,7 +236,6 @@ export const koDiscussionOutcome: LocaleShape<typeof enDiscussionOutcome> = {
     modelPoolAria: '실행 모델 풀',
     agentCountAria: '에이전트 인원 선택',
     agentCount: '{{count}}인',
-    worktreeIsolation: 'Worktree 격리',
     slotSettings: '슬롯 세부 설정',
     noAllowedModels: '선택한 모델 풀에서 허용된 모델이 없습니다. 모델 풀 또는 제외 설정을 변경해 주세요.',
     execPromptLabel: '실행 프롬프트',

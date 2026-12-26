@@ -17,7 +17,6 @@ export type SkillScope = 'workspace' | 'global' | 'plugin';
 export interface ThreadSummary {
   readonly id: string;
   readonly workspaceId: string;
-  readonly goalId: string | null;
   readonly dagRunId: string | null;
   readonly kind?: 'chat' | 'discussion' | 'execution' | undefined;
   readonly executionMode?: 'dag' | undefined;
@@ -91,13 +90,6 @@ export type ThreadMicroAction =
       readonly id: string;
       readonly kind: 'explored';
       readonly fileCount: number;
-    }
-  | {
-      readonly id: string;
-      readonly kind: 'edited';
-      readonly filePath: string;
-      readonly addedLines: number;
-      readonly deletedLines: number;
     };
 
 export interface StreamDisplayState {
@@ -152,7 +144,6 @@ export type OrchestrationTopologyLabelKey =
 export interface ChatOrchestrationCardView {
   readonly mode: 'dag';
   readonly runId: string;
-  readonly goalId?: string | undefined;
   readonly title: string;
   readonly agentCount: number;
   /** i18n key, translated at render so the card follows a later locale switch. */
@@ -211,7 +202,7 @@ export interface ActiveThreadView {
   readonly liveChatStatus?: ChatLiveStatusView | null | undefined;
 }
 
-export type DagNodeLifecycleValue =
+type DagNodeLifecycleValue =
   | 'pending'
   | 'active'
   | 'blocked'
@@ -220,7 +211,7 @@ export type DagNodeLifecycleValue =
   | 'skipped'
   | 'cancelled';
 
-export type DagNodeStatusValue =
+type DagNodeStatusValue =
   | 'pending'
   | 'ready'
   | 'active'
@@ -255,24 +246,14 @@ export interface DagEdgeView {
   readonly downstream: string;
 }
 
-export type DagLineageKindValue = 'split' | 'replace' | 'merge';
-
-export interface DagLineageView {
-  readonly priorNodeId: string;
-  readonly successorNodeId: string;
-  readonly kind: DagLineageKindValue;
-}
-
 export type DagStateView =
   | { readonly kind: 'none' }
-  | { readonly kind: 'missing'; readonly goalId: string }
   | {
       readonly kind: 'found';
       readonly goalId: string;
       readonly dagRevision: number;
       readonly nodes: readonly DagNodeView[];
       readonly edges: readonly DagEdgeView[];
-      readonly lineage: readonly DagLineageView[];
     };
 
 export interface DagRunHistoryItem {
@@ -382,9 +363,6 @@ export interface DagRunView {
   readonly convergedCommitOid: string | null;
   readonly convergedTreeBlake3Hex: string | null;
   readonly convergedDiffDigestHex: string | null;
-  readonly settlementId: string | null;
-  readonly settledFileCount: number | null;
-  readonly outboxSequence: number | null;
   /** Epoch milliseconds when this DAG run was submitted / started. */
   readonly timestampMs?: number | undefined;
   /** Epoch milliseconds when this DAG run settled or was shut down. */
@@ -392,21 +370,7 @@ export interface DagRunView {
   readonly favorite?: boolean | undefined;
 }
 
-export interface CodeDiffLine {
-  readonly kind: 'context' | 'added' | 'removed' | 'hunk';
-  readonly text: string;
-}
-
-export interface CodeDiffFileView {
-  readonly filePath: string;
-  readonly changeKind: 'modified' | 'added' | 'deleted';
-  readonly addedLines: number;
-  readonly deletedLines: number;
-  readonly lines: readonly CodeDiffLine[];
-}
-
 export interface TechnicalFooterMeta {
-  readonly forgeDagRevision: number | null;
   readonly governanceRevision: number | null;
   readonly sseEpoch: number | null;
   readonly sseSequence: number | null;

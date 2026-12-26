@@ -10,7 +10,6 @@ import { useTranslation } from 'react-i18next';
 import { CodeChangesTab } from './CodeChangesTab';
 import { PlanDagTab } from './PlanDagTab';
 import type {
-  CodeDiffFileView,
   DagRunHistoryItem,
   DagRunView,
   DagStateView,
@@ -24,11 +23,7 @@ export interface RightWorkspacePaneProps {
   readonly dagState: DagStateView;
   readonly dagHistory?: readonly DagRunHistoryItem[] | undefined;
   readonly activeDagRunId?: string | null | undefined;
-  readonly selectedNodeId: string | null;
   readonly dagRun: DagRunView | null;
-  readonly diffFiles: readonly CodeDiffFileView[];
-  readonly selectedDiffFilePath: string | null;
-  readonly branchLabel: string;
   readonly mutationsLocked: boolean;
   readonly isConverging: boolean;
   readonly isSettling: boolean;
@@ -36,12 +31,10 @@ export interface RightWorkspacePaneProps {
   readonly footerMeta: TechnicalFooterMeta;
   readonly onClose: () => void;
   readonly onSelectTab: (tab: WorkspaceTabId) => void;
-  readonly onSelectDagNode: (nodeId: string) => void;
   readonly onOpenDagRun?: ((dagRunId: string, goalId: string) => void) | undefined;
   readonly onToggleFavoriteDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onRenameDagRun?: ((dagRunId: string, newTitle: string) => void) | undefined;
   readonly onDeleteDagRun?: ((dagRunId: string) => void) | undefined;
-  readonly onSelectDiffFile: (filePath: string) => void;
   readonly onConvergeCandidate: () => Promise<void>;
   readonly onForgeSettle: () => Promise<void>;
 }
@@ -58,11 +51,7 @@ function RightWorkspacePaneImpl({
   dagState,
   dagHistory = [],
   activeDagRunId,
-  selectedNodeId,
   dagRun,
-  diffFiles,
-  selectedDiffFilePath,
-  branchLabel,
   mutationsLocked,
   isConverging,
   isSettling,
@@ -70,12 +59,10 @@ function RightWorkspacePaneImpl({
   footerMeta,
   onClose,
   onSelectTab,
-  onSelectDagNode,
   onOpenDagRun,
   onToggleFavoriteDagRun,
   onRenameDagRun,
   onDeleteDagRun,
-  onSelectDiffFile,
   onConvergeCandidate,
   onForgeSettle,
 }: RightWorkspacePaneProps): ReactElement | null {
@@ -210,11 +197,8 @@ function RightWorkspacePaneImpl({
         <div className="flex-1 flex flex-col min-h-0">
           {activeTab === 'dag' ? (
             <PlanDagTab
-              dagState={dagState}
               dagHistory={dagHistory}
               activeDagRunId={activeDagRunId}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={onSelectDagNode}
               onOpenDagRun={onOpenDagRun}
               onToggleFavoriteDagRun={onToggleFavoriteDagRun}
               onRenameDagRun={onRenameDagRun}
@@ -224,15 +208,11 @@ function RightWorkspacePaneImpl({
 
           {activeTab === 'changes' ? (
             <CodeChangesTab
-              files={diffFiles}
-              selectedFilePath={selectedDiffFilePath}
               dagRun={dagRun}
-              branchLabel={branchLabel}
               mutationsLocked={mutationsLocked}
               isConverging={isConverging}
               isSettling={isSettling}
               gateError={gateError}
-              onSelectFile={onSelectDiffFile}
               onConvergeCandidate={onConvergeCandidate}
               onForgeSettle={onForgeSettle}
             />
@@ -243,10 +223,6 @@ function RightWorkspacePaneImpl({
       {/* Quiet technical footer (revisions & SSE cursor hidden from center header) */}
       <footer className="px-4 py-2 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted-foreground)] font-mono shrink-0">
         <span className="truncate">
-          {footerMeta.forgeDagRevision !== null
-            ? `Forge dagRev #${String(footerMeta.forgeDagRevision)}`
-            : 'Forge dagRev --'}{' '}
-          ·{' '}
           {footerMeta.governanceRevision !== null
             ? `Gov rev #${String(footerMeta.governanceRevision)}`
             : 'Gov rev --'}

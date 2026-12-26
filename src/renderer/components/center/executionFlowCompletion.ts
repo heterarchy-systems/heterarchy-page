@@ -9,14 +9,10 @@ import type {
   ActiveThreadView,
   ChatOrchestrationCardView,
   ChatTurnMessageView,
-  CodeDiffFileView,
-  DagNodeView,
   DagRunEventView,
   DagRunMemberView,
   DagRunView,
-  DagStateView,
   StreamDisplayState,
-  ThreadMicroAction,
   ThreadSummary,
 } from '../types/uiModels';
 import {
@@ -168,12 +164,11 @@ function buildHydratedOrchestrationCard(
  * Reconstructs a rich `ActiveThreadView` (including `ChatOrchestrationCard` and final
  * assistant deliverable summary) when viewing a DAG execution thread after app reload.
  */
-function buildFallbackDagRunActiveThread(params: {
+export function buildFallbackDagRunActiveThread(params: {
   readonly dagRun: DagRunView;
-  readonly microActions: readonly ThreadMicroAction[];
   readonly stream: StreamDisplayState;
 }): ActiveThreadView {
-  const { dagRun, microActions, stream } = params;
+  const { dagRun, stream } = params;
   const cardState = dagRunLifecycleToCardState(
     classifyDagRunLifecycle({
       state: dagRun.state,
@@ -224,7 +219,7 @@ function buildFallbackDagRunActiveThread(params: {
     promptText,
     attachedSkillIds: [],
     assistantIntro: '',
-    microActions,
+    microActions: [],
     messages,
     stream,
     inlineProgress: {
@@ -235,57 +230,6 @@ function buildFallbackDagRunActiveThread(params: {
         : dagRun.members.filter((m) => m.memberState === 'WORKING').length,
       activeVerifiers: dagRun.members.filter((m) => m.roleKind === 'VERIFIER').length,
       runState: isCompleted ? 'COMPLETED' : (unsettledDisposition ?? dagRun.state),
-    },
-  };
-}
-
-export function buildFallbackExecutionActiveThread(params: {
-  readonly dagRun: DagRunView | null;
-  readonly dagState: DagStateView;
-  readonly selectedDagNode: DagNodeView | null;
-  readonly diffFiles: readonly CodeDiffFileView[];
-  readonly stream: StreamDisplayState;
-}): ActiveThreadView {
-  const { dagRun, dagState, selectedDagNode, diffFiles, stream } = params;
-  const microActions = diffFiles.map((file) => ({
-    id: `diff:${file.filePath}`,
-    kind: 'edited' as const,
-    filePath: file.filePath,
-    addedLines: file.addedLines,
-    deletedLines: file.deletedLines,
-  }));
-
-  if (dagRun !== null) {
-    return buildFallbackDagRunActiveThread({
-      dagRun,
-      microActions,
-      stream,
-    });
-  }
-
-  const completedNodes =
-    dagState.kind === 'found'
-      ? dagState.nodes.filter((n) => n.lifecycle === 'completed').length
-      : 0;
-  const totalNodes = dagState.kind === 'found' ? dagState.nodes.length : 1;
-
-  return {
-    threadId: 'goal-thread',
-    title: i18n.t('dag.completion.goalThreadTitle'),
-    promptText: selectedDagNode?.objective ?? i18n.t('dag.completion.goalExecution'),
-    attachedSkillIds: [],
-    assistantIntro:
-      dagState.kind === 'found'
-        ? i18n.t('dag.completion.goalRevisionLoaded', { revision: dagState.dagRevision })
-        : i18n.t('dag.completion.goalExecutionLoaded'),
-    microActions,
-    stream,
-    inlineProgress: {
-      completedSteps: completedNodes,
-      totalSteps: totalNodes,
-      activeWorkers: 0,
-      activeVerifiers: 0,
-      runState: completedNodes > 0 && completedNodes === totalNodes ? 'COMPLETED' : null,
     },
   };
 }
@@ -322,7 +266,6 @@ export function resolveSelectedProjectedWaveDag(params: {
   }
   return (
     projectOrchestrationWaveToDagState({
-      dagState: { kind: 'none' },
       activeThreadSummary:
         activeThreadSummary?.dagRunId === targetDagRunId ? activeThreadSummary : null,
       activeDraftTurn: null,

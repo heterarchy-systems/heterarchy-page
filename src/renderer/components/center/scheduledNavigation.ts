@@ -107,7 +107,6 @@ function buildScheduledThreadSummary(
   if (occurrence.executionId === null) return null;
   const common = {
     workspaceId: job.workspaceId ?? '',
-    goalId: null,
     title: job.title,
     relativeAge: 'now',
     unread: false,

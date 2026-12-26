@@ -119,10 +119,6 @@ export interface ChatTurnExecutionDeps {
     bindObservableStreams: boolean,
     selectAsActiveRun?: boolean,
   ) => Promise<void>;
-  readonly loadForgeDagForWorkspace: (
-    workspace: WorkspaceRecord,
-    preferredGoalId: string | null,
-  ) => Promise<void>;
   readonly handleDiscussionSessionChange: (snapshot: DiscussionSessionSnapshot) => void;
   readonly t: TFunction;
 }
@@ -168,8 +164,6 @@ function applyNativeRunStudioView(params: {
   readonly deps: ChatTurnExecutionDeps;
   readonly run: DagRun;
   readonly stillViewingThread: boolean;
-  readonly loadedForgeDagForRunIds: Set<string>;
-  readonly targetReadyWorkspace: WorkspaceRecord;
 }): void {
   const { deps, run, stillViewingThread } = params;
   if (stillViewingThread) {
@@ -177,10 +171,6 @@ function applyNativeRunStudioView(params: {
     deps.setDagStudioOpen(true);
     deps.setWorkspacePaneOpen(false);
     deps.setActiveDagRunId(`dag-run-${run.dagRunId}`);
-  }
-  if (!params.loadedForgeDagForRunIds.has(run.dagRunId)) {
-    params.loadedForgeDagForRunIds.add(run.dagRunId);
-    void deps.loadForgeDagForWorkspace(params.targetReadyWorkspace, null);
   }
 }
 
@@ -247,7 +237,6 @@ function handleNativeDagRunObserved(params: {
   readonly writers: MessageWriters;
   readonly runLiveSync: ReturnType<typeof createDagRunLiveSyncController>;
   readonly persistedRunMetaIds: Set<string>;
-  readonly loadedForgeDagForRunIds: Set<string>;
   readonly tracking: NativeTrackingState;
   readonly run: DagRun;
   readonly members: readonly ComposerDagRunMember[];
@@ -296,8 +285,6 @@ function handleNativeDagRunObserved(params: {
     deps,
     run,
     stillViewingThread: deps.activeThreadIdRef.current === ctx.threadId,
-    loadedForgeDagForRunIds: params.loadedForgeDagForRunIds,
-    targetReadyWorkspace,
   });
 }
 
@@ -324,7 +311,6 @@ async function validateAndPrepareNativeWorkspace(params: {
 }): Promise<{
   readonly readyWorkspace: WorkspaceRecord;
   readonly scope: NonNullable<WorkspaceRecord['scope']>;
-  readonly registeredScope: NonNullable<WorkspaceRecord['registeredScope']>;
   readonly provider: 'codex' | 'agy' | 'claude';
 } | null> {
   const { deps, ctx } = params;
@@ -343,12 +329,11 @@ async function validateAndPrepareNativeWorkspace(params: {
   syncUpgradedDraftWorkspace(deps, ctx, readyWorkspace);
 
   const scope = readyWorkspace?.scope ?? null;
-  const registeredScope = readyWorkspace?.registeredScope ?? null;
   if (
     deps.gatewayHealth !== 'online' ||
     readyWorkspace === null ||
     scope === null ||
-    registeredScope?.active !== true
+    readyWorkspace.registeredScope?.active !== true
   ) {
     throw new Error(deps.t('errors.selectRegisteredWorkspace'));
   }
@@ -356,7 +341,7 @@ async function validateAndPrepareNativeWorkspace(params: {
   if (provider !== 'codex' && provider !== 'agy' && provider !== 'claude') {
     throw new Error(deps.t('errors.selectSupportedModel'));
   }
-  return { readyWorkspace, scope, registeredScope, provider };
+  return { readyWorkspace, scope, provider };
 }
 
 function buildNativeDagRunObserver(params: {
@@ -369,7 +354,6 @@ function buildNativeDagRunObserver(params: {
   readonly writers: MessageWriters;
   readonly runLiveSync: ReturnType<typeof createDagRunLiveSyncController>;
   readonly persistedRunMetaIds: Set<string>;
-  readonly loadedForgeDagForRunIds: Set<string>;
   readonly tracking: NativeTrackingState;
 }): NonNullable<Parameters<typeof runComposerDag>[0]['observer']> {
   const { deps, ctx, scope, writers, runLiveSync, tracking } = params;
@@ -386,7 +370,6 @@ function buildNativeDagRunObserver(params: {
         writers,
         runLiveSync,
         persistedRunMetaIds: params.persistedRunMetaIds,
-        loadedForgeDagForRunIds: params.loadedForgeDagForRunIds,
         tracking,
         run,
         members,
@@ -498,10 +481,9 @@ export async function runNativeOrchestrationSubmission(params: {
   const { deps, ctx, submission, overrides, writers, tracking } = params;
   const prepared = await validateAndPrepareNativeWorkspace({ deps, ctx });
   if (prepared === null) return;
-  const { readyWorkspace, scope, registeredScope, provider } = prepared;
+  const { readyWorkspace, scope, provider } = prepared;
 
   const launch = buildNativeLaunchInput({ deps, ctx, trimmed: params.trimmed, submission, overrides });
-  const loadedForgeDagForRunIds = new Set<string>();
   const persistedRunMetaIds = new Set<string>();
   const runLiveSync = createDagRunLiveSyncController({
     expectedDagMemberCount: launch.expectedDagMemberCount,
@@ -520,7 +502,6 @@ export async function runNativeOrchestrationSubmission(params: {
     await runComposerDag({
       client: deps.client,
       scope,
-      registeredScope,
       count: submission.count,
       provider,
       modelId: ctx.selection.modelId,
@@ -553,7 +534,6 @@ export async function runNativeOrchestrationSubmission(params: {
         writers,
         runLiveSync,
         persistedRunMetaIds,
-        loadedForgeDagForRunIds,
         tracking,
       }),
     });

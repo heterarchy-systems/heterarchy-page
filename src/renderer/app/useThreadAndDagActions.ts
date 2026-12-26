@@ -43,7 +43,6 @@ function useDagStudioOpenAndShutdown(params: ThreadAndDagParams) {
       activeWorkspaceId: domain.activeWorkspaceId,
       dagRunHistory: domain.dagRunHistory,
       rawWorkspaceDagRuns: domain.rawWorkspaceDagRuns,
-      dagHistory: domain.dagHistory,
     });
     if (resolved.matchedDagRun !== null) domain.setDagRun(resolved.matchedDagRun);
     if (resolved.activeDagRunId !== null) domain.setActiveDagRunId(resolved.activeDagRunId);
@@ -67,17 +66,9 @@ function useDagStudioOpenAndShutdown(params: ThreadAndDagParams) {
         selectedDagMemberId: domain.selectedDagMemberId,
         streamStore: gateway.streamStore,
         setDagRun: domain.setDagRun,
-        setDiffFiles: domain.setDiffFiles,
         setSelectedSnapshotId: domain.setSelectedSnapshotId,
         signal: controller.signal,
       });
-    } else if (
-      resolved.resolvedGoalId !== null &&
-      targetWorkspace !== null &&
-      !targetWorkspace.isLocalDraft &&
-      gateway.gatewayHealth === 'online'
-    ) {
-      void gateway.loadForgeDagForWorkspace(targetWorkspace, resolved.resolvedGoalId);
     }
   };
 
@@ -96,7 +87,7 @@ function useDagStudioOpenAndShutdown(params: ThreadAndDagParams) {
       knownProfiles: () => gateway.settingsCtrl.profilesRef.current,
       refreshProfiles: () => gateway.settingsCtrl.refreshProfiles(),
       mapInspection: (inspection, events, effectiveProfiles) =>
-        mapDagRunInspection(inspection, events, effectiveProfiles, null),
+        mapDagRunInspection(inspection, events, effectiveProfiles),
       setDraftThreads: domain.setDraftThreads,
       onUpsertDagRun: (mapped) => {
         domain.setDagRunHistory((prev) =>
@@ -161,21 +152,10 @@ function useDagRunListMutations(params: ThreadAndDagParams) {
   const handleDeleteDagRun = (targetDagId: string): void => {
     deleteDagRunAction({
       targetDagId,
-      client: gateway.client,
-      activeWorkspace: gateway.activeWorkspace,
-      gatewayHealth: gateway.gatewayHealth,
-      dagHistory: domain.dagHistory,
-      dagState: domain.dagState,
-      dagRunHistory: domain.dagRunHistory,
-      dagRun: domain.dagRun,
-      submissionRegistry: gateway.submissionRegistry,
-      streamStore: gateway.streamStore,
       handleDeleteOrchestrationDagRun,
       setSelectedNodeId: domain.setSelectedNodeId,
       setSelectedSnapshotId: domain.setSelectedSnapshotId,
-      setDagHistory: domain.setDagHistory,
       setActiveDagRunId: domain.setActiveDagRunId,
-      setDagState: domain.setDagState,
     });
   };
 
@@ -183,7 +163,6 @@ function useDagRunListMutations(params: ThreadAndDagParams) {
     toggleFavoriteDagRunAction({
       targetDagId,
       client: gateway.client,
-      setDagHistory: domain.setDagHistory,
       setDagRunHistory: domain.setDagRunHistory,
       setDagRun: domain.setDagRun,
     });
@@ -194,25 +173,8 @@ function useDagRunListMutations(params: ThreadAndDagParams) {
       targetDagId,
       newTitle,
       client: gateway.client,
-      setDagHistory: domain.setDagHistory,
       setDagRunHistory: domain.setDagRunHistory,
       setDagRun: domain.setDagRun,
-    });
-  };
-
-  const refreshActiveWorkspaceForgeDag = (): void => {
-    if (gateway.activeWorkspace === null || gateway.gatewayHealth !== 'online') return;
-    const targetGoalId = domain.dagState.kind === 'found' ? domain.dagState.goalId : null;
-    if (!gateway.activeWorkspace.isLocalDraft) {
-      void gateway.loadForgeDagForWorkspace(gateway.activeWorkspace, targetGoalId);
-      return;
-    }
-    void gateway.ensureWorkspaceScopeReady(gateway.activeWorkspace, undefined, gateway.client, {
-      swallowErrors: true,
-    }).then((ready) => {
-      if (ready !== null && !ready.isLocalDraft) {
-        void gateway.loadForgeDagForWorkspace(ready, targetGoalId);
-      }
     });
   };
 
@@ -220,7 +182,6 @@ function useDagRunListMutations(params: ThreadAndDagParams) {
     handleDeleteDagRun,
     handleToggleFavoriteDagRun,
     handleRenameDagRun,
-    refreshActiveWorkspaceForgeDag,
   };
 }
 
@@ -337,12 +298,10 @@ function useThreadSelectionAndPaneActions(params: ThreadAndDagParams) {
         gatewayHealth: gateway.gatewayHealth,
         workspaces: domain.workspaces,
         activeWorkspace: gateway.activeWorkspace,
-        activeWorkspaceId: domain.activeWorkspaceId,
         discussionSessions: gateway.discussionCtrl.discussionSessions,
         draftThreads: domain.draftThreads,
         dagRunHistory: domain.dagRunHistory,
         dagRun: domain.dagRun,
-        dagState: domain.dagState,
         selectedDiscussionIdRef: gateway.discussionCtrl.selectedDiscussionIdRef,
         activeThreadIdRef: domain.activeThreadIdRef,
         centerViewRef: rail.centerViewRef,
@@ -361,16 +320,9 @@ function useThreadSelectionAndPaneActions(params: ThreadAndDagParams) {
         handleDiscussionSessionChange: gateway.discussionCtrl.handleDiscussionSessionChange,
         openMemberStreamIfReady: gateway.openMemberStreamIfReady,
         refreshDagRunForThread,
-        loadForgeDagForWorkspace: gateway.loadForgeDagForWorkspace,
       },
       thread,
     );
-  };
-
-  const handleOpenFileDiff = (filePath: string): void => {
-    rail.setSelectedDiffFilePath(filePath);
-    rail.setWorkspaceTab('changes');
-    rail.setWorkspacePaneOpen(true);
   };
 
   const handleOpenDagTab = (): void => {
@@ -396,7 +348,6 @@ function useThreadSelectionAndPaneActions(params: ThreadAndDagParams) {
   return {
     refreshDagRunForThread,
     handleSelectThread,
-    handleOpenFileDiff,
     handleOpenDagTab,
     handleRunSlashAction,
   };

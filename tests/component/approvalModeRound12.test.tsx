@@ -34,7 +34,6 @@ function makeHandoffDefaults(approvalMode: ApprovalMode): DiscussionHandoffDefau
   return {
     dagModelMode: 'mixed',
     dagAgentCount: 3,
-    worktreeIsolated: true,
     dagExcludedModelIds: [],
     dagAgentSlots: slots,
     approvalMode,
@@ -143,7 +142,6 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
     const makeProps = (approvalMode: ApprovalMode) => ({
       draftText: '',
       activeWorkspaceName: 'repo',
-      worktreeIsolated: true,
       approvalMode,
       equippedSkillIds: [] as readonly string[],
       skills: [],
@@ -152,7 +150,6 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
       isSubmitting: false,
       mutationsLocked: false,
       onChangeDraftText: () => undefined,
-      onToggleWorktree: () => undefined,
       onCycleApprovalMode,
       onDelegateFullAccess,
       onSelectProfile: () => undefined,
@@ -258,9 +255,6 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
       timestampMs: 1_000,
     };
     const retryPlan = buildDagRetryLaunchPlan({

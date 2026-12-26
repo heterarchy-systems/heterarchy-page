@@ -1,7 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildOrganizationCollabLaunchWireBody } from '../../src/renderer/api/organizationCollabWire';
 import { createDagRunMemberFixture } from '../helpers/dagRunFixtures';
 import { resolveOperationalCollabPermissions } from '../../src/renderer/components/center/organization/launchOrganizationCollaborationDag';
 import { extractRunCommunication } from '../../src/renderer/components/center/organization/organizationExchangeExtractor';
@@ -19,7 +18,6 @@ import {
   parseGoalId,
   parseNodeId,
   parseProfileId,
-  parseRequestId,
   parseSha256Hex,
   parseSnapshotId,
   parseWorkspaceId,
@@ -402,36 +400,5 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
       allowLocalShell: false,
       allowNetwork: false,
     });
-
-    // P1 bug fix in organizationCollabWire: candidateIntents must reject non-empty mcpServers
-    expect(() =>
-      buildOrganizationCollabLaunchWireBody({
-        requestId: parseRequestId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
-        workspaceId: WS_ID,
-        title: 'Candidate launch',
-        prompt: 'Plan changes',
-        teamIds: ['team-1'],
-        ceoFullDelegation: false,
-        permissions: { allowWorkspaceWrite: false, allowLocalShell: false, allowNetwork: false },
-        mcpServers: [{ serverId: 'sky-backcraft' }],
-        candidateIntents: [
-          {
-            teamId: 'team-1',
-            memberProfileId: 'prof-1',
-            activityId: 'act-1',
-            goalId: GOAL_ID,
-            expectedGoalRevision: 1,
-            dagRevision: 1,
-            nodeId: NODE_ID,
-            expectedNodeRevision: 1,
-            writerLeaseId: 'lease-1',
-            expectedWriterLeaseRevision: 1,
-            expectedAgentRevision: 1,
-            scopedSource: { repositories: [] },
-            allowedPaths: ['src/'],
-          },
-        ],
-      }),
-    ).toThrow(/mcpServers/i);
   });
 });

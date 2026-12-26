@@ -3,29 +3,25 @@ import {
   pickDagRunExecutionContractFields,
 } from '../../shared/executionContracts';
 import { i18n } from '../i18n';
-import type { GoalId, SnapshotId } from '../../shared/ids';
+import type { SnapshotId } from '../../shared/ids';
 import type {
   DagRunEvent,
   DagRunInspection,
-  ForgeDagCurrentResult,
-  ForgeDagRunSettlementGetResult,
   WorkspaceSkillMetadata,
 } from '../api/types';
 import { resolveActiveDraftThreadView } from '../components/center/chatThreadIsolation';
 import { resolveIsolatedSelectedSnapshotEntry } from '../components/center/dagNodeSubagentSlots';
 import { mapDagRunMemberFromSqlite } from '../components/center/dagRunAuthority';
-import { buildFallbackExecutionActiveThread } from '../components/center/executionFlowCompletion';
+import { buildFallbackDagRunActiveThread } from '../components/center/executionFlowCompletion';
 import type { DraftThreadTurn } from '../components/center/scheduledNavigation';
 import type { ThreadSubmissionSnapshot } from '../components/center/threadSubmissionRegistry';
 import type { ProjectedWaveDagResult } from '../components/center/waveDagProjection';
 import type {
   ActiveThreadView,
   AgentProfileView,
-  CodeDiffFileView,
   DagNodeView,
   DagRunEventView,
   DagRunView,
-  DagStateView,
   StreamDisplayState,
   WorkspaceSkillView,
 } from '../components/types/uiModels';
@@ -53,42 +49,6 @@ export function mapSkillMetadata(skill: WorkspaceSkillMetadata): WorkspaceSkillV
     description: skill.description,
     scope: skill.scope,
     relativePath: skill.identifier,
-  };
-}
-
-export function mapDagResult(goalId: GoalId, result: ForgeDagCurrentResult): DagStateView {
-  if (!result.found) {
-    return { kind: 'missing', goalId };
-  }
-  return {
-    kind: 'found',
-    goalId: result.goal_id,
-    dagRevision: result.dag_revision,
-    nodes: result.nodes.map((node) => ({
-      nodeId: node.node_id,
-      ordinal: node.ordinal,
-      title: node.title,
-      objective: node.objective,
-      acceptance: node.acceptance,
-      lifecycle: node.lifecycle,
-      lifecycleReason: node.lifecycle_reason,
-      status: node.status,
-      waitingOn: node.waiting_on,
-      revision: node.revision,
-      evidenceCount: node.evidence_count,
-      createdAtMs: node.created_at_ms,
-      updatedAtMs: node.updated_at_ms,
-      snapshotId: null,
-    })),
-    edges: result.edges.map((edge) => ({
-      upstream: edge.upstream,
-      downstream: edge.downstream,
-    })),
-    lineage: result.lineage.map((item) => ({
-      priorNodeId: item.prior_node_id,
-      successorNodeId: item.successor_node_id,
-      kind: item.kind,
-    })),
   };
 }
 
@@ -158,7 +118,6 @@ export function mapDagRunInspection(
   inspection: DagRunInspection,
   events: readonly DagRunEvent[],
   profiles: readonly AgentProfileView[],
-  settlement: ForgeDagRunSettlementGetResult | null,
 ): DagRunView {
   const mappedMembers = inspection.members.map((member) =>
     mapDagRunMemberFromSqlite(inspection.run, member, profiles),
@@ -204,46 +163,9 @@ export function mapDagRunInspection(
     convergedCommitOid: inspection.run.convergedCommitOid,
     convergedTreeBlake3Hex: inspection.run.convergedTreeBlake3Hex,
     convergedDiffDigestHex: inspection.run.convergedDiffDigestHex,
-    settlementId: settlement?.receipt?.settlement_id ?? null,
-    settledFileCount: settlement?.receipt?.settled_file_count ?? null,
-    outboxSequence: settlement?.outbox_entry?.sequence ?? null,
     timestampMs: inspection.run.createdAtMs,
     endedAtMs: !isDagRunInProgressState(inspection.run.state) ? inspection.run.updatedAtMs : undefined,
   };
-}
-
-export function mapSettlementToDiffFiles(
-  settlement: ForgeDagRunSettlementGetResult | null,
-): readonly CodeDiffFileView[] {
-  const receipt = settlement?.receipt;
-  if (receipt === null || receipt === undefined) {
-    return [];
-  }
-  const upserted: CodeDiffFileView[] = receipt.upserted_paths.map((filePath) => ({
-    filePath,
-    changeKind: 'modified',
-    addedLines: 0,
-    deletedLines: 0,
-    lines: [
-      {
-        kind: 'hunk',
-        text: `settled tree ${receipt.settled_tree_blake3.slice(0, 12)} · commit ${receipt.converged_commit_oid.slice(0, 12)}`,
-      },
-    ],
-  }));
-  const deleted: CodeDiffFileView[] = receipt.deleted_paths.map((filePath) => ({
-    filePath,
-    changeKind: 'deleted',
-    addedLines: 0,
-    deletedLines: 0,
-    lines: [
-      {
-        kind: 'removed',
-        text: `- removed in settlement ${receipt.settlement_id}`,
-      },
-    ],
-  }));
-  return [...upserted, ...deleted];
 }
 
 export function mapStreamBufferToDisplay(
@@ -277,14 +199,11 @@ export function mapStreamBufferToDisplay(
 }
 
 export function resolveActiveThreadView(params: {
-  readonly selectedDagNode: DagNodeView | null;
   readonly streamSnapshot: StreamStoreSnapshot;
   readonly activeDraftTurn: DraftThreadTurn | null;
   readonly submissionSnapshot: ThreadSubmissionSnapshot;
   readonly activeBufferEntry: StreamBufferEntry | undefined;
-  readonly dagState: DagStateView;
   readonly dagRun: DagRunView | null;
-  readonly diffFiles: readonly CodeDiffFileView[];
 }): ActiveThreadView | null {
   if (params.activeDraftTurn !== null) {
     const draftLiveStatus = params.submissionSnapshot.liveChatStatusByThreadId.get(
@@ -294,8 +213,6 @@ export function resolveActiveThreadView(params: {
       draft: params.activeDraftTurn,
       streamEntries: params.streamSnapshot.entries,
       activeBufferEntry: params.activeBufferEntry,
-      selectedDagNode: params.selectedDagNode,
-      dagState: params.dagState,
       dagRun: params.dagRun,
       liveChatStatus:
         draftLiveStatus !== undefined
@@ -305,20 +222,10 @@ export function resolveActiveThreadView(params: {
     });
   }
 
-  if (params.dagRun !== null || params.dagState.kind === 'found') {
-    const streamKey =
-      params.selectedDagNode?.nodeId ?? params.dagRun?.dagRunId ?? 'active-stream';
-    return buildFallbackExecutionActiveThread({
+  if (params.dagRun !== null) {
+    return buildFallbackDagRunActiveThread({
       dagRun: params.dagRun,
-      dagState: params.dagState,
-      selectedDagNode: params.selectedDagNode,
-      diffFiles: params.diffFiles,
-      stream: mapStreamBufferToDisplay(
-        streamKey,
-        params.activeBufferEntry,
-        '',
-        params.selectedDagNode?.lifecycle === 'completed',
-      ),
+      stream: mapStreamBufferToDisplay(params.dagRun.dagRunId, params.activeBufferEntry, '', false),
     });
   }
 

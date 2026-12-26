@@ -3,7 +3,6 @@ import type { GatewayClient } from '../api/gatewayClient';
 import type { DiscussionSessionSnapshot } from '../components/center/DiscussionRoom';
 import type { DraftThreadTurn } from '../components/center/scheduledNavigation';
 import type {
-  DagRunHistoryItem,
   DagRunView,
   ThreadSummary,
 } from '../components/types/uiModels';
@@ -13,21 +12,11 @@ import { stripDagRunPrefix } from './appStateHelpers';
 export function toggleFavoriteDagRunAction(params: {
   readonly targetDagId: string;
   readonly client: GatewayClient;
-  readonly setDagHistory: Dispatch<SetStateAction<readonly DagRunHistoryItem[]>>;
   readonly setDagRunHistory?: Dispatch<SetStateAction<readonly DagRunView[]>> | undefined;
   readonly setDagRun?: Dispatch<SetStateAction<DagRunView | null>> | undefined;
 }): void {
   const rawRunId = stripDagRunPrefix(params.targetDagId);
   let nextFav = true;
-  params.setDagHistory((prev) =>
-    prev.map((d) => {
-      if (d.dagRunId === params.targetDagId || d.goalId === params.targetDagId) {
-        nextFav = d.favorite !== true;
-        return { ...d, favorite: nextFav };
-      }
-      return d;
-    }),
-  );
   params.setDagRunHistory?.((prev) =>
     prev.map((r) => {
       if (r.dagRunId === rawRunId) {
@@ -53,20 +42,12 @@ export function renameDagRunAction(params: {
   readonly targetDagId: string;
   readonly newTitle: string;
   readonly client: GatewayClient;
-  readonly setDagHistory: Dispatch<SetStateAction<readonly DagRunHistoryItem[]>>;
   readonly setDagRunHistory?: Dispatch<SetStateAction<readonly DagRunView[]>> | undefined;
   readonly setDagRun?: Dispatch<SetStateAction<DagRunView | null>> | undefined;
 }): void {
   const trimmed = params.newTitle.trim();
   if (trimmed.length === 0) return;
   const rawRunId = stripDagRunPrefix(params.targetDagId);
-  params.setDagHistory((prev) =>
-    prev.map((d) =>
-      d.dagRunId === params.targetDagId || d.goalId === params.targetDagId
-        ? { ...d, title: trimmed }
-        : d,
-    ),
-  );
   params.setDagRunHistory?.((prev) =>
     prev.map((r) => (r.dagRunId === rawRunId ? { ...r, title: trimmed } : r)),
   );

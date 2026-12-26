@@ -17,13 +17,12 @@ import {
 import { decodeDagRun } from '../../src/renderer/api/decoders';
 import {
   GatewayClient,
-  GatewayHttpError,
+  type GatewayHttpError,
   GatewayOfflineError,
   resolveBrowserGatewayClientOptions,
   resolveDesktopGatewayClientSwap,
 } from '../../src/renderer/api/gatewayClient';
 import {
-  fetchLocationWorkspacesWithFallback,
   synthesizeRegisteredForgeScope,
 } from '../../src/renderer/api/dagRunScopeRecovery';
 import {
@@ -105,7 +104,7 @@ describe('GatewayClient route contracts and error classification', () => {
     ).toBeNull();
   });
 
-  it('calls /forges/dags/current and /mixed/workspace-skills with exact query params', async () => {
+  it('calls /mixed/workspace-skills with exact query params', async () => {
     const capturedRequests: { url: string; method: string; headers: Headers; body: string | null }[] =
       [];
 
@@ -114,20 +113,6 @@ describe('GatewayClient route contracts and error classification', () => {
       const headers = new Headers(init?.headers);
       const body = typeof init?.body === 'string' ? init.body : null;
       capturedRequests.push({ url, method: init?.method ?? 'GET', headers, body });
-
-      if (url.endsWith('/forges/dags/current')) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              forge_api: 1,
-              request_id: '66666666-6666-4666-8666-666666666666',
-              ok: true,
-              result: { found: false },
-            }),
-            { status: 200 },
-          ),
-        );
-      }
 
       if (url.includes('/mixed/workspace-skills')) {
         return Promise.resolve(
@@ -157,33 +142,17 @@ describe('GatewayClient route contracts and error classification', () => {
       fetchImpl: fakeFetch,
     });
 
-    const dag = await client.readCurrentDag(
-      {
-        workspace_id: WS_ID,
-        workspace_revision: parseWorkspaceRevision(1),
-        locator: {
-          location_id: parseLocationId('77777777-7777-4777-8777-777777777777'),
-          expected_revision: parseLocationRevision(1),
-          relative_root: 'repo',
-        },
-      },
-      GOAL_ID,
-    );
-    expect(dag).toEqual({ found: false });
-
     const skills = await client.fetchWorkspaceSkills(WS_ID);
     expect(skills.skills).toHaveLength(1);
 
     const globalSkills = await client.fetchWorkspaceSkills();
     expect(globalSkills.skills).toHaveLength(1);
 
-    expect(capturedRequests[0]?.url).toBe('https://gateway.example.com/forges/dags/current');
-
-    expect(capturedRequests[1]?.url).toBe(
+    expect(capturedRequests[0]?.url).toBe(
       `https://gateway.example.com/mixed/workspace-skills?workspaceId=${WS_ID}`,
     );
 
-    expect(capturedRequests[2]?.url).toBe('https://gateway.example.com/mixed/workspace-skills');
+    expect(capturedRequests[1]?.url).toBe('https://gateway.example.com/mixed/workspace-skills');
   });
 
   it('sends canonical 5 attempt-key params + fromOffset on execution-snapshots output-stream', async () => {
@@ -357,7 +326,7 @@ describe('GatewayClient route contracts and error classification', () => {
     });
   });
 
-  it('calls mixed governance-overview, forge dag settle, and workspace events SSE', async () => {
+  it('resumes workspace events SSE from Last-Event-ID', async () => {
     const seenUrls: string[] = [];
     const seenHeaders: Headers[] = [];
     const encoder = new TextEncoder();
@@ -366,34 +335,6 @@ describe('GatewayClient route contracts and error classification', () => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       seenUrls.push(url);
       seenHeaders.push(new Headers(init?.headers));
-
-      if (url.includes('/forges/dags/settle')) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              forge_api: 1,
-              request_id: '66666666-6666-4666-8666-666666666666',
-              ok: true,
-              result: {
-                settlement_id: '88888888-8888-4888-8888-888888888888',
-                goal_id: GOAL_ID,
-                dag_revision: 4,
-                state: 'applied',
-                settled_at_ms: 1700000500,
-                terminal_sink_node_ids: [NODE_ID],
-                baseline_commit_oid: 'a'.repeat(40),
-                candidate_commit_oid: 'b'.repeat(40),
-                baseline_tree_blake3: 'c'.repeat(64),
-                settled_tree_blake3: 'd'.repeat(64),
-                settled_file_count: 2,
-                upserted_paths: ['src/a.ts'],
-                deleted_paths: [],
-              },
-            }),
-            { status: 200 },
-          ),
-        );
-      }
 
       if (url.includes('/orchestrations/workspaces/') && url.endsWith('/events')) {
         const stream = new ReadableStream<Uint8Array>({
@@ -541,7 +482,7 @@ describe('GatewayClient route contracts and error classification', () => {
     expect(abortedRun.state).toBe('ABORTED');
   });
 
-  it('discovers Forge workspaces via workspace.scope_snapshot, falls back only on 404/405 or absent method, and filters ghost Orchestration scopes', async () => {
+  it('discovers Forge workspaces via workspace.scope_snapshot, fails closed when it errors, and filters ghost Orchestration scopes', async () => {
     const locId = parseLocationId('77777777-7777-4777-8777-777777777777');
     const locRev = parseLocationRevision(2);
     const ghostWsId = parseWorkspaceId('99999999-9999-4999-8999-999999999999');
@@ -574,7 +515,7 @@ describe('GatewayClient route contracts and error classification', () => {
         return Promise.resolve(forgeOk([liveEntry]));
       },
     });
-    const liveList = await fetchLocationWorkspacesWithFallback(primaryClient, locId, locRev);
+    const liveList = await primaryClient.listForgeWorkspaceScopeSnapshot(locId, locRev);
     expect(liveList).toHaveLength(1);
     expect(primarySeen).toEqual([
       {
@@ -583,28 +524,7 @@ describe('GatewayClient route contracts and error classification', () => {
       },
     ]);
 
-    // 2. Fallback to /forges/workspaces/list ONLY on 404 or 405; non-404/405 errors fail closed.
-    for (const status of [404, 405] as const) {
-      const seenPaths: string[] = [];
-      const fallbackClient = new GatewayClient({
-        baseUrl: 'https://gateway.example.com',
-        fetchImpl: (input) => {
-          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-          const pathname = new URL(url).pathname;
-          seenPaths.push(pathname);
-          if (pathname === '/forges/workspaces/scope-snapshot') {
-            return Promise.resolve(
-              new Response(JSON.stringify({ code: 'NOT_FOUND', message: 'unsupported' }), { status }),
-            );
-          }
-          return Promise.resolve(forgeOk([liveEntry]));
-        },
-      });
-      const recovered = await fetchLocationWorkspacesWithFallback(fallbackClient, locId, locRev);
-      expect(recovered).toHaveLength(1);
-      expect(seenPaths).toEqual(['/forges/workspaces/scope-snapshot', '/forges/workspaces/list']);
-    }
-
+    // 2. A failure, a missing route included, reaches the caller without a second route.
     const failClosedPaths: string[] = [];
     const failingClient = new GatewayClient({
       baseUrl: 'https://gateway.example.com',
@@ -612,29 +532,17 @@ describe('GatewayClient route contracts and error classification', () => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         failClosedPaths.push(new URL(url).pathname);
         return Promise.resolve(
-          new Response(JSON.stringify({ code: 'UPSTREAM_ERROR', message: 'boom' }), { status: 500 }),
+          new Response(JSON.stringify({ code: 'NOT_FOUND', message: 'unsupported' }), { status: 404 }),
         );
       },
     });
-    await expect(fetchLocationWorkspacesWithFallback(failingClient, locId, locRev)).rejects.toMatchObject({
-      status: 500,
-      code: 'UPSTREAM_ERROR',
+    await expect(failingClient.listForgeWorkspaceScopeSnapshot(locId, locRev)).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
     });
     expect(failClosedPaths).toEqual(['/forges/workspaces/scope-snapshot']);
 
-    // 3. HTTP 405 on listForgeWorkspaceScopeSnapshot falls back cleanly to listForgeWorkspaces.
-    const legacyMockResult = await fetchLocationWorkspacesWithFallback(
-      {
-        listForgeWorkspaceScopeSnapshot: () =>
-          Promise.reject(new GatewayHttpError(405, 'METHOD_NOT_ALLOWED', 'not allowed', false)),
-        listForgeWorkspaces: () => Promise.resolve(liveList),
-      },
-      locId,
-      locRev,
-    );
-    expect(legacyMockResult).toEqual(liveList);
-
-    // 4. Ghost Orchestration scope filtering: drop synthesized scope when absent from enabled location snapshot.
+    // 3. Ghost Orchestration scope filtering: drop synthesized scope when absent from enabled location snapshot.
     const enabledLocations = [
       { location_id: locId, display_name: 'root', revision: locRev, state: 'enabled' as const },
     ];

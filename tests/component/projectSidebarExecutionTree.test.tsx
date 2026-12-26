@@ -13,7 +13,6 @@ function makeDiscussionThread(
 ): ThreadSummary {
   return {
     workspaceId: 'ws-1',
-    goalId: null,
     dagRunId: null,
     kind: 'discussion',
     status: 'completed',
@@ -29,7 +28,6 @@ function makeExecutionThread(
 ): ThreadSummary {
   return {
     workspaceId: 'ws-1',
-    goalId: 'goal-1',
     dagRunId: 'dag-run-1',
     kind: 'execution',
     status: 'running',
@@ -42,7 +40,6 @@ function makeExecutionThread(
 const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagModelMode: 'mixed',
   dagAgentCount: 3,
-  worktreeIsolated: false,
   dagExcludedModelIds: [],
   dagAgentSlots: [],
   approvalMode: 'approve_for_me',

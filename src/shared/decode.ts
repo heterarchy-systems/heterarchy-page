@@ -89,22 +89,6 @@ export function expectBoolean(value: unknown, path: string): boolean {
   return value;
 }
 
-export function expectLiteralTrue(value: unknown, path: string): true {
-  const flag = expectBoolean(value, path);
-  if (!flag) {
-    throw new WireDecodeError(path, 'expected literal boolean true');
-  }
-  return true;
-}
-
-export function expectLiteralFalse(value: unknown, path: string): false {
-  const flag = expectBoolean(value, path);
-  if (flag) {
-    throw new WireDecodeError(path, 'expected literal boolean false');
-  }
-  return false;
-}
-
 export function expectNumber(value: unknown, path: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new WireDecodeError(path, `expected finite number, got ${String(value)}`);

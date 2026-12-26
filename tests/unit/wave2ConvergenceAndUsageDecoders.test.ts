@@ -271,13 +271,9 @@ describe('Wave 2A G4 convergence, #seq receipts & R4 usage contracts', () => {
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
     };
 
     const projected = projectOrchestrationWaveToDagState({
-      dagState: { kind: 'none' },
       activeThreadSummary: null,
       activeDraftTurn: null,
       resolvedActiveThread: null,

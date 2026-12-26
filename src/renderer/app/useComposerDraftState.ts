@@ -17,7 +17,6 @@ import {
 export function useComposerDraftState() {
   const composerBridgeRef = useRef<IsolatedComposerHandle | null>(null);
   const [equippedSkillIds, setEquippedSkillIds] = useState<readonly string[]>([]);
-  const [worktreeIsolated, setWorktreeIsolated] = useState(true);
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>(loadPersistedApprovalMode);
   useEffect(() => {
     savePersistedApprovalMode(approvalMode);
@@ -58,7 +57,6 @@ export function useComposerDraftState() {
   return {
     composerBridgeRef,
     equippedSkillIds, setEquippedSkillIds,
-    worktreeIsolated, setWorktreeIsolated,
     approvalMode, setApprovalMode,
     executionMode, setExecutionMode,
     dagAgentCount, setDagAgentCount,

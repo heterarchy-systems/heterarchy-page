@@ -36,40 +36,6 @@ export type OrganizationCollabDelegationTrigger =
   | 'CROSS_TEAM_VETO_DEADLOCK'
   | 'FINAL_COLLAB_SIGN_OFF';
 
-export interface OrganizationCollabCandidateRepository {
-  readonly root: string;
-  readonly expectedHeadCommitOid: string;
-  readonly untrackedPaths?: readonly string[] | undefined;
-}
-
-export interface OrganizationCollabCandidateSource {
-  readonly repositories: readonly OrganizationCollabCandidateRepository[];
-}
-
-export interface OrganizationCollabCandidateScope {
-  readonly scopedSource: OrganizationCollabCandidateSource;
-  readonly allowedPaths: readonly string[];
-}
-
-export interface OrganizationCollabCandidateScopeCapsule extends OrganizationCollabCandidateScope {
-  readonly agentId: string;
-  readonly expectedAgentRevision: number;
-}
-
-export interface OrganizationCollabCandidateIntent extends OrganizationCollabCandidateScope {
-  readonly teamId: string;
-  readonly memberProfileId: string;
-  readonly activityId: string;
-  readonly goalId: string;
-  readonly expectedGoalRevision: number;
-  readonly dagRevision: number;
-  readonly nodeId: string;
-  readonly expectedNodeRevision: number;
-  readonly writerLeaseId: string;
-  readonly expectedWriterLeaseRevision: number;
-  readonly expectedAgentRevision: number;
-}
-
 export interface OrganizationCollabLaunchRequest {
   readonly requestId: RequestId;
   readonly workspaceId: WorkspaceId;
@@ -80,8 +46,6 @@ export interface OrganizationCollabLaunchRequest {
   readonly maxPeerRejectionRounds?: number | undefined;
   readonly permissions?: DagRunExecutionPermissions | undefined;
   readonly defaultWorktreePath?: string | undefined;
-  readonly mcpServers?: readonly (string | Readonly<Record<string, unknown>>)[] | undefined;
-  readonly candidateIntents?: readonly OrganizationCollabCandidateIntent[] | undefined;
 }
 
 export interface OrganizationCollabSession {

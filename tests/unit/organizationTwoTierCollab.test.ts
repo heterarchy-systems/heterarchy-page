@@ -5,26 +5,20 @@ import { createOrganizationLiveClientStub } from '../helpers/gatewayMock';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
   createRequestId,
-  parseActivityId,
   parseDagRunEventId,
   parseDagRunEventSeq,
   parseDagRunId,
   parseDagRunMemberId,
   parseDagRunRevision,
   parseProfileId,
-  parseLocationId,
-  parseLocationRevision,
   parseWorkspaceId,
-  parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../src/renderer/api/nativeOrganizationTypes';
 import {
-  decodeOrganizationCollabCandidateScopeCapsule,
   decodeOrganizationCollabInspection,
   decodeOrganizationCollabListResponse,
 } from '../../src/renderer/api/organizationCollabDecoders';
 import type {
-  OrganizationCollabCandidateIntent,
   OrganizationCollabInspection,
   OrganizationCollabSession,
 } from '../../src/renderer/api/organizationCollabTypes';
@@ -34,17 +28,12 @@ import type {
   DagRunEvent,
   DagRunInspection,
   DagRunMember,
-  ForgeWorkspaceScope,
-  ForgeWriterLeaseFoundResult,
 } from '../../src/renderer/api/types';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
-import type { OrganizationMultiTeamLaunchRequest } from '../../src/renderer/components/center/organization/organizationViewContracts';
 import {
-  buildOrganizationCollaborationLaunchRequest,
   launchOrganizationCollaborationDag,
   type OrganizationMultiTeamLaunchClient,
 } from '../../src/renderer/components/center/organization/launchOrganizationCollaborationDag';
-import { isCandidateWriterLeaseReadback } from '../../src/renderer/components/center/organization/organizationCollabCandidateIntentClient';
 import {
   buildOrganizationLiveProjection,
   ORCHESTRATOR_UNIT_ID,
@@ -463,6 +452,33 @@ describe('organizationCollabWire & decoders', () => {
     expect(body.ceoFullDelegation).toBe(false);
     expect(body.teamIds).toBeUndefined();
 
+    // The Gateway launch schema forbids unknown keys, so a fully populated request pins the exact set.
+    expect(
+      Object.keys(
+        buildOrganizationCollabLaunchWireBody({
+          requestId: createRequestId(),
+          workspaceId: parseWorkspaceId(WORKSPACE_ID),
+          title: 'Release',
+          prompt: 'Ship it',
+          teamIds: [TEAM_ARCH_ID],
+          ceoFullDelegation: true,
+          maxPeerRejectionRounds: 2,
+          permissions: { allowWorkspaceWrite: false, allowLocalShell: true, allowNetwork: true },
+          defaultWorktreePath: '/tmp/workspace',
+        }),
+      ).sort(),
+    ).toEqual([
+      'ceoFullDelegation',
+      'defaultWorktreePath',
+      'maxPeerRejectionRounds',
+      'permissions',
+      'prompt',
+      'requestId',
+      'teamIds',
+      'title',
+      'workspaceId',
+    ]);
+
     expect(() =>
       buildOrganizationCollabLaunchWireBody({
         requestId: createRequestId(),
@@ -600,145 +616,6 @@ describe('launchOrganizationCollaborationDag', () => {
       allowLocalShell: true,
       allowNetwork: false,
     });
-  });
-
-  it('keeps candidate authors on explicit least-privilege native launches and rejects non-empty mcpServers', () => {
-    const { ledger } = makeLedger();
-    const candidateIntent: OrganizationCollabCandidateIntent = {
-      teamId: TEAM_ARCH_ID,
-      memberProfileId: ARCH_P1,
-      activityId: 'aaaaaaaa-1111-4111-8111-111111111111',
-      goalId: 'bbbbbbbb-2222-4222-8222-222222222222',
-      expectedGoalRevision: 1,
-      dagRevision: 2,
-      nodeId: 'cccccccc-3333-4333-8333-333333333333',
-      expectedNodeRevision: 3,
-      writerLeaseId: 'dddddddd-4444-4444-8444-444444444444',
-      expectedWriterLeaseRevision: 4,
-      expectedAgentRevision: 1,
-      scopedSource: {
-        repositories: [{ root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: [] }],
-      },
-      allowedPaths: ['src/example.ts'],
-    };
-    const request: OrganizationMultiTeamLaunchRequest = {
-      organizationId: ORG_ID,
-      teamIds: [TEAM_ARCH_ID],
-      selectionMode: 'EXPLICIT_TEAMS',
-      ceoFullDelegation: false,
-      title: 'Scoped author run',
-      prompt: 'Implement the selected change',
-      candidateIntents: [candidateIntent],
-    };
-    const payload = buildOrganizationCollaborationLaunchRequest({
-      workspaceId: parseWorkspaceId(WORKSPACE_ID),
-      workspaceHostPath: '/tmp/workspace',
-      ledger,
-      request,
-    });
-    expect(payload.candidateIntents).toEqual([candidateIntent]);
-    expect(payload.permissions).toEqual({
-      allowWorkspaceWrite: false,
-      allowLocalShell: false,
-      allowNetwork: false,
-    });
-    expect(payload.mcpServers).toEqual([]);
-    expect(payload.defaultWorktreePath).toBeUndefined();
-    const wire = buildOrganizationCollabLaunchWireBody(payload);
-    expect(wire['candidateIntents']).toEqual([candidateIntent]);
-    expect(wire['mcpServers']).toEqual([]);
-    expect('defaultWorktreePath' in wire).toBe(false);
-
-    const poisonedPayload = {
-      ...payload,
-      mcpServers: ['sky-backcraft'],
-    };
-    expect(() => buildOrganizationCollabLaunchWireBody(poisonedPayload)).toThrow(RangeError);
-  });
-});
-
-describe('candidate source capsule', () => {
-  it('decodes the exact bounded capsule and rejects unknown fields and oversized paths', () => {
-    const capsule = {
-      agentId: '60000000-0000-4000-8000-000000000007',
-      expectedAgentRevision: 11,
-      scopedSource: {
-        repositories: [
-          { root: '.', expectedHeadCommitOid: 'a'.repeat(40), untrackedPaths: ['notes.md'] },
-        ],
-      },
-      allowedPaths: ['src/example.ts'],
-    };
-    expect(decodeOrganizationCollabCandidateScopeCapsule(JSON.stringify(capsule))).toEqual(capsule);
-    expect(() =>
-      decodeOrganizationCollabCandidateScopeCapsule(
-        JSON.stringify({ ...capsule, expectedAgentRevision: 0 }),
-      ),
-    ).toThrow(WireDecodeError);
-    const missingAgentContext: Record<string, unknown> = { ...capsule };
-    delete missingAgentContext.agentId;
-    expect(() =>
-      decodeOrganizationCollabCandidateScopeCapsule(JSON.stringify(missingAgentContext)),
-    ).toThrow(WireDecodeError);
-    expect(() =>
-      decodeOrganizationCollabCandidateScopeCapsule(JSON.stringify({ ...capsule, broad: true })),
-    ).toThrow(WireDecodeError);
-    expect(() =>
-      decodeOrganizationCollabCandidateScopeCapsule(
-        JSON.stringify({ ...capsule, allowedPaths: Array.from({ length: 64 }, () => 'p'.repeat(1_025)) }),
-      ),
-    ).toThrow(WireDecodeError);
-  });
-});
-
-describe('candidate writer lease readback', () => {
-  it('requires the exact active workspace, activity, lease, and revision before accepting an author scope', () => {
-    const scope: ForgeWorkspaceScope = {
-      workspace_id: parseWorkspaceId(WORKSPACE_ID),
-      workspace_revision: parseWorkspaceRevision(3),
-      locator: {
-        location_id: parseLocationId('dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
-        expected_revision: parseLocationRevision(2),
-        relative_root: 'project',
-      },
-    };
-    const activityId = parseActivityId('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
-    const writerLeaseId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
-    const expected = { scope, activityId, writerLeaseId, revision: 5 };
-    const readback: ForgeWriterLeaseFoundResult = {
-      found: true,
-      scope,
-      writer_lease_id: writerLeaseId,
-      workspace_id: scope.workspace_id,
-      activity_id: activityId,
-      owner_activity_id: activityId,
-      agent_id: ARCH_P1,
-      session_id: null,
-      owner_session_id: null,
-      revision: 5,
-      state: 'active',
-      observed_at_ms: 1,
-      status: 'active',
-      blocking_reason: null,
-      recovery_action: 'none',
-      acquired_at_ms: 1,
-      updated_at_ms: 1,
-      lease_until_ms: 2,
-      scopes: [],
-      total_scope_count: 0,
-      scope_offset: 0,
-      next_scope_offset: null,
-      scope_page_limit: 1,
-    };
-    expect(isCandidateWriterLeaseReadback(readback, expected)).toBe(true);
-    expect(isCandidateWriterLeaseReadback({ found: false }, expected)).toBe(false);
-    expect(
-      isCandidateWriterLeaseReadback(
-        { ...readback, activity_id: parseActivityId('11111111-1111-4111-8111-111111111111') },
-        expected,
-      ),
-    ).toBe(false);
-    expect(isCandidateWriterLeaseReadback({ ...readback, revision: 4 }, expected)).toBe(false);
   });
 });
 

@@ -31,11 +31,9 @@ import type {
   ConsoleLaunchAgentSlotInput,
   ConsoleLaunchDagRunRequest,
   ConsoleLaunchDagRunResponse,
-  ConsoleLaunchRegisteredScopeInput,
   DagRunExecutionPermissions,
   DagRunLaunchAcceptance,
   ForgeWorkspaceScope,
-  RegisteredWorkspaceScope,
 } from './types';
 
 export type {
@@ -49,7 +47,6 @@ export type {
 export interface ComposerDagParams {
   readonly client: GatewayClient;
   readonly scope: ForgeWorkspaceScope;
-  readonly registeredScope?: RegisteredWorkspaceScope | null | undefined;
   readonly count: number;
   readonly provider: CliEngine;
   readonly modelId: string;
@@ -108,23 +105,6 @@ export function resolveDefaultWorktreePath(
   }
   const relative = scope.locator.relative_root.trim();
   return relative.length > 0 ? relative : '.';
-}
-
-function toConsoleRegisteredScopeInput(
-  registeredScope: RegisteredWorkspaceScope | null | undefined,
-): ConsoleLaunchRegisteredScopeInput | undefined {
-  if (registeredScope === null || registeredScope === undefined) {
-    return undefined;
-  }
-  return {
-    workspaceId: registeredScope.workspaceId,
-    revision: registeredScope.revision,
-    locationId: registeredScope.locationId,
-    locationRevision: registeredScope.locationRevision,
-    workspaceRevision: registeredScope.workspaceRevision,
-    locator: registeredScope.locator,
-    active: registeredScope.active,
-  };
 }
 
 function prepareLaunchSlots(params: {
@@ -188,10 +168,6 @@ function prepareLaunchSlots(params: {
 
 const LOCALIZED_DAG_RUN_CONTRACT_ERRORS: ReadonlyMap<string, () => string> = new Map([
   ['SCOPE_STALE', () => i18n.t('dag.run.refreshScope')],
-  ['INVALID_MANIFEST_DIGEST', () => i18n.t('dag.run.invalidManifestDigest')],
-  ['DAG_NODE_NOT_ACTIVE', () => i18n.t('dag.run.selectActiveNode')],
-  ['INSUFFICIENT_ROSTER_FOR_QUORUM', () => i18n.t('dag.run.insufficientRosterForQuorum')],
-  ['FORGE_ANCHOR_REQUIRED_FOR_WRITE', () => i18n.t('dag.run.forgeAnchorRequiredForWrite')],
   ['MISSING_EXECUTION_PREFERENCE', () => i18n.t('dag.run.missingExecutionPreference')],
 ]);
 
@@ -201,17 +177,8 @@ export function mapDagRunContractError(error: unknown): never {
     if (resolveLocalized !== undefined) {
       throw new GatewayHttpError(error.status, error.code, resolveLocalized(), error.retryable);
     }
-    if (
-      error.code === 'LEASE_REQUIRED' ||
-      error.code === 'LEASE_CONFLICT' ||
-      error.code === 'CLI_PROVIDER_NOT_READY'
-    ) {
-      const msg =
-        error.message.trim().length > 0
-          ? error.message
-          : error.code === 'LEASE_REQUIRED'
-            ? i18n.t('dag.run.leaseRequired')
-            : error.code;
+    if (error.code === 'CLI_PROVIDER_NOT_READY') {
+      const msg = error.message.trim().length > 0 ? error.message : error.code;
       throw new GatewayHttpError(error.status, error.code, msg, error.retryable);
     }
   }
@@ -309,10 +276,7 @@ interface BaseConsoleLaunchPayloadInput {
 }
 
 function buildConsoleLaunchPayload(
-  params: BaseConsoleLaunchPayloadInput & {
-    readonly scope: ForgeWorkspaceScope;
-    readonly registeredScope: ConsoleLaunchRegisteredScopeInput | undefined;
-  },
+  params: BaseConsoleLaunchPayloadInput & { readonly scope: ForgeWorkspaceScope },
 ): ConsoleLaunchDagRunRequest {
   const trimmedTeamId = params.teamId?.trim() ?? '';
   const rawOrgId = params.organizationId?.trim() ?? '';
@@ -332,7 +296,6 @@ function buildConsoleLaunchPayload(
     effect: params.effect,
     ...(trimmedTeamId.length > 0 ? { teamId: trimmedTeamId } : {}),
     ...(trimmedOrganizationId.length > 0 ? { organizationId: trimmedOrganizationId } : {}),
-    ...(params.registeredScope !== undefined ? { registeredScope: params.registeredScope } : {}),
     executionPlan: params.executionPlan,
     staffingPolicy: params.staffingPolicy,
     stagedDagWaves: true,
@@ -349,7 +312,6 @@ async function launchConsoleDagRunWithScopeRetry(params: {
   readonly client: GatewayClient;
   readonly workspaceId: WorkspaceId;
   readonly scope: ForgeWorkspaceScope;
-  readonly registeredScope: RegisteredWorkspaceScope | null | undefined;
   readonly baseLaunchInput: BaseConsoleLaunchPayloadInput;
   readonly signal: AbortSignal;
 }): Promise<{
@@ -359,7 +321,6 @@ async function launchConsoleDagRunWithScopeRetry(params: {
   const bffPayload = buildConsoleLaunchPayload({
     ...params.baseLaunchInput,
     scope: params.scope,
-    registeredScope: toConsoleRegisteredScopeInput(params.registeredScope),
   });
 
   try {
@@ -381,7 +342,6 @@ async function launchConsoleDagRunWithScopeRetry(params: {
         const retriedPayload = buildConsoleLaunchPayload({
           ...params.baseLaunchInput,
           scope: refreshed.scope,
-          registeredScope: refreshed.registeredScope,
         });
         try {
           const launched = await params.client.launchConsoleDagRun(
@@ -471,7 +431,6 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     client,
     workspaceId,
     scope,
-    registeredScope: params.registeredScope,
     baseLaunchInput,
     signal,
   });

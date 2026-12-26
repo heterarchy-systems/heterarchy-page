@@ -1,6 +1,5 @@
 import type { GatewayClient } from '../api/gatewayClient';
 import {
-  fetchLocationWorkspacesWithFallback,
   synthesizeRegisteredForgeScope,
 } from '../api/dagRunScopeRecovery';
 import type {
@@ -145,12 +144,7 @@ export async function loadEnabledLocationWorkspaces(
       try {
         map.set(
           loc.location_id,
-          await fetchLocationWorkspacesWithFallback(
-            activeClient,
-            loc.location_id,
-            loc.revision,
-            signal,
-          ),
+          await activeClient.listForgeWorkspaceScopeSnapshot(loc.location_id, loc.revision, signal),
         );
       } catch {
         // Omit failed location so transient RPC errors are not misclassified as ghost scopes.

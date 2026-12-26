@@ -8,11 +8,9 @@ import type {
   EffectiveDagNodeStatus,
 } from '../../src/renderer/components/center/DagStudioStageGraph';
 import type {
-  CodeDiffFileView,
   DagNodeView,
   DagRunHistoryItem,
   DagRunView,
-  DagStateView,
 } from '../../src/renderer/components/types/uiModels';
 import { PlanDagTab } from '../../src/renderer/components/workspace/PlanDagTab';
 import { RightWorkspacePane } from '../../src/renderer/components/workspace/RightWorkspacePane';
@@ -88,10 +86,7 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
     ];
     const { container } = render(
       <PlanDagTab
-        dagState={{ kind: 'none' }}
         dagHistory={history}
-        selectedNodeId={null}
-        onSelectNode={vi.fn()}
         onOpenDagRun={onOpenDagRun}
         onToggleFavoriteDagRun={onToggleFavoriteDagRun}
         onRenameDagRun={onRenameDagRun}
@@ -123,7 +118,7 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
     const n2 = makeNode('node-b', { ordinal: 2, waitingOn: ['node-a'] });
     const view = render(
       <DagStudioCanvasView
-        dagState={{ kind: 'found', goalId: 'goal-p4', dagRevision: 1, nodes: [n1, n2], edges: [{ upstream: 'node-a', downstream: 'node-b' }], lineage: [] }}
+        dagState={{ kind: 'found', goalId: 'goal-p4', dagRevision: 1, nodes: [n1, n2], edges: [{ upstream: 'node-a', downstream: 'node-b' }] }}
         dagHistory={[{ ...makeDagRunHistoryItem('run-zoom', 'Zoom Run', 'ACTIVE', Date.now() - 60_000), nodes: [n1, n2], edges: [{ upstream: 'node-a', downstream: 'node-b' }] }]}
         activeDagRunId="run-zoom"
         selectedNodeId="node-a"
@@ -146,7 +141,7 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
 
     view.rerender(
       <DagStudioCanvasView
-        dagState={{ kind: 'found', goalId: 'goal-p4', dagRevision: 2, nodes: [n2], edges: [], lineage: [] }}
+        dagState={{ kind: 'found', goalId: 'goal-p4', dagRevision: 2, nodes: [n2], edges: [] }}
         dagHistory={[]}
         activeDagRunId={null}
         selectedNodeId="node-a"
@@ -192,17 +187,9 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
     expect(within(details).getAllByText((_t, el) => el?.tagName === 'TIME')).toHaveLength(2);
   });
 
-  it('renders honest found:false, lineage banner, and 2-step Forge settle button', async () => {
+  it('settles from step 2 of the changes tab once the candidate is ready', async () => {
     const user = userEvent.setup();
     const settleSpy = vi.fn(() => Promise.resolve());
-    const foundDag: DagStateView = {
-      kind: 'found',
-      goalId: 'goal-1',
-      dagRevision: 4,
-      nodes: [makeNode('n1', { lifecycle: 'completed', status: 'completed' }), makeNode('n2', { ordinal: 2, waitingOn: ['n1'] })],
-      edges: [{ upstream: 'n1', downstream: 'n2' }],
-      lineage: [{ priorNodeId: 'n0', successorNodeId: 'n2', kind: 'split' }],
-    };
     const dagRun: DagRunView = {
       dagRunId: 'dag-run-1',
       workspaceId: 'ws-1',
@@ -218,24 +205,25 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
       convergedCommitOid: 'b'.repeat(40),
       convergedTreeBlake3Hex: 'c'.repeat(64),
       convergedDiffDigestHex: 'a'.repeat(64),
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
     };
-    const diffs: readonly CodeDiffFileView[] = [{ filePath: 'parsers.py', changeKind: 'modified', addedLines: 1, deletedLines: 0, lines: [{ kind: 'added', text: '+x' }] }];
-    const base = {
-      open: true, dagRun, diffFiles: diffs, selectedDiffFilePath: 'parsers.py', branchLabel: 'wt',
-      mutationsLocked: false, isConverging: false, isSettling: false, gateError: null,
-      footerMeta: { forgeDagRevision: 4, governanceRevision: 3, sseEpoch: 2, sseSequence: 48 },
-      onClose: () => undefined, onSelectTab: () => undefined, onSelectDagNode: () => undefined,
-      onSelectDiffFile: () => undefined, onConvergeCandidate: vi.fn(() => Promise.resolve()), onForgeSettle: settleSpy,
-    };
-    const { rerender, container } = render(<RightWorkspacePane {...base} activeTab="dag" dagState={{ kind: 'missing', goalId: 'goal-1' }} selectedNodeId={null} />);
-    expect(screen.getByTestId('dag-missing-notice').textContent).toContain('found: false');
-    rerender(<RightWorkspacePane {...base} activeTab="dag" dagState={foundDag} selectedNodeId="n2" />);
-    expect(screen.getByTestId('dag-lineage-banner').textContent).toContain('split');
-    rerender(<RightWorkspacePane {...base} activeTab="changes" dagState={foundDag} selectedNodeId="n2" />);
-    await user.click(screen.getByRole('button', { name: /2\. Forge 정산/ }));
+    const { container } = render(
+      <RightWorkspacePane
+        open
+        activeTab="changes"
+        dagState={{ kind: 'none' }}
+        dagRun={dagRun}
+        mutationsLocked={false}
+        isConverging={false}
+        isSettling={false}
+        gateError={null}
+        footerMeta={{ governanceRevision: 3, sseEpoch: 2, sseSequence: 48 }}
+        onClose={() => undefined}
+        onSelectTab={() => undefined}
+        onConvergeCandidate={vi.fn(() => Promise.resolve())}
+        onForgeSettle={settleSpy}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '2. 실행 정산' }));
     expect(settleSpy).toHaveBeenCalledTimes(1);
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
   });

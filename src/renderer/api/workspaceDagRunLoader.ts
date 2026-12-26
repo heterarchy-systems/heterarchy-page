@@ -273,7 +273,6 @@ function buildParentedThreadSummary(params: {
   return {
     id: execThreadId,
     workspaceId,
-    goalId: null,
     dagRunId: runItem.dagRunId,
     kind: 'execution',
     executionMode: link.executionMode,
@@ -314,7 +313,6 @@ function buildConversationThreadIfPresent(params: {
   return {
     id: convThreadId,
     workspaceId,
-    goalId: null,
     dagRunId: primaryUnparented.runItem.dagRunId,
     status: convStatus,
     title: pickCustomTitle(convMeta?.customTitle, null, primaryUnparented.runItem.title),

@@ -50,7 +50,6 @@ export interface FloatingComposerProps {
   readonly activeWorkspaceName: string | null;
   readonly gatewayUrl?: string | undefined;
   readonly onOpenMcpSettings?: (() => void) | undefined;
-  readonly worktreeIsolated: boolean;
   readonly approvalMode: ApprovalMode;
   readonly executionMode?: ComposerExecutionMode | undefined;
   readonly modelMode?: ExecutionModelModeControl | undefined;
@@ -70,7 +69,6 @@ export interface FloatingComposerProps {
   readonly isSubmitting: boolean;
   readonly mutationsLocked: boolean;
   readonly onChangeDraftText: (nextText: string) => void;
-  readonly onToggleWorktree: (isolated: boolean) => void;
   readonly enableUiMockups?: boolean | undefined;
   readonly onToggleUiMockups?: (() => void) | undefined;
   readonly onCycleApprovalMode: () => void;
@@ -184,12 +182,10 @@ function FloatingComposerImpl(props: FloatingComposerProps): ReactElement {
           activeAgentCount={orch.activeAgentCount}
           organizationTeams={props.organizationTeams ?? []}
           selectedTeamId={props.selectedTeamId ?? null}
-          worktreeIsolated={props.worktreeIsolated}
           disabled={controlsDisabled}
           onSelectExecutionMode={orch.handleSelectExecutionMode}
           onSelectAgentCount={orch.slots.handleSelectAgentCount}
           onChangeSelectedTeamId={props.onChangeSelectedTeamId}
-          onToggleWorktree={props.onToggleWorktree}
         />
 
         <AutopilotPreflightSection

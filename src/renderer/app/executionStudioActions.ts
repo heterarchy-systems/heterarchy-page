@@ -197,7 +197,7 @@ export async function retryFromStageAction(deps: RetryStageDeps): Promise<void> 
     refreshProfiles: deps.refreshProfiles,
     mapInspection: (insp, events, profs) =>
       applyDagRunConsoleMeta(
-        mapDagRunInspection(insp, events, profs, null),
+        mapDagRunInspection(insp, events, profs),
         deps.consoleItemMetaByKeyRef.current.get(`dag:${insp.run.dagRunId}`),
       ),
   });

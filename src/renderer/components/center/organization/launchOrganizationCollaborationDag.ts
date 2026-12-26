@@ -57,30 +57,8 @@ function resolveSelectionMode(
   return request.teamIds.length > 0 ? 'EXPLICIT_TEAMS' : 'CEO_AUTONOMOUS';
 }
 
-function resolveCandidateIntents(
-  request: OrganizationMultiTeamLaunchRequest,
-  selectionMode: 'CEO_AUTONOMOUS' | 'EXPLICIT_TEAMS',
-  selectedTeamIds: readonly string[],
-): NonNullable<OrganizationMultiTeamLaunchRequest['candidateIntents']> {
-  const candidateIntents = request.candidateIntents ?? [];
-  if (candidateIntents.length === 0) return candidateIntents;
-  if (selectionMode !== 'EXPLICIT_TEAMS' || request.ceoFullDelegation === true) {
-    throw new Error('Forge candidate intents require explicit teams and CEO delegation disabled');
-  }
-  const selectedIds = new Set(selectedTeamIds);
-  const intentTeamIds = new Set<string>();
-  for (const intent of candidateIntents) {
-    if (!selectedIds.has(intent.teamId) || intentTeamIds.has(intent.teamId)) {
-      throw new Error('Forge candidate intents must name one author in each explicitly selected team');
-    }
-    intentTeamIds.add(intent.teamId);
-  }
-  return candidateIntents;
-}
-
 /**
- * Direct file edits stay off (source edits need explicit Forge candidate intents); shell and domain MCP
- * writes stay on for workers and helpers when the approval mode or full CEO delegation allows them.
+ * Direct file edits stay off; shell and domain MCP writes stay on for workers and helpers when the approval mode or full CEO delegation allows them.
  */
 export function resolveOperationalCollabPermissions(
   approvalMode: ComposerApprovalMode | undefined,
@@ -94,29 +72,6 @@ export function resolveOperationalCollabPermissions(
     allowWorkspaceWrite: false,
     allowLocalShell: true,
     allowNetwork,
-  };
-}
-
-function buildCandidateLaunchFields(
-  candidateIntents: NonNullable<OrganizationMultiTeamLaunchRequest['candidateIntents']>,
-  approvalMode: ComposerApprovalMode | undefined,
-  ceoFullDelegation: boolean,
-  trimmedWorktree: string,
-): Pick<
-  OrganizationCollabLaunchRequest,
-  'candidateIntents' | 'permissions' | 'mcpServers' | 'defaultWorktreePath'
-> {
-  if (candidateIntents.length > 0) {
-    return {
-      candidateIntents,
-      permissions: { allowWorkspaceWrite: false, allowLocalShell: false, allowNetwork: false },
-      mcpServers: [],
-    };
-  }
-  const permissions = resolveOperationalCollabPermissions(approvalMode, ceoFullDelegation);
-  return {
-    permissions,
-    ...(trimmedWorktree.length > 0 ? { defaultWorktreePath: trimmedWorktree } : {}),
   };
 }
 
@@ -147,16 +102,9 @@ export function buildOrganizationCollaborationLaunchRequest(params: {
   if (selectionMode === 'EXPLICIT_TEAMS' && explicitTeamIds.length === 0) {
     throw new Error('Explicit team collaboration requires at least 1 active team with members');
   }
-  const candidateIntents = resolveCandidateIntents(request, selectionMode, explicitTeamIds);
   const trimmedTitle = request.title.trim();
   const trimmedWorktree = workspaceHostPath?.trim() ?? '';
   const ceoFullDelegation = request.ceoFullDelegation === true;
-  const candidateLaunchFields = buildCandidateLaunchFields(
-    candidateIntents,
-    approvalMode,
-    ceoFullDelegation,
-    trimmedWorktree,
-  );
   return {
     requestId: createRequestId(),
     workspaceId,
@@ -167,7 +115,8 @@ export function buildOrganizationCollaborationLaunchRequest(params: {
     ...(request.maxPeerRejectionRounds !== undefined
       ? { maxPeerRejectionRounds: request.maxPeerRejectionRounds }
       : {}),
-    ...candidateLaunchFields,
+    permissions: resolveOperationalCollabPermissions(approvalMode, ceoFullDelegation),
+    ...(trimmedWorktree.length > 0 ? { defaultWorktreePath: trimmedWorktree } : {}),
   };
 }
 

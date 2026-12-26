@@ -281,39 +281,3 @@ export async function abortOrchestrationDagRunBeforeDeleteAndPurge(params: {
     dagRunId: params.dagRunId,
   });
 }
-
-/**
- * Aborts any matching local Forge Goal DAG submission (and linked DAG run if active)
- * before purging snapshot artifacts for the deleted Forge DAG item.
- */
-export async function abortForgeDagBeforeDeleteAndPurge(params: {
-  readonly client: DeleteAbortCleanupClient;
-  readonly workspaceId: string | null | undefined;
-  readonly gatewayOnline: boolean;
-  readonly dagRunId: string;
-  readonly dagRunHistory: readonly DagRunView[];
-  readonly dagRun: DagRunView | null;
-  readonly submissionRegistry: ThreadSubmissionRegistry;
-  readonly purgeSnapshots: () => void;
-}): Promise<void> {
-  const abortedEntries = params.submissionRegistry.abortMatching({
-    dagRunId: params.dagRunId,
-  });
-  const matchedRunIds = new Set<string>();
-  for (const entry of abortedEntries) {
-    if (entry.dagRunId !== null) {
-      matchedRunIds.add(entry.dagRunId);
-    }
-  }
-  const parsedWorkspaceId = tryParseWorkspaceId(params.workspaceId);
-  if (params.gatewayOnline && parsedWorkspaceId !== null && matchedRunIds.size > 0) {
-    await abortLiveDagRuns({
-      client: params.client,
-      workspaceId: parsedWorkspaceId,
-      dagRunIds: matchedRunIds,
-      dagRunHistory: params.dagRunHistory,
-      dagRun: params.dagRun,
-    });
-  }
-  params.purgeSnapshots();
-}

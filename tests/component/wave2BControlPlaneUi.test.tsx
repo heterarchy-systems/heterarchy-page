@@ -134,7 +134,6 @@ function makeComposerProps(overrides: Partial<FloatingComposerProps> = {}): Floa
   return {
     draftText: 'Refactor OAuth token refresh flow cleanly',
     activeWorkspaceName: 'heterarchy-page',
-    worktreeIsolated: true,
     approvalMode: 'approve_for_me',
     executionMode: 'dag',
     dagAgentCount: 3,
@@ -144,7 +143,6 @@ function makeComposerProps(overrides: Partial<FloatingComposerProps> = {}): Floa
     isSubmitting: false,
     mutationsLocked: false,
     onChangeDraftText: () => undefined,
-    onToggleWorktree: () => undefined,
     onCycleApprovalMode: () => undefined,
     onSelectProfile: () => undefined,
     onAttachSkill: () => undefined,
@@ -540,7 +538,6 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     const defaults: DiscussionHandoffDefaults = {
       dagModelMode: 'mixed',
       dagAgentCount: 3,
-      worktreeIsolated: true,
       dagExcludedModelIds: [],
       dagAgentSlots: buildAutoAgentSlots(3, []),
       approvalMode: 'approve_for_me',

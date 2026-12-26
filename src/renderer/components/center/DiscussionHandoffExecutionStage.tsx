@@ -45,14 +45,12 @@ interface HandoffExecutionStripProps {
   readonly activeAgentCount: number;
   readonly launchableTeams: readonly OrganizationTeamOption[];
   readonly selectedTeamId: string | null;
-  readonly worktreeIsolated: boolean;
   readonly slotsExpanded: boolean;
   readonly slotCount: number;
   readonly launching: boolean;
   readonly onSelectModelMode: (mode: ExecutionModelMode) => void;
   readonly onChangeTeam: (teamId: string | null) => void;
   readonly onSelectAgentCount: (count: number) => void;
-  readonly onToggleWorktree: (next: boolean) => void;
   readonly onToggleSlotsExpanded: () => void;
 }
 
@@ -62,14 +60,12 @@ function HandoffExecutionStrip({
   activeAgentCount,
   launchableTeams,
   selectedTeamId,
-  worktreeIsolated,
   slotsExpanded,
   slotCount,
   launching,
   onSelectModelMode,
   onChangeTeam,
   onSelectAgentCount,
-  onToggleWorktree,
   onToggleSlotsExpanded,
 }: HandoffExecutionStripProps): ReactElement {
   const { t } = useTranslation();
@@ -163,17 +159,6 @@ function HandoffExecutionStrip({
           );
         })}
       </div>
-
-      <label className="inline-flex cursor-pointer select-none items-center gap-1.5 text-xs font-medium text-[var(--foreground)]">
-        <input
-          type="checkbox"
-          checked={worktreeIsolated}
-          disabled={launching}
-          onChange={(event) => { onToggleWorktree(event.target.checked); }}
-          className="accent-[var(--foreground)]"
-        />
-        <span>{t('discussionOutcome.handoff.worktreeIsolation')}</span>
-      </label>
 
       <button
         type="button"
@@ -285,7 +270,6 @@ export interface DiscussionHandoffExecutionStageProps {
   readonly activeAgentCount: number;
   readonly launchableTeams: readonly OrganizationTeamOption[];
   readonly selectedTeamId: string | null;
-  readonly worktreeIsolated: boolean;
   readonly slotsExpanded: boolean;
   readonly modelPoolExpanded: boolean;
   readonly approvalMode: ApprovalMode;
@@ -310,7 +294,6 @@ export interface DiscussionHandoffExecutionStageProps {
   readonly onSelectModelMode: (mode: ExecutionModelMode) => void;
   readonly onChangeTeam: (teamId: string | null) => void;
   readonly onSelectAgentCount: (count: number) => void;
-  readonly onToggleWorktree: (next: boolean) => void;
   readonly onToggleSlotsExpanded: () => void;
   readonly onToggleModelPool: () => void;
   readonly onSelectCoordinatorModel: (model: BenchmarkModelSpec) => void;
@@ -355,14 +338,12 @@ export function DiscussionHandoffExecutionStage(
         activeAgentCount={props.activeAgentCount}
         launchableTeams={props.launchableTeams}
         selectedTeamId={props.selectedTeamId}
-        worktreeIsolated={props.worktreeIsolated}
         slotsExpanded={props.slotsExpanded}
         slotCount={props.reconciledSlots.length}
         launching={props.launching}
         onSelectModelMode={props.onSelectModelMode}
         onChangeTeam={props.onChangeTeam}
         onSelectAgentCount={props.onSelectAgentCount}
-        onToggleWorktree={props.onToggleWorktree}
         onToggleSlotsExpanded={props.onToggleSlotsExpanded}
       />
 

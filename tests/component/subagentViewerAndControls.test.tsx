@@ -14,6 +14,7 @@ import {
 } from '../../src/renderer/components/center/DiscussionHandoffExecutionControls';
 import { buildDefaultAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import type { DagStateView } from '../../src/renderer/components/types/uiModels';
+import { i18n } from '../../src/renderer/i18n';
 
 afterEach(() => {
   cleanup();
@@ -77,7 +78,6 @@ function makeThreeStageDagState(): DagStateView {
       { upstream: COORD_ID, downstream: WORKER_ID },
       { upstream: WORKER_ID, downstream: VERIFIER_ID },
     ],
-    lineage: [],
   };
 }
 
@@ -260,11 +260,13 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
     expect(onRetry).toHaveBeenCalledWith(1, WORKER_ID);
   });
 
-  it('keeps dag-run-* runs in projected wave mode even when isProjectedWaveRun prop is false', () => {
-    const dagState = makeThreeStageDagState();
+  it('offers a resume for an idle dag-run-* run even when isProjectedWaveRun prop is false', () => {
+    const base = makeThreeStageDagState();
+    if (base.kind !== 'found') throw new Error('Expected a found DAG');
+    const nodes = base.nodes.map((node) => ({ ...node, lifecycle: 'pending' as const, status: 'pending' as const }));
     render(
       <DagStudioCanvasView
-        dagState={dagState}
+        dagState={{ ...base, nodes }}
         dagHistory={[
           {
             dagRunId: 'dag-run-live-1',
@@ -273,23 +275,23 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
             state: 'ACTIVE',
             updatedAtLabel: '방금 전',
             timestampMs: 1_795_000_000_000,
-            nodes: dagState.kind === 'found' ? dagState.nodes : [],
-            edges: dagState.kind === 'found' ? dagState.edges : [],
+            nodes,
+            edges: base.edges,
           },
         ]}
         activeDagRunId="dag-run-live-1"
         selectedNodeId={COORD_ID}
         stream={null}
         isProjectedWaveRun={false}
-        onConvergeCandidate={vi.fn(() => Promise.resolve())}
-        onForgeSettle={vi.fn(() => Promise.resolve())}
+        isDispatchingWave={false}
         onSelectNode={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
     );
 
-    expect(screen.queryByRole('button', { name: /1\. 후보 수렴/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /2\. Forge 정산/ })).toBeNull();
+    expect(screen.getByTestId('dag-overall-verdict-pill')).toHaveTextContent(
+      i18n.t('dag.runStatus.awaitingNextStage'),
+    );
   });
 
   it('renders role-aware pre-execution subagent toggles in Handoff DAG slots and Coordinator bar', async () => {
@@ -431,7 +433,6 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
         { upstream: WORKER_ID, downstream: VERIFIER_ID },
         { upstream: WORKER_2_ID, downstream: VERIFIER_ID },
       ],
-      lineage: [],
     };
 
     function AutonomousToggleHarness(): ReactElement {

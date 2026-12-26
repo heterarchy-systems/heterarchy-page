@@ -216,17 +216,6 @@ function makeBaseGatewayFallback(url: string, method: string): Response {
   if (url.endsWith('/diagnostics/console/discussions') && method === 'GET') return jsonResponse({ sessions: [] });
   if (url.endsWith('/diagnostics/console/discussion/personas')) return jsonResponse({ personas: [] });
   if (url.endsWith('/diagnostics/console/discussion/verify-citations')) return jsonResponse({ items: [] });
-  if (url.endsWith('/forges/activities/list')) {
-    return jsonResponse({
-      forge_api: 1,
-      request_id: REQUEST_ID,
-      ok: true,
-      result: { scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR }, activities: [] },
-    });
-  }
-  if (url.endsWith('/forges/dags/current')) {
-    return jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { found: false } });
-  }
   if (url.endsWith('/diagnostics/console/notifications')) {
     return jsonResponse({ redisConnected: false, channel: 'none', retentionDays: 3, items: [] });
   }

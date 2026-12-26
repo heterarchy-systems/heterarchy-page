@@ -35,7 +35,6 @@ import type {
 import { resolveDiscussionChromeState } from '../components/workspace/discussionPaneHelpers';
 import {
   CENTER_VIEW_TITLE_KEYS,
-  readBufferForNodeFromSnapshot,
   resolveProjectGateActive,
 } from './appContracts';
 import { getReadyProjects } from './appStateHelpers';
@@ -60,7 +59,6 @@ import { useFullScreenStudioConvergence } from './useDagConvergenceProjection';
 import type { GatewayBootstrapAndWorkspace } from './useGatewayBootstrapAndWorkspace';
 import { useNotificationsTriageState } from './useNotificationsTriageState';
 import type { WorkspaceDomainState } from './useWorkspaceDomainState';
-import { tryParseNodeId } from '../api/snapshotOutputHelpers';
 
 function useWorkspaceThreadList(
   domain: WorkspaceDomainState,
@@ -249,27 +247,16 @@ function useResolvedActiveThread(params: {
   readonly t: TFunction;
 }) {
   const { rail, domain, gateway, threads, t } = params;
-  const selectedDagNode =
-    domain.dagState.kind === 'found'
-      ? (domain.dagState.nodes.find((n) => n.nodeId === domain.selectedNodeId) ??
-          domain.dagState.nodes.at(0) ??
-          null)
-      : null;
-  const parsedSelectedNodeId =
-    selectedDagNode !== null ? tryParseNodeId(selectedDagNode.nodeId) : null;
   const activeBufferEntry =
     domain.selectedSnapshotId !== null
       ? gateway.streamSnapshot.entries.get(domain.selectedSnapshotId)
-      : readBufferForNodeFromSnapshot(gateway.streamSnapshot, parsedSelectedNodeId);
+      : undefined;
   const resolvedActiveThread: ActiveThreadView | null = resolveActiveThreadView({
-    selectedDagNode,
     streamSnapshot: gateway.streamSnapshot,
     activeDraftTurn: threads.activeDraftTurn,
     submissionSnapshot: gateway.submissionSnapshot,
     activeBufferEntry,
-    dagState: domain.dagState,
     dagRun: domain.dagRun,
-    diffFiles: domain.diffFiles,
   });
   const headerTitle =
     rail.centerView === 'thread'
@@ -289,7 +276,6 @@ function useActiveDagStudioProjection(params: {
   const { resolvedActiveThread, headerTitle } = useResolvedActiveThread(params);
   const projectedWaveDag = resolveSelectedProjectedWaveDag({
     primaryProjected: projectOrchestrationWaveToDagState({
-      dagState: domain.dagState,
       activeThreadSummary: threads.activeThreadSummary,
       activeDraftTurn: threads.activeDraftTurn,
       resolvedActiveThread,
@@ -302,13 +288,12 @@ function useActiveDagStudioProjection(params: {
     activeThreadSummary: threads.activeThreadSummary,
     activeWorkspaceId: domain.activeWorkspaceId,
   });
-  const effectiveDagState: DagStateView = projectedWaveDag?.dagState ?? domain.dagState;
+  const effectiveDagState: DagStateView = projectedWaveDag?.dagState ?? { kind: 'none' };
   const effectiveDagProgress: ForgeDagProgressResponse | null =
-    projectedWaveDag?.dagProgress ?? (domain.dagState.kind === 'found' ? domain.dagProgress : null);
+    projectedWaveDag?.dagProgress ?? null;
   const effectiveDagHistory: readonly DagRunHistoryItem[] = buildEffectiveDagHistory({
     projectedWaveDag,
     dagRunHistory: domain.dagRunHistory,
-    dagHistory: domain.dagHistory,
     activeWorkspaceId: domain.activeWorkspaceId,
   });
   const effectiveActiveDagRunId: string | null =
@@ -451,14 +436,13 @@ export function useAppDerivedViewState(params: {
     () => ({
       dagModelMode: composer.dagModelMode,
       dagAgentCount: composer.dagAgentCount,
-      worktreeIsolated: composer.worktreeIsolated,
       dagExcludedModelIds: composer.dagExcludedModelIds,
       dagAgentSlots: composer.dagAgentSlots,
       approvalMode: composer.approvalMode,
     }),
     [
-      composer.dagModelMode, composer.dagAgentCount, composer.worktreeIsolated,
-      composer.dagExcludedModelIds, composer.dagAgentSlots, composer.approvalMode,
+      composer.dagModelMode, composer.dagAgentCount, composer.dagExcludedModelIds,
+      composer.dagAgentSlots, composer.approvalMode,
     ],
   );
 
@@ -474,13 +458,12 @@ export function useAppDerivedViewState(params: {
   );
   const rightPaneFooterMeta = useMemo(
     () => ({
-      forgeDagRevision: domain.dagState.kind === 'found' ? domain.dagState.dagRevision : null,
       governanceRevision: domain.governanceRevision,
       sseEpoch: gateway.realtimeState.lastCursor?.epoch ?? null,
       sseSequence: gateway.realtimeState.lastCursor?.sequence ?? null,
     }),
     [
-      domain.dagState, domain.governanceRevision,
+      domain.governanceRevision,
       gateway.realtimeState.lastCursor?.epoch, gateway.realtimeState.lastCursor?.sequence,
     ],
   );

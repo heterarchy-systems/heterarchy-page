@@ -267,7 +267,7 @@ export const koDiscussionArena: LocaleShape<typeof enDiscussionArena> = {
       '실행 시점에 해당 팀의 현직 리더와 활성 멤버가 동적으로 소집됩니다.',
     agendaLabel: '예약 안건 및 실행 지시',
     maxRoundsLabel: '토론 최대 라운드',
-    dagWriteAccessLabel: '단기 쓰기 Lease 자동 발급·반납',
+    dagWriteAccessLabel: '워크스페이스 쓰기 허용',
     injectPriorSummaryLabel: '이전 실행 결과 요약 이어받기',
     requiresCeoApprovalLabel: 'CEO 결재 승인 후 활성화',
     escalationReasonLabel: 'CEO 결재 요청 사유',

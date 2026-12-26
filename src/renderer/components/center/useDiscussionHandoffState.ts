@@ -127,7 +127,6 @@ function buildHandoffSnapshot(
     executionMode: 'dag',
     dagModelMode: patch.dagModelMode ?? base.dagModelMode,
     dagAgentCount: patch.dagAgentCount ?? base.dagAgentCount,
-    worktreeIsolated: patch.worktreeIsolated ?? base.worktreeIsolated,
     approvalMode: patch.approvalMode ?? base.approvalMode,
     dagExcludedModelIds: patch.dagExcludedModelIds ?? base.dagExcludedModelIds,
     dagAgentSlots: patch.dagAgentSlots ?? base.dagAgentSlots,
@@ -398,7 +397,6 @@ export function useDiscussionHandoffState(
   const [additionalInstructions, setAdditionalInstructions] = useState(() => saved?.additionalInstructions ?? '');
   const [dagModelMode, setDagModelMode] = useState<ExecutionModelMode>(() => saved?.dagModelMode ?? defaults.dagModelMode);
   const [dagAgentCount, setDagAgentCount] = useState<number>(() => saved?.dagAgentCount ?? defaults.dagAgentCount);
-  const [worktreeIsolated, setWorktreeIsolated] = useState<boolean>(() => saved?.worktreeIsolated ?? defaults.worktreeIsolated);
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>(() => saved?.approvalMode ?? defaults.approvalMode);
   const [pendingFullAccessConfirm, setPendingFullAccessConfirm] = useState(false);
   const prevDefaultApprovalRef = useRef<ApprovalMode>(defaults.approvalMode);
@@ -430,7 +428,7 @@ export function useDiscussionHandoffState(
     onPersistedStateChange?.(
       buildHandoffSnapshot(draftKey, {
         editedPrompt, additionalInstructions, executionMode: 'dag', dagModelMode, dagAgentCount,
-        worktreeIsolated, approvalMode, dagExcludedModelIds, dagAgentSlots, equippedSkillIds,
+        approvalMode, dagExcludedModelIds, dagAgentSlots, equippedSkillIds,
         selection, traceExpanded, slotsExpanded, teamId: selectedTeamId, planViewMode,
       }, patch),
     );
@@ -463,7 +461,7 @@ export function useDiscussionHandoffState(
     try {
       await onLaunchPlannedExecution({
         sessionId, ...(resolvedPlanId !== undefined ? { planId: resolvedPlanId } : {}), executionMode: 'dag',
-        modelMode: dagModelMode, agentCount: dagAgentCount, worktreeIsolated,
+        modelMode: dagModelMode, agentCount: dagAgentCount,
         excludedModelIds: Array.from(new Set([...dagExcludedModelIds, ...pool.unavailableExclusions])),
         agentSlots: pool.reconciledSlots, equippedSkillIds,
         selection: { ...selection, modelId: pool.dagCoordinatorModel.id, provider: pool.dagCoordinatorModel.provider, effect: pool.dagCoordinatorEffect },
@@ -495,7 +493,7 @@ export function useDiscussionHandoffState(
   return {
     resolvedPlanTitle, resolvedCitedPaths, editedPrompt, setEditedPrompt, planViewMode, setPlanViewMode,
     execPromptViewMode, setExecPromptViewMode, additionalInstructions, setAdditionalInstructions,
-    dagModelMode, dagAgentCount, worktreeIsolated, setWorktreeIsolated, approvalMode, setApprovalMode,
+    dagModelMode, dagAgentCount, approvalMode, setApprovalMode,
     pendingFullAccessConfirm, setPendingFullAccessConfirm, dagExcludedModelIds, equippedSkillIds, setEquippedSkillIds,
     citedPathsOpen, setCitedPathsOpen, traceCitedPathsOpen, setTraceCitedPathsOpen, launching, launchError,
     traceExpanded, setTraceExpanded, slotsExpanded, setSlotsExpanded, setSelectedTeamId,

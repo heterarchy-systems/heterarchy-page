@@ -122,7 +122,7 @@ describe('Scheduled response decoders', () => {
     expect(coalesced.schedules[0]?.lastOccurrence?.status).toBe('skipped');
   });
 
-  it('decodes a DAG schedule action with optional pinned or null authority', () => {
+  it('decodes a DAG schedule action whose authority is null', () => {
     const response = decodeSchedulesResponse({
       schedules: [{
         ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
@@ -151,11 +151,7 @@ describe('Scheduled response decoders', () => {
                 relative_root: 'project',
               },
             },
-            authority: {
-              writer_lease_id: '33333333-3333-4333-8333-333333333333',
-              expected_lease_revision: 5,
-              participant_id: '44444444-4444-4444-8444-444444444444',
-            },
+            authority: null,
             count: 3,
             provider: 'codex',
             model_id: 'gpt-6.2-astra',
@@ -190,42 +186,10 @@ describe('Scheduled response decoders', () => {
     expect(action?.kind).toBe('dag');
     if (action?.kind !== 'dag') throw new Error('Expected DAG action');
     expect(action.request.staged_dag_waves).toBe(true);
-    expect(action.request.authority?.expected_lease_revision).toBe(5);
-
-    const leaseFreeResponse = decodeSchedulesResponse({
-      schedules: [{
-        ...REQUIRED_SCHEDULE_GOVERNANCE_FIELDS,
-        schedule_id: 'sched-dag-ro',
-        title: 'Lease-free DAG',
-        workspace_id: '11111111-1111-4111-8111-111111111111',
-        workspace_name: 'Project',
-        prompt_text: 'Inspect read-only.',
-        cron_expression: '0 22 * * *',
-        frequency_label: '매일 22:00',
-        skill_package_id: null,
-        enabled: true,
-        last_run_at_ms: null,
-        last_run_status: null,
-        created_at_ms: 1_700_000_000_000,
-        trigger: { kind: 'cron', cron_expression: '0 22 * * *', timezone: 'Asia/Seoul' },
-        action: {
-          kind: 'dag',
-          request: {
-            ...action.request,
-            authority: null,
-            agent_slots: [],
-          },
-        },
-        next_run_at_ms: null,
-        last_occurrence: null,
-      }],
-    });
-    const roAction = leaseFreeResponse.schedules[0]?.action;
-    if (roAction?.kind !== 'dag') throw new Error('Expected lease-free DAG action');
-    expect(roAction.request.authority).toBeNull();
+    expect(action.request.authority).toBeNull();
   });
 
-  it('rejects a string Writer Lease revision instead of coercing the schedule wire value', () => {
+  it('rejects a non-null schedule authority', () => {
     const valid = {
       scope: {
         workspace_id: '11111111-1111-4111-8111-111111111111',
@@ -235,11 +199,6 @@ describe('Scheduled response decoders', () => {
           expected_revision: 2,
           relative_root: 'project',
         },
-      },
-      authority: {
-        writer_lease_id: '33333333-3333-4333-8333-333333333333',
-        expected_lease_revision: 5,
-        participant_id: '44444444-4444-4444-8444-444444444444',
       },
       count: 3,
       provider: 'codex',
@@ -271,7 +230,7 @@ describe('Scheduled response decoders', () => {
         trigger: { kind: 'cron', cron_expression: '0 22 * * *', timezone: 'Asia/Seoul' },
         action: { kind: 'dag', request: {
           ...valid,
-          authority: { ...valid.authority, expected_lease_revision: '5' },
+          authority: { writer_lease_id: '33333333-3333-4333-8333-333333333333' },
         } },
         next_run_at_ms: null,
         last_occurrence: null,

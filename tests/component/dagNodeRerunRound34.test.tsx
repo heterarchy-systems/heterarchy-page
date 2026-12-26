@@ -10,7 +10,6 @@ import {
   parseLocationId,
   parseLocationRevision,
   parseProfileId,
-  parseScopeRevision,
   parseSnapshotId,
   parseWorkspaceId,
   parseWorkspaceRevision,
@@ -372,14 +371,6 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
       ],
       detectedAtMs: 1_700_000_000_000,
     });
-    vi.spyOn(client, 'listForgeActivities').mockResolvedValue({
-      scope: {
-        locator: 'v1:repo',
-        workspace_id: workspaceId,
-        workspace_revision: parseWorkspaceRevision(1),
-      },
-      activities: [],
-    });
     let capturedLaunch: ConsoleLaunchDagRunRequest | undefined;
     vi.spyOn(client, 'launchConsoleDagRun').mockImplementation((_ws, req) => {
       capturedLaunch = req;
@@ -416,18 +407,6 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
         workspace_id: workspaceId,
         workspace_revision: parseWorkspaceRevision(1),
         locator: { location_id: locationId, expected_revision: parseLocationRevision(1), relative_root: 'repo' },
-      },
-      registeredScope: {
-        workspaceId,
-        workspaceRevision: parseWorkspaceRevision(1),
-        locationId,
-        locationRevision: parseLocationRevision(1),
-        locator: 'v1:repo',
-        generation: 1,
-        active: true,
-        revision: parseScopeRevision(1),
-        updatedAtMs: 1_700_000_000_000,
-        replayed: false,
       },
       count: 4,
       provider: 'codex',

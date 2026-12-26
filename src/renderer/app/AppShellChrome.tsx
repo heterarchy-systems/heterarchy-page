@@ -12,7 +12,6 @@ import type { AppRailAndModalsState } from './useAppRailAndModalsState';
 import type { ComposerDraftState } from './useComposerDraftState';
 import type { GatewayBootstrapAndWorkspace } from './useGatewayBootstrapAndWorkspace';
 import type { StableAppHandlers } from './useStableAppHandlers';
-import type { ThreadAndDagActions } from './useThreadAndDagActions';
 import type { WorkspaceDomainState } from './useWorkspaceDomainState';
 
 export interface AppShellChromeProps {
@@ -132,14 +131,12 @@ export function AppHeaderAndBanner({
   composer,
   gateway,
   derived,
-  threadDag,
   t,
 }: {
   readonly rail: AppRailAndModalsState;
   readonly composer: ComposerDraftState;
   readonly gateway: GatewayBootstrapAndWorkspace;
   readonly derived: AppDerivedViewState;
-  readonly threadDag: ThreadAndDagActions;
   readonly t: TFunction;
 }): ReactElement {
   const sidebarChrome = resolveSidebarChrome(
@@ -170,7 +167,6 @@ export function AppHeaderAndBanner({
                 if (nextOpen) {
                   composer.setExecutionMode('dag');
                   rail.setWorkspacePaneOpen(false);
-                  threadDag.refreshActiveWorkspaceForgeDag();
                 }
               }
             : undefined

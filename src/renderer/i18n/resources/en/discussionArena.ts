@@ -266,7 +266,7 @@ export const enDiscussionArena = {
       'Live team leader and active members will be dynamically convened at run time.',
     agendaLabel: 'Scheduled agenda & instructions',
     maxRoundsLabel: 'Discussion max rounds',
-    dagWriteAccessLabel: 'Auto-issue short-term write lease',
+    dagWriteAccessLabel: 'Allow workspace writes',
     injectPriorSummaryLabel: 'Carry forward prior run summary',
     requiresCeoApprovalLabel: 'Route through CEO approval queue before enabling',
     escalationReasonLabel: 'CEO approval reason',

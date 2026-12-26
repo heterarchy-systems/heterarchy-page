@@ -1,46 +1,18 @@
 import {
   parseLocationId,
   parseLocationRevision,
-  parseScopeRevision,
   parseWorkspaceId,
   parseWorkspaceRevision,
-  type LocationId,
-  type LocationRevision,
   type WorkspaceId,
 } from '../../shared/ids';
 import type { GatewayClient } from './gatewayClient';
 import { GatewayHttpError } from './gatewayErrors';
 import type {
-  ConsoleLaunchRegisteredScopeInput,
   ForgeLocationEntry,
   ForgeWorkspaceEntry,
   ForgeWorkspaceScope,
   RegisteredWorkspaceScope,
 } from './types';
-
-export type ForgeLocationWorkspaceClient = Pick<
-  GatewayClient,
-  'listForgeWorkspaces' | 'listForgeWorkspaceScopeSnapshot'
->;
-
-export async function fetchLocationWorkspacesWithFallback(
-  client: ForgeLocationWorkspaceClient,
-  locationId: LocationId,
-  expectedRevision: LocationRevision,
-  signal?: AbortSignal,
-): Promise<readonly ForgeWorkspaceEntry[]> {
-  try {
-    return await client.listForgeWorkspaceScopeSnapshot(locationId, expectedRevision, signal);
-  } catch (error: unknown) {
-    if (
-      !(error instanceof GatewayHttpError) ||
-      (error.status !== 404 && error.status !== 405)
-    ) {
-      throw error;
-    }
-  }
-  return client.listForgeWorkspaces(locationId, expectedRevision, signal);
-}
 
 export function canTrustRegisteredWorkspaceScope(
   scope: RegisteredWorkspaceScope,
@@ -131,7 +103,6 @@ export async function refreshLaunchScopeOnce(params: {
 }): Promise<{
   readonly workspaceId: WorkspaceId;
   readonly scope: ForgeWorkspaceScope;
-  readonly registeredScope: ConsoleLaunchRegisteredScopeInput;
 } | null> {
   const hostPath = params.workspaceHostPath?.trim() ?? '';
   if (hostPath.length === 0) {
@@ -187,15 +158,6 @@ export async function refreshLaunchScopeOnce(params: {
         expected_revision: locRev,
         relative_root: decodeRelativeRootFromLocator(provisioned.locator),
       },
-    },
-    registeredScope: {
-      workspaceId: wsId,
-      revision: parseScopeRevision(provisioned.scopeRevision),
-      locationId: locId,
-      locationRevision: locRev,
-      workspaceRevision: wsRev,
-      locator: provisioned.locator,
-      active: provisioned.active,
     },
   };
 }

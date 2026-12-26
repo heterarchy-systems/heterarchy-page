@@ -12,7 +12,6 @@ import { isRegisteredScopeMatching } from '../api/dagRunScopeRecovery';
 import type {
   ConsoleProjectItem,
   EnsureConsoleProjectScopeResponse,
-  ForgeDagProgressResponse,
 } from '../api/types';
 import type { DiscussionSessionSnapshot } from '../components/center/DiscussionRoom';
 import type { DraftThreadTurn } from '../components/center/scheduledNavigation';
@@ -22,10 +21,7 @@ import {
   type ExistingProjectSummary,
 } from '../components/sidebar/projectUniqueness';
 import type {
-  CodeDiffFileView,
-  DagRunHistoryItem,
   DagRunView,
-  DagStateView,
   ThreadSummary,
 } from '../components/types/uiModels';
 import { currentTimeMs, isAborted, type WorkspaceRecord } from './appContracts';
@@ -426,13 +422,9 @@ export async function deleteConsoleProjectsAction(params: {
   readonly setActiveWorkspaceId: Dispatch<SetStateAction<WorkspaceId | null>>;
   readonly setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
   readonly setSelectedSnapshotId: Dispatch<SetStateAction<SnapshotId | null>>;
-  readonly setDagState: Dispatch<SetStateAction<DagStateView>>;
-  readonly setDagProgress: Dispatch<SetStateAction<ForgeDagProgressResponse | null>>;
-  readonly setDagHistory: Dispatch<SetStateAction<readonly DagRunHistoryItem[]>>;
   readonly setActiveDagRunId: Dispatch<SetStateAction<string | null>>;
   readonly setDagRun: Dispatch<SetStateAction<DagRunView | null>>;
   readonly setDagRunHistory: Dispatch<SetStateAction<readonly DagRunView[]>>;
-  readonly setDiffFiles: Dispatch<SetStateAction<readonly CodeDiffFileView[]>>;
   readonly setGovernanceRevision: Dispatch<SetStateAction<number | null>>;
   readonly setWorkspacePaneOpen: Dispatch<SetStateAction<boolean>>;
   readonly setActiveThreadId: Dispatch<SetStateAction<string | null>>;
@@ -466,13 +458,9 @@ export async function deleteConsoleProjectsAction(params: {
     params.setActiveWorkspaceId(null);
     params.setSelectedNodeId(null);
     params.setSelectedSnapshotId(null);
-    params.setDagState({ kind: 'none' });
-    params.setDagProgress(null);
-    params.setDagHistory([]);
     params.setActiveDagRunId(null);
     params.setDagRun(null);
     params.setDagRunHistory([]);
-    params.setDiffFiles([]);
     params.setGovernanceRevision(null);
     params.setWorkspacePaneOpen(false);
   }

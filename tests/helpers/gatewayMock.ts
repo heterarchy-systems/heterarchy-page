@@ -56,21 +56,6 @@ export function createOrganizationModeClientStub(
     launchOrganizationCollaboration: vi.fn<
       OrganizationModeClient['launchOrganizationCollaboration']
     >(() => Promise.reject(new Error('launchOrganizationCollaboration not stubbed'))),
-    listWorkspaceScopes: vi.fn<OrganizationModeClient['listWorkspaceScopes']>(() =>
-      Promise.resolve([]),
-    ),
-    listForgeActivities: vi.fn<OrganizationModeClient['listForgeActivities']>(() =>
-      Promise.reject(new Error('listForgeActivities not stubbed')),
-    ),
-    listForgeGoals: vi.fn<OrganizationModeClient['listForgeGoals']>(() =>
-      Promise.resolve({ goals: [] }),
-    ),
-    readCurrentDag: vi.fn<OrganizationModeClient['readCurrentDag']>(() =>
-      Promise.reject(new Error('readCurrentDag not stubbed')),
-    ),
-    readForgeWriterLease: vi.fn<OrganizationModeClient['readForgeWriterLease']>(() =>
-      Promise.resolve({ found: false }),
-    ),
     ...overrides,
   };
 }

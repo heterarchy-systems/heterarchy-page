@@ -33,7 +33,6 @@ import {
   launchOrganizationCollaborationDag,
   type OrganizationMultiTeamLaunchClient,
 } from './organization/launchOrganizationCollaborationDag';
-import type { OrganizationCollabCandidateIntentClient } from './organization/organizationCollabCandidateIntentClient';
 import { deleteRecords } from '../sidebar/recordFolders/recordFolderClient';
 import type {
   OrganizationMultiTeamLaunchRequest,
@@ -48,8 +47,7 @@ import { describeError } from '../../api/gatewayErrors';
 
 export type OrganizationModeClient =
   OrganizationLiveClient &
-  OrganizationMultiTeamLaunchClient &
-  OrganizationCollabCandidateIntentClient;
+  OrganizationMultiTeamLaunchClient;
 
 export interface OrganizationModeViewProps {
   readonly organizations: NativeOrganizationsController;
@@ -480,7 +478,6 @@ export function OrganizationModeView({
   const orgRecord = projectOrganization?.organization ?? null;
   const readOnly = ledger?.organization.state !== 'ACTIVE';
   const effectiveWorkspaceId = resolveEffectiveWorkspaceId(workspaceId, ledger);
-  const candidateClient = client;
   const orgPresetSaver = useSaveActiveOrganizationPreset({
     gatewayUrl,
     ledger,
@@ -618,8 +615,6 @@ export function OrganizationModeView({
         ledger={ledger}
         readOnly={readOnly}
         profiles={profiles}
-        candidateClient={candidateClient}
-        workspaceId={effectiveWorkspaceId}
         approvalMode={approvalMode}
         availableSkills={availableSkills}
         onCreateTeam={controller.createTeam}

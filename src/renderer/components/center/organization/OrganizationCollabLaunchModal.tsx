@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
-import type { OrganizationCollabCandidateIntent } from '../../../api/organizationCollabTypes';
 import type { ComposerApprovalMode } from '../../../api/types';
 import {
   TW_BTN_CANCEL_PILL,
@@ -13,10 +12,6 @@ import {
 } from '../../../styles/twTokens';
 import { AlertIcon, CloseIcon, GitBranchIcon, ShieldIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
-import {
-  OrganizationCollabCandidateIntentBuilder,
-} from './OrganizationCollabCandidateIntentBuilder';
-import type { OrganizationCollabCandidateIntentClient } from './organizationCollabCandidateIntentClient';
 import { describeOrganizationError, isRetiredTeam } from '../organizationLedgerUi';
 import { EngineGlyph } from './OrganizationModelPill';
 import { summarizeTeamModelMix } from './organizationModelBadges';
@@ -29,8 +24,6 @@ export interface OrganizationCollabLaunchModalProps {
   readonly open?: boolean | undefined;
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
-  readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
-  readonly workspaceId?: string | null | undefined;
   readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly onSubmit: (request: OrganizationMultiTeamLaunchRequest) => Promise<void> | void;
   readonly onClose: () => void;
@@ -256,37 +249,29 @@ function CeoDelegationSwitchCard({
 }
 
 function McpCapabilityModeBanner({
-  hasCandidates,
   approvalMode,
   ceoFullDelegation,
 }: {
-  readonly hasCandidates: boolean;
   readonly approvalMode: ComposerApprovalMode | undefined;
   readonly ceoFullDelegation: boolean;
 }): ReactElement {
-  const modeInfo = hasCandidates
+  const modeInfo = approvalMode === 'ask_for_approval' && !ceoFullDelegation
     ? {
-        badge: '후보 패치 격리',
-        tone: 'bg-[var(--secondary)]/55 text-[var(--foreground)]',
-        detail: 'Forge 후보 패치 모드에서는 MCP 도구와 로컬 셸·네트워크가 격리(비활성)됩니다.',
+        badge: '읽기 전용 MCP',
+        tone: 'bg-[var(--secondary)]/55 text-[var(--muted-foreground)]',
+        detail: '승인 요청 모드입니다. 읽기 전용 및 READ-핀 MCP 도구만 허용됩니다.',
       }
-    : approvalMode === 'ask_for_approval' && !ceoFullDelegation
+    : ceoFullDelegation || approvalMode === 'full_access'
       ? {
-          badge: '읽기 전용 MCP',
-          tone: 'bg-[var(--secondary)]/55 text-[var(--muted-foreground)]',
-          detail: '승인 요청 모드입니다. 읽기 전용 및 READ-핀 MCP 도구만 허용됩니다.',
+          badge: '운영 MCP · 전체 위임',
+          tone: 'bg-[var(--warning-soft)]/60 text-[var(--foreground)]',
+          detail: 'Worker/Helper에 도메인 쓰기 MCP · 셸 · 네트워크 권한이 부여됩니다. CEO·리뷰어·검증자는 읽기 전용 MCP만 사용합니다.',
         }
-      : ceoFullDelegation || approvalMode === 'full_access'
-        ? {
-            badge: '운영 MCP · 전체 위임',
-            tone: 'bg-[var(--warning-soft)]/60 text-[var(--foreground)]',
-            detail: 'Worker/Helper에 도메인 쓰기 MCP · 셸 · 네트워크 권한이 부여됩니다. CEO·리뷰어·검증자는 읽기 전용 MCP만 사용합니다.',
-          }
-        : {
-            badge: '운영 MCP 활성',
-            tone: 'bg-[var(--link-soft)]/65 text-[var(--foreground)]',
-            detail: 'Worker/Helper에 도메인 쓰기 MCP와 셸 권한이 부여됩니다. 직접 소스 수정은 Forge 후보 패치로 격리됩니다.',
-          };
+      : {
+          badge: '운영 MCP 활성',
+          tone: 'bg-[var(--link-soft)]/65 text-[var(--foreground)]',
+          detail: 'Worker/Helper에 도메인 쓰기 MCP와 셸 권한이 부여됩니다. 직접 소스 수정은 허용되지 않습니다.',
+        };
 
   return (
     <div
@@ -305,16 +290,12 @@ function McpCapabilityModeBanner({
 function CollabLaunchFormBody({
   ledger,
   profiles,
-  candidateClient,
-  workspaceId,
   approvalMode,
   onSubmit,
   onClose,
 }: {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
-  readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
-  readonly workspaceId?: string | null | undefined;
   readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly onSubmit: (request: OrganizationMultiTeamLaunchRequest) => Promise<void> | void;
   readonly onClose: () => void;
@@ -328,7 +309,6 @@ function CollabLaunchFormBody({
   const [selectionMode, setSelectionMode] = useState<OrganizationCollabSelectionMode>('CEO_AUTONOMOUS');
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultSelectedTeamIds(activeTeams));
   const [ceoFullDelegation, setCeoFullDelegation] = useState(false);
-  const [candidateIntents, setCandidateIntents] = useState<readonly OrganizationCollabCandidateIntent[]>([]);
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [touchedPrompt, setTouchedPrompt] = useState(false);
@@ -341,16 +321,7 @@ function CollabLaunchFormBody({
     selectionMode === 'CEO_AUTONOMOUS'
       ? []
       : activeTeams.filter((entry) => selectedIds.has(entry.team.teamId)).map((entry) => entry.team.teamId);
-  const candidateTeamConflict = candidateIntents.some(
-    (candidate) => !selectedTeamIds.includes(candidate.teamId),
-  );
-  const candidateDelegationConflict = candidateIntents.length > 0 && ceoFullDelegation;
-  const canSubmit =
-    !submitting &&
-    hasTeams &&
-    trimmedPrompt.length > 0 &&
-    !candidateTeamConflict &&
-    !candidateDelegationConflict;
+  const canSubmit = !submitting && hasTeams && trimmedPrompt.length > 0;
 
   const toggleTeam = (teamId: string): void => {
     setSelectedIds((prev) => {
@@ -375,7 +346,6 @@ function CollabLaunchFormBody({
         ceoFullDelegation,
         title: deriveCollabTitle(title, trimmedPrompt),
         prompt: trimmedPrompt,
-        ...(candidateIntents.length > 0 ? { candidateIntents } : {}),
       });
     } catch (failure: unknown) {
       setLocalError(describeOrganizationError(t, failure));
@@ -430,34 +400,6 @@ function CollabLaunchFormBody({
         onToggleTeam={toggleTeam}
       />
 
-      {candidateClient !== undefined && workspaceId !== null && workspaceId !== undefined ? (
-        <OrganizationCollabCandidateIntentBuilder
-          client={candidateClient}
-          workspaceId={workspaceId}
-          ledger={ledger}
-          profiles={profiles}
-          selectionMode={selectionMode}
-          selectedTeamIds={selectedTeamIds}
-          candidateIntents={candidateIntents}
-          busy={submitting}
-          onAdd={(candidate) => setCandidateIntents((items) => [...items, candidate])}
-          onRemove={(teamId) =>
-            setCandidateIntents((items) => items.filter((candidate) => candidate.teamId !== teamId))
-          }
-        />
-      ) : null}
-
-      {candidateTeamConflict ? (
-        <p role="alert" className="text-xs text-[var(--warning)]">
-          {t('organization.collab.candidateSelectedTeamChanged')}
-        </p>
-      ) : null}
-      {candidateDelegationConflict ? (
-        <p role="alert" className="text-xs text-[var(--warning)]">
-          {t('organization.collab.candidateDisableFullDelegation')}
-        </p>
-      ) : null}
-
       <CeoDelegationSwitchCard
         enabled={ceoFullDelegation}
         busy={submitting}
@@ -465,7 +407,6 @@ function CollabLaunchFormBody({
       />
 
       <McpCapabilityModeBanner
-        hasCandidates={candidateIntents.length > 0}
         approvalMode={approvalMode}
         ceoFullDelegation={ceoFullDelegation}
       />
@@ -495,8 +436,6 @@ export function OrganizationCollabLaunchModal({
   open = true,
   ledger,
   profiles,
-  candidateClient,
-  workspaceId,
   approvalMode,
   onSubmit,
   onClose,
@@ -539,8 +478,6 @@ export function OrganizationCollabLaunchModal({
         <CollabLaunchFormBody
           ledger={ledger}
           profiles={profiles}
-          candidateClient={candidateClient}
-          workspaceId={workspaceId}
           approvalMode={approvalMode}
           onSubmit={onSubmit}
           onClose={onClose}

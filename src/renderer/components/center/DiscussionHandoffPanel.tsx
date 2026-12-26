@@ -225,7 +225,7 @@ function HandoffPanelBody(
               reduceMotion={reduceMotion} activeModelMode={h.dagModelMode}
               unavailableModes={h.pool.unavailableModes} activeAgentCount={h.dagAgentCount}
               launchableTeams={h.handoffTeams.launchable} selectedTeamId={h.handoffTeams.selected?.teamId ?? null}
-              worktreeIsolated={h.worktreeIsolated} slotsExpanded={h.slotsExpanded}
+              slotsExpanded={h.slotsExpanded}
               modelPoolExpanded={h.modelPoolExpanded} approvalMode={h.approvalMode}
               pendingFullAccessConfirm={h.pendingFullAccessConfirm} equippedSkillIds={h.equippedSkillIds}
               modelAvailability={props.modelAvailability} coordinatorModel={h.pool.dagCoordinatorModel}
@@ -243,10 +243,6 @@ function HandoffPanelBody(
                 h.emitSnapshot({ teamId: nextTeamId });
               }}
               onSelectAgentCount={h.slotActions.handleSelectAgentCount}
-              onToggleWorktree={(next) => {
-                h.setWorktreeIsolated(next);
-                h.emitSnapshot({ worktreeIsolated: next });
-              }}
               onToggleSlotsExpanded={() => {
                 const next = !h.slotsExpanded;
                 h.setSlotsExpanded(next);

@@ -75,7 +75,7 @@ describe('RealtimeSyncStore', () => {
       event: {
         epoch: parseSseEpoch(2),
         sequence: parseSseSequence(1),
-        kind: 'settlement_projected',
+        kind: 'dag_run_changed',
         resourceId: RESOURCE_ID,
         resourceRevision: 3,
         workspaceId: WS_ID,

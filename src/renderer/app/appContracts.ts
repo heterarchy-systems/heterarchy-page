@@ -156,11 +156,8 @@ export function isCliAvailabilityError(error: unknown, reason: string): boolean 
 
 export function readBufferForNodeFromSnapshot(
   snapshot: StreamStoreSnapshot,
-  nodeId: ReturnType<typeof parseNodeId> | null,
+  nodeId: ReturnType<typeof parseNodeId>,
 ): StreamBufferEntry | undefined {
-  if (nodeId === null) {
-    return undefined;
-  }
   const boundSnapshotId = snapshot.nodeBindings.get(nodeId);
   return boundSnapshotId !== undefined ? snapshot.entries.get(boundSnapshotId) : undefined;
 }

@@ -268,9 +268,6 @@ function makeThreeWaveDagRunFixture(params: {
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
     convergedDiffDigestHex: null,
-    settlementId: null,
-    settledFileCount: null,
-    outboxSequence: null,
   };
 }
 
@@ -279,11 +276,9 @@ describe('Per-node dispatched prompt visibility across DAG Studio', () => {
     const user = userEvent.setup();
     const dagRun = makeThreeWaveDagRunFixture({ worker1Working: true });
     const projected = projectOrchestrationWaveToDagState({
-      dagState: { kind: 'none' },
       activeThreadSummary: {
         id: 'thread-dag-1',
         workspaceId: WORKSPACE_ID,
-        goalId: null,
         dagRunId: RUN_ID,
         executionMode: 'dag',
         title: 'heterarchy-gateway 리팩토링',
@@ -385,11 +380,9 @@ describe('Per-node dispatched prompt visibility across DAG Studio', () => {
       coordinatorFailedFirstTurn: true,
     });
     const projected = projectOrchestrationWaveToDagState({
-      dagState: { kind: 'none' },
       activeThreadSummary: {
         id: 'thread-dag-failed',
         workspaceId: WORKSPACE_ID,
-        goalId: null,
         dagRunId: RUN_ID,
         executionMode: 'dag',
         title: '실패한 Stage 1 점검',

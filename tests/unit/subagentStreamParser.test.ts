@@ -6,7 +6,6 @@ import {
   parseLocationId,
   parseLocationRevision,
   parseNodeId,
-  parseScopeRevision,
   parseSnapshotId,
   parseDagRunMemberId,
   parseDagRunRevision,
@@ -17,7 +16,6 @@ import {
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { runComposerDag } from '../../src/renderer/api/runComposerDag';
 import {
-  purgeSnapshotIdsFireAndForget,
   purgeDagRunSnapshotsFireAndForget,
 } from '../../src/renderer/api/snapshotOutputHelpers';
 import { buildPriorContextAndOutputsForReusedNodes } from '../../src/renderer/components/center/dagNodeRerunPlan';
@@ -39,7 +37,6 @@ import {
 } from '../../src/renderer/components/center/waveDagProjection';
 import type {
   DagNodeView,
-  DagStateView,
   DagRunView,
 } from '../../src/renderer/components/types/uiModels';
 
@@ -344,18 +341,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
         workspace_revision: parseWorkspaceRevision(1),
         locator: { location_id: locId, expected_revision: parseLocationRevision(1), relative_root: 'repo' },
       },
-      registeredScope: {
-        workspaceId: wsId,
-        workspaceRevision: parseWorkspaceRevision(1),
-        locationId: locId,
-        locationRevision: parseLocationRevision(1),
-        locator: 'v1:repo',
-        generation: 1,
-        active: true,
-        revision: parseScopeRevision(1),
-        updatedAtMs: 1_000,
-        replayed: false,
-      },
       count: 2,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -383,37 +368,12 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     });
   });
 
-  it('projects live 3-Wave DAG even when Forge dagState is found and thread has goalId, reconciling WORKING member to running', () => {
+  it('projects the live 3-Wave DAG, reconciling a WORKING member to running', () => {
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-    const goalId = parseGoalId('22222222-2222-4222-8222-222222222222');
     const runId = parseDagRunId('33333333-3333-4333-8333-333333333333');
     const coordId = parseNodeId('44444444-4444-4444-8444-444444444444');
     const workerId = parseNodeId('55555555-5555-4555-8555-555555555555');
     const coordSnap = parseSnapshotId('66666666-6666-4666-8666-666666666666');
-
-    const existingForgeDagState: DagStateView = {
-      kind: 'found',
-      goalId,
-      dagRevision: 1,
-      nodes: [
-        {
-          nodeId: parseNodeId('77777777-7777-4777-8777-777777777777'),
-          ordinal: 1,
-          title: 'Old Forge Node',
-          objective: 'Stale historical forge node',
-          acceptance: [],
-          lifecycle: 'pending',
-          lifecycleReason: null,
-          status: 'pending',
-          waitingOn: [],
-          revision: 1,
-          evidenceCount: 0,
-          snapshotId: null,
-        },
-      ],
-      edges: [],
-      lineage: [],
-    };
 
     const liveDagRun: DagRunView = {
       dagRunId: runId,
@@ -427,9 +387,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
       timestampMs: 1_795_000_000_000,
       members: [
         {
@@ -466,7 +423,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     };
 
     const projected = projectOrchestrationWaveToDagState({
-      dagState: existingForgeDagState,
       activeThreadSummary: {
         id: 'thread-handoff-dag-1',
         workspaceId: wsId,
@@ -474,7 +430,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
         relativeAge: 'now',
         unread: false,
         status: 'running',
-        goalId,
         dagRunId: runId,
         executionMode: 'dag',
       },
@@ -491,7 +446,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
             orchestrationCard: {
               mode: 'dag',
               runId,
-              goalId,
               title: 'Live 3-Wave DAG',
               agentCount: 2,
               topologyLabelKey: 'dag.liveSync.dagTopology',
@@ -686,9 +640,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
       members: [
         {
           memberId: coordId,
@@ -787,7 +738,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
   it('calls POST /orchestrations/workspaces/{workspaceId}/execution-snapshots/purge with exact strict variants', async () => {
     const wsId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
     const runId = parseDagRunId('22222222-2222-4222-8222-222222222222');
-    const snapA = parseSnapshotId('33333333-3333-4333-8333-333333333333');
     const calls: { readonly url: string; readonly method: string; readonly body: string }[] = [];
 
     const client = new GatewayClient({
@@ -822,12 +772,5 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       dagRunId: runId,
     });
     expect(spyPurge).toHaveBeenCalledWith(wsId, { dagRunId: runId });
-
-    purgeSnapshotIdsFireAndForget({
-      client: { purgeExecutionSnapshots: spyPurge },
-      workspaceId: wsId,
-      rawSnapshotIds: [snapA, snapA, 'not-a-uuid', null],
-    });
-    expect(spyPurge).toHaveBeenCalledWith(wsId, { snapshotIds: [snapA] });
   });
 });

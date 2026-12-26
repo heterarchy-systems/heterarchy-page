@@ -1,6 +1,5 @@
 import type { SnapshotId, WorkspaceId } from '../../../../shared/ids';
 import type { DagRunState, ExecutionSnapshotFilterParams } from '../../../api/types';
-import type { OrganizationCollabCandidateIntent } from '../../../api/organizationCollabTypes';
 
 export type AgentEngineKind = 'claude' | 'agy' | 'codex' | 'unknown';
 
@@ -278,7 +277,6 @@ export interface OrganizationMultiTeamLaunchRequest {
   readonly selectionMode?: OrganizationCollabSelectionMode | undefined;
   readonly ceoFullDelegation?: boolean | undefined;
   readonly maxPeerRejectionRounds?: number | undefined;
-  readonly candidateIntents?: readonly OrganizationCollabCandidateIntent[] | undefined;
   readonly title: string;
   readonly prompt: string;
 }

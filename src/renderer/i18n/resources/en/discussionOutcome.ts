@@ -243,7 +243,6 @@ export const enDiscussionOutcome = {
     modelPoolAria: 'Execution model pool',
     agentCountAria: 'Select agent count',
     agentCount: '{{count}} agents',
-    worktreeIsolation: 'Worktree isolation',
     slotSettings: 'Slot settings',
     noAllowedModels:
       'No models are allowed in the selected pool. Change the model pool or exclusions.',

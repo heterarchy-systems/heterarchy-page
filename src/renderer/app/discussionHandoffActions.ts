@@ -81,7 +81,6 @@ export function selectDiscussionSessionByIdAction(params: {
   params.handleSelectThread({
     id: trimmed,
     workspaceId: '',
-    goalId: null,
     dagRunId: null,
     kind: 'discussion',
     title: trimmed,
@@ -186,7 +185,6 @@ export async function launchPlannedExecutionAction(params: {
   readonly discussionSessions: readonly DiscussionSessionSnapshot[];
   readonly setExecutionMode: Dispatch<SetStateAction<ComposerExecutionMode>>;
   readonly setApprovalMode: Dispatch<SetStateAction<ApprovalMode>>;
-  readonly setWorktreeIsolated: Dispatch<SetStateAction<boolean>>;
   readonly setEquippedSkillIds: Dispatch<SetStateAction<readonly string[]>>;
   readonly setComposerSelection: Dispatch<SetStateAction<ComposerSelectionState>>;
   readonly setDagModelMode: Dispatch<SetStateAction<ExecutionModelMode>>;
@@ -210,7 +208,6 @@ export async function launchPlannedExecutionAction(params: {
   const effectiveSelection = resolvePlannedExecutionSelection(payload);
   params.setExecutionMode('dag');
   if (payload.approvalMode !== undefined) params.setApprovalMode(payload.approvalMode);
-  params.setWorktreeIsolated(payload.worktreeIsolated);
   params.setEquippedSkillIds(payload.equippedSkillIds);
   params.setComposerSelection(effectiveSelection);
   params.setDagModelMode(payload.modelMode);

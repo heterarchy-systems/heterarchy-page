@@ -1,19 +1,18 @@
 // Domain client (dagRunClient) — split from src/renderer/api/gatewayClient.ts.
 
 import { WireDecodeError } from '../../../shared/decode';
-import { createRequestId } from '../../../shared/ids';
 import { decodeConsoleLaunchDagRunResponse } from '../consoleDagRunLaunchDecoders';
 import { fetchDagRunConvergence, fetchEdgeDispatchedPromptReceipt } from '../dagConvergenceClient';
 import { scopedEvents, scopedInspection, scopedRunList } from '../dagRunScope';
 import { decodeDagRunUsage } from '../dagRunUsage';
-import { decodeAgentProfileById, decodeAgentProfileList, decodeConvergeDagRunResponse, decodeDagRun, decodeDagRunDriverControlResponse, decodeDagRunEventsPage, decodeDagRunInspection, decodeDagRunList, decodeDeleteDagRunResponse, decodeMixedDagRunOverviewResponse, decodeOrchestrationSseFrame, decodeOutputStreamFrame, decodePostDagRunEventResponse, decodeRegisteredWorkspaceScope, decodeWorkspaceScopeList, decodeWorkspaceSkillsResponse } from '../decoders';
+import { decodeAgentProfileById, decodeAgentProfileList, decodeConvergeDagRunResponse, decodeDagRun, decodeDagRunDriverControlResponse, decodeDagRunEventsPage, decodeDagRunInspection, decodeDagRunList, decodeDeleteDagRunResponse, decodeOrchestrationSseFrame, decodeOutputStreamFrame, decodePostDagRunEventResponse, decodeRegisteredWorkspaceScope, decodeWorkspaceScopeList, decodeWorkspaceSkillsResponse } from '../decoders';
 import { GatewayHttpError, extractGatewayError } from '../gatewayErrors';
 import { decodePurgeExecutionSnapshotsResponse } from '../snapshotOutputHelpers';
 import { readSseFrames } from '../sseParser';
-import type { DagRunId, LocationId, ProfileId, SnapshotId, WorkspaceId } from '../../../shared/ids';
+import type { DagRunId, ProfileId, SnapshotId, WorkspaceId } from '../../../shared/ids';
 import type { DagRunUsage } from '../dagRunUsage';
 import type { PurgeExecutionSnapshotsRequest, PurgeExecutionSnapshotsResponse } from '../snapshotOutputHelpers';
-import type { AgentProfile, ConsoleDagRunConvergenceResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConvergeDagRunResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, EdgeDispatchedPromptReceipt, ExecutionSnapshotFilterParams, MixedDagRunOverviewResponse, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PostDagRunEventRequest, PostDagRunEventResponse, RegisterWorkspaceScopeRequest, RegisteredWorkspaceScope, ResumeDagRunRequest, WorkspaceSkillsResponse } from '../types';
+import type { AgentProfile, ConsoleDagRunConvergenceResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConvergeDagRunResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, EdgeDispatchedPromptReceipt, ExecutionSnapshotFilterParams, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PostDagRunEventRequest, PostDagRunEventResponse, RegisterWorkspaceScopeRequest, RegisteredWorkspaceScope, ResumeDagRunRequest, WorkspaceSkillsResponse } from '../types';
 import type { GatewayClientContext } from './clientContext';
 
 export async function listProfiles(ctx: GatewayClientContext, limit?: number, signal?: AbortSignal): Promise<readonly AgentProfile[]> {
@@ -206,28 +205,6 @@ export async function deleteDagRun(ctx: GatewayClientContext, workspaceId: Works
       signal,
     );
     return decodeDeleteDagRunResponse(raw, { workspaceId, dagRunId });
-  }
-
-export async function fetchDagRunOverview(ctx: GatewayClientContext, workspaceId: WorkspaceId, dagRunId: DagRunId, scope: {
-      readonly workspaceRevision: number;
-      readonly locationId: LocationId;
-      readonly expectedRevision: number;
-      readonly relativeRoot: string;
-    }, signal?: AbortSignal): Promise<MixedDagRunOverviewResponse> {
-    const search = new URLSearchParams({
-      forge_request_id: createRequestId(),
-      workspace_revision: String(scope.workspaceRevision),
-      location_id: scope.locationId,
-      expected_revision: String(scope.expectedRevision),
-      relative_root: scope.relativeRoot,
-    });
-    const raw = await ctx.requestJson(
-      'GET',
-      `/mixed/workspaces/${workspaceId}/dag-runs/${dagRunId}/overview?${search.toString()}`,
-      undefined,
-      signal,
-    );
-    return decodeMixedDagRunOverviewResponse(raw);
   }
 
 export async function fetchWorkspaceSkills(ctx: GatewayClientContext, workspaceId?: WorkspaceId, signal?: AbortSignal): Promise<WorkspaceSkillsResponse> {

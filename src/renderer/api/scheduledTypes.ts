@@ -110,11 +110,7 @@ export interface ScheduledComposerAgentSlotSpec {
 
 export interface ScheduledDagConfig {
   readonly scope: ForgeWorkspaceScope;
-  readonly authority: {
-    readonly writer_lease_id: string;
-    readonly expected_lease_revision: number;
-    readonly participant_id: string;
-  } | null;
+  readonly authority: null;
   readonly count: number;
   readonly provider: 'codex' | 'agy' | 'claude';
   readonly model_id: string;

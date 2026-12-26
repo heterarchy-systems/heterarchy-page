@@ -53,9 +53,6 @@ function makeDagRun(overrides: Partial<DagRunView> = {}): DagRunView {
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
     convergedDiffDigestHex: null,
-    settlementId: null,
-    settledFileCount: null,
-    outboxSequence: null,
     members: [
       {
         memberId: 'm-coord',
@@ -274,7 +271,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
     const decisionThread: ThreadSummary = {
       id: 'exec-run-dec',
       workspaceId: 'ws-1',
-      goalId: null,
       dagRunId: 'run-dec',
       kind: 'execution',
       executionMode: 'dag',
@@ -344,7 +340,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
     render(
       <ActiveThreadStream
         thread={activeThread}
-        onOpenFileDiff={() => undefined}
         onOpenDagTab={() => undefined}
         onSubmitDagUserDecision={(reply) => {
           submittedReplies.push(reply);
@@ -427,7 +422,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
     const candidateSummary: ThreadSummary = {
       id: 'exec-run-done',
       workspaceId: 'ws-1',
-      goalId: null,
       dagRunId: 'run-done',
       kind: 'execution',
       executionMode: 'dag',
@@ -516,7 +510,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
     const hydratedSummary: ThreadSummary = {
       id: 'exec-run-hydrated',
       workspaceId: 'ws-1',
-      goalId: null,
       dagRunId: 'run-hydrated',
       parentThreadId: 'disc-42',
       kind: 'execution',
@@ -572,7 +565,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       <FloatingComposer
         draftText="작업 중"
         activeWorkspaceName="heterarchy-page"
-        worktreeIsolated={false}
         approvalMode="approve_for_me"
         executionMode="chat"
         equippedSkillIds={[]}
@@ -581,7 +573,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
         isSubmitting={true}
         mutationsLocked={false}
         onChangeDraftText={() => undefined}
-        onToggleWorktree={() => undefined}
         onCycleApprovalMode={() => undefined}
         onSelectProfile={() => undefined}
         onAttachSkill={() => undefined}
@@ -694,7 +685,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       <FloatingComposer
         draftText={draftValue}
         activeWorkspaceName="heterarchy-page"
-        worktreeIsolated={false}
         approvalMode="approve_for_me"
         executionMode="chat"
         equippedSkillIds={[]}
@@ -703,7 +693,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
         isSubmitting={false}
         mutationsLocked={false}
         onChangeDraftText={onChangeDraftText}
-        onToggleWorktree={() => undefined}
         onCycleApprovalMode={() => undefined}
         onSelectProfile={() => undefined}
         onAttachSkill={() => undefined}

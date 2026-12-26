@@ -12,7 +12,6 @@ import type {
   CliQuotasResponse,
   CliSettingsResponse,
   ForgeWorkspaceScope,
-  RegisteredWorkspaceScope,
 } from '../../src/renderer/api/types';
 import type { DiscussionPlannedExecutionPayload } from '../../src/renderer/components/center/DiscussionHandoffPanel';
 import { computeProviderExclusionBatch } from '../../src/renderer/components/center/excludedModelBatch';
@@ -26,7 +25,6 @@ import { getModelCatalogSnapshot } from '../../src/renderer/config/modelCatalog'
 import {
   parseLocationId,
   parseLocationRevision,
-  parseScopeRevision,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
@@ -331,18 +329,6 @@ describe('Organization team-staffed DAG launch contracts', () => {
         relative_root: '/tmp/repo',
       },
     };
-    const registeredScope: RegisteredWorkspaceScope = {
-      workspaceId: WORKSPACE_ID,
-      revision: parseScopeRevision(1),
-      locationId: LOCATION_ID,
-      locationRevision: parseLocationRevision(1),
-      workspaceRevision: parseWorkspaceRevision(1),
-      locator: `v1:${LOCATION_ID}:1:/tmp/repo`,
-      generation: 1,
-      active: true,
-      updatedAtMs: 1_000,
-      replayed: false,
-    };
     const observer: ComposerDagRunObserver = {
       onCreateRequested: vi.fn(),
       onRun: vi.fn(),
@@ -354,7 +340,6 @@ describe('Organization team-staffed DAG launch contracts', () => {
     await runComposerDag({
       client,
       scope,
-      registeredScope,
       count: 3,
       provider: 'claude',
       modelId: 'claude-sonnet-5-5',
@@ -371,7 +356,6 @@ describe('Organization team-staffed DAG launch contracts', () => {
       runComposerDag({
         client,
         scope,
-        registeredScope,
         count: 3,
         provider: 'claude',
         modelId: 'claude-sonnet-5-5',
@@ -399,7 +383,6 @@ describe('Organization team-staffed DAG launch contracts', () => {
           executionMode: 'dag',
           modelMode: 'mixed',
           agentCount: 3,
-          worktreeIsolated: true,
           excludedModelIds: [],
           agentSlots: [],
           equippedSkillIds: [],
@@ -413,7 +396,6 @@ describe('Organization team-staffed DAG launch contracts', () => {
         discussionSessions: [],
         setExecutionMode: vi.fn(),
         setApprovalMode: vi.fn(),
-        setWorktreeIsolated: vi.fn(),
         setEquippedSkillIds: vi.fn(),
         setComposerSelection: vi.fn(),
         setDagModelMode: vi.fn(),

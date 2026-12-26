@@ -40,7 +40,6 @@ const HOST_PATH = '/workspace/herterarchy';
 const HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagModelMode: 'mixed',
   dagAgentCount: 3,
-  worktreeIsolated: true,
   dagExcludedModelIds: [],
   dagAgentSlots: [],
   approvalMode: 'approve_for_me',
@@ -208,9 +207,6 @@ function makeDagRunView(
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
     convergedDiffDigestHex: null,
-    settlementId: null,
-    settledFileCount: null,
-    outboxSequence: null,
   };
 }
 
@@ -656,11 +652,9 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
       })),
     };
     const projected = projectOrchestrationWaveToDagState({
-      dagState: { kind: 'none' },
       activeThreadSummary: {
         id: 'exec-run-4nodes',
         workspaceId: WORKSPACE_ID,
-        goalId: null,
         dagRunId: 'run-4nodes',
         kind: 'execution',
         executionMode: 'dag',

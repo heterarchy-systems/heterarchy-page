@@ -55,7 +55,6 @@ export interface DerivedDagStudioViewModel {
   readonly currentDagRun: DagRunHistoryItem | null;
   readonly currentRunId: string;
   readonly scopedSelection: RunScopedStudioSelection;
-  readonly isProjectedWaveRun: boolean;
   readonly isRunAborted: boolean;
   readonly title: string;
   readonly nodes: readonly DagNodeView[];
@@ -71,14 +70,6 @@ export interface DerivedDagStudioViewModel {
   readonly hybridModel: HybridStudioModel;
   readonly deleteTargetId: string | null;
   readonly nodeStatusOf: (node: DagNodeView) => EffectiveDagNodeStatus;
-}
-
-function resolveDeleteTargetId(
-  currentDagRun: DagRunHistoryItem | null,
-  dagState: DagStateView,
-): string | null {
-  if (currentDagRun !== null) return currentDagRun.dagRunId;
-  return dagState.kind === 'found' ? dagState.goalId : null;
 }
 
 function buildStatusLookup(params: {
@@ -222,7 +213,6 @@ export function deriveDagStudioViewModel(
     currentDagRun: runCtx.currentDagRun,
     currentRunId: runCtx.currentRunId,
     scopedSelection,
-    isProjectedWaveRun: runCtx.isProjectedWaveRun,
     isRunAborted,
     title: runCtx.title,
     nodes: runCtx.nodes,
@@ -242,7 +232,7 @@ export function deriveDagStudioViewModel(
       convergenceProjection: params.convergenceProjection,
       selectedRoundOrdinal: scopedSelection.selectedRoundOrdinal,
     }),
-    deleteTargetId: resolveDeleteTargetId(runCtx.currentDagRun, params.dagState),
+    deleteTargetId: runCtx.currentDagRun?.dagRunId ?? null,
     nodeStatusOf: snapshot.nodeStatusOf,
   };
 }

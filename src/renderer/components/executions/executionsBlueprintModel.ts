@@ -214,7 +214,7 @@ function buildLegacyBlueprintPreview(
     { upstream: 'worker-1', downstream: 'verifier-1' },
   ];
   return {
-    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges, lineage: [] },
+    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges },
     linkedDagRun: null,
     convergenceProjection: null,
   };
@@ -286,7 +286,7 @@ function buildStructuredBlueprintPreview(
 ): ExecutionsStudioData {
   const { nodes, edges } = buildStructuredBlueprintNodes(blueprint);
   return {
-    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges, lineage: [] },
+    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges },
     linkedDagRun: null,
     convergenceProjection: {
       workspaceId,

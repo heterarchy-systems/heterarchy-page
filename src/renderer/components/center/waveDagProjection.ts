@@ -121,23 +121,6 @@ function resolveWaveId<T>(
   return parser(deterministicWaveUuid(fallbackPrefix, 0));
 }
 
-function hasExplicitWaveDagIntent(params: {
-  readonly dagCard: ChatOrchestrationCardView | undefined;
-  readonly activeDraftTurn: WaveDraftTurnInput | null;
-  readonly activeThreadSummary: ThreadSummary | null;
-  readonly targetRunId: string | null;
-  readonly matchedDagRun: DagRunView | null;
-}): boolean {
-  if (
-    params.dagCard !== undefined ||
-    params.activeDraftTurn?.executionMode === 'dag' ||
-    params.activeThreadSummary?.executionMode === 'dag'
-  ) {
-    return true;
-  }
-  return params.targetRunId !== null && params.matchedDagRun !== null;
-}
-
 function groupMembersIntoWaves(
   members: readonly NormalizedWaveMember[],
 ): readonly (readonly NormalizedWaveMember[])[] {
@@ -301,7 +284,6 @@ function reconcileWaveKpis(ctx: WaveKpiContext): ProjectedWaveDagResult {
       dagRevision: 1,
       nodes: ctx.dagNodes,
       edges: ctx.dagEdges,
-      lineage: [],
     },
     dagProgress: {
       workspaceId: ctx.workspaceId,
@@ -333,7 +315,6 @@ function reconcileWaveKpis(ctx: WaveKpiContext): ProjectedWaveDagResult {
 }
 
 interface ProjectWaveParams {
-  readonly dagState: DagStateView;
   readonly activeThreadSummary: ThreadSummary | null;
   readonly activeDraftTurn: WaveDraftTurnInput | null;
   readonly resolvedActiveThread: ActiveThreadView | null;
@@ -360,7 +341,7 @@ function resolveWaveIdentity(
   return {
     runId,
     title,
-    goalId: resolveWaveId<GoalId>(parseGoalId, [dagCard?.goalId, runId], '22222222'),
+    goalId: resolveWaveId<GoalId>(parseGoalId, [runId], '22222222'),
     workspaceId: resolveWaveId<WorkspaceId>(parseWorkspaceId, [rawWorkspace], '33333333'),
     activityId: resolveWaveId<ActivityId>(parseActivityId, [runId], '44444444'),
   };
@@ -397,18 +378,6 @@ export function projectOrchestrationWaveToDagState(
   const dagCard = findLatestDagOrchestrationCard(messages);
   const targetRunId = resolveWaveTargetRunId(params, dagCard);
   const matchedDagRun = resolveMatchedWaveRun(params, targetRunId);
-  if (
-    params.dagState.kind === 'found' &&
-    !hasExplicitWaveDagIntent({
-      dagCard,
-      activeDraftTurn: params.activeDraftTurn,
-      activeThreadSummary: params.activeThreadSummary,
-      targetRunId,
-      matchedDagRun,
-    })
-  ) {
-    return null;
-  }
   const hasMembers = matchedDagRun !== null && matchedDagRun.members.length > 0;
   if (dagCard === undefined && !hasMembers) {
     return null;
@@ -436,10 +405,9 @@ export function projectOrchestrationWaveToDagState(
 export function buildEffectiveDagHistory(params: {
   readonly projectedWaveDag: ProjectedWaveDagResult | null;
   readonly dagRunHistory: readonly DagRunView[];
-  readonly dagHistory: readonly DagRunHistoryItem[];
   readonly activeWorkspaceId: string | null;
 }): readonly DagRunHistoryItem[] {
-  const { projectedWaveDag, dagRunHistory, dagHistory, activeWorkspaceId } = params;
+  const { projectedWaveDag, dagRunHistory, activeWorkspaceId } = params;
   const merged: DagRunHistoryItem[] = [];
   const seenIds = new Set<string>();
   if (projectedWaveDag !== null) {
@@ -451,7 +419,6 @@ export function buildEffectiveDagHistory(params: {
       continue;
     }
     const projected = projectOrchestrationWaveToDagState({
-      dagState: { kind: 'none' },
       activeThreadSummary: null,
       activeDraftTurn: null,
       resolvedActiveThread: null,
@@ -462,12 +429,6 @@ export function buildEffectiveDagHistory(params: {
     if (projected !== null && !seenIds.has(projected.dagRunItem.dagRunId)) {
       seenIds.add(projected.dagRunItem.dagRunId);
       merged.push({ ...projected.dagRunItem, ...(run.favorite === true ? { favorite: true } : {}) });
-    }
-  }
-  for (const item of dagHistory) {
-    if (!seenIds.has(item.dagRunId)) {
-      seenIds.add(item.dagRunId);
-      merged.push(item);
     }
   }
   return merged;

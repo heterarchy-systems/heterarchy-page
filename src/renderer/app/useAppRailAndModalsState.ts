@@ -41,7 +41,6 @@ export function useAppRailAndModalsState(initialView: RailDestination) {
   const pendingBlueprintPromptRef = useRef<string | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [dagStudioOpen, setDagStudioOpen] = useState(false);
-  const [selectedDiffFilePath, setSelectedDiffFilePath] = useState<string | null>(null);
   const [studioConvergenceNonce, setStudioConvergenceNonce] = useState(0);
 
   const consumeMissionFocus = useCallback((): void => {
@@ -76,9 +75,6 @@ export function useAppRailAndModalsState(initialView: RailDestination) {
   const handleCloseWorkspacePaneStable = useCallback((): void => {
     setWorkspacePaneOpen(false);
   }, []);
-  const handleSelectDiffFileStable = useCallback((path: string): void => {
-    setSelectedDiffFilePath(path);
-  }, []);
   const handleToggleHeaderWorkspacePane = useCallback((): void => {
     if (centerViewRef.current === 'discussion') return;
     setWorkspacePaneOpen((prev) => !prev);
@@ -102,12 +98,10 @@ export function useAppRailAndModalsState(initialView: RailDestination) {
     setPendingBlueprintPrompt, consumePendingBlueprintPrompt,
     commandPaletteOpen, setCommandPaletteOpen,
     dagStudioOpen, setDagStudioOpen,
-    selectedDiffFilePath, setSelectedDiffFilePath,
     studioConvergenceNonce, setStudioConvergenceNonce,
     handleToggleSidebar, handleToggleCommandPalette,
     handleOpenCreateProject, handleCloseCreateProject,
-    handleCloseWorkspacePaneStable, handleSelectDiffFileStable,
-    handleToggleHeaderWorkspacePane,
+    handleCloseWorkspacePaneStable, handleToggleHeaderWorkspacePane,
   };
 }
 

@@ -72,15 +72,13 @@ export interface ComposerExecutionModeBarProps {
   readonly activeAgentCount: number;
   readonly organizationTeams: readonly OrganizationTeamOption[];
   readonly selectedTeamId: string | null;
-  readonly worktreeIsolated: boolean;
   readonly disabled: boolean;
   readonly onSelectExecutionMode: (mode: ComposerExecutionMode) => void;
   readonly onSelectAgentCount: (count: number) => void;
   readonly onChangeSelectedTeamId: ((teamId: string | null) => void) | undefined;
-  readonly onToggleWorktree: (isolated: boolean) => void;
 }
 
-/** Top header strip above FloatingComposer for workspace context, execution mode, agent count, team staffing, and worktree isolation. */
+/** Top header strip above FloatingComposer for workspace context, execution mode, agent count, and team staffing. */
 export function ComposerExecutionModeBar({
   activeWorkspaceName,
   executionMode,
@@ -92,12 +90,10 @@ export function ComposerExecutionModeBar({
   activeAgentCount,
   organizationTeams,
   selectedTeamId,
-  worktreeIsolated,
   disabled,
   onSelectExecutionMode,
   onSelectAgentCount,
   onChangeSelectedTeamId,
-  onToggleWorktree,
 }: ComposerExecutionModeBarProps): ReactElement {
   const { t } = useTranslation();
 
@@ -227,18 +223,6 @@ export function ComposerExecutionModeBar({
             onChange={onChangeSelectedTeamId}
           />
         ) : null}
-
-        <label className="inline-flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap shrink-0">
-          <input
-            type="checkbox"
-            checked={worktreeIsolated}
-            onChange={(event) => {
-              onToggleWorktree(event.target.checked);
-            }}
-            className="accent-[var(--foreground)]"
-          />
-          <span>{t('composer.worktreeIsolated')}</span>
-        </label>
       </div>
     </div>
   );
@@ -414,10 +398,6 @@ export function ComposerDagControlsBar({
                 ? t('composer.dagHazardFree', { waves: dagHazardCheck.waves.length })
                 : t('composer.dagHazardConflicts', { count: dagHazardCheck.hazards.length })}
             </span>
-          </span>
-
-          <span className="px-2 py-0.5 rounded-lg bg-[var(--card)] border border-[var(--card-border)] text-[11px] text-[var(--muted-foreground)]">
-            {t('composer.forgeLeaseAuto')}
           </span>
         </div>
 

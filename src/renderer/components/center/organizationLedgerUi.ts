@@ -132,7 +132,6 @@ const FAILURE_MESSAGE_KEYS = {
   TEAM_NOT_ACTIVE: 'organization.errors.teamNotActive',
   TEAM_BUSY: 'organization.errors.teamBusy',
   ORGANIZATION_COORDINATOR_REQUIRED: 'organization.errors.coordinatorRequired',
-  ORG_STAFFED_FORGE_SESSION_UNSUPPORTED: 'organization.errors.forgeSessionUnsupported',
   ORG_STAFFING_BIND_INCOMPLETE: 'organization.errors.staffingBindIncomplete',
   PROJECT_NOT_FOUND: 'organization.errors.projectNotFound',
   PROJECT_SCOPE_UNAVAILABLE: 'organization.errors.projectScopeUnavailable',

@@ -272,7 +272,6 @@ describe('Thin autonomous DAG-run launcher & non-destructive passive observation
     await runComposerDag({
       client,
       scope: SCOPE,
-      registeredScope: REGISTERED_SCOPE,
       count: 4,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',

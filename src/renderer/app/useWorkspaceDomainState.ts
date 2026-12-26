@@ -3,14 +3,10 @@ import type { SnapshotId, WorkspaceId } from '../../shared/ids';
 import type {
   ConsoleItemMeta,
   ConsoleProjectItem,
-  ForgeDagProgressResponse,
 } from '../api/types';
 import type { DraftThreadTurn } from '../components/center/scheduledNavigation';
 import type {
-  CodeDiffFileView,
-  DagRunHistoryItem,
   DagRunView,
-  DagStateView,
   ThreadSummary,
 } from '../components/types/uiModels';
 import type { RawWorkspaceDagRunsState, WorkspaceRecord } from './appContracts';
@@ -64,22 +60,16 @@ export function useWorkspaceDomainState(seed: WorkspaceDomainSeed) {
     ReadonlyMap<string, readonly ThreadSummary[]>
   >(() => new Map());
 
-  const [dagState, setDagState] = useState<DagStateView>({ kind: 'none' });
-  const [dagProgress, setDagProgress] = useState<ForgeDagProgressResponse | null>(null);
-  const [dagProgressLoading, setDagProgressLoading] = useState(false);
-  const [dagProgressError, setDagProgressError] = useState<string | null>(null);
   const [governanceRevision, setGovernanceRevision] = useState<number | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<SnapshotId | null>(null);
 
   const [dagRun, setDagRun] = useState<DagRunView | null>(null);
   const [dagRunHistory, setDagRunHistory] = useState<readonly DagRunView[]>([]);
-  const [diffFiles, setDiffFiles] = useState<readonly CodeDiffFileView[]>([]);
   const [isConverging, setIsConverging] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [pausedRunIds, setPausedRunIds] = useState<readonly string[]>([]);
-  const [dagHistory, setDagHistory] = useState<readonly DagRunHistoryItem[]>([]);
   const [activeDagRunId, setActiveDagRunId] = useState<string | null>(null);
   const [selectedDagMemberId, setSelectedDagMemberId] = useState<string | null>(null);
 
@@ -99,13 +89,11 @@ export function useWorkspaceDomainState(seed: WorkspaceDomainSeed) {
     workspaceDetailControllerRef, singleDagRunInspectControllerRef,
     activeThreadId, setActiveThreadId, activeThreadIdRef, setActiveThreadIdRefValue,
     draftThreads, setDraftThreads, threadsByWorkspace, setThreadsByWorkspace,
-    dagState, setDagState, dagProgress, setDagProgress,
-    dagProgressLoading, setDagProgressLoading, dagProgressError, setDagProgressError,
     governanceRevision, setGovernanceRevision,
     selectedNodeId, setSelectedNodeId, selectedSnapshotId, setSelectedSnapshotId,
-    dagRun, setDagRun, dagRunHistory, setDagRunHistory, diffFiles, setDiffFiles,
+    dagRun, setDagRun, dagRunHistory, setDagRunHistory,
     isConverging, setIsConverging, isSettling, setIsSettling, gateError, setGateError,
-    pausedRunIds, setPausedRunIds, dagHistory, setDagHistory,
+    pausedRunIds, setPausedRunIds,
     activeDagRunId, setActiveDagRunId, selectedDagMemberId, setSelectedDagMemberId,
     consoleItemMetaByKeyRef, openGovernanceProjectRef, registerOpenGovernanceProject,
   };

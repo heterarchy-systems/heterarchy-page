@@ -78,7 +78,6 @@ export function draftTurnToThreadSummary(
   return {
     id: preserveId ?? draft.threadId,
     workspaceId: workspaceIdOverride,
-    goalId: matchedWsThread?.goalId ?? null,
     dagRunId: draft.dagRunId ?? null,
     kind,
     ...buildDraftOptionalThreadFields(draft, matchedWsThread),
@@ -113,7 +112,6 @@ export function discussionSnapshotToThreadSummary(
   return {
     id: session.sessionId,
     workspaceId: workspaceIdOverride ?? session.workspaceId ?? '',
-    goalId: null,
     dagRunId: null,
     kind: 'discussion',
     status: session.status,

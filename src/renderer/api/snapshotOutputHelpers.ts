@@ -148,32 +148,3 @@ export function purgeDagRunSnapshotsFireAndForget(params: {
     .purgeExecutionSnapshots(workspaceId, { dagRunId })
     .catch(() => undefined);
 }
-
-export function purgeSnapshotIdsFireAndForget(params: {
-  readonly client: SnapshotPurgeClient;
-  readonly workspaceId: string | null | undefined;
-  readonly rawSnapshotIds: readonly (string | null | undefined)[];
-}): void {
-  const workspaceId = tryParseWorkspaceId(params.workspaceId);
-  if (workspaceId === null) {
-    return;
-  }
-  const uniqueIds: SnapshotId[] = [];
-  const seen = new Set<string>();
-  for (const raw of params.rawSnapshotIds) {
-    const parsed = tryParseSnapshotId(raw);
-    if (parsed !== null && parsed !== NIL_UUID && !seen.has(parsed)) {
-      seen.add(parsed);
-      uniqueIds.push(parsed);
-      if (uniqueIds.length >= 256) {
-        break;
-      }
-    }
-  }
-  if (uniqueIds.length === 0) {
-    return;
-  }
-  void params.client
-    .purgeExecutionSnapshots(workspaceId, { snapshotIds: uniqueIds })
-    .catch(() => undefined);
-}

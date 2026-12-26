@@ -9,11 +9,8 @@ import type { StreamBufferEntry } from '../../stores/streamBufferStore';
 import type {
   ActiveThreadView,
   ChatLiveStatusView,
-  DagNodeView,
   DagRunView,
-  DagStateView,
   StreamDisplayState,
-  ThreadInlineProgress,
 } from '../types/uiModels';
 import type { DraftThreadTurn } from './scheduledNavigation';
 import { toLiveMcpCall } from '../../lib/mcpReceiptStreamParser';
@@ -106,55 +103,10 @@ function bufferMatchesDraftCards(
   );
 }
 
-function buildMatchedInlineProgress(
-  dagState: DagStateView,
-  dagRun: DagRunView | null,
-  matchesForgeDag: boolean,
-  matchesDagRun: boolean,
-  latestCardState: 'NEEDS_DECISION' | 'HOLD' | undefined,
-): ThreadInlineProgress | null {
-  if (!matchesForgeDag || dagState.kind !== 'found') {
-    return null;
-  }
-  const matchedDagRun = matchesDagRun ? dagRun : null;
-  const rawState = matchedDagRun?.state ?? null;
-  const resolvedRunState: ThreadInlineProgress['runState'] =
-    rawState === 'SETTLED' || rawState === 'CANDIDATE_READY' || rawState === 'HUMAN_REVIEW'
-      ? rawState
-      : (latestCardState ?? rawState);
-  return {
-    completedSteps: dagState.nodes.filter((n) => n.lifecycle === 'completed').length,
-    totalSteps: dagState.nodes.length,
-    activeWorkers: matchedDagRun?.members.filter((m) => m.memberState === 'WORKING').length ?? 0,
-    activeVerifiers: matchedDagRun?.members.filter((m) => m.roleKind === 'VERIFIER').length ?? 0,
-    runState: resolvedRunState,
-  };
-}
-
-function extractLatestDraftCardDisposition(
-  messages: DraftThreadTurn['messages'],
-): 'NEEDS_DECISION' | 'HOLD' | undefined {
-  if (messages === undefined) {
-    return undefined;
-  }
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const state = messages[i]?.orchestrationCard?.state;
-    if (state === 'NEEDS_DECISION' || state === 'HOLD') {
-      return state;
-    }
-    if (state !== undefined) {
-      return undefined;
-    }
-  }
-  return undefined;
-}
-
 export function resolveActiveDraftThreadView(params: {
   readonly draft: DraftThreadTurn;
   readonly streamEntries: ReadonlyMap<string, StreamBufferEntry>;
   readonly activeBufferEntry: StreamBufferEntry | undefined;
-  readonly selectedDagNode: DagNodeView | null;
-  readonly dagState: DagStateView;
   readonly dagRun: DagRunView | null;
   readonly liveChatStatus: ChatLiveStatusState | null;
   readonly mapBufferToDisplay: (
@@ -164,7 +116,7 @@ export function resolveActiveDraftThreadView(params: {
     isNodeCompleted: boolean,
   ) => StreamDisplayState;
 }): ActiveThreadView {
-  const { draft, streamEntries, activeBufferEntry, dagState, dagRun } = params;
+  const { draft, streamEntries, activeBufferEntry, dagRun } = params;
   const messages = hydrateDraftMessages(draft.messages, streamEntries);
   const matchedLive =
     params.liveChatStatus !== null && params.liveChatStatus.threadId === draft.threadId
@@ -194,7 +146,6 @@ export function resolveActiveDraftThreadView(params: {
     matchesDagRun || bufferMatchesDraftCards(draft, activeBufferEntry);
   const streamKey =
     draft.threadId;
-  const latestCardState = extractLatestDraftCardDisposition(messages);
   const stream = allowBuffer
     ? params.mapBufferToDisplay(
         streamKey,
@@ -215,13 +166,7 @@ export function resolveActiveDraftThreadView(params: {
     awaitingReply: draft.awaitingReply,
     liveChatStatus: matchedLive,
     stream,
-    inlineProgress: buildMatchedInlineProgress(
-      dagState,
-      dagRun,
-      false,
-      matchesDagRun,
-      latestCardState,
-    ),
+    inlineProgress: null,
   };
 }
 

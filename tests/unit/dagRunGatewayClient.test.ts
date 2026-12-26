@@ -1,48 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { parseJsonText, WireDecodeError } from '../../src/shared/decode';
 import {
-  parseActivityId,
   parseDagRunId,
   parseDagRunMemberId,
-  parseLocationId,
-  parseLocationRevision,
   parseProfileId,
   parseRequestId,
   parseSnapshotId,
   parseWorkspaceId,
-  parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import {
   decodeDagRunInspection,
-  decodeForgeWriterLeaseGetEnvelope,
 } from '../../src/renderer/api/decoders';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
   ExecutionPreference,
-  ForgeWorkspaceScope,
-  ForgeWriterLeaseGetRequest,
 } from '../../src/renderer/api/types';
 
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const RUN_ID = parseDagRunId('22222222-2222-4222-8222-222222222222');
 const MEMBER_ID = parseDagRunMemberId('33333333-3333-4333-8333-333333333333');
 const SNAPSHOT_ID = parseSnapshotId('77777777-7777-4777-8777-777777777777');
-const ACTIVITY_ID = parseActivityId('88888888-8888-4888-8888-888888888888');
 const PROFILE_ID = parseProfileId('99999999-9999-4999-8999-999999999999');
 const REQUEST_ID = parseRequestId('ffffffff-ffff-4fff-8fff-ffffffffffff');
-const SESSION_ID = '12121212-1212-4121-8121-121212121212';
-const WRITER_LEASE_ID = '13131313-1313-4131-8131-131313131313';
-const LOCATION_ID = parseLocationId('14141414-1414-4141-8141-141414141414');
-
-const scope: ForgeWorkspaceScope = {
-  workspace_id: WORKSPACE_ID,
-  workspace_revision: parseWorkspaceRevision(2),
-  locator: {
-    location_id: LOCATION_ID,
-    expected_revision: parseLocationRevision(3),
-    relative_root: 'repo',
-  },
-};
 
 const executionPreference: ExecutionPreference = {
   cliEngine: 'codex',
@@ -50,12 +29,6 @@ const executionPreference: ExecutionPreference = {
   preferredReasoning: 'high',
   capabilities: [],
   rolePromptDigestHex: null,
-};
-
-const writerLeaseRequest: ForgeWriterLeaseGetRequest = {
-  scope,
-  writerLeaseId: WRITER_LEASE_ID,
-  expectedRevision: 7,
 };
 
 interface CapturedRequest {
@@ -128,40 +101,6 @@ function inspectionWire(member: Record<string, unknown>): unknown {
   };
 }
 
-function writerLeaseEnvelope(overrides: Readonly<Record<string, unknown>> = {}): unknown {
-  return {
-    forge_api: 1,
-    request_id: REQUEST_ID,
-    ok: true,
-    result: {
-      found: true,
-      scope,
-      writer_lease_id: WRITER_LEASE_ID,
-      workspace_id: WORKSPACE_ID,
-      activity_id: ACTIVITY_ID,
-      owner_activity_id: ACTIVITY_ID,
-      agent_id: PROFILE_ID,
-      session_id: SESSION_ID,
-      owner_session_id: SESSION_ID,
-      revision: 7,
-      state: 'active',
-      observed_at_ms: 1700000000000,
-      status: 'active',
-      blocking_reason: null,
-      recovery_action: 'none',
-      acquired_at_ms: 1699999000000,
-      updated_at_ms: 1700000000000,
-      lease_until_ms: 1700000600000,
-      scopes: [{ kind: 'directory_subtree', path_base64: 'cmVwbw==' }],
-      total_scope_count: 1,
-      scope_offset: 0,
-      next_scope_offset: null,
-      scope_page_limit: 64,
-      ...overrides,
-    },
-  };
-}
-
 function profileWire(): unknown {
   return {
     profile: {
@@ -194,7 +133,7 @@ function captureFor(calls: readonly CapturedRequest[], suffix: string): Captured
 }
 
 describe('DAG-run GatewayClient contracts', () => {
-  it('sends typed profile and writer-lease requests with canonical readbacks', async () => {
+  it('sends a typed profile request with canonical readback', async () => {
     const calls: CapturedRequest[] = [];
     const fakeFetch: typeof fetch = (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -202,15 +141,11 @@ describe('DAG-run GatewayClient contracts', () => {
       const body = typeof init?.body === 'string' ? init.body : null;
       calls.push({ url, method: init?.method ?? 'GET', headers, body });
 
-      let responseBody: unknown;
-      if (url.endsWith('/orchestrations/profiles')) {
-        responseBody = profileWire();
-      } else if (url.endsWith('/forges/writer-leases/get')) {
-        responseBody = writerLeaseEnvelope();
-      } else {
-        return Promise.resolve(new Response('not found', { status: 404 }));
-      }
-      return Promise.resolve(new Response(JSON.stringify(responseBody), { status: 200 }));
+      return Promise.resolve(
+        url.endsWith('/orchestrations/profiles')
+          ? new Response(JSON.stringify(profileWire()), { status: 200 })
+          : new Response('not found', { status: 404 }),
+      );
     };
 
     const client = new GatewayClient({
@@ -231,49 +166,10 @@ describe('DAG-run GatewayClient contracts', () => {
     );
     expect(profile.profile.executionPreference).toEqual(executionPreference);
 
-    const lease = await client.readForgeWriterLease(writerLeaseRequest);
-    expect(lease.found).toBe(true);
-    if (!lease.found) {
-      throw new Error('expected a writer lease readback');
-    }
-    expect(lease.owner_session_id).toBe(SESSION_ID);
-    expect(lease.activity_id).toBe(ACTIVITY_ID);
-    expect(lease.lease_until_ms).toBe(1700000600000);
-    expect(lease.status).toBe('active');
-
     const profileCall = captureFor(calls, '/orchestrations/profiles');
     expect(parseJsonText(profileCall.body ?? '', 'test.profile.body')).toMatchObject({
       executionPreference,
     });
-    const leaseCall = captureFor(calls, '/forges/writer-leases/get');
-    expect(leaseCall.method).toBe('POST');
-    expect(parseJsonText(leaseCall.body ?? '', 'test.lease.body')).toMatchObject({
-      forge_api: 1,
-      op: 'writer_lease.get',
-      payload: {
-        scope,
-        writer_lease_id: WRITER_LEASE_ID,
-        expected_revision: 7,
-      },
-    });
-  });
-
-  it('rejects a writer lease readback whose revision or session owner changed', () => {
-    expect(
-      decodeForgeWriterLeaseGetEnvelope(
-        { forge_api: 1, request_id: REQUEST_ID, ok: true, result: { found: false } },
-        writerLeaseRequest,
-      ),
-    ).toEqual({ found: false });
-    expect(() =>
-      decodeForgeWriterLeaseGetEnvelope(writerLeaseEnvelope({ revision: 8 }), writerLeaseRequest),
-    ).toThrow(WireDecodeError);
-    expect(() =>
-      decodeForgeWriterLeaseGetEnvelope(
-        writerLeaseEnvelope({ owner_session_id: '15151515-1515-4151-8151-151515151515' }),
-        writerLeaseRequest,
-      ),
-    ).toThrow(WireDecodeError);
   });
 
   it('decodes optional DagRunMember.executionPreference (object, null, omitted) and enforces getProfile identity correlation', async () => {

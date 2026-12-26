@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import type { CreateOrganizationInput } from '../../../api/nativeOrganizationCommands';
 import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTypes';
 import type { ComposerApprovalMode } from '../../../api/types';
-import type { OrganizationCollabCandidateIntentClient } from './organizationCollabCandidateIntentClient';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_CARD, TW_MODAL_BACKDROP } from '../../../styles/twTokens';
 import { McpQuickConnectTrigger } from '../../common/mcp-quick/McpQuickConnectTrigger';
 import { AlertIcon, CloseIcon, OrganizationHierarchyIcon, PlusIcon, RefreshIcon } from '../../icons/MonolineIcons';
@@ -173,8 +172,6 @@ export function OrganizationModalsHost(props: {
   readonly ledger: NativeOrganizationLedger | null;
   readonly readOnly: boolean;
   readonly profiles: readonly AgentProfileView[];
-  readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
-  readonly workspaceId?: string | null | undefined;
   readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly onCreateTeam: NativeOrganizationsController['createTeam'];
@@ -198,8 +195,6 @@ export function OrganizationModalsHost(props: {
         open={props.collabOpen}
         ledger={props.ledger}
         profiles={props.profiles}
-        candidateClient={props.candidateClient}
-        workspaceId={props.workspaceId}
         approvalMode={props.approvalMode}
         onSubmit={props.onSubmitCollab}
         onClose={props.onCloseCollab}

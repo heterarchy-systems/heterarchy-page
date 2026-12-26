@@ -12,15 +12,12 @@ const BANNER_BASE_CLASS =
 export function DagStudioAlertBanners({
   shutdownErrorMessage,
   gateError,
-  dagProgressError,
 }: {
   readonly shutdownErrorMessage: string | null;
   readonly gateError: string | null;
-  readonly dagProgressError: string | null;
 }): ReactElement | null {
-  const { t } = useTranslation();
   const hasGateError = gateError !== null && gateError.trim().length > 0;
-  if (shutdownErrorMessage === null && !hasGateError && dagProgressError === null) {
+  if (shutdownErrorMessage === null && !hasGateError) {
     return null;
   }
 
@@ -45,17 +42,6 @@ export function DagStudioAlertBanners({
         >
           <AlertIcon className="w-3.5 h-3.5 shrink-0" />
           <span>{gateError}</span>
-        </div>
-      ) : null}
-
-      {dagProgressError !== null ? (
-        <div
-          data-testid="dag-progress-error-banner"
-          role="alert"
-          className={`${BANNER_BASE_CLASS} text-[var(--warning)]`}
-        >
-          <AlertIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>{t('dag.studio.progressError', { error: dagProgressError })}</span>
         </div>
       ) : null}
     </>

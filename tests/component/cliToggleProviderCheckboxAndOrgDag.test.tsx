@@ -58,7 +58,6 @@ function DiscussionHandoffHarness({
       defaults={{
         dagModelMode: 'mixed',
         dagAgentCount: 3,
-        worktreeIsolated: true,
         dagExcludedModelIds: [],
         dagAgentSlots: [],
         approvalMode: 'approve_for_me',
@@ -143,7 +142,6 @@ function StatefulDagComposerHarness({
     <FloatingComposer
       draftText=""
       activeWorkspaceName="heterarchy-page"
-      worktreeIsolated
       approvalMode="approve_for_me"
       executionMode="dag"
       modelMode={{ value: 'mixed', onChange: () => undefined }}
@@ -177,7 +175,6 @@ function StatefulDagComposerHarness({
       isSubmitting={false}
       mutationsLocked={false}
       onChangeDraftText={() => undefined}
-      onToggleWorktree={() => undefined}
       onCycleApprovalMode={() => undefined}
       onSelectProfile={() => undefined}
       onAttachSkill={() => undefined}

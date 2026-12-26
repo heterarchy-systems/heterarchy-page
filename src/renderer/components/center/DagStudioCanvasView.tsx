@@ -44,10 +44,8 @@ export interface DagStudioCanvasViewProps {
   readonly dagHistory: readonly DagRunHistoryItem[];
   readonly activeDagRunId: string | null;
   readonly selectedNodeId: string | null;
-  /** Authoritative Orchestration/Forge DAG progress (Stopped/Verified per node, Settled per DAG). */
+  /** Orchestration DAG progress (Stopped/Verified per node, Settled per DAG). */
   readonly dagProgress?: ForgeDagProgressResponse | null | undefined;
-  readonly dagProgressLoading?: boolean | undefined;
-  readonly dagProgressError?: string | null | undefined;
   readonly gateError?: string | null | undefined;
   readonly onRefreshDagProgress?: (() => void) | undefined;
   /** Optional backing DAG run view for projected-wave DAG event/prompt context. */
@@ -64,10 +62,6 @@ export interface DagStudioCanvasViewProps {
   /** Whether the current window is actively orchestrating a wave dispatch loop. */
   readonly isDispatchingWave?: boolean | undefined;
   readonly mutationsLocked?: boolean | undefined;
-  readonly isConverging?: boolean | undefined;
-  readonly isSettling?: boolean | undefined;
-  readonly onConvergeCandidate?: (() => Promise<void>) | undefined;
-  readonly onForgeSettle?: (() => Promise<void>) | undefined;
   readonly onSelectNode: (nodeId: string) => void;
   readonly onShutdownDagRun?: ((dagRunId: string) => void | Promise<void>) | undefined;
   readonly onDeleteDagRun?: ((dagRunId: string) => void) | undefined;
@@ -88,11 +82,7 @@ function normalizeCanvasOptions(props: DagStudioCanvasViewProps) {
     linkedDagRun: props.linkedDagRun ?? null,
     convergenceProjection: props.convergenceProjection ?? null,
     mutationsLocked: props.mutationsLocked === true,
-    dagProgressLoading: props.dagProgressLoading === true,
-    isConverging: props.isConverging === true,
-    isSettling: props.isSettling === true,
     gateError: props.gateError ?? null,
-    dagProgressError: props.dagProgressError ?? null,
   };
 }
 
@@ -250,13 +240,9 @@ export function DagStudioCanvasView(props: DagStudioCanvasViewProps): ReactEleme
           isRunAborted={vm.isRunAborted}
           isFlowCompleted={vm.executionState.isFlowCompleted}
           isAwaitingWaveResume={vm.executionState.isAwaitingWaveResume}
-          isProjectedWaveRun={vm.isProjectedWaveRun}
           mutationsLocked={opts.mutationsLocked}
           studioViewMode={vm.scopedSelection.studioViewMode}
           approvalMode={props.approvalMode}
-          dagProgressLoading={opts.dagProgressLoading}
-          isConverging={opts.isConverging}
-          isSettling={opts.isSettling}
           retryTarget={vm.executionState.retryTarget}
           deleteTargetId={vm.deleteTargetId}
           onBackToConversation={props.onBackToConversation}
@@ -265,8 +251,6 @@ export function DagStudioCanvasView(props: DagStudioCanvasViewProps): ReactEleme
           }}
           onChangeApprovalMode={props.onChangeApprovalMode}
           onRefreshDagProgress={props.onRefreshDagProgress}
-          onConvergeCandidate={props.onConvergeCandidate}
-          onForgeSettle={props.onForgeSettle}
           onRetryFromStage={props.onRetryFromStage}
           onPauseDagRun={props.onPauseDagRun}
           onTriggerShutdown={
@@ -278,7 +262,6 @@ export function DagStudioCanvasView(props: DagStudioCanvasViewProps): ReactEleme
         <DagStudioAlertBanners
           shutdownErrorMessage={shutdown.shutdownErrorMessage}
           gateError={opts.gateError}
-          dagProgressError={opts.dagProgressError}
         />
 
         <DagStudioEscalationSlot

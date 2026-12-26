@@ -6,7 +6,7 @@ import {
   resolveObservableMemberSnapshotId,
 } from '../api/dagRunSnapshot';
 import type { GatewayClient } from '../api/gatewayClient';
-import { purgeSnapshotIdsFireAndForget, tryParseWorkspaceId, tryParseDagRunId, tryParseNodeId, tryParseSnapshotId } from '../api/snapshotOutputHelpers';
+import { tryParseWorkspaceId, tryParseDagRunId, tryParseNodeId, tryParseSnapshotId } from '../api/snapshotOutputHelpers';
 import type { ConsoleItemMeta } from '../api/types';
 import {
   mergeDagRunMonotonic,
@@ -23,13 +23,11 @@ import {
 } from '../components/center/executionRunControl';
 import type { ComposerExecutionMode } from '../components/center/FloatingComposer';
 import {
-  abortForgeDagBeforeDeleteAndPurge,
   abortOrchestrationDagRunBeforeDeleteAndPurge,
   clearPlanLaunchesInSessions,
 } from '../components/center/planExecutionCleanup';
 import type { DraftThreadTurn } from '../components/center/scheduledNavigation';
 import {
-  collectForgeDagSnapshotIds,
   resolveRestorableDagNodeTarget,
   resolveWorkspaceIdForDagRun,
 } from '../components/center/snapshotRestoreHelpers';
@@ -38,10 +36,8 @@ import type { ProjectedWaveDagResult } from '../components/center/waveDagProject
 import type { GatewayHealthTone, RailDestination } from '../components/rail/LeftIconRail';
 import type {
   AgentProfileView,
-  DagRunHistoryItem,
   DagRunMemberView,
   DagRunView,
-  DagStateView,
   ThreadSummary,
 } from '../components/types/uiModels';
 import type { StreamBufferStore } from '../stores/streamBufferStore';
@@ -50,6 +46,7 @@ import {
   isExecutionThread,
   type WorkspaceRecord,
 } from './appContracts';
+import { stripDagRunPrefix } from './appStateHelpers';
 import { mapDagRunInspection } from './dagRunViewMappers';
 import { discussionResponseToSnapshot } from './discussionSnapshotMappers';
 
@@ -164,68 +161,18 @@ export function persistNonDiscussionThreadMetaAction(params: {
 
 export function deleteDagRunAction(params: {
   readonly targetDagId: string;
-  readonly client: GatewayClient;
-  readonly activeWorkspace: WorkspaceRecord | null;
-  readonly gatewayHealth: GatewayHealthTone;
-  readonly dagHistory: readonly DagRunHistoryItem[];
-  readonly dagState: DagStateView;
-  readonly dagRunHistory: readonly DagRunView[];
-  readonly dagRun: DagRunView | null;
-  readonly submissionRegistry: ThreadSubmissionRegistry;
-  readonly streamStore: StreamBufferStore;
   readonly handleDeleteOrchestrationDagRun: (dagRunId: string) => void;
   readonly setSelectedNodeId: Dispatch<SetStateAction<string | null>>;
   readonly setSelectedSnapshotId: Dispatch<SetStateAction<SnapshotId | null>>;
-  readonly setDagHistory: Dispatch<SetStateAction<readonly DagRunHistoryItem[]>>;
   readonly setActiveDagRunId: Dispatch<SetStateAction<string | null>>;
-  readonly setDagState: Dispatch<SetStateAction<DagStateView>>;
 }): void {
   const { targetDagId } = params;
-  if (targetDagId.startsWith('dag-run-')) {
-    params.handleDeleteOrchestrationDagRun(targetDagId.slice('dag-run-'.length));
-    params.setSelectedNodeId(null);
-    params.setSelectedSnapshotId(null);
-    params.setActiveDagRunId((curr) => (curr === targetDagId ? null : curr));
-    return;
-  }
-  const dagSnapshotIds = collectForgeDagSnapshotIds(targetDagId, params.dagHistory, params.dagState);
-  params.streamStore.evictSnapshots(
-    dagSnapshotIds
-      .map((raw) => tryParseSnapshotId(raw))
-      .filter((id): id is SnapshotId => id !== null),
-  );
-  void abortForgeDagBeforeDeleteAndPurge({
-    client: params.client,
-    workspaceId: params.activeWorkspace?.workspaceId,
-    gatewayOnline: params.gatewayHealth !== 'offline',
-    dagRunId: targetDagId,
-    dagRunHistory: params.dagRunHistory,
-    dagRun: params.dagRun,
-    submissionRegistry: params.submissionRegistry,
-    purgeSnapshots: () =>
-      purgeSnapshotIdsFireAndForget({
-        client: params.client,
-        workspaceId: params.activeWorkspace?.workspaceId,
-        rawSnapshotIds: dagSnapshotIds,
-      }),
-  });
-  params.setDagHistory((prev) => {
-    const next = prev.filter((d) => d.dagRunId !== targetDagId && d.goalId !== targetDagId);
-    params.setActiveDagRunId((curr) =>
-      curr === targetDagId ? (next.at(0)?.dagRunId ?? null) : curr,
-    );
-    return next;
-  });
-  params.setDagState((prev) => {
-    if (
-      prev.kind === 'found' &&
-      (prev.goalId === targetDagId || `dag-${prev.goalId}` === targetDagId)
-    ) {
-      params.setSelectedNodeId(null);
-      return { kind: 'none' };
-    }
-    return prev;
-  });
+  // Only projected runs carry this prefix; anything else is not a run and must not be deleted as one.
+  if (!targetDagId.startsWith('dag-run-')) return;
+  params.handleDeleteOrchestrationDagRun(stripDagRunPrefix(targetDagId));
+  params.setSelectedNodeId(null);
+  params.setSelectedSnapshotId(null);
+  params.setActiveDagRunId((curr) => (curr === targetDagId ? null : curr));
 }
 
 export function deleteOrchestrationDagRunAction(params: {
@@ -413,7 +360,7 @@ export async function refreshDagRunForThreadAction(params: {
       knownProfiles: params.profilesRef.current,
       refreshProfiles: params.refreshProfiles,
     });
-    const baseMapped = mapDagRunInspection(inspection, eventsPage.events, effectiveProfiles, null);
+    const baseMapped = mapDagRunInspection(inspection, eventsPage.events, effectiveProfiles);
     const dagMeta = params.consoleItemMetaByKeyRef.current.get(`dag:${baseMapped.dagRunId}`);
     const mapped: DagRunView =
       dagMeta === undefined
@@ -475,12 +422,10 @@ export interface SelectThreadDeps {
   readonly gatewayHealth: GatewayHealthTone;
   readonly workspaces: readonly WorkspaceRecord[];
   readonly activeWorkspace: WorkspaceRecord | null;
-  readonly activeWorkspaceId: WorkspaceId | null;
   readonly discussionSessions: readonly DiscussionSessionSnapshot[];
   readonly draftThreads: readonly DraftThreadTurn[];
   readonly dagRunHistory: readonly DagRunView[];
   readonly dagRun: DagRunView | null;
-  readonly dagState: DagStateView;
   readonly selectedDiscussionIdRef: RefObject<string | null>;
   readonly activeThreadIdRef: RefObject<string | null>;
   readonly centerViewRef: RefObject<RailDestination>;
@@ -507,10 +452,6 @@ export interface SelectThreadDeps {
     rawRunId: string,
     bindObservableStreams: boolean,
     selectAsActiveRun?: boolean,
-  ) => Promise<void>;
-  readonly loadForgeDagForWorkspace: (
-    workspace: WorkspaceRecord,
-    preferredGoalId: string | null,
   ) => Promise<void>;
 }
 
@@ -584,26 +525,11 @@ function selectDagExecutionThread(
   deps.setWorkspacePaneOpen(false);
   deps.setSelectedNodeId(null);
   deps.setSelectedSnapshotId(null);
-  if (thread.goalId !== null) deps.setActiveDagRunId(`dag-${thread.goalId}`);
-  else if (thread.dagRunId !== null) deps.setActiveDagRunId(`dag-run-${thread.dagRunId}`);
+  if (thread.dagRunId !== null) deps.setActiveDagRunId(`dag-run-${thread.dagRunId}`);
 
   const dagWorkspace = targetWorkspace ?? deps.activeWorkspace;
   if (thread.dagRunId !== null && dagWorkspace !== null && !dagWorkspace.isLocalDraft) {
     bindCachedDagRunMemberStream(deps, dagWorkspace, thread.dagRunId);
-  }
-  const shouldReloadForgeDag =
-    thread.goalId !== null
-      ? deps.dagState.kind !== 'found' || deps.dagState.goalId !== thread.goalId
-      : thread.dagRunId === null &&
-        (deps.dagState.kind !== 'found' ||
-          (targetWorkspace !== null && targetWorkspace.workspaceId !== deps.activeWorkspaceId));
-  if (
-    dagWorkspace !== null &&
-    !dagWorkspace.isLocalDraft &&
-    deps.gatewayHealth === 'online' &&
-    shouldReloadForgeDag
-  ) {
-    void deps.loadForgeDagForWorkspace(dagWorkspace, thread.goalId);
   }
 }
 
@@ -631,8 +557,7 @@ export function selectThreadAction(deps: SelectThreadDeps, thread: ThreadSummary
   }
 
   const isDagThread =
-    executionThread &&
-    (thread.goalId !== null || thread.dagRunId !== null || draftHasActiveDispatch);
+    executionThread && (thread.dagRunId !== null || draftHasActiveDispatch);
   if (isDagThread) {
     selectDagExecutionThread(deps, thread, targetWorkspace);
     return;
@@ -644,7 +569,7 @@ export function selectThreadAction(deps: SelectThreadDeps, thread: ThreadSummary
     deps.setWorkspacePaneOpen(false);
     return;
   }
-  if (deps.dagState.kind === 'found' || deps.dagRun !== null) {
+  if (deps.dagRun !== null) {
     deps.setWorkspacePaneOpen(true);
   }
 }

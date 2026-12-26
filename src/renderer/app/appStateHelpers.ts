@@ -1,7 +1,7 @@
 import type { SetStateAction } from 'react';
 import type { ConsoleProjectItem, DagRun } from '../api/types';
 import type { RailDestination } from '../components/rail/LeftIconRail';
-import type { DagRunHistoryItem, DagRunView } from '../components/types/uiModels';
+import type { DagRunView } from '../components/types/uiModels';
 import type { RawWorkspaceDagRunsState, WorkspaceRecord } from './appContracts';
 import {
   mergeWorkspaceDagRunSnapshot,
@@ -72,7 +72,6 @@ export interface DagStudioGoalTargetResolution {
   readonly matchedDagRun: DagRunView | null;
   readonly activeDagRunId: string | null;
   readonly uninspectedRawRun: DagRun | null;
-  readonly resolvedGoalId: string | null;
 }
 
 export function resolveDagStudioGoalTarget(params: {
@@ -80,11 +79,10 @@ export function resolveDagStudioGoalTarget(params: {
   readonly activeWorkspaceId: string | null;
   readonly dagRunHistory: readonly DagRunView[];
   readonly rawWorkspaceDagRuns: RawWorkspaceDagRunsState;
-  readonly dagHistory: readonly DagRunHistoryItem[];
 }): DagStudioGoalTargetResolution {
   const target = params.targetGoalOrRunId;
   if (target === undefined) {
-    return { matchedDagRun: null, activeDagRunId: null, uninspectedRawRun: null, resolvedGoalId: null };
+    return { matchedDagRun: null, activeDagRunId: null, uninspectedRawRun: null };
   }
   const normalizedRunId = stripDagRunPrefix(target);
   const matchedDagRun = params.dagRunHistory.find(
@@ -95,7 +93,6 @@ export function resolveDagStudioGoalTarget(params: {
       matchedDagRun,
       activeDagRunId: `dag-run-${matchedDagRun.dagRunId}`,
       uninspectedRawRun: null,
-      resolvedGoalId: null,
     };
   }
   const matchedRawRun =
@@ -108,26 +105,9 @@ export function resolveDagStudioGoalTarget(params: {
       matchedDagRun: null,
       activeDagRunId: `dag-run-${matchedRawRun.dagRunId}`,
       uninspectedRawRun: matchedRawRun,
-      resolvedGoalId: null,
     };
   }
-  const matchedHistory = params.dagHistory.find(
-    (d) => d.dagRunId === target || d.goalId === target,
-  );
-  if (matchedHistory !== undefined) {
-    return {
-      matchedDagRun: null,
-      activeDagRunId: matchedHistory.dagRunId,
-      uninspectedRawRun: null,
-      resolvedGoalId: matchedHistory.goalId,
-    };
-  }
-  return {
-    matchedDagRun: null,
-    activeDagRunId: null,
-    uninspectedRawRun: null,
-    resolvedGoalId: target.startsWith('dag-') ? target.slice(4) : target,
-  };
+  return { matchedDagRun: null, activeDagRunId: null, uninspectedRawRun: null };
 }
 
 export function triggerRailViewRefreshes(params: {

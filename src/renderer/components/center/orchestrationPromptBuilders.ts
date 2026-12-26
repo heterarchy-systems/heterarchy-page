@@ -404,7 +404,7 @@ export function reconcileAgentSlots(
 }
 
 export function formatAgentCountTopologySummary(count: number): string {
-  return `Forge DAG 노드 · 에이전트 ${String(clampTurnCount(count))}명`;
+  return `DAG 노드 · 에이전트 ${String(clampTurnCount(count))}명`;
 }
 
 export function detectPromptExecutionMode(

@@ -1,6 +1,6 @@
 /**
- * Owns the orchestration SSE `(epoch, sequence)` cursor, which is separate from DAG-run `#seq` and the Forge
- * outbox sequence, and locks mutations while a resync is required.
+ * Owns the orchestration SSE `(epoch, sequence)` cursor, which is separate from DAG-run `#seq`,
+ * and locks mutations while a resync is required.
  */
 
 import {
@@ -583,8 +583,7 @@ export function isDagRunRealtimeEvent(kind: RealtimeEventKind): boolean {
     kind === 'dag_run_changed' ||
     kind === 'dag_run_member_state_changed' ||
     kind === 'dag_run_event_posted' ||
-    kind === 'dag_run_verdict_recorded' ||
-    kind === 'settlement_projected'
+    kind === 'dag_run_verdict_recorded'
   );
 }
 
@@ -593,7 +592,6 @@ export function isDagOrGovernanceRealtimeEvent(kind: RealtimeEventKind): boolean
     kind === 'workspace_scope_changed' ||
     kind === 'reviewer_assignment_changed' ||
     kind === 'reviewer_verdict_recorded' ||
-    kind === 'execution_snapshot_committed' ||
-    kind === 'settlement_projected'
+    kind === 'execution_snapshot_committed'
   );
 }

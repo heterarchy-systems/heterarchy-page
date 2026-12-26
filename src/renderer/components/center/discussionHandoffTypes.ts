@@ -23,7 +23,6 @@ export interface DiscussionPlannedExecutionPayload {
   readonly executionMode: 'dag';
   readonly modelMode: ExecutionModelMode;
   readonly agentCount: number;
-  readonly worktreeIsolated: boolean;
   readonly excludedModelIds: readonly string[];
   readonly agentSlots: readonly ComposerAgentSlotSpec[];
   readonly equippedSkillIds: readonly string[];
@@ -41,7 +40,6 @@ export interface DiscussionPlannedExecutionPayload {
 export interface DiscussionHandoffDefaults {
   readonly dagModelMode: ExecutionModelMode;
   readonly dagAgentCount: number;
-  readonly worktreeIsolated: boolean;
   readonly dagExcludedModelIds: readonly string[];
   readonly dagAgentSlots: readonly ComposerAgentSlotSpec[];
   readonly approvalMode: ApprovalMode;
@@ -54,7 +52,6 @@ export interface DiscussionHandoffLocalSnapshot {
   readonly executionMode: 'dag';
   readonly dagModelMode: ExecutionModelMode;
   readonly dagAgentCount: number;
-  readonly worktreeIsolated: boolean;
   readonly approvalMode: ApprovalMode;
   readonly dagExcludedModelIds: readonly string[];
   readonly dagAgentSlots: readonly ComposerAgentSlotSpec[];

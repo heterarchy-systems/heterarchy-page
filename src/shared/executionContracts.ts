@@ -8,9 +8,6 @@ import { expectEnum, expectOptionalField } from './decode';
 export const CanonicalRpcMethod = {
   LOCATION_LIST: 'location.list',
   WORKSPACE_SCOPE_SNAPSHOT: 'workspace.scope_snapshot',
-  WORKSPACE_LIST_LEGACY: 'workspace.list',
-  ACTIVITY_LIST: 'activity.list',
-  WRITER_LEASE_GET: 'writer_lease.get',
 } as const;
 
 export const EXECUTION_PLAN_KINDS = ['GRAPH'] as const;

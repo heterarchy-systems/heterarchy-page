@@ -27,7 +27,7 @@ import {
 } from '../../src/renderer/api/dagRunObserver';
 import { buildDagRetryLaunchPlan } from '../../src/renderer/components/center/dagRunAuthority';
 import {
-  buildFallbackExecutionActiveThread,
+  buildFallbackDagRunActiveThread,
   extractCleanDagRunSummary,
 } from '../../src/renderer/components/center/executionFlowCompletion';
 import { dagRunStateLabelKey } from '../../src/renderer/components/common/dagRunStateLabels';
@@ -525,9 +525,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
     };
 
     const withEvents: DagRunView = {
@@ -560,11 +557,8 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       summaryText: '전체 검증 통과 및 정산 준비 완료',
     });
 
-    const hydratedThread = buildFallbackExecutionActiveThread({
+    const hydratedThread = buildFallbackDagRunActiveThread({
       dagRun: withEvents,
-      dagState: { kind: 'none' },
-      selectedDagNode: null,
-      diffFiles: [],
       stream: {
         streamKey: 's1',
         text: '',
@@ -777,9 +771,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
     };
 
     const singleCoordSlot = [

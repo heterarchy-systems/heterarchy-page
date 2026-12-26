@@ -249,9 +249,6 @@ function buildLinkedDagRun(nodes: readonly DagNodeView[]): DagRunView {
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
     convergedDiffDigestHex: null,
-    settlementId: null,
-    settledFileCount: null,
-    outboxSequence: null,
   };
 }
 
@@ -286,7 +283,7 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
       const [selectedNodeId, setSelectedNodeId] = useState<string | null>('researcher-1');
       return (
         <DagStudioCanvasView
-          dagState={{ kind: 'found', goalId: GOAL_ID, dagRevision: 1, nodes, edges, lineage: [] }}
+          dagState={{ kind: 'found', goalId: GOAL_ID, dagRevision: 1, nodes, edges }}
           dagHistory={[
             {
               dagRunId: DAG_RUN_ID,
@@ -407,7 +404,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
           dagRevision: 1,
           nodes: legacyNodes,
           edges: [],
-          lineage: [],
         }}
         dagHistory={[]}
         activeDagRunId={null}
@@ -610,7 +606,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
               dagRevision: 1,
               nodes,
               edges,
-              lineage: [],
             }}
             dagHistory={[
               {

@@ -1,11 +1,6 @@
 import type { ExecutionPlanKind, StaffingPolicyKind } from '../../shared/executionContracts';
 import type {
-  LocationId,
-  LocationRevision,
   RequestId,
-  ScopeRevision,
-  WorkspaceId,
-  WorkspaceRevision,
 } from '../../shared/ids';
 import type {
   CliEngine,
@@ -114,16 +109,6 @@ export interface DagRunDriverControlResponse {
   readonly terminalSummary?: string | null | undefined;
 }
 
-export interface ConsoleLaunchRegisteredScopeInput {
-  readonly workspaceId: WorkspaceId;
-  readonly revision: ScopeRevision;
-  readonly locationId: LocationId;
-  readonly locationRevision: LocationRevision;
-  readonly workspaceRevision: WorkspaceRevision;
-  readonly locator: string;
-  readonly active: boolean;
-}
-
 export interface ConsoleLaunchAgentSlotInput {
   readonly role: ComposerSlotRole;
   readonly rosterName?: string | null | undefined;
@@ -143,7 +128,6 @@ export interface ConsoleLaunchDagRunRequest {
   readonly provider: CliEngine;
   readonly modelId: string;
   readonly effect: string;
-  readonly registeredScope?: ConsoleLaunchRegisteredScopeInput | null | undefined;
   readonly executionPlan?: ExecutionPlanKind | null | undefined;
   readonly staffingPolicy?: StaffingPolicyKind | null | undefined;
   readonly stagedDagWaves: true;

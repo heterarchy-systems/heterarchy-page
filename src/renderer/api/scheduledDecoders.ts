@@ -12,7 +12,6 @@ import {
   listOf,
   nullableField,
   nullableOf,
-  positiveInt,
   requireField,
   WireDecodeError,
   nonNegativeInt,
@@ -562,43 +561,19 @@ function decodeForgeScope(value: unknown, path: string): ForgeWorkspaceScope {
   };
 }
 
-function decodeDagAuthority(
-  value: unknown,
-  path: string,
-): NonNullable<ScheduledDagConfig['authority']> {
-  const authority = expectRecord(value, path);
-  return {
-    writer_lease_id: readAlias(
-      authority,
-      'writer_lease_id',
-      'writerLeaseId',
-      path,
-      expectString,
-    ),
-    expected_lease_revision: readAlias(
-      authority,
-      'expected_lease_revision',
-      'expectedLeaseRevision',
-      path,
-      positiveInt,
-    ),
-    participant_id: readAlias(
-      authority,
-      'participant_id',
-      'participantId',
-      path,
-      expectString,
-    ),
-  };
+function expectNull(value: unknown, path: string): null {
+  if (value !== null) {
+    throw new WireDecodeError(path, 'expected null');
+  }
+  return null;
 }
 
 function decodeDagConfig(value: unknown, path: string): ScheduledDagConfig {
   const rec = expectRecord(value, path);
-  const authority = nullableField(rec, 'authority', path, decodeDagAuthority);
   const slotsRaw = readAlias(rec, 'agent_slots', 'agentSlots', path, (inner) => inner);
   return {
     scope: field(rec, 'scope', path, decodeForgeScope),
-    authority,
+    authority: field(rec, 'authority', path, expectNull),
     count: expectInteger(requireField(rec, 'count', path), `${path}.count`, { min: 1, max: 12 }),
     provider: field(rec, 'provider', path, enumOf(DISCUSSION_PROVIDERS)),
     model_id: readAlias(rec, 'model_id', 'modelId', path, expectString),

@@ -9,29 +9,6 @@ export type { AgentProfile, CliEngine, ExecutionPreference, ProfileCreationOrigi
 
 export type LocationState = 'enabled' | 'disabled';
 
-export type DagNodeLifecycle =
-  | 'pending'
-  | 'active'
-  | 'blocked'
-  | 'completed'
-  | 'failed'
-  | 'skipped'
-  | 'cancelled';
-
-export type DagNodeStatus =
-  | 'pending'
-  | 'ready'
-  | 'active'
-  | 'blocked'
-  | 'completed'
-  | 'failed'
-  | 'skipped'
-  | 'cancelled';
-
-export type DagLineageKind = 'split' | 'replace' | 'merge';
-
-export type SettlementJournalState = 'prepared' | 'applied' | 'recovery_required';
-
 export type ForgePrincipalKind = 'trusted_stdio' | 'direct_token' | 'oauth_grant';
 
 export type LaunchLedgerStatus = 'PREPARED' | 'NOT_STARTED' | 'SPAWNED' | 'EXITED' | 'UNKNOWN';
@@ -76,8 +53,7 @@ export type RealtimeEventKind =
   | 'dag_run_changed'
   | 'dag_run_member_state_changed'
   | 'dag_run_event_posted'
-  | 'dag_run_verdict_recorded'
-  | 'settlement_projected';
+  | 'dag_run_verdict_recorded';
 
 export type RealtimeResyncUnitReason =
   | 'hub_closed'

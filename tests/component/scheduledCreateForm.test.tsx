@@ -96,19 +96,19 @@ describe('ScheduledCreateForm', () => {
 
   it.each([
     {
-      label: 'lease-free read-only DAG with skill package',
+      label: 'read-only DAG with skill package',
       activeWorkspaceName: 'Herterarchy',
       expectedWorkspaceName: 'Herterarchy',
-      writeLease: false,
+      writeAccess: false,
       expectedApprovalMode: 'ask_for_approval',
       onParked: 'safe_mode_tick' as const,
       expectedOnParked: 'safe_mode_tick',
     },
     {
-      label: 'empty workspaceName normalized to Personal with ephemeral write lease',
+      label: 'empty workspaceName normalized to Personal with write access',
       activeWorkspaceName: '',
       expectedWorkspaceName: 'Personal',
-      writeLease: true,
+      writeAccess: true,
       expectedApprovalMode: 'approve_for_me',
       onParked: 'continue' as const,
       expectedOnParked: 'continue',
@@ -118,7 +118,7 @@ describe('ScheduledCreateForm', () => {
     async ({
       activeWorkspaceName,
       expectedWorkspaceName,
-      writeLease,
+      writeAccess,
       expectedApprovalMode,
       onParked,
       expectedOnParked,
@@ -154,8 +154,8 @@ describe('ScheduledCreateForm', () => {
 
       await user.type(screen.getByLabelText('예약 이름'), 'Workspace dag');
       await user.selectOptions(screen.getByLabelText('실행 방식'), 'dag');
-      if (writeLease) {
-        await user.click(screen.getByRole('button', { name: '단기 쓰기 Lease 자동 발급·반납' }));
+      if (writeAccess) {
+        await user.click(screen.getByRole('button', { name: '쓰기 가능' }));
       } else {
         await user.selectOptions(screen.getByLabelText('스킬 패키지'), 'code_core_skills');
       }

@@ -627,7 +627,6 @@ describe('Model catalog unification & reactive hydration contracts', () => {
         defaults={{
           dagModelMode: 'mixed',
           dagAgentCount: 3,
-          worktreeIsolated: true,
           dagExcludedModelIds: [],
           dagAgentSlots: [],
           approvalMode: 'approve_for_me',
@@ -716,7 +715,6 @@ verifier = "deep"
       <FloatingComposer
         draftText=""
         activeWorkspaceName="heterarchy-page"
-        worktreeIsolated
         approvalMode="approve_for_me"
         equippedSkillIds={[]}
         skills={[]}
@@ -724,7 +722,6 @@ verifier = "deep"
         isSubmitting={false}
         mutationsLocked={false}
         onChangeDraftText={() => undefined}
-        onToggleWorktree={() => undefined}
         onCycleApprovalMode={() => undefined}
         onSelectProfile={() => undefined}
         onAttachSkill={() => undefined}

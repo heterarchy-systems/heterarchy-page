@@ -50,9 +50,7 @@ declare const SnapshotIdBrand: unique symbol;
 declare const ProfileIdBrand: unique symbol;
 declare const ActivityIdBrand: unique symbol;
 declare const AssignmentIdBrand: unique symbol;
-declare const SettlementIdBrand: unique symbol;
 declare const RequestIdBrand: unique symbol;
-declare const MigrationIdBrand: unique symbol;
 
 export type WorkspaceId = string & { readonly [WorkspaceIdBrand]: true };
 export type LocationId = string & { readonly [LocationIdBrand]: true };
@@ -68,9 +66,7 @@ export type SnapshotId = string & { readonly [SnapshotIdBrand]: true };
 export type ProfileId = string & { readonly [ProfileIdBrand]: true };
 export type ActivityId = string & { readonly [ActivityIdBrand]: true };
 export type AssignmentId = string & { readonly [AssignmentIdBrand]: true };
-export type SettlementId = string & { readonly [SettlementIdBrand]: true };
 export type RequestId = string & { readonly [RequestIdBrand]: true };
-export type MigrationId = string & { readonly [MigrationIdBrand]: true };
 
 export function parseWorkspaceId(value: unknown, field = 'WorkspaceId'): WorkspaceId {
   return assertUuidString(value, field, false) as WorkspaceId;
@@ -117,14 +113,8 @@ export function parseActivityId(value: unknown, field = 'ActivityId'): ActivityI
 export function parseAssignmentId(value: unknown, field = 'AssignmentId'): AssignmentId {
   return assertUuidString(value, field, false) as AssignmentId;
 }
-export function parseSettlementId(value: unknown, field = 'SettlementId'): SettlementId {
-  return assertUuidString(value, field, false) as SettlementId;
-}
 export function parseRequestId(value: unknown, field = 'RequestId'): RequestId {
   return assertUuidString(value, field, false) as RequestId;
-}
-export function parseMigrationId(value: unknown, field = 'MigrationId'): MigrationId {
-  return assertUuidString(value, field, false) as MigrationId;
 }
 
 export function createRequestId(): RequestId {
@@ -144,7 +134,7 @@ export function parseSha256Hex(value: unknown, field = 'Sha256Hex'): Sha256Hex {
   return value as Sha256Hex;
 }
 
-// --- 3 Strictly Separated Sequence Spaces ---
+// --- 2 Strictly Separated Sequence Spaces ---
 
 // 1. SSE Realtime Stream Sequence Space: (epoch, sequence)
 declare const SseEpochBrand: unique symbol;
@@ -204,18 +194,6 @@ export type DagRunEventSeq = number & { readonly [DagRunEventSeqBrand]: true };
 
 export function parseDagRunEventSeq(value: unknown, field = 'DagRunEventSeq'): DagRunEventSeq {
   return assertNonNegativeSafeInt(value, field, 0) as DagRunEventSeq;
-}
-
-// 3. Forge Outbox Sequence Space: monotonic outbox log sequence
-declare const ForgeOutboxSeqBrand: unique symbol;
-
-export type ForgeOutboxSequence = number & { readonly [ForgeOutboxSeqBrand]: true };
-
-export function parseForgeOutboxSequence(
-  value: unknown,
-  field = 'ForgeOutboxSequence',
-): ForgeOutboxSequence {
-  return assertNonNegativeSafeInt(value, field, 0) as ForgeOutboxSequence;
 }
 
 // --- Distinct Domain Revision Types ---

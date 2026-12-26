@@ -4,10 +4,7 @@ import { ApprovalModePill } from '../../common/ApprovalModePill';
 import { ArrowLeftIcon, RefreshIcon } from '../../icons/MonolineIcons';
 import type { ApprovalMode } from '../../types/uiModels';
 import type { DagRetryAndActivityState } from '../dagStageGraphLayout';
-import {
-  DagStudioForgeLeaseActions,
-  DagStudioLifecycleControls,
-} from './DagStudioLifecycleControls';
+import { DagStudioLifecycleControls } from './DagStudioLifecycleControls';
 import {
   resolveElapsedLabelKey,
   type CanonicalSettlementVerdictView,
@@ -27,21 +24,15 @@ export interface DagStudioHeaderBarProps {
   readonly isRunAborted: boolean;
   readonly isFlowCompleted: boolean;
   readonly isAwaitingWaveResume: boolean;
-  readonly isProjectedWaveRun: boolean;
   readonly mutationsLocked: boolean;
   readonly studioViewMode: 'canvas' | 'roles';
   readonly approvalMode: ApprovalMode | undefined;
-  readonly dagProgressLoading: boolean;
-  readonly isConverging: boolean;
-  readonly isSettling: boolean;
   readonly retryTarget: DagRetryAndActivityState['retryTarget'];
   readonly deleteTargetId: string | null;
   readonly onBackToConversation: () => void;
   readonly onChangeStudioViewMode: (mode: 'canvas' | 'roles') => void;
   readonly onChangeApprovalMode: ((next: ApprovalMode) => void) | undefined;
   readonly onRefreshDagProgress: (() => void) | undefined;
-  readonly onConvergeCandidate: (() => Promise<void>) | undefined;
-  readonly onForgeSettle: (() => Promise<void>) | undefined;
   readonly onRetryFromStage:
     | ((waveIndex: number, nodeId?: string) => void | Promise<void>)
     | undefined;
@@ -242,25 +233,13 @@ export function DagStudioHeaderBar(props: DagStudioHeaderBarProps): ReactElement
           <button
             type="button"
             data-testid="dag-progress-refresh-button"
-            disabled={props.dagProgressLoading}
             onClick={props.onRefreshDagProgress}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-45"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
           >
             <RefreshIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>
-              {t(props.dagProgressLoading ? 'dag.studio.progressLoading' : 'common.refresh')}
-            </span>
+            <span>{t('common.refresh')}</span>
           </button>
         ) : null}
-
-        <DagStudioForgeLeaseActions
-          visible={!props.isProjectedWaveRun && props.totalNodes > 0}
-          mutationsLocked={props.mutationsLocked}
-          isConverging={props.isConverging}
-          isSettling={props.isSettling}
-          onConvergeCandidate={props.onConvergeCandidate}
-          onForgeSettle={props.onForgeSettle}
-        />
 
         <DagStudioLifecycleControls
           retryTarget={props.retryTarget}

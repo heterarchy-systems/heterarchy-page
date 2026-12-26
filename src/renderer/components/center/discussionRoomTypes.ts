@@ -42,7 +42,6 @@ import type {
 export const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagModelMode: 'mixed',
   dagAgentCount: 3,
-  worktreeIsolated: true,
   dagExcludedModelIds: [],
   dagAgentSlots: [],
   approvalMode: 'approve_for_me',

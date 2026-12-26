@@ -54,7 +54,6 @@ import { findProjectRecord, useProjectSelection } from './projectSelection';
 import type { AppRailAndModalsState } from './useAppRailAndModalsState';
 import { useOwnerDecisionInbox } from './useOwnerDecisionInbox';
 import type { WorkspaceDomainState } from './useWorkspaceDomainState';
-import { loadForgeDagForWorkspaceAction } from './forgeDagWorkspaceLoader';
 import { bootstrapGatewayAction } from './gatewayBootstrapLoader';
 import {
   loadWorkspaceDetailAction,
@@ -245,35 +244,13 @@ function useWorkspaceControllers(
 
 type WorkspaceControllersState = ReturnType<typeof useWorkspaceControllers>;
 
-function useWorkspaceDetailAndDagLoaders(
+function useWorkspaceDetailLoaders(
   input: GatewayBootstrapInput,
   stores: GatewayStoresState,
   ctrls: WorkspaceControllersState,
   rail: AppRailAndModalsState,
   domain: WorkspaceDomainState,
 ) {
-  const loadForgeDagForWorkspace = async (
-    workspace: WorkspaceRecord,
-    preferredGoalId: string | null,
-    signal?: AbortSignal,
-    overrideClient?: GatewayClient,
-  ): Promise<void> =>
-    loadForgeDagForWorkspaceAction({
-      workspace,
-      preferredGoalId,
-      signal,
-      activeClient: overrideClient ?? stores.client,
-      dagState: domain.dagState,
-      activeDagRunId: domain.activeDagRunId,
-      setDagState: domain.setDagState,
-      setDagProgress: domain.setDagProgress,
-      setDagProgressLoading: domain.setDagProgressLoading,
-      setDagProgressError: domain.setDagProgressError,
-      setDagHistory: domain.setDagHistory,
-      setActiveDagRunId: domain.setActiveDagRunId,
-      t: input.t,
-    });
-
   const openMemberStreamIfReady = (
     workspaceId: WorkspaceId,
     member: DagRunMemberView,
@@ -310,14 +287,9 @@ function useWorkspaceDetailAndDagLoaders(
       centerViewRef: rail.centerViewRef,
       selectedDagMemberId: domain.selectedDagMemberId,
       streamStore: stores.streamStore,
-      loadForgeDag: loadForgeDagForWorkspace,
-      setDagState: domain.setDagState,
-      setDagProgress: domain.setDagProgress,
-      setDagProgressError: domain.setDagProgressError,
       setDagRun: domain.setDagRun,
       setDagRunHistory: domain.setDagRunHistory,
       setRawWorkspaceDagRuns: domain.setRawWorkspaceDagRunsMonotonic,
-      setDiffFiles: domain.setDiffFiles,
       setGovernanceRevision: domain.setGovernanceRevision,
       setThreadsByWorkspace: domain.setThreadsByWorkspace,
       setWorkspacePaneOpen: rail.setWorkspacePaneOpen,
@@ -327,7 +299,7 @@ function useWorkspaceDetailAndDagLoaders(
     });
   };
 
-  return { loadForgeDagForWorkspace, openMemberStreamIfReady, loadWorkspaceDetail };
+  return { openMemberStreamIfReady, loadWorkspaceDetail };
 }
 
 function useWorkspaceLoaderCallbacks(
@@ -337,7 +309,7 @@ function useWorkspaceLoaderCallbacks(
   rail: AppRailAndModalsState,
   domain: WorkspaceDomainState,
 ) {
-  const detailLoaders = useWorkspaceDetailAndDagLoaders(input, stores, ctrls, rail, domain);
+  const detailLoaders = useWorkspaceDetailLoaders(input, stores, ctrls, rail, domain);
 
   const applyUpgradedWorkspaceRecord = (
     previousWorkspaceId: WorkspaceId,

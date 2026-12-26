@@ -6,7 +6,7 @@ import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { DEFAULT_DAG_RUN_WATCH_INTERVAL_MS } from '../../src/renderer/api/dagRunObserver';
 import { runComposerDag } from '../../src/renderer/api/runComposerDag';
-import type { ForgeWorkspaceScope, RegisteredWorkspaceScope } from '../../src/renderer/api/types';
+import type { ForgeWorkspaceScope } from '../../src/renderer/api/types';
 import {
   parseDagRunEventId,
   parseDagRunEventSeq,
@@ -17,7 +17,6 @@ import {
   parseProfileId,
   parseProfileRevision,
   parseRequestId,
-  parseScopeRevision,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
@@ -310,20 +309,6 @@ function makeBaseGatewayFallback(
   if (url.endsWith('/forges/locations/list')) {
     return jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } });
   }
-  if (url.endsWith('/forges/activities/list')) {
-    return jsonResponse({
-      forge_api: 1,
-      request_id: REQUEST_ID,
-      ok: true,
-      result: {
-        scope: { workspace_id: PROJECT_ID, workspace_revision: 1, locator: FORGE_LOCATOR },
-        activities: [],
-      },
-    });
-  }
-  if (url.endsWith('/forges/dags/current')) {
-    return jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { found: false } });
-  }
   if (url.endsWith('/orchestrations/workspaces/scopes')) {
     return jsonResponse(
       options.registeredScope === true
@@ -413,19 +398,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         relative_root: 'herterarchy',
       },
     };
-    const registeredScope: RegisteredWorkspaceScope = {
-      workspaceId: PROJECT_ID,
-      locationId: LOCATION_ID,
-      locationRevision: parseLocationRevision(1),
-      workspaceRevision: parseWorkspaceRevision(1),
-      locator: FORGE_LOCATOR,
-      active: true,
-      revision: parseScopeRevision(1),
-      generation: 1,
-      updatedAtMs: 1_795_000_000_000,
-      replayed: false,
-    };
-
     const recordedWorktreePaths: string[] = [];
     const dispatchOrder: string[] = [];
     const members: Array<{
@@ -502,7 +474,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     const runPromise = runComposerDag({
       client,
       scope,
-      registeredScope,
       count: 4,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -542,7 +513,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       runComposerDag({
         client,
         scope,
-        registeredScope,
         count: 3,
         provider: 'codex',
         modelId: 'gpt-6.2-astra',
@@ -839,6 +809,16 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     await waitFor(() => {
       expect(within(studio).getByTestId('dag-agent-execution-screen').textContent).toContain('Persisted output from @worker-1');
     });
+
+    // The refresh button must read this run again, not only its convergence data.
+    const runReads = (): number =>
+      vi.mocked(reloadFetch).mock.calls.filter(([input]) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        return url.endsWith(`/dag-runs/${RUN_ID}`);
+      }).length;
+    const readsBeforeRefresh = runReads();
+    await user.click(within(studio).getByTestId('dag-progress-refresh-button'));
+    await waitFor(() => { expect(runReads()).toBe(readsBeforeRefresh + 1); });
   });
 
   it('restarts a failed persisted mixed-model DAG run in-place without reverting to all-GPT or header title prompt', async () => {

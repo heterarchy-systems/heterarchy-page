@@ -2,17 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { WireDecodeError } from '../../src/shared/decode';
 import {
   formatSseCursor,
-  parseActivityId,
   IdentityParseError,
-  parseForgeOutboxSequence,
-  parseGoalId,
   parseSseCursorString,
   parseDagRunEventSeq,
   parseWorkspaceId,
 } from '../../src/shared/ids';
 import {
-  decodeForgeDagCurrentEnvelope,
-  decodeForgeDagProgressResponse,
+  decodeForgeWorkspaceList,
   decodeHealthzResponse,
   decodeOrchestrationSseFrame,
   decodeOutputStreamFrame,
@@ -30,8 +26,6 @@ import { projectOrchestrationWaveToDagState } from '../../src/renderer/component
 import type { DagRunView } from '../../src/renderer/components/types/uiModels';
 
 const WS_ID = '11111111-1111-4111-8111-111111111111';
-const GOAL_ID = '22222222-2222-4222-8222-222222222222';
-const NODE_ID = '33333333-3333-4333-8333-333333333333';
 const RUN_ID = '44444444-4444-4444-8444-444444444444';
 const SNAPSHOT_ID = '55555555-5555-4555-8555-555555555555';
 const REQ_ID = '66666666-6666-4666-8666-666666666666';
@@ -39,7 +33,7 @@ const PANEL_ID = '77777777-7777-4777-8777-777777777777';
 const MEMBER_ID = '88888888-8888-4888-8888-888888888888';
 const PROFILE_ID = '99999999-9999-4999-8999-999999999999';
 
-describe('Branded IDs and 3-sequence space separation', () => {
+describe('Branded IDs and sequence space separation', () => {
   it('rejects nil UUIDs and malformed identifiers at runtime', () => {
     expect(parseWorkspaceId(WS_ID.toUpperCase())).toBe(WS_ID);
     expect(() => parseWorkspaceId('00000000-0000-0000-0000-000000000000')).toThrow(
@@ -49,7 +43,7 @@ describe('Branded IDs and 3-sequence space separation', () => {
     expect(() => parseWorkspaceId(123)).toThrow(IdentityParseError);
   });
 
-  it('parses and formats SSE epoch:sequence, DagRun #seq, and Forge outbox sequences strictly', () => {
+  it('parses and formats SSE epoch:sequence and DagRun #seq strictly', () => {
     const cursor = parseSseCursorString('3:42');
     expect(cursor.epoch).toBe(3);
     expect(cursor.sequence).toBe(42);
@@ -62,9 +56,6 @@ describe('Branded IDs and 3-sequence space separation', () => {
     expect(parseDagRunEventSeq(0)).toBe(0);
     expect(parseDagRunEventSeq(15)).toBe(15);
     expect(() => parseDagRunEventSeq(-1)).toThrow(IdentityParseError);
-
-    expect(parseForgeOutboxSequence(7)).toBe(7);
-    expect(() => parseForgeOutboxSequence(1.5)).toThrow(IdentityParseError);
   });
 });
 
@@ -77,115 +68,9 @@ describe('Gateway unknown boundary decoders', () => {
     );
   });
 
-  it('handles found: false vs found: true Forge DAG results and rejects integer found', () => {
-    const missing = decodeForgeDagCurrentEnvelope({
-      forge_api: 1,
-      request_id: REQ_ID,
-      ok: true,
-      result: { found: false },
-    });
-    expect(missing).toEqual({ found: false });
-
-    const found = decodeForgeDagCurrentEnvelope({
-      forge_api: 1,
-      request_id: REQ_ID,
-      ok: true,
-      result: {
-        found: true,
-        goal_id: GOAL_ID,
-        revision_id: REQ_ID,
-        base_goal_revision: 1,
-        dag_revision: 4,
-        parent_revision: 3,
-        created_at_ms: 1700000000,
-        head_revision: 4,
-        head_updated_at_ms: 1700000100,
-        node_count: 1,
-        nodes: [
-          {
-            node_id: NODE_ID,
-            ordinal: 0,
-            title: 'Implement bridge',
-            objective: 'Wire IPC bridge',
-            acceptance: ['All tests pass'],
-            lifecycle: 'active',
-            lifecycle_reason: null,
-            status: 'ready',
-            waiting_on: [],
-            revision: 2,
-            evidence_count: 1,
-            created_at_ms: 1700000000,
-            updated_at_ms: 1700000100,
-          },
-        ],
-        edges: [],
-        lineage: [{ prior_node_id: NODE_ID, successor_node_id: NODE_ID, kind: 'split' }],
-      },
-    });
-    expect(found.found).toBe(true);
-    if (found.found) {
-      expect(found.dag_revision).toBe(4);
-      expect(found.nodes[0]?.status).toBe('ready');
-      expect(found.lineage[0]?.kind).toBe('split');
-    }
-
-    expect(() =>
-      decodeForgeDagCurrentEnvelope({
-        forge_api: 1,
-        request_id: REQ_ID,
-        ok: true,
-        result: { found: 1 },
-      }),
-    ).toThrow(WireDecodeError);
-  });
-
-  it('decodes source-bound DAG progress, ignores additive fields, and rejects mismatched identities or counts', () => {
-    const activityId = parseActivityId('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
-    const workspaceId = parseWorkspaceId(WS_ID);
-    const goalId = parseGoalId(GOAL_ID);
-    const payload = {
-      workspaceId: WS_ID,
-      activityId,
-      goalId,
-      goalRevision: 3,
-      dagRevision: null,
-      revisionId: null,
-      sourceState: 'unknown',
-      nodes: [],
-      counts: { pending: 0, running: 0, stopped: 0, verified: 0, failed: 0, unknown: 0 },
-      canonical: { status: 'unknown' },
-      futureSourceField: 'ignored by the stable consumer',
-    };
-
-    const decoded = decodeForgeDagProgressResponse(payload, {
-      workspaceId,
-      activityId,
-      goalId,
-    });
-    expect(decoded.sourceState).toBe('unknown');
-    expect(decoded.canonical.status).toBe('unknown');
-    expect(decoded.nodes).toEqual([]);
-
-    expect(() =>
-      decodeForgeDagProgressResponse(
-        { ...payload, goalId: NODE_ID },
-        { workspaceId, activityId, goalId },
-      ),
-    ).toThrow(WireDecodeError);
-    expect(() =>
-      decodeForgeDagProgressResponse(
-        {
-          ...payload,
-          counts: { pending: 1, running: 0, stopped: 0, verified: 0, failed: 0, unknown: 0 },
-        },
-        { workspaceId, activityId, goalId },
-      ),
-    ).toThrow(WireDecodeError);
-  });
-
   it('throws ForgeEnvelopeFailure when Forge envelope carries ok: false', () => {
     expect(() =>
-      decodeForgeDagCurrentEnvelope({
+      decodeForgeWorkspaceList({
         forge_api: 1,
         request_id: REQ_ID,
         ok: false,
@@ -195,7 +80,7 @@ describe('Gateway unknown boundary decoders', () => {
           category: 'conflict',
           retryable: false,
           recovery_action: 'refetch',
-          recovery_hint: 'Reload current DAG',
+          recovery_hint: 'Reload the location',
           readback: null,
         },
       }),
@@ -616,13 +501,9 @@ describe('Gateway unknown boundary decoders', () => {
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
     };
 
     const projected = projectOrchestrationWaveToDagState({
-      dagState: { kind: 'none' },
       activeThreadSummary: {
         id: `dag-run-${RUN_ID}`,
         kind: 'execution',
@@ -632,7 +513,6 @@ describe('Gateway unknown boundary decoders', () => {
         unread: false,
         status: 'partial',
         executionMode: 'dag',
-        goalId: null,
         dagRunId: RUN_ID,
         favorite: false,
       },

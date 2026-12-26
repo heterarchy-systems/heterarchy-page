@@ -160,16 +160,6 @@ function pickOptionalDriverFields(
   };
 }
 
-function mapSettlementLinks(
-  cachedRun: DagRunView | undefined,
-): Pick<DagRunView, 'settlementId' | 'settledFileCount' | 'outboxSequence'> {
-  return {
-    settlementId: cachedRun?.settlementId ?? null,
-    settledFileCount: cachedRun?.settledFileCount ?? null,
-    outboxSequence: cachedRun?.outboxSequence ?? null,
-  };
-}
-
 export function mapInspectionToDagRunView(params: {
   readonly inspection: DagRunInspection;
   readonly events: readonly DagRunEventView[];
@@ -211,7 +201,6 @@ export function mapInspectionToDagRunView(params: {
     convergedCommitOid: run.convergedCommitOid,
     convergedTreeBlake3Hex: run.convergedTreeBlake3Hex,
     convergedDiffDigestHex: run.convergedDiffDigestHex,
-    ...mapSettlementLinks(cachedRun),
     timestampMs: run.createdAtMs,
     endedAtMs: run.updatedAtMs,
   };
@@ -314,9 +303,6 @@ function resolveEnrichedDagRun(params: {
     convergedCommitOid: run.convergedCommitOid,
     convergedTreeBlake3Hex: run.convergedTreeBlake3Hex,
     convergedDiffDigestHex: run.convergedDiffDigestHex,
-    settlementId: null,
-    settledFileCount: null,
-    outboxSequence: null,
     timestampMs: run.createdAtMs,
     endedAtMs: run.updatedAtMs,
     convergenceLoop: convergenceProjection.convergenceLoop,
@@ -335,7 +321,7 @@ function buildFoundStudioResult(params: {
   const { run, nodes, edges, linkedDagRun, convergenceProjection } = params;
   const goalId = parseGoalId(run.dagRunId);
   return {
-    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges, lineage: [] },
+    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges },
     linkedDagRun,
     convergenceProjection,
   };

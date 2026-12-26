@@ -54,8 +54,6 @@ export function DagStudioRouteSlot({
       activeDagRunId={derived.effectiveActiveDagRunId}
       selectedNodeId={domain.selectedNodeId}
       dagProgress={derived.effectiveDagProgress}
-      dagProgressLoading={domain.dagProgressLoading}
-      dagProgressError={domain.dagProgressError}
       gateError={domain.gateError}
       linkedDagRun={derived.studioLinkedDagRun}
       convergenceProjection={derived.studioConvergenceProjection}
@@ -74,7 +72,6 @@ export function DagStudioRouteSlot({
             true,
           );
         }
-        threadDag.refreshActiveWorkspaceForgeDag();
       }}
       stream={derived.studioNodeStream}
       agentSlots={composer.dagAgentSlots}
@@ -95,10 +92,6 @@ export function DagStudioRouteSlot({
       onPauseDagRun={chatStudio.handlePauseDagRun}
       onRetryFromStage={chatStudio.handleRetryFromStage}
       mutationsLocked={gateway.realtimeState.mutationsLocked}
-      isConverging={domain.isConverging}
-      isSettling={domain.isSettling}
-      onConvergeCandidate={chatStudio.handleConvergeCandidate}
-      onForgeSettle={chatStudio.handleForgeSettle}
       onShutdownDagRun={
         derived.projectedWaveDag !== null
           ? async (dagOrRunId) => {
@@ -156,7 +149,6 @@ export function ThreadCanvasSlot({
     >
       <ActiveThreadStream
         thread={thread}
-        onOpenFileDiff={threadDag.handleOpenFileDiff}
         onOpenDagTab={threadDag.handleOpenDagTab}
         onOpenDagStudioForRun={threadDag.handleOpenDagStudioForGoal}
         onShutdownDagRun={(runId) => { void threadDag.handleShutdownDagRun(runId); }}
@@ -187,7 +179,6 @@ export function ComposerSlot({
         gateway.discussionCtrl.openGlobalSettingsSection('mcp');
       }}
       modelAvailability={gateway.modelAvailability}
-      worktreeIsolated={composer.worktreeIsolated}
       approvalMode={composer.approvalMode}
       executionMode={composer.executionMode}
       dagAgentCount={composer.dagAgentCount}
@@ -210,7 +201,6 @@ export function ComposerSlot({
       isSubmitting={derived.isCurrentViewSubmitting}
       onCancelSubmit={chatStudio.handleCancelActiveSubmission}
       mutationsLocked={gateway.realtimeState.mutationsLocked}
-      onToggleWorktree={composer.setWorktreeIsolated}
       enableUiMockups={rail.chatEnableUiMockups}
       onToggleUiMockups={() => rail.setChatEnableUiMockups((prev) => !prev)}
       onCycleApprovalMode={composer.handleCycleApprovalModeStable}

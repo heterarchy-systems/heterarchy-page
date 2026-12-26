@@ -32,7 +32,6 @@ function renderComposer(overrides: Partial<FloatingComposerProps> = {}): ReactEl
       <FloatingComposer
         draftText=""
         activeWorkspaceName="heterarchy-page"
-        worktreeIsolated
         approvalMode="approve_for_me"
         equippedSkillIds={[]}
         skills={[]}
@@ -40,7 +39,6 @@ function renderComposer(overrides: Partial<FloatingComposerProps> = {}): ReactEl
         isSubmitting={false}
         mutationsLocked={false}
         onChangeDraftText={() => undefined}
-        onToggleWorktree={() => undefined}
         onCycleApprovalMode={() => undefined}
         onSelectProfile={() => undefined}
         onAttachSkill={() => undefined}
@@ -400,11 +398,11 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
     expect(screen.getByTestId('execution-agent-count-selector')).not.toBeNull();
     expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
-      'Forge DAG 노드 · 에이전트 3명',
+      'DAG 노드 · 에이전트 3명',
     );
     await user.click(screen.getByTestId('agent-count-option-5'));
     expect(screen.getByTestId('agent-count-topology-summary').textContent).toContain(
-      'Forge DAG 노드 · 에이전트 5명',
+      'DAG 노드 · 에이전트 5명',
     );
     await user.click(screen.getByRole('button', { name: '일반 대화' }));
     expect(screen.queryByTestId('execution-agent-count-selector')).toBeNull();
@@ -755,7 +753,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
             { upstream: 'stage-1-coord', downstream: 'stage-2-worker' },
             { upstream: 'stage-2-worker', downstream: 'stage-3-verifier' },
           ],
-          lineage: [],
         }}
         dagHistory={[]}
         activeDagRunId={null}

@@ -267,7 +267,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     await runComposerDag({
       client,
       scope: SCOPE,
-      registeredScope: REGISTERED_SCOPE,
       count: 4,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -373,14 +372,10 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
       convergedDiffDigestHex: null,
-      settlementId: null,
-      settledFileCount: null,
-      outboxSequence: null,
       timestampMs: 1_000,
     };
 
     const midRunProjected = projectOrchestrationWaveToDagState({
-      dagState: { kind: 'none' },
       activeThreadSummary: null,
       activeDraftTurn: {
         title: 'Autonomous Stage 1 Retry Check',
@@ -486,7 +481,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     const defaults: DiscussionHandoffDefaults = {
       dagModelMode: 'mixed',
       dagAgentCount: 4,
-      worktreeIsolated: true,
       dagExcludedModelIds: [...EIGHT_OF_TWELVE_EXCLUSIONS],
       dagAgentSlots: [],
       approvalMode: 'approve_for_me',

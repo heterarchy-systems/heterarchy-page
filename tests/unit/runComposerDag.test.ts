@@ -9,7 +9,6 @@ import {
   parseLocationId,
   parseLocationRevision,
   parseProfileId,
-  parseScopeRevision,
   parseSnapshotId,
   parseWorkspaceId,
   parseWorkspaceRevision,
@@ -28,7 +27,6 @@ import type {
   DagRun,
   DagRunMember,
   ForgeWorkspaceScope,
-  RegisteredWorkspaceScope,
 } from '../../src/renderer/api/types';
 
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
@@ -49,25 +47,12 @@ const SCOPE: ForgeWorkspaceScope = {
   },
 };
 
-const REGISTERED_SCOPE: RegisteredWorkspaceScope = {
-  workspaceId: WORKSPACE_ID,
-  revision: parseScopeRevision(1),
-  locationId: LOCATION_ID,
-  locationRevision: parseLocationRevision(1),
-  workspaceRevision: parseWorkspaceRevision(1),
-  locator: `v1:${LOCATION_ID}:1:/tmp/heterarchy-page-test`,
-  generation: 1,
-  active: true,
-  updatedAtMs: 1_000,
-  replayed: false,
-};
-
 const RESPONSE_QUERY_SCOPE = {
   workspaceId: WORKSPACE_ID,
   locationId: LOCATION_ID,
   locationRevision: 1,
   workspaceRevision: 1,
-  locator: REGISTERED_SCOPE.locator,
+  locator: `v1:${LOCATION_ID}:1:/tmp/heterarchy-page-test`,
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -225,7 +210,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     await runComposerDag({
       client,
       scope: SCOPE,
-      registeredScope: REGISTERED_SCOPE,
       count: 2,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -255,16 +239,8 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       executionPlan: 'GRAPH',
       staffingPolicy: 'MANUAL',
       autonomousCoordinator: false,
-      registeredScope: {
-        workspaceId: WORKSPACE_ID,
-        revision: 1,
-        locationId: LOCATION_ID,
-        locationRevision: 1,
-        workspaceRevision: 1,
-        locator: REGISTERED_SCOPE.locator,
-        active: true,
-      },
     });
+    expect(launchedBodies[0]).not.toHaveProperty('registeredScope');
     expect(launchedBodies[0]?.['title']).toBeUndefined();
     expect(launchedBodies[0]?.['mode']).toBeUndefined();
     expect(events).toContain(`onSnapshot:coordinator:${SNAP_1}`);
@@ -277,7 +253,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
   it('rejects invalid client inputs before BFF call and maps typed Gateway preflight error codes cleanly', async () => {
     const launchErrorQueue: readonly { readonly status: number; readonly code: string; readonly message: string }[] = [
       { status: 409, code: 'SCOPE_STALE', message: 'scope mismatch' },
-      { status: 409, code: 'LEASE_CONFLICT', message: 'Active foreign writer lease conflicts with write run' },
       { status: 409, code: 'CLI_PROVIDER_NOT_READY', message: "CLI provider 'codex' is not executable or logged out" },
     ];
     let callIndex = 0;
@@ -360,25 +335,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         provider: 'codex',
         modelId: 'gpt-6.2-astra',
         effect: 'high',
-        prompt: 'Lease conflict',
-        signal: new AbortController().signal,
-        observer: noopObserver,
-      }),
-    ).rejects.toSatisfy(
-      (err: unknown) =>
-        err instanceof GatewayHttpError &&
-        err.code === 'LEASE_CONFLICT' &&
-        err.message.includes('foreign writer lease'),
-    );
-
-    await expect(
-      runComposerDag({
-        client,
-        scope: SCOPE,
-        count: 2,
-        provider: 'codex',
-        modelId: 'gpt-6.2-astra',
-        effect: 'high',
         prompt: 'CLI not ready',
         signal: new AbortController().signal,
         observer: noopObserver,
@@ -430,7 +386,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     await runComposerDag({
       client,
       scope: SCOPE,
-      registeredScope: REGISTERED_SCOPE,
       count: 2,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -608,7 +563,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     await runComposerDag({
       client,
       scope: SCOPE,
-      registeredScope: REGISTERED_SCOPE,
       count: 2,
       provider: 'agy',
       modelId: 'gemini-4-carbon',
@@ -632,10 +586,9 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     expect(observedRuns).toHaveLength(1);
   });
 
-  it('rejects count == 2 autonomous write DAG run fail-closed before dispatch, allows read-only/solo/3+, and maps INSUFFICIENT_ROSTER_FOR_QUORUM', async () => {
+  it('rejects count == 2 autonomous write DAG run fail-closed before dispatch and allows read-only/solo/3+', async () => {
     let fetchCalls = 0;
     let createRequestedCalls = 0;
-    let rejectWithQuorumCode = false;
 
     const client = new GatewayClient({
       baseUrl: 'http://127.0.0.1:7979',
@@ -644,18 +597,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         const url =
           typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         const path = new URL(url).pathname;
-        if (rejectWithQuorumCode) {
-          return Promise.resolve(
-            jsonResponse(
-              {
-                code: 'INSUFFICIENT_ROSTER_FOR_QUORUM',
-                message: 'count=2 cannot satisfy independent verification quorum',
-                retryable: false,
-              },
-              422,
-            ),
-          );
-        }
         if (path === `/diagnostics/console/workspaces/${WORKSPACE_ID}/dag-runs/launch`) {
           return Promise.resolve(
             jsonResponse(
@@ -731,48 +672,26 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       signal: new AbortController().signal,
       observer,
     });
-    await runComposerDag({
-      client,
-      scope: SCOPE,
-      count: 1,
-      autonomousCoordinator: true,
-      approvalMode: 'approve_for_me',
-      provider: 'codex',
-      modelId: 'gpt-6.2-astra',
-      effect: 'high',
-      prompt: 'Solo write',
-      signal: new AbortController().signal,
-      observer,
-    });
-    expect(fetchCalls).toBe(3);
-
-    rejectWithQuorumCode = true;
-    await expect(
-      runComposerDag({
+    for (const count of [1, 3]) {
+      await runComposerDag({
         client,
         scope: SCOPE,
-        count: 3,
+        count,
         autonomousCoordinator: true,
         approvalMode: 'approve_for_me',
         provider: 'codex',
         modelId: 'gpt-6.2-astra',
         effect: 'high',
-        prompt: 'Server quorum rejection',
+        prompt: 'Write with an allowed count',
         signal: new AbortController().signal,
         observer,
-      }),
-    ).rejects.toSatisfy(
-      (err: unknown) =>
-        err instanceof GatewayHttpError &&
-        err.status === 422 &&
-        err.code === 'INSUFFICIENT_ROSTER_FOR_QUORUM' &&
-        err.message === expectedMessage,
-    );
+      });
+    }
+    expect(fetchCalls).toBe(4);
   });
 
   it('sends explicit (executionPlan: GRAPH, staffingPolicy) across launch combinations and localizes contract errors in ko and en', async () => {
     const capturedBodies: Record<string, unknown>[] = [];
-    let launchError: { readonly status: number; readonly code: string; readonly message: string } | null = null;
     let resumeError: { readonly status: number; readonly code: string; readonly message: string } | null = null;
 
     const client = new GatewayClient({
@@ -786,14 +705,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         if (path === `/diagnostics/console/workspaces/${WORKSPACE_ID}/dag-runs/launch`) {
           if (isPlainRecord(body)) {
             capturedBodies.push(body);
-          }
-          if (launchError !== null) {
-            return Promise.resolve(
-              jsonResponse(
-                { code: launchError.code, message: launchError.message, retryable: false },
-                launchError.status,
-              ),
-            );
           }
           return Promise.resolve(
             jsonResponse(
@@ -868,34 +779,8 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     try {
       for (const locale of ['ko', 'en'] as const) {
         await i18n.changeLanguage(locale);
-        const expectedAnchor = i18n.t('dag.run.forgeAnchorRequiredForWrite');
         const expectedMissingPref = i18n.t('dag.run.missingExecutionPreference');
-        const expectedQuorum = i18n.t('dag.run.insufficientRosterForQuorum');
-        expect(expectedAnchor.length).toBeGreaterThan(10);
         expect(expectedMissingPref.length).toBeGreaterThan(10);
-        expect(expectedQuorum.length).toBeGreaterThan(10);
-
-        launchError = { status: 409, code: 'FORGE_ANCHOR_REQUIRED_FOR_WRITE', message: 'raw anchor err' };
-        await expect(
-          runComposerDag({
-            client,
-            scope: SCOPE,
-            count: 3,
-            autonomousCoordinator: true,
-            provider: 'codex',
-            modelId: 'gpt-6.2-astra',
-            effect: 'high',
-            prompt: 'Write without worktree',
-            signal: new AbortController().signal,
-            observer: noopObserver,
-          }),
-        ).rejects.toSatisfy(
-          (err: unknown) =>
-            err instanceof GatewayHttpError &&
-            err.status === 409 &&
-            err.code === 'FORGE_ANCHOR_REQUIRED_FOR_WRITE' &&
-            err.message === expectedAnchor,
-        );
 
         resumeError = { status: 409, code: 'MISSING_EXECUTION_PREFERENCE', message: 'raw pref err' };
         let resumeErrMsg = '';

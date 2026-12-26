@@ -96,7 +96,7 @@ function AppShell(props: AppProps): ReactElement {
           {!isStart ? (
             <AppHeaderAndBanner
               rail={rail} composer={composer} gateway={gateway}
-              derived={derived} threadDag={threadDag} t={t}
+              derived={derived} t={t}
             />
           ) : null}
           <AppCenterRouter {...routerProps} />
@@ -104,7 +104,7 @@ function AppShell(props: AppProps): ReactElement {
         {showComposer ? <ComposerSlot {...routerProps} /> : null}
       </main>
       <AppRightPaneSlot
-        rail={rail} composer={composer} domain={domain} gateway={gateway}
+        rail={rail} domain={domain} gateway={gateway}
         derived={derived} threadDag={threadDag} chatStudio={chatStudio}
       />
       <AppModalsHost

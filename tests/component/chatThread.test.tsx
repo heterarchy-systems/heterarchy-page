@@ -147,7 +147,6 @@ describe('ActiveThreadStream conversational chat', () => {
             },
           ],
         })}
-        onOpenFileDiff={noop}
         onOpenDagTab={noop}
       />,
     );
@@ -165,7 +164,6 @@ describe('ActiveThreadStream conversational chat', () => {
           messages: [{ id: 'u1', role: 'user', content: '안녕' }],
           awaitingReply: true,
         })}
-        onOpenFileDiff={noop}
         onOpenDagTab={noop}
       />,
     );
@@ -176,7 +174,6 @@ describe('ActiveThreadStream conversational chat', () => {
     render(
       <ActiveThreadStream
         thread={chatThread({})}
-        onOpenFileDiff={noop}
         onOpenDagTab={noop}
       />,
     );
@@ -192,7 +189,6 @@ describe('ActiveThreadStream conversational chat', () => {
           messages: [{ id: 'u1', role: 'user', content: '안녕' }],
           stream: { ...IDLE_STREAM, text: 'live tail', offset: 9, isStreaming: true },
         })}
-        onOpenFileDiff={noop}
         onOpenDagTab={noop}
       />,
     );

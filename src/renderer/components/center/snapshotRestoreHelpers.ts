@@ -13,7 +13,6 @@ import type { StreamBufferStore, StreamStoreSnapshot } from '../../stores/stream
 import type {
   DagEdgeView,
   DagNodeView,
-  DagRunHistoryItem,
   DagRunMemberView,
   DagRunView,
   DagStateView,
@@ -55,7 +54,6 @@ function resolveAuthoritativeNodesAndEdges(params: {
     };
   }
   const freshlyProjected = projectOrchestrationWaveToDagState({
-    dagState: { kind: 'none' },
     activeThreadSummary: null,
     activeDraftTurn: null,
     resolvedActiveThread: null,
@@ -314,35 +312,6 @@ export function resolveRestorableDagNodeTarget(params: {
     filter,
     ...(parsedNodeId !== null ? { nodeId: parsedNodeId } : {}),
   };
-}
-
-export function collectForgeDagSnapshotIds(
-  targetDagId: string,
-  dagHistory: readonly DagRunHistoryItem[],
-  dagState: DagStateView,
-): readonly string[] {
-  const ids: string[] = [];
-  const historyItem = dagHistory.find(
-    (item) => item.dagRunId === targetDagId || item.goalId === targetDagId,
-  );
-  if (historyItem !== undefined) {
-    for (const node of historyItem.nodes) {
-      if (node.snapshotId !== null) {
-        ids.push(node.snapshotId);
-      }
-    }
-  }
-  if (
-    dagState.kind === 'found' &&
-    (dagState.goalId === targetDagId || `dag-${dagState.goalId}` === targetDagId)
-  ) {
-    for (const node of dagState.nodes) {
-      if (node.snapshotId !== null) {
-        ids.push(node.snapshotId);
-      }
-    }
-  }
-  return ids;
 }
 
 export function resolveWorkspaceIdForDagRun(

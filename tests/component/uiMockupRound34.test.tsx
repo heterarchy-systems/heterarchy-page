@@ -336,7 +336,6 @@ describe('Round 34 Part 1 — UI Mockup sanitizer, sandbox preview, toggles, and
       <FloatingComposer
         draftText="결제 요약 카드 UI 만들어줘"
         activeWorkspaceName="heterarchy-page"
-        worktreeIsolated={false}
         approvalMode="approve_for_me"
         executionMode="chat"
         equippedSkillIds={[]}
@@ -345,7 +344,6 @@ describe('Round 34 Part 1 — UI Mockup sanitizer, sandbox preview, toggles, and
         isSubmitting={false}
         mutationsLocked={false}
         onChangeDraftText={vi.fn()}
-        onToggleWorktree={vi.fn()}
         onCycleApprovalMode={vi.fn()}
         onSelectProfile={vi.fn()}
         onAttachSkill={vi.fn()}

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   parseLocationId,
   parseLocationRevision,
@@ -19,6 +19,7 @@ import {
   collectLocalDagRunIds,
   collectMatchedDiscussionSessionIds,
 } from '../../src/renderer/app/sidebarProjection';
+import { deleteDagRunAction } from '../../src/renderer/app/threadMetadataActions';
 import {
   buildWorkspaceRecords,
   decodeForgeLocatorRelativeRoot,
@@ -192,7 +193,6 @@ describe('extracted app controller & mapper boundaries', () => {
       {
         id: 'exec-run-1',
         workspaceId: wsId,
-        goalId: null,
         dagRunId: 'run-1',
         kind: 'execution',
         executionMode: 'dag',
@@ -203,7 +203,6 @@ describe('extracted app controller & mapper boundaries', () => {
       {
         id: 'exec-run-unscoped-child',
         workspaceId: wsId,
-        goalId: null,
         dagRunId: 'run-2',
         kind: 'execution',
         executionMode: 'dag',
@@ -242,7 +241,6 @@ describe('extracted app controller & mapper boundaries', () => {
         {
           id: 'disc-unscoped',
           workspaceId: '',
-          goalId: null,
           dagRunId: null,
           kind: 'discussion',
           title: 'Global Planning',
@@ -308,7 +306,6 @@ describe('extracted app controller & mapper boundaries', () => {
     const summary = draftTurnToThreadSummary(timedDraft, 'ws-1', {
       id: 'ws-thread',
       workspaceId: 'ws-1',
-      goalId: 'goal-1',
       dagRunId: null,
       kind: 'chat',
       title: 'Old',
@@ -318,7 +315,6 @@ describe('extracted app controller & mapper boundaries', () => {
       favorite: true,
     });
     expect(summary.favorite).toBe(true);
-    expect(summary.goalId).toBe('goal-1');
     expect(summary.updatedAtMs).toBe(1_700_000_005_000);
     expect(inheritedThreadAge(timedDraft, undefined).updatedAtMs).toBe(1_700_000_009_000);
   });
@@ -331,5 +327,26 @@ describe('extracted app controller & mapper boundaries', () => {
     expect(isCliAvailabilityError(new Error('failed'), 'CLI 실행 경로와 로그인 상태를 확인')).toBe(
       true,
     );
+  });
+});
+
+describe('DAG run deletion target', () => {
+  it('deletes only ids that name a projected run', () => {
+    const handleDeleteOrchestrationDagRun = vi.fn();
+    const remove = (targetDagId: string): void => {
+      deleteDagRunAction({
+        targetDagId,
+        handleDeleteOrchestrationDagRun,
+        setSelectedNodeId: vi.fn(),
+        setSelectedSnapshotId: vi.fn(),
+        setActiveDagRunId: vi.fn(),
+      });
+    };
+    const runId = '55555555-5555-4555-8555-555555555555';
+    remove(runId);
+    remove(`dag-${runId}`);
+    expect(handleDeleteOrchestrationDagRun).not.toHaveBeenCalled();
+    remove(`dag-run-${runId}`);
+    expect(handleDeleteOrchestrationDagRun).toHaveBeenCalledExactlyOnceWith(runId);
   });
 });

@@ -124,9 +124,6 @@ function makeRunView(overrides: Partial<DagRunView>): DagRunView {
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
     convergedDiffDigestHex: null,
-    settlementId: null,
-    settledFileCount: null,
-    outboxSequence: null,
     ...overrides,
   };
 }

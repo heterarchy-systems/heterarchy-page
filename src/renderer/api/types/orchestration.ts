@@ -5,7 +5,6 @@ import type { DagRunEventId, DagRunEventSeq, DagRunId, DagRunMemberId, DagRunPan
 import type { ConvergenceLoopSpec, ConvergenceRoundRecord, EdgeDispatchedPromptReceipt } from '../dagConvergenceTypes';
 import type { DagRunAcceptanceCriterion, DagRunDriverStatus, DagRunEscalation, DagRunTerminalDisposition, DagSettlementMode, SettlementQualityKind } from '../dagRunDriverTypes';
 import type { DagRunMember } from './dagRunEntities';
-import type { ForgeDagRunSettlementGetResult } from './forge';
 import type { DagRun, DagRunEventAuthorKind, DagRunPanelSeatKind, DagRunVerdictOutcome, RealtimeEventKind, RealtimeResyncReason } from './primitives';
 
 export interface RegisteredWorkspaceScope {
@@ -124,13 +123,6 @@ export interface ConvergeDagRunResponse {
   readonly run: DagRun;
   readonly settled: boolean;
   readonly gate: DagRunConvergenceGate | null;
-}
-
-export interface MixedDagRunOverviewResponse {
-  readonly workspaceId: WorkspaceId;
-  readonly dagRunId: DagRunId;
-  readonly forgeSettlement: ForgeDagRunSettlementGetResult;
-  readonly orchestration: DagRunInspection;
 }
 
 export interface OrchestrationRealtimeEvent {

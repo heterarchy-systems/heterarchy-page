@@ -1,85 +1,9 @@
 // Domain decoders (enumVocab) — split from src/renderer/api/decoders.ts.
 
 import { ORCHESTRATION_RUN_STATES } from '../../../shared/executionContracts';
-import type { DagLineageKind, DagNodeLifecycle, DagNodeStatus, DagRunDriverStatus, DagRunEventAuthorKind, DagRunMemberState, DagRunPanelSeatKind, DagRunRoleKind, DagRunState, DagRunTerminalDisposition, DagRunVerdictOutcome, DagRunWorkspaceMode, ForgeActivityLiveness, ForgeActivityState, ForgeCanonicalDagStatus, ForgeDashboardDagNodeStatus, ForgeDashboardDagSourceState, ForgeGoalStatusKind, ForgeGoalVerificationKind, ForgePrincipalKind, LaunchLedgerStatus, LocationState, RealtimeEventKind, RealtimeResyncUnitReason, SettlementJournalState, WorkspaceSkillScope } from '../types';
+import type { DagRunDriverStatus, DagRunEventAuthorKind, DagRunMemberState, DagRunPanelSeatKind, DagRunRoleKind, DagRunState, DagRunTerminalDisposition, DagRunVerdictOutcome, DagRunWorkspaceMode, ForgePrincipalKind, LaunchLedgerStatus, LocationState, RealtimeEventKind, RealtimeResyncUnitReason, WorkspaceSkillScope } from '../types';
 
 export const LOCATION_STATES: readonly LocationState[] = ['enabled', 'disabled'];
-
-export const FORGE_ACTIVITY_STATES: readonly ForgeActivityState[] = ['open', 'closed', 'interrupted'];
-
-export const FORGE_ACTIVITY_LIVENESSES: readonly ForgeActivityLiveness[] = [
-  'available',
-  'live',
-  'expired',
-  'closed',
-  'interrupted',
-];
-
-export const FORGE_GOAL_STATUS_KINDS: readonly ForgeGoalStatusKind[] = [
-  'active',
-  'paused',
-  'blocked',
-  'completed',
-  'failed',
-  'cancelled',
-];
-
-export const FORGE_GOAL_VERIFICATION_KINDS: readonly ForgeGoalVerificationKind[] = [
-  'execution_succeeded',
-  'file_present',
-  'change_set_sealed',
-  'checkpoint_ready',
-];
-
-export const DASHBOARD_DAG_SOURCE_STATES: readonly ForgeDashboardDagSourceState[] = [
-  'current',
-  'unknown',
-  'stale',
-];
-
-export const DASHBOARD_DAG_NODE_STATUSES: readonly ForgeDashboardDagNodeStatus[] = [
-  'pending',
-  'running',
-  'stopped',
-  'verified',
-  'failed',
-  'unknown',
-];
-
-export const CANONICAL_DAG_STATUSES: readonly ForgeCanonicalDagStatus[] = [
-  'pending',
-  'settled',
-  'unknown',
-];
-
-export const DAG_NODE_LIFECYCLES: readonly DagNodeLifecycle[] = [
-  'pending',
-  'active',
-  'blocked',
-  'completed',
-  'failed',
-  'skipped',
-  'cancelled',
-];
-
-export const DAG_NODE_STATUSES: readonly DagNodeStatus[] = [
-  'pending',
-  'ready',
-  'active',
-  'blocked',
-  'completed',
-  'failed',
-  'skipped',
-  'cancelled',
-];
-
-export const DAG_LINEAGE_KINDS: readonly DagLineageKind[] = ['split', 'replace', 'merge'];
-
-export const SETTLEMENT_JOURNAL_STATES: readonly SettlementJournalState[] = [
-  'prepared',
-  'applied',
-  'recovery_required',
-];
 
 export const FORGE_PRINCIPAL_KINDS: readonly ForgePrincipalKind[] = [
   'trusted_stdio',
@@ -158,7 +82,6 @@ export const REALTIME_EVENT_KINDS: readonly RealtimeEventKind[] = [
   'dag_run_member_state_changed',
   'dag_run_event_posted',
   'dag_run_verdict_recorded',
-  'settlement_projected',
 ];
 
 export const REALTIME_RESYNC_REASONS: readonly RealtimeResyncUnitReason[] = [

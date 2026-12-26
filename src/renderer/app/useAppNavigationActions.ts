@@ -37,7 +37,6 @@ function useProjectRunAndWorkspaceOpen(params: {
         streamStore: gateway.streamStore,
         setDagRun: domain.setDagRun,
         setDagRunHistory: domain.setDagRunHistory,
-        setDiffFiles: domain.setDiffFiles,
         setSelectedSnapshotId: domain.setSelectedSnapshotId,
       }),
     show: (workspace, id, targetNodeId) => {
@@ -227,11 +226,7 @@ export function useAppNavigationActions(params: {
     domain.setDagRun(null);
     domain.setDagRunHistory([]);
     domain.setRawWorkspaceDagRuns({ status: 'idle', workspaceId: null, runs: [], error: null });
-    domain.setDagState({ kind: 'none' });
-    domain.setDagHistory([]);
     domain.setActiveDagRunId(null);
-    domain.setDagProgress(null);
-    domain.setDiffFiles([]);
     rail.setSelectedBlueprintId(null);
     rail.setExtraBlueprintDrafts([]);
     core.clearActiveConversationState();

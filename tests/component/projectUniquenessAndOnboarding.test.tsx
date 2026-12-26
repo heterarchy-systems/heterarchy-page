@@ -212,14 +212,12 @@ describe('Project duplicate prevention', () => {
         </Profiler>
         <IsolatedFloatingComposer
           activeWorkspaceName="herterarchy"
-          worktreeIsolated={true}
           approvalMode="approve_for_me"
           equippedSkillIds={[]}
           skills={[]}
           profiles={[]}
           isSubmitting={false}
           mutationsLocked={false}
-          onToggleWorktree={() => undefined}
           onCycleApprovalMode={() => undefined}
           onSelectProfile={() => undefined}
           onAttachSkill={() => undefined}
