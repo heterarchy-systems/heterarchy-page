@@ -119,7 +119,7 @@ export function buildBrokerRequest(
       fencingEpoch: resolveFencingEpoch(broker),
     },
   };
-}
+    }
 
 export function collectBrokerLogLines(daemonLogs: DaemonLogsResponse | null): readonly string[] {
   if (daemonLogs === null) return [];

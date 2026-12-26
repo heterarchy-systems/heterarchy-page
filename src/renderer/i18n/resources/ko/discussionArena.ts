@@ -136,7 +136,6 @@ export const koDiscussionArena: LocaleShape<typeof enDiscussionArena> = {
     uploadFailed: '이미지 업로드에 실패했습니다. 다시 시도해 주세요.',
     heading: '토론에 개입하기',
     image: '이미지',
-    mode: '개입 방식',
     inputAria: '직접 중재 입력',
     placeholder: '중재자에게 질문하거나, 토론 방향을 알려주세요.',
     sendToModerator: '중재자에게 전달',

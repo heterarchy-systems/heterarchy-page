@@ -312,4 +312,26 @@ describe('discoverEffectiveGatewayOrigin', () => {
       await new Promise<void>((resolve) => upstream.close(() => resolve()));
     }
   });
+
+  it('breaks the client stream when the gateway drops the connection mid-stream', async () => {
+    const upstream = createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('data: first\n\n');
+      setTimeout(() => res.destroy(), 20);
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', () => resolve()));
+    const addr = upstream.address();
+    if (addr === null || typeof addr === 'string') throw new Error('expected tcp address');
+    const bridge = await startLocalGatewayBridge(`http://127.0.0.1:${String(addr.port)}`);
+    try {
+      const response = await fetch(`${bridge.proxyBaseUrl}/forges/stream`, {
+        signal: AbortSignal.timeout(2_000),
+      });
+      // A TypeError is the dropped connection; a TimeoutError would be a stream left hanging open.
+      await expect(response.text()).rejects.toThrow(TypeError);
+    } finally {
+      await bridge.close();
+      await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    }
+  });
 });

@@ -248,7 +248,6 @@ export async function launchPlannedExecutionAction(params: {
       agentSlots: payload.agentSlots,
       selection: effectiveSelection,
       ...(payload.approvalMode !== undefined ? { approvalMode: payload.approvalMode } : {}),
-      openStudio: true,
       parentThreadId: payload.sessionId,
       ...(payload.planId !== undefined ? { planId: payload.planId } : {}),
       ...(payload.team !== undefined

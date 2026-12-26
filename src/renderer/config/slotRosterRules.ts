@@ -13,61 +13,37 @@ export const COMPOSER_FIRST_CLASS_ROLES: readonly ComposerSlotRole[] = [
 ];
 
 export interface SlotRoleBadgeMeta {
-  readonly role: ComposerSlotRole;
   readonly shortTag: string;
-  readonly labelKo: string;
-  readonly readOnly: boolean;
   readonly badgeClass: string;
 }
 
 export const SLOT_ROLE_BADGE_META: Readonly<Record<ComposerSlotRole, SlotRoleBadgeMeta>> = {
   COORDINATOR: {
-    role: 'COORDINATOR',
     shortTag: 'COORD',
-    labelKo: '총괄',
-    readOnly: true,
     badgeClass: 'bg-[var(--secondary)] text-[var(--foreground)]',
   },
   RESEARCHER: {
-    role: 'RESEARCHER',
     shortTag: 'RSCH',
-    labelKo: '조사',
-    readOnly: true,
     badgeClass: 'bg-[var(--debate-sky-soft)] text-[var(--debate-sky-ink)]',
   },
   WORKER: {
-    role: 'WORKER',
     shortTag: 'WORK',
-    labelKo: '구현',
-    readOnly: false,
     badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]',
   },
   REVIEWER: {
-    role: 'REVIEWER',
     shortTag: 'REVW',
-    labelKo: '리뷰',
-    readOnly: true,
     badgeClass: 'bg-[var(--debate-lavender-soft)] text-[var(--debate-lavender-ink)]',
   },
   VERIFIER: {
-    role: 'VERIFIER',
     shortTag: 'VERF',
-    labelKo: '검증',
-    readOnly: true,
     badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]',
   },
   SYNTHESIZER: {
-    role: 'SYNTHESIZER',
     shortTag: 'SYNT',
-    labelKo: '종합',
-    readOnly: true,
     badgeClass: 'bg-[var(--debate-butter-soft)] text-[var(--debate-butter-ink)]',
   },
   LEADER_CANDIDATE: {
-    role: 'LEADER_CANDIDATE',
     shortTag: 'LEAD',
-    labelKo: '리드',
-    readOnly: false,
     badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
   },
 };
@@ -167,12 +143,8 @@ function splitTrailingVerifiers<TSlot extends { readonly role: ComposerSlotRole 
 }
 
 /**
- * Aligns `currentSlots` to `targetCount` while keeping trailing `VERIFIER` slots at Stage 3:
- * - Same length (`N === targetCount`): 1:1 index alignment (preserves manual multi-verifier or custom layouts).
- * - Growing (`N < targetCount`): keeps leading (`COORDINATOR` + `WORKER`) slots at the front, inserts `undefined`
- *   placeholders in the middle so newly added slots become `WORKER`s (or extra `VERIFIER`s per defaults), and
- *   keeps existing trailing `VERIFIER` slots anchored at the end.
- * - Shrinking (`N > targetCount`): retains leading slots plus the final `VERIFIER` when `targetCount >= 2`.
+ * Resizes the roster to `targetCount` with trailing `VERIFIER` slots kept last. Growing leaves `undefined`
+ * gaps before them for new slots; shrinking keeps the final verifier when at least two slots remain.
  */
 export function alignExistingSlotsForTargetCount(
   currentSlots: readonly ComposerAgentSlotSpec[],

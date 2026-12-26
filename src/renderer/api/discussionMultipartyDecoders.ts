@@ -1,9 +1,10 @@
 import {
-  WireDecodeError,
-  expectEnum,
+  enumOf,
   expectNonEmptyString,
   expectString,
   hasOwnField,
+  optionalNullableField,
+  WireDecodeError,
 } from '../../shared/decode';
 import {
   decodeDeliberationFields,
@@ -13,7 +14,6 @@ import {
   decodeOptionalDiscussionContextPreset,
   decodeOptionalDiscussionHarnessContextBudgets,
   decodeSpecAndBudgetFields,
-  readNullable,
 } from './discussionMultipartySpecDecoders';
 import type {
   DiscussionInterventionKind,
@@ -49,10 +49,10 @@ export function decodeDiscussionActiveStepMultipartyFields(
   path: string,
 ): { readonly participantId?: string | null | undefined; readonly phaseId?: string | null | undefined } {
   const participantId = hasOwnField(rec, 'participantId')
-    ? readNullable(rec, 'participantId', path, expectString)
+    ? optionalNullableField(rec, 'participantId', path, expectString)
     : undefined;
   const phaseId = hasOwnField(rec, 'phaseId')
-    ? readNullable(rec, 'phaseId', path, expectString)
+    ? optionalNullableField(rec, 'phaseId', path, expectString)
     : undefined;
   return {
     ...(participantId !== undefined ? { participantId } : {}),
@@ -68,11 +68,9 @@ export function decodeDiscussionInterventionReceiptMultipartyFields(
   readonly lifecycle: DiscussionInterventionLifecycle | null;
   readonly expectedBoundary: string | null;
 } {
-  const kind = readNullable(rec, 'kind', path, (v, p) => expectEnum(v, p, INTERVENTION_KINDS));
-  const lifecycle = readNullable(rec, 'lifecycle', path, (v, p) =>
-    expectEnum(v, p, INTERVENTION_LIFECYCLES),
-  );
-  const expectedBoundary = readNullable(rec, 'expectedBoundary', path, decodeNonBlankString);
+  const kind = optionalNullableField(rec, 'kind', path, enumOf(INTERVENTION_KINDS));
+  const lifecycle = optionalNullableField(rec, 'lifecycle', path, enumOf(INTERVENTION_LIFECYCLES));
+  const expectedBoundary = optionalNullableField(rec, 'expectedBoundary', path, decodeNonBlankString);
   return { kind, lifecycle, expectedBoundary };
 }
 

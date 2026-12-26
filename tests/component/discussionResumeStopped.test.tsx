@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
@@ -12,7 +13,6 @@ import type {
   CreateDiscussionSessionRequest,
   DiscussionHarnessTemplate,
   DiscussionSessionResponse,
-  DiscussionSessionSummary,
   DiscussionStreamFrame,
 } from '../../src/renderer/api/types';
 import {
@@ -22,9 +22,8 @@ import {
 } from '../../src/renderer/components/center/DiscussionRoom';
 import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import type { ModelAvailability } from '../../src/renderer/config/modelAvailability';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
+import { toDiscussionSummary } from '../helpers/discussionFixtures';
 
 function createStubBridge(pickedPath = '/Users/dev/demo-repo'): HeterarchyDesktopBridge {
   return createStubDesktopBridge({ pickedPath });
@@ -193,32 +192,6 @@ function makeSession(
     createdAtMs: 1_795_000_000_000,
     updatedAtMs: 1_795_000_000_000,
     ...overrides,
-  };
-}
-
-function toSummary(session: DiscussionSessionResponse): DiscussionSessionSummary {
-  return {
-    sessionId: session.sessionId,
-    title: session.title,
-    goal: session.goal,
-    presetId: session.presetId,
-    status: session.status,
-    workspaceId: session.workspaceId,
-    workspaceName: session.workspaceName,
-    workspacePath: session.workspacePath,
-    models: session.models,
-    attachedSkills: session.attachedSkills,
-    roundCounter: session.roundCounter,
-    maxRounds: session.maxRounds,
-    turnCount: session.turns.length,
-    unavailableMessage: session.unavailableMessage,
-    stoppedByUser: session.stoppedByUser,
-    favorite: session.favorite,
-    revision: session.revision,
-    startedAtMs: session.startedAtMs,
-    stepStartedAtMs: session.stepStartedAtMs,
-    createdAtMs: session.createdAtMs,
-    updatedAtMs: session.updatedAtMs,
   };
 }
 
@@ -750,7 +723,7 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
       }
       if (url.endsWith('/diagnostics/console/discussions') && method === 'GET') {
         return Promise.resolve(
-          jsonResponse({ sessions: [toSummary(persistedStoppedSession)] }),
+          jsonResponse({ sessions: [toDiscussionSummary(persistedStoppedSession)] }),
         );
       }
       if (url.endsWith(`/diagnostics/console/discussions/${sessionId}`) && method === 'GET') {
@@ -831,12 +804,10 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
     });
 
     rememberSelectedProject(projectId);
+    installDesktopBridge(createStubBridge());
     render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={createStubBridge()}
         initialCenterView="discussion"
       />,
     );
@@ -894,7 +865,6 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
       [
         modelB.id,
         {
-          modelId: modelB.id,
           group: 'codex',
           usable: false,
           status: 'exhausted',

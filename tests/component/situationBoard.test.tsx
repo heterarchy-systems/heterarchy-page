@@ -19,8 +19,6 @@ import { i18n } from '../../src/renderer/i18n';
 import type { GatewayOnlineStatus } from '../../src/renderer/app/ownerDecisionInboxState';
 import type { RealtimeSyncStatus } from '../../src/renderer/stores/realtimeSyncStore';
 import { parseSseEpoch, parseSseSequence, parseWorkspaceId } from '../../src/shared/ids';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 const PROJECT_A = '11111111-1111-4111-8111-111111111111';
@@ -773,8 +771,6 @@ describe('SituationBoardView & LeftIconRail P3 contracts', () => {
     render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialProject={TEST_PROJECT}
         initialCenterView="home"
       />,

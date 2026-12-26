@@ -273,7 +273,7 @@ export function buildOrgPresetInput(
       teams: builtTeams,
     },
   };
-}
+  }
 
 function resolveCatalogFallbackDefaults(catalog: ModelCatalogSnapshot): {
   readonly fallbackModel: string;

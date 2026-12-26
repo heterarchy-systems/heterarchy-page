@@ -27,7 +27,6 @@ export interface ResolvableProfileOption {
   readonly model: BenchmarkModelSpec;
   readonly effect: string;
   readonly usable: boolean;
-  readonly blockedReason: string | null;
 }
 
 const INACTIVE_PROFILE_STATES: ReadonlySet<string> = new Set(['archived', 'deleted', 'retired']);
@@ -109,7 +108,6 @@ export function collectResolvableProfileOptions(
       model: resolved.model,
       effect: resolved.effect,
       usable,
-      blockedReason: usable ? null : (availability.reasonText ?? i18n.t('availability.profileUnavailable')),
     });
   }
   return options;

@@ -9,26 +9,19 @@ import type {
   SkillPackagesResponse,
   UpsertSkillPackageRequest,
 } from './types';
-
-export type ConsoleCatalogRequestJsonFn = (
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
-  path: string,
-  authMode: 'none',
-  body: unknown,
-  signal?: AbortSignal,
-) => Promise<unknown>;
+import { type GatewayRequestJsonFn } from './clients/clientContext';
 
 export async function fetchConsoleSkillPackages(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   signal?: AbortSignal,
 ): Promise<SkillPackagesResponse> {
   return decodeSkillPackagesResponse(
-    await req('GET', '/diagnostics/console/skill-packages', 'none', undefined, signal),
+    await req('GET', '/diagnostics/console/skill-packages', undefined, signal),
   );
 }
 
 export async function upsertConsoleSkillPackage(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   request: UpsertSkillPackageRequest,
   signal?: AbortSignal,
 ): Promise<SkillPackagesResponse> {
@@ -36,7 +29,6 @@ export async function upsertConsoleSkillPackage(
     await req(
       'POST',
       '/diagnostics/console/skill-packages',
-      'none',
       {
         package_id: request.packageId,
         display_name: request.displayName,
@@ -49,7 +41,7 @@ export async function upsertConsoleSkillPackage(
 }
 
 export async function deleteConsoleSkillPackage(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   packageId: string,
   signal?: AbortSignal,
 ): Promise<SkillPackagesResponse> {
@@ -57,7 +49,6 @@ export async function deleteConsoleSkillPackage(
     await req(
       'DELETE',
       `/diagnostics/console/skill-packages/${encodeURIComponent(packageId)}`,
-      'none',
       undefined,
       signal,
     ),
@@ -65,16 +56,16 @@ export async function deleteConsoleSkillPackage(
 }
 
 export async function fetchConsoleSchedules(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   signal?: AbortSignal,
 ): Promise<SchedulesResponse> {
   return decodeSchedulesResponse(
-    await req('GET', '/diagnostics/console/schedules', 'none', undefined, signal),
+    await req('GET', '/diagnostics/console/schedules', undefined, signal),
   );
 }
 
 export async function createConsoleSchedule(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   request: CreateScheduleRequest,
   signal?: AbortSignal,
 ): Promise<SchedulesResponse> {
@@ -82,7 +73,6 @@ export async function createConsoleSchedule(
     await req(
       'POST',
       '/diagnostics/console/schedules',
-      'none',
       buildCreateScheduleWireBody(request),
       signal,
     ),
@@ -90,7 +80,7 @@ export async function createConsoleSchedule(
 }
 
 export async function toggleConsoleSchedule(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   scheduleId: string,
   enabled: boolean,
   signal?: AbortSignal,
@@ -99,7 +89,6 @@ export async function toggleConsoleSchedule(
     await req(
       'PATCH',
       `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`,
-      'none',
       { enabled },
       signal,
     ),

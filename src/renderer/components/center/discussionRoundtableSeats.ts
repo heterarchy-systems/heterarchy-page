@@ -202,7 +202,6 @@ export function debaterRoleToLetter(role: DiscussionDebaterRole): 'A' | 'B' | 'C
 export interface SeatAccentClasses {
   readonly avatar: string;
   readonly badge: string;
-  readonly dot: string;
 }
 
 const SEAT_ACCENT_PALETTE: Readonly<Record<DiscussionHarnessRole, SeatAccentClasses>> = {
@@ -211,42 +210,36 @@ const SEAT_ACCENT_PALETTE: Readonly<Record<DiscussionHarnessRole, SeatAccentClas
       'border-[var(--debate-sage-border)] bg-[var(--debate-sage-bg)] text-[var(--debate-sage-ink)]',
     badge:
       'border-[var(--debate-sage-border)] bg-[var(--debate-sage-bg)] text-[var(--debate-sage-ink)]',
-    dot: 'bg-[var(--debate-sage-accent)]',
   },
   b: {
     avatar:
       'border-[var(--debate-lavender-border)] bg-[var(--debate-lavender-bg)] text-[var(--debate-lavender-ink)]',
     badge:
       'border-[var(--debate-lavender-border)] bg-[var(--debate-lavender-bg)] text-[var(--debate-lavender-ink)]',
-    dot: 'bg-[var(--debate-lavender-accent)]',
   },
   c: {
     avatar:
       'border-[var(--debate-sky-border)] bg-[var(--debate-sky-bg)] text-[var(--debate-sky-ink)]',
     badge:
       'border-[var(--debate-sky-border)] bg-[var(--debate-sky-bg)] text-[var(--debate-sky-ink)]',
-    dot: 'bg-[var(--debate-sky-accent)]',
   },
   d: {
     avatar:
       'border-[var(--debate-rose-border)] bg-[var(--debate-rose-bg)] text-[var(--debate-rose-ink)]',
     badge:
       'border-[var(--debate-rose-border)] bg-[var(--debate-rose-bg)] text-[var(--debate-rose-ink)]',
-    dot: 'bg-[var(--debate-rose-accent)]',
   },
   e: {
     avatar:
       'border-[var(--debate-amber-border)] bg-[var(--debate-amber-bg)] text-[var(--debate-amber-ink)]',
     badge:
       'border-[var(--debate-amber-border)] bg-[var(--debate-amber-bg)] text-[var(--debate-amber-ink)]',
-    dot: 'bg-[var(--debate-amber-accent)]',
   },
   moderator: {
     avatar:
       'border-[var(--debate-butter-border)] bg-[var(--debate-butter-bg)] text-[var(--debate-butter-ink)]',
     badge:
       'border-[var(--debate-butter-border)] bg-[var(--debate-butter-bg)] text-[var(--debate-butter-ink)]',
-    dot: 'bg-[var(--debate-butter-accent)]',
   },
 };
 

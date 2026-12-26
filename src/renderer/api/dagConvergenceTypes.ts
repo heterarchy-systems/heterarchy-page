@@ -1,10 +1,6 @@
 /**
- * Strict wire contracts for Wave 2A/U3 Bounded Convergence Loop (`G4`),
- * clickable `#seq` Edge Prompt Receipts, Discussion DAG Blueprint Drafts (`G1`),
- * and `R4` CLI Execution Usage Receipts.
- *
- * Every field bound to historical/optional server endpoints gracefully defaults
- * or omits cleanly when absent on legacy DAG runs.
+ * Wire shapes of convergence projections, edge prompt receipts, DAG blueprints and usage receipts. Fields
+ * that older runs lack are optional.
  */
 
 import type { DagRunId, Sha256Hex, WorkspaceId } from '../../shared/ids';
@@ -33,7 +29,7 @@ export type DagRunCircuitTrippedKind =
   | 'SPIN_DETECTED'
   | 'BUDGET_EXHAUSTED';
 
-/** Exact token/cache/tool/cost telemetry observed from CLI runner streams (R4). */
+/** Exact token/cache/tool/cost telemetry observed from CLI runner streams. */
 export interface CliExecutionUsageReceipt {
   readonly observedModelId: string | null;
   readonly inputTokens: number | null;

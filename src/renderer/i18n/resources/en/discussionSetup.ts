@@ -102,9 +102,6 @@ export const enDiscussionSetup = {
       'Discussion skill bindings ({{total}}) exceed the limit of 32. Reduce them before starting.',
     sectionAria: 'Moderator settings',
   },
-  effectBar: {
-    title: 'Reasoning effort (Effect)',
-  },
   personaBrowser: {
     noPacks: 'No discussion lineup packs registered.',
     packBadgeSized: '{{people}}-person discussion pack',
@@ -286,8 +283,6 @@ export const enDiscussionSetup = {
     saveFailed: "Couldn't save the moderator protocol.",
     deleted: 'Deleted custom protocol "{{id}}".',
     deleteFailed: "Couldn't delete the custom protocol.",
-    unsupportedSave: 'The Gateway client does not support saving moderator system prompts.',
-    unsupportedDelete: 'The Gateway client does not support deleting moderator system prompts.',
     title: 'Moderator system prompt (protocol · moderator only)',
     subtitle:
       "Protocols bind only to the moderator seat; the engine's trailing structured-JSON validation wrapper stays protected.",

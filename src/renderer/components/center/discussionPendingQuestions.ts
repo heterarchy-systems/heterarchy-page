@@ -1,6 +1,5 @@
 import type { TFunction } from 'i18next';
 import type {
-  DiscussionAppliedPersonas,
   DiscussionMultipartySessionFields,
   DiscussionPhasePlan,
   DiscussionPhasePlanAssignment,
@@ -21,7 +20,6 @@ export interface DiscussionPendingQuestionCard {
   readonly reaskCount: number;
   /** Turn being questioned, used only for the "view original" link. */
   readonly sourceTurnSeq: number | null;
-  readonly statusLabel: string;
 }
 
 export interface CollectPendingQuestionCardsInput {
@@ -29,7 +27,6 @@ export interface CollectPendingQuestionCardsInput {
   readonly turns: readonly DiscussionTurn[];
   readonly steps?: readonly DiscussionStepSpec[] | undefined;
   readonly running: boolean;
-  readonly appliedPersonas?: DiscussionAppliedPersonas | undefined;
   readonly t: TFunction;
 }
 
@@ -127,7 +124,6 @@ function collectUnresolvedQuestionCards(
       responderLabel: formatParticipantDisplayNameById(item.participantId, spec, t),
       reaskCount: item.reaskCount,
       sourceTurnSeq: planAssignment?.sourceTurnSeq ?? linkedIssue?.sourceTurnSeqs.at(-1) ?? null,
-      statusLabel: status,
     };
   });
 }
@@ -170,7 +166,6 @@ export function collectPendingQuestionCards(
         responderLabel: formatParticipantDisplayNameById(assignment.participantId, spec, t),
         reaskCount: 0,
         sourceTurnSeq: assignment.sourceTurnSeq,
-        statusLabel: awaitingLabel,
       });
     });
   }

@@ -75,7 +75,6 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
   },
   team: {
     aria: '{{name}} 팀',
-    stateActive: '활동 중',
     stateRetired: '해체됨',
     members: '구성원 ({{count}}/{{max}})',
     noMembers: '구성원이 없습니다.',
@@ -374,7 +373,6 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     teamMinMembers: '팀에는 구성원이 2명 이상 있어야 합니다.',
     homeTeamConflict: '고른 에이전트가 이미 이 조직의 다른 팀에 있습니다. 다른 에이전트를 고르세요.',
     orchestratorMembership: '오케스트레이터는 팀 구성원이 될 수 없습니다. 다른 에이전트를 고르세요.',
-    teamModelForbidden: '이 조직에서는 이런 팀 구성을 쓸 수 없습니다.',
     staleTeamRevision:
       '작업하는 동안 이 팀이 바뀌었습니다. 최신 상태를 불러왔으니 확인한 뒤 다시 시도하세요.',
     teamNotActive: '해체된 팀이라 더 이상 바꿀 수 없습니다.',
@@ -385,7 +383,6 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     projectNotFound: '이 프로젝트는 더 이상 없습니다. 프로젝트를 다시 고르세요.',
     projectScopeUnavailable: '이 프로젝트의 작업 공간을 준비하지 못했습니다. 잠시 뒤 다시 시도하세요.',
     projectWorkspaceShared: '같은 폴더를 쓰는 다른 프로젝트가 있어 여기에는 조직을 만들 수 없습니다.',
-    workspaceHasOrganization: '이 프로젝트에는 이미 조직이 있습니다. 새로고침해서 확인하세요.',
     workspaceScopeNotActive: '이 프로젝트의 작업 공간이 아직 준비되지 않았습니다. 잠시 뒤 다시 시도하세요.',
     projectMismatch: '이 조직은 이 프로젝트에 속하지 않습니다. 새로고침한 뒤 다시 시도하세요.',
     unknown: '문제가 생겼습니다. 다시 시도하세요.',

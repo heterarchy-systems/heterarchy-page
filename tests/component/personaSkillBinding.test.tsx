@@ -360,7 +360,6 @@ describe('personaSkillId binding across Agent Profiles and Organization Teams', 
 
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'orch-token' }),
       fetchImpl: (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         const path = new URL(url).pathname;

@@ -5,7 +5,6 @@ import {
   defaultNotificationCenterStore,
   useNotificationCenter,
   type AppNotificationItem,
-  type NotificationCenterStore,
 } from '../stores/notificationCenterStore';
 import {
   filterNotificationsForTriage,
@@ -22,22 +21,11 @@ export interface NotificationsTriageState {
   readonly filteredItems: readonly AppNotificationItem[];
   readonly selectedItem: AppNotificationItem | null;
   readonly unreadCount: number;
-  readonly readActiveCount: number;
-  readonly archivedCount: number;
   readonly redisConnected: boolean;
   readonly pubsubChannel: string;
-  readonly activeTab: NotificationTriageTab;
-  readonly showArchived: boolean;
-  readonly workspaceOnly: boolean;
   readonly workspaceNameById: ReadonlyMap<string, string>;
   readonly panelProps: NotificationsSidebarPanelProps;
-  readonly setActiveTab: (tab: NotificationTriageTab) => void;
-  readonly setSearchQuery: (query: string) => void;
-  readonly setWorkspaceOnly: (next: boolean) => void;
-  readonly toggleShowArchived: () => void;
   readonly selectItem: (item: AppNotificationItem) => void;
-  readonly markAllRead: () => void;
-  readonly archiveRead: () => void;
   readonly toggleRead: (id: string) => void;
   readonly archiveItem: (id: string) => void;
   readonly unarchiveItem: (id: string) => void;
@@ -49,9 +37,8 @@ export function useNotificationsTriageState(params: {
   readonly activeWorkspaceId: string | null;
   readonly activeProjectId: string | null;
   readonly activeWorkspaceName?: string | null | undefined;
-  readonly store?: NotificationCenterStore | undefined;
 }): NotificationsTriageState {
-  const store = params.store ?? defaultNotificationCenterStore;
+  const store = defaultNotificationCenterStore;
   const snapshot = useNotificationCenter(store);
   const [activeTab, setActiveTab] = useState<NotificationTriageTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -180,22 +167,11 @@ export function useNotificationsTriageState(params: {
     filteredItems,
     selectedItem,
     unreadCount: snapshot.unreadCount,
-    readActiveCount,
-    archivedCount,
     redisConnected: snapshot.redisConnected,
     pubsubChannel: snapshot.pubsubChannel,
-    activeTab,
-    showArchived,
-    workspaceOnly,
     workspaceNameById,
     panelProps,
-    setActiveTab,
-    setSearchQuery,
-    setWorkspaceOnly,
-    toggleShowArchived,
     selectItem,
-    markAllRead,
-    archiveRead,
     toggleRead,
     archiveItem,
     unarchiveItem,

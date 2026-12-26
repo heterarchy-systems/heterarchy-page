@@ -69,6 +69,7 @@ import type {
   DiscussionRoomClient,
 } from './runDiscussion';
 import { clampModelEffect } from './orchestrationPromptBuilders';
+import { describeError } from '../../api/gatewayErrors';
 
 function useAutoReplaceDisabledCliDefaultSeats(params: {
   readonly isIdle: boolean;
@@ -119,7 +120,7 @@ function useDiscussionCatalogLoader(params: {
         if (controller.signal.aborted) return;
         setHarnessFailure({
           client: activeClient,
-          message: error instanceof Error && error.message.trim().length > 0 ? error.message : i18n.t('discussionRoom.errors.harnessLoadFailed'),
+          message: describeError(error, i18n.t('discussionRoom.errors.harnessLoadFailed')),
         });
       });
     return () => { controller.abort(); };
@@ -205,13 +206,19 @@ function useDiscussionSeatActions(params: {
     handleAddDebaterSeat: (): void => {
       const added = addNextExtraSeatBundle({ models, effects, seatProfileIds, assistants, debaterSkills }, modelCatalog, resolvedAvailabilityMap);
       if (added === null) return;
-      setModels(added.bundle.models); setEffects(added.bundle.effects); setSeatProfileIds(added.bundle.seatProfileIds);
-      setAssistants(added.bundle.assistants); setDebaterSkills(added.bundle.debaterSkills);
+      setModels(added.bundle.models);
+      setEffects(added.bundle.effects);
+      setSeatProfileIds(added.bundle.seatProfileIds);
+      setAssistants(added.bundle.assistants);
+      setDebaterSkills(added.bundle.debaterSkills);
     },
     handleRemoveDebaterSeat: (role: DiscussionExtraDebaterRole): void => {
       const compacted = removeAndCompactExtraSeatBundle({ models, effects, seatProfileIds, assistants, debaterSkills }, role, modelCatalog);
-      setModels(compacted.bundle.models); setEffects(compacted.bundle.effects); setSeatProfileIds(compacted.bundle.seatProfileIds);
-      setAssistants(compacted.bundle.assistants); setDebaterSkills(compacted.bundle.debaterSkills);
+      setModels(compacted.bundle.models);
+      setEffects(compacted.bundle.effects);
+      setSeatProfileIds(compacted.bundle.seatProfileIds);
+      setAssistants(compacted.bundle.assistants);
+      setDebaterSkills(compacted.bundle.debaterSkills);
       defaultDiscussionPersonaAssignmentsStore.compactRemovedExtraSeat(role, compacted.activeExtrasBefore);
     },
     handleChangeSeatAssistantCount: (role: DiscussionDebaterRole, count: DiscussionAssistantCount): void => { setAssistants((prev) => updateSeatAssistantCount(prev, role, count)); },
@@ -226,7 +233,10 @@ function useDiscussionSeatActions(params: {
       if (isDeselecting) return;
       const applied = resolveExactPackApplication({ pack: triad, catalog: effectivePersonas, profiles, currentModels: models, currentEffects: effects, currentSeatProfileIds: seatProfileIds, currentAssistants: assistants });
       userCustomizedSeatsRef.current = true;
-      setModels(applied.models); setEffects(applied.effects); setSeatProfileIds(applied.seatProfileIds); setAssistants(applied.assistants);
+      setModels(applied.models);
+      setEffects(applied.effects);
+      setSeatProfileIds(applied.seatProfileIds);
+      setAssistants(applied.assistants);
       setDebaterSkills((prev) => mergePackDebaterSkills(prev, applied));
       if (applied.moderatorSkillIds !== null) defaultDiscussionPersonaAssignmentsStore.setModeratorSkills(applied.moderatorSkillIds);
       if (applied.moderatorPromptId !== null) defaultDiscussionPersonaAssignmentsStore.setModeratorSystemPrompt(applied.moderatorPromptId);
@@ -329,17 +339,30 @@ export function useDiscussionSetupState(params: {
   });
 
   return {
-    resolvedAvailabilityMap, goal, setGoal, models, setModels, effects, setEffects, userCustomizedSeatsRef,
-    seatProfileIds, assistants, setAssistants, round1Mode, setRound1Mode, selectedMaxRoundsOverride, setSelectedMaxRoundsOverride,
+    resolvedAvailabilityMap, goal, setGoal, models, setModels, effects, setEffects, seatProfileIds, assistants, round1Mode, setRound1Mode, setSelectedMaxRoundsOverride,
     enableWebSearch, setEnableWebSearch, webSearchBurstKey, setWebSearchBurstKey, enableUiMockups, setEnableUiMockups,
-    contextPreset, setContextPreset, attachedSkillIds, setAttachedSkillIds, debaterSkills, skillPopoverManualOpen, setSkillPopoverManualOpen,
+    contextPreset, setContextPreset, attachedSkillIds, debaterSkills, setSkillPopoverManualOpen,
     selectedPresetId, setSelectedPresetId, setHarnessReloadNonce, goalInput, skillPickerContainerRef, starterImageInputRef,
     starterImages, starterPastedDocs, selectedPersonaIds, selectedTriadPersonaId, moderatorSkillIds, selectedModeratorPromptId,
     effectiveModeratorPrompts, ...catalog, effectiveMaxRounds: selectedMaxRoundsOverride ?? catalog.harness?.defaultMaxRounds ?? 2,
     quotaSummaries, hasKnownAvailability, blockedSeats, hasBlockedSeats: blockedSeats.length > 0, skillPopoverOpen,
     matchingPackages, matchingSkills, ...seatActions,
-    attachSkillId: (skillId: string): void => { setAttachedSkillIds((prev) => prev.includes(skillId) ? prev : [...prev, skillId]); stripTrailingSkillTrigger(); setSkillPopoverManualOpen(false); requestAnimationFrame(() => goalInput.current?.focus()); },
-    attachSkillPackage: (pkg: SkillPackageItem): void => { setAttachedSkillIds((prev) => { const merged = new Set(prev); for (const id of pkg.skillIds) merged.add(id); return Array.from(merged); }); stripTrailingSkillTrigger(); setSkillPopoverManualOpen(false); requestAnimationFrame(() => goalInput.current?.focus()); },
+    attachSkillId: (skillId: string): void => {
+      setAttachedSkillIds((prev) => prev.includes(skillId) ? prev : [...prev, skillId]);
+      stripTrailingSkillTrigger();
+      setSkillPopoverManualOpen(false);
+      requestAnimationFrame(() => goalInput.current?.focus());
+    },
+    attachSkillPackage: (pkg: SkillPackageItem): void => {
+      setAttachedSkillIds((prev) => {
+        const merged = new Set(prev);
+        for (const id of pkg.skillIds) merged.add(id);
+        return Array.from(merged);
+      });
+      stripTrailingSkillTrigger();
+      setSkillPopoverManualOpen(false);
+      requestAnimationFrame(() => goalInput.current?.focus());
+    },
     removeSkillId: (skillId: string): void => { setAttachedSkillIds((prev) => prev.filter((id) => id !== skillId)); },
     resetSetupForNewSession: (): void => {
       setGoal('');

@@ -18,7 +18,6 @@ export interface ResolvedAgentModelBadge {
 export interface TeamModelMixChip {
   readonly engine: AgentEngineKind;
   readonly label: string;
-  readonly count: number;
 }
 
 export type TeamMemberLiveActivityStatus =
@@ -32,27 +31,22 @@ export interface TeamMemberPromptEntry {
   readonly id: string;
   readonly seq: number | null;
   readonly fromUnitLabel: string;
-  readonly fromTeamId: string | null;
   readonly kind: 'request' | 'feedback';
   readonly summary: string;
   readonly fullPromptText: string;
   readonly sha256: string | null;
   readonly verifiedReceipt: boolean;
-  readonly timestampMs: number | null;
 }
 
 export interface TeamMemberOutgoingEntry {
   readonly id: string;
-  readonly seq: number | null;
   readonly toUnitLabel: string;
   readonly toTeamId: string | null;
   readonly toProfileId: string | null;
   readonly kind: 'delivery' | 'request';
   readonly summary: string;
   readonly fullPromptText: string;
-  readonly verifiedReceipt: boolean;
   readonly sha256: string | null;
-  readonly timestampMs: number | null;
 }
 
 export interface TeamMemberLiveActivity {
@@ -70,13 +64,11 @@ export interface TeamMemberLiveActivity {
   readonly activeSnapshotId?: SnapshotId | null | undefined;
   readonly latestSnapshotId?: SnapshotId | null | undefined;
   readonly snapshotFilter?: Omit<ExecutionSnapshotFilterParams, 'fromOffset'> | null | undefined;
-  readonly liveStreamText: string | null;
   readonly deliverableMarkdown: string | null;
   readonly verdictOutcome: 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES' | null;
   readonly verdictRationale: string | null;
   readonly receivedPrompts: readonly TeamMemberPromptEntry[];
   readonly outgoingExchanges: readonly TeamMemberOutgoingEntry[];
-  readonly updatedAtMs: number | null;
 }
 
 export interface TeamTaskWaitingReason {
@@ -96,10 +88,8 @@ export interface TeamActiveTaskSummary {
   readonly isLive: boolean;
   readonly turnsUsed: number;
   readonly maxTurns: number;
-  readonly workingMemberCount: number;
   readonly completedMemberCount: number;
   readonly totalParticipatingCount: number;
-  readonly updatedAtMs: number;
   readonly latestMemberUpdateAtMs?: number | null | undefined;
   readonly latestEventAtMs?: number | null | undefined;
   readonly latestOutcomeAtMs?: number | null | undefined;
@@ -107,11 +97,9 @@ export interface TeamActiveTaskSummary {
 }
 
 export interface TeamActiveMissionBrief {
-  readonly missionId: string;
   readonly purpose: string;
   readonly state: 'OPEN' | 'CLOSED';
   readonly planState: 'DRAFT' | 'STARTED' | 'DECIDED' | 'REPLANNED' | null;
-  readonly createdAtMs: number;
 }
 
 export type TeamFolderLiveStatus =
@@ -125,8 +113,6 @@ export interface TeamInternalFlowNode {
   readonly nodeId: string;
   readonly kind: 'member' | 'external';
   readonly participationId: string | null;
-  readonly profileId: string | null;
-  readonly externalTeamId: string | null;
   readonly displayName: string;
   readonly roleLabel: string | null;
   readonly modelLabel: string;
@@ -191,9 +177,6 @@ export interface TeamOfficialOutboxView {
 }
 
 export interface TeamFolderActivityProjection {
-  readonly teamId: string;
-  readonly teamName: string;
-  readonly charterPurpose: string;
   readonly activeMission: TeamActiveMissionBrief | null;
   readonly status: TeamFolderLiveStatus;
   readonly workingCount: number;
@@ -212,10 +195,8 @@ export interface CollaborationUnitNode {
   readonly kind: CollaborationUnitKind;
   readonly teamId: string | null;
   readonly displayName: string;
-  readonly subtitle: string;
   readonly modelLabel: string;
   readonly status: TeamFolderLiveStatus;
-  readonly workingCount: number;
   readonly memberCount: number;
   readonly hasActiveLeader?: boolean | undefined;
   readonly leaderName?: string | null | undefined;
@@ -227,7 +208,6 @@ export type CollaborationExchangeKind = 'delivery' | 'request' | 'verdict';
 export interface CollaborationExchangeRecord {
   readonly id: string;
   readonly dagRunId: string;
-  readonly runTitle: string;
   readonly seq: number | null;
   readonly kind: CollaborationExchangeKind;
   readonly packetKind?: OfficialExternalPacketKind | undefined;
@@ -242,7 +222,6 @@ export interface CollaborationExchangeRecord {
   readonly summary: string;
   readonly promptPreview: string;
   readonly fullPromptText: string;
-  readonly verifiedReceipt: boolean;
   readonly bodyMarkdown?: string | null | undefined;
   readonly decisionRequest?: string | null | undefined;
   readonly riskAndStatus?: string | null | undefined;

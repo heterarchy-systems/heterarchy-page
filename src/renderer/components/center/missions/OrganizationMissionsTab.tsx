@@ -4,7 +4,7 @@ import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTy
 import { TW_CARD, TW_FIELD_LABEL, TW_INPUT_COMPACT } from '../../../styles/twTokens';
 import { OrganizationHierarchyIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
-import { isRetiredTeam } from '../organizationLedgerUi';
+import { isRetiredTeam, defaultTeamId } from '../organizationLedgerUi';
 import { TeamMissionsPanel } from './TeamMissionsPanel';
 import type { OrganizationMissionAccess, OrganizationMissionFocus } from './useTeamMissions';
 
@@ -15,11 +15,6 @@ export interface OrganizationMissionsTabProps {
   readonly readOnly: boolean;
   readonly refreshTick: number;
   readonly missionFocus?: OrganizationMissionFocus | null | undefined;
-}
-
-function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
-  const active = ledger.teams.find((entry) => !isRetiredTeam(entry)) ?? ledger.teams[0];
-  return active?.team.teamId ?? null;
 }
 
 /**

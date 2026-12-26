@@ -141,7 +141,10 @@ export function McpQuickPasteBox({
               type="button"
               disabled={busy || disabled}
               data-testid="mcp-quick-paste-fill-btn"
-              onClick={() => { onFillForm(singleDraft, accessClass, targetClis); setRawText(''); }}
+              onClick={() => {
+                onFillForm(singleDraft, accessClass, targetClis);
+                setRawText('');
+              }}
               className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING} cursor-pointer`}
             >
               {t('mcpCatalog.quickPasteFillForm')}

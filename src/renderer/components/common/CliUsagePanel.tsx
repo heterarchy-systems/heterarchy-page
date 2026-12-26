@@ -20,6 +20,7 @@ import {
   CodexBadgeIcon,
   RefreshIcon,
 } from '../icons/MonolineIcons';
+import { normalizeResetSec } from '../../config/quotaWindowEvaluation';
 
 interface CliUsagePanelProps {
   readonly data: CliQuotasResponse | null;
@@ -92,10 +93,6 @@ function quotaStatus(
     case 'unavailable':
       return t('admin.cliUsage.unavailable');
   }
-}
-
-function normalizeResetSec(resetsAtSec: number | null): number | null {
-  return resetsAtSec !== null && resetsAtSec > 0 ? resetsAtSec : null;
 }
 
 function codexWindow(window: CodexQuotaWindow, id: string, fallback: string, t: TFunction): UsageWindow {

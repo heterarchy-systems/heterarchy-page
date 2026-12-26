@@ -22,7 +22,10 @@ export function RecordRowActions(props: {
           data-testid={`record-stop-${props.itemId}`}
           aria-label={t('sidebar.records.stop')}
           title={t('sidebar.records.stop')}
-          onClick={(event) => { event.stopPropagation(); props.onStop?.(); }}
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onStop?.();
+          }}
           className={`${ACTION_BUTTON} hover:bg-[var(--warning-soft)] hover:text-[var(--warning)]`}
         >
           <StopSquareIcon className="w-3.5 h-3.5" />
@@ -34,7 +37,10 @@ export function RecordRowActions(props: {
           data-testid={`record-delete-${props.itemId}`}
           aria-label={t('sidebar.records.delete')}
           title={t('sidebar.records.delete')}
-          onClick={(event) => { event.stopPropagation(); props.onDelete?.(); }}
+          onClick={(event) => {
+            event.stopPropagation();
+            props.onDelete?.();
+          }}
           className={`${ACTION_BUTTON} hover:bg-[var(--error-soft)] hover:text-[var(--error)]`}
         >
           <TrashIcon className="w-3.5 h-3.5" />

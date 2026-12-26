@@ -272,3 +272,12 @@ export function findSingleStarClose(src: string, contentStart: number): number {
   }
   return -1;
 }
+
+export function decodeReadablePath(rawHref: string): string {
+  const withoutScheme = rawHref.startsWith('file://') ? rawHref.slice('file://'.length) : rawHref;
+  try {
+    return decodeURIComponent(withoutScheme);
+  } catch {
+    return withoutScheme;
+  }
+}

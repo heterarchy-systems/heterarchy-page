@@ -12,17 +12,14 @@ import { DagWorkbenchBody } from '../../src/renderer/components/executions/DagWo
 import { collectRunLevelHoldAlerts } from '../../src/renderer/components/executions/workbenchModel';
 import type { WorkbenchModel, WorkbenchNodeModel } from '../../src/renderer/components/executions/workbenchTypes';
 import { i18n } from '../../src/renderer/i18n';
-import { parseDagRunId, parseWorkspaceId } from '../../src/shared/ids';
+import { parseDagRunId } from '../../src/shared/ids';
 import { PROJECT_ID, PROJECT_WORKSPACE_ID } from '../fixtures/nativeOrganizationWire';
-
-const WORKSPACE_ID = parseWorkspaceId(PROJECT_WORKSPACE_ID);
 const RUN_ID = parseDagRunId('9597d41f-1111-4111-8111-111111111111');
 const ESCALATION_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
 const FAILED_MEMBER_ID = 'bbbbbbbb-2222-4222-8222-222222222222';
 
 const STUB_CLIENT = new GatewayClient({
   baseUrl: 'https://gateway.test',
-  getAuth: () => ({ orchestrationToken: 'test-token' }),
   fetchImpl: () => Promise.resolve(new Response('{}', { status: 404 })),
 });
 
@@ -32,7 +29,6 @@ function makeNode(overrides: Partial<WorkbenchNodeModel> = {}): WorkbenchNodeMod
     memberId: FAILED_MEMBER_ID,
     handle: '@coordinator',
     roleBucket: 'COORDINATOR',
-    rawRoleKind: 'COORDINATOR',
     stageKind: 'prep',
     subtitle: 'Coordinator',
     engine: 'claude',
@@ -50,9 +46,6 @@ function makeNode(overrides: Partial<WorkbenchNodeModel> = {}): WorkbenchNodeMod
     deliverableMd: 'Stopped for human review.',
     verdictBanner: null,
     silentChecks: [],
-    usageReceipt: null,
-    writeFiles: [],
-    acceptance: [],
     receivedPrompts: [],
     outgoingHandoffs: [],
     ...overrides,
@@ -64,7 +57,6 @@ function makeNonLoopModel(overrides: Partial<WorkbenchModel> = {}): WorkbenchMod
   return {
     isBlueprint: false,
     runId: RUN_ID,
-    workspaceId: WORKSPACE_ID,
     title: 'Hourly live strategy',
     state: 'HUMAN_REVIEW',
     completedCount: 0,
@@ -76,7 +68,6 @@ function makeNonLoopModel(overrides: Partial<WorkbenchModel> = {}): WorkbenchMod
     baselineTreeBlake3Hex: null,
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
     createdAtMs: 1_700_000_000_000,
     updatedAtMs: 1_700_000_012_000,
     hasLoopChrome: false,
@@ -96,11 +87,9 @@ function makeNonLoopModel(overrides: Partial<WorkbenchModel> = {}): WorkbenchMod
     settlementMode: 'STRUCTURED_DECISION_RECEIPT',
     settlementQuality: null,
     runLevelAlerts: [],
-    hasFeedbackEdge: false,
     stages: [{ stageKind: 'prep', stageNumber: 1, nodes: [node], quorumMet: 0, quorumRequired: 1 }],
     nodes: [node],
     edges: [],
-    fallbackEvents: [],
     ...overrides,
   };
 }
@@ -239,7 +228,6 @@ describe('F4 escalation workbench banner, decision inbox, and parked resolution 
 
     const runLevelAlerts = collectRunLevelHoldAlerts([
       {
-        eventId: 'evt-hold-1',
         seq: 17,
         authorKind: 'SYSTEM',
         authorName: 'SYSTEM',

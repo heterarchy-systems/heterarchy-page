@@ -1,12 +1,11 @@
 import type {
   DagBlueprintDraftItem,
   DiscussionPlanHandoffResponse,
-  SkillPackageItem,
 } from '../../api/types';
 import type { ExecutionModelMode } from '../../config/executionModelMode';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import type { LoadedModelCatalogSnapshot } from '../../config/modelCatalog';
-import type { AgentProfileView, ApprovalMode, WorkspaceSkillView } from '../types/uiModels';
+import type { ApprovalMode } from '../types/uiModels';
 import type {
   DiscussionPlanningProgress,
   DiscussionPlanningTrace,
@@ -46,7 +45,6 @@ export interface DiscussionHandoffDefaults {
   readonly dagExcludedModelIds: readonly string[];
   readonly dagAgentSlots: readonly ComposerAgentSlotSpec[];
   readonly approvalMode: ApprovalMode;
-  readonly selectedProfileId: string | null;
 }
 
 export interface DiscussionHandoffLocalSnapshot {
@@ -93,11 +91,7 @@ export interface DiscussionHandoffPanelProps {
   readonly errorMessage: string | null;
   readonly activeWorkspaceName: string | null;
   readonly attachedSkillIds: readonly string[];
-  readonly skills: readonly WorkspaceSkillView[];
-  readonly skillPackages: readonly SkillPackageItem[];
-  readonly profiles: readonly AgentProfileView[];
   readonly modelAvailability?: ReadonlyMap<string, ModelAvailability> | undefined;
-  readonly mutationsLocked?: boolean | undefined;
   readonly defaults: DiscussionHandoffDefaults;
   readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
   readonly planningProgress?: DiscussionPlanningProgress | null | undefined;

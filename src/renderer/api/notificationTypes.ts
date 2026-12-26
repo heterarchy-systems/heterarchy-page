@@ -65,18 +65,9 @@ export interface PublishConsoleNotificationRequest {
   readonly epochNumber?: number | null | undefined;
   readonly dedupeKey?: string | null | undefined;
   readonly targetMode?: ConsoleNotificationTargetMode | null | undefined;
-  readonly projectId?: string | null | undefined;
   readonly workspaceId?: string | null | undefined;
   readonly entityId?: string | null | undefined;
-  readonly nodeId?: string | null | undefined;
   readonly eventSeq?: number | null | undefined;
-}
-
-export interface ConsoleNotificationListResponse {
-  readonly redisConnected: boolean;
-  readonly channel: string;
-  readonly retentionDays: number;
-  readonly items: readonly ConsoleNotificationItem[];
 }
 
 export interface ConsoleNotificationMutationResponse {
@@ -181,7 +172,7 @@ export type ConsoleNotificationPubSubEvent =
 export function buildPublishNotificationWireBody(
   request: PublishConsoleNotificationRequest,
 ): Record<string, unknown> {
-  const projectId = request.projectId ?? request.workspaceId ?? undefined;
+  const projectId = request.workspaceId ?? undefined;
   const targetMode =
     request.targetMode !== undefined && request.targetMode !== null
       ? toWireNotificationTargetMode(request.targetMode)
@@ -198,7 +189,6 @@ export function buildPublishNotificationWireBody(
     ...(request.entityId !== undefined && request.entityId !== null
       ? { entityId: request.entityId }
       : {}),
-    ...(request.nodeId !== undefined && request.nodeId !== null ? { nodeId: request.nodeId } : {}),
     ...(request.eventSeq !== undefined && request.eventSeq !== null
       ? { eventSeq: request.eventSeq }
       : {}),

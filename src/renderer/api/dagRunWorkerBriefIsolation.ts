@@ -115,10 +115,7 @@ function extractWorkerBulletsAndSections(
   return collected;
 }
 
-/**
- * Extracts a dedicated, non-duplicated slice brief for `rosterName` (e.g. `worker-1`, `worker-2`)
- * from `@coordinator`'s Stage 1 Markdown prose/tables for DAG Studio inspection and display.
- */
+/** The part of the coordinator's stage 1 Markdown that concerns `rosterName`. */
 export function extractDedicatedWorkerSliceFromProse(
   coordinatorProse: string,
   rosterName: string,

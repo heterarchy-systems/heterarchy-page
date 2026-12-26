@@ -8,6 +8,7 @@ import {
   parseWorkspaceId,
 } from '../../src/shared/ids';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { MAX_SSE_BUFFER_BYTES } from '../../src/renderer/api/sseParser';
 import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 
 const WS_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
@@ -39,7 +40,6 @@ describe('StreamBufferStore', () => {
       workspaceId: WS_ID,
       nodeId: NODE_A,
       text: 'Complete node output\n',
-      status: 'EXITED',
       exitCode: 0,
     });
 
@@ -148,13 +148,13 @@ describe('StreamBufferStore', () => {
       await flushMicrotasks();
     }
 
-    expect(store.getBuffer(SNAP_A)?.text).toBe('안녕!');
-    expect(store.getBuffer(SNAP_A)?.offset).toBe(7);
+    expect(store.getSnapshot().entries.get(SNAP_A)?.text).toBe('안녕!');
+    expect(store.getSnapshot().entries.get(SNAP_A)?.offset).toBe(7);
     store.applyFrame(SNAP_A, {
       type: 'delta',
       payload: { snapshotId: SNAP_A, offset: 7, chunk: '!' },
     });
-    expect(store.getBuffer(SNAP_A)?.text).toBe('안녕!');
+    expect(store.getSnapshot().entries.get(SNAP_A)?.text).toBe('안녕!');
     expect(() => store.applyFrame(SNAP_A, {
       type: 'delta',
       payload: { snapshotId: SNAP_A, offset: 12, chunk: '?' },
@@ -163,14 +163,14 @@ describe('StreamBufferStore', () => {
       type: 'completed',
       payload: { snapshotId: SNAP_A, totalBytes: 12, status: 'EXITED', exitCode: 0 },
     })).toThrow('before all bytes were received');
-    expect(store.getBuffer(SNAP_A)?.offset).toBe(7);
-    expect(store.getBuffer(SNAP_A)?.isComplete).toBe(false);
+    expect(store.getSnapshot().entries.get(SNAP_A)?.offset).toBe(7);
+    expect(store.getSnapshot().entries.get(SNAP_A)?.isComplete).toBe(false);
 
     // 2. User switches to node B -> abort active stream A cleanly without losing buffered 0..7
     disposeFirst();
     expect(abortedSignals).toEqual([true]);
-    expect(store.getBuffer(SNAP_A)?.streamPhase).toBe('aborted');
-    expect(store.getBuffer(SNAP_A)?.text).toBe('안녕!');
+    expect(store.getSnapshot().entries.get(SNAP_A)?.streamPhase).toBe('aborted');
+    expect(store.getSnapshot().entries.get(SNAP_A)?.text).toBe('안녕!');
 
     store.seedCompletedBuffer({
       snapshotId: SNAP_B,
@@ -297,8 +297,8 @@ describe('StreamBufferStore', () => {
     expect(signals[0]?.aborted).toBe(true);
   });
 
-  it('evictSnapshots aborts active streams and bounded maxEntries evicts only oldest inactive buffers', async () => {
-    const store = new StreamBufferStore({ maxEntries: 2 });
+  it('evictSnapshots aborts active streams and the 128-entry bound evicts only the oldest inactive buffer', async () => {
+    const store = new StreamBufferStore();
     const snapC = parseSnapshotId('55555555-5555-4555-8555-555555555557');
     const signals: (AbortSignal | null | undefined)[] = [];
     const client = new GatewayClient({
@@ -313,7 +313,7 @@ describe('StreamBufferStore', () => {
       },
     });
 
-    // Open active stream A, then seed completed B and C -> oldest completed B should evict, active A stays protected.
+    // Active A is the oldest entry but stays protected; completed B is evicted once 128 entries are exceeded.
     store.openStream({
       client,
       workspaceId: WS_ID,
@@ -342,16 +342,66 @@ describe('StreamBufferStore', () => {
       text: 'completed C',
       exitCode: 0,
     });
+    for (let i = 0; i < 126; i += 1) {
+      store.seedCompletedBuffer({
+        snapshotId: parseSnapshotId(`66666666-6666-4666-8666-${String(i).padStart(12, '0')}`),
+        workspaceId: WS_ID,
+        text: '',
+        exitCode: 0,
+      });
+    }
 
-    expect(store.getBuffer(SNAP_A)).toBeDefined();
-    expect(store.getBuffer(SNAP_B)).toBeUndefined();
+    expect(store.getSnapshot().entries.get(SNAP_A)).toBeDefined();
+    expect(store.getSnapshot().entries.get(SNAP_B)).toBeUndefined();
     expect(store.getBufferForNode(NODE_B)).toBeUndefined();
-    expect(store.getBuffer(snapC)?.text).toBe('completed C');
+    expect(store.getSnapshot().entries.get(snapC)?.text).toBe('completed C');
 
     store.evictSnapshots([SNAP_A]);
     expect(signals[0]?.aborted).toBe(true);
-    expect(store.getBuffer(SNAP_A)).toBeUndefined();
+    expect(store.getSnapshot().entries.get(SNAP_A)).toBeUndefined();
     expect(store.getBufferForNode(NODE_A)).toBeUndefined();
+  });
+
+  it('drops the oldest lines of an oversized stream, marks the cut, and still accepts the frames after it', () => {
+    const store = new StreamBufferStore();
+    const client = new GatewayClient({ fetchImpl: () => new Promise<Response>(() => undefined) });
+    const dispose = store.openStream({
+      client,
+      workspaceId: WS_ID,
+      snapshotId: SNAP_A,
+      nodeId: NODE_A,
+      filter: {
+        goalId: GOAL_ID,
+        dagRevision: parseDagRevision(1),
+        nodeId: NODE_A,
+        assignmentId: ASSIGNMENT_ID,
+        attempt: 1,
+      },
+    });
+    const line = `[RESPONSE:codex] ${'x'.repeat(1_006)}\n`;
+    const chunk = line.repeat(1_024);
+    let offset = 0;
+    while (offset <= MAX_SSE_BUFFER_BYTES) {
+      offset += chunk.length;
+      store.applyFrame(SNAP_A, { type: 'delta', payload: { snapshotId: SNAP_A, offset, chunk } });
+    }
+
+    const capped = store.getBufferForNode(NODE_A);
+    expect(capped?.offset).toBe(offset);
+    expect(capped?.text.length).toBeLessThanOrEqual(MAX_SSE_BUFFER_BYTES);
+    expect(capped?.text.startsWith(`…\n${line}`)).toBe(true);
+
+    store.applyFrame(SNAP_A, {
+      type: 'delta',
+      payload: { snapshotId: SNAP_A, offset: offset + 4, chunk: 'last' },
+    });
+    store.applyFrame(SNAP_A, {
+      type: 'completed',
+      payload: { snapshotId: SNAP_A, totalBytes: offset + 4, status: 'EXITED', exitCode: 0 },
+    });
+    expect(store.getBufferForNode(NODE_A)?.text.endsWith(`${line}last`)).toBe(true);
+    expect(store.getBufferForNode(NODE_A)?.isComplete).toBe(true);
+    dispose();
   });
 
   it('preserves explicit exitCode: null verbatim on seedCompletedBuffer without coercing to 0 (P0 #5)', () => {
@@ -361,10 +411,9 @@ describe('StreamBufferStore', () => {
       workspaceId: WS_ID,
       nodeId: NODE_A,
       text: 'Terminated by signal\n',
-      status: 'EXITED',
       exitCode: null,
     });
-    const entry = store.getBuffer(SNAP_A);
+    const entry = store.getSnapshot().entries.get(SNAP_A);
     expect(entry?.isComplete).toBe(true);
     expect(entry?.exitCode).toBeNull();
   });

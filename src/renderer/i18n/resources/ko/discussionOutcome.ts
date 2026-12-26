@@ -8,9 +8,6 @@ export const koDiscussionOutcome: LocaleShape<typeof enDiscussionOutcome> = {
     partial: '일시 중지',
     unavailable: '오류',
   },
-  rightPane: {
-    turnCount: '{{count}}턴',
-  },
   branchLabel: 'Branch {{label}}',
   issues: {
     copySummaryAria: '압축 요약 복사',
@@ -130,7 +127,6 @@ export const koDiscussionOutcome: LocaleShape<typeof enDiscussionOutcome> = {
     steeringPlaceholder: '입력하면 새 분기 토론방에서 해당 방향으로 즉시 다음 라운드를 시작합니다.',
     forkCreating: '분기 생성 중...',
     forkConfirm: '분기 토론방 생성',
-    adrTitle: 'Alexandria(Obsidian) 저장 승인',
     adrAuthor: '작성 중재자',
     adrTitleLabel: '제목',
     adrBodyLabel: 'ADR 마크다운 본문',

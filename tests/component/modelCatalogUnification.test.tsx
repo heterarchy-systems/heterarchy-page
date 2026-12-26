@@ -624,9 +624,6 @@ describe('Model catalog unification & reactive hydration contracts', () => {
         errorMessage={null}
         activeWorkspaceName="heterarchy-page"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={{
           dagModelMode: 'mixed',
           dagAgentCount: 3,
@@ -634,7 +631,6 @@ describe('Model catalog unification & reactive hydration contracts', () => {
           dagExcludedModelIds: [],
           dagAgentSlots: [],
           approvalMode: 'approve_for_me',
-          selectedProfileId: null,
         }}
         onChangeStage={vi.fn()}
         onRegeneratePlan={vi.fn(() => Promise.resolve())}
@@ -725,7 +721,6 @@ verifier = "deep"
         equippedSkillIds={[]}
         skills={[]}
         profiles={[]}
-        selectedProfileId={null}
         isSubmitting={false}
         mutationsLocked={false}
         onChangeDraftText={() => undefined}

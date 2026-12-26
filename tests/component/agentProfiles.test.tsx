@@ -65,13 +65,6 @@ describe('AgentProfilesView', () => {
     expect(screen.queryByRole('button', { name: /^삭제/ })).toBeNull();
   });
 
-  it('still selects a profile from its card', async () => {
-    const user = userEvent.setup();
-    const props = renderView();
-    await user.click(screen.getByText('Sol Verifier'));
-    expect(props.onSelectProfile).toHaveBeenCalledWith('prof-sol');
-  });
-
   it('creates a profile with an auto slug that stays editable', async () => {
     resetModelCatalog();
     const user = userEvent.setup();

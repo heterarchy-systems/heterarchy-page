@@ -94,7 +94,6 @@ function buildLookupEntries(
     memberId: n.memberId,
     handle: n.handle,
     roleBucket: n.roleBucket,
-    turnsUsed: n.turnsUsed,
     verdict:
       n.memberId !== null
         ? (verdicts.filter((v) => v.verifierMemberId === n.memberId).at(-1) ?? null)
@@ -124,9 +123,7 @@ export function collectRunLevelHoldAlerts(
     )
     .map((ev) => ({
       seq: ev.seq,
-      authorName: ev.authorName,
       body: ev.body.trim(),
-      createdAtMs: ev.createdAtMs,
     }));
 }
 
@@ -177,7 +174,6 @@ export function buildRunWorkbenchModel(params: {
   return {
     isBlueprint: false,
     runId: effectiveRun.dagRunId,
-    workspaceId: effectiveRun.workspaceId,
     title: effectiveRun.title,
     state: effectiveRun.state,
     completedCount: nodes.filter((n) => n.completed).length,
@@ -189,7 +185,6 @@ export function buildRunWorkbenchModel(params: {
     baselineTreeBlake3Hex: effectiveRun.baselineTreeBlake3Hex,
     convergedCommitOid: effectiveRun.convergedCommitOid,
     convergedTreeBlake3Hex: effectiveRun.convergedTreeBlake3Hex,
-    convergedDiffDigestHex: effectiveRun.convergedDiffDigestHex,
     createdAtMs: effectiveRun.createdAtMs,
     updatedAtMs: effectiveRun.updatedAtMs,
     hasLoopChrome,
@@ -200,11 +195,9 @@ export function buildRunWorkbenchModel(params: {
     settlementMode,
     settlementQuality,
     runLevelAlerts,
-    hasFeedbackEdge: connections.hasFeedbackEdge,
     stages: buildStageColumns(nodes, effectiveRun.requiredVerifierQuorum),
     nodes,
     edges: connections.edges,
-    fallbackEvents: rawEvents,
   };
 }
 
@@ -243,7 +236,6 @@ export function buildBlueprintWorkbenchModel(
   return {
     isBlueprint: true,
     runId: draft.id,
-    workspaceId,
     title: draft.title,
     state: 'ACTIVE',
     completedCount: 0,
@@ -255,7 +247,6 @@ export function buildBlueprintWorkbenchModel(
     baselineTreeBlake3Hex: null,
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
     createdAtMs: draft.generatedAtMs,
     updatedAtMs: draft.generatedAtMs,
     hasLoopChrome: loopSpec !== null || rounds.length > 0,
@@ -266,10 +257,8 @@ export function buildBlueprintWorkbenchModel(
     settlementMode: null,
     settlementQuality: null,
     runLevelAlerts: [],
-    hasFeedbackEdge: false,
     stages: buildStageColumns(nodes, 1),
     nodes,
     edges,
-    fallbackEvents: [],
   };
 }

@@ -183,10 +183,8 @@ function resolveAuthoritativeSlotForMember(
 }
 
 /**
- * Reconstructs the exact per-node `ComposerAgentSlotSpec` array (`@coordinator`, `@worker-*`,
- * `@verifier-*`) from authoritative SQLite `DagRunView` member preferences and resolved
- * `AgentProfileView` records. Fails closed (returns `[]`) if any member's SQLite model or
- * reasoning preference cannot be resolved so retries never fall back to global defaults.
+ * Rebuilds the agent slots of a stored run from its members. Returns `[]` if any model or effort cannot be
+ * resolved, so a retry never falls back to global defaults.
  */
 export function reconstructDagAgentSlotsFromDagRun(
   dagRun: DagRunView,

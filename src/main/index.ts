@@ -1,11 +1,6 @@
 /**
- * Electron main process for Heterarchy Desktop GUI.
- *
- * Security & lifecycle invariants:
- * - BrowserWindow runs with sandbox: true, contextIsolation: true, nodeIntegration: false.
- * - Strict CSP restricts network access to self + configured Gateway origin (default http://127.0.0.1:7979).
- * - Closing the window or quitting the GUI NEVER terminates external forge,
- *   orchestration, gateway, or broker daemon processes.
+ * Electron main process. The window is sandboxed under a strict CSP, and quitting the app never stops the
+ * backend daemons.
  */
 
 import { realpath } from 'node:fs/promises';
@@ -206,6 +201,7 @@ function registerIpcHandlers(): void {
 }
 
 function registerRuntimeSettingsIpc(): void {
+  let latestSave = 0;
   ipcMain.handle(DESKTOP_IPC_CHANNELS.GET_RUNTIME_SETTINGS, (event): DesktopRuntimeSettings => {
     assertTrustedMainFrameIpc(event);
     const persisted = loadDesktopRuntimeSettings();
@@ -222,17 +218,21 @@ function registerRuntimeSettingsIpc(): void {
       assertTrustedMainFrameIpc(event);
       const decoded = decodeDesktopRuntimeSettingsInput(rawInput);
       const saved = saveDesktopRuntimeSettings(decoded);
+      const save = ++latestSave;
       const nextOrigin = await discoverEffectiveGatewayOrigin(process.env.HETERARCHY_GATEWAY_URL, {
         envAuthDir: process.env.HETERARCHY_RUNTIME_AUTH_DIR,
         configuredPublicDomain: saved.publicDomain,
       });
-      gatewayOrigin = nextOrigin;
-      gatewayBridge?.setTargetOrigin(nextOrigin);
-      rendererCsp = buildRendererCsp(
-        gatewayOrigin,
-        devServerOrigin,
-        gatewayBridge?.bridgeOrigin ?? null,
-      );
+      // Discovery probes the network, so an older save can finish after a newer one.
+      if (save === latestSave) {
+        gatewayOrigin = nextOrigin;
+        gatewayBridge?.setTargetOrigin(nextOrigin);
+        rendererCsp = buildRendererCsp(
+          gatewayOrigin,
+          devServerOrigin,
+          gatewayBridge?.bridgeOrigin ?? null,
+        );
+      }
       return {
         publicDomain: saved.publicDomain,
         excludedBuildRoot: saved.excludedBuildRoot,

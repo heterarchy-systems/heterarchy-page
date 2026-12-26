@@ -4,15 +4,10 @@ import type {
   ConsoleDagRunConvergenceResponse,
   DagBlueprintDraftItem,
   DiscussionPlanHistoryItem,
-  ForgeDashboardDagNode,
-  ForgeDagProgressResponse,
 } from '../../api/types';
 import {
-  parseActivityId,
   parseDagRunId,
   parseGoalId,
-  parseNodeId,
-  type ActivityId,
   type DagRunId,
   type GoalId,
   type WorkspaceId,
@@ -20,11 +15,11 @@ import {
 import type {
   DagEdgeView,
   DagNodeView,
-  DagRunHistoryItem,
   DagRunRoleKindValue,
   DagRunView,
   DagStateView,
 } from '../types/uiModels';
+import { deterministicWaveUuid } from '../center/waveDagProjection';
 
 export interface DiscussionBlueprintSourceSession {
   readonly sessionId: string;
@@ -40,9 +35,6 @@ export interface ScopedExtraBlueprintDraft {
 
 export interface ExecutionsStudioData {
   readonly dagState: DagStateView;
-  readonly dagProgress: ForgeDagProgressResponse | null;
-  readonly dagHistory: readonly DagRunHistoryItem[];
-  readonly activeDagRunId: string | null;
   readonly linkedDagRun: DagRunView | null;
   readonly convergenceProjection: ConsoleDagRunConvergenceResponse | null;
 }
@@ -55,12 +47,8 @@ function safeId<T>(parser: (raw: string) => T, raw: string, fallback: T): T {
   }
 }
 
-function deterministicUuid(prefix: string, idx: number): string {
-  return `${prefix}-0000-4000-8000-${String(idx + 1).padStart(12, '0')}`;
-}
-
 function parseDagRunIdFallback(seed: string): DagRunId {
-  return safeId(parseDagRunId, seed, parseDagRunId(deterministicUuid('dddddddd', 0)));
+  return safeId(parseDagRunId, seed, parseDagRunId(deterministicWaveUuid('dddddddd', 0)));
 }
 
 function sessionMatchesScope(
@@ -226,10 +214,7 @@ function buildLegacyBlueprintPreview(
     { upstream: 'worker-1', downstream: 'verifier-1' },
   ];
   return {
-    dagState: { kind: 'found', goalId, dagRevision: 1, headRevision: 1, nodes, edges, lineage: [] },
-    dagProgress: null,
-    dagHistory: [{ dagRunId: draft.id, goalId, title: draft.title, dagRevision: 1, state: 'ACTIVE', updatedAtLabel: 'draft', nodes, edges, lineage: [] }],
-    activeDagRunId: draft.id,
+    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges, lineage: [] },
     linkedDagRun: null,
     convergenceProjection: null,
   };
@@ -274,13 +259,11 @@ function buildStructuredBlueprintNodes(
 ): {
   readonly nodes: readonly DagNodeView[];
   readonly edges: readonly DagEdgeView[];
-  readonly progressNodes: readonly ForgeDashboardDagNode[];
 } {
   const byWave = groupSlicesByWave(blueprint.slices);
   const waveNumbers = [...byWave.keys()].sort((a, b) => a - b);
   const nodes: DagNodeView[] = [];
   const edges: DagEdgeView[] = [];
-  const progressNodes: ForgeDashboardDagNode[] = [];
   let ordinal = 0;
 
   waveNumbers.forEach((waveNum, idx) => {
@@ -289,16 +272,10 @@ function buildStructuredBlueprintNodes(
     for (const slice of byWave.get(waveNum) ?? []) {
       ordinal += 1;
       nodes.push(sliceToPreviewNode(slice, ordinal, idx === 0, upstreamIds, blueprint.recommendedRoster));
-      progressNodes.push({
-        nodeId: parseNodeId(deterministicUuid('cccccccc', ordinal)),
-        title: slice.title,
-        nodeRevision: 1,
-        status: 'pending',
-      });
       for (const up of upstreamIds) edges.push({ upstream: up, downstream: slice.sliceId });
     }
   });
-  return { nodes, edges, progressNodes };
+  return { nodes, edges };
 }
 
 function buildStructuredBlueprintPreview(
@@ -307,24 +284,9 @@ function buildStructuredBlueprintPreview(
   workspaceId: WorkspaceId,
   goalId: GoalId,
 ): ExecutionsStudioData {
-  const activityId: ActivityId = parseActivityId(deterministicUuid('bbbbbbbb', 0));
-  const { nodes, edges, progressNodes } = buildStructuredBlueprintNodes(blueprint);
+  const { nodes, edges } = buildStructuredBlueprintNodes(blueprint);
   return {
-    dagState: { kind: 'found', goalId, dagRevision: 1, headRevision: 1, nodes, edges, lineage: [] },
-    dagProgress: {
-      workspaceId,
-      activityId,
-      goalId,
-      goalRevision: 1,
-      dagRevision: 1,
-      revisionId: draft.id,
-      sourceState: 'current',
-      nodes: progressNodes,
-      counts: { pending: progressNodes.length, running: 0, stopped: 0, verified: 0, failed: 0, unknown: 0 },
-      canonical: { status: 'pending' },
-    },
-    dagHistory: [{ dagRunId: draft.id, goalId, title: draft.title, dagRevision: 1, state: 'ACTIVE', updatedAtLabel: 'draft', timestampMs: draft.generatedAtMs, nodes, edges, lineage: [] }],
-    activeDagRunId: draft.id,
+    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges, lineage: [] },
     linkedDagRun: null,
     convergenceProjection: {
       workspaceId,
@@ -340,7 +302,7 @@ export function buildBlueprintStudioPreview(
   draft: DagBlueprintDraftItem,
   workspaceId: WorkspaceId,
 ): ExecutionsStudioData {
-  const goalId: GoalId = safeId(parseGoalId, draft.planId ?? '', parseGoalId(deterministicUuid('aaaaaaaa', 0)));
+  const goalId: GoalId = safeId(parseGoalId, draft.planId ?? '', parseGoalId(deterministicWaveUuid('aaaaaaaa', 0)));
   return draft.blueprint === null
     ? buildLegacyBlueprintPreview(draft, goalId)
     : buildStructuredBlueprintPreview(draft, draft.blueprint, workspaceId, goalId);

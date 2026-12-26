@@ -1,9 +1,6 @@
-// Domain decoders (notificationDecoders) — split from src/renderer/api/decoders.ts.
-
-import { WireDecodeError, decodeArray, expectArray, expectBoolean, expectEnum, expectInteger, expectNonEmptyString, expectRecord, expectString, parseJsonText, requireField } from '../../../shared/decode';
-import { optionalNullableField, requireNullableField } from './consoleChatDecoders';
+import { decodeArray, enumOf, expectArray, expectBoolean, expectNonEmptyString, expectRecord, expectString, field, nonNegativeInt, nullableField, optionalNullableField, parseJsonText, positiveInt, WireDecodeError } from '../../../shared/decode';
 import type { RawSseFrame } from '../sseParser';
-import type { ConsoleNotificationCategory, ConsoleNotificationEventKind, ConsoleNotificationItem, ConsoleNotificationListResponse, ConsoleNotificationMutationResponse, ConsoleNotificationPubSubEvent, ConsoleNotificationTargetMode, ConsoleNotificationTone, ConsoleNotificationTriageAction, ConsoleNotificationTriageResponse } from '../types';
+import type { ConsoleNotificationCategory, ConsoleNotificationEventKind, ConsoleNotificationItem, ConsoleNotificationMutationResponse, ConsoleNotificationPubSubEvent, ConsoleNotificationTargetMode, ConsoleNotificationTone, ConsoleNotificationTriageAction, ConsoleNotificationTriageResponse } from '../types';
 
 const CONSOLE_NOTIFICATION_CATEGORIES = [
   'discussion',
@@ -52,43 +49,26 @@ export function decodeConsoleNotificationItem(
   path = 'console.notificationItem',
 ): ConsoleNotificationItem {
   const rec = expectRecord(value, path);
-  const targetMode = optionalNullableField(rec, 'targetMode', path, (inner, innerPath) =>
-    expectEnum(inner, innerPath, CONSOLE_NOTIFICATION_TARGET_MODES),
-  );
+  const targetMode = optionalNullableField(rec, 'targetMode', path, enumOf(CONSOLE_NOTIFICATION_TARGET_MODES));
   const projectId = optionalNullableField(rec, 'projectId', path, expectString);
   const workspaceId = optionalNullableField(rec, 'workspaceId', path, expectString);
   const entityId = optionalNullableField(rec, 'entityId', path, expectString);
   const nodeId = optionalNullableField(rec, 'nodeId', path, expectString);
-  const eventSeq = optionalNullableField(rec, 'eventSeq', path, (inner, innerPath) =>
-    expectInteger(inner, innerPath, { min: 1 }),
-  );
+  const eventSeq = optionalNullableField(rec, 'eventSeq', path, positiveInt);
   const archived =
     rec.archived === undefined ? undefined : expectBoolean(rec.archived, `${path}.archived`);
   return {
-    id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
-    title: expectNonEmptyString(requireField(rec, 'title', path), `${path}.title`),
-    body: expectNonEmptyString(requireField(rec, 'body', path), `${path}.body`),
-    category: expectEnum(
-      requireField(rec, 'category', path),
-      `${path}.category`,
-      CONSOLE_NOTIFICATION_CATEGORIES,
-    ),
-    tone: expectEnum(requireField(rec, 'tone', path), `${path}.tone`, CONSOLE_NOTIFICATION_TONES),
-    createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`, {
-      min: 0,
-    }),
-    read: expectBoolean(requireField(rec, 'read', path), `${path}.read`),
-    nativeDelivered: expectBoolean(
-      requireField(rec, 'nativeDelivered', path),
-      `${path}.nativeDelivered`,
-    ),
-    targetSessionId: requireNullableField(rec, 'targetSessionId', path, expectString),
-    targetTurnSeq: optionalNullableField(rec, 'targetTurnSeq', path, (inner, innerPath) =>
-      expectInteger(inner, innerPath, { min: 1 }),
-    ),
-    epochNumber: optionalNullableField(rec, 'epochNumber', path, (inner, innerPath) =>
-      expectInteger(inner, innerPath, { min: 1 }),
-    ),
+    id: field(rec, 'id', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectNonEmptyString),
+    body: field(rec, 'body', path, expectNonEmptyString),
+    category: field(rec, 'category', path, enumOf(CONSOLE_NOTIFICATION_CATEGORIES)),
+    tone: field(rec, 'tone', path, enumOf(CONSOLE_NOTIFICATION_TONES)),
+    createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
+    read: field(rec, 'read', path, expectBoolean),
+    nativeDelivered: field(rec, 'nativeDelivered', path, expectBoolean),
+    targetSessionId: nullableField(rec, 'targetSessionId', path, expectString),
+    targetTurnSeq: optionalNullableField(rec, 'targetTurnSeq', path, positiveInt),
+    epochNumber: optionalNullableField(rec, 'epochNumber', path, positiveInt),
     dedupeKey: optionalNullableField(rec, 'dedupeKey', path, expectString),
     ...(targetMode !== null ? { targetMode } : {}),
     ...(projectId !== null ? { projectId } : {}),
@@ -100,44 +80,13 @@ export function decodeConsoleNotificationItem(
   };
 }
 
-export function decodeConsoleNotificationListResponse(
-  value: unknown,
-  path = 'console.notifications',
-): ConsoleNotificationListResponse {
+export function decodeConsoleNotificationMutationResponse(value: unknown): ConsoleNotificationMutationResponse {
+  const path = 'console.notificationMutation';
   const rec = expectRecord(value, path);
   return {
-    redisConnected: expectBoolean(
-      requireField(rec, 'redisConnected', path),
-      `${path}.redisConnected`,
-    ),
-    channel: expectString(requireField(rec, 'channel', path), `${path}.channel`),
-    retentionDays: expectInteger(
-      requireField(rec, 'retentionDays', path),
-      `${path}.retentionDays`,
-      { min: 1 },
-    ),
-    items: decodeArray(
-      expectArray(requireField(rec, 'items', path), `${path}.items`),
-      `${path}.items`,
-      decodeConsoleNotificationItem,
-    ),
-  };
-}
-
-export function decodeConsoleNotificationMutationResponse(
-  value: unknown,
-  path = 'console.notificationMutation',
-): ConsoleNotificationMutationResponse {
-  const rec = expectRecord(value, path);
-  return {
-    ok: expectBoolean(requireField(rec, 'ok', path), `${path}.ok`),
-    redisConnected: expectBoolean(
-      requireField(rec, 'redisConnected', path),
-      `${path}.redisConnected`,
-    ),
-    unreadCount: expectInteger(requireField(rec, 'unreadCount', path), `${path}.unreadCount`, {
-      min: 0,
-    }),
+    ok: field(rec, 'ok', path, expectBoolean),
+    redisConnected: field(rec, 'redisConnected', path, expectBoolean),
+    unreadCount: field(rec, 'unreadCount', path, nonNegativeInt),
   };
 }
 
@@ -147,36 +96,21 @@ const CONSOLE_NOTIFICATION_TRIAGE_ACTIONS = [
   'archive',
 ] as const satisfies readonly ConsoleNotificationTriageAction[];
 
-export function decodeConsoleNotificationTriageResponse(
-  value: unknown,
-  path = 'console.notificationTriage',
-): ConsoleNotificationTriageResponse {
+export function decodeConsoleNotificationTriageResponse(value: unknown): ConsoleNotificationTriageResponse {
+  const path = 'console.notificationTriage';
   const rec = expectRecord(value, path);
   return {
-    ok: expectBoolean(requireField(rec, 'ok', path), `${path}.ok`),
-    action: expectEnum(
-      requireField(rec, 'action', path),
-      `${path}.action`,
-      CONSOLE_NOTIFICATION_TRIAGE_ACTIONS,
-    ),
-    redisConnected: expectBoolean(
-      requireField(rec, 'redisConnected', path),
-      `${path}.redisConnected`,
-    ),
-    affectedCount: expectInteger(
-      requireField(rec, 'affectedCount', path),
-      `${path}.affectedCount`,
-      { min: 0 },
-    ),
+    ok: field(rec, 'ok', path, expectBoolean),
+    action: field(rec, 'action', path, enumOf(CONSOLE_NOTIFICATION_TRIAGE_ACTIONS)),
+    redisConnected: field(rec, 'redisConnected', path, expectBoolean),
+    affectedCount: field(rec, 'affectedCount', path, nonNegativeInt),
     affectedIds: decodeArray(
-      expectArray(requireField(rec, 'affectedIds', path), `${path}.affectedIds`),
+      field(rec, 'affectedIds', path, expectArray),
       `${path}.affectedIds`,
       expectString,
     ),
-    unreadCount: expectInteger(requireField(rec, 'unreadCount', path), `${path}.unreadCount`, {
-      min: 0,
-    }),
-    revision: expectInteger(requireField(rec, 'revision', path), `${path}.revision`, { min: 0 }),
+    unreadCount: field(rec, 'unreadCount', path, nonNegativeInt),
+    revision: field(rec, 'revision', path, nonNegativeInt),
   };
 }
 
@@ -185,20 +119,11 @@ export function decodeConsoleNotificationPubSubEvent(
   path = 'console.notificationPubSubEvent',
 ): ConsoleNotificationPubSubEvent {
   const rec = expectRecord(value, path);
-  const kind = expectEnum(
-    requireField(rec, 'kind', path),
-    `${path}.kind`,
-    CONSOLE_NOTIFICATION_EVENT_KINDS,
-  );
+  const kind = field(rec, 'kind', path, enumOf(CONSOLE_NOTIFICATION_EVENT_KINDS));
   const base = {
-    revision: expectInteger(requireField(rec, 'revision', path), `${path}.revision`, { min: 0 }),
-    timestampMs: expectInteger(requireField(rec, 'timestampMs', path), `${path}.timestampMs`, {
-      min: 0,
-    }),
-    redisConnected: expectBoolean(
-      requireField(rec, 'redisConnected', path),
-      `${path}.redisConnected`,
-    ),
+    revision: field(rec, 'revision', path, nonNegativeInt),
+    timestampMs: field(rec, 'timestampMs', path, nonNegativeInt),
+    redisConnected: field(rec, 'redisConnected', path, expectBoolean),
   };
   switch (kind) {
     case 'snapshot':
@@ -206,7 +131,7 @@ export function decodeConsoleNotificationPubSubEvent(
         ...base,
         kind,
         items:
-          requireNullableField(rec, 'items', path, (inner, innerPath) =>
+          nullableField(rec, 'items', path, (inner, innerPath) =>
             decodeArray(expectArray(inner, innerPath), innerPath, decodeConsoleNotificationItem),
           ) ?? [],
       };
@@ -215,13 +140,13 @@ export function decodeConsoleNotificationPubSubEvent(
       return {
         ...base,
         kind,
-        item: requireNullableField(rec, 'item', path, decodeConsoleNotificationItem),
+        item: nullableField(rec, 'item', path, decodeConsoleNotificationItem),
       };
     case 'deleted':
       return {
         ...base,
         kind,
-        deletedId: requireNullableField(rec, 'deletedId', path, expectString),
+        deletedId: nullableField(rec, 'deletedId', path, expectString),
       };
     case 'read_all':
     case 'cleared':

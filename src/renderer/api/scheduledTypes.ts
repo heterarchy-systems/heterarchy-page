@@ -136,19 +136,6 @@ export type ScheduledAction =
   | { readonly kind: 'discussion'; readonly request: CreateDiscussionSessionRequest }
   | { readonly kind: 'dag'; readonly request: ScheduledDagConfig };
 
-export interface ScheduledPendingRun {
-  readonly occurrence: ScheduledOccurrence;
-  readonly action: ScheduledAction;
-  readonly workspaceId: string | null;
-  readonly workspaceName: string;
-  readonly promptText: string;
-  readonly skillIds: readonly string[];
-}
-
-export interface ScheduledPendingRunsResponse {
-  readonly runs: readonly ScheduledPendingRun[];
-}
-
 export interface SchedulesResponse {
   readonly schedules: readonly ScheduledJobItem[];
 }

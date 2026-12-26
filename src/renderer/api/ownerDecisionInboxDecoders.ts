@@ -1,21 +1,22 @@
 import {
-  WireDecodeError,
-  decodeArray,
-  expectEnum,
-  expectInteger,
+  check,
+  enumOf,
   expectNonEmptyString,
   expectNullable,
   expectRecord,
   expectString,
+  field,
+  type FieldDecoder,
   hasOwnField,
+  listOf,
+  nonNegativeInt,
+  nullableField,
+  WireDecodeError,
 } from '../../shared/decode';
 import { decodeDagRunEscalation } from './dagRunEscalationDecoders';
 import {
   decodeNativeOrganization,
   expectUuid,
-  field,
-  nullableField,
-  type FieldDecoder,
 } from './nativeOrganizationDecoders';
 import { decodeDecision } from './orchestratorGovernanceDecoders';
 import { decodeNamedActor, decodeRecallReview } from './organizationRecallDecoders';
@@ -28,13 +29,12 @@ import {
   type OwnerDecisionInbox,
   type ProjectOpenDecisionCount,
 } from './ownerDecisionInboxTypes';
+import { sameId } from '../../shared/ids';
 
 const BLOCKING_OCCURRENCE_STATUSES: readonly ('parked' | 'dispatch_unknown')[] = [
   'parked',
   'dispatch_unknown',
 ];
-
-const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
 
 const expectCanonicalLowerUuid: FieldDecoder<string> = (value, path) => {
   const raw = expectString(value, path);
@@ -44,14 +44,6 @@ const expectCanonicalLowerUuid: FieldDecoder<string> = (value, path) => {
   }
   return id;
 };
-
-function check(condition: boolean, path: string, message: string): void {
-  if (!condition) throw new WireDecodeError(path, message);
-}
-
-function sameId(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
-}
 
 function decodeProjectCount(value: unknown, path: string): ProjectOpenDecisionCount {
   const rec = expectRecord(value, path);
@@ -210,9 +202,7 @@ function decodeScheduleCircuitItem(
   const projectName = nullableField(rec, 'projectName', path, expectNonEmptyString);
   check((projectId === null) === (projectName === null), path, 'projectId and projectName must both be present or null');
   const blockingOccurrenceId = nullableField(rec, 'blockingOccurrenceId', path, expectNonEmptyString);
-  const blockingOccurrenceStatus = nullableField(rec, 'blockingOccurrenceStatus', path, (v, p) =>
-    expectEnum(v, p, BLOCKING_OCCURRENCE_STATUSES),
-  );
+  const blockingOccurrenceStatus = nullableField(rec, 'blockingOccurrenceStatus', path, enumOf(BLOCKING_OCCURRENCE_STATUSES));
   check(
     (blockingOccurrenceId === null) === (blockingOccurrenceStatus === null),
     path,
@@ -251,14 +241,10 @@ export function decodeOwnerDecisionInbox(value: unknown): OwnerDecisionInbox {
   const rec = expectRecord(value, path);
   const inbox: OwnerDecisionInbox = {
     totalCount: field(rec, 'totalCount', path, nonNegativeInt),
-    byProject: field(rec, 'byProject', path, (v, p) => decodeArray(v, p, decodeProjectCount)),
-    decisions: field(rec, 'decisions', path, (v, p) => decodeArray(v, p, decodeInboxItem)),
-    dagRunEscalations: field(rec, 'dagRunEscalations', path, (v, p) =>
-      decodeArray(v, p, decodeDagRunEscalationItem),
-    ),
-    scheduleCircuits: field(rec, 'scheduleCircuits', path, (v, p) =>
-      decodeArray(v, p, decodeScheduleCircuitItem),
-    ),
+    byProject: field(rec, 'byProject', path, listOf(decodeProjectCount)),
+    decisions: field(rec, 'decisions', path, listOf(decodeInboxItem)),
+    dagRunEscalations: field(rec, 'dagRunEscalations', path, listOf(decodeDagRunEscalationItem)),
+    scheduleCircuits: field(rec, 'scheduleCircuits', path, listOf(decodeScheduleCircuitItem)),
   };
   checkInboxCounts(inbox, path);
   return inbox;

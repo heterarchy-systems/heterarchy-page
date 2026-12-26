@@ -1,9 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { AgentProfileViewItem } from './AgentProfileCard';
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+import { describeError } from '../../api/gatewayErrors';
 
 async function retireProfileTargets(
   targets: readonly { readonly profileId: string; readonly revision: number }[],
@@ -168,7 +165,7 @@ export function useProfileDirectorySelection({
       await retireProfileTargets(targets, onRetireProfiles, onRetireProfile);
       exitSelectMode();
     } catch (error: unknown) {
-      setActionError(errorText(error));
+      setActionError(describeError(error));
     } finally {
       setIsBulkRetiring(false);
     }
@@ -182,7 +179,7 @@ export function useProfileDirectorySelection({
       await onRecoverBrokerOwner();
       onRefreshProfiles();
     } catch (error: unknown) {
-      setActionError(errorText(error));
+      setActionError(describeError(error));
     } finally {
       setIsRecoveringOwner(false);
     }
@@ -193,7 +190,7 @@ export function useProfileDirectorySelection({
       if (onRetireProfile === undefined) return;
       setActionError(null);
       void Promise.resolve(onRetireProfile(profileId, revision)).catch((error: unknown) => {
-        setActionError(errorText(error));
+        setActionError(describeError(error));
       });
     },
     [onRetireProfile],

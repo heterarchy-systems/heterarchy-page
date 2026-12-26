@@ -62,7 +62,6 @@ function makeDagRun(overrides: Partial<DagRunView> = {}): DagRunView {
         rosterName: 'coordinator',
         roleKind: 'COORDINATOR',
         workspaceMode: 'INHERIT',
-        worktreePath: null,
         memberState: 'WAITING',
         profileId: 'p-coord',
         modelLabel: 'Codex',
@@ -76,7 +75,6 @@ function makeDagRun(overrides: Partial<DagRunView> = {}): DagRunView {
         rosterName: 'verifier',
         roleKind: 'VERIFIER',
         workspaceMode: 'INHERIT',
-        worktreePath: null,
         memberState: 'WAITING',
         profileId: 'p-ver',
         modelLabel: 'Claude',
@@ -99,8 +97,6 @@ function makeActiveCard(overrides: Partial<ChatOrchestrationCardView> = {}): Cha
     title: 'Round 35 Audit Run',
     agentCount: 2,
     topologyLabelKey: 'dag.liveSync.dagTopology',
-    modelLabel: 'Codex',
-    effectLabel: 'high',
     state: 'ACTIVE',
     agents: [
       {
@@ -146,7 +142,7 @@ const DECISION_FENCE_REPORT = [
 
 describe('Round 35 — DAG run completion honesty, notifications, thread continuity, cancel, and long-paste cards', () => {
   beforeEach(() => {
-    defaultNotificationCenterStore.clearAll();
+    window.localStorage.clear();
   });
 
   afterEach(() => {
@@ -327,7 +323,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       ],
       stream: {
         streamKey: 'exec-run-dec',
-        snapshotId: null,
         text: '',
         offset: 0,
         isCompleted: false,
@@ -509,7 +504,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       ],
       stream: {
         streamKey: 'run-hydrated',
-        snapshotId: null,
         text: '',
         offset: 0,
         isCompleted: false,
@@ -584,7 +578,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
         equippedSkillIds={[]}
         skills={[]}
         profiles={[]}
-        selectedProfileId={null}
         isSubmitting={true}
         mutationsLocked={false}
         onChangeDraftText={() => undefined}
@@ -604,7 +597,7 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
     expect(onCancelSubmit).toHaveBeenCalledTimes(1);
 
     const submissionRegistry = new ThreadSubmissionRegistry();
-    const controller = submissionRegistry.begin({
+    const controller = submissionRegistry.replaceForRun({
       threadId: 'thread-run-1',
       mode: 'dag',
       dagRunId: 'run-live-1',
@@ -613,7 +606,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       threadId: 'thread-run-2',
       mode: 'chat',
     });
-    expect(controller).not.toBeNull();
     expect(unrelatedController).not.toBeNull();
     submissionRegistry.updateLiveChatStatus('thread-run-1', () => ({
       actionLabel: 'Running',
@@ -669,16 +661,16 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
       onShutdownDagRun,
     });
 
-    expect(controller?.signal.aborted).toBe(true);
+    expect(controller.signal.aborted).toBe(true);
     expect(submissionRegistry.isThreadSubmitting('thread-run-1')).toBe(false);
-    expect(submissionRegistry.getLiveChatStatus('thread-run-1')).toBeNull();
+    expect(submissionRegistry.getSnapshot().liveChatStatusByThreadId.has('thread-run-1')).toBe(false);
     expect(onShutdownDagRun).toHaveBeenCalledWith('run-live-1');
     expect(drafts[0]?.awaitingReply).toBe(false);
     expect(drafts[0]?.messages?.[0]?.orchestrationCard?.state).toBe('ABORTED');
     // Unrelated concurrent thread remains completely untouched.
     expect(unrelatedController?.signal.aborted).toBe(false);
     expect(submissionRegistry.isThreadSubmitting('thread-run-2')).toBe(true);
-    expect(submissionRegistry.getLiveChatStatus('thread-run-2')?.textPreview).toBe('preview-2');
+    expect(submissionRegistry.getSnapshot().liveChatStatusByThreadId.get('thread-run-2')?.textPreview).toBe('preview-2');
     expect(drafts[1]?.awaitingReply).toBe(true);
   });
 
@@ -708,7 +700,6 @@ describe('Round 35 — DAG run completion honesty, notifications, thread continu
         equippedSkillIds={[]}
         skills={[]}
         profiles={[]}
-        selectedProfileId={null}
         isSubmitting={false}
         mutationsLocked={false}
         onChangeDraftText={onChangeDraftText}

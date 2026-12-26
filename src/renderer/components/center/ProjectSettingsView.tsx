@@ -26,8 +26,6 @@ export interface ProjectSettingsViewProps {
   readonly skills: readonly WorkspaceSkillView[];
   readonly equippedSkillIds: readonly string[];
   readonly skillPackages: readonly SkillPackageItem[];
-  readonly initialSection?: ProjectSettingsSectionId | undefined;
-  readonly sectionNonce?: number | undefined;
   readonly onToggleEquipSkill: (skillId: string) => void;
   readonly onApplySkillPackage: (pkg: SkillPackageItem) => void;
   readonly onRefreshSkills: () => void;
@@ -97,8 +95,6 @@ export function ProjectSettingsView({
   skills,
   equippedSkillIds,
   skillPackages,
-  initialSection,
-  sectionNonce,
   onToggleEquipSkill,
   onApplySkillPackage,
   onRefreshSkills,
@@ -106,16 +102,7 @@ export function ProjectSettingsView({
   onOpenGlobalSettings,
 }: ProjectSettingsViewProps): ReactElement {
   const { t } = useTranslation();
-  const [section, setSection] = useState<ProjectSettingsSectionId>(initialSection ?? 'mcp');
-  const [syncedNav, setSyncedNav] = useState({ initialSection, sectionNonce });
-
-  if (
-    initialSection !== syncedNav.initialSection ||
-    sectionNonce !== syncedNav.sectionNonce
-  ) {
-    setSyncedNav({ initialSection, sectionNonce });
-    if (initialSection !== undefined) setSection(initialSection);
-  }
+  const [section, setSection] = useState<ProjectSettingsSectionId>('mcp');
 
   return (
     <section

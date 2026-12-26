@@ -14,7 +14,6 @@ import {
   getModelCatalogSnapshot,
   useModelCatalog,
   type BenchmarkModelSpec,
-  type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY } from '../../styles/twTokens';
 import {
@@ -315,7 +314,6 @@ function IncompatibleResumeForkCard({
 function buildParticipantModelSwaps(
   participantFailures: readonly DiscussionParticipantFailure[],
   swapDrafts: Readonly<Record<string, string>>,
-  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): readonly ParticipantModelSwapInput[] {
   const swaps: ParticipantModelSwapInput[] = [];
   for (const failure of participantFailures) {
@@ -323,7 +321,7 @@ function buildParticipantModelSwaps(
     if (selectedModelId === undefined || selectedModelId.length === 0) {
       continue;
     }
-    const catalogModel: BenchmarkModelSpec | undefined = catalog.modelsById.get(selectedModelId);
+    const catalogModel: BenchmarkModelSpec | undefined = getModelCatalogSnapshot().modelsById.get(selectedModelId);
     if (catalogModel !== undefined) {
       swaps.push({
         participantId: failure.participantId,

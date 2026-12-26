@@ -20,8 +20,7 @@ import {
 } from './discussionPlanHandoffRegistry';
 import {
   extractActiveMetaFromResponse,
-  extractV2MetaFromResponse,
-  extractV2MetaFromSnapshot,
+  extractV2Meta,
   resolveDiscussionContextPreset,
   type ActiveSessionMeta,
 } from './discussionRoomMultipartyHelpers';
@@ -52,6 +51,7 @@ import {
   type DiscussionReasoningEntry,
   type DiscussionRoomClient,
 } from './runDiscussion';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface UseDiscussionSessionSyncParams {
   readonly state: DiscussionState;
@@ -117,7 +117,10 @@ function createDiscussionStreamHandler(input: {
 }): (frame: DiscussionStreamFrame) => void {
   return (frame: DiscussionStreamFrame): void => {
     if (input.signal.aborted || input.activeSessionIdRef.current !== input.sessionId) return;
-    if (frame.kind === 'snapshot') { input.applySessionSnapshot(frame.session); return; }
+    if (frame.kind === 'snapshot') {
+      input.applySessionSnapshot(frame.session);
+      return;
+    }
     if (frame.kind === 'live_event' && frame.liveEvent.sessionId === input.sessionId) {
       const incoming = collectLiveActivities([frame.liveEvent.event]);
       if (incoming.length > 0) {
@@ -126,6 +129,33 @@ function createDiscussionStreamHandler(input: {
       input.setState((prev) => appendLiveEventToRunningState(prev, input.sessionId, frame.liveEvent.stepIndex, frame.liveEvent.event));
     }
   };
+}
+
+/** Publishes the session to the parent whenever it changes, except the change after `skipNext`. */
+function usePublishedSession(
+  derived: ReturnType<typeof deriveStateSelectors>,
+  metaRef: { readonly current: ActiveSessionMeta },
+  onSessionChange: ((snapshot: DiscussionSessionSnapshot) => void) | undefined,
+): { readonly skipNext: () => void } {
+  const skipNextPublishRef = useRef(false);
+  const onSessionChangeRef = useRef(onSessionChange);
+
+  useEffect(() => { onSessionChangeRef.current = onSessionChange; }, [onSessionChange]);
+  useEffect(() => {
+    if (derived.stateKind === 'idle' || derived.stateSessionId === null || derived.stateRequest === null || derived.stateSteps === null) return;
+    const snapshot = buildSessionSnapshotFromState({
+      stateKind: derived.stateKind, sessionId: derived.stateSessionId, request: derived.stateRequest, steps: derived.stateSteps,
+      turns: derived.stateTurns, result: derived.stateResult, activeStep: derived.stateActiveStep, activeSteps: derived.stateActiveSteps,
+      stateV2: derived.stateV2, unavailableMessage: derived.stateUnavailableMessage, unavailableStoppedByUser: derived.stateUnavailableStoppedByUser,
+      roundCounter: derived.stateRoundCounter, meta: metaRef.current,
+    });
+    if (skipNextPublishRef.current) {
+      skipNextPublishRef.current = false;
+      return;
+    }
+    onSessionChangeRef.current?.(snapshot);
+  }, [derived.stateKind, derived.stateSessionId, derived.stateRequest, derived.stateSteps, derived.stateTurns, derived.stateResult, derived.stateActiveStep, derived.stateActiveSteps, derived.stateV2, derived.stateUnavailableMessage, derived.stateUnavailableStoppedByUser, derived.stateRoundCounter, metaRef]);
+  return { skipNext: () => { skipNextPublishRef.current = true; } };
 }
 
 export function useDiscussionSessionSync(params: UseDiscussionSessionSyncParams) {
@@ -141,12 +171,15 @@ export function useDiscussionSessionSync(params: UseDiscussionSessionSyncParams)
   const activeStreamSessionRef = useRef<string | null>(null);
   const stepActivitiesRef = useRef<Map<number, readonly DiscussionReasoningEntry[]>>(new Map());
   const pendingRequestIdRef = useRef<string | null>(null);
-  const skipNextPublishRef = useRef(false);
   const previousSessionStatusRef = useRef<{ readonly sessionId: string; readonly status: DiscussionSessionResponse['status'] } | null>(null);
-  const onSessionChangeRef = useRef(onSessionChange);
+  const derived = deriveStateSelectors(state);
+  const publisher = usePublishedSession(derived, activeSessionMetaRef, onSessionChange);
 
-  useEffect(() => { onSessionChangeRef.current = onSessionChange; }, [onSessionChange]);
-  useEffect(() => () => { viewerStreamAbortRef.current?.abort(); viewerStreamAbortRef.current = null; activeStreamSessionRef.current = null; }, []);
+  useEffect(() => () => {
+    viewerStreamAbortRef.current?.abort();
+    viewerStreamAbortRef.current = null;
+    activeStreamSessionRef.current = null;
+  }, []);
   useEffect(() => {
     if (state.kind !== 'running') return undefined;
     const timer = window.setInterval(() => { setNowMs(Date.now()); }, 1000);
@@ -154,7 +187,9 @@ export function useDiscussionSessionSync(params: UseDiscussionSessionSyncParams)
   }, [state.kind]);
 
   const detachViewerStream = (): void => {
-    viewerStreamAbortRef.current?.abort(); viewerStreamAbortRef.current = null; activeStreamSessionRef.current = null;
+    viewerStreamAbortRef.current?.abort();
+    viewerStreamAbortRef.current = null;
+    activeStreamSessionRef.current = null;
   };
 
   const applySessionSnapshot = (session: DiscussionSessionResponse): void => {
@@ -167,8 +202,9 @@ export function useDiscussionSessionSync(params: UseDiscussionSessionSyncParams)
     const steps = sessionToStepSpecs(session.steps);
     const turns = sessionToTurns(session, buildStepActivitiesMap(session, stepActivitiesRef.current));
     const completedPlan = params.planHandoffRegistryRef.current.getCompleted(session.sessionId);
-    const v2 = applyCompletedPlanToMeta(extractV2MetaFromResponse(session), completedPlan);
-    activeSessionIdRef.current = session.sessionId; pendingRequestIdRef.current = null;
+    const v2 = applyCompletedPlanToMeta(extractV2Meta(session), completedPlan);
+    activeSessionIdRef.current = session.sessionId;
+    pendingRequestIdRef.current = null;
     activeSessionMetaRef.current = applyCompletedPlanToMeta(extractActiveMetaFromResponse(session), completedPlan);
     setQueuedInterventionCount(session.pendingInterventionsCount);
     params.setContextPreset(resolveDiscussionContextPreset(session.contextPreset));
@@ -176,8 +212,15 @@ export function useDiscussionSessionSync(params: UseDiscussionSessionSyncParams)
     if (snapshotPlan !== null && params.planDraftRef.current === null && params.dismissedPlanSessionRef.current !== session.sessionId) {
       params.onSnapshotPlanDraft(snapshotPlan.draft, snapshotPlan.planId, snapshotPlan.trace);
     }
-    if (session.status === 'running') { setNowMs(Date.now()); setState((prev) => buildRunningSnapshotState(prev, session, request, steps, turns, v2, modelCatalog)); return; }
-    if (session.status === 'unavailable') { setState({ kind: 'unavailable', sessionId: session.sessionId, request, steps, message: session.unavailableMessage ?? t('discussionRoom.errors.noResult'), ...(session.stoppedByUser ? { stoppedByUser: true } : {}), roundCounter: session.roundCounter, v2 }); return; }
+    if (session.status === 'running') {
+      setNowMs(Date.now());
+      setState((prev) => buildRunningSnapshotState(prev, session, request, steps, turns, v2, modelCatalog));
+      return;
+    }
+    if (session.status === 'unavailable') {
+      setState({ kind: 'unavailable', sessionId: session.sessionId, request, steps, message: session.unavailableMessage ?? t('discussionRoom.errors.noResult'), ...(session.stoppedByUser ? { stoppedByUser: true } : {}), roundCounter: session.roundCounter, v2 });
+      return;
+    }
     const mappedResult = sessionToResult(session, turns);
     if (mappedResult !== null) setState({ kind: 'result', sessionId: session.sessionId, request, steps, result: mappedResult, roundCounter: session.roundCounter, v2 });
   };
@@ -186,45 +229,43 @@ export function useDiscussionSessionSync(params: UseDiscussionSessionSyncParams)
     if (discussionClient === undefined) return;
     detachViewerStream();
     const controller = new AbortController();
-    viewerStreamAbortRef.current = controller; activeStreamSessionRef.current = sessionId;
+    viewerStreamAbortRef.current = controller;
+    activeStreamSessionRef.current = sessionId;
     const handleFrame = createDiscussionStreamHandler({ sessionId, signal: controller.signal, activeSessionIdRef, stepActivitiesRef, applySessionSnapshot, setState });
     try {
       await discussionClient.streamSession(sessionId, handleFrame, controller.signal);
     } catch (error: unknown) {
       if (controller.signal.aborted || activeSessionIdRef.current !== sessionId) return;
-      const message = error instanceof Error && error.message.trim().length > 0 ? error.message : t('discussionRoom.errors.streamDisconnected');
+      const message = describeError(error, t('discussionRoom.errors.streamDisconnected'));
       setState((prev) => prev.kind !== 'running' || prev.sessionId !== sessionId ? prev : { kind: 'unavailable', sessionId, request: prev.request, steps: prev.steps, message, roundCounter: prev.roundCounter, v2: prev.v2 });
     } finally {
-      if (viewerStreamAbortRef.current === controller) { viewerStreamAbortRef.current = null; activeStreamSessionRef.current = null; }
+      if (viewerStreamAbortRef.current === controller) {
+        viewerStreamAbortRef.current = null;
+        activeStreamSessionRef.current = null;
+      }
     }
   };
-
-  const derived = deriveStateSelectors(state);
-  useEffect(() => {
-    if (derived.stateKind === 'idle' || derived.stateSessionId === null || derived.stateRequest === null || derived.stateSteps === null) return;
-    const snapshot = buildSessionSnapshotFromState({
-      stateKind: derived.stateKind, sessionId: derived.stateSessionId, request: derived.stateRequest, steps: derived.stateSteps,
-      turns: derived.stateTurns, result: derived.stateResult, activeStep: derived.stateActiveStep, activeSteps: derived.stateActiveSteps,
-      stateV2: derived.stateV2, unavailableMessage: derived.stateUnavailableMessage, unavailableStoppedByUser: derived.stateUnavailableStoppedByUser,
-      roundCounter: derived.stateRoundCounter, meta: activeSessionMetaRef.current,
-    });
-    if (skipNextPublishRef.current) { skipNextPublishRef.current = false; return; }
-    onSessionChangeRef.current?.(snapshot);
-  }, [derived.stateKind, derived.stateSessionId, derived.stateRequest, derived.stateSteps, derived.stateTurns, derived.stateResult, derived.stateActiveStep, derived.stateActiveSteps, derived.stateV2, derived.stateUnavailableMessage, derived.stateUnavailableStoppedByUser, derived.stateRoundCounter]);
 
   const restoreSession = (input: { readonly session: DiscussionSessionSnapshot; readonly harness: DiscussionHarnessTemplate | null; readonly onResetOverlays: () => void; readonly onApplyRestoredPlan: (restored: RestoredPlanHandoffViewState) => void; readonly onApplySetupFromSession: (session: DiscussionSessionSnapshot) => void }): void => {
     const { session } = input;
     if (shouldSkipRestoreSession({ incoming: session, activeSessionId: activeSessionIdRef.current, activeStreamSessionId: activeStreamSessionRef.current, stateKind: derived.stateKind, stateTurns: derived.stateTurns, stateSteps: derived.stateSteps, stateResult: derived.stateResult, stateV2: derived.stateV2, stateUnavailableMessage: derived.stateUnavailableMessage, stateUnavailableStoppedByUser: derived.stateUnavailableStoppedByUser })) return;
-    detachViewerStream(); stepActivitiesRef.current.clear(); params.onClearDismissedPlanSession();
+    detachViewerStream();
+    stepActivitiesRef.current.clear();
+    params.onClearDismissedPlanSession();
     const priorError = activeSessionIdRef.current === session.sessionId ? params.handoffErrorRef.current : null;
-    input.onResetOverlays(); setScrollTargetRequest(null); setQueuedInterventionCount(0); params.setCopyMessage('');
-    pendingRequestIdRef.current = null; activeSessionIdRef.current = session.sessionId;
+    input.onResetOverlays();
+    setScrollTargetRequest(null);
+    setQueuedInterventionCount(0);
+    params.setCopyMessage('');
+    pendingRequestIdRef.current = null;
+    activeSessionIdRef.current = session.sessionId;
     previousSessionStatusRef.current = { sessionId: session.sessionId, status: session.status };
     const restoredPlan = resolveRestoredPlanHandoffState(params.planHandoffRegistryRef.current, session.sessionId, session.planHistory, priorError);
     activeSessionMetaRef.current = applyRestoredPlanHistoryToMeta({ ...session }, restoredPlan.planHistory);
-    const v2Meta = applyRestoredPlanHistoryToMeta(extractV2MetaFromSnapshot(session), restoredPlan.planHistory);
-    input.onApplyRestoredPlan(restoredPlan); input.onApplySetupFromSession(session);
-    skipNextPublishRef.current = true;
+    const v2Meta = applyRestoredPlanHistoryToMeta(extractV2Meta(session), restoredPlan.planHistory);
+    input.onApplyRestoredPlan(restoredPlan);
+    input.onApplySetupFromSession(session);
+    publisher.skipNext();
     if (session.status === 'running') setNowMs(Date.now());
     setState(buildRestoredDiscussionState({ session, harness: input.harness, v2Meta, fallbackError: t('discussionRoom.errors.noResult') }));
     if (session.status === 'running') void attachStream(session.sessionId);
@@ -236,14 +277,37 @@ export function useDiscussionSessionSync(params: UseDiscussionSessionSyncParams)
     activeStreamSessionRef, detachViewerStream, applySessionSnapshot, attachStream, restoreSession,
     stateSessionId: derived.stateSessionId, stateRequest: derived.stateRequest,
     stateActiveStep: derived.stateActiveStep, stateActiveSteps: derived.stateActiveSteps, stateV2: derived.stateV2,
-    prepareForNewRequest: (requestId: string): void => { detachViewerStream(); stepActivitiesRef.current.clear(); activeSessionIdRef.current = null; previousSessionStatusRef.current = null; pendingRequestIdRef.current = requestId; setQueuedInterventionCount(0); },
+    prepareForNewRequest: (requestId: string): void => {
+      detachViewerStream();
+      stepActivitiesRef.current.clear();
+      activeSessionIdRef.current = null;
+      previousSessionStatusRef.current = null;
+      pendingRequestIdRef.current = requestId;
+      setQueuedInterventionCount(0);
+    },
     isPendingRequest: (requestId: string): boolean => pendingRequestIdRef.current === requestId,
     clearPendingRequest: (): void => { pendingRequestIdRef.current = null; },
-    markSessionTransition: (sessionId: string, status: DiscussionSessionResponse['status']): void => { detachViewerStream(); stepActivitiesRef.current.clear(); previousSessionStatusRef.current = { sessionId, status }; },
-    clearSessionTracking: (clearActivities: boolean): void => { detachViewerStream(); pendingRequestIdRef.current = null; activeSessionIdRef.current = null; previousSessionStatusRef.current = null; activeSessionMetaRef.current = {}; if (clearActivities) stepActivitiesRef.current.clear(); },
+    markSessionTransition: (sessionId: string, status: DiscussionSessionResponse['status']): void => {
+      detachViewerStream();
+      stepActivitiesRef.current.clear();
+      previousSessionStatusRef.current = { sessionId, status };
+    },
+    clearSessionTracking: (clearActivities: boolean): void => {
+      detachViewerStream();
+      pendingRequestIdRef.current = null;
+      activeSessionIdRef.current = null;
+      previousSessionStatusRef.current = null;
+      activeSessionMetaRef.current = {};
+      if (clearActivities) stepActivitiesRef.current.clear();
+    },
     updateAdrReceiptMeta: (adrReceipt: DiscussionAdrReceipt): void => { activeSessionMetaRef.current = { ...activeSessionMetaRef.current, adrReceipt }; },
     updatePlanHistoryMeta: (planHistory: NonNullable<ActiveSessionMeta['planHistory']>): void => { activeSessionMetaRef.current = { ...activeSessionMetaRef.current, planHistory }; },
-    updateCompactions: (sessionId: string, compactions: readonly DiscussionCompactionItem[]): void => { if (activeSessionIdRef.current !== sessionId) return; activeSessionMetaRef.current = { ...activeSessionMetaRef.current, compactions }; skipNextPublishRef.current = true; setState((prev) => prev.kind === 'idle' ? prev : { ...prev, v2: { ...prev.v2, compactions } }); },
+    updateCompactions: (sessionId: string, compactions: readonly DiscussionCompactionItem[]): void => {
+      if (activeSessionIdRef.current !== sessionId) return;
+      activeSessionMetaRef.current = { ...activeSessionMetaRef.current, compactions };
+      publisher.skipNext();
+      setState((prev) => prev.kind === 'idle' ? prev : { ...prev, v2: { ...prev.v2, compactions } });
+    },
     scrollToTurnSeq: (turnSeq: number): void => { setScrollTargetRequest((prev) => ({ turnSeq, nonce: (prev?.nonce ?? 0) + 1 })); },
   };
 }

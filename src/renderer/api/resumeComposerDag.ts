@@ -1,7 +1,6 @@
 import type { ExecutionPlanKind } from '../../shared/executionContracts';
 import {
   createRequestId,
-  parseDagRunId,
   type DagRunId,
   type SnapshotId,
 } from '../../shared/ids';
@@ -21,6 +20,8 @@ import {
   watchDagRunUntilSettled,
 } from './dagRunObserver';
 import type { ExecutionSnapshotFilterParams, ForgeWorkspaceScope } from './types';
+import { describeError } from './gatewayErrors';
+import { tryParseDagRunId } from './snapshotOutputHelpers';
 
 export interface ResumeComposerDagParams {
   readonly client: GatewayClient;
@@ -29,21 +30,8 @@ export interface ResumeComposerDagParams {
   readonly approvalMode: ComposerApprovalMode;
   readonly excludedModelIds?: readonly string[] | undefined;
   readonly workspaceHostPath?: string | null | undefined;
-  readonly forgeSessionId?: string | undefined;
   readonly observer: ComposerDagRunObserver;
   readonly signal: AbortSignal;
-  readonly pollIntervalMs?: number | undefined;
-}
-
-function tryParseDagRunId(raw: string | undefined): DagRunId | null {
-  if (raw === undefined || raw.trim().length === 0) {
-    return null;
-  }
-  try {
-    return parseDagRunId(raw);
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -58,10 +46,8 @@ async function resumeComposerDagRun(params: ResumeComposerDagParams): Promise<vo
     approvalMode,
     excludedModelIds,
     workspaceHostPath,
-    forgeSessionId,
     observer,
     signal,
-    pollIntervalMs,
   } = params;
   const workspaceId = scope.workspace_id;
   const wireApprovalMode = mapApprovalModeToWire(approvalMode);
@@ -80,9 +66,6 @@ async function resumeComposerDagRun(params: ResumeComposerDagParams): Promise<vo
         approvalMode: wireApprovalMode,
         permissions: resolveDagRunExecutionPermissions(approvalMode),
         ...(normalizedExcluded.length > 0 ? { excludedModels: normalizedExcluded } : {}),
-        ...(forgeSessionId !== undefined && forgeSessionId.trim().length > 0
-          ? { forgeSessionId: forgeSessionId.trim() }
-          : {}),
       },
       signal,
     );
@@ -106,7 +89,6 @@ async function resumeComposerDagRun(params: ResumeComposerDagParams): Promise<vo
     initialTerminalSummary: resumed.terminalSummary,
     observer,
     signal,
-    pollIntervalMs,
   });
 }
 
@@ -119,7 +101,7 @@ export interface ExecuteStudioDagResumeOptions {
   readonly approvalMode: ComposerApprovalMode | undefined;
   readonly excludedModelIds: readonly string[] | undefined;
   readonly acquireController: (runId: DagRunId) => AbortController;
-  readonly releaseController: (runId: DagRunId, controller: AbortController) => void;
+  readonly releaseController: (controller: AbortController) => void;
   readonly clearPausedRunId: (runId: string) => void;
   readonly onRefreshRun: (runId: string) => void;
   readonly onFocusMemberSnapshot?: ((memberId: string, snapshotId: SnapshotId) => void) | undefined;
@@ -173,10 +155,10 @@ export async function executeStudioDagResume(
     });
   } catch (error: unknown) {
     if (!controller.signal.aborted) {
-      options.onError(error instanceof Error ? error.message : i18n.t('dag.resume.failed'));
+      options.onError(describeError(error, i18n.t('dag.resume.failed')));
     }
   } finally {
     liveSync.handleFinally(parsedRunId);
-    options.releaseController(parsedRunId, controller);
+    options.releaseController(controller);
   }
 }

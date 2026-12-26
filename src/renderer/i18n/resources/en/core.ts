@@ -8,7 +8,6 @@ export const enCore = {
     retrying: 'Retrying...',
     cancel: 'Cancel',
     done: 'Done',
-    select: 'Select',
     selectAll: 'Select all',
   },
   executions: {
@@ -104,8 +103,6 @@ export const enCore = {
     memory: {
       sectionTitle: 'Pending settlement memory candidates (ADR)',
       sectionSubtitle: 'Candidates flagged during DAG settlement await owner promotion to Alexandria Vault.',
-      loading: 'Loading staged settlement memories…',
-      empty: 'No settlement memories waiting for review.',
       promoteBtn: 'Promote to Alexandria',
       holdBtn: 'Hold',
       discardBtn: 'Discard',
@@ -146,6 +143,7 @@ export const enCore = {
         COORDINATOR_ESCALATE_OWNER_DECISION: 'Coordinator escalated to owner',
         MALFORMED_DECISION_RECEIPT: 'Malformed decision receipt',
         MANUAL_PAUSE_REQUESTED: 'Manual owner review requested',
+        PROVIDER_UNAVAILABLE: 'Provider or runner unavailable',
       },
     },
     scheduleCircuits: {
@@ -572,7 +570,6 @@ export const enCore = {
     changed: 'This registration changed. Refresh the list and review it again.',
     conflict: 'This workspace shares a connection with another project and cannot be removed.',
     unknown: 'The removal result is unknown. Refresh the list to check the registration.',
-    offline: 'Connect to the gateway and try again.',
   },
   projects: {
     create: {
@@ -679,9 +676,6 @@ export const enCore = {
     settling: 'Settling...',
     settle: '2. Forge Settle',
     empty: 'No candidate file changes recorded yet.',
-  },
-  terminal: {
-    close: 'Close terminal drawer',
   },
   chat: {
     loadedSkill: 'Loaded skill',
@@ -826,18 +820,10 @@ export const enCore = {
       groupNotification: 'Notifications',
       switchWorkspace: 'Switch workspace: {{name}}',
     },
-    open: 'Open notification history',
-    title: 'Notification history ({{backend}})',
-    redisConnected: 'Redis Pub/Sub connected',
-    localBackup: 'local backup',
-    history: 'Notification history',
     markAllRead: 'Mark all read',
-    close: 'Close notification history',
-    retention: 'Kept up to 3 days',
     localBackupMode: 'Local backup mode',
     emptyUnread: 'No unread notifications.',
     empty: 'No notifications yet.',
-    unread: 'Unread',
     delete: 'Delete notification',
     live: 'Live notifications',
     dismissToast: 'Dismiss notification banner',
@@ -910,7 +896,6 @@ export const enCore = {
     resetAt: 'Resets {{time}}',
     quotaUpdateRequired: 'Gateway update required',
     quotaUnavailable: 'Unavailable',
-    profileUnavailable: 'Unavailable',
     profileTag: 'Profile · {{name}}',
   },
   markdown: {

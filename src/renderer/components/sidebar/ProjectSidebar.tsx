@@ -48,6 +48,7 @@ import {
 } from './SidebarModeLists';
 import { SidebarThreadsSection } from './SidebarThreadList';
 import type { GroupedThreadRow } from './sidebarThreadModel';
+import { TW_HEALTH_DOT } from '../../styles/twTokens';
 
 export {
   SIDEBAR_DEFAULT_WIDTH,
@@ -112,17 +113,6 @@ function formatGatewayHost(gatewayUrl: string): string {
     return new URL(gatewayUrl).host;
   } catch {
     return gatewayUrl;
-  }
-}
-
-function daemonDotClass(tone: GatewayHealthTone): string {
-  switch (tone) {
-    case 'online':
-      return 'bg-[var(--success)]';
-    case 'checking':
-      return 'bg-[var(--warning)] animate-pulse';
-    case 'offline':
-      return 'bg-[var(--error)]';
   }
 }
 
@@ -361,7 +351,7 @@ function SidebarGatewayFooter({
       <span className="shrink-0">{t('sidebar.gateway')}</span>
       <span className="inline-flex items-center gap-1.5 min-w-0 text-[var(--foreground)]">
         <span
-          className={`w-1.5 h-1.5 rounded-full shrink-0 ${daemonDotClass(gatewayHealth)}`}
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${TW_HEALTH_DOT[gatewayHealth]}`}
           aria-hidden="true"
         />
         {gatewayHealth === 'offline' ? (

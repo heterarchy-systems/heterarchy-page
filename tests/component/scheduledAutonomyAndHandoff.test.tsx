@@ -289,7 +289,6 @@ describe('Autonomous scheduling governance, occurrence resolution, and discussio
         registerBusy={false}
         registerError={null}
         receipt={{
-          scheduleId: 'sched-new',
           title: '평일 아침 리스크 정기 토론',
           approvalState: 'pending_ceo_approval',
         }}

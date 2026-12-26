@@ -1,11 +1,6 @@
 /**
- * Persistent external CEO Executive Room store (`useSyncExternalStore` compatible).
- *
- * Guarantees:
- * - Keyed by `${organizationId}::${gatewayUrl}` so switching organization tabs or routes
- *   never aborts an in-flight CEO SSE streaming turn or drops partial prose / MCP mount proof.
- * - Unmounting `<CeoExecutiveRoomTab />` ONLY stops the 4s background poll (`stopPoll`);
- *   only explicit user cancellation (`abortSend`) aborts `activeController`.
+ * CEO room state per organization and gateway, held outside React so that leaving the tab stops only the
+ * poll: a turn in flight ends only when the user cancels it (`abortSend`).
  */
 
 import {
@@ -22,6 +17,7 @@ import {
 import { isAbortError } from '../api/gatewayErrors';
 import type { ChatLiveStatusView, ConsoleChatLiveEvent } from '../api/types/consoleChat';
 import type { McpLiveCallEntry, MountedMcpReceiptItem } from '../api/types/mcpReceipt';
+import { toLiveMcpCall } from '../lib/mcpReceiptStreamParser';
 
 export interface CeoRoomStoreEntry {
   readonly room: CeoRoomResponse | null;
@@ -121,17 +117,6 @@ function mergeLiveEventIntoStatus(
   };
 }
 
-function toLiveMcpCall(event: ConsoleChatLiveEvent): McpLiveCallEntry {
-  return {
-    sequence: event.sequence,
-    eventType: event.eventType,
-    itemType: event.itemType,
-    status: event.status,
-    actionLabel: event.actionLabel,
-    detail: event.detail,
-  };
-}
-
 export class CeoRoomStore {
   private entries = new Map<string, CeoRoomStoreEntry>();
   private readonly controllers = new Map<string, InternalRoomControllers>();
@@ -184,6 +169,7 @@ export class CeoRoomStore {
     if (ctrl?.pollController !== null && ctrl?.pollController !== undefined) {
       ctrl.pollController.abort();
       ctrl.pollController = null;
+      if (this.getEntry(scopeKey).refreshing) this.updateEntry(scopeKey, { refreshing: false });
     }
   }
 
@@ -436,8 +422,7 @@ export class CeoRoomStore {
 
   private beginMutation(scopeKey: string): InternalRoomControllers {
     const ctrl = this.ensureControllers(scopeKey);
-    ctrl.pollController?.abort();
-    ctrl.pollController = null;
+    this.stopPoll(scopeKey);
     ctrl.activeController?.abort();
     ctrl.activeController = new AbortController();
     ctrl.mutationEpoch += 1;

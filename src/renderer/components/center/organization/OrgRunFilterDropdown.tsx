@@ -4,6 +4,7 @@ import { TW_FOCUS_RING } from '../../../styles/twTokens';
 import { ChevronDownIcon, TrashIcon } from '../../icons/MonolineIcons';
 import { RecordConfirmDialog } from '../../sidebar/recordFolders/RecordConfirmDialog';
 import type { TeamActiveTaskSummary } from './organizationViewContracts';
+import { describeError } from '../../../api/gatewayErrors';
 
 export interface OrgRunFilterDropdownProps {
   readonly availableRuns: readonly TeamActiveTaskSummary[];
@@ -130,7 +131,7 @@ export function OrgRunFilterDropdown({
       await onDeleteRun(pendingDelete);
       setPendingDelete(null);
     } catch (error: unknown) {
-      setDeleteError(error instanceof Error ? error.message : String(error));
+      setDeleteError(describeError(error));
     } finally {
       setDeleting(false);
     }

@@ -40,7 +40,6 @@ function json(body: unknown): Response {
 function organizationGateway(): GatewayClient {
   return new GatewayClient({
     baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token' }),
     fetchImpl: (input) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const path = new URL(url).pathname;

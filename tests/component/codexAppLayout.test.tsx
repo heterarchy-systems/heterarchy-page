@@ -1,15 +1,8 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  parseAssignmentId,
-  parseDagRevision,
-  parseGoalId,
-  parseNodeId,
-  parseSnapshotId,
-  parseWorkspaceId,
-} from '../../src/shared/ids';
 import type {
   HeterarchyDesktopBridge,
 } from '../../src/shared/ipc';
@@ -29,9 +22,7 @@ import {
   type DiscussionRoomHandle,
   type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
-import type { ActiveThreadView, DagStateView, WorkspaceSkillView } from '../../src/renderer/components/types/uiModels';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
+import type { WorkspaceSkillView } from '../../src/renderer/components/types/uiModels';
 import { TEST_PROJECT, rememberSelectedProject } from '../fixtures/consoleProject';
 
 import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
@@ -259,7 +250,8 @@ describe('Codex Desktop 4-column App integration', () => {
     const client = new GatewayClient({
       fetchImpl: () => Promise.resolve(new Response('{}', { status: 503 })),
     });
-    render(<App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" />);
+    installDesktopBridge(createStubBridge());
+    render(<App client={client} initialCenterView="empty" />);
     await user.click(screen.getByTestId('header-toggle-dag-studio'));
     const studio = screen.getByTestId('dag-studio-canvas-view');
     expect(studio.textContent).not.toContain('Forge Worktree Isolation & Axios Transport Pipeline');
@@ -269,7 +261,8 @@ describe('Codex Desktop 4-column App integration', () => {
 
   it('preserves DAG model mode across Composer and Studio', async () => {
     const user = userEvent.setup();
-    render(<App desktopBridge={createStubBridge()} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />);
+    installDesktopBridge(createStubBridge());
+    render(<App initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />);
 
     const executionBar = within(screen.getByTestId('composer-execution-mode-bar'));
     expect(executionBar.queryByRole('group', { name: /다음 실행 모델 모드/ })).toBeNull();
@@ -331,9 +324,10 @@ describe('Codex Desktop 4-column App integration', () => {
       typeof input === 'string' && input.endsWith('/diagnostics/console/cli/quotas'),
     ).length;
     const client = new GatewayClient({ fetchImpl });
+    installDesktopBridge(createStubBridge());
     render(
       <StrictMode>
-        <App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />
+        <App client={client} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />
       </StrictMode>,
     );
     const navigation = within(screen.getByRole('navigation', { name: '주 메뉴' }));
@@ -397,7 +391,8 @@ describe('Codex Desktop 4-column App integration', () => {
     const client = new GatewayClient({
       fetchImpl: () => Promise.resolve(Response.json({ detail: 'Not Found' }, { status: 404 })),
     });
-    render(<App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />);
+    installDesktopBridge(createStubBridge());
+    render(<App client={client} initialCenterView="empty" skipInitialFetch initialProject={TEST_PROJECT} />);
     await user.click(screen.getByRole('button', { name: 'DAG 모드' }));
     await user.hover(screen.getByRole('button', { name: 'CLI 사용량' }));
     const panel = screen.getByRole('region', { name: 'CLI 사용량 상세' });
@@ -408,7 +403,8 @@ describe('Codex Desktop 4-column App integration', () => {
 
   it('opens 토론실 from the icon rail and keeps a draft when navigating away', async () => {
     const user = userEvent.setup();
-    render(<App desktopBridge={createStubBridge()} initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
+    installDesktopBridge(createStubBridge());
+    render(<App initialCenterView="empty" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
     const navigation = screen.getByRole('navigation', { name: '주 메뉴' });
     const roomButton = within(navigation).getByRole('button', { name: '토론' });
     await user.click(roomButton);
@@ -731,7 +727,8 @@ describe('Codex Desktop 4-column App integration', () => {
 
   it("keeps the user inside 토론실 when the project row's + starts a fresh discussion", async () => {
     const user = userEvent.setup();
-    render(<App desktopBridge={createStubBridge()} initialCenterView="discussion" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
+    installDesktopBridge(createStubBridge());
+    render(<App initialCenterView="discussion" skipInitialFetch={true} initialProject={TEST_PROJECT} />);
 
     const room = screen.getByRole('region', { name: '모델 토론' });
     await user.type(within(room).getByLabelText('공통 목표'), '기존 초안');
@@ -806,10 +803,10 @@ describe('Codex Desktop 4-column App integration', () => {
       return Promise.resolve(storedSession);
     });
 
+    installDesktopBridge(createStubBridge());
     render(
       <App
         client={client}
-        desktopBridge={createStubBridge()}
         initialCenterView="discussion"
         skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
@@ -876,58 +873,12 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(within(restoredRoom).getByText('실제 분석 응답 #6')).toBeTruthy();
   });
 
-  it('starts with Right Workspace Pane collapsed on New chat and Skills, and auto-opens on Edited file / DAG triggers', async () => {
+  it('keeps the right workspace pane collapsed on New chat and Skills', async () => {
     const user = userEvent.setup();
-    const skills: readonly WorkspaceSkillView[] = [
-      {
-        id: 'codebase-refactor-guardian',
-        name: 'Refactor Guardian',
-        description: 'Enforce strict rules',
-        scope: 'workspace',
-        relativePath: '.agents/skills/codebase-refactor-guardian/SKILL.md',
-      },
-    ];
-
-    const initialThread: ActiveThreadView = {
-      threadId: 'thread-1',
-      title: 'Align wire parsers',
-      promptText: 'Clean up wire parsers',
-      attachedSkillIds: ['codebase-refactor-guardian'],
-      assistantIntro: 'Consolidating wire parsers.',
-      microActions: [
-        { id: 'act-1', kind: 'thought', label: 'Thought 4s' },
-        {
-          id: 'act-2',
-          kind: 'edited',
-          filePath: 'wire_parsers.py',
-          addedLines: 48,
-          deletedLines: 6,
-        },
-      ],
-      stream: {
-        streamKey: 'thread-1',
-        snapshotId: null,
-        text: 'Completed parser consolidation.',
-        offset: 31,
-        isCompleted: true,
-        isStreaming: false,
-        statusLabel: 'COMPLETED',
-        errorMessage: null,
-      },
-      inlineProgress: {
-        completedSteps: 1,
-        totalSteps: 2,
-        activeWorkers: 1,
-        activeVerifiers: 1,
-        runState: 'ACTIVE',
-      },
-    };
-
+    installDesktopBridge(createStubBridge());
     const { container } = render(
       <App
-        desktopBridge={createStubBridge()}
         initialCenterView="empty"
-        initialSkills={skills}
         skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
     );
@@ -948,40 +899,6 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.getByTestId('skill-packages-section')).toBeTruthy();
     expect(screen.queryByText(/SQLite DB/)).toBeNull();
 
-    cleanup();
-
-    // Now render an active thread (no auto-opened DAG initially) and trigger via Edited file + DAG 보기
-    render(
-      <App
-        desktopBridge={createStubBridge()}
-        initialCenterView="thread"
-        initialThread={initialThread}
-        initialSkills={skills}
-        skipInitialFetch={true} initialProject={TEST_PROJECT}
-      />,
-    );
-
-    expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'wire_parsers.py' }));
-    expect(screen.getByTestId('right-workspace-pane')).not.toBeNull();
-    expect(screen.getByRole('tab', { name: '코드 변경' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-
-    await user.click(screen.getByRole('button', { name: '작업 패널 접기' }));
-    expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'DAG 보기' }));
-    expect(screen.getByTestId('right-workspace-pane')).not.toBeNull();
-    expect(screen.getByRole('tab', { name: /계획 · DAG/ }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-
-    // Collapses again when switching to Skills
-    await user.click(screen.getByRole('button', { name: '스킬' }));
-    expect(screen.queryByTestId('right-workspace-pane')).toBeNull();
-
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
   });
 
@@ -996,12 +913,10 @@ describe('Codex Desktop 4-column App integration', () => {
     });
     const bridge = createStubBridge('/workspace/herterarchy/heterarchy-page');
 
+    installDesktopBridge(bridge);
     const { container } = render(
       <App
         client={client}
-        desktopBridge={bridge}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
       />,
     );
 
@@ -1033,154 +948,6 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.getAllByText('프로젝트 목록을 불러오지 못했습니다').length).toBeGreaterThan(0);
 
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
-  });
-
-  it('switches between COMPLETED and ACTIVE DAG nodes in App wired to StreamBufferStore without losing catch-up offset', async () => {
-    const user = userEvent.setup();
-    const workspaceId = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-    const goalId = parseGoalId('22222222-2222-4222-8222-222222222222');
-    const node1 = parseNodeId('33333333-3333-4333-8333-333333333333');
-    const node2 = parseNodeId('44444444-4444-4444-8444-444444444444');
-    const snap1 = parseSnapshotId('55555555-5555-4555-8555-555555555555');
-    const snap2 = parseSnapshotId('66666666-6666-4666-8666-666666666666');
-
-    const streamStore = new StreamBufferStore();
-    streamStore.seedCompletedBuffer({
-      snapshotId: snap1,
-      workspaceId,
-      nodeId: node1,
-      text: 'Node 1 full completed output',
-      status: 'EXITED',
-      exitCode: 0,
-    });
-
-    const noopClient = new GatewayClient({
-      baseUrl: 'https://gateway.example.com',
-      fetchImpl: () => Promise.resolve(new Response(null, { status: 200 })),
-    });
-    // Seed active node 2 catch-up buffer directly via openStream + applyFrame simulation
-    streamStore.bindNodeSnapshot(node2, snap2);
-    // Use seed/openStream catch-up path: openStream creates entry, then snapshot_prefix populates 0..offset
-    const abortStream = streamStore.openStream({
-      client: new GatewayClient({
-        baseUrl: 'https://gateway.example.com',
-        fetchImpl: () =>
-          Promise.resolve(
-            new Response(
-              new ReadableStream<Uint8Array>({
-                start() {
-                  // Keep stream open without closing until aborted
-                },
-              }),
-              { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
-            ),
-          ),
-      }),
-      workspaceId,
-      snapshotId: snap2,
-      nodeId: node2,
-      filter: {
-        goalId,
-        dagRevision: parseDagRevision(1),
-        nodeId: node2,
-        assignmentId: parseAssignmentId('77777777-7777-4777-8777-777777777777'),
-        attempt: 0,
-      },
-    });
-    streamStore.applyFrame(snap2, {
-      type: 'snapshot_prefix',
-      payload: {
-        snapshotId: snap2,
-        workspaceId,
-        offset: 34,
-        text: 'Active node 2 caught-up prefix 0..',
-        status: 'SPAWNED',
-      },
-    });
-
-    const dagState: DagStateView = {
-      kind: 'found',
-      goalId,
-      dagRevision: 1,
-      headRevision: 1,
-      nodes: [
-        {
-          nodeId: node1,
-          ordinal: 1,
-          title: 'Scalar Types',
-          objective: 'Consolidate scalar validators',
-          acceptance: [],
-          lifecycle: 'completed',
-          lifecycleReason: null,
-          status: 'completed',
-          waitingOn: [],
-          revision: 1,
-          evidenceCount: 1,
-          snapshotId: snap1,
-        },
-        {
-          nodeId: node2,
-          ordinal: 2,
-          title: 'Wire Parsers',
-          objective: 'Implement parsers',
-          acceptance: [],
-          lifecycle: 'active',
-          lifecycleReason: null,
-          status: 'active',
-          waitingOn: [node1],
-          revision: 1,
-          evidenceCount: 0,
-          snapshotId: snap2,
-        },
-      ],
-      edges: [{ upstream: node1, downstream: node2 }],
-      lineage: [],
-    };
-
-    render(
-      <App
-        client={noopClient}
-        streamStore={streamStore}
-        desktopBridge={createStubBridge()}
-        initialCenterView="thread"
-        initialDagState={dagState}
-        skipInitialFetch={true} initialProject={TEST_PROJECT}
-      />,
-    );
-
-    // Click N2 active node -> renders caught-up prefix immediately
-    await user.click(screen.getByRole('button', { name: /^2\. Wire Parsers/i }));
-    expect(screen.getByTestId('stream-catchup-renderer').textContent).toContain(
-      'Active node 2 caught-up prefix 0..',
-    );
-
-    // Switch to N1 completed -> instant full text
-    await user.click(screen.getByRole('button', { name: /^1\. Scalar Types/i }));
-    expect(screen.getByTestId('stream-catchup-renderer').textContent).toContain(
-      'Node 1 full completed output',
-    );
-
-    // Live delta arrives for N2 while viewing N1
-    streamStore.applyFrame(snap2, {
-      type: 'delta',
-      payload: {
-        snapshotId: snap2,
-        offset: 48,
-        chunk: 'and delta tail',
-      },
-    });
-
-    // Switch back to N2 -> immediately renders full caught-up + tail without restarting from 0
-    await user.click(screen.getByRole('button', { name: /^2\. Wire Parsers/i }));
-    expect(screen.getByTestId('stream-catchup-renderer').textContent).toContain(
-      'Active node 2 caught-up prefix 0..and delta tail',
-    );
-
-    // Right Workspace Pane width expansion (text size moved to Settings > General)
-    await user.click(screen.getByRole('button', { name: '작업 패널 넓게 보기' }));
-    expect(screen.getByRole('button', { name: '작업 패널 기본 폭으로' })).not.toBeNull();
-
-    abortStream();
   });
 
   it('supports manual folder path project creation in browser mode and lists the chat under the selected project', async () => {
@@ -1632,7 +1399,7 @@ describe('Codex Desktop 4-column App integration', () => {
     });
 
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: gatewayFetch });
-    render(<App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />);
+    render(<App client={client} />);
 
     expect(screen.queryByLabelText('프롬프트 입력')).toBeNull();
     await user.click(await screen.findByTestId('open-workspace-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'));
@@ -1698,7 +1465,7 @@ describe('Codex Desktop 4-column App integration', () => {
 
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: gatewayFetch });
     const firstMount = render(
-      <App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />,
+      <App client={client} />,
     );
 
     const listed = await screen.findAllByTestId(/^open-workspace-/);
@@ -1724,7 +1491,7 @@ describe('Codex Desktop 4-column App integration', () => {
     expect(screen.queryByTestId(`open-workspace-${keepProjectId}`)).toBeNull();
 
     firstMount.unmount();
-    render(<App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />);
+    render(<App client={client} />);
     expect(await screen.findByText('등록된 프로젝트가 없습니다')).toBeTruthy();
     expect(screen.queryByText('old-deleted-scope')).toBeNull();
   });
@@ -1761,7 +1528,7 @@ describe('Codex Desktop 4-column App integration', () => {
     const client = new GatewayClient({ baseUrl: 'https://gateway.example.com', fetchImpl: gatewayFetch });
     rememberSelectedProject(orphanWorkspaceId);
     render(
-      <App client={client} initialCenterView="skills" streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />,
+      <App client={client} initialCenterView="skills" />,
     );
 
     await waitFor(() => {

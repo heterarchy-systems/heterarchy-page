@@ -11,8 +11,6 @@ import type { AgentEngineKind, ResolvedAgentModelBadge } from './organizationVie
 export interface OrganizationModelPillProps {
   readonly badge: ResolvedAgentModelBadge;
   readonly compact?: boolean | undefined;
-  readonly className?: string | undefined;
-  readonly testId?: string | undefined;
 }
 
 /** Monoline or official provider glyph for an agent execution engine. */
@@ -45,8 +43,6 @@ function resolvePillLabel(badge: ResolvedAgentModelBadge, compact: boolean): str
 export function OrganizationModelPill({
   badge,
   compact = false,
-  className,
-  testId,
 }: OrganizationModelPillProps): ReactElement {
   const { t } = useTranslation();
   const hasModel = badge.modelId !== null;
@@ -66,9 +62,8 @@ export function OrganizationModelPill({
 
   return (
     <span
-      data-testid={testId}
       title={titleText}
-      className={`inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 rounded-full border font-mono text-[11px] ${surfaceClass} ${className ?? ''}`}
+      className={`inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 rounded-full border font-mono text-[11px] ${surfaceClass}`}
     >
       <EngineGlyph engine={badge.engine} />
       <span className="truncate">{label}</span>

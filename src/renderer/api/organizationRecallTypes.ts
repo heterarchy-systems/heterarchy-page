@@ -1,7 +1,6 @@
 /**
- * Organization slice 5 (leader recall performed by the team's agents) wire shapes, served by the Gateway BFF
- * under `/orchestrations/organizations/{organizationId}/teams/{teamId}/governance`. The system opens a recall
- * from a signal (or the owner asks for one); every elector gives one opinion, then votes. Times are epoch ms.
+ * Wire shapes of a recall run by the team's agents: a signal or the owner opens it, every elector gives one
+ * opinion, then votes. Times are epoch ms.
  */
 
 /** A participation with the name the server resolved for it (null when the profile name is unknown). */

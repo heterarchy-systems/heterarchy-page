@@ -246,12 +246,10 @@ describe('Markdown KaTeX math & live stream artifact suppression contracts', () 
 
     const step: DiscussionActiveStep = {
       stepIndex: 3,
-      totalSteps: 12,
       round: 2,
       role: 'c',
       participantId: 'seat-c',
       participantDisplayName: '미니멀리스트 리팩터 가디언',
-      shortLabel: '참가자 C',
       title: '참가자 C 중재자 스티어링 반영 및 교차 검증',
       modelId: 'claude-sonnet-4-6',
       modelDisplayName: 'Claude Sonnet 4.6',

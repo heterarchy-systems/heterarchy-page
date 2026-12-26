@@ -102,7 +102,6 @@ describe('Scheduled action configuration', () => {
       dagApprovalMode: 'ask_for_approval',
       dagCount: 3,
       dagSlots: [],
-      dagAuthority: null,
       excludedModelIds: [],
     });
     expect(leaseFree.kind).toBe('dag');
@@ -111,30 +110,5 @@ describe('Scheduled action configuration', () => {
     expect(leaseFree.request.authority).toBeNull();
     expect(leaseFree.request.approval_mode).toBe('ask_for_approval');
     expect(leaseFree.request.autonomous_coordinator).toBe(true);
-
-    const pinned = buildScheduledAction({
-      kind: 'dag',
-      prompt: 'Inspect this workspace',
-      workspaceId: scope.workspace_id,
-      workspaceName: 'Project',
-      workspacePath: '/workspace/project',
-      workspaceScope: scope,
-      modelId: 'gpt-6.2-astra',
-      provider: 'codex',
-      effect: 'high',
-      fastMode: false,
-      chatApprovalMode: 'read-only',
-      dagApprovalMode: 'approve_for_me',
-      dagCount: 3,
-      dagSlots: [],
-      dagAuthority: {
-        writerLeaseId: '33333333-3333-4333-8333-333333333333',
-        expectedLeaseRevision: '5',
-        participantId: '44444444-4444-4444-8444-444444444444',
-      },
-      excludedModelIds: [],
-    });
-    if (pinned.kind !== 'dag') throw new Error('Expected DAG action');
-    expect(pinned.request.authority?.expected_lease_revision).toBe(5);
   });
 });

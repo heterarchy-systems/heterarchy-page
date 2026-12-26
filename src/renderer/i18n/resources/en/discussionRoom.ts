@@ -12,7 +12,6 @@ export const enDiscussionRoom = {
   reasonLine: 'Reason: {{reason}}',
   room: {
     ariaLabel: 'Model discussion',
-    fallbackStepShort: 'Prep',
     fallbackStepTitle: 'Preparing discussion',
     notifyCompletedTitle: 'Discussion complete',
     notifyCompletedBody: '{{title}} reached a conclusion.',
@@ -91,15 +90,8 @@ export const enDiscussionRoom = {
     unavailableGroup: 'Unavailable models',
     unavailableHeading: 'Unavailable · Limit reached / CLI not connected',
   },
-  triad: {
-    turnCount: '{{count}} turns',
-  },
   intervention: {
     kindPremise: 'Change core premise',
-    title: 'Steer the moderator',
-    queued: '{{count}} queued interventions will be applied as moderator steering.',
-    close: 'Close intervention input',
-    open: 'Intervene with the moderator',
   },
   recovery: {
     ariaLabel: 'Resume from the stop point and swap seat models',
@@ -159,10 +151,6 @@ export const enDiscussionRoom = {
   },
   header: {
     protocol: 'Protocol',
-    running: 'Running:',
-    budget: 'General {{generalUsed}}/{{generalLimit}} · Closing reserve {{closingUsed}}/{{closingLimit}} locked',
-    isolatedCwd: 'Isolated cwd',
-    phase: 'Phase',
   },
   phase: {
     setup: 'Phase 0 · Spec freeze',
@@ -219,7 +207,6 @@ export const enDiscussionRoom = {
     skipped: 'Research skipped',
     failed: 'Research failed',
     cancelled: 'Cancelled',
-    waiting: 'Research pending',
   },
   assistantReason: {
     budgetProtected: 'Budget protected',

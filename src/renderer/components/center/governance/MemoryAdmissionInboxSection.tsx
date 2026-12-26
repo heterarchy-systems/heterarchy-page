@@ -9,6 +9,7 @@ import type {
 import type { GatewayOnlineStatus } from '../../../app/ownerDecisionInboxState';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_CARD, TW_INPUT } from '../../../styles/twTokens';
 import { ArchiveBookIcon, CheckIcon, ChevronDownIcon, TrashIcon } from '../../icons/MonolineIcons';
+import { describeError } from '../../../api/gatewayErrors';
 
 export type MemoryAdmissionClient = Partial<
   Pick<GatewayClient, 'listPendingMemoryAdmissions' | 'decideMemoryAdmission'>
@@ -341,7 +342,7 @@ export function MemoryAdmissionInboxSection({
         setErrorById((prev) => ({
           ...prev,
           [decisionId]:
-            error instanceof Error ? error.message : t('inbox.memory.actionFailed'),
+            describeError(error, t('inbox.memory.actionFailed')),
         }));
       }
     } finally {

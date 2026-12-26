@@ -33,6 +33,7 @@ import {
 } from './personaSkillOptions';
 import { PersonaSkillSelectField } from './PersonaSkillSelectField';
 import { ProfileModelReasoningFields } from './ProfileModelReasoningFields';
+import { describeError } from '../../api/gatewayErrors';
 
 interface AddAgentProfileModalProps {
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
@@ -47,10 +48,6 @@ function slugify(value: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 interface CreateProfileDraft {
@@ -184,7 +181,7 @@ export function AddAgentProfileModal({
       await onSubmit(built.request);
       onClose();
     } catch (error: unknown) {
-      setSubmitError(errorText(error));
+      setSubmitError(describeError(error));
     } finally {
       setIsSubmitting(false);
     }

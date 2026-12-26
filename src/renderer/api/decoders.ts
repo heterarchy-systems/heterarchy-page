@@ -23,13 +23,11 @@ export {
   FORBIDDEN_MCP_ENV_KEYS,
   MCP_ENV_KEY_RE,
   MCP_SERVER_ID_RE,
-  READ_ONLY_MCP_ROLE_TARGETS,
   decodeAutopilotPreflightCoverageResponse,
   decodeConsoleDoctorReceiptResponse,
   decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
   decodeDagMemoryAdmissionReceipt,
-  decodeDiscoveredMcpCandidatesResponse,
   decodePendingMemoryAdmissionsResponse,
   decodeResolveMcpRoleMountResponse,
 } from './wave2ConsoleDecoders';
@@ -55,4 +53,4 @@ export { decodeDiscussionHarnessTemplate } from './decoders/discussionHarnessDec
 export { decodeDiscussionAdrReceipt, decodeDiscussionPlanHandoffResponse, decodeDiscussionAdrDraftResponse, decodeCommitDiscussionAdrResponse, decodeVerifyDiscussionCitationsResponse, decodeDiscussionSourceSnippetResponse } from './decoders/discussionArtifactDecoders';
 export { decodeDiscussionSessionResponse, decodeDiscussionListResponse, decodeDiscussionDeleteResponse } from './decoders/discussionSessionDecoders';
 export { decodeDiscussionStreamFrame, decodeDiscussionPlanHandoffStreamFrame } from './decoders/discussionStreamDecoders';
-export { decodeConsoleNotificationItem, decodeConsoleNotificationListResponse, decodeConsoleNotificationMutationResponse, decodeConsoleNotificationTriageResponse, decodeConsoleNotificationPubSubEvent, decodeConsoleNotificationStreamFrame } from './decoders/notificationDecoders';
+export { decodeConsoleNotificationItem, decodeConsoleNotificationMutationResponse, decodeConsoleNotificationTriageResponse, decodeConsoleNotificationPubSubEvent, decodeConsoleNotificationStreamFrame } from './decoders/notificationDecoders';

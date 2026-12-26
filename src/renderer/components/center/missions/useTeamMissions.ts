@@ -194,6 +194,8 @@ function useTeamMissionData(
       }
       throw error;
     }
+    // A load that started before this change would show the mission as it was.
+    loadRef.current?.abort();
     focusRef.current = response.mission.missionId;
     setMission(response.mission);
     applyTeamLeadership(teamId, response.leadership);

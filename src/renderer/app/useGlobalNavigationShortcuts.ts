@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { RailDestination } from '../components/rail/LeftIconRail';
 import { isMasterDetailView } from './navigationLayout';
+import { isTypingElement } from '../lib/isTypingElement';
 
 export interface GlobalNavigationShortcutParams {
   readonly activeView: RailDestination;
@@ -8,14 +9,6 @@ export interface GlobalNavigationShortcutParams {
   readonly onToggleCommandPalette: () => void;
   readonly onToggleSidebar: () => void;
   readonly onNavigate: (view: RailDestination) => void;
-}
-
-function isTypingElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  const tag = target.tagName.toLowerCase();
-  return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
 }
 
 const DIGIT_PROJECT_VIEWS: Readonly<Record<string, RailDestination>> = {
@@ -28,14 +21,7 @@ const DIGIT_PROJECT_VIEWS: Readonly<Record<string, RailDestination>> = {
   '7': 'project_settings',
 };
 
-/**
- * Registers global desktop navigation shortcuts:
- * - `⌘K` / `Ctrl+K`: toggle Quick Jump Command Palette
- * - `⌘B` / `Ctrl+B`: toggle contextual 2nd-column panel (Master–Detail modes only)
- * - `⌘0`: 1-click return to Start Screen (`ProjectGateView`)
- * - `⌘I` / `⌘N`: jump to Decision Inbox / Notifications Triage
- * - `⌘1`..`⌘6`: jump to workspace modes when a project is active
- */
+/** Cmd/Ctrl+K palette, Cmd/Ctrl+B second column, Cmd+0 start screen, Cmd+I inbox, Cmd+N notifications, Cmd+1..6 workspace modes. */
 export function useGlobalNavigationShortcuts(params: GlobalNavigationShortcutParams): void {
   const {
     activeView,

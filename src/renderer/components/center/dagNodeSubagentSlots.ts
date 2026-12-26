@@ -292,7 +292,6 @@ export function isDagCoordinatorAutonomousSlots(
 }
 
 export function resolveNativeRunAutonomousFlags(params: {
-  readonly hasExplicitDagTarget: boolean;
   readonly startFromWaveIndex: number | undefined;
   readonly effectiveRunSlots: readonly ComposerAgentSlotSpec[];
   readonly count: number;
@@ -301,8 +300,7 @@ export function resolveNativeRunAutonomousFlags(params: {
   readonly autonomousCoordinator: boolean;
   readonly expectedDagMemberCount: number;
 } {
-  const canRunAutonomousStage1 =
-    !params.hasExplicitDagTarget && (params.startFromWaveIndex ?? 0) <= 0;
+  const canRunAutonomousStage1 = (params.startFromWaveIndex ?? 0) <= 0;
   const autonomousCoordinator =
     canRunAutonomousStage1 &&
     (params.forceAutonomousCoordinator === true ||

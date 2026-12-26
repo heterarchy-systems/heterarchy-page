@@ -114,7 +114,10 @@ function DecisionControls({ view, action }: { readonly view: StartedMissionView;
         </p>
       ) : null}
       {dialog === 'confirm-remaining' && remaining !== null ? (
-        <RemainingCandidatesDialog view={view} remaining={remaining} busy={action.busy} onCancel={close} onConfirm={() => { close(); evaluate(remaining); }} />
+        <RemainingCandidatesDialog view={view} remaining={remaining} busy={action.busy} onCancel={close} onConfirm={() => {
+          close();
+          evaluate(remaining);
+        }} />
       ) : null}
       {dialog === 'replan' ? (
         <ReplanDialog

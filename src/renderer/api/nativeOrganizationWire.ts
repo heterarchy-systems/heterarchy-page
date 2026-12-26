@@ -23,10 +23,6 @@ export function consoleOrganizationDeletePath(organizationId: string): string {
   return `/diagnostics/console/organizations/${encodeURIComponent(organizationId)}`;
 }
 
-/** Authoritative bulk organization hard-delete endpoint (`POST`). */
-export const CONSOLE_ORGANIZATION_RECORDS_DELETE_PATH =
-  '/diagnostics/console/organization-records/delete';
-
 /** Organization failure codes (existing error envelope `code`). */
 export const NATIVE_ORGANIZATION_FAILURE_CODES = [
   'ORGANIZATION_NOT_FOUND',
@@ -39,18 +35,15 @@ export const NATIVE_ORGANIZATION_FAILURE_CODES = [
   'TEAM_MIN_MEMBERS',
   'HOME_TEAM_CONFLICT',
   'ORCHESTRATOR_TEAM_MEMBERSHIP_FORBIDDEN',
-  'ORG_TEAM_MODEL_FORBIDDEN',
   'STALE_TEAM_REVISION',
   'TEAM_NOT_ACTIVE',
   'TEAM_BUSY',
   'ORGANIZATION_COORDINATOR_REQUIRED',
   'ORG_STAFFED_FORGE_SESSION_UNSUPPORTED',
   'ORG_STAFFING_BIND_INCOMPLETE',
-  // Project-first P1: the organization lives inside a project.
   'PROJECT_NOT_FOUND',
   'PROJECT_SCOPE_UNAVAILABLE',
   'PROJECT_WORKSPACE_SHARED',
-  'WORKSPACE_HAS_ORGANIZATION',
   'WORKSPACE_SCOPE_NOT_ACTIVE',
   'ORGANIZATION_PROJECT_MISMATCH',
 ] as const;
@@ -97,7 +90,7 @@ export function organizationTeamActionPath(
   return `${organizationTeamsPath(organizationId)}/${encodeURIComponent(teamId)}/${action}`;
 }
 
-/** Validates a team-create body against the slice-1 size bounds before it leaves the client. */
+/** Validates a team-create body against the size bounds before it leaves the client. */
 export function assertNativeTeamCreateBody(request: CreateNativeTeamRequest): void {
   if (request.name.trim().length === 0 || request.name.length > TEAM_NAME_MAX_CHARS) {
     throw new RangeError(`team name must be non-blank and at most ${String(TEAM_NAME_MAX_CHARS)} characters`);

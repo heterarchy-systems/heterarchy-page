@@ -29,7 +29,6 @@ function makeThreeStageDagState(): DagStateView {
     kind: 'found',
     goalId: GOAL_ID,
     dagRevision: 2,
-    headRevision: 3,
     nodes: [
       {
         nodeId: COORD_ID,
@@ -187,7 +186,6 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
         selectedNodeId={selectedId}
         stream={{
           streamKey: `stream-${selectedId}`,
-          snapshotId: null,
           text: '[RESPONSE:codex] Worker failed log',
           offset: 34,
           isCompleted: true,
@@ -200,7 +198,6 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
           setSlots(next);
           onSlotsSnapshot(next);
         }}
-        onSelectDagRun={vi.fn()}
         onSelectNode={setSelectedId}
         onRetryFromStage={onRetry}
         onBackToConversation={vi.fn()}
@@ -274,12 +271,10 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
             goalId: GOAL_ID,
             title: '3-Wave DAG Run',
             state: 'ACTIVE',
-            dagRevision: 1,
             updatedAtLabel: '방금 전',
             timestampMs: 1_795_000_000_000,
             nodes: dagState.kind === 'found' ? dagState.nodes : [],
             edges: dagState.kind === 'found' ? dagState.edges : [],
-            lineage: [],
           },
         ]}
         activeDagRunId="dag-run-live-1"
@@ -288,7 +283,6 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
         isProjectedWaveRun={false}
         onConvergeCandidate={vi.fn(() => Promise.resolve())}
         onForgeSettle={vi.fn(() => Promise.resolve())}
-        onSelectDagRun={vi.fn()}
         onSelectNode={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
@@ -318,7 +312,6 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
     render(
       <div>
         <HandoffCoordinatorAndPoolBar
-          executionMode="dag"
           agentCount={4}
           coordinatorModel={defaultModel}
           coordinatorEffect={defaultModel.defaultEffect}
@@ -374,7 +367,6 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
       kind: 'found',
       goalId: GOAL_ID,
       dagRevision: 1,
-      headRevision: 1,
       nodes: [
         {
           nodeId: COORD_ID,
@@ -454,7 +446,6 @@ describe('Per-node subagent toggle controls across DAG Studio and Handoff', () =
           stream={null}
           agentSlots={slots}
           onChangeAgentSlots={setSlots}
-          onSelectDagRun={vi.fn()}
           onSelectNode={setSelectedId}
           onBackToConversation={vi.fn()}
         />

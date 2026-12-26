@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
-import type { ActivityId, SnapshotId, WorkspaceId } from '../../shared/ids';
+import type { SnapshotId, WorkspaceId } from '../../shared/ids';
 import type {
   ConsoleItemMeta,
   ConsoleProjectItem,
@@ -7,7 +7,6 @@ import type {
 } from '../api/types';
 import type { DraftThreadTurn } from '../components/center/scheduledNavigation';
 import type {
-  ActiveThreadView,
   CodeDiffFileView,
   DagRunHistoryItem,
   DagRunView,
@@ -20,10 +19,6 @@ import { consoleProjectToWorkspaceRecord } from './workspaceRecordMappers';
 
 export interface WorkspaceDomainSeed {
   readonly initialProject?: ConsoleProjectItem | undefined;
-  readonly initialThread?: ActiveThreadView | undefined;
-  readonly initialDagState?: DagStateView | undefined;
-  readonly initialDagRun?: DagRunView | undefined;
-  readonly initialDiffFiles?: readonly CodeDiffFileView[] | undefined;
 }
 
 export function useWorkspaceDomainState(seed: WorkspaceDomainSeed) {
@@ -58,10 +53,8 @@ export function useWorkspaceDomainState(seed: WorkspaceDomainSeed) {
     [],
   );
 
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(
-    seed.initialThread?.threadId ?? null,
-  );
-  const activeThreadIdRef = useRef<string | null>(seed.initialThread?.threadId ?? null);
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const activeThreadIdRef = useRef<string | null>(null);
   useEffect(() => {
     activeThreadIdRef.current = activeThreadId;
   }, [activeThreadId]);
@@ -71,22 +64,17 @@ export function useWorkspaceDomainState(seed: WorkspaceDomainSeed) {
     ReadonlyMap<string, readonly ThreadSummary[]>
   >(() => new Map());
 
-  const [dagState, setDagState] = useState<DagStateView>(seed.initialDagState ?? { kind: 'none' });
+  const [dagState, setDagState] = useState<DagStateView>({ kind: 'none' });
   const [dagProgress, setDagProgress] = useState<ForgeDagProgressResponse | null>(null);
   const [dagProgressLoading, setDagProgressLoading] = useState(false);
   const [dagProgressError, setDagProgressError] = useState<string | null>(null);
-  const dagGoalActivityMapRef = useRef<Map<string, ActivityId>>(new Map());
   const [governanceRevision, setGovernanceRevision] = useState<number | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedSnapshotId, setSelectedSnapshotId] = useState<SnapshotId | null>(null);
 
-  const [dagRun, setDagRun] = useState<DagRunView | null>(seed.initialDagRun ?? null);
-  const [dagRunHistory, setDagRunHistory] = useState<readonly DagRunView[]>(
-    seed.initialDagRun !== undefined ? [seed.initialDagRun] : [],
-  );
-  const [diffFiles, setDiffFiles] = useState<readonly CodeDiffFileView[]>(
-    seed.initialDiffFiles ?? [],
-  );
+  const [dagRun, setDagRun] = useState<DagRunView | null>(null);
+  const [dagRunHistory, setDagRunHistory] = useState<readonly DagRunView[]>([]);
+  const [diffFiles, setDiffFiles] = useState<readonly CodeDiffFileView[]>([]);
   const [isConverging, setIsConverging] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
@@ -113,7 +101,7 @@ export function useWorkspaceDomainState(seed: WorkspaceDomainSeed) {
     draftThreads, setDraftThreads, threadsByWorkspace, setThreadsByWorkspace,
     dagState, setDagState, dagProgress, setDagProgress,
     dagProgressLoading, setDagProgressLoading, dagProgressError, setDagProgressError,
-    dagGoalActivityMapRef, governanceRevision, setGovernanceRevision,
+    governanceRevision, setGovernanceRevision,
     selectedNodeId, setSelectedNodeId, selectedSnapshotId, setSelectedSnapshotId,
     dagRun, setDagRun, dagRunHistory, setDagRunHistory, diffFiles, setDiffFiles,
     isConverging, setIsConverging, isSettling, setIsSettling, gateError, setGateError,

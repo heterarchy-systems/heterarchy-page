@@ -215,8 +215,6 @@ export interface DiscussionReferenceScopeInput {
   readonly workspaceId?: string | null | undefined;
   readonly workspaceName?: string | null | undefined;
   readonly workspacePath?: string | null | undefined;
-  readonly attachedDocuments?: readonly string[] | null | undefined;
-  readonly alexandriaScopes?: readonly string[] | null | undefined;
   readonly readOnly?: boolean | undefined;
 }
 
@@ -245,21 +243,6 @@ export interface DiscussionParticipantSpec {
   readonly referenceScope: DiscussionReferenceScope | null;
   readonly assistantCount: number;
   readonly assistant: DiscussionParticipantAssistant | null;
-}
-
-export interface DiscussionParticipantSpecInput {
-  readonly participantId: string;
-  readonly displayName: string;
-  readonly role: DiscussionSeatRole;
-  readonly provider: DiscussionSeatProvider;
-  readonly modelId: string;
-  readonly effect: string;
-  readonly personaId?: string | null | undefined;
-  readonly moderatorSystemPromptId?: string | null | undefined;
-  readonly attachedSkills?: readonly string[] | null | undefined;
-  readonly referenceScope?: DiscussionReferenceScopeInput | null | undefined;
-  readonly assistantCount?: number | undefined;
-  readonly assistant?: DiscussionParticipantAssistant | null | undefined;
 }
 
 export interface DiscussionSpec {

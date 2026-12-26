@@ -231,15 +231,13 @@ function mapActiveStepRecord(
   const meta = resolveActiveStepModelMeta(record, session);
   return {
     stepIndex: record.stepIndex,
-    totalSteps: session.steps.length,
     round: record.round,
     role: record.role,
     ...(record.participantId !== undefined ? { participantId: record.participantId } : {}),
     ...(meta.participantDisplayName !== null
       ? { participantDisplayName: meta.participantDisplayName }
       : {}),
-    ...(record.phaseId !== undefined ? { phaseId: record.phaseId } : {}),
-    shortLabel: record.label,
+    ...(record.phaseId !== undefined ? {  } : {}),
     title: record.title,
     modelId: meta.modelId,
     modelDisplayName: meta.modelDisplayName,
@@ -299,7 +297,7 @@ function buildTurnAttributionOverlay(
   participantSpec: NonNullable<DiscussionSessionResponse['spec']>['participants'][number] | undefined,
 ): Pick<
   DiscussionTurn,
-  'participantId' | 'participantDisplayName' | 'phaseId' | 'legacyTriad' | 'proseText' | 'envelopeValid' | 'formatRepaired'
+  'participantId' | 'participantDisplayName' | 'phaseId' | 'proseText'
 > {
   if (attribution === undefined) {
     return {};
@@ -311,10 +309,7 @@ function buildTurnAttributionOverlay(
       ? { participantDisplayName: participantSpec.displayName }
       : {}),
     phaseId: attribution.phaseId,
-    legacyTriad: attribution.legacyTriad,
     proseText: attribution.proseText,
-    envelopeValid: attribution.envelopeValid,
-    formatRepaired: attribution.formatRepaired,
   };
 }
 
@@ -339,7 +334,6 @@ function buildTurnOptionalTelemetry(
     latencyMs?: number;
     reasoningSummary?: string;
     activityLog?: readonly DiscussionReasoningEntry[];
-    eventCount?: number;
     isModeratorSteering?: boolean;
   } = {};
   if (resolvedStepIndex !== undefined) out.stepIndex = resolvedStepIndex;
@@ -349,7 +343,6 @@ function buildTurnOptionalTelemetry(
     out.reasoningSummary = turn.reasoningSummary;
   }
   if (activities !== undefined && activities.length > 0) out.activityLog = activities;
-  if (turn.events.length > 0) out.eventCount = turn.events.length;
   if (turn.role === 'moderator' && turn.isSteering) out.isModeratorSteering = true;
   return out;
 }
@@ -435,7 +428,7 @@ export function sessionToResult(
     ...(session.quotaExhaustedRole !== undefined && session.quotaExhaustedRole !== null
       ? { quotaExhaustedRole: session.quotaExhaustedRole }
       : {}),
-    ...(session.pauseReason !== undefined ? { pauseReason: session.pauseReason } : {}),
+    ...(session.pauseReason !== undefined ? {  } : {}),
     ...(session.participantFailures !== undefined
       ? { participantFailures: session.participantFailures }
       : {}),

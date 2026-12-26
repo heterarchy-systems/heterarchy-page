@@ -248,7 +248,6 @@ export interface PackBuilderDebaterSeatCardProps {
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly skillPackages?: readonly SkillPackageItem[] | undefined;
   readonly availabilityMap?: ReadonlyMap<string, ModelAvailability> | undefined;
-  readonly defaultOpen?: boolean | undefined;
   readonly onRemove?: (() => void) | undefined;
   readonly onChangeSeat: (patch: Partial<DiscussionPackBuilderSeatDraft>) => void;
 }
@@ -262,7 +261,6 @@ export function PackBuilderDebaterSeatCard({
   availableSkills,
   skillPackages,
   availabilityMap,
-  defaultOpen = false,
   onRemove,
   onChangeSeat,
 }: PackBuilderDebaterSeatCardProps): ReactElement {
@@ -295,7 +293,7 @@ export function PackBuilderDebaterSeatCard({
       badgeClassName={seatAccent.badge}
       title={assignedPersona?.displayName ?? t('discussionSetup.packSeat.unassigned')}
       meta={meta}
-      defaultOpen={defaultOpen || seat.personaId.length === 0}
+      defaultOpen={seat.personaId.length === 0}
       removeLabel={t('discussionSetup.packSeat.removeAria', { seat: seatLabel })}
       removeTestId={`discussion-pack-builder-remove-seat-${roleKey}`}
       onRemove={onRemove}

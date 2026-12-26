@@ -9,6 +9,7 @@ import type {
   MountedMcpReceiptItem,
   RunMcpExecutionReceipt,
 } from '../api/types/mcpReceipt';
+import { type ConsoleChatLiveEvent } from '../api/types/consoleChat';
 
 export type McpServerProofStatus = 'connected' | 'unverified' | 'error';
 
@@ -19,7 +20,6 @@ export interface ReconciledMcpServerProof extends MountedMcpExecutionSummary {
 export interface ParsedMcpProofState {
   readonly servers: readonly ReconciledMcpServerProof[];
   readonly liveCalls: readonly McpLiveCallEntry[];
-  readonly hasFinalReceipt: boolean;
   readonly hasAnyEvidence: boolean;
 }
 
@@ -180,14 +180,13 @@ export function reconcileMcpProofState(input: {
   return {
     servers,
     liveCalls,
-    hasFinalReceipt: receipt !== null,
     hasAnyEvidence: servers.length > 0 || liveCalls.length > 0,
   };
 }
 
 export function parseMcpProofFromStreamText(rawText: string | null | undefined): ParsedMcpProofState {
   if (rawText === undefined || rawText === null || rawText.trim().length === 0) {
-    return { servers: [], liveCalls: [], hasFinalReceipt: false, hasAnyEvidence: false };
+    return { servers: [], liveCalls: [], hasAnyEvidence: false };
   }
   let mountedServers: readonly MountedMcpReceiptItem[] = [];
   let finalReceipt: RunMcpExecutionReceipt | null = null;
@@ -225,4 +224,15 @@ export function parseMcpProofFromStreamText(rawText: string | null | undefined):
   }
 
   return reconcileMcpProofState({ mountedServers, receipt: finalReceipt, liveCalls });
+}
+
+export function toLiveMcpCall(event: ConsoleChatLiveEvent): McpLiveCallEntry {
+  return {
+    sequence: event.sequence,
+    eventType: event.eventType,
+    itemType: event.itemType,
+    status: event.status,
+    actionLabel: event.actionLabel,
+    detail: event.detail,
+  };
 }

@@ -46,6 +46,7 @@ import {
   type DiscussionRoomClient,
   type DiscussionTurn,
 } from './runDiscussion';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface UseDiscussionStreamControllerParams {
   readonly state: DiscussionState;
@@ -95,10 +96,6 @@ export interface UseDiscussionStreamControllerParams {
   readonly setSkillPopoverManualOpen: (open: boolean) => void;
 }
 
-function errorText(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
-}
-
 function createInterventionRequestId(): string {
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
@@ -110,7 +107,10 @@ async function resolveStartGoalAndImages(params: UseDiscussionStreamControllerPa
   const trimmedGoal = composePromptWithAttachedDocuments(params.goal.trim(), params.starterPastedDocs.items);
   const hasImages = params.starterImages.items.length > 0;
   if (trimmedGoal.length === 0 && !hasImages) return null;
-  if (!hasImages) { params.starterPastedDocs.clearAll(); return { resolvedGoal: trimmedGoal, imagePaths: [] as readonly string[] }; }
+  if (!hasImages) {
+    params.starterPastedDocs.clearAll();
+    return { resolvedGoal: trimmedGoal, imagePaths: [] as readonly string[] };
+  }
   try {
     const uploaded = await uploadAttachedImagesOrFallback(params.starterImages.items, params.discussionClient?.uploadConsoleMedia);
     params.starterImages.clearAll();
@@ -122,28 +122,95 @@ async function resolveStartGoalAndImages(params: UseDiscussionStreamControllerPa
   }
 }
 
+function useDiscussionFork(params: UseDiscussionStreamControllerParams) {
+  const { t } = useTranslation();
+  const [forkTargetTurnSeq, setForkTargetTurnSeq] = useState<number | null>(null);
+  const [forkBusy, setForkBusy] = useState(false);
+  const [forkError, setForkError] = useState<string | null>(null);
+  const sessionPayload = {
+    contextPreset: params.contextPreset,
+    hasMultipartySpec: params.state.kind !== 'idle' && params.state.v2?.spec != null,
+    models: params.models,
+    effects: params.effects,
+    assistants: params.assistants,
+  };
+
+  const applyForkedSession = (forked: DiscussionSessionResponse): void => {
+    params.onResetOverlays();
+    params.markSessionTransition(forked.sessionId, forked.status);
+    params.applySessionSnapshot(forked);
+    if (forked.status === 'running') void params.attachStream(forked.sessionId);
+  };
+
+  const runFork = async (
+    payload: ReturnType<typeof buildForkSessionRequestPayload>,
+    onErr: (msg: string) => void,
+    errorKey: 'discussionRoom.errors.forkBundleFailed' | 'discussionRoom.errors.forkFailed',
+  ): Promise<void> => {
+    const sessionId = params.activeSessionIdRef.current;
+    if (sessionId === null || params.discussionClient?.forkSession === undefined || forkBusy) return;
+    setForkBusy(true);
+    try {
+      const forked = await params.discussionClient.forkSession(sessionId, payload);
+      if (params.activeSessionIdRef.current !== sessionId) return;
+      applyForkedSession(forked);
+    } catch (error: unknown) {
+      if (params.activeSessionIdRef.current !== sessionId) return;
+      onErr(describeError(error, t(errorKey)));
+    } finally {
+      setForkBusy(false);
+    }
+  };
+
+  return {
+    forkTargetTurnSeq, setForkTargetTurnSeq, forkBusy, forkError, setForkError,
+    resetFork: (): void => {
+      setForkTargetTurnSeq(null);
+      setForkError(null);
+    },
+    handleForkWithCurrentPromptBundle: async (): Promise<void> => {
+      params.setCopyMessage('');
+      await runFork(
+        buildForkSessionRequestPayload({
+          ...sessionPayload,
+          upToTurnSeq: resolveLatestTurnSeq(params.allTurns),
+          branchLabel: '최신 프롬프트 번들 분기',
+          steeringPrompt: null,
+          applyCurrentPromptBundle: true,
+        }),
+        params.setCopyMessage,
+        'discussionRoom.errors.forkBundleFailed',
+      );
+    },
+    handleConfirmFork: async (input: { readonly branchLabel: string; readonly steeringPrompt: string | null; readonly upToPhaseId?: string | null | undefined; readonly moderatorSystemPromptId?: string | null | undefined }): Promise<void> => {
+      if (forkTargetTurnSeq === null) return;
+      setForkError(null);
+      await runFork(
+        buildForkSessionRequestPayload({ ...sessionPayload, ...input, upToTurnSeq: forkTargetTurnSeq }),
+        setForkError,
+        'discussionRoom.errors.forkFailed',
+      );
+    },
+  };
+}
+
 export function useDiscussionStreamController(params: UseDiscussionStreamControllerParams) {
   const { t } = useTranslation();
   const [resumeBusy, setResumeBusy] = useState(false);
   const [incompatibleResumeError, setIncompatibleResumeError] = useState<IncompatibleResumeErrorInfo | null>(null);
   const [extensionDecisionBusy, setExtensionDecisionBusy] = useState(false);
-  const [forkTargetTurnSeq, setForkTargetTurnSeq] = useState<number | null>(null);
-  const [forkBusy, setForkBusy] = useState(false);
-  const [forkError, setForkError] = useState<string | null>(null);
   const [stopBusy, setStopBusy] = useState(false);
   const [stopError, setStopError] = useState<string | null>(null);
   const isSubmittingRef = useRef(false);
   const stopBusyRef = useRef(false);
+  const { resetFork, ...fork } = useDiscussionFork(params);
 
   const resetStreamOverlays = (): void => {
-    stopBusyRef.current = false; setStopBusy(false); setStopError(null);
-    setForkTargetTurnSeq(null); setForkError(null); setIncompatibleResumeError(null);
-  };
-
-  const applyForkedSession = (forked: DiscussionSessionResponse): void => {
-    params.onResetOverlays(); params.markSessionTransition(forked.sessionId, forked.status);
-    params.applySessionSnapshot(forked);
-    if (forked.status === 'running') void params.attachStream(forked.sessionId);
+    stopBusyRef.current = false;
+    setStopBusy(false);
+    setStopError(null);
+    resetFork();
+    setIncompatibleResumeError(null);
   };
 
   const createAndStreamDiscussion = async (goalText: string, imagePaths: readonly string[] = []): Promise<void> => {
@@ -161,8 +228,12 @@ export function useDiscussionStreamController(params: UseDiscussionStreamControl
     const fallbackSteps = params.harness !== null ? harnessStepsToStepSpecs(params.harness) : [];
     const fallbackActiveStep = buildFallbackActiveStep(fallbackSteps, params.models, normalizeActiveEffects(params.models, params.effects));
     const startedAt = Date.now();
-    isSubmittingRef.current = true; params.setIsSubmitting(true); params.onResetOverlays();
-    params.setSkillPopoverManualOpen(false); params.setCopyMessage(''); params.setNowMs(startedAt);
+    isSubmittingRef.current = true;
+    params.setIsSubmitting(true);
+    params.onResetOverlays();
+    params.setSkillPopoverManualOpen(false);
+    params.setCopyMessage('');
+    params.setNowMs(startedAt);
     params.prepareForNewRequest(request.requestId);
     params.setState({ kind: 'running', sessionId: null, request, steps: fallbackSteps, turns: [], liveEvents: [], liveEventsByStep: {}, startedAtMs: startedAt, stepStartedAtMs: startedAt, activeStep: fallbackActiveStep, activeSteps: [fallbackActiveStep], roundCounter: 1 });
     try {
@@ -173,9 +244,10 @@ export function useDiscussionStreamController(params: UseDiscussionStreamControl
     } catch (error: unknown) {
       if (!params.isPendingRequest(request.requestId)) return;
       params.clearPendingRequest();
-      params.setState({ kind: 'unavailable', sessionId: null, request, steps: fallbackSteps, message: errorText(error, t('discussionRoom.errors.startFailed')), roundCounter: 1 });
+      params.setState({ kind: 'unavailable', sessionId: null, request, steps: fallbackSteps, message: describeError(error, t('discussionRoom.errors.startFailed')), roundCounter: 1 });
     } finally {
-      isSubmittingRef.current = false; params.setIsSubmitting(false);
+      isSubmittingRef.current = false;
+      params.setIsSubmitting(false);
     }
   };
 
@@ -191,40 +263,34 @@ export function useDiscussionStreamController(params: UseDiscussionStreamControl
   ): Promise<void> => {
     const sessionId = params.activeSessionIdRef.current;
     if (sessionId === null || params.discussionClient?.resumeSession === undefined || resumeBusy) return;
-    setResumeBusy(true); setIncompatibleResumeError(null); params.setCopyMessage('');
+    setResumeBusy(true);
+    setIncompatibleResumeError(null);
+    params.setCopyMessage('');
     try {
       const updated = await params.discussionClient.resumeSession(sessionId, request);
       if (params.activeSessionIdRef.current !== sessionId) return;
-      onSuccess?.(); params.applySessionSnapshot(updated);
+      onSuccess?.();
+      params.applySessionSnapshot(updated);
       if (updated.status === 'running') void params.attachStream(updated.sessionId);
     } catch (error: unknown) {
+      if (params.activeSessionIdRef.current !== sessionId) return;
       setIncompatibleResumeError(extractIncompatibleResumeError(error));
-      params.setCopyMessage(errorText(error, t(errorKey)));
-    } finally { setResumeBusy(false); }
-  };
-
-  const runFork = async (
-    payload: ReturnType<typeof buildForkSessionRequestPayload>,
-    onErr: (msg: string) => void,
-    errorKey: 'discussionRoom.errors.forkBundleFailed' | 'discussionRoom.errors.forkFailed',
-  ): Promise<void> => {
-    const sessionId = params.activeSessionIdRef.current;
-    if (sessionId === null || params.discussionClient?.forkSession === undefined || forkBusy) return;
-    setForkBusy(true);
-    try {
-      applyForkedSession(await params.discussionClient.forkSession(sessionId, payload));
-    } catch (error: unknown) {
-      onErr(errorText(error, t(errorKey)));
-    } finally { setForkBusy(false); }
+      params.setCopyMessage(describeError(error, t(errorKey)));
+    } finally {
+      setResumeBusy(false);
+    }
   };
 
   return {
-    resumeBusy, incompatibleResumeError, extensionDecisionBusy, forkTargetTurnSeq, setForkTargetTurnSeq,
-    forkBusy, forkError, setForkError, stopBusy, stopError, resetStreamOverlays, startDiscussion,
+    resumeBusy, incompatibleResumeError, extensionDecisionBusy,
+    ...fork, stopBusy, stopError, resetStreamOverlays, startDiscussion,
     stopDiscussion: (): void => {
       const sessionId = params.activeSessionIdRef.current;
       if (sessionId === null || params.discussionClient === undefined) return;
-      void executeDiscussionStop({ sessionId, client: params.discussionClient, stopBusyRef, isActiveSession: (id) => params.activeSessionIdRef.current === id, detachViewerStream: params.detachViewerStream, onBusyChange: setStopBusy, onErrorChange: setStopError, onClearCopyMessage: () => params.setCopyMessage(''), onApplySnapshot: (snap) => { setStopError(null); params.applySessionSnapshot(snap); } });
+      void executeDiscussionStop({ sessionId, client: params.discussionClient, stopBusyRef, isActiveSession: (id) => params.activeSessionIdRef.current === id, detachViewerStream: params.detachViewerStream, onBusyChange: setStopBusy, onErrorChange: setStopError, onClearCopyMessage: () => params.setCopyMessage(''), onApplySnapshot: (snap) => {
+          setStopError(null);
+          params.applySessionSnapshot(snap);
+        } });
     },
     handleSubmitHumanIntervention: (message: string, options?: SubmitDiscussionInterventionOptions): void => {
       const sessionId = params.activeSessionIdRef.current;
@@ -232,35 +298,49 @@ export function useDiscussionStreamController(params: UseDiscussionStreamControl
       if (sessionId === null || params.discussionClient === undefined || trimmed.length === 0) return;
       const reqId = createInterventionRequestId();
       const promise = options !== undefined ? params.discussionClient.submitIntervention(sessionId, trimmed, undefined, reqId, options) : params.discussionClient.submitIntervention(sessionId, trimmed, undefined, reqId);
-      void promise.then((updated) => { if (params.activeSessionIdRef.current !== sessionId) return; params.applySessionSnapshot(updated); if (updated.status === 'running' && params.activeStreamSessionRef.current !== updated.sessionId) void params.attachStream(updated.sessionId); })
-        .catch((error: unknown) => { params.setCopyMessage(errorText(error, t('discussionRoom.errors.interventionFailed'))); });
+      void promise.then((updated) => {
+        if (params.activeSessionIdRef.current !== sessionId) return;
+        params.applySessionSnapshot(updated);
+        if (updated.status === 'running' && params.activeStreamSessionRef.current !== updated.sessionId) void params.attachStream(updated.sessionId);
+      })
+        .catch((error: unknown) => {
+          if (params.activeSessionIdRef.current !== sessionId) return;
+          params.setCopyMessage(describeError(error, t('discussionRoom.errors.interventionFailed')));
+        });
     },
     handleSubmitExtensionDecision: async (approve: boolean, extraRounds?: number): Promise<void> => {
       const sessionId = params.activeSessionIdRef.current;
       if (sessionId === null || params.discussionClient?.submitExtensionDecision === undefined || extensionDecisionBusy) return;
-      setExtensionDecisionBusy(true); params.setCopyMessage('');
+      setExtensionDecisionBusy(true);
+      params.setCopyMessage('');
       try {
         const updated = await params.discussionClient.submitExtensionDecision(sessionId, { approve, ...(extraRounds !== undefined ? { extraRounds } : {}) });
         if (params.activeSessionIdRef.current !== sessionId) return;
         params.applySessionSnapshot(updated);
         if (updated.status === 'running') void params.attachStream(updated.sessionId);
-      } catch (error: unknown) { params.setCopyMessage(errorText(error, t('discussionRoom.errors.extensionFailed'))); } finally { setExtensionDecisionBusy(false); }
+      } catch (error: unknown) {
+        if (params.activeSessionIdRef.current !== sessionId) return;
+        params.setCopyMessage(describeError(error, t('discussionRoom.errors.extensionFailed')));
+      } finally {
+        setExtensionDecisionBusy(false);
+      }
     },
     handleResumeDiscussion: (nextModels: DiscussionModelsMap, nextEffects: DiscussionEffectsMap): Promise<void> =>
-      runResume({ models: toWireDiscussionModels(nextModels, nextEffects, params.assistants, buildActiveSeatSkillsMap(params.moderatorSkillIds, params.debaterSkills, getActiveExtraDebaterRoles(nextModels))) }, 'discussionRoom.errors.resumeStoppedFailed', () => { params.setModels(nextModels); params.setEffects(nextEffects); }),
+      runResume({ models: toWireDiscussionModels(nextModels, nextEffects, params.assistants, buildActiveSeatSkillsMap(params.moderatorSkillIds, params.debaterSkills, getActiveExtraDebaterRoles(nextModels))) }, 'discussionRoom.errors.resumeStoppedFailed', () => {
+        params.setModels(nextModels);
+        params.setEffects(nextEffects);
+      }),
     handleResumeMultiparty: (request: ResumeDiscussionSessionRequest): Promise<void> => runResume(request, 'discussionRoom.errors.resumeFailed'),
-    handleForkWithCurrentPromptBundle: async (): Promise<void> => {
-      params.setCopyMessage('');
-      await runFork(buildForkSessionRequestPayload({ upToTurnSeq: resolveLatestTurnSeq(params.allTurns), branchLabel: '최신 프롬프트 번들 분기', steeringPrompt: null, applyCurrentPromptBundle: true, contextPreset: params.contextPreset, hasMultipartySpec: params.state.kind !== 'idle' && params.state.v2?.spec != null, models: params.models, effects: params.effects, assistants: params.assistants }), params.setCopyMessage, 'discussionRoom.errors.forkBundleFailed');
-    },
-    handleConfirmFork: async (input: { readonly branchLabel: string; readonly steeringPrompt: string | null; readonly upToPhaseId?: string | null | undefined; readonly moderatorSystemPromptId?: string | null | undefined }): Promise<void> => {
-      if (forkTargetTurnSeq === null) return;
-      setForkError(null);
-      await runFork(buildForkSessionRequestPayload({ upToTurnSeq: forkTargetTurnSeq, branchLabel: input.branchLabel, steeringPrompt: input.steeringPrompt, upToPhaseId: input.upToPhaseId, moderatorSystemPromptId: input.moderatorSystemPromptId, contextPreset: params.contextPreset, hasMultipartySpec: params.state.kind !== 'idle' && params.state.v2?.spec != null, models: params.models, effects: params.effects, assistants: params.assistants }), setForkError, 'discussionRoom.errors.forkFailed');
-    },
     handleComposerKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-      if (event.key === 'Escape' && params.skillPopoverOpen) { event.preventDefault(); params.setSkillPopoverManualOpen(false); return; }
-      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); void startDiscussion(); }
+      if (event.key === 'Escape' && params.skillPopoverOpen) {
+        event.preventDefault();
+        params.setSkillPopoverManualOpen(false);
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+        event.preventDefault();
+        void startDiscussion();
+      }
     },
   };
 }

@@ -113,13 +113,10 @@ export const enMcpAndSettings = {
     preflightNotSynced: 'Not synced',
     preflightDisabled: 'Disabled',
     preflightToolsHeading: 'Available tools ({{count}})',
-    preflightToolsToggleShow: 'Available tools',
-    preflightToolsToggleHide: 'Hide tools',
     cliSyncGroupLabel: 'CLI sync',
     cliSyncConnectAll: 'Connect all 3 CLIs',
     cliSyncConnectedTitle: '{{cli}} connected (click to disconnect)',
     cliSyncDisconnectedTitle: '{{cli}} not connected (click to connect)',
-    cliSyncActiveTag: 'Active',
     quickPasteTitle: 'Quick paste (JSON / URL / CLI command)',
     quickPastePlaceholder:
       'Paste mcpServers JSON, https://... URL, claude mcp add ..., or npx ...',

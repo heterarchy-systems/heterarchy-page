@@ -67,7 +67,6 @@ function ModelPoolChip({ model, included, locked, disabled, onToggle }: ModelPoo
 }
 
 export interface HandoffAllowedModelsPanelProps {
-  readonly executionMode?: 'dag' | undefined;
   readonly effectiveExcludedModelIds: readonly string[];
   readonly lockedExcludedModelIds: readonly string[];
   readonly manualExclusionCount: number;
@@ -402,7 +401,6 @@ export function HandoffDagSlotsPanel({
 }
 
 export interface HandoffCoordinatorAndPoolBarProps {
-  readonly executionMode?: 'dag' | undefined;
   readonly agentCount: number;
   readonly coordinatorModel: BenchmarkModelSpec;
   readonly coordinatorEffect: string;

@@ -8,7 +8,7 @@ import {
   TW_MODAL_SURFACE,
 } from '../../../styles/twTokens';
 import { AlertIcon, CheckIcon, CloseIcon, StopSquareIcon } from '../../icons/MonolineIcons';
-import type { OrganizationStopFeedback } from './useOrganizationLiveSync';
+import type { OrganizationStopFeedback } from './useOrganizationStopActions';
 
 /** Compact monoline Stop square icon button rendered on active running team rows in the directory tree. */
 export function TreeStopTeamButton({

@@ -100,9 +100,6 @@ export function buildCollabSessionTaskSummary(
     inspection !== null && inspection.session.collabSessionId === session.collabSessionId
       ? inspection.teamRuns
       : [];
-  const workingCount = teamRuns.filter(
-    (tr) => tr.runState === 'ACTIVE' || tr.runState === 'PLANNING' || tr.runState === 'CONVERGING',
-  ).length;
   const completedCount = teamRuns.filter((tr) => tr.runState === 'SETTLED').length;
   const totalCount = Math.max(session.selectedTeamIds.length, teamRuns.length);
   return {
@@ -114,10 +111,8 @@ export function buildCollabSessionTaskSummary(
     isLive: isCollabSessionInProgress(session.state),
     turnsUsed: teamRuns.length,
     maxTurns: Math.max(1, totalCount * (session.maxPeerRejectionRounds + 1)),
-    workingMemberCount: workingCount,
     completedMemberCount: completedCount,
     totalParticipatingCount: totalCount,
-    updatedAtMs: session.updatedAtMs,
   };
 }
 
@@ -187,7 +182,6 @@ export function projectCollabSessionExchanges(
     return {
       id: packet.packetId,
       dagRunId: packet.sourceDagRunId ?? session.collabSessionId,
-      runTitle: session.title,
       seq: packet.seq,
       kind: mapOfficialPacketKindToExchangeKind(packet.packetKind),
       packetKind: packet.packetKind,
@@ -202,7 +196,6 @@ export function projectCollabSessionExchanges(
       summary: packet.summary,
       promptPreview: truncateText(cleanPromptPreviewText(previewSource), PROMPT_PREVIEW_MAX_CHARS),
       fullPromptText: previewSource,
-      verifiedReceipt: false,
       bodyMarkdown: packet.bodyMarkdown,
       decisionRequest: packet.decisionRequest,
       riskAndStatus: packet.riskAndStatus,
@@ -460,7 +453,6 @@ export function extractLegacyFencedExchangesForRun(
     records.push({
       id: report.packetId,
       dagRunId: bundle.run.dagRunId,
-      runTitle: bundle.run.title,
       seq: report.seq,
       kind: 'delivery',
       packetKind: 'EXECUTIVE_REPORT',
@@ -475,7 +467,6 @@ export function extractLegacyFencedExchangesForRun(
       summary: report.summary,
       promptPreview: truncateText(cleanPromptPreviewText(report.bodyMarkdown), PROMPT_PREVIEW_MAX_CHARS),
       fullPromptText: report.bodyMarkdown,
-      verifiedReceipt: false,
       bodyMarkdown: report.bodyMarkdown,
       decisionRequest: report.decisionRequest,
       riskAndStatus: report.riskAndStatus,
@@ -489,7 +480,6 @@ export function extractLegacyFencedExchangesForRun(
     records.push({
       id: peer.packetId,
       dagRunId: bundle.run.dagRunId,
-      runTitle: bundle.run.title,
       seq: peer.seq,
       kind: mapOfficialPacketKindToExchangeKind(peer.packetKind),
       packetKind: peer.packetKind,
@@ -504,7 +494,6 @@ export function extractLegacyFencedExchangesForRun(
       summary: peer.summary,
       promptPreview: truncateText(cleanPromptPreviewText(peer.bodyMarkdown), PROMPT_PREVIEW_MAX_CHARS),
       fullPromptText: peer.bodyMarkdown,
-      verifiedReceipt: false,
       bodyMarkdown: peer.bodyMarkdown,
       acceptanceCriteria: peer.acceptanceCriteria,
       worktreeSnapshotOid: peer.worktreeSnapshotOid,

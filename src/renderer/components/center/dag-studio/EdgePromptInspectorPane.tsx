@@ -14,8 +14,7 @@ import {
   findPreviousAttemptReceipt,
   type HybridEdgeConnection,
 } from './hybridStudioModel';
-
-const utf8Encoder = new TextEncoder();
+import { utf8ByteLength } from '../../../../shared/text';
 
 function buildEdgePromptView(params: {
   readonly edge: HybridEdgeConnection;
@@ -64,7 +63,7 @@ function buildEdgePromptView(params: {
     assignedBrief: senderSummary,
     wakeupMessages,
     assembledPromptText,
-    byteLength: utf8Encoder.encode(assembledPromptText).byteLength,
+    byteLength: utf8ByteLength(assembledPromptText),
     edgeReceipt: receipt,
     previousAttemptReceipt: previousReceipt,
     activeRoundRecord: activeRound,

@@ -13,6 +13,7 @@ import {
   evaluateAcceptanceDraft,
   type AcceptanceCriteriaDraft,
 } from './acceptanceCriteriaDraft';
+import { describeError } from '../../api/gatewayErrors';
 
 export type PreflightComposerMode = 'chat' | 'dag';
 
@@ -216,7 +217,7 @@ export function useAutopilotPreflightGate(params: {
         launchAcceptance: step.criteria.length > 0 ? { criteria: step.criteria, captureBaseline } : undefined,
       };
     } catch (error: unknown) {
-      setErrorMessage(error instanceof Error ? error.message : 'Preflight failed');
+      setErrorMessage(describeError(error, 'Preflight failed'));
       return { shouldLaunch: false };
     } finally {
       setBusy(false);
@@ -274,7 +275,6 @@ export function useAutopilotPreflightGate(params: {
       setAnswers((prev) => ({ ...prev, [axis]: answer }));
     },
     dismissGate,
-    evaluateBeforeSubmit,
     evaluateOrDispatch,
     applyAnswersAndCompile,
     skipInterviewAndCompile,

@@ -26,7 +26,6 @@ export interface PlanHistoryBadgeInput {
 export interface PlanExecutionStatusSummary {
   readonly runId: string;
   readonly threadId?: string | undefined;
-  readonly executionMode: 'dag';
   readonly state: PlanExecutionLifecycleState;
   readonly title: string;
 }
@@ -50,7 +49,6 @@ export interface PlanRerunGuardState {
   readonly kind: 'running' | 'past_record';
   readonly runIds: readonly string[];
   readonly threadIds: readonly string[];
-  readonly executionMode: 'dag';
 }
 
 interface DagRunStateEntry {
@@ -143,7 +141,6 @@ function indexDraftExecutions(
     const summary: PlanExecutionStatusSummary = {
       runId: runKey,
       threadId: draft.threadId,
-      executionMode: 'dag',
       state,
       title: draft.title,
     };
@@ -174,7 +171,6 @@ function indexWorkspaceThreadExecutions(
       const summary: PlanExecutionStatusSummary = {
         runId: thread.dagRunId,
         threadId: thread.id,
-        executionMode: 'dag',
         state,
         title: thread.title,
       };
@@ -206,7 +202,6 @@ export function buildPlanExecutionStatusIndex(params: {
     if (!byRunId.has(runId)) {
       byRunId.set(runId, {
         runId,
-        executionMode: 'dag',
         state,
         title: run.title,
       });
@@ -266,7 +261,6 @@ export function resolvePlanHistoryEntryBadge(params: {
   }
   return {
     runId: latestLaunch.runId,
-    executionMode: 'dag',
     state: 'terminated',
     title: latestLaunch.title,
   };
@@ -312,6 +306,5 @@ export function resolvePlanRerunGuard(params: {
     kind: hasRunning ? 'running' : 'past_record',
     runIds: Array.from(runIdSet),
     threadIds: Array.from(threadIdSet),
-    executionMode: 'dag',
   };
 }

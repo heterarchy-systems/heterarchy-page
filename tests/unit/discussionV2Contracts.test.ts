@@ -298,7 +298,6 @@ describe('Desktop notification IPC & renderer helper boundaries', () => {
       body: '1회차 — 결론',
       category: 'discussion',
       dedupeKey: 'disc-epoch:retry-test:1',
-      toastDurationMs: 0,
     });
     if (item === null) {
       throw new Error('initial notification should be inserted');
@@ -315,13 +314,6 @@ describe('Desktop notification IPC & renderer helper boundaries', () => {
     let readAttempts = 0;
     let deleteAttempts = 0;
     const transport: NotificationPubSubTransport = {
-      listConsoleNotifications: () =>
-        Promise.resolve({
-          redisConnected: true,
-          channel: 'test',
-          retentionDays: 3,
-          items: [],
-        }),
       publishConsoleNotification: () => Promise.reject(new Error('unexpected publish')),
       markConsoleNotificationRead: () => {
         readAttempts += 1;
@@ -343,12 +335,6 @@ describe('Desktop notification IPC & renderer helper boundaries', () => {
         }
         return Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 });
       },
-      clearConsoleNotifications: () =>
-        Promise.resolve({
-          ok: true,
-          redisConnected: true,
-          unreadCount: 0,
-        }),
       triageConsoleNotifications: () =>
         Promise.resolve({
           ok: true,

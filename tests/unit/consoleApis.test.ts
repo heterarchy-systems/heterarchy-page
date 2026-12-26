@@ -153,23 +153,8 @@ expect(legacy.errorCode).toBeNull();
 
 describe('GatewayClient console endpoints', () => {
   it('posts chat requests with the exact wire body', async () => {
-    const { client, calls } = makeClient({
-      thread_id: 't',
-      turn_id: 'u',
-      reply: 'hi',
-      model_id: 'm',
-      provider: 'agy',
-      effect: 'high',
-      fast_mode: false,
-      latency_ms: 1,
-      created_at_ms: 1,
-      execution_status: 'completed',
-      reasoning_summary: null,
-      events: [],
-      error_code: null,
-      messages: [],
-    });
-    await client.sendConsoleChat({
+    const { client, calls } = makeClient({});
+    await expect(client.sendConsoleChatStream({
       threadId: 't',
       workspaceId: 'ws',
       workspaceName: 'Proj',
@@ -180,8 +165,8 @@ describe('GatewayClient console endpoints', () => {
       fastMode: true,
       attachedSkills: ['a'],
       approvalMode: 'read-only',
-    });
-    expect(calls[0]?.url).toBe('https://gw.test/diagnostics/console/chat');
+    })).rejects.toMatchObject({ code: 'STREAM_ENDED_WITHOUT_FINAL' });
+    expect(calls[0]?.url).toBe('https://gw.test/diagnostics/console/chat/stream');
     expect(calls[0]?.method).toBe('POST');
     expect(calls[0]?.body).toEqual({
       thread_id: 't',

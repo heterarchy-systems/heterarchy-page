@@ -238,7 +238,6 @@ export function buildHybridStudioModel(params: {
   readonly linkedDagRun: DagRunView | null | undefined;
   readonly convergenceProjection: ConsoleDagRunConvergenceResponse | null | undefined;
   readonly selectedRoundOrdinal: number | null;
-  readonly nodeStatusOf: (node: DagNodeView) => EffectiveDagNodeStatus;
 }): HybridStudioModel {
   const { nodes, edges, linkedDagRun, convergenceProjection, selectedRoundOrdinal } = params;
   const partitioned = partitionHybridNodes(nodes, linkedDagRun);

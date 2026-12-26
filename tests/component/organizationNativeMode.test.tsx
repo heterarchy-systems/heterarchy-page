@@ -1,3 +1,4 @@
+import { idleTeamsProjection, activeProfileView } from '../helpers/organizationProjection';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactElement } from 'react';
@@ -32,26 +33,12 @@ const PROJECT_ORGANIZATION_PATH = `/orchestrations/projects/${PROJECT_ID}/organi
 const EXTRA_PROFILE_ID = '9d9d9d9d-9d9d-4d9d-8d9d-9d9d9d9d9d9d';
 const SPARE_PROFILE_ID = 'aeaeaeae-aeae-4eae-8eae-aeaeaeaeaeae';
 
-function profile(profileId: string, displayName: string): AgentProfileView {
-  return {
-    profileId,
-    stableName: displayName.toLowerCase(),
-    displayName,
-    providerFamily: 'claude',
-    preferredModel: null,
-    preferredReasoning: null,
-    lifecycleState: 'active',
-    baseCapabilities: [],
-    revision: 1,
-  };
-}
-
 const PROFILES: readonly AgentProfileView[] = [
-  profile(ORCH_PROFILE_ID, 'Astra'),
-  profile(MEMBER_A_PROFILE_ID, 'Sol'),
-  profile(MEMBER_B_PROFILE_ID, 'Luna'),
-  profile(EXTRA_PROFILE_ID, 'Vega'),
-  profile(SPARE_PROFILE_ID, 'Rigel'),
+  activeProfileView(ORCH_PROFILE_ID, 'Astra'),
+  activeProfileView(MEMBER_A_PROFILE_ID, 'Sol'),
+  activeProfileView(MEMBER_B_PROFILE_ID, 'Luna'),
+  activeProfileView(EXTRA_PROFILE_ID, 'Vega'),
+  activeProfileView(SPARE_PROFILE_ID, 'Rigel'),
 ];
 
 interface Seen {
@@ -70,7 +57,6 @@ function fakeGateway(route: Route): { client: GatewayClient; seen: Seen[] } {
   const seen: Seen[] = [];
   const client = new GatewayClient({
     baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token' }),
     fetchImpl: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const raw = init?.body;
@@ -224,10 +210,12 @@ describe('Team formation limits', () => {
   }
 
   it('disables forming a team at the team cap, counting retired teams', () => {
+    const ledger = ledgerAt({ teamsUsed: 4, teamsLimit: 4 });
     render(
       <OrganizationTeamsTab
-        ledger={ledgerAt({ teamsUsed: 4, teamsLimit: 4 })}
+        ledger={ledger}
         profiles={PROFILES}
+        {...idleTeamsProjection(ledger, PROFILES)}
         readOnly={false}
         actions={{ addMember: vi.fn(), removeMember: vi.fn(), retireTeam: vi.fn(), launchTeamDag: vi.fn() }}
         onOpenBuilder={vi.fn()}
@@ -288,7 +276,6 @@ describe('Team formation limits', () => {
     const lateA: { resolve: ((response: Response) => void) | null } = { resolve: null };
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'orch-token' }),
       fetchImpl: (input) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         const path = new URL(url).pathname;

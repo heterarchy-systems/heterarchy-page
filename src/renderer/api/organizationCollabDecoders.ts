@@ -1,18 +1,20 @@
 import {
-  WireDecodeError,
-  decodeArray,
+  decodeStringList,
+  enumOf,
   expectArray,
   expectBoolean,
-  expectEnum,
-  expectInteger,
   expectNonEmptyString,
-  expectNullable,
-  expectOptionalField,
   expectRecord,
   expectString,
+  field,
   hasOwnField,
+  listOf,
+  nonNegativeInt,
+  optionalNullableField,
+  positiveInt,
+  WireDecodeError,
 } from '../../shared/decode';
-import { expectUuid, field, type FieldDecoder } from './nativeOrganizationDecoders';
+import { expectUuid } from './nativeOrganizationDecoders';
 import type {
   DeleteOrganizationCollabResponse,
   OrganizationCollabCandidateRepository,
@@ -37,6 +39,7 @@ import {
   ORGANIZATION_COLLAB_MAX_CANDIDATE_REQUEST_BYTES,
   ORGANIZATION_COLLAB_MAX_CANDIDATE_UNTRACKED_PATHS,
 } from './organizationCollabWire';
+import { utf8ByteLength } from '../../shared/text';
 
 const SESSION_STATES: readonly OrganizationCollabSessionState[] = [
   'PLANNING',
@@ -80,20 +83,6 @@ const DELEGATION_TRIGGERS: readonly OrganizationCollabDelegationTrigger[] = [
   'FINAL_COLLAB_SIGN_OFF',
 ];
 
-const nonNegativeInt: FieldDecoder<number> = (value, path) =>
-  expectInteger(value, path, { min: 0 });
-const positiveInt: FieldDecoder<number> = (value, path) =>
-  expectInteger(value, path, { min: 1 });
-
-function optionalNullable<T>(
-  rec: Record<string, unknown>,
-  key: string,
-  path: string,
-  decode: FieldDecoder<T>,
-): T | null {
-  return expectOptionalField(rec, key, path, (v, p) => expectNullable(v, p, decode)) ?? null;
-}
-
 function rejectUnknownFields(
   record: Record<string, unknown>,
   path: string,
@@ -135,7 +124,7 @@ function decodeCandidateRepository(value: unknown, path: string): OrganizationCo
 export function decodeOrganizationCollabCandidateScopeCapsule(
   source: string,
 ): OrganizationCollabCandidateScopeCapsule {
-  if (new TextEncoder().encode(source).byteLength > ORGANIZATION_COLLAB_MAX_CANDIDATE_REQUEST_BYTES) {
+  if (utf8ByteLength(source) > ORGANIZATION_COLLAB_MAX_CANDIDATE_REQUEST_BYTES) {
     throw new WireDecodeError('organization.collab.candidateScope', 'exceeds the 128 KiB byte limit');
   }
   let value: unknown;
@@ -188,7 +177,7 @@ export function decodeOrganizationCollabCandidateScopeCapsule(
     decodeCandidateCapsulePath(item, `${path}.allowedPaths[${String(index)}]`),
   );
   const allowedPathBytes = allowedPaths.reduce(
-    (bytes, allowedPath) => bytes + new TextEncoder().encode(allowedPath).byteLength,
+    (bytes, allowedPath) => bytes + utf8ByteLength(allowedPath),
     0,
   );
   if (allowedPathBytes > ORGANIZATION_COLLAB_MAX_CANDIDATE_ALLOWED_PATH_BYTES) {
@@ -209,14 +198,14 @@ export function decodeOrganizationCollabSession(
     requestId: field(rec, 'requestId', path, expectNonEmptyString),
     title: field(rec, 'title', path, expectString),
     prompt: field(rec, 'prompt', path, expectString),
-    state: field(rec, 'state', path, (v, p) => expectEnum(v, p, SESSION_STATES)),
-    selectionMode: field(rec, 'selectionMode', path, (v, p) => expectEnum(v, p, SELECTION_MODES)),
-    selectedTeamIds: field(rec, 'selectedTeamIds', path, (v, p) => decodeArray(v, p, expectString)),
+    state: field(rec, 'state', path, enumOf(SESSION_STATES)),
+    selectionMode: field(rec, 'selectionMode', path, enumOf(SELECTION_MODES)),
+    selectedTeamIds: field(rec, 'selectedTeamIds', path, decodeStringList),
     ceoFullDelegation: field(rec, 'ceoFullDelegation', path, expectBoolean),
     maxPeerRejectionRounds: field(rec, 'maxPeerRejectionRounds', path, nonNegativeInt),
     peerRejectionCount: field(rec, 'peerRejectionCount', path, nonNegativeInt),
-    humanReviewReason: optionalNullable(rec, 'humanReviewReason', path, expectString),
-    ownerInboxItemId: optionalNullable(rec, 'ownerInboxItemId', path, expectNonEmptyString),
+    humanReviewReason: optionalNullableField(rec, 'humanReviewReason', path, expectString),
+    ownerInboxItemId: optionalNullableField(rec, 'ownerInboxItemId', path, expectNonEmptyString),
     createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
     updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
   };
@@ -233,11 +222,11 @@ function decodeOrganizationCollabTeamRun(
     teamName: field(rec, 'teamName', path, expectString),
     dagRunId: field(rec, 'dagRunId', path, expectNonEmptyString),
     attemptRound: field(rec, 'attemptRound', path, positiveInt),
-    runState: optionalNullable(rec, 'runState', path, (v, p) => expectEnum(v, p, TEAM_RUN_STATES)),
-    worktreeRef: optionalNullable(rec, 'worktreeRef', path, expectString),
-    promotedCommitOid: optionalNullable(rec, 'promotedCommitOid', path, expectString),
+    runState: optionalNullableField(rec, 'runState', path, enumOf(TEAM_RUN_STATES)),
+    worktreeRef: optionalNullableField(rec, 'worktreeRef', path, expectString),
+    promotedCommitOid: optionalNullableField(rec, 'promotedCommitOid', path, expectString),
     startedAtMs: field(rec, 'startedAtMs', path, nonNegativeInt),
-    settledAtMs: optionalNullable(rec, 'settledAtMs', path, nonNegativeInt),
+    settledAtMs: optionalNullableField(rec, 'settledAtMs', path, nonNegativeInt),
   };
 }
 
@@ -250,22 +239,20 @@ function decodeOrganizationCollabPacket(
     packetId: field(rec, 'packetId', path, expectNonEmptyString),
     collabSessionId: field(rec, 'collabSessionId', path, expectNonEmptyString),
     seq: field(rec, 'seq', path, positiveInt),
-    packetKind: field(rec, 'packetKind', path, (v, p) => expectEnum(v, p, PACKET_KINDS)),
-    sourceDagRunId: optionalNullable(rec, 'sourceDagRunId', path, expectNonEmptyString),
-    fromUnitKind: field(rec, 'fromUnitKind', path, (v, p) => expectEnum(v, p, UNIT_KINDS)),
-    fromTeamId: optionalNullable(rec, 'fromTeamId', path, expectNonEmptyString),
+    packetKind: field(rec, 'packetKind', path, enumOf(PACKET_KINDS)),
+    sourceDagRunId: optionalNullableField(rec, 'sourceDagRunId', path, expectNonEmptyString),
+    fromUnitKind: field(rec, 'fromUnitKind', path, enumOf(UNIT_KINDS)),
+    fromTeamId: optionalNullableField(rec, 'fromTeamId', path, expectNonEmptyString),
     fromDisplayName: field(rec, 'fromDisplayName', path, expectString),
-    toUnitKind: field(rec, 'toUnitKind', path, (v, p) => expectEnum(v, p, UNIT_KINDS)),
-    toTeamId: optionalNullable(rec, 'toTeamId', path, expectNonEmptyString),
+    toUnitKind: field(rec, 'toUnitKind', path, enumOf(UNIT_KINDS)),
+    toTeamId: optionalNullableField(rec, 'toTeamId', path, expectNonEmptyString),
     toDisplayName: field(rec, 'toDisplayName', path, expectString),
     summary: field(rec, 'summary', path, expectString),
     bodyMarkdown: field(rec, 'bodyMarkdown', path, expectString),
-    decisionRequest: optionalNullable(rec, 'decisionRequest', path, expectString),
-    riskAndStatus: optionalNullable(rec, 'riskAndStatus', path, expectString),
-    acceptanceCriteria: field(rec, 'acceptanceCriteria', path, (v, p) =>
-      decodeArray(v, p, expectString),
-    ),
-    worktreeSnapshotOid: optionalNullable(rec, 'worktreeSnapshotOid', path, expectString),
+    decisionRequest: optionalNullableField(rec, 'decisionRequest', path, expectString),
+    riskAndStatus: optionalNullableField(rec, 'riskAndStatus', path, expectString),
+    acceptanceCriteria: field(rec, 'acceptanceCriteria', path, decodeStringList),
+    worktreeSnapshotOid: optionalNullableField(rec, 'worktreeSnapshotOid', path, expectString),
     createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
   };
 }
@@ -279,9 +266,7 @@ function decodeOrganizationCollabDelegatedReceipt(
     receiptId: field(rec, 'receiptId', path, expectNonEmptyString),
     collabSessionId: field(rec, 'collabSessionId', path, expectNonEmptyString),
     seq: field(rec, 'seq', path, positiveInt),
-    triggerReason: field(rec, 'triggerReason', path, (v, p) =>
-      expectEnum(v, p, DELEGATION_TRIGGERS),
-    ),
+    triggerReason: field(rec, 'triggerReason', path, enumOf(DELEGATION_TRIGGERS)),
     decisionSummary: field(rec, 'decisionSummary', path, expectString),
     rationaleMarkdown: field(rec, 'rationaleMarkdown', path, expectString),
     withinWorkspaceSandbox: field(rec, 'withinWorkspaceSandbox', path, expectBoolean),
@@ -295,9 +280,7 @@ export function decodeOrganizationCollabListResponse(
 ): OrganizationCollabListResponse {
   const path = 'orchestration.organizationCollabList';
   const rec = expectRecord(value, path);
-  const sessions = field(rec, 'sessions', path, (v, p) =>
-    decodeArray(v, p, decodeOrganizationCollabSession),
-  );
+  const sessions = field(rec, 'sessions', path, listOf(decodeOrganizationCollabSession));
   if (expectedOrganizationId !== undefined) {
     const expected = expectedOrganizationId.toLowerCase();
     for (let i = 0; i < sessions.length; i += 1) {
@@ -335,15 +318,9 @@ export function decodeOrganizationCollabInspection(
   ) {
     throw new WireDecodeError(`${path}.session.collabSessionId`, 'does not match requested session');
   }
-  const teamRuns = field(rec, 'teamRuns', path, (v, p) =>
-    decodeArray(v, p, decodeOrganizationCollabTeamRun),
-  );
-  const packets = field(rec, 'packets', path, (v, p) =>
-    decodeArray(v, p, decodeOrganizationCollabPacket),
-  );
-  const delegatedReceipts = field(rec, 'delegatedReceipts', path, (v, p) =>
-    decodeArray(v, p, decodeOrganizationCollabDelegatedReceipt),
-  );
+  const teamRuns = field(rec, 'teamRuns', path, listOf(decodeOrganizationCollabTeamRun));
+  const packets = field(rec, 'packets', path, listOf(decodeOrganizationCollabPacket));
+  const delegatedReceipts = field(rec, 'delegatedReceipts', path, listOf(decodeOrganizationCollabDelegatedReceipt));
   return { session, teamRuns, packets, delegatedReceipts };
 }
 
@@ -371,8 +348,6 @@ export function decodeDeleteOrganizationCollabResponse(
     throw new WireDecodeError(`${path}.collabSessionId`, 'does not match requested session');
   }
   const deleted = field(rec, 'deleted', path, expectBoolean);
-  const deletedDagRunIds = field(rec, 'deletedDagRunIds', path, (v, p) =>
-    decodeArray(v, p, expectString),
-  );
+  const deletedDagRunIds = field(rec, 'deletedDagRunIds', path, decodeStringList);
   return { organizationId, collabSessionId, deleted, deletedDagRunIds };
 }

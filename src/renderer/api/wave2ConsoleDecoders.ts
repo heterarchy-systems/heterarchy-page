@@ -1,19 +1,22 @@
 import {
-  WireDecodeError,
-  decodeArray,
+  decodeStringList,
+  enumOf,
   expectBoolean,
-  expectEnum,
-  expectInteger,
   expectNonEmptyString,
-  expectNullable,
   expectOptionalField,
   expectRecord,
   expectString,
-  requireField,
+  field,
+  listOf,
+  nonNegativeInt,
+  nullableField,
+  optionalNullableField,
+  positiveInt,
+  WireDecodeError,
 } from '../../shared/decode';
 import { parseDagRunId, parseWorkspaceId } from '../../shared/ids';
 import { TASK_LANES } from './dagConvergenceDecoders';
-import type { DagRunAcceptanceCriterionInput, DiscussionAdrReceipt } from './types';
+import type { DagRunAcceptanceCriterionInput } from './types';
 import type {
   AutopilotCoverageAxis,
   AutopilotCoverageQuestion,
@@ -29,7 +32,6 @@ ConsoleMcpRegistryResponse,
   DagMemoryAdmissionReceipt,
   DeferredMemoryDecisionItem,
   DiscoveredMcpCandidateItem,
-  DiscoveredMcpCandidatesResponse,
   DoctorActionKind,
   DoctorReceiptStatus,
   McpPinnedTool,
@@ -48,6 +50,8 @@ ConsoleMcpRegistryResponse,
   SubsystemId,
   SubsystemTier,
 } from './wave2ConsoleTypes';
+import { decodeDiscussionAdrReceipt } from './decoders/discussionArtifactDecoders';
+import { describeError } from './gatewayErrors';
 
 const SUBSYSTEM_IDS: readonly SubsystemId[] = [
   'core_forge',
@@ -130,14 +134,6 @@ const MCP_REGISTRY_PROBE_STATUSES: readonly ConsoleMcpRegistryProbeStatus[] = [
   'disabled',
 ];
 
-export const READ_ONLY_MCP_ROLE_TARGETS: readonly McpRoleScopeTarget[] = [
-  'COORDINATOR',
-  'RESEARCHER',
-  'REVIEWER',
-  'VERIFIER',
-  'SYNTHESIZER',
-];
-
 export const FORBIDDEN_MCP_ENV_KEYS: readonly string[] = [
   'DYLD_FORCE_FLAT_NAMESPACE',
   'DYLD_FRAMEWORK_PATH',
@@ -161,7 +157,7 @@ function parseIdWithError<T>(parser: (raw: string) => T, raw: string, path: stri
   } catch (error: unknown) {
     throw new WireDecodeError(
       path,
-      error instanceof Error ? error.message : 'invalid identifier',
+      describeError(error, 'invalid identifier'),
     );
   }
 }
@@ -169,145 +165,82 @@ function parseIdWithError<T>(parser: (raw: string) => T, raw: string, path: stri
 function decodeSubsystemHealthEntry(value: unknown, path: string): SubsystemHealthEntry {
   const rec = expectRecord(value, path);
   return {
-    subsystem: expectEnum(requireField(rec, 'subsystem', path), `${path}.subsystem`, SUBSYSTEM_IDS),
-    tier: expectEnum(requireField(rec, 'tier', path), `${path}.tier`, SUBSYSTEM_TIERS),
-    status: expectEnum(requireField(rec, 'status', path), `${path}.status`, SUBSYSTEM_HEALTH_STATES),
-    reasonCode: expectNonEmptyString(requireField(rec, 'reasonCode', path), `${path}.reasonCode`),
-    summary: expectNonEmptyString(requireField(rec, 'summary', path), `${path}.summary`),
-    impact:
-      expectOptionalField(rec, 'impact', path, (v, p) => expectNullable(v, p, expectString)) ??
-      null,
-    latencyMs:
-      expectOptionalField(rec, 'latencyMs', path, (v, p) =>
-        expectNullable(v, p, (lv, lp) => expectInteger(lv, lp, { min: 0 })),
-      ) ?? null,
-    recommendedAction:
-      expectOptionalField(rec, 'recommendedAction', path, (v, p) =>
-        expectNullable(v, p, (av, ap) => expectEnum(av, ap, CANONICAL_DOCTOR_ACTIONS)),
-      ) ?? null,
+    subsystem: field(rec, 'subsystem', path, enumOf(SUBSYSTEM_IDS)),
+    tier: field(rec, 'tier', path, enumOf(SUBSYSTEM_TIERS)),
+    status: field(rec, 'status', path, enumOf(SUBSYSTEM_HEALTH_STATES)),
+    reasonCode: field(rec, 'reasonCode', path, expectNonEmptyString),
+    summary: field(rec, 'summary', path, expectNonEmptyString),
+    impact: optionalNullableField(rec, 'impact', path, expectString),
+    latencyMs: optionalNullableField(rec, 'latencyMs', path, nonNegativeInt),
+    recommendedAction: optionalNullableField(rec, 'recommendedAction', path, enumOf(CANONICAL_DOCTOR_ACTIONS)),
   };
 }
 
-export function decodeConsoleSystemHealthResponse(
-  value: unknown,
-  path = 'diagnostics.systemHealth',
-): ConsoleSystemHealthResponse {
+export function decodeConsoleSystemHealthResponse(value: unknown): ConsoleSystemHealthResponse {
+  const path = 'diagnostics.systemHealth';
   const rec = expectRecord(value, path);
   return {
-    overallStatus: expectEnum(
-      requireField(rec, 'overallStatus', path),
-      `${path}.overallStatus`,
-      SUBSYSTEM_HEALTH_STATES,
-    ),
-    coreOperational: expectBoolean(
-      requireField(rec, 'coreOperational', path),
-      `${path}.coreOperational`,
-    ),
-    degradedAuxiliaryCount: expectInteger(requireField(rec, 'degradedAuxiliaryCount', path), `${path}.degradedAuxiliaryCount`, { min: 0 }),
-    checkedAtMs: expectInteger(requireField(rec, 'checkedAtMs', path), `${path}.checkedAtMs`, { min: 0 }),
-    core: decodeArray(requireField(rec, 'core', path), `${path}.core`, decodeSubsystemHealthEntry),
-    auxiliary: decodeArray(
-      requireField(rec, 'auxiliary', path),
-      `${path}.auxiliary`,
-      decodeSubsystemHealthEntry,
-    ),
-    availableDoctorActions: decodeArray(
-      requireField(rec, 'availableDoctorActions', path),
-      `${path}.availableDoctorActions`,
-      (v, p) => expectEnum(v, p, CANONICAL_DOCTOR_ACTIONS),
-    ),
+    overallStatus: field(rec, 'overallStatus', path, enumOf(SUBSYSTEM_HEALTH_STATES)),
+    coreOperational: field(rec, 'coreOperational', path, expectBoolean),
+    degradedAuxiliaryCount: field(rec, 'degradedAuxiliaryCount', path, nonNegativeInt),
+    checkedAtMs: field(rec, 'checkedAtMs', path, nonNegativeInt),
+    core: field(rec, 'core', path, listOf(decodeSubsystemHealthEntry)),
+    auxiliary: field(rec, 'auxiliary', path, listOf(decodeSubsystemHealthEntry)),
+    availableDoctorActions: field(rec, 'availableDoctorActions', path, listOf(enumOf(CANONICAL_DOCTOR_ACTIONS))),
   };
 }
 
 function decodeDoctorStepResult(value: unknown, path: string): ConsoleDoctorStepResult {
   const rec = expectRecord(value, path);
   return {
-    name: expectNonEmptyString(requireField(rec, 'name', path), `${path}.name`),
-    status: expectEnum(requireField(rec, 'status', path), `${path}.status`, DOCTOR_RECEIPT_STATUSES),
-    reasonCode: expectNonEmptyString(requireField(rec, 'reasonCode', path), `${path}.reasonCode`),
-    detail: expectNonEmptyString(requireField(rec, 'detail', path), `${path}.detail`),
+    name: field(rec, 'name', path, expectNonEmptyString),
+    status: field(rec, 'status', path, enumOf(DOCTOR_RECEIPT_STATUSES)),
+    reasonCode: field(rec, 'reasonCode', path, expectNonEmptyString),
+    detail: field(rec, 'detail', path, expectNonEmptyString),
   };
 }
 
-export function decodeConsoleDoctorReceiptResponse(
-  value: unknown,
-  path = 'diagnostics.doctorReceipt',
-): ConsoleDoctorReceiptResponse {
+export function decodeConsoleDoctorReceiptResponse(value: unknown): ConsoleDoctorReceiptResponse {
+  const path = 'diagnostics.doctorReceipt';
   const rec = expectRecord(value, path);
   return {
-    receiptId: expectNonEmptyString(requireField(rec, 'receiptId', path), `${path}.receiptId`),
-    action: expectEnum(
-      requireField(rec, 'action', path),
-      `${path}.action`,
-      CANONICAL_DOCTOR_ACTIONS,
-    ),
-    idempotent: expectBoolean(requireField(rec, 'idempotent', path), `${path}.idempotent`),
-    status: expectEnum(requireField(rec, 'status', path), `${path}.status`, DOCTOR_RECEIPT_STATUSES),
-    subsystem:
-      expectOptionalField(rec, 'subsystem', path, (v, p) =>
-        expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, SUBSYSTEM_IDS)),
-      ) ?? null,
-    beforeStatus:
-      expectOptionalField(rec, 'beforeStatus', path, (v, p) =>
-        expectNullable(v, p, (hv, hp) => expectEnum(hv, hp, SUBSYSTEM_HEALTH_STATES)),
-      ) ?? null,
-    afterStatus:
-      expectOptionalField(rec, 'afterStatus', path, (v, p) =>
-        expectNullable(v, p, (hv, hp) => expectEnum(hv, hp, SUBSYSTEM_HEALTH_STATES)),
-      ) ?? null,
-    summary: expectNonEmptyString(requireField(rec, 'summary', path), `${path}.summary`),
-    executedAtMs: expectInteger(requireField(rec, 'executedAtMs', path), `${path}.executedAtMs`, {
-      min: 0,
-    }),
-    steps: decodeArray(requireField(rec, 'steps', path), `${path}.steps`, decodeDoctorStepResult),
-    recommendedCommands: decodeArray(
-      requireField(rec, 'recommendedCommands', path),
-      `${path}.recommendedCommands`,
-      expectString,
-    ),
+    receiptId: field(rec, 'receiptId', path, expectNonEmptyString),
+    action: field(rec, 'action', path, enumOf(CANONICAL_DOCTOR_ACTIONS)),
+    idempotent: field(rec, 'idempotent', path, expectBoolean),
+    status: field(rec, 'status', path, enumOf(DOCTOR_RECEIPT_STATUSES)),
+    subsystem: optionalNullableField(rec, 'subsystem', path, enumOf(SUBSYSTEM_IDS)),
+    beforeStatus: optionalNullableField(rec, 'beforeStatus', path, enumOf(SUBSYSTEM_HEALTH_STATES)),
+    afterStatus: optionalNullableField(rec, 'afterStatus', path, enumOf(SUBSYSTEM_HEALTH_STATES)),
+    summary: field(rec, 'summary', path, expectNonEmptyString),
+    executedAtMs: field(rec, 'executedAtMs', path, nonNegativeInt),
+    steps: field(rec, 'steps', path, listOf(decodeDoctorStepResult)),
+    recommendedCommands: field(rec, 'recommendedCommands', path, decodeStringList),
   };
 }
 
 function decodeAutopilotQuestion(value: unknown, path: string): AutopilotCoverageQuestion {
   const rec = expectRecord(value, path);
   return {
-    axis: expectEnum(requireField(rec, 'axis', path), `${path}.axis`, AUTOPILOT_COVERAGE_AXES),
-    prompt: expectNonEmptyString(requireField(rec, 'prompt', path), `${path}.prompt`),
-    suggestedOptions: decodeArray(
-      requireField(rec, 'suggestedOptions', path),
-      `${path}.suggestedOptions`,
-      expectNonEmptyString,
-    ),
+    axis: field(rec, 'axis', path, enumOf(AUTOPILOT_COVERAGE_AXES)),
+    prompt: field(rec, 'prompt', path, expectNonEmptyString),
+    suggestedOptions: field(rec, 'suggestedOptions', path, listOf(expectNonEmptyString)),
   };
 }
 
 function decodeCompiledCriterion(value: unknown, path: string): DagRunAcceptanceCriterionInput {
   const rec = expectRecord(value, path);
   return {
-    id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
-    text: expectNonEmptyString(requireField(rec, 'text', path), `${path}.text`),
+    id: field(rec, 'id', path, expectNonEmptyString),
+    text: field(rec, 'text', path, expectNonEmptyString),
   };
 }
 
-export function decodeAutopilotPreflightCoverageResponse(
-  value: unknown,
-  path = 'diagnostics.autopilotPreflight',
-): AutopilotPreflightCoverageResponse {
+export function decodeAutopilotPreflightCoverageResponse(value: unknown): AutopilotPreflightCoverageResponse {
+  const path = 'diagnostics.autopilotPreflight';
   const rec = expectRecord(value, path);
-  const status = expectEnum(
-    requireField(rec, 'status', path),
-    `${path}.status`,
-    AUTOPILOT_COVERAGE_STATUSES,
-  );
-  const readyToLaunch = expectBoolean(
-    requireField(rec, 'readyToLaunch', path),
-    `${path}.readyToLaunch`,
-  );
-  const interviewQuestions = decodeArray(
-    requireField(rec, 'interviewQuestions', path),
-    `${path}.interviewQuestions`,
-    decodeAutopilotQuestion,
-  );
+  const status = field(rec, 'status', path, enumOf(AUTOPILOT_COVERAGE_STATUSES));
+  const readyToLaunch = field(rec, 'readyToLaunch', path, expectBoolean);
+  const interviewQuestions = field(rec, 'interviewQuestions', path, listOf(decodeAutopilotQuestion));
   if (status === 'needs_interview' && (readyToLaunch || interviewQuestions.length === 0)) {
     throw new WireDecodeError(
       path,
@@ -317,59 +250,36 @@ export function decodeAutopilotPreflightCoverageResponse(
   return {
     status,
     readyToLaunch,
-    coveredAxes: decodeArray(requireField(rec, 'coveredAxes', path), `${path}.coveredAxes`, (v, p) =>
-      expectEnum(v, p, AUTOPILOT_COVERAGE_AXES),
-    ),
-    missingAxes: decodeArray(requireField(rec, 'missingAxes', path), `${path}.missingAxes`, (v, p) =>
-      expectEnum(v, p, AUTOPILOT_COVERAGE_AXES),
-    ),
+    coveredAxes: field(rec, 'coveredAxes', path, listOf(enumOf(AUTOPILOT_COVERAGE_AXES))),
+    missingAxes: field(rec, 'missingAxes', path, listOf(enumOf(AUTOPILOT_COVERAGE_AXES))),
     interviewQuestions,
-    compiledAcceptanceCriteria: decodeArray(
-      requireField(rec, 'compiledAcceptanceCriteria', path),
-      `${path}.compiledAcceptanceCriteria`,
-      decodeCompiledCriterion,
-    ),
-    taskLane:
-      expectOptionalField(rec, 'taskLane', path, (v, p) =>
-        expectNullable(v, p, (lv, lp) => expectEnum(lv, lp, TASK_LANES)),
-      ) ?? null,
+    compiledAcceptanceCriteria: field(rec, 'compiledAcceptanceCriteria', path, listOf(decodeCompiledCriterion)),
+    taskLane: optionalNullableField(rec, 'taskLane', path, enumOf(TASK_LANES)),
   };
 }
 
 function decodeMemoryProvenance(value: unknown, path: string): MemoryProvenance {
   const rec = expectRecord(value, path);
-  const eventSeqStart = expectInteger(
-    requireField(rec, 'eventSeqStart', path),
-    `${path}.eventSeqStart`,
-    { min: 1 },
-  );
-  const eventSeqEnd = expectInteger(requireField(rec, 'eventSeqEnd', path), `${path}.eventSeqEnd`, {
-    min: 1,
-  });
+  const eventSeqStart = field(rec, 'eventSeqStart', path, positiveInt);
+  const eventSeqEnd = field(rec, 'eventSeqEnd', path, positiveInt);
   if (eventSeqEnd < eventSeqStart) {
     throw new WireDecodeError(`${path}.eventSeqEnd`, 'eventSeqEnd must be >= eventSeqStart');
   }
   return {
     dagRunId: parseIdWithError(
       parseDagRunId,
-      expectNonEmptyString(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
+      field(rec, 'dagRunId', path, expectNonEmptyString),
       `${path}.dagRunId`,
     ),
     workspaceId: parseIdWithError(
       parseWorkspaceId,
-      expectNonEmptyString(requireField(rec, 'workspaceId', path), `${path}.workspaceId`),
+      field(rec, 'workspaceId', path, expectNonEmptyString),
       `${path}.workspaceId`,
     ),
-    convergedCommitOid: expectNonEmptyString(
-      requireField(rec, 'convergedCommitOid', path),
-      `${path}.convergedCommitOid`,
-    ),
+    convergedCommitOid: field(rec, 'convergedCommitOid', path, expectNonEmptyString),
     eventSeqStart,
     eventSeqEnd,
-    verificationReceiptSha256: expectNonEmptyString(
-      requireField(rec, 'verificationReceiptSha256', path),
-      `${path}.verificationReceiptSha256`,
-    ),
+    verificationReceiptSha256: field(rec, 'verificationReceiptSha256', path, expectNonEmptyString),
   };
 }
 
@@ -379,120 +289,54 @@ function decodeDeferredMemoryDecisionItem(
 ): DeferredMemoryDecisionItem {
   const rec = expectRecord(value, path);
   return {
-    decisionId: expectNonEmptyString(requireField(rec, 'decisionId', path), `${path}.decisionId`),
+    decisionId: field(rec, 'decisionId', path, expectNonEmptyString),
     dagRunId: parseIdWithError(
       parseDagRunId,
-      expectNonEmptyString(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
+      field(rec, 'dagRunId', path, expectNonEmptyString),
       `${path}.dagRunId`,
     ),
     workspaceId: parseIdWithError(
       parseWorkspaceId,
-      expectNonEmptyString(requireField(rec, 'workspaceId', path), `${path}.workspaceId`),
+      field(rec, 'workspaceId', path, expectNonEmptyString),
       `${path}.workspaceId`,
     ),
-    candidateSlug: expectNonEmptyString(
-      requireField(rec, 'candidateSlug', path),
-      `${path}.candidateSlug`,
-    ),
-    title: expectNonEmptyString(requireField(rec, 'title', path), `${path}.title`),
-    targetPath: expectNonEmptyString(requireField(rec, 'targetPath', path), `${path}.targetPath`),
-    tags: decodeArray(requireField(rec, 'tags', path), `${path}.tags`, expectString),
-    markdownBody: expectNonEmptyString(
-      requireField(rec, 'markdownBody', path),
-      `${path}.markdownBody`,
-    ),
-    rationale: expectNonEmptyString(requireField(rec, 'rationale', path), `${path}.rationale`),
-    idempotencyKey: expectNonEmptyString(
-      requireField(rec, 'idempotencyKey', path),
-      `${path}.idempotencyKey`,
-    ),
-    provenance: decodeMemoryProvenance(
-      requireField(rec, 'provenance', path),
-      `${path}.provenance`,
-    ),
-    eventSeqRange: expectNonEmptyString(
-      requireField(rec, 'eventSeqRange', path),
-      `${path}.eventSeqRange`,
-    ),
-    status: expectEnum(requireField(rec, 'status', path), `${path}.status`, MEMORY_STATUSES),
-    createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`, {
-      min: 0,
-    }),
-    updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
-      min: 0,
-    }),
+    candidateSlug: field(rec, 'candidateSlug', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectNonEmptyString),
+    targetPath: field(rec, 'targetPath', path, expectNonEmptyString),
+    tags: field(rec, 'tags', path, decodeStringList),
+    markdownBody: field(rec, 'markdownBody', path, expectNonEmptyString),
+    rationale: field(rec, 'rationale', path, expectNonEmptyString),
+    idempotencyKey: field(rec, 'idempotencyKey', path, expectNonEmptyString),
+    provenance: field(rec, 'provenance', path, decodeMemoryProvenance),
+    eventSeqRange: field(rec, 'eventSeqRange', path, expectNonEmptyString),
+    status: field(rec, 'status', path, enumOf(MEMORY_STATUSES)),
+    createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
   };
 }
 
-export function decodePendingMemoryAdmissionsResponse(
-  value: unknown,
-  path = 'diagnostics.pendingMemoryAdmissions',
-): PendingMemoryAdmissionsResponse {
+export function decodePendingMemoryAdmissionsResponse(value: unknown): PendingMemoryAdmissionsResponse {
+  const path = 'diagnostics.pendingMemoryAdmissions';
   const rec = expectRecord(value, path);
   return {
-    items: decodeArray(
-      requireField(rec, 'items', path),
-      `${path}.items`,
-      decodeDeferredMemoryDecisionItem,
-    ),
+    items: field(rec, 'items', path, listOf(decodeDeferredMemoryDecisionItem)),
   };
 }
 
-function decodeAlexandriaAdrReceipt(value: unknown, path: string): DiscussionAdrReceipt {
+export function decodeDagMemoryAdmissionReceipt(value: unknown): DagMemoryAdmissionReceipt {
+  const path = 'diagnostics.memoryAdmissionReceipt';
   const rec = expectRecord(value, path);
   return {
-    noteId: expectNonEmptyString(requireField(rec, 'noteId', path), `${path}.noteId`),
-    path: expectNonEmptyString(requireField(rec, 'path', path), `${path}.path`),
-    contentHash: expectNonEmptyString(
-      requireField(rec, 'contentHash', path),
-      `${path}.contentHash`,
-    ),
-    wikilink: expectString(requireField(rec, 'wikilink', path), `${path}.wikilink`),
-    savedAtMs: expectInteger(requireField(rec, 'savedAtMs', path), `${path}.savedAtMs`, { min: 0 }),
-  };
-}
-
-export function decodeDagMemoryAdmissionReceipt(
-  value: unknown,
-  path = 'diagnostics.memoryAdmissionReceipt',
-): DagMemoryAdmissionReceipt {
-  const rec = expectRecord(value, path);
-  return {
-    candidateSlug: expectNonEmptyString(
-      requireField(rec, 'candidateSlug', path),
-      `${path}.candidateSlug`,
-    ),
-    disposition: expectEnum(
-      requireField(rec, 'disposition', path),
-      `${path}.disposition`,
-      MEMORY_DISPOSITIONS,
-    ),
-    idempotencyKey: expectNonEmptyString(
-      requireField(rec, 'idempotencyKey', path),
-      `${path}.idempotencyKey`,
-    ),
-    rationale: expectNonEmptyString(requireField(rec, 'rationale', path), `${path}.rationale`),
-    provenance: decodeMemoryProvenance(
-      requireField(rec, 'provenance', path),
-      `${path}.provenance`,
-    ),
-    eventSeqRange: expectNonEmptyString(
-      requireField(rec, 'eventSeqRange', path),
-      `${path}.eventSeqRange`,
-    ),
-    alexandriaReceipt:
-      expectOptionalField(rec, 'alexandriaReceipt', path, (v, p) =>
-        expectNullable(v, p, decodeAlexandriaAdrReceipt),
-      ) ?? null,
-    deferredDecisionId:
-      expectOptionalField(rec, 'deferredDecisionId', path, (v, p) =>
-        expectNullable(v, p, expectNonEmptyString),
-      ) ?? null,
-    deferredStatus:
-      expectOptionalField(rec, 'deferredStatus', path, (v, p) =>
-        expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, MEMORY_STATUSES)),
-      ) ?? null,
-    replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
+    candidateSlug: field(rec, 'candidateSlug', path, expectNonEmptyString),
+    disposition: field(rec, 'disposition', path, enumOf(MEMORY_DISPOSITIONS)),
+    idempotencyKey: field(rec, 'idempotencyKey', path, expectNonEmptyString),
+    rationale: field(rec, 'rationale', path, expectNonEmptyString),
+    provenance: field(rec, 'provenance', path, decodeMemoryProvenance),
+    eventSeqRange: field(rec, 'eventSeqRange', path, expectNonEmptyString),
+    alexandriaReceipt: optionalNullableField(rec, 'alexandriaReceipt', path, decodeDiscussionAdrReceipt),
+    deferredDecisionId: optionalNullableField(rec, 'deferredDecisionId', path, expectNonEmptyString),
+    deferredStatus: optionalNullableField(rec, 'deferredStatus', path, enumOf(MEMORY_STATUSES)),
+    replayed: field(rec, 'replayed', path, expectBoolean),
   };
 }
 
@@ -506,15 +350,9 @@ function assertCleanEnvKeyName(raw: unknown, path: string): string {
 
 function decodeMcpServerItem(value: unknown, path: string): ConsoleMcpServerItem {
   const rec = expectRecord(value, path);
-  const transport = expectEnum(
-    requireField(rec, 'transport', path),
-    `${path}.transport`,
-    MCP_TRANSPORTS,
-  );
-  const command =
-    expectOptionalField(rec, 'command', path, (v, p) => expectNullable(v, p, expectString)) ?? null;
-  const url =
-    expectOptionalField(rec, 'url', path, (v, p) => expectNullable(v, p, expectString)) ?? null;
+  const transport = field(rec, 'transport', path, enumOf(MCP_TRANSPORTS));
+  const command = optionalNullableField(rec, 'command', path, expectString);
+  const url = optionalNullableField(rec, 'url', path, expectString);
   if (transport === 'stdio' && (command === null || command.trim().length === 0)) {
     throw new WireDecodeError(`${path}.command`, 'stdio MCP server requires command');
   }
@@ -522,64 +360,42 @@ function decodeMcpServerItem(value: unknown, path: string): ConsoleMcpServerItem
     throw new WireDecodeError(`${path}.url`, 'streamable_http MCP server requires url');
   }
   return {
-    serverId: expectNonEmptyString(requireField(rec, 'serverId', path), `${path}.serverId`),
-    displayName: expectNonEmptyString(
-      requireField(rec, 'displayName', path),
-      `${path}.displayName`,
-    ),
+    serverId: field(rec, 'serverId', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
     transport,
     command,
-    args: decodeArray(requireField(rec, 'args', path), `${path}.args`, expectString),
+    args: field(rec, 'args', path, decodeStringList),
     url,
-    envKeys: decodeArray(requireField(rec, 'envKeys', path), `${path}.envKeys`, assertCleanEnvKeyName),
-    accessClass: expectEnum(
-      requireField(rec, 'accessClass', path),
-      `${path}.accessClass`,
-      MCP_ACCESS_CLASSES,
-    ),
-    scope: expectEnum(requireField(rec, 'scope', path), `${path}.scope`, MCP_SCOPES),
-    workspaceIds: decodeArray(
-      requireField(rec, 'workspaceIds', path),
-      `${path}.workspaceIds`,
-      expectNonEmptyString,
-    ),
-    enabled: expectBoolean(requireField(rec, 'enabled', path), `${path}.enabled`),
-    pinnedTools: decodeArray(
-      requireField(rec, 'pinnedTools', path),
-      `${path}.pinnedTools`,
-      decodeMcpPinnedTool,
-    ),
-    description: expectString(requireField(rec, 'description', path), `${path}.description`),
-    updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
-      min: 0,
-    }),
+    envKeys: field(rec, 'envKeys', path, listOf(assertCleanEnvKeyName)),
+    accessClass: field(rec, 'accessClass', path, enumOf(MCP_ACCESS_CLASSES)),
+    scope: field(rec, 'scope', path, enumOf(MCP_SCOPES)),
+    workspaceIds: field(rec, 'workspaceIds', path, listOf(expectNonEmptyString)),
+    enabled: field(rec, 'enabled', path, expectBoolean),
+    pinnedTools: field(rec, 'pinnedTools', path, listOf(decodeMcpPinnedTool)),
+    description: field(rec, 'description', path, expectString),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
   };
 }
 
 function decodeMcpPinnedTool(value: unknown, path: string): McpPinnedTool {
   const rec = expectRecord(value, path);
-  const toolName = expectNonEmptyString(requireField(rec, 'toolName', path), `${path}.toolName`).trim();
+  const toolName = field(rec, 'toolName', path, expectNonEmptyString).trim();
   if (toolName.length === 0) {
     throw new WireDecodeError(`${path}.toolName`, 'expected non-empty tool name');
   }
-  const inputSchemaHash = expectString(
-    requireField(rec, 'inputSchemaHash', path),
-    `${path}.inputSchemaHash`,
-  );
+  const inputSchemaHash = field(rec, 'inputSchemaHash', path, expectString);
   if (!/^[0-9a-f]{64}$/.test(inputSchemaHash)) {
     throw new WireDecodeError(`${path}.inputSchemaHash`, 'expected lowercase SHA-256');
   }
   return {
     toolName,
     inputSchemaHash,
-    access: expectEnum(requireField(rec, 'access', path), `${path}.access`, ['READ', 'WRITE'] as const),
+    access: field(rec, 'access', path, enumOf(['READ', 'WRITE'] as const)),
   };
 }
 
-export function decodeConsoleMcpRegistryResponse(
-  value: unknown,
-  path = 'diagnostics.mcpRegistry',
-): ConsoleMcpRegistryResponse {
+export function decodeConsoleMcpRegistryResponse(value: unknown): ConsoleMcpRegistryResponse {
+  const path = 'diagnostics.mcpRegistry';
   const rec = expectRecord(value, path);
   const hasRunnerSyncStatus = Object.hasOwn(rec, 'runnerSyncStatus');
   const hasRunnerSyncSnapshotHash = Object.hasOwn(rec, 'runnerSyncSnapshotHash');
@@ -587,18 +403,10 @@ export function decodeConsoleMcpRegistryResponse(
     throw new WireDecodeError(path, 'Runner sync fields must be present together');
   }
   const runnerSyncStatus = hasRunnerSyncStatus
-    ? expectEnum(
-        requireField(rec, 'runnerSyncStatus', path),
-        `${path}.runnerSyncStatus`,
-        ['not_checked', 'applied', 'pending'] as const,
-      )
+    ? field(rec, 'runnerSyncStatus', path, enumOf(['not_checked', 'applied', 'pending'] as const))
     : 'not_checked';
   const runnerSyncSnapshotHash = hasRunnerSyncSnapshotHash
-    ? expectNullable(
-        requireField(rec, 'runnerSyncSnapshotHash', path),
-        `${path}.runnerSyncSnapshotHash`,
-        expectNonEmptyString,
-      )
+    ? nullableField(rec, 'runnerSyncSnapshotHash', path, expectNonEmptyString)
     : null;
   if (
     (runnerSyncStatus === 'not_checked' && runnerSyncSnapshotHash !== null) ||
@@ -607,141 +415,61 @@ export function decodeConsoleMcpRegistryResponse(
     throw new WireDecodeError(path, 'Runner sync status and snapshot hash disagree');
   }
   return {
-    servers: decodeArray(requireField(rec, 'servers', path), `${path}.servers`, decodeMcpServerItem),
-    catalogProfileHash: expectNonEmptyString(
-      requireField(rec, 'catalogProfileHash', path),
-      `${path}.catalogProfileHash`,
-    ),
+    servers: field(rec, 'servers', path, listOf(decodeMcpServerItem)),
+    catalogProfileHash: field(rec, 'catalogProfileHash', path, expectNonEmptyString),
     runnerSyncStatus,
     runnerSyncSnapshotHash,
-    discoveredCandidates:
-      expectOptionalField(rec, 'discoveredCandidates', path, (v, p) =>
-        decodeArray(v, p, decodeDiscoveredMcpCandidateItem),
-      ) ?? [],
+    discoveredCandidates: expectOptionalField(rec, 'discoveredCandidates', path, listOf(decodeDiscoveredMcpCandidateItem)) ?? [],
   };
 }
 
-export function decodeConsoleMcpRegistryProbeResponse(
-  value: unknown,
-  path = 'diagnostics.mcpRegistryProbe',
-): ConsoleMcpRegistryProbeResponse {
+export function decodeConsoleMcpRegistryProbeResponse(value: unknown): ConsoleMcpRegistryProbeResponse {
+  const path = 'diagnostics.mcpRegistryProbe';
   const rec = expectRecord(value, path);
-  const status = expectEnum(
-    requireField(rec, 'status', path),
-    `${path}.status`,
-    MCP_REGISTRY_PROBE_STATUSES,
-  );
-  const toolsCount = expectNullable(
-    requireField(rec, 'toolsCount', path),
-    `${path}.toolsCount`,
-    (inner, innerPath) => expectInteger(inner, innerPath, { min: 0 }),
-  );
+  const status = field(rec, 'status', path, enumOf(MCP_REGISTRY_PROBE_STATUSES));
+  const toolsCount = nullableField(rec, 'toolsCount', path, nonNegativeInt);
   if ((status === 'ready') !== (toolsCount !== null)) {
     throw new WireDecodeError(path, 'tool count does not match initialization status');
   }
   return {
-    serverId: expectNonEmptyString(requireField(rec, 'serverId', path), `${path}.serverId`),
+    serverId: field(rec, 'serverId', path, expectNonEmptyString),
     status,
     toolsCount,
   };
 }
 
-export function decodeResolveMcpRoleMountResponse(
-  value: unknown,
-  path = 'diagnostics.mcpRoleMount',
-): ResolveMcpRoleMountResponse {
+export function decodeResolveMcpRoleMountResponse(value: unknown): ResolveMcpRoleMountResponse {
+  const path = 'diagnostics.mcpRoleMount';
   const rec = expectRecord(value, path);
   return {
-    role: expectEnum(requireField(rec, 'role', path), `${path}.role`, MCP_ROLE_TARGETS),
-    workspaceId:
-      expectOptionalField(rec, 'workspaceId', path, (v, p) =>
-        expectNullable(v, p, expectNonEmptyString),
-      ) ?? null,
-    readOnlyEnforced: expectBoolean(
-      requireField(rec, 'readOnlyEnforced', path),
-      `${path}.readOnlyEnforced`,
-    ),
-    mountedServers: decodeArray(
-      requireField(rec, 'mountedServers', path),
-      `${path}.mountedServers`,
-      decodeMcpServerItem,
-    ),
-    outOfScopeServerIds: decodeArray(
-      requireField(rec, 'outOfScopeServerIds', path),
-      `${path}.outOfScopeServerIds`,
-      expectString,
-    ),
-    excludedServerIds: decodeArray(
-      requireField(rec, 'excludedServerIds', path),
-      `${path}.excludedServerIds`,
-      expectString,
-    ),
-    mcpProfileHash: expectNonEmptyString(
-      requireField(rec, 'mcpProfileHash', path),
-      `${path}.mcpProfileHash`,
-    ),
+    role: field(rec, 'role', path, enumOf(MCP_ROLE_TARGETS)),
+    workspaceId: optionalNullableField(rec, 'workspaceId', path, expectNonEmptyString),
+    readOnlyEnforced: field(rec, 'readOnlyEnforced', path, expectBoolean),
+    mountedServers: field(rec, 'mountedServers', path, listOf(decodeMcpServerItem)),
+    outOfScopeServerIds: field(rec, 'outOfScopeServerIds', path, decodeStringList),
+    excludedServerIds: field(rec, 'excludedServerIds', path, decodeStringList),
+    mcpProfileHash: field(rec, 'mcpProfileHash', path, expectNonEmptyString),
   };
 }
 
 function decodeDiscoveredMcpCandidateItem(value: unknown, path: string): DiscoveredMcpCandidateItem {
   const rec = expectRecord(value, path);
   return {
-    serverId: expectNonEmptyString(requireField(rec, 'serverId', path), `${path}.serverId`),
-    displayName: expectNonEmptyString(
-      requireField(rec, 'displayName', path),
-      `${path}.displayName`,
-    ),
-    source: expectEnum(requireField(rec, 'source', path), `${path}.source`, MCP_DISCOVERY_SOURCES),
-    sourcePath: expectString(requireField(rec, 'sourcePath', path), `${path}.sourcePath`),
-    transport: expectEnum(
-      requireField(rec, 'transport', path),
-      `${path}.transport`,
-      MCP_TRANSPORTS,
-    ),
-    command:
-      expectOptionalField(rec, 'command', path, (v, p) => expectNullable(v, p, expectString)) ??
-      null,
-    args: decodeArray(requireField(rec, 'args', path), `${path}.args`, expectString),
-    url: expectOptionalField(rec, 'url', path, (v, p) => expectNullable(v, p, expectString)) ?? null,
-    envKeys: decodeArray(requireField(rec, 'envKeys', path), `${path}.envKeys`, assertCleanEnvKeyName),
-    suggestedAccessClass: expectEnum(
-      requireField(rec, 'suggestedAccessClass', path),
-      `${path}.suggestedAccessClass`,
-      MCP_ACCESS_CLASSES,
-    ),
-    suggestedScope: expectEnum(
-      requireField(rec, 'suggestedScope', path),
-      `${path}.suggestedScope`,
-      MCP_SCOPES,
-    ),
-    suggestedWorkspaceIds: decodeArray(
-      requireField(rec, 'suggestedWorkspaceIds', path),
-      `${path}.suggestedWorkspaceIds`,
-      expectNonEmptyString,
-    ),
-    description: expectString(requireField(rec, 'description', path), `${path}.description`),
-    alreadyRegistered: expectBoolean(
-      requireField(rec, 'alreadyRegistered', path),
-      `${path}.alreadyRegistered`,
-    ),
-    importable: expectBoolean(requireField(rec, 'importable', path), `${path}.importable`),
-    unimportableReason:
-      expectOptionalField(rec, 'unimportableReason', path, (v, p) =>
-        expectNullable(v, p, expectString),
-      ) ?? null,
-  };
-}
-
-export function decodeDiscoveredMcpCandidatesResponse(
-  value: unknown,
-  path = 'diagnostics.mcpDiscovery',
-): DiscoveredMcpCandidatesResponse {
-  const rec = expectRecord(value, path);
-  return {
-    candidates: decodeArray(
-      requireField(rec, 'candidates', path),
-      `${path}.candidates`,
-      decodeDiscoveredMcpCandidateItem,
-    ),
+    serverId: field(rec, 'serverId', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
+    source: field(rec, 'source', path, enumOf(MCP_DISCOVERY_SOURCES)),
+    sourcePath: field(rec, 'sourcePath', path, expectString),
+    transport: field(rec, 'transport', path, enumOf(MCP_TRANSPORTS)),
+    command: optionalNullableField(rec, 'command', path, expectString),
+    args: field(rec, 'args', path, decodeStringList),
+    url: optionalNullableField(rec, 'url', path, expectString),
+    envKeys: field(rec, 'envKeys', path, listOf(assertCleanEnvKeyName)),
+    suggestedAccessClass: field(rec, 'suggestedAccessClass', path, enumOf(MCP_ACCESS_CLASSES)),
+    suggestedScope: field(rec, 'suggestedScope', path, enumOf(MCP_SCOPES)),
+    suggestedWorkspaceIds: field(rec, 'suggestedWorkspaceIds', path, listOf(expectNonEmptyString)),
+    description: field(rec, 'description', path, expectString),
+    alreadyRegistered: field(rec, 'alreadyRegistered', path, expectBoolean),
+    importable: field(rec, 'importable', path, expectBoolean),
+    unimportableReason: optionalNullableField(rec, 'unimportableReason', path, expectString),
   };
 }

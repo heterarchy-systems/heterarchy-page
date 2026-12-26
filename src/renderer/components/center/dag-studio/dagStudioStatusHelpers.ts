@@ -173,7 +173,6 @@ export function humanNodeVerdict(
       shortLabel: t('dag.verdict.turnDone'),
       badgeClass: spec.badgeClass,
       dotClass: spec.dotClass,
-      accentVar: spec.accentVar,
     };
   }
   return {
@@ -182,7 +181,6 @@ export function humanNodeVerdict(
     shortLabel: t(spec.shortLabelKey),
     badgeClass: spec.badgeClass,
     dotClass: spec.dotClass,
-    accentVar: spec.accentVar,
   };
 }
 

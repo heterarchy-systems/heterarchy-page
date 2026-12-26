@@ -403,13 +403,8 @@ export function reconcileAgentSlots(
   });
 }
 
-export function formatAgentCountTopologySummary(
-  modeOrCount: 'dag' | number,
-  maybeCount?: number,
-): string {
-  const rawCount = typeof modeOrCount === 'number' ? modeOrCount : (maybeCount ?? 1);
-  const safeCount = clampTurnCount(rawCount);
-  return `Forge DAG 노드 · 에이전트 ${String(safeCount)}명`;
+export function formatAgentCountTopologySummary(count: number): string {
+  return `Forge DAG 노드 · 에이전트 ${String(clampTurnCount(count))}명`;
 }
 
 export function detectPromptExecutionMode(

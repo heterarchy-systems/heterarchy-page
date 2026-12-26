@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -181,7 +182,8 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
       fetchImpl: fakeFetch,
     });
 
-    render(<App client={client} desktopBridge={bridge} initialCenterView="settings" />);
+    installDesktopBridge(bridge);
+    render(<App client={client} initialCenterView="settings" />);
 
     expect(screen.queryByTestId('runtime-environment-settings-card')).toBeNull();
     await user.click(await screen.findByTestId('settings-section-runtime'));
@@ -235,7 +237,8 @@ describe('RuntimeEnvironmentSettingsCard & App integration', () => {
       fetchImpl: () => Promise.reject(new TypeError('ECONNREFUSED')),
     });
 
-    render(<App client={offlineClient} desktopBridge={bridge} initialCenterView="settings" />);
+    installDesktopBridge(bridge);
+    render(<App client={offlineClient} initialCenterView="settings" />);
     await user.click(await screen.findByTestId('settings-section-runtime'));
 
     await waitFor(() => {

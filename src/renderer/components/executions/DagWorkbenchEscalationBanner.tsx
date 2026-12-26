@@ -9,6 +9,7 @@ import {
 import { AlertIcon, BanSlashCircleIcon, ExternalLinkIcon, PlayIcon } from '../icons/MonolineIcons';
 import { shouldRenderEscalationBanner } from './workbenchModel';
 import type { WorkbenchModel, WorkbenchNodeModel, WorkbenchRunLevelAlert } from './workbenchTypes';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface DagWorkbenchEscalationBannerProps {
   readonly model: WorkbenchModel;
@@ -200,7 +201,7 @@ export function DagWorkbenchEscalationBanner({
       if (controller.signal.aborted) {
         return;
       }
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = describeError(error);
       setActionError(`${t('dag.workbench.escalation.actionFailed')} ${detail}`);
     } finally {
       if (!controller.signal.aborted) {

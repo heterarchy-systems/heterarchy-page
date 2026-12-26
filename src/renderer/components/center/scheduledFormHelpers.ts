@@ -27,6 +27,7 @@ import { i18n } from '../../i18n';
 import type { AgentProfileView, ApprovalMode } from '../types/uiModels';
 import { isRetiredTeam, scheduledDiscussionDebaterCount } from './organizationLedgerUi';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
+import { describeError } from '../../api/gatewayErrors';
 
 const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'] as const;
 
@@ -137,7 +138,7 @@ export function buildSelectedScheduleTrigger(params: {
   } catch (error: unknown) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : i18n.t('admin.scheduleErrors.invalidCron'),
+      message: describeError(error, i18n.t('admin.scheduleErrors.invalidCron')),
     };
   }
 }
@@ -168,7 +169,6 @@ export interface InitialScheduleFormState {
 
 /** A native Organization team a schedule can target. */
 export interface ScheduleTeamTarget {
-  readonly organizationId: string;
   readonly teamId: string;
 }
 
@@ -626,9 +626,7 @@ export async function submitScheduleFormPayload(ctx: SubmitScheduleFormContext):
     dagApprovalMode: resolveDagApprovalMode(ctx.dagWriteAccess, ctx.defaultDagApprovalMode),
     dagCount: Math.max(1, Math.min(12, Math.trunc(ctx.defaultDagCount))),
     dagSlots: ctx.defaultDagSlots,
-    dagAuthority: null,
     excludedModelIds: ctx.excludedModelIds,
-    stagedDagWaves: true,
     ...(dagSettlementMode !== undefined ? { dagSettlementMode } : {}),
     discussionMaxRounds: ctx.discussionMaxRounds,
     discussionEnableWebSearch: ctx.discussionEnableWebSearch,

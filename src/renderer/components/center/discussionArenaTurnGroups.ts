@@ -11,7 +11,6 @@ import type {
 } from '../../api/types';
 import {
   getModelCatalogSnapshot,
-  type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
 import {
   extractUiMockupsFromMarkdown,
@@ -98,9 +97,8 @@ export function formatTurnLatencyLabel(latencyMs: number | undefined): string | 
 
 export function resolveModelDisplayName(
   modelId: string,
-  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): string {
-  return catalog.modelsById.get(modelId)?.displayName ?? modelId;
+  return getModelCatalogSnapshot().modelsById.get(modelId)?.displayName ?? modelId;
 }
 
 function resolveRoundFromPhaseId(phaseId: string): number | null {

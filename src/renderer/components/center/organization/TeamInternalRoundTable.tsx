@@ -30,9 +30,6 @@ export interface TeamInternalRoundTableProps {
   readonly activity: TeamFolderActivityProjection;
   readonly selectedMemberKey: string | null;
   readonly onSelectMember: (member: TeamMemberLiveActivity) => void;
-  readonly onJumpToRecipient?:
-    | ((toTeamId: string | null, toProfileId: string | null) => void)
-    | undefined;
 }
 
 function MemberStatusGlyph({
@@ -67,8 +64,6 @@ function buildFallbackFlowGraph(activity: TeamFolderActivityProjection): TeamInt
     nodeId: `member:${m.participationId}`,
     kind: 'member',
     participationId: m.participationId,
-    profileId: m.profileId,
-    externalTeamId: null,
     displayName: m.displayName,
     roleLabel: m.role,
     modelLabel:

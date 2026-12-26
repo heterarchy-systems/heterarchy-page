@@ -37,7 +37,6 @@ function renderComposer(overrides: Partial<FloatingComposerProps> = {}): ReactEl
         equippedSkillIds={[]}
         skills={[]}
         profiles={[]}
-        selectedProfileId={null}
         isSubmitting={false}
         mutationsLocked={false}
         onChangeDraftText={() => undefined}
@@ -79,51 +78,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
 
   afterEach(() => {
     cleanup();
-  });
-
-  it('toggles Fast Mode uncontrolled and reports each change', async () => {
-    const user = userEvent.setup();
-    const onToggleFastMode = vi.fn();
-    render(renderComposer({ onToggleFastMode }));
-
-    const pill = screen.getByTestId('fast-mode-toggle');
-    expect(pill.getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByTestId('electric-diagonal-strike')).not.toBeNull();
-    expect(screen.getByTestId('electric-diagonal-branch')).not.toBeNull();
-    expect(screen.getByTestId('electric-impact-flash')).not.toBeNull();
-
-    await user.click(pill);
-    expect(pill.getAttribute('aria-pressed')).toBe('true');
-    expect(pill.querySelector('svg')?.getAttribute('data-burst')).toBe('true');
-    expect(pill.querySelector('svg')?.getAttribute('data-active')).toBe('true');
-    expect(onToggleFastMode).toHaveBeenLastCalledWith(true);
-
-    await user.click(pill);
-    expect(pill.getAttribute('aria-pressed')).toBe('false');
-    expect(onToggleFastMode).toHaveBeenLastCalledWith(false);
-  });
-
-  it('keeps the pill and the popover header bolt in sync', async () => {
-    const user = userEvent.setup();
-    render(renderComposer());
-
-    await user.click(screen.getByTestId('model-effect-trigger'));
-    const headerBolt = screen.getByTestId('fast-mode-toggle-popover');
-    await user.click(headerBolt);
-
-    expect(headerBolt.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByTestId('fast-mode-toggle').getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('respects the controlled fastMode prop', async () => {
-    const user = userEvent.setup();
-    const onToggleFastMode = vi.fn();
-    render(renderComposer({ fastMode: false, onToggleFastMode }));
-
-    const pill = screen.getByTestId('fast-mode-toggle');
-    await user.click(pill);
-    expect(onToggleFastMode).toHaveBeenCalledWith(true);
-    expect(pill.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('reports the selection on mount and on every change', async () => {
@@ -399,26 +353,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     }
   });
 
-  it('glides a single effect slider thumb when another effect is chosen', async () => {
-    const user = userEvent.setup();
-    render(renderComposer());
-
-    await user.click(screen.getByTestId('model-effect-trigger'));
-    expect(screen.getAllByTestId('effect-slider-thumb')).toHaveLength(1);
-    const thumb = screen.getByTestId('effect-slider-thumb');
-    const leftBefore = thumb.style.left;
-    expect(leftBefore.length).toBeGreaterThan(0);
-
-    await user.click(screen.getByLabelText('이펙트 Low 선택'));
-    expect(screen.getAllByTestId('effect-slider-thumb')).toHaveLength(1);
-    const leftAfterStep = screen.getByTestId('effect-slider-thumb').style.left;
-    expect(leftAfterStep).not.toBe(leftBefore);
-
-    await user.click(screen.getByRole('button', { name: 'xhigh' }));
-    expect(screen.getByTestId('effect-slider-thumb').style.left).not.toBe(leftAfterStep);
-    expect(screen.getByTestId('current-effect-label').textContent).toBe('xhigh');
-  });
-
   it('closes the model popover on outside pointerdown but not inside', async () => {
     const user = userEvent.setup();
     render(renderComposer());
@@ -430,17 +364,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(screen.queryByTestId('model-effect-popover')).not.toBeNull();
 
     fireEvent.pointerDown(screen.getByTestId('outside-target'));
-    expect(screen.queryByTestId('model-effect-popover')).toBeNull();
-  });
-
-  it('closes the model popover with Escape', async () => {
-    const user = userEvent.setup();
-    render(renderComposer());
-
-    await user.click(screen.getByTestId('model-effect-trigger'));
-    expect(screen.queryByTestId('model-effect-popover')).not.toBeNull();
-
-    fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('model-effect-popover')).toBeNull();
   });
 
@@ -459,29 +382,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(screen.queryByTestId('unified-skill-popover')).not.toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('unified-skill-popover')).toBeNull();
-  });
-
-  it('widens model-effect-popover, prevents slider thumb right-edge clipping at ultra, and wraps ultra banner cleanly', async () => {
-    const user = userEvent.setup();
-    render(renderComposer());
-
-    await user.click(screen.getByTestId('model-effect-trigger'));
-    expect(screen.getByTestId('model-effect-popover')).toBeTruthy();
-
-    // Approve ultra and verify status banner and slider geometry contract
-    await user.click(screen.getByLabelText('이펙트 Ultra 선택'));
-    await user.click(screen.getByTestId('ultra-access-approve-btn'));
-
-    const thumb = screen.getByTestId('effect-slider-thumb');
-    const fill = screen.getByTestId('effect-slider-fill');
-    expect(thumb.className).toContain('w-7');
-    expect(thumb.style.left).toBe('calc(18px + 1 * (100% - 36px))');
-    expect(fill.style.width).toBe('calc(36px + 1 * (100% - 36px))');
-
-    const banner = screen.getByTestId('ultra-active-status-banner');
-    expect(banner.textContent).toContain('ULTRA 과추론 가동 중');
-    expect(banner.textContent).not.toContain('하이스피드');
-    expect(banner.textContent).toContain('Full Access 위임됨');
   });
 
   it('requires full-access delegation approval ONLY once via Codex "전체 액세스를 켤까요?" modal for GPT Ultra effect and renders fast speed animation only when Fast Mode is on', async () => {
@@ -588,15 +488,13 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
 
   it('resets Fast Mode automatically when switching to another model or clicking the reset button', async () => {
     const user = userEvent.setup();
-    const onToggleFastMode = vi.fn();
     const onSelectionChange = vi.fn<(selection: ComposerSelection) => void>();
-    render(renderComposer({ onToggleFastMode, onSelectionChange }));
+    render(renderComposer({ onSelectionChange }));
 
     // 1. Turn on Fast Mode on GPT-6.2 Astra
     const pill = screen.getByTestId('fast-mode-toggle');
     await user.click(pill);
     expect(pill.getAttribute('aria-pressed')).toBe('true');
-    expect(onToggleFastMode).toHaveBeenLastCalledWith(true);
 
     // 2. Switch to another model (GPT-6.2 Sol) -> Fast Mode resets to false
     await user.click(screen.getByTestId('model-effect-trigger'));
@@ -606,7 +504,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(screen.getByTestId('fast-mode-toggle').getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByTestId('fast-mode-toggle-popover').getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByTestId('fast-mode-speed-animation')).toBeNull();
-    expect(onToggleFastMode).toHaveBeenLastCalledWith(false);
     expect(onSelectionChange).toHaveBeenLastCalledWith({
       modelId: 'gpt-6.2-sol',
       provider: 'codex',
@@ -624,7 +521,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
     expect(screen.getByTestId('current-effect-label').textContent).toBe('xhigh');
     expect(screen.getByTestId('fast-mode-toggle').getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByTestId('fast-mode-toggle-popover').getAttribute('aria-pressed')).toBe('false');
-    expect(onToggleFastMode).toHaveBeenLastCalledWith(false);
   });
 
   it('unifies the Full access purple shield and one-time confirmation modal across both Codex and Antigravity without requiring Ultra mode', async () => {
@@ -793,7 +689,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
         activeDagRunId={null}
         selectedNodeId={null}
         stream={null}
-        onSelectDagRun={() => undefined}
         onSelectNode={() => undefined}
         onBackToConversation={() => undefined}
       />,
@@ -812,7 +707,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
           kind: 'found',
           goalId: 'goal-align-1',
           dagRevision: 1,
-          headRevision: 1,
           nodes: [
             {
               nodeId: 'stage-1-coord',
@@ -867,7 +761,6 @@ describe('FloatingComposer model, effect and Fast Mode controls', () => {
         activeDagRunId={null}
         selectedNodeId="stage-1-coord"
         stream={null}
-        onSelectDagRun={() => undefined}
         onSelectNode={() => undefined}
         onBackToConversation={() => undefined}
       />,

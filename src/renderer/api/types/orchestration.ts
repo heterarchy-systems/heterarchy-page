@@ -1,13 +1,12 @@
 // Domain API types (orchestration) — split from src/renderer/api/types.ts.
 
 
-import type { StaffingPolicyKind } from '../../../shared/executionContracts';
-import type { ActivityId, AssignmentId, DagRevision, DagRunEventId, DagRunEventSeq, DagRunId, DagRunMemberId, DagRunPanelId, DagRunVerdictId, GoalId, LocationId, LocationRevision, NodeId, ProfileId, ProfileRevision, RequestId, ScopeRevision, SnapshotId, SseEpoch, SseSequence, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
+import type { DagRunEventId, DagRunEventSeq, DagRunId, DagRunMemberId, DagRunPanelId, DagRunVerdictId, LocationId, LocationRevision, RequestId, ScopeRevision, SseEpoch, SseSequence, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
 import type { ConvergenceLoopSpec, ConvergenceRoundRecord, EdgeDispatchedPromptReceipt } from '../dagConvergenceTypes';
 import type { DagRunAcceptanceCriterion, DagRunDriverStatus, DagRunEscalation, DagRunTerminalDisposition, DagSettlementMode, SettlementQualityKind } from '../dagRunDriverTypes';
 import type { DagRunMember } from './dagRunEntities';
 import type { ForgeDagRunSettlementGetResult } from './forge';
-import type { DagRun, DagRunEventAuthorKind, DagRunExecutionPermissions, DagRunPanelSeatKind, DagRunPrincipalIdentity, DagRunVerdictOutcome, DagRunWorkspaceQueryScope, ForgePrincipalKind, LaunchLedgerStatus, LaunchUnknownReason, RealtimeEventKind, RealtimeResyncReason } from './primitives';
+import type { DagRun, DagRunEventAuthorKind, DagRunPanelSeatKind, DagRunVerdictOutcome, RealtimeEventKind, RealtimeResyncReason } from './primitives';
 
 export interface RegisteredWorkspaceScope {
   readonly workspaceId: WorkspaceId;
@@ -34,161 +33,7 @@ export interface RegisterWorkspaceScopeRequest {
   };
 }
 
-export interface ForgeCreateDagRunRequest {
-  readonly requestId: RequestId;
-  readonly title: string;
-  readonly maxMembers: number;
-  readonly maxSpawnDepth: number;
-  readonly maxTotalTurns: number;
-  readonly requiredVerifierQuorum: number;
-  readonly scope: DagRunWorkspaceQueryScope;
-  readonly forgeSessionId: string;
-  readonly baselineMemberId: DagRunMemberId;
-  readonly excludedModels?: readonly string[] | undefined;
-  readonly staffingPolicy?: StaffingPolicyKind | undefined;
-}
-
-export interface ForgeCreateDagRunResponse {
-  readonly run: DagRun;
-  readonly principal: DagRunPrincipalIdentity;
-}
-
 export type DagRunRoleKindInput = 'coordinator' | 'researcher' | 'worker' | 'reviewer' | 'verifier' | 'synthesizer' | 'helper' | 'monitor';
-
-export type DagRunWorkspaceModeInput = 'inherit' | 'share' | 'branch';
-
-export interface AddDagRunMemberRequest {
-  readonly memberId: DagRunMemberId;
-  readonly rosterName: string;
-  readonly roleKind: DagRunRoleKindInput;
-  readonly parentMemberId: DagRunMemberId | null;
-  readonly workspaceMode: DagRunWorkspaceModeInput;
-  readonly worktreePath: string | null;
-  readonly identity: {
-    readonly profileId: ProfileId;
-    readonly participantId: string;
-    readonly principal: {
-      readonly kind: ForgePrincipalKind;
-      readonly id: string;
-    };
-  };
-}
-
-export interface DagRunExecutionTimeouts {
-  readonly startupTimeoutMs: number;
-  readonly executionTimeoutMs: number;
-  readonly terminationGraceMs: number;
-}
-
-export interface DagRunMcpGrant {
-  readonly tokenId: string;
-  readonly issuedAtMs: number;
-  readonly expiresAtMs: number;
-}
-
-export interface DispatchDagRunTurnRequest {
-  readonly snapshotRequestId: RequestId;
-  readonly snapshotId: SnapshotId;
-  readonly activityId: ActivityId;
-  readonly defaultWorktreePath: string;
-  readonly leaseId: string;
-  readonly leaseRevision: number;
-  readonly leaseExpiresAtMs: number;
-  readonly mcpGrant: DagRunMcpGrant | null;
-  readonly permissions: DagRunExecutionPermissions;
-  readonly timeouts: DagRunExecutionTimeouts;
-  readonly dispatchedAtMs: number | null;
-  readonly cleanExitOutputCommitOid: string | null;
-  readonly cleanExitOutputTreeBlake3Hex: string | null;
-  readonly forgeSessionId: string | null;
-  readonly allowSubagents?: boolean | undefined;
-}
-
-export interface DagRunExecutionSnapshot {
-  readonly snapshotId: SnapshotId;
-  readonly workspaceId: WorkspaceId;
-  readonly goalId: GoalId;
-  readonly dagRevision: DagRevision;
-  readonly nodeId: NodeId;
-  readonly assignmentId: AssignmentId;
-  readonly attempt: number;
-  readonly activityId: ActivityId;
-  readonly profileId: ProfileId;
-  readonly profileRevision: ProfileRevision;
-  readonly resolvedEngine: string;
-  readonly resolvedModel: string;
-  readonly resolvedReasoning: string | null;
-  readonly rolePromptDigestHex: string | null;
-  readonly worktreePath: string;
-  readonly leaseId: string;
-  readonly leaseRevision: number;
-  readonly leaseExpiresAtMs: number;
-  readonly mcpGrant: DagRunMcpGrant | null;
-  readonly permissions: DagRunExecutionPermissions;
-  readonly timeouts: DagRunExecutionTimeouts;
-  readonly committedAtMs: number;
-}
-
-export interface DagRunProcessOwnership {
-  readonly pid: number;
-  readonly pgid: number;
-  readonly startTime: string;
-  readonly bootId: string;
-}
-
-export interface DagRunLaunchLedgerState {
-  readonly status: LaunchLedgerStatus;
-  readonly ownership: DagRunProcessOwnership | null;
-  readonly exitCode: number | null;
-  readonly unknownReason: LaunchUnknownReason | null;
-  readonly observedAtMs: number | null;
-}
-
-export interface DagRunLaunchLedgerRecord {
-  readonly snapshotId: SnapshotId;
-  readonly workspaceId: WorkspaceId;
-  readonly goalId: GoalId;
-  readonly dagRevision: DagRevision;
-  readonly nodeId: NodeId;
-  readonly assignmentId: AssignmentId;
-  readonly attempt: number;
-  readonly state: DagRunLaunchLedgerState;
-  readonly revision: number;
-  readonly updatedAtMs: number;
-}
-
-export interface DagRunClaimedTurnBatch {
-  readonly dagRunId: DagRunId;
-  readonly member: DagRunMember;
-  readonly snapshotId: SnapshotId;
-  readonly committedSeenSeq: DagRunEventSeq;
-  readonly inflightTargetSeq: DagRunEventSeq;
-  readonly events: readonly DagRunEvent[];
-  readonly totalBodyBytes: number;
-}
-
-export interface DagRunDispatchSupervision {
-  readonly status: string;
-  readonly ledger: DagRunLaunchLedgerRecord;
-  readonly exitCode: number | null;
-  readonly termination: string | null;
-  readonly unknownReason: LaunchUnknownReason | null;
-}
-
-export interface DagRunDispatchDisposition {
-  readonly kind: string;
-  readonly member: DagRunMember;
-  readonly exitCode: number | null;
-  readonly timedOut: boolean;
-}
-
-export interface DagRunDispatchTurnResponse {
-  readonly claimedBatch: DagRunClaimedTurnBatch;
-  readonly committedSnapshot: DagRunExecutionSnapshot;
-  readonly supervision: DagRunDispatchSupervision;
-  readonly disposition: DagRunDispatchDisposition;
-  readonly usedParentSpawnerSlot: boolean;
-}
 
 export interface DagRunEvent {
   readonly eventId: DagRunEventId;

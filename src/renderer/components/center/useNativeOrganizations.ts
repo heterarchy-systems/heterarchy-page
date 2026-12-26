@@ -20,6 +20,7 @@ import { defaultCeoRoomStore } from '../../stores/ceoRoomStore';
 import type { OrganizationMissionAccess } from './missions/useTeamMissions';
 import type { OrganizationGovernanceAccess } from './governance/useTeamGovernance';
 import { clearOrganizationLiveActivityCaches } from './organization/useOrganizationLiveActivity';
+import { abortableDelay } from '../../api/abortableDelay';
 
 export interface OrganizationLoadFailure {
   readonly cause: unknown;
@@ -167,24 +168,6 @@ function isTransientOrganizationLoadError(cause: unknown): boolean {
   );
 }
 
-function waitAbortableDelay(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /** The ledger with one team's leadership replaced. */
 function withTeamLeadership(
   ledger: NativeOrganizationLedger,
@@ -233,7 +216,7 @@ async function fetchProjectOrganizationSnapshotWithRetry(
     if (isAborted() || !isTransientOrganizationLoadError(firstError)) {
       throw firstError;
     }
-    await waitAbortableDelay(300, signal);
+    await abortableDelay(300, signal);
     if (isAborted()) return null;
     return await fetchProjectOrganizationSnapshotOnce(client, projectId, preferredOrganizationId, signal);
   }

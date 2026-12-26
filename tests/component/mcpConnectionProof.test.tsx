@@ -104,7 +104,6 @@ describe('Verified MCP connection proof parser and renderer', () => {
   it('parses [MCP_MOUNT:], [MCP_CALL:], and [MCP_RECEIPT:] lines and classifies connected, unverified, and error servers', () => {
     const parsed = parseMcpProofFromStreamText(SAMPLE_STREAM_TEXT);
     expect(parsed.hasAnyEvidence).toBe(true);
-    expect(parsed.hasFinalReceipt).toBe(true);
     expect(parsed.liveCalls).toHaveLength(1);
     expect(parsed.liveCalls[0]?.itemType).toBe('mcp__sky-backcraft__portfolio_overview');
 
@@ -396,7 +395,6 @@ describe('Verified MCP connection proof parser and renderer', () => {
           ],
           stream: {
             streamKey: 'thread-mcp-1',
-            snapshotId: null,
             text: '',
             offset: 0,
             isCompleted: false,
@@ -436,7 +434,6 @@ describe('Verified MCP connection proof parser and renderer', () => {
       workspaceId: wsId,
       nodeId,
       text: mountStream,
-      status: 'EXITED',
       exitCode: 0,
     });
 
@@ -462,19 +459,16 @@ describe('Verified MCP connection proof parser and renderer', () => {
       latestSnapshotId: snapId,
       snapshotFilter: null,
       turnsUsed: 1,
-      liveStreamText: null,
       deliverableMarkdown: '결과물 요약',
       verdictOutcome: null,
       verdictRationale: null,
       receivedPrompts: [],
       outgoingExchanges: [],
-      updatedAtMs: 1_000,
     };
     render(
       <TeamMemberInspectorTabs
         teamName="Quant Team"
         member={member}
-        currentTask={null}
         editable={false}
         busy={false}
         onRemoveMember={() => undefined}
@@ -489,7 +483,6 @@ describe('Verified MCP connection proof parser and renderer', () => {
       memberId: 'm-1',
       handle: 'researcher',
       roleBucket: 'RESEARCHER',
-      rawRoleKind: 'RESEARCHER',
       stageKind: 'execute',
       subtitle: 'Researcher',
       engine: 'codex',
@@ -509,9 +502,6 @@ describe('Verified MCP connection proof parser and renderer', () => {
       deliverableMd: '노드 결과물',
       verdictBanner: null,
       silentChecks: [],
-      usageReceipt: null,
-      writeFiles: [],
-      acceptance: [],
       receivedPrompts: [],
       outgoingHandoffs: [],
     };

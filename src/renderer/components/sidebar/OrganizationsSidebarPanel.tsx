@@ -11,6 +11,8 @@ import { partitionRecordsByFolder } from './recordFolders/recordFolderPartition'
 import { RecordFolderSection, RecordUnfileDropZone } from './recordFolders/RecordFolderSection';
 import { useRecordFolders } from './recordFolders/useRecordFolders';
 import { SidebarModeHeader } from './SidebarModeLists';
+import { describeError } from '../../api/gatewayErrors';
+import { trimNonEmpty } from '../center/organization/organizationModelBadges';
 
 export interface OrganizationSidebarPanelBindings {
   readonly organizations: readonly WorkspaceOrganizationEntry[];
@@ -27,11 +29,6 @@ export interface OrganizationsSidebarPanelProps extends OrganizationSidebarPanel
   readonly workspaceId: string | null;
   readonly gatewayUrl?: string | undefined;
   readonly normalizedQuery: string;
-}
-
-function trimNonEmpty(raw: string | null | undefined): string | null {
-  const trimmed = (raw ?? '').trim();
-  return trimmed.length > 0 ? trimmed : null;
 }
 
 function OrganizationSidebarRow(props: {
@@ -202,7 +199,7 @@ export function OrganizationsSidebarPanel(props: OrganizationsSidebarPanelProps)
       setPendingDelete(null);
       await controller.refresh();
     } catch (error: unknown) {
-      setDeleteError(error instanceof Error ? error.message : String(error));
+      setDeleteError(describeError(error));
     } finally {
       setDeleting(false);
     }

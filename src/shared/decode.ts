@@ -1,18 +1,12 @@
-/**
- * Strict runtime decoders for untrusted JSON (`unknown`) at network and IPC boundaries.
- *
- * Every function establishes a runtime invariant without `any` or blind validation casts.
- */
+/** Strict runtime decoders for untrusted JSON (`unknown`) at network and IPC boundaries. */
 
 export class WireDecodeError extends Error {
   public readonly path: string;
-  public readonly reason: string;
 
   public constructor(path: string, reason: string) {
     super(`Decode failure at ${path}: ${reason}`);
     this.name = 'WireDecodeError';
     this.path = path;
-    this.reason = reason;
   }
 }
 
@@ -176,6 +170,56 @@ export function expectEnum<T extends string>(
   throw new WireDecodeError(path, `unexpected enum value "${str}"`);
 }
 
+export type FieldDecoder<T> = (value: unknown, path: string) => T;
+
+export function field<T>(rec: Record<string, unknown>, key: string, path: string, decode: FieldDecoder<T>): T {
+  return decode(requireField(rec, key, path), `${path}.${key}`);
+}
+
+/** Required field whose value may be `null`. */
+export function nullableField<T>(
+  rec: Record<string, unknown>,
+  key: string,
+  path: string,
+  decode: FieldDecoder<T>,
+): T | null {
+  return expectNullable(requireField(rec, key, path), `${path}.${key}`, decode);
+}
+
+/** Field that may be absent or `null`; both decode to `null`. */
+export function optionalNullableField<T>(
+  rec: Record<string, unknown>,
+  key: string,
+  path: string,
+  decode: FieldDecoder<T>,
+): T | null {
+  const value = hasOwnField(rec, key) ? rec[key] : null;
+  return value === undefined ? null : expectNullable(value, `${path}.${key}`, decode);
+}
+
+export function enumOf<T extends string>(allowed: readonly T[]): FieldDecoder<T> {
+  return (value, path) => expectEnum(value, path, allowed);
+}
+
+export function listOf<T>(decode: FieldDecoder<T>): FieldDecoder<readonly T[]> {
+  return (value, path) => decodeArray(value, path, decode);
+}
+
+export function nullableOf<T>(decode: FieldDecoder<T>): FieldDecoder<T | null> {
+  return (value, path) => expectNullable(value, path, decode);
+}
+
+export const decodeStringList: FieldDecoder<readonly string[]> = listOf(expectString);
+
+export const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
+
+export const positiveInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
+
+/** Cross-field wire invariant. */
+export function check(condition: boolean, path: string, message: string): void {
+  if (!condition) throw new WireDecodeError(path, message);
+}
+
 export function parseJsonText(rawText: string, path: string): unknown {
   try {
     const parsed: unknown = JSON.parse(rawText);
@@ -185,3 +229,10 @@ export function parseJsonText(rawText: string, path: string): unknown {
     throw new WireDecodeError(path, message);
   }
 }
+
+/** Agent- or owner-written text (the server bounds its length): never blank. */
+export const writtenText: FieldDecoder<string> = (value, path) => {
+  const text = expectNonEmptyString(value, path);
+  if (text.trim().length === 0) throw new WireDecodeError(path, 'must not be blank');
+  return text;
+};

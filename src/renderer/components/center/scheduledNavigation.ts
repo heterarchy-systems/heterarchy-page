@@ -21,7 +21,6 @@ export interface DraftThreadTurn {
   readonly parentThreadId?: string | undefined;
   readonly executionMode?: 'dag' | undefined;
   readonly dagRunId?: string | null | undefined;
-  readonly goalId?: string | null | undefined;
 }
 
 export interface ScheduledOccurrenceNavigation {
@@ -53,9 +52,7 @@ export function hasActiveScheduledOccurrence(schedules: readonly ScheduledJobIte
 
 export function startScheduledViewRefreshLoop(params: {
   readonly enabled: boolean;
-  readonly client: GatewayClient;
-  readonly onSchedules: (schedules: readonly ScheduledJobItem[]) => void;
-  readonly onError?: (() => void) | undefined;
+  readonly refresh: (signal: AbortSignal) => Promise<void>;
   readonly intervalMs?: number | undefined;
 }): () => void {
   if (!params.enabled) {
@@ -66,19 +63,7 @@ export function startScheduledViewRefreshLoop(params: {
   const isVisible = (): boolean =>
     typeof document === 'undefined' || document.visibilityState === 'visible';
   const refresh = (): void => {
-    if (!isVisible()) return;
-    void params.client
-      .fetchSchedules(controller.signal)
-      .then((response) => {
-        if (!controller.signal.aborted) {
-          params.onSchedules(response.schedules);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          params.onError?.();
-        }
-      });
+    if (isVisible()) void params.refresh(controller.signal);
   };
   let timer: ReturnType<typeof globalThis.setInterval> | null = null;
   const startIfVisible = (): void => {

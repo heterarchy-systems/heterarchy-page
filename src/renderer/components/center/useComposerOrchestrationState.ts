@@ -9,7 +9,6 @@ import {
   useModelCatalog,
   type BenchmarkModelSpec,
   type ModelCatalogSnapshot,
-  type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 import { resolveCoordinatorSelectionForExclusions } from '../../config/modelPromptSanitizer';
 import type { AgentProfileView, ApprovalMode } from '../types/uiModels';
@@ -370,8 +369,6 @@ function useComposerAccessAndFastMode(params: {
   readonly activeEffect: string;
   readonly approvalMode: ApprovalMode;
   readonly profiles: readonly AgentProfileView[];
-  readonly fastModeProp: boolean | undefined;
-  readonly onToggleFastMode: ((next: boolean) => void) | undefined;
   readonly onCycleApprovalMode: () => void;
   readonly onDelegateFullAccess: (() => void) | undefined;
   readonly onSelectProfile: (profileId: string) => void;
@@ -386,10 +383,8 @@ function useComposerAccessAndFastMode(params: {
   const [ultraAccessConfirmed, setUltraAccessConfirmed] = useState<boolean>(
     params.approvalMode === 'full_access',
   );
-  const [internalFastMode, setInternalFastMode] = useState(false);
+  const [fastMode, setFastMode] = useState(false);
   const [sparkBurstKey, setSparkBurstKey] = useState(0);
-  const fastMode = params.fastModeProp ?? internalFastMode;
-  const fastModeControlled = params.fastModeProp !== undefined;
   const effectiveFastMode = params.activeModel?.supportsFastMode === true && fastMode;
 
   const onSelectionChangeRef = useRef(params.onSelectionChange);
@@ -410,8 +405,7 @@ function useComposerAccessAndFastMode(params: {
   }, [activeModelId, activeModelProvider, params.activeEffect, effectiveFastMode]);
 
   const resetFastModeState = (): void => {
-    if (!fastModeControlled) setInternalFastMode(false);
-    if (fastMode) params.onToggleFastMode?.(false);
+    setFastMode(false);
   };
 
   return {
@@ -423,9 +417,8 @@ function useComposerAccessAndFastMode(params: {
     clearPendingFullAccessTrigger: (): void => setPendingFullAccessTrigger(null),
     handleToggleFastMode: (): void => {
       const next = !fastMode;
-      if (!fastModeControlled) setInternalFastMode(next);
+      setFastMode(next);
       if (next) setSparkBurstKey((prev) => prev + 1);
-      params.onToggleFastMode?.(next);
     },
     handleClickApprovalShield: (): void => {
       if (params.approvalMode === 'ask_for_approval') {
@@ -499,8 +492,6 @@ export interface UseComposerOrchestrationStateParams {
   readonly onSelectProfile: (profileId: string) => void;
   readonly onCycleApprovalMode: () => void;
   readonly onDelegateFullAccess: (() => void) | undefined;
-  readonly fastModeProp: boolean | undefined;
-  readonly onToggleFastMode: ((next: boolean) => void) | undefined;
   readonly onSelectionChange: ((selection: ComposerSelectionSnapshot) => void) | undefined;
 }
 
@@ -545,8 +536,6 @@ export function useComposerOrchestrationState(params: UseComposerOrchestrationSt
     activeEffect: exclusions.activeEffect,
     approvalMode: params.approvalMode,
     profiles: params.profiles,
-    fastModeProp: params.fastModeProp,
-    onToggleFastMode: params.onToggleFastMode,
     onCycleApprovalMode: params.onCycleApprovalMode,
     onDelegateFullAccess: params.onDelegateFullAccess,
     onSelectProfile: params.onSelectProfile,
@@ -580,7 +569,6 @@ export function useComposerOrchestrationState(params: UseComposerOrchestrationSt
   };
 
   const handleToggleExcludedProvider = (
-    _provider: ModelProviderFamilyTab,
     nextExclude: boolean,
     providerModels: readonly BenchmarkModelSpec[],
   ): void => {

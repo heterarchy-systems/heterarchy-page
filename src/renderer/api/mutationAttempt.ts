@@ -1,9 +1,6 @@
 /**
- * Client-side idempotency identity for one user submission.
- *
- * A retry of the same submission (same fingerprint) reuses the ids from the previous attempt, so the
- * server treats it as a replay instead of a second mutation. A changed submission gets fresh ids.
- * The caller forgets the attempt once the server confirms it.
+ * Idempotency identity of one submission. Retrying the same fingerprint reuses its ids, so the server replays
+ * it; a changed one gets fresh ids. The caller forgets the attempt once the server confirms it.
  */
 export interface MutationAttempt<TIds> {
   readonly fingerprint: string;

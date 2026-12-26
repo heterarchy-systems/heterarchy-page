@@ -31,6 +31,7 @@ import {
 } from '../components/center/scheduledNavigation';
 import type { GatewayHealthTone, RailDestination } from '../components/rail/LeftIconRail';
 import type { AgentProfileView, WorkspaceSkillView } from '../components/types/uiModels';
+import { describeError } from '../api/gatewayErrors';
 
 interface GatewayErrorCallbacks {
   readonly setGatewayHealth: Dispatch<SetStateAction<GatewayHealthTone>>;
@@ -60,13 +61,12 @@ function useSkillsAndConsoleHub(params: {
   readonly client: GatewayClient;
   readonly centerView: RailDestination;
   readonly gatewayHealth: GatewayHealthTone;
-  readonly initialSkills: readonly WorkspaceSkillView[] | undefined;
   readonly gatewayErrors: GatewayErrorCallbacks;
   readonly t: TFunction;
 }) {
   const skipInitialFetch = useSkipInitialFetch();
   const { client, centerView, gatewayHealth, gatewayErrors, t } = params;
-  const [skills, setSkills] = useState<readonly WorkspaceSkillView[]>(params.initialSkills ?? []);
+  const [skills, setSkills] = useState<readonly WorkspaceSkillView[]>([]);
   const [skillsTruncated, setSkillsTruncated] = useState(false);
   const [skillsLoading, setSkillsLoading] = useState(false);
   const [skillsError, setSkillsError] = useState<string | null>(null);
@@ -75,24 +75,41 @@ function useSkillsAndConsoleHub(params: {
   const [schedules, setSchedulesState] = useState<readonly ScheduledJobItem[]>([]);
   const [schedulesStatus, setSchedulesStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
 
-  const setSchedules: Dispatch<SetStateAction<readonly ScheduledJobItem[]>> = useCallback((next) => {
+  // Reads are numbered as they start; one older than what is shown is dropped. Comparing with the shown
+  // read, not the latest started, keeps a gateway slower than the poll interval from blanking the list.
+  const startedReadRef = useRef(0);
+  const shownReadRef = useRef(0);
+
+  /** Shows the list a mutation answered with; every read started before it is now stale. */
+  const setSchedules = useCallback((next: readonly ScheduledJobItem[]): void => {
+    shownReadRef.current = ++startedReadRef.current;
     setSchedulesState(next);
     setSchedulesStatus('loaded');
   }, []);
 
-  const refreshSchedules = useCallback(async (signal?: AbortSignal): Promise<void> => {
-    try {
-      const response = await client.fetchSchedules(signal);
-      if (!isAborted(signal)) {
+  const loadSchedules = useCallback(
+    async (signal?: AbortSignal, overrideClient?: GatewayClient): Promise<void> => {
+      const readId = ++startedReadRef.current;
+      const isStale = (): boolean => isAborted(signal) || readId < shownReadRef.current;
+      try {
+        const response = await (overrideClient ?? client).fetchSchedules(signal);
+        if (isStale()) return;
+        shownReadRef.current = readId;
         setSchedulesState(response.schedules);
         setSchedulesStatus('loaded');
+      } catch (error: unknown) {
+        if (!isStale()) setSchedulesStatus('error');
+        throw error;
       }
-    } catch {
-      if (!isAborted(signal)) {
-        setSchedulesStatus('error');
-      }
-    }
-  }, [client]);
+    },
+    [client],
+  );
+
+  const refreshSchedules = useCallback(
+    (signal?: AbortSignal, overrideClient?: GatewayClient): Promise<void> =>
+      loadSchedules(signal, overrideClient).catch(() => undefined),
+    [loadSchedules],
+  );
 
   const activeSchedulePolling = useMemo(
     () => hasActiveScheduledOccurrence(schedules),
@@ -106,22 +123,22 @@ function useSkillsAndConsoleHub(params: {
           gatewayHealth === 'online' &&
           !skipInitialFetch &&
           (centerView === 'scheduled' || centerView === 'home' || activeSchedulePolling),
-        client,
-        onSchedules: setSchedules,
-        onError: () => {
-          setSchedulesStatus('error');
-        },
+        refresh: refreshSchedules,
         intervalMs: centerView === 'scheduled' || activeSchedulePolling ? 2_500 : 30_000,
       }),
-    [centerView, activeSchedulePolling, gatewayHealth, client, skipInitialFetch, setSchedules],
+    [centerView, activeSchedulePolling, gatewayHealth, skipInitialFetch, refreshSchedules],
   );
 
+  const latestSkillsReadRef = useRef(0);
   const refreshSkills = async (
     targetWorkspaceId: WorkspaceId | null,
     signal?: AbortSignal,
     overrideClient?: GatewayClient,
   ): Promise<void> => {
     const activeClient = overrideClient ?? client;
+    const readId = ++latestSkillsReadRef.current;
+    // A slow read for the previous workspace must not replace the current one's skills.
+    const isStale = (): boolean => isAborted(signal) || readId !== latestSkillsReadRef.current;
     setSkillsLoading(true);
     setSkillsError(null);
     try {
@@ -135,19 +152,19 @@ function useSkillsAndConsoleHub(params: {
           throw scopedError;
         }
       }
-      if (isAborted(signal)) return;
+      if (isStale()) return;
       setSkills(res.skills.map(mapSkillMetadata));
       setSkillsTruncated(res.truncated);
     } catch (error: unknown) {
-      if (isAborted(signal)) return;
+      if (isStale()) return;
       if (isGatewayTransportUnavailable(error)) {
         gatewayErrors.setGatewayHealth('offline');
         gatewayErrors.setGatewayOfflineMessage(error.message);
       } else {
-        setSkillsError(error instanceof Error ? error.message : t('errors.loadSkills'));
+        setSkillsError(describeError(error, t('errors.loadSkills')));
       }
     } finally {
-      if (!isAborted(signal)) setSkillsLoading(false);
+      if (!isStale()) setSkillsLoading(false);
     }
   };
 
@@ -156,17 +173,15 @@ function useSkillsAndConsoleHub(params: {
     overrideClient?: GatewayClient,
   ): Promise<void> => {
     const activeClient = overrideClient ?? client;
-    const [pkgRes, schedRes] = await Promise.allSettled([
+    const [pkgRes] = await Promise.allSettled([
       activeClient.fetchSkillPackages(signal),
-      activeClient.fetchSchedules(signal),
+      refreshSchedules(signal, overrideClient),
     ]);
     if (isAborted(signal)) return;
     if (pkgRes.status === 'fulfilled') {
       setSkillPackages(pkgRes.value.packages);
       setSkillPackagesMeta(pkgRes.value);
     }
-    if (schedRes.status === 'fulfilled') setSchedules(schedRes.value.schedules);
-    else setSchedulesStatus('error');
   };
 
   return {
@@ -181,6 +196,7 @@ function useSkillsAndConsoleHub(params: {
     schedules,
     schedulesStatus,
     setSchedules,
+    loadSchedules,
     refreshSchedules,
     refreshSkills,
     refreshConsoleHub,
@@ -202,11 +218,14 @@ function useProfilesController(params: {
   const [profilesError, setProfilesError] = useState<string | null>(null);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
 
+  const latestReadRef = useRef(0);
   const refreshProfiles = async (
     signal?: AbortSignal,
     overrideClient?: GatewayClient,
   ): Promise<readonly AgentProfileView[]> => {
     const activeClient = overrideClient ?? client;
+    const readId = ++latestReadRef.current;
+    const isLatest = (): boolean => readId === latestReadRef.current;
     setProfilesLoading(true);
     setProfilesError(null);
     try {
@@ -215,21 +234,22 @@ function useProfilesController(params: {
       const mapped = rawProfiles
         .filter((p) => p.lifecycleState.toLowerCase() !== 'retired')
         .map(mapAgentProfileToView);
+      if (!isLatest()) return mapped;
       profilesRef.current = mapped;
       setProfiles(mapped);
       setSelectedProfileId((prev) => prev ?? mapped.at(0)?.profileId ?? null);
       return mapped;
     } catch (error: unknown) {
-      if (isAborted(signal)) return [];
+      if (isAborted(signal) || !isLatest()) return [];
       if (isGatewayTransportUnavailable(error)) {
         gatewayErrors.setGatewayHealth('offline');
         gatewayErrors.setGatewayOfflineMessage(error.message);
       } else {
-        setProfilesError(error instanceof Error ? error.message : t('errors.loadProfiles'));
+        setProfilesError(describeError(error, t('errors.loadProfiles')));
       }
       return [];
     } finally {
-      if (!isAborted(signal)) setProfilesLoading(false);
+      if (!isAborted(signal) && isLatest()) setProfilesLoading(false);
     }
   };
 
@@ -331,7 +351,7 @@ function useBrokerAndOAuthController(params: {
     try {
       setBroker(await action());
     } catch (error: unknown) {
-      setBrokerError(error instanceof Error ? error.message : t('errors.brokerRequest'));
+      setBrokerError(describeError(error, t('errors.brokerRequest')));
     } finally {
       setBrokerBusy(false);
     }
@@ -345,7 +365,7 @@ function useBrokerAndOAuthController(params: {
     try {
       setBroker(await client.recoverBrokerOwner());
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : t('errors.brokerRecovery');
+      const message = describeError(error, t('errors.brokerRecovery'));
       setBrokerError(message);
       throw error instanceof Error ? error : new Error(message);
     } finally {
@@ -408,7 +428,7 @@ function useCliRuntimeAndLogsController(params: {
       if (!isAborted(signal)) setCliSettings(response);
     } catch (error: unknown) {
       if (!isAborted(signal)) {
-        setCliError(error instanceof Error ? error.message : t('errors.detectCli'));
+        setCliError(describeError(error, t('errors.detectCli')));
       }
     } finally {
       if (!isAborted(signal)) setCliBusy(false);
@@ -422,7 +442,7 @@ function useCliRuntimeAndLogsController(params: {
       setCliSettings(await client.saveCliPath(tool, path));
       quotaUsage.refresh(true);
     } catch (error: unknown) {
-      setCliError(error instanceof Error ? error.message : t('errors.saveCliPath'));
+      setCliError(describeError(error, t('errors.saveCliPath')));
     } finally {
       setCliBusy(false);
     }
@@ -435,7 +455,7 @@ function useCliRuntimeAndLogsController(params: {
       setCliSettings(await client.updateCliEnabled(tool, enabled));
       quotaUsage.refresh(true);
     } catch (error: unknown) {
-      setCliError(error instanceof Error ? error.message : t('errors.updateCliEnabled'));
+      setCliError(describeError(error, t('errors.updateCliEnabled')));
     } finally {
       setCliBusy(false);
     }
@@ -469,7 +489,7 @@ function useCliRuntimeAndLogsController(params: {
       if (!isAborted(signal)) setDaemonLogs(response);
     } catch (error: unknown) {
       if (!isAborted(signal)) {
-        setDaemonLogsError(error instanceof Error ? error.message : t('errors.loadDaemonLogs'));
+        setDaemonLogsError(describeError(error, t('errors.loadDaemonLogs')));
       }
     } finally {
       if (!isAborted(signal)) setDaemonLogsLoading(false);
@@ -503,7 +523,6 @@ export function useConsoleSettingsController(params: {
   readonly gatewayHealth: GatewayHealthTone;
   readonly setGatewayHealth: Dispatch<SetStateAction<GatewayHealthTone>>;
   readonly setGatewayOfflineMessage: Dispatch<SetStateAction<string | null>>;
-  readonly initialSkills: readonly WorkspaceSkillView[] | undefined;
   readonly t: TFunction;
 }) {
   const gatewayErrors: GatewayErrorCallbacks = {
@@ -514,7 +533,6 @@ export function useConsoleSettingsController(params: {
     client: params.client,
     centerView: params.centerView,
     gatewayHealth: params.gatewayHealth,
-    initialSkills: params.initialSkills,
     gatewayErrors,
     t: params.t,
   });

@@ -111,6 +111,7 @@ function CeoRoomHarness({ store }: { readonly store: CeoRoomStore }) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('CEO Executive Room persistent background SSE streaming & MCP proof', () => {
@@ -272,11 +273,12 @@ describe('CEO Executive Room persistent background SSE streaming & MCP proof', (
       );
     });
 
+    vi.stubGlobal('fetch', fetchMock);
     const result = await streamCeoRoomMessage(
       ORG_ID,
       { content: 'fallback check', workspace_id: WORKSPACE_ID },
       undefined,
-      { gatewayUrl: GATEWAY_URL, fetchImpl: fetchMock },
+      { gatewayUrl: GATEWAY_URL },
     );
     expect(calledPaths).toEqual([
       `/diagnostics/console/organizations/${ORG_ID}/ceo-room/messages/stream`,

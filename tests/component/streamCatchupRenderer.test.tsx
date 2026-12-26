@@ -5,8 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   DagStudioStageGraph,
-  STAGE_COL_WIDTH_PX,
-  STAGE_CONNECTOR_WIDTH_PX,
   type DagNodeVerdictView,
 } from '../../src/renderer/components/center/DagStudioStageGraph';
 import { computeDagStageGraphLayout } from '../../src/renderer/components/center/dagStageGraphLayout';
@@ -166,7 +164,6 @@ describe('StreamCatchupRenderer & DagStudioStageGraph live UX', () => {
             shortLabel: '실행 중',
             badgeClass: 'bg-[var(--link-soft)] text-[var(--link)]',
             dotClass: 'bg-[var(--link)]',
-            accentVar: 'var(--link)',
           }
         : {
             status: 'pending',
@@ -174,17 +171,13 @@ describe('StreamCatchupRenderer & DagStudioStageGraph live UX', () => {
             shortLabel: '대기',
             badgeClass: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
             dotClass: 'bg-[var(--border)]',
-            accentVar: 'var(--muted-foreground)',
           };
 
-    const ribbonWidth = 2 * STAGE_COL_WIDTH_PX + STAGE_CONNECTOR_WIDTH_PX;
     const { rerender } = render(
       <DagStudioStageGraph
         layers={[[coordinatorNode], [workerNode]]}
         selectedNodeId="n1"
         zoomPercent={100}
-        ribbonSvgWidth={ribbonWidth}
-        ribbonSvgHeight={28}
         isPaused={false}
         isRunAborted={false}
         resolveVerdict={resolveVerdict}
@@ -202,8 +195,6 @@ describe('StreamCatchupRenderer & DagStudioStageGraph live UX', () => {
         layers={[[coordinatorNode], [workerNode]]}
         selectedNodeId="n1"
         zoomPercent={100}
-        ribbonSvgWidth={ribbonWidth}
-        ribbonSvgHeight={28}
         isPaused={true}
         isRunAborted={false}
         resolveVerdict={resolveVerdict}

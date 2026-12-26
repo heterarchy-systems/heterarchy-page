@@ -81,16 +81,9 @@ export function detectSkillTrigger(text: string): SkillTriggerMatch | null {
   const full = match[0];
   const offset = full.startsWith(' ') || full.startsWith('\n') || full.startsWith('\t') ? 1 : 0;
   const startIndex = match.index + offset;
-  if (match[1] === '$') return { prefix: '$', query: match[2] ?? '', startIndex };
-  if (match[3] === '/') return { prefix: '/', query: match[4] ?? '', startIndex };
+  if (match[1] === '$') return { query: match[2] ?? '', startIndex };
+  if (match[3] === '/') return { query: match[4] ?? '', startIndex };
   return null;
-}
-
-export function formatDurationClock(elapsedMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 export function buildFallbackActiveStep(
@@ -103,10 +96,8 @@ export function buildFallbackActiveStep(
   const model = resolveSeatModelFromMap(models, role);
   return {
     stepIndex: spec?.stepIndex ?? 0,
-    totalSteps: Math.max(steps.length, 1),
     round: spec?.round ?? 1,
     role,
-    shortLabel: spec?.shortLabel ?? i18n.t('discussionRoom.room.fallbackStepShort'),
     title: spec?.title ?? i18n.t('discussionRoom.room.fallbackStepTitle'),
     modelId: model.id,
     modelDisplayName: model.displayName,
@@ -160,7 +151,6 @@ export function buildArenaIntegratedPanelProps(input: {
   readonly stateV2: DiscussionSessionV2Meta | undefined;
   readonly discussionClient: DiscussionRoomClient | undefined;
   readonly onCreateCompaction: ((sessionId: string, focusNote?: string | null) => Promise<void>) | undefined;
-  readonly onVerifyCitations: DiscussionRoomProps['onVerifyCitations'];
   readonly onOpenCitationPreview: DiscussionRoomProps['onOpenCitationPreview'];
   readonly fallbackOpenPreview: (params: DiscussionCitationPreviewParams) => void;
 }): {
@@ -171,7 +161,7 @@ export function buildArenaIntegratedPanelProps(input: {
   readonly contextBudgets: DiscussionHarnessTemplate['contextBudgets'];
   readonly compactions: readonly DiscussionCompactionItem[] | undefined;
   readonly onCreateCompaction: ((sessionId: string, focusNote?: string | null) => Promise<void>) | undefined;
-  readonly onVerifyCitations: DiscussionRoomProps['onVerifyCitations'];
+  readonly onVerifyCitations: DiscussionRoomClient['verifyCitations'] | undefined;
   readonly onOpenCitationPreview: DiscussionRoomProps['onOpenCitationPreview'];
 } {
   return {
@@ -183,7 +173,7 @@ export function buildArenaIntegratedPanelProps(input: {
     compactions: input.stateV2?.compactions,
     onCreateCompaction:
       input.discussionClient?.createCompaction !== undefined ? input.onCreateCompaction : undefined,
-    onVerifyCitations: input.onVerifyCitations ?? input.discussionClient?.verifyCitations,
+    onVerifyCitations: input.discussionClient?.verifyCitations,
     onOpenCitationPreview:
       input.discussionClient?.readSourceSnippet !== undefined
         ? (input.onOpenCitationPreview ?? input.fallbackOpenPreview)

@@ -1,14 +1,17 @@
 import {
-  WireDecodeError,
   createNullProtoRecord,
   decodeArray,
+  enumOf,
   expectBoolean,
   expectEnum,
   expectInteger,
   expectNonEmptyString,
   expectRecord,
+  field,
   isForbiddenPrototypeKey,
+  listOf,
   requireField,
+  WireDecodeError,
 } from '../../shared/decode';
 
 export type ModelProviderFamilyTab = 'codex' | 'agy' | 'claude';
@@ -122,8 +125,7 @@ function expectTrimmedNonEmptyString(value: unknown, path: string): string {
 }
 
 function decodeUniqueStringList(value: unknown, path: string): readonly string[] {
-  const items = decodeArray(value, path, (item, itemPath) =>
-    expectTrimmedNonEmptyString(item, itemPath),
+  const items = decodeArray(value, path, expectTrimmedNonEmptyString,
   );
   if (items.length === 0) {
     throw new WireDecodeError(path, 'must be a non-empty array');
@@ -262,25 +264,12 @@ function decodeBenchmarkModelSpec(
   effectTitles: Readonly<Record<string, string>>,
 ): BenchmarkModelSpec {
   const record = expectRecord(value, path);
-  const id = expectTrimmedNonEmptyString(requireField(record, 'id', path), `${path}.id`);
-  const provider = expectEnum(
-    requireField(record, 'provider', path),
-    `${path}.provider`,
-    PROVIDER_FAMILIES,
-  );
-  const displayName = expectTrimmedNonEmptyString(
-    requireField(record, 'displayName', path),
-    `${path}.displayName`,
-  );
-  const supportsFastMode = expectBoolean(
-    requireField(record, 'supportsFastMode', path),
-    `${path}.supportsFastMode`,
-  );
-  const strengthLabel = expectTrimmedNonEmptyString(
-    requireField(record, 'strengthLabel', path),
-    `${path}.strengthLabel`,
-  );
-  const effects = decodeUniqueStringList(requireField(record, 'effects', path), `${path}.effects`);
+  const id = field(record, 'id', path, expectTrimmedNonEmptyString);
+  const provider = field(record, 'provider', path, enumOf(PROVIDER_FAMILIES));
+  const displayName = field(record, 'displayName', path, expectTrimmedNonEmptyString);
+  const supportsFastMode = field(record, 'supportsFastMode', path, expectBoolean);
+  const strengthLabel = field(record, 'strengthLabel', path, expectTrimmedNonEmptyString);
+  const effects = field(record, 'effects', path, decodeUniqueStringList);
   assertActiveCatalogModelId(id, provider, effects, `${path}.id`);
   const effectSet = new Set(effects);
   for (const effect of effects) {
@@ -291,20 +280,14 @@ function decodeBenchmarkModelSpec(
       );
     }
   }
-  const defaultEffect = expectTrimmedNonEmptyString(
-    requireField(record, 'defaultEffect', path),
-    `${path}.defaultEffect`,
-  );
+  const defaultEffect = field(record, 'defaultEffect', path, expectTrimmedNonEmptyString);
   if (!effectSet.has(defaultEffect)) {
     throw new WireDecodeError(
       `${path}.defaultEffect`,
       `Invalid defaultEffect "${defaultEffect}" for model "${id}": must be included in effects`,
     );
   }
-  const roleAffinity = decodeRoleAffinity(
-    requireField(record, 'roleAffinity', path),
-    `${path}.roleAffinity`,
-  );
+  const roleAffinity = field(record, 'roleAffinity', path, decodeRoleAffinity);
   const recommendedEffects = decodeRecommendedEffects(
     requireField(record, 'recommendedEffects', path),
     `${path}.recommendedEffects`,
@@ -391,12 +374,9 @@ function decodeEffectRunnerEfforts(
 function decodeDiscussionSeatDefaults(value: unknown, path: string): DiscussionSeatDefaultsWire {
   const record = expectRecord(value, path);
   return {
-    a: expectTrimmedNonEmptyString(requireField(record, 'a', path), `${path}.a`),
-    moderator: expectTrimmedNonEmptyString(
-      requireField(record, 'moderator', path),
-      `${path}.moderator`,
-    ),
-    b: expectTrimmedNonEmptyString(requireField(record, 'b', path), `${path}.b`),
+    a: field(record, 'a', path, expectTrimmedNonEmptyString),
+    moderator: field(record, 'moderator', path, expectTrimmedNonEmptyString),
+    b: field(record, 'b', path, expectTrimmedNonEmptyString),
   };
 }
 
@@ -471,45 +451,20 @@ function validateCatalogCrossReferences(config: ModelCatalogConfig, path: string
  */
 export function decodeModelCatalogResponse(raw: unknown, path = 'modelCatalog'): ModelCatalogConfig {
   const record = expectRecord(raw, path);
-  const schemaVersion = expectInteger(
-    requireField(record, 'schemaVersion', path),
-    `${path}.schemaVersion`,
-  );
+  const schemaVersion = field(record, 'schemaVersion', path, expectInteger);
   if (schemaVersion !== 1) {
     throw new WireDecodeError(
       `${path}.schemaVersion`,
       `unsupported schemaVersion ${String(schemaVersion)}, expected 1`,
     );
   }
-  const catalogVersion = expectTrimmedNonEmptyString(
-    requireField(record, 'catalogVersion', path),
-    `${path}.catalogVersion`,
-  );
-  const defaultModelId = expectTrimmedNonEmptyString(
-    requireField(record, 'defaultModelId', path),
-    `${path}.defaultModelId`,
-  );
-  const defaultDiscussionAssistantModelId = expectTrimmedNonEmptyString(
-    requireField(record, 'defaultDiscussionAssistantModelId', path),
-    `${path}.defaultDiscussionAssistantModelId`,
-  );
-  const discussionAssistantModelIds = decodeUniqueStringList(
-    requireField(record, 'discussionAssistantModelIds', path),
-    `${path}.discussionAssistantModelIds`,
-  );
-  const discussionSeatDefaults = decodeDiscussionSeatDefaults(
-    requireField(record, 'discussionSeatDefaults', path),
-    `${path}.discussionSeatDefaults`,
-  );
-  const effectTitles = decodeEffectTitles(
-    requireField(record, 'effectTitles', path),
-    `${path}.effectTitles`,
-  );
-  const models = decodeArray(
-    requireField(record, 'models', path),
-    `${path}.models`,
-    (item, itemPath) => decodeBenchmarkModelSpec(item, itemPath, effectTitles),
-  );
+  const catalogVersion = field(record, 'catalogVersion', path, expectTrimmedNonEmptyString);
+  const defaultModelId = field(record, 'defaultModelId', path, expectTrimmedNonEmptyString);
+  const defaultDiscussionAssistantModelId = field(record, 'defaultDiscussionAssistantModelId', path, expectTrimmedNonEmptyString);
+  const discussionAssistantModelIds = field(record, 'discussionAssistantModelIds', path, decodeUniqueStringList);
+  const discussionSeatDefaults = field(record, 'discussionSeatDefaults', path, decodeDiscussionSeatDefaults);
+  const effectTitles = field(record, 'effectTitles', path, decodeEffectTitles);
+  const models = field(record, 'models', path, listOf((item, itemPath) => decodeBenchmarkModelSpec(item, itemPath, effectTitles)));
   if (models.length === 0) {
     throw new WireDecodeError(`${path}.models`, 'models must be a non-empty array');
   }

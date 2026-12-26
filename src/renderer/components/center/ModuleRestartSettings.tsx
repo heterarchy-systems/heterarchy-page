@@ -4,9 +4,10 @@ import { i18n } from '../../i18n';
 import { LOCAL_MODULE_LABELS, type LocalModuleId, type LocalModuleRestartResult, type LocalModuleStatus } from '../../../shared/localModules';
 import { fetchLocalModules, restartLocalModule } from '../../api/localModuleControl';
 import { RefreshIcon } from '../icons/MonolineIcons';
+import { describeError } from '../../api/gatewayErrors';
 
 function messageFor(error: unknown): string {
-  return error instanceof Error ? error.message : i18n.t('admin.moduleRestart.statusFailed');
+  return describeError(error, i18n.t('admin.moduleRestart.statusFailed'));
 }
 
 export function ModuleRestartSettings(): ReactElement {
@@ -24,7 +25,10 @@ export function ModuleRestartSettings(): ReactElement {
     if (refreshPending.current) return Promise.resolve();
     refreshPending.current = true;
     return fetchLocalModules().then((current) => {
-      if (mounted.current) { setModules(current); setError(null); }
+      if (mounted.current) {
+        setModules(current);
+        setError(null);
+      }
     }).catch((reason: unknown) => {
       if (mounted.current) setError(messageFor(reason));
     }).finally(() => {
@@ -49,7 +53,9 @@ export function ModuleRestartSettings(): ReactElement {
   async function restart(module: LocalModuleId): Promise<void> {
     if (requestPending.current) return;
     requestPending.current = true;
-    setPending(module); setResult(null); setError(null);
+    setPending(module);
+    setResult(null);
+    setError(null);
     try {
       const response = await restartLocalModule(module);
       if (mounted.current) setResult(response);
@@ -57,7 +63,10 @@ export function ModuleRestartSettings(): ReactElement {
       if (mounted.current) setError(messageFor(reason));
     } finally {
       requestPending.current = false;
-      if (mounted.current) { setPending(null); await refresh(); }
+      if (mounted.current) {
+        setPending(null);
+        await refresh();
+      }
     }
   }
 
@@ -68,7 +77,10 @@ export function ModuleRestartSettings(): ReactElement {
           <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('admin.moduleRestart.title')}</h3>
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('admin.moduleRestart.subtitle')}</p>
         </div>
-        <button type="button" onClick={() => { setLoading(true); void refresh(); }} disabled={loading || pending !== null}
+        <button type="button" onClick={() => {
+          setLoading(true);
+          void refresh();
+        }} disabled={loading || pending !== null}
           className="rounded-xl border border-[var(--border)] px-3 py-1.5 text-xs hover:bg-[var(--secondary)] disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2">
           {loading ? t('admin.moduleRestart.checking') : t('admin.moduleRestart.refresh')}
         </button>

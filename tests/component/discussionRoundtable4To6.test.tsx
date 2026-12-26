@@ -434,10 +434,10 @@ describe('Roundtable 4~6 seat desktop UI workflows', () => {
       d: modelD.defaultEffect,
     };
     const parallelActiveSteps: readonly DiscussionActiveStep[] = [
-      { stepIndex: 0, totalSteps: 5, round: 1, role: 'a', shortLabel: 'A 발제', title: '참가자 A 발제', modelId: modelA.id, modelDisplayName: modelA.displayName, effect: modelA.defaultEffect },
-      { stepIndex: 1, totalSteps: 5, round: 1, role: 'b', shortLabel: 'B 발제', title: '참가자 B 발제', modelId: modelB.id, modelDisplayName: modelB.displayName, effect: modelB.defaultEffect },
-      { stepIndex: 2, totalSteps: 5, round: 1, role: 'c', shortLabel: 'C 발제', title: '참가자 C 발제', modelId: modelC.id, modelDisplayName: modelC.displayName, effect: modelC.defaultEffect },
-      { stepIndex: 3, totalSteps: 5, round: 1, role: 'd', shortLabel: 'D 발제', title: '참가자 D 발제', modelId: modelD.id, modelDisplayName: modelD.displayName, effect: modelD.defaultEffect },
+      { stepIndex: 0, round: 1, role: 'a', title: '참가자 A 발제', modelId: modelA.id, modelDisplayName: modelA.displayName, effect: modelA.defaultEffect },
+      { stepIndex: 1, round: 1, role: 'b', title: '참가자 B 발제', modelId: modelB.id, modelDisplayName: modelB.displayName, effect: modelB.defaultEffect },
+      { stepIndex: 2, round: 1, role: 'c', title: '참가자 C 발제', modelId: modelC.id, modelDisplayName: modelC.displayName, effect: modelC.defaultEffect },
+      { stepIndex: 3, round: 1, role: 'd', title: '참가자 D 발제', modelId: modelD.id, modelDisplayName: modelD.displayName, effect: modelD.defaultEffect },
     ];
     const turnsWithMarkers: readonly DiscussionTurn[] = [
       {
@@ -503,7 +503,6 @@ describe('Roundtable 4~6 seat desktop UI workflows', () => {
       group: ModelAvailability['group'],
       usable: boolean,
     ): ModelAvailability => ({
-      modelId,
       group,
       status: usable ? 'available' : 'exhausted',
       usable,

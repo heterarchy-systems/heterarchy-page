@@ -1,3 +1,5 @@
+import { hasControlCharacter } from '../../../shared/text';
+
 export type DagHazardKind =
   | 'WAW'
   | 'RAW'
@@ -15,27 +17,12 @@ export interface DagHazardNodeInput {
 
 export interface DagFileHazard {
   readonly kind: DagHazardKind;
-  readonly nodeA: string;
-  readonly nodeB: string | null;
-  readonly filePath: string | null;
-  readonly description: string;
 }
 
 export interface DagHazardValidationResult {
   readonly valid: boolean;
   readonly hazards: readonly DagFileHazard[];
   readonly waves: readonly (readonly string[])[];
-  readonly cycleNodeIds: readonly string[];
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function isSafeRepoRelativePath(rawPath: string): boolean {
@@ -72,13 +59,7 @@ function indexDagNodesAndCheckPaths(
     nodeById.set(node.id, node);
     for (const filePath of [...node.readFiles, ...node.writeFiles]) {
       if (!isSafeRepoRelativePath(filePath)) {
-        hazards.push({
-          kind: 'UNSAFE_PATH',
-          nodeA: node.id,
-          nodeB: null,
-          filePath,
-          description: `Node "${node.id}" declares unsafe non-repo-relative path "${filePath}".`,
-        });
+        hazards.push({ kind: 'UNSAFE_PATH' });
       }
     }
   }
@@ -102,13 +83,7 @@ function buildDagDependencyGraph(
   for (const node of nodes) {
     for (const depId of new Set(node.dependencies)) {
       if (!nodeById.has(depId)) {
-        hazards.push({
-          kind: 'UNKNOWN_DEPENDENCY',
-          nodeA: node.id,
-          nodeB: depId,
-          filePath: null,
-          description: `Node "${node.id}" depends on unknown node "${depId}".`,
-        });
+        hazards.push({ kind: 'UNKNOWN_DEPENDENCY' });
         continue;
       }
       inDegree.set(node.id, (inDegree.get(node.id) ?? 0) + 1);
@@ -194,7 +169,6 @@ function normalizeFileSet(files: readonly string[]): Set<string> {
 }
 
 function appendPairwiseHazards(
-  nodeA: DagHazardNodeInput,
   nodeB: DagHazardNodeInput,
   writesA: ReadonlySet<string>,
   readsA: ReadonlySet<string>,
@@ -204,33 +178,15 @@ function appendPairwiseHazards(
   const readsB = normalizeFileSet(nodeB.readFiles);
   for (const file of writesA) {
     if (writesB.has(file)) {
-      hazards.push({
-        kind: 'WAW',
-        nodeA: nodeA.id,
-        nodeB: nodeB.id,
-        filePath: file,
-        description: `WAW hazard: unordered nodes "${nodeA.id}" and "${nodeB.id}" both write "${file}".`,
-      });
+      hazards.push({ kind: 'WAW' });
     }
     if (readsB.has(file)) {
-      hazards.push({
-        kind: 'RAW',
-        nodeA: nodeA.id,
-        nodeB: nodeB.id,
-        filePath: file,
-        description: `RAW hazard: "${nodeA.id}" writes "${file}" concurrently with "${nodeB.id}" reading it.`,
-      });
+      hazards.push({ kind: 'RAW' });
     }
   }
   for (const file of readsA) {
     if (writesB.has(file)) {
-      hazards.push({
-        kind: 'WAR',
-        nodeA: nodeA.id,
-        nodeB: nodeB.id,
-        filePath: file,
-        description: `WAR hazard: "${nodeA.id}" reads "${file}" concurrently with "${nodeB.id}" writing it.`,
-      });
+      hazards.push({ kind: 'WAR' });
     }
   }
 }
@@ -252,17 +208,14 @@ function collectPairwiseFileHazards(
     for (let j = i + 1; j < nodes.length; j += 1) {
       const nodeB = nodes[j];
       if (nodeB === undefined || areNodesOrdered(nodeA.id, nodeB.id)) continue;
-      appendPairwiseHazards(nodeA, nodeB, writesA, readsA, hazards);
+      appendPairwiseHazards(nodeB, writesA, readsA, hazards);
     }
   }
 }
 
 /**
- * Validates Heterarchy topological DAG waves and file-scope hazards:
- * - `UNSAFE_PATH`: rejects absolute paths, `..` traversal, or `.git` writes
- * - `UNKNOWN_DEPENDENCY`: rejects dependencies on missing node IDs
- * - `CYCLE`: Kahn topological wave partition + cycle detection
- * - `WAW` (`write ∩ write`), `RAW` (`write ∩ read`), `WAR` (`read ∩ write`) across unordered/concurrent nodes
+ * Reports unsafe paths, unknown dependencies, cycles, and write/write or read/write overlaps between nodes
+ * that no dependency orders.
  */
 export function validateDagFileHazards(
   nodes: readonly DagHazardNodeInput[],
@@ -272,13 +225,7 @@ export function validateDagFileHazards(
   const { inDegree, dependents } = buildDagDependencyGraph(nodes, nodeById, hazards);
   const { waves, cycleNodeIds } = partitionDagWaves(nodes, inDegree, dependents);
   if (cycleNodeIds.length > 0) {
-    hazards.push({
-      kind: 'CYCLE',
-      nodeA: cycleNodeIds[0] ?? 'cycle',
-      nodeB: cycleNodeIds[1] ?? null,
-      filePath: null,
-      description: `Topological dependency cycle detected involving nodes: ${cycleNodeIds.join(' -> ')}.`,
-    });
+    hazards.push({ kind: 'CYCLE' });
   }
   const ancestorsByNode = computeAncestorsByNode(nodes, nodeById);
   collectPairwiseFileHazards(nodes, ancestorsByNode, hazards);
@@ -286,6 +233,5 @@ export function validateDagFileHazards(
     valid: hazards.length === 0,
     hazards,
     waves,
-    cycleNodeIds,
   };
 }

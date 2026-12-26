@@ -46,7 +46,7 @@ export type ConsoleMediaUploader = (
   signal?: AbortSignal,
 ) => Promise<ConsoleMediaUploadResponse>;
 
-function lowerExt(fileName: string): string {
+export function lowerExt(fileName: string): string {
   const trimmed = fileName.trim().toLowerCase();
   const dot = trimmed.lastIndexOf('.');
   return dot > 0 ? trimmed.slice(dot) : '';
@@ -346,14 +346,13 @@ export function composeMarkdownImageEmbeds(uploaded: readonly ConsoleMediaUpload
 export function composePromptWithUploadedImages(
   draftText: string,
   uploaded: readonly ConsoleMediaUploadedItem[],
-  defaultLead = '첨부한 이미지를 검토·설명해 주세요.',
 ): string {
   if (uploaded.length === 0) {
     return draftText;
   }
   const embeds = composeMarkdownImageEmbeds(uploaded);
   const trimmed = draftText.trim();
-  const body = trimmed.length > 0 ? trimmed : defaultLead;
+  const body = trimmed.length > 0 ? trimmed : '첨부한 이미지를 검토·설명해 주세요.';
   return `${embeds}\n\n${body}`;
 }
 

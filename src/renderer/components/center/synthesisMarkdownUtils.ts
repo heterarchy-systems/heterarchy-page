@@ -1,15 +1,9 @@
-/**
- * Pure sanitizers & JSON-envelope unwrappers for Moderator Plan Handoff and Alexandria ADR drafts.
- *
- * Ensures that even if a CLI run prepends conversational text or directive lines
- * (e.g. `::browser-complete{title="..."}`) before its JSON payload — or if an older
- * persisted draft in SQLite stored the raw JSON envelope — the UI always renders
- * clean human-readable Markdown rather than raw JSON braces.
- */
+import { isPlainRecord } from '../../../shared/decode';
 
-function isJsonRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+/**
+ * Extracts readable Markdown from plan and ADR drafts whose text may start with CLI chatter or be the raw
+ * JSON envelope.
+ */
 
 /**
  * Strips CLI directive lines such as `::browser-complete{title="..."}` from Markdown text.
@@ -105,7 +99,7 @@ export function extractBalancedJsonObjects(
       const candidate = raw.slice(start, end + 1);
       try {
         const parsed: unknown = JSON.parse(candidate);
-        if (isJsonRecord(parsed)) {
+        if (isPlainRecord(parsed)) {
           results.push(parsed);
           start = end;
         }

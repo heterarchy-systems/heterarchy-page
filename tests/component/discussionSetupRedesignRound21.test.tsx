@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeDiscussionPersonaItem } from '../../src/renderer/api/discussionCatalogDecoders';
 import type {
   CreateDiscussionSessionRequest,
-  DiscussionHarnessTemplate,
   DiscussionPersonaItem,
   DiscussionSessionResponse,
 } from '../../src/renderer/api/types';
@@ -13,6 +12,7 @@ import {
   type DiscussionRoomClient,
 } from '../../src/renderer/components/center/DiscussionRoom';
 import { DISCUSSION_SEAT_PERSONAS_STORAGE_KEY } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
+import { makeStandardHarness } from '../helpers/discussionFixtures';
 
 beforeEach(() => {
   window.localStorage.removeItem(DISCUSSION_SEAT_PERSONAS_STORAGE_KEY);
@@ -74,76 +74,6 @@ const SAMPLE_PERSONAS: readonly DiscussionPersonaItem[] = [
   },
 ];
 
-function makeHarness(): DiscussionHarnessTemplate {
-  return {
-    schemaVersion: 1,
-    harnessId: 'heterarchy-discussion-arena',
-    version: '2.0.0',
-    activePresetId: 'standard-debate',
-    presets: [
-      {
-        id: 'standard-debate',
-        displayName: '표준 3자 토론',
-        description: '기본 3자 심층 토론',
-        defaultMaxRounds: 4,
-      },
-    ],
-    defaultMaxRounds: 4,
-    system: {
-      participantPreamble: '읽기 전용 근거 검증',
-      untrustedTurnsGuard: '신뢰 경계',
-      citationHarness: '인용 규약',
-      injectedSteeringPrefix: '사용자 중재',
-    },
-    convergenceGate: {
-      concludedTag: 'CONCLUDED',
-      continueTag: 'CONTINUE_ROUND',
-      gateInstructionTemplate: '현재 {{round}}/{{max_rounds}}',
-      finalSynthesisInstruction: '최종 결론',
-    },
-    initialSteps: [
-      {
-        stepIndex: 0,
-        round: 1,
-        role: 'a',
-        opening: true,
-        convergenceGate: false,
-        shortLabel: 'A 초안',
-        title: '참가자 A 초안',
-        instruction: '초안 작성',
-      },
-      {
-        stepIndex: 1,
-        round: 1,
-        role: 'b',
-        opening: true,
-        convergenceGate: false,
-        shortLabel: 'B 초안',
-        title: '참가자 B 초안',
-        instruction: '초안 작성',
-      },
-      {
-        stepIndex: 2,
-        round: 2,
-        role: 'moderator',
-        opening: false,
-        convergenceGate: true,
-        shortLabel: '최종 결론',
-        title: '최종 종합 결론',
-        instruction: '결론 도출',
-      },
-    ],
-    adaptiveRoundSteps: [],
-    humanFollowupSteps: [],
-    injectedSteeringStep: {
-      role: 'moderator',
-      shortLabel: '스티어링',
-      title: '방향 전환',
-      instruction: '전환',
-    },
-  };
-}
-
 function makeSession(req: CreateDiscussionSessionRequest): DiscussionSessionResponse {
   return {
     sessionId: 'disc-r21-1',
@@ -161,7 +91,7 @@ function makeSession(req: CreateDiscussionSessionRequest): DiscussionSessionResp
     enableWebSearch: req.enableWebSearch,
     roundCounter: 1,
     maxRounds: req.maxRounds ?? 4,
-    steps: makeHarness().initialSteps.map((s) => ({
+    steps: makeStandardHarness().initialSteps.map((s) => ({
       ...s,
       isSteering: false,
       status: 'pending',
@@ -195,7 +125,7 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
     const capturedRequests: CreateDiscussionSessionRequest[] = [];
 
     const mockClient: DiscussionRoomClient = {
-      fetchHarness: vi.fn(() => Promise.resolve(makeHarness())),
+      fetchHarness: vi.fn(() => Promise.resolve(makeStandardHarness())),
       createSession: vi.fn((req: CreateDiscussionSessionRequest) => {
         capturedRequests.push(req);
         return Promise.resolve(makeSession(req));
@@ -272,7 +202,6 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
     });
 
     const req = capturedRequests[0];
-    expect(req?.participants).toBeUndefined();
     expect(req?.personas?.a).toBe('customer-validator');
     expect(req?.models.a.attachedSkills).toEqual(['counterexample']);
     expect(req?.models.a.assistantCount).toBe(2);
@@ -371,7 +300,7 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
     ];
 
     const mockClient: DiscussionRoomClient = {
-      fetchHarness: vi.fn(() => Promise.resolve(makeHarness())),
+      fetchHarness: vi.fn(() => Promise.resolve(makeStandardHarness())),
       createSession: vi.fn((req: CreateDiscussionSessionRequest) => {
         capturedRequests.push(req);
         return Promise.resolve(makeSession(req));
@@ -418,7 +347,6 @@ describe('Round 21 새 토론 구성 2-column workbench, persona browser, and pe
     await waitFor(() => {
       expect(capturedRequests).toHaveLength(1);
     });
-    expect(capturedRequests[0]?.participants).toBeUndefined();
     expect(capturedRequests[0]?.personas).toEqual({
       triadPersonaId: 'startup-triad-pack',
       a: 'customer-validator',

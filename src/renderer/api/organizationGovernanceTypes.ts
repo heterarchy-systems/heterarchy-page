@@ -19,11 +19,8 @@ import type {
 } from './organizationSuccessionTypes';
 
 /**
- * Organization slice 3 (recall motions) wire shapes, served by the Gateway BFF at
- * `/orchestrations/organizations/{organizationId}/teams/{teamId}/governance…`. Times are epoch milliseconds.
- * A `SUCCESSOR_ELECTION` motion is a closed legacy record, read only: successors are now chosen by the
- * system-run selection of slice 4 (`organizationSuccessionTypes.ts`). Since slice 5 a recall is run by the
- * team's agents (`organizationRecallTypes.ts`); a recall without proceedings is a legacy operator motion.
+ * Wire shapes of recall motions. Times are epoch ms. A `SUCCESSOR_ELECTION` motion, or a recall without
+ * proceedings, is a closed legacy record: agents now run recalls and the system runs selections.
  */
 
 export type MotionKind = 'RECALL' | 'SUCCESSOR_ELECTION';
@@ -151,7 +148,7 @@ export interface GovernanceAdvanceOpened {
 }
 
 export type GovernanceAdvanceDecided =
-  /** INVALIDATED only for a legacy operator motion closed at its deadline (wire amendment 1). */
+  /** INVALIDATED only for a legacy operator motion closed at its deadline. */
   | { readonly kind: 'RECALL'; readonly outcome: 'RECALLED' | 'RETAINED' | 'VOIDED' | 'INVALIDATED' }
   | { readonly kind: 'SUCCESSOR_SELECTION'; readonly outcome: SelectionOutcome };
 

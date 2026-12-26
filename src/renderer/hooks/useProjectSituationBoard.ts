@@ -5,6 +5,7 @@ import type { ProjectSituationBoardResponse } from '../api/situationBoardTypes';
 import type { OrchestrationRealtimeEvent } from '../api/types';
 import type { GatewayOnlineStatus } from '../app/ownerDecisionInboxState';
 import { useSkipInitialFetch } from '../config/bootstrapPolicy';
+import { describeError, isAbortError } from '../api/gatewayErrors';
 
 const BOARD_POLL_INTERVAL_MS = 15_000;
 const REALTIME_DEBOUNCE_MS = 1_000;
@@ -65,18 +66,6 @@ function initialStateFor(params: {
   return IDLE_STATE;
 }
 
-function isAbortFailure(error: unknown, signal: AbortSignal): boolean {
-  if (signal.aborted) return true;
-  return (
-    (error instanceof Error || (typeof DOMException !== 'undefined' && error instanceof DOMException)) &&
-    error.name === 'AbortError'
-  );
-}
-
-function isDocumentVisible(): boolean {
-  return typeof document === 'undefined' || document.visibilityState === 'visible';
-}
-
 function realtimeEventFingerprint(event: OrchestrationRealtimeEvent | null): string | null {
   if (event === null) return null;
   return `${String(event.epoch)}:${String(event.sequence)}:${event.resourceId}:${String(event.resourceRevision)}`;
@@ -105,16 +94,16 @@ function useBoardVisibilityPolling(params: {
     }
     let timerId: ReturnType<typeof setInterval> | null = null;
     const startIfVisible = (): void => {
-      if (!isDocumentVisible()) return;
+      if (document.visibilityState !== 'visible') return;
       void executeRead();
       if (timerId === null) {
         timerId = setInterval(() => {
-          if (isDocumentVisible()) void executeRead();
+          if (document.visibilityState === 'visible') void executeRead();
         }, BOARD_POLL_INTERVAL_MS);
       }
     };
     const onVisibility = (): void => {
-      if (isDocumentVisible()) {
+      if (document.visibilityState === 'visible') {
         startIfVisible();
       } else {
         if (timerId !== null) clearInterval(timerId);
@@ -184,7 +173,7 @@ function useBoardRealtimeDebounce(params: {
     }
     debounceTimerRef.current = setTimeout(() => {
       debounceTimerRef.current = null;
-      if (isDocumentVisible()) {
+      if (document.visibilityState === 'visible') {
         void executeRead();
       }
     }, REALTIME_DEBOUNCE_MS);
@@ -232,8 +221,8 @@ export function useProjectSituationBoard(
         isRefreshing: false,
       });
     } catch (error: unknown) {
-      if (isAbortFailure(error, controller.signal)) return;
-      const message = error instanceof Error ? error.message : String(error);
+      if (isAbortError(error, controller.signal)) return;
+      const message = describeError(error);
       setState((prev) => ({
         status: 'error',
         board: prev.board,

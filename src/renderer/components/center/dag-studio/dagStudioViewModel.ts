@@ -241,7 +241,6 @@ export function deriveDagStudioViewModel(
       linkedDagRun: params.linkedDagRun,
       convergenceProjection: params.convergenceProjection,
       selectedRoundOrdinal: scopedSelection.selectedRoundOrdinal,
-      nodeStatusOf: snapshot.nodeStatusOf,
     }),
     deleteTargetId: resolveDeleteTargetId(runCtx.currentDagRun, params.dagState),
     nodeStatusOf: snapshot.nodeStatusOf,

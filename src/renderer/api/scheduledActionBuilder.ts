@@ -9,7 +9,6 @@ import { i18n } from '../i18n';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
-  ComposerDagAuthority,
 } from './runComposerDag';
 import {
   EVERY_N_HOURS_OPTIONS,
@@ -117,9 +116,7 @@ export interface ScheduledActionBuildInput {
   readonly dagApprovalMode: ComposerApprovalMode;
   readonly dagCount: number;
   readonly dagSlots: readonly ComposerAgentSlotSpec[];
-  readonly dagAuthority?: ComposerDagAuthority | null | undefined;
   readonly excludedModelIds: readonly string[];
-  readonly stagedDagWaves?: boolean | undefined;
   readonly dagSettlementMode?: DagSettlementMode | null | undefined;
   readonly discussionMaxRounds?: number | undefined;
   readonly discussionEnableWebSearch?: boolean | undefined;
@@ -150,9 +147,8 @@ function resolveDiscussionSeats(
 
 function buildDiscussionRequest(
   input: ScheduledActionBuildInput,
-  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): CreateDiscussionSessionRequest {
-  const models = resolveDiscussionSeats(catalog);
+  const models = resolveDiscussionSeats(getModelCatalogSnapshot());
   const seat = (model: (typeof models)['a']) => ({
     id: model.id,
     label: model.displayName,
@@ -231,49 +227,6 @@ function buildChatRequest(input: ScheduledActionBuildInput): ConsoleChatRequest 
   };
 }
 
-const CANONICAL_UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const NIL_UUID = '00000000-0000-0000-0000-000000000000';
-
-export function isNonNilScheduledUuid(value: string): boolean {
-  const cleaned = value.trim().toLowerCase();
-  return CANONICAL_UUID_PATTERN.test(cleaned) && cleaned !== NIL_UUID;
-}
-
-function resolveOptionalDagAuthority(
-  authority: ComposerDagAuthority | null | undefined,
-): {
-  readonly writer_lease_id: string;
-  readonly expected_lease_revision: number;
-  readonly participant_id: string;
-} | null {
-  if (authority === null || authority === undefined) {
-    return null;
-  }
-  const writerLeaseId = authority.writerLeaseId.trim().toLowerCase();
-  const revisionRaw = authority.expectedLeaseRevision.trim();
-  const participantId = authority.participantId.trim().toLowerCase();
-  if (writerLeaseId.length === 0 && revisionRaw.length === 0 && participantId.length === 0) {
-    return null;
-  }
-  if (
-    !isNonNilScheduledUuid(writerLeaseId) ||
-    revisionRaw.length === 0 ||
-    !isNonNilScheduledUuid(participantId)
-  ) {
-    throw new Error(i18n.t('admin.scheduleErrors.leaseIncomplete'));
-  }
-  const expectedLeaseRevision = Number(revisionRaw);
-  if (!Number.isSafeInteger(expectedLeaseRevision) || expectedLeaseRevision < 1) {
-    throw new Error(i18n.t('admin.scheduleErrors.leaseRevision'));
-  }
-  return {
-    writer_lease_id: writerLeaseId,
-    expected_lease_revision: expectedLeaseRevision,
-    participant_id: participantId,
-  };
-}
-
 export function buildScheduledAction(input: ScheduledActionBuildInput): ScheduledAction {
   if (input.kind === 'chat') {
     return { kind: input.kind, request: buildChatRequest(input) };
@@ -284,7 +237,6 @@ export function buildScheduledAction(input: ScheduledActionBuildInput): Schedule
   if (input.workspaceScope === null) {
     throw new Error(i18n.t('admin.scheduleErrors.workspaceRequired'));
   }
-  const authority = resolveOptionalDagAuthority(input.dagAuthority);
   const agentSlots = input.dagSlots.length > 0
     ? input.dagSlots.map(serializeSlot)
     : [defaultCoordinatorSlot(input)];
@@ -292,7 +244,7 @@ export function buildScheduledAction(input: ScheduledActionBuildInput): Schedule
     kind: input.kind,
     request: {
       scope: input.workspaceScope,
-      authority,
+      authority: null,
       count: input.dagCount,
       provider: input.provider,
       model_id: input.modelId,
@@ -302,7 +254,7 @@ export function buildScheduledAction(input: ScheduledActionBuildInput): Schedule
       agent_slots: agentSlots,
       excluded_model_ids: [...input.excludedModelIds],
       workspace_host_path: input.workspacePath,
-      staged_dag_waves: input.stagedDagWaves ?? true,
+      staged_dag_waves: true,
       autonomous_coordinator: input.dagSlots.length === 0,
       ...(input.dagSettlementMode !== undefined && input.dagSettlementMode !== null
         ? { settlement_mode: input.dagSettlementMode }

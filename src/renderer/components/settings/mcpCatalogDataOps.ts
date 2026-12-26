@@ -8,6 +8,7 @@ import type {
   UpsertMcpRegistryServerRequest,
 } from '../../api/types';
 import type { GatewayClient } from '../../api/gatewayClient';
+import { describeError } from '../../api/gatewayErrors';
 
 export type McpCatalogClient = Partial<
   Pick<
@@ -222,10 +223,6 @@ export interface McpCatalogLoadBundle {
   readonly discoveryError: string | null;
 }
 
-function formatCatalogLoadError(reason: unknown, fallbackMessage: string): string {
-  return reason instanceof Error ? reason.message : fallbackMessage;
-}
-
 export async function fetchMcpCatalogBundle(params: {
   readonly client: McpCatalogClient | undefined;
   readonly discoverWorkspaceId: string | null | undefined;
@@ -244,7 +241,7 @@ export async function fetchMcpCatalogBundle(params: {
   const registry = listOutcome.status === 'fulfilled' ? listOutcome.value : null;
   const registryError =
     listOutcome.status === 'rejected'
-      ? formatCatalogLoadError(listOutcome.reason, params.fallbackError)
+      ? describeError(listOutcome.reason, params.fallbackError)
       : null;
 
   let candidates: readonly DiscoveredMcpCandidateItem[] | null = null;
@@ -253,7 +250,7 @@ export async function fetchMcpCatalogBundle(params: {
     if (discoverOutcome.status === 'fulfilled' && discoverOutcome.value !== null) {
       candidates = discoverOutcome.value.candidates;
     } else if (discoverOutcome.status === 'rejected') {
-      discoveryError = formatCatalogLoadError(discoverOutcome.reason, params.fallbackError);
+      discoveryError = describeError(discoverOutcome.reason, params.fallbackError);
     }
   } else if (registry?.discoveredCandidates !== undefined) {
     candidates = registry.discoveredCandidates;

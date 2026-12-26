@@ -1,7 +1,7 @@
 import { isDagRunOpenState } from '../../../shared/executionContracts';
-import { parseDagRunId, parseWorkspaceId, type WorkspaceId } from '../../../shared/ids';
+import { type WorkspaceId } from '../../../shared/ids';
 import type { GatewayClient } from '../../api/gatewayClient';
-import { purgeDagRunSnapshotsFireAndForget } from '../../api/snapshotOutputHelpers';
+import { purgeDagRunSnapshotsFireAndForget, tryParseWorkspaceId, tryParseDagRunId } from '../../api/snapshotOutputHelpers';
 import type { ConsoleItemMeta, DiscussionPlanHistoryItem } from '../../api/types';
 import type { DagRunView, ThreadSummary } from '../types/uiModels';
 import type { ThreadSubmissionRegistry } from './threadSubmissionRegistry';
@@ -21,14 +21,6 @@ export interface ReplaceableDraftThread {
 export interface SessionWithPlanHistory {
   readonly sessionId: string;
   readonly planHistory?: readonly DiscussionPlanHistoryItem[] | undefined;
-}
-
-function tryParseDagRunId(raw: string): ReturnType<typeof parseDagRunId> | null {
-  try {
-    return parseDagRunId(raw);
-  } catch {
-    return null;
-  }
 }
 
 export function clearPlanLaunchesInSessions<TSession extends SessionWithPlanHistory>(
@@ -249,17 +241,6 @@ export function pruneWorkspaceThreadsByRemovedIds(
   return next;
 }
 
-function tryParseWorkspaceId(raw: string | null | undefined): WorkspaceId | null {
-  if (raw === undefined || raw === null || raw.trim().length === 0) {
-    return null;
-  }
-  try {
-    return parseWorkspaceId(raw);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Aborts any matching local execution controller synchronously, awaits backend `abortDagRun`
  * for live runs (`ACTIVE`/`CONVERGING`), and only then purges execution snapshots.
@@ -273,7 +254,6 @@ export async function abortOrchestrationDagRunBeforeDeleteAndPurge(params: {
   readonly dagRunHistory: readonly DagRunView[];
   readonly dagRun: DagRunView | null;
   readonly submissionRegistry: ThreadSubmissionRegistry;
-  readonly purgeSnapshots?: () => void;
 }): Promise<void> {
   params.submissionRegistry.abortMatching({
     threadId: params.threadId,
@@ -294,11 +274,6 @@ export async function abortOrchestrationDagRunBeforeDeleteAndPurge(params: {
       dagRunHistory: params.dagRunHistory,
       dagRun: params.dagRun,
     });
-  }
-
-  if (params.purgeSnapshots !== undefined) {
-    params.purgeSnapshots();
-    return;
   }
   purgeDagRunSnapshotsFireAndForget({
     client: params.client,

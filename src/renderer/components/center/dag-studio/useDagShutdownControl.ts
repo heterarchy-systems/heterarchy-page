@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { describeError } from '../../../api/gatewayErrors';
 
 type DagShutdownPhase =
   | { readonly kind: 'requesting'; readonly startedAtMs: number }
@@ -13,13 +14,6 @@ function removeRunIdPhase(
     return prev;
   }
   return Object.fromEntries(Object.entries(prev).filter(([runId]) => runId !== targetRunId));
-}
-
-function extractShutdownErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-  return fallback;
 }
 
 export function useDagShutdownControl(params: {
@@ -81,7 +75,7 @@ export function useDagShutdownControl(params: {
       if (isMountedRef.current) {
         setErrorPhase(
           currentRunId,
-          extractShutdownErrorMessage(error, t('dag.studio.shutdownUnconfirmed')),
+          describeError(error, t('dag.studio.shutdownUnconfirmed')),
         );
       }
     } finally {

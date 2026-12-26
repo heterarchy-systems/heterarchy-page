@@ -73,10 +73,8 @@ export type RecallFollowUp =
   | { readonly kind: 'decision'; readonly decisionId: string };
 
 /**
- * The successor selection that followed a recalled leader. No wire field links them and a selection summary
- * carries no leadership revision, so the link is made only when unambiguous: the one round-1 selection (the
- * first round of a leadership revision) opened after the recall closed and before the next motion opened.
- * Anything else (none in that window, a capped list without round 1, two candidates) shows no link.
+ * The selection that followed a recalled leader. The wire does not link them, so it is linked only when
+ * exactly one round-1 selection opened between this recall closing and the next motion opening.
  */
 function followingSelection(motion: OrganizationMotion, state: OrganizationTeamGovernance): RecallFollowUp | null {
   const closedAtMs = motion.closedAtMs;

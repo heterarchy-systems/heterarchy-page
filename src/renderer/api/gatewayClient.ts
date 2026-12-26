@@ -13,9 +13,10 @@ import * as organizationClient from './clients/organizationClient';
 import { parseJsonText } from '../../shared/decode';
 import { decodeModelCatalogResponse } from '../config/modelCatalogDecode';
 import { createConsoleSchedule, deleteConsoleSkillPackage, fetchConsoleSchedules, fetchConsoleSkillPackages, toggleConsoleSchedule, upsertConsoleSkillPackage } from './consoleCatalogClient';
+import { fetchGateway } from './consoleJsonRequest';
 import { decodeDaemonLogsResponse, decodeHealthzResponse } from './decoders';
 import { DEFAULT_GATEWAY_BASE_URL, GATEWAY_DEV_PROXY_PREFIX, GatewayHttpError, GatewayOfflineError, extractGatewayError, isAbortError, normalizeBaseUrl, resolveBrowserGatewayClientOptions, resolveDesktopGatewayClientSwap } from './gatewayErrors';
-import { buildGatewayHeaders, createGatewayAxiosInstance } from './gatewayTransport';
+import { createGatewayAxiosInstance } from './gatewayTransport';
 import { decodeSchedulesResponse } from './scheduledDecoders';
 import { buildUpdateScheduleWireBody } from './scheduledWireHelpers';
 import { applyConsoleTeamPreset, deleteConsoleTeamPreset, fetchConsoleTeamPresets, upsertConsoleTeamPreset } from './teamPresetClient';
@@ -24,11 +25,9 @@ import type { DagRunId, GoalId, LocationId, LocationRevision, ProfileId, Profile
 import type { ModelCatalogConfig } from '../config/modelCatalogDecode';
 import type { ScopeReadback } from './projectScopeReadback';
 import type { GatewayClientContext } from './clients/clientContext';
-import type { ConsoleCatalogRequestJsonFn } from './consoleCatalogClient';
 import type { DagRunUsage } from './dagRunUsage';
-import type { GatewayAuthConfig, GatewayClientOptions } from './gatewayErrors';
-import type { GatewayAuthMode } from './gatewayTransport';
-import type { AddNativeTeamMemberRequest, CreateNativeOrganizationRequest, CreateNativeOrganizationResponse, CreateNativeTeamRequest, DeleteOrganizationRecordsResponse, DeleteOrganizationResponse, NativeOrganizationLedger, NativeTeamMutationResponse, ProjectOrganization, ProjectOrganizationsResponse, RemoveNativeTeamMemberRequest, RetireNativeTeamRequest } from './nativeOrganizationTypes';
+import type { GatewayClientOptions } from './gatewayErrors';
+import type { AddNativeTeamMemberRequest, CreateNativeOrganizationRequest, CreateNativeOrganizationResponse, CreateNativeTeamRequest, DeleteOrganizationResponse, NativeOrganizationLedger, NativeTeamMutationResponse, ProjectOrganization, ProjectOrganizationsResponse, RemoveNativeTeamMemberRequest, RetireNativeTeamRequest } from './nativeOrganizationTypes';
 import type { NativeTeamAction } from './nativeOrganizationWire';
 import type { OrchestratorAdvanceResponse, OrchestratorDecision, OrchestratorDecisionResolveBody, OrchestratorDecisionResolveResponse, OrchestratorGovernance, OrchestratorMotion, OrchestratorRecallOpenBody, OrchestratorRecallOpenResponse, OrchestratorSelection } from './orchestratorGovernanceTypes';
 import type { DeleteOrganizationCollabResponse, OrganizationCollabInspection, OrganizationCollabLaunchRequest, OrganizationCollabListResponse } from './organizationCollabTypes';
@@ -40,7 +39,7 @@ import type { ConsoleRuntimeSettingsResponse, UpdateConsoleRuntimeSettingsReques
 import type { ProjectSituationBoardResponse } from './situationBoardTypes';
 import type { PurgeExecutionSnapshotsRequest, PurgeExecutionSnapshotsResponse } from './snapshotOutputHelpers';
 import type { ApplyTeamPresetRequest, ApplyTeamPresetResponse, TeamPresetsResponse, UpsertTeamPresetRequest } from './teamPresetTypes';
-import type { AgentProfile, BatchDeleteConsoleProjectsResponse, BrokerSettingsRequest, BrokerSettingsResponse, CliQuotasResponse, CliSettingsResponse, CliToolKey, CommitDiscussionAdrRequest, CommitDiscussionAdrResponse, ConsoleChatDeleteResponse, ConsoleChatLiveEvent, ConsoleChatRequest, ConsoleChatResponse, ConsoleChatStreamStartedEvent, ConsoleDagRunConvergenceResponse, ConsoleItemMetaListResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConsoleMediaUploadItemRequest, ConsoleMediaUploadResponse, ConsoleNotificationItem, ConsoleNotificationListResponse, ConsoleNotificationMutationResponse, ConsoleNotificationPubSubEvent, ConsoleNotificationTriageResponse, ConsoleProjectItem, ConsoleProjectsResponse, ConvergeDagRunResponse, CreateDiscussionAdrDraftRequest, CreateDiscussionCompactionRequest, CreateDiscussionSessionRequest, CreateProfileRequest, CreateProfileResponse, CreateScheduleRequest, DaemonLogsResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, DiscussionAdrDraftResponse, DiscussionDeleteResponse, DiscussionExtensionDecisionRequest, DiscussionHarnessTemplate, DiscussionListResponse, DiscussionPersonaDeleteResponse, DiscussionPersonaItem, DiscussionPersonaListResponse, DiscussionPlanHandoffResponse, DiscussionPlanHandoffStreamFrame, DiscussionScheduleHandoffResponse, DiscussionSessionResponse, DiscussionSourceSnippetResponse, DiscussionStreamFrame, EdgeDispatchedPromptReceipt, EnsureConsoleProjectScopeResponse, ExecutionSnapshotFilterParams, ForgeActivityListPayload, ForgeActivityListResult, ForgeDagCurrentResult, ForgeDagProgressRequest, ForgeDagProgressResponse, ForgeGoalListRequest, ForgeGoalListResponse, ForgeLocationEntry, ForgeWorkspaceEntry, ForgeWorkspaceScope, ForgeWriterLeaseGetRequest, ForgeWriterLeaseGetResult, ForkDiscussionSessionRequest, HealthzResponse, LaunchDagRunRequest, LaunchDagRunResponse, McpCliSyncOverviewResponse, McpRegistryPreflightResponse, MixedDagRunOverviewResponse, ModeratorSystemPromptDeleteResponse, ModeratorSystemPromptItem, ModeratorSystemPromptListResponse, OAuthMcpStatusResponse, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PlanDiscussionHandoffRequest, PostDagRunEventRequest, PostDagRunEventResponse, PreflightMcpRegistryRequest, PublishConsoleNotificationRequest, ReadDiscussionSourceSnippetRequest, RegisterWorkspaceScopeRequest, RegisteredWorkspaceScope, ResumeDagRunRequest, ResumeDiscussionSessionRequest, RetireProfileResponse, ScheduleApprovalDecision, ScheduleDiscussionHandoffRequest, ScheduleOccurrenceResolution, SchedulesResponse, SkillPackagesResponse, SubmitDiscussionInterventionOptions, SyncMcpServerCliTargetsRequest, TriageConsoleNotificationsRequest, UpdateDiscussionSessionRequest, UpdateProfileConfigRequest, UpdateProfileConfigResponse, UpdateScheduleRequest, UpsertConsoleItemMetaRequest, UpsertConsoleProjectRequest, UpsertDiscussionPersonaRequest, UpsertModeratorSystemPromptRequest, UpsertSkillPackageRequest, VerifyDiscussionCitationsRequest, VerifyDiscussionCitationsResponse, WorkspaceSkillsResponse } from './types';
+import type { AgentProfile, BatchDeleteConsoleProjectsResponse, BrokerSettingsRequest, BrokerSettingsResponse, CliQuotasResponse, CliSettingsResponse, CliToolKey, CommitDiscussionAdrRequest, CommitDiscussionAdrResponse, ConsoleChatDeleteResponse, ConsoleChatLiveEvent, ConsoleChatRequest, ConsoleChatResponse, ConsoleChatStreamStartedEvent, ConsoleDagRunConvergenceResponse, ConsoleItemMetaListResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConsoleMediaUploadItemRequest, ConsoleMediaUploadResponse, ConsoleNotificationItem, ConsoleNotificationMutationResponse, ConsoleNotificationPubSubEvent, ConsoleNotificationTriageResponse, ConsoleProjectItem, ConsoleProjectsResponse, ConvergeDagRunResponse, CreateDiscussionAdrDraftRequest, CreateDiscussionCompactionRequest, CreateDiscussionSessionRequest, CreateProfileRequest, CreateProfileResponse, CreateScheduleRequest, DaemonLogsResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, DiscussionAdrDraftResponse, DiscussionDeleteResponse, DiscussionExtensionDecisionRequest, DiscussionHarnessTemplate, DiscussionListResponse, DiscussionPersonaDeleteResponse, DiscussionPersonaItem, DiscussionPersonaListResponse, DiscussionPlanHandoffResponse, DiscussionPlanHandoffStreamFrame, DiscussionScheduleHandoffResponse, DiscussionSessionResponse, DiscussionSourceSnippetResponse, DiscussionStreamFrame, EdgeDispatchedPromptReceipt, EnsureConsoleProjectScopeResponse, ExecutionSnapshotFilterParams, ForgeActivityListPayload, ForgeActivityListResult, ForgeDagCurrentResult, ForgeDagProgressRequest, ForgeDagProgressResponse, ForgeGoalListRequest, ForgeGoalListResponse, ForgeLocationEntry, ForgeWorkspaceEntry, ForgeWorkspaceScope, ForgeWriterLeaseGetRequest, ForgeWriterLeaseGetResult, ForkDiscussionSessionRequest, HealthzResponse, McpCliSyncOverviewResponse, McpRegistryPreflightResponse, MixedDagRunOverviewResponse, ModeratorSystemPromptDeleteResponse, ModeratorSystemPromptItem, ModeratorSystemPromptListResponse, OAuthMcpStatusResponse, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PlanDiscussionHandoffRequest, PostDagRunEventRequest, PostDagRunEventResponse, PreflightMcpRegistryRequest, PublishConsoleNotificationRequest, ReadDiscussionSourceSnippetRequest, RegisterWorkspaceScopeRequest, RegisteredWorkspaceScope, ResumeDagRunRequest, ResumeDiscussionSessionRequest, RetireProfileResponse, ScheduleApprovalDecision, ScheduleDiscussionHandoffRequest, ScheduleOccurrenceResolution, SchedulesResponse, SkillPackagesResponse, SubmitDiscussionInterventionOptions, SyncMcpServerCliTargetsRequest, TriageConsoleNotificationsRequest, UpdateDiscussionSessionRequest, UpdateProfileConfigRequest, UpdateProfileConfigResponse, UpdateScheduleRequest, UpsertConsoleItemMetaRequest, UpsertConsoleProjectRequest, UpsertDiscussionPersonaRequest, UpsertModeratorSystemPromptRequest, UpsertSkillPackageRequest, VerifyDiscussionCitationsRequest, VerifyDiscussionCitationsResponse, WorkspaceSkillsResponse } from './types';
 import type { ListMcpRegistryOptions } from './wave2ConsoleClient';
 import type { AutopilotPreflightCoverageRequest, AutopilotPreflightCoverageResponse, ConsoleDoctorActionRequest, ConsoleDoctorReceiptResponse, ConsoleMcpRegistryProbeResponse, ConsoleMcpRegistryResponse, ConsoleSystemHealthResponse, DagMemoryAdmissionReceipt, DecideDeferredMemoryRequest, DiscoveredMcpCandidatesResponse, PendingMemoryAdmissionsResponse, ResolveMcpRoleMountRequest, ResolveMcpRoleMountResponse, UpsertMcpRegistryServerRequest } from './wave2ConsoleTypes';
 import type { AxiosInstance, AxiosResponse } from 'axios';
@@ -52,7 +51,6 @@ export {
   GatewayOfflineError,
   resolveBrowserGatewayClientOptions,
   resolveDesktopGatewayClientSwap,
-  type GatewayAuthConfig,
   type GatewayClientOptions,
 };
 
@@ -61,29 +59,24 @@ export class GatewayClient {
   public readonly displayUrl: string;
   public readonly axiosInstance: AxiosInstance;
   private readonly fetchFn: typeof fetch;
-  private readonly getAuthFn: () => GatewayAuthConfig;
   private readonly ctx: GatewayClientContext;
-  private readonly catalogReq: ConsoleCatalogRequestJsonFn;
 
   public constructor(options: GatewayClientOptions = {}) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
     this.displayUrl = options.displayUrl !== undefined ? normalizeBaseUrl(options.displayUrl) : this.baseUrl;
     this.fetchFn = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
-    this.getAuthFn = options.getAuth ?? (() => ({}));
     this.axiosInstance = createGatewayAxiosInstance(this.baseUrl, (url, init, signal) => this.performFetch(url, init, signal));
-    this.catalogReq = (m, p, a, b, s) => this.requestJson(m, p, a, b, s);
-    this.ctx = { baseUrl: this.baseUrl, getAuth: this.getAuthFn, requestJson: (m, p, a, b, s) => this.requestJson(m, p, a, b, s), performFetch: (url, init, signal) => this.performFetch(url, init, signal) };
+    this.ctx = { baseUrl: this.baseUrl, requestJson: (method, path, body, signal) => this.requestJson(method, path, body, signal), performFetch: (url, init, signal) => this.performFetch(url, init, signal) };
   }
 
   public async healthz(signal?: AbortSignal): Promise<HealthzResponse> {
-    const raw = await this.requestJson('GET', '/healthz', 'none', undefined, signal);
+    const raw = await this.requestJson('GET', '/healthz', undefined, signal);
     return decodeHealthzResponse(raw);
   }
   public async getModelCatalog(signal?: AbortSignal): Promise<ModelCatalogConfig> {
     const raw = await this.requestJson(
       'GET',
       '/diagnostics/console/model-catalog',
-      'none',
       undefined,
       signal,
     );
@@ -97,60 +90,58 @@ export class GatewayClient {
     const raw = await this.requestJson(
       'GET',
       `/diagnostics/daemon-logs?tailLines=${String(bounded)}`,
-      'none',
       undefined,
       signal,
     );
     return decodeDaemonLogsResponse(raw);
   }
   public fetchSkillPackages(signal?: AbortSignal): Promise<SkillPackagesResponse> {
-    return fetchConsoleSkillPackages(this.catalogReq, signal);
+    return fetchConsoleSkillPackages(this.ctx.requestJson, signal);
   }
   public upsertSkillPackage(request: UpsertSkillPackageRequest, signal?: AbortSignal): Promise<SkillPackagesResponse> {
-    return upsertConsoleSkillPackage(this.catalogReq, request, signal);
+    return upsertConsoleSkillPackage(this.ctx.requestJson, request, signal);
   }
   public deleteSkillPackage(packageId: string, signal?: AbortSignal): Promise<SkillPackagesResponse> {
-    return deleteConsoleSkillPackage(this.catalogReq, packageId, signal);
+    return deleteConsoleSkillPackage(this.ctx.requestJson, packageId, signal);
   }
   public fetchTeamPresets(signal?: AbortSignal): Promise<TeamPresetsResponse> {
-    return fetchConsoleTeamPresets(this.catalogReq, signal);
+    return fetchConsoleTeamPresets(this.ctx.requestJson, signal);
   }
   public upsertTeamPreset(request: UpsertTeamPresetRequest, signal?: AbortSignal): Promise<TeamPresetsResponse> {
-    return upsertConsoleTeamPreset(this.catalogReq, request, signal);
+    return upsertConsoleTeamPreset(this.ctx.requestJson, request, signal);
   }
   public deleteTeamPreset(presetId: string, signal?: AbortSignal): Promise<TeamPresetsResponse> {
-    return deleteConsoleTeamPreset(this.catalogReq, presetId, signal);
+    return deleteConsoleTeamPreset(this.ctx.requestJson, presetId, signal);
   }
   public applyTeamPreset(presetId: string, request: ApplyTeamPresetRequest, signal?: AbortSignal): Promise<ApplyTeamPresetResponse> {
-    return applyConsoleTeamPreset(this.catalogReq, presetId, request, signal);
+    return applyConsoleTeamPreset(this.ctx.requestJson, presetId, request, signal);
   }
   public fetchSchedules(signal?: AbortSignal): Promise<SchedulesResponse> {
-    return fetchConsoleSchedules(this.catalogReq, signal);
+    return fetchConsoleSchedules(this.ctx.requestJson, signal);
   }
   public createSchedule(request: CreateScheduleRequest, signal?: AbortSignal): Promise<SchedulesResponse> {
-    return createConsoleSchedule(this.catalogReq, request, signal);
+    return createConsoleSchedule(this.ctx.requestJson, request, signal);
   }
   public toggleSchedule(scheduleId: string, enabled: boolean, signal?: AbortSignal): Promise<SchedulesResponse> {
-    return toggleConsoleSchedule(this.catalogReq, scheduleId, enabled, signal);
+    return toggleConsoleSchedule(this.ctx.requestJson, scheduleId, enabled, signal);
   }
   public async runScheduleNow(scheduleId: string, requestId: string, signal?: AbortSignal): Promise<SchedulesResponse> {
-    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/run-now`, 'none', { request_id: requestId }, signal));
+    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/run-now`, { request_id: requestId }, signal));
   }
   public async updateSchedule(scheduleId: string, request: UpdateScheduleRequest, signal?: AbortSignal): Promise<SchedulesResponse> {
-    return decodeSchedulesResponse(await this.requestJson('PUT', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`, 'none', buildUpdateScheduleWireBody(request), signal));
+    return decodeSchedulesResponse(await this.requestJson('PUT', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`, buildUpdateScheduleWireBody(request), signal));
   }
   public async decideScheduleApproval(scheduleId: string, decision: ScheduleApprovalDecision, signal?: AbortSignal): Promise<SchedulesResponse> {
-    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/approval`, 'none', { decision }, signal));
+    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}/approval`, { decision }, signal));
   }
   public async resolveScheduleOccurrence(occurrenceId: string, resolution: ScheduleOccurrenceResolution, note: string | null = null, signal?: AbortSignal): Promise<SchedulesResponse> {
-    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedule-runs/${encodeURIComponent(occurrenceId)}/resolve`, 'none', { resolution, note }, signal));
+    return decodeSchedulesResponse(await this.requestJson('POST', `/diagnostics/console/schedule-runs/${encodeURIComponent(occurrenceId)}/resolve`, { resolution, note }, signal));
   }
   public async deleteSchedule(scheduleId: string, signal?: AbortSignal): Promise<SchedulesResponse> {
-    return decodeSchedulesResponse(await this.requestJson('DELETE', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`, 'none', undefined, signal));
+    return decodeSchedulesResponse(await this.requestJson('DELETE', `/diagnostics/console/schedules/${encodeURIComponent(scheduleId)}`, undefined, signal));
   }
 
   public uploadConsoleMedia(images: readonly ConsoleMediaUploadItemRequest[], signal?: AbortSignal): Promise<ConsoleMediaUploadResponse> { return consoleChatClient.uploadConsoleMedia(this.ctx, images, signal); }
-  public sendConsoleChat(request: ConsoleChatRequest, signal?: AbortSignal): Promise<ConsoleChatResponse> { return consoleChatClient.sendConsoleChat(this.ctx, request, signal); }
   public sendConsoleChatStream(request: ConsoleChatRequest, onLiveEvent?: (event: ConsoleChatLiveEvent) => void, signal?: AbortSignal, onStarted?: (started: ConsoleChatStreamStartedEvent) => void): Promise<ConsoleChatResponse> { return consoleChatClient.sendConsoleChatStream(this.ctx, request, onLiveEvent, signal, onStarted); }
   public getConsoleChat(threadId: string, signal?: AbortSignal): Promise<ConsoleChatResponse> { return consoleChatClient.getConsoleChat(this.ctx, threadId, signal); }
   public deleteConsoleChatThread(threadId: string, signal?: AbortSignal): Promise<ConsoleChatDeleteResponse> { return consoleChatClient.deleteConsoleChatThread(this.ctx, threadId, signal); }
@@ -204,7 +195,6 @@ export class GatewayClient {
   public getProjectOrganization(projectId: string, signal?: AbortSignal): Promise<ProjectOrganization> { return organizationClient.getProjectOrganization(this.ctx, projectId, signal); }
   public fetchProjectOrganizations(projectId: string, signal?: AbortSignal): Promise<ProjectOrganizationsResponse> { return organizationClient.fetchProjectOrganizations(this.ctx, projectId, signal); }
   public deleteOrganization(organizationId: string, signal?: AbortSignal): Promise<DeleteOrganizationResponse> { return organizationClient.deleteOrganization(this.ctx, organizationId, signal); }
-  public deleteOrganizationRecords(organizationIds: readonly string[], workspaceId?: string | null, signal?: AbortSignal): Promise<DeleteOrganizationRecordsResponse> { return organizationClient.deleteOrganizationRecords(this.ctx, organizationIds, workspaceId, signal); }
   public createProjectOrganization(projectId: string, request: CreateNativeOrganizationRequest, signal?: AbortSignal): Promise<CreateNativeOrganizationResponse> { return organizationClient.createProjectOrganization(this.ctx, projectId, request, signal); }
   public getNativeOrganizationLedger(organizationId: string, signal?: AbortSignal): Promise<NativeOrganizationLedger> { return organizationClient.getNativeOrganizationLedger(this.ctx, organizationId, signal); }
   public createNativeTeam(organizationId: string, request: CreateNativeTeamRequest, signal?: AbortSignal): Promise<NativeTeamMutationResponse> { return organizationClient.createNativeTeam(this.ctx, organizationId, request, signal); }
@@ -230,13 +220,11 @@ export class GatewayClient {
   public openOrchestratorRecall(organizationId: string, body: OrchestratorRecallOpenBody, signal?: AbortSignal): Promise<OrchestratorRecallOpenResponse> { return organizationClient.openOrchestratorRecall(this.ctx, organizationId, body, signal); }
   public advanceOrchestratorGovernance(organizationId: string, body: GovernanceAdvanceBody, signal?: AbortSignal): Promise<OrchestratorAdvanceResponse> { return organizationClient.advanceOrchestratorGovernance(this.ctx, organizationId, body, signal); }
   public resolveOrchestratorDecision(organizationId: string, decision: Pick<OrchestratorDecision, 'decisionId' | 'allowedResolutions' | 'appointment'>, body: OrchestratorDecisionResolveBody, signal?: AbortSignal): Promise<OrchestratorDecisionResolveResponse> { return organizationClient.resolveOrchestratorDecision(this.ctx, organizationId, decision, body, signal); }
-  public listConsoleNotifications(signal?: AbortSignal): Promise<ConsoleNotificationListResponse> { return consoleChatClient.listConsoleNotifications(this.ctx, signal); }
   public publishConsoleNotification(request: PublishConsoleNotificationRequest, signal?: AbortSignal): Promise<ConsoleNotificationItem> { return consoleChatClient.publishConsoleNotification(this.ctx, request, signal); }
   public triageConsoleNotifications(request: TriageConsoleNotificationsRequest, signal?: AbortSignal): Promise<ConsoleNotificationTriageResponse> { return consoleChatClient.triageConsoleNotifications(this.ctx, request, signal); }
   public markConsoleNotificationRead(notificationId: string, signal?: AbortSignal): Promise<ConsoleNotificationMutationResponse> { return consoleChatClient.markConsoleNotificationRead(this.ctx, notificationId, signal); }
   public markAllConsoleNotificationsRead(signal?: AbortSignal): Promise<ConsoleNotificationMutationResponse> { return consoleChatClient.markAllConsoleNotificationsRead(this.ctx, signal); }
   public deleteConsoleNotification(notificationId: string, signal?: AbortSignal): Promise<ConsoleNotificationMutationResponse> { return consoleChatClient.deleteConsoleNotification(this.ctx, notificationId, signal); }
-  public clearConsoleNotifications(signal?: AbortSignal): Promise<ConsoleNotificationMutationResponse> { return consoleChatClient.clearConsoleNotifications(this.ctx, signal); }
   public streamConsoleNotifications(onEvent: (event: ConsoleNotificationPubSubEvent) => void, signal?: AbortSignal): Promise<void> { return consoleChatClient.streamConsoleNotifications(this.ctx, onEvent, signal); }
   public listForgeLocations(signal?: AbortSignal): Promise<readonly ForgeLocationEntry[]> { return forgeClient.listForgeLocations(this.ctx, signal); }
   public listForgeWorkspaceScopeSnapshot(locationId: LocationId, expectedRevision: LocationRevision, signal?: AbortSignal): Promise<readonly ForgeWorkspaceEntry[]> { return forgeClient.listForgeWorkspaceScopeSnapshot(this.ctx, locationId, expectedRevision, signal); }
@@ -251,7 +239,6 @@ export class GatewayClient {
   public listWorkspaceScopes(signal?: AbortSignal): Promise<readonly RegisteredWorkspaceScope[]> { return dagRunClient.listWorkspaceScopes(this.ctx, signal); }
   public registerWorkspaceScope(request: RegisterWorkspaceScopeRequest, signal?: AbortSignal): Promise<RegisteredWorkspaceScope> { return dagRunClient.registerWorkspaceScope(this.ctx, request, signal); }
   public launchConsoleDagRun(workspaceId: WorkspaceId, request: ConsoleLaunchDagRunRequest, signal?: AbortSignal): Promise<ConsoleLaunchDagRunResponse> { return dagRunClient.launchConsoleDagRun(this.ctx, workspaceId, request, signal); }
-  public launchDagRun(workspaceId: WorkspaceId, request: LaunchDagRunRequest, signal?: AbortSignal): Promise<LaunchDagRunResponse> { return dagRunClient.launchDagRun(this.ctx, workspaceId, request, signal); }
   public pauseDagRun(workspaceId: WorkspaceId, dagRunId: DagRunId, request: PauseDagRunRequest = {}, signal?: AbortSignal): Promise<DagRunDriverControlResponse> { return dagRunClient.pauseDagRun(this.ctx, workspaceId, dagRunId, request, signal); }
   public resumeDagRun(workspaceId: WorkspaceId, dagRunId: DagRunId, request: ResumeDagRunRequest, signal?: AbortSignal): Promise<DagRunDriverControlResponse> { return dagRunClient.resumeDagRun(this.ctx, workspaceId, dagRunId, request, signal); }
   public listDagRuns(workspaceId: WorkspaceId, limit?: number, signal?: AbortSignal): Promise<readonly DagRun[]> { return dagRunClient.listDagRuns(this.ctx, workspaceId, limit, signal); }
@@ -292,45 +279,32 @@ export class GatewayClient {
       readonly locationId: LocationId;
       readonly expectedRevision: number;
       readonly relativeRoot: string;
-      readonly runState?: DagRun['state'];
-      readonly settledOnly?: boolean;
     }, signal?: AbortSignal): Promise<MixedDagRunOverviewResponse> { return dagRunClient.fetchDagRunOverview(this.ctx, workspaceId, dagRunId, scope, signal); }
   public fetchWorkspaceSkills(workspaceId?: WorkspaceId, signal?: AbortSignal): Promise<WorkspaceSkillsResponse> { return dagRunClient.fetchWorkspaceSkills(this.ctx, workspaceId, signal); }
-  public streamWorkspaceEvents(workspaceId: WorkspaceId, options: { readonly lastEventId?: string; readonly sessionId?: string } = {}, signal?: AbortSignal): AsyncGenerator<OrchestrationSseMessage> { return dagRunClient.streamWorkspaceEvents(this.ctx, workspaceId, options, signal); }
+  public streamWorkspaceEvents(workspaceId: WorkspaceId, options: { readonly lastEventId?: string } = {}, signal?: AbortSignal): AsyncGenerator<OrchestrationSseMessage> { return dagRunClient.streamWorkspaceEvents(this.ctx, workspaceId, options, signal); }
   public streamSnapshotOutput(workspaceId: WorkspaceId, snapshotId: SnapshotId, filter: ExecutionSnapshotFilterParams, signal?: AbortSignal): AsyncGenerator<OutputStreamFrame> { return dagRunClient.streamSnapshotOutput(this.ctx, workspaceId, snapshotId, filter, signal); }
   public purgeExecutionSnapshots(workspaceId: WorkspaceId, request: PurgeExecutionSnapshotsRequest, signal?: AbortSignal): Promise<PurgeExecutionSnapshotsResponse> { return dagRunClient.purgeExecutionSnapshots(this.ctx, workspaceId, request, signal); }
 
-  private async performFetch(
+  private performFetch(
     url: string,
     init: RequestInit,
     signal?: AbortSignal,
   ): Promise<Response> {
-    const requestInit: RequestInit = signal !== undefined ? { ...init, signal } : init;
-    try {
-      return await this.fetchFn(url, requestInit);
-    } catch (error: unknown) {
-      if (isAbortError(error, signal)) {
-        throw error;
-      }
-      const message = error instanceof Error ? error.message : 'Network connection failed';
-      throw new GatewayOfflineError(url, message);
-    }
+    return fetchGateway(url, signal !== undefined ? { ...init, signal } : init, this.fetchFn);
   }
   private async requestJson(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
-    authMode: GatewayAuthMode,
     body: unknown,
     signal?: AbortSignal,
   ): Promise<unknown> {
     const hasBody = body !== undefined;
-    const headers = buildGatewayHeaders(authMode, this.getAuthFn(), hasBody);
     let response: AxiosResponse<string>;
     try {
       response = await this.axiosInstance.request<string>({
         method,
         url: path,
-        headers: new AxiosHeaders(headers),
+        headers: new AxiosHeaders({ Accept: 'application/json', ...(hasBody ? { 'Content-Type': 'application/json' } : {}) }),
         ...(hasBody ? { data: JSON.stringify(body) } : {}),
         ...(signal !== undefined ? { signal } : {}),
       });

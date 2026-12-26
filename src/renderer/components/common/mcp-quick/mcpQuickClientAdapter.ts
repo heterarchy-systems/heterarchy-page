@@ -14,9 +14,9 @@ import {
   preflightMcpRegistry,
   putMcpRegistryServer,
   syncMcpServerCliTargets,
-  type Wave2RequestJsonFn,
 } from '../../../api/wave2ConsoleClient';
 import type { McpCatalogClient } from '../../settings/mcpCatalogDataOps';
+import { type GatewayRequestJsonFn } from '../../../api/clients/clientContext';
 
 export interface ResolvedMcpQuickApi {
   readonly listRegistry: (
@@ -59,9 +59,9 @@ export function mapEngineToMcpCliTarget(
   return null;
 }
 
-function createDirectRequestJson(gatewayUrl: string | undefined): Wave2RequestJsonFn {
+function createDirectRequestJson(gatewayUrl: string | undefined): GatewayRequestJsonFn {
   const targetUrl = gatewayUrl ?? DEFAULT_GATEWAY_URL;
-  return (method, path, _authMode, body, signal) =>
+  return (method, path, body, signal) =>
     requestConsoleJson(method, path, body, { gatewayUrl: targetUrl, signal });
 }
 

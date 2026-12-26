@@ -1,4 +1,4 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 import {
   parseActivityId,
@@ -15,6 +15,7 @@ import type { DagRunHistoryItem, DagStateView } from '../components/types/uiMode
 import { isAborted, type WorkspaceRecord } from './appContracts';
 import { mapDagResult } from './dagRunViewMappers';
 import { formatRelativeAge } from './discussionSnapshotMappers';
+import { describeError } from '../api/gatewayErrors';
 
 interface GoalActivityEntry {
   readonly activityId: ActivityId;
@@ -25,10 +26,7 @@ async function collectWorkspaceForgeGoals(params: {
   readonly activeClient: GatewayClient;
   readonly dashScope: ForgeDashboardScope;
   readonly signal?: AbortSignal | undefined;
-}): Promise<{
-  readonly goalEntries: GoalActivityEntry[];
-  readonly goalActivityMap: Map<string, ActivityId>;
-} | null> {
+}): Promise<readonly GoalActivityEntry[] | null> {
   const activityResult = await params.activeClient.listForgeActivities(
     {
       locator: params.dashScope.locator,
@@ -53,16 +51,13 @@ async function collectWorkspaceForgeGoals(params: {
   if (isAborted(params.signal)) return null;
 
   const goalEntries: GoalActivityEntry[] = [];
-  const goalActivityMap = new Map<string, ActivityId>();
   for (const batch of goalBatches) {
     if (batch.status !== 'fulfilled') continue;
     for (const goal of batch.value.goals) {
-      goalActivityMap.set(goal.goalId, batch.value.activityId);
       goalEntries.push({ activityId: batch.value.activityId, goal });
     }
   }
-  goalEntries.sort((a, b) => b.goal.updatedAtMs - a.goal.updatedAtMs);
-  return { goalEntries, goalActivityMap };
+  return goalEntries.sort((a, b) => b.goal.updatedAtMs - a.goal.updatedAtMs);
 }
 
 function prioritizeGoalEntries(
@@ -111,14 +106,12 @@ function buildForgeDagHistoryEntry(params: {
     dagRunId: `dag-${params.goalId}`,
     goalId: params.goalId,
     title: params.entry.goal.objective || `Goal DAG #${String(params.mappedDag.dagRevision)}`,
-    dagRevision: params.mappedDag.dagRevision,
     state: derivedState,
     updatedAtLabel: formatRelativeAge(params.entry.goal.updatedAtMs),
     timestampMs: params.entry.goal.createdAtMs,
     ...(derivedState === 'COMPLETED' ? { endedAtMs: params.entry.goal.updatedAtMs } : {}),
     nodes: params.mappedDag.nodes,
     edges: params.mappedDag.edges,
-    lineage: params.mappedDag.lineage,
   };
 }
 
@@ -129,7 +122,6 @@ export async function loadForgeDagForWorkspaceAction(params: {
   readonly activeClient: GatewayClient;
   readonly dagState: DagStateView;
   readonly activeDagRunId: string | null;
-  readonly dagGoalActivityMapRef: RefObject<Map<string, ActivityId>>;
   readonly setDagState: Dispatch<SetStateAction<DagStateView>>;
   readonly setDagProgress: Dispatch<
     SetStateAction<Awaited<ReturnType<GatewayClient['readForgeDagProgress']>> | null>
@@ -159,13 +151,12 @@ export async function loadForgeDagForWorkspaceAction(params: {
   params.setDagProgressLoading(true);
   params.setDagProgressError(null);
   try {
-    const collected = await collectWorkspaceForgeGoals({
+    const goalEntries = await collectWorkspaceForgeGoals({
       activeClient,
       dashScope,
       signal,
     });
-    if (collected === null) return;
-    params.dagGoalActivityMapRef.current = collected.goalActivityMap;
+    if (goalEntries === null) return;
 
     const fallbackDagGoal =
       params.activeDagRunId !== null &&
@@ -181,7 +172,7 @@ export async function loadForgeDagForWorkspaceAction(params: {
     const chosen = await findFirstCurrentForgeDag({
       activeClient,
       workspace,
-      entries: prioritizeGoalEntries(collected.goalEntries, candidateGoalId),
+      entries: prioritizeGoalEntries(goalEntries, candidateGoalId),
       signal,
     });
     if (chosen === 'aborted') return;
@@ -222,7 +213,7 @@ export async function loadForgeDagForWorkspaceAction(params: {
     }
   } catch (error: unknown) {
     if (!isAborted(signal)) {
-      params.setDagProgressError(error instanceof Error ? error.message : params.t('errors.loadForgeDag'));
+      params.setDagProgressError(describeError(error, params.t('errors.loadForgeDag')));
     }
   } finally {
     if (!isAborted(signal)) params.setDagProgressLoading(false);

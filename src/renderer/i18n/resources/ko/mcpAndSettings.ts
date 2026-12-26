@@ -116,13 +116,10 @@ export const koMcpAndSettings: LocaleShape<typeof enMcpAndSettings> = {
     preflightNotSynced: '동기화 대기',
     preflightDisabled: '비활성',
     preflightToolsHeading: '사용 가능 도구 ({{count}})',
-    preflightToolsToggleShow: '사용 가능 도구',
-    preflightToolsToggleHide: '도구 접기',
     cliSyncGroupLabel: 'CLI 연결',
     cliSyncConnectAll: '3대 CLI 모두 연결',
     cliSyncConnectedTitle: '{{cli}} 연결됨 (클릭하여 해제)',
     cliSyncDisconnectedTitle: '{{cli}} 미연결 (클릭하여 연결)',
-    cliSyncActiveTag: '현재',
     quickPasteTitle: '빠른 붙여넣기 (JSON / URL / 명령어)',
     quickPastePlaceholder:
       'mcpServers JSON, https://... URL, claude mcp add ..., 또는 npx ... 붙여넣기',

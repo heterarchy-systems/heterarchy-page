@@ -1,11 +1,12 @@
 import {
   decodeArray,
-  expectEnum,
-  expectNullable,
+  enumOf,
   expectNumber,
   expectRecord,
   expectString,
-  requireField,
+  field,
+  listOf,
+  nullableField,
 } from '../../../../shared/decode';
 import { requestConsoleJson, type ConsoleRequestOptions } from '../../../api/consoleJsonRequest';
 
@@ -35,28 +36,29 @@ export const EMPTY_RECORD_FOLDER_SNAPSHOT: RecordFolderSnapshot = {
 function decodeFolder(value: unknown, path: string): RecordFolder {
   const rec = expectRecord(value, path);
   return {
-    folderId: expectString(requireField(rec, 'folder_id', path), `${path}.folder_id`),
-    itemKind: expectEnum(requireField(rec, 'item_kind', path), `${path}.item_kind`, RECORD_KINDS),
-    workspaceId: expectNullable(requireField(rec, 'workspace_id', path), `${path}.workspace_id`, expectString),
-    name: expectString(requireField(rec, 'name', path), `${path}.name`),
-    itemCount: expectNumber(requireField(rec, 'item_count', path), `${path}.item_count`),
+    folderId: field(rec, 'folder_id', path, expectString),
+    itemKind: field(rec, 'item_kind', path, enumOf(RECORD_KINDS)),
+    workspaceId: nullableField(rec, 'workspace_id', path, expectString),
+    name: field(rec, 'name', path, expectString),
+    itemCount: field(rec, 'item_count', path, expectNumber),
   };
 }
 
 function decodeAssignment(value: unknown, path: string): readonly [string, string] {
   const rec = expectRecord(value, path);
   return [
-    expectString(requireField(rec, 'item_id', path), `${path}.item_id`),
-    expectString(requireField(rec, 'folder_id', path), `${path}.folder_id`),
+    field(rec, 'item_id', path, expectString),
+    field(rec, 'folder_id', path, expectString),
   ];
 }
 
-export function decodeRecordFolderSnapshot(value: unknown, path = 'console.itemFolders'): RecordFolderSnapshot {
+export function decodeRecordFolderSnapshot(value: unknown): RecordFolderSnapshot {
+  const path = 'console.itemFolders';
   const rec = expectRecord(value, path);
   return {
-    folders: decodeArray(requireField(rec, 'folders', path), `${path}.folders`, decodeFolder),
+    folders: field(rec, 'folders', path, listOf(decodeFolder)),
     assignments: new Map(
-      decodeArray(requireField(rec, 'assignments', path), `${path}.assignments`, decodeAssignment),
+      field(rec, 'assignments', path, listOf(decodeAssignment)),
     ),
   };
 }

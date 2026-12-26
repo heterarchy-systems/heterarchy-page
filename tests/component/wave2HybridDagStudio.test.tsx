@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { useState, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import App from '../../src/renderer/App';
 import type {
   ConsoleDagRunConvergenceResponse,
   ConsoleProjectItem,
@@ -236,7 +235,6 @@ function buildLinkedDagRun(nodes: readonly DagNodeView[]): DagRunView {
       rosterName: node.title.replace(/^@/, ''),
       roleKind: node.roleKind ?? 'WORKER',
       workspaceMode: 'INHERIT',
-      worktreePath: null,
       memberState: 'WAITING',
       profileId: PROFILE_ID,
       modelLabel: node.acceptance[0]?.replace('모델: ', '') ?? 'gpt-6.2-sol · high',
@@ -288,18 +286,16 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
       const [selectedNodeId, setSelectedNodeId] = useState<string | null>('researcher-1');
       return (
         <DagStudioCanvasView
-          dagState={{ kind: 'found', goalId: GOAL_ID, dagRevision: 1, headRevision: 1, nodes, edges, lineage: [] }}
+          dagState={{ kind: 'found', goalId: GOAL_ID, dagRevision: 1, nodes, edges, lineage: [] }}
           dagHistory={[
             {
               dagRunId: DAG_RUN_ID,
               goalId: GOAL_ID,
               title: 'v79 Binding Convergence',
-              dagRevision: 1,
               state: 'ACTIVE',
               updatedAtLabel: 'live',
               nodes,
               edges,
-              lineage: [],
             },
           ]}
           activeDagRunId={DAG_RUN_ID}
@@ -307,7 +303,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
           linkedDagRun={linkedDagRun}
           convergenceProjection={convergence}
           stream={null}
-          onSelectDagRun={() => undefined}
           onSelectNode={setSelectedNodeId}
           onOpenDecisionInbox={onOpenDecisionInbox}
           onBackToConversation={() => undefined}
@@ -410,7 +405,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
           kind: 'found',
           goalId: GOAL_ID,
           dagRevision: 1,
-          headRevision: 1,
           nodes: legacyNodes,
           edges: [],
           lineage: [],
@@ -419,7 +413,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
         activeDagRunId={null}
         selectedNodeId="coordinator"
         stream={null}
-        onSelectDagRun={() => undefined}
         onSelectNode={() => undefined}
         onBackToConversation={() => undefined}
       />,
@@ -492,7 +485,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
         hideRunList={true}
         selectedRunId={DAG_RUN_ID}
         onOpenDecisionInbox={onOpenDecisionInbox}
-        onOpen={vi.fn()}
       />,
     );
 
@@ -558,7 +550,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
         blueprintDrafts={[draft]}
         selectedBlueprintId={draft.id}
         onLaunchBlueprint={onLaunchBlueprint}
-        onOpen={vi.fn()}
       />,
     );
 
@@ -617,7 +608,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
               kind: 'found',
               goalId: GOAL_ID,
               dagRevision: 1,
-              headRevision: 1,
               nodes,
               edges,
               lineage: [],
@@ -627,23 +617,19 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
                 dagRunId: DAG_RUN_ID,
                 goalId: GOAL_ID,
                 title: 'Run 1',
-                dagRevision: 1,
                 state: 'ACTIVE',
                 updatedAtLabel: 'live',
                 nodes,
                 edges,
-                lineage: [],
               },
               {
                 dagRunId: DAG_RUN_ID_2,
                 goalId: GOAL_ID,
                 title: 'Run 2',
-                dagRevision: 2,
                 state: 'COMPLETED',
                 updatedAtLabel: 'done',
                 nodes,
                 edges,
-                lineage: [],
               },
             ]}
             activeDagRunId={activeId}
@@ -651,7 +637,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
             linkedDagRun={buildLinkedDagRun(nodes)}
             convergenceProjection={activeId === DAG_RUN_ID ? convergence : convergenceRun2}
             stream={null}
-            onSelectDagRun={() => undefined}
             onSelectNode={() => undefined}
             onBackToConversation={() => undefined}
           />
@@ -773,7 +758,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
             hideRunList={true}
             blueprintDrafts={[draftA, draftB]}
             selectedBlueprintId={bpId}
-            onOpen={vi.fn()}
           />
         </div>
       );
@@ -826,7 +810,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
       promptReceipts: [],
       events: [
         {
-          eventId: '77777777-7777-4777-8777-777777777777',
           seq: 7,
           authorKind: 'MEMBER',
           authorName: 'reviewer-1',
@@ -895,7 +878,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
         hideRunList={true}
         selectedRunId={DAG_RUN_ID}
         dagRunHistory={[cachedRun]}
-        onOpen={vi.fn()}
       />,
     );
 
@@ -911,32 +893,6 @@ describe('Wave 2A U3 Hybrid DAG Studio, #seq Edge Inspector & Master-Detail Exec
     const edgePane = await screen.findByTestId('dag-edge-prompt-inspector-pane');
     await user.click(within(edgePane).getByTestId('node-prompt-mode-raw'));
     await within(edgePane).findByText(/검증|Verified/);
-    expect(edgeReceiptFetchCount).toBe(1);
-
-    // 2. Full-screen App DagStudioCanvasView loads /convergence and on-demand #seq receipt when opened
-    cleanup();
-    convergenceFetchCount = 0;
-    edgeReceiptFetchCount = 0;
-
-    render(
-      <App
-        client={client}
-        initialProject={project}
-        initialCenterView="empty"
-        initialDagRun={cachedRun}
-        skipInitialFetch={true}
-      />,
-    );
-
-    await user.click(screen.getByTestId('header-toggle-dag-studio'));
-    await screen.findByTestId('dag-bounded-convergence-loop-container');
-    await screen.findByTestId('dag-loop-round-tab-1');
-    expect(convergenceFetchCount).toBeGreaterThanOrEqual(1);
-
-    await user.click(screen.getByTestId('dag-edge-seq-pill-7'));
-    const fullStudioEdgePane = await screen.findByTestId('dag-edge-prompt-inspector-pane');
-    await user.click(within(fullStudioEdgePane).getByTestId('node-prompt-mode-raw'));
-    await within(fullStudioEdgePane).findByText(/검증|Verified/);
     expect(edgeReceiptFetchCount).toBe(1);
   });
 });

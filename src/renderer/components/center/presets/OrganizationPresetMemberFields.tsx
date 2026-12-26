@@ -5,10 +5,10 @@ import type { ModelCatalogSnapshot } from '../../../config/modelCatalog';
 import { TW_BTN_SECONDARY, TW_FOCUS_RING, TW_INPUT } from '../../../styles/twTokens';
 import { FolderClosedIcon, PlusIcon, TrashIcon } from '../../icons/MonolineIcons';
 import {
-  STANDARD_REASONING_TIERS,
   formatCatalogModelOptionLabel,
   formatReasoningOptionLabel,
   type ProviderModelGroup,
+  resolveReasoningTiers,
 } from '../agentProfileModelOptions';
 import type { PersonaSkillOptionGroups } from '../personaSkillOptions';
 import { PersonaSkillOptionGroupsMarkup } from '../PersonaSkillSelectField';
@@ -22,23 +22,13 @@ import {
 export const PRESET_INPUT_CLASS = `${TW_INPUT} focus:border-[var(--link)] ${TW_FOCUS_RING}`;
 export const PRESET_SELECT_CLASS = `${PRESET_INPUT_CLASS} cursor-pointer`;
 
-function resolveModelTiers(
-  catalog: ModelCatalogSnapshot,
-  modelId: string,
-): readonly string[] {
-  const foundSpec = catalog.modelsById.get(modelId);
-  return foundSpec !== undefined && foundSpec.effects.length > 0
-    ? foundSpec.effects
-    : STANDARD_REASONING_TIERS;
-}
-
 function buildModelChangePatch(
   catalog: ModelCatalogSnapshot,
   nextModel: string,
   currentEffort: string,
 ): Partial<MemberDraft> {
   const spec = catalog.modelsById.get(nextModel);
-  const nextTiers = resolveModelTiers(catalog, nextModel);
+  const nextTiers = resolveReasoningTiers(catalog, nextModel);
   const nextEffort = nextTiers.includes(currentEffort)
     ? currentEffort
     : (spec?.defaultEffect ?? nextTiers[0] ?? 'medium');
@@ -64,7 +54,7 @@ function MemberRuntimeFields({
 }): ReactElement {
   const hasCatalog = catalog.models.length > 0;
   const knownModel = catalog.modelsById.has(member.modelId);
-  const tiers = resolveModelTiers(catalog, member.modelId);
+  const tiers = resolveReasoningTiers(catalog, member.modelId);
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-6 gap-2">

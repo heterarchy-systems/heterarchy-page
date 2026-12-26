@@ -24,7 +24,6 @@ export type SituationBoardFreshnessKind =
 export interface BoardFreshnessView {
   readonly kind: SituationBoardFreshnessKind;
   readonly label: string;
-  readonly timeText: string | null;
 }
 
 export interface SituationBoardBucketGroup {
@@ -150,7 +149,6 @@ export function resolveFreshnessView(params: {
   if (gatewayHealth === 'offline' || realtimeStatus === 'offline') {
     return {
       kind: 'offline',
-      timeText,
       label:
         timeText !== null
           ? t('situationBoard.freshness.offline', { time: timeText })
@@ -160,7 +158,6 @@ export function resolveFreshnessView(params: {
   if (realtimeStatus === 'connecting' || realtimeStatus === 'resync_required') {
     return {
       kind: 'reconnecting',
-      timeText,
       label:
         timeText !== null
           ? t('situationBoard.freshness.reconnecting', { time: timeText })
@@ -175,20 +172,17 @@ export function resolveFreshnessView(params: {
     const liveTime = formatClockTime(lastFetchedAtMs);
     return {
       kind: 'live',
-      timeText: liveTime,
       label: t('situationBoard.freshness.live', { time: liveTime }),
     };
   }
   if (timeText !== null) {
     return {
       kind: 'snapshot',
-      timeText,
       label: t('situationBoard.freshness.snapshot', { time: timeText }),
     };
   }
   return {
     kind: 'checking',
-    timeText: null,
     label: t('situationBoard.freshness.checking'),
   };
 }

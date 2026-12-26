@@ -46,7 +46,6 @@ const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagExcludedModelIds: [],
   dagAgentSlots: [],
   approvalMode: 'approve_for_me',
-  selectedProfileId: null,
 };
 
 describe('ProjectSidebar parent-child execution tree & handoff planTitle', () => {
@@ -98,12 +97,6 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
         projects={[
           {
             workspaceId: 'ws-1',
-            locationId: null,
-            displayName: 'heterarchy-page',
-            locator: '/Users/dev/heterarchy-page',
-            workspaceRevision: 0,
-            locationRevision: 0,
-            isLocalDraft: true,
             threads: [childDag, parentA, childDag2, childFork, siblingB],
           },
         ]}
@@ -182,12 +175,6 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
         projects={[
           {
             workspaceId: 'ws-1',
-            locationId: null,
-            displayName: 'heterarchy-page',
-            locator: '/Users/dev/heterarchy-page',
-            workspaceRevision: 0,
-            locationRevision: 0,
-            isLocalDraft: true,
             threads: [parentA, childDag],
           },
         ]}
@@ -245,12 +232,6 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
         projects={[
           {
             workspaceId: 'ws-1',
-            locationId: null,
-            displayName: 'workspace-alpha',
-            locator: '/Users/dev/workspace-alpha',
-            workspaceRevision: 0,
-            locationRevision: 0,
-            isLocalDraft: true,
             threads: [parentA, childDag, childDag2, unrelatedB],
           },
         ]}
@@ -314,9 +295,6 @@ describe('ProjectSidebar parent-child execution tree & handoff planTitle', () =>
         errorMessage={null}
         activeWorkspaceName="heterarchy-page"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={DEFAULT_HANDOFF_DEFAULTS}
         onChangeStage={() => undefined}
         onRegeneratePlan={() => Promise.resolve()}

@@ -26,7 +26,6 @@ export async function createProfile(ctx: GatewayClientContext, request: CreatePr
     const raw = await ctx.requestJson(
       'POST',
       '/orchestrations/profiles',
-      'orchestration',
       body,
       signal,
     );
@@ -38,7 +37,6 @@ export async function retireProfile(ctx: GatewayClientContext, profileId: Profil
     const raw = await ctx.requestJson(
       'POST',
       `/orchestrations/profiles/${profileId}/retire`,
-      'orchestration',
       body,
       signal,
     );
@@ -47,12 +45,12 @@ export async function retireProfile(ctx: GatewayClientContext, profileId: Profil
 
 export async function updateAgentProfile(ctx: GatewayClientContext, profileId: ProfileId, request: UpdateProfileConfigRequest, signal?: AbortSignal): Promise<UpdateProfileConfigResponse> {
     const body = buildUpdateProfileConfigWireBody(createRequestId(), request);
-    const raw = await ctx.requestJson('PUT', `/orchestrations/profiles/${profileId}/configuration`, 'orchestration', body, signal);
+    const raw = await ctx.requestJson('PUT', `/orchestrations/profiles/${profileId}/configuration`, body, signal);
     return decodeUpdateProfileConfigResponse(raw);
   }
 
 export async function getBrokerSettings(ctx: GatewayClientContext, signal?: AbortSignal): Promise<BrokerSettingsResponse> {
-    const raw = await ctx.requestJson('GET', '/diagnostics/console/broker', 'none', undefined, signal);
+    const raw = await ctx.requestJson('GET', '/diagnostics/console/broker', undefined, signal);
     return decodeBrokerSettingsResponse(raw);
   }
 
@@ -60,7 +58,6 @@ export async function probeBroker(ctx: GatewayClientContext, signal?: AbortSigna
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/broker/probe',
-      'none',
       {},
       signal,
     );
@@ -71,7 +68,6 @@ export async function recoverBrokerOwner(ctx: GatewayClientContext, signal?: Abo
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/broker/recover-owner',
-      'none',
       {},
       signal,
     );
@@ -99,17 +95,17 @@ export async function saveBrokerSettings(ctx: GatewayClientContext, request: Bro
       quorum_size: request.quorumSize,
       fencing_epoch: request.fencingEpoch,
     };
-    const raw = await ctx.requestJson('POST', '/diagnostics/console/broker', 'none', wireBody, signal);
+    const raw = await ctx.requestJson('POST', '/diagnostics/console/broker', wireBody, signal);
     return decodeBrokerSettingsResponse(raw);
   }
 
 export async function getCliSettings(ctx: GatewayClientContext, signal?: AbortSignal): Promise<CliSettingsResponse> {
-    const raw = await ctx.requestJson('GET', '/diagnostics/console/cli', 'none', undefined, signal);
+    const raw = await ctx.requestJson('GET', '/diagnostics/console/cli', undefined, signal);
     return decodeCliSettingsResponse(raw);
   }
 
 export async function getCliQuotas(ctx: GatewayClientContext, signal: AbortSignal): Promise<CliQuotasResponse> {
-    const raw = await ctx.requestJson('GET', '/diagnostics/console/cli/quotas', 'none', undefined, signal);
+    const raw = await ctx.requestJson('GET', '/diagnostics/console/cli/quotas', undefined, signal);
     return decodeCliQuotasResponse(raw);
   }
 
@@ -117,7 +113,6 @@ export async function saveCliPath(ctx: GatewayClientContext, tool: CliToolKey, p
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/cli/path',
-      'none',
       { tool, path },
       signal,
     );
@@ -128,7 +123,6 @@ export async function updateCliEnabled(ctx: GatewayClientContext, tool: CliToolK
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/cli/enabled',
-      'none',
       { tool, enabled },
       signal,
     );
@@ -139,7 +133,6 @@ export async function getOAuthMcpStatus(ctx: GatewayClientContext, signal?: Abor
     const raw = await ctx.requestJson(
       'GET',
       '/diagnostics/console/oauth-mcp-status',
-      'none',
       undefined,
       signal,
     );
@@ -150,7 +143,6 @@ export async function getRuntimeSettings(ctx: GatewayClientContext, signal?: Abo
     const raw = await ctx.requestJson(
       'GET',
       '/diagnostics/console/runtime-settings',
-      'none',
       undefined,
       signal,
     );
@@ -161,7 +153,6 @@ export async function updateRuntimeSettings(ctx: GatewayClientContext, request: 
     const raw = await ctx.requestJson(
       'PUT',
       '/diagnostics/console/runtime-settings',
-      'none',
       buildUpdateRuntimeSettingsWireBody(request),
       signal,
     );

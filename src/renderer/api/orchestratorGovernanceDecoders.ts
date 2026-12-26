@@ -1,7 +1,7 @@
-import { WireDecodeError, decodeArray, expectBoolean, expectEnum, expectInteger, expectNonEmptyString, expectRecord } from '../../shared/decode';
-import { expectUuid, field, nullableField, type FieldDecoder } from './nativeOrganizationDecoders';
+import { enumOf, expectBoolean, expectNonEmptyString, expectRecord, field, listOf, nonNegativeInt, nullableField, positiveInt, WireDecodeError, writtenText } from '../../shared/decode';
+import { expectUuid } from './nativeOrganizationDecoders';
 import { decodeTally } from './organizationGovernanceDecoders';
-import { decodeBallotAct, decodeExclusion, decodeNamedActor, decodeOpinion, decodeProceedingsWith, writtenText } from './organizationRecallDecoders';
+import { decodeBallotAct, decodeExclusion, decodeNamedActor, decodeOpinion, decodeProceedingsWith, } from './organizationRecallDecoders';
 import type { RecallSignalState } from './organizationRecallTypes';
 import { DISQUALIFIED_REASONS, decodeGovernanceActor, decodeGovernanceTurn, decodeStatement, decodeSuccessorPolicy } from './organizationSuccessionDecoders';
 import type { OwnerDecisionState, SelectionPhase } from './organizationSuccessionTypes';
@@ -49,6 +49,7 @@ import type {
   VerifierStandingLostFacts,
 } from './orchestratorGovernanceTypes';
 import { checkOrchestratorGovernance, checkOrchestratorMotion, checkOrchestratorSelection, checkDecisionRetention } from './orchestratorGovernanceInvariants';
+import { sameId } from '../../shared/ids';
 
 const SIGNAL_STATES: readonly RecallSignalState[] = ['PENDING', 'OPENED', 'ESCALATED', 'COVERED', 'DISMISSED'];
 const CLOSE_REASONS: readonly OrchestratorSignalCloseReason[] = [
@@ -73,21 +74,6 @@ const RESOLUTIONS: readonly OrchestratorResolution[] = ['KEEP', 'REPLACE', 'APPO
 const PHASES: readonly SelectionPhase[] = ['STATEMENTS', 'VERIFICATION'];
 const STATES = ['OPEN', 'CLOSED'] as const;
 const ORIGINS = ['SIGNAL', 'OWNER_REQUEST'] as const;
-
-function enumOf<T extends string>(allowed: readonly T[]): FieldDecoder<T> {
-  return (value, path) => expectEnum(value, path, allowed);
-}
-
-function listOf<T>(decode: FieldDecoder<T>): FieldDecoder<readonly T[]> {
-  return (value, path) => decodeArray(value, path, decode);
-}
-
-const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
-const positiveInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
-
-function sameId(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
-}
 
 function decodePoorDirectResult(value: unknown, path: string): PoorDirectResultFacts {
   const rec = expectRecord(value, path);

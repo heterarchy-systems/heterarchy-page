@@ -35,6 +35,7 @@ import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels'
 import { EngineGlyph } from '../organization/OrganizationModelPill';
 import { OrganizationPresetModal } from './OrganizationPresetModal';
 import type { OrganizationPresetsViewBindings } from './useOrganizationPresetsController';
+import { describeError } from '../../../api/gatewayErrors';
 
 function OrganizationPresetCard({
   preset,
@@ -274,7 +275,7 @@ function ApplyOrganizationPresetDialog({
       });
       onClose();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(describeError(err));
     } finally {
       setSubmitting(false);
     }
@@ -578,7 +579,7 @@ export function OrganizationPresetsSection(props: OrganizationPresetsSectionProp
   const handleDeletePreset = (presetId: string): void => {
     setActionError(null);
     void bindings.onDeletePreset(presetId).catch((err: unknown) => {
-      setActionError(err instanceof Error ? err.message : String(err));
+      setActionError(describeError(err));
     });
   };
 

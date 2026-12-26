@@ -4,11 +4,7 @@ import {
   nextCycledApprovalMode,
   savePersistedApprovalMode,
 } from '../api/approvalModeStorage';
-import type {
-  ComposerAgentSlotSpec,
-  ComposerDagAuthority,
-  ComposerDagTarget,
-} from '../api/runComposerDag';
+import type { ComposerAgentSlotSpec } from '../api/runComposerDag';
 import type { ComposerExecutionMode } from '../components/center/FloatingComposer';
 import type { IsolatedComposerHandle } from '../components/center/IsolatedFloatingComposer';
 import type { ApprovalMode } from '../components/types/uiModels';
@@ -34,16 +30,6 @@ export function useComposerDraftState() {
   const [dagExcludedModelIds, setDagExcludedModelIds] = useState<readonly string[]>([]);
   const [selectedDagTeamId, setSelectedDagTeamId] = useState<string | null>(null);
   const [dagAgentSlots, setDagAgentSlots] = useState<readonly ComposerAgentSlotSpec[]>([]);
-  const [dagAuthority, setDagAuthority] = useState<ComposerDagAuthority>({
-    writerLeaseId: '',
-    expectedLeaseRevision: '',
-    participantId: '',
-  });
-  const [dagTarget, setDagTarget] = useState<ComposerDagTarget>({
-    goalId: '',
-    nodeId: '',
-    declaredWriteManifestBlake3Hex: '',
-  });
   const [composerSelection, setComposerSelection] = useState<ComposerSelectionState>(
     DEFAULT_COMPOSER_SELECTION,
   );
@@ -81,8 +67,6 @@ export function useComposerDraftState() {
     dagExcludedModelIds, setDagExcludedModelIds,
     selectedDagTeamId, setSelectedDagTeamId,
     dagAgentSlots, setDagAgentSlots,
-    dagAuthority, setDagAuthority,
-    dagTarget, setDagTarget,
     composerSelection, setComposerSelection,
     handleToggleEquipSkill, handleAttachSkillStable, handleRemoveSkillStable,
     handleCycleApprovalModeStable, handleDelegateFullAccessStable,

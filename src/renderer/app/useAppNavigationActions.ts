@@ -199,7 +199,7 @@ function useRailViewNavigation(params: {
   };
 
   return {
-    projectRun, clearActiveConversationState, handleNewChat, openWorkspaceGate,
+    projectRun, clearActiveConversationState, openWorkspaceGate,
     handleSelectRailView, openWorkspaceRecord, handleNewProjectChat,
     handleSelectRailEntry, handleOpenScheduledView, handleOpenScheduledViewForTeam,
     handleStartNewDiscussion, handleStartNewDagComposer, handleStartNewSchedule,

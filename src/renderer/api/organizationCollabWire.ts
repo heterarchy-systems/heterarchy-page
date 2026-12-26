@@ -1,5 +1,6 @@
 import { NATIVE_ORGANIZATIONS_PATH } from './nativeOrganizationWire';
 import type { OrganizationCollabLaunchRequest } from './organizationCollabTypes';
+import { utf8ByteLength } from '../../shared/text';
 
 export const ORGANIZATION_COLLAB_MAX_REJECTION_ROUNDS_MIN = 0;
 export const ORGANIZATION_COLLAB_MAX_REJECTION_ROUNDS_MAX = 4;
@@ -67,7 +68,7 @@ function assertCandidateIntentScope(
     throw new RangeError('candidateIntents require positive safe-integer revisions');
   }
   const pathBytes = intent.allowedPaths.reduce(
-    (bytes, path) => bytes + new TextEncoder().encode(path).byteLength,
+    (bytes, path) => bytes + utf8ByteLength(path),
     0,
   );
   if (
@@ -147,7 +148,7 @@ export function buildOrganizationCollabLaunchWireBody(
   if (
     request.candidateIntents !== undefined &&
     request.candidateIntents.length > 0 &&
-    new TextEncoder().encode(JSON.stringify(body)).byteLength >
+    utf8ByteLength(JSON.stringify(body)) >
       ORGANIZATION_COLLAB_MAX_CANDIDATE_REQUEST_BYTES
   ) {
     throw new RangeError('candidate launch request exceeds the 128 KiB byte limit');

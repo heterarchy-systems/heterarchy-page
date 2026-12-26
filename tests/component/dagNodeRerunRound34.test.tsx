@@ -114,9 +114,7 @@ function makeDiamondNodes(overrides?: {
     [
       'node-coord',
       {
-        memberId: 'node-coord',
         handle: '@coordinator',
-        roleKind: 'COORDINATOR',
         waveIndex: 0,
         snapshotId: 'snap-coord',
         snapshotFilter: undefined,
@@ -127,9 +125,7 @@ function makeDiamondNodes(overrides?: {
     [
       'node-w1',
       {
-        memberId: 'node-w1',
         handle: '@worker-1',
-        roleKind: 'WORKER',
         waveIndex: 1,
         snapshotId: 'snap-w1',
         snapshotFilter: undefined,
@@ -140,9 +136,7 @@ function makeDiamondNodes(overrides?: {
     [
       'node-w2',
       {
-        memberId: 'node-w2',
         handle: '@worker-2',
-        roleKind: 'WORKER',
         waveIndex: 1,
         snapshotId: 'snap-w2',
         snapshotFilter: undefined,
@@ -153,9 +147,7 @@ function makeDiamondNodes(overrides?: {
     [
       'node-verifier',
       {
-        memberId: 'node-verifier',
         handle: '@verifier',
-        roleKind: 'VERIFIER',
         waveIndex: 2,
         snapshotId: 'snap-verifier',
         snapshotFilter: undefined,
@@ -174,7 +166,6 @@ function makeVerdict(status: EffectiveDagNodeStatus): DagNodeVerdictView {
     shortLabel: status,
     badgeClass: 'bg-[var(--success-soft)] text-[var(--success)]',
     dotClass: 'bg-[var(--success)]',
-    accentVar: 'var(--success)',
   };
 }
 
@@ -443,7 +434,6 @@ describe('Round 34 Part 2 — DAG rerun from any selected node', () => {
       modelId: 'gpt-6.2-astra',
       effect: 'high',
       prompt: 'Rerun Stage 2 worker-2',
-      stagedDagWaves: true,
       startFromWaveIndex: 1,
       priorWaveContext: 'Verified coordinator and worker-1 outputs',
       reusedRosterNames: new Set(['coordinator', 'worker-1']),

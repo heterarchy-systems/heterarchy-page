@@ -27,27 +27,8 @@ import type {
   DiscussionStanceKind,
   ModeratorSystemPromptItem,
 } from '../../api/types';
-import {
-  type BenchmarkModelSpec,
-} from '../../config/modelCatalog';
 import { i18n } from '../../i18n';
-import {
-  type DiscussionAssistantCount,
-  type DiscussionSeatAssistantConfig,
-} from './discussionAssistantConfig';
 import type { enDiscussionRoom } from '../../i18n/resources/en/discussionRoom';
-
-export interface DiscussionRosterDebaterDraft {
-  readonly participantId: string;
-  readonly displayName: string;
-  readonly model: BenchmarkModelSpec;
-  readonly effect: string;
-  readonly profileId?: string | null | undefined;
-  readonly personaId: string | null;
-  readonly attachedSkills: readonly string[];
-  readonly assistantCount: DiscussionAssistantCount;
-  readonly assistant: DiscussionSeatAssistantConfig;
-}
 
 export const BUILTIN_MODERATOR_PROMPT_FALLBACKS: readonly ModeratorSystemPromptItem[] = [
   {
@@ -298,17 +279,6 @@ export function formatAssistantReasonCodeLabel(reasonCode: string | null | undef
     return i18n.t('discussionRoom.assistantReason.unknownOutcome');
   }
   return trimmed;
-}
-
-export type SeatAssistantDisplayKind = DiscussionAssistantRunStatus | 'waiting';
-
-export interface SeatAssistantStatusSummary {
-  readonly kind: SeatAssistantDisplayKind;
-  readonly statusLabel: string;
-  readonly badgeText: string;
-  readonly reasonLabel: string | null;
-  readonly tooltip: string;
-  readonly receiptCount: number;
 }
 
 export function formatIssueStatusLabel(status: DiscussionIssueStatus): string {

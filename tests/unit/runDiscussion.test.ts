@@ -465,7 +465,6 @@ describe('Orchestration-backed Discussion contract & client', () => {
         },
       }),
     );
-    expect(active?.totalSteps).toBe(2);
     expect(active?.effect).toBe('extra');
   });
 

@@ -557,7 +557,6 @@ describe('Discussion v0.2 multi-party UI workflows', () => {
     });
     const req = createSession.mock.calls[0]?.[0];
     expect(req?.moderatorSystemPromptId).toBe('comparison');
-    expect(req?.participants).toBeUndefined();
     expect(req).not.toHaveProperty('totalCallBudget');
     expect(req).not.toHaveProperty('maxConcurrency');
     expect(req?.attachedSkills).toEqual(['macro-checklist']);

@@ -2,13 +2,9 @@ import type { WorkspaceOrganizationEntry } from '../../api/nativeOrganizationTyp
 import {
   formatFriendlyModelStem,
   resolveProfileModelBadge,
+  trimNonEmpty,
 } from '../center/organization/organizationModelBadges';
 import type { AgentProfileView } from '../types/uiModels';
-
-function trimNonEmpty(raw: string | null | undefined): string | null {
-  const trimmed = (raw ?? '').trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
 
 /**
  * Formats an organization sidebar headline as `Orchestrator Model(Effect) - 작업 이름`.

@@ -13,26 +13,18 @@ import type {
   CollaborationDirectedEdge, CollaborationExchangeKind, CollaborationExchangeRecord,
   TeamMemberOutgoingEntry, TeamMemberPromptEntry,
 } from './organizationViewContracts';
+import { pushMapItem } from '../../../lib/mapUtils';
 
 const SUMMARY_MAX_CHARS = 140;
 const PROMPT_PREVIEW_MAX_CHARS = 360;
 
 export interface MemberExchangeRecord {
-  readonly id: string;
   readonly seq: number | null;
   readonly kind: CollaborationExchangeKind;
-  readonly fromMemberId: string;
   readonly fromProfileId: string;
-  readonly fromDisplayName: string;
   readonly fromTeamId: string | null;
-  readonly fromUnitId: string | null;
-  readonly fromUnitName: string;
-  readonly toMemberId: string;
   readonly toProfileId: string;
-  readonly toDisplayName: string;
   readonly toTeamId: string | null;
-  readonly toUnitId: string | null;
-  readonly toUnitName: string;
   readonly summary: string;
   readonly inFlight: boolean;
   readonly timestampMs: number;
@@ -76,12 +68,6 @@ interface CrossUnitRecordSpec {
   readonly inFlight: boolean; readonly timestampMs: number;
 }
 
-export function pushMapListItem<K, V>(map: Map<K, V[]>, key: K, item: V): void {
-  const list = map.get(key);
-  if (list !== undefined) list.push(item);
-  else map.set(key, [item]);
-}
-
 function isMemberInFlight(member: DagRunMember): boolean {
   return member.memberState === 'WORKING' || member.memberState === 'WAKE_QUEUED';
 }
@@ -97,58 +83,46 @@ function emitReceivedPrompt(acc: RunCommAcc, input: ExchangeEmitInput): void {
   const isFeedback = isRejectionFeedbackExchange(
     fromRole, input.toRef.member.roleKind, input.textForClassification, input.hasRejectionFeedback,
   );
-  pushMapListItem(acc.receivedByMemberId, input.toRef.member.memberId, {
+  pushMapItem(acc.receivedByMemberId, input.toRef.member.memberId, {
     id: `${input.idPrefix}-${acc.bundle.run.dagRunId}-${String(input.seq)}-${input.toRef.member.memberId}`,
     seq: input.seq,
     fromUnitLabel: formatUnitActorLabel(input.fromRef, input.fallbackSenderName),
-    fromTeamId: input.fromRef !== null ? input.fromRef.teamId : null,
     kind: isFeedback ? 'feedback' : 'request',
     summary: input.summary,
     fullPromptText: input.fullPromptText,
     sha256: input.sha256,
     verifiedReceipt: input.verifiedReceipt,
-    timestampMs: input.timestampMs,
   });
 }
 
 function recordOutgoingAndCrossUnit(acc: RunCommAcc, spec: CrossUnitRecordSpec): void {
   const { fromRef, toRef } = spec;
   const outgoingKind: 'delivery' | 'request' = spec.kind === 'request' ? 'request' : 'delivery';
-  pushMapListItem(acc.outgoingByMemberId, fromRef.member.memberId, {
-    id: spec.outId, seq: spec.seq, toUnitLabel: formatUnitActorLabel(toRef, toRef.displayName),
+  pushMapItem(acc.outgoingByMemberId, fromRef.member.memberId, {
+    id: spec.outId, toUnitLabel: formatUnitActorLabel(toRef, toRef.displayName),
     toTeamId: toRef.teamId, toProfileId: toRef.profileId, kind: outgoingKind,
     summary: spec.summary, fullPromptText: spec.fullPromptText,
-    verifiedReceipt: spec.verifiedReceipt, sha256: spec.sha256, timestampMs: spec.timestampMs,
+    sha256: spec.sha256,
   });
   acc.memberExchanges.push({
-    id: spec.outId,
     seq: spec.seq,
     kind: spec.kind,
-    fromMemberId: fromRef.member.memberId,
     fromProfileId: fromRef.profileId,
-    fromDisplayName: fromRef.displayName,
     fromTeamId: fromRef.teamId,
-    fromUnitId: fromRef.unitId,
-    fromUnitName: fromRef.unitName ?? fromRef.displayName,
-    toMemberId: toRef.member.memberId,
     toProfileId: toRef.profileId,
-    toDisplayName: toRef.displayName,
     toTeamId: toRef.teamId,
-    toUnitId: toRef.unitId,
-    toUnitName: toRef.unitName ?? toRef.displayName,
     summary: spec.summary,
     inFlight: spec.inFlight,
     timestampMs: spec.timestampMs,
   });
   if (fromRef.unitId === null || toRef.unitId === null || fromRef.unitId === toRef.unitId) return;
   acc.crossUnitExchanges.push({
-    id: spec.crossId, dagRunId: acc.bundle.run.dagRunId, runTitle: acc.bundle.run.title,
-    seq: spec.seq, kind: spec.kind, fromUnitId: fromRef.unitId,
+    id: spec.crossId, dagRunId: acc.bundle.run.dagRunId, seq: spec.seq, kind: spec.kind, fromUnitId: fromRef.unitId,
     fromUnitName: fromRef.unitName ?? fromRef.displayName, fromMemberName: fromRef.displayName,
     toUnitId: toRef.unitId, toUnitName: toRef.unitName ?? toRef.displayName,
     toMemberName: toRef.displayName, toTeamId: toRef.teamId, toProfileId: toRef.profileId,
     summary: spec.summary, promptPreview: spec.promptPreview, fullPromptText: spec.fullPromptText,
-    verifiedReceipt: spec.verifiedReceipt, sha256: spec.sha256,
+    sha256: spec.sha256,
     inFlight: spec.inFlight, timestampMs: spec.timestampMs,
   });
 }
@@ -270,7 +244,7 @@ function collectBroadcastTargetsByUnit(
       emitReceivedPrompt(acc, input);
       if (ref.unitId === fromRef.unitId) emitOutgoingAndCrossUnit(acc, input);
     }
-    if (ref.unitId !== fromRef.unitId) pushMapListItem(targetsByUnit, ref.unitId, ref);
+    if (ref.unitId !== fromRef.unitId) pushMapItem(targetsByUnit, ref.unitId, ref);
   }
   return targetsByUnit;
 }
@@ -459,7 +433,7 @@ export function aggregateDirectedEdges(
   exchanges: readonly CollaborationExchangeRecord[],
 ): readonly CollaborationDirectedEdge[] {
   const grouped = new Map<string, CollaborationExchangeRecord[]>();
-  for (const ex of exchanges) pushMapListItem(grouped, `${ex.fromUnitId}->${ex.toUnitId}`, ex);
+  for (const ex of exchanges) pushMapItem(grouped, `${ex.fromUnitId}->${ex.toUnitId}`, ex);
   const edges: CollaborationDirectedEdge[] = [];
   for (const [edgeId, list] of grouped.entries()) {
     const edge = buildDirectedEdge(edgeId, list);

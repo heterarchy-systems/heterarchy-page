@@ -6,9 +6,6 @@ export const enDiscussionOutcome = {
     partial: 'Paused',
     unavailable: 'Error',
   },
-  rightPane: {
-    turnCount: '{{count}} turns',
-  },
   branchLabel: 'Branch {{label}}',
   issues: {
     copySummaryAria: 'Copy compaction summary',
@@ -133,7 +130,6 @@ export const enDiscussionOutcome = {
       'If set, the new branch room starts its next round in this direction right away.',
     forkCreating: 'Creating branch...',
     forkConfirm: 'Create branch room',
-    adrTitle: 'Approve saving to Alexandria (Obsidian)',
     adrAuthor: 'Moderator author',
     adrTitleLabel: 'Title',
     adrBodyLabel: 'ADR Markdown body',

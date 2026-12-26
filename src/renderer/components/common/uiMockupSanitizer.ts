@@ -1,8 +1,6 @@
 /**
- * DOM-parser allowlist HTML/SVG/CSS sanitizer for sandboxed UI mockup previews.
- *
- * Always paired with `<iframe sandbox="" referrerPolicy="no-referrer" />` and an
- * inline `<meta http-equiv="Content-Security-Policy" ... />` inside `srcDoc`.
+ * Allowlist sanitizer for mockup HTML, SVG and CSS. Always render the result in `<iframe sandbox="">` with the
+ * inline CSP meta tag.
  */
 
 const SAFE_SVG_XMLNS_URIS: ReadonlySet<string> = new Set([

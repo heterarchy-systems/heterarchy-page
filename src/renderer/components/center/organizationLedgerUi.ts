@@ -128,7 +128,6 @@ const FAILURE_MESSAGE_KEYS = {
   TEAM_MIN_MEMBERS: 'organization.errors.teamMinMembers',
   HOME_TEAM_CONFLICT: 'organization.errors.homeTeamConflict',
   ORCHESTRATOR_TEAM_MEMBERSHIP_FORBIDDEN: 'organization.errors.orchestratorMembership',
-  ORG_TEAM_MODEL_FORBIDDEN: 'organization.errors.teamModelForbidden',
   STALE_TEAM_REVISION: 'organization.errors.staleTeamRevision',
   TEAM_NOT_ACTIVE: 'organization.errors.teamNotActive',
   TEAM_BUSY: 'organization.errors.teamBusy',
@@ -138,12 +137,11 @@ const FAILURE_MESSAGE_KEYS = {
   PROJECT_NOT_FOUND: 'organization.errors.projectNotFound',
   PROJECT_SCOPE_UNAVAILABLE: 'organization.errors.projectScopeUnavailable',
   PROJECT_WORKSPACE_SHARED: 'organization.errors.projectWorkspaceShared',
-  WORKSPACE_HAS_ORGANIZATION: 'organization.errors.workspaceHasOrganization',
   WORKSPACE_SCOPE_NOT_ACTIVE: 'organization.errors.workspaceScopeNotActive',
   ORGANIZATION_PROJECT_MISMATCH: 'organization.errors.projectMismatch',
 } as const satisfies Record<NativeOrganizationFailureCode, string>;
 
-/** User-facing message for an Organization failure: specific per slice-1 code, else the raw message. */
+/** User-facing message for an organization failure: by its code, else the raw message. */
 export function describeOrganizationError(t: TFunction, error: unknown): string {
   const code = nativeOrganizationFailureCode(error);
   if (code !== null) return t(FAILURE_MESSAGE_KEYS[code]);
@@ -163,4 +161,10 @@ export function roleLabelValid(role: string): boolean {
 export function normalizedRoleLabel(role: string): string | null {
   const trimmed = role.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/** The first active team, else the first team at all. */
+export function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
+  const active = ledger.teams.find((entry) => !isRetiredTeam(entry)) ?? ledger.teams[0];
+  return active?.team.teamId ?? null;
 }

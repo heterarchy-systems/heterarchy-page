@@ -395,7 +395,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       kind: 'found',
       goalId,
       dagRevision: 1,
-      headRevision: 1,
       nodes: [
         {
           nodeId: parseNodeId('77777777-7777-4777-8777-777777777777'),
@@ -438,7 +437,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
           rosterName: 'coordinator',
           roleKind: 'COORDINATOR',
           workspaceMode: 'INHERIT',
-          worktreePath: null,
           memberState: 'WORKING',
           profileId: 'prof-1',
           modelLabel: 'gemini-4-carbon · high',
@@ -453,7 +451,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
           rosterName: 'worker-1',
           roleKind: 'WORKER',
           workspaceMode: 'INHERIT',
-          worktreePath: null,
           memberState: 'WAITING',
           profileId: 'prof-2',
           modelLabel: 'gpt-6-luna · max',
@@ -484,7 +481,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       activeDraftTurn: {
         title: 'Live 3-Wave DAG',
         executionMode: 'dag',
-        goalId,
         dagRunId: runId,
         messages: [
           {
@@ -499,8 +495,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
               title: 'Live 3-Wave DAG',
               agentCount: 2,
               topologyLabelKey: 'dag.liveSync.dagTopology',
-              modelLabel: 'gemini-4-carbon',
-              effectLabel: 'High',
               state: 'ACTIVE',
               agents: [
                 {
@@ -701,7 +695,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
           rosterName: 'coordinator',
           roleKind: 'COORDINATOR',
           workspaceMode: 'INHERIT',
-          worktreePath: null,
           memberState: 'WAITING',
           profileId: 'p-1',
           modelLabel: 'gemini-4-carbon',
@@ -723,7 +716,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
           rosterName: 'worker-1',
           roleKind: 'WORKER',
           workspaceMode: 'INHERIT',
-          worktreePath: null,
           memberState: 'STOPPED',
           profileId: 'p-2',
           modelLabel: 'gpt-6-luna',

@@ -11,6 +11,7 @@ import type {
   EdgeDispatchedPromptReceipt,
 } from '../api/types';
 import type { DagRunView } from '../components/types/uiModels';
+import { putBounded } from '../lib/mapUtils';
 
 export type DagConvergenceClient = Partial<
   Pick<GatewayClient, 'getDagRunConvergence' | 'getEdgeDispatchedPromptReceipt'>
@@ -71,6 +72,8 @@ function mergeReceiptLists(
   return [...bySeq.values()].sort((a, b) => a.eventSeq - b.eventSeq);
 }
 
+const MAX_CACHED_RUNS = 16;
+
 /**
  * Fetches and caches `/convergence` projections and on-demand `#seq` prompt receipts
  * scoped strictly by `(workspaceId, dagRunId)` so runs never leak across switches
@@ -105,12 +108,7 @@ export function useDagConvergenceProjection({
       return undefined;
     }
     const { workspaceId: wsId, dagRunId: runId, runKey: activeRunKey } = scopedIds;
-    const prefix = `${activeRunKey}:`;
-    for (const key of attemptedEdgeKeysRef.current) {
-      if (key.startsWith(prefix)) {
-        attemptedEdgeKeysRef.current.delete(key);
-      }
-    }
+    attemptedEdgeKeysRef.current.clear();
 
     const controller = new AbortController();
     void fetchConvergence
@@ -121,7 +119,7 @@ export function useDagConvergenceProjection({
         }
         setProjectionByRunKey((prev) => {
           const next = new Map(prev);
-          next.set(activeRunKey, response);
+          putBounded(next, activeRunKey, response, MAX_CACHED_RUNS);
           return next;
         });
       })
@@ -201,7 +199,7 @@ export function useDagConvergenceProjection({
           setExtraReceiptsByRunKey((prev) => {
             const next = new Map(prev);
             const current = next.get(scopedIds.runKey) ?? [];
-            next.set(scopedIds.runKey, mergeReceiptLists(current, [receipt]));
+            putBounded(next, scopedIds.runKey, mergeReceiptLists(current, [receipt]), MAX_CACHED_RUNS);
             return next;
           });
         })

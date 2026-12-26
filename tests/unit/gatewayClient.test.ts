@@ -105,7 +105,7 @@ describe('GatewayClient route contracts and error classification', () => {
     ).toBeNull();
   });
 
-  it('calls /forges/dags/current and /mixed/workspace-skills with exact headers and query params', async () => {
+  it('calls /forges/dags/current and /mixed/workspace-skills with exact query params', async () => {
     const capturedRequests: { url: string; method: string; headers: Headers; body: string | null }[] =
       [];
 
@@ -155,7 +155,6 @@ describe('GatewayClient route contracts and error classification', () => {
     const client = new GatewayClient({
       baseUrl: 'https://gateway.example.com/',
       fetchImpl: fakeFetch,
-      getAuth: () => ({ forgeToken: 'forge-tok', orchestrationToken: 'orch-tok' }),
     });
 
     const dag = await client.readCurrentDag(
@@ -179,15 +178,12 @@ describe('GatewayClient route contracts and error classification', () => {
     expect(globalSkills.skills).toHaveLength(1);
 
     expect(capturedRequests[0]?.url).toBe('https://gateway.example.com/forges/dags/current');
-    expect(capturedRequests[0]?.headers.get('authorization')).toBe('Bearer forge-tok');
 
     expect(capturedRequests[1]?.url).toBe(
       `https://gateway.example.com/mixed/workspace-skills?workspaceId=${WS_ID}`,
     );
-    expect(capturedRequests[1]?.headers.get('x-forge-authorization')).toBe('Bearer forge-tok');
 
     expect(capturedRequests[2]?.url).toBe('https://gateway.example.com/mixed/workspace-skills');
-    expect(capturedRequests[2]?.headers.get('x-forge-authorization')).toBeNull();
   });
 
   it('sends canonical 5 attempt-key params + fromOffset on execution-snapshots output-stream', async () => {
@@ -426,7 +422,6 @@ describe('GatewayClient route contracts and error classification', () => {
 
     const client = new GatewayClient({
       fetchImpl: fakeFetch,
-      getAuth: () => ({ forgeToken: 'f1', orchestrationToken: 'o1' }),
     });
 
     const events = [];
@@ -568,15 +563,14 @@ describe('GatewayClient route contracts and error classification', () => {
       );
 
     // 1. Primary path uses POST /forges/workspaces/scope-snapshot with CanonicalRpcMethod.WORKSPACE_SCOPE_SNAPSHOT.
-    const primarySeen: { path: string; op: unknown; auth: string | null }[] = [];
+    const primarySeen: { path: string; op: unknown }[] = [];
     const primaryClient = new GatewayClient({
       baseUrl: 'https://gateway.example.com',
-      getAuth: () => ({ forgeToken: 'forge-tok' }),
       fetchImpl: (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         const parsed: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
         const op = typeof parsed === 'object' && parsed !== null && 'op' in parsed ? parsed.op : undefined;
-        primarySeen.push({ path: new URL(url).pathname, op, auth: new Headers(init?.headers).get('authorization') });
+        primarySeen.push({ path: new URL(url).pathname, op });
         return Promise.resolve(forgeOk([liveEntry]));
       },
     });
@@ -586,7 +580,6 @@ describe('GatewayClient route contracts and error classification', () => {
       {
         path: '/forges/workspaces/scope-snapshot',
         op: CanonicalRpcMethod.WORKSPACE_SCOPE_SNAPSHOT,
-        auth: 'Bearer forge-tok',
       },
     ]);
 

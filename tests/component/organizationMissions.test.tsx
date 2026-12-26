@@ -50,26 +50,13 @@ import {
   submissionWire,
   summaryWire,
 } from '../fixtures/organizationMissionWire';
-
-function profile(profileId: string, displayName: string): AgentProfileView {
-  return {
-    profileId,
-    stableName: displayName.toLowerCase(),
-    displayName,
-    providerFamily: 'claude',
-    preferredModel: null,
-    preferredReasoning: null,
-    lifecycleState: 'active',
-    baseCapabilities: [],
-    revision: 1,
-  };
-}
+import { activeProfileView } from '../helpers/organizationProjection';
 
 const PROFILES: readonly AgentProfileView[] = [
-  profile(ORCH_PROFILE_ID, 'Astra'),
-  profile(MEMBER_A_PROFILE_ID, 'Sol'),
-  profile(MEMBER_B_PROFILE_ID, 'Luna'),
-  profile(MEMBER_C_PROFILE_ID, 'Vega'),
+  activeProfileView(ORCH_PROFILE_ID, 'Astra'),
+  activeProfileView(MEMBER_A_PROFILE_ID, 'Sol'),
+  activeProfileView(MEMBER_B_PROFILE_ID, 'Luna'),
+  activeProfileView(MEMBER_C_PROFILE_ID, 'Vega'),
 ];
 
 /** Local wall-clock times, so the editor's `datetime-local` values line up in any time zone. */
@@ -137,7 +124,6 @@ function fakeGateway(state: ServerState): { client: GatewayClient; seen: Seen[] 
   };
   const client = new GatewayClient({
     baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token' }),
     fetchImpl: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const raw = init?.body;

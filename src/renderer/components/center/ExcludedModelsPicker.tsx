@@ -22,7 +22,6 @@ export interface ExcludedModelsPickerProps {
   readonly onToggleModel: (model: BenchmarkModelSpec) => void;
   readonly onToggleProvider?:
     | ((
-        provider: ModelProviderFamilyTab,
         nextExclude: boolean,
         models: readonly BenchmarkModelSpec[],
       ) => void)
@@ -238,7 +237,7 @@ function ProviderExclusionGroupCard({
     if (checkboxDisabled) return;
     const nextExclude = checked;
     if (onToggleProvider !== undefined) {
-      onToggleProvider(group.provider, nextExclude, unlockedModels);
+      onToggleProvider(nextExclude, unlockedModels);
       return;
     }
     for (const model of unlockedModels) {

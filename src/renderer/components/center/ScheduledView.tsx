@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createRequestId } from '../../../shared/ids';
-import { GatewayHttpError } from '../../api/gatewayErrors';
+import { GatewayHttpError, describeError } from '../../api/gatewayErrors';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
@@ -147,7 +147,7 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
     try {
       await operation();
     } catch (mutationError: unknown) {
-      setError(mutationError instanceof Error ? mutationError.message : fallbackMessage);
+      setError(describeError(mutationError, fallbackMessage));
     } finally {
       setBusyScheduleId(null);
     }
@@ -206,9 +206,7 @@ export function ScheduledView(props: ScheduledViewProps): ReactElement {
       });
     } catch (refreshError: unknown) {
       setError(
-        refreshError instanceof Error
-          ? refreshError.message
-          : t('admin.scheduled.refreshFailed'),
+        describeError(refreshError, t('admin.scheduled.refreshFailed')),
       );
     } finally {
       setRefreshing(false);

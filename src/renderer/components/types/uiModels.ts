@@ -43,12 +43,6 @@ export interface ThreadSummary {
 
 export interface ProjectWorkspaceView {
   readonly workspaceId: string;
-  readonly locationId: string | null;
-  readonly displayName: string;
-  readonly locator: string;
-  readonly workspaceRevision: number;
-  readonly locationRevision: number;
-  readonly isLocalDraft?: boolean | undefined;
   readonly threads: readonly ThreadSummary[];
 }
 
@@ -108,7 +102,6 @@ export type ThreadMicroAction =
 
 export interface StreamDisplayState {
   readonly streamKey: string;
-  readonly snapshotId: string | null;
   readonly text: string;
   readonly offset: number;
   readonly isCompleted: boolean;
@@ -157,7 +150,6 @@ export type OrchestrationTopologyLabelKey =
   | 'dag.completion.dagTopology';
 
 export interface ChatOrchestrationCardView {
-readonly kind?: 'native_run' | undefined;
   readonly mode: 'dag';
   readonly runId: string;
   readonly goalId?: string | undefined;
@@ -165,8 +157,6 @@ readonly kind?: 'native_run' | undefined;
   readonly agentCount: number;
   /** i18n key, translated at render so the card follows a later locale switch. */
   readonly topologyLabelKey: OrchestrationTopologyLabelKey;
-  readonly modelLabel: string;
-  readonly effectLabel: string;
   readonly state:
     | 'ACTIVE'
     | 'COMPLETED'
@@ -280,7 +270,6 @@ export type DagStateView =
       readonly kind: 'found';
       readonly goalId: string;
       readonly dagRevision: number;
-      readonly headRevision: number;
       readonly nodes: readonly DagNodeView[];
       readonly edges: readonly DagEdgeView[];
       readonly lineage: readonly DagLineageView[];
@@ -290,7 +279,6 @@ export interface DagRunHistoryItem {
   readonly dagRunId: string;
   readonly goalId: string;
   readonly title: string;
-  readonly dagRevision: number;
   readonly state: 'ACTIVE' | 'COMPLETED' | 'ABORTED';
   readonly updatedAtLabel: string;
   /** Epoch milliseconds when this DAG run was submitted / started. */
@@ -300,7 +288,6 @@ export interface DagRunHistoryItem {
   readonly favorite?: boolean | undefined;
   readonly nodes: readonly DagNodeView[];
   readonly edges: readonly DagEdgeView[];
-  readonly lineage: readonly DagLineageView[];
 }
 
 export type DagRunStateValue = OrchestrationRunState;
@@ -330,7 +317,6 @@ export interface DagRunMemberView {
   readonly rosterName: string;
   readonly roleKind: DagRunRoleKindValue;
   readonly workspaceMode: DagRunWorkspaceModeValue;
-  readonly worktreePath: string | null;
   readonly memberState: DagRunMemberStateValue;
   readonly profileId: string;
   readonly cliEngine?: 'codex' | 'agy' | 'claude' | undefined;
@@ -347,7 +333,6 @@ export interface DagRunMemberView {
 }
 
 export interface DagRunEventView {
-  readonly eventId: string;
   readonly seq: number;
   readonly authorKind: 'MEMBER' | 'SYSTEM';
   readonly authorName: string;
@@ -358,7 +343,6 @@ export interface DagRunEventView {
 }
 
 export interface DagRunVerdictView {
-  readonly verdictId: string;
   readonly verifierMemberId: string;
   readonly outcome: 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES';
   readonly rationale: string;

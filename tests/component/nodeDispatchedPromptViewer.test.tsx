@@ -99,7 +99,6 @@ function makeThreeWaveDagRunFixture(params: {
 
   const events: readonly DagRunEventView[] = [
     {
-      eventId: 'evt-1',
       seq: 1,
       authorKind: 'SYSTEM',
       authorName: 'operator',
@@ -109,7 +108,6 @@ function makeThreeWaveDagRunFixture(params: {
       createdAtMs: 1_000,
     },
     {
-      eventId: 'evt-2',
       seq: 2,
       authorKind: 'SYSTEM',
       authorName: 'operator',
@@ -122,7 +120,6 @@ function makeThreeWaveDagRunFixture(params: {
       ? []
       : [
           {
-            eventId: 'evt-3',
             seq: 3,
             authorKind: 'MEMBER' as const,
             authorName: 'coordinator',
@@ -139,7 +136,6 @@ function makeThreeWaveDagRunFixture(params: {
             createdAtMs: 2_000,
           },
           {
-            eventId: 'evt-4',
             seq: 4,
             authorKind: 'MEMBER' as const,
             authorName: 'coordinator',
@@ -149,7 +145,6 @@ function makeThreeWaveDagRunFixture(params: {
             createdAtMs: 2_010,
           },
           {
-            eventId: 'evt-5',
             seq: 5,
             authorKind: 'MEMBER' as const,
             authorName: 'coordinator',
@@ -159,7 +154,6 @@ function makeThreeWaveDagRunFixture(params: {
             createdAtMs: 2_020,
           },
           {
-            eventId: 'evt-6',
             seq: 6,
             authorKind: 'MEMBER' as const,
             authorName: 'coordinator',
@@ -179,7 +173,6 @@ function makeThreeWaveDagRunFixture(params: {
             rosterName: 'coordinator',
             roleKind: 'COORDINATOR',
             workspaceMode: 'INHERIT',
-            worktreePath: null,
             memberState: 'STOPPED',
             profileId: 'prof-coord',
             cliEngine: 'codex',
@@ -198,7 +191,6 @@ function makeThreeWaveDagRunFixture(params: {
             rosterName: 'coordinator',
             roleKind: 'COORDINATOR',
             workspaceMode: 'INHERIT',
-            worktreePath: null,
             memberState: 'WAITING',
             profileId: 'prof-coord',
             cliEngine: 'codex',
@@ -215,7 +207,6 @@ function makeThreeWaveDagRunFixture(params: {
             rosterName: 'worker-1',
             roleKind: 'WORKER',
             workspaceMode: 'SHARE',
-            worktreePath: '/tmp/wt-1',
             memberState: params.worker1Working ? 'WORKING' : 'WAITING',
             profileId: 'prof-worker-1',
             cliEngine: 'codex',
@@ -232,7 +223,6 @@ function makeThreeWaveDagRunFixture(params: {
             rosterName: 'worker-2',
             roleKind: 'WORKER',
             workspaceMode: 'SHARE',
-            worktreePath: '/tmp/wt-2',
             memberState: 'WAKE_QUEUED',
             profileId: 'prof-worker-2',
             cliEngine: 'agy',
@@ -249,7 +239,6 @@ function makeThreeWaveDagRunFixture(params: {
             rosterName: 'verifier-1',
             roleKind: 'VERIFIER',
             workspaceMode: 'INHERIT',
-            worktreePath: null,
             memberState: 'WAKE_QUEUED',
             profileId: 'prof-verifier',
             cliEngine: 'codex',
@@ -324,7 +313,6 @@ describe('Per-node dispatched prompt visibility across DAG Studio', () => {
           stream={null}
           approvalMode="full_access"
           isProjectedWaveRun={true}
-          onSelectDagRun={() => undefined}
           onSelectNode={setSelectedId}
           onBackToConversation={() => undefined}
         />
@@ -426,7 +414,6 @@ describe('Per-node dispatched prompt visibility across DAG Studio', () => {
         dagProgress={projected.dagProgress}
         linkedDagRun={projected.matchedDagRun}
         stream={null}
-        onSelectDagRun={() => undefined}
         onSelectNode={() => undefined}
         onBackToConversation={() => undefined}
       />,

@@ -1,9 +1,4 @@
-/**
- * Canonical Tailwind CSS v4 class presets enforcing `.agents/TAILWIND_CONVENTIONS.md`.
- *
- * Constrains border radius (5 levels), typography scale (4 levels), 4px spacing grid,
- * and semantic CSS custom properties so Tailwind utilities remain disciplined across views.
- */
+/** Class presets that keep views within `.agents/TAILWIND_CONVENTIONS.md`. */
 
 /** Backdrop overlay for modal dialogs (`전체 액세스를 켤까요?`, `새 조직 팀 결성`, etc.). */
 export const TW_MODAL_BACKDROP =
@@ -59,3 +54,10 @@ export const TW_FIELD_LABEL = 'block text-[11px] font-medium text-[var(--muted-f
 /** Shared accessible keyboard focus ring across buttons, cards, and navigation rows. */
 export const TW_FOCUS_RING =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--foreground)]';
+
+/** Gateway status dot by health tone. */
+export const TW_HEALTH_DOT = {
+  online: 'bg-[var(--success)]',
+  checking: 'bg-[var(--warning)] animate-pulse',
+  offline: 'bg-[var(--error)]',
+} as const;

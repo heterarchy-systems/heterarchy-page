@@ -15,56 +15,49 @@ import {
   organizationCollaborationLaunchPath,
   organizationCollaborationsPath,
 } from './organizationCollabWire';
-
-export type OrganizationCollabRequestJsonFn = (
-  method: 'GET' | 'POST' | 'DELETE',
-  path: string,
-  authMode: 'orchestration',
-  body: unknown,
-  signal?: AbortSignal,
-) => Promise<unknown>;
+import { type GatewayRequestJsonFn } from './clients/clientContext';
 
 export async function postOrganizationCollaborationLaunch(
-  requestJson: OrganizationCollabRequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   organizationId: string,
   request: OrganizationCollabLaunchRequest,
   signal?: AbortSignal,
 ): Promise<OrganizationCollabInspection> {
   const path = organizationCollaborationLaunchPath(organizationId);
   const body = buildOrganizationCollabLaunchWireBody(request);
-  const raw = await requestJson('POST', path, 'orchestration', body, signal);
+  const raw = await requestJson('POST', path, body, signal);
   return decodeOrganizationCollabInspection(raw, { organizationId });
 }
 
 export async function fetchOrganizationCollaborations(
-  requestJson: OrganizationCollabRequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   organizationId: string,
   limit?: number,
   signal?: AbortSignal,
 ): Promise<OrganizationCollabListResponse> {
   const path = organizationCollaborationsPath(organizationId, limit);
-  const raw = await requestJson('GET', path, 'orchestration', undefined, signal);
+  const raw = await requestJson('GET', path, undefined, signal);
   return decodeOrganizationCollabListResponse(raw, organizationId);
 }
 
 export async function fetchOrganizationCollaborationDetail(
-  requestJson: OrganizationCollabRequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   organizationId: string,
   collabSessionId: string,
   signal?: AbortSignal,
 ): Promise<OrganizationCollabInspection> {
   const path = organizationCollaborationDetailPath(organizationId, collabSessionId);
-  const raw = await requestJson('GET', path, 'orchestration', undefined, signal);
+  const raw = await requestJson('GET', path, undefined, signal);
   return decodeOrganizationCollabInspection(raw, { organizationId, collabSessionId });
 }
 
 export async function deleteOrganizationCollaborationCommand(
-  requestJson: OrganizationCollabRequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   organizationId: string,
   collabSessionId: string,
   signal?: AbortSignal,
 ): Promise<DeleteOrganizationCollabResponse> {
   const path = organizationCollaborationDetailPath(organizationId, collabSessionId);
-  const raw = await requestJson('DELETE', path, 'orchestration', undefined, signal);
+  const raw = await requestJson('DELETE', path, undefined, signal);
   return decodeDeleteOrganizationCollabResponse(raw, { organizationId, collabSessionId });
 }

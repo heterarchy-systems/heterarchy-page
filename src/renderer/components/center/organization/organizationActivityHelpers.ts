@@ -12,7 +12,6 @@ import type {
 
 export const ORCHESTRATOR_UNIT_ID = 'orchestrator';
 export const ORCHESTRATOR_UNIT_NAME = 'Team-Orchestrator';
-export const ORCHESTRATOR_SUBTITLE = 'CEO · Team-Orchestrator';
 
 const SYSTEM_PSEUDO_HANDLES = new Set(['', 'system', 'runner', 'owner', 'user']);
 const REJECTION_MARKER_RE = /\[(?:changes_requested|rejected)\]/i;
@@ -41,7 +40,6 @@ export interface InspectedOrganizationRunBundle {
   readonly inspection: DagRunInspection | null;
   readonly events: readonly DagRunEvent[];
   readonly promptReceipts: readonly EdgeDispatchedPromptReceipt[];
-  readonly liveStreamsByMemberId?: ReadonlyMap<string, string> | undefined;
 }
 
 export interface OrganizationUnitIndex {
@@ -59,7 +57,6 @@ export interface RunMemberRef {
   readonly displayName: string;
   readonly teamId: string | null;
   readonly profileId: string;
-  readonly rosterHandle: string;
   readonly isLeader: boolean;
 }
 
@@ -199,7 +196,6 @@ function buildRunMemberRef(
     displayName: resolveRunMemberDisplayName(member, isOrchestrator, teamMember, index, profiles),
     teamId: teamEntry !== undefined ? teamEntry.team.teamId : null,
     profileId: member.identity.profileId,
-    rosterHandle: cleanRosterHandle(member.rosterName),
     isLeader,
   };
 }

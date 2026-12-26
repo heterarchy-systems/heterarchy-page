@@ -46,8 +46,14 @@ function FolderNameInput(props: {
         value={draft}
         onChange={(event) => { setDraft(event.target.value); }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') { event.preventDefault(); commit(); }
-          else if (event.key === 'Escape') { event.preventDefault(); props.onCancel(); }
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
+          else if (event.key === 'Escape') {
+            event.preventDefault();
+            props.onCancel();
+          }
         }}
         className={NAME_INPUT}
       />
@@ -121,7 +127,10 @@ function RecordFolderRow(props: {
         <FolderNameInput
           initial={folder.name}
           testId={`record-folder-rename-input-${folder.folderId}`}
-          onCommit={(name) => { setRenaming(false); void controller.renameFolder(folder.folderId, name); }}
+          onCommit={(name) => {
+            setRenaming(false);
+            void controller.renameFolder(folder.folderId, name);
+          }}
           onCancel={() => { setRenaming(false); }}
         />
       ) : (
@@ -197,13 +206,19 @@ function RecordFolderRow(props: {
               label: t('sidebar.records.deleteFolderKeepItems'),
               testId: `record-folder-delete-keep-${folder.folderId}`,
               tone: 'neutral',
-              onSelect: () => { setConfirming(false); void controller.deleteFolder(folder.folderId, false); },
+              onSelect: () => {
+                setConfirming(false);
+                void controller.deleteFolder(folder.folderId, false);
+              },
             },
             {
               label: t('sidebar.records.deleteFolderWithItems'),
               testId: `record-folder-delete-all-${folder.folderId}`,
               tone: 'danger',
-              onSelect: () => { setConfirming(false); void controller.deleteFolder(folder.folderId, true); },
+              onSelect: () => {
+                setConfirming(false);
+                void controller.deleteFolder(folder.folderId, true);
+              },
             },
           ]}
         />
@@ -240,7 +255,10 @@ export function RecordFolderSection(props: {
         <FolderNameInput
           initial=""
           testId={`record-folder-create-input-${controller.kind}`}
-          onCommit={(name) => { setCreating(false); void controller.createFolder(name); }}
+          onCommit={(name) => {
+            setCreating(false);
+            void controller.createFolder(name);
+          }}
           onCancel={() => { setCreating(false); }}
         />
       ) : null}

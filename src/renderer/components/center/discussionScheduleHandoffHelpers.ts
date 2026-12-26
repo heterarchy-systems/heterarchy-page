@@ -24,9 +24,9 @@ import {
   resolveDagApprovalMode,
   resolveProviderChoice,
 } from './scheduledFormHelpers';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface ScheduleHandoffReceipt {
-  readonly scheduleId: string | null;
   readonly title: string;
   readonly approvalState: ScheduleApprovalState;
 }
@@ -136,7 +136,7 @@ function buildHandoffTrigger(
     cronExpression: 'once',
     frequencyLabel: `한 번 · ${new Date(runAtMs).toLocaleString()}`,
   };
-}
+  }
 
 function resolveHandoffSelection(
   defaultSelection: ScheduledModelSelection | undefined,
@@ -223,9 +223,7 @@ export function buildHandoffCreateScheduleRequest(
       dagApprovalMode: resolveDagApprovalMode(values.dagWriteAccess, params.approvalMode),
       dagCount: Math.max(1, Math.min(12, Math.trunc(params.dagAgentCount))),
       dagSlots: params.dagAgentSlots,
-      dagAuthority: null,
       excludedModelIds: params.excludedModelIds,
-      stagedDagWaves: true,
       discussionMaxRounds: values.discussionMaxRounds,
       discussionEnableWebSearch: false,
     });
@@ -254,9 +252,7 @@ export function buildHandoffCreateScheduleRequest(
     return {
       ok: false,
       message:
-        error instanceof Error
-          ? error.message
-          : i18n.t('discussionArena.scheduleHandoff.registerFailed'),
+        describeError(error, i18n.t('discussionArena.scheduleHandoff.registerFailed')),
     };
   }
 }

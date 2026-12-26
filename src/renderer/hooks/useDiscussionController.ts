@@ -36,6 +36,7 @@ function useDiscussionPersonasAndPrompts(params: {
   const { client, gatewayHealth } = params;
   const [discussionPersonas, setDiscussionPersonas] = useState<readonly DiscussionPersonaItem[]>([]);
   const moderatorPrompts = useModeratorSystemPrompts(client);
+  const latestPersonaReadRef = useRef(0);
   const [settingsInitialSection, setSettingsInitialSection] =
     useState<SettingsSectionId>('appearance');
   const [settingsSectionNonce, setSettingsSectionNonce] = useState<number>(0);
@@ -45,10 +46,12 @@ function useDiscussionPersonasAndPrompts(params: {
     overrideClient?: GatewayClient,
   ): Promise<void> => {
     const activeClient = overrideClient ?? client;
+    const readId = ++latestPersonaReadRef.current;
     void moderatorPrompts.refresh(activeClient, signal);
     try {
       const response = await activeClient.listDiscussionPersonas(signal);
-      if (!isAborted(signal)) setDiscussionPersonas(response.personas);
+      // A read that began before an edit must not bring the old list back.
+      if (!isAborted(signal) && readId === latestPersonaReadRef.current) setDiscussionPersonas(response.personas);
     } catch {
       // Persona list remains unchanged when Orchestration is temporarily unavailable.
     }
@@ -123,7 +126,6 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
   }, [discussionSessions]);
 
   const discussionRoomRef = useRef<DiscussionRoomHandle | null>(null);
-  const seenDiscussionIdsRef = useRef<Set<string>>(new Set());
   const renamedDiscussionIdsRef = useRef<Set<string>>(new Set());
   const [discussionPaneTabRequest, setDiscussionPaneTabRequest] = useState<{
     readonly tab: DiscussionRightTabId;
@@ -144,17 +146,16 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
     setCenterView: params.setCenterView,
   });
 
+  const latestSessionsReadRef = useRef(0);
   const refreshDiscussionSessions = async (
     signal?: AbortSignal,
     overrideClient?: GatewayClient,
   ): Promise<void> => {
     const activeClient = overrideClient ?? client;
+    const readId = ++latestSessionsReadRef.current;
     try {
       const response = await activeClient.listDiscussions(null, signal);
-      if (isAborted(signal)) return;
-      for (const item of response.sessions) {
-        seenDiscussionIdsRef.current.add(item.sessionId);
-      }
+      if (isAborted(signal) || readId !== latestSessionsReadRef.current) return;
       setDiscussionSessions((prev) =>
         reconcileDiscussionListPreservingOrder({
           prev,
@@ -169,12 +170,18 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
     }
   };
 
+  const deleteDiscussionSession = async (sessionId: string): Promise<void> => {
+    // A list read that began before the delete still holds the session, so drop it and read again after.
+    latestSessionsReadRef.current += 1;
+    await client.deleteDiscussion(sessionId).catch(() => undefined);
+    await refreshDiscussionSessions();
+  };
+
   const handleDiscussionSessionChange = (snapshot: DiscussionSessionSnapshot): void => {
     const canonicalSessionId = snapshot.sessionId.trim();
     if (canonicalSessionId.length === 0) {
       return;
     }
-    seenDiscussionIdsRef.current.add(canonicalSessionId);
     setDiscussionSessions((prev) =>
       upsertDiscussionSessionPreservingOrder({
         prev,
@@ -234,7 +241,6 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
     setDiscussionSessions,
     discussionSessionsRef,
     discussionRoomRef,
-    seenDiscussionIdsRef,
     renamedDiscussionIdsRef,
     discussionPaneTabRequest,
     setDiscussionPaneTabRequest,
@@ -242,6 +248,7 @@ export function useDiscussionController(params: UseDiscussionControllerParams) {
     focusDiscussionTurn,
     setFocusDiscussionTurn,
     refreshDiscussionSessions,
+    deleteDiscussionSession,
     handleDiscussionSessionChange,
     handleCreateDiscussionCompaction,
     ...personasCtrl,

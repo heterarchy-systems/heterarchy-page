@@ -9,7 +9,6 @@ import {
 
 export interface DagUserDecisionCardProps {
   readonly payload: DagUserDecisionPayload;
-  readonly disabled?: boolean | undefined;
   readonly onSubmitDecision: (formattedMessage: string) => void | Promise<void>;
 }
 
@@ -28,7 +27,6 @@ function buildInitialSelections(
 
 export function DagUserDecisionCard({
   payload,
-  disabled = false,
   onSubmitDecision,
 }: DagUserDecisionCardProps): ReactElement {
   const { t } = useTranslation();
@@ -58,7 +56,7 @@ export function DagUserDecisionCard({
   }, [defaultSelections, payload.questions, selections]);
 
   const handleSubmit = async (): Promise<void> => {
-    if (disabled || submitting || submitted) {
+    if (submitting || submitted) {
       return;
     }
     const formatted = formatDagUserDecisionReply({
@@ -136,7 +134,7 @@ export function DagUserDecisionCard({
                       type="button"
                       role="radio"
                       aria-checked={isSelected}
-                      disabled={disabled || submitting || submitted}
+                      disabled={submitting || submitted}
                       data-testid={`decision-option-${question.id}-${String(optIdx)}`}
                       onClick={() => {
                         setSelections((prev) => ({ ...prev, [question.id]: option }));
@@ -166,7 +164,7 @@ export function DagUserDecisionCard({
             type="text"
             data-testid="decision-custom-note"
             value={customNote}
-            disabled={disabled || submitting || submitted}
+            disabled={submitting || submitted}
             placeholder={t('dag.decision.customNotePlaceholder')}
             onChange={(event) => {
               setCustomNote(event.target.value);
@@ -179,7 +177,7 @@ export function DagUserDecisionCard({
           <button
             type="button"
             data-testid="dag-user-decision-submit"
-            disabled={disabled || submitting || submitted}
+            disabled={submitting || submitted}
             onClick={() => {
               void handleSubmit();
             }}

@@ -1,14 +1,14 @@
 // Domain client (consoleChatClient) — split from src/renderer/api/gatewayClient.ts.
 
 import { WireDecodeError } from '../../../shared/decode';
-import { decodeBatchDeleteConsoleProjectsResponse, decodeConsoleChatDeleteResponse, decodeConsoleChatResponse, decodeConsoleChatStreamFrame, decodeConsoleItemMetaListResponse, decodeConsoleNotificationItem, decodeConsoleNotificationListResponse, decodeConsoleNotificationMutationResponse, decodeConsoleNotificationStreamFrame, decodeConsoleNotificationTriageResponse, decodeConsoleProjectsResponse, decodeEnsureConsoleProjectScopeResponse } from '../decoders';
+import { decodeBatchDeleteConsoleProjectsResponse, decodeConsoleChatDeleteResponse, decodeConsoleChatResponse, decodeConsoleChatStreamFrame, decodeConsoleItemMetaListResponse, decodeConsoleNotificationItem, decodeConsoleNotificationMutationResponse, decodeConsoleNotificationStreamFrame, decodeConsoleNotificationTriageResponse, decodeConsoleProjectsResponse, decodeEnsureConsoleProjectScopeResponse } from '../decoders';
 import { GatewayHttpError, extractGatewayError } from '../gatewayErrors';
 import { decodeConsoleMediaUploadResponse } from '../mediaClientHelpers';
 import { buildPublishNotificationWireBody, toWireNotificationCategory } from '../notificationTypes';
 import { decodeScopeReadback } from '../projectScopeReadback';
 import { readSseFrames } from '../sseParser';
 import type { ScopeReadback } from '../projectScopeReadback';
-import type { BatchDeleteConsoleProjectsResponse, ConsoleChatDeleteResponse, ConsoleChatLiveEvent, ConsoleChatRequest, ConsoleChatResponse, ConsoleChatStreamStartedEvent, ConsoleItemMetaListResponse, ConsoleMediaUploadItemRequest, ConsoleMediaUploadResponse, ConsoleNotificationItem, ConsoleNotificationListResponse, ConsoleNotificationMutationResponse, ConsoleNotificationPubSubEvent, ConsoleNotificationTriageResponse, ConsoleProjectItem, ConsoleProjectsResponse, EnsureConsoleProjectScopeResponse, PublishConsoleNotificationRequest, TriageConsoleNotificationsRequest, UpsertConsoleItemMetaRequest, UpsertConsoleProjectRequest } from '../types';
+import type { BatchDeleteConsoleProjectsResponse, ConsoleChatDeleteResponse, ConsoleChatLiveEvent, ConsoleChatRequest, ConsoleChatResponse, ConsoleChatStreamStartedEvent, ConsoleItemMetaListResponse, ConsoleMediaUploadItemRequest, ConsoleMediaUploadResponse, ConsoleNotificationItem, ConsoleNotificationMutationResponse, ConsoleNotificationPubSubEvent, ConsoleNotificationTriageResponse, ConsoleProjectItem, ConsoleProjectsResponse, EnsureConsoleProjectScopeResponse, PublishConsoleNotificationRequest, TriageConsoleNotificationsRequest, UpsertConsoleItemMetaRequest, UpsertConsoleProjectRequest } from '../types';
 import type { GatewayClientContext } from './clientContext';
 
 function buildConsoleChatWireBody(request: ConsoleChatRequest): Record<string, unknown> {
@@ -39,7 +39,6 @@ export async function uploadConsoleMedia(ctx: GatewayClientContext, images: read
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/media',
-      'none',
       { images },
       signal,
     );
@@ -48,7 +47,7 @@ export async function uploadConsoleMedia(ctx: GatewayClientContext, images: read
 
 export async function sendConsoleChat(ctx: GatewayClientContext, request: ConsoleChatRequest, signal?: AbortSignal): Promise<ConsoleChatResponse> {
     const wireBody = buildConsoleChatWireBody(request);
-    const raw = await ctx.requestJson('POST', '/diagnostics/console/chat', 'none', wireBody, signal);
+    const raw = await ctx.requestJson('POST', '/diagnostics/console/chat', wireBody, signal);
     return decodeConsoleChatResponse(raw);
   }
 
@@ -114,7 +113,6 @@ export async function getConsoleChat(ctx: GatewayClientContext, threadId: string
     const raw = await ctx.requestJson(
       'GET',
       `/diagnostics/console/chat/${encodeURIComponent(threadId)}`,
-      'none',
       undefined,
       signal,
     );
@@ -125,7 +123,6 @@ export async function deleteConsoleChatThread(ctx: GatewayClientContext, threadI
     const raw = await ctx.requestJson(
       'DELETE',
       `/diagnostics/console/chat/${encodeURIComponent(threadId)}`,
-      'none',
       undefined,
       signal,
     );
@@ -136,7 +133,6 @@ export async function fetchConsoleItemMetadata(ctx: GatewayClientContext, signal
     const raw = await ctx.requestJson(
       'GET',
       '/diagnostics/console/item-metadata',
-      'none',
       undefined,
       signal,
     );
@@ -156,7 +152,6 @@ export async function upsertConsoleItemMetadata(ctx: GatewayClientContext, reque
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/item-metadata',
-      'none',
       wireBody,
       signal,
     );
@@ -167,7 +162,6 @@ export async function fetchConsoleProjects(ctx: GatewayClientContext, signal?: A
     const raw = await ctx.requestJson(
       'GET',
       '/diagnostics/console/projects',
-      'none',
       undefined,
       signal,
     );
@@ -183,7 +177,6 @@ export async function upsertConsoleProject(ctx: GatewayClientContext, request: U
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/projects',
-      'none',
       wireBody,
       signal,
     );
@@ -194,7 +187,6 @@ export async function batchDeleteConsoleProjects(ctx: GatewayClientContext, proj
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/projects/batch-delete',
-      'none',
       {
         project_ids: projectIds,
         ...(expected === undefined ? {} : {
@@ -214,7 +206,7 @@ export async function batchDeleteConsoleProjects(ctx: GatewayClientContext, proj
 export async function readProjectScopeAttempt(ctx: GatewayClientContext, project: ConsoleProjectItem, signal: AbortSignal): Promise<ScopeReadback | null> {
     const query = new URLSearchParams({ project_id: project.projectId, limit: '1' });
     const raw = await ctx.requestJson(
-      'GET', `/diagnostics/console/projects/scope-intents?${query.toString()}`, 'orchestration', undefined, signal,
+      'GET', `/diagnostics/console/projects/scope-intents?${query.toString()}`, undefined, signal,
     );
     return decodeScopeReadback(raw, project);
   }
@@ -223,7 +215,6 @@ export async function ensureConsoleProjectScope(ctx: GatewayClientContext, proje
     const raw = await ctx.requestJson(
       'POST',
       `/diagnostics/console/projects/${encodeURIComponent(projectId)}/ensure-scope`,
-      'none',
       undefined,
       signal,
     );
@@ -232,22 +223,10 @@ export async function ensureConsoleProjectScope(ctx: GatewayClientContext, proje
     return scope;
   }
 
-export async function listConsoleNotifications(ctx: GatewayClientContext, signal?: AbortSignal): Promise<ConsoleNotificationListResponse> {
-    const raw = await ctx.requestJson(
-      'GET',
-      '/diagnostics/console/notifications',
-      'none',
-      undefined,
-      signal,
-    );
-    return decodeConsoleNotificationListResponse(raw);
-  }
-
 export async function publishConsoleNotification(ctx: GatewayClientContext, request: PublishConsoleNotificationRequest, signal?: AbortSignal): Promise<ConsoleNotificationItem> {
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/notifications',
-      'none',
       buildPublishNotificationWireBody(request),
       signal,
     );
@@ -258,7 +237,6 @@ export async function triageConsoleNotifications(ctx: GatewayClientContext, requ
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/notifications/triage',
-      'none',
       {
         action: request.action,
         ...(request.notificationIds !== undefined
@@ -278,7 +256,6 @@ export async function markConsoleNotificationRead(ctx: GatewayClientContext, not
     const raw = await ctx.requestJson(
       'POST',
       `/diagnostics/console/notifications/${encodeURIComponent(notificationId)}/read`,
-      'none',
       {},
       signal,
     );
@@ -289,7 +266,6 @@ export async function markAllConsoleNotificationsRead(ctx: GatewayClientContext,
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/notifications/read-all',
-      'none',
       {},
       signal,
     );
@@ -300,18 +276,6 @@ export async function deleteConsoleNotification(ctx: GatewayClientContext, notif
     const raw = await ctx.requestJson(
       'DELETE',
       `/diagnostics/console/notifications/${encodeURIComponent(notificationId)}`,
-      'none',
-      undefined,
-      signal,
-    );
-    return decodeConsoleNotificationMutationResponse(raw);
-  }
-
-export async function clearConsoleNotifications(ctx: GatewayClientContext, signal?: AbortSignal): Promise<ConsoleNotificationMutationResponse> {
-    const raw = await ctx.requestJson(
-      'DELETE',
-      '/diagnostics/console/notifications',
-      'none',
       undefined,
       signal,
     );

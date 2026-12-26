@@ -53,9 +53,6 @@ function DiscussionHandoffHarness({
       errorMessage={null}
       activeWorkspaceName="heterarchy-page"
       attachedSkillIds={[]}
-      skills={[]}
-      skillPackages={[]}
-      profiles={[]}
       modelAvailability={modelAvailability}
       organizationTeams={organizationTeams}
       defaults={{
@@ -65,7 +62,6 @@ function DiscussionHandoffHarness({
         dagExcludedModelIds: [],
         dagAgentSlots: [],
         approvalMode: 'approve_for_me',
-        selectedProfileId: null,
       }}
       onChangeStage={() => undefined}
       onRegeneratePlan={() => Promise.resolve()}
@@ -178,7 +174,6 @@ function StatefulDagComposerHarness({
       equippedSkillIds={[]}
       skills={[]}
       profiles={[]}
-      selectedProfileId={null}
       isSubmitting={false}
       mutationsLocked={false}
       onChangeDraftText={() => undefined}

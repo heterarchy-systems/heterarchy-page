@@ -8,13 +8,14 @@ import type {
   WorkbenchPromptItem,
   WorkbenchRoleBucket,
 } from './workbenchTypes';
+import { pushMapItem } from '../../lib/mapUtils';
+import { normalizeHandle } from '../center/organization/organizationActivityHelpers';
 
 export interface NodeLookupEntry {
   readonly nodeId: string;
   readonly memberId: string | null;
   readonly handle: string;
   readonly roleBucket: WorkbenchRoleBucket;
-  readonly turnsUsed: number;
   readonly verdict: DagRunVerdictView | null;
 }
 
@@ -35,21 +36,17 @@ interface ConnectionAccumulator {
   readonly coveredPairs: Set<string>;
 }
 
-function normalizeHandleKey(raw: string): string {
-  return raw.trim().toLowerCase().replace(/^@/, '');
-}
-
 export function resolveNodeIdByIdentifier(
   raw: string,
   nodes: readonly NodeLookupEntry[],
 ): string | null {
-  const key = normalizeHandleKey(raw);
+  const key = normalizeHandle(raw);
   if (key.length === 0) return null;
   const match = nodes.find(
     (node) =>
       node.nodeId.toLowerCase() === key ||
       node.memberId?.toLowerCase() === key ||
-      normalizeHandleKey(node.handle) === key,
+      normalizeHandle(node.handle) === key,
   );
   return match?.nodeId ?? null;
 }
@@ -92,12 +89,6 @@ function buildFeedbackDiffLines(
   return feedback.length > 0 ? feedback.map((line) => ({ kind: 'added', text: `+ ${line}` })) : null;
 }
 
-function pushMapItem<K, V>(map: Map<K, V[]>, key: K, item: V): void {
-  const existing = map.get(key);
-  if (existing !== undefined) existing.push(item);
-  else map.set(key, [item]);
-}
-
 function recordOutgoingDirectedEdge(params: {
   readonly acc: ConnectionAccumulator;
   readonly idPrefix: string;
@@ -106,7 +97,6 @@ function recordOutgoingDirectedEdge(params: {
   readonly toNodeId: string;
   readonly isFeedback: boolean;
   readonly roundOrdinal: number;
-  readonly attemptOrdinal: number;
   readonly receipt: EdgeDispatchedPromptReceipt | null;
   readonly sha256: string | null;
   readonly summary: string;
@@ -121,7 +111,6 @@ function recordOutgoingDirectedEdge(params: {
     toNodeId,
     isFeedback,
     roundOrdinal,
-    attemptOrdinal,
     receipt,
     sha256,
     summary,
@@ -139,7 +128,6 @@ function recordOutgoingDirectedEdge(params: {
     toNodeId,
     kind,
     roundOrdinal,
-    attemptOrdinal,
     receipt,
   });
   pushMapItem(acc.outgoingMap, fromNodeId, {
@@ -181,10 +169,8 @@ function registerSingleReceipt(
     id: `rcpt-${String(receipt.eventSeq)}-${toNodeId}`,
     seq: receipt.eventSeq,
     roundOrdinal: receipt.roundOrdinal,
-    attemptOrdinal: receipt.attemptOrdinal,
     fromNodeId,
     fromLabel: fromNode?.handle ?? receipt.fromNodeId,
-    isFeedback,
     sha256: receipt.dispatchedPromptSha256,
     verifiedReceipt: true,
     needsFetch: false,
@@ -203,7 +189,6 @@ function registerSingleReceipt(
     toNodeId,
     isFeedback,
     roundOrdinal: receipt.roundOrdinal,
-    attemptOrdinal: receipt.attemptOrdinal,
     receipt,
     sha256: receipt.dispatchedPromptSha256,
     summary: receipt.senderTurnSummary,
@@ -242,10 +227,8 @@ function registerSingleEventRecipient(
     id: `evt-${String(evt.seq)}-${toNodeId}`,
     seq: evt.seq,
     roundOrdinal: 1,
-    attemptOrdinal: 1,
     fromNodeId,
     fromLabel: fromNode?.handle ?? 'System',
-    isFeedback,
     sha256: null,
     verifiedReceipt: false,
     needsFetch: true,
@@ -264,7 +247,6 @@ function registerSingleEventRecipient(
     toNodeId,
     isFeedback,
     roundOrdinal: 1,
-    attemptOrdinal: 1,
     receipt: null,
     sha256: null,
     summary,
@@ -289,7 +271,6 @@ function addFallbackSyncPair(
     toNodeId: toNode.nodeId,
     kind: 'sync',
     roundOrdinal: 1,
-    attemptOrdinal: 1,
     receipt: null,
   });
   pushMapItem(acc.outgoingMap, fromId, {
@@ -323,7 +304,6 @@ function addExplicitStructuralLinks(
       toNodeId: link.downstream,
       kind: 'sync',
       roundOrdinal: 1,
-      attemptOrdinal: 1,
       receipt: null,
     });
   }

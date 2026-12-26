@@ -6,7 +6,7 @@ import {
   resolveObservableMemberSnapshotId,
 } from '../api/dagRunSnapshot';
 import type { GatewayClient } from '../api/gatewayClient';
-import { purgeSnapshotIdsFireAndForget } from '../api/snapshotOutputHelpers';
+import { purgeSnapshotIdsFireAndForget, tryParseWorkspaceId, tryParseDagRunId, tryParseNodeId, tryParseSnapshotId } from '../api/snapshotOutputHelpers';
 import type { ConsoleItemMeta } from '../api/types';
 import {
   mergeDagRunMonotonic,
@@ -48,9 +48,6 @@ import type { StreamBufferStore } from '../stores/streamBufferStore';
 import {
   currentTimeMs,
   isExecutionThread,
-  safeParseDagRunId,
-  safeParseNodeId,
-  safeParseSnapshotId,
   type WorkspaceRecord,
 } from './appContracts';
 import { mapDagRunInspection } from './dagRunViewMappers';
@@ -61,15 +58,6 @@ interface ThreadMetaPatch {
   readonly isFavorite?: boolean | undefined;
 }
 
-function tryParseWorkspaceUuid(raw: string | null | undefined): WorkspaceId | null {
-  if (raw === undefined || raw === null || raw.trim().length === 0) return null;
-  try {
-    return parseWorkspaceId(raw);
-  } catch {
-    return null;
-  }
-}
-
 function hardDeleteDagRunFireAndForget(
   client: GatewayClient,
   workspaceId: string | null | undefined,
@@ -78,8 +66,8 @@ function hardDeleteDagRunFireAndForget(
   if (rawDagRunId === undefined || rawDagRunId === null) {
     return;
   }
-  const parsedWorkspaceId = tryParseWorkspaceUuid(workspaceId);
-  const parsedDagRunId = safeParseDagRunId(rawDagRunId);
+  const parsedWorkspaceId = tryParseWorkspaceId(workspaceId);
+  const parsedDagRunId = tryParseDagRunId(rawDagRunId);
   if (parsedWorkspaceId === null || parsedDagRunId === null) return;
   void client.deleteDagRun(parsedWorkspaceId, parsedDagRunId).catch(() => undefined);
 }
@@ -203,7 +191,7 @@ export function deleteDagRunAction(params: {
   const dagSnapshotIds = collectForgeDagSnapshotIds(targetDagId, params.dagHistory, params.dagState);
   params.streamStore.evictSnapshots(
     dagSnapshotIds
-      .map((raw) => safeParseSnapshotId(raw))
+      .map((raw) => tryParseSnapshotId(raw))
       .filter((id): id is SnapshotId => id !== null),
   );
   void abortForgeDagBeforeDeleteAndPurge({
@@ -302,6 +290,7 @@ export function deleteThreadAction(params: {
   readonly selectedDiscussionIdRef: RefObject<string | null>;
   readonly activeThreadIdRef: RefObject<string | null>;
   readonly centerViewRef: RefObject<RailDestination>;
+  readonly deleteDiscussionSession: (sessionId: string) => Promise<void>;
   readonly setDiscussionSessions: Dispatch<SetStateAction<readonly DiscussionSessionSnapshot[]>>;
   readonly setDraftThreads: Dispatch<SetStateAction<readonly DraftThreadTurn[]>>;
   readonly setThreadsByWorkspace: Dispatch<
@@ -382,7 +371,7 @@ export function deleteThreadAction(params: {
     }
   }
   if (thread.kind === 'discussion') {
-    void params.client.deleteDiscussion(thread.id).catch(() => undefined);
+    void params.deleteDiscussionSession(thread.id);
     return;
   }
   if (!executionThread && !thread.id.startsWith('exec-')) {
@@ -409,7 +398,7 @@ export async function refreshDagRunForThreadAction(params: {
     bindAsDagNode: boolean,
   ) => void;
 }): Promise<void> {
-  const parsedRunId = safeParseDagRunId(params.rawRunId);
+  const parsedRunId = tryParseDagRunId(params.rawRunId);
   if (parsedRunId === null) return;
   try {
     const [inspection, eventsPage] = await Promise.all([
@@ -455,7 +444,7 @@ export async function refreshDagRunForThreadAction(params: {
         const preferredSnapshotId = resolveObservableMemberSnapshotId(preferredMember);
         params.setSelectedDagMemberId(preferredMember.memberId);
         params.setSelectedSnapshotId(
-          preferredSnapshotId === null ? null : safeParseSnapshotId(preferredSnapshotId),
+          preferredSnapshotId === null ? null : tryParseSnapshotId(preferredSnapshotId),
         );
         params.openMemberStreamIfReady(params.workspace.workspaceId, preferredMember, true);
       }
@@ -572,7 +561,7 @@ function bindCachedDagRunMemberStream(
       const observableSnapshotId = resolveObservableMemberSnapshotId(observable);
       deps.setSelectedDagMemberId(observable.memberId);
       deps.setSelectedSnapshotId(
-        observableSnapshotId === null ? null : safeParseSnapshotId(observableSnapshotId),
+        observableSnapshotId === null ? null : tryParseSnapshotId(observableSnapshotId),
       );
       if (deps.gatewayHealth === 'online') {
         deps.openMemberStreamIfReady(dagWorkspace.workspaceId, observable, true);
@@ -699,7 +688,7 @@ export function selectDagNodeAction(params: {
   const { nodeId } = params;
   params.setSelectedNodeId(nodeId);
   if (!params.dagStudioOpen) params.setCenterView('thread');
-  const parsedNodeId = safeParseNodeId(nodeId);
+  const parsedNodeId = tryParseNodeId(nodeId);
   const boundEntry =
     parsedNodeId !== null ? params.streamStore.getBufferForNode(parsedNodeId) : undefined;
   const allDagRuns =
@@ -714,7 +703,7 @@ export function selectDagNodeAction(params: {
   }
   const rawMemberSnapshotId = resolveObservableMemberSnapshotId(matchedMember);
   const memberSnapshotId =
-    rawMemberSnapshotId === null ? null : safeParseSnapshotId(rawMemberSnapshotId);
+    rawMemberSnapshotId === null ? null : tryParseSnapshotId(rawMemberSnapshotId);
   params.setSelectedSnapshotId(memberSnapshotId ?? cardSnapshotId ?? boundEntry?.snapshotId ?? null);
 
   const restorableTarget = resolveRestorableDagNodeTarget({

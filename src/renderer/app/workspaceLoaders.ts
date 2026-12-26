@@ -38,13 +38,13 @@ import type { StreamBufferStore } from '../stores/streamBufferStore';
 import {
   isAborted,
   isRightPaneEligibleView,
-  safeParseNodeId,
-  safeParseSnapshotId,
   type RawWorkspaceDagRunsState,
   type WorkspaceRecord,
 } from './appContracts';
 import { mapDagRunInspection, mapSettlementToDiffFiles } from './dagRunViewMappers';
 import { formatRelativeAge } from './discussionSnapshotMappers';
+import { describeError } from '../api/gatewayErrors';
+import { tryParseNodeId, tryParseSnapshotId } from '../api/snapshotOutputHelpers';
 
 export function openMemberStreamIfReadyHelper(params: {
   readonly workspaceId: WorkspaceId;
@@ -55,9 +55,9 @@ export function openMemberStreamIfReadyHelper(params: {
 }): void {
   const rawSnapshotId = resolveObservableMemberSnapshotId(params.member);
   if (rawSnapshotId === null || params.member.snapshotFilter === undefined) return;
-  const snapshotId = safeParseSnapshotId(rawSnapshotId);
+  const snapshotId = tryParseSnapshotId(rawSnapshotId);
   if (snapshotId === null) return;
-  const parsedMemberNodeId = params.bindAsDagNode ? safeParseNodeId(params.member.memberId) : null;
+  const parsedMemberNodeId = params.bindAsDagNode ? tryParseNodeId(params.member.memberId) : null;
   params.streamStore.ensureStream({
     client: params.activeClient,
     workspaceId: params.workspaceId,
@@ -111,7 +111,7 @@ function bindWorkspaceObservableStreams(params: {
   const observableSnapshotId = resolveObservableMemberSnapshotId(activeMember);
   if (activeMember !== undefined && observableSnapshotId !== null) {
     params.setSelectedSnapshotId(observableSnapshotId);
-    const parsedNodeId = safeParseNodeId(activeMember.memberId);
+    const parsedNodeId = tryParseNodeId(activeMember.memberId);
     params.streamStore.ensureStream({
       client: params.activeClient,
       workspaceId: params.workspace.workspaceId,
@@ -379,7 +379,7 @@ export async function loadWorkspaceDetailAction(
   } catch (error: unknown) {
     if (!isAborted(signal)) {
       if (!rawRunsLoaded) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = describeError(error);
         params.setRawWorkspaceDagRuns({ status: 'error', workspaceId: workspace.workspaceId, runs: [], error: message });
       }
       if (error instanceof GatewayOfflineError) {

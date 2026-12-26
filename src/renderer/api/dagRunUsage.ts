@@ -1,12 +1,14 @@
 import {
-decodeArray,
-expectBoolean,
-expectInteger,
-expectNullable,
-expectRecord,
-expectString,
-requireField,
-WireDecodeError,
+  expectBoolean,
+  expectInteger,
+  expectNullable,
+  expectRecord,
+  expectString,
+  field,
+  listOf,
+  nullableField,
+  requireField,
+  WireDecodeError,
 } from '../../shared/decode';
 import {
 parseDagRunId,
@@ -69,8 +71,8 @@ function nullableCount(value: unknown, path: string): number | null {
 
 function decodeTokenTotal(value: unknown, path: string): DagRunUsageTokenTotal {
   const record = expectRecord(value, path);
-  const total = nullableCount(requireField(record, 'total', path), `${path}.total`);
-  const receiptCount = count(requireField(record, 'receiptCount', path), `${path}.receiptCount`);
+  const total = field(record, 'total', path, nullableCount);
+  const receiptCount = field(record, 'receiptCount', path, count);
   if ((receiptCount === 0) !== (total === null)) {
     throw new WireDecodeError(path, 'total and receipt count disagree');
   }
@@ -79,40 +81,28 @@ function decodeTokenTotal(value: unknown, path: string): DagRunUsageTokenTotal {
 
 function decodeUsageReceipt(value: unknown, path: string): DagRunUsageReceipt {
   const record = expectRecord(value, path);
-  const inputTokens = nullableCount(requireField(record, 'inputTokens', path), `${path}.inputTokens`);
-  const cachedInputTokens = nullableCount(
-    requireField(record, 'cachedInputTokens', path),
-    `${path}.cachedInputTokens`,
-  );
+  const inputTokens = field(record, 'inputTokens', path, nullableCount);
+  const cachedInputTokens = field(record, 'cachedInputTokens', path, nullableCount);
   if (cachedInputTokens !== null && (inputTokens === null || cachedInputTokens > inputTokens)) {
     throw new WireDecodeError(`${path}.cachedInputTokens`, 'cached input exceeds reported input');
   }
   return {
-    snapshotId: parseSnapshotId(requireField(record, 'snapshotId', path), `${path}.snapshotId`),
-    observedResultCaptured: expectBoolean(
-      requireField(record, 'observedResultCaptured', path),
-      `${path}.observedResultCaptured`,
-    ),
-    usageReceiptCaptured: expectBoolean(
-      requireField(record, 'usageReceiptCaptured', path),
-      `${path}.usageReceiptCaptured`,
-    ),
+    snapshotId: field(record, 'snapshotId', path, parseSnapshotId),
+    observedResultCaptured: field(record, 'observedResultCaptured', path, expectBoolean),
+    usageReceiptCaptured: field(record, 'usageReceiptCaptured', path, expectBoolean),
     inputTokens,
     cachedInputTokens,
-    outputTokens: nullableCount(requireField(record, 'outputTokens', path), `${path}.outputTokens`),
+    outputTokens: field(record, 'outputTokens', path, nullableCount),
   };
 }
 
 function decodeContextUsage(value: unknown, path: string): DagRunUsageContext {
   const record = expectRecord(value, path);
-  const threadId = expectString(requireField(record, 'threadId', path), `${path}.threadId`);
-  const turnId = expectString(requireField(record, 'turnId', path), `${path}.turnId`);
-  const lastTotalTokens = count(requireField(record, 'lastTotalTokens', path), `${path}.lastTotalTokens`);
-  const modelContextWindow = count(
-    requireField(record, 'modelContextWindow', path),
-    `${path}.modelContextWindow`,
-  );
-  const observedAtMs = count(requireField(record, 'observedAtMs', path), `${path}.observedAtMs`);
+  const threadId = field(record, 'threadId', path, expectString);
+  const turnId = field(record, 'turnId', path, expectString);
+  const lastTotalTokens = field(record, 'lastTotalTokens', path, count);
+  const modelContextWindow = field(record, 'modelContextWindow', path, count);
+  const observedAtMs = field(record, 'observedAtMs', path, count);
   if (
     threadId.trim().length === 0 ||
     turnId.trim().length === 0 ||
@@ -157,18 +147,9 @@ function decodeUsageTotals(
   path: string,
 ): DagRunUsage['totals'] {
   const totals = expectRecord(value, path);
-  const inputTokens = decodeTokenTotal(
-    requireField(totals, 'inputTokens', path),
-    `${path}.inputTokens`,
-  );
-  const cachedInputTokens = decodeTokenTotal(
-    requireField(totals, 'cachedInputTokens', path),
-    `${path}.cachedInputTokens`,
-  );
-  const outputTokens = decodeTokenTotal(
-    requireField(totals, 'outputTokens', path),
-    `${path}.outputTokens`,
-  );
+  const inputTokens = field(totals, 'inputTokens', path, decodeTokenTotal);
+  const cachedInputTokens = field(totals, 'cachedInputTokens', path, decodeTokenTotal);
+  const outputTokens = field(totals, 'outputTokens', path, decodeTokenTotal);
   const inputCount = receipts.filter((receipt) => receipt.inputTokens !== null).length;
   const cachedInputCount = receipts.filter((receipt) => receipt.cachedInputTokens !== null).length;
   const outputCount = receipts.filter((receipt) => receipt.outputTokens !== null).length;
@@ -200,29 +181,16 @@ export function decodeDagRunUsage(
 ): DagRunUsage {
   const path = 'orchestration.dagRun.usage';
   const record = expectRecord(value, path);
-  const workspaceId = parseWorkspaceId(requireField(record, 'workspaceId', path), `${path}.workspaceId`);
-  const dagRunId = parseDagRunId(requireField(record, 'dagRunId', path), `${path}.dagRunId`);
+  const workspaceId = field(record, 'workspaceId', path, parseWorkspaceId);
+  const dagRunId = field(record, 'dagRunId', path, parseDagRunId);
   if (workspaceId !== expected.workspaceId || dagRunId !== expected.dagRunId) {
     throw new WireDecodeError(path, 'response scope does not match request');
   }
-  const snapshotCount = count(requireField(record, 'snapshotCount', path), `${path}.snapshotCount`);
-  const scannedSnapshotCount = count(
-    requireField(record, 'scannedSnapshotCount', path),
-    `${path}.scannedSnapshotCount`,
-  );
-  const unavailableSnapshotCount = count(
-    requireField(record, 'unavailableSnapshotCount', path),
-    `${path}.unavailableSnapshotCount`,
-  );
-  const usageReceiptCount = count(
-    requireField(record, 'usageReceiptCount', path),
-    `${path}.usageReceiptCount`,
-  );
-  const receipts = decodeArray(
-    requireField(record, 'receipts', path),
-    `${path}.receipts`,
-    decodeUsageReceipt,
-  );
+  const snapshotCount = field(record, 'snapshotCount', path, count);
+  const scannedSnapshotCount = field(record, 'scannedSnapshotCount', path, count);
+  const unavailableSnapshotCount = field(record, 'unavailableSnapshotCount', path, count);
+  const usageReceiptCount = field(record, 'usageReceiptCount', path, count);
+  const receipts = field(record, 'receipts', path, listOf(decodeUsageReceipt));
   validateReceiptCoverage(
     receipts,
     {
@@ -234,11 +202,7 @@ export function decodeDagRunUsage(
     path,
   );
   const totals = decodeUsageTotals(requireField(record, 'totals', path), receipts, `${path}.totals`);
-  const currentContextUsage = expectNullable(
-    requireField(record, 'currentContextUsage', path),
-    `${path}.currentContextUsage`,
-    decodeContextUsage,
-  );
+  const currentContextUsage = nullableField(record, 'currentContextUsage', path, decodeContextUsage);
   return {
     workspaceId,
     dagRunId,

@@ -37,7 +37,6 @@ import {
   CENTER_VIEW_TITLE_KEYS,
   readBufferForNodeFromSnapshot,
   resolveProjectGateActive,
-  safeParseNodeId,
 } from './appContracts';
 import { getReadyProjects } from './appStateHelpers';
 import {
@@ -61,6 +60,7 @@ import { useFullScreenStudioConvergence } from './useDagConvergenceProjection';
 import type { GatewayBootstrapAndWorkspace } from './useGatewayBootstrapAndWorkspace';
 import { useNotificationsTriageState } from './useNotificationsTriageState';
 import type { WorkspaceDomainState } from './useWorkspaceDomainState';
+import { tryParseNodeId } from '../api/snapshotOutputHelpers';
 
 function useWorkspaceThreadList(
   domain: WorkspaceDomainState,
@@ -234,7 +234,7 @@ function useSidebarThreadProjections(
   );
 
   return {
-    planExecutionStatusIndex, projectViews, allVisibleThreads,
+    planExecutionStatusIndex, allVisibleThreads,
     activeThreadSummary, activeDraftTurn, selectedProjectView,
     outsideThreads, projectSchedules, outsideSchedules,
     existingProjectSummaries, workspaceBlueprintDrafts,
@@ -242,7 +242,6 @@ function useSidebarThreadProjections(
 }
 
 function useResolvedActiveThread(params: {
-  readonly initialThread?: ActiveThreadView | undefined;
   readonly rail: AppRailAndModalsState;
   readonly domain: WorkspaceDomainState;
   readonly gateway: GatewayBootstrapAndWorkspace;
@@ -257,15 +256,12 @@ function useResolvedActiveThread(params: {
           null)
       : null;
   const parsedSelectedNodeId =
-    selectedDagNode !== null ? safeParseNodeId(selectedDagNode.nodeId) : null;
+    selectedDagNode !== null ? tryParseNodeId(selectedDagNode.nodeId) : null;
   const activeBufferEntry =
     domain.selectedSnapshotId !== null
       ? gateway.streamSnapshot.entries.get(domain.selectedSnapshotId)
       : readBufferForNodeFromSnapshot(gateway.streamSnapshot, parsedSelectedNodeId);
   const resolvedActiveThread: ActiveThreadView | null = resolveActiveThreadView({
-    initialThread: params.initialThread,
-    activeThreadId: domain.activeThreadId,
-    parsedSelectedNodeId,
     selectedDagNode,
     streamSnapshot: gateway.streamSnapshot,
     activeDraftTurn: threads.activeDraftTurn,
@@ -283,7 +279,6 @@ function useResolvedActiveThread(params: {
 }
 
 function useActiveDagStudioProjection(params: {
-  readonly initialThread?: ActiveThreadView | undefined;
   readonly rail: AppRailAndModalsState;
   readonly domain: WorkspaceDomainState;
   readonly gateway: GatewayBootstrapAndWorkspace;
@@ -428,7 +423,6 @@ function useStudioRuntimeProjection(params: {
 }
 
 export function useAppDerivedViewState(params: {
-  readonly initialThread?: ActiveThreadView | undefined;
   readonly rail: AppRailAndModalsState;
   readonly composer: ComposerDraftState;
   readonly domain: WorkspaceDomainState;
@@ -446,7 +440,6 @@ export function useAppDerivedViewState(params: {
 
   const threads = useSidebarThreadProjections(rail, domain, gateway);
   const studio = useActiveDagStudioProjection({
-    initialThread: params.initialThread,
     rail,
     domain,
     gateway,
@@ -462,12 +455,10 @@ export function useAppDerivedViewState(params: {
       dagExcludedModelIds: composer.dagExcludedModelIds,
       dagAgentSlots: composer.dagAgentSlots,
       approvalMode: composer.approvalMode,
-      selectedProfileId: gateway.settingsCtrl.selectedProfileId,
     }),
     [
       composer.dagModelMode, composer.dagAgentCount, composer.worktreeIsolated,
       composer.dagExcludedModelIds, composer.dagAgentSlots, composer.approvalMode,
-      gateway.settingsCtrl.selectedProfileId,
     ],
   );
 

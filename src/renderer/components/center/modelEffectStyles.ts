@@ -1,6 +1,5 @@
 import {
   getModelCatalogSnapshot,
-  type ModelCatalogSnapshot,
   type ModelProviderFamilyTab,
 } from '../../config/modelCatalog';
 
@@ -25,12 +24,11 @@ export function resolveExtraEffectVariant(
 
 export function resolveProviderForModelId(
   modelId: string | undefined,
-  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): ModelProviderFamilyTab | undefined {
   if (modelId === undefined || modelId.length === 0) {
     return undefined;
   }
-  const matched = catalog.modelsById.get(modelId);
+  const matched = getModelCatalogSnapshot().modelsById.get(modelId);
   if (matched !== undefined) {
     return matched.provider;
   }

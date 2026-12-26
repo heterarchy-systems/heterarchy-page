@@ -11,6 +11,7 @@ import {
   findSingleStarClose,
   tryParseMarkdownImage,
   tryParseMarkdownLink,
+  decodeReadablePath,
 } from './markdownInlineParser';
 import {
   segmentSoftBreakLines,
@@ -25,15 +26,6 @@ interface InlineTokenMatch {
 }
 
 const ESCAPABLE_MARKDOWN_CHARS = '\\`*_{}[]()#+-.!|~$';
-
-function decodeReadablePath(rawHref: string): string {
-  const withoutScheme = rawHref.startsWith('file://') ? rawHref.slice('file://'.length) : rawHref;
-  try {
-    return decodeURIComponent(withoutScheme);
-  } catch {
-    return withoutScheme;
-  }
-}
 
 function isLocalFileHref(trimmedHref: string): boolean {
   return (

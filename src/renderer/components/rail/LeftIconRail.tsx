@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { en } from '../../i18n/resources/en';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
-import { TW_FOCUS_RING } from '../../styles/twTokens';
+import { TW_FOCUS_RING, TW_HEALTH_DOT } from '../../styles/twTokens';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import { CliUsageControl } from './CliUsageControl';
 import type { InboxBadgeState } from '../../app/ownerDecisionInboxState';
@@ -139,17 +139,6 @@ function RailItems(props: {
       })}
     </>
   );
-}
-
-function healthDotClass(tone: GatewayHealthTone): string {
-  switch (tone) {
-    case 'online':
-      return 'bg-[var(--success)]';
-    case 'checking':
-      return 'bg-[var(--warning)] animate-pulse';
-    case 'offline':
-      return 'bg-[var(--error)]';
-  }
 }
 
 function healthStatusLabel(t: TFunction, tone: GatewayHealthTone, gatewayUrl: string): string {
@@ -303,7 +292,7 @@ function LeftIconRailImpl({
         >
           <span>H</span>
           <span
-            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--sidebar)] ${healthDotClass(gatewayHealth)}`}
+            className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[var(--sidebar)] ${TW_HEALTH_DOT[gatewayHealth]}`}
             aria-hidden="true"
           />
         </button>

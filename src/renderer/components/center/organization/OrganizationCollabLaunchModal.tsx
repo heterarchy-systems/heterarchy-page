@@ -32,8 +32,6 @@ export interface OrganizationCollabLaunchModalProps {
   readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
   readonly workspaceId?: string | null | undefined;
   readonly approvalMode?: ComposerApprovalMode | undefined;
-  readonly busy?: boolean | undefined;
-  readonly error?: string | null | undefined;
   readonly onSubmit: (request: OrganizationMultiTeamLaunchRequest) => Promise<void> | void;
   readonly onClose: () => void;
 }
@@ -310,8 +308,6 @@ function CollabLaunchFormBody({
   candidateClient,
   workspaceId,
   approvalMode,
-  externalBusy,
-  externalError,
   onSubmit,
   onClose,
 }: {
@@ -320,8 +316,6 @@ function CollabLaunchFormBody({
   readonly candidateClient?: OrganizationCollabCandidateIntentClient | undefined;
   readonly workspaceId?: string | null | undefined;
   readonly approvalMode?: ComposerApprovalMode | undefined;
-  readonly externalBusy: boolean;
-  readonly externalError: string | null;
   readonly onSubmit: (request: OrganizationMultiTeamLaunchRequest) => Promise<void> | void;
   readonly onClose: () => void;
 }): ReactElement {
@@ -341,7 +335,6 @@ function CollabLaunchFormBody({
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const busy = externalBusy || submitting;
   const trimmedPrompt = prompt.trim();
   const hasTeams = selectionMode === 'CEO_AUTONOMOUS' ? launchableCount >= 1 : selectedIds.size >= 1;
   const selectedTeamIds =
@@ -353,12 +346,11 @@ function CollabLaunchFormBody({
   );
   const candidateDelegationConflict = candidateIntents.length > 0 && ceoFullDelegation;
   const canSubmit =
-    !busy &&
+    !submitting &&
     hasTeams &&
     trimmedPrompt.length > 0 &&
     !candidateTeamConflict &&
     !candidateDelegationConflict;
-  const errorText = externalError ?? localError;
 
   const toggleTeam = (teamId: string): void => {
     setSelectedIds((prev) => {
@@ -402,7 +394,7 @@ function CollabLaunchFormBody({
           autoFocus
           rows={4}
           value={prompt}
-          disabled={busy}
+          disabled={submitting}
           onBlur={() => setTouchedPrompt(true)}
           onChange={(e) => setPrompt(e.target.value)}
           placeholder={t('organization.collab.taskPromptPlaceholder')}
@@ -420,7 +412,7 @@ function CollabLaunchFormBody({
           data-testid="org-collab-title-input"
           type="text"
           value={title}
-          disabled={busy}
+          disabled={submitting}
           onChange={(e) => setTitle(e.target.value)}
           placeholder={t('organization.collab.taskTitlePlaceholder')}
           className={TW_INPUT}
@@ -433,7 +425,7 @@ function CollabLaunchFormBody({
         activeTeamsWithMembersCount={launchableCount}
         profiles={profiles}
         selectedIds={selectedIds}
-        busy={busy}
+        busy={submitting}
         onChangeMode={setSelectionMode}
         onToggleTeam={toggleTeam}
       />
@@ -447,7 +439,7 @@ function CollabLaunchFormBody({
           selectionMode={selectionMode}
           selectedTeamIds={selectedTeamIds}
           candidateIntents={candidateIntents}
-          busy={busy}
+          busy={submitting}
           onAdd={(candidate) => setCandidateIntents((items) => [...items, candidate])}
           onRemove={(teamId) =>
             setCandidateIntents((items) => items.filter((candidate) => candidate.teamId !== teamId))
@@ -468,7 +460,7 @@ function CollabLaunchFormBody({
 
       <CeoDelegationSwitchCard
         enabled={ceoFullDelegation}
-        busy={busy}
+        busy={submitting}
         onToggle={() => setCeoFullDelegation((prev) => !prev)}
       />
 
@@ -478,15 +470,15 @@ function CollabLaunchFormBody({
         ceoFullDelegation={ceoFullDelegation}
       />
 
-      {errorText !== null ? (
+      {localError !== null ? (
         <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-xl bg-[var(--error-soft)] text-xs text-[var(--error)]">
           <AlertIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-          <span>{errorText}</span>
+          <span>{localError}</span>
         </div>
       ) : null}
 
       <div className="flex items-center justify-end gap-2 pt-1">
-        <button type="button" disabled={busy} onClick={onClose} className={TW_BTN_CANCEL_PILL}>
+        <button type="button" disabled={submitting} onClick={onClose} className={TW_BTN_CANCEL_PILL}>
           <span>{t('common.cancel')}</span>
         </button>
         <button type="submit" data-testid="org-collab-launch-submit" disabled={!canSubmit} className={TW_BTN_PRIMARY}>
@@ -506,8 +498,6 @@ export function OrganizationCollabLaunchModal({
   candidateClient,
   workspaceId,
   approvalMode,
-  busy = false,
-  error = null,
   onSubmit,
   onClose,
 }: OrganizationCollabLaunchModalProps): ReactElement | null {
@@ -516,11 +506,11 @@ export function OrganizationCollabLaunchModal({
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !busy) onClose();
+      if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, busy, onClose]);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -539,7 +529,6 @@ export function OrganizationCollabLaunchModal({
           </div>
           <button
             type="button"
-            disabled={busy}
             aria-label={t('organization.teamBuilder.close')}
             onClick={onClose}
             className="p-1 rounded-full hover:bg-[var(--secondary)] text-[var(--muted-foreground)] cursor-pointer shrink-0"
@@ -553,8 +542,6 @@ export function OrganizationCollabLaunchModal({
           candidateClient={candidateClient}
           workspaceId={workspaceId}
           approvalMode={approvalMode}
-          externalBusy={busy}
-          externalError={error}
           onSubmit={onSubmit}
           onClose={onClose}
         />

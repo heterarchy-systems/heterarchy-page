@@ -14,20 +14,9 @@ import {
   type OrganizationGovernanceFocus,
   type ResolvedDecisionReceipt,
 } from './ownerDecisionInboxState';
+import { describeError, isAbortError } from '../api/gatewayErrors';
 
 const INBOX_POLL_INTERVAL_MS = 15_000;
-
-function isAbortFailure(error: unknown, signal: AbortSignal): boolean {
-  if (signal.aborted) return true;
-  return (
-    (error instanceof Error || (typeof DOMException !== 'undefined' && error instanceof DOMException)) &&
-    error.name === 'AbortError'
-  );
-}
-
-function isDocumentVisible(): boolean {
-  return typeof document === 'undefined' || document.visibilityState === 'visible';
-}
 
 function useInboxVisibilityPolling(params: {
   readonly gatewayHealth: GatewayOnlineStatus;
@@ -48,16 +37,16 @@ function useInboxVisibilityPolling(params: {
     if (skipInitialFetch) return;
     let timerId: ReturnType<typeof setInterval> | null = null;
     const startIfVisible = (): void => {
-      if (!isDocumentVisible()) return;
+      if (document.visibilityState !== 'visible') return;
       void executeRead();
       if (timerId === null) {
         timerId = setInterval(() => {
-          if (isDocumentVisible()) void executeRead();
+          if (document.visibilityState === 'visible') void executeRead();
         }, INBOX_POLL_INTERVAL_MS);
       }
     };
     const onVisibility = (): void => {
-      if (isDocumentVisible()) startIfVisible();
+      if (document.visibilityState === 'visible') startIfVisible();
       else if (timerId !== null) {
         clearInterval(timerId);
         timerId = null;
@@ -156,8 +145,8 @@ export function useOwnerDecisionInbox(params: {
       setRetainedDriftNotes(reconciled.retainedDriftNotes);
       setLoadState({ kind: 'loaded', inbox });
     } catch (error: unknown) {
-      if (isStale() || isAbortFailure(error, controller.signal)) return;
-      const message = error instanceof Error ? error.message : String(error);
+      if (isStale() || isAbortError(error, controller.signal)) return;
+      const message = describeError(error);
       setLoadState({ kind: 'error', message });
     }
   }, [client]);
@@ -172,7 +161,7 @@ export function useOwnerDecisionInbox(params: {
   }, [executeRead]);
 
   const recordClosingRefusal = useCallback((decisionId: string, message: string): void => {
-    const entry: ClosingRefusalEntry = { decisionId, refusedAtMs: Date.now(), seqAtRefusal: seqRef.current, message };
+    const entry: ClosingRefusalEntry = { refusedAtMs: Date.now(), seqAtRefusal: seqRef.current, message };
     const nextClosing = new Map(closingRef.current);
     nextClosing.set(decisionId, entry);
     closingRef.current = nextClosing;

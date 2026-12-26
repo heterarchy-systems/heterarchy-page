@@ -2,7 +2,7 @@ import { NATIVE_ORGANIZATIONS_PATH } from './nativeOrganizationWire';
 import { normalizeRecallGrounds } from './organizationGovernanceWire';
 import type { OrchestratorDecision, OrchestratorDecisionResolveBody, OrchestratorRecallOpenBody } from './orchestratorGovernanceTypes';
 
-/** Organization-level governance (slice 6): the Orchestrator's seat, the leaders' vote on it, its successor. */
+/** Organization-level governance: the Orchestrator's seat, the leaders' vote on it, its successor. */
 export function orchestratorGovernancePath(organizationId: string): string {
   return `${NATIVE_ORGANIZATIONS_PATH}/${encodeURIComponent(organizationId)}/governance`;
 }

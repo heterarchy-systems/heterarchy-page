@@ -30,7 +30,6 @@ export interface DagNodeVerdictView {
   readonly shortLabel: string;
   readonly badgeClass: string;
   readonly dotClass: string;
-  readonly accentVar: string;
 }
 
 export interface DagStudioStageGraphProps {
@@ -38,8 +37,6 @@ export interface DagStudioStageGraphProps {
   readonly edges?: readonly DagEdgeInput[] | undefined;
   readonly selectedNodeId: string | null;
   readonly zoomPercent: number;
-  readonly ribbonSvgWidth?: number | undefined;
-  readonly ribbonSvgHeight?: number | undefined;
   readonly isPaused: boolean;
   readonly isRunAborted: boolean;
   readonly isLiveActive?: boolean | undefined;

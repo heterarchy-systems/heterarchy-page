@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { ConsoleProjectItem } from '../../api/types';
 import { TW_BTN_CANCEL_PILL, TW_BTN_DANGER_CONFIRM_PILL, TW_BTN_PRIMARY, TW_INPUT } from '../../styles/twTokens';
 import { TrashIcon } from '../icons/MonolineIcons';
+import { describeError } from '../../api/gatewayErrors';
 
 interface WorkspaceRemovalProps {
   readonly project: ConsoleProjectItem;
@@ -28,7 +29,7 @@ export function WorkspaceRemoval({ project, onDelete, onClose }: WorkspaceRemova
       onClose();
     } catch (failure: unknown) {
       setBusy(false);
-      setError(failure instanceof Error ? failure.message : t('projects.deleteFailed'));
+      setError(describeError(failure, t('projects.deleteFailed')));
     }
   };
   return (

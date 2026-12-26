@@ -10,8 +10,6 @@ import type {
   ScheduledJobItem,
   SkillPackageItem,
   UpsertDiscussionPersonaRequest,
-  VerifyDiscussionCitationsRequest,
-  VerifyDiscussionCitationsResponse,
 } from '../../api/types';
 import type { CliQuotaUsage } from '../../api/useCliQuotaUsage';
 import type { ModelAvailability } from '../../config/modelAvailability';
@@ -48,7 +46,6 @@ export const DEFAULT_HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagExcludedModelIds: [],
   dagAgentSlots: [],
   approvalMode: 'approve_for_me',
-  selectedProfileId: null,
 };
 
 export const DEFAULT_SEAT_PROFILE_IDS: DiscussionSeatProfileIdsMap = {
@@ -66,7 +63,7 @@ export const EMPTY_DEBATER_SKILLS: Readonly<Record<DiscussionDebaterRole, readon
 };
 
 export type DiscussionState =
-  | { readonly kind: 'idle'; readonly notice?: string | undefined }
+  | { readonly kind: 'idle' }
   | {
       readonly kind: 'running';
       readonly sessionId: string | null;
@@ -108,7 +105,6 @@ export interface DiscussionRoomHandle {
   readonly updateCompactions?:
     | ((sessionId: string, compactions: readonly DiscussionCompactionItem[]) => void)
     | undefined;
-  readonly triggerAdrDraft?: (() => void) | undefined;
   readonly openCitationPreview?:
     | ((params: {
         readonly targetLabel: string;
@@ -162,12 +158,10 @@ export interface DiscussionRoomProps {
   readonly externalRightTabRequest?: { readonly tab: DiscussionRightTabId; readonly nonce: number } | null | undefined;
   readonly onSelectSession?: ((sessionId: string) => void) | undefined;
   readonly onCreateCompaction?: ((sessionId: string, focusNote?: string | null) => Promise<void>) | undefined;
-  readonly onVerifyCitations?: ((request: VerifyDiscussionCitationsRequest, signal?: AbortSignal) => Promise<VerifyDiscussionCitationsResponse>) | undefined;
   readonly onOpenCitationPreview?: ((params: DiscussionCitationPreviewParams) => void) | undefined;
 }
 
 export interface SkillTriggerMatch {
-  readonly prefix: '$' | '/';
   readonly query: string;
   readonly startIndex: number;
 }

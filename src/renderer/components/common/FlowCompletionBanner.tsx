@@ -5,14 +5,11 @@ import { MarkdownContent } from './MarkdownContent';
 
 export interface FlowCompletionBannerProps {
   readonly testId: string;
-  readonly mode?: 'dag' | undefined;
   readonly metricsLabel: string;
   readonly deliverableAuthor?: string | null | undefined;
   readonly deliverableSeq?: number | null | undefined;
   readonly deliverableSummary?: string | null | undefined;
   readonly onOpenConversation: () => void;
-  readonly onInspectDeliverable?: (() => void) | undefined;
-  readonly inspectButtonLabel?: string | undefined;
 }
 
 export function FlowCompletionBanner({
@@ -22,8 +19,6 @@ export function FlowCompletionBanner({
   deliverableSeq,
   deliverableSummary,
   onOpenConversation,
-  onInspectDeliverable,
-  inspectButtonLabel,
 }: FlowCompletionBannerProps): ReactElement {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState<boolean>(true);
@@ -49,16 +44,6 @@ export function FlowCompletionBanner({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          {onInspectDeliverable !== undefined && inspectButtonLabel !== undefined ? (
-            <button
-              type="button"
-              onClick={onInspectDeliverable}
-              className="cursor-pointer rounded-full border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
-            >
-              {inspectButtonLabel}
-            </button>
-          ) : null}
-
           <button
             type="button"
             onClick={onOpenConversation}

@@ -2,11 +2,10 @@ import { createRef } from 'react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GatewayClient, GatewayHttpError } from '../../src/renderer/api/gatewayClient';
+import { GatewayHttpError } from '../../src/renderer/api/gatewayClient';
 import type {
   CreateDiscussionSessionRequest,
   DiscussionCompactionItem,
-  DiscussionHarnessTemplate,
   DiscussionPlanHandoffResponse,
   DiscussionPlanHandoffStreamFrame,
   DiscussionSessionResponse,
@@ -17,83 +16,10 @@ import {
   type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
 import {
-  createDiscussionRoomClient,
   type DiscussionRoomClient,
 } from '../../src/renderer/components/center/runDiscussion';
 import { defaultNotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
-
-function makeHarness(): DiscussionHarnessTemplate {
-  return {
-    schemaVersion: 1,
-    harnessId: 'heterarchy-discussion-arena',
-    version: '2.0.0',
-    activePresetId: 'standard-debate',
-    presets: [
-      {
-        id: 'standard-debate',
-        displayName: '표준 3자 심층 토론',
-        description: '기본 3자 심층 토론',
-        defaultMaxRounds: 2,
-      },
-    ],
-    defaultMaxRounds: 2,
-    system: {
-      participantPreamble: '읽기 전용 근거 검증 원칙',
-      untrustedTurnsGuard: '신뢰 경계 규약',
-      citationHarness: '인용 링크 규약',
-      injectedSteeringPrefix: '사용자 중재',
-    },
-    convergenceGate: {
-      concludedTag: 'CONCLUDED',
-      continueTag: 'CONTINUE_ROUND',
-      gateInstructionTemplate: '현재 {{round}}/{{max_rounds}}',
-      finalSynthesisInstruction: '최종 결론 작성',
-    },
-    initialSteps: [
-      {
-        stepIndex: 0,
-        round: 1,
-        role: 'a',
-        opening: true,
-        blindParallel: false,
-        convergenceGate: false,
-        shortLabel: '1R A',
-        title: '참가자 A 1R',
-        instruction: '초안',
-      },
-      {
-        stepIndex: 1,
-        round: 1,
-        role: 'b',
-        opening: true,
-        blindParallel: false,
-        convergenceGate: false,
-        shortLabel: '1R B',
-        title: '참가자 B 1R',
-        instruction: '반론',
-      },
-      {
-        stepIndex: 2,
-        round: 2,
-        role: 'moderator',
-        opening: false,
-        blindParallel: false,
-        convergenceGate: true,
-        shortLabel: '결론',
-        title: '중재자 최종 종합',
-        instruction: '결론 도출',
-      },
-    ],
-    adaptiveRoundSteps: [],
-    humanFollowupSteps: [],
-    injectedSteeringStep: {
-      role: 'moderator',
-      shortLabel: '스티어링',
-      title: '중재자 방향 전환',
-      instruction: '방향 전환',
-    },
-  };
-}
+import { makePlanningHarness } from '../helpers/discussionFixtures';
 
 function makeCompletedSession(req: CreateDiscussionSessionRequest): DiscussionSessionResponse {
   const now = 1_700_000_000_000;
@@ -235,7 +161,7 @@ function makeBaseRoomClient(
 ): DiscussionRoomClient {
   return {
     fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>(() =>
-      Promise.resolve(makeHarness()),
+      Promise.resolve(makePlanningHarness()),
     ),
     createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
       Promise.resolve(makeCompletedSession(req)),
@@ -606,24 +532,6 @@ describe('Discussion Live Moderator Planning Inspector & streaming handoff', () 
     expect(planHandoff404Fallback).toHaveBeenCalledTimes(1);
     expect(panelB.textContent).toContain('404 폴백 계획');
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('wires createDiscussionRoomClient.streamPlanHandoff to GatewayClient.streamDiscussionPlanHandoff', async () => {
-    const gatewayClient = new GatewayClient({
-      fetchImpl: () => Promise.resolve(new Response('{}', { status: 404 })),
-    });
-    const streamSpy = vi
-      .spyOn(gatewayClient, 'streamDiscussionPlanHandoff')
-      .mockResolvedValue(makePlanResponse());
-
-    const roomClient = createDiscussionRoomClient(gatewayClient);
-    expect(typeof roomClient.streamPlanHandoff).toBe('function');
-
-    const onFrame = vi.fn();
-    const controller = new AbortController();
-    await roomClient.streamPlanHandoff('disc-1', undefined, onFrame, controller.signal);
-
-    expect(streamSpy).toHaveBeenCalledWith('disc-1', {}, onFrame, controller.signal);
   });
 
   it('keeps plan handoff running across project switches and follow-up restoreSession refreshes, and aborts only on explicit cancel', async () => {

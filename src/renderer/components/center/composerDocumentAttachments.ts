@@ -19,7 +19,9 @@ import {
   validateAndReadAttachedImages,
   type AttachedImageItem,
   type ConsoleMediaUploader,
+  lowerExt,
 } from '../common/imageAttachments';
+import { utf8ByteLength } from '../../../shared/text';
 
 export const COMPOSER_DOCUMENT_ACCEPT = `${ALLOWED_IMAGE_ACCEPT},.md,.markdown,.mdx,.txt,.json,.yaml,.yml,.toml,text/markdown,text/plain`;
 
@@ -49,8 +51,6 @@ const ALLOWED_DOCUMENT_MIMES: ReadonlySet<string> = new Set([
   'application/toml',
   'text/toml',
 ]);
-
-const UTF8_ENCODER = new TextEncoder();
 
 export interface ComposerAttachedDocument {
   readonly id: string;
@@ -106,7 +106,7 @@ export function appendPastedSnippetToDocuments(
   readonly error: string | null;
 } {
   const title = derivePastedSnippetTitle(pastedText);
-  const byteLength = utf8ByteCount(pastedText);
+  const byteLength = utf8ByteLength(pastedText);
   const currentTotal = existing.reduce((sum, item) => sum + item.byteLength, 0);
   if (currentTotal + byteLength > MAX_COMPOSER_ATTACHMENTS_BYTES) {
     return {
@@ -141,10 +141,6 @@ export interface ComposerSubmitMeta {
   readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
 }
 
-export function utf8ByteCount(text: string): number {
-  return UTF8_ENCODER.encode(text).length;
-}
-
 export function formatAttachmentByteSize(bytes: number): string {
   if (bytes < 1024) {
     return `${String(bytes)} B`;
@@ -153,14 +149,8 @@ export function formatAttachmentByteSize(bytes: number): string {
   return `${kb >= 100 ? String(Math.round(kb)) : kb.toFixed(1)} KB`;
 }
 
-function extractLowerExtension(fileName: string): string {
-  const trimmed = fileName.trim().toLowerCase();
-  const lastDot = trimmed.lastIndexOf('.');
-  return lastDot > 0 ? trimmed.slice(lastDot) : '';
-}
-
 export function isSupportedComposerDocumentFile(file: File): boolean {
-  const ext = extractLowerExtension(file.name);
+  const ext = lowerExt(file.name);
   if (ext.length > 0) {
     return ALLOWED_DOCUMENT_EXTENSIONS.has(ext);
   }
@@ -223,7 +213,7 @@ export async function validateAndReadComposerFiles(
       firstError ??= i18n.t('attachments.binary', { name: file.name });
       continue;
     }
-    const byteLength = utf8ByteCount(text);
+    const byteLength = utf8ByteLength(text);
     const existingIdx = next.findIndex((item) => item.name === file.name);
     const replacedBytes = existingIdx >= 0 ? (next[existingIdx]?.byteLength ?? 0) : 0;
     const candidateTotal = totalBytes - replacedBytes + byteLength;
@@ -341,7 +331,6 @@ export interface ComposerDocumentAttachmentsController {
   readonly images: readonly AttachedImageItem[];
   readonly error: string | null;
   readonly isDragOver: boolean;
-  readonly openFilePicker: () => void;
   readonly removeItem: (id: string) => void;
   readonly removeImage: (id: string) => void;
   readonly clearAll: () => void;
@@ -534,7 +523,7 @@ export function useComposerDocumentAttachments(
   );
 
   return {
-    items, images, error, isDragOver, openFilePicker, removeItem, removeImage, clearAll,
+    items, images, error, isDragOver, removeItem, removeImage, clearAll,
     setError, dismissError, handleFileInputChange, handleDragOver, handleDragLeave,
     handleDrop, handlePaste, handleSlashActionOrForward,
   };

@@ -1,7 +1,4 @@
-// Domain decoders (brokerAndCliDecoders) — split from src/renderer/api/decoders.ts.
-
-import { WireDecodeError, decodeArray, expectBoolean, expectEnum, expectInteger, expectNullable, expectNumber, expectOptionalField, expectRecord, expectString, requireField } from '../../../shared/decode';
-import { decodeStringList } from './consoleChatDecoders';
+import { decodeStringList, enumOf, expectBoolean, expectEnum, expectInteger, expectNullable, expectNumber, expectOptionalField, expectRecord, expectString, field, listOf, nullableField, nullableOf, requireField, WireDecodeError } from '../../../shared/decode';
 import type { AntigravityQuotaWindow, AntigravityQuotas, BrokerMode, BrokerNodeStatus, BrokerSettingsResponse, ClaudeQuotaBucket, ClaudeQuotaWindow, ClaudeQuotas, CliErrorCode, CliLoginState, CliPathSource, CliQuotaIssue, CliQuotasResponse, CliRateLimitDetail, CliSettingsResponse, CliToolKey, CliToolStatus, CodexQuotaWindow, OAuthMcpStatusResponse } from '../types';
 
 const WIRE_BROKER_MODES = ['single', 'single_node', 'cluster'] as const;
@@ -22,21 +19,12 @@ function decodeBrokerNodeId(value: unknown, path: string): string {
 function decodeBrokerNodeStatus(value: unknown, path: string): BrokerNodeStatus {
   const rec = expectRecord(value, path);
   return {
-    nodeId: decodeBrokerNodeId(requireField(rec, 'node_id', path), `${path}.node_id`),
-    brokerAddress: expectString(requireField(rec, 'broker_address', path), `${path}.broker_address`),
-    operationsAddress: expectString(
-      requireField(rec, 'operations_address', path),
-      `${path}.operations_address`,
-    ),
-    brokerReachable: expectBoolean(
-      requireField(rec, 'broker_reachable', path),
-      `${path}.broker_reachable`,
-    ),
-    operationsReachable: expectBoolean(
-      requireField(rec, 'operations_reachable', path),
-      `${path}.operations_reachable`,
-    ),
-    healthOk: expectBoolean(requireField(rec, 'health_ok', path), `${path}.health_ok`),
+    nodeId: field(rec, 'node_id', path, decodeBrokerNodeId),
+    brokerAddress: field(rec, 'broker_address', path, expectString),
+    operationsAddress: field(rec, 'operations_address', path, expectString),
+    brokerReachable: field(rec, 'broker_reachable', path, expectBoolean),
+    operationsReachable: field(rec, 'operations_reachable', path, expectBoolean),
+    healthOk: field(rec, 'health_ok', path, expectBoolean),
   };
 }
 
@@ -44,23 +32,17 @@ export function decodeBrokerSettingsResponse(value: unknown): BrokerSettingsResp
   const path = 'diagnostics.broker';
   const rec = expectRecord(value, path);
   return {
-    mode: decodeBrokerMode(requireField(rec, 'mode', path), `${path}.mode`),
-    brokerAddress: expectString(requireField(rec, 'broker_address', path), `${path}.broker_address`),
-    operationsAddress: expectString(
-      requireField(rec, 'operations_address', path),
-      `${path}.operations_address`,
-    ),
-    tlsEnabled: expectBoolean(requireField(rec, 'tls_enabled', path), `${path}.tls_enabled`),
-    quorumSize: expectNumber(requireField(rec, 'quorum_size', path), `${path}.quorum_size`),
-    fencingEpoch: expectNumber(requireField(rec, 'fencing_epoch', path), `${path}.fencing_epoch`),
-    healthy: expectBoolean(requireField(rec, 'healthy', path), `${path}.healthy`),
-    probedAtMs: expectNumber(requireField(rec, 'probed_at_ms', path), `${path}.probed_at_ms`),
-    nodes: decodeArray(requireField(rec, 'nodes', path), `${path}.nodes`, decodeBrokerNodeStatus),
-    updatedAtMs: expectNumber(requireField(rec, 'updated_at_ms', path), `${path}.updated_at_ms`),
-    lastProbeDetail:
-      expectOptionalField(rec, 'last_probe_detail', path, (inner, innerPath) =>
-        expectNullable(inner, innerPath, expectString),
-      ) ?? '',
+    mode: field(rec, 'mode', path, decodeBrokerMode),
+    brokerAddress: field(rec, 'broker_address', path, expectString),
+    operationsAddress: field(rec, 'operations_address', path, expectString),
+    tlsEnabled: field(rec, 'tls_enabled', path, expectBoolean),
+    quorumSize: field(rec, 'quorum_size', path, expectNumber),
+    fencingEpoch: field(rec, 'fencing_epoch', path, expectNumber),
+    healthy: field(rec, 'healthy', path, expectBoolean),
+    probedAtMs: field(rec, 'probed_at_ms', path, expectNumber),
+    nodes: field(rec, 'nodes', path, listOf(decodeBrokerNodeStatus)),
+    updatedAtMs: field(rec, 'updated_at_ms', path, expectNumber),
+    lastProbeDetail: expectOptionalField(rec, 'last_probe_detail', path, nullableOf(expectString)) ?? '',
   };
 }
 
@@ -79,49 +61,23 @@ const WIRE_CLI_LOGIN_STATES = ['logged_in', 'logged_out', 'unknown'] as const;
 
 function decodeCliToolStatus(value: unknown, path: string): CliToolStatus {
   const rec = expectRecord(value, path);
-  const tool: CliToolKey = expectEnum(requireField(rec, 'tool', path), `${path}.tool`, WIRE_CLI_TOOLS);
-  const source: CliPathSource = expectEnum(
-    requireField(rec, 'source', path),
-    `${path}.source`,
-    WIRE_CLI_SOURCES,
-  );
-  const loginState: CliLoginState = expectEnum(
-    requireField(rec, 'login_state', path),
-    `${path}.login_state`,
-    WIRE_CLI_LOGIN_STATES,
-  );
+  const tool: CliToolKey = field(rec, 'tool', path, enumOf(WIRE_CLI_TOOLS));
+  const source: CliPathSource = field(rec, 'source', path, enumOf(WIRE_CLI_SOURCES));
+  const loginState: CliLoginState = field(rec, 'login_state', path, enumOf(WIRE_CLI_LOGIN_STATES));
   return {
     tool,
-    displayName: expectString(requireField(rec, 'display_name', path), `${path}.display_name`),
-    enabled: expectBoolean(requireField(rec, 'enabled', path), `${path}.enabled`),
-    configuredPath: expectNullable(
-      requireField(rec, 'configured_path', path),
-      `${path}.configured_path`,
-      expectString,
-    ),
-    effectivePath: expectNullable(
-      requireField(rec, 'effective_path', path),
-      `${path}.effective_path`,
-      expectString,
-    ),
+    displayName: field(rec, 'display_name', path, expectString),
+    enabled: field(rec, 'enabled', path, expectBoolean),
+    configuredPath: nullableField(rec, 'configured_path', path, expectString),
+    effectivePath: nullableField(rec, 'effective_path', path, expectString),
     source,
-    detectedCandidates: decodeArray(
-      requireField(rec, 'detected_candidates', path),
-      `${path}.detected_candidates`,
-      expectString,
-    ),
-    executableValid: expectBoolean(
-      requireField(rec, 'executable_valid', path),
-      `${path}.executable_valid`,
-    ),
-    version: expectNullable(requireField(rec, 'version', path), `${path}.version`, expectString),
+    detectedCandidates: field(rec, 'detected_candidates', path, decodeStringList),
+    executableValid: field(rec, 'executable_valid', path, expectBoolean),
+    version: nullableField(rec, 'version', path, expectString),
     loginState,
-    loginDetail: expectString(requireField(rec, 'login_detail', path), `${path}.login_detail`),
-    jsonStreamMode: expectString(
-      requireField(rec, 'json_stream_mode', path),
-      `${path}.json_stream_mode`,
-    ),
-    notes: decodeArray(requireField(rec, 'notes', path), `${path}.notes`, expectString),
+    loginDetail: field(rec, 'login_detail', path, expectString),
+    jsonStreamMode: field(rec, 'json_stream_mode', path, expectString),
+    notes: field(rec, 'notes', path, decodeStringList),
   };
 }
 
@@ -129,25 +85,17 @@ export function decodeCliSettingsResponse(value: unknown): CliSettingsResponse {
   const path = 'diagnostics.cli';
   const rec = expectRecord(value, path);
   return {
-    tools: decodeArray(requireField(rec, 'tools', path), `${path}.tools`, decodeCliToolStatus),
-    detectedAtMs: expectNumber(requireField(rec, 'detected_at_ms', path), `${path}.detected_at_ms`),
+    tools: field(rec, 'tools', path, listOf(decodeCliToolStatus)),
+    detectedAtMs: field(rec, 'detected_at_ms', path, expectNumber),
   };
 }
 
 function decodeCodexQuotaWindow(value: unknown, path: string): CodexQuotaWindow {
   const rec = expectRecord(value, path);
   return {
-    usedPercent: expectInteger(requireField(rec, 'used_percent', path), path + '.used_percent', { min: 0, max: 100 }),
-    durationMinutes: expectNullable(
-      requireField(rec, 'duration_minutes', path),
-      path + '.duration_minutes',
-      (inner, innerPath) => expectInteger(inner, innerPath, { min: 1, max: 525_600 }),
-    ),
-    resetsAtSec: expectNullable(
-      requireField(rec, 'resets_at_sec', path),
-      path + '.resets_at_sec',
-      (inner, innerPath) => expectInteger(inner, innerPath, { min: 0, max: 253_402_300_799 }),
-    ),
+    usedPercent: expectInteger(requireField(rec, 'used_percent', path), `${path}.used_percent`, { min: 0, max: 100 }),
+    durationMinutes: nullableField(rec, 'duration_minutes', path, (inner, innerPath) => expectInteger(inner, innerPath, { min: 1, max: 525_600 })),
+    resetsAtSec: nullableField(rec, 'resets_at_sec', path, (inner, innerPath) => expectInteger(inner, innerPath, { min: 0, max: 253_402_300_799 })),
   };
 }
 
@@ -226,22 +174,21 @@ function decodeOptionalRateLimitDetail(
 function decodeAntigravityQuotaWindow(value: unknown, path: string): AntigravityQuotaWindow {
   const rec = expectRecord(value, path);
   return {
-    group: expectEnum(requireField(rec, 'group', path), path + '.group', ['gemini', 'claude_gpt_oss'] as const),
-    durationMinutes: expectInteger(requireField(rec, 'duration_minutes', path), path + '.duration_minutes', { min: 1, max: 525_600 }),
-    remainingFraction: expectNullable(requireField(rec, 'remaining_fraction', path), path + '.remaining_fraction', (inner, innerPath) => {
+    group: field(rec, 'group', path, enumOf(['gemini', 'claude_gpt_oss'] as const)),
+    durationMinutes: expectInteger(requireField(rec, 'duration_minutes', path), `${path}.duration_minutes`, { min: 1, max: 525_600 }),
+    remainingFraction: nullableField(rec, 'remaining_fraction', path, (inner, innerPath) => {
       const fraction = expectNumber(inner, innerPath);
       if (fraction < 0 || fraction > 1) throw new WireDecodeError(innerPath, 'expected a quota fraction between 0 and 1');
       return fraction;
     }),
-    resetsAtSec: expectNullable(requireField(rec, 'resets_at_sec', path), path + '.resets_at_sec',
-      (inner, innerPath) => expectInteger(inner, innerPath, { min: 0, max: 253_402_300_799 })),
+    resetsAtSec: nullableField(rec, 'resets_at_sec', path, (inner, innerPath) => expectInteger(inner, innerPath, { min: 0, max: 253_402_300_799 })),
   };
 }
 
 function decodeAntigravityQuotas(value: unknown, path: string): AntigravityQuotas {
   const rec = expectRecord(value, path);
-  const state = expectEnum(requireField(rec, 'state', path), path + '.state', CLI_QUOTA_STATES);
-  const windows = decodeArray(requireField(rec, 'windows', path), path + '.windows', decodeAntigravityQuotaWindow);
+  const state = field(rec, 'state', path, enumOf(CLI_QUOTA_STATES));
+  const windows = field(rec, 'windows', path, listOf(decodeAntigravityQuotaWindow));
   const keys = new Set(windows.map(({ group, durationMinutes }) => group + ':' + String(durationMinutes)));
   let issue = decodeOptionalQuotaIssue(rec, 'issue', path);
   if (windows.length > 4 || keys.size !== windows.length ||
@@ -265,29 +212,25 @@ const CLAUDE_QUOTA_BUCKETS: readonly ClaudeQuotaBucket[] = ['all_models', 'fable
 function decodeClaudeQuotaWindow(value: unknown, path: string): ClaudeQuotaWindow {
   const rec = expectRecord(value, path);
   return {
-    bucket: expectEnum(requireField(rec, 'bucket', path), path + '.bucket', CLAUDE_QUOTA_BUCKETS),
+    bucket: field(rec, 'bucket', path, enumOf(CLAUDE_QUOTA_BUCKETS)),
     durationMinutes: expectInteger(
       requireField(rec, 'duration_minutes', path),
-      path + '.duration_minutes',
+      `${path}.duration_minutes`,
       { min: 1, max: 525_600 },
     ),
     usedPercent: expectInteger(
       requireField(rec, 'used_percent', path),
-      path + '.used_percent',
+      `${path}.used_percent`,
       { min: 0, max: 100 },
     ),
-    resetsAtSec: expectNullable(
-      requireField(rec, 'resets_at_sec', path),
-      path + '.resets_at_sec',
-      (inner, innerPath) => expectInteger(inner, innerPath, { min: 0, max: 253_402_300_799 }),
-    ),
+    resetsAtSec: nullableField(rec, 'resets_at_sec', path, (inner, innerPath) => expectInteger(inner, innerPath, { min: 0, max: 253_402_300_799 })),
   };
 }
 
 function decodeClaudeQuotas(value: unknown, path: string): ClaudeQuotas {
   const rec = expectRecord(value, path);
-  const state = expectEnum(requireField(rec, 'state', path), path + '.state', CLI_QUOTA_STATES);
-  const windows = decodeArray(requireField(rec, 'windows', path), path + '.windows', decodeClaudeQuotaWindow);
+  const state = field(rec, 'state', path, enumOf(CLI_QUOTA_STATES));
+  const windows = field(rec, 'windows', path, listOf(decodeClaudeQuotaWindow));
   const keys = new Set(windows.map(({ bucket, durationMinutes }) => bucket + ':' + String(durationMinutes)));
   let issue = decodeOptionalQuotaIssue(rec, 'issue', path);
   if (windows.length > 8 || keys.size !== windows.length ||
@@ -338,17 +281,13 @@ function decodeCodexQuotaReading(
   path: string,
 ): CodexQuotaReading {
   try {
-    const codexState = expectEnum(
-      requireField(rec, 'codex_state', path),
-      path + '.codex_state',
-      CLI_QUOTA_STATES,
-    );
+    const codexState = field(rec, 'codex_state', path, enumOf(CLI_QUOTA_STATES));
     const primary = rec.primary === undefined
       ? null
-      : expectNullable(rec.primary, path + '.primary', decodeCodexQuotaWindow);
+      : expectNullable(rec.primary, `${path}.primary`, decodeCodexQuotaWindow);
     const secondary = rec.secondary === undefined
       ? null
-      : expectNullable(rec.secondary, path + '.secondary', decodeCodexQuotaWindow);
+      : expectNullable(rec.secondary, `${path}.secondary`, decodeCodexQuotaWindow);
     const issue = decodeOptionalQuotaIssue(rec, 'codex_issue', path);
     const hasWindows = primary !== null || secondary !== null;
     if (codexState !== 'available' && hasWindows && issue === null) {
@@ -391,13 +330,13 @@ export function decodeCliQuotasResponse(value: unknown): CliQuotasResponse {
   const codex = decodeCodexQuotaReading(rec, path);
   const antigravity = decodeProvider(
     rec.antigravity,
-    path + '.antigravity',
+    `${path}.antigravity`,
     decodeAntigravityQuotas,
     { state: 'unavailable', windows: [], issue: 'invalid' },
   );
   const claude = decodeProvider(
     rec.claude,
-    path + '.claude',
+    `${path}.claude`,
     decodeClaudeQuotas,
     { state: 'unavailable', windows: [], issue: 'invalid' },
   );
@@ -407,7 +346,7 @@ export function decodeCliQuotasResponse(value: unknown): CliQuotasResponse {
     claude,
     observedAtMs: rec.observed_at_ms === undefined || rec.observed_at_ms === null
       ? null
-      : expectInteger(rec.observed_at_ms, path + '.observed_at_ms', { min: 0, max: 253_402_300_799_000 }),
+      : expectInteger(rec.observed_at_ms, `${path}.observed_at_ms`, { min: 0, max: 253_402_300_799_000 }),
   };
 }
 
@@ -415,31 +354,13 @@ export function decodeOAuthMcpStatusResponse(value: unknown): OAuthMcpStatusResp
   const path = 'diagnostics.oauthMcpStatus';
   const rec = expectRecord(value, path);
   return {
-    protectedResourceUrl: expectString(
-      requireField(rec, 'protected_resource_url', path),
-      `${path}.protected_resource_url`,
-    ),
-    authorizationServerUrl: expectString(
-      requireField(rec, 'authorization_server_url', path),
-      `${path}.authorization_server_url`,
-    ),
-    mcpEndpointUrl: expectString(
-      requireField(rec, 'mcp_endpoint_url', path),
-      `${path}.mcp_endpoint_url`,
-    ),
-    oauthEnabled: expectBoolean(requireField(rec, 'oauth_enabled', path), `${path}.oauth_enabled`),
-    registeredClientsCount: expectNumber(
-      requireField(rec, 'registered_clients_count', path),
-      `${path}.registered_clients_count`,
-    ),
-    activeTokensCount: expectNumber(
-      requireField(rec, 'active_tokens_count', path),
-      `${path}.active_tokens_count`,
-    ),
-    supportedScopes: decodeStringList(
-      requireField(rec, 'supported_scopes', path),
-      `${path}.supported_scopes`,
-    ),
-    mcpTools: decodeStringList(requireField(rec, 'mcp_tools', path), `${path}.mcp_tools`),
+    protectedResourceUrl: field(rec, 'protected_resource_url', path, expectString),
+    authorizationServerUrl: field(rec, 'authorization_server_url', path, expectString),
+    mcpEndpointUrl: field(rec, 'mcp_endpoint_url', path, expectString),
+    oauthEnabled: field(rec, 'oauth_enabled', path, expectBoolean),
+    registeredClientsCount: field(rec, 'registered_clients_count', path, expectNumber),
+    activeTokensCount: field(rec, 'active_tokens_count', path, expectNumber),
+    supportedScopes: field(rec, 'supported_scopes', path, decodeStringList),
+    mcpTools: field(rec, 'mcp_tools', path, decodeStringList),
   };
 }

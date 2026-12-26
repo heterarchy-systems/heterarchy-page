@@ -23,6 +23,7 @@ import {
   ScheduledIcon,
 } from '../../icons/MonolineIcons';
 import { formatDateTime } from '../organizationLedgerUi';
+import { describeError } from '../../../api/gatewayErrors';
 
 export interface OperationalEscalationsInboxSectionProps {
   readonly dagRunEscalations: readonly GatewayOpenDagRunEscalationItem[];
@@ -333,7 +334,7 @@ export function OperationalEscalationsInboxSection(
       if (controller.signal.aborted) {
         return;
       }
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = describeError(error);
       setErrorByKey((prev) => {
         const next = new Map(prev);
         next.set(rowKey, `${fallbackMsg} ${detail}`);

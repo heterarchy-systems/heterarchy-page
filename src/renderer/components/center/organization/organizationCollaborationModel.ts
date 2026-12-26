@@ -15,7 +15,6 @@ import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam, resolveMemberName } from '../organizationLedgerUi';
 import { resolveMemberPersonaSkillId } from '../personaSkillOptions';
 import {
-  ORCHESTRATOR_SUBTITLE,
   ORCHESTRATOR_UNIT_ID,
   attributeMemberToUnit,
   buildOrganizationUnitIndex,
@@ -37,7 +36,6 @@ import {
   aggregateDirectedEdges,
   compareExchangesChronologically,
   extractRunCommunication,
-  pushMapListItem,
   type MemberExchangeRecord,
   type RunCommunicationResult,
 } from './organizationExchangeExtractor';
@@ -70,6 +68,7 @@ import type {
   TeamInternalFlowNode,
   TeamMemberLiveActivity,
 } from './organizationViewContracts';
+import { pushMapItem } from '../../../lib/mapUtils';
 
 export { ORCHESTRATOR_UNIT_ID, type InspectedOrganizationRunBundle };
 
@@ -97,17 +96,15 @@ function buildTaskSummary(
   filterTeamId?: string,
 ): TeamActiveTaskSummary {
   const allMembers = bundle.inspection?.members ?? [];
-  const scoped =
+  const members =
     filterTeamId !== undefined
       ? allMembers.filter((m) => attributeMemberToUnit(m, bundle.run, index) === filterTeamId)
       : allMembers;
-  const members = scoped;
-  let workingMemberCount = 0;
   let completedMemberCount = 0;
   for (const member of members) {
-    const status = mapMemberLiveStatus(member, bundle.run.state, bundle.inspection?.driverStatus);
-    if (status === 'working' || status === 'queued') workingMemberCount += 1;
-    else if (status === 'completed') completedMemberCount += 1;
+    if (mapMemberLiveStatus(member, bundle.run.state, bundle.inspection?.driverStatus) === 'completed') {
+      completedMemberCount += 1;
+    }
   }
   return {
     dagRunId: bundle.run.dagRunId,
@@ -119,10 +116,8 @@ function buildTaskSummary(
     isLive: isBundleActivelyRunning(bundle),
     turnsUsed: bundle.run.totalTurnsUsed,
     maxTurns: bundle.run.maxTotalTurns,
-    workingMemberCount,
     completedMemberCount,
     totalParticipatingCount: members.length,
-    updatedAtMs: bundle.run.updatedAtMs,
     ...buildTaskProgressObservation(bundle, members),
   };
 }
@@ -173,11 +168,9 @@ function pickActiveMission(
     .sort((a, b) => b.createdAtMs - a.createdAtMs)[0];
   if (newest === undefined) return null;
   return {
-    missionId: newest.missionId,
     purpose: newest.purpose,
     state: newest.state,
     planState: newest.planState,
-    createdAtMs: newest.createdAtMs,
   };
 }
 
@@ -193,7 +186,6 @@ function buildActiveMemberActivity(
     dagMember.usageReceipt !== undefined && dagMember.usageReceipt !== null
       ? dagMember.usageReceipt.observedModelId
       : null;
-  const rawStream = bundle.liveStreamsByMemberId?.get(dagMember.memberId);
   const verdict = extractLatestMemberVerdict(dagMember.memberId, bundle.inspection);
   const activeSnapshotId = dagMember.activeSnapshotId;
   const latestSnapshotId = dagMember.latestSnapshotId ?? dagMember.activeSnapshotId;
@@ -216,13 +208,11 @@ function buildActiveMemberActivity(
     activeSnapshotId,
     latestSnapshotId,
     snapshotFilter,
-    liveStreamText: rawStream !== undefined && rawStream.trim().length > 0 ? rawStream : null,
     deliverableMarkdown: extractLatestMemberDeliverable(dagMember, bundle.events),
     verdictOutcome: verdict.outcome,
     verdictRationale: verdict.rationale,
     receivedPrompts: comm.receivedByMemberId.get(dagMember.memberId) ?? [],
     outgoingExchanges: comm.outgoingByMemberId.get(dagMember.memberId) ?? [],
-    updatedAtMs: Math.max(dagMember.updatedAtMs, verdict.recordedAtMs ?? 0),
   };
 }
 
@@ -246,13 +236,11 @@ function buildIdleMemberActivity(
     activeSnapshotId: null,
     latestSnapshotId: null,
     snapshotFilter: null,
-    liveStreamText: null,
     deliverableMarkdown: null,
     verdictOutcome: null,
     verdictRationale: null,
     receivedPrompts: [],
     outgoingExchanges: [],
-    updatedAtMs: null,
   };
 }
 
@@ -267,8 +255,6 @@ function buildMemberFlowNode(member: TeamMemberLiveActivity): TeamInternalFlowNo
     nodeId: `member:${member.participationId}`,
     kind: 'member',
     participationId: member.participationId,
-    profileId: member.profileId,
-    externalTeamId: null,
     displayName: member.displayName,
     roleLabel: member.role,
     modelLabel: compactMemberModel(member),
@@ -317,7 +303,7 @@ function buildTeamInternalFlow(
     const fromLocal = ex.fromTeamId === teamId ? nodeIdByProfile.get(ex.fromProfileId) : undefined;
     const toLocal = ex.toTeamId === teamId ? nodeIdByProfile.get(ex.toProfileId) : undefined;
     if (fromLocal !== undefined && toLocal !== undefined && fromLocal !== toLocal) {
-      pushMapListItem(grouped, `${fromLocal}->${toLocal}`, ex);
+      pushMapItem(grouped, `${fromLocal}->${toLocal}`, ex);
     }
   }
   return { nodes, edges: aggregateInternalFlowEdges(grouped) };
@@ -357,9 +343,6 @@ function buildTeamFolderProjection(
   const hasCompleted = members.some((m) => m.status === 'completed');
   const officialOutbox = buildTeamOfficialOutbox(teamId, activeCollabInspection, currentBundle, index);
   return {
-    teamId,
-    teamName: entry.team.name,
-    charterPurpose: entry.team.purpose,
     activeMission: pickActiveMission(missionsByTeamId?.get(teamId)),
     status: resolveFolderLiveStatus(isRetiredTeam(entry), workingCount, currentTask, hasCompleted),
     workingCount,
@@ -463,10 +446,8 @@ function buildTeamUnitNode(
     kind: 'team',
     teamId: entry.team.teamId,
     displayName: entry.team.name,
-    subtitle: entry.team.purpose,
     modelLabel: mix.length > 0 ? mix.map((chip) => chip.label).join(' · ') : '—',
     status,
-    workingCount: proj !== undefined ? proj.workingCount : 0,
     memberCount: entry.members.length,
     ...leader,
   };
@@ -498,10 +479,8 @@ function buildCollaborationUnits(
       kind: 'orchestrator',
       teamId: null,
       displayName: index.orchestratorDisplayName,
-      subtitle: ORCHESTRATOR_SUBTITLE,
       modelLabel: orchBadge.shortDisplayLabel ?? orchBadge.compactLabel,
       status: orch.status,
-      workingCount: orch.workingCount,
       memberCount: 1,
     },
   ];

@@ -233,20 +233,6 @@ export class DiscussionPersonaAssignmentsStore {
     this.emit();
   }
 
-  public removeModeratorSkill(rawSkillId: string): void {
-    this.reconcileStorageState();
-    const cleaned = normalizeSkillId(rawSkillId);
-    if (cleaned.length === 0 || !this.snapshot.moderatorSkillIds.includes(cleaned)) {
-      return;
-    }
-    this.snapshot = {
-      ...this.snapshot,
-      moderatorSkillIds: this.snapshot.moderatorSkillIds.filter((id) => id !== cleaned),
-    };
-    this.lastSerializedJson = writePersistedAssignments(this.snapshot);
-    this.emit();
-  }
-
   public setModeratorSkills(rawSkills: readonly string[]): void {
     this.reconcileStorageState();
     const nextSkills = readNormalizedSkillIds(rawSkills);

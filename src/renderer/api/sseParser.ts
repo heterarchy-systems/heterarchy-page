@@ -1,25 +1,13 @@
-/**
- * Incremental Web-standard UTF-8 Server-Sent Events (SSE) parser.
- *
- * Designed for `fetch` `ReadableStream<Uint8Array>` with `AbortSignal` cleanup
- * so custom auth / `Last-Event-ID` headers work cleanly without `EventSource`.
- */
+import { utf8ByteLength } from '../../shared/text';
+
+/** Incremental SSE parser for `fetch` streams (`EventSource` cannot send `Last-Event-ID` or auth headers). */
 
 export const MAX_SSE_BUFFER_BYTES = 8 * 1024 * 1024;
 
-const UTF8_ENCODER = new TextEncoder();
-
-function utf8ByteLength(text: string): number {
-  return UTF8_ENCODER.encode(text).byteLength;
-}
-
 export class SseBufferLimitError extends Error {
-  public readonly maxBytes: number;
-
   public constructor(maxBytes: number) {
     super(`SSE buffer exceeded maximum allowed size (${String(maxBytes)} bytes)`);
     this.name = 'SseBufferLimitError';
-    this.maxBytes = maxBytes;
   }
 }
 

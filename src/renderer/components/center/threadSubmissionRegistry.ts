@@ -103,13 +103,7 @@ export function resolveUniqueThreadId(
   return `${base}-${suffix}`;
 }
 
-/**
- * Per-thread registry for active prompt submissions (`chat` / `dag`) and live chat status.
- *
- * Isolates in-flight `AbortController` ownership, submitting indicators, studio driving state,
- * and streaming status per `threadId` so concurrent threads and `+` New Chat never block or bleed
- * into one another.
- */
+/** Owns the abort controller and submit state of each thread, so concurrent threads never affect each other. */
 export class ThreadSubmissionRegistry {
   private entries = new Map<string, ActiveSubmissionEntry>();
   private liveChatStatuses = new Map<string, ChatLiveStatusView>();
@@ -133,17 +127,6 @@ export class ThreadSubmissionRegistry {
 
   public isThreadSubmitting(threadId: string | null): boolean {
     return threadId !== null && this.entries.has(threadId);
-  }
-
-  public getEntry(threadId: string): ActiveSubmissionEntry | undefined {
-    return this.entries.get(threadId);
-  }
-
-  public getLiveChatStatus(threadId: string | null): ChatLiveStatusView | null {
-    if (threadId === null) {
-      return null;
-    }
-    return this.liveChatStatuses.get(threadId) ?? null;
   }
 
   public findMatching(target: ActiveSubmissionMatchTarget): readonly ActiveSubmissionEntry[] {
@@ -192,8 +175,6 @@ export class ThreadSubmissionRegistry {
   public begin(params: {
     readonly threadId: string;
     readonly mode: SubmissionMode;
-    readonly dagRunId?: string | null | undefined;
-    readonly goalId?: string | null | undefined;
   }): AbortController | null {
     if (this.entries.has(params.threadId)) {
       return null;
@@ -204,8 +185,8 @@ export class ThreadSubmissionRegistry {
       threadId: params.threadId,
       mode: params.mode,
       controller,
-      dagRunId: params.dagRunId ?? null,
-      goalId: params.goalId ?? null,
+      dagRunId: null,
+      goalId: null,
     });
     this.entries = nextEntries;
     if (this.liveChatStatuses.has(params.threadId)) {
@@ -225,7 +206,6 @@ export class ThreadSubmissionRegistry {
     readonly threadId: string;
     readonly mode: SubmissionMode;
     readonly dagRunId: string;
-    readonly goalId?: string | null | undefined;
   }): AbortController {
     this.abortMatching({ threadId: params.threadId, dagRunId: params.dagRunId });
     const controller = new AbortController();
@@ -235,7 +215,7 @@ export class ThreadSubmissionRegistry {
       mode: params.mode,
       controller,
       dagRunId: params.dagRunId,
-      goalId: params.goalId ?? null,
+      goalId: null,
     });
     this.entries = nextEntries;
     this.emit();

@@ -49,5 +49,4 @@ export interface McpRegistryPreflightResponse {
 
 export interface PreflightMcpRegistryRequest {
   readonly workspaceId?: string | null | undefined;
-  readonly serverIds?: readonly string[] | null | undefined;
 }

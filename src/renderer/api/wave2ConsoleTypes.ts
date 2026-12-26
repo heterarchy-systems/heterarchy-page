@@ -48,7 +48,6 @@ export interface ConsoleSystemHealthResponse {
 export interface ConsoleDoctorActionRequest {
   readonly action: DoctorActionKind;
   readonly projectId?: string | null | undefined;
-  readonly requestId?: string | null | undefined;
 }
 
 export interface ConsoleDoctorStepResult {
@@ -72,7 +71,7 @@ export interface ConsoleDoctorReceiptResponse {
   readonly recommendedCommands: readonly string[];
 }
 
-/** G1 Autopilot 3-axis preflight goal coverage gate contracts. */
+/** Autopilot 3-axis preflight goal coverage gate contracts. */
 export type AutopilotCoverageAxis =
   | 'modification_scope'
   | 'preservation_invariants'
@@ -96,7 +95,6 @@ export interface AutopilotPreflightCoverageRequest {
   readonly explicitAcceptanceCriteria?: readonly DagRunAcceptanceCriterionInput[] | undefined;
   readonly interviewAnswers?: readonly AutopilotCoverageAnswerInput[] | undefined;
   readonly skipInterview?: boolean | undefined;
-  readonly taskLane?: DagRunTaskLane | null | undefined;
 }
 
 export interface AutopilotPreflightCoverageResponse {
@@ -109,7 +107,7 @@ export interface AutopilotPreflightCoverageResponse {
   readonly taskLane: DagRunTaskLane | null;
 }
 
-/** G5 DAG Settlement Memory Admission & Decision Inbox promotion contracts. */
+/** DAG settlement Memory Admission & Decision Inbox promotion contracts. */
 export type MemoryAdmissionDisposition =
   | 'ADMITTED_AUTO'
   | 'DEFERRED_TO_DECISION_INBOX'
@@ -175,7 +173,7 @@ export interface DagMemoryAdmissionReceipt {
   readonly replayed: boolean;
 }
 
-/** R2 Pre-Registered Unified MCP Catalog & Role-Scope Mount contracts. */
+/** Pre-registered Unified MCP Catalog & Role-Scope Mount contracts. */
 export type McpRegistryTransport = 'stdio' | 'streamable_http';
 
 export type McpAccessClass = 'read_only' | 'write_capable';
@@ -262,7 +260,6 @@ export interface UpsertMcpRegistryServerRequest {
 
 export interface ResolveMcpRoleMountRequest {
   readonly role: McpRoleScopeTarget;
-  readonly requestedServerIds?: readonly string[] | null | undefined;
   readonly workspaceId?: string | null | undefined;
 }
 

@@ -9,7 +9,6 @@ import {
 export interface ActiveSkillToken {
   readonly start: number;
   readonly end: number;
-  readonly rawToken: string;
   readonly query: string;
   readonly hasExplicitTrigger: boolean;
 }
@@ -59,7 +58,6 @@ export function detectActiveSkillToken(text: string, caret: number): ActiveSkill
   return {
     start,
     end,
-    rawToken,
     query,
     hasExplicitTrigger,
   };

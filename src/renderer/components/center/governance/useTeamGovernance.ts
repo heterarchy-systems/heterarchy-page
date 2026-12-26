@@ -71,10 +71,8 @@ function bindActions(access: OrganizationGovernanceAccess, scope: GovernanceTeam
 }
 
 /**
- * Governance of one team. The view loads it on entering, on the screen's Refresh, after every command
- * (whether it succeeded or failed) and, while something runs, on the panel's polling tick. Every read hands
- * its leadership to the Teams, Leadership and Missions views (newer revisions only); nothing is applied
- * optimistically. A failure meaning the governance moved on sets `changed`.
+ * Governance of one team, reread after every command and never applied optimistically. Each read hands its
+ * leadership to the other views. A failure meaning the governance moved on sets `changed`.
  */
 export function useTeamGovernance(access: OrganizationGovernanceAccess, scope: GovernanceTeamScope): TeamGovernanceController {
   const applyLeadershipRef = useRef(access.applyTeamLeadership);

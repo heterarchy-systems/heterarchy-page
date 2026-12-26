@@ -73,7 +73,6 @@ export const enOrganization = {
   },
   team: {
     aria: 'Team {{name}}',
-    stateActive: 'Active',
     stateRetired: 'Retired',
     members: 'Members ({{count}} of {{max}})',
     noMembers: 'This team has no members.',
@@ -372,7 +371,6 @@ export const enOrganization = {
     teamMinMembers: 'A team needs at least 2 members.',
     homeTeamConflict: 'An agent you picked is already on a team in this organization. Pick someone else.',
     orchestratorMembership: 'The Orchestrator cannot be a team member. Pick a different agent.',
-    teamModelForbidden: 'This team setup is not allowed for this organization.',
     staleTeamRevision:
       'This team changed while you were working. The latest version is shown; review it and try again.',
     teamNotActive: 'This team is retired and can no longer change.',
@@ -383,7 +381,6 @@ export const enOrganization = {
     projectNotFound: 'This project no longer exists. Choose a project again.',
     projectScopeUnavailable: 'This project\'s workspace could not be prepared. Try again shortly.',
     projectWorkspaceShared: 'Another project uses the same folder, so an organization cannot be created here.',
-    workspaceHasOrganization: 'This project already has an organization. Refresh to see it.',
     workspaceScopeNotActive: 'This project\'s workspace is not ready yet. Try again shortly.',
     projectMismatch: 'This organization does not belong to this project. Refresh and try again.',
     unknown: 'Something went wrong. Try again.',

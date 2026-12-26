@@ -38,7 +38,6 @@ function makeHandoffDefaults(approvalMode: ApprovalMode): DiscussionHandoffDefau
     dagExcludedModelIds: [],
     dagAgentSlots: slots,
     approvalMode,
-    selectedProfileId: null,
   };
 }
 
@@ -196,14 +195,10 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
         activePlanId="plan-r12"
         planHistory={[]}
         stage="execution_setup"
-        mutationsLocked={false}
         regenerating={false}
         errorMessage={null}
         activeWorkspaceName="repo"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={makeHandoffDefaults(defaultMode)}
         persistedState={null}
         onChangeStage={() => undefined}

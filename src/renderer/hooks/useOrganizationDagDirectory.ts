@@ -46,6 +46,8 @@ export function useOrganizationDagDirectory(params: {
   }, [runs, activeOrgId]);
 
   useEffect(() => {
+    // A lookup that failed around an outage gets another try after reconnecting.
+    if (!gatewayOnline) failedRef.current.clear();
     if (skipInitialFetch || !gatewayOnline || candidateOrgIdsKey.length === 0) {
       return;
     }

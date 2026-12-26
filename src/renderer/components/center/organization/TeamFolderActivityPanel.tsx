@@ -11,7 +11,6 @@ import type {
 
 export interface TeamFolderActivityPanelProps {
   readonly teamName: string;
-  readonly maxMembers: number;
   readonly activity: TeamFolderActivityProjection;
   readonly streamClient?: SnapshotStreamClient | undefined;
   readonly selectedMemberProfileId?: string | null | undefined;
@@ -21,7 +20,6 @@ export interface TeamFolderActivityPanelProps {
   readonly editable: boolean;
   readonly busy: boolean;
   readonly onRemoveMember: (participationId: string) => void;
-  readonly onOpenRunInWorkbench?: ((dagRunId: string, profileId?: string | null) => void) | undefined;
   readonly onJumpToRecipient?:
     | ((toTeamId: string | null, toProfileId: string | null, initialTab?: InspectorTabId) => void)
     | undefined;
@@ -66,7 +64,6 @@ export function TeamFolderActivityPanel({
   editable,
   busy,
   onRemoveMember,
-  onOpenRunInWorkbench,
   onJumpToRecipient,
 }: TeamFolderActivityPanelProps): ReactElement {
   const { t } = useTranslation();
@@ -108,7 +105,6 @@ export function TeamFolderActivityPanel({
           setInternalKey(memberKey(member));
           onSelectMemberProfile?.(member.profileId);
         }}
-        onJumpToRecipient={onJumpToRecipient}
       />
 
       {selectedMember !== undefined ? (
@@ -116,14 +112,12 @@ export function TeamFolderActivityPanel({
           teamName={teamName}
           memberCount={activity.members.length}
           member={selectedMember}
-          currentTask={activity.currentTask}
           streamClient={streamClient}
           initialTab={initialInspectorTab}
           focusTabNonce={focusTabNonce}
           editable={editable}
           busy={busy}
           onRemoveMember={onRemoveMember}
-          onOpenRunInWorkbench={onOpenRunInWorkbench}
           onJumpToRecipient={onJumpToRecipient}
         />
       ) : null}

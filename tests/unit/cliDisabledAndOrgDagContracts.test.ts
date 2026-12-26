@@ -125,7 +125,6 @@ describe('CLI enable/disable wire contracts and availability precedence', () => 
           ),
         );
       },
-      getAuth: () => ({}),
     });
 
     const updated = await client.updateCliEnabled('codex', false);
@@ -321,7 +320,6 @@ describe('Organization team-staffed DAG launch contracts', () => {
           }),
         );
       },
-      getAuth: () => ({}),
     });
 
     const scope: ForgeWorkspaceScope = {

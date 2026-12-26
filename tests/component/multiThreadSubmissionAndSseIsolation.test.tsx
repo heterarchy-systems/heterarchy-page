@@ -245,10 +245,9 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     const runA = parseDagRunId('22222222-2222-4222-8222-222222222222');
     const registry = new ThreadSubmissionRegistry();
 
-    const ctrlA = registry.begin({ threadId: 'thread-dag-a', mode: 'dag', dagRunId: runA });
+    const ctrlA = registry.replaceForRun({ threadId: 'thread-dag-a', mode: 'dag', dagRunId: runA });
     const ctrlB = registry.begin({ threadId: 'thread-chat-b', mode: 'chat' });
-    expect(ctrlA).not.toBeNull();
-    expect(ctrlB).not.toBeNull();
+        expect(ctrlB).not.toBeNull();
     registry.updateLiveChatStatus('thread-chat-b', () => ({
       actionLabel: 'Thinking',
       detail: 'b',
@@ -273,14 +272,11 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
             role: 'user',
             content: 'run a',
             orchestrationCard: {
-              kind: 'native_run',
               mode: 'dag',
               runId: runA,
               title: 'DAG Run A',
               agentCount: 2,
               topologyLabelKey: 'dag.liveSync.dagTopology',
-              modelLabel: 'gpt-5.4',
-              effectLabel: 'high',
               state: 'ACTIVE',
               agents: [],
             },
@@ -355,7 +351,7 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     });
 
     expect(outcome).toEqual({ kind: 'confirmed_aborted' });
-    expect(ctrlA?.signal.aborted).toBe(true);
+    expect(ctrlA.signal.aborted).toBe(true);
     expect(registry.isThreadSubmitting('thread-dag-a')).toBe(false);
     expect(drafts[0]?.awaitingReply).toBe(false);
     expect(drafts[0]?.messages?.[0]?.orchestrationCard?.state).toBe('ABORTED');
@@ -363,15 +359,13 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     // Concurrent Thread B must remain completely unaffected.
     expect(ctrlB?.signal.aborted).toBe(false);
     expect(registry.isThreadSubmitting('thread-chat-b')).toBe(true);
-    expect(registry.getLiveChatStatus('thread-chat-b')?.textPreview).toBe('chat-b-live');
+    expect(registry.getSnapshot().liveChatStatusByThreadId.get('thread-chat-b')?.textPreview).toBe('chat-b-live');
     expect(drafts[1]?.awaitingReply).toBe(true);
 
     // Calling complete() in finally after abort is safe and never clobbers a restarted controller.
     const restartedCtrlA = registry.begin({ threadId: 'thread-dag-a', mode: 'dag' });
     expect(restartedCtrlA).not.toBeNull();
-    if (ctrlA !== null) {
-      expect(registry.complete('thread-dag-a', ctrlA)).toBe(false);
-    }
+    expect(registry.complete('thread-dag-a', ctrlA)).toBe(false);
     expect(registry.isThreadSubmitting('thread-dag-a')).toBe(true);
     if (restartedCtrlA !== null) {
       expect(registry.complete('thread-dag-a', restartedCtrlA)).toBe(true);
@@ -433,12 +427,12 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     pending.get('t-b')?.emit(makeLiveEvent(1, 'B1', null, 'preview-B'));
     pending.get('t-a')?.emit(makeLiveEvent(2, 'A2', 'tool', null));
 
-    expect(registry.getLiveChatStatus('t-a')).toEqual({
+    expect(registry.getSnapshot().liveChatStatusByThreadId.get('t-a')).toEqual({
       actionLabel: 'A2',
       detail: 'tool',
       textPreview: 'preview-A',
     });
-    expect(registry.getLiveChatStatus('t-b')).toEqual({
+    expect(registry.getSnapshot().liveChatStatusByThreadId.get('t-b')).toEqual({
       actionLabel: 'B1',
       detail: null,
       textPreview: 'preview-B',
@@ -446,12 +440,12 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
 
     pending.get('t-b')?.finish();
     await pB;
-    expect(registry.getLiveChatStatus('t-b')).toBeNull();
-    expect(registry.getLiveChatStatus('t-a')?.textPreview).toBe('preview-A');
+    expect(registry.getSnapshot().liveChatStatusByThreadId.has('t-b')).toBe(false);
+    expect(registry.getSnapshot().liveChatStatusByThreadId.get('t-a')?.textPreview).toBe('preview-A');
 
     pending.get('t-a')?.finish();
     await pA;
-    expect(registry.getLiveChatStatus('t-a')).toBeNull();
+    expect(registry.getSnapshot().liveChatStatusByThreadId.has('t-a')).toBe(false);
   });
 
   it('stops readSseFrames mid-chunk on abort and rejects aborted sendConsoleChatStream with AbortError', async () => {
@@ -578,19 +572,10 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
     const notifStore = new NotificationCenterStore();
     const pubsubSignals: (AbortSignal | undefined)[] = [];
     const makeTransport = (): NotificationPubSubTransport => ({
-      listConsoleNotifications: () =>
-        Promise.resolve({
-          items: [],
-          unreadCount: 0,
-          redisConnected: true,
-          channel: 'notifications',
-          retentionDays: 7,
-        }),
       publishConsoleNotification: () => Promise.reject(new Error('unused')),
       markConsoleNotificationRead: () => Promise.reject(new Error('unused')),
       markAllConsoleNotificationsRead: () => Promise.reject(new Error('unused')),
       deleteConsoleNotification: () => Promise.reject(new Error('unused')),
-      clearConsoleNotifications: () => Promise.reject(new Error('unused')),
       triageConsoleNotifications: () => Promise.reject(new Error('unused')),
       streamConsoleNotifications: (_onEvent, signal) => {
         pubsubSignals.push(signal);

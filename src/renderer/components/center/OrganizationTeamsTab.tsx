@@ -1,10 +1,10 @@
-import { useCallback, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../api/nativeOrganizationTypes';
 import type { TeamPresetItem } from '../../api/teamPresetTypes';
-import type { DagRun, ScheduledJobItem } from '../../api/types';
+import type { ScheduledJobItem } from '../../api/types';
 import type { SnapshotStreamClient } from '../../stores/streamBufferStore';
 import { TW_BTN_PRIMARY, TW_CARD } from '../../styles/twTokens';
 import { OrganizationHierarchyIcon, PlusIcon } from '../icons/MonolineIcons';
@@ -25,14 +25,10 @@ import {
 import {
   hasActiveOrganizationTeams,
   countOwnedOrganizationStopTargets,
-  useOrganizationLiveSync,
   useOrganizationStopActions,
-  type OrganizationLiveSyncResult,
   type OrganizationStopController,
-} from './organization/useOrganizationLiveSync';
-import { deleteOrganizationCollaborationLive } from '../../api/organizationControlClient';
-import { deleteRecords } from '../sidebar/recordFolders/recordFolderClient';
-import { clearOrganizationLiveActivityCaches } from './organization/useOrganizationLiveActivity';
+} from './organization/useOrganizationStopActions';
+import { hasActiveTeamWork, useEvictedTeamProjection } from './organization/useEvictedTeamProjection';
 import type {
   OrganizationCollaborationGraph,
   TeamActiveTaskSummary,
@@ -53,18 +49,14 @@ export interface OrganizationTeamsTabProps {
   readonly onOpenBuilder: () => void;
   readonly schedules?: readonly ScheduledJobItem[] | undefined;
   readonly onScheduleTeam?: ((target: ScheduleTeamTarget) => void) | undefined;
-  readonly teamsActivityById?: ReadonlyMap<string, TeamFolderActivityProjection> | undefined;
-  readonly collaborationGraph?: OrganizationCollaborationGraph | undefined;
+  readonly teamsActivityById: ReadonlyMap<string, TeamFolderActivityProjection>;
+  readonly collaborationGraph: OrganizationCollaborationGraph;
   readonly streamClient?: SnapshotStreamClient | undefined;
   readonly onSelectRunId?: ((dagRunId: string | null) => void) | undefined;
   readonly onDeleteRun?: ((run: TeamActiveTaskSummary) => Promise<void>) | undefined;
   readonly onOpenExecutionRun?: ((dagRunId: string, nodeId?: string | null) => void) | undefined;
   readonly onOpenMultiTeamLaunch?: (() => void) | undefined;
-  readonly canLaunchMultiTeam?: boolean | undefined;
   readonly gatewayUrl?: string | undefined;
-  readonly dagRuns?: readonly DagRun[] | undefined;
-  readonly online?: boolean | undefined;
-  readonly liveSyncEnabled?: boolean | undefined;
   readonly onTeamCascadeDeleted?: ((teamId: string) => void) | undefined;
   readonly onOrganizationStopped?: (() => void) | undefined;
 }
@@ -96,9 +88,7 @@ function computeCanLaunchMultiTeam(
   ledger: NativeOrganizationLedger,
   readOnly: boolean,
   onOpenMultiTeamLaunch: (() => void) | undefined,
-  explicit: boolean | undefined,
 ): boolean {
-  if (explicit !== undefined) return explicit;
   if (readOnly || onOpenMultiTeamLaunch === undefined) return false;
   return ledger.teams.filter((entry) => !isRetiredTeam(entry) && entry.members.length > 0).length >= 1;
 }
@@ -224,7 +214,7 @@ function OrganizationTeamsMainPanel(props: {
   readonly ledger: NativeOrganizationLedger;
   readonly profiles: readonly AgentProfileView[];
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
-  readonly live: OrganizationLiveSyncResult;
+  readonly live: ReturnType<typeof useEvictedTeamProjection>;
   readonly stopCtrl: OrganizationStopController;
   readonly stopAllAction: ReactElement | null;
   readonly selectedEdgeId: string | null;
@@ -251,13 +241,13 @@ function OrganizationTeamsMainPanel(props: {
   readonly onOpenMultiTeamLaunch?: (() => void) | undefined;
 }): ReactElement {
   const { openedTeamEntry, live, stopCtrl } = props;
-  const liveSyncActive = live.hasLiveRun || live.sseConnected;
+  const liveSyncActive = hasActiveTeamWork(live.teamsById, live.graph);
   const stopTeamHandler = props.readOnly ? undefined : stopCtrl.requestStopTeam;
 
   if (openedTeamEntry === null) {
     return (
       <OrganizationCollaborationMap
-        graph={live.collaborationGraph}
+        graph={live.graph}
         selectedEdgeId={props.selectedEdgeId}
         selectedTeamId={null}
         activeTeamId={null}
@@ -287,7 +277,7 @@ function OrganizationTeamsMainPanel(props: {
       availableSkills={props.availableSkills}
       activity={live.teamsById.get(teamId)}
       streamClient={props.streamClient}
-      selectedRunId={live.collaborationGraph.selectedRunId}
+      selectedRunId={live.graph.selectedRunId}
       selectedMemberProfileId={props.selectedMemberByTeam[teamId] ?? null}
       initialInspectorTab={props.jumpTargetTab}
       focusTabNonce={props.jumpTabNonce}
@@ -331,11 +321,7 @@ export function OrganizationTeamsTab({
   onDeleteRun,
   onOpenExecutionRun,
   onOpenMultiTeamLaunch,
-  canLaunchMultiTeam,
   gatewayUrl = DEFAULT_GATEWAY_URL,
-  dagRuns,
-  online = true,
-  liveSyncEnabled,
   onTeamCascadeDeleted,
   onOrganizationStopped,
 }: OrganizationTeamsTabProps): ReactElement {
@@ -350,57 +336,20 @@ export function OrganizationTeamsTab({
   const [jumpTargetTab, setJumpTargetTab] = useState<InspectorTabId | undefined>(undefined);
   const [jumpTabNonce, setJumpTabNonce] = useState(0);
 
-  const live = useOrganizationLiveSync({
-    ledger,
-    profiles,
-    gatewayUrl,
-    online,
-    enabled: liveSyncEnabled,
-    selectedRunId: collaborationGraph?.selectedRunId ?? null,
-    parentDagRuns: dagRuns,
-    parentTeamsActivityById: teamsActivityById,
-    parentCollaborationGraph: collaborationGraph,
-  });
-  const handleAfterStop = useCallback((): void => {
-    live.refreshNow();
-    onOrganizationStopped?.();
-  }, [live, onOrganizationStopped]);
-  const handleDeleteRun = useCallback(
-    async (run: TeamActiveTaskSummary): Promise<void> => {
-      if (onDeleteRun !== undefined) {
-        await onDeleteRun(run);
-      } else if (run.entryKind === 'collab_session') {
-        await deleteOrganizationCollaborationLive(
-          gatewayUrl,
-          ledger.organization.organizationId,
-          run.collabSessionId ?? run.dagRunId,
-        );
-      } else {
-        await deleteRecords('dag', [run.dagRunId], ledger.organization.workspaceId, { gatewayUrl });
-      }
-      clearOrganizationLiveActivityCaches();
-      live.evictRun(run.dagRunId);
-      setSelectedEdgeId(null);
-      if (onDeleteRun === undefined && live.collaborationGraph.selectedRunId === run.dagRunId) {
-        onSelectRunId?.(null);
-      }
-      onOrganizationStopped?.();
-    },
-    [
-      onDeleteRun,
-      gatewayUrl,
-      ledger.organization.organizationId,
-      ledger.organization.workspaceId,
-      live,
-      onSelectRunId,
-      onOrganizationStopped,
-    ],
-  );
+  const live = useEvictedTeamProjection(teamsActivityById, collaborationGraph);
+  const handleDeleteRun =
+    readOnly || onDeleteRun === undefined
+      ? undefined
+      : async (run: TeamActiveTaskSummary): Promise<void> => {
+          await onDeleteRun(run);
+          setSelectedEdgeId(null);
+          onOrganizationStopped?.();
+        };
   const stopCtrl = useOrganizationStopActions({
     gatewayUrl,
     organizationId: ledger.organization.organizationId,
     readOnly,
-    onAfterStop: handleAfterStop,
+    onAfterStop: onOrganizationStopped,
   });
   const { blocked, blockText } = resolveBlockMessage(t, ledger, profiles, readOnly);
   const presetShelf = renderTeamPresetShelf(ledger, readOnly, teamPresets, onDeployTeamPreset);
@@ -432,7 +381,7 @@ export function OrganizationTeamsTab({
 const stopTargets = countOwnedOrganizationStopTargets({
   ledger,
   teamsById: live.teamsById,
-  graph: live.collaborationGraph,
+  graph: live.graph,
   schedules,
 });
 const hasOwnedWork = stopTargets.runs > 0 || stopTargets.schedules > 0;
@@ -450,7 +399,6 @@ const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger);
     ledger,
     readOnly,
     onOpenMultiTeamLaunch,
-    canLaunchMultiTeam,
   );
   const expandedStates = ledger.teams.map((entry) =>
     isFolderExpanded(
@@ -549,7 +497,7 @@ const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger);
             onRequestDeleteTeam={requestDeleteHandler}
             onToggleCollabCollapsed={() => setCollabCollapsed((prev) => !prev)}
             onSelectRunId={onSelectRunId}
-            onDeleteRun={readOnly ? undefined : handleDeleteRun}
+            onDeleteRun={handleDeleteRun}
             onSelectEdge={setSelectedEdgeId}
             onOpenTeamPage={openTeamPage}
             onBackToOverview={() => setPageSelection({ kind: 'overview' })}

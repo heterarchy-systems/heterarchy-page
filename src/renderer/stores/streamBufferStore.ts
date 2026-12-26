@@ -1,11 +1,6 @@
 /**
- * Stateful execution snapshot stream buffer store (`0..offset` catch-up + live `delta` tail).
- *
- * Guarantees:
- * - Completed snapshots render immediately in full without re-typing.
- * - Switching away from an active node and back preserves already-buffered `0..offset`
- *   content and resumes with `?fromOffset=<offset>` rather than restarting from 0.
- * - Every stream subscription owns an `AbortController` with deterministic cleanup.
+ * Buffers execution snapshot streams. Returning to a node keeps the buffered text and resumes with
+ * `?fromOffset=<offset>` instead of restarting from 0.
  */
 
 import type { NodeId, SnapshotId, WorkspaceId } from '../../shared/ids';
@@ -15,13 +10,9 @@ import type {
   LaunchLedgerStatus,
   OutputStreamFrame,
 } from '../api/types';
-
-export type StreamPhase =
-  | 'catching_up'
-  | 'streaming'
-  | 'completed'
-  | 'aborted'
-  | 'error';
+import { isAbortError, describeError } from '../api/gatewayErrors';
+import { MAX_SSE_BUFFER_BYTES } from '../api/sseParser';
+import { utf8ByteLength } from '../../shared/text';
 
 interface StreamBufferEntryBase {
   readonly snapshotId: SnapshotId;
@@ -73,30 +64,23 @@ export interface SeedCompletedSnapshotParams {
   readonly workspaceId: WorkspaceId;
   readonly nodeId?: NodeId;
   readonly text: string;
-  readonly status?: LaunchLedgerStatus;
   readonly exitCode: number | null;
 }
 
-export interface StreamBufferStoreOptions {
-  readonly maxEntries?: number | undefined;
-}
+const MAX_BUFFER_ENTRIES = 128;
 
-const DEFAULT_MAX_BUFFER_ENTRIES = 128;
-
-const utf8Encoder = new TextEncoder();
-
-function utf8ByteLength(text: string): number {
-  return utf8Encoder.encode(text).byteLength;
-}
-
-function isAbortError(error: unknown, signal: AbortSignal): boolean {
-  if (signal.aborted) {
-    return true;
+/**
+ * Keeps the newest text once an entry outgrows the size limit of one stream frame. Cutting to half
+ * the limit keeps later deltas from copying the whole text; `offset` still counts every received byte.
+ */
+function capStreamText(text: string): string {
+  if (text.length <= MAX_SSE_BUFFER_BYTES) {
+    return text;
   }
-  return (
-    (error instanceof DOMException && error.name === 'AbortError') ||
-    (error instanceof Error && error.name === 'AbortError')
-  );
+  const tail = text.slice(-MAX_SSE_BUFFER_BYTES / 2);
+  const lineEnd = tail.indexOf('\n');
+  // Start on a whole line so the stream parsers never see half a tag.
+  return `…\n${lineEnd >= 0 && lineEnd < tail.length - 1 ? tail.slice(lineEnd + 1) : tail}`;
 }
 
 export class StreamBufferStore {
@@ -109,11 +93,6 @@ export class StreamBufferStore {
   };
   private readonly listeners = new Set<() => void>();
   private readonly activeControllers = new Map<SnapshotId, AbortController>();
-  private readonly maxEntries: number;
-
-  public constructor(options: StreamBufferStoreOptions = {}) {
-    this.maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_MAX_BUFFER_ENTRIES);
-  }
 
   public getSnapshot = (): StreamStoreSnapshot => {
     return this.snapshot;
@@ -125,10 +104,6 @@ export class StreamBufferStore {
       this.listeners.delete(listener);
     };
   };
-
-  public getBuffer(snapshotId: SnapshotId): StreamBufferEntry | undefined {
-    return this.entries.get(snapshotId);
-  }
 
   public getBufferForNode(nodeId: NodeId): StreamBufferEntry | undefined {
     const snapshotId = this.nodeBindings.get(nodeId);
@@ -153,9 +128,9 @@ export class StreamBufferStore {
       snapshotId: params.snapshotId,
       workspaceId: params.workspaceId,
       nodeId: params.nodeId ?? null,
-      text: params.text,
+      text: capStreamText(params.text),
       offset: utf8ByteLength(params.text),
-      status: params.status ?? 'EXITED',
+      status: 'EXITED',
       isComplete: true,
       exitCode: params.exitCode,
       streamPhase: 'completed',
@@ -270,7 +245,7 @@ export class StreamBufferStore {
         throw new Error('Snapshot output prefix did not match the requested byte range');
       }
 
-      const nextText = fullPrefix ? prefix.text : existing.text + prefix.text;
+      const nextText = capStreamText(fullPrefix ? prefix.text : existing.text + prefix.text);
       const updated: StreamBufferEntry = existing.isComplete
         ? {
             ...existing,
@@ -316,7 +291,7 @@ export class StreamBufferStore {
         snapshotId: existing.snapshotId,
         workspaceId: existing.workspaceId,
         nodeId: existing.nodeId,
-        text: existing.text + chunk,
+        text: capStreamText(existing.text + chunk),
         offset: delta.offset,
         status: existing.status,
         isComplete: false,
@@ -435,7 +410,7 @@ export class StreamBufferStore {
       }
       const existing = this.entries.get(snapshotId);
       if (existing !== undefined && !existing.isComplete) {
-        const message = error instanceof Error ? error.message : 'Output stream failed';
+        const message = describeError(error, 'Output stream failed');
         this.putEntry({
           snapshotId: existing.snapshotId,
           workspaceId: existing.workspaceId,
@@ -481,11 +456,11 @@ export class StreamBufferStore {
     protectedSnapshotId: SnapshotId,
   ): Set<SnapshotId> {
     const evicted = new Set<SnapshotId>();
-    if (entries.size <= this.maxEntries) {
+    if (entries.size <= MAX_BUFFER_ENTRIES) {
       return evicted;
     }
     for (const candidateId of entries.keys()) {
-      if (entries.size <= this.maxEntries) {
+      if (entries.size <= MAX_BUFFER_ENTRIES) {
         break;
       }
       if (candidateId === protectedSnapshotId || this.activeControllers.has(candidateId)) {

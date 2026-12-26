@@ -87,7 +87,6 @@ export function DagCompletedBannerSection({
   return (
     <FlowCompletionBanner
       testId="dag-flow-completed-banner"
-      mode="dag"
       metricsLabel={t('dag.studio.completedMetrics', {
         stages: stageCount,
         verified: verifiedNodes,

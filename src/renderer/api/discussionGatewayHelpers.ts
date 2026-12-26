@@ -81,11 +81,9 @@ export function buildForkDiscussionWireBody(
     steeringPrompt: request.steeringPrompt ?? null,
     models: request.models ?? null,
     ...(request.upToPhaseId !== undefined ? { upToPhaseId: request.upToPhaseId } : {}),
-    ...(request.participants !== undefined ? { participants: request.participants } : {}),
     ...(request.moderatorSystemPromptId !== undefined
       ? { moderatorSystemPromptId: request.moderatorSystemPromptId }
       : {}),
-    ...(request.referenceScope !== undefined ? { referenceScope: request.referenceScope } : {}),
     ...(request.applyCurrentPromptBundle !== undefined
       ? { applyCurrentPromptBundle: request.applyCurrentPromptBundle }
       : {}),

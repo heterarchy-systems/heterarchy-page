@@ -10,6 +10,7 @@ import {
   formatCatalogModelOptionLabel,
   formatReasoningOptionLabel,
   type ProviderModelGroup,
+  resolveReasoningTiers,
 } from './agentProfileModelOptions';
 import { PersonaSkillOptionGroupsMarkup } from './PersonaSkillSelectField';
 import type { PersonaSkillOptionGroups } from './personaSkillOptions';
@@ -38,11 +39,6 @@ interface TeamPresetSeatRowProps {
 
 const INPUT_CLASS = `${TW_INPUT} focus:border-[var(--link)] ${TW_FOCUS_RING}`;
 const SELECT_CLASS = `${INPUT_CLASS} cursor-pointer`;
-
-function resolveReasoningTiers(catalog: ModelCatalogSnapshot, modelId: string): readonly string[] {
-  const found = catalog.modelsById.get(modelId);
-  return found !== undefined && found.effects.length > 0 ? found.effects : STANDARD_REASONING_TIERS;
-}
 
 export function TeamPresetSeatRow({
   seat,

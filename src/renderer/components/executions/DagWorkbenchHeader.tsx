@@ -5,6 +5,7 @@ import { dagRunStateLabelKey } from '../common/dagRunStateLabels';
 import { RefreshIcon } from '../icons/MonolineIcons';
 import { formatDurationCompact, shortDigest } from './workbenchModel';
 import type { WorkbenchLayoutMode, WorkbenchModel } from './workbenchTypes';
+import { formatRunTimestamp } from './projectRunsSelection';
 
 export interface DagWorkbenchHeaderProps {
   readonly model: WorkbenchModel;
@@ -27,10 +28,6 @@ const STATE_DOT_CLASS: Readonly<Record<WorkbenchModel['state'], string>> = {
   ACTIVE: 'bg-[var(--link)]',
   CONVERGING: 'bg-[var(--link)]',
 };
-
-function formatDateTime(ms: number, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'medium' }).format(ms);
-}
 
 function IntegrityMetaChip({ model }: { readonly model: WorkbenchModel }): ReactElement | null {
   const { t } = useTranslation();
@@ -96,7 +93,7 @@ function SettlementReceiptDrawer({
             {t('executions.created')} / {t('executions.updated')}
           </dt>
           <dd className="mt-0.5 font-mono tabular-nums text-[var(--foreground)]">
-            {formatDateTime(model.createdAtMs, locale)} · {formatDateTime(model.updatedAtMs, locale)}
+            {formatRunTimestamp(model.createdAtMs, locale)} · {formatRunTimestamp(model.updatedAtMs, locale)}
           </dd>
         </div>
         <div>

@@ -217,7 +217,6 @@ describe('Project duplicate prevention', () => {
           equippedSkillIds={[]}
           skills={[]}
           profiles={[]}
-          selectedProfileId={null}
           isSubmitting={false}
           mutationsLocked={false}
           onToggleWorktree={() => undefined}

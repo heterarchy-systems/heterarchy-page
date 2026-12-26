@@ -152,7 +152,6 @@ export function mergeNativeCardAgentsOnRun(params: {
   readonly members: readonly DagRunLiveSyncMember[];
   readonly modelLabel: string;
   readonly effectLabel: string;
-  readonly goalId?: string | undefined;
 }): ChatOrchestrationCardView {
   const previousAgentsById = new Map(
     params.previousCard?.runId === params.run.dagRunId
@@ -160,15 +159,11 @@ export function mergeNativeCardAgentsOnRun(params: {
       : [],
   );
   return {
-    kind: 'native_run',
     mode: 'dag',
     runId: params.run.dagRunId,
-    ...(params.goalId !== undefined ? { goalId: params.goalId } : {}),
     title: params.run.title,
     agentCount: params.members.length,
     topologyLabelKey: 'dag.liveSync.dagTopology',
-    modelLabel: params.modelLabel,
-    effectLabel: params.effectLabel,
     state: mapDagRunToCardState(params.run.state),
     agents: params.members.map((member) => {
       const existing = previousAgentsById.get(member.memberId);
@@ -262,12 +257,6 @@ export function selectDagRunStateAfterRefresh(params: {
     return mergeMonotonic(previous ?? undefined, incoming);
   }
   return previous;
-}
-
-export interface DagRunFocusedSelection {
-  readonly memberId: string;
-  readonly syncedSelectedName: string | null;
-  readonly syncedRunId: string | null;
 }
 
 export interface HeaderStudioToggleVisibility {

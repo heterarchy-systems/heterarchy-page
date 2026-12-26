@@ -1,8 +1,8 @@
 // Domain API types (forge) — split from src/renderer/api/types.ts.
 
 
-import type { ActivityId, CommitOid, DagRevision, DagRunId, ForgeOutboxSequence, GoalId, LocationId, LocationRevision, MigrationId, NodeId, SettlementId, Sha256Hex, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
-import type { DagLineageKind, DagNodeLifecycle, DagNodeStatus, ForgePrincipalKind, ForgeWorkspaceScope, LocationState, SettlementJournalState } from './primitives';
+import type { ActivityId, DagRevision, DagRunId, ForgeOutboxSequence, GoalId, LocationId, LocationRevision, MigrationId, NodeId, SettlementId, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
+import type { DagLineageKind, DagNodeLifecycle, DagNodeStatus, ForgeWorkspaceScope, LocationState, SettlementJournalState } from './primitives';
 
 export interface HealthzResponse {
   readonly status: 'alive';
@@ -59,18 +59,6 @@ export interface ForgeWriterLeaseFoundResult {
 export type ForgeWriterLeaseGetResult =
   | { readonly found: false }
   | ForgeWriterLeaseFoundResult;
-
-export interface ForgePrincipal {
-  readonly kind: ForgePrincipalKind;
-  readonly token_id: string | null;
-  readonly grant_id: string | null;
-}
-
-export interface ForgeSessionActor {
-  readonly session_id: string;
-  readonly principal: ForgePrincipal;
-  readonly workspace_id: WorkspaceId;
-}
 
 export interface ForgeLocationEntry {
   readonly location_id: LocationId;
@@ -279,33 +267,6 @@ export interface ForgeDagCurrentMissingResult {
 }
 
 export type ForgeDagCurrentResult = ForgeDagCurrentFoundResult | ForgeDagCurrentMissingResult;
-
-export interface ForgeDagSettleRequestPayload {
-  readonly scope: ForgeWorkspaceScope;
-  readonly activity_id: ActivityId;
-  readonly actor: ForgeSessionActor;
-  readonly goal_id: GoalId;
-  readonly expected_goal_revision: number;
-  readonly expected_dag_revision: DagRevision;
-  readonly settlement_id: SettlementId;
-  readonly observed_at_ms: number;
-}
-
-export interface ForgeDagSettleResult {
-  readonly settlement_id: SettlementId;
-  readonly goal_id: GoalId;
-  readonly dag_revision: DagRevision;
-  readonly state: SettlementJournalState;
-  readonly settled_at_ms: number;
-  readonly terminal_sink_node_ids: readonly NodeId[];
-  readonly baseline_commit_oid: CommitOid;
-  readonly candidate_commit_oid: CommitOid;
-  readonly baseline_tree_blake3: Sha256Hex;
-  readonly settled_tree_blake3: Sha256Hex;
-  readonly settled_file_count: number;
-  readonly upserted_paths: readonly string[];
-  readonly deleted_paths: readonly string[];
-}
 
 export interface ForgeDagRunSettlementReceipt {
   readonly settlement_id: SettlementId;

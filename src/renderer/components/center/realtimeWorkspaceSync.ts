@@ -25,10 +25,8 @@ export function buildResyncBannerView(state: RealtimeSyncState): ResyncBannerVie
 }
 
 /**
- * Singleflight / debounced coalescer for workspace detail refreshes triggered by SSE `state_changed`.
- *
- * Prevents concurrent HTTP storms during high-frequency DAG-run event bursts and cancels stale
- * in-flight refreshes deterministically when switching workspaces or unmounting.
+ * Coalesces the workspace refreshes that bursts of SSE `state_changed` events ask for, and cancels the one
+ * in flight on a workspace switch or unmount.
  */
 export class CoalescedWorkspaceRefresher {
   private readonly debounceMs: number;

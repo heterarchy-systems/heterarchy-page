@@ -3,19 +3,9 @@ import { useReducedMotion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from './i18n';
 import { SkipInitialFetchContext } from './config/bootstrapPolicy';
-import type { HeterarchyDesktopBridge } from '../shared/ipc';
 import type { GatewayClient } from './api/gatewayClient';
 import type { ConsoleProjectItem } from './api/types';
 import type { RailDestination } from './components/rail/LeftIconRail';
-import type {
-  ActiveThreadView,
-  CodeDiffFileView,
-  DagRunView,
-  DagStateView,
-  WorkspaceSkillView,
-} from './components/types/uiModels';
-import type { RealtimeSyncStore } from './stores/realtimeSyncStore';
-import type { StreamBufferStore } from './stores/streamBufferStore';
 import { AppCenterRouter } from './app/AppCenterRouter';
 import { ComposerSlot } from './app/AppConversationSlots';
 import { AppModalsHost } from './app/AppModalsHost';
@@ -37,15 +27,7 @@ export { projectOrchestrationWaveToDagState } from './components/center/waveDagP
 
 export interface AppProps {
   readonly client?: GatewayClient | undefined;
-  readonly streamStore?: StreamBufferStore | undefined;
-  readonly realtimeStore?: RealtimeSyncStore | undefined;
-  readonly desktopBridge?: HeterarchyDesktopBridge | undefined;
   readonly initialCenterView?: RailDestination | undefined;
-  readonly initialThread?: ActiveThreadView | undefined;
-  readonly initialDagState?: DagStateView | undefined;
-  readonly initialDagRun?: DagRunView | undefined;
-  readonly initialDiffFiles?: readonly CodeDiffFileView[] | undefined;
-  readonly initialSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly skipInitialFetch?: boolean | undefined;
   /** The selected gateway project when `skipInitialFetch` keeps the project list from loading. */
   readonly initialProject?: ConsoleProjectItem | undefined;
@@ -53,24 +35,17 @@ export interface AppProps {
 
 function AppShell(props: AppProps): ReactElement {
   const { t } = useTranslation();
-  const desktopBridge = props.desktopBridge ?? window.heterarchyDesktop;
+  const desktopBridge = window.heterarchyDesktop;
   const reduceMotion = useReducedMotion() === true;
   const initialView: RailDestination =
     props.initialCenterView ?? (props.initialProject !== undefined ? 'home' : 'workspaces');
-  const rail = useAppRailAndModalsState({
-    initialView,
-    initiallyOpenWorkspacePane:
-      props.initialDagState?.kind === 'found' || props.initialDagRun !== undefined,
-  });
+  const rail = useAppRailAndModalsState(initialView);
   const composer = useComposerDraftState();
   const domain = useWorkspaceDomainState(props);
   const gateway = useGatewayBootstrapAndWorkspace(
     {
       injectedClient: props.client,
-      streamStore: props.streamStore,
-      realtimeStore: props.realtimeStore,
       desktopBridge,
-      initialSkills: props.initialSkills,
       initialProject: props.initialProject,
       initialProjectSelected: initialView !== 'workspaces',
       uiLocale: currentLocale(),
@@ -80,7 +55,6 @@ function AppShell(props: AppProps): ReactElement {
     domain,
   );
   const derived = useAppDerivedViewState({
-    initialThread: props.initialThread,
     rail, composer, domain, gateway, t,
   });
   const nav = useAppNavigationActions({

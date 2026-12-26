@@ -205,8 +205,6 @@ function buildSetupBudgetSummary(
       d: dSlice.count,
       e: eSlice.count,
     },
-    contextPreset: props.contextPreset ?? 'standard',
-    contextBudgets: resolveHarnessContextBudgets(props),
     commonSkills: props.commonSkillIds,
     moderatorSkills: props.moderatorSkillIds,
     seatASkills: props.seatASkills,

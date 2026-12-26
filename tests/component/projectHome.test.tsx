@@ -5,8 +5,6 @@ import { ProjectRunsView } from '../../src/renderer/components/executions/Projec
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { i18n } from '../../src/renderer/i18n';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
 import {
@@ -186,7 +184,6 @@ describe('ProjectHomeView boundary contracts', () => {
 
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'orch-token', forgeToken: 'forge-token' }),
       fetchImpl: (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         const method = init?.method ?? 'GET';
@@ -284,7 +281,7 @@ describe('ProjectHomeView boundary contracts', () => {
       },
     });
 
-    render(<App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />);
+    render(<App client={client} />);
 
     const user = userEvent.setup();
     await user.click(await screen.findByTestId(`open-workspace-${PROJECT_ID}`));
@@ -426,7 +423,6 @@ describe('ProjectHomeView boundary contracts', () => {
         client={client}
         project={p}
         online
-        onOpen={vi.fn()}
         onTerminalRunObserved={onTerminalRunObserved}
       />
     );
@@ -504,7 +500,6 @@ describe('ProjectHomeView boundary contracts', () => {
     rememberSelectedProject(PROJECT_ID);
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'orch-token', forgeToken: 'forge-token' }),
       fetchImpl: (input) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         const path = new URL(url).pathname;
@@ -521,7 +516,7 @@ describe('ProjectHomeView boundary contracts', () => {
       },
     });
 
-    render(<App client={client} streamStore={new StreamBufferStore()} realtimeStore={new RealtimeSyncStore()} />);
+    render(<App client={client} />);
     const user = userEvent.setup();
     await user.click(await screen.findByTestId(`open-workspace-${PROJECT_ID}`));
     const home = await screen.findByTestId('project-home-view');
@@ -551,7 +546,6 @@ describe('ProjectHomeView boundary contracts', () => {
 
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'orch-token', forgeToken: 'forge-token' }),
       fetchImpl: (input) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         const path = new URL(url).pathname;
@@ -605,8 +599,6 @@ describe('ProjectHomeView boundary contracts', () => {
     render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialCenterView="home"
         initialProject={{
           projectId: parseWorkspaceId(PROJECT_ID),

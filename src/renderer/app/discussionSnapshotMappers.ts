@@ -78,7 +78,7 @@ export function draftTurnToThreadSummary(
   return {
     id: preserveId ?? draft.threadId,
     workspaceId: workspaceIdOverride,
-    goalId: draft.goalId ?? matchedWsThread?.goalId ?? null,
+    goalId: matchedWsThread?.goalId ?? null,
     dagRunId: draft.dagRunId ?? null,
     kind,
     ...buildDraftOptionalThreadFields(draft, matchedWsThread),

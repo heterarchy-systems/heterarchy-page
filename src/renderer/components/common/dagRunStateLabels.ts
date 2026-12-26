@@ -35,4 +35,4 @@ export function dagRunProgressStateLabelKey(
     return 'dag.state.hold';
   }
   return RUN_STATE_LABEL_KEYS[state];
-}
+  }

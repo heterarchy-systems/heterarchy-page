@@ -1,26 +1,15 @@
-/**
- * Branded domain identifiers and strictly separated sequence/revision types.
- *
- * All constructors validate untrusted input at runtime before establishing a brand;
- * callers must never bypass constructors with `as` casts.
- */
+/** Branded ids and sequences. A brand comes only from its parser, never from an `as` cast. */
 
 export class IdentityParseError extends Error {
-  public readonly field: string;
-  public readonly reason: string;
-
   public constructor(field: string, reason: string) {
     super(`Invalid ${field}: ${reason}`);
     this.name = 'IdentityParseError';
-    this.field = field;
-    this.reason = reason;
   }
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 const HEX_64_REGEX = /^[0-9a-f]{64}$/;
-const COMMIT_OID_REGEX = /^[0-9a-f]{40,64}$/i;
 
 function assertUuidString(value: unknown, field: string, allowNil: boolean): string {
   if (typeof value !== 'string') {
@@ -145,23 +134,14 @@ export function createRequestId(): RequestId {
 // --- Branded Cryptographic Digests & Git OIDs ---
 
 declare const Sha256HexBrand: unique symbol;
-declare const CommitOidBrand: unique symbol;
 
 export type Sha256Hex = string & { readonly [Sha256HexBrand]: true };
-export type CommitOid = string & { readonly [CommitOidBrand]: true };
 
 export function parseSha256Hex(value: unknown, field = 'Sha256Hex'): Sha256Hex {
   if (typeof value !== 'string' || !HEX_64_REGEX.test(value)) {
     throw new IdentityParseError(field, 'expected 64 lowercase hexadecimal characters');
   }
   return value as Sha256Hex;
-}
-
-export function parseCommitOid(value: unknown, field = 'CommitOid'): CommitOid {
-  if (typeof value !== 'string' || !COMMIT_OID_REGEX.test(value.trim())) {
-    throw new IdentityParseError(field, 'expected 40-64 hexadecimal commit OID');
-  }
-  return value as CommitOid;
 }
 
 // --- 3 Strictly Separated Sequence Spaces ---
@@ -279,4 +259,9 @@ export function parseDagRunRevision(value: unknown, field = 'DagRunRevision'): D
 
 export function parseScopeRevision(value: unknown, field = 'ScopeRevision'): ScopeRevision {
   return assertNonNegativeSafeInt(value, field, 0) as ScopeRevision;
+}
+
+/** UUIDs compare case-insensitively. */
+export function sameId(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
 }

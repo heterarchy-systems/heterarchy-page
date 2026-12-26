@@ -5,7 +5,7 @@ import type { ExecutionPlanKind, OrchestrationRunState, StaffingPolicyKind } fro
 import type { DagRunId, DagRunRevision, LocationId, LocationRevision, RequestId, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
 
 export type { ExecutionPlanKind, StaffingPolicyKind } from '../../../shared/executionContracts';
-export type { AgentProfile, CliEngine, ExecutionPreference, ProfileCreationOrigin, ProfileLifecycleState, ProfileMutationKind, ProfileProviderFamily, UpdateProfileConfigRequest, UpdateProfileConfigResponse } from '../profileTypes';
+export type { AgentProfile, CliEngine, ExecutionPreference, ProfileCreationOrigin, ProfileLifecycleState, ProfileProviderFamily, UpdateProfileConfigRequest, UpdateProfileConfigResponse } from '../profileTypes';
 
 export type LocationState = 'enabled' | 'disabled';
 
@@ -35,12 +35,6 @@ export type SettlementJournalState = 'prepared' | 'applied' | 'recovery_required
 export type ForgePrincipalKind = 'trusted_stdio' | 'direct_token' | 'oauth_grant';
 
 export type LaunchLedgerStatus = 'PREPARED' | 'NOT_STARTED' | 'SPAWNED' | 'EXITED' | 'UNKNOWN';
-
-export type LaunchUnknownReason =
-  | 'BOOT_RECOVERY_AFTER_SPAWN'
-  | 'EXECUTION_TIMED_OUT'
-  | 'OWNERSHIP_MISMATCH'
-  | 'FORCED_TERMINATION';
 
 export type DagRunState = OrchestrationRunState;
 

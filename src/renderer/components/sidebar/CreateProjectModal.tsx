@@ -15,6 +15,7 @@ import {
   type ExistingProjectSummary,
   type ProjectDuplicateMatch,
 } from './projectUniqueness';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface CreateProjectModalProps {
   readonly open: boolean;
@@ -40,10 +41,6 @@ function resolveProjectName(displayName: string, effectivePath: string | null): 
     }
   }
   return '';
-}
-
-function formatErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
 }
 
 function findProjectDuplicate(
@@ -235,7 +232,7 @@ function CreateProjectModalImpl({
         applySelectedPath(picked);
       }
     } catch (error: unknown) {
-      setPickerError(formatErrorMessage(error, t('projects.create.pickerFailed')));
+      setPickerError(describeError(error, t('projects.create.pickerFailed')));
     }
   };
 
@@ -262,7 +259,7 @@ function CreateProjectModalImpl({
       });
       resetLocalFields();
     } catch (error: unknown) {
-      setPickerError(formatErrorMessage(error, t('projects.create.registerFailed')));
+      setPickerError(describeError(error, t('projects.create.registerFailed')));
     }
   };
 

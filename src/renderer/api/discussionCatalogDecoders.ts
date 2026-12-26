@@ -1,17 +1,21 @@
 import {
-  WireDecodeError,
   decodeArray,
+  decodeStringList,
+  enumOf,
   expectArray,
   expectBoolean,
-  expectEnum,
   expectInteger,
   expectNonEmptyString,
-  expectNullable,
   expectOptionalField,
   expectRecord,
   expectString,
+  field,
+  type FieldDecoder,
   hasOwnField,
-  requireField,
+  listOf,
+  nonNegativeInt,
+  optionalNullableField,
+  WireDecodeError,
 } from '../../shared/decode';
 import type { DiscussionRound1Mode, DiscussionSeatProvider } from './discussionAssistantTypes';
 import type {
@@ -67,9 +71,7 @@ const PACK_SEAT_KEYS = [
   'extra_5',
 ] as const satisfies readonly DiscussionPackSeatKey[];
 
-export function decodeDiscussionRound1Mode(value: unknown, path: string): DiscussionRound1Mode {
-  return expectEnum(value, path, DISCUSSION_ROUND1_MODES);
-}
+export const decodeDiscussionRound1Mode: FieldDecoder<DiscussionRound1Mode> = enumOf(DISCUSSION_ROUND1_MODES);
 
 export function decodeOptionalExtraSeatFields<T>(
   rec: Record<string, unknown>,
@@ -81,9 +83,9 @@ export function decodeOptionalExtraSeatFields<T>(
   readonly d?: T | undefined;
   readonly e?: T | undefined;
 } {
-  const c = readNullable(rec, 'c', path, decoder);
-  const d = readNullable(rec, 'd', path, decoder);
-  const e = readNullable(rec, 'e', path, decoder);
+  const c = optionalNullableField(rec, 'c', path, decoder);
+  const d = optionalNullableField(rec, 'd', path, decoder);
+  const e = optionalNullableField(rec, 'e', path, decoder);
   if (enforceContiguity) {
     if (d !== null && c === null) {
       throw new WireDecodeError(`${path}.d`, 'seat d requires seat c');
@@ -107,36 +109,14 @@ function decodeOptionalTrimmedString(value: unknown, path: string): string | nul
   return raw.length > 0 ? raw : null;
 }
 
-function decodeDefaultProvider(value: unknown, path: string): DiscussionSeatProvider {
-  return expectEnum(value, path, PERSONA_DEFAULT_PROVIDERS);
-}
-
-function readNullable<T>(
-  record: Record<string, unknown>,
-  key: string,
-  path: string,
-  decoder: (inner: unknown, innerPath: string) => T,
-): T | null {
-  if (!hasOwnField(record, key)) {
-    return null;
-  }
-  const value = record[key];
-  if (value === undefined) {
-    return null;
-  }
-  return expectNullable(value, `${path}.${key}`, decoder);
-}
-
-function decodeStringList(value: unknown, path: string): readonly string[] {
-  return decodeArray(expectArray(value, path), path, expectString);
-}
+const decodeDefaultProvider: FieldDecoder<DiscussionSeatProvider> = enumOf(PERSONA_DEFAULT_PROVIDERS);
 
 const MAX_PACK_EXTRA_DEBATERS = 6;
 
 function decodeTriadPersonaSeats(value: unknown, path: string): DiscussionTriadPersonaSeats {
   const rec = expectRecord(value, path);
   const extras = decodeOptionalExtraSeatFields(rec, path, decodeOptionalTrimmedString, true);
-  const rawExtra = readNullable(rec, 'extraDebaters', path, decodeStringList);
+  const rawExtra = optionalNullableField(rec, 'extraDebaters', path, decodeStringList);
   const extraDebaters =
     rawExtra !== null
       ? rawExtra
@@ -145,9 +125,9 @@ function decodeTriadPersonaSeats(value: unknown, path: string): DiscussionTriadP
           .slice(0, MAX_PACK_EXTRA_DEBATERS)
       : [];
   return {
-    a: expectNonEmptyString(requireField(rec, 'a', path), `${path}.a`),
-    moderator: expectNonEmptyString(requireField(rec, 'moderator', path), `${path}.moderator`),
-    b: expectNonEmptyString(requireField(rec, 'b', path), `${path}.b`),
+    a: field(rec, 'a', path, expectNonEmptyString),
+    moderator: field(rec, 'moderator', path, expectNonEmptyString),
+    b: field(rec, 'b', path, expectNonEmptyString),
     ...extras,
     ...(extraDebaters.length > 0 ? { extraDebaters } : {}),
   };
@@ -164,14 +144,14 @@ function decodePackDefaults(value: unknown, path: string): DiscussionPackDefault
   const rec = expectRecord(value, path);
   const hasRound1Mode = hasOwnField(rec, 'round1Mode');
   const round1Mode = hasRound1Mode
-    ? readNullable(rec, 'round1Mode', path, decodeDiscussionRound1Mode)
+    ? optionalNullableField(rec, 'round1Mode', path, decodeDiscussionRound1Mode)
     : undefined;
   return {
-    moderatorPromptId: readNullable(rec, 'moderatorPromptId', path, decodeOptionalTrimmedString),
-    maxRounds: readNullable(rec, 'maxRounds', path, (inner, innerPath) =>
+    moderatorPromptId: optionalNullableField(rec, 'moderatorPromptId', path, decodeOptionalTrimmedString),
+    maxRounds: optionalNullableField(rec, 'maxRounds', path, (inner, innerPath) =>
       expectInteger(inner, innerPath, { min: 2, max: 6 }),
     ),
-    enableWebSearch: readNullable(rec, 'enableWebSearch', path, expectBoolean),
+    enableWebSearch: optionalNullableField(rec, 'enableWebSearch', path, expectBoolean),
     ...(round1Mode !== undefined ? { round1Mode } : {}),
   };
 }
@@ -179,20 +159,20 @@ function decodePackDefaults(value: unknown, path: string): DiscussionPackDefault
 function decodePackSeatConfig(value: unknown, path: string): DiscussionPackSeatConfig {
   const rec = expectRecord(value, path);
   return {
-    seat: expectEnum(requireField(rec, 'seat', path), `${path}.seat`, PACK_SEAT_KEYS),
-    personaId: readNullable(rec, 'personaId', path, decodeOptionalTrimmedString),
-    profileId: readNullable(rec, 'profileId', path, decodeOptionalTrimmedString),
-    provider: readNullable(rec, 'provider', path, decodeDefaultProvider),
-    modelId: readNullable(rec, 'modelId', path, decodeOptionalTrimmedString),
-    effect: readNullable(rec, 'effect', path, decodeOptionalTrimmedString),
-    attachedSkills: readNullable(rec, 'attachedSkills', path, decodeTrimmedSkillList) ?? [],
-    assistantCount: readNullable(rec, 'assistantCount', path, (inner, innerPath) =>
+    seat: field(rec, 'seat', path, enumOf(PACK_SEAT_KEYS)),
+    personaId: optionalNullableField(rec, 'personaId', path, decodeOptionalTrimmedString),
+    profileId: optionalNullableField(rec, 'profileId', path, decodeOptionalTrimmedString),
+    provider: optionalNullableField(rec, 'provider', path, decodeDefaultProvider),
+    modelId: optionalNullableField(rec, 'modelId', path, decodeOptionalTrimmedString),
+    effect: optionalNullableField(rec, 'effect', path, decodeOptionalTrimmedString),
+    attachedSkills: optionalNullableField(rec, 'attachedSkills', path, decodeTrimmedSkillList) ?? [],
+    assistantCount: optionalNullableField(rec, 'assistantCount', path, (inner, innerPath) =>
       expectInteger(inner, innerPath, { min: 0, max: 3 }),
     ),
-    assistantProvider: readNullable(rec, 'assistantProvider', path, decodeDefaultProvider),
-    assistantModelId: readNullable(rec, 'assistantModelId', path, decodeOptionalTrimmedString),
-    assistantEffect: readNullable(rec, 'assistantEffect', path, decodeOptionalTrimmedString),
-    assistantSkills: readNullable(rec, 'assistantSkills', path, decodeTrimmedSkillList) ?? [],
+    assistantProvider: optionalNullableField(rec, 'assistantProvider', path, decodeDefaultProvider),
+    assistantModelId: optionalNullableField(rec, 'assistantModelId', path, decodeOptionalTrimmedString),
+    assistantEffect: optionalNullableField(rec, 'assistantEffect', path, decodeOptionalTrimmedString),
+    assistantSkills: optionalNullableField(rec, 'assistantSkills', path, decodeTrimmedSkillList) ?? [],
   };
 }
 
@@ -212,55 +192,38 @@ export function decodeDiscussionPersonaItem(
   const categories =
     rawCategories !== undefined && rawCategories.length > 0 ? rawCategories : ['미분류'];
   return {
-    personaId: expectNonEmptyString(requireField(rec, 'personaId', path), `${path}.personaId`),
-    displayName: expectNonEmptyString(
-      requireField(rec, 'displayName', path),
-      `${path}.displayName`,
-    ),
-    description: expectString(requireField(rec, 'description', path), `${path}.description`),
-    roleScope: expectEnum(
-      requireField(rec, 'roleScope', path),
-      `${path}.roleScope`,
-      PERSONA_ROLE_SCOPES,
-    ),
+    personaId: field(rec, 'personaId', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
+    description: field(rec, 'description', path, expectString),
+    roleScope: field(rec, 'roleScope', path, enumOf(PERSONA_ROLE_SCOPES)),
     categories,
-    instructions: readNullable(rec, 'instructions', path, expectString) ?? '',
-    seats: readNullable(rec, 'seats', path, decodeTriadPersonaSeats),
-    defaultProfile: readNullable(rec, 'defaultProfile', path, decodeOptionalTrimmedString),
-    defaultProvider: readNullable(rec, 'defaultProvider', path, decodeDefaultProvider),
-    defaultModel: readNullable(rec, 'defaultModel', path, decodeOptionalTrimmedString),
-    defaultEffect: readNullable(rec, 'defaultEffect', path, decodeOptionalTrimmedString),
-    packDefaults: readNullable(rec, 'packDefaults', path, decodePackDefaults),
-    seatConfigs: readNullable(rec, 'seatConfigs', path, decodePackSeatConfigList) ?? [],
-    builtIn: expectBoolean(requireField(rec, 'builtIn', path), `${path}.builtIn`),
-    updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
-      min: 0,
-    }),
+    instructions: optionalNullableField(rec, 'instructions', path, expectString) ?? '',
+    seats: optionalNullableField(rec, 'seats', path, decodeTriadPersonaSeats),
+    defaultProfile: optionalNullableField(rec, 'defaultProfile', path, decodeOptionalTrimmedString),
+    defaultProvider: optionalNullableField(rec, 'defaultProvider', path, decodeDefaultProvider),
+    defaultModel: optionalNullableField(rec, 'defaultModel', path, decodeOptionalTrimmedString),
+    defaultEffect: optionalNullableField(rec, 'defaultEffect', path, decodeOptionalTrimmedString),
+    packDefaults: optionalNullableField(rec, 'packDefaults', path, decodePackDefaults),
+    seatConfigs: optionalNullableField(rec, 'seatConfigs', path, decodePackSeatConfigList) ?? [],
+    builtIn: field(rec, 'builtIn', path, expectBoolean),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
   };
 }
 
-export function decodeDiscussionPersonaListResponse(
-  value: unknown,
-  path = 'diagnostics.discussionPersonaList',
-): DiscussionPersonaListResponse {
+export function decodeDiscussionPersonaListResponse(value: unknown): DiscussionPersonaListResponse {
+  const path = 'diagnostics.discussionPersonaList';
   const rec = expectRecord(value, path);
   return {
-    personas: decodeArray(
-      requireField(rec, 'personas', path),
-      `${path}.personas`,
-      decodeDiscussionPersonaItem,
-    ),
+    personas: field(rec, 'personas', path, listOf(decodeDiscussionPersonaItem)),
   };
 }
 
-export function decodeDiscussionPersonaDeleteResponse(
-  value: unknown,
-  path = 'diagnostics.discussionPersonaDelete',
-): DiscussionPersonaDeleteResponse {
+export function decodeDiscussionPersonaDeleteResponse(value: unknown): DiscussionPersonaDeleteResponse {
+  const path = 'diagnostics.discussionPersonaDelete';
   const rec = expectRecord(value, path);
   return {
-    personaId: expectNonEmptyString(requireField(rec, 'personaId', path), `${path}.personaId`),
-    deleted: expectBoolean(requireField(rec, 'deleted', path), `${path}.deleted`),
+    personaId: field(rec, 'personaId', path, expectNonEmptyString),
+    deleted: field(rec, 'deleted', path, expectBoolean),
   };
 }
 
@@ -270,49 +233,30 @@ export function decodeModeratorSystemPromptItem(
 ): ModeratorSystemPromptItem {
   const rec = expectRecord(value, path);
   return {
-    promptId: expectNonEmptyString(requireField(rec, 'promptId', path), `${path}.promptId`),
-    displayName: expectNonEmptyString(
-      requireField(rec, 'displayName', path),
-      `${path}.displayName`,
-    ),
-    description: expectString(requireField(rec, 'description', path), `${path}.description`),
-    protocolKind: expectNonEmptyString(
-      requireField(rec, 'protocolKind', path),
-      `${path}.protocolKind`,
-    ),
-    instructions: expectNonEmptyString(
-      requireField(rec, 'instructions', path),
-      `${path}.instructions`,
-    ),
-    builtIn: expectBoolean(requireField(rec, 'builtIn', path), `${path}.builtIn`),
-    sha256: expectNonEmptyString(requireField(rec, 'sha256', path), `${path}.sha256`),
-    updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
-      min: 0,
-    }),
+    promptId: field(rec, 'promptId', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
+    description: field(rec, 'description', path, expectString),
+    protocolKind: field(rec, 'protocolKind', path, expectNonEmptyString),
+    instructions: field(rec, 'instructions', path, expectNonEmptyString),
+    builtIn: field(rec, 'builtIn', path, expectBoolean),
+    sha256: field(rec, 'sha256', path, expectNonEmptyString),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
   };
 }
 
-export function decodeModeratorSystemPromptListResponse(
-  value: unknown,
-  path = 'diagnostics.moderatorSystemPromptList',
-): ModeratorSystemPromptListResponse {
+export function decodeModeratorSystemPromptListResponse(value: unknown): ModeratorSystemPromptListResponse {
+  const path = 'diagnostics.moderatorSystemPromptList';
   const rec = expectRecord(value, path);
   return {
-    prompts: decodeArray(
-      requireField(rec, 'prompts', path),
-      `${path}.prompts`,
-      decodeModeratorSystemPromptItem,
-    ),
+    prompts: field(rec, 'prompts', path, listOf(decodeModeratorSystemPromptItem)),
   };
 }
 
-export function decodeModeratorSystemPromptDeleteResponse(
-  value: unknown,
-  path = 'diagnostics.moderatorSystemPromptDelete',
-): ModeratorSystemPromptDeleteResponse {
+export function decodeModeratorSystemPromptDeleteResponse(value: unknown): ModeratorSystemPromptDeleteResponse {
+  const path = 'diagnostics.moderatorSystemPromptDelete';
   const rec = expectRecord(value, path);
   return {
-    promptId: expectNonEmptyString(requireField(rec, 'promptId', path), `${path}.promptId`),
-    deleted: expectBoolean(requireField(rec, 'deleted', path), `${path}.deleted`),
+    promptId: field(rec, 'promptId', path, expectNonEmptyString),
+    deleted: field(rec, 'deleted', path, expectBoolean),
   };
 }

@@ -26,7 +26,6 @@ import type {
   DiscussionInterventionReceipt,
   DiscussionOutcomeAxes,
   DiscussionParticipantFailure,
-  DiscussionParticipantSpecInput,
   DiscussionPendingExtension,
   DiscussionPersonaItem,
   DiscussionPersonaListResponse,
@@ -47,8 +46,6 @@ import type {
   DiscussionStepStatus,
   DiscussionStreamFrame,
   ForkDiscussionSessionRequest,
-  ModeratorSystemPromptDeleteResponse,
-  ModeratorSystemPromptItem,
   ModeratorSystemPromptListResponse,
   PlanDiscussionHandoffRequest,
   ReadDiscussionSourceSnippetRequest,
@@ -56,7 +53,6 @@ import type {
   ScheduleDiscussionHandoffRequest,
   SchedulesResponse,
   SubmitDiscussionInterventionOptions,
-  UpsertModeratorSystemPromptRequest,
   VerifyDiscussionCitationsRequest,
   VerifyDiscussionCitationsResponse,
 } from '../../api/types';
@@ -134,23 +130,17 @@ export interface DiscussionStepSpec {
   readonly role: DiscussionParticipantRole;
   readonly shortLabel: string;
   readonly title: string;
-  readonly instruction: string;
   readonly opening?: true | undefined;
-  readonly blindParallel?: true | undefined;
   readonly convergenceGate?: true | undefined;
-  readonly isSteering?: boolean | undefined;
   readonly status?: DiscussionStepStatus | undefined;
 }
 
 export interface DiscussionActiveStep {
   readonly stepIndex: number;
-  readonly totalSteps: number;
   readonly round: number;
   readonly role: DiscussionParticipantRole;
   readonly participantId?: string | null | undefined;
   readonly participantDisplayName?: string | undefined;
-  readonly phaseId?: string | null | undefined;
-  readonly shortLabel: string;
   readonly title: string;
   readonly modelId: string;
   readonly modelDisplayName: string;
@@ -165,11 +155,8 @@ export interface DiscussionRequest {
   readonly assistants?: DiscussionAssistantsMap | undefined;
   readonly seatSkills?: DiscussionSeatSkillsMap | undefined;
   readonly round1Mode?: DiscussionRound1Mode | null | undefined;
-  readonly participants?: readonly DiscussionParticipantSpecInput[] | undefined;
   readonly moderatorSystemPromptId?: string | null | undefined;
   readonly referenceScope?: DiscussionReferenceScopeInput | null | undefined;
-  readonly totalCallBudget?: number | null | undefined;
-  readonly maxConcurrency?: number | null | undefined;
   readonly personas?: DiscussionRequestedPersonas | undefined;
   readonly attachedSkills?: readonly string[] | undefined;
   readonly imagePaths?: readonly string[] | undefined;
@@ -195,10 +182,7 @@ export interface DiscussionTurn {
   readonly participantId?: string | undefined;
   readonly participantDisplayName?: string | undefined;
   readonly phaseId?: string | null | undefined;
-  readonly legacyTriad?: boolean | undefined;
   readonly proseText?: string | null | undefined;
-  readonly envelopeValid?: boolean | undefined;
-  readonly formatRepaired?: boolean | undefined;
   readonly model: string;
   readonly effect?: string | undefined;
   readonly text: string;
@@ -208,7 +192,6 @@ export interface DiscussionTurn {
   readonly latencyMs?: number | undefined;
   readonly reasoningSummary?: string | undefined;
   readonly activityLog?: readonly DiscussionReasoningEntry[] | undefined;
-  readonly eventCount?: number | undefined;
   readonly isModeratorSteering?: boolean | undefined;
   readonly roundIndex?: number | undefined;
   readonly createdAtMs?: number | undefined;
@@ -221,7 +204,6 @@ export interface DiscussionResult {
   readonly error?: string | undefined;
   readonly stoppedByUser?: boolean | undefined;
   readonly quotaExhaustedRole?: DiscussionParticipantRole | null | undefined;
-  readonly pauseReason?: string | null | undefined;
   readonly participantFailures?: readonly DiscussionParticipantFailure[] | undefined;
   readonly outcomeAxes?: DiscussionOutcomeAxes | null | undefined;
 }
@@ -265,15 +247,6 @@ export interface DiscussionRoomClient {
   readonly listPersonas?: ((signal?: AbortSignal) => Promise<DiscussionPersonaListResponse>) | undefined;
   readonly listModeratorPrompts?:
     | ((signal?: AbortSignal) => Promise<ModeratorSystemPromptListResponse>)
-    | undefined;
-  readonly upsertModeratorPrompt?:
-    | ((
-        request: UpsertModeratorSystemPromptRequest,
-        signal?: AbortSignal,
-      ) => Promise<ModeratorSystemPromptItem>)
-    | undefined;
-  readonly deleteModeratorPrompt?:
-    | ((promptId: string, signal?: AbortSignal) => Promise<ModeratorSystemPromptDeleteResponse>)
     | undefined;
   readonly resumeSession?:
     | ((
@@ -378,10 +351,6 @@ export function createDiscussionRoomClient(client: GatewayClient): BoundDiscussi
     getSession: (sessionId, signal) => client.getDiscussion(sessionId, signal),
     listPersonas: (signal) => client.listDiscussionPersonas(signal),
     listModeratorPrompts: (signal) => client.listModeratorSystemPrompts(signal),
-    upsertModeratorPrompt: (request, signal) =>
-      client.upsertModeratorSystemPrompt(request, signal),
-    deleteModeratorPrompt: (promptId, signal) =>
-      client.deleteModeratorSystemPrompt(promptId, signal),
     resumeSession: (sessionId, request, signal) =>
       client.resumeDiscussionSession(sessionId, request, signal),
     forkSession: (sessionId, request, signal) =>

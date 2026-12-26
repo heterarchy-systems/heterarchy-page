@@ -1,22 +1,22 @@
-/**
- * Fail-closed runtime `unknown` decoders for G4 bounded convergence projections,
- * `#seq` edge dispatched prompt receipts, G1 DAG blueprints, and R4 usage receipts.
- */
+/** Decoders for convergence projections, edge prompt receipts, DAG blueprints and usage receipts. */
 
 import {
-  decodeArray,
+  decodeStringList,
+  enumOf,
   expectArray,
   expectBoolean,
-  expectEnum,
   expectInteger,
   expectNonEmptyString,
-  expectNullable,
   expectNumber,
   expectOptionalField,
   expectRecord,
   expectString,
+  field,
   hasOwnField,
   isForbiddenPrototypeKey,
+  listOf,
+  optionalNullableField,
+  positiveInt,
   requireField,
   WireDecodeError,
 } from '../../shared/decode';
@@ -227,8 +227,7 @@ export function decodeConvergenceLoopSpec(
   path = 'dagRun.convergenceLoop',
 ): ConvergenceLoopSpec {
   const rec = expectRecord(value, path);
-  const requireReviewerGate =
-    expectOptionalField(rec, 'requireReviewerGate', path, expectBoolean) ?? true;
+  const requireReviewerGate = expectOptionalField(rec, 'requireReviewerGate', path, expectBoolean) ?? true;
   return {
     maxRounds: expectInteger(requireField(rec, 'maxRounds', path), `${path}.maxRounds`, {
       min: 1,
@@ -243,14 +242,8 @@ export function decodeConvergenceRoundRecord(
   path: string,
 ): ConvergenceRoundRecord {
   const rec = expectRecord(value, path);
-  const reviewerVerdict =
-    expectOptionalField(rec, 'reviewerVerdict', path, (v, p) =>
-      expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, REVIEWER_VERDICTS)),
-    ) ?? null;
-  const verifierOutcome =
-    expectOptionalField(rec, 'verifierOutcome', path, (v, p) =>
-      expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, VERIFIER_OUTCOMES)),
-    ) ?? null;
+  const reviewerVerdict = optionalNullableField(rec, 'reviewerVerdict', path, enumOf(REVIEWER_VERDICTS));
+  const verifierOutcome = optionalNullableField(rec, 'verifierOutcome', path, enumOf(VERIFIER_OUTCOMES));
   const verifierSkipped = expectOptionalField(rec, 'verifierSkipped', path, expectBoolean) ?? false;
   if (
     reviewerVerdict === 'REJECTED' &&
@@ -273,23 +266,11 @@ export function decodeConvergenceRoundRecord(
     ),
     reviewerVerdict,
     verifierOutcome,
-    circuitTrippedKind:
-      expectOptionalField(rec, 'circuitTrippedKind', path, (v, p) =>
-        expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, CIRCUIT_TRIPPED_KINDS)),
-      ) ?? null,
-    candidateTreeBlake3Hex:
-      expectOptionalField(rec, 'candidateTreeBlake3Hex', path, (v, p) =>
-        expectNullable(v, p, expectString),
-      ) ?? null,
-    diffDigestHex:
-      expectOptionalField(rec, 'diffDigestHex', path, (v, p) =>
-        expectNullable(v, p, expectString),
-      ) ?? null,
+    circuitTrippedKind: optionalNullableField(rec, 'circuitTrippedKind', path, enumOf(CIRCUIT_TRIPPED_KINDS)),
+    candidateTreeBlake3Hex: optionalNullableField(rec, 'candidateTreeBlake3Hex', path, expectString),
+    diffDigestHex: optionalNullableField(rec, 'diffDigestHex', path, expectString),
     verifierSkipped,
-    rejectionSummary:
-      expectOptionalField(rec, 'rejectionSummary', path, (v, p) =>
-        expectNullable(v, p, expectString),
-      ) ?? null,
+    rejectionSummary: optionalNullableField(rec, 'rejectionSummary', path, expectString),
   };
 }
 
@@ -307,8 +288,8 @@ function decodeStructuredAcceptanceItem(
   }
   const rec = expectRecord(value, path);
   return {
-    id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
-    text: expectNonEmptyString(requireField(rec, 'text', path), `${path}.text`),
+    id: field(rec, 'id', path, expectNonEmptyString),
+    text: field(rec, 'text', path, expectNonEmptyString),
   };
 }
 
@@ -319,17 +300,13 @@ function decodeStructuredHandoffPacket(
   const rec = expectRecord(value, path);
   const rawCriteria = expectOptionalField(rec, 'acceptanceCriteria', path, expectArray) ?? [];
   return {
-    writeFiles:
-      expectOptionalField(rec, 'writeFiles', path, (v, p) => decodeArray(v, p, expectString)) ?? [],
+    writeFiles: expectOptionalField(rec, 'writeFiles', path, decodeStringList) ?? [],
     acceptanceCriteria: rawCriteria.map((item, idx) =>
       decodeStructuredAcceptanceItem(item, `${path}.acceptanceCriteria[${String(idx)}]`, idx),
     ),
-    rejectionFeedback:
-      expectOptionalField(rec, 'rejectionFeedback', path, (v, p) =>
-        decodeArray(v, p, expectString),
-      ) ?? [],
+    rejectionFeedback: expectOptionalField(rec, 'rejectionFeedback', path, decodeStringList) ?? [],
     contextPackIds:
-      expectOptionalField(rec, 'contextPackIds', path, (v, p) => decodeArray(v, p, expectString)) ??
+      expectOptionalField(rec, 'contextPackIds', path, decodeStringList) ??
       [],
   };
 }
@@ -339,31 +316,19 @@ export function decodeEdgeDispatchedPromptReceipt(
   path = 'dagRun.edgePromptReceipt',
 ): EdgeDispatchedPromptReceipt {
   const rec = expectRecord(value, path);
-  const fromNodeId = expectNonEmptyString(requireField(rec, 'fromNodeId', path), `${path}.fromNodeId`).trim();
-  const toNodeId = expectNonEmptyString(requireField(rec, 'toNodeId', path), `${path}.toNodeId`).trim();
+  const fromNodeId = field(rec, 'fromNodeId', path, expectNonEmptyString).trim();
+  const toNodeId = field(rec, 'toNodeId', path, expectNonEmptyString).trim();
   if (fromNodeId.length === 0 || toNodeId.length === 0) {
     throw new WireDecodeError(path, 'fromNodeId and toNodeId must be non-blank');
   }
   return {
-    eventSeq: expectInteger(requireField(rec, 'eventSeq', path), `${path}.eventSeq`, { min: 1 }),
+    eventSeq: field(rec, 'eventSeq', path, positiveInt),
     fromNodeId,
     toNodeId,
-    senderTurnSummary: expectString(
-      requireField(rec, 'senderTurnSummary', path),
-      `${path}.senderTurnSummary`,
-    ),
-    structuredHandoffPacket: decodeStructuredHandoffPacket(
-      requireField(rec, 'structuredHandoffPacket', path),
-      `${path}.structuredHandoffPacket`,
-    ),
-    assembledCliPrompt: expectNonEmptyString(
-      requireField(rec, 'assembledCliPrompt', path),
-      `${path}.assembledCliPrompt`,
-    ),
-    dispatchedPromptSha256: parseSha256Hex(
-      requireField(rec, 'dispatchedPromptSha256', path),
-      `${path}.dispatchedPromptSha256`,
-    ),
+    senderTurnSummary: field(rec, 'senderTurnSummary', path, expectString),
+    structuredHandoffPacket: field(rec, 'structuredHandoffPacket', path, decodeStructuredHandoffPacket),
+    assembledCliPrompt: field(rec, 'assembledCliPrompt', path, expectNonEmptyString),
+    dispatchedPromptSha256: field(rec, 'dispatchedPromptSha256', path, parseSha256Hex),
     roundOrdinal: expectInteger(requireField(rec, 'roundOrdinal', path), `${path}.roundOrdinal`, {
       min: 1,
       max: 64,
@@ -376,23 +341,12 @@ export function decodeEdgeDispatchedPromptReceipt(
   };
 }
 
-export function decodeConsoleDagRunConvergenceResponse(
-  value: unknown,
-  path = 'dagRun.convergence',
-): ConsoleDagRunConvergenceResponse {
+export function decodeConsoleDagRunConvergenceResponse(value: unknown): ConsoleDagRunConvergenceResponse {
+  const path = 'dagRun.convergence';
   const rec = expectRecord(value, path);
-  const convergenceLoop =
-    expectOptionalField(rec, 'convergenceLoop', path, (v, p) =>
-      expectNullable(v, p, decodeConvergenceLoopSpec),
-    ) ?? null;
-  const rounds =
-    expectOptionalField(rec, 'rounds', path, (v, p) =>
-      decodeArray(v, p, decodeConvergenceRoundRecord),
-    ) ?? [];
-  const promptReceipts =
-    expectOptionalField(rec, 'promptReceipts', path, (v, p) =>
-      decodeArray(v, p, decodeEdgeDispatchedPromptReceipt),
-    ) ?? [];
+  const convergenceLoop = optionalNullableField(rec, 'convergenceLoop', path, decodeConvergenceLoopSpec);
+  const rounds = expectOptionalField(rec, 'rounds', path, listOf(decodeConvergenceRoundRecord)) ?? [];
+  const promptReceipts = expectOptionalField(rec, 'promptReceipts', path, listOf(decodeEdgeDispatchedPromptReceipt)) ?? [];
 
   let prevRound = 0;
   for (const round of rounds) {
@@ -406,8 +360,8 @@ export function decodeConsoleDagRunConvergenceResponse(
   }
 
   return {
-    workspaceId: parseWorkspaceId(requireField(rec, 'workspaceId', path), `${path}.workspaceId`),
-    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
+    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
+    dagRunId: field(rec, 'dagRunId', path, parseDagRunId),
     convergenceLoop,
     rounds,
     promptReceipts,
@@ -418,15 +372,14 @@ function decodeBlueprintSlice(value: unknown, path: string): DagBlueprintSlice {
   const rec = expectRecord(value, path);
   const rawCriteria = expectOptionalField(rec, 'nodeAcceptanceCriteria', path, expectArray) ?? [];
   return {
-    sliceId: expectNonEmptyString(requireField(rec, 'sliceId', path), `${path}.sliceId`),
-    title: expectNonEmptyString(requireField(rec, 'title', path), `${path}.title`),
+    sliceId: field(rec, 'sliceId', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectNonEmptyString),
     waveIndex: expectOptionalField(rec, 'waveIndex', path, (v, p) =>
       expectInteger(v, p, { min: 0, max: 32 }),
     ) ?? 0,
-    role: expectEnum(requireField(rec, 'role', path), `${path}.role`, BLUEPRINT_SLICE_ROLES),
-    objective: expectNonEmptyString(requireField(rec, 'objective', path), `${path}.objective`),
-    writeFiles:
-      expectOptionalField(rec, 'writeFiles', path, (v, p) => decodeArray(v, p, expectString)) ?? [],
+    role: field(rec, 'role', path, enumOf(BLUEPRINT_SLICE_ROLES)),
+    objective: field(rec, 'objective', path, expectNonEmptyString),
+    writeFiles: expectOptionalField(rec, 'writeFiles', path, decodeStringList) ?? [],
     nodeAcceptanceCriteria: rawCriteria.map((item, idx) =>
       decodeStructuredAcceptanceItem(item, `${path}.nodeAcceptanceCriteria[${String(idx)}]`, idx),
     ),
@@ -439,25 +392,14 @@ function decodeBlueprintRecommendedSlot(
 ): DagBlueprintRecommendedSlot {
   const rec = expectRecord(value, path);
   return {
-    role: expectEnum(requireField(rec, 'role', path), `${path}.role`, BLUEPRINT_SLOT_ROLES),
-    rosterName:
-      expectOptionalField(rec, 'rosterName', path, (v, p) => expectNullable(v, p, expectString)) ??
-      null,
-    provider: expectEnum(
-      requireField(rec, 'provider', path),
-      `${path}.provider`,
-      BLUEPRINT_PROVIDERS,
-    ),
-    modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
-    effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
-    objective:
-      expectOptionalField(rec, 'objective', path, (v, p) => expectNullable(v, p, expectString)) ??
-      null,
+    role: field(rec, 'role', path, enumOf(BLUEPRINT_SLOT_ROLES)),
+    rosterName: optionalNullableField(rec, 'rosterName', path, expectString),
+    provider: field(rec, 'provider', path, enumOf(BLUEPRINT_PROVIDERS)),
+    modelId: field(rec, 'modelId', path, expectNonEmptyString),
+    effect: field(rec, 'effect', path, expectNonEmptyString),
+    objective: optionalNullableField(rec, 'objective', path, expectString),
     allowSubagents: expectOptionalField(rec, 'allowSubagents', path, expectBoolean) ?? false,
-    writeFiles:
-      expectOptionalField(rec, 'writeFiles', path, (v, p) =>
-        expectNullable(v, p, (arr, ap) => decodeArray(arr, ap, expectString)),
-      ) ?? null,
+    writeFiles: optionalNullableField(rec, 'writeFiles', path, decodeStringList),
   };
 }
 
@@ -484,25 +426,17 @@ export function decodeDagBlueprintHandoff(
   path = 'diagnostics.dagBlueprint',
 ): DagBlueprintHandoff {
   const rec = expectRecord(value, path);
-  const criteriaMap =
-    expectOptionalField(rec, 'nodeAcceptanceCriteria', path, decodeBlueprintCriteriaMap) ?? {};
-  const taskLane =
-    expectOptionalField(rec, 'taskLane', path, (v, p) =>
-      expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, TASK_LANES)),
-    ) ?? null;
+  const criteriaMap = expectOptionalField(rec, 'nodeAcceptanceCriteria', path, decodeBlueprintCriteriaMap) ?? {};
+  const taskLane = optionalNullableField(rec, 'taskLane', path, enumOf(TASK_LANES));
   const convergenceLoop =
     expectOptionalField(rec, 'convergenceLoop', path, decodeConvergenceLoopSpec) ?? {
       maxRounds: 3,
       requireReviewerGate: true,
     };
   return {
-    slices: decodeArray(requireField(rec, 'slices', path), `${path}.slices`, decodeBlueprintSlice),
+    slices: field(rec, 'slices', path, listOf(decodeBlueprintSlice)),
     nodeAcceptanceCriteria: criteriaMap,
-    recommendedRoster: decodeArray(
-      requireField(rec, 'recommendedRoster', path),
-      `${path}.recommendedRoster`,
-      decodeBlueprintRecommendedSlot,
-    ),
+    recommendedRoster: field(rec, 'recommendedRoster', path, listOf(decodeBlueprintRecommendedSlot)),
     taskLane,
     convergenceLoop,
   };

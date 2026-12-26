@@ -137,7 +137,10 @@ export function McpQuickConnectPopover({
             <button
               type="button"
               data-testid="mcp-quick-open-settings-btn"
-              onClick={() => { onClose(); onOpenFullSettings(); }}
+              onClick={() => {
+                onClose();
+                onOpenFullSettings();
+              }}
               className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-[var(--link)] hover:bg-[var(--link-soft)] transition-colors duration-150 cursor-pointer ${TW_FOCUS_RING}`}
             >
               <SettingsIcon className="size-3 shrink-0" />

@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -33,7 +34,6 @@ function twoNodeDagState(aRev: number, aLifecycle: 'active' | 'completed', bRev:
     kind: 'found',
     goalId: GOAL_ID,
     dagRevision: 4,
-    headRevision: 7,
     nodes: [
       {
         nodeId: NODE_A_ID,
@@ -124,7 +124,6 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
         selectedNodeId={NODE_A_ID}
         dagProgress={null}
         stream={null}
-        onSelectDagRun={vi.fn()}
         onSelectNode={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
@@ -155,7 +154,6 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
         selectedNodeId={NODE_A_ID}
         dagProgress={stoppedProgress}
         stream={null}
-        onSelectDagRun={vi.fn()}
         onSelectNode={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
@@ -182,7 +180,6 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
         selectedNodeId={NODE_A_ID}
         dagProgress={verifiedBeforeSettle}
         stream={null}
-        onSelectDagRun={vi.fn()}
         onSelectNode={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
@@ -211,7 +208,6 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
         selectedNodeId={NODE_B_ID}
         dagProgress={settledProgress}
         stream={null}
-        onSelectDagRun={vi.fn()}
         onSelectNode={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
@@ -233,7 +229,6 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
         selectedNodeId={NODE_B_ID}
         dagProgress={settledProgress}
         stream={null}
-        onSelectDagRun={vi.fn()}
         onSelectNode={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
@@ -258,7 +253,6 @@ describe('DAG Studio authoritative Stopped -> Verified -> DAG Settled contract',
         selectedNodeId={NODE_A_ID}
         dagProgress={driftedProgress}
         stream={null}
-        onSelectDagRun={vi.fn()}
         onSelectNode={vi.fn()}
         onBackToConversation={vi.fn()}
       />,
@@ -568,7 +562,8 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
 
     rememberSelectedProject(WS_ID);
     // A remembered project boots to 프로젝트 홈 (P2 D5); the studio toggle lives on the chat views.
-    const { unmount } = render(<App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" />);
+    installDesktopBridge(createStubBridge());
+    const { unmount } = render(<App client={client} initialCenterView="empty" />);
     await user.click(await screen.findByTestId('header-toggle-dag-studio'));
     const studio = await screen.findByTestId('dag-studio-canvas-view');
 
@@ -588,7 +583,8 @@ describe('App-level mock-server HTTP recovery and refresh contracts', () => {
     dagStageRef.current = 'settled';
     unmount();
 
-    render(<App desktopBridge={createStubBridge()} client={client} initialCenterView="empty" />);
+    installDesktopBridge(createStubBridge());
+    render(<App client={client} initialCenterView="empty" />);
     await user.click(await screen.findByTestId('header-toggle-dag-studio'));
     const reloaded = await screen.findByTestId('dag-studio-canvas-view');
 

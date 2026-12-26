@@ -6,7 +6,7 @@ import { TW_CARD, TW_FIELD_LABEL, TW_INPUT_COMPACT } from '../../../styles/twTok
 import { OrganizationHierarchyIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
 import { participantNamer } from '../missions/missionPeople';
-import { isRetiredTeam } from '../organizationLedgerUi';
+import { isRetiredTeam, defaultTeamId } from '../organizationLedgerUi';
 import { OrchestratorGovernancePanel } from './OrchestratorGovernancePanel';
 import { TeamGovernancePanel } from './TeamGovernancePanel';
 import type { OrganizationGovernanceAccess } from './useTeamGovernance';
@@ -18,11 +18,6 @@ export interface OrganizationGovernanceTabProps {
   readonly readOnly: boolean;
   readonly refreshTick: number;
   readonly governanceFocus?: OrganizationGovernanceFocus | null | undefined;
-}
-
-function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
-  const active = ledger.teams.find((entry) => !isRetiredTeam(entry)) ?? ledger.teams[0];
-  return active?.team.teamId ?? null;
 }
 
 /**

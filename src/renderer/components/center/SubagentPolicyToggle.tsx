@@ -51,7 +51,6 @@ export interface SubagentPolicyToggleProps {
   readonly size?: 'xs' | 'sm' | undefined;
   readonly testId?: string | undefined;
   readonly ariaLabel?: string | undefined;
-  readonly className?: string | undefined;
   readonly onToggle: () => void;
 }
 
@@ -62,7 +61,6 @@ export function SubagentPolicyToggle({
   size = 'sm',
   testId,
   ariaLabel,
-  className,
   onToggle,
 }: SubagentPolicyToggleProps): ReactElement {
   const label = formatSubagentToggleLabel(role, enabled);
@@ -80,7 +78,7 @@ export function SubagentPolicyToggle({
       title={tooltip}
       disabled={disabled}
       onClick={onToggle}
-      className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border font-mono text-[11px] leading-none transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${paddingClass} ${toneClass} ${className ?? ''}`}
+      className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border font-mono text-[11px] leading-none transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${paddingClass} ${toneClass}`}
     >
       <SubagentBranchIcon className="size-3 shrink-0" />
       <span>{label}</span>

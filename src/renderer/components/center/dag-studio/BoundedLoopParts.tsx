@@ -23,7 +23,7 @@ function circuitBreakerLabelKey(kind: DagRunCircuitTrippedKind | null | undefine
     default:
       return null;
   }
-}
+  }
 
 function formatRoundStatusBadge(
   round: ConvergenceRoundRecord,

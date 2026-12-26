@@ -34,6 +34,7 @@ import {
   decodeForgeLocatorRelativeRoot,
   mergeAndDeduplicateWorkspaces,
 } from './workspaceRecordMappers';
+import { describeError } from '../api/gatewayErrors';
 
 export function applyUpgradedWorkspaceRecordAction(params: {
   readonly previousWorkspaceId: WorkspaceId;
@@ -80,7 +81,6 @@ export function applyUpgradedWorkspaceRecordAction(params: {
 function shouldUpsertMissingProjectBeforeProvision(
   target: WorkspaceRecord,
   firstError: unknown,
-  activeClient: GatewayClient,
   swallowErrors: boolean | undefined,
 ): boolean {
   return (
@@ -145,7 +145,6 @@ async function provisionConsoleProjectScope(params: {
       !shouldUpsertMissingProjectBeforeProvision(
         target,
         firstError,
-        activeClient,
         params.swallowErrors,
       ) ||
       target.hostPath === undefined ||
@@ -317,7 +316,7 @@ export async function createConsoleProjectAction(params: {
     }
     return { projects: response.projects, project };
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : params.t('errors.registerWorkspace');
+    const message = describeError(error, params.t('errors.registerWorkspace'));
     params.setCreateProjectError(message);
     throw error instanceof Error ? error : new Error(message);
   } finally {
@@ -326,7 +325,7 @@ export async function createConsoleProjectAction(params: {
   }
 }
 
-/** A refused delete names what a project's organization still runs or waits on (read from G1). */
+/** A refused delete names what a project's organization still runs or waits on. */
 async function describeBusyProjects(client: GatewayClient, projectIds: readonly string[], t: TFunction): Promise<Error> {
   for (const projectId of projectIds) {
     try {

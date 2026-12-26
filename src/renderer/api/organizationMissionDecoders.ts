@@ -1,19 +1,20 @@
 import {
-  WireDecodeError,
-  decodeArray,
+  enumOf,
   expectBoolean,
-  expectEnum,
   expectInteger,
   expectNonEmptyString,
   expectRecord,
   expectString,
+  field,
+  listOf,
+  nonNegativeInt,
+  nullableField,
+  positiveInt,
+  WireDecodeError,
 } from '../../shared/decode';
 import {
   decodeLeadership,
   expectUuid,
-  field,
-  nullableField,
-  type FieldDecoder,
 } from './nativeOrganizationDecoders';
 import type {
   CandidateEvidenceKind,
@@ -44,6 +45,7 @@ import type {
   PerformanceState,
   VerdictKind,
 } from './organizationMissionTypes';
+import { sameId } from '../../shared/ids';
 
 const MISSION_STATES: readonly MissionState[] = ['OPEN', 'CLOSED'];
 const CLOSE_REASONS: readonly MissionCloseReason[] = [
@@ -71,17 +73,6 @@ const HOLD_REASONS: readonly HoldReason[] = [
   'TOP_CANDIDATE_NO_RESPONSE',
 ];
 const LEADERLESS_REASONS: readonly LeaderlessReason[] = ['NO_ELIGIBLE_CANDIDATE', 'EXACT_TIE'];
-
-function enumOf<T extends string>(allowed: readonly T[]): FieldDecoder<T> {
-  return (value, path) => expectEnum(value, path, allowed);
-}
-
-const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
-const positiveInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
-
-function listOf<T>(decode: FieldDecoder<T>): FieldDecoder<readonly T[]> {
-  return (value, path) => decodeArray(value, path, decode);
-}
 
 function decodeSubmission(value: unknown, path: string): MissionSubmission {
   const rec = expectRecord(value, path);
@@ -235,10 +226,6 @@ interface MissionScope {
   readonly organizationId: string;
   readonly teamId: string;
   readonly missionId?: string | undefined;
-}
-
-function sameId(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
 }
 
 function expectScope(mission: OrganizationMission, scope: MissionScope, path: string): void {

@@ -10,8 +10,6 @@ export interface ApprovalModePillProps {
   readonly disabled?: boolean | undefined;
   readonly testId?: string | undefined;
   readonly modalTestIdPrefix?: string | undefined;
-  readonly badgeLabel?: string | undefined;
-  readonly providerLabel?: string | undefined;
   readonly onChangeApprovalMode?: ((next: ApprovalMode) => void) | undefined;
 }
 
@@ -24,8 +22,6 @@ export function ApprovalModePill({
   disabled = false,
   testId = 'studio-approval-mode-button',
   modalTestIdPrefix = 'studio-full-access',
-  badgeLabel,
-  providerLabel = 'Codex / Antigravity / Claude Code',
   onChangeApprovalMode,
 }: ApprovalModePillProps): ReactElement | null {
   const { t } = useTranslation();
@@ -82,8 +78,8 @@ export function ApprovalModePill({
 
       <FullAccessConfirmModal
         open={confirmOpen}
-        badgeLabel={badgeLabel ?? t('fullAccess.badgeAllProviders')}
-        providerLabel={providerLabel}
+        badgeLabel={t('fullAccess.badgeAllProviders')}
+        providerLabel="Codex / Antigravity / Claude Code"
         testIdPrefix={modalTestIdPrefix}
         titleId={titleId}
         onCancel={() => {

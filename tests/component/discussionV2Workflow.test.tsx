@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
@@ -27,8 +28,6 @@ import {
   NOTIFICATION_RETENTION_MS,
 } from '../../src/renderer/stores/notificationCenterStore';
 import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { TEST_PROJECT } from '../fixtures/consoleProject';
 
 function setDesktopBridgeStub(bridge: HeterarchyDesktopBridge | undefined): void {
@@ -1087,15 +1086,13 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     });
 
     const sendChatSpy = vi
-      .spyOn(appClient, 'sendConsoleChat')
+      .spyOn(appClient, 'sendConsoleChatStream')
       .mockRejectedValue(new Error('not used'));
 
+    installDesktopBridge(makeStubBridge());
     render(
       <App
         client={appClient}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
         initialCenterView="discussion"
         skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
@@ -1208,12 +1205,10 @@ describe('Discussion Arena v2 workflows and invariants', () => {
       ]),
     );
 
+    installDesktopBridge(makeStubBridge());
     render(
       <App
         client={appClient}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
         initialCenterView="settings"
         skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,

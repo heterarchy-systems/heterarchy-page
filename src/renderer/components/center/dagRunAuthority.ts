@@ -35,6 +35,7 @@ import {
   extractPromptFromDagRunEvents,
   reconstructDagAgentSlotsFromDagRun,
 } from './waveDagProjection';
+import { describeError } from '../../api/gatewayErrors';
 
 function trimOrNull(value: string | null | undefined): string | null {
   if (value === undefined || value === null) {
@@ -115,7 +116,6 @@ export function mapDagRunMemberFromSqlite(
     rosterName: member.rosterName,
     roleKind: member.roleKind,
     workspaceMode: member.workspaceMode,
-    worktreePath: member.worktreePath,
     memberState: member.memberState,
     profileId: member.identity.profileId,
     ...(pref.cliEngine !== undefined ? { cliEngine: pref.cliEngine } : {}),
@@ -247,9 +247,7 @@ export async function loadAuthoritativeDagRetryContext(params: {
     runEvents = eventsResult.events;
   } catch (error: unknown) {
     const detail =
-      error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : i18n.t('dag.authority.serverReadFailed');
+      describeError(error, i18n.t('dag.authority.serverReadFailed'));
     return { kind: 'error', message: i18n.t('dag.authority.runLoadFailed', { detail }) };
   }
 

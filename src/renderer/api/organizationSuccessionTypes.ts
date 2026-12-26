@@ -1,9 +1,8 @@
 import type { RequestId } from '../../shared/ids';
 
 /**
- * Organization slice 4 (system-run successor selection and owner decisions) wire shapes, served by the
- * Gateway BFF under `/orchestrations/organizations/{organizationId}/teams/{teamId}/governance`. The system
- * opens, runs and decides a selection; agents write the statements and judgments. Times are epoch ms.
+ * Wire shapes of successor selections and owner decisions. The system runs a selection; agents write the
+ * statements and judgments. Times are epoch ms.
  */
 
 export type SuccessorStanding =

@@ -227,7 +227,7 @@ function validateScopedWorkspaces(
     return { ok: false, error: t('mcpCatalog.validationWorkspaceMax', { max: MAX_WORKSPACE_IDS }) };
   }
   return { ok: true, scope: 'workspace', workspaceIds: normalized };
-}
+  }
 
 function validateMcpPinnedTools(
   form: McpCatalogFormState,
@@ -259,7 +259,7 @@ function validateMcpPinnedTools(
     return { ok: false, error: t('mcpCatalog.validationPinnedToolsHttps') };
   }
   return { ok: true, pinnedTools };
-}
+  }
 
 export function validateMcpFormDraft(
   form: McpCatalogFormState,
@@ -316,4 +316,4 @@ export function validateMcpFormDraft(
       description: form.description.trim(),
     },
   };
-}
+  }

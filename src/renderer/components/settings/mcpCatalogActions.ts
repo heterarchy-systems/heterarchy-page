@@ -30,6 +30,7 @@ import {
   validateMcpFormDraft,
   type McpCatalogFormState,
 } from './mcpCatalogValidation';
+import { describeError } from '../../api/gatewayErrors';
 
 interface McpCatalogActionParams {
   readonly client: McpCatalogClient | undefined;
@@ -287,7 +288,7 @@ export function createMcpCatalogActions({
     try {
       await action();
     } catch (error: unknown) {
-      setErrorText(error instanceof Error ? error.message : fallbackError);
+      setErrorText(describeError(error, fallbackError));
     } finally {
       setBusy(false);
     }

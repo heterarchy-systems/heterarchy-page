@@ -24,7 +24,6 @@ export interface NotificationMasterListProps {
   readonly workspaceOnly: boolean;
   readonly activeWorkspaceName: string | null;
   readonly workspaceNameById: ReadonlyMap<string, string>;
-  readonly nowMs?: number | undefined;
   readonly onChangeTab: (tab: NotificationTriageTab) => void;
   readonly onToggleWorkspaceOnly: (next: boolean) => void;
   readonly onToggleShowArchived: () => void;
@@ -120,8 +119,7 @@ function NotificationMasterRow(props: {
 
 export function NotificationMasterList(props: NotificationMasterListProps): ReactElement {
   const { t } = useTranslation();
-  const liveNowMs = useNow();
-  const resolvedNowMs = props.nowMs ?? liveNowMs;
+  const nowMs = useNow();
 
   return (
     <div data-testid="notifications-master-list" className="flex min-h-0 flex-1 flex-col gap-2.5">
@@ -236,7 +234,7 @@ export function NotificationMasterList(props: NotificationMasterListProps): Reac
                 item={item}
                 isSelected={props.selectedId === item.id}
                 workspaceLabel={workspaceLabel}
-                nowMs={resolvedNowMs}
+                nowMs={nowMs}
                 showArchived={props.showArchived}
                 onSelect={() => {
                   props.onSelectItem(item);

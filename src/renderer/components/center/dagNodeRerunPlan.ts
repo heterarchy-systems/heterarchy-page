@@ -5,6 +5,8 @@ import {
   type WaveProjectedMemberMeta,
 } from './waveDagProjection';
 
+const MAX_REUSED_OUTPUT_CHARS = 40_000;
+
 export interface DagNodeRerunPlanInput {
   readonly nodes: readonly DagNodeView[];
   readonly edges: readonly DagEdgeView[];
@@ -16,7 +18,6 @@ export interface DagNodeRerunPlanInput {
 }
 
 export interface DagNodeRerunPlan {
-  readonly targetNodeId: string | null;
   readonly effectiveStartWaveIndex: number;
   readonly nodesToRerun: ReadonlySet<string>;
   readonly reusedNodeIds: ReadonlySet<string>;
@@ -98,18 +99,13 @@ function expandDownstreamClosure(
 }
 
 /**
- * Computes exact node-specific downstream rerun & verified-reuse sets.
- *
- * - Clicking a node marks that node and all transitive downstream nodes for rerun.
- * - Any upstream or sibling node outside the downstream closure is reused ONLY if its
- *   current status is `verified`; unverified (`failed`/`stopped`/`pending`/etc.) nodes
- *   are never falsely marked reused and are added (with their downstream closure) to rerun.
+ * Reruns the clicked node and everything downstream. A node outside that closure is reused only if it is
+ * `verified`; any other node is rerun too, with its own downstream.
  */
 export function computeDagNodeRerunPlan(input: DagNodeRerunPlanInput): DagNodeRerunPlan {
   const { nodes, edges, targetWaveIndex, targetNodeId, memberByNodeId, forceRerunNodeIds } = input;
   if (nodes.length === 0) {
     return {
-      targetNodeId: targetNodeId ?? null,
       effectiveStartWaveIndex: Math.max(0, targetWaveIndex),
       nodesToRerun: new Set<string>(),
       reusedNodeIds: new Set<string>(),
@@ -174,7 +170,6 @@ export function computeDagNodeRerunPlan(input: DagNodeRerunPlanInput): DagNodeRe
     : Math.max(0, targetWaveIndex);
 
   return {
-    targetNodeId: matchedTarget?.nodeId ?? null,
     effectiveStartWaveIndex,
     nodesToRerun,
     reusedNodeIds,
@@ -215,10 +210,8 @@ function resolveReusedNodeOutput(
 }
 
 /**
- * Builds both the verbatim handoff context (`priorWaveContext`) for downstream agents
- * AND the per-roster preserved output map (`reusedOutputsByRosterName`) so reused nodes
- * in the new DAG run immediately retain their full output in `streamStore`. Only nodes with
- * a real persisted output are emitted; callers must rerun the rest (see `settleRerunPlanAgainstOutputs`).
+ * Builds the handoff text for downstream agents and the outputs that reused nodes keep in the new run. Only
+ * nodes with a persisted output appear; the caller reruns the rest (`settleRerunPlanAgainstOutputs`).
  */
 export function buildPriorContextAndOutputsForReusedNodes(params: {
   readonly nodes: readonly DagNodeView[];
@@ -226,9 +219,8 @@ export function buildPriorContextAndOutputsForReusedNodes(params: {
   readonly reusedNodeIds: ReadonlySet<string>;
   readonly memberByNodeId?: ReadonlyMap<string, WaveProjectedMemberMeta> | undefined;
   readonly streamTextByNodeId?: ReadonlyMap<string, string> | undefined;
-  readonly maxCharsPerNode?: number | undefined;
 }): ReusedNodesContextResult {
-  const { nodes, edges, reusedNodeIds, memberByNodeId, maxCharsPerNode = 40_000 } = params;
+  const { nodes, edges, reusedNodeIds, memberByNodeId } = params;
   const lines: string[] = [];
   const reusedOutputsByRosterName = new Map<string, string>();
   const orderedReused = nodes
@@ -251,8 +243,8 @@ export function buildPriorContextAndOutputsForReusedNodes(params: {
       output.rawForSeed,
     );
     const snippet =
-      output.clean.length > maxCharsPerNode
-        ? `${output.clean.slice(0, maxCharsPerNode - 1)}…`
+      output.clean.length > MAX_REUSED_OUTPUT_CHARS
+        ? `${output.clean.slice(0, MAX_REUSED_OUTPUT_CHARS - 1)}…`
         : output.clean;
     lines.push(`[Stage ${String(waveIdx + 1)} · ${node.title}] (verified)\n${snippet}`);
   }

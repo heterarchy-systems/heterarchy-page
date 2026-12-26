@@ -273,7 +273,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       modelId: 'gpt-6.2-astra',
       effect: 'high',
       excludedModelIds: EIGHT_OF_TWELVE_EXCLUSIONS,
-      stagedDagWaves: true,
       autonomousCoordinator: true,
       workspaceHostPath: '/tmp/heterarchy-autonomous-dag-test',
       prompt: 'Implement disjoint API and UI modules',
@@ -299,7 +298,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     const launchCall = httpCalls.find((c) => c.path.endsWith('/dag-runs/launch'));
     expect(launchCall?.method).toBe('POST');
     expect(isPlainRecord(launchCall?.body) ? launchCall.body : null).toMatchObject({
-      stagedDagWaves: true,
       autonomousCoordinator: true,
       count: 4,
       provider: 'codex',
@@ -341,7 +339,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
           rosterName: 'coordinator',
           roleKind: 'COORDINATOR',
           workspaceMode: 'INHERIT',
-          worktreePath: null,
           memberState: 'WAITING',
           profileId: 'p-coord',
           cliEngine: 'codex',
@@ -357,7 +354,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       ],
       events: [
         {
-          eventId: 'evt-1',
           seq: 1,
           authorKind: 'SYSTEM',
           authorName: 'operator',
@@ -406,7 +402,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     expect(
       extractPromptFromDagRunEvents([
         {
-          eventId: 'evt-retry',
           seq: 1,
           authorKind: 'SYSTEM',
           authorName: 'operator',
@@ -453,7 +448,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
     expect(retryPlan.prompt).toBe('Implement disjoint API and UI modules');
     expect(
       resolveNativeRunAutonomousFlags({
-        hasExplicitDagTarget: false,
         startFromWaveIndex: 0,
         effectiveRunSlots: [
           {
@@ -496,7 +490,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       dagExcludedModelIds: [...EIGHT_OF_TWELVE_EXCLUSIONS],
       dagAgentSlots: [],
       approvalMode: 'approve_for_me',
-      selectedProfileId: null,
     };
 
     render(
@@ -508,9 +501,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
         errorMessage={null}
         activeWorkspaceName="heterarchy-page"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={defaults}
         onChangeStage={() => undefined}
         onRegeneratePlan={() => Promise.resolve()}
@@ -556,7 +546,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
 
     expect(
       resolveNativeRunAutonomousFlags({
-        hasExplicitDagTarget: false,
         startFromWaveIndex: undefined,
         effectiveRunSlots: payload.agentSlots,
         count: payload.agentCount,
@@ -565,7 +554,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
 
     expect(
       resolveNativeRunAutonomousFlags({
-        hasExplicitDagTarget: false,
         startFromWaveIndex: 1,
         effectiveRunSlots: payload.agentSlots,
         count: payload.agentCount,

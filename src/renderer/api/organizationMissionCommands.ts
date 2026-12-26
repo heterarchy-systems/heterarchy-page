@@ -89,10 +89,8 @@ function entityId(ids: AttemptIds, index: number): string {
 type Signal = AbortSignal | undefined;
 
 /**
- * Mission mutations with retry-safe identity. Each submission scope remembers its last unconfirmed attempt:
- * retrying an unchanged submission (including after `COMMITTED_BUT_UNCONFIRMED`) resends the same
- * requestId and the same client-chosen ids, so the server replays it. Success, `REQUEST_ID_REUSED` or a
- * changed input start a fresh attempt.
+ * Mission mutations with retry-safe identity: an unchanged retry (also after `COMMITTED_BUT_UNCONFIRMED`)
+ * resends the same ids. Success, `REQUEST_ID_REUSED` or a changed input starts a fresh attempt.
  */
 export class OrganizationMissionCommands {
   private readonly attempts = new Map<string, MutationAttempt<AttemptIds>>();

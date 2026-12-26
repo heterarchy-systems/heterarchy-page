@@ -1,9 +1,5 @@
 import {
-  parseDagRunId,
-  parseNodeId,
-  parseSnapshotId,
-  type DagRunId,
-  type SnapshotId,
+  type parseNodeId,
   type WorkspaceId,
 } from '../../shared/ids';
 import { GatewayHttpError } from '../api/gatewayClient';
@@ -52,7 +48,6 @@ export interface ChatTurnSubmissionOverrides {
   readonly targetWorkspace?: WorkspaceRecord | null | undefined;
   readonly parentThreadId?: string | undefined;
   readonly preferredTitle?: string | undefined;
-  readonly openStudio?: boolean | undefined;
   readonly approvalMode?: ApprovalMode | undefined;
   readonly equippedSkillIds?: readonly string[] | undefined;
   readonly startFromWaveIndex?: number | undefined;
@@ -141,14 +136,6 @@ export function currentTimeMs(): number {
   return Date.now();
 }
 
-export function isAbortError(error: unknown, signal: AbortSignal): boolean {
-  return (
-    signal.aborted ||
-    (error instanceof DOMException && error.name === 'AbortError') ||
-    (error instanceof Error && error.name === 'AbortError')
-  );
-}
-
 export function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
@@ -176,30 +163,6 @@ export function readBufferForNodeFromSnapshot(
   }
   const boundSnapshotId = snapshot.nodeBindings.get(nodeId);
   return boundSnapshotId !== undefined ? snapshot.entries.get(boundSnapshotId) : undefined;
-}
-
-export function safeParseNodeId(raw: string): ReturnType<typeof parseNodeId> | null {
-  try {
-    return parseNodeId(raw);
-  } catch {
-    return null;
-  }
-}
-
-export function safeParseSnapshotId(raw: string): SnapshotId | null {
-  try {
-    return parseSnapshotId(raw);
-  } catch {
-    return null;
-  }
-}
-
-export function safeParseDagRunId(raw: string): DagRunId | null {
-  try {
-    return parseDagRunId(raw);
-  } catch {
-    return null;
-  }
 }
 
 export function isExecutionThread(thread: ThreadSummary): boolean {

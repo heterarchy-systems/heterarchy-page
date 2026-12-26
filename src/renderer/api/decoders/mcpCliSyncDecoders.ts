@@ -1,14 +1,16 @@
 import {
-  decodeArray,
+  decodeStringList,
+  enumOf,
   expectBoolean,
-  expectEnum,
-  expectInteger,
   expectNonEmptyString,
-  expectNullable,
   expectOptionalField,
   expectRecord,
   expectString,
-  requireField,
+  field,
+  listOf,
+  nonNegativeInt,
+  nullableField,
+  optionalNullableField,
 } from '../../../shared/decode';
 import type {
   McpCliConfigPaths,
@@ -38,9 +40,9 @@ const PREFLIGHT_PROBE_STATUSES: readonly ConsoleMcpRegistryProbeStatus[] = [
 function decodeMcpCliConfigPaths(value: unknown, path: string): McpCliConfigPaths {
   const rec = expectRecord(value, path);
   return {
-    codex: expectString(requireField(rec, 'codex', path), `${path}.codex`),
-    claude: expectString(requireField(rec, 'claude', path), `${path}.claude`),
-    gemini: expectString(requireField(rec, 'gemini', path), `${path}.gemini`),
+    codex: field(rec, 'codex', path, expectString),
+    claude: field(rec, 'claude', path, expectString),
+    gemini: field(rec, 'gemini', path, expectString),
   };
 }
 
@@ -50,28 +52,19 @@ function decodeMcpServerCliSyncStatusItem(
 ): McpServerCliSyncStatusItem {
   const rec = expectRecord(value, path);
   return {
-    serverId: expectNonEmptyString(requireField(rec, 'serverId', path), `${path}.serverId`),
-    codex: expectBoolean(requireField(rec, 'codex', path), `${path}.codex`),
-    claude: expectBoolean(requireField(rec, 'claude', path), `${path}.claude`),
-    gemini: expectBoolean(requireField(rec, 'gemini', path), `${path}.gemini`),
+    serverId: field(rec, 'serverId', path, expectNonEmptyString),
+    codex: field(rec, 'codex', path, expectBoolean),
+    claude: field(rec, 'claude', path, expectBoolean),
+    gemini: field(rec, 'gemini', path, expectBoolean),
   };
 }
 
-export function decodeMcpCliSyncOverviewResponse(
-  value: unknown,
-  path = 'diagnostics.mcpCliStatus',
-): McpCliSyncOverviewResponse {
+export function decodeMcpCliSyncOverviewResponse(value: unknown): McpCliSyncOverviewResponse {
+  const path = 'diagnostics.mcpCliStatus';
   const rec = expectRecord(value, path);
   return {
-    cliConfigPaths: decodeMcpCliConfigPaths(
-      requireField(rec, 'cliConfigPaths', path),
-      `${path}.cliConfigPaths`,
-    ),
-    servers: decodeArray(
-      requireField(rec, 'servers', path),
-      `${path}.servers`,
-      decodeMcpServerCliSyncStatusItem,
-    ),
+    cliConfigPaths: field(rec, 'cliConfigPaths', path, decodeMcpCliConfigPaths),
+    servers: field(rec, 'servers', path, listOf(decodeMcpServerCliSyncStatusItem)),
   };
 }
 
@@ -80,48 +73,24 @@ function decodeMcpServerPreflightItem(
   path: string,
 ): McpServerPreflightItem {
   const rec = expectRecord(value, path);
-  const toolsCount = expectNullable(
-    requireField(rec, 'toolsCount', path),
-    `${path}.toolsCount`,
-    (inner, innerPath) => expectInteger(inner, innerPath, { min: 0 }),
-  );
-  const toolNames =
-    expectOptionalField(rec, 'toolNames', path, (inner, innerPath) =>
-      decodeArray(inner, innerPath, expectString),
-    ) ?? [];
-  const detail =
-    expectOptionalField(rec, 'detail', path, (inner, innerPath) =>
-      expectNullable(inner, innerPath, expectString),
-    ) ?? null;
+  const toolsCount = nullableField(rec, 'toolsCount', path, nonNegativeInt);
+  const toolNames = expectOptionalField(rec, 'toolNames', path, decodeStringList) ?? [];
+  const detail = optionalNullableField(rec, 'detail', path, expectString);
 
   return {
-    serverId: expectNonEmptyString(requireField(rec, 'serverId', path), `${path}.serverId`),
-    status: expectEnum(
-      requireField(rec, 'status', path),
-      `${path}.status`,
-      PREFLIGHT_PROBE_STATUSES,
-    ),
+    serverId: field(rec, 'serverId', path, expectNonEmptyString),
+    status: field(rec, 'status', path, enumOf(PREFLIGHT_PROBE_STATUSES)),
     toolsCount,
     toolNames,
     detail,
   };
 }
 
-export function decodeMcpRegistryPreflightResponse(
-  value: unknown,
-  path = 'diagnostics.mcpPreflight',
-): McpRegistryPreflightResponse {
+export function decodeMcpRegistryPreflightResponse(value: unknown): McpRegistryPreflightResponse {
+  const path = 'diagnostics.mcpPreflight';
   const rec = expectRecord(value, path);
   return {
-    runnerSyncStatus: expectEnum(
-      requireField(rec, 'runnerSyncStatus', path),
-      `${path}.runnerSyncStatus`,
-      PREFLIGHT_RUNNER_SYNC_STATUSES,
-    ),
-    items: decodeArray(
-      requireField(rec, 'items', path),
-      `${path}.items`,
-      decodeMcpServerPreflightItem,
-    ),
+    runnerSyncStatus: field(rec, 'runnerSyncStatus', path, enumOf(PREFLIGHT_RUNNER_SYNC_STATUSES)),
+    items: field(rec, 'items', path, listOf(decodeMcpServerPreflightItem)),
   };
 }

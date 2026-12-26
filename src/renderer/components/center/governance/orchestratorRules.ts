@@ -80,7 +80,7 @@ export function orchestratorToShow(governance: OrchestratorGovernance, focus: Fo
 }
 
 /**
- * What the owner's request would do now (Amendment 2.3: it never looks at retention): open the leaders' vote,
+ * What the owner's request would do now (it never looks at retention): open the leaders' vote,
  * bring the question to the owner because fewer than two leaders can vote, or nothing because no team has a
  * leader. 'open' and 'pending' mean it cannot be made while something already runs.
  */

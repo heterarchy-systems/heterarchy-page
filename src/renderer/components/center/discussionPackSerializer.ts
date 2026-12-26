@@ -81,7 +81,7 @@ function formatTomlStringArray(values: readonly string[]): string {
   return `[${values.map((v) => `"${escapeTomlString(v)}"`).join(', ')}]`;
 }
 
-function clampAssistantCount(raw: number | null | undefined): DiscussionAssistantCount {
+export function clampAssistantCount(raw: number | null | undefined): DiscussionAssistantCount {
   if (raw === 1 || raw === 2 || raw === 3) {
     return raw;
   }
@@ -387,12 +387,10 @@ export function personaItemToPackBuilderDraft(
     readonly cloneAsNew?: boolean | undefined;
     readonly catalog: readonly DiscussionPersonaItem[];
     readonly profiles: readonly AgentProfileView[];
-    readonly existingIds?: ReadonlySet<string> | undefined;
   },
 ): DiscussionPackBuilderDraft {
   const shouldClone = options.cloneAsNew === true || pack.builtIn;
-  const existingIds =
-    options.existingIds ?? new Set(options.catalog.map((item) => item.personaId));
+  const existingIds = new Set(options.catalog.map((item) => item.personaId));
   const seatConfigByKey = buildSeatConfigIndex(pack.seatConfigs);
   const debaters = buildPackDebaterDrafts({
     pack,

@@ -59,12 +59,8 @@ export interface ExecuteDiscussionStopParams {
 }
 
 /**
- * Executes an idempotent discussion stop request:
- * - Guards against duplicate clicks via `stopBusyRef`.
- * - Detaches the viewer SSE stream before awaiting `stopSession`.
- * - Applies any non-running authoritative snapshot returned by `stopSession` or fallback `getSession`
- *   (e.g. when `stopSession` returns `409` because the session already finished on the server).
- * - Surfaces a clear error banner instead of silently swallowing network/server failures.
+ * Stops a discussion once per click. The viewer stream detaches first; a 409 means the session already
+ * finished, so its final snapshot is read and applied.
  */
 export async function executeDiscussionStop(params: ExecuteDiscussionStopParams): Promise<void> {
   if (params.stopBusyRef.current) {

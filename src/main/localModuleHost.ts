@@ -65,7 +65,7 @@ async function processIdentity(pid: number): Promise<{ uid: number; executable: 
   }
 }
 
-async function inspectStandalone(module: 'forge' | 'runner'): Promise<number | null> {
+async function inspectStandalone(module: 'forge' | 'runner'): Promise<number> {
   await access(scriptPath(module));
   const expected = await realpath(runtimePath(module === 'forge' ? 'forge-backend' : 'heterarchy-runner'));
   const pid = await listenerPid(module);
@@ -158,7 +158,7 @@ async function assertIdle(): Promise<void> {
 
 async function restartStandalone(module: 'forge' | 'runner', previous: LocalModuleStatus): Promise<void> {
   const current = await inspectStandalone(module);
-  if (current === null || current !== previous.pid) throw new Error('프로세스가 변경되었습니다. 상태를 새로고침하세요.');
+  if (current !== previous.pid) throw new Error('프로세스가 변경되었습니다. 상태를 새로고침하세요.');
   process.kill(current, 'SIGTERM');
   const deadline = Date.now() + RESTART_TIMEOUT_MS;
   while (await processIdentity(current) !== null) {
@@ -177,7 +177,10 @@ async function restartStandalone(module: 'forge' | 'runner', previous: LocalModu
       env: childEnv,
     });
     child.once('error', () => reject(new Error('설치된 모듈 실행 스크립트를 시작하지 못했습니다.')));
-    child.once('spawn', () => { child.unref(); resolve(); });
+    child.once('spawn', () => {
+      child.unref();
+      resolve();
+    });
   });
 }
 

@@ -19,6 +19,7 @@ import {
   loadEnabledLocationWorkspaces,
   mergeAndDeduplicateWorkspaces,
 } from './workspaceRecordMappers';
+import { describeError } from '../api/gatewayErrors';
 
 async function fetchBootstrapInventory(params: {
   readonly activeClient: GatewayClient;
@@ -239,7 +240,7 @@ export async function bootstrapGatewayAction(params: {
       params.applyProjectList(null);
       params.setGatewayHealth('offline');
       params.setGatewayOfflineMessage(
-        error instanceof Error ? error.message : params.t('errors.gatewayUnreachable'),
+        describeError(error, params.t('errors.gatewayUnreachable')),
       );
     }
   } finally {

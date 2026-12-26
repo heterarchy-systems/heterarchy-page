@@ -1,10 +1,8 @@
 import type { WorkspaceId } from '../../../shared/ids';
 import type {
-  CliExecutionUsageReceipt,
   ConvergenceLoopSpec,
   ConvergenceRoundRecord,
   DagRunEscalation,
-  DagRunEvent,
   DagRunState,
   DagSettlementMode,
   EdgeDispatchedPromptReceipt,
@@ -12,7 +10,6 @@ import type {
   SettlementQualityKind,
   StructuredHandoffPacket,
 } from '../../api/types';
-import type { DagRunRoleKindValue } from '../types/uiModels';
 
 export type WorkbenchLayoutMode = 'stack' | 'split';
 export type WorkbenchInspectorTab = 'deliverable' | 'activity' | 'prompt' | 'handoff';
@@ -38,10 +35,8 @@ export interface WorkbenchPromptItem {
   readonly id: string;
   readonly seq: number | null;
   readonly roundOrdinal: number;
-  readonly attemptOrdinal: number;
   readonly fromNodeId: string | null;
   readonly fromLabel: string;
-  readonly isFeedback: boolean;
   readonly sha256: string | null;
   readonly verifiedReceipt: boolean;
   readonly needsFetch: boolean;
@@ -68,7 +63,6 @@ export interface WorkbenchHandoffItem {
 export interface WorkbenchVerdictBanner {
   readonly outcome: 'ACCEPTED' | 'REJECTED' | 'NEEDS_CHANGES';
   readonly reviewedDiffDigestHex: string;
-  readonly rationale: string;
 }
 
 export type WorkbenchSilentCheckKey =
@@ -104,7 +98,6 @@ export interface WorkbenchNodeModel {
   readonly memberId: string | null;
   readonly handle: string;
   readonly roleBucket: WorkbenchRoleBucket;
-  readonly rawRoleKind: DagRunRoleKindValue;
   readonly stageKind: WorkbenchStageKind;
   readonly subtitle: string;
   readonly engine: string | null;
@@ -124,9 +117,6 @@ export interface WorkbenchNodeModel {
   readonly deliverableMd: string;
   readonly verdictBanner: WorkbenchVerdictBanner | null;
   readonly silentChecks: readonly WorkbenchSilentCheck[];
-  readonly usageReceipt: CliExecutionUsageReceipt | null;
-  readonly writeFiles: readonly string[];
-  readonly acceptance: readonly string[];
   readonly receivedPrompts: readonly WorkbenchPromptItem[];
   readonly outgoingHandoffs: readonly WorkbenchHandoffItem[];
 }
@@ -138,15 +128,12 @@ export interface WorkbenchEdgeModel {
   readonly toNodeId: string;
   readonly kind: 'handoff' | 'feedback' | 'sync';
   readonly roundOrdinal: number;
-  readonly attemptOrdinal: number;
   readonly receipt: EdgeDispatchedPromptReceipt | null;
 }
 
 export interface WorkbenchRunLevelAlert {
   readonly seq: number;
-  readonly authorName: string;
   readonly body: string;
-  readonly createdAtMs: number;
 }
 
 export interface WorkbenchStageColumn {
@@ -160,7 +147,6 @@ export interface WorkbenchStageColumn {
 export interface WorkbenchModel {
   readonly isBlueprint: boolean;
   readonly runId: string;
-  readonly workspaceId: string;
   readonly title: string;
   readonly state: DagRunState;
   readonly completedCount: number;
@@ -172,7 +158,6 @@ export interface WorkbenchModel {
   readonly baselineTreeBlake3Hex: string | null;
   readonly convergedCommitOid: string | null;
   readonly convergedTreeBlake3Hex: string | null;
-  readonly convergedDiffDigestHex: string | null;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
   readonly hasLoopChrome: boolean;
@@ -183,9 +168,7 @@ export interface WorkbenchModel {
   readonly settlementMode: DagSettlementMode | null;
   readonly settlementQuality: SettlementQualityKind | null;
   readonly runLevelAlerts: readonly WorkbenchRunLevelAlert[];
-  readonly hasFeedbackEdge: boolean;
   readonly stages: readonly WorkbenchStageColumn[];
   readonly nodes: readonly WorkbenchNodeModel[];
   readonly edges: readonly WorkbenchEdgeModel[];
-  readonly fallbackEvents: readonly DagRunEvent[];
 }

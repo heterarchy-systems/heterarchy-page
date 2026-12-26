@@ -14,7 +14,6 @@ import {
 import type { AgentProfileView } from '../types/uiModels';
 import {
   createDefaultSeatAssistantConfig,
-  type DiscussionAssistantCount,
   type DiscussionAssistantsMap,
   type DiscussionSeatAssistantConfig,
 } from './discussionAssistantConfig';
@@ -30,6 +29,7 @@ import {
   resolveProfileModelBinding,
 } from './discussionSeatProfileBinding';
 import { clampModelEffect } from './orchestrationPromptBuilders';
+import { clampAssistantCount } from './discussionPackSerializer';
 
 export interface ExactPackApplicationResult {
   readonly models: DiscussionModelsMap;
@@ -46,13 +46,6 @@ export interface ExactPackApplicationResult {
   readonly maxRounds: number | null;
   readonly enableWebSearch: boolean | null;
   readonly round1Mode: DiscussionRound1Mode | null;
-}
-
-function clampAssistantCount(raw: number | null | undefined): DiscussionAssistantCount {
-  if (raw === 1 || raw === 2 || raw === 3) {
-    return raw;
-  }
-  return 0;
 }
 
 function resolveSeatAssistantFromConfig(
@@ -86,7 +79,6 @@ interface ResolvedSeatBinding {
   readonly model: BenchmarkModelSpec;
   readonly effect: string;
   readonly profileId: string | null;
-  readonly explicit: boolean;
 }
 
 function resolveExactSeatModelBinding(input: {
@@ -106,7 +98,6 @@ function resolveExactSeatModelBinding(input: {
         model: resolved.model,
         effect: resolved.effect,
         profileId: matched.profileId,
-        explicit: true,
       };
     }
   }
@@ -117,7 +108,6 @@ function resolveExactSeatModelBinding(input: {
         model: found,
         effect: clampModelEffect(found, cfg.effect ?? found.defaultEffect),
         profileId: null,
-        explicit: true,
       };
     }
   }
@@ -127,14 +117,12 @@ function resolveExactSeatModelBinding(input: {
       model: personaDefault.model,
       effect: personaDefault.effect,
       profileId: personaDefault.profileId,
-      explicit: true,
     };
   }
   return {
     model: input.fallbackModel,
     effect: input.fallbackEffect,
     profileId: input.fallbackProfileId,
-    explicit: false,
   };
 }
 

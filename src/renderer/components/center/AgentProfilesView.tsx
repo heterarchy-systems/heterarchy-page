@@ -44,7 +44,6 @@ export interface AgentProfilesViewProps {
   readonly profiles: readonly AgentProfileViewItem[];
   readonly availableSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly teamPresets?: TeamPresetsViewBindings | undefined;
-  readonly organizationPresets?: OrganizationPresetsViewBindings | undefined;
   readonly activeWorkspaceId?: string | null | undefined;
   readonly activeOrganizationName?: string | null | undefined;
   readonly selectedProfileId: string | null;
@@ -338,7 +337,6 @@ export function AgentProfilesView({
   profiles,
   availableSkills = [],
   teamPresets,
-  organizationPresets,
   activeWorkspaceId = null,
   activeOrganizationName = null,
   selectedProfileId,
@@ -364,7 +362,6 @@ export function AgentProfilesView({
     gatewayUrl,
     gatewayOnline,
     shouldFetch: activeSection === 'organization' || teamPresets !== undefined,
-    externalBindings: organizationPresets,
   });
 
   const skillGroups = useMemo(

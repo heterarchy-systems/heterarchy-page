@@ -47,10 +47,6 @@ interface GovernanceFetchResult {
 const EMPTY_MISSIONS_MAP: ReadonlyMap<string, readonly OrganizationMissionSummary[]> = new Map();
 const EMPTY_GOV_MAP: ReadonlyMap<string, OrganizationTeamGovernance> = new Map();
 
-function isDocumentVisible(): boolean {
-  return typeof document === 'undefined' || document.visibilityState === 'visible';
-}
-
 function activeTeamIds(ledger: NativeOrganizationLedger): readonly string[] {
   return ledger.teams.filter((entry) => !isRetiredTeam(entry)).map((entry) => entry.team.teamId);
 }
@@ -66,20 +62,20 @@ function useHomeOrganizationPolling(
     let cancelled = false;
     let timerId: ReturnType<typeof setInterval> | null = null;
     const runPoll = (): void => {
-      if (!isDocumentVisible()) return;
+      if (document.visibilityState !== 'visible') return;
       void refreshOrganizations().then(() => {
         if (!cancelled) onPolled();
       });
     };
     const startIfVisible = (): void => {
-      if (!isDocumentVisible()) return;
+      if (document.visibilityState !== 'visible') return;
       runPoll();
       if (timerId === null) {
         timerId = setInterval(runPoll, HOME_ORG_POLL_INTERVAL_MS);
       }
     };
     const onVisibility = (): void => {
-      if (isDocumentVisible()) startIfVisible();
+      if (document.visibilityState === 'visible') startIfVisible();
       else if (timerId !== null) {
         clearInterval(timerId);
         timerId = null;
@@ -183,7 +179,7 @@ function buildFetchKey(
   return `${orgId}:${prefix}:${historyExpanded ? 1 : 0}:${count}:${teamIdsKey}:${pollSeq}:${retrySeq}`;
 }
 
-/** The organization whose ledger matches G1 (so team ids belong to it), or null while either is missing. */
+/** The organization whose ledger matches the activity (so team ids belong to it), or null while either is missing. */
 function matchedOrganization(organizations: NativeOrganizationsController): {
   readonly orgId: string | null;
   readonly teamIdsKey: string;
@@ -247,7 +243,7 @@ function deriveActivityOutput(params: {
   };
 }
 
-/** Polls G1 + ledger every 15 s on Home and reads missions / governance only when activity says some are open. */
+/** Polls activity and ledger every 15 s on Home and reads missions / governance only when activity says some are open. */
 export function useProjectHomeActivity(params: {
   readonly client: HomeActivityClient;
   readonly selectedProjectId: string;

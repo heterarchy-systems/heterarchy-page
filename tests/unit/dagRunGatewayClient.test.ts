@@ -194,7 +194,7 @@ function captureFor(calls: readonly CapturedRequest[], suffix: string): Captured
 }
 
 describe('DAG-run GatewayClient contracts', () => {
-  it('sends typed profile and writer-lease requests with canonical auth and readbacks', async () => {
+  it('sends typed profile and writer-lease requests with canonical readbacks', async () => {
     const calls: CapturedRequest[] = [];
     const fakeFetch: typeof fetch = (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -216,7 +216,6 @@ describe('DAG-run GatewayClient contracts', () => {
     const client = new GatewayClient({
       baseUrl: 'https://gateway.example.com',
       fetchImpl: fakeFetch,
-      getAuth: () => ({ forgeToken: 'forge-token', orchestrationToken: 'orch-token' }),
     });
 
     const profile = await client.createProfile(
@@ -248,7 +247,6 @@ describe('DAG-run GatewayClient contracts', () => {
     });
     const leaseCall = captureFor(calls, '/forges/writer-leases/get');
     expect(leaseCall.method).toBe('POST');
-    expect(leaseCall.headers.get('authorization')).toBe('Bearer forge-token');
     expect(parseJsonText(leaseCall.body ?? '', 'test.lease.body')).toMatchObject({
       forge_api: 1,
       op: 'writer_lease.get',

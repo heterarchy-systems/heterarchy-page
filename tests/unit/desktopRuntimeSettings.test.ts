@@ -206,13 +206,13 @@ describe('desktopRuntimeSettings validation and persistence', () => {
       updateRuntimeSettings,
     };
 
-    const missing = renderHook(() => useConsoleRuntimeSettings({ client, injectedClient: client, skipInitialFetch: true, desktopBridge: mkBridge(() => Promise.reject(new Error("No handler registered for 'heterarchy:save-runtime-settings'"))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => client, setClient: vi.fn(), onAfterSave }));
+    const missing = renderHook(() => useConsoleRuntimeSettings({ client, injectedClient: client, desktopBridge: mkBridge(() => Promise.reject(new Error("No handler registered for 'heterarchy:save-runtime-settings'"))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => client, setClient: vi.fn(), onAfterSave }));
     await act(async () => { await missing.result.current.save(req); });
     expect(updateRuntimeSettings).toHaveBeenCalledWith(req);
     expect(missing.result.current.settings).toEqual(gwResp);
 
     updateRuntimeSettings.mockClear();
-    const denied = renderHook(() => useConsoleRuntimeSettings({ client, injectedClient: client, skipInitialFetch: true, desktopBridge: mkBridge(() => Promise.reject(new Error('EACCES: denied'))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => client, setClient: vi.fn(), onAfterSave }));
+    const denied = renderHook(() => useConsoleRuntimeSettings({ client, injectedClient: client, desktopBridge: mkBridge(() => Promise.reject(new Error('EACCES: denied'))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => client, setClient: vi.fn(), onAfterSave }));
     await expect(act(async () => { await denied.result.current.save(req); })).rejects.toThrow('EACCES');
     expect(updateRuntimeSettings).not.toHaveBeenCalled();
 
@@ -222,7 +222,7 @@ describe('desktopRuntimeSettings validation and persistence', () => {
       getRuntimeSettings: vi.fn(() => Promise.reject(new Error('Gateway unreachable'))),
       updateRuntimeSettings: vi.fn(() => Promise.reject(new Error('Gateway unreachable'))),
     };
-    const closed = renderHook(() => useConsoleRuntimeSettings({ client: failingGw, injectedClient: failingGw, skipInitialFetch: true, desktopBridge: mkBridge(() => Promise.reject(new Error("No handler registered for 'heterarchy:save-runtime-settings'"))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => failingGw, setClient: vi.fn(), onAfterSave }));
+    const closed = renderHook(() => useConsoleRuntimeSettings({ client: failingGw, injectedClient: failingGw, desktopBridge: mkBridge(() => Promise.reject(new Error("No handler registered for 'heterarchy:save-runtime-settings'"))), appInfo: null, setAppInfo: vi.fn(), createGatewayClient: () => failingGw, setClient: vi.fn(), onAfterSave }));
     await expect(act(async () => { await closed.result.current.save(req); })).rejects.toThrow('Gateway unreachable');
     cleanup();
   });

@@ -6,10 +6,8 @@ import {
   parseDagRunId,
   parseDagRunMemberId,
   parseDagRunRevision,
-  parseGoalId,
   parseLocationId,
   parseLocationRevision,
-  parseNodeId,
   parseProfileId,
   parseScopeRevision,
   parseSnapshotId,
@@ -35,13 +33,10 @@ import type {
 
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const LOCATION_ID = parseLocationId('22222222-2222-4222-8222-222222222222');
-const GOAL_ID = parseGoalId('33333333-3333-4333-8333-333333333333');
-const NODE_ID = parseNodeId('44444444-4444-4444-8444-444444444444');
 const RUN_ID = parseDagRunId('55555555-5555-4555-8555-555555555555');
 const COORD_ID = parseDagRunMemberId('77777777-7777-4777-8777-777777777701');
 const WORKER_ID = parseDagRunMemberId('77777777-7777-4777-8777-777777777702');
 const SNAP_1 = parseSnapshotId('88888888-8888-4888-8888-888888888801');
-const LEASE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const PARTICIPANT_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 const SCOPE: ForgeWorkspaceScope = {
@@ -146,7 +141,7 @@ function makeWireMember(
 }
 
 describe('runComposerDag Console BFF launcher & contract boundaries', () => {
-  it('launches via single Console BFF POST with zero client preflight calls, awaits onRunCreated before onRun, and forwards authoritative terminalSummary', async () => {
+  it('launches via single Console BFF POST with zero client preflight calls and forwards authoritative terminalSummary', async () => {
     const events: string[] = [];
     const seenPaths: string[] = [];
     const launchedBodies: Record<string, unknown>[] = [];
@@ -211,10 +206,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       onCreateRequested: () => {
         events.push('onCreateRequested');
       },
-      onRunCreated: async () => {
-        await Promise.resolve();
-        events.push('onRunCreated');
-      },
       onRun: (run, members) => {
         events.push(`onRun:${run.state}`);
         runReadbacks.push({ run, members });
@@ -263,7 +254,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       workspaceHostPath: '/tmp/heterarchy-page-test',
       executionPlan: 'GRAPH',
       staffingPolicy: 'MANUAL',
-      stagedDagWaves: true,
       autonomousCoordinator: false,
       registeredScope: {
         workspaceId: WORKSPACE_ID,
@@ -277,7 +267,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     });
     expect(launchedBodies[0]?.['title']).toBeUndefined();
     expect(launchedBodies[0]?.['mode']).toBeUndefined();
-    expect(events.indexOf('onRunCreated')).toBeLessThan(events.indexOf('onRun:ACTIVE'));
     expect(events).toContain(`onSnapshot:coordinator:${SNAP_1}`);
     expect(dispositions).toEqual([
       { disposition: 'DELIVERED', summaryText: 'Authoritative backend synthesis summary.' },
@@ -331,20 +320,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       runComposerDag({
         client,
         scope: SCOPE,
-        authority: { writerLeaseId: 'not-a-uuid', expectedLeaseRevision: '1', participantId: PARTICIPANT_ID },
-        count: 2,
-        provider: 'codex',
-        modelId: 'gpt-6.2-astra',
-        effect: 'high',
-        prompt: 'Bad lease UUID',
-        signal: new AbortController().signal,
-        observer: noopObserver,
-      }),
-    ).rejects.toThrow();
-    await expect(
-      runComposerDag({
-        client,
-        scope: SCOPE,
         count: 2,
         provider: 'codex',
         modelId: 'gpt-6.2-astra',
@@ -367,7 +342,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       runComposerDag({
         client,
         scope: SCOPE,
-        authority: { writerLeaseId: LEASE_ID, expectedLeaseRevision: '1', participantId: PARTICIPANT_ID },
         count: 2,
         provider: 'codex',
         modelId: 'gpt-6.2-astra',
@@ -417,7 +391,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     );
   });
 
-  it('forwards raw prompt, dagTarget, explicit authority, and untouched agentSlots directly to Console BFF without client catalog fallback', async () => {
+  it('forwards the raw prompt and untouched agentSlots directly to Console BFF without client catalog fallback', async () => {
     const launchedBodies: Record<string, unknown>[] = [];
     const client = new GatewayClient({
       baseUrl: 'http://127.0.0.1:7979',
@@ -457,16 +431,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       client,
       scope: SCOPE,
       registeredScope: REGISTERED_SCOPE,
-      authority: {
-        writerLeaseId: LEASE_ID,
-        expectedLeaseRevision: '3',
-        participantId: PARTICIPANT_ID,
-      },
-      dagTarget: {
-        goalId: GOAL_ID,
-        nodeId: NODE_ID,
-        declaredWriteManifestBlake3Hex: 'c'.repeat(64),
-      },
       count: 2,
       provider: 'codex',
       modelId: 'gpt-6.2-astra',
@@ -512,16 +476,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       prompt: rawJsonEnvelope,
       acceptanceCriteria: [{ id: 'module-a-tests', text: 'Module A unit tests pass' }],
       captureBaseline: true,
-      authority: {
-        writerLeaseId: LEASE_ID,
-        expectedLeaseRevision: 3,
-        participantId: PARTICIPANT_ID,
-      },
-      dagTarget: {
-        goalId: GOAL_ID,
-        nodeId: NODE_ID,
-        declaredWriteManifestBlake3Hex: 'c'.repeat(64),
-      },
       excludedModelIds: ['claude-opus-5-5'],
       agentSlots: [
         {
@@ -875,10 +829,8 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     };
 
     const matrix = [
-      { stagedDagWaves: true, autonomousCoordinator: true, count: 4, expectedPolicy: 'AUTO' },
-      { stagedDagWaves: true, autonomousCoordinator: false, count: 3, expectedPolicy: 'MANUAL' },
-      { stagedDagWaves: false, autonomousCoordinator: true, count: 3, expectedPolicy: 'AUTO' },
-      { stagedDagWaves: false, autonomousCoordinator: false, count: 2, expectedPolicy: 'MANUAL' },
+      { autonomousCoordinator: true, count: 4, expectedPolicy: 'AUTO', emptyAcceptance: false },
+      { autonomousCoordinator: false, count: 3, expectedPolicy: 'MANUAL', emptyAcceptance: true },
     ] as const;
 
     for (const row of matrix) {
@@ -886,13 +838,12 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         client,
         scope: SCOPE,
         count: row.count,
-        stagedDagWaves: row.stagedDagWaves,
         autonomousCoordinator: row.autonomousCoordinator,
         provider: 'codex',
         modelId: 'gpt-6.2-astra',
         effect: 'high',
         prompt: `Launch GRAPH/${row.expectedPolicy}`,
-        ...(row.stagedDagWaves ? {} : { launchAcceptance: { criteria: [], captureBaseline: true } }),
+        ...(row.emptyAcceptance ? { launchAcceptance: { criteria: [], captureBaseline: true } } : {}),
         signal: new AbortController().signal,
         observer: noopObserver,
       });
@@ -911,8 +862,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     ).toEqual([
       { executionPlan: 'GRAPH', staffingPolicy: 'AUTO', stagedDagWaves: true, autonomousCoordinator: true },
       { executionPlan: 'GRAPH', staffingPolicy: 'MANUAL', stagedDagWaves: true, autonomousCoordinator: false },
-      { executionPlan: 'GRAPH', staffingPolicy: 'AUTO', stagedDagWaves: false, autonomousCoordinator: true },
-      { executionPlan: 'GRAPH', staffingPolicy: 'MANUAL', stagedDagWaves: false, autonomousCoordinator: false },
     ]);
 
     const prevLocale = i18n.language;
@@ -969,37 +918,5 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     } finally {
       await i18n.changeLanguage(prevLocale);
     }
-  });
-
-  it('rejects partial authority with RangeError instead of silently dropping it to undefined (P0 #4)', async () => {
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: () => Promise.resolve(new Response('{}', { status: 200 })),
-    });
-    const noopObserver: ComposerDagRunObserver = {
-      onCreateRequested: () => undefined,
-      onRun: () => undefined,
-      onSnapshot: () => undefined,
-      onOutcome: () => undefined,
-    };
-    await expect(
-      runComposerDag({
-        client,
-        scope: SCOPE,
-        count: 1,
-        approvalMode: 'ask_for_approval',
-        provider: 'codex',
-        modelId: 'gpt-6.2-astra',
-        effect: 'high',
-        prompt: 'Partial authority check',
-        authority: {
-          writerLeaseId: '',
-          expectedLeaseRevision: '2',
-          participantId: 'part-1',
-        },
-        signal: new AbortController().signal,
-        observer: noopObserver,
-      }),
-    ).rejects.toThrow(RangeError);
   });
 });

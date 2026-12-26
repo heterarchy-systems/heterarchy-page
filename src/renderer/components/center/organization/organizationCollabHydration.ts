@@ -6,6 +6,7 @@ import type {
 } from '../../../api/organizationCollabTypes';
 import type { DagRun } from '../../../api/types';
 import { isCollabSessionInProgress } from './organizationCollabPacketProjection';
+import { putBounded } from '../../../lib/mapUtils';
 
 const COLLAB_LIST_LIMIT = 10;
 const MAX_CACHED_SETTLED_COLLABS = 16;
@@ -25,16 +26,6 @@ export interface HydratedCollabState {
 
 export function clearOrganizationCollabCache(): void {
   SETTLED_COLLAB_CACHE.clear();
-}
-
-function putBoundedCollab(key: string, value: OrganizationCollabInspection): void {
-  if (SETTLED_COLLAB_CACHE.has(key)) SETTLED_COLLAB_CACHE.delete(key);
-  SETTLED_COLLAB_CACHE.set(key, value);
-  while (SETTLED_COLLAB_CACHE.size > MAX_CACHED_SETTLED_COLLABS) {
-    const oldest = SETTLED_COLLAB_CACHE.keys().next().value;
-    if (oldest === undefined) break;
-    SETTLED_COLLAB_CACHE.delete(oldest);
-  }
 }
 
 function isSettledCollabState(state: OrganizationCollabSession['state']): boolean {
@@ -77,7 +68,7 @@ async function inspectCachedCollabSession(
     .inspectOrganizationCollaboration(organizationId, session.collabSessionId, signal)
     .catch(() => null);
   if (inspected !== null && isSettledCollabState(inspected.session.state)) {
-    putBoundedCollab(cacheKey, inspected);
+    putBounded(SETTLED_COLLAB_CACHE, cacheKey, inspected, MAX_CACHED_SETTLED_COLLABS);
   }
   return inspected;
 }

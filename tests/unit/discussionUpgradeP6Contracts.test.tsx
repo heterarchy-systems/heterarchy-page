@@ -13,6 +13,7 @@ import { DiscussionOutcomePanel } from '../../src/renderer/components/center/Dis
 import {
   DiscussionRoom,
   type DiscussionRoomHandle,
+  type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
 import {
   formatEvidenceStatusLabel,
@@ -22,10 +23,113 @@ import { buildDiscussionMarkdownExport } from '../../src/renderer/components/cen
 import type { DiscussionRoomClient } from '../../src/renderer/components/center/runDiscussion';
 import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { WireDecodeError } from '../../src/shared/decode';
+import { type DiscussionSessionResponse } from '../../src/renderer/api/types';
 
 afterEach(() => {
   cleanup();
 });
+
+function makeForkClient(
+  initialSession: DiscussionSessionResponse,
+  actions: Pick<DiscussionRoomClient, 'resumeSession' | 'forkSession'>,
+): DiscussionRoomClient {
+  return {
+    fetchHarness: vi.fn().mockResolvedValue({
+      schemaVersion: 1,
+      harnessId: 'heterarchy',
+      version: '2.0',
+      activePresetId: 'inquiry',
+      presets: [
+        {
+          id: 'inquiry',
+          displayName: '탐구·설명',
+          description: '설명',
+          defaultMaxRounds: 4,
+        },
+      ],
+      defaultMaxRounds: 4,
+      system: {
+        participantPreamble: '',
+        untrustedTurnsGuard: '',
+        citationHarness: '',
+        injectedSteeringPrefix: '',
+      },
+      convergenceGate: {
+        concludedTag: '',
+        continueTag: '',
+        gateInstructionTemplate: '',
+        finalSynthesisInstruction: '',
+      },
+      initialSteps: [],
+      adaptiveRoundSteps: [],
+      humanFollowupSteps: [],
+      injectedSteeringStep: {
+        role: 'moderator',
+        shortLabel: 'S',
+        title: 'S',
+        instruction: '',
+      },
+    }),
+    createSession: vi.fn(),
+    streamSession: vi.fn().mockResolvedValue(undefined),
+    submitIntervention: vi.fn(),
+    stopSession: vi.fn(),
+    getSession: vi.fn().mockResolvedValue(initialSession),
+    ...actions,
+  };
+}
+
+function toStoppedSnapshot(session: DiscussionSessionResponse): DiscussionSessionSnapshot {
+  const model = requireLoadedModelCatalog().defaultModel;
+  return {
+    sessionId: session.sessionId,
+    requestId: session.requestId,
+    workspaceId: null,
+    workspaceName: null,
+    workspacePath: null,
+    title: session.title,
+    goal: session.goal,
+    presetId: session.presetId,
+    maxRounds: session.maxRounds,
+    enableWebSearch: false,
+    models: {
+      a: model,
+      moderator: model,
+      b: model,
+    },
+    effects: { a: 'high', moderator: 'high', b: 'high' },
+    attachedSkillIds: [],
+    steps: [],
+    turns: [
+      {
+        turnSeq: 1,
+        role: 'a',
+        model: model.id,
+        text: '공개 발제 본문입니다.',
+        jobId: 'job-1',
+      },
+    ],
+    status: 'partial',
+    result: {
+      requestId: session.requestId,
+      status: 'partial',
+      turns: [
+        {
+          turnSeq: 1,
+          role: 'a',
+          model: model.id,
+          text: '공개 발제 본문입니다.',
+          jobId: 'job-1',
+        },
+      ],
+      stoppedByUser: true,
+    },
+    unavailableMessage: null,
+    stoppedByUser: true,
+    roundCounter: 1,
+    updatedAtMs: session.updatedAtMs,
+  };
+}
 
 function makeBaseRawSession(): Record<string, unknown> {
   return {
@@ -549,51 +653,7 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
     );
     const forkSession = vi.fn().mockResolvedValue(forkedSession);
 
-    const client: DiscussionRoomClient = {
-      fetchHarness: vi.fn().mockResolvedValue({
-        schemaVersion: 1,
-        harnessId: 'heterarchy',
-        version: '2.0',
-        activePresetId: 'inquiry',
-        presets: [
-          {
-            id: 'inquiry',
-            displayName: '탐구·설명',
-            description: '설명',
-            defaultMaxRounds: 4,
-          },
-        ],
-        defaultMaxRounds: 4,
-        system: {
-          participantPreamble: '',
-          untrustedTurnsGuard: '',
-          citationHarness: '',
-          injectedSteeringPrefix: '',
-        },
-        convergenceGate: {
-          concludedTag: '',
-          continueTag: '',
-          gateInstructionTemplate: '',
-          finalSynthesisInstruction: '',
-        },
-        initialSteps: [],
-        adaptiveRoundSteps: [],
-        humanFollowupSteps: [],
-        injectedSteeringStep: {
-          role: 'moderator',
-          shortLabel: 'S',
-          title: 'S',
-          instruction: '',
-        },
-      }),
-      createSession: vi.fn(),
-      streamSession: vi.fn().mockResolvedValue(undefined),
-      submitIntervention: vi.fn(),
-      stopSession: vi.fn(),
-      getSession: vi.fn().mockResolvedValue(initialSession),
-      resumeSession,
-      forkSession,
-    };
+    const client = makeForkClient(initialSession, { resumeSession, forkSession });
 
     const controllerRef = createRef<DiscussionRoomHandle>();
     render(
@@ -611,54 +671,7 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
     );
 
     act(() => {
-      controllerRef.current?.restoreSession({
-        sessionId: initialSession.sessionId,
-        requestId: initialSession.requestId,
-        workspaceId: null,
-        workspaceName: null,
-        workspacePath: null,
-        title: initialSession.title,
-        goal: initialSession.goal,
-        presetId: initialSession.presetId,
-        maxRounds: initialSession.maxRounds,
-        enableWebSearch: false,
-        models: {
-          a: requireLoadedModelCatalog().defaultModel,
-          moderator: requireLoadedModelCatalog().defaultModel,
-          b: requireLoadedModelCatalog().defaultModel,
-        },
-        effects: { a: 'high', moderator: 'high', b: 'high' },
-        attachedSkillIds: [],
-        steps: [],
-        turns: [
-          {
-            turnSeq: 1,
-            role: 'a',
-            model: requireLoadedModelCatalog().defaultModel.id,
-            text: '공개 발제 본문입니다.',
-            jobId: 'job-1',
-          },
-        ],
-        status: 'partial',
-        result: {
-          requestId: initialSession.requestId,
-          status: 'partial',
-          turns: [
-            {
-              turnSeq: 1,
-              role: 'a',
-              model: requireLoadedModelCatalog().defaultModel.id,
-              text: '공개 발제 본문입니다.',
-              jobId: 'job-1',
-            },
-          ],
-          stoppedByUser: true,
-        },
-        unavailableMessage: null,
-        stoppedByUser: true,
-        roundCounter: 1,
-        updatedAtMs: initialSession.updatedAtMs,
-      });
+      controllerRef.current?.restoreSession(toStoppedSnapshot(initialSession));
     });
 
     const resumeBtn = await screen.findByTestId('discussion-quick-resume-button');
@@ -678,5 +691,40 @@ describe('P6 Incompatible session resume -> explicit current-bundle fork escape 
         applyCurrentPromptBundle: true,
       }),
     );
+  });
+
+  it('stays on the session opened while a fork was still in flight', async () => {
+    const forkedFrom = decodeDiscussionSessionResponse(makeBaseRawSession());
+    const openedLater = decodeDiscussionSessionResponse({ ...makeBaseRawSession(), sessionId: 'disc-p6-other' });
+    let answerFork: (session: DiscussionSessionResponse) => void = () => undefined;
+    const client = makeForkClient(forkedFrom, {
+      resumeSession: vi.fn().mockRejectedValue(new GatewayHttpError(409, 'UNSUPPORTED_PROMPT_BUNDLE', 'v1', false)),
+      forkSession: () => new Promise((resolve) => { answerFork = resolve; }),
+    });
+    const onSessionChange = vi.fn<(snapshot: DiscussionSessionSnapshot) => void>();
+    const controllerRef = createRef<DiscussionRoomHandle>();
+    render(
+      <DiscussionRoom
+        active={true}
+        controllerRef={controllerRef}
+        discussionClient={client}
+        onSessionChange={onSessionChange}
+        activeWorkspaceId={null}
+        activeWorkspaceName={null}
+        activeWorkspacePath={null}
+        skills={[]}
+        profiles={[]}
+        cliSettings={null}
+      />,
+    );
+    act(() => { controllerRef.current?.restoreSession(toStoppedSnapshot(forkedFrom)); });
+    fireEvent.click(await screen.findByTestId('discussion-quick-resume-button'));
+    fireEvent.click(await screen.findByTestId('discussion-fork-current-bundle-btn'));
+    act(() => { controllerRef.current?.restoreSession(toStoppedSnapshot(openedLater)); });
+    await act(async () => {
+      answerFork(decodeDiscussionSessionResponse({ ...makeBaseRawSession(), sessionId: 'disc-p6-forked' }));
+      await Promise.resolve();
+    });
+    expect(onSessionChange.mock.calls.map(([snapshot]) => snapshot.sessionId)).not.toContain('disc-p6-forked');
   });
 });

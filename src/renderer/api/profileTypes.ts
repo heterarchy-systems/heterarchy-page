@@ -8,7 +8,6 @@ export type ProfileCreationOrigin =
   | 'agent_request'
   | 'imported'
   | 'system_bootstrap';
-export type ProfileMutationKind = 'create' | 'update' | 'disable' | 'retire';
 
 export interface ExecutionPreference {
   readonly cliEngine: CliEngine;

@@ -49,7 +49,6 @@ interface HandoffExecutionStripProps {
   readonly slotsExpanded: boolean;
   readonly slotCount: number;
   readonly launching: boolean;
-  readonly mutationsLocked: boolean;
   readonly onSelectModelMode: (mode: ExecutionModelMode) => void;
   readonly onChangeTeam: (teamId: string | null) => void;
   readonly onSelectAgentCount: (count: number) => void;
@@ -67,7 +66,6 @@ function HandoffExecutionStrip({
   slotsExpanded,
   slotCount,
   launching,
-  mutationsLocked,
   onSelectModelMode,
   onChangeTeam,
   onSelectAgentCount,
@@ -134,7 +132,7 @@ function HandoffExecutionStrip({
           variant="handoff"
           teams={launchableTeams}
           selectedTeamId={selectedTeamId}
-          disabled={mutationsLocked || launching}
+          disabled={launching}
           onChange={onChangeTeam}
         />
       ) : null}
@@ -308,7 +306,6 @@ export interface DiscussionHandoffExecutionStageProps {
   readonly execPromptViewMode: 'preview' | 'edit';
   readonly editedPrompt: string;
   readonly launching: boolean;
-  readonly mutationsLocked: boolean;
   readonly canLaunch: boolean;
   readonly onSelectModelMode: (mode: ExecutionModelMode) => void;
   readonly onChangeTeam: (teamId: string | null) => void;
@@ -342,7 +339,6 @@ export function DiscussionHandoffExecutionStage(
   props: DiscussionHandoffExecutionStageProps,
 ): ReactElement {
   const { t } = useTranslation();
-  const controlsDisabled = props.mutationsLocked || props.launching;
   return (
     <motion.div
       key="handoff-stage-execution-setup"
@@ -363,7 +359,6 @@ export function DiscussionHandoffExecutionStage(
         slotsExpanded={props.slotsExpanded}
         slotCount={props.reconciledSlots.length}
         launching={props.launching}
-        mutationsLocked={props.mutationsLocked}
         onSelectModelMode={props.onSelectModelMode}
         onChangeTeam={props.onChangeTeam}
         onSelectAgentCount={props.onSelectAgentCount}
@@ -372,7 +367,6 @@ export function DiscussionHandoffExecutionStage(
       />
 
       <HandoffCoordinatorAndPoolBar
-        executionMode="dag"
         agentCount={props.activeAgentCount}
         coordinatorModel={props.coordinatorModel}
         coordinatorEffect={props.coordinatorEffect}
@@ -383,7 +377,7 @@ export function DiscussionHandoffExecutionStage(
         approvalMode={props.approvalMode}
         equippedSkillIds={props.equippedSkillIds}
         modelAvailability={props.modelAvailability}
-        disabled={controlsDisabled}
+        disabled={props.launching}
         launching={props.launching}
         onSelectCoordinatorModel={props.onSelectCoordinatorModel}
         onSelectCoordinatorEffect={props.onSelectCoordinatorEffect}
@@ -406,11 +400,10 @@ export function DiscussionHandoffExecutionStage(
 
       {props.modelPoolExpanded ? (
         <HandoffAllowedModelsPanel
-          executionMode="dag"
           effectiveExcludedModelIds={props.effectiveExcludedModelIds}
           lockedExcludedModelIds={props.lockedExcludedModelIds}
           manualExclusionCount={props.manualExclusionCount}
-          disabled={controlsDisabled}
+          disabled={props.launching}
           onToggleModel={props.onToggleModel}
           onToggleProviderModels={props.onToggleProviderModels}
           onAllowAllModels={props.onAllowAllModels}
@@ -423,7 +416,7 @@ export function DiscussionHandoffExecutionStage(
           allowedModels={props.allowedModels}
           effectiveExcludedModelIds={props.effectiveExcludedModelIds}
           allSlotsAuto={props.allSlotsAuto}
-          disabled={controlsDisabled}
+          disabled={props.launching}
           onToggleAutoAll={props.onToggleAutoAll}
           onToggleSlotAuto={props.onToggleSlotAuto}
           onChangeSlotRole={props.onChangeSlotRole}

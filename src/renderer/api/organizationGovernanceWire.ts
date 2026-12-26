@@ -2,10 +2,7 @@ import { GatewayHttpError } from './gatewayErrors';
 import { organizationTeamsPath } from './nativeOrganizationWire';
 import type { OpenRecallBody } from './organizationGovernanceTypes';
 
-/**
- * Organization governance failure codes (existing error envelope `code`), slices 3 to 6. `NOT_FOUND` is
- * slice 1's unknown team.
- */
+/** Governance failure codes (error envelope `code`). `NOT_FOUND` is an unknown team. */
 export const ORGANIZATION_GOVERNANCE_FAILURE_CODES = [
   'INVALID_INPUT',
   'ORGANIZATION_NOT_FOUND',

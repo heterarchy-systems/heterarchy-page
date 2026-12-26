@@ -162,7 +162,6 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
     const outgoing = comm.outgoingByMemberId.get(coordMemberId) ?? [];
     expect(outgoing).toHaveLength(1);
     expect(outgoing[0]?.fullPromptText).toBe(FULL_PROMPT_OVER_450);
-    expect(outgoing[0]?.verifiedReceipt).toBe(true);
 
     // Seed completed console stream buffer so TeamMemberInspectorTabs and DagWorkbenchNodeInspector show live/completed console + MCP proof
     const streamText = [
@@ -186,7 +185,6 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
       workspaceId: WS_ID,
       nodeId: NODE_ID,
       text: streamText,
-      status: 'EXITED',
       exitCode: 0,
     });
 
@@ -220,20 +218,17 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
         attempt: 1,
       },
       turnsUsed: 2,
-      liveStreamText: null,
       deliverableMarkdown: '최종 보고서',
       verdictOutcome: null,
       verdictRationale: null,
       receivedPrompts: [],
       outgoingExchanges: outgoing,
-      updatedAtMs: 2_000,
     };
 
     render(
       <TeamMemberInspectorTabs
         teamName="Research Team"
         member={member}
-        currentTask={null}
         editable={false}
         busy={false}
         onRemoveMember={() => undefined}
@@ -260,7 +255,6 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
     const exchange: CollaborationExchangeRecord = {
       id: 'ex-1',
       dagRunId: RUN_ID_A,
-      runTitle: 'Research Run',
       seq: 9,
       kind: 'delivery',
       fromUnitId: 'team-a',
@@ -274,7 +268,6 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
       summary: '짧은 카드 요약',
       promptPreview: '짧은 미리보기',
       fullPromptText: FULL_PROMPT_OVER_450,
-      verifiedReceipt: true,
       sha256: SHA_256,
       bodyMarkdown: null,
       inFlight: false,
@@ -299,7 +292,6 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
       memberId: 'mem-1',
       handle: 'coordinator',
       roleBucket: 'COORDINATOR',
-      rawRoleKind: 'COORDINATOR',
       stageKind: 'prep',
       subtitle: 'Coordinator',
       engine: 'codex',
@@ -319,9 +311,6 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
       deliverableMd: '완료',
       verdictBanner: null,
       silentChecks: [],
-      usageReceipt: null,
-      writeFiles: [],
-      acceptance: [],
       receivedPrompts: [],
       outgoingHandoffs: [
         {
@@ -391,10 +380,8 @@ describe('Requirement 2a/2b: full sent prompts, Orca live console, [Collab] leak
         isLive: false,
         turnsUsed: b.run.totalTurnsUsed,
         maxTurns: b.run.maxTotalTurns,
-        workingMemberCount: 0,
         completedMemberCount: 0,
         totalParticipatingCount: 0,
-        updatedAtMs: b.run.updatedAtMs,
       }),
     });
     expect(available).toEqual([]);

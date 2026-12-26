@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { GatewayClient } from '../api/gatewayClient';
 import type {
   ModeratorSystemPromptItem,
@@ -13,13 +13,15 @@ export function useModeratorSystemPrompts(client: GatewayClient): {
 } {
   const [prompts, setPrompts] = useState<readonly ModeratorSystemPromptItem[]>([]);
 
+  const latestReadRef = useRef(0);
+
   const refresh = useCallback(
     async (activeClient: GatewayClient = client, signal?: AbortSignal): Promise<void> => {
+      const readId = ++latestReadRef.current;
       try {
         const res = await activeClient.listModeratorSystemPrompts(signal);
-        if (signal?.aborted === true) {
-          return;
-        }
+        // A read that began before an edit must not bring the old list back.
+        if (signal?.aborted === true || readId !== latestReadRef.current) return;
         setPrompts(res.prompts);
       } catch {
         // Keep current list on transient fetch failure.

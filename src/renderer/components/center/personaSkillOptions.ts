@@ -11,7 +11,6 @@ const MAX_OPTION_DESC_CHARS = 64;
 
 export interface PersonaSkillOption {
   readonly id: string;
-  readonly name: string;
   readonly description: string;
   readonly isPersona: boolean;
 }
@@ -45,7 +44,6 @@ export function buildPersonaSkillOptionGroups(
     if (!PERSONA_SKILL_ID_PATTERN.test(id) || byId.has(id)) continue;
     byId.set(id, {
       id,
-      name: skill.name.trim() || id,
       description: skill.description.trim(),
       isPersona: id.startsWith('persona-'),
     });

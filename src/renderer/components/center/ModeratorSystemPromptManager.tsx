@@ -20,6 +20,7 @@ import {
   ShieldIcon,
   TrashIcon,
 } from '../icons/MonolineIcons';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface ModeratorSystemPromptManagerProps {
   readonly prompts: readonly ModeratorSystemPromptItem[] | undefined;
@@ -106,9 +107,7 @@ export function ModeratorSystemPromptManager({
       setEditorOpen(false);
     } catch (error: unknown) {
       setErrorMessage(
-        error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : t('discussionSetup.moderatorPrompts.saveFailed'),
+        describeError(error, t('discussionSetup.moderatorPrompts.saveFailed')),
       );
     } finally {
       setBusy(false);
@@ -130,9 +129,7 @@ export function ModeratorSystemPromptManager({
       setSuccessMessage(t('discussionSetup.moderatorPrompts.deleted', { id: targetId }));
     } catch (error: unknown) {
       setErrorMessage(
-        error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : t('discussionSetup.moderatorPrompts.deleteFailed'),
+        describeError(error, t('discussionSetup.moderatorPrompts.deleteFailed')),
       );
     } finally {
       setBusy(false);

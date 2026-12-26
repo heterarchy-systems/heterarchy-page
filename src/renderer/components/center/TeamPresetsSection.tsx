@@ -20,9 +20,11 @@ import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import { EngineGlyph } from './organization/OrganizationModelPill';
 import { isRetiredTeam } from './organizationLedgerUi';
 import { TeamPresetModal } from './TeamPresetModal';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface TeamPresetsViewBindings {
   readonly presets: readonly TeamPresetItem[];
+  readonly error?: string | null | undefined;
   readonly activeLedger?: NativeOrganizationLedger | null | undefined;
   readonly onUpsertPreset: (request: UpsertTeamPresetRequest) => Promise<void>;
   readonly onDeletePreset: (presetId: string) => Promise<void>;
@@ -151,6 +153,7 @@ export function TeamPresetsSection({
   const [deployingId, setDeployingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const visibleError = actionError ?? bindings.error ?? null;
 
   const ledger = bindings.activeLedger ?? null;
   const activeOrgTeams =
@@ -180,7 +183,7 @@ export function TeamPresetsSection({
         }),
       );
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      setActionError(describeError(err));
     } finally {
       setDeployingId(null);
     }
@@ -249,9 +252,9 @@ export function TeamPresetsSection({
           {notice}
         </p>
       ) : null}
-      {actionError !== null ? (
+      {visibleError !== null ? (
         <p role="alert" className="text-xs text-[var(--error)]">
-          {actionError}
+          {visibleError}
         </p>
       ) : null}
 
@@ -284,7 +287,7 @@ export function TeamPresetsSection({
               onDelete={() => {
                 setActionError(null);
                 void bindings.onDeletePreset(preset.presetId).catch((err: unknown) => {
-                  setActionError(err instanceof Error ? err.message : String(err));
+                  setActionError(describeError(err));
                 });
               }}
             />
@@ -307,11 +310,9 @@ export function TeamPresetsSection({
 
 export function OrganizationTeamPresetShelf({
   presets,
-  disabled,
   onDeployPreset,
 }: {
   readonly presets: readonly TeamPresetItem[];
-  readonly disabled?: boolean | undefined;
   readonly onDeployPreset: (presetId: string) => Promise<void>;
 }): ReactElement | null {
   const { t } = useTranslation();
@@ -321,13 +322,13 @@ export function OrganizationTeamPresetShelf({
   if (presets.length === 0) return null;
 
   const handleClick = async (presetId: string): Promise<void> => {
-    if (deployingId !== null || disabled === true) return;
+    if (deployingId !== null) return;
     setDeployingId(presetId);
     setError(null);
     try {
       await onDeployPreset(presetId);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(describeError(err));
     } finally {
       setDeployingId(null);
     }
@@ -357,7 +358,7 @@ export function OrganizationTeamPresetShelf({
                 key={preset.presetId}
                 type="button"
                 data-testid={`org-deploy-preset-${preset.presetId}`}
-                disabled={disabled === true || deployingId !== null}
+                disabled={deployingId !== null}
                 onClick={() => { void handleClick(preset.presetId); }}
                 className={`inline-flex items-center gap-1.5 rounded-xl bg-[var(--secondary)] hover:bg-[var(--secondary)]/80 px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors cursor-pointer disabled:opacity-50 ${TW_FOCUS_RING}`}
               >

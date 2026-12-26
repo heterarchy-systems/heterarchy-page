@@ -6,13 +6,8 @@ import type { ScheduleTeamTarget } from '../components/center/scheduledFormHelpe
 import type { ScopedExtraBlueprintDraft } from '../components/executions/executionsModel';
 import type { RailDestination } from '../components/rail/LeftIconRail';
 import type { WorkspaceTabId } from '../components/types/uiModels';
-import { isRightPaneEligibleView } from './appContracts';
 
-export function useAppRailAndModalsState(params: {
-  readonly initialView: RailDestination;
-  readonly initiallyOpenWorkspacePane: boolean;
-}) {
-  const { initialView, initiallyOpenWorkspacePane } = params;
+export function useAppRailAndModalsState(initialView: RailDestination) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [chatEnableUiMockups, setChatEnableUiMockups] = useState(false);
   const [centerView, setCenterView] = useState<RailDestination>(initialView);
@@ -23,9 +18,7 @@ export function useAppRailAndModalsState(params: {
 
   const [viewHistory, setViewHistory] = useState<readonly RailDestination[]>([initialView]);
   const [viewHistoryIndex, setViewHistoryIndex] = useState<number>(0);
-  const [workspacePaneOpen, setWorkspacePaneOpen] = useState(
-    isRightPaneEligibleView(initialView) && initiallyOpenWorkspacePane,
-  );
+  const [workspacePaneOpen, setWorkspacePaneOpen] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTabId>('dag');
 
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
@@ -92,8 +85,7 @@ export function useAppRailAndModalsState(params: {
   }, []);
 
   return {
-    sidebarOpen, setSidebarOpen,
-    chatEnableUiMockups, setChatEnableUiMockups,
+    sidebarOpen, chatEnableUiMockups, setChatEnableUiMockups,
     centerView, setCenterView, centerViewRef, setCenterViewRefValue,
     viewHistory, setViewHistory, viewHistoryIndex, setViewHistoryIndex,
     workspacePaneOpen, setWorkspacePaneOpen, workspaceTab, setWorkspaceTab,
@@ -107,7 +99,7 @@ export function useAppRailAndModalsState(params: {
     selectedExecutionRunId, setSelectedExecutionRunId,
     selectedBlueprintId, setSelectedBlueprintId,
     extraBlueprintDrafts, setExtraBlueprintDrafts,
-    pendingBlueprintPromptRef, setPendingBlueprintPrompt, consumePendingBlueprintPrompt,
+    setPendingBlueprintPrompt, consumePendingBlueprintPrompt,
     commandPaletteOpen, setCommandPaletteOpen,
     dagStudioOpen, setDagStudioOpen,
     selectedDiffFilePath, setSelectedDiffFilePath,

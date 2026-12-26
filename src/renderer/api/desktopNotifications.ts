@@ -1,10 +1,6 @@
 /**
- * Renderer-side helper for dual-channel notifications:
- * 1. Always records into the local persistent NotificationCenterStore + triggers a live
- *    in-app toast banner (so notifications are always visible even when macOS suppresses
- *    foreground or unsigned-dev Electron OS banners).
- * 2. Dispatches a native Electron desktop notification via `window.heterarchyDesktop.sendNotification`
- *    (falling back cleanly to browser `Notification` when granted).
+ * Records a notification in the store with a toast, then asks Electron (or the browser) for a native one:
+ * macOS may suppress the native banner, so the toast is never skipped.
  */
 
 import {
@@ -28,10 +24,8 @@ export interface DesktopNotificationOptions {
   readonly epochNumber?: number | null | undefined;
   readonly dedupeKey?: string | null | undefined;
   readonly targetMode?: ConsoleNotificationTargetMode | null | undefined;
-  readonly projectId?: string | null | undefined;
   readonly workspaceId?: string | null | undefined;
   readonly entityId?: string | null | undefined;
-  readonly nodeId?: string | null | undefined;
   readonly eventSeq?: number | null | undefined;
 }
 
@@ -124,10 +118,8 @@ export async function triggerDesktopNotification(
     epochNumber: opts.epochNumber,
     dedupeKey: opts.dedupeKey,
     targetMode: opts.targetMode,
-    projectId: opts.projectId,
     workspaceId: opts.workspaceId,
     entityId: opts.entityId,
-    nodeId: opts.nodeId,
     eventSeq: opts.eventSeq,
     nativeDelivered: false,
     deferGatewayPublish: true,

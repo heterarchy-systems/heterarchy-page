@@ -194,3 +194,8 @@ export function buildUpdatedExecutionPreference(
     rolePromptDigestHex: profile.executionPreference?.rolePromptDigestHex ?? null,
   };
 }
+
+export function resolveReasoningTiers(catalog: ModelCatalogSnapshot, modelId: string): readonly string[] {
+  const found = catalog.modelsById.get(modelId);
+  return found !== undefined && found.effects.length > 0 ? found.effects : STANDARD_REASONING_TIERS;
+}

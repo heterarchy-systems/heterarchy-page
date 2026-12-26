@@ -4,6 +4,7 @@ import {
   MCP_SERVER_ID_RE,
 } from '../../api/wave2ConsoleDecoders';
 import type { McpRegistryTransport } from '../../api/types';
+import { isPlainRecord } from '../../../shared/decode';
 
 export interface ParsedQuickMcpDraft {
   readonly serverId: string;
@@ -35,10 +36,6 @@ const KNOWN_STDIO_RUNNERS = new Set([
   'deno', 'docker', 'pnpm', 'pnpx', 'yarn', 'cargo', 'go', 'java', 'ruby',
 ]);
 const ENV_ASSIGNMENT_RE = /^([A-Z_][A-Z0-9_]{0,127})=(.*)$/;
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isAllowedEnvKey(key: string): boolean {
   return (
@@ -190,7 +187,7 @@ function parseJsonServerEntry(
     };
   }
   return { ok: false, errorKey: 'mcpCatalog.quickPasteErrorInvalidTarget' };
-}
+  }
 
 function deduplicateDraftIds(drafts: readonly ParsedQuickMcpDraft[]): readonly ParsedQuickMcpDraft[] {
   const used = new Set<string>();

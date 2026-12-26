@@ -112,7 +112,7 @@ export function useOrganizationStopActions(params: {
   readonly gatewayUrl?: string | undefined;
   readonly organizationId: string;
   readonly readOnly: boolean;
-  readonly onAfterStop: () => void;
+  readonly onAfterStop: (() => void) | undefined;
 }): OrganizationStopController {
   const { gatewayUrl = DEFAULT_GATEWAY_URL, organizationId, readOnly, onAfterStop } = params;
   const { t } = useTranslation();
@@ -136,7 +136,7 @@ export function useOrganizationStopActions(params: {
               ? t('organization.stop.noTargets')
               : t('organization.stop.teamStopped', { count: abortedCount }),
           });
-          onAfterStop();
+          onAfterStop?.();
         })
         .catch((err: unknown) => {
           setFeedback({ tone: 'error', message: describeOrganizationError(t, err) });
@@ -170,7 +170,7 @@ export function useOrganizationStopActions(params: {
         const pausedCount = res.paused_schedule_ids.length;
         if (abortedCount === 0 && pausedCount === 0) {
           setStopAllError(t('organization.stop.noTargets'));
-          onAfterStop();
+          onAfterStop?.();
           return;
         }
         setStopAllOpen(false);
@@ -181,7 +181,7 @@ export function useOrganizationStopActions(params: {
             schedules: pausedCount,
           }),
         });
-        onAfterStop();
+        onAfterStop?.();
       })
       .catch((err: unknown) => {
         setStopAllError(describeOrganizationError(t, err));

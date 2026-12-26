@@ -142,7 +142,6 @@ export const koDag: LocaleShape<typeof enDag> = {
     chunkLabel: '컨텍스트 {{label}}',
     directMention: '직접 호출',
     formatAria: '프롬프트 표시 형식',
-    markdown: '마크다운',
     copied: '복사됨',
     copy: '복사',
     rawTitle: 'CLI 프로세스 전달 프롬프트 원문 (Wakeup Envelope)',
@@ -270,13 +269,6 @@ export const koDag: LocaleShape<typeof enDag> = {
     renameSave: '이름 저장',
     renameCancel: '이름 수정 취소',
   },
-  roles: {
-    coordinator: 'Coordinator',
-    verifier: 'Verifier',
-    helper: 'Helper',
-    monitor: 'Monitor',
-    worker: 'Worker',
-  },
   state: {
     completed: '완료',
     active: '실행 중',
@@ -284,7 +276,6 @@ export const koDag: LocaleShape<typeof enDag> = {
     converging: '수렴 중',
     replanRequested: '재계획 요청',
     humanReview: '검토 대기',
-    paused: '일시 중단',
     needsDecision: '결정 필요',
     hold: '보류',
   },
@@ -344,10 +335,6 @@ export const koDag: LocaleShape<typeof enDag> = {
     invalidManifestDigest:
       '선언된 쓰기 매니페스트 다이제스트는 64자리 16진수 BLAKE3 해시여야 합니다.',
     selectActiveNode: '이 실행을 연결하기 전에 활성 상태의 Forge DAG 노드를 선택하세요.',
-    requireUuid: '{{label}} 값은 유효한 UUID여야 합니다.',
-    workspaceParticipant: '워크스페이스 참여자 ID',
-    excludedModel: '{{model}} 모델은 현재 제외 목록에 포함되어 있습니다.',
-    maxAgents: 'DAG 실행은 최대 {{max}}명의 에이전트까지 시작할 수 있습니다.',
     insufficientRosterForQuorum: '독립 검증 정족수를 충족하려면 최소 3명의 에이전트가 필요합니다.',
     forgeAnchorRequiredForWrite:
       '워크스페이스 쓰기 권한으로 실행하려면 등록된 Forge 워크스페이스 범위가 필요합니다.',
@@ -356,7 +343,6 @@ export const koDag: LocaleShape<typeof enDag> = {
     noAgents: 'DAG 실행을 시작하려면 최소 1명의 에이전트가 필요합니다.',
     refreshScope:
       '워크스페이스 범위가 오래되어 최신 상태로 갱신했습니다. 다시 실행을 시도해 주세요.',
-    leaseRevision: 'Writer Lease 리비전은 양의 정수여야 합니다.',
     leaseRequired: '워크스페이스 파일을 수정하려면 유효한 Forge Writer Lease가 필요합니다.',
     reusedVerified: '검증 완료된 선행 단계 결과 재사용',
   },

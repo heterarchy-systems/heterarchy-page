@@ -9,6 +9,8 @@ import {
 } from '../../api/types';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
 import type { McpCatalogClient } from './mcpCatalogDataOps';
+import { describeError } from '../../api/gatewayErrors';
+import { useScopeSignal } from '../../hooks/useScopeSignal';
 
 export interface UseMcpPreflightAndCliSyncParams {
   readonly active: boolean;
@@ -109,19 +111,22 @@ export function useMcpPreflightAndCliSync({
     };
   }, [autoKey, client, normalizedWorkspaceId]);
 
+  const scopeSignal = useScopeSignal(client, normalizedWorkspaceId);
+
   const runPreflightAll = useCallback(async (): Promise<void> => {
     const preflightFn = client?.preflightMcpRegistry;
     if (preflightFn === undefined || gatewayHealth !== 'online') return;
+    const signal = scopeSignal();
     setManualPreflightLoading(true);
     try {
-      const response = await preflightFn.call(client, { workspaceId: normalizedWorkspaceId });
-      setPreflightById(indexPreflightItems(response));
+      const response = await preflightFn.call(client, { workspaceId: normalizedWorkspaceId }, signal);
+      if (signal?.aborted !== true) setPreflightById(indexPreflightItems(response));
     } catch (error: unknown) {
-      onError?.(error instanceof Error ? error.message : String(error));
+      if (signal?.aborted !== true) onError?.(describeError(error));
     } finally {
       setManualPreflightLoading(false);
     }
-  }, [client, gatewayHealth, normalizedWorkspaceId, onError]);
+  }, [client, gatewayHealth, normalizedWorkspaceId, onError, scopeSignal]);
 
   const applyCliSync = useCallback(
     async (
@@ -132,6 +137,7 @@ export function useMcpPreflightAndCliSync({
     ): Promise<void> => {
       const syncFn = client?.syncMcpServerCliTargets;
       if (syncFn === undefined || gatewayHealth !== 'online') return;
+      const signal = scopeSignal();
       setSyncingCliKey(`${serverId}:${keySuffix}`);
       try {
         const overview = await syncFn.call(client, serverId, {
@@ -139,14 +145,14 @@ export function useMcpPreflightAndCliSync({
           disconnectClis,
           workspaceId: normalizedWorkspaceId,
         });
-        setCliSyncById(indexCliSyncItems(overview));
+        if (signal?.aborted !== true) setCliSyncById(indexCliSyncItems(overview));
       } catch (error: unknown) {
-        onError?.(error instanceof Error ? error.message : String(error));
+        if (signal?.aborted !== true) onError?.(describeError(error));
       } finally {
         setSyncingCliKey(null);
       }
     },
-    [client, gatewayHealth, normalizedWorkspaceId, onError],
+    [client, gatewayHealth, normalizedWorkspaceId, onError, scopeSignal],
   );
 
   const toggleServerCliTarget = useCallback(

@@ -10,7 +10,6 @@ export const koCore: LocaleShape<typeof enCore> = {
     retrying: '다시 연결 중...',
     cancel: '취소',
     done: '완료',
-    select: '선택',
     selectAll: '전체 선택',
   },
   executions: {
@@ -106,8 +105,6 @@ export const koCore: LocaleShape<typeof enCore> = {
     memory: {
       sectionTitle: 'DAG 정산 장기기억 승격 대기 (ADR 후보)',
       sectionSubtitle: 'DAG 정산 시 오너 판단 보류로 분류된 ADR 후보를 검토해 Alexandria Vault에 승격합니다.',
-      loading: '승격 대기 중인 정산 메모리를 확인하는 중…',
-      empty: '검토를 기다리는 정산 메모리 후보가 없습니다.',
       promoteBtn: 'Alexandria에 승격',
       holdBtn: '보류',
       discardBtn: '폐기',
@@ -148,6 +145,7 @@ export const koCore: LocaleShape<typeof enCore> = {
         COORDINATOR_ESCALATE_OWNER_DECISION: '조율자가 오너 판단으로 상신함',
         MALFORMED_DECISION_RECEIPT: '결정 영수증 형식 오류',
         MANUAL_PAUSE_REQUESTED: '수동 오너 검토 요청됨',
+        PROVIDER_UNAVAILABLE: '모델 제공자 또는 러너 사용 불가',
       },
     },
     scheduleCircuits: {
@@ -574,7 +572,6 @@ export const koCore: LocaleShape<typeof enCore> = {
     changed: '등록 정보가 변경되었습니다. 목록을 새로고침하고 다시 확인하세요.',
     conflict: '다른 워크스페이스와 연결을 공유하고 있어 삭제할 수 없습니다.',
     unknown: '삭제 결과를 확인하지 못했습니다. 목록을 새로고침해 등록 상태를 확인하세요.',
-    offline: '게이트웨이에 연결되지 않았습니다. 연결한 뒤 다시 시도하세요.',
   },
   projects: {
     create: {
@@ -681,9 +678,6 @@ export const koCore: LocaleShape<typeof enCore> = {
     settling: '정산 중...',
     settle: '2. Forge 정산',
     empty: '아직 기록된 후보 파일 변경이 없습니다.',
-  },
-  terminal: {
-    close: '터미널 닫기',
   },
   chat: {
     loadedSkill: '스킬 불러옴',
@@ -828,18 +822,10 @@ export const koCore: LocaleShape<typeof enCore> = {
       groupNotification: '알림',
       switchWorkspace: '워크스페이스 전환: {{name}}',
     },
-    open: '알림 히스토리 열기',
-    title: '알림 히스토리 ({{backend}})',
-    redisConnected: 'Redis Pub/Sub 연결됨',
-    localBackup: '로컬 백업',
-    history: '알림 히스토리',
     markAllRead: '모두 읽음',
-    close: '알림 히스토리 닫기',
-    retention: '최대 3일 보관',
     localBackupMode: '로컬 백업 모드',
     emptyUnread: '읽지 않은 알림이 없어요.',
     empty: '아직 도착한 알림이 없어요.',
-    unread: '읽지 않음',
     delete: '알림 삭제',
     live: '실시간 알림',
     dismissToast: '알림 배너 닫기',
@@ -912,7 +898,6 @@ export const koCore: LocaleShape<typeof enCore> = {
     resetAt: '{{time}} 갱신',
     quotaUpdateRequired: 'Gateway 업데이트 필요',
     quotaUnavailable: '조회 불가',
-    profileUnavailable: '사용 불가',
     profileTag: '프로파일 · {{name}}',
   },
   markdown: {

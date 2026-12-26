@@ -1,9 +1,6 @@
 /**
- * Persistent Electron desktop runtime settings (`publicDomain` & `excludedBuildRoot`).
- *
- * Stored on local disk at `~/.heterarchy/runtime/state/desktop-settings.json`
- * (mode `0o600`, parent directory `0o700`), overridable via
- * `HETERARCHY_DESKTOP_SETTINGS_PATH` for isolated tests.
+ * Desktop settings in `~/.heterarchy/runtime/state/desktop-settings.json` (file 0600, directory 0700).
+ * `HETERARCHY_DESKTOP_SETTINGS_PATH` overrides the path.
  */
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -26,19 +23,13 @@ export interface PersistedDesktopRuntimeSettings {
 }
 
 export interface DesktopRuntimeSettingsStoreOptions {
-  readonly settingsPath?: string | undefined;
-  readonly envSettingsPath?: string | undefined;
   readonly homeDirectory?: string | undefined;
 }
 
 export function resolveDesktopRuntimeSettingsPath(
   options?: DesktopRuntimeSettingsStoreOptions,
 ): string {
-  const explicit = options?.settingsPath?.trim();
-  if (explicit !== undefined && explicit.length > 0) {
-    return explicit;
-  }
-  const fromEnv = (options?.envSettingsPath ?? process.env.HETERARCHY_DESKTOP_SETTINGS_PATH)?.trim();
+  const fromEnv = process.env.HETERARCHY_DESKTOP_SETTINGS_PATH?.trim();
   if (fromEnv !== undefined && fromEnv.length > 0) {
     return fromEnv;
   }
@@ -120,9 +111,8 @@ export function normalizeExcludedBuildRoot(raw: string | null): string | null {
   return `/${segments.join('/')}`;
 }
 
-export type DesktopRuntimeSettingsLoadResult =
+type DesktopRuntimeSettingsLoadResult =
   | { readonly kind: 'loaded'; readonly settings: PersistedDesktopRuntimeSettings }
-  | { readonly kind: 'missing'; readonly settings: PersistedDesktopRuntimeSettings }
   | {
       readonly kind: 'corrupt';
       readonly reason: string;
@@ -155,12 +145,12 @@ function normalizeFieldChecked(
   }
 }
 
-export function loadDesktopRuntimeSettingsDetailed(
+function loadDesktopRuntimeSettingsDetailed(
   options?: DesktopRuntimeSettingsStoreOptions,
 ): DesktopRuntimeSettingsLoadResult {
   const filePath = resolveDesktopRuntimeSettingsPath(options);
   if (!existsSync(filePath)) {
-    return { kind: 'missing', settings: EMPTY_DESKTOP_SETTINGS };
+    return { kind: 'loaded', settings: EMPTY_DESKTOP_SETTINGS };
   }
   let parsed: unknown;
   try {

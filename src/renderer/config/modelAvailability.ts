@@ -35,7 +35,6 @@ export type ModelQuotaGroup = 'codex' | 'gemini' | 'agy_claude' | 'claude';
 export type QuotaSummaryGroup = 'codex' | 'antigravity' | 'claude';
 
 export interface ModelAvailability {
-  readonly modelId: string;
   readonly status: ModelAvailabilityStatus;
   readonly usable: boolean;
   readonly group: ModelQuotaGroup;
@@ -51,8 +50,6 @@ export interface QuotaGroupSummary {
   readonly label: string;
   readonly status: ModelAvailabilityStatus;
   readonly usable: boolean;
-  readonly remainingPct: number | null;
-  readonly resetsAtSec: number | null;
   readonly badgeLabel: string;
   readonly resetLabel: string | null;
 }
@@ -266,7 +263,7 @@ export function buildModelAvailabilityMap(
       result = evaluateModelQuotaState(text, model, group, quotas, cliSettings);
       bucketCache.set(key, result);
     }
-    map.set(model.id, { modelId: model.id, ...result });
+    map.set(model.id, { ...result });
   }
   return map;
 }
@@ -293,8 +290,6 @@ function makeCliSummaryUnavailable(
     label,
     status: 'unavailable',
     usable: false,
-    remainingPct: null,
-    resetsAtSec: null,
     badgeLabel: text.t(badgeKey),
     resetLabel: null,
   };
@@ -306,8 +301,6 @@ function makeUnknownSummary(text: AvailabilityText, group: QuotaSummaryGroup, la
     label,
     status: 'unknown',
     usable: true,
-    remainingPct: null,
-    resetsAtSec: null,
     badgeLabel: text.t('availability.unknown'),
     resetLabel: null,
   };
@@ -377,8 +370,6 @@ function summarizeProviderSubPools(
       label,
       status: 'exhausted',
       usable: false,
-      remainingPct: 0,
-      resetsAtSec,
       badgeLabel: text.t('availability.exhausted'),
       resetLabel: formatResetLabel(resetsAtSec, text.locale),
     };
@@ -396,8 +387,6 @@ function summarizeProviderSubPools(
       label,
       status: 'low',
       usable: true,
-      remainingPct: activePool.remainingPct,
-      resetsAtSec: activePool.resetsAtSec,
       badgeLabel: text.t('availability.remainingPartial', { pct: formatRemainingPct(activePool.remainingPct, text.locale), pool: exhaustedName }),
       resetLabel: formatResetLabel(activePool.resetsAtSec, text.locale),
     };
@@ -408,8 +397,6 @@ function summarizeProviderSubPools(
     label,
     status: limitingUsable.remainingPct <= 10 ? 'low' : 'available',
     usable: true,
-    remainingPct: limitingUsable.remainingPct,
-    resetsAtSec: limitingUsable.resetsAtSec,
     badgeLabel: text.t('availability.remaining', { pct: formatRemainingPct(limitingUsable.remainingPct, text.locale) }),
     resetLabel: formatResetLabel(limitingUsable.resetsAtSec, text.locale),
   };
@@ -443,8 +430,6 @@ function buildCodexQuotaSummary(
       label: 'Codex',
       status: 'exhausted',
       usable: false,
-      remainingPct: 0,
-      resetsAtSec,
       badgeLabel: text.t('availability.exhausted'),
       resetLabel,
     };
@@ -454,8 +439,6 @@ function buildCodexQuotaSummary(
     label: 'Codex',
     status: remainingPct <= LOW_QUOTA_THRESHOLD_PCT ? 'low' : 'available',
     usable: true,
-    remainingPct,
-    resetsAtSec,
     badgeLabel: text.t('availability.remaining', { pct: formatRemainingPct(remainingPct, text.locale) }),
     resetLabel,
   };

@@ -1,6 +1,4 @@
-// Domain decoders (dagRunControlDecoders) — split from src/renderer/api/decoders.ts.
-
-import { decodeArray, expectBoolean, expectEnum, expectNullable, expectOptionalField, expectRecord, requireField } from '../../../shared/decode';
+import { enumOf, expectBoolean, expectOptionalField, expectRecord, field, listOf, nullableField, nullableOf } from '../../../shared/decode';
 import { parseDagRunEventSeq, parseDagRunId, parseDagRunMemberId, parseWorkspaceId } from '../../../shared/ids';
 import { decodeConvergenceLoopSpec, decodeConvergenceRoundRecord, decodeEdgeDispatchedPromptReceipt } from '../dagConvergenceDecoders';
 import { decodeDagRunAcceptanceCriteria } from '../dagRunAcceptanceCriteria';
@@ -17,10 +15,10 @@ export function decodeLaunchDagRunResponse(
 ): LaunchDagRunResponse {
   const path = 'orchestration.dagRun.launch';
   const rec = expectRecord(value, path);
-  const run = decodeDagRun(requireField(rec, 'run', path), `${path}.run`);
-  const members = decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeDagRunMember);
-  const driverStatus = expectEnum(requireField(rec, 'driverStatus', path), `${path}.driverStatus`, DAG_RUN_DRIVER_STATUSES);
-  const replayed = expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`);
+  const run = field(rec, 'run', path, decodeDagRun);
+  const members = field(rec, 'members', path, listOf(decodeDagRunMember));
+  const driverStatus = field(rec, 'driverStatus', path, enumOf(DAG_RUN_DRIVER_STATUSES));
+  const replayed = field(rec, 'replayed', path, expectBoolean);
   if (expectedWorkspaceId !== undefined) {
     requireCorrelation(run.workspaceId, expectedWorkspaceId, `${path}.run.workspaceId`);
   }
@@ -40,9 +38,9 @@ export function decodeDagRunDriverControlResponse(
 ): DagRunDriverControlResponse {
   const { workspaceId, dagRunId, path } = expected;
   const rec = expectRecord(value, path);
-  const run = decodeDagRun(requireField(rec, 'run', path), `${path}.run`);
-  const members = decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeDagRunMember);
-  const driverStatus = expectEnum(requireField(rec, 'driverStatus', path), `${path}.driverStatus`, DAG_RUN_DRIVER_STATUSES);
+  const run = field(rec, 'run', path, decodeDagRun);
+  const members = field(rec, 'members', path, listOf(decodeDagRunMember));
+  const driverStatus = field(rec, 'driverStatus', path, enumOf(DAG_RUN_DRIVER_STATUSES));
   const terminalDisposition = decodeOptionalTerminalDisposition(rec, path);
   const terminalSummary = decodeOptionalTerminalSummary(rec, path);
   requireCorrelation(run.workspaceId, workspaceId, `${path}.run.workspaceId`);
@@ -67,37 +65,17 @@ export function decodeDagRunInspection(value: unknown, path = 'dagRun.inspection
   const driverStatus = decodeOptionalDriverStatus(rec, path);
   const terminalDisposition = decodeOptionalTerminalDisposition(rec, path);
   const terminalSummary = decodeOptionalTerminalSummary(rec, path);
-  const convergenceLoop = expectOptionalField(rec, 'convergenceLoop', path, (v, p) =>
-    expectNullable(v, p, decodeConvergenceLoopSpec),
-  );
-  const convergenceRounds = expectOptionalField(rec, 'convergenceRounds', path, (v, p) =>
-    decodeArray(v, p, decodeConvergenceRoundRecord),
-  );
-  const promptReceipts = expectOptionalField(rec, 'promptReceipts', path, (v, p) =>
-    decodeArray(v, p, decodeEdgeDispatchedPromptReceipt),
-  );
-  const settlementMode = expectOptionalField(rec, 'settlementMode', path, (v, p) =>
-    expectNullable(v, p, decodeDagSettlementMode),
-  );
-  const settlementQuality = expectOptionalField(rec, 'settlementQuality', path, (v, p) =>
-    expectNullable(v, p, decodeSettlementQualityKind),
-  );
-  const activeEscalation = expectOptionalField(rec, 'activeEscalation', path, (v, p) =>
-    expectNullable(v, p, decodeDagRunEscalation),
-  );
+  const convergenceLoop = expectOptionalField(rec, 'convergenceLoop', path, nullableOf(decodeConvergenceLoopSpec));
+  const convergenceRounds = expectOptionalField(rec, 'convergenceRounds', path, listOf(decodeConvergenceRoundRecord));
+  const promptReceipts = expectOptionalField(rec, 'promptReceipts', path, listOf(decodeEdgeDispatchedPromptReceipt));
+  const settlementMode = expectOptionalField(rec, 'settlementMode', path, nullableOf(decodeDagSettlementMode));
+  const settlementQuality = expectOptionalField(rec, 'settlementQuality', path, nullableOf(decodeSettlementQualityKind));
+  const activeEscalation = expectOptionalField(rec, 'activeEscalation', path, nullableOf(decodeDagRunEscalation));
   return {
-    run: decodeDagRun(requireField(rec, 'run', path), `${path}.run`),
-    members: decodeArray(requireField(rec, 'members', path), `${path}.members`, decodeDagRunMember),
-    verificationPanel: expectNullable(
-      requireField(rec, 'verificationPanel', path),
-      `${path}.verificationPanel`,
-      decodeDagRunVerificationPanel,
-    ),
-    verdicts: decodeArray(
-      requireField(rec, 'verdicts', path),
-      `${path}.verdicts`,
-      decodeDagRunVerdict,
-    ),
+    run: field(rec, 'run', path, decodeDagRun),
+    members: field(rec, 'members', path, listOf(decodeDagRunMember)),
+    verificationPanel: nullableField(rec, 'verificationPanel', path, decodeDagRunVerificationPanel),
+    verdicts: field(rec, 'verdicts', path, listOf(decodeDagRunVerdict)),
     ...(driverStatus !== undefined ? { driverStatus } : {}),
     ...(terminalDisposition !== undefined ? { terminalDisposition } : {}),
     ...(terminalSummary !== undefined ? { terminalSummary } : {}),
@@ -115,17 +93,9 @@ export function decodeDagRunEventsPage(value: unknown): DagRunEventsPage {
   const path = 'dagRun.eventsPage';
   const rec = expectRecord(value, path);
   return {
-    events: decodeArray(
-      requireField(rec, 'events', path),
-      `${path}.events`,
-      decodeDagRunEvent,
-    ),
-    nextAfterSeq: expectNullable(
-      requireField(rec, 'nextAfterSeq', path),
-      `${path}.nextAfterSeq`,
-      (v, p) => parseDagRunEventSeq(v, p),
-    ),
-    hasMore: expectBoolean(requireField(rec, 'hasMore', path), `${path}.hasMore`),
+    events: field(rec, 'events', path, listOf(decodeDagRunEvent)),
+    nextAfterSeq: nullableField(rec, 'nextAfterSeq', path, parseDagRunEventSeq),
+    hasMore: field(rec, 'hasMore', path, expectBoolean),
   };
 }
 
@@ -133,18 +103,10 @@ export function decodePostDagRunEventResponse(value: unknown): PostDagRunEventRe
   const path = 'dagRun.postEvent';
   const rec = expectRecord(value, path);
   return {
-    event: decodeDagRunEvent(requireField(rec, 'event', path), `${path}.event`),
-    wokenMemberIds: decodeArray(
-      requireField(rec, 'wokenMemberIds', path),
-      `${path}.wokenMemberIds`,
-      (v, p) => parseDagRunMemberId(v, p),
-    ),
-    coalescedWakeMemberIds: decodeArray(
-      requireField(rec, 'coalescedWakeMemberIds', path),
-      `${path}.coalescedWakeMemberIds`,
-      (v, p) => parseDagRunMemberId(v, p),
-    ),
-    replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
+    event: field(rec, 'event', path, decodeDagRunEvent),
+    wokenMemberIds: field(rec, 'wokenMemberIds', path, listOf(parseDagRunMemberId)),
+    coalescedWakeMemberIds: field(rec, 'coalescedWakeMemberIds', path, listOf(parseDagRunMemberId)),
+    replayed: field(rec, 'replayed', path, expectBoolean),
   };
 }
 
@@ -152,13 +114,9 @@ export function decodeConvergeDagRunResponse(value: unknown): ConvergeDagRunResp
   const path = 'dagRun.converge';
   const rec = expectRecord(value, path);
   return {
-    run: decodeDagRun(requireField(rec, 'run', path), `${path}.run`),
-    settled: expectBoolean(requireField(rec, 'settled', path), `${path}.settled`),
-    gate: expectNullable(
-      requireField(rec, 'gate', path),
-      `${path}.gate`,
-      decodeDagRunConvergenceGate,
-    ),
+    run: field(rec, 'run', path, decodeDagRun),
+    settled: field(rec, 'settled', path, expectBoolean),
+    gate: nullableField(rec, 'gate', path, decodeDagRunConvergenceGate),
   };
 }
 
@@ -168,12 +126,9 @@ export function decodeDeleteDagRunResponse(
 ): DeleteDagRunResponse {
   const path = 'orchestration.dagRun.delete';
   const rec = expectRecord(value, path);
-  const workspaceId = parseWorkspaceId(
-    requireField(rec, 'workspaceId', path),
-    `${path}.workspaceId`,
-  );
-  const dagRunId = parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`);
-  const deleted = expectBoolean(requireField(rec, 'deleted', path), `${path}.deleted`);
+  const workspaceId = field(rec, 'workspaceId', path, parseWorkspaceId);
+  const dagRunId = field(rec, 'dagRunId', path, parseDagRunId);
+  const deleted = field(rec, 'deleted', path, expectBoolean);
   if (expected?.workspaceId !== undefined) {
     requireCorrelation(workspaceId, expected.workspaceId, `${path}.workspaceId`);
   }

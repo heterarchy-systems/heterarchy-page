@@ -29,7 +29,10 @@ export function registerModuleControlIpc(
     event.preventDefault();
     if (quitting) return;
     quitting = true;
-    void controller.whenIdle().then(() => { quitting = false; app.quit(); });
+    void controller.whenIdle().then(() => {
+      quitting = false;
+      app.quit();
+    });
   });
   const authorize = (event: Electron.IpcMainInvokeEvent): Electron.BrowserWindow => {
     const window = BrowserWindow.fromWebContents(event.sender);

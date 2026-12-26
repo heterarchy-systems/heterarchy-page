@@ -1,7 +1,6 @@
 import { memo, useRef, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useReducedMotion } from 'motion/react';
-import type { ComposerDagTarget, ComposerDagAuthority } from '../../api/runComposerDag';
 import type { SkillPackageItem } from '../../api/types';
 import type { ModelAvailability } from '../../config/modelAvailability';
 import type { BenchmarkModelSpec, ModelProviderFamilyTab } from '../../config/modelCatalog';
@@ -57,10 +56,6 @@ export interface FloatingComposerProps {
   readonly modelMode?: ExecutionModelModeControl | undefined;
   readonly modelAvailability?: ReadonlyMap<string, ModelAvailability> | undefined;
   readonly dagAgentCount?: number | undefined;
-  readonly dagAuthority?: ComposerDagAuthority | undefined;
-  readonly onDagAuthorityChange?: ((authority: ComposerDagAuthority) => void) | undefined;
-  readonly dagTarget?: ComposerDagTarget | undefined;
-  readonly onDagTargetChange?: ((target: ComposerDagTarget) => void) | undefined;
   readonly organizationTeams?: readonly OrganizationTeamOption[] | undefined;
   readonly selectedTeamId?: string | null | undefined;
   readonly onChangeSelectedTeamId?: ((teamId: string | null) => void) | undefined;
@@ -72,7 +67,6 @@ export interface FloatingComposerProps {
   readonly skills: readonly WorkspaceSkillView[];
   readonly skillPackages?: readonly SkillPackageItem[] | undefined;
   readonly profiles: readonly AgentProfileView[];
-  readonly selectedProfileId: string | null;
   readonly isSubmitting: boolean;
   readonly mutationsLocked: boolean;
   readonly onChangeDraftText: (nextText: string) => void;
@@ -90,12 +84,9 @@ export interface FloatingComposerProps {
   readonly onUploadMedia?: ConsoleMediaUploader | undefined;
   readonly onSubmitPrompt: (overridePromptText?: string, meta?: ComposerSubmitMeta) => Promise<void>;
   readonly onCancelSubmit?: (() => void) | undefined;
-  /** Controlled Fast Mode. When omitted the composer keeps its own internal state. */
-  readonly fastMode?: boolean | undefined;
-  readonly onToggleFastMode?: ((next: boolean) => void) | undefined;
   /** Fired on mount and whenever model, provider tab, effect or Fast Mode changes. */
   readonly onSelectionChange?: ((selection: ComposerSelection) => void) | undefined;
-  /** Optional G1 preflight interview gate check for DAG submissions. */
+  /** Preflight interview gate for DAG submissions. */
   readonly onEvaluatePreflightCoverage?: EvaluatePreflightCoverageFn | undefined;
 }
 
@@ -134,8 +125,6 @@ function FloatingComposerImpl(props: FloatingComposerProps): ReactElement {
     onSelectProfile: props.onSelectProfile,
     onCycleApprovalMode: props.onCycleApprovalMode,
     onDelegateFullAccess: props.onDelegateFullAccess,
-    fastModeProp: props.fastMode,
-    onToggleFastMode: props.onToggleFastMode,
     onSelectionChange: props.onSelectionChange,
   });
 

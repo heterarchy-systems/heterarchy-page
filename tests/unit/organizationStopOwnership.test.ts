@@ -4,8 +4,7 @@ import { tryParseWorkspaceId } from '../../src/renderer/api/snapshotOutputHelper
 import {
   countOwnedOrganizationStopTargets,
   hasOwnedOpenTeamRun,
-  organizationPollingDelayMs,
-} from '../../src/renderer/components/center/organization/useOrganizationLiveSync';
+} from '../../src/renderer/components/center/organization/useOrganizationStopActions';
 import type {
   OrganizationCollaborationGraph,
   TeamActiveTaskSummary,
@@ -32,10 +31,8 @@ function task(dagRunId: string, ownerTeamId: string | null): TeamActiveTaskSumma
     isLive: true,
     turnsUsed: 1,
     maxTurns: 5,
-    workingMemberCount: 1,
     completedMemberCount: 0,
     totalParticipatingCount: 1,
-    updatedAtMs: 100,
   };
 }
 
@@ -91,9 +88,6 @@ describe('organization stop ownership', () => {
   it('does not expose a stop action to a team that only participates in another team’s run', () => {
     const ownedRun = task('run-owned', OWNER_TEAM_ID);
     const activity: TeamFolderActivityProjection = {
-      teamId: EXTERNAL_TEAM_ID,
-      teamName: 'External verifier',
-      charterPurpose: 'Verify another team’s result',
       activeMission: null,
       status: 'working',
       workingCount: 1,
@@ -111,9 +105,6 @@ describe('organization stop ownership', () => {
     const ownedRun = task('run-owned', OWNER_TEAM_ID);
     const externalRun = task('run-external', EXTERNAL_TEAM_ID);
     const activity: TeamFolderActivityProjection = {
-      teamId: OWNER_TEAM_ID,
-      teamName: 'Owner team',
-      charterPurpose: 'Owns the run',
       activeMission: null,
       status: 'working',
       workingCount: 1,
@@ -161,12 +152,5 @@ describe('organization stop ownership', () => {
       teamsById: new Map(),
       graph,
     })).toEqual({ runs: 1, schedules: 0 });
-  });
-
-  it('uses the event stream with a slower snapshot fallback and restores fast polling on disconnect', () => {
-    expect(organizationPollingDelayMs(true, true)).toBe(3_000);
-    expect(organizationPollingDelayMs(false, true)).toBe(8_000);
-    expect(organizationPollingDelayMs(true, false)).toBe(1_500);
-    expect(organizationPollingDelayMs(false, false)).toBe(4_000);
   });
 });

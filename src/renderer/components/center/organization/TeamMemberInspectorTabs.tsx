@@ -15,7 +15,6 @@ import {
   type InspectorTabId,
 } from './TeamMemberInspectorPanes';
 import type {
-  TeamActiveTaskSummary,
   TeamMemberLiveActivity,
   TeamMemberLiveActivityStatus,
 } from './organizationViewContracts';
@@ -26,14 +25,12 @@ export interface TeamMemberInspectorTabsProps {
   readonly teamName: string;
   readonly memberCount?: number | undefined;
   readonly member: TeamMemberLiveActivity;
-  readonly currentTask: TeamActiveTaskSummary | null;
   readonly streamClient?: SnapshotStreamClient | undefined;
   readonly initialTab?: InspectorTabId | undefined;
   readonly focusTabNonce?: number | undefined;
   readonly editable: boolean;
   readonly busy: boolean;
   readonly onRemoveMember: (participationId: string) => void;
-  readonly onOpenRunInWorkbench?: ((dagRunId: string, profileId?: string | null) => void) | undefined;
   readonly onJumpToRecipient?:
     | ((toTeamId: string | null, toProfileId: string | null, initialTab?: InspectorTabId) => void)
     | undefined;
@@ -146,7 +143,6 @@ export function TeamMemberInspectorTabs({
     snapshotId: targetSnapshotId,
     filter: member.snapshotFilter ?? null,
     enabled: targetSnapshotId !== null,
-    fallbackText: member.liveStreamText,
   });
 
   const minMembersLocked = memberCount !== undefined && memberCount <= TEAM_SIZE_MIN;

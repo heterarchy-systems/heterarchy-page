@@ -1,11 +1,7 @@
 import type { RequestId } from '../../shared/ids';
 import type { NativeTeamLeadership } from './nativeOrganizationTypes';
 
-/**
- * Organization slice 2 (merit loop) wire shapes, served by the Gateway BFF at
- * `/orchestrations/organizations/{organizationId}/teams/{teamId}/missions…`.
- * Times are epoch milliseconds; weights are exact integers.
- */
+/** Wire shapes of team missions. Times are epoch ms; weights are exact integers. */
 
 export type MissionState = 'OPEN' | 'CLOSED';
 export type MissionCloseReason = 'ABANDONED_BEFORE_START' | 'TEAM_RETIRED' | 'PLAN_DECIDED' | 'PLAN_REPLANNED';

@@ -229,9 +229,7 @@ export function harnessStepsToStepSpecs(
     role: step.role,
     shortLabel: step.shortLabel,
     title: step.title,
-    instruction: step.instruction,
     ...(step.opening ? { opening: true as const } : {}),
-    ...(step.blindParallel ? { blindParallel: true as const } : {}),
     ...(step.convergenceGate ? { convergenceGate: true as const } : {}),
   }));
 }
@@ -305,11 +303,8 @@ export function sessionToStepSpecs(
     role: step.role,
     shortLabel: step.shortLabel,
     title: step.title,
-    instruction: step.instruction,
     ...(step.opening ? { opening: true as const } : {}),
-    ...(step.blindParallel ? { blindParallel: true as const } : {}),
     ...(step.convergenceGate ? { convergenceGate: true as const } : {}),
-    isSteering: step.isSteering,
     status: step.status,
   }));
 }

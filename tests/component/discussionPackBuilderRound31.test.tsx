@@ -170,7 +170,6 @@ function buildAvailabilityWithClaudeExhausted(): ReadonlyMap<string, ModelAvaila
     [
       'claude-opus-5-5',
       {
-        modelId: 'claude-opus-5-5',
         status: 'exhausted',
         usable: false,
         group: 'claude',
@@ -184,7 +183,6 @@ function buildAvailabilityWithClaudeExhausted(): ReadonlyMap<string, ModelAvaila
     [
       'gpt-6.2-sol',
       {
-        modelId: 'gpt-6.2-sol',
         status: 'available',
         usable: true,
         group: 'codex',
@@ -198,7 +196,6 @@ function buildAvailabilityWithClaudeExhausted(): ReadonlyMap<string, ModelAvaila
     [
       'gpt-6-astra',
       {
-        modelId: 'gpt-6-astra',
         status: 'available',
         usable: true,
         group: 'codex',
@@ -212,7 +209,6 @@ function buildAvailabilityWithClaudeExhausted(): ReadonlyMap<string, ModelAvaila
     [
       'gemini-4-carbon',
       {
-        modelId: 'gemini-4-carbon',
         status: 'available',
         usable: true,
         group: 'gemini',

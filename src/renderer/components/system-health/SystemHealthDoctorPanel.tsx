@@ -14,6 +14,7 @@ import { useSkipInitialFetch } from '../../config/bootstrapPolicy';
 import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_CARD } from '../../styles/twTokens';
 import { AlertIcon, CheckIcon, PlayIcon, RefreshIcon, ShieldIcon } from '../icons/MonolineIcons';
 import type { GatewayHealthTone } from '../rail/LeftIconRail';
+import { describeError } from '../../api/gatewayErrors';
 
 export type SystemHealthClient = Partial<
   Pick<GatewayClient, 'getSystemHealth' | 'runDoctorPlaybook'>
@@ -388,7 +389,7 @@ function useSystemHealthPanelController(params: {
       await loadHealth(false);
     } catch (error: unknown) {
       if (mountedRef.current) {
-        setErrorMessage(error instanceof Error ? error.message : t('errors.unknownGateway'));
+        setErrorMessage(describeError(error, t('errors.unknownGateway')));
       }
     } finally {
       if (mountedRef.current) {

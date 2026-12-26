@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GatewayHttpError } from '../../api/gatewayErrors';
+import { GatewayHttpError, describeError } from '../../api/gatewayErrors';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
@@ -183,7 +183,7 @@ export function ScheduledCreateForm(props: ScheduledCreateFormProps): ReactEleme
       if (submitError instanceof GatewayHttpError && submitError.code === 'SCHEDULE_ORGANIZATION_NOT_IN_PROJECT') {
         setError(t('admin.scheduleErrors.organizationNotInProject'));
       } else {
-        setError(submitError instanceof Error ? submitError.message : t('admin.scheduledForm.saveFailed'));
+        setError(describeError(submitError, t('admin.scheduledForm.saveFailed')));
       }
     } finally {
       setIsSubmitting(false);

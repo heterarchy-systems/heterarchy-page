@@ -1,15 +1,17 @@
 import {
   decodeArray,
+  enumOf,
   expectArray,
   expectBoolean,
-  expectEnum,
-  expectInteger,
   expectNonEmptyString,
   expectNullable,
   expectOptionalField,
   expectRecord,
   expectString,
-  requireField,
+  field,
+  nonNegativeInt,
+  nullableField,
+  optionalNullableField,
 } from '../../../shared/decode';
 import type {
   MountedMcpAccessClass,
@@ -26,36 +28,21 @@ export function decodeMountedMcpReceiptItem(
 ): MountedMcpReceiptItem {
   const rec = expectRecord(value, path);
   return {
-    serverId: expectNonEmptyString(requireField(rec, 'server_id', path), `${path}.server_id`),
-    transport: expectNonEmptyString(requireField(rec, 'transport', path), `${path}.transport`),
-    accessClass: expectEnum(
-      requireField(rec, 'access_class', path),
-      `${path}.access_class`,
-      MCP_ACCESS_CLASSES,
-    ),
-    readOnlyTools: expectBoolean(
-      requireField(rec, 'read_only_tools', path),
-      `${path}.read_only_tools`,
-    ),
-    bridged: expectBoolean(requireField(rec, 'bridged', path), `${path}.bridged`),
-    warmRunning: expectBoolean(requireField(rec, 'warm_running', path), `${path}.warm_running`),
-    initialized: expectBoolean(requireField(rec, 'initialized', path), `${path}.initialized`),
-    toolsCount: expectNullable(
-      requireField(rec, 'tools_count', path),
-      `${path}.tools_count`,
-      (inner, innerPath) => expectInteger(inner, innerPath, { min: 0 }),
-    ),
+    serverId: field(rec, 'server_id', path, expectNonEmptyString),
+    transport: field(rec, 'transport', path, expectNonEmptyString),
+    accessClass: field(rec, 'access_class', path, enumOf(MCP_ACCESS_CLASSES)),
+    readOnlyTools: field(rec, 'read_only_tools', path, expectBoolean),
+    bridged: field(rec, 'bridged', path, expectBoolean),
+    warmRunning: field(rec, 'warm_running', path, expectBoolean),
+    initialized: field(rec, 'initialized', path, expectBoolean),
+    toolsCount: nullableField(rec, 'tools_count', path, nonNegativeInt),
     availableTools:
       expectOptionalField(rec, 'available_tools', path, (inner, innerPath) =>
         expectNullable(inner, innerPath, (arr, arrPath) =>
           decodeArray(expectArray(arr, arrPath), arrPath, expectString),
         ),
       ) ?? [],
-    lastError: expectNullable(
-      requireField(rec, 'last_error', path),
-      `${path}.last_error`,
-      expectString,
-    ),
+    lastError: nullableField(rec, 'last_error', path, expectString),
   };
 }
 
@@ -74,18 +61,10 @@ export function decodeMountedMcpExecutionSummary(
   const base = decodeMountedMcpReceiptItem(rec, path);
   return {
     ...base,
-    toolCallsOk: expectInteger(
-      requireField(rec, 'tool_calls_ok', path),
-      `${path}.tool_calls_ok`,
-      { min: 0 },
-    ),
-    toolCallsFailed: expectInteger(
-      requireField(rec, 'tool_calls_failed', path),
-      `${path}.tool_calls_failed`,
-      { min: 0 },
-    ),
+    toolCallsOk: field(rec, 'tool_calls_ok', path, nonNegativeInt),
+    toolCallsFailed: field(rec, 'tool_calls_failed', path, nonNegativeInt),
     toolsCalled: decodeArray(
-      expectArray(requireField(rec, 'tools_called', path), `${path}.tools_called`),
+      field(rec, 'tools_called', path, expectArray),
       `${path}.tools_called`,
       expectString,
     ),
@@ -99,7 +78,7 @@ export function decodeRunMcpExecutionReceipt(
   const rec = expectRecord(value, path);
   return {
     servers: decodeArray(
-      expectArray(requireField(rec, 'servers', path), `${path}.servers`),
+      field(rec, 'servers', path, expectArray),
       `${path}.servers`,
       decodeMountedMcpExecutionSummary,
     ),
@@ -112,9 +91,7 @@ export function decodeOptionalMountedMcpReceiptList(
   path: string,
 ): readonly MountedMcpReceiptItem[] {
   return (
-    expectOptionalField(rec, key, path, (inner, innerPath) =>
-      decodeMountedMcpReceiptList(inner, innerPath),
-    ) ?? []
+    expectOptionalField(rec, key, path, decodeMountedMcpReceiptList) ?? []
   );
 }
 
@@ -124,8 +101,6 @@ export function decodeOptionalRunMcpExecutionReceipt(
   path: string,
 ): RunMcpExecutionReceipt | null {
   return (
-    expectOptionalField(rec, key, path, (inner, innerPath) =>
-      expectNullable(inner, innerPath, decodeRunMcpExecutionReceipt),
-    ) ?? null
+    optionalNullableField(rec, key, path, decodeRunMcpExecutionReceipt)
   );
 }

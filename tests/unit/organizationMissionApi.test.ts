@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
 import {
   OrganizationMissionCommands,
@@ -31,37 +30,11 @@ import {
   planWire,
   summaryWire,
 } from '../fixtures/organizationMissionWire';
+import { makeRecordingClient } from '../helpers/gatewayMock';
 
-interface SeenRequest {
-  readonly method: string;
-  readonly path: string;
-  readonly auth: string | null;
-  readonly body: unknown;
-}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-}
-
-function makeClient(respond: (request: SeenRequest) => Response): { client: GatewayClient; seen: SeenRequest[] } {
-  const seen: SeenRequest[] = [];
-  const client = new GatewayClient({
-    baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token' }),
-    fetchImpl: (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const raw = init?.body;
-      const request: SeenRequest = {
-        method: init?.method ?? 'GET',
-        path: new URL(url).pathname,
-        auth: new Headers(init?.headers).get('authorization'),
-        body: typeof raw === 'string' ? JSON.parse(raw) : undefined,
-      };
-      seen.push(request);
-      return Promise.resolve(respond(request));
-    },
-  });
-  return { client, seen };
 }
 
 const P = `/orchestrations/organizations/${ORG_ID}/teams/${TEAM_ID}/missions`;
@@ -193,8 +166,8 @@ const ROUTES: readonly { readonly command: MissionCommand; readonly path: string
 ];
 
 describe('GatewayClient organization mission routes', () => {
-  it('pins method, path, orchestration auth and the exact body of the ten POSTs and the two GETs', async () => {
-    const { client, seen } = makeClient(({ method, path }) => {
+  it('pins method, path and the exact body of the ten POSTs and the two GETs', async () => {
+    const { client, seen } = makeRecordingClient(({ method, path }) => {
       if (method === 'GET') return json(path === P ? missionListWire([summaryWire()]) : { mission: missionWire() });
       return json(missionMutationWire(missionWire()), 201);
     });
@@ -209,12 +182,11 @@ describe('GatewayClient organization mission routes', () => {
       `GET ${M}`,
       ...ROUTES.map((route) => `POST ${route.path}`),
     ]);
-    expect(seen.every((request) => request.auth === 'Bearer orch-token')).toBe(true);
     expect(seen.slice(2).map((request) => request.body)).toEqual(ROUTES.map((route) => route.body));
   });
 
   it('refuses a weight that is not whole stars from 1 to 5 before sending', async () => {
-    const { client, seen } = makeClient(() => json(missionMutationWire(missionWire())));
+    const { client, seen } = makeRecordingClient(() => json(missionMutationWire(missionWire())));
     const publish = ROUTES[2]?.command;
     if (publish?.route !== 'plan/publish') throw new Error('fixture order');
     for (const weight of [0, 1.5, 6]) {

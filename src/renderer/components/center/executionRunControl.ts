@@ -19,6 +19,7 @@ import type {
 import { resolveAuthoritativeProfilesForMembers } from './dagRunAuthority';
 import type { DraftThreadTurn } from './scheduledNavigation';
 import type { ThreadSubmissionRegistry } from './threadSubmissionRegistry';
+import { describeError } from '../../api/gatewayErrors';
 
 export type DagRunShutdownOutcome =
   | { readonly kind: 'confirmed_aborted' }
@@ -232,9 +233,7 @@ export async function executeDagRunPause(params: ExecuteDagRunPauseParams): Prom
     params.onRefreshRun(parsedRunId);
   } catch (error: unknown) {
     const message =
-      error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : i18n.t('errors.unknownGateway');
+      describeError(error, i18n.t('errors.unknownGateway'));
     params.onGateError(message);
   }
 }
@@ -290,9 +289,7 @@ export async function executeDagRunShutdown(
     await params.client.abortDagRun(params.workspaceId, parsedRunId);
   } catch (error: unknown) {
     abortErrorMessage =
-      error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : i18n.t('errors.shutdownNoResponse');
+      describeError(error, i18n.t('errors.shutdownNoResponse'));
   }
 
   return reconcileShutdownReadback({
@@ -351,9 +348,7 @@ async function reconcileShutdownReadback(
     return { kind: 'still_active', message: detailMessage };
   } catch (readbackError: unknown) {
     const readbackMsg =
-      readbackError instanceof Error && readbackError.message.trim().length > 0
-        ? readbackError.message
-        : i18n.t('errors.readbackFailed');
+      describeError(readbackError, i18n.t('errors.readbackFailed'));
     const combined =
       params.abortErrorMessage !== null
         ? i18n.t('errors.shutdownAndReadbackFailed', {

@@ -29,6 +29,7 @@ import {
   validatePersonaTomlDraft,
   type PersonaDraftPreview,
 } from './personaTomlValidator';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface PersonaManagementWorkbenchProps {
   readonly personas: readonly DiscussionPersonaItem[] | undefined;
@@ -431,7 +432,7 @@ export function PersonaManagementWorkbench({
       setSourceCaption(t('discussionSetup.workbench.importedFile', { name: file.name }));
       setTomlContent(content);
     } catch (error: unknown) {
-      setErrorMessage(error instanceof Error ? error.message : t('discussionSetup.workbench.readFailed'));
+      setErrorMessage(describeError(error, t('discussionSetup.workbench.readFailed')));
     } finally {
       if (fileInputRef.current !== null) {
         fileInputRef.current.value = '';
@@ -504,7 +505,7 @@ export function PersonaManagementWorkbench({
         }),
       );
     } catch (error: unknown) {
-      setErrorMessage(error instanceof Error ? error.message : t('discussionSetup.workbench.registerFailed'));
+      setErrorMessage(describeError(error, t('discussionSetup.workbench.registerFailed')));
     } finally {
       setBusy(false);
     }
@@ -539,7 +540,7 @@ export function PersonaManagementWorkbench({
             }
             setSuccessMessage(t('discussionSetup.workbench.deleted', { id: personaId }));
           } catch (error: unknown) {
-            setErrorMessage(error instanceof Error ? error.message : t('discussionSetup.workbench.deleteFailed'));
+            setErrorMessage(describeError(error, t('discussionSetup.workbench.deleteFailed')));
           }
         };
 

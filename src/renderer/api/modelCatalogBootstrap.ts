@@ -21,7 +21,6 @@ export interface UseModelCatalogAutoSyncOptions {
   readonly client: ModelCatalogFetcher;
   readonly gatewayHealth: 'checking' | 'online' | 'offline';
   readonly loaded: boolean;
-  readonly backoffScheduleMs?: readonly number[] | undefined;
 }
 
 export interface UseModelCatalogAutoSyncResult {
@@ -49,14 +48,13 @@ interface RecentCatalogFailure {
   readonly failedAtMs: number;
 }
 
-const DEFAULT_BACKOFF_SCHEDULE_MS: readonly number[] = [500, 1000, 2000, 4000];
+const BACKOFF_SCHEDULE_MS: readonly number[] = [500, 1000, 2000, 4000];
 
 let inFlightSync: InFlightCatalogSync | null = null;
 let recentFailure: RecentCatalogFailure | null = null;
 
-function resolveBackoffDelayMs(schedule: readonly number[], attemptIndex: number): number {
-  const safeIdx = Math.min(Math.max(0, attemptIndex), Math.max(0, schedule.length - 1));
-  return schedule[safeIdx] ?? 4000;
+function resolveBackoffDelayMs(attemptIndex: number): number {
+  return BACKOFF_SCHEDULE_MS[Math.min(attemptIndex, BACKOFF_SCHEDULE_MS.length - 1)] ?? 4000;
 }
 
 function isSignalAborted(signal: AbortSignal | undefined): boolean {
@@ -138,11 +136,8 @@ function consumeRecentFailureForClient(
 }
 
 /**
- * Fetches `GET /diagnostics/console/model-catalog` and hydrates the reactive catalog store.
- * - Deduplicates concurrent calls for the same client.
- * - Never hydrates after `signal?.aborted`.
- * - On transient fetch/decode failure, logs a warning and preserves the last-known-good snapshot
- *   (never resets the catalog store to unloaded).
+ * Loads the model catalog into its store, sharing one request per client. A failure keeps the last good
+ * snapshot.
  */
 export async function syncModelCatalogSafely(
   client: ModelCatalogFetcher,
@@ -161,7 +156,6 @@ export function useModelCatalogAutoSync({
   client,
   gatewayHealth,
   loaded,
-  backoffScheduleMs = DEFAULT_BACKOFF_SCHEDULE_MS,
 }: UseModelCatalogAutoSyncOptions): UseModelCatalogAutoSyncResult {
   const skipInitialFetch = useSkipInitialFetch();
   const [syncState, setSyncState] = useState<{
@@ -186,7 +180,7 @@ export function useModelCatalogAutoSync({
     let attemptIndex = 0;
 
     const scheduleNextAttempt = (): void => {
-      const delayMs = resolveBackoffDelayMs(backoffScheduleMs, attemptIndex);
+      const delayMs = resolveBackoffDelayMs(attemptIndex);
       attemptIndex += 1;
       timerId = setTimeout(() => {
         timerId = undefined;
@@ -217,7 +211,7 @@ export function useModelCatalogAutoSync({
       }
       const priorError =
         retryNonce === 0
-          ? consumeRecentFailureForClient(client, resolveBackoffDelayMs(backoffScheduleMs, 0))
+          ? consumeRecentFailureForClient(client, resolveBackoffDelayMs(0))
           : null;
       if (priorError !== null) {
         setSyncState({ syncing: false, lastError: priorError });
@@ -231,7 +225,7 @@ export function useModelCatalogAutoSync({
       controller.abort();
       clearTimeout(timerId);
     };
-  }, [shouldAutoSync, client, retryNonce, backoffScheduleMs]);
+  }, [shouldAutoSync, client, retryNonce]);
 
   const banner = useMemo<ModelCatalogBannerState | null>(
     () =>

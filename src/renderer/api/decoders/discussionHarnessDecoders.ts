@@ -1,9 +1,6 @@
-// Domain decoders (discussionHarnessDecoders) — split from src/renderer/api/decoders.ts.
-
-import { decodeArray, expectBoolean, expectEnum, expectInteger, expectNonEmptyString, expectOptionalField, expectRecord, expectString, requireField } from '../../../shared/decode';
+import { decodeStringList, enumOf, expectBoolean, expectInteger, expectNonEmptyString, expectOptionalField, expectRecord, expectString, field, listOf, nonNegativeInt, nullableField, optionalNullableField, positiveInt, requireField, type FieldDecoder } from '../../../shared/decode';
 import { decodeOptionalExtraSeatFields } from '../discussionCatalogDecoders';
 import { decodeOptionalDiscussionHarnessContextBudgets } from '../discussionMultipartyDecoders';
-import { decodeStringList, optionalNullableField, requireNullableField } from './consoleChatDecoders';
 import type { DiscussionAdaptiveStepTemplate, DiscussionAppliedPersona, DiscussionAppliedPersonas, DiscussionCitationKind, DiscussionCompactionSource, DiscussionConvergenceGateHarness, DiscussionFollowupStepTemplate, DiscussionHandoffRecommendedMode, DiscussionHarnessPresetSummary, DiscussionHarnessRole, DiscussionHarnessTemplate, DiscussionInitialStepTemplate, DiscussionInjectedSteeringStep, DiscussionModelsSpec, DiscussionRole, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSessionStatus, DiscussionStepStatus, DiscussionSystemHarness } from '../types';
 
 const DISCUSSION_HARNESS_ROLES: readonly DiscussionHarnessRole[] = ['a', 'moderator', 'b', 'c', 'd', 'e'];
@@ -33,9 +30,7 @@ export const DISCUSSION_CITATION_KINDS: readonly DiscussionCitationKind[] = ['fi
 
 export const DISCUSSION_COMPACTION_SOURCES: readonly DiscussionCompactionSource[] = ['auto', 'moderator'];
 
-export function decodeDiscussionHarnessRole(value: unknown, path: string): DiscussionHarnessRole {
-  return expectEnum(value, path, DISCUSSION_HARNESS_ROLES);
-}
+export const decodeDiscussionHarnessRole: FieldDecoder<DiscussionHarnessRole> = enumOf(DISCUSSION_HARNESS_ROLES);
 
 function decodeDiscussionHarnessPresetSummary(
   value: unknown,
@@ -43,15 +38,9 @@ function decodeDiscussionHarnessPresetSummary(
 ): DiscussionHarnessPresetSummary {
   const rec = expectRecord(value, path);
   return {
-    id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
-    displayName: expectNonEmptyString(
-      requireField(rec, 'displayName', path),
-      `${path}.displayName`,
-    ),
-    description: expectNonEmptyString(
-      requireField(rec, 'description', path),
-      `${path}.description`,
-    ),
+    id: field(rec, 'id', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
+    description: field(rec, 'description', path, expectNonEmptyString),
     defaultMaxRounds: expectInteger(
       requireField(rec, 'defaultMaxRounds', path),
       `${path}.defaultMaxRounds`,
@@ -63,35 +52,13 @@ function decodeDiscussionHarnessPresetSummary(
 function decodeDiscussionSystemHarness(value: unknown, path: string): DiscussionSystemHarness {
   const rec = expectRecord(value, path);
   const debaterConstitution = expectOptionalField(rec, 'debaterConstitution', path, expectString);
-  const moderatorConstitution = expectOptionalField(
-    rec,
-    'moderatorConstitution',
-    path,
-    expectString,
-  );
-  const assistantConstitution = expectOptionalField(
-    rec,
-    'assistantConstitution',
-    path,
-    expectString,
-  );
+  const moderatorConstitution = expectOptionalField(rec, 'moderatorConstitution', path, expectString);
+  const assistantConstitution = expectOptionalField(rec, 'assistantConstitution', path, expectString);
   return {
-    participantPreamble: expectNonEmptyString(
-      requireField(rec, 'participantPreamble', path),
-      `${path}.participantPreamble`,
-    ),
-    untrustedTurnsGuard: expectNonEmptyString(
-      requireField(rec, 'untrustedTurnsGuard', path),
-      `${path}.untrustedTurnsGuard`,
-    ),
-    citationHarness: expectNonEmptyString(
-      requireField(rec, 'citationHarness', path),
-      `${path}.citationHarness`,
-    ),
-    injectedSteeringPrefix: expectNonEmptyString(
-      requireField(rec, 'injectedSteeringPrefix', path),
-      `${path}.injectedSteeringPrefix`,
-    ),
+    participantPreamble: field(rec, 'participantPreamble', path, expectNonEmptyString),
+    untrustedTurnsGuard: field(rec, 'untrustedTurnsGuard', path, expectNonEmptyString),
+    citationHarness: field(rec, 'citationHarness', path, expectNonEmptyString),
+    injectedSteeringPrefix: field(rec, 'injectedSteeringPrefix', path, expectNonEmptyString),
     ...(debaterConstitution !== undefined ? { debaterConstitution } : {}),
     ...(moderatorConstitution !== undefined ? { moderatorConstitution } : {}),
     ...(assistantConstitution !== undefined ? { assistantConstitution } : {}),
@@ -104,22 +71,10 @@ function decodeDiscussionConvergenceGateHarness(
 ): DiscussionConvergenceGateHarness {
   const rec = expectRecord(value, path);
   return {
-    concludedTag: expectNonEmptyString(
-      requireField(rec, 'concludedTag', path),
-      `${path}.concludedTag`,
-    ),
-    continueTag: expectNonEmptyString(
-      requireField(rec, 'continueTag', path),
-      `${path}.continueTag`,
-    ),
-    gateInstructionTemplate: expectNonEmptyString(
-      requireField(rec, 'gateInstructionTemplate', path),
-      `${path}.gateInstructionTemplate`,
-    ),
-    finalSynthesisInstruction: expectNonEmptyString(
-      requireField(rec, 'finalSynthesisInstruction', path),
-      `${path}.finalSynthesisInstruction`,
-    ),
+    concludedTag: field(rec, 'concludedTag', path, expectNonEmptyString),
+    continueTag: field(rec, 'continueTag', path, expectNonEmptyString),
+    gateInstructionTemplate: field(rec, 'gateInstructionTemplate', path, expectNonEmptyString),
+    finalSynthesisInstruction: field(rec, 'finalSynthesisInstruction', path, expectNonEmptyString),
   };
 }
 
@@ -129,16 +84,10 @@ function decodeDiscussionInjectedSteeringStep(
 ): DiscussionInjectedSteeringStep {
   const rec = expectRecord(value, path);
   return {
-    role: decodeDiscussionHarnessRole(requireField(rec, 'role', path), `${path}.role`),
-    shortLabel: expectNonEmptyString(
-      requireField(rec, 'shortLabel', path),
-      `${path}.shortLabel`,
-    ),
-    title: expectNonEmptyString(requireField(rec, 'title', path), `${path}.title`),
-    instruction: expectNonEmptyString(
-      requireField(rec, 'instruction', path),
-      `${path}.instruction`,
-    ),
+    role: field(rec, 'role', path, decodeDiscussionHarnessRole),
+    shortLabel: field(rec, 'shortLabel', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectNonEmptyString),
+    instruction: field(rec, 'instruction', path, expectNonEmptyString),
   };
 }
 
@@ -148,21 +97,15 @@ function decodeDiscussionInitialStepTemplate(
 ): DiscussionInitialStepTemplate {
   const rec = expectRecord(value, path);
   return {
-    stepIndex: expectInteger(requireField(rec, 'stepIndex', path), `${path}.stepIndex`, { min: 0 }),
-    round: expectInteger(requireField(rec, 'round', path), `${path}.round`, { min: 1 }),
-    role: decodeDiscussionHarnessRole(requireField(rec, 'role', path), `${path}.role`),
-    opening: expectBoolean(requireField(rec, 'opening', path), `${path}.opening`),
+    stepIndex: field(rec, 'stepIndex', path, nonNegativeInt),
+    round: field(rec, 'round', path, positiveInt),
+    role: field(rec, 'role', path, decodeDiscussionHarnessRole),
+    opening: field(rec, 'opening', path, expectBoolean),
     blindParallel: expectOptionalField(rec, 'blindParallel', path, expectBoolean) ?? false,
-    convergenceGate: expectBoolean(
-      requireField(rec, 'convergenceGate', path),
-      `${path}.convergenceGate`,
-    ),
-    shortLabel: expectNonEmptyString(requireField(rec, 'shortLabel', path), `${path}.shortLabel`),
-    title: expectNonEmptyString(requireField(rec, 'title', path), `${path}.title`),
-    instruction: expectNonEmptyString(
-      requireField(rec, 'instruction', path),
-      `${path}.instruction`,
-    ),
+    convergenceGate: field(rec, 'convergenceGate', path, expectBoolean),
+    shortLabel: field(rec, 'shortLabel', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectNonEmptyString),
+    instruction: field(rec, 'instruction', path, expectNonEmptyString),
   };
 }
 
@@ -172,19 +115,13 @@ function decodeDiscussionAdaptiveStepTemplate(
 ): DiscussionAdaptiveStepTemplate {
   const rec = expectRecord(value, path);
   return {
-    role: decodeDiscussionHarnessRole(requireField(rec, 'role', path), `${path}.role`),
-    convergenceGate: expectBoolean(
-      requireField(rec, 'convergenceGate', path),
-      `${path}.convergenceGate`,
-    ),
-    shortLabel: expectNonEmptyString(requireField(rec, 'shortLabel', path), `${path}.shortLabel`),
-    title: expectNonEmptyString(requireField(rec, 'title', path), `${path}.title`),
-    finalShortLabel: requireNullableField(rec, 'finalShortLabel', path, expectString),
-    finalTitle: requireNullableField(rec, 'finalTitle', path, expectString),
-    instruction: expectNonEmptyString(
-      requireField(rec, 'instruction', path),
-      `${path}.instruction`,
-    ),
+    role: field(rec, 'role', path, decodeDiscussionHarnessRole),
+    convergenceGate: field(rec, 'convergenceGate', path, expectBoolean),
+    shortLabel: field(rec, 'shortLabel', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectNonEmptyString),
+    finalShortLabel: nullableField(rec, 'finalShortLabel', path, expectString),
+    finalTitle: nullableField(rec, 'finalTitle', path, expectString),
+    instruction: field(rec, 'instruction', path, expectNonEmptyString),
   };
 }
 
@@ -194,75 +131,35 @@ function decodeDiscussionFollowupStepTemplate(
 ): DiscussionFollowupStepTemplate {
   const rec = expectRecord(value, path);
   return {
-    role: decodeDiscussionHarnessRole(requireField(rec, 'role', path), `${path}.role`),
-    convergenceGate: expectBoolean(
-      requireField(rec, 'convergenceGate', path),
-      `${path}.convergenceGate`,
-    ),
-    shortLabel: expectNonEmptyString(requireField(rec, 'shortLabel', path), `${path}.shortLabel`),
-    title: expectNonEmptyString(requireField(rec, 'title', path), `${path}.title`),
-    instruction: expectNonEmptyString(
-      requireField(rec, 'instruction', path),
-      `${path}.instruction`,
-    ),
+    role: field(rec, 'role', path, decodeDiscussionHarnessRole),
+    convergenceGate: field(rec, 'convergenceGate', path, expectBoolean),
+    shortLabel: field(rec, 'shortLabel', path, expectNonEmptyString),
+    title: field(rec, 'title', path, expectNonEmptyString),
+    instruction: field(rec, 'instruction', path, expectNonEmptyString),
   };
 }
 
-export function decodeDiscussionHarnessTemplate(
-  value: unknown,
-  path = 'diagnostics.discussionHarness',
-): DiscussionHarnessTemplate {
+export function decodeDiscussionHarnessTemplate(value: unknown): DiscussionHarnessTemplate {
+  const path = 'diagnostics.discussionHarness';
   const rec = expectRecord(value, path);
   const contextBudgets = decodeOptionalDiscussionHarnessContextBudgets(rec, path);
   return {
-    schemaVersion: expectInteger(
-      requireField(rec, 'schemaVersion', path),
-      `${path}.schemaVersion`,
-      { min: 1 },
-    ),
-    harnessId: expectNonEmptyString(requireField(rec, 'harnessId', path), `${path}.harnessId`),
-    version: expectNonEmptyString(requireField(rec, 'version', path), `${path}.version`),
-    activePresetId: expectNonEmptyString(
-      requireField(rec, 'activePresetId', path),
-      `${path}.activePresetId`,
-    ),
-    presets: decodeArray(
-      requireField(rec, 'presets', path),
-      `${path}.presets`,
-      decodeDiscussionHarnessPresetSummary,
-    ),
+    schemaVersion: field(rec, 'schemaVersion', path, positiveInt),
+    harnessId: field(rec, 'harnessId', path, expectNonEmptyString),
+    version: field(rec, 'version', path, expectNonEmptyString),
+    activePresetId: field(rec, 'activePresetId', path, expectNonEmptyString),
+    presets: field(rec, 'presets', path, listOf(decodeDiscussionHarnessPresetSummary)),
     defaultMaxRounds: expectInteger(
       requireField(rec, 'defaultMaxRounds', path),
       `${path}.defaultMaxRounds`,
       { min: 2 },
     ),
-    system: decodeDiscussionSystemHarness(
-      requireField(rec, 'system', path),
-      `${path}.system`,
-    ),
-    convergenceGate: decodeDiscussionConvergenceGateHarness(
-      requireField(rec, 'convergenceGate', path),
-      `${path}.convergenceGate`,
-    ),
-    initialSteps: decodeArray(
-      requireField(rec, 'initialSteps', path),
-      `${path}.initialSteps`,
-      decodeDiscussionInitialStepTemplate,
-    ),
-    adaptiveRoundSteps: decodeArray(
-      requireField(rec, 'adaptiveRoundSteps', path),
-      `${path}.adaptiveRoundSteps`,
-      decodeDiscussionAdaptiveStepTemplate,
-    ),
-    humanFollowupSteps: decodeArray(
-      requireField(rec, 'humanFollowupSteps', path),
-      `${path}.humanFollowupSteps`,
-      decodeDiscussionFollowupStepTemplate,
-    ),
-    injectedSteeringStep: decodeDiscussionInjectedSteeringStep(
-      requireField(rec, 'injectedSteeringStep', path),
-      `${path}.injectedSteeringStep`,
-    ),
+    system: field(rec, 'system', path, decodeDiscussionSystemHarness),
+    convergenceGate: field(rec, 'convergenceGate', path, decodeDiscussionConvergenceGateHarness),
+    initialSteps: field(rec, 'initialSteps', path, listOf(decodeDiscussionInitialStepTemplate)),
+    adaptiveRoundSteps: field(rec, 'adaptiveRoundSteps', path, listOf(decodeDiscussionAdaptiveStepTemplate)),
+    humanFollowupSteps: field(rec, 'humanFollowupSteps', path, listOf(decodeDiscussionFollowupStepTemplate)),
+    injectedSteeringStep: field(rec, 'injectedSteeringStep', path, decodeDiscussionInjectedSteeringStep),
     ...(contextBudgets !== undefined ? { contextBudgets } : {}),
   };
 }
@@ -274,15 +171,11 @@ function decodeDiscussionSeatAssistantSpec(
   const rec = expectRecord(value, path);
   const attachedSkills = expectOptionalField(rec, 'attachedSkills', path, decodeStringList);
   return {
-    id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
+    id: field(rec, 'id', path, expectNonEmptyString),
     label: optionalNullableField(rec, 'label', path, expectString),
-    provider: expectEnum(
-      requireField(rec, 'provider', path),
-      `${path}.provider`,
-      DISCUSSION_SEAT_PROVIDERS,
-    ),
-    modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
-    effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
+    provider: field(rec, 'provider', path, enumOf(DISCUSSION_SEAT_PROVIDERS)),
+    modelId: field(rec, 'modelId', path, expectNonEmptyString),
+    effect: field(rec, 'effect', path, expectNonEmptyString),
     ...(attachedSkills !== undefined ? { attachedSkills } : {}),
   };
 }
@@ -295,18 +188,14 @@ function decodeDiscussionSeatSpec(value: unknown, path: string): DiscussionSeatS
   );
   const hasAssistantField = Object.prototype.hasOwnProperty.call(rec, 'assistant');
   const assistant = hasAssistantField
-    ? requireNullableField(rec, 'assistant', path, decodeDiscussionSeatAssistantSpec)
+    ? nullableField(rec, 'assistant', path, decodeDiscussionSeatAssistantSpec)
     : undefined;
   return {
-    id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
+    id: field(rec, 'id', path, expectNonEmptyString),
     label: optionalNullableField(rec, 'label', path, expectString),
-    provider: expectEnum(
-      requireField(rec, 'provider', path),
-      `${path}.provider`,
-      DISCUSSION_SEAT_PROVIDERS,
-    ),
-    modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
-    effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
+    provider: field(rec, 'provider', path, enumOf(DISCUSSION_SEAT_PROVIDERS)),
+    modelId: field(rec, 'modelId', path, expectNonEmptyString),
+    effect: field(rec, 'effect', path, expectNonEmptyString),
     ...(attachedSkills !== undefined ? { attachedSkills } : {}),
     ...(assistantCount !== undefined ? { assistantCount } : {}),
     ...(assistant !== undefined ? { assistant } : {}),
@@ -316,9 +205,9 @@ function decodeDiscussionSeatSpec(value: unknown, path: string): DiscussionSeatS
 export function decodeDiscussionModelsSpec(value: unknown, path: string): DiscussionModelsSpec {
   const rec = expectRecord(value, path);
   return {
-    a: decodeDiscussionSeatSpec(requireField(rec, 'a', path), `${path}.a`),
-    moderator: decodeDiscussionSeatSpec(requireField(rec, 'moderator', path), `${path}.moderator`),
-    b: decodeDiscussionSeatSpec(requireField(rec, 'b', path), `${path}.b`),
+    a: field(rec, 'a', path, decodeDiscussionSeatSpec),
+    moderator: field(rec, 'moderator', path, decodeDiscussionSeatSpec),
+    b: field(rec, 'b', path, decodeDiscussionSeatSpec),
     ...decodeOptionalExtraSeatFields(rec, path, decodeDiscussionSeatSpec, true),
   };
 }
@@ -329,11 +218,8 @@ function decodeDiscussionAppliedPersona(
 ): DiscussionAppliedPersona {
   const rec = expectRecord(value, path);
   return {
-    personaId: expectNonEmptyString(requireField(rec, 'personaId', path), `${path}.personaId`),
-    displayName: expectNonEmptyString(
-      requireField(rec, 'displayName', path),
-      `${path}.displayName`,
-    ),
+    personaId: field(rec, 'personaId', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
     instructions: optionalNullableField(rec, 'instructions', path, expectString) ?? '',
   };
 }
@@ -341,9 +227,9 @@ function decodeDiscussionAppliedPersona(
 export function decodeDiscussionAppliedPersonas(value: unknown, path: string): DiscussionAppliedPersonas {
   const rec = expectRecord(value, path);
   return {
-    a: requireNullableField(rec, 'a', path, decodeDiscussionAppliedPersona),
-    moderator: requireNullableField(rec, 'moderator', path, decodeDiscussionAppliedPersona),
-    b: requireNullableField(rec, 'b', path, decodeDiscussionAppliedPersona),
+    a: nullableField(rec, 'a', path, decodeDiscussionAppliedPersona),
+    moderator: nullableField(rec, 'moderator', path, decodeDiscussionAppliedPersona),
+    b: nullableField(rec, 'b', path, decodeDiscussionAppliedPersona),
     ...decodeOptionalExtraSeatFields(rec, path, decodeDiscussionAppliedPersona, false),
   };
 }

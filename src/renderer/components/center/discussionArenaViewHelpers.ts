@@ -1,6 +1,4 @@
 import type {
-  DiscussionContextPreset,
-  DiscussionHarnessContextBudgets,
   DiscussionMultipartySessionFields,
   ResumeDiscussionSessionRequest,
 } from '../../api/types';
@@ -313,9 +311,4 @@ export function buildDefaultPlanningProgress(params: {
     latestReasoning: null,
     latestDraftPreview: null,
   };
-}
-
-export interface ArenaSidebarContextProps {
-  readonly contextPreset?: DiscussionContextPreset | undefined;
-  readonly contextBudgets?: DiscussionHarnessContextBudgets | null | undefined;
 }

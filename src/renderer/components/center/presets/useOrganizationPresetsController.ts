@@ -14,13 +14,13 @@ import type {
 } from '../../../api/organizationPresetTypes';
 import type { ConsoleProjectItem } from '../../../api/types';
 import { isAborted } from '../../../app/appContracts';
+import { describeError } from '../../../api/gatewayErrors';
 
 export interface OrganizationPresetsViewBindings {
   readonly presets: readonly OrganizationPresetItem[];
   readonly loading?: boolean | undefined;
   readonly error?: string | null | undefined;
   readonly projects?: readonly ConsoleProjectItem[] | undefined;
-  readonly onRefreshPresets?: (() => Promise<void>) | undefined;
   readonly onLoadProjects?: (() => Promise<readonly ConsoleProjectItem[]>) | undefined;
   readonly onUpsertPreset: (input: UpsertOrganizationPresetInput) => Promise<void>;
   readonly onDeletePreset: (presetId: string) => Promise<void>;
@@ -39,9 +39,8 @@ export function useOrganizationPresetsController(params: {
   readonly gatewayUrl: string;
   readonly gatewayOnline: boolean;
   readonly shouldFetch: boolean;
-  readonly externalBindings?: OrganizationPresetsViewBindings | undefined;
 }): OrganizationPresetsController {
-  const { gatewayUrl, gatewayOnline, shouldFetch, externalBindings } = params;
+  const { gatewayUrl, gatewayOnline, shouldFetch } = params;
   const [presets, setPresets] = useState<readonly OrganizationPresetItem[]>([]);
   const [projects, setProjects] = useState<readonly ConsoleProjectItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -49,10 +48,6 @@ export function useOrganizationPresetsController(params: {
 
   const refresh = useCallback(
     async (signal?: AbortSignal): Promise<void> => {
-      if (externalBindings !== undefined) {
-        await externalBindings.onRefreshPresets?.();
-        return;
-      }
       if (!gatewayOnline) return;
       setLoading(true);
       setError(null);
@@ -61,17 +56,17 @@ export function useOrganizationPresetsController(params: {
         if (!isAborted(signal)) setPresets(res.presets);
       } catch (err: unknown) {
         if (!isAborted(signal)) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(describeError(err));
         }
       } finally {
         if (!isAborted(signal)) setLoading(false);
       }
     },
-    [externalBindings, gatewayOnline, gatewayUrl],
+    [gatewayOnline, gatewayUrl],
   );
 
   useEffect(() => {
-    if (externalBindings !== undefined || !gatewayOnline || !shouldFetch) return;
+    if (!gatewayOnline || !shouldFetch) return;
     const ac = new AbortController();
     void fetchOrganizationPresets(gatewayUrl, ac.signal)
       .then((res) => {
@@ -82,23 +77,20 @@ export function useOrganizationPresetsController(params: {
       })
       .catch((err: unknown) => {
         if (!isAborted(ac.signal)) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(describeError(err));
         }
       });
     return () => {
       ac.abort();
     };
-  }, [externalBindings, gatewayOnline, gatewayUrl, shouldFetch]);
+  }, [gatewayOnline, gatewayUrl, shouldFetch]);
 
   const loadProjects = useCallback(async (): Promise<readonly ConsoleProjectItem[]> => {
-    if (externalBindings?.onLoadProjects !== undefined) {
-      return externalBindings.onLoadProjects();
-    }
     if (!gatewayOnline) return [];
     const list = await fetchWorkspaceProjectOptions(gatewayUrl);
     setProjects(list);
     return list;
-  }, [externalBindings, gatewayOnline, gatewayUrl]);
+  }, [gatewayOnline, gatewayUrl]);
 
   const upsert = useCallback(
     async (input: UpsertOrganizationPresetInput): Promise<void> => {
@@ -126,21 +118,19 @@ export function useOrganizationPresetsController(params: {
     [gatewayUrl],
   );
 
-  const internalBindings = useMemo<OrganizationPresetsViewBindings>(
+  const bindings = useMemo<OrganizationPresetsViewBindings>(
     () => ({
       presets,
       loading,
       error,
       projects,
-      onRefreshPresets: refresh,
       onLoadProjects: loadProjects,
       onUpsertPreset: upsert,
       onDeletePreset: remove,
       onApplyPreset: apply,
     }),
-    [presets, loading, error, projects, refresh, loadProjects, upsert, remove, apply],
+    [presets, loading, error, projects, loadProjects, upsert, remove, apply],
   );
 
-  const bindings = externalBindings ?? internalBindings;
   return { bindings, refresh };
 }

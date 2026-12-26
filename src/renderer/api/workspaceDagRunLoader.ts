@@ -3,9 +3,9 @@ import type { WorkspaceId } from '../../shared/ids';
 import type { GatewayClient } from './gatewayClient';
 import { classifyDagRunLifecycle, dagRunLifecycleToThreadStatus } from './dagRunLifecycleAuthority';
 import {
-  GatewayHttpError,
   GatewayOfflineError,
   isAbortError,
+  isRetryableGatewayError,
 } from './gatewayErrors';
 import type {
   ConsoleItemMeta,
@@ -14,6 +14,7 @@ import type {
   DagRunInspection,
 } from './types';
 import type { ThreadSummary } from '../components/types/uiModels';
+import { abortableDelay } from './abortableDelay';
 
 export interface InspectedWorkspaceDagRunEntry {
   readonly runItem: DagRun;
@@ -35,9 +36,9 @@ export interface DiscussionLaunchLinkHint {
     | undefined;
 }
 
-const DEFAULT_MAX_INSPECTED_RUNS = 8;
-const DEFAULT_INSPECT_CONCURRENCY = 3;
-const DEFAULT_RETRY_DELAY_MS = 180;
+const MAX_INSPECTED_RUNS = 8;
+const INSPECT_CONCURRENCY = 3;
+const RETRY_DELAY_MS = 180;
 
 function isLiveDagRun(run: DagRun): boolean {
   return isDagRunOpenState(run.state);
@@ -66,58 +67,17 @@ function compareDagRunPriority(a: DagRun, b: DagRun): number {
   return b.updatedAtMs - a.updatedAtMs;
 }
 
-export function selectCandidateDagRunsForInspection(params: {
-  readonly runs: readonly DagRun[];
-  readonly maxRuns?: number | undefined;
-}): readonly DagRun[] {
-  const { runs, maxRuns = DEFAULT_MAX_INSPECTED_RUNS } = params;
-  return [...runs].sort(compareDagRunPriority).slice(0, Math.max(1, maxRuns));
-}
-
-function isRetryableInspectError(error: unknown): boolean {
-  if (error instanceof GatewayOfflineError) {
-    return true;
-  }
-  if (error instanceof GatewayHttpError) {
-    return (
-      error.retryable ||
-      error.status === 429 ||
-      error.status === 502 ||
-      error.status === 503 ||
-      error.status === 504
-    );
-  }
-  return false;
-}
-
-function waitAbortableDelay(delayMs: number, signal?: AbortSignal): Promise<boolean> {
-  if (signal?.aborted === true) {
-    return Promise.resolve(false);
-  }
-  if (delayMs <= 0) {
-    return Promise.resolve(true);
-  }
-  return new Promise((resolve) => {
-    const onAbort = (): void => {
-      globalThis.clearTimeout(timer);
-      resolve(false);
-    };
-    const timer = globalThis.setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(signal?.aborted !== true);
-    }, delayMs);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
+export function selectCandidateDagRunsForInspection(runs: readonly DagRun[]): readonly DagRun[] {
+  return [...runs].sort(compareDagRunPriority).slice(0, MAX_INSPECTED_RUNS);
 }
 
 async function fetchSingleDagRunEntryWithRetry(params: {
   readonly client: Pick<GatewayClient, 'inspectDagRun' | 'listDagRunEvents'>;
   readonly workspaceId: WorkspaceId;
   readonly runItem: DagRun;
-  readonly retryDelayMs: number;
   readonly signal?: AbortSignal | undefined;
 }): Promise<InspectedWorkspaceDagRunEntry> {
-  const { client, workspaceId, runItem, retryDelayMs, signal } = params;
+  const { client, workspaceId, runItem, signal } = params;
 
   const attemptOnce = async (): Promise<InspectedWorkspaceDagRunEntry> => {
     const [insp, eventsPage] = await Promise.all([
@@ -129,8 +89,8 @@ async function fetchSingleDagRunEntryWithRetry(params: {
             throw eventsErr;
           }
           if (
-            isRetryableInspectError(eventsErr) &&
-            (await waitAbortableDelay(retryDelayMs, signal))
+            isRetryableGatewayError(eventsErr) &&
+            (await abortableDelay(RETRY_DELAY_MS, signal))
           ) {
             return client
               .listDagRunEvents(workspaceId, runItem.dagRunId, { limit: 128 }, signal)
@@ -149,10 +109,10 @@ async function fetchSingleDagRunEntryWithRetry(params: {
   try {
     return await attemptOnce();
   } catch (firstErr: unknown) {
-    if (isAbortError(firstErr, signal) || !isRetryableInspectError(firstErr)) {
+    if (isAbortError(firstErr, signal) || !isRetryableGatewayError(firstErr)) {
       throw firstErr;
     }
-    const ready = await waitAbortableDelay(retryDelayMs, signal);
+    const ready = await abortableDelay(RETRY_DELAY_MS, signal);
     if (!ready) {
       throw firstErr;
     }
@@ -169,45 +129,34 @@ export async function inspectWorkspaceDagRunsBounded(params: {
   readonly client: Pick<GatewayClient, 'inspectDagRun' | 'listDagRunEvents'>;
   readonly workspaceId: WorkspaceId;
   readonly runs: readonly DagRun[];
-  readonly maxRuns?: number | undefined;
-  readonly concurrency?: number | undefined;
-  readonly retryDelayMs?: number | undefined;
   readonly signal?: AbortSignal | undefined;
 }): Promise<readonly InspectedWorkspaceDagRunEntry[]> {
   const {
     client,
     workspaceId,
     runs,
-    maxRuns = DEFAULT_MAX_INSPECTED_RUNS,
-    concurrency = DEFAULT_INSPECT_CONCURRENCY,
-    retryDelayMs = DEFAULT_RETRY_DELAY_MS,
     signal,
   } = params;
 
-  const candidates = selectCandidateDagRunsForInspection({
-    runs,
-    maxRuns,
-  });
+  const candidates = selectCandidateDagRunsForInspection(runs);
   if (candidates.length === 0) {
     return [];
   }
 
-  const batchSize = Math.max(1, concurrency);
   const inspected: InspectedWorkspaceDagRunEntry[] = [];
   let offlineFailure: GatewayOfflineError | null = null;
 
-  for (let offset = 0; offset < candidates.length; offset += batchSize) {
+  for (let offset = 0; offset < candidates.length; offset += INSPECT_CONCURRENCY) {
     if (signal?.aborted === true) {
       return [];
     }
-    const batch = candidates.slice(offset, offset + batchSize);
+    const batch = candidates.slice(offset, offset + INSPECT_CONCURRENCY);
     const settled = await Promise.allSettled(
       batch.map((runItem) =>
         fetchSingleDagRunEntryWithRetry({
           client,
           workspaceId,
           runItem,
-          retryDelayMs,
           signal,
         }),
       ),

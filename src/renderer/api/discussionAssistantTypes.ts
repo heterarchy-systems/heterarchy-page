@@ -1,6 +1,5 @@
 export type DiscussionSeatProvider = 'codex' | 'agy' | 'claude';
 export type DiscussionContextPreset = 'standard' | 'deep';
-export type DiscussionCoreParticipantRole = 'a' | 'moderator' | 'b';
 export type DiscussionExtraDebaterRole = 'c' | 'd' | 'e';
 export type DiscussionDebaterRole = 'a' | 'b' | 'c' | 'd' | 'e';
 export type DiscussionHarnessRole = 'a' | 'moderator' | 'b' | 'c' | 'd' | 'e';

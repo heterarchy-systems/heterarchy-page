@@ -31,7 +31,6 @@ import type { GatewayHealthTone } from '../components/rail/LeftIconRail';
 import type {
   AgentProfileView,
   DagRunMemberView,
-  WorkspaceSkillView,
 } from '../components/types/uiModels';
 import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import { buildModelAvailabilityMap } from '../config/modelAvailability';
@@ -69,10 +68,7 @@ import { consoleProjectToWorkspaceRecord } from './workspaceRecordMappers';
 
 export interface GatewayBootstrapInput {
   readonly injectedClient?: GatewayClient | undefined;
-  readonly streamStore?: StreamBufferStore | undefined;
-  readonly realtimeStore?: RealtimeSyncStore | undefined;
   readonly desktopBridge?: HeterarchyDesktopBridge | undefined;
-  readonly initialSkills?: readonly WorkspaceSkillView[] | undefined;
   readonly initialProject?: ConsoleProjectItem | undefined;
   readonly initialProjectSelected: boolean;
   readonly uiLocale: string;
@@ -86,11 +82,11 @@ function useGatewayClientsAndStores(input: GatewayBootstrapInput) {
       new GatewayClient(resolveBrowserGatewayClientOptions(DEFAULT_GATEWAY_BASE_URL)),
   );
   const [streamStore] = useState<StreamBufferStore>(
-    () => input.streamStore ?? new StreamBufferStore(),
+    () => new StreamBufferStore(),
   );
   const quotaUsage = useCliQuotaUsage(client);
   const [realtimeStore] = useState<RealtimeSyncStore>(
-    () => input.realtimeStore ?? new RealtimeSyncStore(),
+    () => new RealtimeSyncStore(),
   );
   const [submissionRegistry] = useState<ThreadSubmissionRegistry>(
     () => new ThreadSubmissionRegistry(),
@@ -151,7 +147,6 @@ function useWorkspaceControllers(
     gatewayHealth: stores.gatewayHealth,
     setGatewayHealth: stores.setGatewayHealth,
     setGatewayOfflineMessage: stores.setGatewayOfflineMessage,
-    initialSkills: input.initialSkills,
     t: input.t,
   });
 
@@ -243,8 +238,7 @@ function useWorkspaceControllers(
 
   return {
     settingsCtrl, discussionCtrl, projectSelection, selectedProject, applyProjectList,
-    selectedProjectId, selectedProjectRecord, activeWorkspace, selectedWorkspaceId,
-    handleTerminalRunObserved, reloadProjects, ownerDecisionInbox, nativeOrganizations,
+    selectedProjectId, selectedProjectRecord, activeWorkspace, handleTerminalRunObserved, reloadProjects, ownerDecisionInbox, nativeOrganizations,
     teamPresetsCtrl, modelCatalog, modelCatalogSync, modelAvailability,
   };
 }
@@ -271,7 +265,6 @@ function useWorkspaceDetailAndDagLoaders(
       activeClient: overrideClient ?? stores.client,
       dagState: domain.dagState,
       activeDagRunId: domain.activeDagRunId,
-      dagGoalActivityMapRef: domain.dagGoalActivityMapRef,
       setDagState: domain.setDagState,
       setDagProgress: domain.setDagProgress,
       setDagProgressLoading: domain.setDagProgressLoading,
@@ -305,14 +298,10 @@ function useWorkspaceDetailAndDagLoaders(
     domain.workspaceDetailControllerRef.current?.abort();
     const controller = new AbortController();
     domain.workspaceDetailControllerRef.current = controller;
-    if (signal !== undefined) {
-      if (signal.aborted) controller.abort();
-      else signal.addEventListener('abort', () => { controller.abort(); }, { once: true });
-    }
     return loadWorkspaceDetailAction({
       workspace,
       knownProfiles,
-      signal: controller.signal,
+      signal: signal !== undefined ? AbortSignal.any([controller.signal, signal]) : controller.signal,
       activeClient: overrideClient ?? stores.client,
       profilesRef: ctrls.settingsCtrl.profilesRef,
       refreshProfiles: ctrls.settingsCtrl.refreshProfiles,
@@ -414,7 +403,6 @@ function useWorkspaceLoaderCallbacks(
 
   return {
     ...detailLoaders,
-    applyUpgradedWorkspaceRecord,
     ensureWorkspaceScopeReady,
     bootstrapGateway,
   };
@@ -485,7 +473,7 @@ function useGatewayLifecycleEffects(
   });
 
   const onRealtimeResync = useEffectEvent(
-    async (_notice: unknown, signal: AbortSignal): Promise<void> => {
+    async (signal: AbortSignal): Promise<void> => {
       workspaceRefresher.cancel();
       if (activeWorkspace !== null) {
         await loaders.loadWorkspaceDetail(

@@ -5,16 +5,10 @@ import { DEFAULT_GATEWAY_URL } from '../../shared/ipc';
 export const DEFAULT_GATEWAY_BASE_URL = DEFAULT_GATEWAY_URL;
 export const GATEWAY_DEV_PROXY_PREFIX = '/__heterarchy_gateway';
 
-export interface GatewayAuthConfig {
-  readonly forgeToken?: string | undefined;
-  readonly orchestrationToken?: string | undefined;
-}
-
 export interface GatewayClientOptions {
   readonly baseUrl?: string | undefined;
   readonly displayUrl?: string | undefined;
   readonly fetchImpl?: typeof fetch | undefined;
-  readonly getAuth?: (() => GatewayAuthConfig) | undefined;
 }
 
 const LOOPBACK_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -34,10 +28,8 @@ export function setBrowserGatewayTransportMode(mode: BrowserGatewayTransportMode
 }
 
 /**
- * Resolves GatewayClient transport options for renderer runtime:
- * when transportMode is `'vite-proxy'` and served from the Vite loopback dev server (`http://localhost:*`),
- * routes Gateway requests through `/__heterarchy_gateway` so browser CORS
- * never obscures real upstream HTTP statuses while preserving `displayUrl` for UI banners.
+ * Served from the Vite dev server, requests go through `/__heterarchy_gateway` because CORS would hide the
+ * real HTTP status; `displayUrl` keeps the address shown to the user.
  */
 export function resolveBrowserGatewayClientOptions(
   configuredGatewayUrl?: string,
@@ -115,6 +107,26 @@ export class GatewayHttpError extends Error {
     this.code = code;
     this.retryable = retryable;
   }
+}
+
+export function isRetryableGatewayError(error: unknown): boolean {
+  if (error instanceof GatewayOfflineError) {
+    return true;
+  }
+  if (error instanceof GatewayHttpError) {
+    return (
+      error.retryable ||
+      error.status === 429 ||
+      error.status === 502 ||
+      error.status === 503 ||
+      error.status === 504
+    );
+  }
+  return false;
+}
+
+export function describeError(error: unknown, fallback = String(error)): string {
+  return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
 }
 
 export function isAbortError(error: unknown, signal?: AbortSignal): boolean {

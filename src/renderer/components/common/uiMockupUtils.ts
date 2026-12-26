@@ -198,7 +198,6 @@ export interface ExtractedUiMockup {
 export function extractUiMockupsFromMarkdown(
   markdown: string,
   idPrefix = 'mockup',
-  fallbackTitlePrefix = 'UI Mockup',
 ): readonly ExtractedUiMockup[] {
   const blocks = parseMarkdownBlocks(markdown);
   const results: ExtractedUiMockup[] = [];
@@ -210,7 +209,7 @@ export function extractUiMockupsFromMarkdown(
       continue;
     }
     const index = results.length;
-    const fallback = `${fallbackTitlePrefix} #${String(index + 1)}`;
+    const fallback = `UI Mockup #${String(index + 1)}`;
     results.push({
       id: `${idPrefix}-${String(index)}`,
       index,

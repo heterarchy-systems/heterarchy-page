@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +8,6 @@ import type {
   DiscussionHarnessTemplate,
   DiscussionPlanHandoffResponse,
   DiscussionSessionResponse,
-  DiscussionSessionSummary,
 } from '../../src/renderer/api/types';
 import {
   DiscussionHandoffPanel,
@@ -26,14 +26,13 @@ import {
 } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import { projectOrchestrationWaveToDagState } from '../../src/renderer/components/center/waveDagProjection';
 import type { DagRunView } from '../../src/renderer/components/types/uiModels';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
 import type {
   HeterarchyDesktopBridge,
 } from '../../src/shared/ipc';
 import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
+import { toDiscussionSummary } from '../helpers/discussionFixtures';
 
 const WORKSPACE_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
 const HOST_PATH = '/workspace/herterarchy';
@@ -45,7 +44,6 @@ const HANDOFF_DEFAULTS: DiscussionHandoffDefaults = {
   dagExcludedModelIds: [],
   dagAgentSlots: [],
   approvalMode: 'approve_for_me',
-  selectedProfileId: null,
 };
 
 function makeStubBridge(): HeterarchyDesktopBridge {
@@ -175,32 +173,6 @@ function makeDiscussionResponse(
   };
 }
 
-function toSummary(session: DiscussionSessionResponse): DiscussionSessionSummary {
-  return {
-    sessionId: session.sessionId,
-    title: session.title,
-    goal: session.goal,
-    presetId: session.presetId,
-    status: session.status,
-    workspaceId: session.workspaceId,
-    workspaceName: session.workspaceName,
-    workspacePath: session.workspacePath,
-    models: session.models,
-    attachedSkills: session.attachedSkills,
-    roundCounter: session.roundCounter,
-    maxRounds: session.maxRounds,
-    turnCount: session.turns.length,
-    unavailableMessage: session.unavailableMessage,
-    stoppedByUser: session.stoppedByUser,
-    favorite: session.favorite,
-    revision: session.revision,
-    startedAtMs: session.startedAtMs,
-    stepStartedAtMs: session.stepStartedAtMs,
-    createdAtMs: session.createdAtMs,
-    updatedAtMs: session.updatedAtMs,
-  };
-}
-
 function makeDagRunView(
   dagRunId: string,
   state: DagRunView['state'],
@@ -222,7 +194,6 @@ function makeDagRunView(
         rosterName: 'coordinator',
         roleKind: 'COORDINATOR',
         workspaceMode: 'INHERIT',
-        worktreePath: null,
         memberState,
         profileId: 'prof-1',
         modelLabel: 'gpt-6.2-sol',
@@ -324,9 +295,6 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         errorMessage={null}
         activeWorkspaceName="herterarchy"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={HANDOFF_DEFAULTS}
         onChangeStage={() => undefined}
         onRegeneratePlan={() => Promise.resolve()}
@@ -362,9 +330,6 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         errorMessage={null}
         activeWorkspaceName="herterarchy"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={HANDOFF_DEFAULTS}
         onChangeStage={() => undefined}
         onRegeneratePlan={() => Promise.resolve()}
@@ -397,9 +362,6 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         errorMessage={null}
         activeWorkspaceName="herterarchy"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={HANDOFF_DEFAULTS}
         onChangeStage={() => undefined}
         onRegeneratePlan={() => Promise.resolve()}
@@ -440,9 +402,6 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         errorMessage={null}
         activeWorkspaceName="herterarchy"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={HANDOFF_DEFAULTS}
         onChangeStage={() => undefined}
         onRegeneratePlan={() => Promise.resolve()}
@@ -483,9 +442,6 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         errorMessage={null}
         activeWorkspaceName="herterarchy"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={HANDOFF_DEFAULTS}
         onChangeStage={() => undefined}
         onRegeneratePlan={() => Promise.resolve()}
@@ -546,7 +502,7 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     vi.spyOn(client, 'listWorkspaceScopes').mockResolvedValue([]);
     vi.spyOn(client, 'listProfiles').mockResolvedValue([]);
     vi.spyOn(client, 'listDiscussions').mockResolvedValue({
-      sessions: [toSummary(topSession), toSummary(midSession), toSummary(botSession)],
+      sessions: [toDiscussionSummary(topSession), toDiscussionSummary(midSession), toDiscussionSummary(botSession)],
     });
     const getDiscussionSpy = vi
       .spyOn(client, 'getDiscussion')
@@ -558,12 +514,10 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
       });
 
     rememberSelectedProject(WORKSPACE_ID);
+    installDesktopBridge(makeStubBridge());
     render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
         initialCenterView="discussion"
       />,
     );
@@ -692,7 +646,6 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
         rosterName: slot.rosterName,
         roleKind: slot.role === 'COORDINATOR' ? 'COORDINATOR' : slot.role === 'VERIFIER' ? 'VERIFIER' : 'WORKER',
         workspaceMode: slot.role === 'WORKER' ? 'SHARE' : 'INHERIT',
-        worktreePath: null,
         memberState: 'WAITING',
         profileId: `prof-${String(idx + 1)}`,
         modelLabel: slot.modelId,

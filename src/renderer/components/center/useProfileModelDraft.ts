@@ -15,6 +15,7 @@ import {
   type ProviderModelGroup,
 } from './agentProfileModelOptions';
 import { normalizePersonaSkillId } from './personaSkillOptions';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface ProfileModelDraftState {
   readonly groupedModels: readonly ProviderModelGroup[];
@@ -125,7 +126,7 @@ export function useProfileModelDraft(
       });
       params.onSaved();
     } catch (error: unknown) {
-      setSaveError(error instanceof Error ? error.message : String(error));
+      setSaveError(describeError(error));
     } finally {
       setSaving(false);
     }

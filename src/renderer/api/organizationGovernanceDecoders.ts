@@ -1,13 +1,18 @@
 import {
-  WireDecodeError,
-  decodeArray,
+  enumOf,
   expectBoolean,
-  expectEnum,
   expectInteger,
   expectNonEmptyString,
   expectRecord,
+  field,
+  type FieldDecoder,
+  listOf,
+  nonNegativeInt,
+  nullableField,
+  positiveInt,
+  WireDecodeError,
 } from '../../shared/decode';
-import { decodeLeadership, expectUuid, field, nullableField, type FieldDecoder } from './nativeOrganizationDecoders';
+import { decodeLeadership, expectUuid } from './nativeOrganizationDecoders';
 import type {
   BallotChoice,
   ElectionOutcome,
@@ -40,6 +45,7 @@ import {
   decodeSuccessorPolicy,
   decodeSuccessorWaiting,
 } from './organizationSuccessionDecoders';
+import { sameId } from '../../shared/ids';
 
 const MOTION_KINDS: readonly MotionKind[] = ['RECALL', 'SUCCESSOR_ELECTION'];
 const MOTION_STATES: readonly MotionState[] = ['OPEN', 'CLOSED'];
@@ -60,19 +66,8 @@ const STANDINGS: readonly SuccessorStanding[] = [
   'OWNER_DECISION_DUE',
   'OWNER_DECISION_OPEN',
 ];
-
-function enumOf<T extends string>(allowed: readonly T[]): FieldDecoder<T> {
-  return (value, path) => expectEnum(value, path, allowed);
-}
-
-const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
-const positiveInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
 /** Team cap: at most 8 registered members, so at most 8 voters. */
 const memberCount: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1, max: 8 });
-
-function listOf<T>(decode: FieldDecoder<T>): FieldDecoder<readonly T[]> {
-  return (value, path) => decodeArray(value, path, decode);
-}
 
 export function decodeTally(value: unknown, path: string): MotionTally {
   const rec = expectRecord(value, path);
@@ -261,10 +256,6 @@ interface MotionScope {
   readonly organizationId: string;
   readonly teamId: string;
   readonly motionId?: string | undefined;
-}
-
-function sameId(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
 }
 
 function expectScope(motion: OrganizationMotion, scope: MotionScope, path: string): void {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GatewayClient } from '../api/gatewayClient';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../api/nativeOrganizationTypes';
 import { buildPresetDraftFromOrganizationTeam } from '../api/teamPresetClient';
@@ -7,6 +7,7 @@ import type {
   TeamPresetItem,
   UpsertTeamPresetRequest,
 } from '../api/teamPresetTypes';
+import { describeError } from '../api/gatewayErrors';
 import { isAborted } from '../app/appContracts';
 import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import type { TeamPresetsViewBindings } from '../components/center/TeamPresetsSection';
@@ -39,19 +40,10 @@ export interface TeamPresetsClient {
 
 export interface TeamPresetsController {
   readonly presets: readonly TeamPresetItem[];
-  readonly loading: boolean;
-  readonly error: string | null;
   readonly viewBindings: TeamPresetsViewBindings;
   readonly deployToActiveOrg: ((presetId: string) => Promise<void>) | undefined;
   readonly saveOrganizationTeam: (entry: NativeOrganizationTeam) => Promise<void>;
   readonly refresh: (signal?: AbortSignal) => Promise<void>;
-  readonly upsert: (request: UpsertTeamPresetRequest) => Promise<void>;
-  readonly remove: (presetId: string) => Promise<void>;
-  readonly applyToOrganization: (
-    presetId: string,
-    organizationId: string,
-    options?: { readonly teamName?: string | undefined; readonly purpose?: string | undefined },
-  ) => Promise<ApplyTeamPresetResponse>;
 }
 
 export function useTeamPresetsController(params: {
@@ -72,65 +64,57 @@ export function useTeamPresetsController(params: {
     onAfterApply,
   } = params;
   const [presets, setPresets] = useState<readonly TeamPresetItem[]>([]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Counts requests that answer with the whole list; only the newest answer may replace it.
+  const latestRequestRef = useRef(0);
+  const showLatest = useCallback(
+    async (request: Promise<{ readonly presets: readonly TeamPresetItem[] }>, signal?: AbortSignal): Promise<void> => {
+      const requestId = ++latestRequestRef.current;
+      const res = await request;
+      if (!isAborted(signal) && requestId === latestRequestRef.current) {
+        setPresets(res.presets);
+        setError(null);
+      }
+    },
+    [],
+  );
 
   const refresh = useCallback(
     async (signal?: AbortSignal): Promise<void> => {
-      setLoading(true);
-      setError(null);
+      const shown = showLatest(client.fetchTeamPresets(signal), signal);
+      const requestId = latestRequestRef.current;
       try {
-        const res = await client.fetchTeamPresets(signal);
-        if (!isAborted(signal)) setPresets(res.presets);
+        await shown;
       } catch (err: unknown) {
-        if (!isAborted(signal)) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        if (!isAborted(signal)) setLoading(false);
+        // The last loaded presets stay on screen next to the error.
+        if (!isAborted(signal) && requestId === latestRequestRef.current) setError(describeError(err));
       }
     },
-    [client],
+    [client, showLatest],
   );
 
   useEffect(() => {
     if (skipInitialFetch || gatewayHealth !== 'online') return;
     if (centerView !== 'profiles' && centerView !== 'organization') return;
     const ac = new AbortController();
-    void client
-      .fetchTeamPresets(ac.signal)
-      .then((res) => {
-        if (!isAborted(ac.signal)) {
-          setPresets(res.presets);
-          setError(null);
-        }
-      })
-      .catch((err: unknown) => {
-        if (!isAborted(ac.signal)) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      });
+    void refresh(ac.signal);
     return () => {
       ac.abort();
     };
-  }, [centerView, client, gatewayHealth, skipInitialFetch]);
+  }, [centerView, gatewayHealth, refresh, skipInitialFetch]);
 
   const upsert = useCallback(
     async (request: UpsertTeamPresetRequest): Promise<void> => {
-      const res = await client.upsertTeamPreset(request);
-      setPresets(res.presets);
-      setError(null);
+      await showLatest(client.upsertTeamPreset(request));
     },
-    [client],
+    [client, showLatest],
   );
 
   const remove = useCallback(
     async (presetId: string): Promise<void> => {
-      const res = await client.deleteTeamPreset(presetId);
-      setPresets(res.presets);
-      setError(null);
+      await showLatest(client.deleteTeamPreset(presetId));
     },
-    [client],
+    [client, showLatest],
   );
 
   const applyToOrganization = useCallback(
@@ -159,6 +143,7 @@ export function useTeamPresetsController(params: {
   const viewBindings = useMemo<TeamPresetsViewBindings>(
     () => ({
       presets,
+      error,
       activeLedger,
       onUpsertPreset: upsert,
       onDeletePreset: remove,
@@ -167,7 +152,7 @@ export function useTeamPresetsController(params: {
           ? (presetId: string) => applyToOrganization(presetId, activeOrgId)
           : undefined,
     }),
-    [presets, activeLedger, upsert, remove, activeOrgId, applyToOrganization],
+    [presets, error, activeLedger, upsert, remove, activeOrgId, applyToOrganization],
   );
 
   const deployToActiveOrg = useMemo(
@@ -189,14 +174,9 @@ export function useTeamPresetsController(params: {
 
   return {
     presets,
-    loading,
-    error,
     viewBindings,
     deployToActiveOrg,
     saveOrganizationTeam,
     refresh,
-    upsert,
-    remove,
-    applyToOrganization,
   };
 }

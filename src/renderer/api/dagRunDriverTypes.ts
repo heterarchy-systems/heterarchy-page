@@ -23,8 +23,6 @@ export type WorkspaceQueryScope = DagRunWorkspaceQueryScope;
 
 export type DagRunDriverStatus = 'RUNNING' | 'PAUSED' | 'IDLE';
 
-export type DagRunExecutionStyle = 'AUTONOMOUS' | 'STAGED_DAG_WAVES' | 'MANUAL_ROSTER';
-
 export type DagRunTerminalDisposition =
   | 'DELIVERED'
   | 'NEEDS_USER_DECISION'
@@ -40,7 +38,8 @@ export type DagRunEscalationReasonCode =
   | 'COORDINATOR_HOLD_UNRESOLVED'
   | 'COORDINATOR_ESCALATE_OWNER_DECISION'
   | 'MALFORMED_DECISION_RECEIPT'
-  | 'MANUAL_PAUSE_REQUESTED';
+  | 'MANUAL_PAUSE_REQUESTED'
+  | 'PROVIDER_UNAVAILABLE';
 
 export type EscalationLifecycleStatus =
   | 'OPEN'
@@ -88,54 +87,6 @@ export interface DagRunAcceptanceCriterion {
   readonly evidence: string | null;
 }
 
-export type LaunchDagRunAgentSlotRole =
-  | 'COORDINATOR'
-  | 'WORKER'
-  | 'VERIFIER'
-  | 'HELPER'
-  | 'RESEARCHER'
-  | 'REVIEWER'
-  | 'SYNTHESIZER';
-
-export interface LaunchDagRunAgentSlot {
-  readonly role: LaunchDagRunAgentSlotRole;
-  readonly provider: CliEngine | 'auto';
-  readonly modelId: string;
-  readonly effect: string;
-  readonly objective?: string | undefined;
-  readonly personaSkillId?: string | null | undefined;
-  readonly allowSubagents?: boolean | undefined;
-  readonly writeFiles?: readonly string[] | undefined;
-}
-
-export interface LaunchDagRunRequest {
-  readonly requestId: RequestId;
-  readonly title?: string | undefined;
-  readonly prompt: string;
-  readonly executionStyle?: DagRunExecutionStyle | undefined;
-  readonly executionPlan?: ExecutionPlanKind | null | undefined;
-  readonly staffingPolicy?: StaffingPolicyKind | null | undefined;
-  readonly count: number;
-  readonly coordinatorProvider: CliEngine;
-  readonly coordinatorModelId: string;
-  readonly coordinatorEffect: string;
-  readonly agentSlots?: readonly LaunchDagRunAgentSlot[] | undefined;
-  readonly excludedModels?: readonly string[] | undefined;
-  readonly approvalMode?: ConsoleChatApprovalMode | undefined;
-  readonly permissions?: DagRunExecutionPermissions | undefined;
-  readonly defaultWorktreePath: string;
-  readonly scope?: WorkspaceQueryScope | undefined;
-  readonly forgeSessionId?: string | undefined;
-  readonly participantId?: string | undefined;
-  readonly startFromWaveIndex?: number | undefined;
-  readonly priorWaveContext?: string | undefined;
-  readonly reusedRosterNames?: readonly string[] | undefined;
-  readonly teamId?: string | null | undefined;
-  readonly organizationId?: string | null | undefined;
-  readonly acceptanceCriteria?: readonly DagRunAcceptanceCriterionInput[] | undefined;
-  readonly captureBaseline?: boolean | undefined;
-}
-
 export interface LaunchDagRunResponse {
   readonly run: DagRun;
   readonly members: readonly DagRunMember[];
@@ -153,7 +104,6 @@ export interface ResumeDagRunRequest {
   readonly approvalMode?: ConsoleChatApprovalMode | undefined;
   readonly permissions?: DagRunExecutionPermissions | undefined;
   readonly excludedModels?: readonly string[] | undefined;
-  readonly forgeSessionId?: string | undefined;
 }
 
 export interface DagRunDriverControlResponse {
@@ -172,18 +122,6 @@ export interface ConsoleLaunchRegisteredScopeInput {
   readonly workspaceRevision: WorkspaceRevision;
   readonly locator: string;
   readonly active: boolean;
-}
-
-export interface ConsoleLaunchAuthorityInput {
-  readonly writerLeaseId: string;
-  readonly expectedLeaseRevision: number;
-  readonly participantId: string;
-}
-
-export interface ConsoleLaunchDagTargetInput {
-  readonly goalId: string;
-  readonly nodeId?: string | null | undefined;
-  readonly declaredWriteManifestBlake3Hex?: string | null | undefined;
 }
 
 export interface ConsoleLaunchAgentSlotInput {
@@ -205,13 +143,10 @@ export interface ConsoleLaunchDagRunRequest {
   readonly provider: CliEngine;
   readonly modelId: string;
   readonly effect: string;
-  readonly title?: string | null | undefined;
   readonly registeredScope?: ConsoleLaunchRegisteredScopeInput | null | undefined;
-  readonly authority?: ConsoleLaunchAuthorityInput | null | undefined;
-  readonly dagTarget?: ConsoleLaunchDagTargetInput | null | undefined;
   readonly executionPlan?: ExecutionPlanKind | null | undefined;
   readonly staffingPolicy?: StaffingPolicyKind | null | undefined;
-  readonly stagedDagWaves?: boolean | undefined;
+  readonly stagedDagWaves: true;
   readonly autonomousCoordinator?: boolean | undefined;
   readonly approvalMode?: ComposerApprovalMode | ConsoleChatApprovalMode | null | undefined;
   readonly agentSlots?: readonly ConsoleLaunchAgentSlotInput[] | null | undefined;

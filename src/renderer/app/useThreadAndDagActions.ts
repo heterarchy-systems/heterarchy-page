@@ -217,7 +217,6 @@ function useDagRunListMutations(params: ThreadAndDagParams) {
   };
 
   return {
-    handleDeleteOrchestrationDagRun,
     handleDeleteDagRun,
     handleToggleFavoriteDagRun,
     handleRenameDagRun,
@@ -285,6 +284,7 @@ function useThreadMetaMutations(params: ThreadAndDagParams) {
       selectedDiscussionIdRef: gateway.discussionCtrl.selectedDiscussionIdRef,
       activeThreadIdRef: domain.activeThreadIdRef,
       centerViewRef: rail.centerViewRef,
+      deleteDiscussionSession: gateway.discussionCtrl.deleteDiscussionSession,
       setDiscussionSessions: gateway.discussionCtrl.setDiscussionSessions,
       setDraftThreads: domain.setDraftThreads,
       setThreadsByWorkspace: domain.setThreadsByWorkspace,
@@ -299,7 +299,6 @@ function useThreadMetaMutations(params: ThreadAndDagParams) {
   };
 
   return {
-    persistNonDiscussionThreadMeta,
     handleToggleFavoriteThread,
     handleRenameThread,
     handleDeleteThread,

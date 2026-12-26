@@ -54,7 +54,6 @@ export function refreshEscalationAfterAction(gateway: GatewayBootstrapAndWorkspa
 
 export function ProjectRunsRouteSlot({
   rail,
-  composer,
   domain,
   gateway,
   derived,
@@ -79,8 +78,6 @@ export function ProjectRunsRouteSlot({
       dagRunHistory={domain.dagRunHistory}
       blueprintDrafts={derived.workspaceBlueprintDrafts}
       selectedBlueprintId={rail.selectedBlueprintId}
-      agentSlots={composer.dagAgentSlots}
-      approvalMode={composer.approvalMode}
       onSelectRun={(run) => {
         rail.setSelectedBlueprintId(null);
         rail.setSelectedExecutionRunId(run.dagRunId);
@@ -102,7 +99,6 @@ export function ProjectRunsRouteSlot({
         await abortEscalatedDagRun({ client: gateway.client, workspaceId, dagRunId, signal });
         refreshEscalationAfterAction(gateway);
       }}
-      onOpen={nav.projectRun.open}
     />
   );
 }
@@ -190,9 +186,7 @@ export function ScheduledRouteSlot({
       defaultDagCount={composer.dagAgentCount}
       defaultDagSlots={composer.dagAgentSlots}
       excludedModelIds={composer.dagExcludedModelIds}
-      onRefreshSchedules={async () => {
-        gateway.settingsCtrl.setSchedules((await gateway.client.fetchSchedules()).schedules);
-      }}
+      onRefreshSchedules={() => gateway.settingsCtrl.loadSchedules()}
       onCreateSchedule={async (req: CreateScheduleRequest) => {
         projectSchedule.commitSchedulesAndInbox((await gateway.client.createSchedule(req)).schedules);
       }}

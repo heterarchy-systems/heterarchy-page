@@ -24,6 +24,7 @@ import {
   type McpCatalogFormState,
 } from './mcpCatalogValidation';
 import { useMcpPreflightAndCliSync } from './useMcpPreflightAndCliSync';
+import { useScopeSignal } from '../../hooks/useScopeSignal';
 
 export interface UseMcpCatalogControllerParams {
   readonly active: boolean;
@@ -121,16 +122,19 @@ export function useMcpCatalogController({
     fallbackError,
   });
 
+  const scopeSignal = useScopeSignal(client, discoverWorkspaceId);
   const loadCatalogAndDiscovery = useCallback(async (): Promise<void> => {
     if (gatewayHealth !== 'online') return;
     if (!client?.listMcpRegistry && !client?.discoverMcpCandidates) return;
     setLoading(true);
     try {
-      applyBundle(await fetchMcpCatalogBundle({ client, discoverWorkspaceId, fallbackError }));
+      const signal = scopeSignal();
+      const bundle = await fetchMcpCatalogBundle({ client, discoverWorkspaceId, fallbackError, signal });
+      if (signal?.aborted !== true) applyBundle(bundle);
     } finally {
       setLoading(false);
     }
-  }, [applyBundle, client, discoverWorkspaceId, fallbackError, gatewayHealth]);
+  }, [applyBundle, client, discoverWorkspaceId, fallbackError, gatewayHealth, scopeSignal]);
 
   const preflight = useMcpPreflightAndCliSync({
     active,

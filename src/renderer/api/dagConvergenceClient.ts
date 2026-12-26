@@ -8,17 +8,10 @@ import type {
   ConsoleDagRunConvergenceResponse,
   EdgeDispatchedPromptReceipt,
 } from './dagConvergenceTypes';
-
-export type RequestJsonFn = (
-  method: 'GET',
-  path: string,
-  authMode: 'orchestration',
-  body: undefined,
-  signal?: AbortSignal,
-) => Promise<unknown>;
+import { type GatewayRequestJsonFn } from './clients/clientContext';
 
 export async function fetchDagRunConvergence(
-  requestJson: RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   workspaceId: WorkspaceId,
   dagRunId: DagRunId,
   signal?: AbortSignal,
@@ -26,7 +19,6 @@ export async function fetchDagRunConvergence(
   const raw = await requestJson(
     'GET',
     `/diagnostics/console/workspaces/${workspaceId}/dag-runs/${dagRunId}/convergence`,
-    'orchestration',
     undefined,
     signal,
   );
@@ -41,7 +33,7 @@ export async function fetchDagRunConvergence(
 }
 
 export async function fetchEdgeDispatchedPromptReceipt(
-  requestJson: RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   workspaceId: WorkspaceId,
   dagRunId: DagRunId,
   eventSeq: number,
@@ -50,7 +42,6 @@ export async function fetchEdgeDispatchedPromptReceipt(
   const raw = await requestJson(
     'GET',
     `/diagnostics/console/workspaces/${workspaceId}/dag-runs/${dagRunId}/events/${String(eventSeq)}/prompt-receipt`,
-    'orchestration',
     undefined,
     signal,
   );

@@ -1,156 +1,66 @@
-// Domain decoders (forgeLeaseDecoders) — split from src/renderer/api/decoders.ts.
-
-import { decodeArray, expectBoolean, expectEnum, expectInteger, expectLiteralFalse, expectLiteralTrue, expectNonEmptyString, expectNullable, expectRecord, expectString, requireField } from '../../../shared/decode';
+import { enumOf, expectBoolean, expectLiteralFalse, expectLiteralTrue, expectNonEmptyString, expectRecord, expectString, field, listOf, nonNegativeInt, nullableField, positiveInt } from '../../../shared/decode';
 import { parseActivityId, parseLocationId, parseLocationRevision, parseWorkspaceId, parseWorkspaceRevision } from '../../../shared/ids';
 import { decodeForgeEnvelope, requireCorrelation } from './envelopeHelpers';
 import type { ForgeWorkspaceScope, ForgeWriterLeaseBlockingReason, ForgeWriterLeaseGetRequest, ForgeWriterLeaseGetResult, ForgeWriterLeaseRecoveryAction, ForgeWriterLeaseScopeEntry, ForgeWriterLeaseScopeKind, ForgeWriterLeaseState, ForgeWriterLeaseStatus } from '../types';
 
 function decodeForgeWriterLeaseScope(value: unknown, path: string): ForgeWorkspaceScope {
   const rec = expectRecord(value, path);
-  const locatorRec = expectRecord(requireField(rec, 'locator', path), `${path}.locator`);
+  const locatorRec = field(rec, 'locator', path, expectRecord);
   return {
-    workspace_id: parseWorkspaceId(
-      requireField(rec, 'workspace_id', path),
-      `${path}.workspace_id`,
-    ),
-    workspace_revision: parseWorkspaceRevision(
-      requireField(rec, 'workspace_revision', path),
-      `${path}.workspace_revision`,
-    ),
+    workspace_id: field(rec, 'workspace_id', path, parseWorkspaceId),
+    workspace_revision: field(rec, 'workspace_revision', path, parseWorkspaceRevision),
     locator: {
-      location_id: parseLocationId(
-        requireField(locatorRec, 'location_id', `${path}.locator`),
-        `${path}.locator.location_id`,
-      ),
-      expected_revision: parseLocationRevision(
-        requireField(locatorRec, 'expected_revision', `${path}.locator`),
-        `${path}.locator.expected_revision`,
-      ),
-      relative_root: expectString(
-        requireField(locatorRec, 'relative_root', `${path}.locator`),
-        `${path}.locator.relative_root`,
-      ),
+      location_id: field(locatorRec, 'location_id', `${path}.locator`, parseLocationId),
+      expected_revision: field(locatorRec, 'expected_revision', `${path}.locator`, parseLocationRevision),
+      relative_root: field(locatorRec, 'relative_root', `${path}.locator`, expectString),
     },
   };
 }
 
 function decodeForgeWriterLeaseScopeEntry(value: unknown, path: string): ForgeWriterLeaseScopeEntry {
   const rec = expectRecord(value, path);
-  const kind: ForgeWriterLeaseScopeKind = expectEnum(
-    requireField(rec, 'kind', path),
-    `${path}.kind`,
-    ['exact_path', 'directory_subtree'] as const,
-  );
+  const kind: ForgeWriterLeaseScopeKind = field(rec, 'kind', path, enumOf(['exact_path', 'directory_subtree'] as const));
   return {
     kind,
-    pathBase64: expectString(requireField(rec, 'path_base64', path), `${path}.path_base64`),
+    pathBase64: field(rec, 'path_base64', path, expectString),
   };
 }
 
 function decodeForgeWriterLeaseGetResult(value: unknown, path: string): ForgeWriterLeaseGetResult {
   const rec = expectRecord(value, path);
-  const found = expectBoolean(requireField(rec, 'found', path), `${path}.found`);
+  const found = field(rec, 'found', path, expectBoolean);
   if (!found) {
     return { found: expectLiteralFalse(found, `${path}.found`) };
   }
 
-  const state: ForgeWriterLeaseState = expectEnum(
-    requireField(rec, 'state', path),
-    `${path}.state`,
-    ['active', 'released'] as const,
-  );
-  const status: ForgeWriterLeaseStatus = expectEnum(
-    requireField(rec, 'status', path),
-    `${path}.status`,
-    ['active', 'expired_recovery_required', 'released'] as const,
-  );
-  const blockingReason: ForgeWriterLeaseBlockingReason = expectNullable(
-    requireField(rec, 'blocking_reason', path),
-    `${path}.blocking_reason`,
-    (raw, p) => expectEnum(raw, p, ['expired_writer_lease'] as const),
-  );
-  const recoveryAction: ForgeWriterLeaseRecoveryAction = expectEnum(
-    requireField(rec, 'recovery_action', path),
-    `${path}.recovery_action`,
-    ['none', 'writer_lease_recovery_release'] as const,
-  );
+  const state: ForgeWriterLeaseState = field(rec, 'state', path, enumOf(['active', 'released'] as const));
+  const status: ForgeWriterLeaseStatus = field(rec, 'status', path, enumOf(['active', 'expired_recovery_required', 'released'] as const));
+  const blockingReason: ForgeWriterLeaseBlockingReason = nullableField(rec, 'blocking_reason', path, enumOf(['expired_writer_lease'] as const));
+  const recoveryAction: ForgeWriterLeaseRecoveryAction = field(rec, 'recovery_action', path, enumOf(['none', 'writer_lease_recovery_release'] as const));
   return {
     found: expectLiteralTrue(found, `${path}.found`),
-    scope: decodeForgeWriterLeaseScope(requireField(rec, 'scope', path), `${path}.scope`),
-    writer_lease_id: expectNonEmptyString(
-      requireField(rec, 'writer_lease_id', path),
-      `${path}.writer_lease_id`,
-    ),
-    workspace_id: parseWorkspaceId(
-      requireField(rec, 'workspace_id', path),
-      `${path}.workspace_id`,
-    ),
-    activity_id: parseActivityId(requireField(rec, 'activity_id', path), `${path}.activity_id`),
-    owner_activity_id: parseActivityId(
-      requireField(rec, 'owner_activity_id', path),
-      `${path}.owner_activity_id`,
-    ),
-    agent_id: expectNonEmptyString(requireField(rec, 'agent_id', path), `${path}.agent_id`),
-    session_id: expectNullable(
-      requireField(rec, 'session_id', path),
-      `${path}.session_id`,
-      expectNonEmptyString,
-    ),
-    owner_session_id: expectNullable(
-      requireField(rec, 'owner_session_id', path),
-      `${path}.owner_session_id`,
-      expectNonEmptyString,
-    ),
-    revision: expectInteger(requireField(rec, 'revision', path), `${path}.revision`, { min: 1 }),
+    scope: field(rec, 'scope', path, decodeForgeWriterLeaseScope),
+    writer_lease_id: field(rec, 'writer_lease_id', path, expectNonEmptyString),
+    workspace_id: field(rec, 'workspace_id', path, parseWorkspaceId),
+    activity_id: field(rec, 'activity_id', path, parseActivityId),
+    owner_activity_id: field(rec, 'owner_activity_id', path, parseActivityId),
+    agent_id: field(rec, 'agent_id', path, expectNonEmptyString),
+    session_id: nullableField(rec, 'session_id', path, expectNonEmptyString),
+    owner_session_id: nullableField(rec, 'owner_session_id', path, expectNonEmptyString),
+    revision: field(rec, 'revision', path, positiveInt),
     state,
-    observed_at_ms: expectInteger(
-      requireField(rec, 'observed_at_ms', path),
-      `${path}.observed_at_ms`,
-      { min: 0 },
-    ),
+    observed_at_ms: field(rec, 'observed_at_ms', path, nonNegativeInt),
     status,
     blocking_reason: blockingReason,
     recovery_action: recoveryAction,
-    acquired_at_ms: expectInteger(
-      requireField(rec, 'acquired_at_ms', path),
-      `${path}.acquired_at_ms`,
-      { min: 0 },
-    ),
-    updated_at_ms: expectInteger(
-      requireField(rec, 'updated_at_ms', path),
-      `${path}.updated_at_ms`,
-      { min: 0 },
-    ),
-    lease_until_ms: expectInteger(
-      requireField(rec, 'lease_until_ms', path),
-      `${path}.lease_until_ms`,
-      { min: 0 },
-    ),
-    scopes: decodeArray(
-      requireField(rec, 'scopes', path),
-      `${path}.scopes`,
-      decodeForgeWriterLeaseScopeEntry,
-    ),
-    total_scope_count: expectInteger(
-      requireField(rec, 'total_scope_count', path),
-      `${path}.total_scope_count`,
-      { min: 0 },
-    ),
-    scope_offset: expectInteger(
-      requireField(rec, 'scope_offset', path),
-      `${path}.scope_offset`,
-      { min: 0 },
-    ),
-    next_scope_offset: expectNullable(
-      requireField(rec, 'next_scope_offset', path),
-      `${path}.next_scope_offset`,
-      (raw, p) => expectInteger(raw, p, { min: 0 }),
-    ),
-    scope_page_limit: expectInteger(
-      requireField(rec, 'scope_page_limit', path),
-      `${path}.scope_page_limit`,
-      { min: 1 },
-    ),
+    acquired_at_ms: field(rec, 'acquired_at_ms', path, nonNegativeInt),
+    updated_at_ms: field(rec, 'updated_at_ms', path, nonNegativeInt),
+    lease_until_ms: field(rec, 'lease_until_ms', path, nonNegativeInt),
+    scopes: field(rec, 'scopes', path, listOf(decodeForgeWriterLeaseScopeEntry)),
+    total_scope_count: field(rec, 'total_scope_count', path, nonNegativeInt),
+    scope_offset: field(rec, 'scope_offset', path, nonNegativeInt),
+    next_scope_offset: nullableField(rec, 'next_scope_offset', path, nonNegativeInt),
+    scope_page_limit: field(rec, 'scope_page_limit', path, positiveInt),
   };
 }
 

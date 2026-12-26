@@ -15,6 +15,7 @@ import {
   notificationCategoryMeta,
   renderNotificationToneIcon,
 } from './notificationVisuals';
+import { isTypingElement } from '../../lib/isTypingElement';
 
 export interface NotificationsTriageViewProps {
   readonly items: readonly AppNotificationItem[];
@@ -23,7 +24,6 @@ export interface NotificationsTriageViewProps {
   readonly redisConnected: boolean;
   readonly pubsubChannel: string;
   readonly workspaceNameById: ReadonlyMap<string, string>;
-  readonly nowMs?: number | undefined;
   readonly keyboardDisabled?: boolean | undefined;
   readonly onSelectItem: (item: AppNotificationItem) => void;
   readonly onToggleRead: (id: string) => void;
@@ -32,14 +32,6 @@ export interface NotificationsTriageViewProps {
   readonly onDeleteItem: (id: string) => void;
   readonly onOpenSource: (item: AppNotificationItem) => void;
   readonly onOpenDecisionInbox: () => void;
-}
-
-function isEditableKeyboardTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  const tag = target.tagName.toLowerCase();
-  return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
 }
 
 function isInteractiveControlTarget(target: EventTarget | null): boolean {
@@ -110,7 +102,7 @@ function useNotificationTriageShortcuts(params: ShortcutParams): void {
       return undefined;
     }
     const handleKeyDown = (event: globalThis.KeyboardEvent): void => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isEditableKeyboardTarget(event.target)) {
+      if (event.metaKey || event.ctrlKey || event.altKey || isTypingElement(event.target)) {
         return;
       }
       dispatchNotificationShortcutKey(event, {
@@ -271,8 +263,7 @@ function NotificationDetailCard(props: {
 
 export function NotificationsTriageView(props: NotificationsTriageViewProps): ReactElement {
   const { t } = useTranslation();
-  const liveNowMs = useNow();
-  const resolvedNowMs = props.nowMs ?? liveNowMs;
+  const nowMs = useNow();
   const [osBannerEnabled, setOsBannerEnabled] = useState<boolean>(() =>
     areDesktopNotificationsEnabled(),
   );
@@ -364,7 +355,7 @@ export function NotificationsTriageView(props: NotificationsTriageViewProps): Re
             workspaceLabel={workspaceLabel}
             redisConnected={props.redisConnected}
             pubsubChannel={props.pubsubChannel}
-            nowMs={resolvedNowMs}
+            nowMs={nowMs}
             onToggleRead={props.onToggleRead}
             onArchiveItem={props.onArchiveItem}
             onUnarchiveItem={props.onUnarchiveItem}

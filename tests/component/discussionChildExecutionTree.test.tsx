@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -7,10 +8,7 @@ import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
   DiscussionHarnessTemplate,
   DiscussionSessionResponse,
-  DiscussionSessionSummary,
 } from '../../src/renderer/api/types';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import {
   parseDagRunId,
   parseDagRunMemberId,
@@ -24,6 +22,8 @@ import {
 } from '../../src/shared/ids';
 import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
+import { toDiscussionSummary } from '../helpers/discussionFixtures';
+import { makeCliSettingsWire, parseJsonRecord } from '../helpers/gatewayMock';
 
 afterEach(() => {
   cleanup();
@@ -119,32 +119,6 @@ function makeCompletedDiscussion(
   };
 }
 
-function toDiscussionSummary(session: DiscussionSessionResponse): DiscussionSessionSummary {
-  return {
-    sessionId: session.sessionId,
-    title: session.title,
-    goal: session.goal,
-    presetId: session.presetId,
-    status: session.status,
-    workspaceId: session.workspaceId,
-    workspaceName: session.workspaceName,
-    workspacePath: session.workspacePath,
-    models: session.models,
-    attachedSkills: session.attachedSkills,
-    roundCounter: session.roundCounter,
-    maxRounds: session.maxRounds,
-    turnCount: session.turns.length,
-    unavailableMessage: session.unavailableMessage,
-    stoppedByUser: session.stoppedByUser,
-    favorite: session.favorite,
-    revision: session.revision,
-    startedAtMs: session.startedAtMs,
-    stepStartedAtMs: session.stepStartedAtMs,
-    createdAtMs: session.createdAtMs,
-    updatedAtMs: session.updatedAtMs,
-  };
-}
-
 function sseResponse(events: readonly (readonly [string, unknown])[]): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -185,27 +159,6 @@ function makeProfileWire(cliEngine: 'codex' | 'agy', modelId: string, effect: st
   };
 }
 
-function makeCliSettingsWire(): unknown {
-  const mkTool = (tool: 'codex' | 'agy', displayName: string) => ({
-    tool,
-    display_name: displayName,
-    configured_path: null,
-    effective_path: `/usr/bin/${tool}`,
-    source: 'path',
-    detected_candidates: [`/usr/bin/${tool}`],
-    executable_valid: true,
-    version: '1.0.0',
-    login_state: 'logged_in',
-    login_detail: 'authenticated',
-    json_stream_mode: 'jsonl',
-    notes: [],
-  });
-  return {
-    tools: [mkTool('codex', 'Codex CLI'), mkTool('agy', 'Antigravity CLI')],
-    detected_at_ms: 1_795_000_000_000,
-  };
-}
-
 function makeDagRunWire(
   dagRunId: string = RUN_ID,
   options: { readonly title?: string; readonly state?: string } = {},
@@ -236,12 +189,6 @@ function makeDagRunWire(
 function readStringField(record: Readonly<Record<string, unknown>>, key: string): string {
   const val = record[key];
   return typeof val === 'string' ? val : '';
-}
-
-function parseJsonRecord(raw: string): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(raw || '{}');
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-  return Object.fromEntries(Object.entries(parsed));
 }
 
 function makeBaseGatewayFallback(url: string, method: string): Response {
@@ -292,12 +239,10 @@ function makeBaseGatewayFallback(url: string, method: string): Response {
 function renderDiscussionApp(fetchImpl: typeof fetch): void {
   const client = new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl });
   rememberSelectedProject(PROJECT_ID);
+  installDesktopBridge(createStubDesktopBridge({ pickedPath: HOST_PATH }));
   render(
     <App
       client={client}
-      streamStore={new StreamBufferStore()}
-      realtimeStore={new RealtimeSyncStore()}
-      desktopBridge={createStubDesktopBridge({ pickedPath: HOST_PATH })}
       initialCenterView="discussion"
     />,
   );

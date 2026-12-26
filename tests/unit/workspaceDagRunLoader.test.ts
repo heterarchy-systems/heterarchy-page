@@ -229,11 +229,9 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       client: { inspectDagRun, listDagRunEvents },
       workspaceId: WORKSPACE_ID,
       runs: [brokenOldRun, ...healthyOldRuns, activeRun],
-      concurrency: 2,
-      retryDelayMs: 5,
     });
 
-    expect(peakInFlight).toBeLessThanOrEqual(2);
+    expect(peakInFlight).toBeLessThanOrEqual(3);
     expect(activeRunAttempts).toBe(2);
     expect(result.at(0)?.runItem.dagRunId).toBe(activeRun.dagRunId);
     expect(result.map((entry) => entry.runItem.dagRunId)).not.toContain(brokenOldRun.dagRunId);
@@ -300,7 +298,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
         },
         workspaceId: WORKSPACE_ID,
         runs: [activeRun],
-        retryDelayMs: 1,
       }),
     ).rejects.toBeInstanceOf(GatewayOfflineError);
   });
@@ -501,7 +498,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
           rosterName: 'coordinator',
           roleKind: 'COORDINATOR',
           workspaceMode: 'INHERIT',
-          worktreePath: null,
           memberState: 'WAKE_QUEUED',
           profileId: 'prof-1',
           modelLabel: 'gpt-6-astra',
@@ -515,7 +511,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
           rosterName: 'worker-1',
           roleKind: 'WORKER',
           workspaceMode: 'SHARE',
-          worktreePath: '/tmp/wt',
           memberState: 'SUSPENDED_QUOTA',
           profileId: 'prof-2',
           modelLabel: 'gpt-6.1-sol',
@@ -539,7 +534,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       ...candidateReadyView,
       events: [
         {
-          eventId: 'e-op',
           seq: 1,
           authorKind: 'MEMBER',
           authorName: 'operator',
@@ -549,7 +543,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
           createdAtMs: 1_000,
         },
         {
-          eventId: 'e-final',
           seq: 97,
           authorKind: 'MEMBER',
           authorName: 'verifier-1',
@@ -574,7 +567,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       diffFiles: [],
       stream: {
         streamKey: 's1',
-        snapshotId: null,
         text: '',
         offset: 0,
         isCompleted: true,
@@ -608,7 +600,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
         rosterName: 'coordinator',
         roleKind: 'COORDINATOR',
         workspaceMode: 'INHERIT',
-        worktreePath: '/tmp/wt',
         memberState: 'WAITING',
         profileId: 'prof-1',
         modelLabel: 'gpt-6.2-astra',

@@ -140,7 +140,6 @@ export const enDag = {
     chunkLabel: 'Context {{label}}',
     directMention: 'Direct mention',
     formatAria: 'Prompt display format',
-    markdown: 'Markdown',
     copied: 'Copied',
     copy: 'Copy',
     rawTitle: 'Raw prompt sent to the CLI process (Wakeup Envelope)',
@@ -267,13 +266,6 @@ export const enDag = {
     renameSave: 'Save name',
     renameCancel: 'Cancel rename',
   },
-  roles: {
-    coordinator: 'Coordinator',
-    verifier: 'Verifier',
-    helper: 'Helper',
-    monitor: 'Monitor',
-    worker: 'Worker',
-  },
   state: {
     completed: 'Completed',
     active: 'Running',
@@ -281,7 +273,6 @@ export const enDag = {
     converging: 'Converging',
     replanRequested: 'Replanning',
     humanReview: 'Needs review',
-    paused: 'Paused',
     needsDecision: 'Decision needed',
     hold: 'On hold',
   },
@@ -341,10 +332,6 @@ export const enDag = {
     invalidManifestDigest:
       'Declared write manifest digest must be a 64-character hex BLAKE3 digest.',
     selectActiveNode: 'Select an active Forge DAG node before binding this run.',
-    requireUuid: '{{label}} must be a valid UUID.',
-    workspaceParticipant: 'Workspace participant ID',
-    excludedModel: 'Model {{model}} is currently excluded.',
-    maxAgents: 'A DAG run can launch up to {{max}} agents.',
     insufficientRosterForQuorum:
       'Independent verification quorum requires at least 3 agents.',
     forgeAnchorRequiredForWrite:
@@ -354,7 +341,6 @@ export const enDag = {
     noAgents: 'At least one agent is required to launch a DAG run.',
     refreshScope:
       'Workspace scope was out of date. Refreshed scope — please try launching again.',
-    leaseRevision: 'Writer lease revision must be a positive integer.',
     leaseRequired: 'A valid Forge writer lease is required to modify workspace files.',
     reusedVerified: 'Reused verified upstream stage result',
   },

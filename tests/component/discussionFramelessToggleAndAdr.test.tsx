@@ -6,7 +6,6 @@ import type {
   CommitDiscussionAdrResponse,
   CreateDiscussionSessionRequest,
   DiscussionAdrDraftResponse,
-  DiscussionHarnessTemplate,
   DiscussionPlanHandoffResponse,
   DiscussionSessionResponse,
 } from '../../src/renderer/api/types';
@@ -16,79 +15,7 @@ import {
   type DiscussionRoomClient,
   type DiscussionRoomHandle,
 } from '../../src/renderer/components/center/DiscussionRoom';
-
-function makeHarness(): DiscussionHarnessTemplate {
-  return {
-    schemaVersion: 1,
-    harnessId: 'heterarchy-discussion-arena',
-    version: '2.0.0',
-    activePresetId: 'standard-debate',
-    presets: [
-      {
-        id: 'standard-debate',
-        displayName: '표준 3자 심층 토론',
-        description: '기본 3자 심층 토론',
-        defaultMaxRounds: 2,
-      },
-    ],
-    defaultMaxRounds: 2,
-    system: {
-      participantPreamble: '읽기 전용 근거 검증 원칙',
-      untrustedTurnsGuard: '신뢰 경계 규약',
-      citationHarness: '인용 링크 규약',
-      injectedSteeringPrefix: '사용자 중재',
-    },
-    convergenceGate: {
-      concludedTag: 'CONCLUDED',
-      continueTag: 'CONTINUE_ROUND',
-      gateInstructionTemplate: '현재 {{round}}/{{max_rounds}}',
-      finalSynthesisInstruction: '최종 결론 작성',
-    },
-    initialSteps: [
-      {
-        stepIndex: 0,
-        round: 1,
-        role: 'a',
-        opening: true,
-        blindParallel: false,
-        convergenceGate: false,
-        shortLabel: '1R A',
-        title: '참가자 A 1R',
-        instruction: '초안',
-      },
-      {
-        stepIndex: 1,
-        round: 1,
-        role: 'b',
-        opening: true,
-        blindParallel: false,
-        convergenceGate: false,
-        shortLabel: '1R B',
-        title: '참가자 B 1R',
-        instruction: '반론',
-      },
-      {
-        stepIndex: 2,
-        round: 2,
-        role: 'moderator',
-        opening: false,
-        blindParallel: false,
-        convergenceGate: true,
-        shortLabel: '결론',
-        title: '중재자 최종 종합',
-        instruction: '결론 도출',
-      },
-    ],
-    adaptiveRoundSteps: [],
-    humanFollowupSteps: [],
-    injectedSteeringStep: {
-      role: 'moderator',
-      shortLabel: '스티어링',
-      title: '중재자 방향 전환',
-      instruction: '방향 전환',
-    },
-  };
-}
+import { makePlanningHarness } from '../helpers/discussionFixtures';
 
 function makeCompletedSession(req: CreateDiscussionSessionRequest): DiscussionSessionResponse {
   const now = 1_700_000_000_000;
@@ -271,7 +198,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
 
     const client: DiscussionRoomClient = {
       fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>(() =>
-        Promise.resolve(makeHarness()),
+        Promise.resolve(makePlanningHarness()),
       ),
       createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
         Promise.resolve(makeCompletedSession(req)),
@@ -433,7 +360,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
     const controllerRef = createRef<DiscussionRoomHandle>();
     const client: DiscussionRoomClient = {
       fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>(() =>
-        Promise.resolve(makeHarness()),
+        Promise.resolve(makePlanningHarness()),
       ),
       createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
         Promise.resolve(makeCompletedSession(req)),
@@ -476,10 +403,8 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
     });
     expect(screen.queryByRole('alert')).toBeNull();
 
-    // 2) Trigger inline drafting via DiscussionRoomHandle.triggerAdrDraft (simulating right sidebar action).
-    act(() => {
-      controllerRef.current?.triggerAdrDraft?.();
-    });
+    // 2) Draft again after the cancel.
+    await user.click(screen.getByTestId('discussion-adr-draft-button'));
     await screen.findByTestId('discussion-adr-drafting-stage');
     expect(screen.getByTestId('discussion-adr-draft-button').getAttribute('aria-pressed')).toBe(
       'true',
@@ -539,7 +464,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
 
     const client: DiscussionRoomClient = {
       fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>(() =>
-        Promise.resolve(makeHarness()),
+        Promise.resolve(makePlanningHarness()),
       ),
       createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
         Promise.resolve(makeCompletedSession(req)),
@@ -609,7 +534,7 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
 
     const client: DiscussionRoomClient = {
       fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>(() =>
-        Promise.resolve(makeHarness()),
+        Promise.resolve(makePlanningHarness()),
       ),
       createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
         Promise.resolve(makeCompletedSession(req)),

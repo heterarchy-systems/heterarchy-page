@@ -22,6 +22,7 @@ import { useInboxEvidenceLoader } from './useInboxEvidenceLoader';
 import { RecallReviewCard } from './RecallReviewCard';
 import { describeSuccessionError } from './governanceErrors';
 import type { OrganizationGovernanceReader, TeamGovernanceActions } from './useTeamGovernance';
+import { sameId } from '../../../../shared/ids';
 
 export interface OwnerInboxCardCallbacks {
   readonly reader: OrganizationGovernanceReader;
@@ -30,10 +31,6 @@ export interface OwnerInboxCardCallbacks {
   readonly onClosingRefusal: (decisionId: string, message: string) => void;
   readonly onMutationSettled: () => void;
   readonly onOpenGovernance: (target: GovernanceDeepLinkTarget) => void;
-}
-
-function sameId(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
 }
 
 function inboxParticipantNamer(
@@ -178,8 +175,6 @@ function buildResolvedReceipt(params: {
     decisionId: inboxItemDecisionId(item),
     sortAnchorOpenedAtMs: inboxItemOpenedAtMs(item),
     projectId: item.projectId,
-    projectName: item.projectName,
-    organizationId: item.organization.organizationId,
     organizationName: item.organization.displayName,
     workspaceId: item.organization.workspaceId,
     teamId: item.teamId,
@@ -197,7 +192,6 @@ export function OwnerInboxDecisionCard(props: {
   readonly closingRefusal: ClosingRefusalEntry | null;
   readonly retainedDriftNote: string | null;
   readonly callbacks: OwnerInboxCardCallbacks;
-  readonly bare?: boolean | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const { item, callbacks } = props;
@@ -321,7 +315,7 @@ export function OwnerInboxDecisionCard(props: {
   };
 
   return (
-    <article data-testid={`inbox-card-${decisionId}`} className={props.bare === true ? 'space-y-3' : `${TW_CARD} p-4 space-y-3`}>
+    <article data-testid={`inbox-card-${decisionId}`} className={`${TW_CARD} p-4 space-y-3`}>
       <InboxCardHeader
         item={item}
         decisionId={decisionId}

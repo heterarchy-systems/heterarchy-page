@@ -156,7 +156,6 @@ function truncateSvgLabel(value: string, maxChars: number): string {
 
 interface VisualDagNodePos {
   readonly node: DagNodeView;
-  readonly layerIdx: number;
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -185,7 +184,7 @@ function renderVisualDagGraph(
   const layerLabelY: number[] = [];
 
   let currentY = topPad;
-  layers.forEach((layerNodes, layerIdx) => {
+  layers.forEach((layerNodes) => {
     layerLabelY.push(currentY + nodeH / 2 + 3);
     const maxCols = 2;
     const subRows = Math.max(1, Math.ceil(layerNodes.length / maxCols));
@@ -202,7 +201,6 @@ function renderVisualDagGraph(
       slice.forEach((node, idxInSlice) => {
         const pos: VisualDagNodePos = {
           node,
-          layerIdx,
           x: startX + idxInSlice * (nodeW + gapX),
           y: rowY,
           w: nodeW,

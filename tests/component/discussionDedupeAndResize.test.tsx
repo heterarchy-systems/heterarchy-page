@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -176,10 +177,10 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
     vi.spyOn(client, 'streamDiscussion').mockImplementation(() => new Promise<void>(() => undefined));
     const getDiscussionSpy = vi.spyOn(client, 'getDiscussion').mockRejectedValue(new Error('not found'));
 
+    installDesktopBridge(createStubBridge());
     render(
       <App
         client={client}
-        desktopBridge={createStubBridge()}
         initialCenterView="discussion"
         skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
@@ -231,10 +232,10 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
     vi.spyOn(client, 'listDiscussions').mockResolvedValue({ sessions: [] });
     vi.spyOn(client, 'createDiscussion').mockRejectedValue(new Error('Upstream creation failed'));
 
+    installDesktopBridge(createStubBridge());
     render(
       <App
         client={client}
-        desktopBridge={createStubBridge()}
         initialCenterView="discussion"
         skipInitialFetch={true} initialProject={TEST_PROJECT}
       />,
@@ -282,12 +283,6 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
           projects={[
             {
               workspaceId: 'ws-1',
-              locationId: null,
-              displayName: 'herterarchy',
-              locator: '/Users/dev/herterarchy',
-              workspaceRevision: 0,
-              locationRevision: 0,
-              isLocalDraft: true,
               threads: [projectThread],
             },
           ]}
@@ -380,12 +375,10 @@ describe('Discussion duplicate reconciliation & horizontal resize', () => {
         steps={harnessStepsToStepSpecs(makeHarness())}
         activeStep={{
           stepIndex: 4,
-          totalSteps: 6,
           round: 2,
           role: 'b',
           participantId: 'seat-2',
           participantDisplayName: '창업 전략가',
-          shortLabel: '교차 응답',
           title: '고객 검증가의 Q2에 응답하는 차례',
           modelId: modelB.id,
           modelDisplayName: modelB.displayName,

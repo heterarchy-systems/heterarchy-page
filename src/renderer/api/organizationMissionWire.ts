@@ -1,8 +1,9 @@
 import { GatewayHttpError } from './gatewayErrors';
 import { organizationTeamsPath } from './nativeOrganizationWire';
 import type { MissionCommand, PlanObligationBody, PublishPlanBody } from './organizationMissionTypes';
+import { utf8ByteLength } from '../../shared/text';
 
-/** Organization slice 2 failure codes (existing error envelope `code`). `NOT_FOUND` is slice 1's unknown team. */
+/** Mission failure codes (error envelope `code`). `NOT_FOUND` is an unknown team. */
 export const ORGANIZATION_MISSION_FAILURE_CODES = [
   'INVALID_INPUT',
   'INVALID_PLAN',
@@ -43,7 +44,7 @@ export const ORGANIZATION_MISSION_FAILURE_CODES = [
 
 export type OrganizationMissionFailureCode = (typeof ORGANIZATION_MISSION_FAILURE_CODES)[number];
 
-/** Returns the slice-2 failure code carried by a gateway error, or null for any other failure. */
+/** Returns the mission failure code carried by a gateway error, or null for any other failure. */
 export function organizationMissionFailureCode(error: unknown): OrganizationMissionFailureCode | null {
   if (!(error instanceof GatewayHttpError)) return null;
   return ORGANIZATION_MISSION_FAILURE_CODES.find((code) => code === error.code) ?? null;
@@ -80,12 +81,6 @@ export const PLAN_CANDIDATES_MAX = 8;
 /** Furthest decision checkpoint (T2) after now that the server accepts. */
 export const PLAN_CHECKPOINT_HORIZON_DAYS = 366;
 export const PLAN_CHECKPOINT_HORIZON_MS = PLAN_CHECKPOINT_HORIZON_DAYS * 24 * 60 * 60 * 1000;
-
-const encoder = new TextEncoder();
-
-export function utf8ByteLength(value: string): number {
-  return encoder.encode(value).length;
-}
 
 /** ASCII control characters other than tab and newline, which the server rejects. */
 function hasRejectedControl(value: string): boolean {

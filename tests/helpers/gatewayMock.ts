@@ -3,59 +3,6 @@ import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type { OrganizationModeClient } from '../../src/renderer/components/center/OrganizationModeView';
 import type { OrganizationLiveClient } from '../../src/renderer/components/center/organization/useOrganizationLiveActivity';
 
-export interface MockFetchCall {
-  readonly url: string;
-  readonly method: string;
-  readonly headers: Headers;
-  readonly body: string | null;
-}
-
-export type MockFetchRouteHandler = (
-  url: string,
-  init: RequestInit | undefined,
-  call: MockFetchCall,
-) => Response | Promise<Response> | undefined;
-
-export function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-export function createMockGatewayClient(
-  handler: MockFetchRouteHandler,
-  options?: {
-    readonly baseUrl?: string;
-    readonly forgeToken?: string;
-    readonly orchestrationToken?: string;
-  },
-): {
-  readonly client: GatewayClient;
-  readonly calls: MockFetchCall[];
-  readonly fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
-} {
-  const calls: MockFetchCall[] = [];
-  const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const headers = new Headers(init?.headers);
-    const body = typeof init?.body === 'string' ? init.body : null;
-    const call: MockFetchCall = { url, method: init?.method ?? 'GET', headers, body };
-    calls.push(call);
-    const matched = await handler(url, init, call);
-    return matched ?? jsonResponse({ error: 'unmatched_route', url }, 404);
-  });
-  const client = new GatewayClient({
-    baseUrl: options?.baseUrl ?? 'http://127.0.0.1:7979',
-    fetchImpl: fetchMock,
-    getAuth: () => ({
-      forgeToken: options?.forgeToken ?? 'forge-test-token',
-      orchestrationToken: options?.orchestrationToken ?? 'orch-test-token',
-    }),
-  });
-  return { client, calls, fetchMock };
-}
-
 export async function* emptyAsyncGenerator(): AsyncGenerator<never> {
   await Promise.resolve();
   const empty: readonly never[] = [];
@@ -126,4 +73,59 @@ export function createOrganizationModeClientStub(
     ),
     ...overrides,
   };
+}
+
+export function makeCliSettingsWire(): unknown {
+  const makeTool = (tool: 'codex' | 'agy', displayName: string) => ({
+    tool,
+    display_name: displayName,
+    configured_path: null,
+    effective_path: `/usr/bin/${tool}`,
+    source: 'path',
+    detected_candidates: [`/usr/bin/${tool}`],
+    executable_valid: true,
+    version: '1.0.0',
+    login_state: 'logged_in',
+    login_detail: 'authenticated',
+    json_stream_mode: 'jsonl',
+    notes: [],
+  });
+  return {
+    tools: [makeTool('codex', 'Codex CLI'), makeTool('agy', 'Antigravity CLI')],
+    detected_at_ms: 1_795_000_000_000,
+  };
+}
+
+export function parseJsonRecord(rawBody: string): Readonly<Record<string, unknown>> {
+  const parsed: unknown = JSON.parse(rawBody || '{}');
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+  return Object.fromEntries(Object.entries(parsed));
+}
+
+export interface SeenRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly body: unknown;
+}
+
+/** A client whose requests are recorded and answered by `respond`. */
+export function makeRecordingClient(
+  respond: (request: SeenRequest) => Response,
+): { client: GatewayClient; seen: SeenRequest[] } {
+  const seen: SeenRequest[] = [];
+  const client = new GatewayClient({
+    baseUrl: 'https://gateway.test',
+    fetchImpl: (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const raw = init?.body;
+      const request: SeenRequest = {
+        method: init?.method ?? 'GET',
+        path: new URL(url).pathname,
+        body: typeof raw === 'string' ? JSON.parse(raw) : undefined,
+      };
+      seen.push(request);
+      return Promise.resolve(respond(request));
+    },
+  });
+  return { client, seen };
 }

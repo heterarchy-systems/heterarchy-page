@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,9 +16,8 @@ import type {
 } from '../../src/renderer/api/types';
 import { DiscussionArenaView } from '../../src/renderer/components/center/DiscussionArenaView';
 import { resolveDiscussionChromeState } from '../../src/renderer/components/workspace/discussionPaneHelpers';
+import { makeStandardHarness } from '../helpers/discussionFixtures';
 import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 
 const EMOJI_PATTERN = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
@@ -596,12 +596,10 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
       writable: true,
     });
 
+    installDesktopBridge(createStubBridge());
     const { container } = render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={createStubBridge()}
         initialCenterView="discussion"
       />,
     );
@@ -741,7 +739,7 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     const modelMod = catalog.modelsById.get('gpt-6.2-sol') ?? catalog.defaultModel;
     const modelB = catalog.modelsById.get('gpt-6-astra') ?? catalog.defaultModel;
 
-    // promptChars (120_000) > budgetChars token cap (80_000), while promptBytes (120_000) / deep fallback (600_000) = 20%.
+    // promptChars (120_000) > budgetChars token cap (80_000), while promptBytes (120_000) / harness deep promptBytes (600_000) = 20%.
     const compactions: readonly DiscussionCompactionItem[] = [
       {
         compactionId: 'cmp-byte-ratio',
@@ -770,6 +768,7 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
         effects={{ a: 'high', moderator: 'high', b: 'high' }}
         compactions={compactions}
         contextPreset="deep"
+        contextBudgets={makeStandardHarness().contextBudgets}
         externalRightTabRequest={{ tab: 'compaction', nonce: 1 }}
         running={false}
         steps={[]}

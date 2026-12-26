@@ -66,3 +66,8 @@ export function createStubDesktopBridge(
     ...options.overrides,
   };
 }
+
+/** Installs the bridge where the preload script exposes it; `tests/setup/i18n.ts` removes it after each test. */
+export function installDesktopBridge(bridge: HeterarchyDesktopBridge): void {
+  Object.defineProperty(window, 'heterarchyDesktop', { configurable: true, value: bridge });
+}

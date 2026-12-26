@@ -11,10 +11,10 @@ import {
   TW_INPUT,
   TW_SUB_CARD,
 } from '../../styles/twTokens';
-import { resolveDiscussionBudgetSpec } from '../center/discussionBudgetEstimator';
 import { MarkdownContent } from '../common/MarkdownContent';
 import { ArrowRightIcon, CheckIcon, ChevronDownIcon, CopyIcon, RefreshIcon } from '../icons/MonolineIcons';
 import { budgetBarColorClass, formatKiB } from './discussionPaneHelpers';
+import { describeError } from '../../api/gatewayErrors';
 
 function CompactionCopyButton({
   text,
@@ -105,18 +105,14 @@ function CompactionBudgetCard({
 }): ReactElement {
   const { t } = useTranslation();
   const promptBytes = latestMetrics?.promptBytes ?? 0;
-  const fallbackBudgetBytes = resolveDiscussionBudgetSpec(
-    contextPreset ?? 'standard',
-    contextBudgets ?? null,
-  ).promptBytes;
-  const effectiveBudgetBytes =
+  const budgetBytes =
     latestMetrics !== null && latestMetrics.budgetBytes > 0
       ? latestMetrics.budgetBytes
-      : fallbackBudgetBytes;
-  const bytePercent = Math.min(
-    100,
-    Math.round((promptBytes / Math.max(1, effectiveBudgetBytes)) * 100),
-  );
+      : contextBudgets?.[contextPreset ?? 'standard'].promptBytes;
+  const bytePercent =
+    budgetBytes === undefined
+      ? 0
+      : Math.min(100, Math.round((promptBytes / Math.max(1, budgetBytes)) * 100));
   const anchoredTurnSeqs = latestMetrics?.anchoredTurnSeqs ?? [];
   const omittedTurnSeqs = latestMetrics?.omittedTurnSeqs ?? [];
 
@@ -135,7 +131,7 @@ function CompactionBudgetCard({
           <div className="flex items-center justify-between text-[11px]">
             <span className="text-[var(--muted-foreground)]">{t('discussionOutcome.compaction.byteBudget')}</span>
             <span className="font-mono text-[var(--foreground)] tabular-nums">
-              {formatKiB(promptBytes)} / {formatKiB(effectiveBudgetBytes)} ({String(bytePercent)}%)
+              {formatKiB(promptBytes)} / {budgetBytes === undefined ? '—' : formatKiB(budgetBytes)} ({String(bytePercent)}%)
             </span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
@@ -343,9 +339,7 @@ export function DiscussionCompactionTabContent({
       setFocusNote('');
     } catch (error: unknown) {
       setCompactionError(
-        error instanceof Error && error.message.trim().length > 0
-          ? error.message
-          : t('discussionOutcome.compaction.createFailed'),
+        describeError(error, t('discussionOutcome.compaction.createFailed')),
       );
     }
   };

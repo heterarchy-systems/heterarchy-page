@@ -1,8 +1,6 @@
 /**
- * Organization slice 6 (replacing the Orchestrator by a vote of the team leaders) wire shapes, served by the
- * Gateway BFF under `/orchestrations/organizations/{organizationId}/governance`. The team leaders give one
- * opinion each, then vote; a passed vote opens a selection of the next Orchestrator among them. Times are
- * epoch ms. Shapes the wire reuses literally come from the slice 4 and slice 5 modules.
+ * Wire shapes of the team leaders' vote on the Orchestrator: one opinion each, then ballots; a passed vote
+ * opens a selection of the next one among them. Times are epoch ms.
  */
 import type { RequestId } from '../../shared/ids';
 import type { MotionTally } from './organizationGovernanceTypes';
@@ -37,7 +35,7 @@ export type ElectorStanding = 'COUNTED' | 'UNRESPONSIVE';
 export type OrchestratorStanding = 'SEATED' | 'REPLACEMENT_PENDING';
 export type RetentionSource = 'SIGNAL_VOTE' | 'OWNER_KEEP' | 'OWNER_KEEP_CURRENT';
 export type LeaderCandidateBlock = 'OPEN_RECALL' | 'OPEN_RECALL_REVIEW' | 'UNRESPONSIVE';
-/** Slice 4 disqualification reasons without EXCLUDED_INCUMBENT. */
+/** Selection disqualification reasons without EXCLUDED_INCUMBENT. */
 export type LeaderDisqualifiedReason = Exclude<SuccessorDisqualifiedReason, 'EXCLUDED_INCUMBENT'>;
 export type ReplacementState = 'PENDING' | 'SEATED' | 'KEPT';
 export type SeatBasis = 'CREATED' | 'SELECTED' | 'OWNER_APPOINTED';

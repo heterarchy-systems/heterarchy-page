@@ -68,7 +68,6 @@ function step(stepIndex: number, status: DiscussionStepSpec['status']): Discussi
     role: 'a',
     shortLabel: `S${String(stepIndex)}`,
     title: `Step ${String(stepIndex)}`,
-    instruction: '',
     status,
   };
 }
@@ -123,7 +122,6 @@ describe('collectPendingQuestionCards', () => {
     expect(cards).toHaveLength(1);
     expect(cards[0]?.askerLabel).toBe('중재자');
     expect(cards[0]?.responderLabel).toBe('seat-3');
-    expect(cards[0]?.statusLabel).toBe('응답 대기');
   });
 
   it('keeps a question pending when its step did not complete, even if a turn was attempted', () => {
@@ -240,10 +238,9 @@ describe('collectPendingQuestionCards', () => {
     const finished = collectPendingQuestionCards({ multiparty, turns: [], running: false, t });
     expect(finished).toHaveLength(1);
     expect(finished[0]?.askerLabel).toBe('seat-3');
-    expect(finished[0]?.statusLabel).toBe('미응답');
     expect(finished[0]?.badgeLabel).toContain('미응답');
 
     const live = collectPendingQuestionCards({ multiparty, turns: [], running: true, t });
-    expect(live[0]?.statusLabel).toBe('응답 대기');
+    expect(live[0]?.badgeLabel).toContain('응답 대기');
   });
 });

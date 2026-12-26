@@ -1,7 +1,6 @@
 import { useEffect, useState, type Dispatch, type ReactElement, type SetStateAction } from 'react';
 import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
-import type { ExecutionModelModeControl } from './ExecutionModelModePicker';
 import type {
   ConsoleDagRunConvergenceResponse,
   ForgeDagProgressResponse,
@@ -54,11 +53,6 @@ export interface DagStudioCanvasViewProps {
   /** Optional backing DAG run view for projected-wave DAG event/prompt context. */
   readonly linkedDagRun?: DagRunView | null | undefined;
   readonly stream: StreamDisplayState | null;
-  readonly dagAgentCount?: number | undefined;
-  readonly onChangeDagAgentCount?: ((count: number) => void) | undefined;
-  readonly excludedModelIds?: readonly string[] | undefined;
-  readonly modelMode?: ExecutionModelModeControl | undefined;
-  readonly onChangeExcludedModelIds?: ((next: readonly string[]) => void) | undefined;
   readonly agentSlots?: readonly ComposerAgentSlotSpec[] | undefined;
   readonly onChangeAgentSlots?: ((next: readonly ComposerAgentSlotSpec[]) => void) | undefined;
   readonly onToggleNodeSubagents?: ((nodeId: string) => void) | undefined;
@@ -74,7 +68,6 @@ export interface DagStudioCanvasViewProps {
   readonly isSettling?: boolean | undefined;
   readonly onConvergeCandidate?: (() => Promise<void>) | undefined;
   readonly onForgeSettle?: (() => Promise<void>) | undefined;
-  readonly onSelectDagRun: (dagRunId: string, goalId: string) => void;
   readonly onSelectNode: (nodeId: string) => void;
   readonly onShutdownDagRun?: ((dagRunId: string) => void | Promise<void>) | undefined;
   readonly onDeleteDagRun?: ((dagRunId: string) => void) | undefined;
@@ -82,7 +75,6 @@ export interface DagStudioCanvasViewProps {
   readonly onChangeApprovalMode?: ((next: ApprovalMode) => void) | undefined;
   readonly onBackToConversation: () => void;
   readonly convergenceProjection?: ConsoleDagRunConvergenceResponse | null | undefined;
-  readonly embeddedInExecutions?: boolean | undefined;
   readonly onRequestEdgeReceipt?: ((eventSeq: number) => void) | undefined;
   readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
   readonly online?: boolean | undefined;
@@ -95,7 +87,6 @@ function normalizeCanvasOptions(props: DagStudioCanvasViewProps) {
     isPaused: props.isPaused === true,
     linkedDagRun: props.linkedDagRun ?? null,
     convergenceProjection: props.convergenceProjection ?? null,
-    embeddedInExecutions: props.embeddedInExecutions === true,
     mutationsLocked: props.mutationsLocked === true,
     dagProgressLoading: props.dagProgressLoading === true,
     isConverging: props.isConverging === true,
@@ -246,7 +237,6 @@ export function DagStudioCanvasView(props: DagStudioCanvasViewProps): ReactEleme
         className="flex flex-1 min-h-0 flex-col w-full max-w-none gap-5"
       >
         <DagStudioHeaderBar
-          embeddedInExecutions={opts.embeddedInExecutions}
           title={vm.title}
           inlineRunStatus={vm.executionState.inlineRunStatus}
           canonicalVerdict={vm.canonicalVerdict}
@@ -292,7 +282,6 @@ export function DagStudioCanvasView(props: DagStudioCanvasViewProps): ReactEleme
         />
 
         <DagStudioEscalationSlot
-          embeddedInExecutions={opts.embeddedInExecutions}
           linkedDagRun={opts.linkedDagRun}
           convergenceProjection={opts.convergenceProjection}
           online={props.online}

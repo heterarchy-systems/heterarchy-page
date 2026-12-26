@@ -10,7 +10,6 @@ import {
 } from '../../../shared/ids';
 import { resolveLinkedDagRunForDagStudio } from '../../api/dagRunWorkerBriefIsolation';
 import type {
-  CliExecutionUsageReceipt,
   ExecutionSnapshotFilterParams,
   ForgeDashboardDagNode,
   ForgeDashboardDagNodeStatus,
@@ -64,13 +63,10 @@ export {
 };
 
 export interface WaveProjectedMemberMeta {
-  readonly memberId: string;
   readonly handle: string;
-  readonly roleKind: WaveRoleKind;
   readonly waveIndex: number;
   readonly snapshotId: string | null;
   readonly snapshotFilter?: Omit<ExecutionSnapshotFilterParams, 'fromOffset'> | undefined;
-  readonly usageReceipt?: CliExecutionUsageReceipt | null | undefined;
   readonly output?: string | undefined;
   readonly detail?: string | undefined;
 }
@@ -89,7 +85,6 @@ export interface WaveDraftTurnInput {
   readonly messages?: readonly ChatTurnMessageView[] | undefined;
   readonly executionMode?: 'dag' | undefined;
   readonly dagRunId?: string | null | undefined;
-  readonly goalId?: string | null | undefined;
   readonly awaitingReply?: boolean | undefined;
 }
 
@@ -101,7 +96,7 @@ function safeParseId<T>(parser: (raw: string) => T, raw: string): T | null {
   }
 }
 
-function deterministicWaveUuid(prefixHex: string, index: number): string {
+export function deterministicWaveUuid(prefixHex: string, index: number): string {
   return `${prefixHex}-0000-4000-8000-${String(index + 1).padStart(12, '0')}`;
 }
 
@@ -181,7 +176,6 @@ function buildSingleWaveNode(
   readonly meta: WaveProjectedMemberMeta;
 } {
   const title = `@${member.handle} · ${waveRoleTitleLabel(member.roleKind)}`;
-  const usageSpread = member.usageReceipt !== undefined ? { usageReceipt: member.usageReceipt } : {};
   return {
     dagNode: {
       nodeId: member.memberId,
@@ -197,7 +191,7 @@ function buildSingleWaveNode(
       evidenceCount: null,
       snapshotId: member.snapshotId,
       roleKind: member.roleKind,
-      ...usageSpread,
+      ...(member.usageReceipt !== undefined ? { usageReceipt: member.usageReceipt } : {}),
     },
     progressNode: {
       nodeId: safeParseId<NodeId>(parseNodeId, member.memberId) ?? parseNodeId(deterministicWaveUuid('55555555', ordinal)),
@@ -206,13 +200,10 @@ function buildSingleWaveNode(
       status: mapWaveStatusToDashboardNodeStatus(member.status),
     },
     meta: {
-      memberId: member.memberId,
       handle: member.handle,
-      roleKind: member.roleKind,
       waveIndex,
       snapshotId: member.snapshotId,
       snapshotFilter: member.snapshotFilter,
-      ...usageSpread,
       output: member.output,
       detail: member.detail,
     },
@@ -308,7 +299,6 @@ function reconcileWaveKpis(ctx: WaveKpiContext): ProjectedWaveDagResult {
       kind: 'found',
       goalId: ctx.goalId,
       dagRevision: 1,
-      headRevision: 1,
       nodes: ctx.dagNodes,
       edges: ctx.dagEdges,
       lineage: [],
@@ -329,14 +319,12 @@ function reconcileWaveKpis(ctx: WaveKpiContext): ProjectedWaveDagResult {
       dagRunId: `dag-run-${ctx.runId}`,
       goalId: ctx.goalId,
       title: ctx.title,
-      dagRevision: 1,
       state: runItemState,
       updatedAtLabel: runItemState === 'ACTIVE' ? 'running' : 'done',
       ...(timestampMs !== undefined ? { timestampMs } : {}),
       ...(endedAtMs !== undefined ? { endedAtMs } : {}),
       nodes: ctx.dagNodes,
       edges: ctx.dagEdges,
-      lineage: [],
     },
     dagRunId: ctx.runId,
     matchedDagRun: ctx.matchedDagRun,

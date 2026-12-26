@@ -42,7 +42,6 @@ import type { ExecutionModelMode } from '../config/executionModelMode';
 import type { RealtimeSyncStore } from '../stores/realtimeSyncStore';
 import type { StreamBufferStore, StreamStoreSnapshot } from '../stores/streamBufferStore';
 import {
-  safeParseDagRunId,
   type ChatTurnSubmission,
   type ChatTurnSubmissionOverrides,
   type ComposerSelectionState,
@@ -50,6 +49,8 @@ import {
 } from './appContracts';
 import { mapDagRunInspection } from './dagRunViewMappers';
 import { resolveWorkspaceHostPath } from './workspaceRecordMappers';
+import { describeError } from '../api/gatewayErrors';
+import { tryParseDagRunId } from '../api/snapshotOutputHelpers';
 
 export interface RetryStageDeps {
   readonly waveIndex: number;
@@ -123,7 +124,6 @@ function retryUnboundDagStage(deps: RetryStageDeps, clearDagPause: () => void): 
       preferredTitle: deps.activeThreadSummary?.title ?? deps.headerTitle,
       targetWorkspace: deps.activeWorkspace,
       forceNewThread: true,
-      openStudio: true,
       ...buildNodeRerunSubmissionFields(rerunCtx),
     },
   );
@@ -133,7 +133,7 @@ function resolveAuthoritativeRetryTarget(
   deps: RetryStageDeps,
   targetRunId: string,
 ): {
-  readonly parsedRunId: NonNullable<ReturnType<typeof safeParseDagRunId>>;
+  readonly parsedRunId: NonNullable<ReturnType<typeof tryParseDagRunId>>;
   readonly targetWorkspace: WorkspaceRecord;
 } | null {
   const cachedDagRun =
@@ -145,7 +145,7 @@ function resolveAuthoritativeRetryTarget(
       ? (deps.workspaces.find((w) => w.workspaceId === cachedDagRun.workspaceId) ??
         deps.activeWorkspace)
       : deps.activeWorkspace;
-  const parsedRunId = safeParseDagRunId(targetRunId);
+  const parsedRunId = tryParseDagRunId(targetRunId);
   if (
     parsedRunId === null ||
     targetWorkspace === null ||
@@ -262,7 +262,6 @@ export async function retryFromStageAction(deps: RetryStageDeps): Promise<void> 
       ...(planResult.planId !== undefined ? { planId: planResult.planId } : {}),
       replacesDagRunId: targetRunId,
       forceNewThread: true,
-      openStudio: true,
       autonomousCoordinator: planResult.autonomousCoordinator,
       launchAcceptance: carryForwardLaunchAcceptance(authResult.dagRun.acceptanceCriteria),
       ...buildNodeRerunSubmissionFields(rerunCtx),
@@ -317,7 +316,7 @@ export async function resumeStudioDagRunAction(params: {
         mode: 'dag',
         dagRunId: parsedId,
       }),
-    releaseController: (_parsedId, ctrl) => {
+    releaseController: (ctrl) => {
       params.submissionRegistry.complete(resumeThreadId, ctrl);
     },
     clearPausedRunId: (id) => {
@@ -463,7 +462,7 @@ export async function convergeCandidateAction(params: {
     );
     await params.loadWorkspaceDetail(params.activeWorkspace, params.profiles);
   } catch (error: unknown) {
-    params.setGateError(error instanceof Error ? error.message : params.t('errors.converge'));
+    params.setGateError(describeError(error, params.t('errors.converge')));
   } finally {
     params.setIsConverging(false);
   }
@@ -498,7 +497,7 @@ export async function forgeSettleAction(params: {
     );
     await params.loadWorkspaceDetail(params.activeWorkspace, params.profiles);
   } catch (error: unknown) {
-    params.setGateError(error instanceof Error ? error.message : params.t('errors.settle'));
+    params.setGateError(describeError(error, params.t('errors.settle')));
   } finally {
     params.setIsSettling(false);
   }

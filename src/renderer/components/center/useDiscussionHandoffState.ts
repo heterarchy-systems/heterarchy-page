@@ -45,6 +45,7 @@ import {
   type PlanRerunGuardState,
 } from './planExecutionStatus';
 import { unwrapPlanPromptText } from './synthesisMarkdownUtils';
+import { describeError } from '../../api/gatewayErrors';
 
 function withModelSelection(
   selection: ComposerSelection,
@@ -239,7 +240,8 @@ function useHandoffExclusionActions(params: HandoffSlotActionsParams) {
     },
     handleSelectAgentCount: (count: number): void => {
       const nextSlots = reconcileAgentSlots(params.reconciledSlots, count, params.activeModel.id, params.activeEffect, params.effectiveExcludedModelIds);
-      params.setDagAgentCount(count); params.setDagAgentSlots(nextSlots);
+      params.setDagAgentCount(count);
+      params.setDagAgentSlots(nextSlots);
       params.emitSnapshot({ dagAgentCount: count, dagAgentSlots: nextSlots });
     },
     handleToggleExcludedModel: (targetModelId: string): void => {
@@ -267,7 +269,9 @@ function useHandoffExclusionActions(params: HandoffSlotActionsParams) {
       const nextEffect = clampModelEffect(nextModel, params.selection.effect);
       const nextSelection = withModelSelection(params.selection, nextModel, nextEffect);
       const nextSlots = reconcileAgentSlots(params.reconciledSlots, params.dagAgentCount, nextModel.id, nextEffect, params.lockedExclusions);
-      params.setSelection(nextSelection); params.setDagExcludedModelIds([]); params.setDagAgentSlots(nextSlots);
+      params.setSelection(nextSelection);
+      params.setDagExcludedModelIds([]);
+      params.setDagAgentSlots(nextSlots);
       params.emitSnapshot({ dagExcludedModelIds: [], dagAgentSlots: nextSlots, selection: nextSelection });
     },
   };
@@ -379,7 +383,7 @@ export function useDiscussionHandoffState(
   const { t } = useTranslation();
   const {
     sessionId, planDraft, activePlanId = null, defaults, attachedSkillIds,
-    modelAvailability, mutationsLocked = false, organizationTeams = [],
+    modelAvailability, organizationTeams = [],
     persistedState = null, onPersistedStateChange, planHistory, executionStatusIndex, onLaunchPlannedExecution,
   } = props;
   const draftKey = `${sessionId}:${activePlanId ?? planDraft.planId ?? ''}:${String(planDraft.generatedAtMs)}`;
@@ -440,7 +444,10 @@ export function useDiscussionHandoffState(
   });
 
   const handleCycleApproval = (): void => {
-    if (approvalMode === 'ask_for_approval') { setPendingFullAccessConfirm(true); return; }
+    if (approvalMode === 'ask_for_approval') {
+      setPendingFullAccessConfirm(true);
+      return;
+    }
     const next: ApprovalMode = approvalMode === 'approve_for_me' ? 'ask_for_approval' : 'approve_for_me';
     setApprovalMode(next);
     emitSnapshot({ approvalMode: next });
@@ -448,8 +455,10 @@ export function useDiscussionHandoffState(
 
   const executePlannedLaunch = async (guard: PlanRerunGuardState | null): Promise<void> => {
     const trimmedPrompt = editedPrompt.trim();
-    if (trimmedPrompt.length === 0 || launching || mutationsLocked || pool.allowedBenchmarkModels.length === 0) return;
-    setPendingRerunGuard(null); setLaunching(true); setLaunchError(null);
+    if (trimmedPrompt.length === 0 || launching || pool.allowedBenchmarkModels.length === 0) return;
+    setPendingRerunGuard(null);
+    setLaunching(true);
+    setLaunchError(null);
     const resolvedPlanId = activePlanId ?? planDraft.planId ?? undefined;
     try {
       await onLaunchPlannedExecution({
@@ -463,20 +472,23 @@ export function useDiscussionHandoffState(
         ...(guard !== null ? { replaceExistingExecution: true, replaceRunIds: guard.runIds, replaceThreadIds: guard.threadIds } : {}),
       });
     } catch (error: unknown) {
-      setLaunchError(error instanceof Error && error.message.trim().length > 0 ? error.message : t('discussionOutcome.handoff.launchFailed'));
+      setLaunchError(describeError(error, t('discussionOutcome.handoff.launchFailed')));
     } finally {
       setLaunching(false);
     }
   };
 
   const handleSubmitExecution = async (): Promise<void> => {
-    if (editedPrompt.trim().length === 0 || launching || mutationsLocked || pool.allowedBenchmarkModels.length === 0) return;
+    if (editedPrompt.trim().length === 0 || launching || pool.allowedBenchmarkModels.length === 0) return;
     const resolvedPlanId = activePlanId ?? planDraft.planId ?? null;
     const targetPlan = planHistory?.find((item) =>
       resolvedPlanId !== null ? item.planId === resolvedPlanId : item.generatedAtMs === planDraft.generatedAtMs && item.planTitle === planDraft.planTitle,
     ) ?? null;
     const rerunGuard = resolvePlanRerunGuard({ sessionId, targetPlan, requestedMode: 'dag', index: executionStatusIndex });
-    if (rerunGuard !== null) { setPendingRerunGuard(rerunGuard); return; }
+    if (rerunGuard !== null) {
+      setPendingRerunGuard(rerunGuard);
+      return;
+    }
     await executePlannedLaunch(null);
   };
 

@@ -82,8 +82,6 @@ function useChatSubmitActions(input: ChatAndStudioActionsInput) {
         selectedDagTeamId: derived.effectiveSelectedDagTeamId,
         selectedDagOrganizationId: derived.selectedDagTeam?.organizationId ?? null,
         dagAgentSlots: composer.dagAgentSlots,
-        dagAuthority: composer.dagAuthority,
-        dagTarget: composer.dagTarget,
         setDraftThreads: domain.setDraftThreads,
         setActiveThreadId: domain.setActiveThreadId,
         setEquippedSkillIds: composer.setEquippedSkillIds,
@@ -251,11 +249,9 @@ function useStudioGateActions(
   };
 
   return {
-    handlePostDagRunEvent,
     handleConvergeCandidate,
     handleForgeSettle,
     handlePauseDagRun,
-    handleResumeDagRun,
     handleSubmitDagUserDecision,
   };
 }

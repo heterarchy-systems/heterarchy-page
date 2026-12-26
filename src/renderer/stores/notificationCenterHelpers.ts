@@ -1,7 +1,6 @@
 import {
   toWireNotificationCategory,
   type ConsoleNotificationItem,
-  type ConsoleNotificationListResponse,
   type ConsoleNotificationMutationResponse,
   type ConsoleNotificationPubSubEvent,
   type ConsoleNotificationTargetMode,
@@ -19,6 +18,8 @@ import {
   extractNotificationDeepLinkMeta,
   mergeIncomingWithLocalTriageIntent,
 } from './notificationTriageModel';
+import { describeError } from '../api/gatewayErrors';
+import { abortableDelay } from '../api/abortableDelay';
 
 export const NOTIFICATION_REDIS_CHANNEL = 'heterarchy:notifications:pubsub';
 export const MAX_VISIBLE_TOASTS = 3;
@@ -41,28 +42,21 @@ export interface PushAppNotificationInput {
   readonly epochNumber?: number | null | undefined;
   readonly dedupeKey?: string | null | undefined;
   readonly targetMode?: ConsoleNotificationTargetMode | null | undefined;
-  readonly projectId?: string | null | undefined;
   readonly workspaceId?: string | null | undefined;
   readonly entityId?: string | null | undefined;
-  readonly nodeId?: string | null | undefined;
   readonly eventSeq?: number | null | undefined;
   readonly deferGatewayPublish?: boolean | undefined;
-  readonly toastDurationMs?: number | undefined;
-  readonly createdAtMs?: number | undefined;
 }
 
 export interface NotificationCenterSnapshot {
   readonly items: readonly AppNotificationItem[];
   readonly unreadCount: number;
   readonly activeToasts: readonly AppNotificationItem[];
-  readonly ringBurstKey: number;
   readonly redisConnected: boolean;
   readonly pubsubChannel: string;
-  readonly lastSyncError: string | null;
 }
 
 export interface NotificationPubSubTransport {
-  listConsoleNotifications(signal?: AbortSignal): Promise<ConsoleNotificationListResponse>;
   publishConsoleNotification(
     request: PublishConsoleNotificationRequest,
     signal?: AbortSignal,
@@ -78,7 +72,6 @@ export interface NotificationPubSubTransport {
     notificationId: string,
     signal?: AbortSignal,
   ): Promise<ConsoleNotificationMutationResponse>;
-  clearConsoleNotifications(signal?: AbortSignal): Promise<ConsoleNotificationMutationResponse>;
   triageConsoleNotifications(
     request: TriageConsoleNotificationsRequest,
     signal?: AbortSignal,
@@ -87,14 +80,6 @@ export interface NotificationPubSubTransport {
     onEvent: (event: ConsoleNotificationPubSubEvent) => void,
     signal?: AbortSignal,
   ): Promise<void>;
-}
-
-export function normalizeOptionalString(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function dedupeNotificationItems(
@@ -167,10 +152,8 @@ export function buildPublishNotificationRequest(
     ...(localItem.epochNumber !== undefined ? { epochNumber: localItem.epochNumber } : {}),
     ...(localItem.dedupeKey !== undefined ? { dedupeKey: localItem.dedupeKey } : {}),
     ...(localItem.targetMode !== undefined ? { targetMode: localItem.targetMode } : {}),
-    ...(localItem.projectId !== undefined ? { projectId: localItem.projectId } : {}),
     ...(localItem.workspaceId !== undefined ? { workspaceId: localItem.workspaceId } : {}),
     ...(localItem.entityId !== undefined ? { entityId: localItem.entityId } : {}),
-    ...(localItem.nodeId !== undefined ? { nodeId: localItem.nodeId } : {}),
     ...(localItem.eventSeq !== undefined ? { eventSeq: localItem.eventSeq } : {}),
   };
 }
@@ -222,21 +205,6 @@ export function prependNotificationWithToastEviction(
   };
 }
 
-function waitForReconnectBackoff(backoffMs: number, signal: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, backoffMs);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 export async function runPubSubStreamLoop(
   transport: Pick<NotificationPubSubTransport, 'streamConsoleNotifications'>,
   signal: AbortSignal,
@@ -268,7 +236,7 @@ export async function runPubSubStreamLoop(
       break;
     }
     const backoffMs = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.max(1, attempt));
-    await waitForReconnectBackoff(backoffMs, signal);
+    await abortableDelay(backoffMs, signal);
   }
 }
 
@@ -290,7 +258,7 @@ export function dispatchGatewayTriageRequest(
       remoteIds !== undefined ? { ...request, notificationIds: remoteIds } : request,
     )
     .catch((err: unknown) => {
-      onSyncError?.(err instanceof Error ? err.message : 'Notification triage sync failed');
+      onSyncError?.(describeError(err, 'Notification triage sync failed'));
     });
 }
 
@@ -312,7 +280,7 @@ export function dispatchUnarchiveGatewayRequest(
         : undefined,
     )
     .catch((err: unknown) => {
-      onSyncError?.(err instanceof Error ? err.message : 'Notification unarchive sync failed');
+      onSyncError?.(describeError(err, 'Notification unarchive sync failed'));
     });
 }
 
@@ -398,6 +366,18 @@ export class LocalTriageIntentTracker {
     transferMapEntry(this.readIntentById, oldId, newId);
   }
 
+  public forget(id: string): void {
+    this.archiveIntentById.delete(id);
+    this.readIntentById.delete(id);
+  }
+
+  /** Drops intents of items that left the bounded history. */
+  public retain(liveIds: ReadonlySet<string>): void {
+    for (const id of [...this.archiveIntentById.keys(), ...this.readIntentById.keys()]) {
+      if (!liveIds.has(id)) this.forget(id);
+    }
+  }
+
   public clear(): void {
     this.archiveIntentById.clear();
     this.readIntentById.clear();
@@ -416,10 +396,6 @@ export class ToastTimerManager {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly remainingMs = new Map<string, number>();
   private readonly startedAtMs = new Map<string, number>();
-
-  public has(id: string): boolean {
-    return this.timers.has(id);
-  }
 
   public schedule(id: string, durationMs: number, onExpire: (toastId: string) => void): void {
     this.clear(id);

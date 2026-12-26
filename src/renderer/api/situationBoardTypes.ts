@@ -1,8 +1,4 @@
-/**
- * Wire types for Project-First Phase 3 (P3) — Project Situation Board (`G7`).
- *
- * Authority: `wire-project-first-p3.md` §1–§4.
- */
+/** Wire shapes of the project situation board. */
 
 export const SITUATION_BOARD_BUCKETS = [
   'NEEDS_OWNER',

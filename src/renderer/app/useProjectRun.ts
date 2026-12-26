@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { DagRunId } from '../../shared/ids';
-import { safeParseDagRunId, type WorkspaceRecord } from './appContracts';
+import { type WorkspaceRecord } from './appContracts';
 import type { RailDestination } from '../components/rail/LeftIconRail';
+import { tryParseDagRunId } from '../api/snapshotOutputHelpers';
 
 export interface OpenProjectRunOptions {
   readonly targetNodeId?: string | null | undefined;
@@ -58,7 +59,7 @@ export function useProjectRun({ workspace, view, online, inspect, show }: Option
 
   const startOpen = useCallback((rawId: string, expectedWorkspace?: string, targetNodeId: string | null = null): void => {
     abortPending();
-    const id = safeParseDagRunId(rawId.replace(/^dag-run-/, ''));
+    const id = tryParseDagRunId(rawId.replace(/^dag-run-/, ''));
     if (!online || workspace === null || id === null ||
         (expectedWorkspace !== undefined && expectedWorkspace !== workspace.workspaceId)) {
       setNotice('error');

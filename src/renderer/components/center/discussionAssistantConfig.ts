@@ -14,6 +14,7 @@ import {
   type BenchmarkModelSpec,
   type ModelCatalogSnapshot,
 } from '../../config/modelCatalog';
+import { hasControlCharacter } from '../../../shared/text';
 
 export type { DiscussionDebaterRole };
 
@@ -26,16 +27,6 @@ export interface DiscussionSeatAssistantConfig {
   readonly model: BenchmarkModelSpec;
   readonly effect: string;
   readonly attachedSkills?: readonly string[] | undefined;
-}
-
-function hasControlCharacter(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**
@@ -168,8 +159,8 @@ export function resolveSeatAssistantFromWire(
 
 export function sessionAssistantsToRecord(
   models: DiscussionModelsSpec,
-  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): DiscussionAssistantsMap {
+  const catalog = getModelCatalogSnapshot();
   return {
     a: resolveSeatAssistantFromWire(models.a.assistantCount, models.a.assistant, catalog),
     b: resolveSeatAssistantFromWire(models.b.assistantCount, models.b.assistant, catalog),
@@ -192,7 +183,6 @@ export function sessionAssistantsToRecord(
 export function toWireSeatAssistantFields(
   role: DiscussionHarnessRole,
   config: DiscussionSeatAssistantConfig | undefined,
-  catalog: ModelCatalogSnapshot = getModelCatalogSnapshot(),
 ): {
   readonly assistantCount: DiscussionAssistantCount;
   readonly assistant: DiscussionSeatAssistantSpec | null;
@@ -200,7 +190,7 @@ export function toWireSeatAssistantFields(
   if (role === 'moderator' || config === undefined || config.count === 0) {
     return { assistantCount: 0, assistant: null };
   }
-  const loaded = requireLoadedModelCatalog(catalog);
+  const loaded = requireLoadedModelCatalog(getModelCatalogSnapshot());
   const safeModel =
     findAllowedAssistantModel(config.model.id, loaded) ?? loaded.defaultDiscussionAssistantModel;
   const attachedSkills = normalizeDiscussionSkillList(config.attachedSkills);

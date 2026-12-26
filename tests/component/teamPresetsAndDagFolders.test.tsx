@@ -1,5 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { idleTeamsProjection } from '../helpers/organizationProjection';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   parseDagRunId,
@@ -16,6 +18,7 @@ import type { ApplyTeamPresetResponse, TeamPresetItem } from '../../src/renderer
 import type { DagRun } from '../../src/renderer/api/types';
 import { TeamPresetsSection } from '../../src/renderer/components/center/TeamPresetsSection';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
+import { useTeamPresetsController } from '../../src/renderer/hooks/useTeamPresetsController';
 import { OrganizationTeamsTab } from '../../src/renderer/components/center/OrganizationTeamsTab';
 import {
   buildOrganizationDagDirectory,
@@ -284,6 +287,38 @@ describe('Team Presets contract boundaries & authority invariants', () => {
     expect(onApply).toHaveBeenCalledWith('quant-geo-macro-3');
     expect(await screen.findByRole('status')).toBeTruthy();
   });
+
+  it('shows a failed preset fetch beside the presets already loaded and clears it on the next success', async () => {
+    const client = {
+      fetchTeamPresets: vi.fn(() => Promise.resolve({ presets: [SAMPLE_PRESET] })),
+      upsertTeamPreset: vi.fn(() => Promise.reject(new Error('unused'))),
+      deleteTeamPreset: vi.fn(() => Promise.reject(new Error('unused'))),
+      applyTeamPreset: vi.fn(() => Promise.reject(new Error('unused'))),
+    };
+    function Harness(): ReactElement {
+      const controller = useTeamPresetsController({ client, centerView: 'profiles', gatewayHealth: 'online' });
+      return (
+        <>
+          <button type="button" onClick={() => { void controller.refresh(); }}>reload</button>
+          <TeamPresetsSection bindings={controller.viewBindings} profiles={[]} />
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Harness />);
+    const cardId = `team-preset-card-${SAMPLE_PRESET.presetId}`;
+    expect(await screen.findByTestId(cardId)).toBeTruthy();
+
+    client.fetchTeamPresets.mockRejectedValueOnce(new GatewayHttpError(503, 'DB_DOWN', 'preset store is down'));
+    await user.click(screen.getByRole('button', { name: 'reload' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('preset store is down');
+    expect(screen.getByTestId(cardId)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'reload' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
 });
 
 describe('DAG Runs collapsible Organization/Team folder isolation', () => {
@@ -386,6 +421,7 @@ describe('DAG Runs collapsible Organization/Team folder isolation', () => {
       <OrganizationTeamsTab
         ledger={ledger}
         profiles={[]}
+        {...idleTeamsProjection(ledger, [])}
         readOnly={false}
         onOpenBuilder={vi.fn()}
         actions={{

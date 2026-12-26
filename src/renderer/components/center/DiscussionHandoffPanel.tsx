@@ -139,7 +139,7 @@ function HandoffPanelBody(
     buildFallbackRegenProgress(planDraft, h.resolvedCitedPaths, t('discussionOutcome.handoff.regenPreparing'));
   const busy = h.launching || regenerating;
   const canLaunch =
-    !h.launching && props.mutationsLocked !== true &&
+    !h.launching &&
     h.editedPrompt.trim().length > 0 && h.pool.allowedBenchmarkModels.length > 0;
 
   return (
@@ -159,7 +159,11 @@ function HandoffPanelBody(
           traceDurationSeconds={traceDurationSeconds}
           traceExpanded={h.traceExpanded}
           closeDisabled={busy}
-          onToggleTrace={() => { const next = !h.traceExpanded; h.setTraceExpanded(next); h.emitSnapshot({ traceExpanded: next }); }}
+          onToggleTrace={() => {
+            const next = !h.traceExpanded;
+            h.setTraceExpanded(next);
+            h.emitSnapshot({ traceExpanded: next });
+          }}
           onDismiss={props.onDismiss}
         />
 
@@ -199,10 +203,19 @@ function HandoffPanelBody(
               planViewMode={h.planViewMode} citedPathsOpen={h.citedPathsOpen}
               additionalInstructions={h.additionalInstructions} regenerating={regenerating}
               reduceMotion={reduceMotion}
-              onChangePlanViewMode={(mode) => { h.setPlanViewMode(mode); h.emitSnapshot({ planViewMode: mode }); }}
-              onChangeEditedPrompt={(next) => { h.setEditedPrompt(next); h.emitSnapshot({ editedPrompt: next }); }}
+              onChangePlanViewMode={(mode) => {
+                h.setPlanViewMode(mode);
+                h.emitSnapshot({ planViewMode: mode });
+              }}
+              onChangeEditedPrompt={(next) => {
+                h.setEditedPrompt(next);
+                h.emitSnapshot({ editedPrompt: next });
+              }}
               onToggleCitedPaths={() => { h.setCitedPathsOpen((prev) => !prev); }}
-              onChangeAdditionalInstructions={(next) => { h.setAdditionalInstructions(next); h.emitSnapshot({ additionalInstructions: next }); }}
+              onChangeAdditionalInstructions={(next) => {
+                h.setAdditionalInstructions(next);
+                h.emitSnapshot({ additionalInstructions: next });
+              }}
               onRegeneratePlan={props.onRegeneratePlan} onPreviewCitedPath={props.onPreviewCitedPath}
               onOpenBlueprintInStudio={props.onOpenBlueprintInStudio}
               onApprovePlan={() => { props.onChangeStage('execution_setup'); }}
@@ -222,20 +235,38 @@ function HandoffPanelBody(
               lockedExcludedModelIds={h.pool.lockedExclusions} reconciledSlots={h.pool.reconciledSlots}
               allSlotsAuto={h.pool.allSlotsAuto} activeWorkspaceName={props.activeWorkspaceName}
               defaultProvider={modelCatalog.defaultModel.provider} execPromptViewMode={h.execPromptViewMode}
-              editedPrompt={h.editedPrompt} launching={h.launching} mutationsLocked={props.mutationsLocked === true}
+              editedPrompt={h.editedPrompt} launching={h.launching}
               canLaunch={canLaunch}
               onSelectModelMode={(mode) => { h.slotActions.handleSelectModelMode(mode, h.pool.unavailableExclusions); }}
-              onChangeTeam={(nextTeamId) => { h.setSelectedTeamId(nextTeamId); h.emitSnapshot({ teamId: nextTeamId }); }}
+              onChangeTeam={(nextTeamId) => {
+                h.setSelectedTeamId(nextTeamId);
+                h.emitSnapshot({ teamId: nextTeamId });
+              }}
               onSelectAgentCount={h.slotActions.handleSelectAgentCount}
-              onToggleWorktree={(next) => { h.setWorktreeIsolated(next); h.emitSnapshot({ worktreeIsolated: next }); }}
-              onToggleSlotsExpanded={() => { const next = !h.slotsExpanded; h.setSlotsExpanded(next); h.emitSnapshot({ slotsExpanded: next }); }}
+              onToggleWorktree={(next) => {
+                h.setWorktreeIsolated(next);
+                h.emitSnapshot({ worktreeIsolated: next });
+              }}
+              onToggleSlotsExpanded={() => {
+                const next = !h.slotsExpanded;
+                h.setSlotsExpanded(next);
+                h.emitSnapshot({ slotsExpanded: next });
+              }}
               onToggleModelPool={() => { h.setModelPoolExpanded((prev) => !prev); }}
               onSelectCoordinatorModel={h.slotActions.handleSelectCoordinatorModel}
               onSelectCoordinatorEffect={h.slotActions.handleSelectCoordinatorEffect}
               onCycleApproval={h.handleCycleApproval}
               onCancelFullAccess={() => { h.setPendingFullAccessConfirm(false); }}
-              onConfirmFullAccess={() => { h.setPendingFullAccessConfirm(false); h.setApprovalMode('full_access'); h.emitSnapshot({ approvalMode: 'full_access' }); }}
-              onRemoveSkill={(skillId) => { const nextSkills = h.equippedSkillIds.filter((id) => id !== skillId); h.setEquippedSkillIds(nextSkills); h.emitSnapshot({ equippedSkillIds: nextSkills }); }}
+              onConfirmFullAccess={() => {
+                h.setPendingFullAccessConfirm(false);
+                h.setApprovalMode('full_access');
+                h.emitSnapshot({ approvalMode: 'full_access' });
+              }}
+              onRemoveSkill={(skillId) => {
+                const nextSkills = h.equippedSkillIds.filter((id) => id !== skillId);
+                h.setEquippedSkillIds(nextSkills);
+                h.emitSnapshot({ equippedSkillIds: nextSkills });
+              }}
               onToggleCoordinatorSubagents={h.slotActions.handleToggleCoordinatorSubagents}
               onToggleModel={h.slotActions.handleToggleExcludedModel}
               onToggleProviderModels={h.slotActions.handleToggleProviderModels}
@@ -247,7 +278,10 @@ function HandoffPanelBody(
               onChangeSlotEffect={h.slotActions.handleUpdateSlotEffect}
               onToggleSlotSubagents={h.slotActions.handleToggleSlotSubagents}
               onChangeExecPromptViewMode={h.setExecPromptViewMode}
-              onChangeEditedPrompt={(next) => { h.setEditedPrompt(next); h.emitSnapshot({ editedPrompt: next }); }}
+              onChangeEditedPrompt={(next) => {
+                h.setEditedPrompt(next);
+                h.emitSnapshot({ editedPrompt: next });
+              }}
               onBackToReview={() => { props.onChangeStage('planning_review'); }}
               onSubmitExecution={() => { void h.handleSubmitExecution(); }}
             />
@@ -257,7 +291,10 @@ function HandoffPanelBody(
       <PlanRerunConfirmDialog
         guard={h.pendingRerunGuard} busy={h.launching}
         onCancel={() => { h.setPendingRerunGuard(null); }}
-        onConfirm={() => { const activeGuard = h.pendingRerunGuard; if (activeGuard !== null) void h.executePlannedLaunch(activeGuard); }}
+        onConfirm={() => {
+          const activeGuard = h.pendingRerunGuard;
+          if (activeGuard !== null) void h.executePlannedLaunch(activeGuard);
+        }}
       />
     </section>
   );

@@ -8,12 +8,7 @@ import type {
   ThreadSummary,
 } from '../components/types/uiModels';
 import { isExecutionThread } from './appContracts';
-
-function normalizeDagRunMetaId(targetDagId: string): string {
-  return targetDagId.startsWith('dag-run-')
-    ? targetDagId.slice('dag-run-'.length)
-    : targetDagId;
-}
+import { stripDagRunPrefix } from './appStateHelpers';
 
 export function toggleFavoriteDagRunAction(params: {
   readonly targetDagId: string;
@@ -22,7 +17,7 @@ export function toggleFavoriteDagRunAction(params: {
   readonly setDagRunHistory?: Dispatch<SetStateAction<readonly DagRunView[]>> | undefined;
   readonly setDagRun?: Dispatch<SetStateAction<DagRunView | null>> | undefined;
 }): void {
-  const rawRunId = normalizeDagRunMetaId(params.targetDagId);
+  const rawRunId = stripDagRunPrefix(params.targetDagId);
   let nextFav = true;
   params.setDagHistory((prev) =>
     prev.map((d) => {
@@ -64,7 +59,7 @@ export function renameDagRunAction(params: {
 }): void {
   const trimmed = params.newTitle.trim();
   if (trimmed.length === 0) return;
-  const rawRunId = normalizeDagRunMetaId(params.targetDagId);
+  const rawRunId = stripDagRunPrefix(params.targetDagId);
   params.setDagHistory((prev) =>
     prev.map((d) =>
       d.dagRunId === params.targetDagId || d.goalId === params.targetDagId

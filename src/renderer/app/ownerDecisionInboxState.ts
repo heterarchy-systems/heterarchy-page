@@ -22,7 +22,6 @@ export type InboxSwitcherState =
   | { readonly kind: 'loaded'; readonly byProject: readonly ProjectOpenDecisionCount[] };
 
 export interface ClosingRefusalEntry {
-  readonly decisionId: string;
   readonly refusedAtMs: number;
   readonly seqAtRefusal: number;
   readonly message: string;
@@ -32,8 +31,6 @@ export interface ResolvedDecisionReceipt {
   readonly decisionId: string;
   readonly sortAnchorOpenedAtMs: number;
   readonly projectId: string | null;
-  readonly projectName: string | null;
-  readonly organizationId: string;
   readonly organizationName: string;
   readonly workspaceId: string | null;
   readonly teamId: string | null;

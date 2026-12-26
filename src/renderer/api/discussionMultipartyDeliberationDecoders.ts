@@ -1,22 +1,23 @@
 import {
   decodeArray,
+  decodeStringList,
+  enumOf,
   expectArray,
   expectBoolean,
-  expectEnum,
-  expectInteger,
   expectNonEmptyString,
   expectOptionalField,
   expectRecord,
   expectString,
-  requireField,
+  field,
+  listOf,
+  nonNegativeInt,
+  nullableOf,
+  optionalNullableField,
+  positiveInt,
 } from '../../shared/decode';
 import {
   SEAT_PROVIDERS,
   decodeIntList,
-  decodeOptionalList,
-  decodeOptionalNullable,
-  decodeStringList,
-  readNullable,
 } from './discussionMultipartySpecDecoders';
 import type {
   DiscussionAssistantReceipt,
@@ -110,58 +111,42 @@ const EVIDENCE_RELATIONS = [
 function decodeIssue(value: unknown, path: string): DiscussionIssue {
   const rec = expectRecord(value, path);
   return {
-    issueId: expectString(requireField(rec, 'issueId', path), `${path}.issueId`),
-    title: expectString(requireField(rec, 'title', path), `${path}.title`),
-    category: expectEnum(requireField(rec, 'category', path), `${path}.category`, ISSUE_CATEGORIES),
-    description: expectString(requireField(rec, 'description', path), `${path}.description`),
-    status: expectEnum(requireField(rec, 'status', path), `${path}.status`, ISSUE_STATUSES),
-    priority: expectInteger(requireField(rec, 'priority', path), `${path}.priority`, { min: 0 }),
-    sourceTurnSeqs:
-      expectOptionalField(rec, 'sourceTurnSeqs', path, (v, p) => decodeIntList(v, p, 0)) ?? [],
-    deferredReason: readNullable(rec, 'deferredReason', path, expectString),
-    currentDraftRevision: readNullable(rec, 'currentDraftRevision', path, (v, p) =>
-      expectInteger(v, p, { min: 1 }),
-    ),
+    issueId: field(rec, 'issueId', path, expectString),
+    title: field(rec, 'title', path, expectString),
+    category: field(rec, 'category', path, enumOf(ISSUE_CATEGORIES)),
+    description: field(rec, 'description', path, expectString),
+    status: field(rec, 'status', path, enumOf(ISSUE_STATUSES)),
+    priority: field(rec, 'priority', path, nonNegativeInt),
+    sourceTurnSeqs: expectOptionalField(rec, 'sourceTurnSeqs', path, (v, p) => decodeIntList(v, p, 0)) ?? [],
+    deferredReason: optionalNullableField(rec, 'deferredReason', path, expectString),
+    currentDraftRevision: optionalNullableField(rec, 'currentDraftRevision', path, positiveInt),
   };
 }
 
 function decodePhasePlanAssignment(value: unknown, path: string): DiscussionPhasePlanAssignment {
   const rec = expectRecord(value, path);
   return {
-    issueId: expectString(requireField(rec, 'issueId', path), `${path}.issueId`),
-    sourceClaimId: readNullable(rec, 'sourceClaimId', path, expectString),
-    sourceTurnSeq: readNullable(rec, 'sourceTurnSeq', path, (v, p) =>
-      expectInteger(v, p, { min: 0 }),
-    ),
-    participantId: expectString(requireField(rec, 'participantId', path), `${path}.participantId`),
-    required: expectBoolean(requireField(rec, 'required', path), `${path}.required`),
-    question: expectString(requireField(rec, 'question', path), `${path}.question`),
-    parallelizable: expectBoolean(
-      requireField(rec, 'parallelizable', path),
-      `${path}.parallelizable`,
-    ),
-    maxResponseChars: readNullable(rec, 'maxResponseChars', path, (v, p) =>
-      expectInteger(v, p, { min: 0 }),
-    ),
-    askedByParticipantId: readNullable(rec, 'askedByParticipantId', path, expectString),
+    issueId: field(rec, 'issueId', path, expectString),
+    sourceClaimId: optionalNullableField(rec, 'sourceClaimId', path, expectString),
+    sourceTurnSeq: optionalNullableField(rec, 'sourceTurnSeq', path, nonNegativeInt),
+    participantId: field(rec, 'participantId', path, expectString),
+    required: field(rec, 'required', path, expectBoolean),
+    question: field(rec, 'question', path, expectString),
+    parallelizable: field(rec, 'parallelizable', path, expectBoolean),
+    maxResponseChars: optionalNullableField(rec, 'maxResponseChars', path, nonNegativeInt),
+    askedByParticipantId: optionalNullableField(rec, 'askedByParticipantId', path, expectString),
   };
 }
 
 function decodePhasePlan(value: unknown, path: string): DiscussionPhasePlan {
   const rec = expectRecord(value, path);
   return {
-    planId: expectString(requireField(rec, 'planId', path), `${path}.planId`),
-    phaseId: expectString(requireField(rec, 'phaseId', path), `${path}.phaseId`),
-    cycleIndex: expectInteger(requireField(rec, 'cycleIndex', path), `${path}.cycleIndex`, {
-      min: 0,
-    }),
-    baselineId: expectString(requireField(rec, 'baselineId', path), `${path}.baselineId`),
-    issues: decodeArray(requireField(rec, 'issues', path), `${path}.issues`, decodeIssue),
-    assignments: decodeArray(
-      requireField(rec, 'assignments', path),
-      `${path}.assignments`,
-      decodePhasePlanAssignment,
-    ),
+    planId: field(rec, 'planId', path, expectString),
+    phaseId: field(rec, 'phaseId', path, expectString),
+    cycleIndex: field(rec, 'cycleIndex', path, nonNegativeInt),
+    baselineId: field(rec, 'baselineId', path, expectString),
+    issues: field(rec, 'issues', path, listOf(decodeIssue)),
+    assignments: field(rec, 'assignments', path, listOf(decodePhasePlanAssignment)),
     deferredIssues:
       expectOptionalField(rec, 'deferredIssues', path, (v, p) =>
         decodeArray(expectArray(v, p), p, decodeIssue),
@@ -172,97 +157,64 @@ function decodePhasePlan(value: unknown, path: string): DiscussionPhasePlan {
 function decodeResolutionDraft(value: unknown, path: string): DiscussionResolutionDraft {
   const rec = expectRecord(value, path);
   return {
-    issueId: expectString(requireField(rec, 'issueId', path), `${path}.issueId`),
-    revision: expectInteger(requireField(rec, 'revision', path), `${path}.revision`, { min: 1 }),
-    statement: expectString(requireField(rec, 'statement', path), `${path}.statement`),
+    issueId: field(rec, 'issueId', path, expectString),
+    revision: field(rec, 'revision', path, positiveInt),
+    statement: field(rec, 'statement', path, expectString),
     conditions: expectOptionalField(rec, 'conditions', path, decodeStringList) ?? [],
-    citedTurns:
-      expectOptionalField(rec, 'citedTurns', path, (v, p) => decodeIntList(v, p, 0)) ?? [],
-    unresolvedPoints:
-      expectOptionalField(rec, 'unresolvedPoints', path, decodeStringList) ?? [],
-    publishedTurnSeq: expectInteger(
-      requireField(rec, 'publishedTurnSeq', path),
-      `${path}.publishedTurnSeq`,
-      { min: 0 },
-    ),
-    publishedAtMs: expectInteger(
-      requireField(rec, 'publishedAtMs', path),
-      `${path}.publishedAtMs`,
-      { min: 0 },
-    ),
+    citedTurns: expectOptionalField(rec, 'citedTurns', path, (v, p) => decodeIntList(v, p, 0)) ?? [],
+    unresolvedPoints: expectOptionalField(rec, 'unresolvedPoints', path, decodeStringList) ?? [],
+    publishedTurnSeq: field(rec, 'publishedTurnSeq', path, nonNegativeInt),
+    publishedAtMs: field(rec, 'publishedAtMs', path, nonNegativeInt),
   };
 }
 
 function decodeFinalStance(value: unknown, path: string): DiscussionFinalStance {
   const rec = expectRecord(value, path);
   return {
-    participantId: expectNonEmptyString(
-      requireField(rec, 'participantId', path),
-      `${path}.participantId`,
-    ),
-    issueId: expectNonEmptyString(requireField(rec, 'issueId', path), `${path}.issueId`),
-    draftRevision: expectInteger(
-      requireField(rec, 'draftRevision', path),
-      `${path}.draftRevision`,
-      { min: 1 },
-    ),
-    stance: expectEnum(requireField(rec, 'stance', path), `${path}.stance`, STANCE_KINDS),
-    conditionOrReason: readNullable(rec, 'conditionOrReason', path, expectString),
-    changedFromOpening: readNullable(rec, 'changedFromOpening', path, expectString),
-    turnSeq: readNullable(rec, 'turnSeq', path, (v, p) => expectInteger(v, p, { min: 0 })),
+    participantId: field(rec, 'participantId', path, expectNonEmptyString),
+    issueId: field(rec, 'issueId', path, expectNonEmptyString),
+    draftRevision: field(rec, 'draftRevision', path, positiveInt),
+    stance: field(rec, 'stance', path, enumOf(STANCE_KINDS)),
+    conditionOrReason: optionalNullableField(rec, 'conditionOrReason', path, expectString),
+    changedFromOpening: optionalNullableField(rec, 'changedFromOpening', path, expectString),
+    turnSeq: optionalNullableField(rec, 'turnSeq', path, nonNegativeInt),
   };
 }
 
 function decodeParticipantFailure(value: unknown, path: string): DiscussionParticipantFailure {
   const rec = expectRecord(value, path);
   return {
-    participantId: expectString(requireField(rec, 'participantId', path), `${path}.participantId`),
-    stepId: expectString(requireField(rec, 'stepId', path), `${path}.stepId`),
-    phaseId: readNullable(rec, 'phaseId', path, expectString),
-    required: expectBoolean(requireField(rec, 'required', path), `${path}.required`),
-    reasonCode: expectString(requireField(rec, 'reasonCode', path), `${path}.reasonCode`),
-    message: expectString(requireField(rec, 'message', path), `${path}.message`),
-    retryable: expectBoolean(requireField(rec, 'retryable', path), `${path}.retryable`),
-    quotaExhausted: expectBoolean(
-      requireField(rec, 'quotaExhausted', path),
-      `${path}.quotaExhausted`,
-    ),
-    failedAtMs: expectInteger(requireField(rec, 'failedAtMs', path), `${path}.failedAtMs`, {
-      min: 0,
-    }),
+    participantId: field(rec, 'participantId', path, expectString),
+    stepId: field(rec, 'stepId', path, expectString),
+    phaseId: optionalNullableField(rec, 'phaseId', path, expectString),
+    required: field(rec, 'required', path, expectBoolean),
+    reasonCode: field(rec, 'reasonCode', path, expectString),
+    message: field(rec, 'message', path, expectString),
+    retryable: field(rec, 'retryable', path, expectBoolean),
+    quotaExhausted: field(rec, 'quotaExhausted', path, expectBoolean),
+    failedAtMs: field(rec, 'failedAtMs', path, nonNegativeInt),
   };
 }
 
 function decodeIssueOutcome(value: unknown, path: string): DiscussionIssueOutcome {
   const rec = expectRecord(value, path);
   return {
-    issueId: expectNonEmptyString(requireField(rec, 'issueId', path), `${path}.issueId`),
-    draftRevision: expectInteger(
-      requireField(rec, 'draftRevision', path),
-      `${path}.draftRevision`,
-      { min: 1 },
-    ),
-    grade: expectEnum(requireField(rec, 'grade', path), `${path}.grade`, CONSENSUS_GRADES),
-    modifiedFromDraft: expectBoolean(
-      requireField(rec, 'modifiedFromDraft', path),
-      `${path}.modifiedFromDraft`,
-    ),
-    summary: expectString(requireField(rec, 'summary', path), `${path}.summary`),
-    stances: decodeArray(requireField(rec, 'stances', path), `${path}.stances`, decodeFinalStance),
-    evidenceStatus: expectEnum(
-      requireField(rec, 'evidenceStatus', path),
-      `${path}.evidenceStatus`,
-      EVIDENCE_STATUSES,
-    ),
+    issueId: field(rec, 'issueId', path, expectNonEmptyString),
+    draftRevision: field(rec, 'draftRevision', path, positiveInt),
+    grade: field(rec, 'grade', path, enumOf(CONSENSUS_GRADES)),
+    modifiedFromDraft: field(rec, 'modifiedFromDraft', path, expectBoolean),
+    summary: field(rec, 'summary', path, expectString),
+    stances: field(rec, 'stances', path, listOf(decodeFinalStance)),
+    evidenceStatus: field(rec, 'evidenceStatus', path, enumOf(EVIDENCE_STATUSES)),
   };
 }
 
 function decodeParticipationMissing(value: unknown, path: string): DiscussionParticipationMissing {
   const rec = expectRecord(value, path);
   return {
-    participantId: expectString(requireField(rec, 'participantId', path), `${path}.participantId`),
-    phaseId: expectString(requireField(rec, 'phaseId', path), `${path}.phaseId`),
-    reason: expectString(requireField(rec, 'reason', path), `${path}.reason`),
+    participantId: field(rec, 'participantId', path, expectString),
+    phaseId: field(rec, 'phaseId', path, expectString),
+    reason: field(rec, 'reason', path, expectString),
   };
 }
 
@@ -272,148 +224,86 @@ function decodeParticipationCompleteness(
 ): DiscussionParticipationCompleteness {
   const rec = expectRecord(value, path);
   return {
-    complete: expectBoolean(requireField(rec, 'complete', path), `${path}.complete`),
-    requiredTotal: expectInteger(
-      requireField(rec, 'requiredTotal', path),
-      `${path}.requiredTotal`,
-      { min: 0 },
-    ),
-    requiredCompleted: expectInteger(
-      requireField(rec, 'requiredCompleted', path),
-      `${path}.requiredCompleted`,
-      { min: 0 },
-    ),
-    missing: decodeArray(
-      requireField(rec, 'missing', path),
-      `${path}.missing`,
-      decodeParticipationMissing,
-    ),
+    complete: field(rec, 'complete', path, expectBoolean),
+    requiredTotal: field(rec, 'requiredTotal', path, nonNegativeInt),
+    requiredCompleted: field(rec, 'requiredCompleted', path, nonNegativeInt),
+    missing: field(rec, 'missing', path, listOf(decodeParticipationMissing)),
   };
 }
 
 function decodeAssistantReceipt(value: unknown, path: string): DiscussionAssistantReceipt {
   const rec = expectRecord(value, path);
   return {
-    receiptId: expectNonEmptyString(requireField(rec, 'receiptId', path), `${path}.receiptId`),
-    participantId: expectNonEmptyString(
-      requireField(rec, 'participantId', path),
-      `${path}.participantId`,
-    ),
-    phaseId: expectNonEmptyString(requireField(rec, 'phaseId', path), `${path}.phaseId`),
-    stepId: expectNonEmptyString(requireField(rec, 'stepId', path), `${path}.stepId`),
-    assistantIndex: expectInteger(
-      requireField(rec, 'assistantIndex', path),
-      `${path}.assistantIndex`,
-      { min: 1 },
-    ),
-    assistantTotal: expectInteger(
-      requireField(rec, 'assistantTotal', path),
-      `${path}.assistantTotal`,
-      { min: 1 },
-    ),
-    provider: expectEnum(requireField(rec, 'provider', path), `${path}.provider`, SEAT_PROVIDERS),
-    modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
-    status: expectEnum(
-      requireField(rec, 'status', path),
-      `${path}.status`,
-      ASSISTANT_RUN_STATUSES,
-    ),
-    reasonCode: readNullable(rec, 'reasonCode', path, expectString),
-    inputSha256: expectString(requireField(rec, 'inputSha256', path), `${path}.inputSha256`),
+    receiptId: field(rec, 'receiptId', path, expectNonEmptyString),
+    participantId: field(rec, 'participantId', path, expectNonEmptyString),
+    phaseId: field(rec, 'phaseId', path, expectNonEmptyString),
+    stepId: field(rec, 'stepId', path, expectNonEmptyString),
+    assistantIndex: field(rec, 'assistantIndex', path, positiveInt),
+    assistantTotal: field(rec, 'assistantTotal', path, positiveInt),
+    provider: field(rec, 'provider', path, enumOf(SEAT_PROVIDERS)),
+    modelId: field(rec, 'modelId', path, expectNonEmptyString),
+    status: field(rec, 'status', path, enumOf(ASSISTANT_RUN_STATUSES)),
+    reasonCode: optionalNullableField(rec, 'reasonCode', path, expectString),
+    inputSha256: field(rec, 'inputSha256', path, expectString),
     budgetSettled: expectOptionalField(rec, 'budgetSettled', path, expectBoolean) ?? false,
-    latencyMs: readNullable(rec, 'latencyMs', path, (v, p) => expectInteger(v, p, { min: 0 })),
-    updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
-      min: 0,
-    }),
+    latencyMs: optionalNullableField(rec, 'latencyMs', path, nonNegativeInt),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
   };
 }
 
 function decodeUnresolvedQuestion(value: unknown, path: string): DiscussionUnresolvedQuestion {
   const rec = expectRecord(value, path);
   return {
-    questionId: expectNonEmptyString(requireField(rec, 'questionId', path), `${path}.questionId`),
-    issueId: expectNonEmptyString(requireField(rec, 'issueId', path), `${path}.issueId`),
-    participantId: expectNonEmptyString(
-      requireField(rec, 'participantId', path),
-      `${path}.participantId`,
-    ),
-    question: expectString(requireField(rec, 'question', path), `${path}.question`),
-    status: expectEnum(requireField(rec, 'status', path), `${path}.status`, QUESTION_STATUSES),
-    reaskCount: expectInteger(requireField(rec, 'reaskCount', path), `${path}.reaskCount`, {
-      min: 0,
-    }),
-    reasonCode: readNullable(rec, 'reasonCode', path, expectString),
+    questionId: field(rec, 'questionId', path, expectNonEmptyString),
+    issueId: field(rec, 'issueId', path, expectNonEmptyString),
+    participantId: field(rec, 'participantId', path, expectNonEmptyString),
+    question: field(rec, 'question', path, expectString),
+    status: field(rec, 'status', path, enumOf(QUESTION_STATUSES)),
+    reaskCount: field(rec, 'reaskCount', path, nonNegativeInt),
+    reasonCode: optionalNullableField(rec, 'reasonCode', path, expectString),
   };
 }
 
 function decodeEvidenceReceipt(value: unknown, path: string): DiscussionEvidenceReceipt {
   const rec = expectRecord(value, path);
   return {
-    sourceId: expectNonEmptyString(requireField(rec, 'sourceId', path), `${path}.sourceId`),
-    issueId: readNullable(rec, 'issueId', path, expectString),
-    claimId: readNullable(rec, 'claimId', path, expectString),
-    locator: expectString(requireField(rec, 'locator', path), `${path}.locator`),
-    mechanicalStatus: expectEnum(
-      requireField(rec, 'mechanicalStatus', path),
-      `${path}.mechanicalStatus`,
-      MECHANICAL_EVIDENCE_STATUSES,
-    ),
-    contentSha256: readNullable(rec, 'contentSha256', path, expectString),
-    modelRelation: readNullable(rec, 'modelRelation', path, (v, p) =>
-      expectEnum(v, p, EVIDENCE_RELATIONS),
-    ),
-    evaluatedBy: readNullable(rec, 'evaluatedBy', path, expectString),
-    reasonCode: readNullable(rec, 'reasonCode', path, expectString),
-    verifiedAtMs: readNullable(rec, 'verifiedAtMs', path, (v, p) =>
-      expectInteger(v, p, { min: 0 }),
-    ),
+    sourceId: field(rec, 'sourceId', path, expectNonEmptyString),
+    issueId: optionalNullableField(rec, 'issueId', path, expectString),
+    claimId: optionalNullableField(rec, 'claimId', path, expectString),
+    locator: field(rec, 'locator', path, expectString),
+    mechanicalStatus: field(rec, 'mechanicalStatus', path, enumOf(MECHANICAL_EVIDENCE_STATUSES)),
+    contentSha256: optionalNullableField(rec, 'contentSha256', path, expectString),
+    modelRelation: optionalNullableField(rec, 'modelRelation', path, enumOf(EVIDENCE_RELATIONS)),
+    evaluatedBy: optionalNullableField(rec, 'evaluatedBy', path, expectString),
+    reasonCode: optionalNullableField(rec, 'reasonCode', path, expectString),
+    verifiedAtMs: optionalNullableField(rec, 'verifiedAtMs', path, nonNegativeInt),
   };
 }
 
 function decodeOutcomeAxes(value: unknown, path: string): DiscussionOutcomeAxes {
   const rec = expectRecord(value, path);
   return {
-    terminationAxis: expectString(
-      requireField(rec, 'terminationAxis', path),
-      `${path}.terminationAxis`,
-    ),
-    issueOutcomes: decodeArray(
-      requireField(rec, 'issueOutcomes', path),
-      `${path}.issueOutcomes`,
-      decodeIssueOutcome,
-    ),
-    participationCompleteness: decodeParticipationCompleteness(
-      requireField(rec, 'participationCompleteness', path),
-      `${path}.participationCompleteness`,
-    ),
-    evidenceStatus: expectEnum(
-      requireField(rec, 'evidenceStatus', path),
-      `${path}.evidenceStatus`,
-      EVIDENCE_STATUSES,
-    ),
-    unreviewedIssueIds:
-      expectOptionalField(rec, 'unreviewedIssueIds', path, decodeStringList) ?? [],
-    unresolvedQuestions:
-      decodeOptionalList(rec, 'unresolvedQuestions', path, decodeUnresolvedQuestion) ?? [],
-    evidenceReceipts:
-      decodeOptionalList(rec, 'evidenceReceipts', path, decodeEvidenceReceipt) ?? [],
+    terminationAxis: field(rec, 'terminationAxis', path, expectString),
+    issueOutcomes: field(rec, 'issueOutcomes', path, listOf(decodeIssueOutcome)),
+    participationCompleteness: field(rec, 'participationCompleteness', path, decodeParticipationCompleteness),
+    evidenceStatus: field(rec, 'evidenceStatus', path, enumOf(EVIDENCE_STATUSES)),
+    unreviewedIssueIds: expectOptionalField(rec, 'unreviewedIssueIds', path, decodeStringList) ?? [],
+    unresolvedQuestions: expectOptionalField(rec, 'unresolvedQuestions', path, listOf(decodeUnresolvedQuestion)) ?? [],
+    evidenceReceipts: expectOptionalField(rec, 'evidenceReceipts', path, listOf(decodeEvidenceReceipt)) ?? [],
   };
 }
 
 function decodeTurnAttribution(value: unknown, path: string): DiscussionTurnAttribution {
   const rec = expectRecord(value, path);
   return {
-    turnSeq: expectInteger(requireField(rec, 'turnSeq', path), `${path}.turnSeq`, { min: 1 }),
-    participantId: expectNonEmptyString(
-      requireField(rec, 'participantId', path),
-      `${path}.participantId`,
-    ),
-    stepId: readNullable(rec, 'stepId', path, expectString),
-    phaseId: readNullable(rec, 'phaseId', path, expectString),
-    baselineId: readNullable(rec, 'baselineId', path, expectString),
+    turnSeq: field(rec, 'turnSeq', path, positiveInt),
+    participantId: field(rec, 'participantId', path, expectNonEmptyString),
+    stepId: optionalNullableField(rec, 'stepId', path, expectString),
+    phaseId: optionalNullableField(rec, 'phaseId', path, expectString),
+    baselineId: optionalNullableField(rec, 'baselineId', path, expectString),
     legacyTriad: expectOptionalField(rec, 'legacyTriad', path, expectBoolean) ?? false,
     envelopeValid: expectOptionalField(rec, 'envelopeValid', path, expectBoolean) ?? false,
-    proseText: readNullable(rec, 'proseText', path, expectString),
+    proseText: optionalNullableField(rec, 'proseText', path, expectString),
     formatRepaired: expectOptionalField(rec, 'formatRepaired', path, expectBoolean) ?? false,
   };
 }
@@ -421,34 +311,28 @@ function decodeTurnAttribution(value: unknown, path: string): DiscussionTurnAttr
 function decodeStepAttribution(value: unknown, path: string): DiscussionStepAttribution {
   const rec = expectRecord(value, path);
   return {
-    stepIndex: expectInteger(requireField(rec, 'stepIndex', path), `${path}.stepIndex`, { min: 0 }),
-    stepId: expectString(requireField(rec, 'stepId', path), `${path}.stepId`),
-    participantId: expectString(requireField(rec, 'participantId', path), `${path}.participantId`),
-    phaseId: expectString(requireField(rec, 'phaseId', path), `${path}.phaseId`),
-    phaseKind: expectString(requireField(rec, 'phaseKind', path), `${path}.phaseKind`),
-    required: expectBoolean(requireField(rec, 'required', path), `${path}.required`),
-    parallelGroup: readNullable(rec, 'parallelGroup', path, expectString),
-    baselineId: readNullable(rec, 'baselineId', path, expectString),
-    assignedIssueIds:
-      expectOptionalField(rec, 'assignedIssueIds', path, decodeStringList) ?? [],
+    stepIndex: field(rec, 'stepIndex', path, nonNegativeInt),
+    stepId: field(rec, 'stepId', path, expectString),
+    participantId: field(rec, 'participantId', path, expectString),
+    phaseId: field(rec, 'phaseId', path, expectString),
+    phaseKind: field(rec, 'phaseKind', path, expectString),
+    required: field(rec, 'required', path, expectBoolean),
+    parallelGroup: optionalNullableField(rec, 'parallelGroup', path, expectString),
+    baselineId: optionalNullableField(rec, 'baselineId', path, expectString),
+    assignedIssueIds: expectOptionalField(rec, 'assignedIssueIds', path, decodeStringList) ?? [],
   };
 }
 
 function decodeEpochArchive(value: unknown, path: string): DiscussionEpochArchive {
   const rec = expectRecord(value, path);
   return {
-    epochNumber: expectInteger(requireField(rec, 'epochNumber', path), `${path}.epochNumber`, {
-      min: 1,
-    }),
-    archivedAtMs: expectInteger(requireField(rec, 'archivedAtMs', path), `${path}.archivedAtMs`, {
-      min: 0,
-    }),
-    issues: decodeOptionalList(rec, 'issues', path, decodeIssue) ?? [],
-    phasePlans: decodeOptionalList(rec, 'phasePlans', path, decodePhasePlan) ?? [],
-    resolutionDrafts:
-      decodeOptionalList(rec, 'resolutionDrafts', path, decodeResolutionDraft) ?? [],
-    finalStances: decodeOptionalList(rec, 'finalStances', path, decodeFinalStance) ?? [],
-    outcomeAxes: decodeOptionalNullable(rec, 'outcomeAxes', path, decodeOutcomeAxes) ?? null,
+    epochNumber: field(rec, 'epochNumber', path, positiveInt),
+    archivedAtMs: field(rec, 'archivedAtMs', path, nonNegativeInt),
+    issues: expectOptionalField(rec, 'issues', path, listOf(decodeIssue)) ?? [],
+    phasePlans: expectOptionalField(rec, 'phasePlans', path, listOf(decodePhasePlan)) ?? [],
+    resolutionDrafts: expectOptionalField(rec, 'resolutionDrafts', path, listOf(decodeResolutionDraft)) ?? [],
+    finalStances: expectOptionalField(rec, 'finalStances', path, listOf(decodeFinalStance)) ?? [],
+    outcomeAxes: expectOptionalField(rec, 'outcomeAxes', path, nullableOf(decodeOutcomeAxes)) ?? null,
   };
 }
 
@@ -464,17 +348,17 @@ export function decodeDeliberationFields(
     outcomeAxes?: DiscussionOutcomeAxes | null;
     epochArchives: readonly DiscussionEpochArchive[];
   } = {
-    epochArchives: decodeOptionalList(rec, 'epochArchives', path, decodeEpochArchive) ?? [],
+    epochArchives: expectOptionalField(rec, 'epochArchives', path, listOf(decodeEpochArchive)) ?? [],
   };
-  const issues = decodeOptionalList(rec, 'issues', path, decodeIssue);
+  const issues = expectOptionalField(rec, 'issues', path, listOf(decodeIssue));
   if (issues !== undefined) out.issues = issues;
-  const phasePlans = decodeOptionalList(rec, 'phasePlans', path, decodePhasePlan);
+  const phasePlans = expectOptionalField(rec, 'phasePlans', path, listOf(decodePhasePlan));
   if (phasePlans !== undefined) out.phasePlans = phasePlans;
-  const resolutionDrafts = decodeOptionalList(rec, 'resolutionDrafts', path, decodeResolutionDraft);
+  const resolutionDrafts = expectOptionalField(rec, 'resolutionDrafts', path, listOf(decodeResolutionDraft));
   if (resolutionDrafts !== undefined) out.resolutionDrafts = resolutionDrafts;
-  const finalStances = decodeOptionalList(rec, 'finalStances', path, decodeFinalStance);
+  const finalStances = expectOptionalField(rec, 'finalStances', path, listOf(decodeFinalStance));
   if (finalStances !== undefined) out.finalStances = finalStances;
-  const outcomeAxes = decodeOptionalNullable(rec, 'outcomeAxes', path, decodeOutcomeAxes);
+  const outcomeAxes = expectOptionalField(rec, 'outcomeAxes', path, nullableOf(decodeOutcomeAxes));
   if (outcomeAxes !== undefined) out.outcomeAxes = outcomeAxes;
   return out;
 }
@@ -490,21 +374,15 @@ export function decodeFailureAndAttributionFields(
     turnAttributions?: readonly DiscussionTurnAttribution[];
     stepAttributions?: readonly DiscussionStepAttribution[];
   } = {
-    assistantReceipts:
-      decodeOptionalList(rec, 'assistantReceipts', path, decodeAssistantReceipt) ?? [],
+    assistantReceipts: expectOptionalField(rec, 'assistantReceipts', path, listOf(decodeAssistantReceipt)) ?? [],
   };
-  const pauseReason = decodeOptionalNullable(rec, 'pauseReason', path, expectString);
+  const pauseReason = expectOptionalField(rec, 'pauseReason', path, nullableOf(expectString));
   if (pauseReason !== undefined) out.pauseReason = pauseReason;
-  const participantFailures = decodeOptionalList(
-    rec,
-    'participantFailures',
-    path,
-    decodeParticipantFailure,
-  );
+  const participantFailures = expectOptionalField(rec, 'participantFailures', path, listOf(decodeParticipantFailure));
   if (participantFailures !== undefined) out.participantFailures = participantFailures;
-  const turnAttributions = decodeOptionalList(rec, 'turnAttributions', path, decodeTurnAttribution);
+  const turnAttributions = expectOptionalField(rec, 'turnAttributions', path, listOf(decodeTurnAttribution));
   if (turnAttributions !== undefined) out.turnAttributions = turnAttributions;
-  const stepAttributions = decodeOptionalList(rec, 'stepAttributions', path, decodeStepAttribution);
+  const stepAttributions = expectOptionalField(rec, 'stepAttributions', path, listOf(decodeStepAttribution));
   if (stepAttributions !== undefined) out.stepAttributions = stepAttributions;
   return out;
 }

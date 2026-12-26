@@ -1,9 +1,8 @@
 import type { RequestId, WorkspaceId } from '../../shared/ids';
 
 /**
- * Native Organization wire shapes (Organization slice 1, Gateway BFF `/orchestrations/organizations*`).
- * An Organization lives inside one project: it is read and created through
- * `/orchestrations/projects/{projectId}/organization` (project-first P1).
+ * Wire shapes of an organization. It belongs to one project and is read and created through
+ * `/orchestrations/projects/{projectId}/organization`.
  */
 
 /** Creator provenance persisted with an Orchestration Team (`TeamCreatorWire`). */
@@ -64,7 +63,7 @@ export interface NativeOrganization {
   readonly state: NativeOrganizationState;
   readonly revision: number;
   readonly orchestrator: NativeOrganizationOrchestrator;
-  /** The project's orchestration workspace; null only for organizations created before P1. */
+  /** The project's orchestration workspace; null only for organizations older than projects. */
   readonly workspaceId: string | null;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
@@ -107,15 +106,6 @@ export interface ProjectOrganizationsResponse {
 export interface DeleteOrganizationResponse {
   readonly organizationId: string;
   readonly deleted: boolean;
-  readonly deletedDagRunIds: readonly string[];
-  readonly deletedTeamIds: readonly string[];
-  readonly deletedScheduleIds: readonly string[];
-  readonly deletedCeoMessageCount: number;
-}
-
-/** `POST /diagnostics/console/organization-records/delete` bulk hard-delete receipt. */
-export interface DeleteOrganizationRecordsResponse {
-  readonly deletedOrganizationIds: readonly string[];
   readonly deletedDagRunIds: readonly string[];
   readonly deletedTeamIds: readonly string[];
   readonly deletedScheduleIds: readonly string[];

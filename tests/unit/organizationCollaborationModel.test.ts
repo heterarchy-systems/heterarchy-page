@@ -370,7 +370,6 @@ function buildLiveFourTeamRunBundle(): InspectedOrganizationRunBundle {
     inspection,
     events,
     promptReceipts,
-    liveStreamsByMemberId: new Map([[mOps, 'Checking order book liquidity and kill-switch thresholds...']]),
   };
 }
 
@@ -584,7 +583,6 @@ describe('buildOrganizationLiveProjection', () => {
 
     const researchTeam = teamsById.get(TEAM_RESEARCH);
     expect(researchTeam?.activeMission).toMatchObject({
-      missionId: 'mission-open-new',
       purpose: 'Q4 거시 레짐 알파 가설 검증',
       state: 'OPEN',
     });
@@ -600,7 +598,6 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
     const researchPrompt = quantMember?.receivedPrompts.find((p) => p.seq === 3);
     expect(researchPrompt).toMatchObject({
       fromUnitLabel: '리서치팀 · 전략 개발자',
-      fromTeamId: TEAM_RESEARCH,
       kind: 'request',
       verifiedReceipt: true,
       sha256: SHA_HANDOFF,
@@ -608,7 +605,6 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
     const rejectionPrompt = quantMember?.receivedPrompts.find((p) => p.seq === 6);
     expect(rejectionPrompt).toMatchObject({
       fromUnitLabel: '리스크 관리팀 · 리스크 심사관',
-      fromTeamId: TEAM_RISK,
       kind: 'feedback',
       verifiedReceipt: true,
     });
@@ -623,7 +619,6 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
     const opsMember = opsTeam?.members.find((m) => m.profileId === PROFILE_OPS);
     expect(opsMember).toMatchObject({
       status: 'working',
-      liveStreamText: 'Checking order book liquidity and kill-switch thresholds...',
     });
     expect(opsMember?.modelBadge.verifiedRuntimeModel).toBe('gpt-5-codex-2026-12');
     expect(opsMember?.modelBadge.compactLabel).toBe('Codex · gpt-5-codex · medium');
@@ -1035,15 +1030,12 @@ describe('useOrganizationLiveActivity', () => {
     const noClient = renderHook(() =>
       useOrganizationLiveActivity({ workspaceId: WORKSPACE_ID, ledger, profiles }),
     );
-    expect(noClient.result.current.loading).toBe(false);
-    expect(noClient.result.current.hasLiveRun).toBe(false);
     expect(noClient.result.current.teamsById.size).toBe(5);
     expect(noClient.result.current.collaborationGraph.exchanges).toHaveLength(0);
 
-    const offline = renderHook(() =>
+    renderHook(() =>
       useOrganizationLiveActivity({ client, workspaceId: WORKSPACE_ID, ledger, profiles, online: false }),
     );
-    expect(offline.result.current.loading).toBe(false);
     expect(listDagRuns).not.toHaveBeenCalled();
   });
 
@@ -1101,7 +1093,7 @@ describe('useOrganizationLiveActivity', () => {
     );
 
     await waitFor(() => {
-      expect(result.current.hasLiveRun).toBe(true);
+      expect(result.current.teamsById.get(TEAM_OPS)?.currentTask?.isLive).toBe(true);
     });
     const opsMember = result.current.teamsById.get(TEAM_OPS)?.members.find((m) => m.profileId === PROFILE_OPS);
     expect(opsMember?.activeSnapshotId).toBe(SNAPSHOT_OPS);
@@ -1177,10 +1169,8 @@ describe('useOrganizationLiveActivity', () => {
     );
 
     await waitFor(() => {
-      expect(result.current.lastSyncedAtMs).not.toBeNull();
+      expect(result.current.teamsById.get(TEAM_RESEARCH)?.activeMission?.purpose).toBe('거시 레짐 모니터링');
     });
-    expect(result.current.hasLiveRun).toBe(false);
-    expect(result.current.teamsById.get(TEAM_RESEARCH)?.activeMission?.missionId).toBe('mission-research-live');
     // Only the 4 active teams are queried for missions (retired team skipped)
     expect(listOrganizationMissions).toHaveBeenCalledTimes(4);
     expect(listOrganizationMissions.mock.calls.map((call) => call[1])).not.toContain(TEAM_RETIRED);
@@ -1210,8 +1200,7 @@ describe('organizationCollaborationGeometry (Round-Table circular seats & curved
   }) as unknown as TFunction;
 
   const makeUnit = (unitId: string, kind: 'orchestrator' | 'team', displayName: string): CollaborationUnitNode => ({
-    unitId, kind, teamId: kind === 'team' ? unitId : null, displayName, subtitle: '',
-    modelLabel: 'Claude ×1 · AGY ×2', status: 'completed', workingCount: 0, memberCount: 3,
+    unitId, kind, teamId: kind === 'team' ? unitId : null, displayName, modelLabel: 'Claude ×1 · AGY ×2', status: 'completed', memberCount: 3,
   });
 
   const makeEdge = (
@@ -1221,10 +1210,10 @@ describe('organizationCollaborationGeometry (Round-Table circular seats & curved
     deliveryCount: dominantKind === 'delivery' ? 1 : 0, requestCount: dominantKind === 'request' ? 1 : 0,
     dominantKind, latestSummary: summary, inFlight: false, latestTimestampMs: 1_700_000_000_000 + seq * 1000,
     exchanges: [{
-      id: `ex-${String(seq)}`, dagRunId: 'run-1', runTitle: 'Run 1', seq, kind: dominantKind,
+      id: `ex-${String(seq)}`, dagRunId: 'run-1', seq, kind: dominantKind,
       fromUnitId, fromUnitName: fromUnitId, fromMemberName: fromUnitId,
       toUnitId, toUnitName: toUnitId, toMemberName: toUnitId, toTeamId: toUnitId, toProfileId: null,
-      summary, promptPreview: summary, fullPromptText: summary, verifiedReceipt: false, sha256: null, inFlight: false, timestampMs: 1_700_000_000_000 + seq * 1000,
+      summary, promptPreview: summary, fullPromptText: summary, sha256: null, inFlight: false, timestampMs: 1_700_000_000_000 + seq * 1000,
     }],
   });
 

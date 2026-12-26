@@ -46,7 +46,6 @@ interface ModelCatalogSnapshotBase {
 
 export interface UnloadedModelCatalogSnapshot extends ModelCatalogSnapshotBase {
   readonly loaded: false;
-  readonly catalogVersion: null;
   readonly defaultModelId: null;
   readonly defaultModel: null;
   readonly defaultDiscussionAssistantModel: null;
@@ -66,7 +65,6 @@ export type ModelCatalogSnapshot = UnloadedModelCatalogSnapshot | LoadedModelCat
 
 const UNLOADED_SNAPSHOT: UnloadedModelCatalogSnapshot = {
   loaded: false,
-  catalogVersion: null,
   models: [],
   modelsById: new Map<string, BenchmarkModelSpec>(),
   defaultModelId: null,
@@ -311,10 +309,8 @@ export function resetModelCatalog(): void {
 }
 
 /**
- * Normalizes legacy persisted AGY / Claude Code model IDs (e.g. `claude-opus-5-5-high`,
- * `claude/claude-opus-5-5`) to their canonical base catalog IDs so `--model` never
- * conflicts with `--effort`. When `providerHint === 'agy'`, legacy `claude-opus-5-5` /
- * `claude-sonnet-5-5` resolve to the `agy/` 3P namespace.
+ * Maps persisted model ids that carry an effort or provider prefix to their catalog id, so `--model` never
+ * conflicts with `--effort`. With `providerHint` `agy`, Claude ids resolve to the `agy/` namespace.
  */
 export function canonicalizeBenchmarkModelId(
   rawId: string,
@@ -354,12 +350,7 @@ export function canonicalizeBenchmarkModelId(
   return canonical;
 }
 
-/**
- * Migrates retired persisted UI model IDs/names to their active catalog successors:
- * - `gpt-5.6-sol` / `gpt-6-sol` -> `gpt-6.1-sol`
- * - `gpt-5.6-terra` -> `gpt-6.1-terra`
- * - `gemini-3.8-flash*` / `gemini-3-8-flash*` / `gemini-4-argon*` -> `gemini-helium`
- */
+/** Replaces persisted ids of retired models with their catalog successors. */
 export function migrateRetiredBenchmarkModelId(
   rawId: string,
   providerHint?: ModelProviderFamilyTab,

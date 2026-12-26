@@ -26,6 +26,7 @@ import {
   normalizePersonaSkillId,
 } from './personaSkillOptions';
 import { TeamPresetSeatRow, type SeatDraft } from './TeamPresetSeatRow';
+import { describeError } from '../../api/gatewayErrors';
 
 interface TeamPresetModalProps {
   readonly mode: 'create' | 'edit';
@@ -166,7 +167,7 @@ export function TeamPresetModal({
       await onSubmit(built.request);
       onClose();
     } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : String(err));
+      setSubmitError(describeError(err));
     } finally {
       setSubmitting(false);
     }

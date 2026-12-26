@@ -5,7 +5,6 @@ import {
   defaultExecutionStreamBufferStore,
   type SnapshotStreamClient,
   type StreamBufferEntry,
-  type StreamBufferStore,
 } from '../../stores/streamBufferStore';
 
 export interface UseSnapshotConsoleStreamParams {
@@ -14,8 +13,6 @@ export interface UseSnapshotConsoleStreamParams {
   readonly snapshotId: SnapshotId | null;
   readonly filter: Omit<ExecutionSnapshotFilterParams, 'fromOffset'> | null;
   readonly enabled?: boolean | undefined;
-  readonly fallbackText?: string | null | undefined;
-  readonly store?: StreamBufferStore | undefined;
 }
 
 export interface SnapshotConsoleStreamView {
@@ -29,9 +26,9 @@ export interface SnapshotConsoleStreamView {
   readonly hasBuffer: boolean;
 }
 
-function resolveStatusLabel(entry: StreamBufferEntry | undefined, hasFallback: boolean): string {
+function resolveStatusLabel(entry: StreamBufferEntry | undefined): string {
   if (entry === undefined) {
-    return hasFallback ? '저장된 출력' : '출력 대기 중';
+    return '출력 대기 중';
   }
   switch (entry.streamPhase) {
     case 'catching_up':
@@ -52,12 +49,9 @@ function resolveStatusLabel(entry: StreamBufferEntry | undefined, hasFallback: b
 function resolveConsoleStreamView(
   entry: StreamBufferEntry | undefined,
   snapshotId: SnapshotId | null,
-  fallbackText: string | null,
 ): SnapshotConsoleStreamView {
-  const hasFallback = fallbackText !== null && fallbackText.length > 0;
-  const effectiveText =
-    entry !== undefined && entry.text.length > 0 ? entry.text : (fallbackText ?? '');
-  const isCompleted = entry !== undefined ? entry.isComplete : hasFallback;
+  const effectiveText = entry?.text ?? '';
+  const isCompleted = entry !== undefined ? entry.isComplete : false;
   const isStreaming =
     entry !== undefined &&
     (entry.streamPhase === 'catching_up' || entry.streamPhase === 'streaming');
@@ -67,9 +61,9 @@ function resolveConsoleStreamView(
     offset: entry?.offset ?? effectiveText.length,
     isCompleted,
     isStreaming,
-    statusLabel: resolveStatusLabel(entry, hasFallback),
+    statusLabel: resolveStatusLabel(entry),
     errorMessage: entry?.errorMessage ?? null,
-    hasBuffer: entry !== undefined || hasFallback,
+    hasBuffer: entry !== undefined,
   };
 }
 
@@ -99,10 +93,12 @@ export function useSnapshotConsoleStream({
   snapshotId,
   filter,
   enabled = true,
-  fallbackText = null,
-  store = defaultExecutionStreamBufferStore,
 }: UseSnapshotConsoleStreamParams): SnapshotConsoleStreamView {
-  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const snapshot = useSyncExternalStore(
+    defaultExecutionStreamBufferStore.subscribe,
+    defaultExecutionStreamBufferStore.getSnapshot,
+    defaultExecutionStreamBufferStore.getSnapshot,
+  );
 
   useEffect(() => {
     if (
@@ -114,9 +110,9 @@ export function useSnapshotConsoleStream({
     ) {
       return undefined;
     }
-    return store.ensureStream({ client, workspaceId, snapshotId, filter });
-  }, [store, client, workspaceId, snapshotId, filter, enabled]);
+    return defaultExecutionStreamBufferStore.ensureStream({ client, workspaceId, snapshotId, filter });
+  }, [client, workspaceId, snapshotId, filter, enabled]);
 
   const entry = snapshotId !== null ? snapshot.entries.get(snapshotId) : undefined;
-  return resolveConsoleStreamView(entry, snapshotId, fallbackText);
+  return resolveConsoleStreamView(entry, snapshotId);
 }

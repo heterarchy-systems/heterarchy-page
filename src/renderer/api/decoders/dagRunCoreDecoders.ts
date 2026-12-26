@@ -1,6 +1,4 @@
-// Domain decoders (dagRunCoreDecoders) — split from src/renderer/api/decoders.ts.
-
-import { decodeArray, expectBoolean, expectEnum, expectInteger, expectNonEmptyString, expectNullable, expectOptionalField, expectRecord, expectString, requireField } from '../../../shared/decode';
+import { decodeArray, decodeStringList, enumOf, expectBoolean, expectInteger, expectNonEmptyString, expectOptionalField, expectRecord, expectString, field, listOf, nonNegativeInt, nullableField, nullableOf, optionalNullableField, positiveInt, requireField } from '../../../shared/decode';
 import { decodeOptionalDagRunExecutionContractFields } from '../../../shared/executionContracts';
 import { parseDagRunEventId, parseDagRunEventSeq, parseDagRunId, parseDagRunMemberId, parseDagRunPanelId, parseDagRunRevision, parseDagRunVerdictId, parseLocationId, parseLocationRevision, parseProfileId, parseRequestId, parseScopeRevision, parseSnapshotId, parseWorkspaceId, parseWorkspaceRevision } from '../../../shared/ids';
 import { decodeOptionalUsageReceipt } from '../dagConvergenceDecoders';
@@ -14,29 +12,16 @@ export function decodeRegisteredWorkspaceScope(
 ): RegisteredWorkspaceScope {
   const rec = expectRecord(value, path);
   return {
-    workspaceId: parseWorkspaceId(
-      requireField(rec, 'workspaceId', path),
-      `${path}.workspaceId`,
-    ),
-    locationId: parseLocationId(requireField(rec, 'locationId', path), `${path}.locationId`),
-    locationRevision: parseLocationRevision(
-      requireField(rec, 'locationRevision', path),
-      `${path}.locationRevision`,
-    ),
-    workspaceRevision: parseWorkspaceRevision(
-      requireField(rec, 'workspaceRevision', path),
-      `${path}.workspaceRevision`,
-    ),
-    locator: expectString(requireField(rec, 'locator', path), `${path}.locator`),
-    active: expectBoolean(requireField(rec, 'active', path), `${path}.active`),
-    revision: parseScopeRevision(requireField(rec, 'revision', path), `${path}.revision`),
-    generation: expectInteger(requireField(rec, 'generation', path), `${path}.generation`, {
-      min: 0,
-    }),
-    updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`, {
-      min: 0,
-    }),
-    replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
+    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
+    locationId: field(rec, 'locationId', path, parseLocationId),
+    locationRevision: field(rec, 'locationRevision', path, parseLocationRevision),
+    workspaceRevision: field(rec, 'workspaceRevision', path, parseWorkspaceRevision),
+    locator: field(rec, 'locator', path, expectString),
+    active: field(rec, 'active', path, expectBoolean),
+    revision: field(rec, 'revision', path, parseScopeRevision),
+    generation: field(rec, 'generation', path, nonNegativeInt),
+    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
+    replayed: field(rec, 'replayed', path, expectBoolean),
   };
 }
 
@@ -47,318 +32,154 @@ export function decodeWorkspaceScopeList(value: unknown): readonly RegisteredWor
 export function decodeDagRun(value: unknown, path: string): DagRun {
   const rec = expectRecord(value, path);
   return {
-    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
-    workspaceId: parseWorkspaceId(
-      requireField(rec, 'workspaceId', path),
-      `${path}.workspaceId`,
-    ),
-    title: expectString(requireField(rec, 'title', path), `${path}.title`),
-    state: expectEnum(requireField(rec, 'state', path), `${path}.state`, DAG_RUN_STATES),
-    maxMembers: expectInteger(requireField(rec, 'maxMembers', path), `${path}.maxMembers`, {
-      min: 1,
-    }),
+    dagRunId: field(rec, 'dagRunId', path, parseDagRunId),
+    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
+    title: field(rec, 'title', path, expectString),
+    state: field(rec, 'state', path, enumOf(DAG_RUN_STATES)),
+    maxMembers: field(rec, 'maxMembers', path, positiveInt),
     maxSpawnDepth: expectInteger(
       requireField(rec, 'maxSpawnDepth', path),
       `${path}.maxSpawnDepth`,
       { min: 0, max: 255 },
     ),
-    maxTotalTurns: expectInteger(
-      requireField(rec, 'maxTotalTurns', path),
-      `${path}.maxTotalTurns`,
-      { min: 1 },
-    ),
-    totalTurnsUsed: expectInteger(
-      requireField(rec, 'totalTurnsUsed', path),
-      `${path}.totalTurnsUsed`,
-      { min: 0 },
-    ),
-    requiredVerifierQuorum: expectInteger(
-      requireField(rec, 'requiredVerifierQuorum', path),
-      `${path}.requiredVerifierQuorum`,
-      { min: 1 },
-    ),
-    baselineCommitOid: expectString(
-      requireField(rec, 'baselineCommitOid', path),
-      `${path}.baselineCommitOid`,
-    ),
-    baselineTreeBlake3Hex: expectString(
-      requireField(rec, 'baselineTreeBlake3Hex', path),
-      `${path}.baselineTreeBlake3Hex`,
-    ),
-    convergedCommitOid: expectNullable(
-      requireField(rec, 'convergedCommitOid', path),
-      `${path}.convergedCommitOid`,
-      expectString,
-    ),
-    convergedTreeBlake3Hex: expectNullable(
-      requireField(rec, 'convergedTreeBlake3Hex', path),
-      `${path}.convergedTreeBlake3Hex`,
-      expectString,
-    ),
-    convergedDiffDigestHex: expectNullable(
-      requireField(rec, 'convergedDiffDigestHex', path),
-      `${path}.convergedDiffDigestHex`,
-      expectString,
-    ),
-    settlementRequestId: expectNullable(
-      requireField(rec, 'settlementRequestId', path),
-      `${path}.settlementRequestId`,
-      (v, p) => parseRequestId(v, p),
-    ),
-    revision: parseDagRunRevision(requireField(rec, 'revision', path), `${path}.revision`),
-    createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`),
-    updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`),
-    replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
+    maxTotalTurns: field(rec, 'maxTotalTurns', path, positiveInt),
+    totalTurnsUsed: field(rec, 'totalTurnsUsed', path, nonNegativeInt),
+    requiredVerifierQuorum: field(rec, 'requiredVerifierQuorum', path, positiveInt),
+    baselineCommitOid: field(rec, 'baselineCommitOid', path, expectString),
+    baselineTreeBlake3Hex: field(rec, 'baselineTreeBlake3Hex', path, expectString),
+    convergedCommitOid: nullableField(rec, 'convergedCommitOid', path, expectString),
+    convergedTreeBlake3Hex: nullableField(rec, 'convergedTreeBlake3Hex', path, expectString),
+    convergedDiffDigestHex: nullableField(rec, 'convergedDiffDigestHex', path, expectString),
+    settlementRequestId: nullableField(rec, 'settlementRequestId', path, parseRequestId),
+    revision: field(rec, 'revision', path, parseDagRunRevision),
+    createdAtMs: field(rec, 'createdAtMs', path, expectInteger),
+    updatedAtMs: field(rec, 'updatedAtMs', path, expectInteger),
+    replayed: field(rec, 'replayed', path, expectBoolean),
     ...(() => {
-      const excludedModels = expectOptionalField(rec, 'excludedModels', path, (v, p) =>
-        decodeArray(v, p, expectString),
-      );
+      const excludedModels = expectOptionalField(rec, 'excludedModels', path, decodeStringList);
       return excludedModels !== undefined ? { excludedModels } : {};
     })(),
     ...decodeOptionalDagRunExecutionContractFields(rec, path),
-    teamId:
-      expectOptionalField(rec, 'teamId', path, (v, p) => expectNullable(v, p, expectString)) ??
-      null,
-    organizationId:
-      expectOptionalField(rec, 'organizationId', path, (v, p) => expectNullable(v, p, expectString)) ??
-      null,
+    teamId: optionalNullableField(rec, 'teamId', path, expectString),
+    organizationId: optionalNullableField(rec, 'organizationId', path, expectString),
   };
 }
 
 export function decodeDagRunList(value: unknown): readonly DagRun[] {
   const rec = expectRecord(value, 'dagRun.runs');
-  return decodeArray(requireField(rec, 'runs', 'dagRun.runs'), 'dagRun.runs.runs', decodeDagRun);
+  return field(rec, 'runs', 'dagRun.runs', listOf(decodeDagRun));
 }
 
 export function decodeDagRunMember(value: unknown, path: string): DagRunMember {
   const rec = expectRecord(value, path);
-  const idRec = expectRecord(requireField(rec, 'identity', path), `${path}.identity`);
-  const principalRec = expectRecord(
-    requireField(idRec, 'principal', `${path}.identity`),
-    `${path}.identity.principal`,
-  );
-  const executionPreference = expectOptionalField(rec, 'executionPreference', path, (v, p) =>
-    expectNullable(v, p, decodeExecutionPreference),
-  );
-  const queuedWakeSeq = expectOptionalField(rec, 'queuedWakeSeq', path, (v, p) =>
-    parseDagRunEventSeq(v, p),
-  );
-  const latestSnapshotId = expectOptionalField(rec, 'latestSnapshotId', path, (v, p) =>
-    expectNullable(v, p, (sv, sp) => parseSnapshotId(sv, sp)),
-  );
-  const latestSnapshotAttempt = expectOptionalField(rec, 'latestSnapshotAttempt', path, (v, p) =>
-    expectNullable(v, p, (nv, np) => expectInteger(nv, np, { min: 1 })),
-  );
+  const idRec = field(rec, 'identity', path, expectRecord);
+  const principalRec = field(idRec, 'principal', `${path}.identity`, expectRecord);
+  const executionPreference = expectOptionalField(rec, 'executionPreference', path, nullableOf(decodeExecutionPreference));
+  const queuedWakeSeq = expectOptionalField(rec, 'queuedWakeSeq', path, parseDagRunEventSeq);
+  const latestSnapshotId = expectOptionalField(rec, 'latestSnapshotId', path, nullableOf(parseSnapshotId));
+  const latestSnapshotAttempt = expectOptionalField(rec, 'latestSnapshotAttempt', path, nullableOf(positiveInt));
   const usageReceipt = decodeOptionalUsageReceipt(rec, path);
 
   return {
-    memberId: parseDagRunMemberId(requireField(rec, 'memberId', path), `${path}.memberId`),
-    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
-    workspaceId: parseWorkspaceId(
-      requireField(rec, 'workspaceId', path),
-      `${path}.workspaceId`,
-    ),
-    rosterName: expectString(requireField(rec, 'rosterName', path), `${path}.rosterName`),
-    roleKind: expectEnum(
-      requireField(rec, 'roleKind', path),
-      `${path}.roleKind`,
-      DAG_RUN_ROLE_KINDS,
-    ),
-    parentMemberId: expectNullable(
-      requireField(rec, 'parentMemberId', path),
-      `${path}.parentMemberId`,
-      (v, p) => parseDagRunMemberId(v, p),
-    ),
+    memberId: field(rec, 'memberId', path, parseDagRunMemberId),
+    dagRunId: field(rec, 'dagRunId', path, parseDagRunId),
+    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
+    rosterName: field(rec, 'rosterName', path, expectString),
+    roleKind: field(rec, 'roleKind', path, enumOf(DAG_RUN_ROLE_KINDS)),
+    parentMemberId: nullableField(rec, 'parentMemberId', path, parseDagRunMemberId),
     spawnDepth: expectInteger(requireField(rec, 'spawnDepth', path), `${path}.spawnDepth`, {
       min: 0,
       max: 255,
     }),
-    workspaceMode: expectEnum(
-      requireField(rec, 'workspaceMode', path),
-      `${path}.workspaceMode`,
-      DAG_RUN_WORKSPACE_MODES,
-    ),
-    worktreePath: expectNullable(
-      requireField(rec, 'worktreePath', path),
-      `${path}.worktreePath`,
-      expectString,
-    ),
-    memberState: expectEnum(
-      requireField(rec, 'memberState', path),
-      `${path}.memberState`,
-      DAG_RUN_MEMBER_STATES,
-    ),
+    workspaceMode: field(rec, 'workspaceMode', path, enumOf(DAG_RUN_WORKSPACE_MODES)),
+    worktreePath: nullableField(rec, 'worktreePath', path, expectString),
+    memberState: field(rec, 'memberState', path, enumOf(DAG_RUN_MEMBER_STATES)),
     identity: {
-      profileId: parseProfileId(
-        requireField(idRec, 'profileId', `${path}.identity`),
-        `${path}.identity.profileId`,
-      ),
-      participantId: expectNonEmptyString(
-        requireField(idRec, 'participantId', `${path}.identity`),
-        `${path}.identity.participantId`,
-      ),
+      profileId: field(idRec, 'profileId', `${path}.identity`, parseProfileId),
+      participantId: field(idRec, 'participantId', `${path}.identity`, expectNonEmptyString),
       principal: {
-        kind: expectEnum(
-          requireField(principalRec, 'kind', `${path}.identity.principal`),
-          `${path}.identity.principal.kind`,
-          FORGE_PRINCIPAL_KINDS,
-        ),
-        id: expectString(
-          requireField(principalRec, 'id', `${path}.identity.principal`),
-          `${path}.identity.principal.id`,
-        ),
+        kind: field(principalRec, 'kind', `${path}.identity.principal`, enumOf(FORGE_PRINCIPAL_KINDS)),
+        id: field(principalRec, 'id', `${path}.identity.principal`, expectString),
       },
     },
     ...(executionPreference !== undefined ? { executionPreference } : {}),
-    committedSeenSeq: parseDagRunEventSeq(
-      requireField(rec, 'committedSeenSeq', path),
-      `${path}.committedSeenSeq`,
-    ),
-    inflightTargetSeq: parseDagRunEventSeq(
-      requireField(rec, 'inflightTargetSeq', path),
-      `${path}.inflightTargetSeq`,
-    ),
+    committedSeenSeq: field(rec, 'committedSeenSeq', path, parseDagRunEventSeq),
+    inflightTargetSeq: field(rec, 'inflightTargetSeq', path, parseDagRunEventSeq),
     ...(queuedWakeSeq !== undefined ? { queuedWakeSeq } : {}),
-    activeSnapshotId: expectNullable(
-      requireField(rec, 'activeSnapshotId', path),
-      `${path}.activeSnapshotId`,
-      (v, p) => parseSnapshotId(v, p),
-    ),
+    activeSnapshotId: nullableField(rec, 'activeSnapshotId', path, parseSnapshotId),
     ...(latestSnapshotId !== undefined ? { latestSnapshotId } : {}),
     ...(latestSnapshotAttempt !== undefined ? { latestSnapshotAttempt } : {}),
-    attemptEpoch: expectInteger(requireField(rec, 'attemptEpoch', path), `${path}.attemptEpoch`, {
-      min: 0,
-    }),
-    turnsUsed: expectInteger(requireField(rec, 'turnsUsed', path), `${path}.turnsUsed`, {
-      min: 0,
-    }),
-    lastOutputCommitOid: expectNullable(
-      requireField(rec, 'lastOutputCommitOid', path),
-      `${path}.lastOutputCommitOid`,
-      expectString,
-    ),
-    lastOutputTreeBlake3Hex: expectNullable(
-      requireField(rec, 'lastOutputTreeBlake3Hex', path),
-      `${path}.lastOutputTreeBlake3Hex`,
-      expectString,
-    ),
+    attemptEpoch: field(rec, 'attemptEpoch', path, nonNegativeInt),
+    turnsUsed: field(rec, 'turnsUsed', path, nonNegativeInt),
+    lastOutputCommitOid: nullableField(rec, 'lastOutputCommitOid', path, expectString),
+    lastOutputTreeBlake3Hex: nullableField(rec, 'lastOutputTreeBlake3Hex', path, expectString),
     ...(usageReceipt !== undefined ? { usageReceipt } : {}),
-    createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`),
-    updatedAtMs: expectInteger(requireField(rec, 'updatedAtMs', path), `${path}.updatedAtMs`),
+    createdAtMs: field(rec, 'createdAtMs', path, expectInteger),
+    updatedAtMs: field(rec, 'updatedAtMs', path, expectInteger),
   };
 }
 
 export function decodeDagRunEvent(value: unknown, path: string): DagRunEvent {
   const rec = expectRecord(value, path);
   return {
-    eventId: parseDagRunEventId(requireField(rec, 'eventId', path), `${path}.eventId`),
-    workspaceId: parseWorkspaceId(
-      requireField(rec, 'workspaceId', path),
-      `${path}.workspaceId`,
-    ),
-    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
-    seq: parseDagRunEventSeq(requireField(rec, 'seq', path), `${path}.seq`),
-    authorKind: expectEnum(
-      requireField(rec, 'authorKind', path),
-      `${path}.authorKind`,
-      DAG_RUN_EVENT_AUTHOR_KINDS,
-    ),
-    authorMemberId: expectNullable(
-      requireField(rec, 'authorMemberId', path),
-      `${path}.authorMemberId`,
-      (v, p) => parseDagRunMemberId(v, p),
-    ),
-    authorName: expectString(requireField(rec, 'authorName', path), `${path}.authorName`),
-    authorEpoch: expectNullable(
-      requireField(rec, 'authorEpoch', path),
-      `${path}.authorEpoch`,
-      (v, p) => expectInteger(v, p, { min: 0 }),
-    ),
-    body: expectString(requireField(rec, 'body', path), `${path}.body`),
-    createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`),
+    eventId: field(rec, 'eventId', path, parseDagRunEventId),
+    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
+    dagRunId: field(rec, 'dagRunId', path, parseDagRunId),
+    seq: field(rec, 'seq', path, parseDagRunEventSeq),
+    authorKind: field(rec, 'authorKind', path, enumOf(DAG_RUN_EVENT_AUTHOR_KINDS)),
+    authorMemberId: nullableField(rec, 'authorMemberId', path, parseDagRunMemberId),
+    authorName: field(rec, 'authorName', path, expectString),
+    authorEpoch: nullableField(rec, 'authorEpoch', path, nonNegativeInt),
+    body: field(rec, 'body', path, expectString),
+    createdAtMs: field(rec, 'createdAtMs', path, expectInteger),
   };
 }
 
 export function decodeDagRunVerdict(value: unknown, path: string): DagRunVerdict {
   const rec = expectRecord(value, path);
   return {
-    verdictId: parseDagRunVerdictId(requireField(rec, 'verdictId', path), `${path}.verdictId`),
-    requestId: parseRequestId(requireField(rec, 'requestId', path), `${path}.requestId`),
-    panelId: parseDagRunPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
-    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
-    verifierMemberId: parseDagRunMemberId(
-      requireField(rec, 'verifierMemberId', path),
-      `${path}.verifierMemberId`,
-    ),
-    outcome: expectEnum(
-      requireField(rec, 'outcome', path),
-      `${path}.outcome`,
-      DAG_RUN_VERDICT_OUTCOMES,
-    ),
-    reviewedDiffDigestHex: expectString(
-      requireField(rec, 'reviewedDiffDigestHex', path),
-      `${path}.reviewedDiffDigestHex`,
-    ),
-    rationale: expectString(requireField(rec, 'rationale', path), `${path}.rationale`),
-    recordedAtMs: expectInteger(requireField(rec, 'recordedAtMs', path), `${path}.recordedAtMs`),
-    replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
+    verdictId: field(rec, 'verdictId', path, parseDagRunVerdictId),
+    requestId: field(rec, 'requestId', path, parseRequestId),
+    panelId: field(rec, 'panelId', path, parseDagRunPanelId),
+    dagRunId: field(rec, 'dagRunId', path, parseDagRunId),
+    verifierMemberId: field(rec, 'verifierMemberId', path, parseDagRunMemberId),
+    outcome: field(rec, 'outcome', path, enumOf(DAG_RUN_VERDICT_OUTCOMES)),
+    reviewedDiffDigestHex: field(rec, 'reviewedDiffDigestHex', path, expectString),
+    rationale: field(rec, 'rationale', path, expectString),
+    recordedAtMs: field(rec, 'recordedAtMs', path, expectInteger),
+    replayed: field(rec, 'replayed', path, expectBoolean),
   };
 }
 
 export function decodeDagRunVerificationPanel(value: unknown, path: string): DagRunVerificationPanel {
   const rec = expectRecord(value, path);
   return {
-    panelId: parseDagRunPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
-    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
-    workspaceId: parseWorkspaceId(
-      requireField(rec, 'workspaceId', path),
-      `${path}.workspaceId`,
-    ),
-    requiredQuorum: expectInteger(
-      requireField(rec, 'requiredQuorum', path),
-      `${path}.requiredQuorum`,
-      { min: 1 },
-    ),
-    autoCreated: expectBoolean(requireField(rec, 'autoCreated', path), `${path}.autoCreated`),
-    seats: decodeArray(requireField(rec, 'seats', path), `${path}.seats`, (raw, p) => {
+    panelId: field(rec, 'panelId', path, parseDagRunPanelId),
+    dagRunId: field(rec, 'dagRunId', path, parseDagRunId),
+    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
+    requiredQuorum: field(rec, 'requiredQuorum', path, positiveInt),
+    autoCreated: field(rec, 'autoCreated', path, expectBoolean),
+    seats: field(rec, 'seats', path, listOf((raw, p) => {
       const seat = expectRecord(raw, p);
       return {
-        memberId: parseDagRunMemberId(requireField(seat, 'memberId', p), `${p}.memberId`),
-        seatKind: expectEnum(
-          requireField(seat, 'seatKind', p),
-          `${p}.seatKind`,
-          DAG_RUN_PANEL_SEAT_KINDS,
-        ),
-        assignedAtMs: expectInteger(
-          requireField(seat, 'assignedAtMs', p),
-          `${p}.assignedAtMs`,
-        ),
+        memberId: field(seat, 'memberId', p, parseDagRunMemberId),
+        seatKind: field(seat, 'seatKind', p, enumOf(DAG_RUN_PANEL_SEAT_KINDS)),
+        assignedAtMs: field(seat, 'assignedAtMs', p, expectInteger),
       };
-    }),
-    createdAtMs: expectInteger(requireField(rec, 'createdAtMs', path), `${path}.createdAtMs`),
-    replayed: expectBoolean(requireField(rec, 'replayed', path), `${path}.replayed`),
+    })),
+    createdAtMs: field(rec, 'createdAtMs', path, expectInteger),
+    replayed: field(rec, 'replayed', path, expectBoolean),
   };
 }
 
 export function decodeDagRunConvergenceGate(value: unknown, path: string): DagRunConvergenceGate {
   const rec = expectRecord(value, path);
   return {
-    panelId: parseDagRunPanelId(requireField(rec, 'panelId', path), `${path}.panelId`),
-    dagRunId: parseDagRunId(requireField(rec, 'dagRunId', path), `${path}.dagRunId`),
-    convergedDiffDigestHex: expectString(
-      requireField(rec, 'convergedDiffDigestHex', path),
-      `${path}.convergedDiffDigestHex`,
-    ),
-    requiredQuorum: expectInteger(
-      requireField(rec, 'requiredQuorum', path),
-      `${path}.requiredQuorum`,
-      { min: 1 },
-    ),
-    acceptedVerdicts: decodeArray(
-      requireField(rec, 'acceptedVerdicts', path),
-      `${path}.acceptedVerdicts`,
-      decodeDagRunVerdict,
-    ),
+    panelId: field(rec, 'panelId', path, parseDagRunPanelId),
+    dagRunId: field(rec, 'dagRunId', path, parseDagRunId),
+    convergedDiffDigestHex: field(rec, 'convergedDiffDigestHex', path, expectString),
+    requiredQuorum: field(rec, 'requiredQuorum', path, positiveInt),
+    acceptedVerdicts: field(rec, 'acceptedVerdicts', path, listOf(decodeDagRunVerdict)),
   };
 }
 
@@ -366,9 +187,7 @@ export function decodeOptionalDriverStatus(
   rec: Record<string, unknown>,
   path: string,
 ): DagRunDriverStatus | undefined {
-  const raw = expectOptionalField(rec, 'driverStatus', path, (v, p) =>
-    expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, DAG_RUN_DRIVER_STATUSES)),
-  );
+  const raw = expectOptionalField(rec, 'driverStatus', path, nullableOf(enumOf(DAG_RUN_DRIVER_STATUSES)));
   return raw ?? undefined;
 }
 
@@ -376,16 +195,12 @@ export function decodeOptionalTerminalDisposition(
   rec: Record<string, unknown>,
   path: string,
 ): DagRunTerminalDisposition | null | undefined {
-  return expectOptionalField(rec, 'terminalDisposition', path, (v, p) =>
-    expectNullable(v, p, (sv, sp) => expectEnum(sv, sp, DAG_RUN_TERMINAL_DISPOSITIONS)),
-  );
+  return expectOptionalField(rec, 'terminalDisposition', path, nullableOf(enumOf(DAG_RUN_TERMINAL_DISPOSITIONS)));
 }
 
 export function decodeOptionalTerminalSummary(
   rec: Record<string, unknown>,
   path: string,
 ): string | null | undefined {
-  return expectOptionalField(rec, 'terminalSummary', path, (v, p) =>
-    expectNullable(v, p, expectString),
-  );
+  return expectOptionalField(rec, 'terminalSummary', path, nullableOf(expectString));
 }

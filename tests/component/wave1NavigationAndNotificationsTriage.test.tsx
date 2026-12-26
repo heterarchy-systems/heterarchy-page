@@ -11,7 +11,6 @@ import { i18n } from '../../src/renderer/i18n';
 import { NotificationsTriageView } from '../../src/renderer/components/notifications/NotificationsTriageView';
 import { defaultNotificationCenterStore } from '../../src/renderer/stores/notificationCenterStore';
 import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { parseWorkspaceId } from '../../src/shared/ids';
 import {
   ORCH_PARTICIPATION_ID,
@@ -280,26 +279,22 @@ function createWave1GatewayClient(): GatewayClient {
 describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
   beforeEach(async () => {
     window.localStorage.clear();
-    defaultNotificationCenterStore.clearAll();
     await i18n.changeLanguage('ko');
   });
 
   afterEach(() => {
-    defaultNotificationCenterStore.clearAll();
+    window.localStorage.clear();
     cleanup();
     vi.restoreAllMocks();
   });
 
   it('returns to ProjectGateView in 1 click without disconnecting RealtimeSyncStore and re-enters Unified Home cleanly', async () => {
     const user = userEvent.setup();
-    const realtimeStore = new RealtimeSyncStore();
-    const disconnectSpy = vi.spyOn(realtimeStore, 'disconnect');
+    const disconnectSpy = vi.spyOn(RealtimeSyncStore.prototype, 'disconnect');
 
     render(
       <App
         client={createWave1GatewayClient()}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={realtimeStore}
         initialProject={PROJECT_ALPHA}
         initialCenterView="home"
       />,
@@ -329,8 +324,6 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
     render(
       <App
         client={createWave1GatewayClient()}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialProject={PROJECT_ALPHA}
         initialCenterView="home"
         skipInitialFetch={true}
@@ -368,8 +361,6 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
     render(
       <App
         client={createWave1GatewayClient()}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialProject={PROJECT_ALPHA}
         initialCenterView="home"
         skipInitialFetch={true}
@@ -434,7 +425,6 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
         redisConnected={false}
         pubsubChannel="local"
         workspaceNameById={new Map()}
-        nowMs={1_795_000_010_000}
         onSelectItem={onSelectItem}
         onToggleRead={vi.fn()}
         onArchiveItem={onArchiveItem}
@@ -465,24 +455,32 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
 
   it('switches project before inspecting a cross-project DAG notification and preserves deep-linked nodeId', async () => {
     const user = userEvent.setup();
-    const crossNotification = defaultNotificationCenterStore.push({
-      title: 'Beta DAG 리뷰 완료',
-      body: 'reviewer-1 단계 점검 완료',
-      category: 'dag',
-      tone: 'info',
-      targetMode: 'dag',
-      projectId: PROJECT_BETA.projectId,
-      workspaceId: PROJECT_BETA.workspaceId,
-      entityId: `dag-run-${BETA_DAG_RUN_ID}`,
-      nodeId: BETA_NODE_MEMBER_ID,
+    defaultNotificationCenterStore.applyPubSubEvent({
+      kind: 'created',
+      revision: 1,
+      redisConnected: true,
+      timestampMs: Date.now(),
+      item: {
+        id: 'beta-review-done',
+        title: 'Beta DAG 리뷰 완료',
+        body: 'reviewer-1 단계 점검 완료',
+        category: 'dag',
+        tone: 'info',
+        createdAtMs: Date.now(),
+        read: false,
+        nativeDelivered: false,
+        targetSessionId: null,
+        targetMode: 'dag',
+        projectId: PROJECT_BETA.projectId,
+        workspaceId: PROJECT_BETA.workspaceId,
+        entityId: `dag-run-${BETA_DAG_RUN_ID}`,
+        nodeId: BETA_NODE_MEMBER_ID,
+      },
     });
-    expect(crossNotification).not.toBeNull();
 
     render(
       <App
         client={createWave1GatewayClient()}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialProject={PROJECT_ALPHA}
         initialCenterView="notifications"
       />,
@@ -517,7 +515,6 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
       targetMode: 'dag',
       workspaceId: PROJECT_ALPHA.workspaceId,
       entityId: 'run-55',
-      nodeId: 'reviewer-1',
     });
     if (first === null || second === null) {
       throw new Error('Expected test notifications to be inserted');
@@ -526,8 +523,6 @@ describe('Wave 1 U1 + U2 + G2 UI contracts', () => {
     render(
       <App
         client={createWave1GatewayClient()}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialProject={PROJECT_ALPHA}
         initialCenterView="notifications"
       />,

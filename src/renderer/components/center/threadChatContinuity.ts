@@ -85,7 +85,6 @@ export function promoteResolvedThreadToDraftTurn(params: {
     ...(executionMode !== undefined ? { executionMode } : {}),
     ...(activeThreadSummary?.favorite === true ? { favorite: true } : {}),
     dagRunId,
-    goalId: activeThreadSummary?.goalId ?? null,
   };
 }
 
@@ -239,7 +238,6 @@ export function applySubmittedUserMessageToDrafts(params: {
     ...(params.parentThreadId !== undefined ? { parentThreadId: params.parentThreadId } : {}),
     ...(params.executionMode !== undefined ? { executionMode: params.executionMode } : {}),
     dagRunId: null,
-    goalId: null,
   };
   return [freshDraft, ...previous];
 }

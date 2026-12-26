@@ -11,48 +11,29 @@ import {
 } from '../../shared/ids';
 import type { ExecutionSnapshotFilterParams } from './types';
 
-export function tryParseWorkspaceId(raw: string | null | undefined): WorkspaceId | null {
-  if (raw === undefined || raw === null || raw.trim().length === 0) {
-    return null;
-  }
+function tryParseId<T>(parse: (raw: string) => T, raw: string | null | undefined): T | null {
+  if (raw === undefined || raw === null) return null;
   try {
-    return parseWorkspaceId(raw);
+    return parse(raw);
   } catch {
     return null;
   }
+}
+
+export function tryParseWorkspaceId(raw: string | null | undefined): WorkspaceId | null {
+  return tryParseId(parseWorkspaceId, raw);
 }
 
 export function tryParseDagRunId(raw: string | null | undefined): DagRunId | null {
-  if (raw === undefined || raw === null || raw.trim().length === 0) {
-    return null;
-  }
-  try {
-    return parseDagRunId(raw);
-  } catch {
-    return null;
-  }
+  return tryParseId(parseDagRunId, raw);
 }
 
 export function tryParseSnapshotId(raw: string | null | undefined): SnapshotId | null {
-  if (raw === undefined || raw === null || raw.trim().length === 0) {
-    return null;
-  }
-  try {
-    return parseSnapshotId(raw);
-  } catch {
-    return null;
-  }
+  return tryParseId(parseSnapshotId, raw);
 }
 
 export function tryParseNodeId(raw: string | null | undefined): NodeId | null {
-  if (raw === undefined || raw === null || raw.trim().length === 0) {
-    return null;
-  }
-  try {
-    return parseNodeId(raw);
-  } catch {
-    return null;
-  }
+  return tryParseId(parseNodeId, raw);
 }
 
 export type PurgeExecutionSnapshotsRequest =
@@ -116,13 +97,11 @@ export async function readPersistedSnapshotOutputText(params: {
   readonly workspaceId: WorkspaceId;
   readonly snapshotId: SnapshotId;
   readonly filter: Omit<ExecutionSnapshotFilterParams, 'fromOffset'>;
-  readonly timeoutMs?: number | undefined;
 }): Promise<{ readonly text: string; readonly completed: boolean; readonly exitCode: number | null } | null> {
   const controller = new AbortController();
-  const timeoutMs = params.timeoutMs ?? 8_000;
   const timer = globalThis.setTimeout(() => {
     controller.abort();
-  }, timeoutMs);
+  }, 8_000);
 
   let text = '';
   let completed = false;

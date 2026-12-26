@@ -77,11 +77,6 @@ export function DagStudioRouteSlot({
         threadDag.refreshActiveWorkspaceForgeDag();
       }}
       stream={derived.studioNodeStream}
-      dagAgentCount={composer.dagAgentCount}
-      onChangeDagAgentCount={composer.setDagAgentCount}
-      modelMode={{ value: composer.dagModelMode, onChange: composer.setDagModelMode }}
-      excludedModelIds={composer.dagExcludedModelIds}
-      onChangeExcludedModelIds={composer.setDagExcludedModelIds}
       agentSlots={composer.dagAgentSlots}
       onChangeAgentSlots={composer.setDagAgentSlots}
       onToggleNodeSubagents={(nodeId) => {
@@ -93,7 +88,6 @@ export function DagStudioRouteSlot({
           }),
         );
       }}
-      onSelectDagRun={threadDag.handleOpenDagStudioForGoal}
       onSelectNode={threadDag.handleSelectDagNode}
       isProjectedWaveRun={derived.projectedWaveDag !== null}
       isDispatchingWave={derived.isCurrentDagDispatching}
@@ -197,10 +191,6 @@ export function ComposerSlot({
       approvalMode={composer.approvalMode}
       executionMode={composer.executionMode}
       dagAgentCount={composer.dagAgentCount}
-      dagAuthority={composer.dagAuthority}
-      onDagAuthorityChange={composer.setDagAuthority}
-      dagTarget={composer.dagTarget}
-      onDagTargetChange={composer.setDagTarget}
       organizationTeams={derived.activeOrganizationTeams}
       selectedTeamId={derived.effectiveSelectedDagTeamId}
       onChangeSelectedTeamId={composer.setSelectedDagTeamId}
@@ -217,7 +207,6 @@ export function ComposerSlot({
       skills={derived.mergedComposerSkills}
       skillPackages={gateway.settingsCtrl.skillPackages}
       profiles={gateway.settingsCtrl.profiles}
-      selectedProfileId={gateway.settingsCtrl.selectedProfileId}
       isSubmitting={derived.isCurrentViewSubmitting}
       onCancelSubmit={chatStudio.handleCancelActiveSubmission}
       mutationsLocked={gateway.realtimeState.mutationsLocked}

@@ -6,7 +6,6 @@ import type { WorkbenchModel } from '../../executions/workbenchTypes';
 import type { DagRunView } from '../../types/uiModels';
 
 export interface DagStudioEscalationSlotProps {
-  readonly embeddedInExecutions: boolean;
   readonly linkedDagRun: DagRunView | null;
   readonly convergenceProjection: ConsoleDagRunConvergenceResponse | null;
   readonly online?: boolean | undefined;
@@ -28,7 +27,6 @@ function buildStudioEscalationModel(
   return {
     isBlueprint: false,
     runId: run.dagRunId,
-    workspaceId: run.workspaceId,
     title: run.title,
     state: run.state,
     completedCount: 0,
@@ -40,7 +38,6 @@ function buildStudioEscalationModel(
     baselineTreeBlake3Hex: null,
     convergedCommitOid: run.convergedCommitOid,
     convergedTreeBlake3Hex: run.convergedTreeBlake3Hex,
-    convergedDiffDigestHex: run.convergedDiffDigestHex,
     createdAtMs: run.timestampMs ?? 0,
     updatedAtMs: run.endedAtMs ?? run.timestampMs ?? 0,
     hasLoopChrome:
@@ -54,18 +51,16 @@ function buildStudioEscalationModel(
     settlementMode: run.settlementMode ?? null,
     settlementQuality: run.settlementQuality ?? null,
     runLevelAlerts,
-    hasFeedbackEdge: false,
     stages: [],
     nodes: [],
     edges: [],
-    fallbackEvents: [],
   };
 }
 
 export function DagStudioEscalationSlot(
   props: DagStudioEscalationSlotProps,
 ): ReactElement | null {
-  if (props.embeddedInExecutions || props.linkedDagRun === null) {
+  if (props.linkedDagRun === null) {
     return null;
   }
   const run = props.linkedDagRun;

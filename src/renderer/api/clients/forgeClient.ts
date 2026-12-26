@@ -14,7 +14,7 @@ export async function listForgeLocations(ctx: GatewayClientContext, signal?: Abo
       op: CanonicalRpcMethod.LOCATION_LIST,
       payload: {},
     };
-    const raw = await ctx.requestJson('POST', '/forges/locations/list', 'forge', body, signal);
+    const raw = await ctx.requestJson('POST', '/forges/locations/list', body, signal);
     return decodeForgeLocationList(raw);
   }
 
@@ -31,7 +31,6 @@ export async function listForgeWorkspaceScopeSnapshot(ctx: GatewayClientContext,
     const raw = await ctx.requestJson(
       'POST',
       '/forges/workspaces/scope-snapshot',
-      'forge',
       body,
       signal,
     );
@@ -48,7 +47,7 @@ export async function listForgeWorkspaces(ctx: GatewayClientContext, locationId:
         expected_revision: expectedRevision,
       },
     };
-    const raw = await ctx.requestJson('POST', '/forges/workspaces/list', 'forge', body, signal);
+    const raw = await ctx.requestJson('POST', '/forges/workspaces/list', body, signal);
     return decodeForgeWorkspaceList(raw);
   }
 
@@ -69,7 +68,7 @@ export async function listForgeActivities(ctx: GatewayClientContext, payload: Fo
       op: CanonicalRpcMethod.ACTIVITY_LIST,
       payload: requestPayload,
     };
-    const raw = await ctx.requestJson('POST', '/forges/activities/list', 'forge', body, signal);
+    const raw = await ctx.requestJson('POST', '/forges/activities/list', body, signal);
     return decodeForgeActivityListEnvelope(raw, requestPayload);
   }
 
@@ -87,7 +86,6 @@ export async function listForgeGoals(ctx: GatewayClientContext, request: ForgeGo
     const raw = await ctx.requestJson(
       'POST',
       `/orchestrations/workspaces/${request.scope.workspaceId}/forge/goal-list`,
-      'orchestration',
       {
         scope,
         sessionId: request.sessionId,
@@ -110,7 +108,6 @@ export async function readForgeDagProgress(ctx: GatewayClientContext, request: F
     const raw = await ctx.requestJson(
       'POST',
       `/orchestrations/workspaces/${request.scope.workspaceId}/forge/dag-progress`,
-      'orchestration',
       {
         scope,
         sessionId: request.sessionId,
@@ -136,7 +133,7 @@ export async function readCurrentDag(ctx: GatewayClientContext, scope: ForgeWork
         goal_id: goalId,
       },
     };
-    const raw = await ctx.requestJson('POST', '/forges/dags/current', 'forge', body, signal);
+    const raw = await ctx.requestJson('POST', '/forges/dags/current', body, signal);
     return decodeForgeDagCurrentEnvelope(raw);
   }
 
@@ -157,7 +154,6 @@ export async function readForgeWriterLease(ctx: GatewayClientContext, request: F
     const raw = await ctx.requestJson(
       'POST',
       '/forges/writer-leases/get',
-      'forge',
       body,
       signal,
     );

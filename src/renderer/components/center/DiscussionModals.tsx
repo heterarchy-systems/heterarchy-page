@@ -25,7 +25,6 @@ export interface DiscussionForkModalProps {
   readonly availablePhases?: readonly string[] | undefined;
   readonly moderatorPrompts?: readonly ModeratorSystemPromptItem[] | undefined;
   readonly currentModeratorPromptId?: string | null | undefined;
-  readonly defaultBranchLabel?: string | undefined;
   readonly busy: boolean;
   readonly errorMessage: string | null;
   readonly onClose: () => void;
@@ -42,7 +41,6 @@ function ForkModalForm({
   availablePhases,
   moderatorPrompts,
   currentModeratorPromptId,
-  defaultBranchLabel,
   busy,
   errorMessage,
   onClose,
@@ -52,7 +50,7 @@ function ForkModalForm({
   const titleId = useId();
   const branchInputId = useId();
   const steeringInputId = useId();
-  const [branchLabel, setBranchLabel] = useState(() => defaultBranchLabel ?? '');
+  const [branchLabel, setBranchLabel] = useState(() => '');
   const [steeringPrompt, setSteeringPrompt] = useState('');
   const [selectedPhaseId, setSelectedPhaseId] = useState<string>('');
   const [selectedModeratorPromptId, setSelectedModeratorPromptId] = useState<string>('');

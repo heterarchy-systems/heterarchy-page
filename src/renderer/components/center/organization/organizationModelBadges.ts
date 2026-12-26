@@ -54,7 +54,7 @@ export function formatFriendlyModelStem(rawModelId: string): string {
   return withoutVendor.length > 0 ? withoutVendor : trimmed;
 }
 
-function trimNonEmpty(raw: string | null | undefined): string | null {
+export function trimNonEmpty(raw: string | null | undefined): string | null {
   const trimmed = (raw ?? '').trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -149,7 +149,6 @@ export function summarizeTeamModelMix(
       result.push({
         engine,
         label: `${entry.label} ×${String(entry.count)}`,
-        count: entry.count,
       });
     }
   }

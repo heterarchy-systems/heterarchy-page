@@ -5,11 +5,9 @@ import type {
   NativeOrganizationTeam,
 } from '../../../api/nativeOrganizationTypes';
 import type {
-  OrganizationCollabInspection,
   OrganizationCollabLaunchRequest,
 } from '../../../api/organizationCollabTypes';
 import type { ComposerApprovalMode, DagRunExecutionPermissions } from '../../../api/types';
-import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam } from '../organizationLedgerUi';
 import type { OrganizationMultiTeamLaunchRequest } from './organizationViewContracts';
 
@@ -24,14 +22,11 @@ export interface LaunchOrganizationCollaborationDagParams {
   readonly workspaceHostPath?: string | null | undefined;
   readonly approvalMode?: ComposerApprovalMode | undefined;
   readonly ledger: NativeOrganizationLedger;
-  readonly profiles: readonly AgentProfileView[];
   readonly request: OrganizationMultiTeamLaunchRequest;
-  readonly signal?: AbortSignal | undefined;
 }
 
 export interface OrganizationCollaborationLaunchResult {
   readonly run: { readonly dagRunId: string };
-  readonly collabInspection: OrganizationCollabInspection;
 }
 
 function activeStaffedTeams(ledger: NativeOrganizationLedger): readonly NativeOrganizationTeam[] {
@@ -84,12 +79,8 @@ function resolveCandidateIntents(
 }
 
 /**
- * Resolves operational MCP permissions for non-candidate 2-tier Organization Collaborations.
- *
- * Local FS direct edits remain disabled (`allowWorkspaceWrite: false` — source edits require
- * explicit Forge candidate intents), while operational/MCP collaborations preserve shell &
- * domain-MCP write permissions for Worker/Helper roles under `approve_for_me`, `full_access`,
- * or `ceoFullDelegation === true` (matching Orchestration RC-4 contract).
+ * Direct file edits stay off (source edits need explicit Forge candidate intents); shell and domain MCP
+ * writes stay on for workers and helpers when the approval mode or full CEO delegation allows them.
  */
 export function resolveOperationalCollabPermissions(
   approvalMode: ComposerApprovalMode | undefined,
@@ -202,10 +193,8 @@ export async function launchOrganizationCollaborationDag(
   const collabInspection = await params.client.launchOrganizationCollaboration(
     organizationId,
     payload,
-    params.signal,
   );
   return {
     run: { dagRunId: collabInspection.session.collabSessionId },
-    collabInspection,
   };
 }

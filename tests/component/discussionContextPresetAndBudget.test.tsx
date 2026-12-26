@@ -16,6 +16,7 @@ import {
 import type { WorkspaceSkillView } from '../../src/renderer/components/types/uiModels';
 import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { DISCUSSION_SEAT_PERSONAS_STORAGE_KEY } from '../../src/renderer/stores/discussionPersonaAssignmentsStore';
+import { makeStandardHarness } from '../helpers/discussionFixtures';
 
 beforeEach(() => {
   window.localStorage.removeItem(DISCUSSION_SEAT_PERSONAS_STORAGE_KEY);
@@ -35,76 +36,6 @@ const SAMPLE_SKILLS: readonly WorkspaceSkillView[] = [
     relativePath: 'dev-skill-guide-pack/SKILL.md',
   },
 ];
-
-function makeHarness(): DiscussionHarnessTemplate {
-  return {
-    schemaVersion: 1,
-    harnessId: 'heterarchy-discussion-arena',
-    version: '2.0.0',
-    activePresetId: 'standard-debate',
-    presets: [
-      {
-        id: 'standard-debate',
-        displayName: '표준 3자 토론',
-        description: '기본 3자 심층 토론',
-        defaultMaxRounds: 4,
-      },
-    ],
-    defaultMaxRounds: 4,
-    system: {
-      participantPreamble: '읽기 전용 근거 검증',
-      untrustedTurnsGuard: '신뢰 경계',
-      citationHarness: '인용 규약',
-      injectedSteeringPrefix: '사용자 중재',
-    },
-    convergenceGate: {
-      concludedTag: 'CONCLUDED',
-      continueTag: 'CONTINUE_ROUND',
-      gateInstructionTemplate: '현재 {{round}}/{{max_rounds}}',
-      finalSynthesisInstruction: '최종 결론',
-    },
-    initialSteps: [
-      {
-        stepIndex: 0,
-        round: 1,
-        role: 'a',
-        opening: true,
-        convergenceGate: false,
-        shortLabel: 'A 초안',
-        title: '참가자 A 초안',
-        instruction: '초안 작성',
-      },
-      {
-        stepIndex: 1,
-        round: 1,
-        role: 'b',
-        opening: true,
-        convergenceGate: false,
-        shortLabel: 'B 초안',
-        title: '참가자 B 초안',
-        instruction: '초안 작성',
-      },
-      {
-        stepIndex: 2,
-        round: 2,
-        role: 'moderator',
-        opening: false,
-        convergenceGate: true,
-        shortLabel: '최종 결론',
-        title: '최종 종합 결론',
-        instruction: '결론 도출',
-      },
-    ],
-    adaptiveRoundSteps: [],
-    humanFollowupSteps: [],
-    injectedSteeringStep: {
-      role: 'moderator',
-      shortLabel: '스티어링',
-      title: '방향 전환',
-      instruction: '전환',
-    },
-  };
-}
 
 function makeCreatedSession(req: CreateDiscussionSessionRequest): DiscussionSessionResponse {
   return {
@@ -146,7 +77,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
     const user = userEvent.setup();
     const capturedRequests: CreateDiscussionSessionRequest[] = [];
     const client: DiscussionRoomClient = {
-      fetchHarness: vi.fn(() => Promise.resolve(makeHarness())),
+      fetchHarness: vi.fn(() => Promise.resolve(makeStandardHarness())),
       listPersonas: vi.fn(() => Promise.resolve({ personas: [] })),
       createSession: vi.fn((req: CreateDiscussionSessionRequest) => {
         capturedRequests.push(req);
@@ -192,7 +123,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
   it('shows the non-blocking duplicate skill advisory banner when the same skill is bound to both Seat A and Seat B', async () => {
     const user = userEvent.setup();
     const client: DiscussionRoomClient = {
-      fetchHarness: vi.fn(() => Promise.resolve(makeHarness())),
+      fetchHarness: vi.fn(() => Promise.resolve(makeStandardHarness())),
       listPersonas: vi.fn(() => Promise.resolve({ personas: [] })),
       createSession: vi.fn((req: CreateDiscussionSessionRequest) =>
         Promise.resolve(makeCreatedSession(req)),
@@ -229,7 +160,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
 
   it('restores contextPreset when loading a deep session and preserves it on setup return', async () => {
     const client: DiscussionRoomClient = {
-      fetchHarness: vi.fn(() => Promise.resolve(makeHarness())),
+      fetchHarness: vi.fn(() => Promise.resolve(makeStandardHarness())),
       listPersonas: vi.fn(() => Promise.resolve({ personas: [] })),
       createSession: vi.fn((req: CreateDiscussionSessionRequest) =>
         Promise.resolve(makeCreatedSession(req)),
@@ -301,7 +232,7 @@ describe('Discussion setup context preset toggle, budget summary pill, and dupli
 
   it('threads authoritative harness.contextBudgets from DiscussionRoom into DiscussionBudgetControls', async () => {
     const harnessWithServerBudgets: DiscussionHarnessTemplate = {
-      ...makeHarness(),
+      ...makeStandardHarness(),
       contextBudgets: {
         standard: {
           promptTokens: 90_000,

@@ -4,10 +4,9 @@ import type { ChatOrchestrationCardView } from '../types/uiModels';
 import { notifyExecutionOutcome } from './executionNotifications';
 
 /**
- * Settles the live native card at the end of a composer DAG run and raises the matching
- * notification. Without an explicit driver disposition, only an observed server settlement (or
- * a fan-out card already completed by member outcomes) counts as delivered; otherwise
- * the run is reported on hold. Aborted runs keep their card untouched and stay silent.
+ * Settles the card when a composer DAG run ends and raises the matching notification. Without a driver
+ * disposition only an observed server settlement counts as delivered; anything else is on hold. Aborted runs
+ * stay untouched and silent.
  */
 export function finalizeNativeCardAndNotify(params: {
   readonly nativeCard: ChatOrchestrationCardView | undefined;

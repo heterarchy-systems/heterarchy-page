@@ -50,14 +50,6 @@ export type CanonicalNotificationJumpMode =
   | 'inbox'
   | 'home';
 
-function normalizeString(value: unknown): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
 function normalizePositiveInt(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
 }
@@ -88,6 +80,14 @@ function normalizeTargetMode(value: unknown): CanonicalNotificationJumpMode | un
   }
 }
 
+export function normalizeOptionalString(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function extractNotificationDeepLinkMeta(input: {
   readonly targetSessionId?: unknown;
   readonly targetTurnSeq?: unknown;
@@ -101,15 +101,15 @@ export function extractNotificationDeepLinkMeta(input: {
   readonly eventSeq?: unknown;
   readonly archived?: unknown;
 }): NotificationDeepLinkMeta {
-  const targetSessionId = normalizeString(input.targetSessionId);
+  const targetSessionId = normalizeOptionalString(input.targetSessionId);
   const targetTurnSeq = normalizePositiveInt(input.targetTurnSeq);
   const epochNumber = normalizePositiveInt(input.epochNumber);
-  const dedupeKey = normalizeString(input.dedupeKey);
+  const dedupeKey = normalizeOptionalString(input.dedupeKey);
   const targetMode = normalizeTargetMode(input.targetMode);
-  const projectId = normalizeString(input.projectId);
-  const workspaceId = normalizeString(input.workspaceId);
-  const entityId = normalizeString(input.entityId);
-  const nodeId = normalizeString(input.nodeId);
+  const projectId = normalizeOptionalString(input.projectId);
+  const workspaceId = normalizeOptionalString(input.workspaceId);
+  const entityId = normalizeOptionalString(input.entityId);
+  const nodeId = normalizeOptionalString(input.nodeId);
   const eventSeq = normalizePositiveInt(input.eventSeq);
   const archived = input.archived === true ? true : undefined;
   return {

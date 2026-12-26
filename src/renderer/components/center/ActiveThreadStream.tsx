@@ -46,7 +46,7 @@ function agentStatusLabelKey(
   }
   if (cardState === 'ABORTED') return 'chat.card.agentStatus.stopped';
   return status === 'ACTIVE' ? 'chat.card.agentStatus.working' : 'chat.card.agentStatus.waiting';
-}
+  }
 
 export interface ActiveThreadStreamProps {
   readonly thread: ActiveThreadView;

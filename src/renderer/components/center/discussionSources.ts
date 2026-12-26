@@ -15,6 +15,7 @@ import {
   type DiscussionModelsMap,
 } from './discussionRoundtableSeats';
 import type { DiscussionParticipantRole, DiscussionTurn } from './runDiscussion';
+import { decodeReadablePath } from '../common/markdownInlineParser';
 
 export interface DiscussionCitedSource {
   readonly key: string;
@@ -23,7 +24,6 @@ export interface DiscussionCitedSource {
   readonly startLine: number | null;
   readonly endLine: number | null;
   readonly label: string;
-  readonly displayTarget: string;
   readonly externalHref: string | null;
   readonly turnNumbers: readonly number[];
 }
@@ -32,7 +32,6 @@ export interface ParticipantSourceGroup {
   readonly role: DiscussionParticipantRole;
   /** i18n key of the participant role label; the rendering component translates it. */
   readonly roleLabelKey: (typeof ROLE_DISPLAY_LABEL_KEY)[DiscussionParticipantRole];
-  readonly modelDisplayName: string;
   readonly sources: readonly DiscussionCitedSource[];
 }
 
@@ -58,15 +57,6 @@ function stripInlineFormatting(rawLabel: string): string {
     .replace(/^_+|_+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function decodeFileHref(rawHref: string): string {
-  const withoutScheme = rawHref.startsWith('file://') ? rawHref.slice('file://'.length) : rawHref;
-  try {
-    return decodeURIComponent(withoutScheme);
-  } catch {
-    return withoutScheme;
-  }
 }
 
 function formatCompactFileTarget(fullPath: string): string {
@@ -188,7 +178,7 @@ function classifyAndRecordHref(
     REPO_FILE_PATH_PATTERN.test(trimmedHref);
 
   if (isLocalFile) {
-    const decoded = decodeFileHref(trimmedHref);
+    const decoded = decodeReadablePath(trimmedHref);
     const basename = deriveFileBasenameLabel(decoded);
     const effectiveLabel = cleanedLabel.length > 0 ? cleanedLabel : basename;
     const range = parseLineRangeFromTarget(decoded);
@@ -335,7 +325,6 @@ export function extractDiscussionSourcesByParticipant(
         startLine: entry.startLine,
         endLine: entry.endLine,
         label: entry.label,
-        displayTarget: entry.displayTarget,
         externalHref: entry.externalHref,
         turnNumbers: Array.from(entry.turnNumbers).sort((x, y) => x - y),
       }),
@@ -343,7 +332,6 @@ export function extractDiscussionSourcesByParticipant(
     return {
       role,
       roleLabelKey: ROLE_DISPLAY_LABEL_KEY[role],
-      modelDisplayName: resolveSeatModelFromMap(models, role).displayName,
       sources: entries,
     };
   });
@@ -380,12 +368,10 @@ export function collectUniqueVerificationTargets(
  */
 export function chunkVerificationTargets(
   targets: readonly string[],
-  batchSize: number = VERIFICATION_BATCH_LIMIT,
 ): readonly (readonly string[])[] {
-  const safeBatchSize = Math.max(1, Math.min(VERIFICATION_BATCH_LIMIT, Math.trunc(batchSize)));
   const chunks: (readonly string[])[] = [];
-  for (let i = 0; i < targets.length; i += safeBatchSize) {
-    chunks.push(targets.slice(i, i + safeBatchSize));
+  for (let i = 0; i < targets.length; i += VERIFICATION_BATCH_LIMIT) {
+    chunks.push(targets.slice(i, i + VERIFICATION_BATCH_LIMIT));
   }
   return chunks;
 }

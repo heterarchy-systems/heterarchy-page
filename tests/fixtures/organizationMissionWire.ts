@@ -45,20 +45,6 @@ export function submissionWire(submissionId: string, overrides: Wire = {}): Wire
   return { submissionId, summary: 'Delivered the draft', dagRunId: null, submittedAtMs: T0 + 60_000, late: false, ...overrides };
 }
 
-export function verdictWire(overrides: Wire = {}): Wire {
-  return {
-    verdictId: '1c1c1c1c-1c1c-4c1c-8c1c-2c2c2c2c2c2c',
-    sequence: 1,
-    verdict: 'ACCEPTED',
-    submissionId: SUBMISSION_ON_TIME_ID,
-    verifierParticipationId: MEMBER_C_PARTICIPATION_ID,
-    verifierProfileId: MEMBER_C_PROFILE_ID,
-    rationale: 'Meets the criteria',
-    recordedAtMs: T1 + 60_000,
-    ...overrides,
-  };
-}
-
 export function obligationWire(overrides: Wire = {}): Wire {
   return {
     obligationId: OBLIGATION_A_ID,

@@ -4,48 +4,6 @@ import axios, {
   type AxiosResponse,
   type InternalAxiosRequestConfig,
 } from 'axios';
-import type { GatewayAuthConfig } from './gatewayErrors';
-
-export type GatewayAuthMode =
-  | 'none'
-  | 'forge'
-  | 'orchestration'
-  | 'mixed'
-  | 'mixed-optional-orch'
-  | 'project-provision';
-
-export function buildGatewayHeaders(
-  mode: GatewayAuthMode,
-  auth: GatewayAuthConfig,
-  hasBody: boolean,
-): Record<string, string> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (hasBody) headers['Content-Type'] = 'application/json';
-  const { forgeToken, orchestrationToken } = auth;
-  if (forgeToken) {
-    if (mode === 'forge') headers.Authorization = `Bearer ${forgeToken}`;
-    if (mode === 'mixed' || mode === 'mixed-optional-orch' || mode === 'project-provision') {
-      headers['X-Forge-Authorization'] = `Bearer ${forgeToken}`;
-    }
-  }
-  if (orchestrationToken) {
-    // Project creation provisions Forge but keeps the ordinary Orchestration bearer.
-    if (mode === 'orchestration' || mode === 'project-provision') {
-      headers.Authorization = `Bearer ${orchestrationToken}`;
-    } else if (mode === 'mixed') {
-      headers['X-Orchestration-Authorization'] = `Bearer ${orchestrationToken}`;
-    }
-  }
-  return headers;
-}
-
-const FORWARDED_REQUEST_HEADERS: readonly string[] = [
-  'Accept',
-  'Content-Type',
-  'Authorization',
-  'X-Forge-Authorization',
-  'X-Orchestration-Authorization',
-];
 
 export type PerformGatewayFetch = (
   url: string,
@@ -69,7 +27,7 @@ export function createGatewayAxiosInstance(
     const rawBody = typeof config.data === 'string' ? config.data : '';
     const hasData = rawBody.length > 0;
     const plainHeaders: Record<string, string> = {};
-    for (const headerName of FORWARDED_REQUEST_HEADERS) {
+    for (const headerName of ['Accept', 'Content-Type']) {
       const val = config.headers.get(headerName);
       if (typeof val === 'string' && val.length > 0) {
         plainHeaders[headerName] = val;

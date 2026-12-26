@@ -16,7 +16,6 @@ import type {
 } from '../../src/renderer/components/types/uiModels';
 import { PlanDagTab } from '../../src/renderer/components/workspace/PlanDagTab';
 import { RightWorkspacePane } from '../../src/renderer/components/workspace/RightWorkspacePane';
-import { formatElapsedDuration, formatRunTimestamp } from '../../src/renderer/components/workspace/runListFormat';
 import { i18n } from '../../src/renderer/i18n';
 
 const EMOJI_PATTERN = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
@@ -51,13 +50,11 @@ function makeDagRunHistoryItem(
     dagRunId,
     goalId: `goal-${dagRunId}`,
     title,
-    dagRevision: 1,
     state,
     updatedAtLabel: 'label-fallback',
     timestampMs,
     nodes: [],
     edges: [],
-    lineage: [],
   };
 }
 
@@ -69,7 +66,6 @@ function makeVerdict(status: EffectiveDagNodeStatus): DagNodeVerdictView {
     shortLabel: label,
     badgeClass: 'bg-[var(--secondary)] text-[var(--foreground)]',
     dotClass: 'bg-[var(--link)]',
-    accentVar: 'var(--link)',
   };
 }
 
@@ -78,13 +74,6 @@ afterEach(() => {
 });
 
 describe('DAG Studio workbench, run list, and settle gate contracts', () => {
-  it('formats run timestamps and elapsed durations cleanly', () => {
-    expect(formatRunTimestamp(TS_ACTIVE)).toBe('11/18 19:31');
-    expect(formatRunTimestamp(undefined)).toBe('');
-    expect(formatRunTimestamp(Number.NaN)).toBe('');
-    expect(formatElapsedDuration(1000, 76_000)).toBe('01:15');
-    expect(formatElapsedDuration(0, 3_665_000)).toBe('01:01:05');
-  });
 
   it('groups runs, pins favorites first, and dispatches open/rename/delete actions', async () => {
     const user = userEvent.setup();
@@ -134,12 +123,11 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
     const n2 = makeNode('node-b', { ordinal: 2, waitingOn: ['node-a'] });
     const view = render(
       <DagStudioCanvasView
-        dagState={{ kind: 'found', goalId: 'goal-p4', dagRevision: 1, headRevision: 1, nodes: [n1, n2], edges: [{ upstream: 'node-a', downstream: 'node-b' }], lineage: [] }}
+        dagState={{ kind: 'found', goalId: 'goal-p4', dagRevision: 1, nodes: [n1, n2], edges: [{ upstream: 'node-a', downstream: 'node-b' }], lineage: [] }}
         dagHistory={[{ ...makeDagRunHistoryItem('run-zoom', 'Zoom Run', 'ACTIVE', Date.now() - 60_000), nodes: [n1, n2], edges: [{ upstream: 'node-a', downstream: 'node-b' }] }]}
         activeDagRunId="run-zoom"
         selectedNodeId="node-a"
         stream={null}
-        onSelectDagRun={vi.fn()}
         onSelectNode={onSelectNode}
         onShutdownDagRun={onShutdownDagRun}
         onBackToConversation={vi.fn()}
@@ -158,12 +146,11 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
 
     view.rerender(
       <DagStudioCanvasView
-        dagState={{ kind: 'found', goalId: 'goal-p4', dagRevision: 2, headRevision: 2, nodes: [n2], edges: [], lineage: [] }}
+        dagState={{ kind: 'found', goalId: 'goal-p4', dagRevision: 2, nodes: [n2], edges: [], lineage: [] }}
         dagHistory={[]}
         activeDagRunId={null}
         selectedNodeId="node-a"
         stream={null}
-        onSelectDagRun={vi.fn()}
         onSelectNode={onSelectNode}
         onBackToConversation={vi.fn()}
       />,
@@ -212,7 +199,6 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
       kind: 'found',
       goalId: 'goal-1',
       dagRevision: 4,
-      headRevision: 4,
       nodes: [makeNode('n1', { lifecycle: 'completed', status: 'completed' }), makeNode('n2', { ordinal: 2, waitingOn: ['n1'] })],
       edges: [{ upstream: 'n1', downstream: 'n2' }],
       lineage: [{ priorNodeId: 'n0', successorNodeId: 'n2', kind: 'split' }],
@@ -228,7 +214,7 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
       committedSeenWatermark: 1,
       members: [],
       events: [],
-      verdicts: [{ verdictId: 'v-1', verifierMemberId: 'm-coord', outcome: 'ACCEPTED', rationale: 'ok', reviewedDiffDigestHex: 'a'.repeat(64) }],
+      verdicts: [{ verifierMemberId: 'm-coord', outcome: 'ACCEPTED', rationale: 'ok', reviewedDiffDigestHex: 'a'.repeat(64) }],
       convergedCommitOid: 'b'.repeat(40),
       convergedTreeBlake3Hex: 'c'.repeat(64),
       convergedDiffDigestHex: 'a'.repeat(64),

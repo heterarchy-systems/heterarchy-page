@@ -2,7 +2,6 @@ import type { GovernanceDeepLinkTarget } from '../../app/ownerDecisionInboxState
 import type { SituationBoardDrillDown } from '../../api/situationBoardTypes';
 
 export interface SituationBoardMissionTarget {
-  readonly projectId: string;
   readonly organizationId: string;
   readonly teamId: string;
   readonly missionId: string;
@@ -47,7 +46,6 @@ export function dispatchSituationBoardDrillDown(
         drillDown.missionId !== null
       ) {
         handlers.onOpenMission({
-          projectId: handlers.projectId,
           organizationId: drillDown.organizationId,
           teamId: drillDown.teamId,
           missionId: drillDown.missionId,

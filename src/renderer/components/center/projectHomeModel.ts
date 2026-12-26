@@ -11,7 +11,6 @@ import { isResolvableScheduleOccurrence } from './scheduledViewHelpers';
 
 export interface HomeMissionRow {
   readonly missionId: string;
-  readonly teamId: string;
   readonly teamName: string;
   readonly purpose: string;
   readonly planState: OrganizationMissionSummary['planState'];
@@ -107,7 +106,6 @@ export function selectOpenMissionsSummary(
       if (mission.state === 'OPEN') {
         rows.push({
           missionId: mission.missionId,
-          teamId: entry.team.teamId,
           teamName: entry.team.name,
           purpose: mission.purpose,
           planState: mission.planState,

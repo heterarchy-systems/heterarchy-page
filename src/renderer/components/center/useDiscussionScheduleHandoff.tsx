@@ -31,6 +31,7 @@ import type {
   DiscussionRequest,
   DiscussionRoomClient,
 } from './runDiscussion';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface UseDiscussionScheduleHandoffParams {
   readonly sessionId: string | null;
@@ -100,14 +101,12 @@ function resolveCreatedScheduleReceipt(
       .find((item) => item.sourceSessionId === sessionId && item.title === request.title);
     if (matched !== undefined) {
       return {
-        scheduleId: matched.scheduleId,
         title: matched.title,
         approvalState: matched.approvalState,
       };
     }
   }
   return {
-    scheduleId: null,
     title: request.title,
     approvalState: request.requiresCeoApproval === true ? 'pending_ceo_approval' : 'approved',
   };
@@ -153,9 +152,7 @@ async function runScheduleSynthesis(args: {
   } catch (error: unknown) {
     if (nonceRef.current !== runNonce || controller.signal.aborted) return;
     const message =
-      error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : t('discussionArena.scheduleHandoff.synthesizeFailed');
+      describeError(error, t('discussionArena.scheduleHandoff.synthesizeFailed'));
     setRecord((prev) => ({
       ...(prev?.sessionId === sessionId ? prev : emptySessionRecord(sessionId)),
       draftBusy: false,
@@ -227,9 +224,7 @@ async function runScheduleRegistration(args: {
     );
   } catch (error: unknown) {
     const message =
-      error instanceof Error && error.message.trim().length > 0
-        ? error.message
-        : t('discussionArena.scheduleHandoff.registerFailed');
+      describeError(error, t('discussionArena.scheduleHandoff.registerFailed'));
     setRecord((prev) =>
       prev?.sessionId === sessionId
         ? { ...prev, registerBusy: false, registerError: message }

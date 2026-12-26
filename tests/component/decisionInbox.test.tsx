@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { i18n } from '../../src/renderer/i18n';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import { decodeOwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxDecoders';
 import { DecisionInboxView } from '../../src/renderer/components/center/DecisionInboxView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
@@ -198,15 +196,12 @@ function setupGatewayApp(handlers: {
 
   const client = new GatewayClient({
     baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token', forgeToken: 'forge-token' }),
     fetchImpl,
   });
 
   render(
     <App
       client={client}
-      streamStore={new StreamBufferStore()}
-      realtimeStore={new RealtimeSyncStore()}
       initialCenterView={handlers.initialCenterView ?? 'inbox'}
     />,
   );
@@ -455,7 +450,6 @@ describe('DecisionInboxView & global badges', () => {
   it('focuses matching card on board jump and announces when the decision is no longer open', async () => {
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'test-token' }),
       fetchImpl: () => Promise.resolve(new Response('{}', { status: 404 })),
     });
     const makeCtrl = (hasDecision: boolean): OwnerDecisionInboxController => {

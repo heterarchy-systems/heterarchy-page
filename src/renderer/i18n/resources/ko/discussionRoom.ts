@@ -14,7 +14,6 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
   reasonLine: '사유: {{reason}}',
   room: {
     ariaLabel: '모델 토론',
-    fallbackStepShort: '준비',
     fallbackStepTitle: '토론 준비 중',
     notifyCompletedTitle: '토론 완료',
     notifyCompletedBody: '{{title}} 결론 도출이 완료되었습니다.',
@@ -93,15 +92,8 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
     unavailableGroup: '사용 불가 모델',
     unavailableHeading: '사용 불가 · 한도 소진 / CLI 미연결',
   },
-  triad: {
-    turnCount: '발언 {{count}}회',
-  },
   intervention: {
     kindPremise: '핵심 전제 변경',
-    title: '중재자에게 방향 전달',
-    queued: '대기 중인 개입 {{count}}건이 중재자 스티어링으로 반영됩니다.',
-    close: '중재 입력창 닫기',
-    open: '중재자에게 개입하기',
   },
   recovery: {
     ariaLabel: '중단 지점 이어하기 및 좌석 모델 교체',
@@ -160,10 +152,6 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
   },
   header: {
     protocol: '규약',
-    running: '실행 중:',
-    budget: '일반 {{generalUsed}}/{{generalLimit}} · 마감 예약 {{closingUsed}}/{{closingLimit}} 잠금',
-    isolatedCwd: '격리 cwd',
-    phase: '단계',
   },
   phase: {
     setup: '0단계 · 사양 동결',
@@ -220,7 +208,6 @@ export const koDiscussionRoom: LocaleShape<typeof enDiscussionRoom> = {
     skipped: '조사 생략',
     failed: '조사 실패',
     cancelled: '취소됨',
-    waiting: '조사 대기',
   },
   assistantReason: {
     budgetProtected: '예산 보호',

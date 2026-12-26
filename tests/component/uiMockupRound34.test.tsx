@@ -342,7 +342,6 @@ describe('Round 34 Part 1 — UI Mockup sanitizer, sandbox preview, toggles, and
         equippedSkillIds={[]}
         skills={[]}
         profiles={[]}
-        selectedProfileId={null}
         isSubmitting={false}
         mutationsLocked={false}
         onChangeDraftText={vi.fn()}

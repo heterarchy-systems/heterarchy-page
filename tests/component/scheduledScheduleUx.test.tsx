@@ -15,6 +15,7 @@ import {
   type ScheduledViewProps,
 } from '../../src/renderer/components/center/ScheduledView';
 import { formatScheduledTime } from '../../src/renderer/components/center/scheduledViewHelpers';
+import { scheduledJob } from '../helpers/scheduledJob';
 
 afterEach(cleanup);
 
@@ -31,52 +32,6 @@ function scheduledOccurrence(
     executionId: null,
     error: null,
     resultSummary: null,
-    ...overrides,
-  };
-}
-
-function scheduledJob(overrides: Partial<ScheduledJobItem> = {}): ScheduledJobItem {
-  return {
-    scheduleId: 'schedule-1',
-    title: 'Daily status',
-    workspaceId: 'workspace-1',
-    workspaceName: 'Workspace',
-    promptText: 'Prepare the status report.',
-    cronExpression: '0 9 * * *',
-    frequencyLabel: 'Every day',
-    skillPackageId: null,
-    enabled: true,
-    lastRunAtMs: null,
-    lastRunStatus: null,
-    createdAtMs: 1,
-    updatedAtMs: 1,
-    teamId: null,
-    teamName: null,
-    organizationId: null,
-    createdByKind: 'user',
-    sourceSessionId: null,
-    approvalState: 'approved',
-    escalationReason: null,
-    injectPriorSummary: false,
-    trigger: { kind: 'cron', cronExpression: '0 9 * * *', timezone: 'UTC' },
-    action: {
-      kind: 'chat',
-      request: {
-        threadId: 'thread-1',
-        workspaceId: 'workspace-1',
-        workspaceName: 'Workspace',
-        message: 'Prepare the status report.',
-        modelId: 'gpt-6.2-astra',
-        provider: 'codex',
-        effect: 'high',
-        fastMode: false,
-        attachedSkills: [],
-        approvalMode: 'read-only',
-      },
-    },
-    nextRunAtMs: Date.parse('2026-12-13T09:00:00Z'),
-    lastOccurrence: null,
-    recentOccurrences: [],
     ...overrides,
   };
 }

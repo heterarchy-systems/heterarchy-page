@@ -53,9 +53,15 @@ export function DiscussionSetupStage(params: {
             contextBudgets={setup.harness?.contextBudgets ?? null} round1Mode={setup.round1Mode}
             onSelectRound1Mode={setup.setRound1Mode} onSelectContextPreset={setup.setContextPreset}
             commonSkillIds={setup.attachedSkillIds}
-            onSelectPreset={(presetId, defaultMaxRounds) => { setup.setSelectedPresetId(presetId); setup.setSelectedMaxRoundsOverride(defaultMaxRounds); }}
+            onSelectPreset={(presetId, defaultMaxRounds) => {
+              setup.setSelectedPresetId(presetId);
+              setup.setSelectedMaxRoundsOverride(defaultMaxRounds);
+            }}
             onSelectMaxRounds={setup.setSelectedMaxRoundsOverride}
-            onToggleWebSearch={() => { setup.setEnableWebSearch((prev) => !prev); setup.setWebSearchBurstKey((prev) => prev + 1); }}
+            onToggleWebSearch={() => {
+              setup.setEnableWebSearch((prev) => !prev);
+              setup.setWebSearchBurstKey((prev) => prev + 1);
+            }}
             onToggleUiMockups={() => { setup.setEnableUiMockups((prev) => !prev); }}
             onRetryHarness={() => { setup.setHarnessReloadNonce((prev) => prev + 1); }}
             hasKnownAvailability={setup.hasKnownAvailability} quotaSummaries={setup.quotaSummaries}
@@ -159,7 +165,10 @@ function buildArenaOptionalCallbacks(params: ArenaStageParams) {
     onResumeDiscussion: canResume ? stream.handleResumeDiscussion : undefined,
     onResumeMultiparty: canResume ? stream.handleResumeMultiparty : undefined,
     onForkWithCurrentPromptBundle: canFork ? stream.handleForkWithCurrentPromptBundle : undefined,
-    onOpenForkModal: canFork ? (upToTurnSeq: number) => { stream.setForkError(null); stream.setForkTargetTurnSeq(upToTurnSeq); } : undefined,
+    onOpenForkModal: canFork ? (upToTurnSeq: number) => {
+      stream.setForkError(null);
+      stream.setForkTargetTurnSeq(upToTurnSeq);
+    } : undefined,
     onRequestPlanHandoff: canPlan ? () => { void handoff.handleRequestPlanHandoff(); } : undefined,
     onRequestAdrDraft: canAdr ? () => { void handoff.handleRequestAdrDraft(); } : undefined,
   };
@@ -178,7 +187,6 @@ function DiscussionArenaHandoffSlot(params: ArenaStageParams): ReactElement | nu
       onSelectHistoryPlan={(planId) => { handoff.handleSelectHistoryPlan(sessionId, planId); }}
       stage={handoff.handoffStage} regenerating={handoff.planningBusy} errorMessage={handoff.handoffError}
       activeWorkspaceName={effectiveWorkspaceName} attachedSkillIds={state.request.attachedSkills ?? setup.attachedSkillIds}
-      skills={props.skills ?? []} skillPackages={props.skillPackages ?? []} profiles={props.profiles ?? []}
       modelAvailability={setup.resolvedAvailabilityMap} defaults={props.handoffDefaults ?? DEFAULT_HANDOFF_DEFAULTS}
       organizationTeams={props.organizationTeams ?? []} planningProgress={handoff.planningProgress}
       planningTrace={handoff.planningTrace} persistedState={handoff.handoffLocalSnapshot}
@@ -245,7 +253,7 @@ export function DiscussionArenaStage(params: ArenaStageParams): ReactElement {
     trimmedWorkspacePath: params.trimmedWorkspacePath, contextPreset: meta.contextPreset,
     contextBudgets: setup.harness?.contextBudgets ?? null, stateV2: sync.stateV2,
     discussionClient: props.discussionClient, onCreateCompaction: props.onCreateCompaction,
-    onVerifyCitations: props.onVerifyCitations, onOpenCitationPreview: props.onOpenCitationPreview,
+    onOpenCitationPreview: props.onOpenCitationPreview,
     fallbackOpenPreview: (p) => { void handoff.openSourceSnippetPreview(p); },
   });
   const handoffSection = DiscussionArenaHandoffSlot(params) ?? undefined;

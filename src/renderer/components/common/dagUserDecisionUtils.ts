@@ -11,7 +11,6 @@ export interface DagUserDecisionPayload {
   readonly title: string;
   readonly summary?: string | undefined;
   readonly questions: readonly DagUserDecisionQuestion[];
-  readonly source: 'fence' | 'markdown_fallback';
 }
 
 const DECISION_FENCE_RE =
@@ -89,7 +88,6 @@ function parseDecisionFenceJson(rawJson: string): DagUserDecisionPayload | null 
     title,
     ...(summary.length > 0 ? { summary } : {}),
     questions: questions.slice(0, 6),
-    source: 'fence',
   };
 }
 
@@ -146,7 +144,6 @@ function extractFallbackMarkdownDecisions(markdown: string): DagUserDecisionPayl
       question,
       options: defaultOptions,
     })),
-    source: 'markdown_fallback',
   };
 }
 

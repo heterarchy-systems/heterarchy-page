@@ -60,8 +60,6 @@ export function resolveContextSidebarMode(view: RailDestination): ContextSidebar
 
 export interface SidebarChromeState {
   readonly sidebarOpen: boolean;
-  readonly supportsSidebar: boolean;
-  readonly sidebarMode: ContextSidebarMode | null;
   readonly effectiveSidebarMode: ContextSidebarMode;
   readonly hideExecutionRunList: boolean;
   readonly onToggleSidebar: (() => void) | undefined;
@@ -77,8 +75,6 @@ export function resolveSidebarChrome(
   if (sidebarMode === null) {
     return {
       sidebarOpen: false,
-      supportsSidebar: false,
-      sidebarMode: null,
       effectiveSidebarMode: 'thread',
       hideExecutionRunList: false,
       onToggleSidebar: undefined,
@@ -86,8 +82,6 @@ export function resolveSidebarChrome(
   }
   return {
     sidebarOpen: userSidebarOpen,
-    supportsSidebar: true,
-    sidebarMode,
     effectiveSidebarMode: sidebarMode,
     hideExecutionRunList: userSidebarOpen && sidebarMode === 'executions',
     onToggleSidebar,

@@ -21,14 +21,12 @@ export type ProjectRunsClient = Pick<
 export interface InspectedExecutionRunState {
   readonly inspection: DagRunInspection | null;
   readonly scopeError: boolean;
-  readonly loading: boolean;
 }
 
 interface ScopedInspectionSlot {
   readonly key: string;
   readonly inspection: DagRunInspection | null;
   readonly scopeError: boolean;
-  readonly loading: boolean;
 }
 
 export function isInspectionScopeValid(
@@ -80,7 +78,6 @@ export function useInspectedExecutionRun(params: {
     key: runKey,
     inspection: null,
     scopeError: false,
-    loading: false,
   });
 
   useEffect(() => {
@@ -99,23 +96,23 @@ export function useInspectedExecutionRun(params: {
           return;
         }
         if (!isInspectionScopeValid(result, run.workspaceId, run.dagRunId)) {
-          setSlot({ key: runKey, inspection: null, scopeError: true, loading: false });
+          setSlot({ key: runKey, inspection: null, scopeError: true });
           return;
         }
-        setSlot({ key: runKey, inspection: result, scopeError: false, loading: false });
+        setSlot({ key: runKey, inspection: result, scopeError: false });
       })
       .catch((error: unknown) => {
         if (!active || isAbortError(error, signal)) {
           return;
         }
         if (isScopeRejectionError(error)) {
-          setSlot({ key: runKey, inspection: null, scopeError: true, loading: false });
+          setSlot({ key: runKey, inspection: null, scopeError: true });
           return;
         }
         setSlot((prev) =>
           prev.key === runKey
-            ? { ...prev, loading: false }
-            : { key: runKey, inspection: null, scopeError: false, loading: false },
+            ? prev
+            : { key: runKey, inspection: null, scopeError: false },
         );
       });
 
@@ -126,11 +123,10 @@ export function useInspectedExecutionRun(params: {
   }, [client, online, run.workspaceId, run.dagRunId, run.revision, refreshKey, runKey]);
 
   if (slot.key !== runKey) {
-    return { inspection: null, scopeError: false, loading: online && client.inspectDagRun !== undefined };
+    return { inspection: null, scopeError: false };
   }
   return {
     inspection: slot.inspection,
     scopeError: slot.scopeError,
-    loading: slot.loading,
   };
 }

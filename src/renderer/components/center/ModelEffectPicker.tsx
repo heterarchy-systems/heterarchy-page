@@ -50,7 +50,6 @@ export interface ModelEffectPickerProps {
   readonly onSelectModel: (model: BenchmarkModelSpec) => void;
   readonly onRequestEffectChange: (effect: string) => void;
   readonly onResetEffect: () => void;
-  readonly onProviderTabChange?: ((tab: ModelProviderFamilyTab) => void) | undefined;
   readonly onPopoverClose?: (() => void) | undefined;
   readonly suspendOutsideDismiss?: boolean | undefined;
   readonly disabled?: boolean | undefined;
@@ -129,7 +128,6 @@ function usePopoverOutsideDismiss({
   suspendOutsideDismiss,
   activeModelProvider,
   onPopoverClose,
-  onProviderTabChange,
   onDismiss,
 }: {
   readonly containerRef: RefObject<HTMLDivElement | null>;
@@ -137,22 +135,18 @@ function usePopoverOutsideDismiss({
   readonly suspendOutsideDismiss: boolean;
   readonly activeModelProvider: ModelProviderFamilyTab;
   readonly onPopoverClose: (() => void) | undefined;
-  readonly onProviderTabChange: ((tab: ModelProviderFamilyTab) => void) | undefined;
   readonly onDismiss: (provider: ModelProviderFamilyTab) => void;
 }): void {
   const onPopoverCloseRef = useRef(onPopoverClose);
-  const onProviderTabChangeRef = useRef(onProviderTabChange);
 
   useEffect(() => {
     onPopoverCloseRef.current = onPopoverClose;
-    onProviderTabChangeRef.current = onProviderTabChange;
-  }, [onPopoverClose, onProviderTabChange]);
+  }, [onPopoverClose]);
 
   useEffect(() => {
     if (!popoverOpen || suspendOutsideDismiss) return;
     const dismiss = (): void => {
       onDismiss(activeModelProvider);
-      onProviderTabChangeRef.current?.(activeModelProvider);
       onPopoverCloseRef.current?.();
     };
     const handlePointerDown = (event: PointerEvent): void => {
@@ -308,7 +302,6 @@ function LoadedModelEffectPicker({
   onSelectModel,
   onRequestEffectChange,
   onResetEffect,
-  onProviderTabChange,
   onPopoverClose,
   suspendOutsideDismiss = false,
   disabled = false,
@@ -331,7 +324,6 @@ function LoadedModelEffectPicker({
     suspendOutsideDismiss,
     activeModelProvider: activeModel.provider,
     onPopoverClose,
-    onProviderTabChange,
     onDismiss: (provider) => {
       setPopoverOpen(false);
       setProviderTab(provider);
@@ -340,7 +332,6 @@ function LoadedModelEffectPicker({
 
   const handleToggleTrigger = (): void => {
     setProviderTab(activeModel.provider);
-    onProviderTabChange?.(activeModel.provider);
     if (popoverOpen) {
       setPopoverOpen(false);
       onPopoverClose?.();
@@ -379,7 +370,6 @@ function LoadedModelEffectPicker({
               onToggleFastMode={onToggleFastMode}
               onOpenModels={() => {
                 setProviderTab(activeModel.provider);
-                onProviderTabChange?.(activeModel.provider);
                 setPopoverMode('models');
               }}
               onResetEffect={onResetEffect}
@@ -394,7 +384,6 @@ function LoadedModelEffectPicker({
               tid={tid}
               onSelectProviderTab={(tab) => {
                 setProviderTab(tab);
-                onProviderTabChange?.(tab);
               }}
               onSelectModel={(model) => {
                 onSelectModel(model);

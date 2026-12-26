@@ -47,7 +47,6 @@ const SHA_256 = 'c'.repeat(64);
 
 const OFFLINE_STUB_CLIENT = new GatewayClient({
   baseUrl: 'https://gateway.test',
-  getAuth: () => ({ orchestrationToken: 'test-token' }),
   fetchImpl: () => Promise.resolve(new Response('{}', { status: 404 })),
 });
 
@@ -142,7 +141,6 @@ function makeComposerProps(overrides: Partial<FloatingComposerProps> = {}): Floa
     equippedSkillIds: [],
     skills: [],
     profiles: [],
-    selectedProfileId: null,
     isSubmitting: false,
     mutationsLocked: false,
     onChangeDraftText: () => undefined,
@@ -546,7 +544,6 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
       dagExcludedModelIds: [],
       dagAgentSlots: buildAutoAgentSlots(3, []),
       approvalMode: 'approve_for_me',
-      selectedProfileId: null,
     };
     const handoffWithBlueprint: DiscussionPlanHandoffResponse = {
       sessionId: 'disc-blueprint-1',
@@ -593,14 +590,10 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
         activePlanId="plan-bp-1"
         planHistory={[]}
         stage="planning_review"
-        mutationsLocked={false}
         regenerating={false}
         errorMessage={null}
         activeWorkspaceName="repo"
         attachedSkillIds={[]}
-        skills={[]}
-        skillPackages={[]}
-        profiles={[]}
         defaults={defaults}
         persistedState={null}
         onChangeStage={() => undefined}

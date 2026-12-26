@@ -523,7 +523,7 @@ describe('organizationCollabWire & decoders', () => {
 
 describe('launchOrganizationCollaborationDag', () => {
   it('routes through 2-tier launch endpoint with CEO_AUTONOMOUS default and explicit delegation switch', async () => {
-    const { ledger, profiles } = makeLedger();
+    const { ledger } = makeLedger();
     const launchOrganizationCollaboration = vi
       .fn<NonNullable<OrganizationMultiTeamLaunchClient['launchOrganizationCollaboration']>>()
       .mockResolvedValue(makeSampleCollabInspection('ACTIVE'));
@@ -534,7 +534,6 @@ describe('launchOrganizationCollaborationDag', () => {
       workspaceHostPath: '/tmp/workspace',
       approvalMode: 'full_access',
       ledger,
-      profiles,
       request: {
         organizationId: ORG_ID,
         teamIds: [],
@@ -562,7 +561,7 @@ describe('launchOrganizationCollaborationDag', () => {
   });
 
   it('rejects EXPLICIT_TEAMS when no valid active team is selected and aligns RC-4 operational MCP permissions', async () => {
-    const { ledger, profiles } = makeLedger();
+    const { ledger } = makeLedger();
     const launchOrganizationCollaboration = vi
       .fn<NonNullable<OrganizationMultiTeamLaunchClient['launchOrganizationCollaboration']>>()
       .mockResolvedValue(makeSampleCollabInspection('ACTIVE'));
@@ -572,7 +571,6 @@ describe('launchOrganizationCollaborationDag', () => {
         client: { launchOrganizationCollaboration },
         workspaceId: WORKSPACE_ID,
         ledger,
-        profiles,
         request: {
           organizationId: ORG_ID,
           teamIds: ['non-existent-team'],
@@ -588,7 +586,6 @@ describe('launchOrganizationCollaborationDag', () => {
       workspaceId: WORKSPACE_ID,
       approvalMode: 'approve_for_me',
       ledger,
-      profiles,
       request: {
         organizationId: ORG_ID,
         teamIds: [TEAM_ARCH_ID],
@@ -929,7 +926,6 @@ describe('2-tier live projection & separation invariants', () => {
         COLLAB_SESSION_ID,
       );
     });
-    expect(result.current.hasLiveRun).toBe(false);
     expect(inspectOrganizationCollaboration).toHaveBeenCalledTimes(1);
 
     // Refresh should reuse settled collab cache without re-fetching detail for unchanged updatedAtMs

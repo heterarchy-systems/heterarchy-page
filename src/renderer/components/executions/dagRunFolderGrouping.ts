@@ -2,16 +2,13 @@ import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes
 import type { DagRun } from '../../api/types';
 
 export interface OrganizationDagTeamInfo {
-  readonly teamId: string;
   readonly teamName: string;
   readonly organizationId: string;
   readonly organizationName: string;
-  readonly isCurrentOrganization: boolean;
   readonly isRetiredTeam: boolean;
 }
 
 export interface OrganizationDagMeta {
-  readonly organizationId: string;
   readonly organizationName: string;
   readonly isCurrentOrganization: boolean;
 }
@@ -44,12 +41,10 @@ export interface DagRunFolderGroup {
 export interface DagRunOrganizationSection {
   readonly sectionKey: string;
   readonly kind: 'organization' | 'standalone';
-  readonly organizationId: string | null;
   readonly organizationName: string | null;
   readonly isCurrentOrganization: boolean;
   readonly defaultExpanded: boolean;
   readonly totalRuns: number;
-  readonly activeCount: number;
   readonly latestUpdatedAtMs: number;
   readonly folders: readonly DagRunFolderGroup[];
 }
@@ -68,17 +63,14 @@ function indexLedgerIntoMaps(
   const orgId = ledger.organization.organizationId;
   const orgName = ledger.organization.displayName;
   organizationsById.set(orgId, {
-    organizationId: orgId,
     organizationName: orgName,
     isCurrentOrganization: isCurrent,
   });
   for (const entry of ledger.teams) {
     teamsById.set(entry.team.teamId, {
-      teamId: entry.team.teamId,
       teamName: entry.team.name,
       organizationId: orgId,
       organizationName: orgName,
-      isCurrentOrganization: isCurrent,
       isRetiredTeam: entry.team.state === 'retired',
     });
   }
@@ -254,12 +246,10 @@ function buildOrganizationSection(
   return {
     sectionKey: `org:${orgKey}`,
     kind: 'organization',
-    organizationId: orgKey.startsWith(UNKNOWN_ORG_PREFIX) ? null : orgKey,
     organizationName: orgMeta?.organizationName ?? null,
     isCurrentOrganization: isCurrent,
     defaultExpanded: isCurrent || activeCount > 0,
     totalRuns,
-    activeCount,
     latestUpdatedAtMs,
     folders,
   };
@@ -278,12 +268,10 @@ function buildStandaloneSection(standaloneRuns: readonly DagRun[]): DagRunOrgani
   return {
     sectionKey: 'standalone',
     kind: 'standalone',
-    organizationId: null,
     organizationName: null,
     isCurrentOrganization: false,
     defaultExpanded: true,
     totalRuns: folder.runs.length,
-    activeCount: folder.activeCount,
     latestUpdatedAtMs: folder.latestUpdatedAtMs,
     folders: [folder],
   };

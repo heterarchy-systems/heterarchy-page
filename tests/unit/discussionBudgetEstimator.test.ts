@@ -8,13 +8,7 @@ import {
   buildCreateDiscussionWireBody,
   buildForkDiscussionWireBody,
 } from '../../src/renderer/api/discussionGatewayHelpers';
-import {
-  DISCUSSION_CONTEXT_BUDGETS,
-  DISCUSSION_MAX_ATTACHED_SKILLS,
-  DISCUSSION_PER_SKILL_CAP_TOKENS,
-  computeDiscussionCallAndSkillSummary,
-  resolveDiscussionBudgetSpec,
-} from '../../src/renderer/components/center/discussionBudgetEstimator';
+import { computeDiscussionCallAndSkillSummary } from '../../src/renderer/components/center/discussionBudgetEstimator';
 import { requireLoadedModelCatalog } from '../../src/renderer/config/modelCatalog';
 import { toCreateDiscussionSessionRequest } from '../../src/renderer/components/center/runDiscussion';
 import { WireDecodeError } from '../../src/shared/decode';
@@ -98,27 +92,8 @@ function makeBaseRawSummary(overrides: Record<string, unknown> = {}): Record<str
   };
 }
 
-describe('backend budget constant parity', () => {
-  it('aligns standard/deep prompt and skill budgets with orchestration and gateway', () => {
-    expect(DISCUSSION_MAX_ATTACHED_SKILLS).toBe(32);
-    expect(DISCUSSION_PER_SKILL_CAP_TOKENS).toBe(16_000);
-    expect(DISCUSSION_CONTEXT_BUDGETS.standard).toEqual({
-      preset: 'standard',
-      promptTokens: 80_000,
-      promptBytes: 240_000,
-      perSeatSkillTokens: 24_000,
-      sessionUniqueSkillTokens: 96_000,
-    });
-    expect(DISCUSSION_CONTEXT_BUDGETS.deep).toEqual({
-      preset: 'deep',
-      promptTokens: 200_000,
-      promptBytes: 600_000,
-      perSeatSkillTokens: 48_000,
-      sessionUniqueSkillTokens: 160_000,
-    });
-  });
-
-  it('prefers backend harness contextBudgets when present, falls back on null/omitted, and fails closed on invalid wire values', () => {
+describe('harness contextBudgets decoding', () => {
+  it('keeps backend contextBudgets, accepts null/omitted, and fails closed on invalid wire values', () => {
     const baseRawHarness = {
       schemaVersion: 1,
       harnessId: 'heterarchy-discussion-arena',
@@ -158,9 +133,6 @@ describe('backend budget constant parity', () => {
 
     const legacyOmitted = decodeDiscussionHarnessTemplate(baseRawHarness);
     expect(legacyOmitted.contextBudgets).toBeUndefined();
-    expect(resolveDiscussionBudgetSpec('standard', legacyOmitted.contextBudgets)).toEqual(
-      DISCUSSION_CONTEXT_BUDGETS.standard,
-    );
 
     const legacyNull = decodeDiscussionHarnessTemplate({
       ...baseRawHarness,
@@ -189,18 +161,6 @@ describe('backend budget constant parity', () => {
       contextBudgets: serverBudgets,
     });
     expect(decoded.contextBudgets).toEqual(serverBudgets);
-    expect(resolveDiscussionBudgetSpec('deep', decoded.contextBudgets)).toEqual({
-      preset: 'deep',
-      ...serverBudgets.deep,
-    });
-
-    const summary = computeDiscussionCallAndSkillSummary(
-      { maxRounds: 4, assistantCounts: { a: 0, b: 0 }, contextPreset: 'deep' },
-      decoded.contextBudgets,
-    );
-    expect(summary.promptBudgetK).toBe(250);
-    expect(summary.seatSkillCapK).toBe(60);
-    expect(summary.sessionSkillCapK).toBe(180);
 
     expect(() =>
       decodeDiscussionHarnessTemplate({
@@ -216,31 +176,22 @@ describe('computeDiscussionCallAndSkillSummary', () => {
     const noAssistants = computeDiscussionCallAndSkillSummary({
       maxRounds: 4,
       assistantCounts: { a: 0, b: 0 },
-      contextPreset: 'standard',
     });
     expect(noAssistants.minCalls).toBe(6);
     expect(noAssistants.maxCalls).toBe(12);
-    expect(noAssistants.seatSkillCapK).toBe(24);
-    expect(noAssistants.promptBudgetK).toBe(80);
-    expect(noAssistants.sessionSkillCapK).toBe(96);
 
     const mixedAssistants = computeDiscussionCallAndSkillSummary({
       maxRounds: 4,
       assistantCounts: { a: 2, b: 1 },
-      contextPreset: 'deep',
     });
     // 3*4 + 2*((1+2) + (1+1)) = 12 + 10 = 22
     expect(mixedAssistants.minCalls).toBe(6);
     expect(mixedAssistants.maxCalls).toBe(22);
-    expect(mixedAssistants.seatSkillCapK).toBe(48);
-    expect(mixedAssistants.promptBudgetK).toBe(200);
-    expect(mixedAssistants.sessionSkillCapK).toBe(160);
 
     // Out-of-range inputs are defensively clamped (`R >= 2`, `0 <= N <= 3`)
     const clamped = computeDiscussionCallAndSkillSummary({
       maxRounds: 1,
       assistantCounts: { a: 5, b: -2 },
-      contextPreset: 'standard',
     });
     // R=2, N_a=3, N_b=0 => 3*2 + 2*(1+3 + 0) = 6 + 8 = 14
     expect(clamped.maxCalls).toBe(14);
@@ -250,33 +201,22 @@ describe('computeDiscussionCallAndSkillSummary', () => {
     const cleanSharedOnly = computeDiscussionCallAndSkillSummary({
       maxRounds: 4,
       assistantCounts: { a: 1, b: 1 },
-      contextPreset: 'standard',
       commonSkills: ['dev-skill-guide-pack'],
       seatASkills: ['seat-a-only'],
       seatBSkills: ['seat-b-only'],
     });
-    expect(cleanSharedOnly.hasDuplicateSkills).toBe(false);
     expect(cleanSharedOnly.duplicateSkillIds).toEqual([]);
-    expect(cleanSharedOnly.uniqueSkillCount).toBe(3);
 
     const duplicated = computeDiscussionCallAndSkillSummary({
       maxRounds: 4,
       assistantCounts: { a: 1, b: 1 },
-      contextPreset: 'standard',
       commonSkills: ['shared-guide'],
       moderatorSkills: ['shared-guide'],
       seatASkills: ['$dup-pack'],
       seatBSkills: ['dup-pack'],
       seatAAssistantSkills: ['dup-pack'],
     });
-    expect(duplicated.hasDuplicateSkills).toBe(true);
     expect(duplicated.duplicateSkillIds).toEqual(['shared-guide', 'dup-pack']);
-    expect(duplicated.duplicateSlotsBySkill['shared-guide']).toEqual(['common', 'moderator']);
-    expect(duplicated.duplicateSlotsBySkill['dup-pack']).toEqual([
-      'seatA',
-      'seatAAssistant',
-      'seatB',
-    ]);
   });
 });
 

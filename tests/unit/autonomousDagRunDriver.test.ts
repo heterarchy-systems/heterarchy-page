@@ -342,14 +342,11 @@ describe('DAG-run live observer sync helpers', () => {
 
     const card1 = mergeNativeCardAgentsOnRun({
       previousCard: {
-        kind: 'native_run',
         mode: 'dag',
         runId: run.dagRunId,
         title: run.title,
         agentCount: 1,
         topologyLabelKey: 'dag.liveSync.dagTopology',
-        modelLabel: 'gpt-6.2-astra',
-        effectLabel: 'high',
         state: 'ACTIVE',
         agents: [
           {

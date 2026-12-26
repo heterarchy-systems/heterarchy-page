@@ -70,8 +70,8 @@ export interface ActiveSessionMeta extends DiscussionMultipartySessionFields {
   readonly stepStartedAtMs?: number | undefined;
 }
 
-export function extractV2MetaFromResponse(
-  session: DiscussionSessionResponse,
+export function extractV2Meta(
+  session: DiscussionSessionResponse | ActiveSessionMeta,
 ): DiscussionSessionV2Meta {
   return {
     ...(session.personas !== undefined ? { appliedPersonas: session.personas } : {}),
@@ -105,7 +105,7 @@ export function extractV2MetaFromResponse(
 export function extractActiveMetaFromResponse(
   session: DiscussionSessionResponse,
 ): ActiveSessionMeta {
-  const v2 = extractV2MetaFromResponse(session);
+  const v2 = extractV2Meta(session);
   return {
     presetId: session.presetId,
     maxRounds: session.maxRounds,
@@ -117,38 +117,6 @@ export function extractActiveMetaFromResponse(
     favorite: session.favorite,
     startedAtMs: session.startedAtMs,
     ...(session.stepStartedAtMs !== null ? { stepStartedAtMs: session.stepStartedAtMs } : {}),
-  };
-}
-
-export function extractV2MetaFromSnapshot(
-  session: ActiveSessionMeta,
-): DiscussionSessionV2Meta {
-  return {
-    ...(session.personas !== undefined ? { appliedPersonas: session.personas } : {}),
-    ...(session.parentSessionId !== undefined ? { parentSessionId: session.parentSessionId } : {}),
-    ...(session.forkedFromTurnSeq !== undefined
-      ? { forkedFromTurnSeq: session.forkedFromTurnSeq }
-      : {}),
-    ...(session.branchLabel !== undefined ? { branchLabel: session.branchLabel } : {}),
-    ...(session.quotaExhaustedRole !== undefined
-      ? { quotaExhaustedRole: session.quotaExhaustedRole }
-      : {}),
-    ...(session.adrReceipt !== undefined ? { adrReceipt: session.adrReceipt } : {}),
-    ...(session.compactions !== undefined ? { compactions: session.compactions } : {}),
-    ...(session.epochCompletions !== undefined
-      ? { epochCompletions: session.epochCompletions }
-      : {}),
-    ...(session.latestCompletion !== undefined
-      ? { latestCompletion: session.latestCompletion }
-      : {}),
-    ...(session.pendingExtension !== undefined
-      ? { pendingExtension: session.pendingExtension }
-      : {}),
-    ...(session.lastInterventionReceipt !== undefined
-      ? { lastInterventionReceipt: session.lastInterventionReceipt }
-      : {}),
-    ...(session.planHistory !== undefined ? { planHistory: session.planHistory } : {}),
-    ...extractDiscussionMultipartyFields(session),
   };
 }
 

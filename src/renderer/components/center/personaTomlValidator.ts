@@ -12,6 +12,7 @@ import {
   validateSeatConfigEffects,
   type PersonaTomlMessage,
 } from './personaTomlModelValidation';
+import { utf8ByteLength } from '../../../shared/text';
 
 export type { PersonaTomlMessage };
 
@@ -83,7 +84,6 @@ const PERSONA_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export interface PersonaDraftPreview {
   readonly id: string;
   readonly displayName: string;
-  readonly description: string;
   readonly roleScope: DiscussionPersonaRoleScope;
   readonly categories: readonly string[];
   readonly summaryDetail: PersonaTomlMessage;
@@ -285,7 +285,6 @@ function validateRequiredScalar(
 interface ValidatedPersonaHeader {
   readonly id: string;
   readonly displayName: string;
-  readonly description: string;
   readonly roleScope: DiscussionPersonaRoleScope;
   readonly categories: readonly string[];
   readonly bindingSummary: PersonaTomlMessage | null;
@@ -298,7 +297,7 @@ function validateRawTomlBounds(rawToml: string): PersonaTomlMessage | null {
   if (rawToml.includes('\0')) {
     return tomlMessage('nulChar');
   }
-  if (new TextEncoder().encode(rawToml).byteLength > MAX_PERSONA_TOML_BYTES) {
+  if (utf8ByteLength(rawToml) > MAX_PERSONA_TOML_BYTES) {
     return tomlMessage('tooLarge');
   }
   return null;
@@ -356,7 +355,6 @@ function validatePersonaHeader(
   return {
     id: idRes.value,
     displayName: nameRes.value,
-    description: descRes.value,
     roleScope,
     categories: categoriesRes.values,
     bindingSummary: bindingRes.bindingSummary,

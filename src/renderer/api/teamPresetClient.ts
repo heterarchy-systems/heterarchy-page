@@ -1,15 +1,17 @@
 import {
-  decodeArray,
-  expectEnum,
-  expectInteger,
+  decodeStringList,
+  enumOf,
   expectNonEmptyString,
-  expectNullable,
   expectRecord,
   expectString,
+  field,
+  listOf,
+  nonNegativeInt,
+  nullableField,
   requireField,
 } from '../../shared/decode';
 import type { AgentProfileView } from '../components/types/uiModels';
-import type { ConsoleCatalogRequestJsonFn } from './consoleCatalogClient';
+import type { GatewayRequestJsonFn } from './clients/clientContext';
 import { decodeNativeTeamMutationResponse, expectUuid } from './nativeOrganizationDecoders';
 import type { NativeOrganizationTeam } from './nativeOrganizationTypes';
 import type {
@@ -60,7 +62,7 @@ export function inferCliEngineFromModel(
   return 'claude';
 }
 
-function pickConfiguredValue(
+export function pickConfiguredValue(
   raw: string | null | undefined,
   disallowed: string,
   fallback: string,
@@ -120,54 +122,39 @@ export function buildPresetDraftFromOrganizationTeam(
   };
 }
 
-function decodeTeamPresetMemberSpec(value: unknown, path: string): TeamPresetMemberSpec {
+export function encodeTeamPresetMemberSpec(member: TeamPresetMemberSpec): Record<string, unknown> {
+  return {
+    display_name: member.displayName,
+    role_label: member.roleLabel,
+    cli_engine: member.cliEngine,
+    model_id: member.modelId,
+    reasoning_effort: member.reasoningEffort,
+    persona_skill_id: member.personaSkillId,
+    base_capabilities: member.baseCapabilities,
+  };
+}
+
+export function decodeTeamPresetMemberSpec(value: unknown, path: string): TeamPresetMemberSpec {
   const rec = expectRecord(value, path);
   return {
-    displayName: expectNonEmptyString(
-      requireField(rec, 'display_name', path),
-      `${path}.display_name`,
-    ),
-    roleLabel: expectNonEmptyString(requireField(rec, 'role_label', path), `${path}.role_label`),
-    cliEngine: expectEnum(
-      requireField(rec, 'cli_engine', path),
-      `${path}.cli_engine`,
-      CLI_ENGINES,
-    ),
-    modelId: expectNonEmptyString(requireField(rec, 'model_id', path), `${path}.model_id`),
-    reasoningEffort: expectNonEmptyString(
-      requireField(rec, 'reasoning_effort', path),
-      `${path}.reasoning_effort`,
-    ),
-    personaSkillId: expectNullable(
-      requireField(rec, 'persona_skill_id', path),
-      `${path}.persona_skill_id`,
-      expectNonEmptyString,
-    ),
-    baseCapabilities: decodeArray(
-      requireField(rec, 'base_capabilities', path),
-      `${path}.base_capabilities`,
-      expectString,
-    ),
+    displayName: field(rec, 'display_name', path, expectNonEmptyString),
+    roleLabel: field(rec, 'role_label', path, expectNonEmptyString),
+    cliEngine: field(rec, 'cli_engine', path, enumOf(CLI_ENGINES)),
+    modelId: field(rec, 'model_id', path, expectNonEmptyString),
+    reasoningEffort: field(rec, 'reasoning_effort', path, expectNonEmptyString),
+    personaSkillId: nullableField(rec, 'persona_skill_id', path, expectNonEmptyString),
+    baseCapabilities: field(rec, 'base_capabilities', path, decodeStringList),
   };
 }
 
 export function decodeTeamPresetItem(value: unknown, path = 'console.teamPreset'): TeamPresetItem {
   const rec = expectRecord(value, path);
   return {
-    presetId: expectNonEmptyString(requireField(rec, 'preset_id', path), `${path}.preset_id`),
-    displayName: expectNonEmptyString(
-      requireField(rec, 'display_name', path),
-      `${path}.display_name`,
-    ),
-    description: expectString(requireField(rec, 'description', path), `${path}.description`),
-    members: decodeArray(
-      requireField(rec, 'members', path),
-      `${path}.members`,
-      decodeTeamPresetMemberSpec,
-    ),
-    updatedAtMs: expectInteger(requireField(rec, 'updated_at_ms', path), `${path}.updated_at_ms`, {
-      min: 0,
-    }),
+    presetId: field(rec, 'preset_id', path, expectNonEmptyString),
+    displayName: field(rec, 'display_name', path, expectNonEmptyString),
+    description: field(rec, 'description', path, expectString),
+    members: field(rec, 'members', path, listOf(decodeTeamPresetMemberSpec)),
+    updatedAtMs: field(rec, 'updated_at_ms', path, nonNegativeInt),
   };
 }
 
@@ -175,11 +162,7 @@ export function decodeTeamPresetsResponse(value: unknown): TeamPresetsResponse {
   const path = 'console.teamPresets';
   const rec = expectRecord(value, path);
   return {
-    presets: decodeArray(
-      requireField(rec, 'presets', path),
-      `${path}.presets`,
-      decodeTeamPresetItem,
-    ),
+    presets: field(rec, 'presets', path, listOf(decodeTeamPresetItem)),
   };
 }
 
@@ -191,49 +174,32 @@ export function decodeApplyTeamPresetResponse(
   const rec = expectRecord(value, path);
   const rawMutation = requireField(rec, 'team_mutation', path);
   const mutationRec = expectRecord(rawMutation, `${path}.team_mutation`);
-  const teamOuter = expectRecord(
-    requireField(mutationRec, 'team', `${path}.team_mutation`),
-    `${path}.team_mutation.team`,
-  );
-  const teamInner = expectRecord(
-    requireField(teamOuter, 'team', `${path}.team_mutation.team`),
-    `${path}.team_mutation.team.team`,
-  );
-  const actualTeamId = expectNonEmptyString(
-    requireField(teamInner, 'teamId', `${path}.team_mutation.team.team`),
-    `${path}.team_mutation.team.team.teamId`,
-  );
+  const teamOuter = field(mutationRec, 'team', `${path}.team_mutation`, expectRecord);
+  const teamInner = field(teamOuter, 'team', `${path}.team_mutation.team`, expectRecord);
+  const actualTeamId = field(teamInner, 'teamId', `${path}.team_mutation.team.team`, expectNonEmptyString);
   return {
-    preset: decodeTeamPresetItem(requireField(rec, 'preset', path), `${path}.preset`),
+    preset: field(rec, 'preset', path, decodeTeamPresetItem),
     teamMutation: decodeNativeTeamMutationResponse(
       rawMutation,
       expectedOrganizationId.toLowerCase(),
       actualTeamId,
     ),
-    reusedProfileIds: decodeArray(
-      requireField(rec, 'reused_profile_ids', path),
-      `${path}.reused_profile_ids`,
-      expectUuid,
-    ),
-    createdProfileIds: decodeArray(
-      requireField(rec, 'created_profile_ids', path),
-      `${path}.created_profile_ids`,
-      expectUuid,
-    ),
+    reusedProfileIds: field(rec, 'reused_profile_ids', path, listOf(expectUuid)),
+    createdProfileIds: field(rec, 'created_profile_ids', path, listOf(expectUuid)),
   };
 }
 
 export async function fetchConsoleTeamPresets(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   signal?: AbortSignal,
 ): Promise<TeamPresetsResponse> {
   return decodeTeamPresetsResponse(
-    await req('GET', '/diagnostics/console/team-presets', 'none', undefined, signal),
+    await req('GET', '/diagnostics/console/team-presets', undefined, signal),
   );
 }
 
 export async function upsertConsoleTeamPreset(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   request: UpsertTeamPresetRequest,
   signal?: AbortSignal,
 ): Promise<TeamPresetsResponse> {
@@ -241,20 +207,11 @@ export async function upsertConsoleTeamPreset(
     await req(
       'POST',
       '/diagnostics/console/team-presets',
-      'none',
       {
         preset_id: request.presetId,
         display_name: request.displayName,
         description: request.description,
-        members: request.members.map((member) => ({
-          display_name: member.displayName,
-          role_label: member.roleLabel,
-          cli_engine: member.cliEngine,
-          model_id: member.modelId,
-          reasoning_effort: member.reasoningEffort,
-          persona_skill_id: member.personaSkillId,
-          base_capabilities: member.baseCapabilities,
-        })),
+        members: request.members.map(encodeTeamPresetMemberSpec),
       },
       signal,
     ),
@@ -262,7 +219,7 @@ export async function upsertConsoleTeamPreset(
 }
 
 export async function deleteConsoleTeamPreset(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   presetId: string,
   signal?: AbortSignal,
 ): Promise<TeamPresetsResponse> {
@@ -270,7 +227,6 @@ export async function deleteConsoleTeamPreset(
     await req(
       'DELETE',
       `/diagnostics/console/team-presets/${encodeURIComponent(presetId)}`,
-      'none',
       undefined,
       signal,
     ),
@@ -278,7 +234,7 @@ export async function deleteConsoleTeamPreset(
 }
 
 export async function applyConsoleTeamPreset(
-  req: ConsoleCatalogRequestJsonFn,
+  req: GatewayRequestJsonFn,
   presetId: string,
   request: ApplyTeamPresetRequest,
   signal?: AbortSignal,
@@ -287,7 +243,6 @@ export async function applyConsoleTeamPreset(
     await req(
       'POST',
       `/diagnostics/console/team-presets/${encodeURIComponent(presetId)}/apply`,
-      'none',
       {
         organization_id: request.organizationId,
         team_name: request.teamName ?? null,

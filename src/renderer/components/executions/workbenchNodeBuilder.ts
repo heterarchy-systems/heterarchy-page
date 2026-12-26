@@ -165,7 +165,7 @@ function resolveAuthorDeliverable(params: {
   const authoredBodies = collectAuthoredBodies(memberId, cleanHandle, rawEvents, viewEvents);
   const verdictBanner: WorkbenchVerdictBanner | null =
     verdict !== null
-      ? { outcome: verdict.outcome, reviewedDiffDigestHex: verdict.reviewedDiffDigestHex, rationale: verdict.rationale }
+      ? { outcome: verdict.outcome, reviewedDiffDigestHex: verdict.reviewedDiffDigestHex }
       : null;
 
   if (verdict !== null && verdict.rationale.trim().length > 0) {
@@ -259,7 +259,6 @@ function mapSingleMemberNode(params: {
     memberId: member.memberId,
     handle,
     roleBucket,
-    rawRoleKind: member.roleKind,
     stageKind: BUCKET_TO_STAGE[roleBucket],
     subtitle: '',
     ...meta,
@@ -279,9 +278,6 @@ function mapSingleMemberNode(params: {
       committedSeenSeq: member.committedSeenSeq,
       isZeroDiff,
     }),
-    usageReceipt: member.usageReceipt ?? null,
-    writeFiles: [],
-    acceptance: [],
   };
 }
 
@@ -346,7 +342,6 @@ export function buildNodesFromDagViews(params: {
       memberId: null,
       handle,
       roleBucket,
-      rawRoleKind: rawRole,
       stageKind: BUCKET_TO_STAGE[roleBucket],
       subtitle: node.objective,
       engine: null,
@@ -370,9 +365,6 @@ export function buildNodesFromDagViews(params: {
         committedSeenSeq: 0,
         isZeroDiff: false,
       }),
-      usageReceipt: node.usageReceipt ?? null,
-      writeFiles: node.writeFiles ?? [],
-      acceptance: node.acceptance,
     };
   });
 }

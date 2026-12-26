@@ -1,9 +1,6 @@
 /**
- * Stateful Orchestration SSE synchronization store.
- *
- * Strictly owns the SSE `(epoch, sequence)` cursor space (separate from DAG-run `#seq`
- * and Forge Outbox `sequence`), enforces mutation locking on `resync_required`,
- * and guarantees deterministic `AbortController` cleanup.
+ * Owns the orchestration SSE `(epoch, sequence)` cursor, which is separate from DAG-run `#seq` and the Forge
+ * outbox sequence, and locks mutations while a resync is required.
  */
 
 import {
@@ -23,6 +20,8 @@ import type {
   OrchestrationSseMessage,
   RealtimeEventKind,
 } from '../api/types';
+import { isAbortError, describeError } from '../api/gatewayErrors';
+import { abortableDelay } from '../api/abortableDelay';
 
 export type RealtimeSyncStatus =
   | 'idle'
@@ -77,45 +76,20 @@ export type RealtimeSyncState =
     });
 
 export class ResyncLockActiveError extends Error {
-  public readonly notice: OrchestrationResyncNotice | null;
-
-  public constructor(notice: OrchestrationResyncNotice | null) {
+  public constructor() {
     super('Mutations are locked while SSE resync_required canonical reload is pending');
     this.name = 'ResyncLockActiveError';
-    this.notice = notice;
   }
 }
 
 export interface RealtimeSyncCallbacks {
-  readonly sessionId?: string;
   readonly onStateChanged?: (event: OrchestrationRealtimeEvent) => void;
-  readonly onResyncRequired: (
-    notice: OrchestrationResyncNotice | null,
-    signal: AbortSignal,
-  ) => Promise<void>;
+  readonly onResyncRequired: (signal: AbortSignal) => Promise<void>;
 }
 
-export interface RealtimeSyncBackoffOptions {
-  readonly initialDelayMs?: number | undefined;
-  readonly maxDelayMs?: number | undefined;
-  readonly multiplier?: number | undefined;
-}
-
-export interface RealtimeSyncStoreOptions {
-  readonly backoff?: RealtimeSyncBackoffOptions | undefined;
-}
-
-interface ResolvedBackoffConfig {
-  readonly initialDelayMs: number;
-  readonly maxDelayMs: number;
-  readonly multiplier: number;
-}
-
-const DEFAULT_BACKOFF_CONFIG: ResolvedBackoffConfig = {
-  initialDelayMs: 500,
-  maxDelayMs: 30_000,
-  multiplier: 2,
-};
+const BACKOFF_INITIAL_MS = 500;
+const BACKOFF_MAX_MS = 30_000;
+const BACKOFF_MULTIPLIER = 2;
 
 type StreamAttemptResult =
   | { readonly kind: 'aborted' }
@@ -136,13 +110,11 @@ interface StreamAttemptProgress {
 
 function buildStreamOptions(
   lastCursor: SseCursor | null,
-  sessionId: string | undefined,
-): { readonly lastEventId?: string; readonly sessionId?: string } {
+): { readonly lastEventId?: string } {
   const lastEventId =
     lastCursor !== null && lastCursor.sequence > 0 ? formatSseCursor(lastCursor) : undefined;
   return {
     ...(lastEventId !== undefined ? { lastEventId } : {}),
-    ...(sessionId !== undefined ? { sessionId } : {}),
   };
 }
 
@@ -153,11 +125,10 @@ function resolveAttemptStartStatus(reconnectAttempt: number): 'connecting' | 'li
 function computeResyncBackoffMs(
   consecutiveResyncs: number,
   retryMs: number | null,
-  config: ResolvedBackoffConfig,
 ): number {
-  const backoffMs = computeBackoffDelayMs(consecutiveResyncs - 2, config);
+  const backoffMs = computeBackoffDelayMs(consecutiveResyncs - 2);
   if (retryMs !== null && retryMs > 0) {
-    return Math.min(config.maxDelayMs, Math.max(retryMs, backoffMs));
+    return Math.min(BACKOFF_MAX_MS, Math.max(retryMs, backoffMs));
   }
   return backoffMs;
 }
@@ -187,16 +158,6 @@ function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }
 
-function isAbortError(error: unknown, signal: AbortSignal): boolean {
-  if (signal.aborted) {
-    return true;
-  }
-  return (
-    (error instanceof DOMException && error.name === 'AbortError') ||
-    (error instanceof Error && error.name === 'AbortError')
-  );
-}
-
 function isNonRetryableStreamError(error: unknown): boolean {
   if (!(error instanceof GatewayHttpError)) {
     return false;
@@ -210,40 +171,13 @@ function isNonRetryableStreamError(error: unknown): boolean {
   return error.status >= 400 && error.status < 500;
 }
 
-function computeBackoffDelayMs(attempt: number, config: ResolvedBackoffConfig): number {
-  if (config.initialDelayMs <= 0) {
-    return 0;
-  }
-  const exponent = Math.max(0, attempt);
-  const rawDelay = config.initialDelayMs * config.multiplier ** exponent;
-  return Math.min(config.maxDelayMs, Math.round(rawDelay));
-}
-
-function waitForBackoff(delayMs: number, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) {
-    return Promise.resolve(false);
-  }
-  if (delayMs <= 0) {
-    return Promise.resolve(true);
-  }
-  return new Promise<boolean>((resolve) => {
-    const onAbort = (): void => {
-      globalThis.clearTimeout(timerId);
-      signal.removeEventListener('abort', onAbort);
-      resolve(false);
-    };
-    const timerId = globalThis.setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve(!signal.aborted);
-    }, delayMs);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
+function computeBackoffDelayMs(attempt: number): number {
+  return Math.min(BACKOFF_MAX_MS, BACKOFF_INITIAL_MS * BACKOFF_MULTIPLIER ** Math.max(0, attempt));
 }
 
 export class RealtimeSyncStore {
   private state: RealtimeSyncState = INITIAL_STATE;
   private readonly listeners = new Set<() => void>();
-  private readonly backoff: ResolvedBackoffConfig;
   private activeAbortController: AbortController | null = null;
   private connectionToken = 0;
   private activeConnectionArgs: {
@@ -252,22 +186,6 @@ export class RealtimeSyncStore {
     readonly callbacks: RealtimeSyncCallbacks;
   } | null = null;
   private activeEpoch: SseEpoch | null = null;
-
-  public constructor(options: RealtimeSyncStoreOptions = {}) {
-    const initialDelayMs = Math.max(
-      0,
-      options.backoff?.initialDelayMs ?? DEFAULT_BACKOFF_CONFIG.initialDelayMs,
-    );
-    const maxDelayMs = Math.max(
-      initialDelayMs,
-      options.backoff?.maxDelayMs ?? DEFAULT_BACKOFF_CONFIG.maxDelayMs,
-    );
-    const multiplier = Math.max(
-      1,
-      options.backoff?.multiplier ?? DEFAULT_BACKOFF_CONFIG.multiplier,
-    );
-    this.backoff = { initialDelayMs, maxDelayMs, multiplier };
-  }
 
   public getSnapshot = (): RealtimeSyncState => {
     return this.state;
@@ -282,7 +200,7 @@ export class RealtimeSyncStore {
 
   public assertMutationsUnlocked(): void {
     if (this.state.mutationsLocked) {
-      throw new ResyncLockActiveError(this.state.resyncNotice);
+      throw new ResyncLockActiveError();
     }
   }
 
@@ -331,7 +249,7 @@ export class RealtimeSyncStore {
     this.setState({ ...this.baseState(), status: 'resync_required', workspaceId: args.workspaceId, mutationsLocked: true, resyncNotice: notice, errorMessage: null });
 
     try {
-      await args.callbacks.onResyncRequired(notice, resyncController.signal);
+      await args.callbacks.onResyncRequired(resyncController.signal);
       if (resyncController.signal.aborted) {
         return;
       }
@@ -356,7 +274,7 @@ export class RealtimeSyncStore {
       if (isAbortError(error, resyncController.signal)) {
         return;
       }
-      const message = error instanceof Error ? error.message : 'Canonical resync failed';
+      const message = describeError(error, 'Canonical resync failed');
       this.setState({ ...this.baseState(), status: 'resync_required', workspaceId: args.workspaceId, mutationsLocked: true, resyncNotice: notice, errorMessage: message });
     }
   }
@@ -404,7 +322,8 @@ export class RealtimeSyncStore {
       const syntheticNotice: OrchestrationResyncNotice = {
         reason: 'observation_gap',
         currentEpoch: event.epoch,
-        lastDeliveredSequence: this.state.lastCursor?.sequence ?? event.sequence,
+        // Sequences restart per epoch; resuming at the old epoch's sequence would fence off new events.
+        lastDeliveredSequence: event.sequence,
       };
       this.setState({ ...this.baseState(), status: 'resync_required', workspaceId: this.state.workspaceId, mutationsLocked: true, resyncNotice: syntheticNotice, errorMessage: this.state.errorMessage });
       return 'resync_required';
@@ -466,9 +385,9 @@ export class RealtimeSyncStore {
       }
       consecutiveResyncs = 0;
       reconnectAttempt = result.hadAcceptedEvent ? 0 : reconnectAttempt;
-      const delayMs = computeBackoffDelayMs(reconnectAttempt, this.backoff);
+      const delayMs = computeBackoffDelayMs(reconnectAttempt);
       reconnectAttempt += 1;
-      if (!(await waitForBackoff(delayMs, signal))) {
+      if (!(await abortableDelay(delayMs, signal))) {
         return;
       }
     }
@@ -482,8 +401,8 @@ export class RealtimeSyncStore {
     if (consecutiveResyncs <= 1) {
       return true;
     }
-    const delayMs = computeResyncBackoffMs(consecutiveResyncs, retryMs, this.backoff);
-    return waitForBackoff(delayMs, signal);
+    const delayMs = computeResyncBackoffMs(consecutiveResyncs, retryMs);
+    return abortableDelay(delayMs, signal);
   }
 
   private async consumeStreamAttempt(
@@ -496,7 +415,7 @@ export class RealtimeSyncStore {
     if (isAborted(signal)) {
       return { kind: 'aborted' };
     }
-    const streamOptions = buildStreamOptions(this.state.lastCursor, callbacks.sessionId);
+    const streamOptions = buildStreamOptions(this.state.lastCursor);
     this.setState(
       this.state.mutationsLocked
         ? { ...this.baseState(), status: 'resync_required', workspaceId, mutationsLocked: true, resyncNotice: this.state.resyncNotice, errorMessage: null }
@@ -550,7 +469,7 @@ export class RealtimeSyncStore {
     callbacks: RealtimeSyncCallbacks,
     signal: AbortSignal,
     attemptController: AbortController,
-    streamOptions: { readonly lastEventId?: string; readonly sessionId?: string },
+    streamOptions: { readonly lastEventId?: string },
     progress: StreamAttemptProgress,
   ): Promise<boolean> {
     for await (const msg of client.streamWorkspaceEvents(
@@ -603,7 +522,7 @@ export class RealtimeSyncStore {
       this.setState({ ...this.baseState(), status: 'offline', workspaceId, mutationsLocked: this.state.mutationsLocked, resyncNotice: this.state.resyncNotice, errorMessage: error.message });
       return { kind: 'retryable_failure', hadAcceptedEvent };
     }
-    const message = error instanceof Error ? error.message : 'SSE connection error';
+    const message = describeError(error, 'SSE connection error');
     this.setState({ ...this.baseState(), status: 'error', workspaceId, mutationsLocked: this.state.mutationsLocked, resyncNotice: this.state.resyncNotice, errorMessage: message });
     return isNonRetryableStreamError(error)
       ? { kind: 'fatal_error' }
@@ -616,7 +535,7 @@ export class RealtimeSyncStore {
     signal: AbortSignal,
   ): Promise<boolean> {
     try {
-      await callbacks.onResyncRequired(this.state.resyncNotice, signal);
+      await callbacks.onResyncRequired(signal);
       if (signal.aborted) {
         return false;
       }
@@ -637,7 +556,7 @@ export class RealtimeSyncStore {
       if (isAbortError(error, signal)) {
         return false;
       }
-      const message = error instanceof Error ? error.message : 'Canonical resync failed';
+      const message = describeError(error, 'Canonical resync failed');
       this.setState({ ...this.baseState(), status: 'resync_required', workspaceId, mutationsLocked: true, resyncNotice: this.state.resyncNotice, errorMessage: message });
       return false;
     }

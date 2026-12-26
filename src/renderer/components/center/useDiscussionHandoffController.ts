@@ -37,6 +37,7 @@ import type { DiscussionEffectsMap, DiscussionModelsMap } from './discussionRoun
 import type { DiscussionCitationPreviewParams } from './discussionSessionTypes';
 import { clampModelEffect } from './orchestrationPromptBuilders';
 import type { DiscussionRoomClient, DiscussionTurn } from './runDiscussion';
+import { describeError } from '../../api/gatewayErrors';
 
 function resolvePlanHandoffRequestContext(params: {
   readonly state: DiscussionState;
@@ -66,10 +67,6 @@ function resolvePlanHandoffRequestContext(params: {
   return { requestPayload, initialProgress };
 }
 
-function getPlanErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
-}
-
 function useDiscussionAdrController(params: {
   readonly state: DiscussionState;
   readonly setState: React.Dispatch<React.SetStateAction<DiscussionState>>;
@@ -94,15 +91,20 @@ function useDiscussionAdrController(params: {
     adrDraftNonceRef.current += 1;
     adrDraftAbortRef.current?.abort();
     adrDraftAbortRef.current = null;
-    setAdrDraftBusy(false); setAdrCommitBusy(false);
-    setAdrDraft(null); setAdrDraftEdits(null); setAdrError(null);
+    setAdrDraftBusy(false);
+    setAdrCommitBusy(false);
+    setAdrDraft(null);
+    setAdrDraftEdits(null);
+    setAdrError(null);
   };
 
   const handleCancelAdrDraft = (): void => {
     adrDraftNonceRef.current += 1;
     adrDraftAbortRef.current?.abort();
     adrDraftAbortRef.current = null;
-    setAdrDraftBusy(false); setAdrError(null); params.setCopyMessage('');
+    setAdrDraftBusy(false);
+    setAdrError(null);
+    params.setCopyMessage('');
     const currentReceipt =
       (params.state.kind !== 'idle' ? params.state.v2?.adrReceipt : undefined) ??
       params.activeSessionMetaRef.current.adrReceipt ?? null;
@@ -122,8 +124,12 @@ function useDiscussionAdrController(params: {
     const isActive = (): boolean =>
       !controller.signal.aborted && adrDraftNonceRef.current === runNonce && params.activeSessionIdRef.current === sessionId;
 
-    params.setPostConclusionMode('memory'); setAdrDraftBusy(true);
-    setAdrDraft(null); setAdrDraftEdits(null); setAdrError(null); params.setCopyMessage('');
+    params.setPostConclusionMode('memory');
+    setAdrDraftBusy(true);
+    setAdrDraft(null);
+    setAdrDraftEdits(null);
+    setAdrError(null);
+    params.setCopyMessage('');
     try {
       const trimmedName = params.effectiveWorkspaceName?.trim() ?? '';
       const draft = await params.discussionClient.createAdrDraft(sessionId, { projectSlug: trimmedName.length > 0 ? trimmedName : null }, controller.signal);
@@ -132,17 +138,22 @@ function useDiscussionAdrController(params: {
       void triggerDesktopNotification(t('discussionRoom.room.adrReadyTitle'), t('discussionRoom.room.adrReadyBody', { title: draft.title }), { category: 'adr', tone: 'info', targetSessionId: sessionId });
     } catch (error: unknown) {
       if (!isActive()) return;
-      const message = error instanceof Error && error.message.trim().length > 0 ? error.message : t('discussionRoom.errors.adrDraftFailed');
-      setAdrError(message); params.setCopyMessage(message);
+      const message = describeError(error, t('discussionRoom.errors.adrDraftFailed'));
+      setAdrError(message);
+      params.setCopyMessage(message);
     } finally {
-      if (adrDraftAbortRef.current === controller) { adrDraftAbortRef.current = null; setAdrDraftBusy(false); }
+      if (adrDraftAbortRef.current === controller) {
+        adrDraftAbortRef.current = null;
+        setAdrDraftBusy(false);
+      }
     }
   };
 
   const handleApproveAdr = async (input: { readonly title: string; readonly path: string; readonly tags: readonly string[]; readonly markdownBody: string }): Promise<void> => {
     const sessionId = params.activeSessionIdRef.current;
     if (sessionId === null || adrDraft === null || params.discussionClient?.commitAdr === undefined || adrCommitBusy) return;
-    setAdrCommitBusy(true); setAdrError(null);
+    setAdrCommitBusy(true);
+    setAdrError(null);
     try {
       const trimmedName = params.effectiveWorkspaceName?.trim() ?? '';
       const committed = await params.discussionClient.commitAdr(sessionId, {
@@ -153,10 +164,11 @@ function useDiscussionAdrController(params: {
       const nextReceipt: DiscussionAdrReceipt = committed.receipt;
       params.onUpdateAdrReceipt(nextReceipt);
       params.setState((prev) => prev.kind === 'idle' ? prev : { ...prev, v2: { ...prev.v2, adrReceipt: nextReceipt } });
-      setAdrDraft(null); setAdrDraftEdits(null);
+      setAdrDraft(null);
+      setAdrDraftEdits(null);
       params.setCopyMessage(t('discussionRoom.room.adrSaved', { path: nextReceipt.path }));
     } catch (error: unknown) {
-      setAdrError(error instanceof Error && error.message.trim().length > 0 ? error.message : t('discussionRoom.errors.adrSaveFailed'));
+      setAdrError(describeError(error, t('discussionRoom.errors.adrSaveFailed')));
     } finally {
       setAdrCommitBusy(false);
     }
@@ -179,8 +191,11 @@ function useDiscussionSnippetPreview(params: {
 
   const openSourceSnippetPreview = async (target: DiscussionCitationPreviewParams): Promise<void> => {
     if (params.discussionClient?.readSourceSnippet === undefined || params.trimmedWorkspacePath.length === 0) return;
-    setSnippetDrawerOpen(true); setSnippetLoading(true); setSnippetError(null);
-    setSnippetTargetLabel(target.targetLabel); setSnippetData(null);
+    setSnippetDrawerOpen(true);
+    setSnippetLoading(true);
+    setSnippetError(null);
+    setSnippetTargetLabel(target.targetLabel);
+    setSnippetData(null);
     setSnippetHighlightLines({ start: target.startLine, end: target.endLine });
     try {
       const loaded = await params.discussionClient.readSourceSnippet({
@@ -189,14 +204,105 @@ function useDiscussionSnippetPreview(params: {
       });
       setSnippetData(loaded);
     } catch (error: unknown) {
-      setSnippetError(error instanceof Error && error.message.trim().length > 0 ? error.message : t('discussionRoom.errors.snippetFailed'));
+      setSnippetError(describeError(error, t('discussionRoom.errors.snippetFailed')));
     } finally {
       setSnippetLoading(false);
     }
   };
 
-  const resetSnippetOverlays = (): void => { setSnippetDrawerOpen(false); setSnippetError(null); setSnippetData(null); };
+  const resetSnippetOverlays = (): void => {
+    setSnippetDrawerOpen(false);
+    setSnippetError(null);
+    setSnippetData(null);
+  };
   return { snippetDrawerOpen, setSnippetDrawerOpen, snippetLoading, snippetError, snippetTargetLabel, snippetData, snippetHighlightLines, openSourceSnippetPreview, resetSnippetOverlays };
+}
+
+/** Holds what the plan-handoff panel shows and the only ways it may change. */
+function usePlanHandoffView() {
+  const [postConclusionMode, setPostConclusionMode] = useState<DiscussionPostConclusionMode | null>(null);
+  const [planDraft, setPlanDraft] = useState<DiscussionPlanHandoffResponse | null>(null);
+  const [activePlanId, setActivePlanId] = useState<string | null>(null);
+  const [handoffLocalSnapshot, setHandoffLocalSnapshot] = useState<DiscussionHandoffLocalSnapshot | null>(null);
+  const [handoffStage, setHandoffStage] = useState<DiscussionHandoffStage>('planning_review');
+  const [planningBusy, setPlanningBusy] = useState(false);
+  const [planningProgress, setPlanningProgress] = useState<DiscussionPlanningProgress | null>(null);
+  const [planningTrace, setPlanningTrace] = useState<DiscussionPlanningTrace | null>(null);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+
+  const planHandoffRegistryRef = useRef(new DiscussionPlanHandoffRegistry());
+  const handoffErrorRef = useRef<string | null>(null);
+  const planDraftRef = useRef<DiscussionPlanHandoffResponse | null>(null);
+  const dismissedPlanSessionRef = useRef<string | null>(null);
+  useEffect(() => { planDraftRef.current = planDraft; }, [planDraft]);
+
+  const setError = (message: string | null): void => {
+    handoffErrorRef.current = message;
+    setHandoffError(message);
+  };
+  const endPlanning = (): void => {
+    setPlanningBusy(false);
+    setPlanningProgress(null);
+  };
+  const clearPlan = (): void => {
+    setPlanningTrace(null);
+    setPlanDraft(null);
+    setActivePlanId(null);
+    setHandoffLocalSnapshot(null);
+    setHandoffStage('planning_review');
+  };
+
+  return {
+    planHandoffRegistryRef, planDraft, setPlanningProgress, setPostConclusionMode, setError, endPlanning,
+    startPlanning: (progress: DiscussionPlanningProgress): void => {
+      setPostConclusionMode('planning');
+      setPlanningBusy(true);
+      setPlanningProgress(progress);
+      setError(null);
+    },
+    leavePlanning: (): void => { setPostConclusionMode((prev) => (prev === 'planning' ? null : prev)); },
+    /** Without `trace` the trace on screen stays. */
+    showPlan: (draft: DiscussionPlanHandoffResponse, planId: string, trace?: DiscussionPlanningTrace | null): void => {
+      setPlanDraft(draft);
+      setActivePlanId(planId);
+      if (trace !== undefined) setPlanningTrace(trace);
+      setHandoffLocalSnapshot(null);
+      setHandoffStage('planning_review');
+    },
+    dismissPlan: (sessionId: string): void => {
+      dismissedPlanSessionRef.current = sessionId;
+      planHandoffRegistryRef.current.clearCompleted(sessionId);
+      clearPlan();
+    },
+    reset: (): void => {
+      endPlanning();
+      clearPlan();
+      setPostConclusionMode(null);
+      setError(null);
+    },
+    shared: {
+      postConclusionMode, setPostConclusionMode, planDraft, activePlanId, handoffLocalSnapshot, setHandoffLocalSnapshot,
+      handoffStage, setHandoffStage, planningBusy, planningProgress, planningTrace, handoffError,
+      planHandoffRegistryRef, handoffErrorRef, planDraftRef, dismissedPlanSessionRef,
+      clearDismissedPlanSession: (): void => { dismissedPlanSessionRef.current = null; },
+      applyRestoredPlanViewState: (restored: RestoredPlanHandoffViewState): void => {
+        setPlanDraft(restored.planDraft);
+        setActivePlanId(restored.activePlanId);
+        setPlanningTrace(restored.planningTrace);
+        setHandoffStage(restored.handoffStage);
+        setPlanningBusy(restored.planningBusy);
+        setPlanningProgress(restored.planningProgress);
+        setPostConclusionMode(restored.postConclusionMode);
+        setError(restored.handoffError);
+      },
+      onSnapshotPlanDraft: (draft: DiscussionPlanHandoffResponse, planId: string, trace: DiscussionPlanningTrace | null): void => {
+        setPlanDraft(draft);
+        setActivePlanId(planId);
+        setPlanningTrace(trace);
+        setPostConclusionMode((prev) => prev ?? 'planning');
+      },
+    },
+  };
 }
 
 export function useDiscussionHandoffController(params: {
@@ -215,23 +321,9 @@ export function useDiscussionHandoffController(params: {
   readonly discussionClient: DiscussionRoomClient | undefined;
 }) {
   const { t } = useTranslation();
-  const [postConclusionMode, setPostConclusionMode] = useState<DiscussionPostConclusionMode | null>(null);
-  const [planDraft, setPlanDraft] = useState<DiscussionPlanHandoffResponse | null>(null);
-  const [activePlanId, setActivePlanId] = useState<string | null>(null);
-  const [handoffLocalSnapshot, setHandoffLocalSnapshot] = useState<DiscussionHandoffLocalSnapshot | null>(null);
-  const [handoffStage, setHandoffStage] = useState<DiscussionHandoffStage>('planning_review');
-  const [planningBusy, setPlanningBusy] = useState(false);
-  const [planningProgress, setPlanningProgress] = useState<DiscussionPlanningProgress | null>(null);
-  const [planningTrace, setPlanningTrace] = useState<DiscussionPlanningTrace | null>(null);
-  const [handoffError, setHandoffError] = useState<string | null>(null);
-
-  const planHandoffRegistryRef = useRef(new DiscussionPlanHandoffRegistry());
-  const handoffErrorRef = useRef<string | null>(null);
-  const planDraftRef = useRef<DiscussionPlanHandoffResponse | null>(null);
-  const dismissedPlanSessionRef = useRef<string | null>(null);
-  useEffect(() => { planDraftRef.current = planDraft; }, [planDraft]);
-
-  const adr = useDiscussionAdrController({ ...params, setPostConclusionMode });
+  const view = usePlanHandoffView();
+  const { planHandoffRegistryRef } = view;
+  const adr = useDiscussionAdrController({ ...params, setPostConclusionMode: view.setPostConclusionMode });
   const snippet = useDiscussionSnippetPreview({ discussionClient: params.discussionClient, trimmedWorkspacePath: params.trimmedWorkspacePath });
 
   useEffect(() => {
@@ -242,35 +334,27 @@ export function useDiscussionHandoffController(params: {
       adrAbortRef.current?.abort();
       adrAbortRef.current = null;
     };
-  }, [adr.adrDraftAbortRef]);
+  }, [adr.adrDraftAbortRef, planHandoffRegistryRef]);
 
   const resetHandoffOverlays = (): void => {
-    adr.resetAdrOverlays(); snippet.resetSnippetOverlays();
-    setPlanningBusy(false); setPlanningProgress(null); setPlanningTrace(null);
-    setPostConclusionMode(null); setPlanDraft(null); setActivePlanId(null);
-    setHandoffLocalSnapshot(null); setHandoffStage('planning_review');
-    handoffErrorRef.current = null; setHandoffError(null);
-  };
-
-  const applyRestoredPlanViewState = (restored: RestoredPlanHandoffViewState): void => {
-    setPlanDraft(restored.planDraft); setActivePlanId(restored.activePlanId);
-    setPlanningTrace(restored.planningTrace); setHandoffStage(restored.handoffStage);
-    setPlanningBusy(restored.planningBusy); setPlanningProgress(restored.planningProgress);
-    setPostConclusionMode(restored.postConclusionMode);
-    handoffErrorRef.current = restored.handoffError; setHandoffError(restored.handoffError);
+    adr.resetAdrOverlays();
+    snippet.resetSnippetOverlays();
+    view.reset();
   };
 
   const handleCancelPlanHandoff = (): void => {
     const sessionId = params.activeSessionIdRef.current;
     if (sessionId !== null) planHandoffRegistryRef.current.cancel(sessionId);
-    setPlanningBusy(false); setPlanningProgress(null);
-    handoffErrorRef.current = null; setHandoffError(null); params.setCopyMessage('');
-    if (planDraft === null) setPostConclusionMode((prev) => (prev === 'planning' ? null : prev));
+    view.endPlanning();
+    view.setError(null);
+    params.setCopyMessage('');
+    if (view.planDraft === null) view.leavePlanning();
   };
 
   const applyForegroundPlanCompletion = (sessionId: string, completed: CompletedPlanHandoff): void => {
-    dismissedPlanSessionRef.current = null;
-    setPlanningTrace(completed.trace); setPlanDraft(completed.draft); setActivePlanId(completed.resolvedPlanId);
+    view.shared.clearDismissedPlanSession();
+    view.showPlan(completed.draft, completed.resolvedPlanId, completed.trace);
+    view.endPlanning();
     params.setState((prev) => {
       if (prev.kind === 'idle' || prev.sessionId !== sessionId) return prev;
       const nextHistory = mergePlanHistoryItem(prev.v2?.planHistory, completed.historyItem);
@@ -278,8 +362,6 @@ export function useDiscussionHandoffController(params: {
       params.onUpdatePlanHistory(nextHistory);
       return { ...prev, v2: { ...prev.v2, planHistory: nextHistory } };
     });
-    setHandoffLocalSnapshot(null); setHandoffStage('planning_review');
-    setPlanningBusy(false); setPlanningProgress(null);
   };
 
   const canStartPlanHandoff = (sessionId: string | null, client: DiscussionRoomClient | undefined): client is DiscussionRoomClient =>
@@ -299,13 +381,13 @@ export function useDiscussionHandoffController(params: {
     });
     const run = registry.start(sessionId, initialProgress);
     const isCurrent = (): boolean => registry.isActiveRun(sessionId, run.runNonce);
-    setPostConclusionMode('planning'); setPlanningBusy(true); setPlanningProgress(run.latestProgress);
-    handoffErrorRef.current = null; setHandoffError(null); params.setCopyMessage('');
+    view.startPlanning(run.latestProgress);
+    params.setCopyMessage('');
 
     const onFrame = (frame: DiscussionPlanHandoffStreamFrame): void => {
       if (frame.kind !== 'started' && frame.kind !== 'live_event') return;
       const updated = registry.updateProgress(sessionId, run.runNonce, (cur) => applyPlanHandoffStreamFrame(cur, frame));
-      if (updated !== null && params.activeSessionIdRef.current === sessionId) setPlanningProgress(updated);
+      if (updated !== null && params.activeSessionIdRef.current === sessionId) view.setPlanningProgress(updated);
     };
     try {
       const executed = await executePlanHandoffRequest({ client, sessionId, requestPayload, onFrame, signal: run.controller.signal, isStillActiveRun: isCurrent });
@@ -319,41 +401,32 @@ export function useDiscussionHandoffController(params: {
       if (params.activeSessionIdRef.current === sessionId) applyForegroundPlanCompletion(sessionId, completed);
     } catch (error: unknown) {
       if (!isCurrent()) return;
-      const message = getPlanErrorMessage(error, t('discussionRoom.errors.planDraftFailed'));
+      const message = describeError(error, t('discussionRoom.errors.planDraftFailed'));
       if (!registry.fail(sessionId, run.runNonce, message) || params.activeSessionIdRef.current !== sessionId) return;
-      registry.takeFailed(sessionId); handoffErrorRef.current = message; setHandoffError(message);
-      params.setCopyMessage(message); setPlanningBusy(false); setPlanningProgress(null);
+      registry.takeFailed(sessionId);
+      view.setError(message);
+      view.endPlanning();
+      params.setCopyMessage(message);
     } finally {
       if (isCurrent()) {
         registry.cancel(sessionId);
-        if (params.activeSessionIdRef.current === sessionId) { setPlanningBusy(false); setPlanningProgress(null); }
+        if (params.activeSessionIdRef.current === sessionId) view.endPlanning();
       }
     }
   };
 
   return {
-    ...adr, ...snippet, postConclusionMode, setPostConclusionMode, planDraft, setPlanDraft,
-    activePlanId, setActivePlanId, handoffLocalSnapshot, setHandoffLocalSnapshot,
-    handoffStage, setHandoffStage, planningBusy, planningProgress, planningTrace, setPlanningTrace,
-    handoffError, setHandoffError, planHandoffRegistryRef, handoffErrorRef, planDraftRef, dismissedPlanSessionRef,
-    clearDismissedPlanSession: (): void => { dismissedPlanSessionRef.current = null; },
-    resetHandoffOverlays, applyRestoredPlanViewState, handleCancelPlanHandoff, handleRequestPlanHandoff,
+    ...adr, ...snippet, ...view.shared, resetHandoffOverlays, handleCancelPlanHandoff, handleRequestPlanHandoff,
     handleSelectHistoryPlan: (sessionId: string, selectedPlanId: string): void => {
       const matched = params.state.kind !== 'idle' ? params.state.v2?.planHistory?.find((item) => item.planId === selectedPlanId) : undefined;
       if (matched === undefined) return;
-      dismissedPlanSessionRef.current = null; setActivePlanId(matched.planId);
-      setPlanDraft(planHistoryItemToDraft(sessionId, matched)); setHandoffLocalSnapshot(null); setHandoffStage('planning_review');
+      view.shared.clearDismissedPlanSession();
+      view.showPlan(planHistoryItemToDraft(sessionId, matched), matched.planId);
     },
     handleDismissPlanHandoff: (sessionId: string): void => {
-      dismissedPlanSessionRef.current = sessionId; planHandoffRegistryRef.current.clearCompleted(sessionId);
-      handleCancelPlanHandoff(); setPlanningTrace(null); setPlanDraft(null); setActivePlanId(null);
-      setHandoffLocalSnapshot(null); setHandoffStage('planning_review');
-      handoffErrorRef.current = null; setHandoffError(null);
-      setPostConclusionMode((prev) => (prev === 'planning' ? null : prev));
-    },
-    onSnapshotPlanDraft: (draft: DiscussionPlanHandoffResponse, planId: string, trace: DiscussionPlanningTrace | null): void => {
-      setPlanDraft(draft); setActivePlanId(planId); setPlanningTrace(trace);
-      setPostConclusionMode((prev) => prev ?? 'planning');
+      view.dismissPlan(sessionId);
+      handleCancelPlanHandoff();
+      view.leavePlanning();
     },
   };
 }

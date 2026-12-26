@@ -119,12 +119,6 @@ function buildSingleProjectWorkspaceView(params: {
   );
   return {
     workspaceId: w.workspaceId,
-    locationId: w.scope?.locator.location_id ?? null,
-    displayName: w.displayName,
-    locator: w.locator,
-    workspaceRevision: w.scope?.workspace_revision ?? 0,
-    locationRevision: w.scope?.locator.expected_revision ?? 0,
-    isLocalDraft: w.isLocalDraft,
     threads: [...discussionThreads, ...localThreads, ...dedupedWsThreads],
   };
 }

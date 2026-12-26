@@ -1,4 +1,4 @@
-import { WireDecodeError } from '../../shared/decode';
+import { check } from '../../shared/decode';
 import type {
   OrchestratorDecision,
   OrchestratorGovernance,
@@ -8,13 +8,9 @@ import type {
 } from './orchestratorGovernanceTypes';
 
 /**
- * The invariants the slice 6 wire lists for a closed decoder (wire section 8 as amended), and only those a
- * single object and its direct siblings decide. No list order and no count across history is checked.
+ * Invariants the wire guarantees that one object and its direct siblings decide. List order and counts across
+ * history are not checked.
  */
-
-function check(condition: boolean, path: string, message: string): void {
-  if (!condition) throw new WireDecodeError(path, message);
-}
 
 function unique(ids: readonly string[]): boolean {
   return new Set(ids).size === ids.length;

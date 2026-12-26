@@ -1,5 +1,5 @@
-import { WireDecodeError, decodeArray, expectEnum, expectInteger, expectNonEmptyString, expectRecord } from '../../shared/decode';
-import { expectUuid, field, nullableField, type FieldDecoder } from './nativeOrganizationDecoders';
+import { check, enumOf, expectNonEmptyString, expectRecord, field, type FieldDecoder, listOf, nonNegativeInt, nullableField, positiveInt, WireDecodeError, writtenText } from '../../shared/decode';
+import { expectUuid } from './nativeOrganizationDecoders';
 import type { MotionRosterEntry, MotionVoidReason } from './organizationGovernanceTypes';
 import type {
   NamedActor,
@@ -45,28 +45,6 @@ const ACT_KINDS: readonly RecallActKind[] = ['YES', 'NO', 'ABSTAIN', 'INVALID'];
 const INVALID_CODES: readonly RecallInvalidCode[] = ['MALFORMED_REPLY', 'NO_REPLY', 'ACTOR_SKIPPED'];
 const EXCLUSION_REASONS: readonly RecallExclusionReason[] = ['UNRESPONSIVE'];
 const REVIEW_CAUSES: readonly RecallReviewCause[] = ['RETAINED_BEFORE', 'TEAM_TOO_SMALL'];
-
-function enumOf<T extends string>(allowed: readonly T[]): FieldDecoder<T> {
-  return (value, path) => expectEnum(value, path, allowed);
-}
-
-function listOf<T>(decode: FieldDecoder<T>): FieldDecoder<readonly T[]> {
-  return (value, path) => decodeArray(value, path, decode);
-}
-
-const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
-const positiveInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
-
-/** Agent- or owner-written text (the server bounds its length): never blank. */
-export const writtenText: FieldDecoder<string> = (value, path) => {
-  const text = expectNonEmptyString(value, path);
-  if (text.trim().length === 0) throw new WireDecodeError(path, 'must not be blank');
-  return text;
-};
-
-function check(condition: boolean, path: string, message: string): void {
-  if (!condition) throw new WireDecodeError(path, message);
-}
 
 export function decodeNamedActor(value: unknown, path: string): NamedActor {
   const rec = expectRecord(value, path);

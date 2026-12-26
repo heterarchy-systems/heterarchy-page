@@ -67,7 +67,7 @@ export function TeamScheduleSummary(props: TeamScheduleSummaryProps): ReactEleme
           type="button"
           data-testid={`org-schedule-team-${teamId}`}
           onClick={() => {
-            onScheduleTeam({ organizationId, teamId });
+            onScheduleTeam({ teamId });
           }}
           className={TW_BTN_SECONDARY}
         >

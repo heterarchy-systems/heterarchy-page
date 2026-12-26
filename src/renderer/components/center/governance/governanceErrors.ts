@@ -47,9 +47,8 @@ export function describeGovernanceLoadFailure(t: TFunction, error: unknown): str
 }
 
 /**
- * The same for the Orchestrator section. A route this server does not serve answers 404 without a contract
- * code (wire slice 6, Amendment 2.5); that gets its own text, scoped to this section, so team governance reads
- * as unaffected.
+ * The same for the Orchestrator section. A server without this route answers 404 with no contract code; that
+ * gets its own text, so team governance reads as unaffected.
  */
 export function describeOrchestratorLoadFailure(t: TFunction, error: unknown): string {
   if (error instanceof GatewayHttpError && error.status === 404 && organizationGovernanceFailureCode(error) === null) {

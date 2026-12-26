@@ -1,14 +1,21 @@
 import {
-  WireDecodeError,
   decodeArray,
+  decodeStringList,
+  enumOf,
   expectBoolean,
   expectEnum,
   expectInteger,
-  expectNullable,
   expectRecord,
   expectString,
+  field,
   hasOwnField,
+  listOf,
+  nullableField,
+  nullableOf,
+  positiveInt,
   requireField,
+  WireDecodeError,
+  nonNegativeInt,
 } from '../../shared/decode';
 import {
   parseLocationId,
@@ -99,8 +106,7 @@ function readNullableAlias<T>(
   path: string,
   decode: (value: unknown, fieldPath: string) => T,
 ): T | null {
-  return readAlias(rec, snake, camel, path, (value, fieldPath) =>
-    expectNullable(value, fieldPath, decode),
+  return readAlias(rec, snake, camel, path, nullableOf(decode),
   );
 }
 
@@ -126,15 +132,14 @@ function readOptionalNullableAlias<T>(
   path: string,
   decode: (value: unknown, fieldPath: string) => T,
 ): T | null {
-  return readOptionalAlias(rec, snake, camel, path, null, (value, fieldPath) =>
-    expectNullable(value, fieldPath, decode),
+  return readOptionalAlias(rec, snake, camel, path, null, nullableOf(decode),
   );
 }
 
 function decodeTrigger(value: unknown, path: string): ScheduledTrigger {
   const rec = expectRecord(value, path);
-  const kind = expectEnum(requireField(rec, 'kind', path), `${path}.kind`, TRIGGER_KINDS);
-  const timezone = expectString(requireField(rec, 'timezone', path), `${path}.timezone`);
+  const kind = field(rec, 'kind', path, enumOf(TRIGGER_KINDS));
+  const timezone = field(rec, 'timezone', path, expectString);
   if (kind === 'once') {
     return {
       kind,
@@ -154,11 +159,7 @@ function decodeOccurrence(value: unknown, path: string): ScheduledOccurrence {
   return {
     occurrenceId: readAlias(rec, 'occurrence_id', 'occurrenceId', path, expectString),
     scheduleId: readAlias(rec, 'schedule_id', 'scheduleId', path, expectString),
-    status: expectEnum(
-      requireField(rec, 'status', path),
-      `${path}.status`,
-      OCCURRENCE_STATUSES,
-    ),
+    status: field(rec, 'status', path, enumOf(OCCURRENCE_STATUSES)),
     dueAtMs: readAlias(rec, 'due_at_ms', 'dueAtMs', path, expectInteger),
     updatedAtMs: readAlias(rec, 'updated_at_ms', 'updatedAtMs', path, expectInteger),
     executionKind: expectEnum(
@@ -215,10 +216,6 @@ function readPresentAlias<T>(
   return decode(rec[key], `${path}.${key}`);
 }
 
-function expectNonNegativeInt(value: unknown, path: string): number {
-  return expectInteger(value, path, { min: 0 });
-}
-
 function decodeScheduleLiveness(value: unknown, path: string): ScheduleLivenessProjection {
   const rec = expectRecord(value, path);
   const forcedFullAuditEveryK = readPresentAlias(
@@ -226,21 +223,21 @@ function decodeScheduleLiveness(value: unknown, path: string): ScheduleLivenessP
     'forced_full_audit_every_k',
     'forcedFullAuditEveryK',
     path,
-    (inner, innerPath) => expectNullable(inner, innerPath, expectNonNegativeInt),
+    nullableOf(nonNegativeInt),
   );
   const tier0TickCount = readPresentAlias(
     rec,
     'tier0_tick_count',
     'tier0TickCount',
     path,
-    expectNonNegativeInt,
+    nonNegativeInt,
   );
   const tier0ScoutMissCount = readPresentAlias(
     rec,
     'tier0_scout_miss_count',
     'tier0ScoutMissCount',
     path,
-    expectNonNegativeInt,
+    nonNegativeInt,
   );
   return {
     consecutiveFailures: readAlias(
@@ -248,42 +245,42 @@ function decodeScheduleLiveness(value: unknown, path: string): ScheduleLivenessP
       'consecutive_failures',
       'consecutiveFailures',
       path,
-      expectNonNegativeInt,
+      nonNegativeInt,
     ),
     consecutiveDegradedCount: readAlias(
       rec,
       'consecutive_degraded_count',
       'consecutiveDegradedCount',
       path,
-      expectNonNegativeInt,
+      nonNegativeInt,
     ),
     maxConsecutiveFailures: readAlias(
       rec,
       'max_consecutive_failures',
       'maxConsecutiveFailures',
       path,
-      expectNonNegativeInt,
+      nonNegativeInt,
     ),
     circuitOpenAtMs: readNullableAlias(
       rec,
       'circuit_open_at_ms',
       'circuitOpenAtMs',
       path,
-      expectNonNegativeInt,
+      nonNegativeInt,
     ),
     lastHealthyAtMs: readNullableAlias(
       rec,
       'last_healthy_at_ms',
       'lastHealthyAtMs',
       path,
-      expectNonNegativeInt,
+      nonNegativeInt,
     ),
     deadmanAlertedAtMs: readNullableAlias(
       rec,
       'deadman_alerted_at_ms',
       'deadmanAlertedAtMs',
       path,
-      expectNonNegativeInt,
+      nonNegativeInt,
     ),
     ...(forcedFullAuditEveryK !== undefined ? { forcedFullAuditEveryK } : {}),
     ...(tier0TickCount !== undefined ? { tier0TickCount } : {}),
@@ -300,25 +297,23 @@ function decodeOptionalScheduleLivenessFields(
     'onParked' | 'maxTickDurationSeconds' | 'maxConsecutiveFailures' | 'liveness'
   >
 > {
-  const onParked = readPresentAlias(rec, 'on_parked', 'onParked', path, (inner, innerPath) =>
-    expectEnum(inner, innerPath, ON_PARKED_POLICIES),
+  const onParked = readPresentAlias(rec, 'on_parked', 'onParked', path, enumOf(ON_PARKED_POLICIES),
   );
   const maxTickDurationSeconds = readPresentAlias(
     rec,
     'max_tick_duration_seconds',
     'maxTickDurationSeconds',
     path,
-    (inner, innerPath) => expectNullable(inner, innerPath, expectNonNegativeInt),
+    nullableOf(nonNegativeInt),
   );
   const maxConsecutiveFailures = readPresentAlias(
     rec,
     'max_consecutive_failures',
     'maxConsecutiveFailures',
     path,
-    (inner, innerPath) => expectNullable(inner, innerPath, expectNonNegativeInt),
+    nullableOf(nonNegativeInt),
   );
-  const liveness = readPresentAlias(rec, 'liveness', 'liveness', path, (inner, innerPath) =>
-    expectNullable(inner, innerPath, decodeScheduleLiveness),
+  const liveness = readPresentAlias(rec, 'liveness', 'liveness', path, nullableOf(decodeScheduleLiveness),
   );
   return {
     ...(onParked !== undefined ? { onParked } : {}),
@@ -343,7 +338,7 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
   const fallbackRecent = lastOccurrence !== null ? [lastOccurrence] : [];
   return {
     scheduleId: readAlias(rec, 'schedule_id', 'scheduleId', path, expectString),
-    title: expectString(requireField(rec, 'title', path), `${path}.title`),
+    title: field(rec, 'title', path, expectString),
     workspaceId: readNullableAlias(rec, 'workspace_id', 'workspaceId', path, expectString),
     workspaceName: readAlias(rec, 'workspace_name', 'workspaceName', path, expectString),
     promptText: readAlias(rec, 'prompt_text', 'promptText', path, expectString),
@@ -356,7 +351,7 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       path,
       expectString,
     ),
-    enabled: expectBoolean(requireField(rec, 'enabled', path), `${path}.enabled`),
+    enabled: field(rec, 'enabled', path, expectBoolean),
     lastRunAtMs: readNullableAlias(rec, 'last_run_at_ms', 'lastRunAtMs', path, expectInteger),
     lastRunStatus: readNullableAlias(rec, 'last_run_status', 'lastRunStatus', path, expectString),
     createdAtMs,
@@ -395,7 +390,7 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       'created_by_kind',
       'createdByKind',
       path,
-      (inner, innerPath) => expectEnum(inner, innerPath, CREATOR_KINDS),
+      enumOf(CREATOR_KINDS),
     ),
     sourceSessionId: readOptionalNullableAlias(
       rec,
@@ -409,7 +404,7 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       'approval_state',
       'approvalState',
       path,
-      (inner, innerPath) => expectEnum(inner, innerPath, APPROVAL_STATES),
+      enumOf(APPROVAL_STATES),
     ),
     escalationReason: readOptionalNullableAlias(
       rec,
@@ -436,7 +431,7 @@ function decodeScheduledJob(value: unknown, path: string): ScheduledJobItem {
       'recentOccurrences',
       path,
       fallbackRecent,
-      (inner, innerPath) => decodeArray(inner, innerPath, decodeOccurrence),
+      listOf(decodeOccurrence),
     ),
     ...decodeOptionalScheduleLivenessFields(rec, path),
   };
@@ -465,10 +460,10 @@ function decodeChatRequest(value: unknown, path: string): ConsoleChatRequest {
     workspaceId: readNullableAlias(rec, 'workspace_id', 'workspaceId', path, expectString),
     workspaceName: readAlias(rec, 'workspace_name', 'workspaceName', path, expectString),
     ...(workspacePath !== null ? { workspacePath } : {}),
-    message: expectString(requireField(rec, 'message', path), `${path}.message`),
+    message: field(rec, 'message', path, expectString),
     modelId: readAlias(rec, 'model_id', 'modelId', path, expectString),
-    provider: expectString(requireField(rec, 'provider', path), `${path}.provider`),
-    effect: expectString(requireField(rec, 'effect', path), `${path}.effect`),
+    provider: field(rec, 'provider', path, expectString),
+    effect: field(rec, 'effect', path, expectString),
     fastMode: readAlias(rec, 'fast_mode', 'fastMode', path, expectBoolean),
     enableWebSearch,
     attachedSkills: decodeArray(
@@ -489,30 +484,19 @@ function decodeDiscussionSeat(value: unknown, path: string): DiscussionSeatSpec 
     : (() => {
         const inner = expectRecord(assistantValue, `${path}.assistant`);
         return {
-          id: expectString(requireField(inner, 'id', `${path}.assistant`), `${path}.assistant.id`),
-          label: expectNullable(
-            requireField(inner, 'label', `${path}.assistant`),
-            `${path}.assistant.label`,
-            expectString,
-          ),
-          provider: expectEnum(
-            requireField(inner, 'provider', `${path}.assistant`),
-            `${path}.assistant.provider`,
-            DISCUSSION_PROVIDERS,
-          ),
+          id: field(inner, 'id', `${path}.assistant`, expectString),
+          label: nullableField(inner, 'label', `${path}.assistant`, expectString),
+          provider: field(inner, 'provider', `${path}.assistant`, enumOf(DISCUSSION_PROVIDERS)),
           modelId: readAlias(inner, 'model_id', 'modelId', `${path}.assistant`, expectString),
-          effect: expectString(
-            requireField(inner, 'effect', `${path}.assistant`),
-            `${path}.assistant.effect`,
-          ),
+          effect: field(inner, 'effect', `${path}.assistant`, expectString),
         };
       })();
   return {
-    id: expectString(requireField(rec, 'id', path), `${path}.id`),
-    label: expectNullable(requireField(rec, 'label', path), `${path}.label`, expectString),
-    provider: expectEnum(requireField(rec, 'provider', path), `${path}.provider`, DISCUSSION_PROVIDERS),
+    id: field(rec, 'id', path, expectString),
+    label: nullableField(rec, 'label', path, expectString),
+    provider: field(rec, 'provider', path, enumOf(DISCUSSION_PROVIDERS)),
     modelId: readAlias(rec, 'model_id', 'modelId', path, expectString),
-    effect: expectString(requireField(rec, 'effect', path), `${path}.effect`),
+    effect: field(rec, 'effect', path, expectString),
     ...(assistantCountValue !== undefined
       ? { assistantCount: expectInteger(assistantCountValue, `${path}.assistantCount`, { min: 0, max: 3 }) }
       : {}),
@@ -523,9 +507,9 @@ function decodeDiscussionSeat(value: unknown, path: string): DiscussionSeatSpec 
 function decodeDiscussionModels(value: unknown, path: string): DiscussionModelsSpec {
   const rec = expectRecord(value, path);
   return {
-    a: decodeDiscussionSeat(requireField(rec, 'a', path), `${path}.a`),
-    moderator: decodeDiscussionSeat(requireField(rec, 'moderator', path), `${path}.moderator`),
-    b: decodeDiscussionSeat(requireField(rec, 'b', path), `${path}.b`),
+    a: field(rec, 'a', path, decodeDiscussionSeat),
+    moderator: field(rec, 'moderator', path, decodeDiscussionSeat),
+    b: field(rec, 'b', path, decodeDiscussionSeat),
     ...decodeOptionalExtraSeatFields(rec, path, decodeDiscussionSeat, true),
   };
 }
@@ -535,10 +519,10 @@ function decodeDiscussionRequest(value: unknown, path: string): CreateDiscussion
   const round1Mode = readNullableAlias(rec, 'round1_mode', 'round1Mode', path, decodeDiscussionRound1Mode);
   return {
     requestId: readNullableAlias(rec, 'request_id', 'requestId', path, expectString),
-    goal: expectString(requireField(rec, 'goal', path), `${path}.goal`),
+    goal: field(rec, 'goal', path, expectString),
     presetId: readNullableAlias(rec, 'preset_id', 'presetId', path, expectString),
     maxRounds: readNullableAlias(rec, 'max_rounds', 'maxRounds', path, expectInteger),
-    models: decodeDiscussionModels(requireField(rec, 'models', path), `${path}.models`),
+    models: field(rec, 'models', path, decodeDiscussionModels),
     ...(round1Mode !== null ? { round1Mode } : {}),
     enableWebSearch: readAlias(rec, 'enable_web_search', 'enableWebSearch', path, expectBoolean),
     attachedSkills: decodeArray(
@@ -554,7 +538,7 @@ function decodeDiscussionRequest(value: unknown, path: string): CreateDiscussion
 
 function decodeForgeScope(value: unknown, path: string): ForgeWorkspaceScope {
   const rec = expectRecord(value, path);
-  const locator = expectRecord(requireField(rec, 'locator', path), `${path}.locator`);
+  const locator = field(rec, 'locator', path, expectRecord);
   return {
     workspace_id: parseWorkspaceId(
       readAlias(rec, 'workspace_id', 'workspaceId', path, expectString),
@@ -596,7 +580,7 @@ function decodeDagAuthority(
       'expected_lease_revision',
       'expectedLeaseRevision',
       path,
-      (inner, innerPath) => expectInteger(inner, innerPath, { min: 1 }),
+      positiveInt,
     ),
     participant_id: readAlias(
       authority,
@@ -610,46 +594,38 @@ function decodeDagAuthority(
 
 function decodeDagConfig(value: unknown, path: string): ScheduledDagConfig {
   const rec = expectRecord(value, path);
-  const authority = expectNullable(
-    requireField(rec, 'authority', path),
-    `${path}.authority`,
-    decodeDagAuthority,
-  );
+  const authority = nullableField(rec, 'authority', path, decodeDagAuthority);
   const slotsRaw = readAlias(rec, 'agent_slots', 'agentSlots', path, (inner) => inner);
   return {
-    scope: decodeForgeScope(requireField(rec, 'scope', path), `${path}.scope`),
+    scope: field(rec, 'scope', path, decodeForgeScope),
     authority,
     count: expectInteger(requireField(rec, 'count', path), `${path}.count`, { min: 1, max: 12 }),
-    provider: expectEnum(requireField(rec, 'provider', path), `${path}.provider`, DISCUSSION_PROVIDERS),
+    provider: field(rec, 'provider', path, enumOf(DISCUSSION_PROVIDERS)),
     model_id: readAlias(rec, 'model_id', 'modelId', path, expectString),
-    effect: expectString(requireField(rec, 'effect', path), `${path}.effect`),
-    prompt: expectString(requireField(rec, 'prompt', path), `${path}.prompt`),
+    effect: field(rec, 'effect', path, expectString),
+    prompt: field(rec, 'prompt', path, expectString),
     approval_mode: readNullableAlias(
       rec,
       'approval_mode',
       'approvalMode',
       path,
-      (inner, innerPath) => expectEnum(inner, innerPath, DAG_APPROVAL_MODES),
+      enumOf(DAG_APPROVAL_MODES),
     ),
     agent_slots: decodeArray(slotsRaw, `${path}.agent_slots`, (inner, innerPath) => {
       const slot = expectRecord(inner, innerPath);
       return {
         slotIndex: readAlias(slot, 'slot_index', 'slotIndex', innerPath, expectInteger),
         rosterName: readAlias(slot, 'roster_name', 'rosterName', innerPath, expectString),
-        role: expectEnum(requireField(slot, 'role', innerPath), `${innerPath}.role`, DAG_ROLES),
-        provider: expectEnum(
-          requireField(slot, 'provider', innerPath),
-          `${innerPath}.provider`,
-          DISCUSSION_PROVIDERS,
-        ),
+        role: field(slot, 'role', innerPath, enumOf(DAG_ROLES)),
+        provider: field(slot, 'provider', innerPath, enumOf(DISCUSSION_PROVIDERS)),
         modelId: readAlias(slot, 'model_id', 'modelId', innerPath, expectString),
-        effect: expectString(requireField(slot, 'effect', innerPath), `${innerPath}.effect`),
+        effect: field(slot, 'effect', innerPath, expectString),
         selectionMode: readNullableAlias(
           slot,
           'selection_mode',
           'selectionMode',
           innerPath,
-          (modeValue, modePath) => expectEnum(modeValue, modePath, DAG_SELECTION_MODES),
+          enumOf(DAG_SELECTION_MODES),
         ),
         selectionReason: readNullableAlias(
           slot,
@@ -663,7 +639,7 @@ function decodeDagConfig(value: unknown, path: string): ScheduledDagConfig {
           'write_files',
           'writeFiles',
           innerPath,
-          (files, filesPath) => decodeArray(files, filesPath, expectString),
+          decodeStringList,
         ),
         objective: readNullableAlias(slot, 'objective', 'objective', innerPath, expectString),
         allowSubagents: readNullableAlias(
@@ -713,21 +689,21 @@ function decodeOptionalDagSettlementFields(
     'settlement_mode',
     'settlementMode',
     path,
-    (inner, innerPath) => expectNullable(inner, innerPath, decodeDagSettlementMode),
+    nullableOf(decodeDagSettlementMode),
   );
   const ceoFullDelegation = readPresentAlias(
     rec,
     'ceo_full_delegation',
     'ceoFullDelegation',
     path,
-    (inner, innerPath) => expectNullable(inner, innerPath, expectBoolean),
+    nullableOf(expectBoolean),
   );
   const allowDegradedCeoSettlement = readPresentAlias(
     rec,
     'allow_degraded_ceo_settlement',
     'allowDegradedCeoSettlement',
     path,
-    (inner, innerPath) => expectNullable(inner, innerPath, expectBoolean),
+    nullableOf(expectBoolean),
   );
   return {
     ...(settlementMode !== undefined ? { settlement_mode: settlementMode } : {}),
@@ -740,7 +716,7 @@ function decodeOptionalDagSettlementFields(
 
 function decodeAction(value: unknown, path: string): ScheduledAction {
   const rec = expectRecord(value, path);
-  const kind = expectEnum(requireField(rec, 'kind', path), `${path}.kind`, ACTION_KINDS);
+  const kind = field(rec, 'kind', path, enumOf(ACTION_KINDS));
   const request = requireField(rec, 'request', path);
   if (kind === 'chat') {
     return { kind, request: decodeChatRequest(request, `${path}.request`) };
@@ -754,11 +730,7 @@ function decodeAction(value: unknown, path: string): ScheduledAction {
 export function decodeSchedulesResponse(value: unknown): SchedulesResponse {
   const rec = expectRecord(value, 'console.schedules');
   return {
-    schedules: decodeArray(
-      requireField(rec, 'schedules', 'console.schedules'),
-      'console.schedules.schedules',
-      decodeScheduledJob,
-    ),
+    schedules: field(rec, 'schedules', 'console.schedules', listOf(decodeScheduledJob)),
   };
 }
 
@@ -805,8 +777,7 @@ export function decodeDiscussionScheduleHandoffResponse(
 ): DiscussionScheduleHandoffResponse {
   const path = 'console.discussions.scheduleHandoff';
   const rec = expectRecord(value, path);
-  const triggerKind = readAlias(rec, 'trigger_kind', 'triggerKind', path, (inner, innerPath) =>
-    expectEnum(inner, innerPath, TRIGGER_KINDS),
+  const triggerKind = readAlias(rec, 'trigger_kind', 'triggerKind', path, enumOf(TRIGGER_KINDS),
   );
   const { cronExpression, offsetMinutes } = decodeHandoffTriggerFields(rec, triggerKind, path);
   const requiresCeoApproval = readAlias(
@@ -838,7 +809,7 @@ export function decodeDiscussionScheduleHandoffResponse(
       'recommended_action_kind',
       'recommendedActionKind',
       path,
-      (inner, innerPath) => expectEnum(inner, innerPath, ACTION_KINDS),
+      enumOf(ACTION_KINDS),
     ),
     triggerKind,
     cronExpression,

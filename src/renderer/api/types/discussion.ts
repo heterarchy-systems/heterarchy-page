@@ -3,11 +3,11 @@
 
 import type { DagBlueprintHandoff } from '../dagConvergenceTypes';
 import type { DiscussionAppliedPersonas, DiscussionContextPreset, DiscussionHarnessRole, DiscussionModelsSpec, DiscussionRequestedPersonas, DiscussionRole, DiscussionRound1Mode, DiscussionSystemHarness } from '../discussionAssistantTypes';
-import type { DiscussionCompactionItem, DiscussionHarnessContextBudgets, DiscussionInterventionKind, DiscussionInterventionLifecycle, DiscussionMultipartySessionFields, DiscussionParticipantSpecInput, DiscussionPauseResolutionAction, DiscussionReferenceScopeInput, ParticipantModelSwapInput } from '../discussionMultipartyTypes';
+import type { DiscussionCompactionItem, DiscussionHarnessContextBudgets, DiscussionInterventionKind, DiscussionInterventionLifecycle, DiscussionMultipartySessionFields, DiscussionPauseResolutionAction, DiscussionReferenceScopeInput, ParticipantModelSwapInput } from '../discussionMultipartyTypes';
 import type { ConsoleChatEvent, ConsoleChatLiveEvent } from './consoleChat';
 import type { DiscussionAdrReceipt, DiscussionCitationKind, DiscussionHandoffRecommendedMode, DiscussionSessionStatus, DiscussionStepStatus } from './primitives';
 
-export type { DiscussionAppliedPersona, DiscussionAppliedPersonas, DiscussionContextPreset, DiscussionCoreParticipantRole, DiscussionDebaterRole, DiscussionExtraDebaterRole, DiscussionHarnessRole, DiscussionModelsSpec, DiscussionRequestedPersonas, DiscussionRole, DiscussionRound1Mode, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness } from '../discussionAssistantTypes';
+export type { DiscussionAppliedPersona, DiscussionAppliedPersonas, DiscussionContextPreset, DiscussionDebaterRole, DiscussionExtraDebaterRole, DiscussionHarnessRole, DiscussionModelsSpec, DiscussionRequestedPersonas, DiscussionRole, DiscussionRound1Mode, DiscussionSeatAssistantSpec, DiscussionSeatProvider, DiscussionSeatSpec, DiscussionSystemHarness } from '../discussionAssistantTypes';
 export type * from '../discussionMultipartyTypes';
 
 export interface DiscussionHarnessPresetSummary {
@@ -84,11 +84,8 @@ export interface CreateDiscussionSessionRequest {
   readonly maxRounds: number | null;
   readonly models: DiscussionModelsSpec;
   readonly round1Mode?: DiscussionRound1Mode | null | undefined;
-  readonly participants?: readonly DiscussionParticipantSpecInput[] | null | undefined;
   readonly moderatorSystemPromptId?: string | null | undefined;
   readonly referenceScope?: DiscussionReferenceScopeInput | null | undefined;
-  readonly totalCallBudget?: number | null | undefined;
-  readonly maxConcurrency?: number | null | undefined;
   readonly personas?: DiscussionRequestedPersonas | null | undefined;
   readonly enableWebSearch: boolean;
   readonly enableUiMockups?: boolean | undefined;
@@ -194,9 +191,7 @@ export interface ForkDiscussionSessionRequest {
   readonly branchLabel: string;
   readonly steeringPrompt?: string | null | undefined;
   readonly models?: DiscussionModelsSpec | null | undefined;
-  readonly participants?: readonly DiscussionParticipantSpecInput[] | null | undefined;
   readonly moderatorSystemPromptId?: string | null | undefined;
-  readonly referenceScope?: DiscussionReferenceScopeInput | null | undefined;
   readonly applyCurrentPromptBundle?: boolean | undefined;
   readonly contextPreset?: DiscussionContextPreset | undefined;
 }

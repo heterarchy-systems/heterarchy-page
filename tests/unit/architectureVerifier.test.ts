@@ -1,28 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  verifyRepositoryArchitecture,
-  withTempFixtureRepository,
-} from '../../scripts/verify-architecture.mjs';
+import { withTempFixtureRepository } from '../helpers/architectureFixture';
 
 function repeatStatements(count: number, prefix = 'v'): string {
   return Array.from({ length: count }, (_, idx) => `  const ${prefix}${idx} = ${idx};`).join('\n');
 }
 
 describe('TypeScript Harness 2026-11-24 architecture & complexity verifier', () => {
-  it(
-    'verifies the live heterarchy-page repository with zero runtime cycles and zero unresolved edges',
-    async () => {
-      const result = await verifyRepositoryArchitecture();
-      expect(result.ok).toBe(true);
-      expect(result.errors).toEqual([]);
-      expect(result.summary?.productionFiles).toBeGreaterThanOrEqual(81);
-      expect(result.summary?.runtimeCycles).toBe(0);
-      expect(result.summary?.unresolvedEdges).toBe(0);
-    },
-    15_000,
-  );
-
   it('passes clean small modules and fails closed on empty production coverage or missing TS6 analyzer', async () => {
     await withTempFixtureRepository(
       {

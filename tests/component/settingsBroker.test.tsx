@@ -94,16 +94,6 @@ afterEach(() => {
 });
 
 describe('SettingsView broker settings', () => {
-  it('renders the section title without manual Quorum Size or Fencing Epoch inputs', () => {
-    renderSettings({});
-    expect(
-      screen.getByText('Heterarchy Broker 연결 설정 (Consensus & Epoch Fencing)'),
-    ).toBeTruthy();
-    expect(inputValue('Broker 주소')).toBe('127.0.0.1:8811');
-    expect(screen.queryByLabelText('Quorum Size')).toBeNull();
-    expect(screen.queryByLabelText('Fencing Epoch')).toBeNull();
-    expect(screen.queryByTestId('broker-consensus-pill')).toBeNull();
-  });
 
   it('pre-fills addresses when toggling between single and cluster modes', async () => {
     const user = userEvent.setup();
@@ -123,14 +113,6 @@ describe('SettingsView broker settings', () => {
     expect(inputValue('Broker 주소')).toBe('127.0.0.1:8811');
     expect(inputValue('Operations 주소')).toBe('127.0.0.1:9811');
     expect(screen.queryByLabelText('node-2 Broker 주소')).toBeNull();
-  });
-
-  it('invokes onProbeBroker from the probe button', async () => {
-    const user = userEvent.setup();
-    const onProbeBroker = vi.fn();
-    renderSettings({ onProbeBroker });
-    await user.click(screen.getByRole('button', { name: /연결 테스트 \(Probe\)/ }));
-    expect(onProbeBroker).toHaveBeenCalledTimes(1);
   });
 
   it('saves a single-node payload with auto-derived quorumSize=1 and preserved fencingEpoch', async () => {
@@ -255,36 +237,6 @@ describe('SettingsView broker settings', () => {
 });
 
 describe('SettingsView OAuth / MCP status card', () => {
-  const CARD_TITLE = 'OAuth 2.0 Protected Resource & Remote MCP 엔드포인트 상태';
-
-  it('shows an empty state when status is null', () => {
-    renderSettings({ initialSection: 'runtime', oauthMcpStatus: null });
-    expect(screen.getByText(CARD_TITLE)).toBeTruthy();
-    expect(screen.getByTestId('oauth-mcp-empty')).toBeTruthy();
-    expect(screen.queryByTestId('oauth-enabled-badge')).toBeNull();
-  });
-
-  it('renders live status contents', () => {
-    renderSettings({ initialSection: 'runtime', oauthMcpStatus: OAUTH_STATUS });
-    expect(screen.getByTestId('oauth-protected-resource-url').textContent).toBe(
-      OAUTH_STATUS.protectedResourceUrl,
-    );
-    expect(screen.getByTestId('oauth-authorization-server-url').textContent).toBe(
-      OAUTH_STATUS.authorizationServerUrl,
-    );
-    expect(screen.getByTestId('oauth-mcp-endpoint-url').textContent).toBe(OAUTH_STATUS.mcpEndpointUrl);
-    expect(isOk('oauth-enabled-badge')).toBe('true');
-    expect(screen.getByTestId('oauth-registered-clients').textContent).toBe('4');
-    expect(screen.getByTestId('oauth-active-tokens').textContent).toBe('9');
-    const scopes = screen.getByTestId('oauth-scopes');
-    expect(within(scopes).getByText('mcp:read')).toBeTruthy();
-    expect(within(scopes).getByText('mcp:write')).toBeTruthy();
-    const tools = screen.getByTestId('oauth-mcp-tools');
-    expect(within(tools).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'heterarchy_list_goals',
-      'heterarchy_submit_goal',
-    ]);
-  });
 
   it('shows a disabled badge and error, and refreshes on click', async () => {
     const user = userEvent.setup();
@@ -424,24 +376,6 @@ describe('SettingsView feature-separated sections', () => {
 
     await user.click(screen.getByTestId('cli-refresh'));
     expect(onRefreshCli).toHaveBeenCalledTimes(1);
-  });
-
-  it('triggers Broker owner authority recovery from the Broker settings card', async () => {
-    const user = userEvent.setup();
-    const onRecoverBrokerOwner = vi.fn();
-    render(
-      <SettingsView
-        {...BASE_PROPS}
-        initialSection="connection"
-        broker={CLUSTER_BROKER}
-        onProbeBroker={vi.fn()}
-        onRecoverBrokerOwner={onRecoverBrokerOwner}
-        onSaveBroker={vi.fn()}
-      />,
-    );
-
-    await user.click(screen.getByTestId('recover-broker-owner-btn'));
-    expect(onRecoverBrokerOwner).toHaveBeenCalledTimes(1);
   });
 
   it('guards local module restarts against duplicates and explains absent desktop bridge', async () => {

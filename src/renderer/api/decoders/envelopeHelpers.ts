@@ -1,32 +1,22 @@
-// Domain decoders (envelopeHelpers) — split from src/renderer/api/decoders.ts.
-
-import { WireDecodeError, expectBoolean, expectInteger, expectNonEmptyString, expectRecord, expectString, requireField } from '../../../shared/decode';
+import { expectBoolean, expectInteger, expectNonEmptyString, expectRecord, expectString, field, requireField, WireDecodeError } from '../../../shared/decode';
 import type { ForgeErrorDetails, HealthzResponse } from '../types';
 
 export function decodeForgeErrorDetails(value: unknown, path: string): ForgeErrorDetails {
   const rec = expectRecord(value, path);
   return {
-    code: expectNonEmptyString(requireField(rec, 'code', path), `${path}.code`),
-    message: expectString(requireField(rec, 'message', path), `${path}.message`),
-    category: expectString(requireField(rec, 'category', path), `${path}.category`),
-    retryable: expectBoolean(requireField(rec, 'retryable', path), `${path}.retryable`),
-    recovery_action: expectString(
-      requireField(rec, 'recovery_action', path),
-      `${path}.recovery_action`,
-    ),
-    recovery_hint: expectString(requireField(rec, 'recovery_hint', path), `${path}.recovery_hint`),
+    code: field(rec, 'code', path, expectNonEmptyString),
+    message: field(rec, 'message', path, expectString),
+    category: field(rec, 'category', path, expectString),
+    retryable: field(rec, 'retryable', path, expectBoolean),
+    recovery_action: field(rec, 'recovery_action', path, expectString),
+    recovery_hint: field(rec, 'recovery_hint', path, expectString),
   };
 }
 
 export class ForgeEnvelopeFailure extends Error {
-  public readonly requestId: string;
-  public readonly details: ForgeErrorDetails;
-
-  public constructor(requestId: string, details: ForgeErrorDetails) {
+  public constructor(details: ForgeErrorDetails) {
     super(`${details.code}: ${details.message}`);
     this.name = 'ForgeEnvelopeFailure';
-    this.requestId = requestId;
-    this.details = details;
   }
 }
 
@@ -43,30 +33,24 @@ export function decodeForgeEnvelope<T>(
   if (apiVersion !== 1) {
     throw new WireDecodeError(`${path}.forge_api`, 'unsupported forge_api version');
   }
-  const requestId = expectNonEmptyString(
-    requireField(rec, 'request_id', path),
-    `${path}.request_id`,
-  );
-  const ok = expectBoolean(requireField(rec, 'ok', path), `${path}.ok`);
+  field(rec, 'request_id', path, expectNonEmptyString);
+  const ok = field(rec, 'ok', path, expectBoolean);
   if (!ok) {
-    const details = decodeForgeErrorDetails(requireField(rec, 'error', path), `${path}.error`);
-    throw new ForgeEnvelopeFailure(requestId, details);
+    const details = field(rec, 'error', path, decodeForgeErrorDetails);
+    throw new ForgeEnvelopeFailure(details);
   }
-  return decodeResult(requireField(rec, 'result', path), `${path}.result`);
+  return field(rec, 'result', path, decodeResult);
 }
 
 export function decodeHealthzResponse(value: unknown): HealthzResponse {
   const rec = expectRecord(value, 'healthz');
-  const statusVal = expectString(requireField(rec, 'status', 'healthz'), 'healthz.status');
+  const statusVal = field(rec, 'status', 'healthz', expectString);
   if (statusVal !== 'alive') {
     throw new WireDecodeError('healthz.status', `expected "alive", got "${statusVal}"`);
   }
   return {
     status: 'alive',
-    requestId: expectNonEmptyString(
-      requireField(rec, 'request_id', 'healthz'),
-      'healthz.request_id',
-    ),
+    requestId: field(rec, 'request_id', 'healthz', expectNonEmptyString),
   };
 }
 

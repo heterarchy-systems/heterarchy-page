@@ -39,12 +39,8 @@ export interface DiscussionParticipantCardItem {
   readonly effect: string;
   readonly isSpeaking: boolean;
   readonly statusText: string;
-  readonly assistantCount: number;
-  readonly assistantRunningCount: number;
   readonly assistantBadgeRole: DiscussionDebaterRole | null;
   readonly personaBadgeTestId: string | null;
-  readonly personaBadgeLabel: string | null;
-  readonly latestTurnSeq: number | null;
 }
 
 export type TurnRoleTagId =
@@ -175,20 +171,13 @@ function resolveAppliedPersonaName(
   return appliedPersonas?.[role]?.displayName ?? null;
 }
 
-function resolvePersonaBadgeFields(
+function personaBadgeTestId(
   personaLabel: string | null,
   legacyRole: DiscussionParticipantRole | null,
-): {
-  readonly personaBadgeTestId: string | null;
-  readonly personaBadgeLabel: string | null;
-} {
-  return {
-    personaBadgeTestId:
-      personaLabel !== null && legacyRole !== null
-        ? `discussion-seat-persona-badge-${legacyRole}`
-        : null,
-    personaBadgeLabel: personaLabel,
-  };
+): string | null {
+  return personaLabel !== null && legacyRole !== null
+    ? `discussion-seat-persona-badge-${legacyRole}`
+    : null;
 }
 
 function resolveAssistantBadgeRole(
@@ -276,11 +265,8 @@ function buildSpecParticipantCard(input: {
       running: input.running,
       t,
     }),
-    assistantCount: seat.assistantCount,
-    assistantRunningCount: runningScouts,
     assistantBadgeRole: resolveAssistantBadgeRole(legacyRole),
-    ...resolvePersonaBadgeFields(personaLabel, legacyRole),
-    latestTurnSeq: lastTurn?.turnSeq ?? null,
+    personaBadgeTestId: personaBadgeTestId(personaLabel, legacyRole),
   };
 }
 
@@ -294,16 +280,6 @@ function resolveLegacyRoleDisplayName(
     return persona;
   }
   return t(`discussionArena.presentation.${LEGACY_ROLE_NAME_KEYS[role]}`);
-}
-
-function resolveLegacyAssistantCount(
-  role: DiscussionParticipantRole,
-  assistants?: DiscussionAssistantsMap,
-): number {
-  if (role === 'moderator') {
-    return 0;
-  }
-  return assistants?.[role]?.count ?? 0;
 }
 
 function buildLegacyParticipantCard(input: {
@@ -346,11 +322,8 @@ function buildLegacyParticipantCard(input: {
       running: input.running,
       t,
     }),
-    assistantCount: resolveLegacyAssistantCount(role, input.assistants),
-    assistantRunningCount: 0,
     assistantBadgeRole: resolveAssistantBadgeRole(role),
-    ...resolvePersonaBadgeFields(appliedPersonaLabel, role),
-    latestTurnSeq: lastTurn?.turnSeq ?? null,
+    personaBadgeTestId: personaBadgeTestId(appliedPersonaLabel, role),
   };
 }
 

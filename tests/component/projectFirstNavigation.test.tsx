@@ -3,8 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import type { ScheduledJobItem } from '../../src/renderer/api/types';
 import { useProjectSelection } from '../../src/renderer/app/projectSelection';
 import { TEST_PROJECT, rememberSelectedProject } from '../fixtures/consoleProject';
@@ -163,8 +161,6 @@ describe('Project-first navigation', () => {
     render(
       <App
         client={gatewayListing([alpha])}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialCenterView="empty"
       />,
     );
@@ -192,8 +188,6 @@ describe('Project-first navigation', () => {
     render(
       <App
         client={gatewayListing([])}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialCenterView="empty"
       />,
     );
@@ -212,8 +206,6 @@ describe('Project-first navigation', () => {
     render(
       <App
         client={gatewayListing(null)}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialCenterView="empty"
       />,
     );
@@ -253,8 +245,6 @@ describe('Project-first navigation', () => {
     render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
         initialCenterView="empty"
       />,
     );

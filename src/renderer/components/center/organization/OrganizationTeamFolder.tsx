@@ -25,7 +25,7 @@ import {
   type RemoveTeamMemberTarget,
 } from './removeTeamMemberTarget';
 import { FolderStopTeamButton } from './OrganizationStopControls';
-import { hasOpenTeamRun, hasOwnedOpenTeamRun } from './useOrganizationLiveSync';
+import { hasOpenTeamRun, hasOwnedOpenTeamRun } from './useOrganizationStopActions';
 import type { SnapshotStreamClient } from '../../../stores/streamBufferStore';
 import { TeamFolderActivityPanel } from './TeamFolderActivityPanel';
 import type { InspectorTabId } from './TeamMemberInspectorTabs';
@@ -663,7 +663,6 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
       {activity !== undefined ? (
         <TeamFolderActivityPanel
           teamName={entry.team.name}
-          maxMembers={entry.maxMembers}
           activity={activity}
           streamClient={props.streamClient}
           selectedMemberProfileId={props.selectedMemberProfileId}
@@ -673,7 +672,6 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
           editable={editable}
           busy={busy}
           onRemoveMember={requestRemoveMember}
-          onOpenRunInWorkbench={props.onOpenRunInWorkbench}
           onJumpToRecipient={props.onJumpToRecipient}
         />
       ) : (

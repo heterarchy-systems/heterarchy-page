@@ -117,7 +117,7 @@ export function writePersistedNotifications(items: readonly AppNotificationItem[
   }
 }
 
-export function readPersistedNotifications(nowMs: number = Date.now()): {
+export function readPersistedNotifications(): {
   readonly items: readonly AppNotificationItem[];
   readonly rawAfterPrune: string | null;
 } {
@@ -132,6 +132,7 @@ export function readPersistedNotifications(nowMs: number = Date.now()): {
     }
     const decoded: AppNotificationItem[] = [];
     let prunedAny = false;
+    const nowMs = Date.now();
     for (const entry of parsed) {
       const result = decodeStoredNotificationItem(entry, nowMs);
       if (result.expired) {

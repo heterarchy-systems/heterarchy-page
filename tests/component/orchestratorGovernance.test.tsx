@@ -36,7 +36,6 @@ function renderPanel(governance: Wire, onResolve?: () => Response): { seen: Seen
   const seen: Seen[] = [];
   const client = new GatewayClient({
     baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token' }),
     fetchImpl: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const raw = init?.body;

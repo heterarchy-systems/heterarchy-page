@@ -31,12 +31,7 @@ export const ORCHESTRATION_RUN_STATES = [
 export type OrchestrationRunState = (typeof ORCHESTRATION_RUN_STATES)[number];
 
 export const ExecutionRuntimePolicy = {
-  MAX_LAUNCH_AGENTS: 12,
   MIN_AUTONOMOUS_WRITE_QUORUM_ROSTER: 3,
-  LEASE_TTL_MS: 90_000,
-  LEASE_HEARTBEAT_MS: 20_000,
-  MAX_REPLANS_PER_RUN: 2,
-  MAX_ATTEMPTS_PER_NODE: 3,
 } as const;
 
 export interface OptionalDagRunExecutionContractFields {
@@ -62,16 +57,6 @@ export function pickDagRunExecutionContractFields(
     ...(source.executionPlan !== undefined ? { executionPlan: source.executionPlan } : {}),
     ...(source.staffingPolicy !== undefined ? { staffingPolicy: source.staffingPolicy } : {}),
   };
-}
-
-/** Maps canonical `ExecutionPlanKind` (`GRAPH`) to the renderer `'dag'` mode. */
-export function executionPlanToUiMode(
-  executionPlan: ExecutionPlanKind | null | undefined,
-): 'dag' | null {
-  if (executionPlan === 'GRAPH') {
-    return 'dag';
-  }
-  return null;
 }
 
 /** Resolves whether a run is auto-staffed, preferring durable `staffingPolicy` over legacy fields. */
@@ -106,12 +91,7 @@ export function resolveConsoleLaunchExecutionContract(params: {
   };
 }
 
-/**
- * Decodes optional `executionPlan` and `staffingPolicy` wire fields on `DagRun`.
- *
- * Accepts omitted or `null` values for backward/Pydantic compatibility while failing closed
- * with `WireDecodeError` on any unrecognized non-null value.
- */
+/** Absent or `null` plan and policy fields decode to nothing; an unknown value fails. */
 export function decodeOptionalDagRunExecutionContractFields(
   rec: Record<string, unknown>,
   path: string,

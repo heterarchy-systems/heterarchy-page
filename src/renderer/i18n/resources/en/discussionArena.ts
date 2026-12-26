@@ -134,7 +134,6 @@ export const enDiscussionArena = {
     uploadFailed: 'Image upload failed. Please try again.',
     heading: 'Join the discussion',
     image: 'Image',
-    mode: 'Intervention mode',
     inputAria: 'Direct moderation input',
     placeholder: 'Ask the moderator a question or steer the discussion.',
     sendToModerator: 'Send to moderator',

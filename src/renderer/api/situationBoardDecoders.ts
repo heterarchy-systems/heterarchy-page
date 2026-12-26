@@ -1,18 +1,18 @@
 import {
-  WireDecodeError,
-  decodeArray,
-  expectEnum,
-  expectInteger,
+  check,
+  enumOf,
   expectNonEmptyString,
   expectRecord,
   expectString,
+  field,
   hasOwnField,
+  listOf,
+  nonNegativeInt,
+  nullableField,
+  WireDecodeError,
 } from '../../shared/decode';
 import {
   expectUuid,
-  field,
-  nullableField,
-  type FieldDecoder,
 } from './nativeOrganizationDecoders';
 import {
   SITUATION_BOARD_BUCKETS,
@@ -97,15 +97,6 @@ const BUCKET_RANK: Readonly<Record<SituationBoardBucket, number>> = {
   COMPLETED: 4,
 };
 
-const nonNegativeInt: FieldDecoder<number> = (value, path) =>
-  expectInteger(value, path, { min: 0 });
-
-function check(condition: boolean, path: string, message: string): void {
-  if (!condition) {
-    throw new WireDecodeError(path, message);
-  }
-}
-
 function compareCodePoint(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
@@ -178,7 +169,7 @@ function validateDrillDownTargetFields(drillDown: SituationBoardDrillDown, path:
 function decodeDrillDown(value: unknown, path: string): SituationBoardDrillDown {
   const rec = expectClosedRecord(value, DRILL_DOWN_KEYS, path);
   const drillDown: SituationBoardDrillDown = {
-    target: field(rec, 'target', path, (v, p) => expectEnum(v, p, SITUATION_BOARD_DRILL_DOWN_TARGETS)),
+    target: field(rec, 'target', path, enumOf(SITUATION_BOARD_DRILL_DOWN_TARGETS)),
     dagRunId: nullableField(rec, 'dagRunId', path, expectUuid),
     organizationId: nullableField(rec, 'organizationId', path, expectUuid),
     teamId: nullableField(rec, 'teamId', path, expectUuid),
@@ -223,9 +214,9 @@ function decodeItem(value: unknown, path: string): SituationBoardItem {
   const rec = expectClosedRecord(value, ITEM_KEYS, path);
   const item: SituationBoardItem = {
     itemId: field(rec, 'itemId', path, expectNonEmptyString),
-    kind: field(rec, 'kind', path, (v, p) => expectEnum(v, p, SITUATION_BOARD_ITEM_KINDS)),
-    bucket: field(rec, 'bucket', path, (v, p) => expectEnum(v, p, SITUATION_BOARD_BUCKETS)),
-    waitReason: field(rec, 'waitReason', path, (v, p) => expectEnum(v, p, SITUATION_BOARD_WAIT_REASONS)),
+    kind: field(rec, 'kind', path, enumOf(SITUATION_BOARD_ITEM_KINDS)),
+    bucket: field(rec, 'bucket', path, enumOf(SITUATION_BOARD_BUCKETS)),
+    waitReason: field(rec, 'waitReason', path, enumOf(SITUATION_BOARD_WAIT_REASONS)),
     title: field(rec, 'title', path, expectNonEmptyString),
     stateLabel: field(rec, 'stateLabel', path, expectNonEmptyString),
     statusDetail: nullableField(rec, 'statusDetail', path, expectString),
@@ -255,7 +246,7 @@ function decodeUpcomingItem(value: unknown, path: string): SituationBoardUpcomin
   );
   return {
     eventId: field(rec, 'eventId', path, expectNonEmptyString),
-    kind: field(rec, 'kind', path, (v, p) => expectEnum(v, p, SITUATION_BOARD_UPCOMING_KINDS)),
+    kind: field(rec, 'kind', path, enumOf(SITUATION_BOARD_UPCOMING_KINDS)),
     title: field(rec, 'title', path, expectNonEmptyString),
     dueAtMs: field(rec, 'dueAtMs', path, nonNegativeInt),
     teamId,
@@ -409,8 +400,8 @@ export function decodeProjectSituationBoardResponse(
     'organizationId and organizationName must both be non-null or both be null',
   );
   const counts = field(rec, 'counts', path, decodeCounts);
-  const items = field(rec, 'items', path, (v, p) => decodeArray(v, p, decodeItem));
-  const upcoming = field(rec, 'upcoming', path, (v, p) => decodeArray(v, p, decodeUpcomingItem));
+  const items = field(rec, 'items', path, listOf(decodeItem));
+  const upcoming = field(rec, 'upcoming', path, listOf(decodeUpcomingItem));
   const itemIds = validateItemCollection(items, counts, path);
   validateUpcomingCollection(upcoming, itemIds, path);
   return {

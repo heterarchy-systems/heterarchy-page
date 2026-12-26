@@ -15,7 +15,6 @@ import {
   dispatchGatewayTriageRequest,
   dispatchUnarchiveGatewayRequest,
   matchesOptimisticNotification,
-  normalizeOptionalString,
   prependNotificationWithToastEviction,
   reconcileSnapshotItems,
   runPubSubStreamLoop,
@@ -41,8 +40,10 @@ import {
 } from './notificationStorage';
 import {
   extractNotificationDeepLinkMeta,
+  normalizeOptionalString,
   type NotificationDeepLinkMeta,
 } from './notificationTriageModel';
+import { describeError } from '../api/gatewayErrors';
 
 export {
   DEFAULT_TOAST_DURATION_MS,
@@ -66,7 +67,6 @@ export type {
 export class NotificationCenterStore {
   private items: readonly AppNotificationItem[];
   private activeToasts: readonly AppNotificationItem[] = [];
-  private ringBurstKey = 0;
   private nextSeq = 1;
   private lastServerRevision = 0;
   private redisConnected = false;
@@ -186,14 +186,9 @@ export class NotificationCenterStore {
       return null;
     }
     const nowMs = Date.now();
-    const createdAtMs = input.createdAtMs ?? nowMs;
     const retainedExisting = this.items.filter((existing) =>
       isNotificationWithinRetention(existing.createdAtMs, nowMs),
     );
-    if (!isNotificationWithinRetention(createdAtMs, nowMs)) {
-      this.commitPrunedItems(retainedExisting);
-      return null;
-    }
 
     const optionalMeta = extractNotificationDeepLinkMeta(input);
     const existingMatch =
@@ -211,8 +206,8 @@ export class NotificationCenterStore {
       );
     }
 
-    const item = this.createLocalItem(title, body, createdAtMs, input, optionalMeta);
-    this.enqueueLocalItem(retainedExisting, item, input.toastDurationMs);
+    const item = this.createLocalItem(title, body, nowMs, input, optionalMeta);
+    this.enqueueLocalItem(retainedExisting, item);
     this.maybePublishLocalItem(item, input.deferGatewayPublish);
     this.emit();
     return item;
@@ -389,7 +384,7 @@ export class NotificationCenterStore {
     this.lastSerializedJson = writePersistedNotifications(this.items);
     if (this.transport !== null) {
       void this.transport.markAllConsoleNotificationsRead().catch((err: unknown) => {
-        this.recordSyncError(err instanceof Error ? err.message : 'Mark-all-read sync failed');
+        this.recordSyncError(describeError(err, 'Mark-all-read sync failed'));
       });
     }
     this.emit();
@@ -416,29 +411,12 @@ export class NotificationCenterStore {
       return false;
     }
     this.pendingLocalIds.delete(id);
+    this.triageIntents.forget(id);
     this.toastTimers.clear(id);
     this.items = nextItems;
     this.activeToasts = nextToasts;
     this.persistAndEmit();
     return true;
-  }
-
-  public clearAll(): void {
-    this.clearLocalState();
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.removeItem(NOTIFICATION_HISTORY_STORAGE_KEY);
-      } catch {
-        // Ignore sandboxed storage errors.
-      }
-    }
-    this.lastSerializedJson = null;
-    if (this.transport !== null) {
-      void this.transport.clearConsoleNotifications().catch((err: unknown) => {
-        this.recordSyncError(err instanceof Error ? err.message : 'Clear notifications sync failed');
-      });
-    }
-    this.emit();
   }
 
   public dismissToast(id: string): void {
@@ -478,6 +456,7 @@ export class NotificationCenterStore {
     this.toastTimers.clearAll();
     this.pendingLocalIds.clear();
     this.triageIntents.clear();
+    this.locallyPublishedServerIds.clear();
     this.items = [];
     this.activeToasts = [];
   }
@@ -495,6 +474,8 @@ export class NotificationCenterStore {
       nowMs,
       MAX_NOTIFICATION_HISTORY,
     );
+    this.locallyPublishedServerIds.clear();
+    this.triageIntents.retain(new Set(this.items.map((item) => item.id)));
     this.persistAndEmit();
   }
 
@@ -517,6 +498,7 @@ export class NotificationCenterStore {
       return;
     }
     this.toastTimers.clear(deletedId);
+    this.triageIntents.forget(deletedId);
     this.items = this.items.filter((existing) => existing.id !== deletedId);
     this.activeToasts = this.activeToasts.filter((toast) => toast.id !== deletedId);
     this.persistAndEmit();
@@ -538,15 +520,14 @@ export class NotificationCenterStore {
     const retained = this.items.filter((existing) =>
       isNotificationWithinRetention(existing.createdAtMs, nowMs),
     );
-    this.enqueueLocalItem(retained, incoming, DEFAULT_TOAST_DURATION_MS);
+    this.enqueueLocalItem(retained, incoming);
     this.emit();
   }
 
   private tryReplaceExistingCreatedItem(incoming: AppNotificationItem): boolean {
-    if (
-      this.locallyPublishedServerIds.has(incoming.id) ||
-      this.items.some((existing) => existing.id === incoming.id)
-    ) {
+    // Each server id gets one `created` frame, so the marker is spent here.
+    const publishedHere = this.locallyPublishedServerIds.delete(incoming.id);
+    if (publishedHere || this.items.some((existing) => existing.id === incoming.id)) {
       this.items = this.items.map((existing) => (existing.id === incoming.id ? incoming : existing));
       this.persistAndEmit();
       return true;
@@ -575,20 +556,12 @@ export class NotificationCenterStore {
     this.triageIntents.transfer(oldId, incoming.id);
     const mergedMatched = this.mergeIncomingItem(incoming);
     this.pendingLocalIds.delete(oldId);
-    this.locallyPublishedServerIds.add(mergedMatched.id);
     this.toastTimers.rekey(oldId, mergedMatched.id, this.handleToastExpire);
     this.items = this.items.map((existing) => (existing.id === oldId ? mergedMatched : existing));
     this.activeToasts = this.activeToasts
       .map((toast) => (toast.id === oldId ? mergedMatched : toast))
       .filter((toast) => toast.archived !== true);
     this.persistAndEmit();
-  }
-
-  private commitPrunedItems(retainedExisting: readonly AppNotificationItem[]): void {
-    if (retainedExisting.length !== this.items.length) {
-      this.items = retainedExisting;
-      this.persistAndEmit();
-    }
   }
 
   private createLocalItem(
@@ -616,7 +589,6 @@ export class NotificationCenterStore {
   private enqueueLocalItem(
     retainedItems: readonly AppNotificationItem[],
     item: AppNotificationItem,
-    toastDurationMs: number | undefined,
   ): void {
     const next = prependNotificationWithToastEviction(
       retainedItems,
@@ -629,12 +601,8 @@ export class NotificationCenterStore {
     }
     this.items = next.items;
     this.activeToasts = next.activeToasts;
-    this.ringBurstKey += 1;
     this.lastSerializedJson = writePersistedNotifications(this.items);
-    const durationMs = toastDurationMs ?? DEFAULT_TOAST_DURATION_MS;
-    if (durationMs > 0) {
-      this.toastTimers.schedule(item.id, durationMs, this.handleToastExpire);
-    }
+    this.toastTimers.schedule(item.id, DEFAULT_TOAST_DURATION_MS, this.handleToastExpire);
   }
 
   private maybePublishLocalItem(item: AppNotificationItem, deferGatewayPublish?: boolean): void {
@@ -679,14 +647,13 @@ export class NotificationCenterStore {
       this.reconcilePublishedServerItem(localItem.id, wireItemToAppNotification(serverRaw));
     } catch (err: unknown) {
       this.pendingLocalIds.delete(localItem.id);
-      this.recordSyncError(err instanceof Error ? err.message : 'Notification publish failed');
+      this.recordSyncError(describeError(err, 'Notification publish failed'));
     }
   }
 
   private reconcilePublishedServerItem(localId: string, serverItem: AppNotificationItem): void {
     this.triageIntents.transfer(localId, serverItem.id);
     const mergedServerItem = this.mergeIncomingItem(serverItem);
-    this.locallyPublishedServerIds.add(mergedServerItem.id);
     this.pendingLocalIds.delete(localId);
     this.redisConnected = true;
 
@@ -696,6 +663,7 @@ export class NotificationCenterStore {
       this.items = this.items.filter((existing) => existing.id !== localId);
       this.activeToasts = this.activeToasts.filter((toast) => toast.id !== localId);
     } else {
+      this.locallyPublishedServerIds.add(mergedServerItem.id);
       this.toastTimers.rekey(localId, mergedServerItem.id, this.handleToastExpire);
       this.items = this.items.map((existing) =>
         existing.id === localId ? mergedServerItem : existing,
@@ -760,10 +728,8 @@ export class NotificationCenterStore {
         0,
       ),
       activeToasts: this.activeToasts,
-      ringBurstKey: this.ringBurstKey,
       redisConnected: this.redisConnected,
       pubsubChannel: this.pubsubChannel,
-      lastSyncError: this.lastSyncError,
     };
   }
 

@@ -1,5 +1,5 @@
-import { WireDecodeError, decodeArray, expectBoolean, expectEnum, expectInteger, expectNonEmptyString, expectRecord } from '../../shared/decode';
-import { expectUuid, field, nullableField, type FieldDecoder } from './nativeOrganizationDecoders';
+import { check, enumOf, expectBoolean, expectNonEmptyString, expectRecord, field, listOf, nonNegativeInt, nullableField, positiveInt, WireDecodeError, writtenText } from '../../shared/decode';
+import { expectUuid } from './nativeOrganizationDecoders';
 import type {
   CriterionJudgment,
   GovernanceActor,
@@ -30,6 +30,7 @@ import type {
   SuccessorStatement,
   SuccessorWaiting,
 } from './organizationSuccessionTypes';
+import { sameId } from '../../shared/ids';
 
 const SELECTION_STATES: readonly SelectionState[] = ['OPEN', 'CLOSED'];
 const PHASES: readonly SelectionPhase[] = ['STATEMENTS', 'VERIFICATION'];
@@ -80,28 +81,6 @@ const WAITING_REASONS: readonly SuccessorWaiting['reason'][] = ['REOPEN_TIMER', 
 /** Turn states that end with a failure code (and only those carry one). */
 const FAILED_TURN_STATES: ReadonlySet<GovernanceTurnState> = new Set(['MALFORMED', 'FAILED', 'SKIPPED']);
 const UNFINISHED_TURN_STATES: ReadonlySet<GovernanceTurnState> = new Set(['PENDING', 'DISPATCHED']);
-
-function enumOf<T extends string>(allowed: readonly T[]): FieldDecoder<T> {
-  return (value, path) => expectEnum(value, path, allowed);
-}
-
-function listOf<T>(decode: FieldDecoder<T>): FieldDecoder<readonly T[]> {
-  return (value, path) => decodeArray(value, path, decode);
-}
-
-const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
-const positiveInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
-
-/** Agent-written text (the server bounds its length): never blank. */
-const successorText: FieldDecoder<string> = (value, path) => {
-  const text = expectNonEmptyString(value, path);
-  if (text.trim().length === 0) throw new WireDecodeError(path, 'must not be blank');
-  return text;
-};
-
-function check(condition: boolean, path: string, message: string): void {
-  if (!condition) throw new WireDecodeError(path, message);
-}
 
 export function decodeGovernanceActor(value: unknown, path: string): GovernanceActor {
   const rec = expectRecord(value, path);
@@ -232,10 +211,10 @@ function decodeSections(value: unknown, path: string): StatementSections {
   const rec = expectRecord(value, path);
   const citations = field(rec, 'citations', path, listOf(expectUuid));
   return {
-    goal: field(rec, 'goal', path, successorText),
-    plan: field(rec, 'plan', path, successorText),
-    risks: field(rec, 'risks', path, successorText),
-    handover: field(rec, 'handover', path, successorText),
+    goal: field(rec, 'goal', path, writtenText),
+    plan: field(rec, 'plan', path, writtenText),
+    risks: field(rec, 'risks', path, writtenText),
+    handover: field(rec, 'handover', path, writtenText),
     citations,
   };
 }
@@ -245,7 +224,7 @@ function decodeJudgment(value: unknown, path: string): CriterionJudgment {
   return {
     criterion: field(rec, 'criterion', path, enumOf(CRITERIA)),
     judgment: field(rec, 'judgment', path, enumOf(JUDGMENTS)),
-    evidence: nullableField(rec, 'evidence', path, successorText),
+    evidence: nullableField(rec, 'evidence', path, writtenText),
   };
 }
 
@@ -257,7 +236,7 @@ export function decodeStatement(value: unknown, path: string): SuccessorStatemen
     candidate: field(rec, 'candidate', path, decodeGovernanceActor),
     state: field(rec, 'state', path, enumOf(STATEMENT_STATES)),
     invalidReason: nullableField(rec, 'invalidReason', path, enumOf(INVALID_REASONS)),
-    declineReason: nullableField(rec, 'declineReason', path, successorText),
+    declineReason: nullableField(rec, 'declineReason', path, writtenText),
     sections: nullableField(rec, 'sections', path, decodeSections),
     recordedAtMs: field(rec, 'recordedAtMs', path, nonNegativeInt),
     judgments: field(rec, 'judgments', path, listOf(decodeJudgment)),
@@ -328,10 +307,6 @@ function decodeSelection(value: unknown, path: string): SuccessorSelection {
   check((selected !== null) === (selection.leadershipRevisionAfter !== null), `${path}.leadershipRevisionAfter`, 'is set exactly when a member was selected');
   checkMembers(selection, path);
   return selection;
-}
-
-function sameId(left: string, right: string): boolean {
-  return left.toLowerCase() === right.toLowerCase();
 }
 
 export interface SelectionScope {

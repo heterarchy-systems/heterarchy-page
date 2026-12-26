@@ -1,5 +1,5 @@
 import { toConsoleChatWireApprovalMode } from '../api/approvalModeStorage';
-import type { GatewayClient } from '../api/gatewayClient';
+import type { ConsoleChatResponse } from '../api/types';
 import { dispatchConsoleChatWithLiveStatus } from '../components/center/chatThreadIsolation';
 import {
   notifyChatReplyIfLongOrUnfocused,
@@ -26,7 +26,6 @@ import {
 } from '../config/executionModelMode';
 import {
   currentTimeMs,
-  isAbortError,
   isCliAvailabilityError,
   type ChatTurnSubmission,
   type ChatTurnSubmissionOverrides,
@@ -44,6 +43,7 @@ import {
   discussionBelongsToWorkspace,
   resolveWorkspaceHostPath,
 } from './workspaceRecordMappers';
+import { describeError, isAbortError } from '../api/gatewayErrors';
 
 export type { ChatTurnExecutionDeps };
 
@@ -274,7 +274,7 @@ function createMessageWriters(
     );
   };
   const appendResponse = (
-    response: Awaited<ReturnType<GatewayClient['sendConsoleChat']>>,
+    response: ConsoleChatResponse,
   ): void => {
     appendAssistant({
       id: response.turnId,
@@ -316,7 +316,7 @@ function handleSubmissionError(params: {
   const { deps, ctx, submission, writers, tracking, error } = params;
   if (isAbortError(error, ctx.controller.signal)) return;
 
-  const reason = error instanceof Error ? error.message : deps.t('errors.unknownGateway');
+  const reason = describeError(error, deps.t('errors.unknownGateway'));
   const notDispatched = submission.kind === 'native' && !tracking.nativeAttempted;
   const cliUnavailable = isCliAvailabilityError(error, reason);
   if (notDispatched) {

@@ -11,7 +11,6 @@ import {
 import { DiscussionForkModal, DiscussionSourcePreviewDrawer } from './DiscussionModals';
 import { collectAvailablePhaseIds } from './discussionMultipartyConfig';
 import {
-  formatDurationClock,
   resolveLiveTracesByStep,
 } from './discussionRoomStateHelpers';
 import {
@@ -39,6 +38,7 @@ import { useDiscussionScheduleHandoff } from './useDiscussionScheduleHandoff';
 import { useDiscussionSessionSync } from './useDiscussionSessionSync';
 import { useDiscussionSetupState } from './useDiscussionSetupState';
 import { useDiscussionStreamController } from './useDiscussionStreamController';
+import { formatClockMmSs } from './discussionPlanningHelpers';
 
 export type {
   DiscussionActiveStep,
@@ -103,14 +103,13 @@ function resolveRoomDerivedSummary(params: {
   );
   return {
     conclusion,
-    totalElapsedLabel: formatDurationClock(nowMs - effectiveStart),
-    activeStepElapsedLabel: formatDurationClock(nowMs - state.stepStartedAtMs),
+    totalElapsedLabel: formatClockMmSs(nowMs - effectiveStart),
+    activeStepElapsedLabel: formatClockMmSs(nowMs - state.stepStartedAtMs),
   };
 }
 
 function resolveRoomStatusLine(params: {
   readonly copyMessage: string;
-  readonly state: DiscussionState;
   readonly setup: ReturnType<typeof useDiscussionSetupState>;
   readonly hasClient: boolean;
   readonly unavailableBadgeText: string;
@@ -118,7 +117,7 @@ function resolveRoomStatusLine(params: {
   readonly gatewayRequiredText: string;
   readonly blockedSummaryText: (seats: string) => string;
 }): string {
-  const { copyMessage, state, setup, hasClient, unavailableBadgeText, rosterSummaryText, gatewayRequiredText, blockedSummaryText } = params;
+  const { copyMessage, setup, hasClient, unavailableBadgeText, rosterSummaryText, gatewayRequiredText, blockedSummaryText } = params;
   if (copyMessage.length > 0) return copyMessage;
   if (setup.blockedSeats.length > 0) {
     const seats = setup.blockedSeats
@@ -128,7 +127,6 @@ function resolveRoomStatusLine(params: {
   }
   if (!hasClient) return gatewayRequiredText;
   if (setup.harnessError !== null) return setup.harnessError;
-  if (state.kind === 'idle' && state.notice !== undefined) return state.notice;
   return rosterSummaryText;
 }
 
@@ -264,10 +262,6 @@ function DiscussionRoomImpl(props: DiscussionRoomProps): ReactElement {
   useImperativeHandle(props.controllerRef, () => ({
     scrollToTurnSeq: r.sync.scrollToTurnSeq,
     updateCompactions: r.sync.updateCompactions,
-    triggerAdrDraft: (): void => {
-      r.handoff.setPostConclusionMode('memory');
-      if (r.handoff.adrDraft === null) void r.handoff.handleRequestAdrDraft();
-    },
     openCitationPreview: (params): void => { void r.handoff.openSourceSnippetPreview(params); },
     restoreSession: (session: DiscussionSessionSnapshot): void => {
       r.sync.restoreSession({
@@ -296,7 +290,6 @@ function DiscussionRoomImpl(props: DiscussionRoomProps): ReactElement {
   const hasClient = props.discussionClient !== undefined;
   const statusLineText = resolveRoomStatusLine({
     copyMessage: r.copyMessage,
-    state: r.state,
     setup: r.setup,
     hasClient,
     unavailableBadgeText: t('discussionRoom.room.unavailableBadge'),
@@ -314,12 +307,16 @@ function DiscussionRoomImpl(props: DiscussionRoomProps): ReactElement {
   const handleBackToSetup = (): void => {
     if (r.running) return;
     r.sync.clearSessionTracking(false);
-    r.resetAllOverlays(); r.setState({ kind: 'idle' }); r.setCopyMessage('');
-    props.onClearActiveSession?.(); r.setup.focusGoalInput();
+    r.resetAllOverlays();
+    r.setState({ kind: 'idle' });
+    r.setCopyMessage('');
+    props.onClearActiveSession?.();
+    r.setup.focusGoalInput();
   };
   const handleCloseFork = (): void => {
     if (r.stream.forkBusy) return;
-    r.stream.setForkTargetTurnSeq(null); r.stream.setForkError(null);
+    r.stream.setForkTargetTurnSeq(null);
+    r.stream.setForkError(null);
   };
 
   return (

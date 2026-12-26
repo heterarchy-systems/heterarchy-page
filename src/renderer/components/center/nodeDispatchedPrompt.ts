@@ -15,6 +15,7 @@ import type {
 import type { ComposerAgentSlotSpec } from './orchestrationPromptBuilders';
 import type { EffectiveDagNodeStatus } from './dag-studio/dagStudioTypes';
 import type { SubagentRoleKind } from './SubagentPolicyToggle';
+import { utf8ByteLength } from '../../../shared/text';
 
 export type NodePromptDeliveryPhase = 'executing' | 'delivered' | 'queued';
 
@@ -45,8 +46,6 @@ export interface NodeDispatchedPromptView {
 
 const CHUNK_MARKER_RE = /^\[실행 계획 컨텍스트\s+(\d+)\/(\d+)\]\r?\n/;
 const DIRECT_HEADER_RE = /^@([a-z0-9][a-z0-9_-]{0,23})\r?\n([\s\S]+)$/i;
-const utf8Encoder = new TextEncoder();
-
 function extractRosterHandleFromTitle(title: string): string | null {
   const match = /@([a-z0-9][a-z0-9_-]{0,23})/i.exec(title);
   return match?.[1] ?? null;
@@ -543,7 +542,7 @@ export function resolveDagNodeDispatchedPrompt(params: {
     assignedBrief,
     wakeupMessages: windowResult.messages,
     assembledPromptText: effectiveAssembledPrompt,
-    byteLength: utf8Encoder.encode(effectiveAssembledPrompt).byteLength,
+    byteLength: utf8ByteLength(effectiveAssembledPrompt),
     ...receiptCtx,
   };
 }

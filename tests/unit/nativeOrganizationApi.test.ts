@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
 import { NativeOrganizationCommands } from '../../src/renderer/api/nativeOrganizationCommands';
 import {
@@ -26,41 +25,10 @@ import {
   projectOrganizationWire,
   teamMutationWire,
 } from '../fixtures/nativeOrganizationWire';
-
-interface SeenRequest {
-  readonly method: string;
-  readonly path: string;
-  readonly auth: string | null;
-  readonly forgeAuth: string | null;
-  readonly body: unknown;
-}
-
-type Responder = (request: SeenRequest) => Response;
+import { makeRecordingClient, type SeenRequest } from '../helpers/gatewayMock';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-}
-
-function makeClient(respond: Responder): { client: GatewayClient; seen: SeenRequest[] } {
-  const seen: SeenRequest[] = [];
-  const client = new GatewayClient({
-    baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token', forgeToken: 'forge-token' }),
-    fetchImpl: (input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      const raw = init?.body;
-      const request: SeenRequest = {
-        method: init?.method ?? 'GET',
-        path: new URL(url).pathname,
-        auth: new Headers(init?.headers).get('authorization'),
-        forgeAuth: new Headers(init?.headers).get('x-forge-authorization'),
-        body: typeof raw === 'string' ? JSON.parse(raw) : undefined,
-      };
-      seen.push(request);
-      return Promise.resolve(respond(request));
-    },
-  });
-  return { client, seen };
 }
 
 describe('native organization decoders', () => {
@@ -145,8 +113,8 @@ function bodyField(request: SeenRequest | undefined, key: string): unknown {
 }
 
 describe('GatewayClient native organization routes', () => {
-  it('pins method, path, orchestration auth and the exact body of all seven routes, accepting 201', async () => {
-    const { client, seen } = makeClient(({ path }) => {
+  it('pins method, path and the exact body of all seven routes, accepting 201', async () => {
+    const { client, seen } = makeRecordingClient(({ path }) => {
       if (path.endsWith('/organization')) return json(projectOrganizationWire());
       if (path.endsWith('/organization/create')) return json({ organization: organizationWire(), replayed: false }, 201);
       if (path.endsWith('/ledger')) return json(ledgerWire());
@@ -191,10 +159,6 @@ describe('GatewayClient native organization routes', () => {
       `POST ${teamBase}/members/remove`,
       `POST ${teamBase}/retire`,
     ]);
-    expect(seen.every((r) => r.auth === 'Bearer orch-token')).toBe(true);
-    expect(seen.filter((r) => r.forgeAuth !== null).map((r) => [r.path, r.forgeAuth])).toEqual([
-      [`/orchestrations/projects/${PROJECT_ID}/organization/create`, 'Bearer forge-token'],
-    ]);
     expect(seen[1]?.body).toEqual({
       requestId,
       organizationId: ORG_ID,
@@ -225,7 +189,7 @@ describe('GatewayClient native organization routes', () => {
   });
 
   it('surfaces the passed-through failure code and status of a rejected mutation', async () => {
-    const { client } = makeClient(() =>
+    const { client } = makeRecordingClient(() =>
       json({ code: 'ORG_TEAM_CAP_REACHED', message: 'team cap reached', retryable: false }, 409),
     );
     const failure: unknown = await client
@@ -239,7 +203,7 @@ describe('GatewayClient native organization routes', () => {
 describe('NativeOrganizationCommands retry identity', () => {
   it('reuses requestId and the client-chosen organizationId when the same submission is retried', async () => {
     let calls = 0;
-    const { client, seen } = makeClient(({ body }) => {
+    const { client, seen } = makeRecordingClient(({ body }) => {
       calls += 1;
       if (calls === 1) return json({ code: 'UPSTREAM_TIMEOUT', message: 'timeout', retryable: true }, 504);
       const organizationId = expectRecord(body, 'body').organizationId;
@@ -259,7 +223,7 @@ describe('NativeOrganizationCommands retry identity', () => {
 
   it('starts a new attempt when the retried submission differs', async () => {
     let calls = 0;
-    const { client, seen } = makeClient(() => {
+    const { client, seen } = makeRecordingClient(() => {
       calls += 1;
       return calls === 1
         ? json({ code: 'STALE_TEAM_REVISION', message: 'stale', retryable: false }, 409)

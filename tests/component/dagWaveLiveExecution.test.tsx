@@ -1,12 +1,12 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../../src/renderer/App';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
+import { DEFAULT_DAG_RUN_WATCH_INTERVAL_MS } from '../../src/renderer/api/dagRunObserver';
 import { runComposerDag } from '../../src/renderer/api/runComposerDag';
 import type { ForgeWorkspaceScope, RegisteredWorkspaceScope } from '../../src/renderer/api/types';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import {
   parseDagRunEventId,
   parseDagRunEventSeq,
@@ -23,6 +23,7 @@ import {
 } from '../../src/shared/ids';
 import { createStubDesktopBridge } from '../helpers/desktopBridgeStub';
 import { rememberSelectedProject } from '../fixtures/consoleProject';
+import { makeCliSettingsWire, parseJsonRecord } from '../helpers/gatewayMock';
 
 const PROJECT_ID = parseWorkspaceId('fa4d3418-6e8c-4ffe-8a6a-b645a7c20a34');
 const LOCATION_ID = parseLocationId('10fa7019-aa41-4e67-a4a0-8095873028c8');
@@ -68,12 +69,6 @@ function makeSnapshotSseResponse(snapshotId: string, text: string): Response {
   return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
 }
 
-function parseJsonRecord(rawBody: string): Readonly<Record<string, unknown>> {
-  const parsed: unknown = JSON.parse(rawBody || '{}');
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-  return Object.fromEntries(Object.entries(parsed));
-}
-
 function readStr(rec: Readonly<Record<string, unknown>>, key: string): string {
   const val = rec[key];
   return typeof val === 'string' ? val : '';
@@ -107,27 +102,6 @@ function makeProfileWire(
       capabilities: [],
       rolePromptDigestHex: null,
     },
-  };
-}
-
-function makeCliSettingsWire(): unknown {
-  const makeTool = (tool: 'codex' | 'agy', displayName: string) => ({
-    tool,
-    display_name: displayName,
-    configured_path: null,
-    effective_path: `/usr/bin/${tool}`,
-    source: 'path',
-    detected_candidates: [`/usr/bin/${tool}`],
-    executable_valid: true,
-    version: '1.0.0',
-    login_state: 'logged_in',
-    login_detail: 'authenticated',
-    json_stream_mode: 'jsonl',
-    notes: [],
-  });
-  return {
-    tools: [makeTool('codex', 'Codex CLI'), makeTool('agy', 'Antigravity CLI')],
-    detected_at_ms: 1_795_000_000_000,
   };
 }
 
@@ -392,12 +366,10 @@ function makeBaseGatewayFallback(
 
 function renderTestApp(fetchImpl: typeof fetch) {
   rememberSelectedProject(PROJECT_ID);
+  installDesktopBridge(createStubDesktopBridge({ pickedPath: HOST_PATH }));
   return render(
     <App
       client={new GatewayClient({ baseUrl: 'http://127.0.0.1:7979', fetchImpl })}
-      streamStore={new StreamBufferStore()}
-      realtimeStore={new RealtimeSyncStore()}
-      desktopBridge={createStubDesktopBridge({ pickedPath: HOST_PATH })}
       initialCenterView="empty"
     />,
   );
@@ -428,6 +400,7 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
   });
 
   it('sends absolute workspaceHostPath instead of relative_root, enforces sequential 3-Wave dispatch, and stops downstream waves when Wave 1 returns 400 INVALID_INPUT', async () => {
@@ -535,7 +508,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       modelId: 'gpt-6.2-astra',
       effect: 'high',
       workspaceHostPath: HOST_PATH,
-      stagedDagWaves: true,
       pollIntervalMs: 5,
       agentSlots: [
         { slotIndex: 1, rosterName: 'coordinator', role: 'COORDINATOR', provider: 'codex', modelId: 'gpt-6.2-astra', effect: 'high' },
@@ -576,7 +548,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         modelId: 'gpt-6.2-astra',
         effect: 'high',
         workspaceHostPath: HOST_PATH,
-        stagedDagWaves: true,
         pollIntervalMs: 5,
         prompt: 'Verify 400 rejection semantics',
         observer: {
@@ -591,7 +562,10 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
   });
 
   it('projects live 3-Wave DAG nodes, edges, KPIs, and node output streams in DagStudioCanvasView without duplicate composer preview', async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const pollRunOnce = (): Promise<unknown> =>
+      act(() => vi.advanceTimersByTimeAsync(DEFAULT_DAG_RUN_WATCH_INTERVAL_MS));
     const wave1Gate = createDeferred();
     const wave2Gate = createDeferred();
     const dispatchWorktrees: string[] = [];
@@ -708,7 +682,8 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     await user.click(screen.getByTestId('agent-count-option-4'));
     await user.selectOptions(screen.getByTestId<HTMLSelectElement>('composer-slot-role-3'), 'WORKER');
     await user.selectOptions(screen.getByTestId<HTMLSelectElement>('composer-slot-role-4'), 'VERIFIER');
-    await user.type(screen.getByLabelText('프롬프트 입력'), '3-Wave DAG live verification');
+    await user.click(screen.getByLabelText('프롬프트 입력'));
+    await user.paste('3-Wave DAG live verification');
     await user.click(screen.getByRole('button', { name: '보내기' }));
 
     const studio = await screen.findByTestId('dag-studio-canvas-view');
@@ -739,11 +714,13 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
     expect(within(studio).getByTestId(`dag-studio-node-${verifier.memberId}`).getAttribute('data-node-status')).toBe('pending');
 
     wave1Gate.resolve();
+    await pollRunOnce();
     await waitFor(() => {
       expect(within(studio).getByTestId(`dag-studio-node-${coord.memberId}`).getAttribute('data-node-status')).toBe('verified');
     });
 
     wave2Gate.resolve();
+    await pollRunOnce();
     await waitFor(() => {
       expect(within(studio).getByTestId(`dag-studio-node-${verifier.memberId}`).getAttribute('data-node-status')).toBe('verified');
     });

@@ -16,7 +16,6 @@ import type {
 import type { DiscussionRoomClient } from './runDiscussion';
 
 export interface InFlightPlanHandoff {
-  readonly sessionId: string;
   readonly runNonce: number;
   readonly controller: AbortController;
   readonly clientStartedAtMs: number;
@@ -64,7 +63,6 @@ export class DiscussionPlanHandoffRegistry {
     const runNonce = ++this.nextRunNonce;
     const controller = new AbortController();
     const entry: InFlightPlanHandoff = {
-      sessionId,
       runNonce,
       controller,
       clientStartedAtMs: initialProgress.clientStartedAtMs ?? initialProgress.startedAtMs,

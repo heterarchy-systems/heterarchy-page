@@ -9,8 +9,6 @@ export interface HybridEdgeConnection {
   readonly downstreamId: string;
   readonly kind: 'handoff' | 'feedback';
   readonly eventSeq: number | null;
-  readonly roundOrdinal: number | null;
-  readonly attemptOrdinal: number | null;
   readonly receipt: EdgeDispatchedPromptReceipt | null;
   readonly fallbackSummary: string | null;
   readonly fallbackPromptText: string | null;
@@ -93,8 +91,6 @@ function appendRecipientFeedbackEdges(params: {
       downstreamId,
       kind: isFeedbackEdgeKind(nodeRoleById, upstreamId, downstreamId),
       eventSeq: evt.seq,
-      roundOrdinal: null,
-      attemptOrdinal: null,
       receipt: null,
       fallbackSummary: evt.body,
       fallbackPromptText: evt.body,
@@ -154,8 +150,6 @@ function buildSingleFallbackEdge(params: {
     downstreamId: edge.downstream,
     kind: isFeedbackEdgeKind(nodeRoleById, edge.upstream, edge.downstream),
     eventSeq: matchedEvt?.seq ?? null,
-    roundOrdinal: null,
-    attemptOrdinal: null,
     receipt: null,
     fallbackSummary: matchedEvt?.body ?? null,
     fallbackPromptText: matchedEvt?.body ?? null,
@@ -208,8 +202,6 @@ function appendReceiptEdges(params: {
       downstreamId,
       kind: isFeedbackEdgeKind(nodeRoleById, upstreamId, downstreamId),
       eventSeq: receipt.eventSeq,
-      roundOrdinal: receipt.roundOrdinal,
-      attemptOrdinal: receipt.attemptOrdinal,
       receipt,
       fallbackSummary: receipt.senderTurnSummary,
       fallbackPromptText: receipt.assembledCliPrompt,
@@ -254,8 +246,6 @@ export function mergeReceiptsAndGraphEdges(params: {
       downstreamId: edge.downstream,
       kind: isFeedbackEdgeKind(nodeRoleById, edge.upstream, edge.downstream),
       eventSeq: null,
-      roundOrdinal: null,
-      attemptOrdinal: null,
       receipt: null,
       fallbackSummary: null,
       fallbackPromptText: null,

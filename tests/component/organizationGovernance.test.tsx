@@ -7,7 +7,6 @@ import { decodeOrganizationSuccessorSelection } from '../../src/renderer/api/org
 import { SelectionDetail } from '../../src/renderer/components/center/governance/SelectionDetail';
 import { OrganizationModeView } from '../../src/renderer/components/center/OrganizationModeView';
 import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
-import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
 import { i18n } from '../../src/renderer/i18n';
 import { expectRecord } from '../../src/shared/decode';
 import {
@@ -41,22 +40,9 @@ import {
 } from '../fixtures/organizationGovernanceWire';
 import { MEMBER_C_PARTICIPATION_ID, MEMBER_C_PROFILE_ID, leadershipWire } from '../fixtures/organizationMissionWire';
 import capture from '../fixtures/successorSelectionCapture.json';
+import { activeProfileView } from '../helpers/organizationProjection';
 
-function profile(profileId: string, displayName: string): AgentProfileView {
-  return {
-    profileId,
-    stableName: displayName.toLowerCase(),
-    displayName,
-    providerFamily: 'claude',
-    preferredModel: null,
-    preferredReasoning: null,
-    lifecycleState: 'active',
-    baseCapabilities: [],
-    revision: 1,
-  };
-}
-
-const PROFILES = [profile(ORCH_PROFILE_ID, 'Astra'), profile(MEMBER_A_PROFILE_ID, 'Sol'), profile(MEMBER_B_PROFILE_ID, 'Luna'), profile(MEMBER_C_PROFILE_ID, 'Vega')];
+const PROFILES = [activeProfileView(ORCH_PROFILE_ID, 'Astra'), activeProfileView(MEMBER_A_PROFILE_ID, 'Sol'), activeProfileView(MEMBER_B_PROFILE_ID, 'Luna'), activeProfileView(MEMBER_C_PROFILE_ID, 'Vega')];
 const MEMBERS = [
   memberWire(MEMBER_A_PROFILE_ID, MEMBER_A_PARTICIPATION_ID, 'Sol', null),
   memberWire(MEMBER_B_PROFILE_ID, MEMBER_B_PARTICIPATION_ID, 'Luna', null),
@@ -100,7 +86,6 @@ function fakeGateway(governance: Record<string, unknown>, onPost: (request: Seen
   };
   const client = new GatewayClient({
     baseUrl: 'https://gateway.test',
-    getAuth: () => ({ orchestrationToken: 'orch-token' }),
     fetchImpl: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       const raw = init?.body;

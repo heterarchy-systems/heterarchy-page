@@ -450,7 +450,6 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
     const activeSteps = sessionToActiveSteps(decoded);
     expect(activeSteps[0]?.participantId).toBe('seat-3');
     expect(activeSteps[0]?.participantDisplayName).toBe('리스크 감사관');
-    expect(activeSteps[0]?.phaseId).toBe('phase-1-opening');
 
     const result = sessionToResult(decoded, turns);
     expect(result?.participantFailures).toHaveLength(1);
@@ -800,12 +799,7 @@ describe('Discussion v0.2 multi-party decoders and adapters', () => {
         b: [],
       },
       moderatorSystemPromptId: 'comparison',
-      totalCallBudget: 15,
-      maxConcurrency: 2,
     });
-    expect(wireReq.participants).toBeUndefined();
-    expect(wireReq.totalCallBudget).toBeUndefined();
-    expect(wireReq.maxConcurrency).toBeUndefined();
     expect(wireReq.moderatorSystemPromptId).toBe('comparison');
     expect(wireReq.models.moderator.attachedSkills).toEqual(['discussion-neutral-moderator']);
     expect(wireReq.models.a.attachedSkills).toEqual(['code-review']);

@@ -14,7 +14,7 @@ import type { AgentProfileView } from '../../types/uiModels';
 import { isRetiredTeam, resolveMemberName, resolveProfileName } from '../organizationLedgerUi';
 import { resolveMemberModelBadge, resolveProfileModelBadge } from './organizationModelBadges';
 import { TreeStopTeamButton } from './OrganizationStopControls';
-import { hasOpenTeamRun, hasOwnedOpenTeamRun } from './useOrganizationLiveSync';
+import { hasOpenTeamRun, hasOwnedOpenTeamRun } from './useOrganizationStopActions';
 import type {
   ResolvedAgentModelBadge,
   TeamFolderActivityProjection,

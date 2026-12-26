@@ -83,6 +83,7 @@ describe('RealtimeSyncStore', () => {
       },
     });
     expect(epochJump).toBe('resync_required');
+    expect(store.getSnapshot().resyncNotice?.lastDeliveredSequence).toBe(1);
     expect(store.getSnapshot().mutationsLocked).toBe(true);
     expect(() => store.assertMutationsUnlocked()).toThrow(ResyncLockActiveError);
   });
@@ -328,9 +329,7 @@ describe('RealtimeSyncStore', () => {
 
   it('reconnects with exponential backoff on offline errors, resets backoff after accepted events, and cancels timers on dispose', async () => {
     vi.useFakeTimers();
-    const store = new RealtimeSyncStore({
-      backoff: { initialDelayMs: 500, maxDelayMs: 4000, multiplier: 2 },
-    });
+    const store = new RealtimeSyncStore();
     const encoder = new TextEncoder();
     const streamControllers: ReadableStreamDefaultController<Uint8Array>[] = [];
     const seenLastEventIds: (string | null)[] = [];
@@ -442,9 +441,7 @@ describe('RealtimeSyncStore', () => {
 
   it('stops retrying on non-retryable 4xx HTTP errors', async () => {
     vi.useFakeTimers();
-    const store = new RealtimeSyncStore({
-      backoff: { initialDelayMs: 100, maxDelayMs: 1000, multiplier: 2 },
-    });
+    const store = new RealtimeSyncStore();
     let fetchAttempt = 0;
 
     const client = new GatewayClient({

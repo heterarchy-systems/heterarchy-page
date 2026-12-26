@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import type {
-  ComposerAgentSlotSpec,
   ConsoleProjectItem,
   DagBlueprintDraftItem,
   DagRun,
@@ -9,7 +8,7 @@ import type {
 import { useDagConvergenceProjection } from '../../app/useDagConvergenceProjection';
 import { TW_BTN_SECONDARY } from '../../styles/twTokens';
 import { RefreshIcon } from '../icons/MonolineIcons';
-import type { ApprovalMode, DagRunView } from '../types/uiModels';
+import type { DagRunView } from '../types/uiModels';
 import { DagWorkbenchBody } from './DagWorkbenchBody';
 import { DagWorkbenchEscalationBanner } from './DagWorkbenchEscalationBanner';
 import { DagWorkbenchHeader } from './DagWorkbenchHeader';
@@ -42,15 +41,12 @@ export interface ProjectRunsProps {
   readonly dagRunHistory?: readonly DagRunView[] | undefined;
   readonly blueprintDrafts?: readonly DagBlueprintDraftItem[] | undefined;
   readonly selectedBlueprintId?: string | null | undefined;
-  readonly agentSlots?: readonly ComposerAgentSlotSpec[] | undefined;
-  readonly approvalMode?: ApprovalMode | undefined;
   readonly onSelectRun?: ((run: DagRun) => void) | undefined;
   readonly onLaunchBlueprint?: ((draft: DagBlueprintDraftItem) => void) | undefined;
   readonly onOpenDecisionInbox?: ((dagRunId: string) => void) | undefined;
   readonly onResumeRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
   readonly onAbortRun?: ((workspaceId: string, dagRunId: string, signal?: AbortSignal) => Promise<void>) | undefined;
   readonly onTerminalRunObserved?: ((run: DagRun) => void) | undefined;
-  readonly onOpen?: ((id: string, workspaceId: string) => void) | undefined;
 }
 
 const muted = 'text-[var(--muted-foreground)]';
@@ -86,7 +82,10 @@ function useRunList({ client, project, online }: ProjectRunsProps) {
       if (!signal.aborted) timer = setTimeout(() => { void load(true); }, 15_000);
     };
     void load(false);
-    return () => { controller.abort(); clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [client, online, workspace, version]);
 
   return {

@@ -1,21 +1,25 @@
 import {
-  WireDecodeError,
-  decodeArray,
+  decodeStringList,
+  enumOf,
   expectBoolean,
-  expectEnum,
   expectInteger,
   expectNonEmptyString,
-  expectNullable,
   expectOptionalField,
   expectRecord,
   expectString,
-  requireField,
+  field,
+  listOf,
+  nonNegativeInt,
+  nullableField,
+  optionalNullableField,
+  positiveInt,
+  WireDecodeError,
+  nullableOf,
 } from '../../shared/decode';
 import { parseWorkspaceId } from '../../shared/ids';
 import type {
   CreateNativeOrganizationRequest,
   CreateNativeOrganizationResponse,
-  DeleteOrganizationRecordsResponse,
   DeleteOrganizationResponse,
   NativeOrganization,
   NativeOrganizationCapacity,
@@ -45,21 +49,6 @@ const LEADERSHIP_BASES: readonly NativeTeamLeadershipBasis[] = [
   'VACATED',
 ];
 
-export type FieldDecoder<T> = (value: unknown, path: string) => T;
-
-export function field<T>(rec: Record<string, unknown>, key: string, path: string, decode: FieldDecoder<T>): T {
-  return decode(requireField(rec, key, path), `${path}.${key}`);
-}
-
-export function nullableField<T>(
-  rec: Record<string, unknown>,
-  key: string,
-  path: string,
-  decode: FieldDecoder<T>,
-): T | null {
-  return expectNullable(requireField(rec, key, path), `${path}.${key}`, decode);
-}
-
 export function expectUuid(value: unknown, path: string): string {
   const raw = expectString(value, path);
   if (!UUID_PATTERN.test(raw)) {
@@ -67,9 +56,6 @@ export function expectUuid(value: unknown, path: string): string {
   }
   return raw.toLowerCase();
 }
-
-const nonNegativeInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 0 });
-const revisionInt: FieldDecoder<number> = (value, path) => expectInteger(value, path, { min: 1 });
 
 function decodeTeamCreator(value: unknown, path: string): OrganizationTeamCreatorRecord {
   const rec = expectRecord(value, path);
@@ -95,7 +81,7 @@ export function decodeOrganizationTeamWire(value: unknown, path: string): Organi
     workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
     name: field(rec, 'name', path, expectString),
     purpose: field(rec, 'purpose', path, expectString),
-    state: field(rec, 'state', path, (v, p) => expectEnum(v, p, TEAM_STATES)),
+    state: field(rec, 'state', path, enumOf(TEAM_STATES)),
     revision: field(rec, 'revision', path, nonNegativeInt),
     createdBy: field(rec, 'createdBy', path, decodeTeamCreator),
     createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
@@ -117,10 +103,8 @@ export function decodeOrganizationTeamMemberWire(
     profileId: nullableField(rec, 'profileId', path, expectNonEmptyString),
     displayName: nullableField(rec, 'displayName', path, expectString),
     role: nullableField(rec, 'role', path, expectString),
-    personaSkillId:
-      expectOptionalField(rec, 'personaSkillId', path, (v, p) => expectNullable(v, p, expectString)) ??
-      null,
-    state: field(rec, 'state', path, (v, p) => expectEnum(v, p, JOINED_MEMBER_STATES)),
+    personaSkillId: optionalNullableField(rec, 'personaSkillId', path, expectString),
+    state: field(rec, 'state', path, enumOf(JOINED_MEMBER_STATES)),
     revision: field(rec, 'revision', path, nonNegativeInt),
     joinedAtMs: field(rec, 'joinedAtMs', path, nonNegativeInt),
     leftAtMs: nullableField(rec, 'leftAtMs', path, nonNegativeInt),
@@ -132,7 +116,7 @@ function decodeOptionalNullableString(
   key: string,
   path: string,
 ): string | null | undefined {
-  return expectOptionalField(rec, key, path, (v, p) => expectNullable(v, p, expectString));
+  return expectOptionalField(rec, key, path, nullableOf(expectString));
 }
 
 function decodeOrchestrator(value: unknown, path: string): NativeOrganizationOrchestrator {
@@ -156,8 +140,8 @@ export function decodeNativeOrganization(value: unknown, path: string): NativeOr
     organizationId: field(rec, 'organizationId', path, expectUuid),
     displayName: field(rec, 'displayName', path, expectNonEmptyString),
     purpose: field(rec, 'purpose', path, expectString),
-    state: field(rec, 'state', path, (v, p) => expectEnum(v, p, ['ACTIVE', 'ARCHIVED'] as const)),
-    revision: field(rec, 'revision', path, revisionInt),
+    state: field(rec, 'state', path, enumOf(['ACTIVE', 'ARCHIVED'] as const)),
+    revision: field(rec, 'revision', path, positiveInt),
     orchestrator: field(rec, 'orchestrator', path, decodeOrchestrator),
     workspaceId: nullableField(rec, 'workspaceId', path, expectUuid),
     createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
@@ -224,9 +208,7 @@ export function decodeProjectOrganizationsResponse(
     throw new WireDecodeError(`${path}.projectId`, 'does not match the requested project');
   }
   const workspaceId = field(rec, 'workspaceId', path, expectUuid);
-  const organizations = field(rec, 'organizations', path, (v, p) =>
-    decodeArray(v, p, decodeWorkspaceOrganizationEntry),
-  );
+  const organizations = field(rec, 'organizations', path, listOf(decodeWorkspaceOrganizationEntry));
   return { projectId, workspaceId, organizations };
 }
 
@@ -236,37 +218,9 @@ export function decodeDeleteOrganizationResponse(value: unknown): DeleteOrganiza
   return {
     organizationId: field(rec, 'organization_id', path, expectNonEmptyString),
     deleted: field(rec, 'deleted', path, expectBoolean),
-    deletedDagRunIds: field(rec, 'deleted_dag_run_ids', path, (v, p) =>
-      decodeArray(v, p, expectString),
-    ),
-    deletedTeamIds: field(rec, 'deleted_team_ids', path, (v, p) =>
-      decodeArray(v, p, expectString),
-    ),
-    deletedScheduleIds: field(rec, 'deleted_schedule_ids', path, (v, p) =>
-      decodeArray(v, p, expectString),
-    ),
-    deletedCeoMessageCount: field(rec, 'deleted_ceo_message_count', path, nonNegativeInt),
-  };
-}
-
-export function decodeDeleteOrganizationRecordsResponse(
-  value: unknown,
-): DeleteOrganizationRecordsResponse {
-  const path = 'console.deleteOrganizationRecords';
-  const rec = expectRecord(value, path);
-  return {
-    deletedOrganizationIds: field(rec, 'deleted_organization_ids', path, (v, p) =>
-      decodeArray(v, p, expectString),
-    ),
-    deletedDagRunIds: field(rec, 'deleted_dag_run_ids', path, (v, p) =>
-      decodeArray(v, p, expectString),
-    ),
-    deletedTeamIds: field(rec, 'deleted_team_ids', path, (v, p) =>
-      decodeArray(v, p, expectString),
-    ),
-    deletedScheduleIds: field(rec, 'deleted_schedule_ids', path, (v, p) =>
-      decodeArray(v, p, expectString),
-    ),
+    deletedDagRunIds: field(rec, 'deleted_dag_run_ids', path, decodeStringList),
+    deletedTeamIds: field(rec, 'deleted_team_ids', path, decodeStringList),
+    deletedScheduleIds: field(rec, 'deleted_schedule_ids', path, decodeStringList),
     deletedCeoMessageCount: field(rec, 'deleted_ceo_message_count', path, nonNegativeInt),
   };
 }
@@ -275,16 +229,16 @@ function decodeCapacity(value: unknown, path: string): NativeOrganizationCapacit
   const rec = expectRecord(value, path);
   return {
     teamsUsed: field(rec, 'teamsUsed', path, nonNegativeInt),
-    teamsLimit: field(rec, 'teamsLimit', path, revisionInt),
+    teamsLimit: field(rec, 'teamsLimit', path, positiveInt),
     agentsUsed: field(rec, 'agentsUsed', path, nonNegativeInt),
-    agentsLimit: field(rec, 'agentsLimit', path, revisionInt),
-    teamMembersLimit: field(rec, 'teamMembersLimit', path, revisionInt),
+    agentsLimit: field(rec, 'agentsLimit', path, positiveInt),
+    teamMembersLimit: field(rec, 'teamMembersLimit', path, positiveInt),
   };
 }
 
 export function decodeLeadership(value: unknown, path: string): NativeTeamLeadership {
   const rec = expectRecord(value, path);
-  const state = field(rec, 'state', path, (v, p) => expectEnum(v, p, LEADERSHIP_STATES));
+  const state = field(rec, 'state', path, enumOf(LEADERSHIP_STATES));
   const leaderParticipationId = nullableField(rec, 'leaderParticipationId', path, expectUuid);
   const leaderProfileId = nullableField(rec, 'leaderProfileId', path, expectUuid);
   const leaderless = state === 'LEADERLESS';
@@ -295,8 +249,8 @@ export function decodeLeadership(value: unknown, path: string): NativeTeamLeader
     state,
     leaderParticipationId,
     leaderProfileId,
-    revision: field(rec, 'revision', path, revisionInt),
-    basis: field(rec, 'basis', path, (v, p) => expectEnum(v, p, LEADERSHIP_BASES)),
+    revision: field(rec, 'revision', path, positiveInt),
+    basis: field(rec, 'basis', path, enumOf(LEADERSHIP_BASES)),
     updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
   };
 }
@@ -315,7 +269,7 @@ function decodeOrganizationTeam(
     team,
     maxMembers: field(rec, 'maxMembers', path, (v, p) => expectInteger(v, p, { min: 2, max: 8 })),
     leadership: field(rec, 'leadership', path, decodeLeadership),
-    members: field(rec, 'members', path, (v, p) => decodeArray(v, p, decodeOrganizationTeamMemberWire)),
+    members: field(rec, 'members', path, listOf(decodeOrganizationTeamMemberWire)),
   };
 }
 
@@ -332,8 +286,7 @@ export function decodeNativeOrganizationLedger(
   return {
     organization,
     capacity: field(rec, 'capacity', path, decodeCapacity),
-    teams: field(rec, 'teams', path, (v, p) =>
-      decodeArray(v, p, (item, itemPath) => decodeOrganizationTeam(item, itemPath, expectedOrganizationId)),
+    teams: field(rec, 'teams', path, listOf((item, itemPath) => decodeOrganizationTeam(item, itemPath, expectedOrganizationId)),
     ),
   };
 }

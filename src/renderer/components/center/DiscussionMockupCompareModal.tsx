@@ -5,7 +5,6 @@ import { buildSandboxedMockupSrcDoc, type ExtractedUiMockup } from '../common/ui
 
 export interface DiscussionArenaMockupEntry {
   readonly id: string;
-  readonly turnSeq: number;
   readonly roundIndex: number;
   readonly speakerName: string;
   readonly speakerKey: string;

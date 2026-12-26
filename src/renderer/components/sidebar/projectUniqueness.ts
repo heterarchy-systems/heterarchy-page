@@ -4,8 +4,6 @@ export interface ExistingProjectSummary {
   readonly workspaceId: string;
   readonly displayName: string;
   readonly locator: string;
-  readonly relativeRoot?: string | undefined;
-  readonly isLocalDraft?: boolean | undefined;
 }
 
 export interface ProjectDuplicateCandidate {
@@ -21,12 +19,7 @@ export interface ProjectDuplicateMatch {
   readonly message: string;
 }
 
-/**
- * Normalizes a local filesystem path or workspace locator for deterministic duplicate detection.
- * - Converts backslashes to forward slashes
- * - Collapses redundant `/` and `/./` segments
- * - Trims trailing slashes (preserving root `/`)
- */
+/** Path form used for duplicate detection: forward slashes, no empty or `.` segments, no trailing slash. */
 export function normalizeProjectPath(rawPath: string): string {
   const trimmed = rawPath.trim().replace(/\\/g, '/');
   if (trimmed.length === 0) {
@@ -60,16 +53,7 @@ function matchesExistingProjectPath(
   candidatePath: string,
 ): boolean {
   const existingLocator = normalizeProjectPath(existing.locator);
-  if (existingLocator.length > 0 && existingLocator === candidatePath) {
-    return true;
-  }
-  const existingRelativeRoot =
-    existing.relativeRoot !== undefined ? normalizeProjectPath(existing.relativeRoot) : '';
-  return (
-    existingRelativeRoot.length > 0 &&
-    existingRelativeRoot !== '.' &&
-    existingRelativeRoot === candidatePath
-  );
+  return existingLocator.length > 0 && existingLocator === candidatePath;
 }
 
 function resolveCandidateNormalizedName(candidate: ProjectDuplicateCandidate): string {

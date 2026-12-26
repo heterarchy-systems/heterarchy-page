@@ -32,6 +32,7 @@ import {
   formatPersonaCategoryLabel,
 } from './personaCategoryHelpers';
 import { resolvePersonaDefaultBinding } from './discussionSeatProfileBinding';
+import { describeError } from '../../api/gatewayErrors';
 
 export interface DiscussionPackBuilderPanelProps {
   readonly initialDraft: DiscussionPackBuilderDraft;
@@ -356,7 +357,7 @@ export function DiscussionPackBuilderPanel({
     } catch (error: unknown) {
       setErrorMessage({
         kind: 'text',
-        text: error instanceof Error ? error.message : t('discussionSetup.packBuilder.saveFailed'),
+        text: describeError(error, t('discussionSetup.packBuilder.saveFailed')),
       });
     } finally {
       setBusy(false);

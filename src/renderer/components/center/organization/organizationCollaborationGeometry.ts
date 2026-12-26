@@ -26,8 +26,6 @@ export interface RoundTableSeatSpec {
 
 export interface RoundTableSeatBox {
   readonly id: string;
-  readonly seatIndex: number;
-  readonly angleRad: number;
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -236,8 +234,6 @@ export function computeRoundTableStage(
     const y = scy - spec.height / 2;
     const box: RoundTableSeatBox = {
       id: spec.id,
-      seatIndex: idx,
-      angleRad,
       x,
       y,
       width: spec.width,

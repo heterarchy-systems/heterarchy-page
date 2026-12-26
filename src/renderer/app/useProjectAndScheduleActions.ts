@@ -155,7 +155,6 @@ function useScheduleAndBlueprintActions(params: ProjectAndScheduleParams) {
       { kind: 'native', mode: 'dag', count: Math.max(2, Math.min(12, request.memberCount + 1)) },
       {
         forceNewThread: true,
-        openStudio: true,
         teamId: request.teamId,
         organizationId: request.organizationId,
         targetWorkspace: target,

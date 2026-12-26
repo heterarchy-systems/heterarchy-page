@@ -253,10 +253,9 @@ function useArenaSidebarDerivations(
         turns: props.turns,
         steps: props.steps,
         running: props.running,
-        appliedPersonas: props.appliedPersonas,
         t,
       }),
-    [props.multiparty, props.turns, props.steps, props.running, props.appliedPersonas, t],
+    [props.multiparty, props.turns, props.steps, props.running, t],
   );
   const resolvedCompactions = useMemo(
     () => resolveDiscussionCompactionState(props.compactions),

@@ -258,7 +258,6 @@ describe('Wave 2A G4 convergence, #seq receipts & R4 usage contracts', () => {
         rosterName: `${role.toLowerCase()}-1`,
         roleKind: role as DagRunView['members'][number]['roleKind'],
         workspaceMode: 'INHERIT',
-        worktreePath: null,
         memberState: 'WAITING',
         profileId: PROFILE_ID,
         modelLabel: 'gpt-6.2-sol · high',
@@ -321,7 +320,6 @@ describe('Wave 2A G4 convergence, #seq receipts & R4 usage contracts', () => {
         promptReceipts: [],
       },
       selectedRoundOrdinal: 1,
-      nodeStatusOf: () => 'verified',
     });
 
     expect(hybrid.hasHybridLoop).toBe(true);

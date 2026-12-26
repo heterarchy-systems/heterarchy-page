@@ -14,7 +14,6 @@ import {
 } from './dagStudioStatusHelpers';
 
 export interface DagStudioHeaderBarProps {
-  readonly embeddedInExecutions: boolean;
   readonly title: string;
   readonly inlineRunStatus: DagRetryAndActivityState['inlineRunStatus'];
   readonly canonicalVerdict: CanonicalSettlementVerdictView;
@@ -74,7 +73,6 @@ function ClockElapsedIcon({
 }
 
 function DagStudioTitleAndMetrics(props: {
-  readonly embeddedInExecutions: boolean;
   readonly title: string;
   readonly inlineRunStatus: DagRetryAndActivityState['inlineRunStatus'];
   readonly canonicalVerdict: CanonicalSettlementVerdictView;
@@ -101,20 +99,16 @@ function DagStudioTitleAndMetrics(props: {
   return (
     <div className="min-w-0 flex-1 space-y-2">
       <div className="flex flex-wrap items-center gap-2.5">
-        {!props.embeddedInExecutions ? (
-          <>
-            <button
-              type="button"
-              aria-label={t('dag.studio.backAria')}
-              onClick={props.onBackToConversation}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] whitespace-nowrap shrink-0"
-            >
-              <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>{t('dag.studio.back')}</span>
-            </button>
-            <span className="h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
-          </>
-        ) : null}
+        <button
+          type="button"
+          aria-label={t('dag.studio.backAria')}
+          onClick={props.onBackToConversation}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--secondary)] hover:text-[var(--foreground)] whitespace-nowrap shrink-0"
+        >
+          <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" />
+          <span>{t('dag.studio.back')}</span>
+        </button>
+        <span className="h-3.5 w-px bg-[var(--border)]" aria-hidden="true" />
 
         <h2 className="text-base font-semibold tracking-tight text-[var(--foreground)] truncate">
           {props.title}
@@ -215,7 +209,6 @@ export function DagStudioHeaderBar(props: DagStudioHeaderBarProps): ReactElement
   return (
     <header className="border-b border-[var(--border)] pb-4 flex flex-wrap items-start justify-between gap-4">
       <DagStudioTitleAndMetrics
-        embeddedInExecutions={props.embeddedInExecutions}
         title={props.title}
         inlineRunStatus={props.inlineRunStatus}
         canonicalVerdict={props.canonicalVerdict}

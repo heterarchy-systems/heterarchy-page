@@ -78,7 +78,10 @@ function TeamBuilderDialog(props: {
           profiles={props.profiles}
           availableSkills={props.availableSkills}
           onCancel={onClose}
-          onSubmit={async (input) => { await props.onSubmit(input); onClose(); }}
+          onSubmit={async (input) => {
+            await props.onSubmit(input);
+            onClose();
+          }}
         />
       </div>
     </div>

@@ -33,6 +33,7 @@ import {
 } from './organizationPresetDraft';
 import { PresetHeaderFields, TeamsSectionBlock } from './OrganizationPresetFormFields';
 import { MemberFieldsRow } from './OrganizationPresetMemberFields';
+import { describeError } from '../../../api/gatewayErrors';
 
 interface OrganizationPresetModalProps {
   readonly mode: 'create' | 'edit';
@@ -154,7 +155,7 @@ export function OrganizationPresetModal({
       await onSubmit(built.input);
       onClose();
     } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : String(err));
+      setSubmitError(describeError(err));
     } finally {
       setSubmitting(false);
     }

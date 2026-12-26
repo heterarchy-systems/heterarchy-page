@@ -16,7 +16,6 @@ export async function getDiscussionHarnessTemplate(ctx: GatewayClientContext, pr
     const raw = await ctx.requestJson(
       'GET',
       `/diagnostics/console/discussion/harness${query}`,
-      'none',
       undefined,
       signal,
     );
@@ -27,7 +26,6 @@ export async function listDiscussionPersonas(ctx: GatewayClientContext, signal?:
     const raw = await ctx.requestJson(
       'GET',
       '/diagnostics/console/discussion/personas',
-      'none',
       undefined,
       signal,
     );
@@ -43,7 +41,6 @@ export async function upsertDiscussionPersona(ctx: GatewayClientContext, request
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/discussion/personas',
-      'none',
       wireBody,
       signal,
     );
@@ -54,7 +51,6 @@ export async function deleteDiscussionPersona(ctx: GatewayClientContext, persona
     const raw = await ctx.requestJson(
       'DELETE',
       `/diagnostics/console/discussion/personas/${encodeURIComponent(personaId)}`,
-      'none',
       undefined,
       signal,
     );
@@ -62,15 +58,15 @@ export async function deleteDiscussionPersona(ctx: GatewayClientContext, persona
   }
 
 export async function listModeratorSystemPrompts(ctx: GatewayClientContext, signal?: AbortSignal): Promise<ModeratorSystemPromptListResponse> {
-    return decodeModeratorSystemPromptListResponse(await ctx.requestJson('GET', '/diagnostics/console/discussion/moderator-prompts', 'none', undefined, signal));
+    return decodeModeratorSystemPromptListResponse(await ctx.requestJson('GET', '/diagnostics/console/discussion/moderator-prompts', undefined, signal));
   }
 
 export async function upsertModeratorSystemPrompt(ctx: GatewayClientContext, request: UpsertModeratorSystemPromptRequest, signal?: AbortSignal): Promise<ModeratorSystemPromptItem> {
-    return decodeModeratorSystemPromptItem(await ctx.requestJson('POST', '/diagnostics/console/discussion/moderator-prompts', 'none', buildUpsertModeratorSystemPromptWireBody(request), signal));
+    return decodeModeratorSystemPromptItem(await ctx.requestJson('POST', '/diagnostics/console/discussion/moderator-prompts', buildUpsertModeratorSystemPromptWireBody(request), signal));
   }
 
 export async function deleteModeratorSystemPrompt(ctx: GatewayClientContext, promptId: string, signal?: AbortSignal): Promise<ModeratorSystemPromptDeleteResponse> {
-    return decodeModeratorSystemPromptDeleteResponse(await ctx.requestJson('DELETE', `/diagnostics/console/discussion/moderator-prompts/${encodeURIComponent(promptId)}`, 'none', undefined, signal));
+    return decodeModeratorSystemPromptDeleteResponse(await ctx.requestJson('DELETE', `/diagnostics/console/discussion/moderator-prompts/${encodeURIComponent(promptId)}`, undefined, signal));
   }
 
 export async function listDiscussions(ctx: GatewayClientContext, workspaceId?: string | null, signal?: AbortSignal): Promise<DiscussionListResponse> {
@@ -78,15 +74,15 @@ export async function listDiscussions(ctx: GatewayClientContext, workspaceId?: s
       workspaceId !== undefined && workspaceId !== null && workspaceId.trim().length > 0
         ? `?workspace_id=${encodeURIComponent(workspaceId.trim())}`
         : '';
-    return decodeDiscussionListResponse(await ctx.requestJson('GET', `/diagnostics/console/discussions${query}`, 'none', undefined, signal));
+    return decodeDiscussionListResponse(await ctx.requestJson('GET', `/diagnostics/console/discussions${query}`, undefined, signal));
   }
 
 export async function createDiscussion(ctx: GatewayClientContext, request: CreateDiscussionSessionRequest, signal?: AbortSignal): Promise<DiscussionSessionResponse> {
-    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', '/diagnostics/console/discussions', 'none', buildCreateDiscussionWireBody(request), signal));
+    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', '/diagnostics/console/discussions', buildCreateDiscussionWireBody(request), signal));
   }
 
 export async function getDiscussion(ctx: GatewayClientContext, sessionId: string, signal?: AbortSignal): Promise<DiscussionSessionResponse> {
-    return decodeDiscussionSessionResponse(await ctx.requestJson('GET', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}`, 'none', undefined, signal));
+    return decodeDiscussionSessionResponse(await ctx.requestJson('GET', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}`, undefined, signal));
   }
 
 export async function updateDiscussion(ctx: GatewayClientContext, sessionId: string, patch: UpdateDiscussionSessionRequest, signal?: AbortSignal): Promise<DiscussionSessionResponse> {
@@ -96,38 +92,37 @@ export async function updateDiscussion(ctx: GatewayClientContext, sessionId: str
       ...(patch.adrReceipt !== undefined ? { adrReceipt: patch.adrReceipt } : {}),
       ...(patch.planLaunch !== undefined ? { planLaunch: patch.planLaunch } : {}),
     };
-    return decodeDiscussionSessionResponse(await ctx.requestJson('PATCH', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}`, 'none', wireBody, signal));
+    return decodeDiscussionSessionResponse(await ctx.requestJson('PATCH', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}`, wireBody, signal));
   }
 
 export async function deleteDiscussion(ctx: GatewayClientContext, sessionId: string, signal?: AbortSignal): Promise<DiscussionDeleteResponse> {
-    return decodeDiscussionDeleteResponse(await ctx.requestJson('DELETE', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}`, 'none', undefined, signal));
+    return decodeDiscussionDeleteResponse(await ctx.requestJson('DELETE', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}`, undefined, signal));
   }
 
 export async function submitDiscussionIntervention(ctx: GatewayClientContext, sessionId: string, text: string, signal?: AbortSignal, requestIdOrOptions?: string | SubmitDiscussionInterventionOptions): Promise<DiscussionSessionResponse> {
-    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/interventions`, 'none', buildDiscussionInterventionWireBody(text, requestIdOrOptions), signal));
+    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/interventions`, buildDiscussionInterventionWireBody(text, requestIdOrOptions), signal));
   }
 
 export async function submitDiscussionExtensionDecision(ctx: GatewayClientContext, sessionId: string, request: DiscussionExtensionDecisionRequest, signal?: AbortSignal): Promise<DiscussionSessionResponse> {
-    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/extension-decision`, 'none', { approve: request.approve, ...(request.extraRounds !== undefined ? { extraRounds: request.extraRounds } : {}) }, signal));
+    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/extension-decision`, { approve: request.approve, ...(request.extraRounds !== undefined ? { extraRounds: request.extraRounds } : {}) }, signal));
   }
 
 export async function stopDiscussion(ctx: GatewayClientContext, sessionId: string, signal?: AbortSignal): Promise<DiscussionSessionResponse> {
-    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/stop`, 'none', undefined, signal));
+    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/stop`, undefined, signal));
   }
 
 export async function resumeDiscussionSession(ctx: GatewayClientContext, sessionId: string, request: ResumeDiscussionSessionRequest = {}, signal?: AbortSignal): Promise<DiscussionSessionResponse> {
-    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/resume`, 'none', buildResumeDiscussionWireBody(request), signal));
+    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/resume`, buildResumeDiscussionWireBody(request), signal));
   }
 
 export async function forkDiscussionSession(ctx: GatewayClientContext, sessionId: string, request: ForkDiscussionSessionRequest, signal?: AbortSignal): Promise<DiscussionSessionResponse> {
-    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/fork`, 'none', buildForkDiscussionWireBody(request), signal));
+    return decodeDiscussionSessionResponse(await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/fork`, buildForkDiscussionWireBody(request), signal));
   }
 
 export async function planDiscussionHandoff(ctx: GatewayClientContext, sessionId: string, request: PlanDiscussionHandoffRequest = {}, signal?: AbortSignal): Promise<DiscussionPlanHandoffResponse> {
     const raw = await ctx.requestJson(
       'POST',
       `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/plan-handoff`,
-      'none',
       { additionalInstructions: request.additionalInstructions ?? null },
       signal,
     );
@@ -135,7 +130,7 @@ export async function planDiscussionHandoff(ctx: GatewayClientContext, sessionId
   }
 
 export async function createScheduleHandoff(ctx: GatewayClientContext, sessionId: string, request: ScheduleDiscussionHandoffRequest = {}, signal?: AbortSignal): Promise<DiscussionScheduleHandoffResponse> {
-    const raw = await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/schedule-handoff`, 'none', { additionalInstructions: request.additionalInstructions ?? null }, signal);
+    const raw = await ctx.requestJson('POST', `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/schedule-handoff`, { additionalInstructions: request.additionalInstructions ?? null }, signal);
     return decodeDiscussionScheduleHandoffResponse(raw);
   }
 
@@ -198,7 +193,6 @@ export async function createDiscussionAdrDraft(ctx: GatewayClientContext, sessio
     const raw = await ctx.requestJson(
       'POST',
       `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/adr-draft`,
-      'none',
       { projectSlug: request.projectSlug ?? null },
       signal,
     );
@@ -209,7 +203,6 @@ export async function commitDiscussionAdr(ctx: GatewayClientContext, sessionId: 
     const raw = await ctx.requestJson(
       'POST',
       `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/adr-commit`,
-      'none',
       {
         title: request.title,
         path: request.path,
@@ -229,7 +222,6 @@ export async function createDiscussionCompaction(ctx: GatewayClientContext, sess
     const raw = await ctx.requestJson(
       'POST',
       `/diagnostics/console/discussions/${encodeURIComponent(sessionId)}/compactions`,
-      'none',
       {
         focusNote: trimmedFocus.length > 0 ? trimmedFocus : null,
       },
@@ -242,7 +234,6 @@ export async function verifyDiscussionCitations(ctx: GatewayClientContext, reque
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/discussion/verify-citations',
-      'none',
       {
         workspacePath: request.workspacePath,
         targets: request.targets,
@@ -256,7 +247,6 @@ export async function readDiscussionSourceSnippet(ctx: GatewayClientContext, req
     const raw = await ctx.requestJson(
       'POST',
       '/diagnostics/console/discussion/source-snippet',
-      'none',
       {
         workspacePath: request.workspacePath,
         relativePath: request.relativePath,

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSkipInitialFetch } from '../config/bootstrapPolicy';
 import {
-  decodeArray,
+  decodeStringList,
   expectBoolean,
   expectNonEmptyString,
   expectNullable,
   expectNumber,
   expectRecord,
   expectString,
+  field,
   requireField,
 } from '../../shared/decode';
 import type {
@@ -21,6 +22,7 @@ import {
   isAbortError,
   resolveDesktopGatewayClientSwap,
   type GatewayClientOptions,
+  describeError,
 } from './gatewayErrors';
 
 export interface ConsoleRuntimeSettingsResponse {
@@ -67,31 +69,12 @@ export function decodeConsoleRuntimeSettingsResponse(
   const rec = expectRecord(value, path);
   const rawUpdated = requireField(rec, 'updated_at_ms', path);
   return {
-    publicDomain: decodeNullableTrimmedString(
-      requireField(rec, 'public_domain', path),
-      `${path}.public_domain`,
-    ),
-    effectiveGatewayOrigin: expectNonEmptyString(
-      requireField(rec, 'effective_gateway_origin', path),
-      `${path}.effective_gateway_origin`,
-    ),
-    effectiveMcpOrigin: expectString(
-      requireField(rec, 'effective_mcp_origin', path),
-      `${path}.effective_mcp_origin`,
-    ),
-    mcpDomainRegistered: expectBoolean(
-      requireField(rec, 'mcp_domain_registered', path),
-      `${path}.mcp_domain_registered`,
-    ),
-    excludedBuildRoot: decodeNullableTrimmedString(
-      requireField(rec, 'excluded_build_root', path),
-      `${path}.excluded_build_root`,
-    ),
-    effectiveExcludedBuildRoots: decodeArray(
-      requireField(rec, 'effective_excluded_build_roots', path),
-      `${path}.effective_excluded_build_roots`,
-      expectString,
-    ),
+    publicDomain: field(rec, 'public_domain', path, decodeNullableTrimmedString),
+    effectiveGatewayOrigin: field(rec, 'effective_gateway_origin', path, expectNonEmptyString),
+    effectiveMcpOrigin: field(rec, 'effective_mcp_origin', path, expectString),
+    mcpDomainRegistered: field(rec, 'mcp_domain_registered', path, expectBoolean),
+    excludedBuildRoot: field(rec, 'excluded_build_root', path, decodeNullableTrimmedString),
+    effectiveExcludedBuildRoots: field(rec, 'effective_excluded_build_roots', path, decodeStringList),
     updatedAtMs: expectNullable(rawUpdated, `${path}.updated_at_ms`, expectNumber),
   };
 }
@@ -195,7 +178,7 @@ export function validateRuntimeSettingsDraft(draft: {
       excludedBuildRoot: rootRes.value,
     },
   };
-}
+  }
 
 export function desktopSettingsToConsoleRuntimeSettings(
   desktop: DesktopRuntimeSettings,
@@ -239,7 +222,7 @@ export async function refreshOAuthMcpStatusSafely<TStatus>(
     if (isAbortError(error, signal)) {
       return;
     }
-    onError(error instanceof Error ? error.message : i18n.t('admin.runtimeErrors.oauthLoadFailed'));
+    onError(describeError(error, i18n.t('admin.runtimeErrors.oauthLoadFailed')));
   }
 }
 
@@ -280,7 +263,6 @@ async function invokeDesktopSaveWithGatewayFallback(
 export interface UseConsoleRuntimeSettingsOptions<TClient extends RuntimeSettingsClientContract> {
   readonly client: TClient;
   readonly injectedClient: TClient | undefined;
-  readonly skipInitialFetch?: boolean | undefined;
   readonly desktopBridge: HeterarchyDesktopBridge | undefined;
   readonly appInfo: DesktopAppInfo | null;
   readonly setAppInfo: (updater: (prev: DesktopAppInfo | null) => DesktopAppInfo | null) => void;
@@ -323,7 +305,7 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
           return;
         }
         const gatewayMessage =
-          err instanceof Error ? err.message : i18n.t('admin.runtimeErrors.loadFailed');
+          describeError(err, i18n.t('admin.runtimeErrors.loadFailed'));
         const fallback = await tryLoadDesktopFallback(current.desktopBridge);
         if (signal?.aborted === true) {
           return;
@@ -394,7 +376,7 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
         await latestOptionsRef.current.onAfterSave(targetClient);
       } catch (err: unknown) {
         const message =
-          err instanceof Error ? err.message : i18n.t('admin.runtimeErrors.saveFailed');
+          describeError(err, i18n.t('admin.runtimeErrors.saveFailed'));
         setError(message);
         throw err instanceof Error ? err : new Error(message);
       } finally {
@@ -404,8 +386,7 @@ export function useConsoleRuntimeSettings<TClient extends RuntimeSettingsClientC
     [applyDesktopSave],
   );
 
-  const contextSkipInitialFetch = useSkipInitialFetch();
-  const skipInitialFetch = options.skipInitialFetch ?? contextSkipInitialFetch;
+  const skipInitialFetch = useSkipInitialFetch();
 
   useEffect(() => {
     if (skipInitialFetch) {

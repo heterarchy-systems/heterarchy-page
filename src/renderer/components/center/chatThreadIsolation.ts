@@ -3,7 +3,6 @@ import type {
   ConsoleChatLiveEvent,
   ConsoleChatRequest,
   ConsoleChatResponse,
-  McpLiveCallEntry,
   MountedMcpReceiptItem,
 } from '../../api/types';
 import type { StreamBufferEntry } from '../../stores/streamBufferStore';
@@ -17,6 +16,7 @@ import type {
   ThreadInlineProgress,
 } from '../types/uiModels';
 import type { DraftThreadTurn } from './scheduledNavigation';
+import { toLiveMcpCall } from '../../lib/mcpReceiptStreamParser';
 
 export interface ChatLiveStatusState {
   readonly threadId: string;
@@ -26,8 +26,7 @@ export interface ChatLiveStatusState {
 export function isNativeExecutionDraftTurn(draft: DraftThreadTurn): boolean {
   const hasMode = draft.executionMode === 'dag';
   const hasRunId = draft.dagRunId !== undefined && draft.dagRunId !== null;
-  const hasGoalId = draft.goalId !== undefined && draft.goalId !== null;
-  return hasMode || hasRunId || hasGoalId;
+  return hasMode || hasRunId;
 }
 
 export function canReuseActiveDraftTurn(params: {
@@ -55,7 +54,6 @@ export function canReuseActiveDraftTurn(params: {
 export function createIdleThreadStream(streamKey: string): StreamDisplayState {
   return {
     streamKey,
-    snapshotId: null,
     text: '',
     offset: 0,
     isCompleted: false,
@@ -166,7 +164,7 @@ export function resolveActiveDraftThreadView(params: {
     isNodeCompleted: boolean,
   ) => StreamDisplayState;
 }): ActiveThreadView {
-  const { draft, streamEntries, activeBufferEntry, selectedDagNode, dagState, dagRun } = params;
+  const { draft, streamEntries, activeBufferEntry, dagState, dagRun } = params;
   const messages = hydrateDraftMessages(draft.messages, streamEntries);
   const matchedLive =
     params.liveChatStatus !== null && params.liveChatStatus.threadId === draft.threadId
@@ -188,27 +186,21 @@ export function resolveActiveDraftThreadView(params: {
       inlineProgress: null,
     };
   }
-
-  const matchesForgeDag =
-    draft.goalId !== undefined &&
-    draft.goalId !== null &&
-    dagState.kind === 'found' &&
-    dagState.goalId === draft.goalId;
   const matchesDagRun =
     draft.dagRunId !== undefined &&
     draft.dagRunId !== null &&
     dagRun?.dagRunId === draft.dagRunId;
   const allowBuffer =
-    matchesForgeDag || matchesDagRun || bufferMatchesDraftCards(draft, activeBufferEntry);
+    matchesDagRun || bufferMatchesDraftCards(draft, activeBufferEntry);
   const streamKey =
-    matchesForgeDag && selectedDagNode !== null ? selectedDagNode.nodeId : draft.threadId;
+    draft.threadId;
   const latestCardState = extractLatestDraftCardDisposition(messages);
   const stream = allowBuffer
     ? params.mapBufferToDisplay(
         streamKey,
         activeBufferEntry,
         '',
-        matchesForgeDag && selectedDagNode?.lifecycle === 'completed',
+        false,
       )
     : createIdleThreadStream(draft.threadId);
 
@@ -226,21 +218,10 @@ export function resolveActiveDraftThreadView(params: {
     inlineProgress: buildMatchedInlineProgress(
       dagState,
       dagRun,
-      matchesForgeDag,
+      false,
       matchesDagRun,
       latestCardState,
     ),
-  };
-}
-
-function toLiveMcpCall(event: ConsoleChatLiveEvent): McpLiveCallEntry {
-  return {
-    sequence: event.sequence,
-    eventType: event.eventType,
-    itemType: event.itemType,
-    status: event.status,
-    actionLabel: event.actionLabel,
-    detail: event.detail,
   };
 }
 

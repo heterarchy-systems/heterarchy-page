@@ -104,9 +104,6 @@ export const koDiscussionSetup: LocaleShape<typeof enDiscussionSetup> = {
       '토론 스킬 결합 수({{total}}개)가 상한(32개)을 초과했습니다. 시작 전에 줄여 주세요.',
     sectionAria: '중재자 설정',
   },
-  effectBar: {
-    title: '추론 강도 (Effect)',
-  },
   personaBrowser: {
     noPacks: '등록된 토론 구성 팩이 없습니다.',
     packBadgeSized: '{{people}}인 토론 팩',
@@ -286,8 +283,6 @@ export const koDiscussionSetup: LocaleShape<typeof enDiscussionSetup> = {
     saveFailed: '중재자 진행 규약을 저장하지 못했습니다.',
     deleted: '커스텀 중재 규약 "{{id}}"을 삭제했습니다.',
     deleteFailed: '커스텀 중재 규약을 삭제하지 못했습니다.',
-    unsupportedSave: 'Gateway 클라이언트가 중재자 시스템 프롬프트 저장을 지원하지 않습니다.',
-    unsupportedDelete: 'Gateway 클라이언트가 중재자 시스템 프롬프트 삭제를 지원하지 않습니다.',
     title: '중재자 시스템 프롬프트 (진행 규약 · 중재자 전용)',
     subtitle:
       '진행 규약은 중재자 좌석에만 결합되며, 엔진의 말미 정형 JSON 검증 래퍼는 독립 보호됩니다.',

@@ -1,11 +1,6 @@
 /**
- * Production loopback Gateway proxy bridge for packaged Electron builds.
- *
- * When Heterarchy.app runs from `file://` without Vite's dev proxy, this
- * 127.0.0.1-only bridge handles CORS preflight for `Origin: null`, streams SSE
- * frames with Nagle disabled, and injects local runtime bearer tokens
- * (`forge-api.token` / `operator.token`) inside Main without exposing raw
- * secrets to the sandboxed Renderer.
+ * Loopback proxy for the packaged app, which runs from `file://`: answers CORS for `Origin: null`, streams SSE
+ * unbuffered and adds the bearer tokens here, so the renderer never sees them.
  */
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -21,6 +16,7 @@ import {
 import { request as httpsRequest } from 'node:https';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pipeline } from 'node:stream';
 import { isPlainRecord } from '../shared/decode';
 import { loadDesktopRuntimeSettings, normalizePublicDomain } from './desktopRuntimeSettings';
 import {
@@ -29,6 +25,7 @@ import {
   isLoopbackHost,
   resolveGatewayOrigin,
 } from './security';
+import { hasControlCharacter } from '../shared/text';
 
 const BRIDGE_PATH_PREFIX = '/__heterarchy_bridge/';
 const DEFAULT_LOCAL_GATEWAY_ORIGIN = 'http://127.0.0.1:7979';
@@ -171,7 +168,6 @@ export async function discoverEffectiveGatewayOrigin(
     readonly homeDirectory?: string | undefined;
     readonly probeOrigin?: string | undefined;
     readonly configuredPublicDomain?: string | null | undefined;
-    readonly settingsPath?: string | undefined;
   },
 ): Promise<string> {
   const trimmed = rawEnvValue?.trim();
@@ -195,7 +191,6 @@ export async function discoverEffectiveGatewayOrigin(
     options?.configuredPublicDomain !== undefined
       ? normalizePublicDomain(options.configuredPublicDomain)
       : loadDesktopRuntimeSettings({
-          settingsPath: options?.settingsPath,
           homeDirectory: options?.homeDirectory,
         }).publicDomain;
   if (configuredDomain !== null) {
@@ -211,7 +206,6 @@ interface BridgeCorsResolution {
 
 function resolveAllowedCorsOrigin(
   originHeader: string | string[] | undefined,
-  allowedDevOrigin: string | null,
 ): BridgeCorsResolution {
   if (originHeader === undefined) {
     return { allowed: true, allowOriginHeader: null };
@@ -221,9 +215,6 @@ function resolveAllowedCorsOrigin(
   }
   if (originHeader === 'null') {
     return { allowed: true, allowOriginHeader: 'null' };
-  }
-  if (allowedDevOrigin !== null && originHeader === allowedDevOrigin) {
-    return { allowed: true, allowOriginHeader: allowedDevOrigin };
   }
   return { allowed: false, allowOriginHeader: null };
 }
@@ -320,7 +311,8 @@ function forwardToGateway(
       copyUpstreamResponseHeaders(upstreamRes, clientRes);
       clientRes.socket?.setNoDelay(true);
       clientRes.writeHead(upstreamRes.statusCode ?? 502);
-      upstreamRes.pipe(clientRes);
+      // Unlike `pipe`, this also breaks the client stream when the gateway drops, so the renderer reconnects.
+      pipeline(upstreamRes, clientRes, () => undefined);
     },
   );
 
@@ -341,16 +333,6 @@ function forwardToGateway(
   clientReq.pipe(upstreamReq);
 }
 
-function hasControlChars(value: string): boolean {
-  for (let idx = 0; idx < value.length; idx += 1) {
-    const code = value.charCodeAt(idx);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function isSafePathSegment(segment: string): boolean {
   if (segment === '.' || segment === '..' || segment.includes('\\')) {
     return false;
@@ -364,11 +346,11 @@ function isSafePathSegment(segment: string): boolean {
   if (decoded === '.' || decoded === '..') {
     return false;
   }
-  return !decoded.includes('\\') && !decoded.includes('/') && !hasControlChars(decoded);
+  return !decoded.includes('\\') && !decoded.includes('/') && !hasControlCharacter(decoded);
 }
 
 function isSafeUpstreamPath(upstreamPath: string): boolean {
-  if (upstreamPath.includes('#') || hasControlChars(upstreamPath)) {
+  if (upstreamPath.includes('#') || hasControlCharacter(upstreamPath)) {
     return false;
   }
   const queryIdx = upstreamPath.indexOf('?');
@@ -425,17 +407,11 @@ function resolveUpstreamPath(
   return { ok: true, upstreamPath };
 }
 
-export interface StartLocalGatewayBridgeOptions {
-  readonly allowedDevOrigin?: string | null | undefined;
-}
-
 export function startLocalGatewayBridge(
   targetOrigin: string,
   envAuthDir?: string,
-  options?: StartLocalGatewayBridgeOptions,
 ): Promise<LocalGatewayBridgeHandle> {
   let currentTargetUrl = new URL(resolveGatewayOrigin(targetOrigin));
-  const allowedDevOrigin = options?.allowedDevOrigin ?? null;
   const bridgeToken = randomBytes(32).toString('hex');
   const expectedTokenBuf = Buffer.from(bridgeToken, 'utf-8');
   const setTargetOrigin = (nextOrigin: string): void => {
@@ -444,7 +420,7 @@ export function startLocalGatewayBridge(
 
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
-      const cors = resolveAllowedCorsOrigin(req.headers.origin, allowedDevOrigin);
+      const cors = resolveAllowedCorsOrigin(req.headers.origin);
       if (!cors.allowed) {
         sendJsonError(res, 403, 'FORBIDDEN_ORIGIN', 'Untrusted origin rejected', null);
         return;

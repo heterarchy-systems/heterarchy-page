@@ -1,7 +1,7 @@
 // Domain decoders (enumVocab) — split from src/renderer/api/decoders.ts.
 
 import { ORCHESTRATION_RUN_STATES } from '../../../shared/executionContracts';
-import type { DagLineageKind, DagNodeLifecycle, DagNodeStatus, DagRunDriverStatus, DagRunEventAuthorKind, DagRunMemberState, DagRunPanelSeatKind, DagRunRoleKind, DagRunState, DagRunTerminalDisposition, DagRunVerdictOutcome, DagRunWorkspaceMode, ForgeActivityLiveness, ForgeActivityState, ForgeCanonicalDagStatus, ForgeDashboardDagNodeStatus, ForgeDashboardDagSourceState, ForgeGoalStatusKind, ForgeGoalVerificationKind, ForgePrincipalKind, LaunchLedgerStatus, LaunchUnknownReason, LocationState, RealtimeEventKind, RealtimeResyncUnitReason, SettlementJournalState, WorkspaceSkillScope } from '../types';
+import type { DagLineageKind, DagNodeLifecycle, DagNodeStatus, DagRunDriverStatus, DagRunEventAuthorKind, DagRunMemberState, DagRunPanelSeatKind, DagRunRoleKind, DagRunState, DagRunTerminalDisposition, DagRunVerdictOutcome, DagRunWorkspaceMode, ForgeActivityLiveness, ForgeActivityState, ForgeCanonicalDagStatus, ForgeDashboardDagNodeStatus, ForgeDashboardDagSourceState, ForgeGoalStatusKind, ForgeGoalVerificationKind, ForgePrincipalKind, LaunchLedgerStatus, LocationState, RealtimeEventKind, RealtimeResyncUnitReason, SettlementJournalState, WorkspaceSkillScope } from '../types';
 
 export const LOCATION_STATES: readonly LocationState[] = ['enabled', 'disabled'];
 
@@ -93,13 +93,6 @@ export const LAUNCH_LEDGER_STATUSES: readonly LaunchLedgerStatus[] = [
   'SPAWNED',
   'EXITED',
   'UNKNOWN',
-];
-
-export const LAUNCH_UNKNOWN_REASONS: readonly LaunchUnknownReason[] = [
-  'BOOT_RECOVERY_AFTER_SPAWN',
-  'EXECUTION_TIMED_OUT',
-  'OWNERSHIP_MISMATCH',
-  'FORCED_TERMINATION',
 ];
 
 export const DAG_RUN_STATES: readonly DagRunState[] = ORCHESTRATION_RUN_STATES;

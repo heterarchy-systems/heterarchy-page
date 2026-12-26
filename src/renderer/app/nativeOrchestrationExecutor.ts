@@ -1,7 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 import { resolveConsoleLaunchExecutionContract } from '../../shared/executionContracts';
-import type { NodeId, SnapshotId } from '../../shared/ids';
+import type { SnapshotId } from '../../shared/ids';
 import {
   resolveEffectiveApprovalMode,
   saveRunApprovalMode,
@@ -16,11 +16,10 @@ import type { GatewayClient } from '../api/gatewayClient';
 import {
   runComposerDag,
   type ComposerAgentSlotSpec,
-  type ComposerDagAuthority,
   type ComposerDagRunMember,
-  type ComposerDagTarget,
 } from '../api/runComposerDag';
 import type {
+  ConsoleChatResponse,
   ConsoleItemMeta,
   DagRun,
   DagRunTerminalDisposition,
@@ -56,16 +55,14 @@ import type { RealtimeSyncStore } from '../stores/realtimeSyncStore';
 import type { StreamBufferStore } from '../stores/streamBufferStore';
 import {
   currentTimeMs,
-  isAborted,
-  safeParseNodeId,
   type ChatTurnSubmission,
   type ChatTurnSubmissionOverrides,
   type ComposerSelectionState,
   type WorkspaceRecord,
 } from './appContracts';
-import { resolveComposerLaunchTarget } from './dagRunViewMappers';
 import { discussionResponseToSnapshot } from './discussionSnapshotMappers';
 import { resolveWorkspaceHostPath } from './workspaceRecordMappers';
+import { tryParseNodeId } from '../api/snapshotOutputHelpers';
 
 export interface ChatTurnExecutionDeps {
   readonly client: GatewayClient;
@@ -94,8 +91,6 @@ export interface ChatTurnExecutionDeps {
   readonly selectedDagTeamId?: string | null | undefined;
   readonly selectedDagOrganizationId?: string | null | undefined;
   readonly dagAgentSlots: readonly ComposerAgentSlotSpec[];
-  readonly dagAuthority: ComposerDagAuthority;
-  readonly dagTarget: ComposerDagTarget;
   readonly setDraftThreads: Dispatch<SetStateAction<readonly DraftThreadTurn[]>>;
   readonly setActiveThreadId: Dispatch<SetStateAction<string | null>>;
   readonly setEquippedSkillIds: Dispatch<SetStateAction<readonly string[]>>;
@@ -159,7 +154,7 @@ export interface MessageWriters {
   readonly setNativeCard: (next: ChatOrchestrationCardView) => void;
   readonly getNativeCard: () => ChatOrchestrationCardView | undefined;
   readonly appendResponse: (
-    response: Awaited<ReturnType<GatewayClient['sendConsoleChat']>>,
+    response: ConsoleChatResponse,
   ) => void;
 }
 
@@ -172,23 +167,20 @@ export interface NativeTrackingState {
 function applyNativeRunStudioView(params: {
   readonly deps: ChatTurnExecutionDeps;
   readonly run: DagRun;
-  readonly targetGoalId: string | null;
   readonly stillViewingThread: boolean;
   readonly loadedForgeDagForRunIds: Set<string>;
   readonly targetReadyWorkspace: WorkspaceRecord;
 }): void {
-  const { deps, run, targetGoalId, stillViewingThread } = params;
+  const { deps, run, stillViewingThread } = params;
   if (stillViewingThread) {
     deps.setWorkspaceTab('dag');
     deps.setDagStudioOpen(true);
     deps.setWorkspacePaneOpen(false);
-    deps.setActiveDagRunId(
-      targetGoalId !== null ? `dag-${targetGoalId}` : `dag-run-${run.dagRunId}`,
-    );
+    deps.setActiveDagRunId(`dag-run-${run.dagRunId}`);
   }
   if (!params.loadedForgeDagForRunIds.has(run.dagRunId)) {
     params.loadedForgeDagForRunIds.add(run.dagRunId);
-    void deps.loadForgeDagForWorkspace(params.targetReadyWorkspace, targetGoalId);
+    void deps.loadForgeDagForWorkspace(params.targetReadyWorkspace, null);
   }
 }
 
@@ -198,10 +190,9 @@ function retireAndPersistNativeRunLaunch(params: {
   readonly overrides: ChatTurnSubmissionOverrides | undefined;
   readonly targetReadyWorkspace: WorkspaceRecord;
   readonly persistedRunMetaIds: Set<string>;
-  readonly targetGoalId: string | null;
   readonly run: DagRun;
 }): void {
-  const { deps, ctx, overrides, targetReadyWorkspace, targetGoalId, run } = params;
+  const { deps, ctx, overrides, targetReadyWorkspace, run } = params;
   const replacedRunId =
     overrides?.replacesDagRunId !== undefined && overrides.replacesDagRunId !== run.dagRunId
       ? overrides.replacesDagRunId
@@ -223,7 +214,7 @@ function retireAndPersistNativeRunLaunch(params: {
   deps.setDraftThreads((previous) =>
     previous.map((draft) =>
       draft.threadId === ctx.threadId
-        ? { ...draft, dagRunId: run.dagRunId, goalId: targetGoalId }
+        ? { ...draft, dagRunId: run.dagRunId }
         : draft,
     ),
   );
@@ -253,7 +244,6 @@ function handleNativeDagRunObserved(params: {
   readonly ctx: PreparedSubmissionContext;
   readonly overrides: ChatTurnSubmissionOverrides | undefined;
   readonly targetReadyWorkspace: WorkspaceRecord;
-  readonly targetGoalId: string | null;
   readonly writers: MessageWriters;
   readonly runLiveSync: ReturnType<typeof createDagRunLiveSyncController>;
   readonly persistedRunMetaIds: Set<string>;
@@ -262,7 +252,7 @@ function handleNativeDagRunObserved(params: {
   readonly run: DagRun;
   readonly members: readonly ComposerDagRunMember[];
 }): void {
-  const { deps, ctx, overrides, targetReadyWorkspace, targetGoalId, run, members } = params;
+  const { deps, ctx, overrides, targetReadyWorkspace, run, members } = params;
   if (ctx.controller.signal.aborted) return;
 
   params.tracking.settledStateSeen =
@@ -280,7 +270,7 @@ function handleNativeDagRunObserved(params: {
   );
   deps.submissionRegistry.bindRunIds(ctx.threadId, ctx.controller, {
     dagRunId: run.dagRunId,
-    goalId: targetGoalId,
+    goalId: null,
   });
 
   retireAndPersistNativeRunLaunch({
@@ -289,7 +279,6 @@ function handleNativeDagRunObserved(params: {
     overrides,
     targetReadyWorkspace,
     persistedRunMetaIds: params.persistedRunMetaIds,
-    targetGoalId,
     run,
   });
 
@@ -300,14 +289,12 @@ function handleNativeDagRunObserved(params: {
       members,
       modelLabel: ctx.selection.modelId,
       effectLabel: ctx.selection.effect,
-      ...(targetGoalId !== null ? { goalId: targetGoalId } : {}),
     }),
   );
 
   applyNativeRunStudioView({
     deps,
     run,
-    targetGoalId,
     stillViewingThread: deps.activeThreadIdRef.current === ctx.threadId,
     loadedForgeDagForRunIds: params.loadedForgeDagForRunIds,
     targetReadyWorkspace,
@@ -378,8 +365,6 @@ function buildNativeDagRunObserver(params: {
   readonly overrides: ChatTurnSubmissionOverrides | undefined;
   readonly readyWorkspace: WorkspaceRecord;
   readonly scope: NonNullable<WorkspaceRecord['scope']>;
-  readonly targetGoalId: string | null;
-  readonly targetNodeId: NodeId | null;
   readonly autonomousCoordinator: boolean;
   readonly writers: MessageWriters;
   readonly runLiveSync: ReturnType<typeof createDagRunLiveSyncController>;
@@ -398,7 +383,6 @@ function buildNativeDagRunObserver(params: {
         ctx,
         overrides: params.overrides,
         targetReadyWorkspace: params.readyWorkspace,
-        targetGoalId: params.targetGoalId,
         writers,
         runLiveSync,
         persistedRunMetaIds: params.persistedRunMetaIds,
@@ -410,14 +394,13 @@ function buildNativeDagRunObserver(params: {
     onSnapshot: (member, snapshotId, filter) => {
       const currentCard = writers.getNativeCard();
       if (currentCard === undefined || ctx.controller.signal.aborted) return;
-      const streamNodeId =
-        params.targetNodeId ?? safeParseNodeId(member.memberId) ?? undefined;
+      const streamNodeId = tryParseNodeId(member.memberId);
       deps.streamStore.ensureStream({
         client: deps.client,
         workspaceId: scope.workspace_id,
         snapshotId,
         filter,
-        ...(streamNodeId !== undefined ? { nodeId: streamNodeId } : {}),
+        ...(streamNodeId !== null ? { nodeId: streamNodeId } : {}),
       });
       runLiveSync.handleSnapshot(member, snapshotId);
       const alreadyBound = currentCard.agents.some(
@@ -477,12 +460,6 @@ function buildNativeLaunchInput(params: {
   readonly overrides: ChatTurnSubmissionOverrides | undefined;
 }) {
   const { deps, ctx, submission, overrides } = params;
-  const { hasDagTarget, targetInput } = resolveComposerLaunchTarget(deps.dagTarget);
-  const targetGoalId = hasDagTarget ? deps.dagTarget.goalId.trim() : null;
-  const targetNodeId =
-    hasDagTarget && deps.dagTarget.nodeId.trim().length > 0
-      ? safeParseNodeId(deps.dagTarget.nodeId.trim())
-      : null;
   const baseComposedPrompt =
     params.trimmed.length === 0
       ? ctx.content
@@ -496,22 +473,16 @@ function buildNativeLaunchInput(params: {
     deps.dagAgentSlots,
   );
   const { autonomousCoordinator, expectedDagMemberCount } = resolveNativeRunAutonomousFlags({
-    hasExplicitDagTarget: hasDagTarget,
     startFromWaveIndex: overrides?.startFromWaveIndex,
     effectiveRunSlots,
     count: submission.count,
     forceAutonomousCoordinator: overrides?.autonomousCoordinator,
   });
   return {
-    hasDagTarget,
-    targetGoalId,
-    targetNodeId,
-    targetInput,
     composedPrompt,
     effectiveRunSlots,
     autonomousCoordinator,
     expectedDagMemberCount,
-    stagedDagWaves: !hasDagTarget,
   };
 }
 
@@ -550,8 +521,6 @@ export async function runNativeOrchestrationSubmission(params: {
       client: deps.client,
       scope,
       registeredScope,
-      authority: deps.dagAuthority,
-      ...launch.targetInput,
       count: submission.count,
       provider,
       modelId: ctx.selection.modelId,
@@ -564,7 +533,6 @@ export async function runNativeOrchestrationSubmission(params: {
       ...resolveConsoleLaunchExecutionContract({
         autonomousCoordinator: launch.autonomousCoordinator,
       }),
-      stagedDagWaves: launch.stagedDagWaves,
       startFromWaveIndex: overrides?.startFromWaveIndex,
       priorWaveContext: overrides?.priorWaveContext,
       reusedRosterNames: overrides?.reusedRosterNames,
@@ -581,8 +549,6 @@ export async function runNativeOrchestrationSubmission(params: {
         overrides,
         readyWorkspace,
         scope,
-        targetGoalId: launch.targetGoalId,
-        targetNodeId: launch.targetNodeId,
         autonomousCoordinator: launch.autonomousCoordinator,
         writers,
         runLiveSync,
@@ -602,8 +568,5 @@ export async function runNativeOrchestrationSubmission(params: {
     if (finalizedCard !== undefined) writers.setNativeCard(finalizedCard);
   } finally {
     runLiveSync.handleFinally(writers.getNativeCard()?.runId ?? null);
-    if (!isAborted(ctx.controller.signal) && launch.targetGoalId !== null) {
-      void deps.loadForgeDagForWorkspace(readyWorkspace, launch.targetGoalId);
-    }
   }
 }

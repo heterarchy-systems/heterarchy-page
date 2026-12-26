@@ -3,8 +3,7 @@ import {
   pickDagRunExecutionContractFields,
 } from '../../shared/executionContracts';
 import { i18n } from '../i18n';
-import type { GoalId, NodeId, SnapshotId } from '../../shared/ids';
-import type { ComposerDagTarget } from '../api/runComposerDag';
+import type { GoalId, SnapshotId } from '../../shared/ids';
 import type {
   DagRunEvent,
   DagRunInspection,
@@ -33,9 +32,8 @@ import type {
 import type { StreamBufferEntry, StreamStoreSnapshot } from '../stores/streamBufferStore';
 import {
   readBufferForNodeFromSnapshot,
-  safeParseNodeId,
-  safeParseSnapshotId,
 } from './appContracts';
+import { tryParseNodeId, tryParseSnapshotId } from '../api/snapshotOutputHelpers';
 
 export function derivePlannedExecutionTitle(planTitle: string | undefined, promptText: string): string {
   const trimmedPlanTitle = planTitle?.trim() ?? '';
@@ -46,17 +44,6 @@ export function derivePlannedExecutionTitle(planTitle: string | undefined, promp
       .map((line) => line.replace(/^[#>*\s]+/, '').trim())
       .find((line) => line.length > 0 && !/^[-=]+$/.test(line)) ?? i18n.t('dag.workbench.defaultRunTitle');
   return resolved.length > 64 ? resolved.slice(0, 64).trimEnd() : resolved;
-}
-
-export function resolveComposerLaunchTarget(dagTarget: ComposerDagTarget): {
-  readonly hasDagTarget: boolean;
-  readonly targetInput: { readonly dagTarget?: ComposerDagTarget };
-} {
-  const hasDagTarget = dagTarget.goalId.trim().length > 0;
-  return {
-    hasDagTarget,
-    targetInput: hasDagTarget ? { dagTarget } : {},
-  };
 }
 
 export function mapSkillMetadata(skill: WorkspaceSkillMetadata): WorkspaceSkillView {
@@ -77,7 +64,6 @@ export function mapDagResult(goalId: GoalId, result: ForgeDagCurrentResult): Dag
     kind: 'found',
     goalId: result.goal_id,
     dagRevision: result.dag_revision,
-    headRevision: result.head_revision,
     nodes: result.nodes.map((node) => ({
       nodeId: node.node_id,
       ordinal: node.ordinal,
@@ -127,7 +113,6 @@ export function parseEventMentions(body: string): {
 export function mapDagRunEvent(event: DagRunEvent): DagRunEventView {
   const parsed = parseEventMentions(event.body);
   return {
-    eventId: event.eventId,
     seq: event.seq,
     authorKind: event.authorKind,
     authorName: event.authorName,
@@ -211,7 +196,6 @@ export function mapDagRunInspection(
     members: mappedMembers,
     events: events.map(mapDagRunEvent),
     verdicts: inspection.verdicts.map((v) => ({
-      verdictId: v.verdictId,
       verifierMemberId: v.verifierMemberId,
       outcome: v.outcome,
       rationale: v.rationale,
@@ -272,7 +256,6 @@ export function mapStreamBufferToDisplay(
     const isCompleted = entry.isComplete;
     return {
       streamKey,
-      snapshotId: entry.snapshotId,
       text: entry.text,
       offset: entry.offset,
       isCompleted,
@@ -284,7 +267,6 @@ export function mapStreamBufferToDisplay(
   }
   return {
     streamKey,
-    snapshotId: null,
     text: fallbackText,
     offset: fallbackText.length,
     isCompleted: isNodeCompleted,
@@ -295,9 +277,6 @@ export function mapStreamBufferToDisplay(
 }
 
 export function resolveActiveThreadView(params: {
-  readonly initialThread: ActiveThreadView | undefined;
-  readonly activeThreadId: string | null;
-  readonly parsedSelectedNodeId: NodeId | null;
   readonly selectedDagNode: DagNodeView | null;
   readonly streamSnapshot: StreamStoreSnapshot;
   readonly activeDraftTurn: DraftThreadTurn | null;
@@ -307,23 +286,6 @@ export function resolveActiveThreadView(params: {
   readonly dagRun: DagRunView | null;
   readonly diffFiles: readonly CodeDiffFileView[];
 }): ActiveThreadView | null {
-  if (params.initialThread !== undefined && params.activeThreadId === params.initialThread.threadId) {
-    const nodeBuffer = readBufferForNodeFromSnapshot(
-      params.streamSnapshot,
-      params.parsedSelectedNodeId,
-    );
-    const streamOverride =
-      params.selectedDagNode !== null
-        ? mapStreamBufferToDisplay(
-            params.selectedDagNode.nodeId,
-            nodeBuffer,
-            params.initialThread.stream.text,
-            params.selectedDagNode.lifecycle === 'completed',
-          )
-        : params.initialThread.stream;
-    return { ...params.initialThread, stream: streamOverride };
-  }
-
   if (params.activeDraftTurn !== null) {
     const draftLiveStatus = params.submissionSnapshot.liveChatStatusByThreadId.get(
       params.activeDraftTurn.threadId,
@@ -381,7 +343,6 @@ function buildProjectedWaveFallbackStream(
   const lifecycle = studioSelectedNode.lifecycle;
   return {
     streamKey: studioSelectedNode.nodeId,
-    snapshotId: waveMember.snapshotId,
     text: fallbackText,
     offset: fallbackText.length,
     isCompleted: lifecycle === 'completed' || lifecycle === 'failed',
@@ -406,9 +367,9 @@ export function resolveStudioNodeStream(params: {
   }
   const directSnapshotId =
     studioSelectedNode.snapshotId !== null
-      ? safeParseSnapshotId(studioSelectedNode.snapshotId)
+      ? tryParseSnapshotId(studioSelectedNode.snapshotId)
       : null;
-  const parsedId = safeParseNodeId(studioSelectedNode.nodeId);
+  const parsedId = tryParseNodeId(studioSelectedNode.nodeId);
   const bufferEntry =
     (directSnapshotId !== null ? params.streamSnapshot.entries.get(directSnapshotId) : undefined) ??
     (parsedId !== null ? readBufferForNodeFromSnapshot(params.streamSnapshot, parsedId) : undefined) ??

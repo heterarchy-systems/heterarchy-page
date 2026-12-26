@@ -1,15 +1,20 @@
 import {
   decodeArray,
+  decodeStringList,
+  enumOf,
   expectArray,
   expectBoolean,
-  expectEnum,
   expectInteger,
   expectNonEmptyString,
-  expectNullable,
   expectOptionalField,
   expectRecord,
   expectString,
-  hasOwnField,
+  field,
+  listOf,
+  nonNegativeInt,
+  nullableOf,
+  optionalNullableField,
+  positiveInt,
   requireField,
 } from '../../shared/decode';
 import type {
@@ -50,49 +55,6 @@ const PHASE_KINDS = [
   'phase_5_synthesis',
 ] as const satisfies readonly DiscussionPhaseKind[];
 
-export function readNullable<T>(
-  record: Record<string, unknown>,
-  key: string,
-  path: string,
-  decoder: (inner: unknown, innerPath: string) => T,
-): T | null {
-  if (!hasOwnField(record, key)) {
-    return null;
-  }
-  const value = record[key];
-  if (value === undefined) {
-    return null;
-  }
-  return expectNullable(value, `${path}.${key}`, decoder);
-}
-
-export function decodeOptionalNullable<T>(
-  rec: Record<string, unknown>,
-  key: string,
-  path: string,
-  decoder: (inner: unknown, innerPath: string) => T,
-): T | null | undefined {
-  if (!hasOwnField(rec, key)) {
-    return undefined;
-  }
-  return readNullable(rec, key, path, decoder);
-}
-
-export function decodeOptionalList<T>(
-  rec: Record<string, unknown>,
-  key: string,
-  path: string,
-  itemDecoder: (inner: unknown, innerPath: string) => T,
-): readonly T[] | undefined {
-  return expectOptionalField(rec, key, path, (v, p) =>
-    decodeArray(expectArray(v, p), p, itemDecoder),
-  );
-}
-
-export function decodeStringList(value: unknown, path: string): readonly string[] {
-  return decodeArray(expectArray(value, path), path, expectString);
-}
-
 export function decodeIntList(value: unknown, path: string, min = 0): readonly number[] {
   return decodeArray(expectArray(value, path), path, (item, itemPath) =>
     expectInteger(item, itemPath, { min }),
@@ -104,9 +66,7 @@ export function decodeOptionalDiscussionContextPreset(
   path: string,
 ): DiscussionContextPreset {
   return (
-    expectOptionalField(rec, 'contextPreset', path, (inner, innerPath) =>
-      expectEnum(inner, innerPath, DISCUSSION_CONTEXT_PRESETS),
-    ) ?? 'standard'
+    expectOptionalField(rec, 'contextPreset', path, enumOf(DISCUSSION_CONTEXT_PRESETS)) ?? 'standard'
   );
 }
 
@@ -116,22 +76,10 @@ function decodeDiscussionContextBudgetPresetSpec(
 ): DiscussionContextBudgetPresetSpec {
   const rec = expectRecord(value, path);
   return {
-    promptTokens: expectInteger(requireField(rec, 'promptTokens', path), `${path}.promptTokens`, {
-      min: 1,
-    }),
-    promptBytes: expectInteger(requireField(rec, 'promptBytes', path), `${path}.promptBytes`, {
-      min: 1,
-    }),
-    perSeatSkillTokens: expectInteger(
-      requireField(rec, 'perSeatSkillTokens', path),
-      `${path}.perSeatSkillTokens`,
-      { min: 1 },
-    ),
-    sessionUniqueSkillTokens: expectInteger(
-      requireField(rec, 'sessionUniqueSkillTokens', path),
-      `${path}.sessionUniqueSkillTokens`,
-      { min: 1 },
-    ),
+    promptTokens: field(rec, 'promptTokens', path, positiveInt),
+    promptBytes: field(rec, 'promptBytes', path, positiveInt),
+    perSeatSkillTokens: field(rec, 'perSeatSkillTokens', path, positiveInt),
+    sessionUniqueSkillTokens: field(rec, 'sessionUniqueSkillTokens', path, positiveInt),
   };
 }
 
@@ -141,24 +89,10 @@ function decodeDiscussionHarnessContextBudgets(
 ): DiscussionHarnessContextBudgets {
   const rec = expectRecord(value, path);
   return {
-    standard: decodeDiscussionContextBudgetPresetSpec(
-      requireField(rec, 'standard', path),
-      `${path}.standard`,
-    ),
-    deep: decodeDiscussionContextBudgetPresetSpec(
-      requireField(rec, 'deep', path),
-      `${path}.deep`,
-    ),
-    perSkillCapTokens: expectInteger(
-      requireField(rec, 'perSkillCapTokens', path),
-      `${path}.perSkillCapTokens`,
-      { min: 1 },
-    ),
-    maxAttachedSkills: expectInteger(
-      requireField(rec, 'maxAttachedSkills', path),
-      `${path}.maxAttachedSkills`,
-      { min: 1 },
-    ),
+    standard: field(rec, 'standard', path, decodeDiscussionContextBudgetPresetSpec),
+    deep: field(rec, 'deep', path, decodeDiscussionContextBudgetPresetSpec),
+    perSkillCapTokens: field(rec, 'perSkillCapTokens', path, positiveInt),
+    maxAttachedSkills: field(rec, 'maxAttachedSkills', path, positiveInt),
   };
 }
 
@@ -166,44 +100,38 @@ export function decodeOptionalDiscussionHarnessContextBudgets(
   rec: Record<string, unknown>,
   path: string,
 ): DiscussionHarnessContextBudgets | null | undefined {
-  return expectOptionalField(rec, 'contextBudgets', path, (inner, innerPath) =>
-    expectNullable(inner, innerPath, decodeDiscussionHarnessContextBudgets),
-  );
+  return expectOptionalField(rec, 'contextBudgets', path, nullableOf(decodeDiscussionHarnessContextBudgets));
 }
 
 function decodeFrozenSnapshot(value: unknown, path: string): DiscussionFrozenInstructionSnapshot {
   const rec = expectRecord(value, path);
   return {
-    id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
-    displayName: expectNonEmptyString(requireField(rec, 'displayName', path), `${path}.displayName`),
-    content: expectString(requireField(rec, 'content', path), `${path}.content`),
-    sha256: expectNonEmptyString(requireField(rec, 'sha256', path), `${path}.sha256`),
+    id: field(rec, 'id', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
+    content: field(rec, 'content', path, expectString),
+    sha256: field(rec, 'sha256', path, expectNonEmptyString),
   };
 }
 
 function decodeModelHistoryEntry(value: unknown, path: string): DiscussionModelHistoryEntry {
   const rec = expectRecord(value, path);
   return {
-    provider: expectEnum(requireField(rec, 'provider', path), `${path}.provider`, SEAT_PROVIDERS),
-    modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
-    effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
-    changedAtMs: expectInteger(requireField(rec, 'changedAtMs', path), `${path}.changedAtMs`, {
-      min: 0,
-    }),
-    reason: readNullable(rec, 'reason', path, expectString),
+    provider: field(rec, 'provider', path, enumOf(SEAT_PROVIDERS)),
+    modelId: field(rec, 'modelId', path, expectNonEmptyString),
+    effect: field(rec, 'effect', path, expectNonEmptyString),
+    changedAtMs: field(rec, 'changedAtMs', path, nonNegativeInt),
+    reason: optionalNullableField(rec, 'reason', path, expectString),
   };
 }
 
 function decodeReferenceScope(value: unknown, path: string): DiscussionReferenceScope {
   const rec = expectRecord(value, path);
   return {
-    workspaceId: readNullable(rec, 'workspaceId', path, expectString),
-    workspaceName: readNullable(rec, 'workspaceName', path, expectString),
-    workspacePath: readNullable(rec, 'workspacePath', path, expectString),
-    attachedDocuments:
-      expectOptionalField(rec, 'attachedDocuments', path, decodeStringList) ?? [],
-    alexandriaScopes:
-      expectOptionalField(rec, 'alexandriaScopes', path, decodeStringList) ?? [],
+    workspaceId: optionalNullableField(rec, 'workspaceId', path, expectString),
+    workspaceName: optionalNullableField(rec, 'workspaceName', path, expectString),
+    workspacePath: optionalNullableField(rec, 'workspacePath', path, expectString),
+    attachedDocuments: expectOptionalField(rec, 'attachedDocuments', path, decodeStringList) ?? [],
+    alexandriaScopes: expectOptionalField(rec, 'alexandriaScopes', path, decodeStringList) ?? [],
     readOnly: expectOptionalField(rec, 'readOnly', path, expectBoolean) ?? true,
   };
 }
@@ -212,11 +140,11 @@ function decodeParticipantAssistant(value: unknown, path: string): DiscussionPar
   const rec = expectRecord(value, path);
   const attachedSkills = expectOptionalField(rec, 'attachedSkills', path, decodeStringList);
   return {
-    id: expectNonEmptyString(requireField(rec, 'id', path), `${path}.id`),
-    label: readNullable(rec, 'label', path, expectString),
-    provider: expectEnum(requireField(rec, 'provider', path), `${path}.provider`, SEAT_PROVIDERS),
-    modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
-    effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
+    id: field(rec, 'id', path, expectNonEmptyString),
+    label: optionalNullableField(rec, 'label', path, expectString),
+    provider: field(rec, 'provider', path, enumOf(SEAT_PROVIDERS)),
+    modelId: field(rec, 'modelId', path, expectNonEmptyString),
+    effect: field(rec, 'effect', path, expectNonEmptyString),
     ...(attachedSkills !== undefined ? { attachedSkills } : {}),
   };
 }
@@ -224,87 +152,61 @@ function decodeParticipantAssistant(value: unknown, path: string): DiscussionPar
 function decodeParticipantSpec(value: unknown, path: string): DiscussionParticipantSpec {
   const rec = expectRecord(value, path);
   return {
-    participantId: expectNonEmptyString(
-      requireField(rec, 'participantId', path),
-      `${path}.participantId`,
-    ),
-    displayName: expectNonEmptyString(requireField(rec, 'displayName', path), `${path}.displayName`),
-    role: expectEnum(requireField(rec, 'role', path), `${path}.role`, SEAT_ROLES),
-    provider: expectEnum(requireField(rec, 'provider', path), `${path}.provider`, SEAT_PROVIDERS),
-    modelId: expectNonEmptyString(requireField(rec, 'modelId', path), `${path}.modelId`),
-    effect: expectNonEmptyString(requireField(rec, 'effect', path), `${path}.effect`),
+    participantId: field(rec, 'participantId', path, expectNonEmptyString),
+    displayName: field(rec, 'displayName', path, expectNonEmptyString),
+    role: field(rec, 'role', path, enumOf(SEAT_ROLES)),
+    provider: field(rec, 'provider', path, enumOf(SEAT_PROVIDERS)),
+    modelId: field(rec, 'modelId', path, expectNonEmptyString),
+    effect: field(rec, 'effect', path, expectNonEmptyString),
     modelHistory:
       expectOptionalField(rec, 'modelHistory', path, (inner, p) =>
         decodeArray(expectArray(inner, p), p, decodeModelHistoryEntry),
       ) ?? [],
-    personaId: readNullable(rec, 'personaId', path, expectString),
-    personaSnapshot: readNullable(rec, 'personaSnapshot', path, decodeFrozenSnapshot),
-    moderatorSystemPromptId: readNullable(rec, 'moderatorSystemPromptId', path, expectString),
-    moderatorSystemPromptSnapshot: readNullable(
-      rec,
-      'moderatorSystemPromptSnapshot',
-      path,
-      decodeFrozenSnapshot,
-    ),
+    personaId: optionalNullableField(rec, 'personaId', path, expectString),
+    personaSnapshot: optionalNullableField(rec, 'personaSnapshot', path, decodeFrozenSnapshot),
+    moderatorSystemPromptId: optionalNullableField(rec, 'moderatorSystemPromptId', path, expectString),
+    moderatorSystemPromptSnapshot: optionalNullableField(rec, 'moderatorSystemPromptSnapshot', path, decodeFrozenSnapshot),
     attachedSkills: expectOptionalField(rec, 'attachedSkills', path, decodeStringList) ?? [],
-    referenceScope: readNullable(rec, 'referenceScope', path, decodeReferenceScope),
+    referenceScope: optionalNullableField(rec, 'referenceScope', path, decodeReferenceScope),
     assistantCount: expectInteger(requireField(rec, 'assistantCount', path), `${path}.assistantCount`, {
       min: 0,
       max: 3,
     }),
-    assistant: readNullable(rec, 'assistant', path, decodeParticipantAssistant),
+    assistant: optionalNullableField(rec, 'assistant', path, decodeParticipantAssistant),
   };
 }
 
 function decodeDiscussionSpec(value: unknown, path: string): DiscussionSpec {
   const rec = expectRecord(value, path);
   return {
-    specRevision: expectInteger(requireField(rec, 'specRevision', path), `${path}.specRevision`, {
-      min: 0,
-    }),
-    legacyTriadUpgraded:
-      expectOptionalField(rec, 'legacyTriadUpgraded', path, expectBoolean) ?? false,
-    protocolId: expectString(requireField(rec, 'protocolId', path), `${path}.protocolId`),
+    specRevision: field(rec, 'specRevision', path, nonNegativeInt),
+    legacyTriadUpgraded: expectOptionalField(rec, 'legacyTriadUpgraded', path, expectBoolean) ?? false,
+    protocolId: field(rec, 'protocolId', path, expectString),
     contextPreset: decodeOptionalDiscussionContextPreset(rec, path),
-    moderatorSystemPrompt: readNullable(rec, 'moderatorSystemPrompt', path, decodeFrozenSnapshot),
-    participants: decodeArray(
-      requireField(rec, 'participants', path),
-      `${path}.participants`,
-      decodeParticipantSpec,
-    ),
-    referenceScope: readNullable(rec, 'referenceScope', path, decodeReferenceScope),
-    maxConcurrency: expectInteger(
-      requireField(rec, 'maxConcurrency', path),
-      `${path}.maxConcurrency`,
-      { min: 1 },
-    ),
-    frozenAtMs: expectInteger(requireField(rec, 'frozenAtMs', path), `${path}.frozenAtMs`, {
-      min: 0,
-    }),
-    specSha256: expectString(requireField(rec, 'specSha256', path), `${path}.specSha256`),
+    moderatorSystemPrompt: optionalNullableField(rec, 'moderatorSystemPrompt', path, decodeFrozenSnapshot),
+    participants: field(rec, 'participants', path, listOf(decodeParticipantSpec)),
+    referenceScope: optionalNullableField(rec, 'referenceScope', path, decodeReferenceScope),
+    maxConcurrency: field(rec, 'maxConcurrency', path, positiveInt),
+    frozenAtMs: field(rec, 'frozenAtMs', path, nonNegativeInt),
+    specSha256: field(rec, 'specSha256', path, expectString),
   };
 }
 
 function decodeInputBaseline(value: unknown, path: string): DiscussionInputBaseline {
   const rec = expectRecord(value, path);
   return {
-    baselineId: expectString(requireField(rec, 'baselineId', path), `${path}.baselineId`),
-    epochNumber: expectInteger(requireField(rec, 'epochNumber', path), `${path}.epochNumber`, {
-      min: 1,
-    }),
-    phaseId: expectString(requireField(rec, 'phaseId', path), `${path}.phaseId`),
-    goalSha256: expectString(requireField(rec, 'goalSha256', path), `${path}.goalSha256`),
+    baselineId: field(rec, 'baselineId', path, expectString),
+    epochNumber: field(rec, 'epochNumber', path, positiveInt),
+    phaseId: field(rec, 'phaseId', path, expectString),
+    goalSha256: field(rec, 'goalSha256', path, expectString),
     appliedInterventionSeqs:
       expectOptionalField(rec, 'appliedInterventionSeqs', path, (v, p) => decodeIntList(v, p, 0)) ??
       [],
-    isolatedCwd: expectBoolean(requireField(rec, 'isolatedCwd', path), `${path}.isolatedCwd`),
-    workspacePath: readNullable(rec, 'workspacePath', path, expectString),
-    workspaceHeadDigest: readNullable(rec, 'workspaceHeadDigest', path, expectString),
-    autoInstructionHashes:
-      expectOptionalField(rec, 'autoInstructionHashes', path, decodeStringList) ?? [],
-    capturedAtMs: expectInteger(requireField(rec, 'capturedAtMs', path), `${path}.capturedAtMs`, {
-      min: 0,
-    }),
+    isolatedCwd: field(rec, 'isolatedCwd', path, expectBoolean),
+    workspacePath: optionalNullableField(rec, 'workspacePath', path, expectString),
+    workspaceHeadDigest: optionalNullableField(rec, 'workspaceHeadDigest', path, expectString),
+    autoInstructionHashes: expectOptionalField(rec, 'autoInstructionHashes', path, decodeStringList) ?? [],
+    capturedAtMs: field(rec, 'capturedAtMs', path, nonNegativeInt),
   };
 }
 
@@ -325,23 +227,12 @@ function decodeBudgetState(value: unknown, path: string): DiscussionBudgetState 
     formatRepairCallsUsed: intMin('formatRepairCallsUsed', 0),
     extraReviewCyclesUsed: intMin('extraReviewCyclesUsed', 0),
     maxExtraReviewCycles: intMin('maxExtraReviewCycles', 0),
-    draftPublished: expectBoolean(
-      requireField(rec, 'draftPublished', path),
-      `${path}.draftPublished`,
-    ),
-    budgetExhaustedWaiting: expectBoolean(
-      requireField(rec, 'budgetExhaustedWaiting', path),
-      `${path}.budgetExhaustedWaiting`,
-    ),
-    requiredExtraCallsMin: readNullable(rec, 'requiredExtraCallsMin', path, (v, p) =>
-      expectInteger(v, p, { min: 0 }),
-    ),
-    requiredExtraCallsMax: readNullable(rec, 'requiredExtraCallsMax', path, (v, p) =>
-      expectInteger(v, p, { min: 0 }),
-    ),
-    waitingPhaseId: readNullable(rec, 'waitingPhaseId', path, expectString),
-    topUpDeclinedPhases:
-      expectOptionalField(rec, 'topUpDeclinedPhases', path, decodeStringList) ?? [],
+    draftPublished: field(rec, 'draftPublished', path, expectBoolean),
+    budgetExhaustedWaiting: field(rec, 'budgetExhaustedWaiting', path, expectBoolean),
+    requiredExtraCallsMin: optionalNullableField(rec, 'requiredExtraCallsMin', path, nonNegativeInt),
+    requiredExtraCallsMax: optionalNullableField(rec, 'requiredExtraCallsMax', path, nonNegativeInt),
+    waitingPhaseId: optionalNullableField(rec, 'waitingPhaseId', path, expectString),
+    topUpDeclinedPhases: expectOptionalField(rec, 'topUpDeclinedPhases', path, decodeStringList) ?? [],
   };
 }
 
@@ -357,21 +248,17 @@ export function decodeSpecAndBudgetFields(
     currentBaseline?: DiscussionInputBaseline | null;
     budget?: DiscussionBudgetState | null;
   } = {};
-  const round1Mode = decodeOptionalNullable(rec, 'round1Mode', path, decodeDiscussionRound1Mode);
+  const round1Mode = expectOptionalField(rec, 'round1Mode', path, nullableOf(decodeDiscussionRound1Mode));
   if (round1Mode !== undefined) out.round1Mode = round1Mode;
-  const specRevision = expectOptionalField(rec, 'specRevision', path, (v, p) =>
-    expectInteger(v, p, { min: 0 }),
-  );
+  const specRevision = expectOptionalField(rec, 'specRevision', path, nonNegativeInt);
   if (specRevision !== undefined) out.specRevision = specRevision;
-  const spec = decodeOptionalNullable(rec, 'spec', path, decodeDiscussionSpec);
+  const spec = expectOptionalField(rec, 'spec', path, nullableOf(decodeDiscussionSpec));
   if (spec !== undefined) out.spec = spec;
-  const currentPhase = decodeOptionalNullable(rec, 'currentPhase', path, (v, p) =>
-    expectEnum(v, p, PHASE_KINDS),
-  );
+  const currentPhase = expectOptionalField(rec, 'currentPhase', path, nullableOf(enumOf(PHASE_KINDS)));
   if (currentPhase !== undefined) out.currentPhase = currentPhase;
-  const currentBaseline = decodeOptionalNullable(rec, 'currentBaseline', path, decodeInputBaseline);
+  const currentBaseline = expectOptionalField(rec, 'currentBaseline', path, nullableOf(decodeInputBaseline));
   if (currentBaseline !== undefined) out.currentBaseline = currentBaseline;
-  const budget = decodeOptionalNullable(rec, 'budget', path, decodeBudgetState);
+  const budget = expectOptionalField(rec, 'budget', path, nullableOf(decodeBudgetState));
   if (budget !== undefined) out.budget = budget;
   return out;
 }

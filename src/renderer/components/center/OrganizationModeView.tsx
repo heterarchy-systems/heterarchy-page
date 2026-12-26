@@ -34,7 +34,6 @@ import {
   type OrganizationMultiTeamLaunchClient,
 } from './organization/launchOrganizationCollaborationDag';
 import type { OrganizationCollabCandidateIntentClient } from './organization/organizationCollabCandidateIntentClient';
-import { deleteOrganizationCollaborationLive } from '../../api/organizationControlClient';
 import { deleteRecords } from '../sidebar/recordFolders/recordFolderClient';
 import type {
   OrganizationMultiTeamLaunchRequest,
@@ -45,6 +44,7 @@ import {
   useOrganizationLiveActivity,
   type OrganizationLiveClient,
 } from './organization/useOrganizationLiveActivity';
+import { describeError } from '../../api/gatewayErrors';
 
 export type OrganizationModeClient =
   OrganizationLiveClient &
@@ -277,7 +277,7 @@ function useSaveActiveOrganizationPreset(params: {
       await upsertOrganizationPreset(params.gatewayUrl, draft);
       setSavedPresetNotice(params.formatSavedNotice(params.ledger.organization.displayName));
     } catch (err: unknown) {
-      setSavedPresetNotice(err instanceof Error ? err.message : String(err));
+      setSavedPresetNotice(describeError(err));
     } finally {
       setSavingPreset(false);
     }
@@ -417,7 +417,6 @@ function buildOrganizationTeamsTabProps(params: {
     onOpenExecutionRun: params.onOpenExecutionRun,
     onOpenMultiTeamLaunch: params.onOpenMultiTeamLaunch,
     gatewayUrl: params.gatewayUrl,
-    online: params.online,
     onTeamCascadeDeleted: () => {
       params.liveActivity.refresh();
       params.onControlStateChanged?.();
@@ -519,7 +518,6 @@ export function OrganizationModeView({
       workspaceHostPath,
       approvalMode,
       ledger,
-      profiles,
       request,
     });
     setCollabOpen(false);
@@ -529,18 +527,10 @@ export function OrganizationModeView({
   };
 
   const handleDeleteRun = async (run: TeamActiveTaskSummary): Promise<void> => {
-    if (ledger === null) return;
+    if (ledger === null || client === undefined) return;
     if (run.entryKind === 'collab_session') {
       const collabId = run.collabSessionId ?? run.dagRunId;
-      if (client !== undefined) {
-        await client.deleteOrganizationCollaboration(ledger.organization.organizationId, collabId);
-      } else {
-        await deleteOrganizationCollaborationLive(
-          gatewayUrl,
-          ledger.organization.organizationId,
-          collabId,
-        );
-      }
+      await client.deleteOrganizationCollaboration(ledger.organization.organizationId, collabId);
     } else {
       await deleteRecords('dag', [run.dagRunId], effectiveWorkspaceId, { gatewayUrl });
     }

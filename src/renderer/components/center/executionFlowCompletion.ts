@@ -134,7 +134,6 @@ function buildHydratedOrchestrationCard(
   dagRun: DagRunView,
   cardState: ChatOrchestrationCardView['state'],
 ): ChatOrchestrationCardView {
-  const coordModel = dagRun.members.find((m) => m.roleKind === 'COORDINATOR')?.modelLabel ?? '';
   const boardPreview = dagRun.events
     .slice(-4)
     .map((evt) => ({
@@ -146,14 +145,11 @@ function buildHydratedOrchestrationCard(
     .filter((entry) => entry.text.length > 0);
 
   return {
-    kind: 'native_run',
     mode: 'dag',
     runId: dagRun.dagRunId,
     title: dagRun.title,
     agentCount: dagRun.members.length,
     topologyLabelKey: 'dag.completion.dagTopology',
-    modelLabel: coordModel,
-    effectLabel: '',
     state: cardState,
     agents: dagRun.members.map((member) => ({
       agentId: member.memberId,

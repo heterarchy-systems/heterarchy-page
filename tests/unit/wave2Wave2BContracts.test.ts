@@ -6,12 +6,11 @@ import {
   decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
   decodeDagMemoryAdmissionReceipt,
-  decodeDiscoveredMcpCandidatesResponse,
   decodePendingMemoryAdmissionsResponse,
   decodeResolveMcpRoleMountResponse,
 } from '../../src/renderer/api/wave2ConsoleDecoders';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { probeMcpRegistryServer, type Wave2RequestJsonFn } from '../../src/renderer/api/wave2ConsoleClient';
+import { probeMcpRegistryServer } from '../../src/renderer/api/wave2ConsoleClient';
 import {
   mergeBlueprintDrafts,
   selectScopedExtraBlueprintDrafts,
@@ -22,6 +21,7 @@ import { validateMcpFormDraft } from '../../src/renderer/components/settings/mcp
 import { i18n } from '../../src/renderer/i18n';
 import { WireDecodeError } from '../../src/shared/decode';
 import { parseDagRunId, parseWorkspaceId } from '../../src/shared/ids';
+import { type GatewayRequestJsonFn } from '../../src/renderer/api/clients/clientContext';
 
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
 const DAG_RUN_ID = parseDagRunId('22222222-2222-4222-8222-222222222222');
@@ -373,56 +373,6 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
         ],
       }),
     ).toThrow(WireDecodeError);
-
-    const discovered = decodeDiscoveredMcpCandidatesResponse({
-      candidates: [
-        {
-          serverId: 'sky-backcraft',
-          displayName: 'sky-backcraft',
-          source: 'codex_global',
-          sourcePath: '~/.codex/config.toml',
-          transport: 'streamable_http',
-          command: null,
-          args: [],
-          url: 'https://skybackcraft.store/mcp',
-          envKeys: ['SKY_TOKEN'],
-          suggestedAccessClass: 'read_only',
-          suggestedScope: 'workspace',
-          suggestedWorkspaceIds: [WORKSPACE_ID],
-          description: 'Sky Backcraft MCP',
-          alreadyRegistered: false,
-          importable: true,
-          unimportableReason: null,
-        },
-      ],
-    });
-    expect(discovered.candidates[0]?.suggestedScope).toBe('workspace');
-    expect(discovered.candidates[0]?.suggestedWorkspaceIds).toEqual([WORKSPACE_ID]);
-
-    expect(() =>
-      decodeDiscoveredMcpCandidatesResponse({
-        candidates: [
-          {
-            serverId: 'leaky',
-            displayName: 'Leaky',
-            source: 'codex_global',
-            sourcePath: '~/.codex/config.toml',
-            transport: 'stdio',
-            command: 'npx',
-            args: [],
-            url: null,
-            envKeys: ['API_KEY=secret'],
-            suggestedAccessClass: 'read_only',
-            suggestedScope: 'global',
-            suggestedWorkspaceIds: [],
-            description: '',
-            alreadyRegistered: false,
-            importable: true,
-            unimportableReason: null,
-          },
-        ],
-      }),
-    ).toThrow(WireDecodeError);
   });
 
   it('rejects forbidden env keys, inline secrets, invalid scope/workspace UUIDs, and insecure HTTP URLs in R2 form validation', () => {
@@ -724,7 +674,6 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
 
     const client = new GatewayClient({
       baseUrl: 'http://127.0.0.1:4800',
-      getAuth: () => ({ orchestrationToken: 'orch-tok' }),
       fetchImpl: fetchMock,
     });
 
@@ -865,14 +814,13 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
 
 it('posts one MCP registry probe and rejects invalid or mismatched probe receipts', async () => {
   const calls: {
-    readonly method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    readonly method: string;
     readonly path: string;
-    readonly authMode: 'orchestration';
     readonly body: unknown;
     readonly signal: AbortSignal | undefined;
   }[] = [];
-  const requestJson: Wave2RequestJsonFn = (method, path, authMode, body, signal) => {
-    calls.push({ method, path, authMode, body, signal });
+  const requestJson: GatewayRequestJsonFn = (method, path, body, signal) => {
+    calls.push({ method, path, body, signal });
     return Promise.resolve({ serverId: 'runner', status: 'ready', toolsCount: 0 });
   };
   const controller = new AbortController();
@@ -882,7 +830,6 @@ it('posts one MCP registry probe and rejects invalid or mismatched probe receipt
   expect(calls[0]).toMatchObject({
     method: 'POST',
     path: '/diagnostics/console/mcp-registry/runner/probe',
-    authMode: 'orchestration',
     body: { workspaceId: WORKSPACE_ID },
   });
   expect(calls[0]?.signal).toBe(controller.signal);

@@ -6,14 +6,14 @@ import { decodeConsoleLaunchDagRunResponse } from '../consoleDagRunLaunchDecoder
 import { fetchDagRunConvergence, fetchEdgeDispatchedPromptReceipt } from '../dagConvergenceClient';
 import { scopedEvents, scopedInspection, scopedRunList } from '../dagRunScope';
 import { decodeDagRunUsage } from '../dagRunUsage';
-import { decodeAgentProfileById, decodeAgentProfileList, decodeConvergeDagRunResponse, decodeDagRun, decodeDagRunDriverControlResponse, decodeDagRunEventsPage, decodeDagRunInspection, decodeDagRunList, decodeDeleteDagRunResponse, decodeLaunchDagRunResponse, decodeMixedDagRunOverviewResponse, decodeOrchestrationSseFrame, decodeOutputStreamFrame, decodePostDagRunEventResponse, decodeRegisteredWorkspaceScope, decodeWorkspaceScopeList, decodeWorkspaceSkillsResponse } from '../decoders';
+import { decodeAgentProfileById, decodeAgentProfileList, decodeConvergeDagRunResponse, decodeDagRun, decodeDagRunDriverControlResponse, decodeDagRunEventsPage, decodeDagRunInspection, decodeDagRunList, decodeDeleteDagRunResponse, decodeMixedDagRunOverviewResponse, decodeOrchestrationSseFrame, decodeOutputStreamFrame, decodePostDagRunEventResponse, decodeRegisteredWorkspaceScope, decodeWorkspaceScopeList, decodeWorkspaceSkillsResponse } from '../decoders';
 import { GatewayHttpError, extractGatewayError } from '../gatewayErrors';
 import { decodePurgeExecutionSnapshotsResponse } from '../snapshotOutputHelpers';
 import { readSseFrames } from '../sseParser';
 import type { DagRunId, LocationId, ProfileId, SnapshotId, WorkspaceId } from '../../../shared/ids';
 import type { DagRunUsage } from '../dagRunUsage';
 import type { PurgeExecutionSnapshotsRequest, PurgeExecutionSnapshotsResponse } from '../snapshotOutputHelpers';
-import type { AgentProfile, ConsoleDagRunConvergenceResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConvergeDagRunResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, EdgeDispatchedPromptReceipt, ExecutionSnapshotFilterParams, LaunchDagRunRequest, LaunchDagRunResponse, MixedDagRunOverviewResponse, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PostDagRunEventRequest, PostDagRunEventResponse, RegisterWorkspaceScopeRequest, RegisteredWorkspaceScope, ResumeDagRunRequest, WorkspaceSkillsResponse } from '../types';
+import type { AgentProfile, ConsoleDagRunConvergenceResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConvergeDagRunResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, EdgeDispatchedPromptReceipt, ExecutionSnapshotFilterParams, MixedDagRunOverviewResponse, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PostDagRunEventRequest, PostDagRunEventResponse, RegisterWorkspaceScopeRequest, RegisteredWorkspaceScope, ResumeDagRunRequest, WorkspaceSkillsResponse } from '../types';
 import type { GatewayClientContext } from './clientContext';
 
 export async function listProfiles(ctx: GatewayClientContext, limit?: number, signal?: AbortSignal): Promise<readonly AgentProfile[]> {
@@ -21,7 +21,6 @@ export async function listProfiles(ctx: GatewayClientContext, limit?: number, si
     const raw = await ctx.requestJson(
       'GET',
       `/orchestrations/profiles${query}`,
-      'orchestration',
       undefined,
       signal,
     );
@@ -32,7 +31,6 @@ export async function getProfile(ctx: GatewayClientContext, profileId: ProfileId
     const raw = await ctx.requestJson(
       'GET',
       `/orchestrations/profiles/${profileId}`,
-      'orchestration',
       undefined,
       signal,
     );
@@ -43,7 +41,6 @@ export async function listWorkspaceScopes(ctx: GatewayClientContext, signal?: Ab
     const raw = await ctx.requestJson(
       'GET',
       '/orchestrations/workspaces/scopes',
-      'orchestration',
       undefined,
       signal,
     );
@@ -54,7 +51,6 @@ export async function registerWorkspaceScope(ctx: GatewayClientContext, request:
     const raw = await ctx.requestJson(
       'POST',
       '/orchestrations/workspaces/scopes',
-      'orchestration',
       request,
       signal,
     );
@@ -77,25 +73,17 @@ export async function launchConsoleDagRun(ctx: GatewayClientContext, workspaceId
       ...(trimmedTeamId.length > 0 ? { teamId: trimmedTeamId } : {}),
       ...(trimmedOrganizationId.length > 0 ? { organizationId: trimmedOrganizationId } : {}),
     };
-    const raw = await ctx.requestJson('POST', `/diagnostics/console/workspaces/${workspaceId}/dag-runs/launch`, 'none', wireRequest, signal);
+    const raw = await ctx.requestJson('POST', `/diagnostics/console/workspaces/${workspaceId}/dag-runs/launch`, wireRequest, signal);
     return decodeConsoleLaunchDagRunResponse(raw, workspaceId);
   }
 
-export async function launchDagRun(ctx: GatewayClientContext, workspaceId: WorkspaceId, request: LaunchDagRunRequest, signal?: AbortSignal): Promise<LaunchDagRunResponse> {
-    if (request.scope !== undefined && request.scope.workspaceId !== workspaceId) {
-      throw new WireDecodeError('orchestration.dagRun.launch.scope.workspaceId', 'does not match the requested Workspace path');
-    }
-    const raw = await ctx.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/launch`, 'orchestration', request, signal);
-    return decodeLaunchDagRunResponse(raw, workspaceId);
-  }
-
 export async function pauseDagRun(ctx: GatewayClientContext, workspaceId: WorkspaceId, dagRunId: DagRunId, request: PauseDagRunRequest = {}, signal?: AbortSignal): Promise<DagRunDriverControlResponse> {
-    const raw = await ctx.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/pause`, 'orchestration', request, signal);
+    const raw = await ctx.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/pause`, request, signal);
     return decodeDagRunDriverControlResponse(raw, { workspaceId, dagRunId, path: 'orchestration.dagRun.pause' });
   }
 
 export async function resumeDagRun(ctx: GatewayClientContext, workspaceId: WorkspaceId, dagRunId: DagRunId, request: ResumeDagRunRequest, signal?: AbortSignal): Promise<DagRunDriverControlResponse> {
-    const raw = await ctx.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/resume`, 'orchestration', request, signal);
+    const raw = await ctx.requestJson('POST', `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/resume`, request, signal);
     return decodeDagRunDriverControlResponse(raw, { workspaceId, dagRunId, path: 'orchestration.dagRun.resume' });
   }
 
@@ -104,7 +92,6 @@ export async function listDagRuns(ctx: GatewayClientContext, workspaceId: Worksp
     const raw = await ctx.requestJson(
       'GET',
       `/orchestrations/workspaces/${workspaceId}/dag-runs${query}`,
-      'orchestration',
       undefined,
       signal,
     );
@@ -115,7 +102,6 @@ export async function inspectDagRun(ctx: GatewayClientContext, workspaceId: Work
     const raw = await ctx.requestJson(
       'GET',
       `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}`,
-      'orchestration',
       undefined,
       signal,
     );
@@ -126,7 +112,6 @@ export async function getDagRunUsage(ctx: GatewayClientContext, workspaceId: Wor
   const raw = await ctx.requestJson(
     'GET',
     `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/usage`,
-    'orchestration',
     undefined,
     signal,
   );
@@ -135,8 +120,7 @@ export async function getDagRunUsage(ctx: GatewayClientContext, workspaceId: Wor
 
 export async function getDagRunConvergence(ctx: GatewayClientContext, workspaceId: WorkspaceId, dagRunId: DagRunId, signal?: AbortSignal): Promise<ConsoleDagRunConvergenceResponse> {
     return fetchDagRunConvergence(
-      (method, path, authMode, body, sig) =>
-        ctx.requestJson(method, path, authMode, body, sig),
+      ctx.requestJson,
       workspaceId,
       dagRunId,
       signal,
@@ -145,8 +129,7 @@ export async function getDagRunConvergence(ctx: GatewayClientContext, workspaceI
 
 export async function getEdgeDispatchedPromptReceipt(ctx: GatewayClientContext, workspaceId: WorkspaceId, dagRunId: DagRunId, eventSeq: number, signal?: AbortSignal): Promise<EdgeDispatchedPromptReceipt> {
     return fetchEdgeDispatchedPromptReceipt(
-      (method, path, authMode, body, sig) =>
-        ctx.requestJson(method, path, authMode, body, sig),
+      ctx.requestJson,
       workspaceId,
       dagRunId,
       eventSeq,
@@ -164,7 +147,7 @@ export async function listDagRunEvents(ctx: GatewayClientContext, workspaceId: W
     }
     const qs = search.toString();
     const path = `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/events${qs.length > 0 ? `?${qs}` : ''}`;
-    const raw = await ctx.requestJson('GET', path, 'orchestration', undefined, signal);
+    const raw = await ctx.requestJson('GET', path, undefined, signal);
     return scopedEvents(decodeDagRunEventsPage(raw), workspaceId, dagRunId);
   }
 
@@ -172,7 +155,6 @@ export async function postDagRunEvent(ctx: GatewayClientContext, workspaceId: Wo
     const raw = await ctx.requestJson(
       'POST',
       `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/events`,
-      'orchestration',
       request,
       signal,
     );
@@ -190,7 +172,6 @@ export async function convergeDagRun(ctx: GatewayClientContext, workspaceId: Wor
     const raw = await ctx.requestJson(
       'POST',
       `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/converge`,
-      'orchestration',
       request,
       signal,
     );
@@ -201,7 +182,6 @@ export async function settleDagRun(ctx: GatewayClientContext, workspaceId: Works
     const raw = await ctx.requestJson(
       'POST',
       `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/settle`,
-      'orchestration',
       { requestId },
       signal,
     );
@@ -212,7 +192,6 @@ export async function abortDagRun(ctx: GatewayClientContext, workspaceId: Worksp
     const raw = await ctx.requestJson(
       'POST',
       `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/abort`,
-      'orchestration',
       {},
       signal,
     );
@@ -223,7 +202,6 @@ export async function deleteDagRun(ctx: GatewayClientContext, workspaceId: Works
     const raw = await ctx.requestJson(
       'DELETE',
       `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}`,
-      'orchestration',
       undefined,
       signal,
     );
@@ -235,8 +213,6 @@ export async function fetchDagRunOverview(ctx: GatewayClientContext, workspaceId
       readonly locationId: LocationId;
       readonly expectedRevision: number;
       readonly relativeRoot: string;
-      readonly runState?: DagRun['state'];
-      readonly settledOnly?: boolean;
     }, signal?: AbortSignal): Promise<MixedDagRunOverviewResponse> {
     const search = new URLSearchParams({
       forge_request_id: createRequestId(),
@@ -245,16 +221,9 @@ export async function fetchDagRunOverview(ctx: GatewayClientContext, workspaceId
       expected_revision: String(scope.expectedRevision),
       relative_root: scope.relativeRoot,
     });
-    if (scope.runState !== undefined) {
-      search.set('run_state', scope.runState);
-    }
-    if (scope.settledOnly !== undefined) {
-      search.set('settled_only', String(scope.settledOnly));
-    }
     const raw = await ctx.requestJson(
       'GET',
       `/mixed/workspaces/${workspaceId}/dag-runs/${dagRunId}/overview?${search.toString()}`,
-      'mixed',
       undefined,
       signal,
     );
@@ -268,24 +237,16 @@ export async function fetchWorkspaceSkills(ctx: GatewayClientContext, workspaceI
     }
     const qs = search.toString();
     const path = `/mixed/workspace-skills${qs.length > 0 ? `?${qs}` : ''}`;
-    const authMode = workspaceId !== undefined ? 'mixed-optional-orch' : 'none';
-    const raw = await ctx.requestJson('GET', path, authMode, undefined, signal);
+    const raw = await ctx.requestJson('GET', path, undefined, signal);
     return decodeWorkspaceSkillsResponse(raw);
   }
 
-export async function* streamWorkspaceEvents(ctx: GatewayClientContext, workspaceId: WorkspaceId, options: { readonly lastEventId?: string; readonly sessionId?: string } = {}, signal?: AbortSignal): AsyncGenerator<OrchestrationSseMessage> {
+export async function* streamWorkspaceEvents(ctx: GatewayClientContext, workspaceId: WorkspaceId, options: { readonly lastEventId?: string } = {}, signal?: AbortSignal): AsyncGenerator<OrchestrationSseMessage> {
     const headers: Record<string, string> = {
       Accept: 'text/event-stream',
     };
-    const auth = ctx.getAuth();
-    if (auth.orchestrationToken !== undefined && auth.orchestrationToken.length > 0) {
-      headers.Authorization = `Bearer ${auth.orchestrationToken}`;
-    }
     if (options.lastEventId !== undefined) {
       headers['Last-Event-ID'] = options.lastEventId;
-    }
-    if (options.sessionId !== undefined) {
-      headers['X-Orchestration-Session-Id'] = options.sessionId;
     }
 
     const url = `${ctx.baseUrl}/orchestrations/workspaces/${workspaceId}/events`;
@@ -317,10 +278,6 @@ export async function* streamSnapshotOutput(ctx: GatewayClientContext, workspace
     const headers: Record<string, string> = {
       Accept: 'text/event-stream',
     };
-    const auth = ctx.getAuth();
-    if (auth.orchestrationToken !== undefined && auth.orchestrationToken.length > 0) {
-      headers.Authorization = `Bearer ${auth.orchestrationToken}`;
-    }
 
     const url = `${ctx.baseUrl}/orchestrations/workspaces/${workspaceId}/execution-snapshots/${snapshotId}/output-stream?${search.toString()}`;
     const response = await ctx.performFetch(url, { method: 'GET', headers }, signal);
@@ -344,7 +301,6 @@ export async function purgeExecutionSnapshots(ctx: GatewayClientContext, workspa
     const raw = await ctx.requestJson(
       'POST',
       `/orchestrations/workspaces/${workspaceId}/execution-snapshots/purge`,
-      'orchestration',
       request,
       signal,
     );

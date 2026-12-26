@@ -54,20 +54,18 @@ function splitEmbeddedDocumentSections(content: string): {
  */
 export function ChatMessageBody({
   content,
-  className,
 }: {
   readonly content: string;
-  readonly className?: string | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const { leadText, documents } = splitEmbeddedDocumentSections(content);
   if (documents.length === 0) {
-    return <MarkdownContent text={content} className={className} />;
+    return <MarkdownContent text={content} />;
   }
 
   return (
     <div className="space-y-2.5">
-      {leadText.length > 0 ? <MarkdownContent text={leadText} className={className} /> : null}
+      {leadText.length > 0 ? <MarkdownContent text={leadText} /> : null}
       <div className="space-y-2">
         {documents.map((doc, idx) => (
           <details

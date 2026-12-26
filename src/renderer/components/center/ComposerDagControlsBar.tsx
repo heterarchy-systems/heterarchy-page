@@ -2,7 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { motion } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 import type { ModelAvailability } from '../../config/modelAvailability';
-import type { BenchmarkModelSpec, ModelProviderFamilyTab } from '../../config/modelCatalog';
+import type { BenchmarkModelSpec } from '../../config/modelCatalog';
 import { AutoSparkIcon, ChevronDownIcon, GitBranchIcon } from '../icons/MonolineIcons';
 import { AcceptanceCriteriaEditor } from './AcceptanceCriteriaEditor';
 import type { AcceptanceCriteriaDraft } from './acceptanceCriteriaDraft';
@@ -338,7 +338,6 @@ export interface ComposerDagControlsBarProps {
   readonly onChangeAcceptanceDraft: (draft: AcceptanceCriteriaDraft) => void;
   readonly onToggleExcludedModel: (modelId: string) => void;
   readonly onToggleExcludedProvider: (
-    provider: ModelProviderFamilyTab,
     nextExclude: boolean,
     models: readonly BenchmarkModelSpec[],
   ) => void;

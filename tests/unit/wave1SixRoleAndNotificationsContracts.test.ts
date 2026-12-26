@@ -248,7 +248,7 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
 
   it('excludes archived notifications from unreadCount and active triage tabs while isolating categories', () => {
     const store = new NotificationCenterStore();
-    store.clearAll();
+    window.localStorage.clear();
     const dagItem = store.push({
       title: 'DAG 완료',
       body: 'Wave 3 완료',
@@ -309,7 +309,7 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
     expect(restoredActive.map((i) => i.id)).toEqual([dagItem.id]);
     store.toggleRead(dagItem.id);
     expect(store.getSnapshot().unreadCount).toBe(2);
-    store.clearAll();
+    window.localStorage.clear();
   });
 
   it('switches workspace before opening cross-project DAG deep-links and returns false when target entity is missing', () => {
@@ -396,7 +396,7 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
 
   it('dispatches Gateway POST /notifications/triage and preserves archived & unread intent across stale SSE UPDATED/SNAPSHOT events', async () => {
     const store = new NotificationCenterStore();
-    store.clearAll();
+    window.localStorage.clear();
     const triageCalls: { readonly action: string; readonly notificationIds?: readonly string[] | undefined }[] = [];
     const baseItem = {
       id: 'srv-1',
@@ -418,18 +418,12 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
       Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 }),
     );
     const transport: NotificationPubSubTransport = {
-      listConsoleNotifications: vi.fn(() =>
-        Promise.resolve({ redisConnected: true, channel: 'ch', retentionDays: 3, items: [baseItem] }),
-      ),
       publishConsoleNotification: vi.fn(() => Promise.resolve(baseItem)),
       markConsoleNotificationRead: markReadMock,
       markAllConsoleNotificationsRead: vi.fn(() =>
         Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 }),
       ),
       deleteConsoleNotification: vi.fn(() =>
-        Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 }),
-      ),
-      clearConsoleNotifications: vi.fn(() =>
         Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 }),
       ),
       triageConsoleNotifications: vi.fn((req: TriageConsoleNotificationsRequest) => {
@@ -500,7 +494,7 @@ describe('Wave 1 U2 notification wire alignment, archive triage, and deep-link r
     expect(store.getSnapshot().items[0]?.archived).toBe(false);
 
     dispose();
-    store.clearAll();
+    window.localStorage.clear();
   });
 
   it('serializes outbound notification category and targetMode aliases to Gateway-canonical wire enums', async () => {

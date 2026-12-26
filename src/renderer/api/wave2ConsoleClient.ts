@@ -35,17 +35,10 @@ import type {
   ResolveMcpRoleMountResponse,
   UpsertMcpRegistryServerRequest,
 } from './wave2ConsoleTypes';
-
-export type Wave2RequestJsonFn = (
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
-  path: string,
-  authMode: 'orchestration',
-  body: unknown,
-  signal?: AbortSignal,
-) => Promise<unknown>;
+import { type GatewayRequestJsonFn } from './clients/clientContext';
 
 export async function fetchConsoleSystemHealth(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   projectId?: string | null,
   signal?: AbortSignal,
 ): Promise<ConsoleSystemHealthResponse> {
@@ -56,7 +49,6 @@ export async function fetchConsoleSystemHealth(
   const raw = await requestJson(
     'GET',
     `/diagnostics/console/system-health${qs}`,
-    'orchestration',
     undefined,
     signal,
   );
@@ -64,19 +56,18 @@ export async function fetchConsoleSystemHealth(
 }
 
 export async function postConsoleDoctorRun(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   request: ConsoleDoctorActionRequest,
   signal?: AbortSignal,
 ): Promise<ConsoleDoctorReceiptResponse> {
   const wireBody = {
     action: request.action,
     projectId: request.projectId ?? null,
-    requestId: request.requestId ?? null,
+    requestId: null,
   };
   const raw = await requestJson(
     'POST',
     '/diagnostics/console/doctor/run',
-    'orchestration',
     wireBody,
     signal,
   );
@@ -84,7 +75,7 @@ export async function postConsoleDoctorRun(
 }
 
 export async function postAutopilotPreflightCoverage(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   request: AutopilotPreflightCoverageRequest,
   signal?: AbortSignal,
 ): Promise<AutopilotPreflightCoverageResponse> {
@@ -93,12 +84,11 @@ export async function postAutopilotPreflightCoverage(
     explicitAcceptanceCriteria: request.explicitAcceptanceCriteria ?? [],
     interviewAnswers: request.interviewAnswers ?? [],
     skipInterview: request.skipInterview ?? false,
-    taskLane: request.taskLane ?? null,
+    taskLane: null,
   };
   const raw = await requestJson(
     'POST',
     '/diagnostics/console/autopilot/preflight-coverage',
-    'orchestration',
     wireBody,
     signal,
   );
@@ -106,13 +96,12 @@ export async function postAutopilotPreflightCoverage(
 }
 
 export async function fetchPendingMemoryAdmissions(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   signal?: AbortSignal,
 ): Promise<PendingMemoryAdmissionsResponse> {
   const raw = await requestJson(
     'GET',
     '/diagnostics/console/memory-admissions/pending',
-    'orchestration',
     undefined,
     signal,
   );
@@ -120,7 +109,7 @@ export async function fetchPendingMemoryAdmissions(
 }
 
 export async function postDecideMemoryAdmission(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   decisionId: string,
   request: DecideDeferredMemoryRequest,
   signal?: AbortSignal,
@@ -135,7 +124,6 @@ export async function postDecideMemoryAdmission(
   const raw = await requestJson(
     'POST',
     `/diagnostics/console/memory-admissions/${encodeURIComponent(decisionId)}/decide`,
-    'orchestration',
     wireBody,
     signal,
   );
@@ -189,14 +177,13 @@ function resolveListMcpOptions(
 }
 
 export async function fetchMcpRegistry(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   optionsOrSignal?: ListMcpRegistryOptions | AbortSignal,
 ): Promise<ConsoleMcpRegistryResponse> {
   const { workspaceId, includeDiscovered, signal } = resolveListMcpOptions(optionsOrSignal);
   const raw = await requestJson(
     'GET',
     `/diagnostics/console/mcp-registry${buildMcpRegistryQuery(workspaceId, includeDiscovered)}`,
-    'orchestration',
     undefined,
     signal,
   );
@@ -204,7 +191,7 @@ export async function fetchMcpRegistry(
 }
 
 export async function probeMcpRegistryServer(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   serverId: string,
   workspaceId?: string | null,
   signal?: AbortSignal,
@@ -213,7 +200,6 @@ export async function probeMcpRegistryServer(
   const raw = await requestJson(
     'POST',
     `/diagnostics/console/mcp-registry/${encodeURIComponent(serverId)}/probe`,
-    'orchestration',
     trimmedWorkspaceId === undefined || trimmedWorkspaceId.length === 0
       ? {}
       : { workspaceId: trimmedWorkspaceId },
@@ -227,14 +213,13 @@ export async function probeMcpRegistryServer(
 }
 
 export async function syncMcpRegistryServerPins(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   serverId: string,
   signal?: AbortSignal,
 ): Promise<ConsoleMcpRegistryResponse> {
   const raw = await requestJson(
     'POST',
     `/diagnostics/console/mcp-registry/${encodeURIComponent(serverId)}/sync-pins`,
-    'orchestration',
     {},
     signal,
   );
@@ -242,7 +227,7 @@ export async function syncMcpRegistryServerPins(
 }
 
 export async function fetchDiscoveredMcpCandidates(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   workspaceId?: string | null,
   signal?: AbortSignal,
 ): Promise<DiscoveredMcpCandidatesResponse> {
@@ -255,7 +240,7 @@ export async function fetchDiscoveredMcpCandidates(
 }
 
 export async function putMcpRegistryServer(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   request: UpsertMcpRegistryServerRequest,
   signal?: AbortSignal,
 ): Promise<ConsoleMcpRegistryResponse> {
@@ -280,7 +265,6 @@ export async function putMcpRegistryServer(
   const raw = await requestJson(
     'PUT',
     `/diagnostics/console/mcp-registry/${encodeURIComponent(request.serverId)}`,
-    'orchestration',
     wireBody,
     signal,
   );
@@ -288,14 +272,13 @@ export async function putMcpRegistryServer(
 }
 
 export async function deleteMcpRegistryServer(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   serverId: string,
   signal?: AbortSignal,
 ): Promise<ConsoleMcpRegistryResponse> {
   const raw = await requestJson(
     'DELETE',
     `/diagnostics/console/mcp-registry/${encodeURIComponent(serverId)}`,
-    'orchestration',
     undefined,
     signal,
   );
@@ -303,19 +286,18 @@ export async function deleteMcpRegistryServer(
 }
 
 export async function postResolveMcpRoleMount(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   request: ResolveMcpRoleMountRequest,
   signal?: AbortSignal,
 ): Promise<ResolveMcpRoleMountResponse> {
   const wireBody = {
     role: request.role,
-    requestedServerIds: request.requestedServerIds ?? null,
+    requestedServerIds: null,
     workspaceId: request.workspaceId ?? null,
   };
   const raw = await requestJson(
     'POST',
     '/diagnostics/console/mcp-registry/resolve-role-mount',
-    'orchestration',
     wireBody,
     signal,
   );
@@ -330,7 +312,7 @@ function buildOptionalWorkspaceQuery(workspaceId: string | null | undefined): st
 }
 
 export async function fetchMcpCliSyncStatus(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   workspaceId?: string | null,
   signal?: AbortSignal,
 ): Promise<McpCliSyncOverviewResponse> {
@@ -338,7 +320,6 @@ export async function fetchMcpCliSyncStatus(
   const raw = await requestJson(
     'GET',
     `/diagnostics/console/mcp-registry/cli-status${qs}`,
-    'orchestration',
     undefined,
     signal,
   );
@@ -346,7 +327,7 @@ export async function fetchMcpCliSyncStatus(
 }
 
 export async function syncMcpServerCliTargets(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   serverId: string,
   request: SyncMcpServerCliTargetsRequest,
   signal?: AbortSignal,
@@ -363,7 +344,6 @@ export async function syncMcpServerCliTargets(
   const raw = await requestJson(
     'POST',
     `/diagnostics/console/mcp-registry/${encodeURIComponent(serverId)}/cli-sync`,
-    'orchestration',
     wireBody,
     signal,
   );
@@ -371,7 +351,7 @@ export async function syncMcpServerCliTargets(
 }
 
 export async function preflightMcpRegistry(
-  requestJson: Wave2RequestJsonFn,
+  requestJson: GatewayRequestJsonFn,
   request?: PreflightMcpRegistryRequest,
   signal?: AbortSignal,
 ): Promise<McpRegistryPreflightResponse> {
@@ -381,15 +361,11 @@ export async function preflightMcpRegistry(
       trimmedWorkspaceId !== undefined && trimmedWorkspaceId.length > 0
         ? trimmedWorkspaceId
         : null,
-    serverIds:
-      request?.serverIds !== undefined && request.serverIds !== null
-        ? [...request.serverIds]
-        : null,
+    serverIds: null,
   };
   const raw = await requestJson(
     'POST',
     '/diagnostics/console/mcp-registry/preflight',
-    'orchestration',
     wireBody,
     signal,
   );

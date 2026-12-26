@@ -1,9 +1,9 @@
 import type { SnapshotId, WorkspaceId } from '../../shared/ids';
-import { GatewayHttpError, GatewayOfflineError, isAbortError } from './gatewayErrors';
+import { isAbortError, isRetryableGatewayError } from './gatewayErrors';
 import type { GatewayClient } from './gatewayClient';
 import { dagRunSnapshotFilter, resolveObservableMemberSnapshotId } from './dagRunSnapshot';
 import type {
-  AddDagRunMemberRequest,
+  DagRunRoleKindInput,
   CliEngine,
   DagRun,
   DagRunDriverStatus,
@@ -12,11 +12,13 @@ import type {
   DagRunTerminalDisposition,
   ExecutionSnapshotFilterParams,
 } from './types';
+import { abortableDelay } from './abortableDelay';
+import { type DagRunMemberId } from '../../shared/ids';
 
 export interface ComposerDagRunMember {
-  readonly memberId: AddDagRunMemberRequest['memberId'];
+  readonly memberId: DagRunMemberId;
   readonly rosterName: string;
-  readonly role: AddDagRunMemberRequest['roleKind'];
+  readonly role: DagRunRoleKindInput;
   readonly objective: string;
   readonly provider?: CliEngine | undefined;
   readonly modelId?: string | undefined;
@@ -27,8 +29,6 @@ export interface ComposerDagRunMember {
 
 export interface ComposerDagRunObserver {
   onCreateRequested(): void;
-  /** Await durable execution ownership evidence before observation follows run launch. */
-  onRunCreated?(run: DagRun): Promise<void>;
   onRun(run: DagRun, members: readonly ComposerDagRunMember[]): void;
   onSnapshot(
     member: ComposerDagRunMember,
@@ -56,7 +56,7 @@ const MAX_CONSECUTIVE_WATCH_ERRORS = 5;
 
 export function mapWireRoleToComposerRole(
   roleKind: DagRunMember['roleKind'],
-): AddDagRunMemberRequest['roleKind'] {
+): DagRunRoleKindInput {
   switch (roleKind) {
     case 'COORDINATOR':
       return 'coordinator';
@@ -77,7 +77,7 @@ export function mapWireRoleToComposerRole(
   }
 }
 
-export function defaultObjectiveForComposerRole(role: AddDagRunMemberRequest['roleKind']): string {
+export function defaultObjectiveForComposerRole(role: DagRunRoleKindInput): string {
   switch (role) {
     case 'coordinator':
       return 'Frame the goal, coordinate specialists, and deliver a verified conclusion.';
@@ -135,40 +135,6 @@ export function shouldContinueWatchingRun(
 
 function isSignalAborted(signal: AbortSignal): boolean {
   return signal.aborted;
-}
-
-function waitPollInterval(delayMs: number, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) {
-    return Promise.resolve(false);
-  }
-  if (delayMs <= 0) {
-    return Promise.resolve(true);
-  }
-  return new Promise<boolean>((resolve) => {
-    const finish = (): void => {
-      globalThis.clearTimeout(timer);
-      signal.removeEventListener('abort', finish);
-      resolve(!signal.aborted);
-    };
-    const timer = globalThis.setTimeout(finish, delayMs);
-    signal.addEventListener('abort', finish, { once: true });
-  });
-}
-
-function isRetryableWatchError(error: unknown): boolean {
-  if (error instanceof GatewayOfflineError) {
-    return true;
-  }
-  if (error instanceof GatewayHttpError) {
-    return (
-      error.retryable ||
-      error.status === 429 ||
-      error.status === 502 ||
-      error.status === 503 ||
-      error.status === 504
-    );
-  }
-  return false;
 }
 
 function buildRosterSignature(members: readonly DagRunMember[]): string {
@@ -347,12 +313,7 @@ function applyInspectionSnapshot(
   return composerMembers;
 }
 
-/**
- * Passively watches a backend-driven DAG run via `inspectDagRun`, forwarding newly committed
- * snapshots, member turn completions, roster expansions, and terminal disposition to `observer`.
- *
- * Detaching `signal` exits cleanly without ever aborting the backend run.
- */
+/** Follows a backend-driven run and forwards what it commits. Aborting `signal` detaches without stopping the run. */
 export async function watchDagRunUntilSettled(params: WatchDagRunParams): Promise<void> {
   const {
     client,
@@ -388,7 +349,7 @@ export async function watchDagRunUntilSettled(params: WatchDagRunParams): Promis
 
   let consecutiveErrors = 0;
   while (!signal.aborted) {
-    const ready = await waitPollInterval(pollIntervalMs, signal);
+    const ready = await abortableDelay(pollIntervalMs, signal);
     if (!ready) {
       return;
     }
@@ -400,7 +361,7 @@ export async function watchDagRunUntilSettled(params: WatchDagRunParams): Promis
       if (isAbortError(error, signal)) {
         return;
       }
-      if (isRetryableWatchError(error) && consecutiveErrors < MAX_CONSECUTIVE_WATCH_ERRORS) {
+      if (isRetryableGatewayError(error) && consecutiveErrors < MAX_CONSECUTIVE_WATCH_ERRORS) {
         consecutiveErrors += 1;
         continue;
       }

@@ -18,6 +18,7 @@ import {
 import { buildQuickDraftUpsertRequest } from '../../settings/mcpCatalogBatchActions';
 import type { ParsedQuickMcpDraft } from '../../settings/mcpQuickPasteParser';
 import { resolveMcpQuickApi, type ResolvedMcpQuickApi } from './mcpQuickClientAdapter';
+import { describeError } from '../../../api/gatewayErrors';
 
 export interface UseMcpQuickConnectParams {
   readonly open: boolean;
@@ -169,7 +170,7 @@ export function useMcpQuickConnect({
         });
         setCliSyncById(new Map(overview.servers.map((item) => [item.serverId, item])));
       } catch (error: unknown) {
-        setErrorText(error instanceof Error ? error.message : String(error));
+        setErrorText(describeError(error));
       } finally {
         setSyncingCliKey(null);
       }
@@ -185,7 +186,7 @@ export function useMcpQuickConnect({
       setRefreshNonce((prev) => prev + 1);
       return true;
     } catch (error: unknown) {
-      setErrorText(error instanceof Error ? error.message : String(error));
+      setErrorText(describeError(error));
       return false;
     } finally {
       setBusy(false);

@@ -7,10 +7,6 @@ import {
 import {
   createRequestId,
   parseSnapshotId,
-  type DagRevision,
-  type GoalId,
-  type NodeId,
-  type Sha256Hex,
   type WorkspaceId,
 } from '../../shared/ids';
 import { i18n } from '../i18n';
@@ -33,10 +29,8 @@ import type {
   ComposerApprovalMode,
   ComposerSlotRole,
   ConsoleLaunchAgentSlotInput,
-  ConsoleLaunchAuthorityInput,
   ConsoleLaunchDagRunRequest,
   ConsoleLaunchDagRunResponse,
-  ConsoleLaunchDagTargetInput,
   ConsoleLaunchRegisteredScopeInput,
   DagRunExecutionPermissions,
   DagRunLaunchAcceptance,
@@ -52,32 +46,10 @@ export type {
   ComposerSlotRole,
 };
 
-export interface ComposerDagAuthority {
-  readonly writerLeaseId: string;
-  readonly expectedLeaseRevision: string;
-  readonly participantId: string;
-}
-
-export interface ComposerDagTarget {
-  readonly goalId: string;
-  readonly nodeId: string;
-  readonly declaredWriteManifestBlake3Hex: string;
-}
-
-export interface ResolvedComposerDagTarget {
-  readonly goalId: GoalId;
-  readonly nodeId: NodeId;
-  readonly dagRevision: DagRevision;
-  readonly declaredWriteManifestBlake3Hex: Sha256Hex;
-}
-
 export interface ComposerDagParams {
   readonly client: GatewayClient;
   readonly scope: ForgeWorkspaceScope;
   readonly registeredScope?: RegisteredWorkspaceScope | null | undefined;
-  readonly authority?: ComposerDagAuthority | undefined;
-  readonly dagTarget?: ComposerDagTarget | null | undefined;
-  readonly title?: string | undefined;
   readonly count: number;
   readonly provider: CliEngine;
   readonly modelId: string;
@@ -91,7 +63,6 @@ export interface ComposerDagParams {
   readonly workspaceHostPath?: string | null | undefined;
   readonly executionPlan?: ExecutionPlanKind | undefined;
   readonly staffingPolicy?: StaffingPolicyKind | undefined;
-  readonly stagedDagWaves?: boolean | undefined;
   readonly startFromWaveIndex?: number | undefined;
   readonly priorWaveContext?: string | undefined;
   readonly reusedRosterNames?: ReadonlySet<string> | undefined;
@@ -102,9 +73,6 @@ export interface ComposerDagParams {
   readonly launchAcceptance?: DagRunLaunchAcceptance | undefined;
   readonly pollIntervalMs?: number | undefined;
 }
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
 export function mapApprovalModeToWire(
   approvalMode: ComposerApprovalMode,
@@ -142,43 +110,6 @@ export function resolveDefaultWorktreePath(
   return relative.length > 0 ? relative : '.';
 }
 
-function requireUuid(value: string, label: string): string {
-  const id = value.trim().toLowerCase();
-  if (!UUID.test(id) || id === NIL_UUID) {
-    throw new Error(i18n.t('dag.run.requireUuid', { label }));
-  }
-  return id;
-}
-
-function validateExplicitAuthority(
-  authority: ComposerDagAuthority | undefined,
-): ConsoleLaunchAuthorityInput | undefined {
-  if (authority === undefined) {
-    return undefined;
-  }
-  const rawLeaseId = authority.writerLeaseId.trim();
-  const rawParticipantId = authority.participantId.trim();
-  const rawRevision = authority.expectedLeaseRevision.trim();
-  if (rawLeaseId.length === 0) {
-    if (rawParticipantId.length > 0 || rawRevision.length > 0) {
-      throw new RangeError(
-        'Partial Forge writer authority rejected: writerLeaseId is required when participantId or expectedLeaseRevision is provided',
-      );
-    }
-    return undefined;
-  }
-  const writerLeaseId = requireUuid(rawLeaseId, 'Forge Writer Lease');
-  const participantId = requireUuid(
-    rawParticipantId,
-    i18n.t('dag.run.workspaceParticipant'),
-  );
-  const expectedLeaseRevision = Number(rawRevision);
-  if (!Number.isSafeInteger(expectedLeaseRevision) || expectedLeaseRevision < 1) {
-    throw new Error(i18n.t('dag.run.leaseRevision'));
-  }
-  return { writerLeaseId, expectedLeaseRevision, participantId };
-}
-
 function toConsoleRegisteredScopeInput(
   registeredScope: RegisteredWorkspaceScope | null | undefined,
 ): ConsoleLaunchRegisteredScopeInput | undefined {
@@ -193,22 +124,6 @@ function toConsoleRegisteredScopeInput(
     workspaceRevision: registeredScope.workspaceRevision,
     locator: registeredScope.locator,
     active: registeredScope.active,
-  };
-}
-
-function toConsoleDagTargetInput(
-  dagTarget: ComposerDagTarget | null | undefined,
-): ConsoleLaunchDagTargetInput | undefined {
-  const goalId = dagTarget?.goalId.trim() ?? '';
-  if (goalId.length === 0) {
-    return undefined;
-  }
-  const nodeId = dagTarget?.nodeId.trim() ?? '';
-  const manifestHex = dagTarget?.declaredWriteManifestBlake3Hex.trim() ?? '';
-  return {
-    goalId,
-    nodeId: nodeId.length > 0 ? nodeId : null,
-    declaredWriteManifestBlake3Hex: manifestHex.length > 0 ? manifestHex : null,
   };
 }
 
@@ -231,14 +146,6 @@ function prepareLaunchSlots(params: {
   const effectiveCount = !autonomousCoordinator && hasSlots ? agentSlots.length : count;
   if (effectiveCount < 1) {
     throw new Error(i18n.t('dag.run.noAgents'));
-  }
-  if (
-    effectiveCount > ExecutionRuntimePolicy.MAX_LAUNCH_AGENTS ||
-    (hasSlots && agentSlots.length > ExecutionRuntimePolicy.MAX_LAUNCH_AGENTS)
-  ) {
-    throw new Error(
-      i18n.t('dag.run.maxAgents', { max: ExecutionRuntimePolicy.MAX_LAUNCH_AGENTS }),
-    );
   }
   const isWriteCapable = approvalMode === 'approve_for_me' || approvalMode === 'full_access';
   if (
@@ -382,15 +289,12 @@ function buildConsoleLaunchWaveFields(params: {
 
 interface BaseConsoleLaunchPayloadInput {
   readonly prompt: string;
-  readonly title: string | undefined;
-  readonly dagTarget: ConsoleLaunchDagTargetInput | undefined;
   readonly count: number;
   readonly provider: CliEngine;
   readonly modelId: string;
   readonly effect: string;
   readonly executionPlan: ExecutionPlanKind;
   readonly staffingPolicy: StaffingPolicyKind;
-  readonly stagedDagWaves: boolean;
   readonly autonomousCoordinator: boolean;
   readonly approvalMode: ComposerApprovalMode | undefined;
   readonly launchSlots: readonly ConsoleLaunchAgentSlotInput[] | undefined;
@@ -408,10 +312,8 @@ function buildConsoleLaunchPayload(
   params: BaseConsoleLaunchPayloadInput & {
     readonly scope: ForgeWorkspaceScope;
     readonly registeredScope: ConsoleLaunchRegisteredScopeInput | undefined;
-    readonly authority: ConsoleLaunchAuthorityInput | undefined;
   },
 ): ConsoleLaunchDagRunRequest {
-  const trimmedTitle = params.title?.trim() ?? '';
   const trimmedTeamId = params.teamId?.trim() ?? '';
   const rawOrgId = params.organizationId?.trim() ?? '';
   if (rawOrgId.length > 0 && trimmedTeamId.length === 0) {
@@ -428,15 +330,12 @@ function buildConsoleLaunchPayload(
     provider: params.provider,
     modelId: params.modelId,
     effect: params.effect,
-    ...(trimmedTitle.length > 0 ? { title: trimmedTitle } : {}),
     ...(trimmedTeamId.length > 0 ? { teamId: trimmedTeamId } : {}),
     ...(trimmedOrganizationId.length > 0 ? { organizationId: trimmedOrganizationId } : {}),
     ...(params.registeredScope !== undefined ? { registeredScope: params.registeredScope } : {}),
-    ...(params.authority !== undefined ? { authority: params.authority } : {}),
-    ...(params.dagTarget !== undefined ? { dagTarget: params.dagTarget } : {}),
     executionPlan: params.executionPlan,
     staffingPolicy: params.staffingPolicy,
-    stagedDagWaves: params.stagedDagWaves,
+    stagedDagWaves: true,
     autonomousCoordinator: params.autonomousCoordinator,
     ...(params.approvalMode !== undefined ? { approvalMode: params.approvalMode } : {}),
     ...(params.launchSlots !== undefined ? { agentSlots: params.launchSlots } : {}),
@@ -451,7 +350,6 @@ async function launchConsoleDagRunWithScopeRetry(params: {
   readonly workspaceId: WorkspaceId;
   readonly scope: ForgeWorkspaceScope;
   readonly registeredScope: RegisteredWorkspaceScope | null | undefined;
-  readonly validatedAuthority: ConsoleLaunchAuthorityInput | undefined;
   readonly baseLaunchInput: BaseConsoleLaunchPayloadInput;
   readonly signal: AbortSignal;
 }): Promise<{
@@ -462,7 +360,6 @@ async function launchConsoleDagRunWithScopeRetry(params: {
     ...params.baseLaunchInput,
     scope: params.scope,
     registeredScope: toConsoleRegisteredScopeInput(params.registeredScope),
-    authority: params.validatedAuthority,
   });
 
   try {
@@ -473,11 +370,7 @@ async function launchConsoleDagRunWithScopeRetry(params: {
     );
     return { effectiveWorkspaceId: params.workspaceId, launched };
   } catch (error: unknown) {
-    if (
-      error instanceof GatewayHttpError &&
-      error.code === 'SCOPE_STALE' &&
-      params.validatedAuthority === undefined
-    ) {
+    if (error instanceof GatewayHttpError && error.code === 'SCOPE_STALE') {
       const refreshed = await refreshLaunchScopeOnce({
         client: params.client,
         workspaceId: params.workspaceId,
@@ -489,7 +382,6 @@ async function launchConsoleDagRunWithScopeRetry(params: {
           ...params.baseLaunchInput,
           scope: refreshed.scope,
           registeredScope: refreshed.registeredScope,
-          authority: undefined,
         });
         try {
           const launched = await params.client.launchConsoleDagRun(
@@ -516,9 +408,6 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
   const {
     client,
     scope,
-    authority,
-    dagTarget,
-    title,
     signal,
     observer,
     provider,
@@ -531,7 +420,6 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     workspaceHostPath,
     executionPlan: explicitExecutionPlan,
     staffingPolicy: explicitStaffingPolicy,
-    stagedDagWaves = true,
     startFromWaveIndex,
     priorWaveContext,
     reusedRosterNames,
@@ -549,7 +437,6 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     autonomousCoordinator,
   });
 
-  const validatedAuthority = validateExplicitAuthority(authority);
   const { launchSlots, objectiveByRosterName } = prepareLaunchSlots({
     count,
     agentSlots,
@@ -560,15 +447,12 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
 
   const baseLaunchInput: BaseConsoleLaunchPayloadInput = {
     prompt: params.prompt,
-    title,
-    dagTarget: toConsoleDagTargetInput(dagTarget),
     count,
     provider,
     modelId,
     effect,
     executionPlan,
     staffingPolicy,
-    stagedDagWaves,
     autonomousCoordinator,
     approvalMode,
     launchSlots,
@@ -588,11 +472,9 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     workspaceId,
     scope,
     registeredScope: params.registeredScope,
-    validatedAuthority,
     baseLaunchInput,
     signal,
   });
-  await observer.onRunCreated?.(launched.run);
 
   const initialComposerMembers = launched.members.map((member) =>
     mapWireMemberToComposerMember(member, objectiveByRosterName),

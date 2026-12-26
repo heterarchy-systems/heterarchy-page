@@ -161,12 +161,7 @@ export function buildInMemoryNodeRerunContext(params: {
   });
 }
 
-/**
- * Computes exact node-specific downstream rerun plan + verbatim handoff context +
- * per-roster reused outputs AFTER authoritative SQLite reload, fetching persisted stream
- * output for EVERY verified reused node (both upstream waves AND verified siblings in the
- * target wave).
- */
+/** Builds the rerun plan after the authoritative reload, with the persisted output of every reused node. */
 export async function fetchAndBuildNodeRerunContextForRetry(params: {
   readonly client: SnapshotOutputStreamReader;
   readonly workspaceId: WorkspaceId;

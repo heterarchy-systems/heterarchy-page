@@ -37,6 +37,7 @@ import type {
   OrganizationCollaborationGraph,
   TeamFolderActivityProjection,
 } from './organizationViewContracts';
+import { putBounded } from '../../../lib/mapUtils';
 
 const DAG_RUN_LIST_LIMIT = 10;
 const MAX_INSPECTED_RUNS = 4;
@@ -76,12 +77,8 @@ export interface UseOrganizationLiveActivityParams {
 }
 
 export interface OrganizationLiveActivityResult {
-  readonly projection: OrganizationLiveProjection;
   readonly teamsById: ReadonlyMap<string, TeamFolderActivityProjection>;
   readonly collaborationGraph: OrganizationCollaborationGraph;
-  readonly hasLiveRun: boolean;
-  readonly loading: boolean;
-  readonly lastSyncedAtMs: number | null;
   readonly refresh: () => void;
 }
 
@@ -92,7 +89,6 @@ interface LiveActivitySnapshot {
   readonly collabSessions: readonly OrganizationCollabSession[];
   readonly activeCollabInspection: OrganizationCollabInspection | null;
   readonly allCollabChildRunIds: ReadonlySet<string>;
-  readonly lastSyncedAtMs: number;
 }
 
 interface StableFetchScope {
@@ -100,16 +96,6 @@ interface StableFetchScope {
   readonly organizationId: string;
   readonly activeTeamIdsKey: string;
   readonly scopeKey: string;
-}
-
-function putBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, maxEntries: number): void {
-  if (map.has(key)) map.delete(key);
-  map.set(key, value);
-  while (map.size > maxEntries) {
-    const oldest = map.keys().next().value;
-    if (oldest === undefined) break;
-    map.delete(oldest);
-  }
 }
 
 export function clearOrganizationLiveActivityCaches(): void {
@@ -151,7 +137,7 @@ async function inspectSingleRunBundle(
     promptReceipts: resolveReceipts(convergence?.promptReceipts, inspection?.promptReceipts),
   };
   if (!isDagRunInProgressState(bundle.run.state) && inspection !== null) {
-    putBoundedMap(SETTLED_RUN_CACHE, cacheKey, bundle, MAX_CACHED_SETTLED_RUNS);
+    putBounded(SETTLED_RUN_CACHE, cacheKey, bundle, MAX_CACHED_SETTLED_RUNS);
   }
   return bundle;
 }
@@ -216,7 +202,6 @@ async function runTwoPhaseHydration(params: {
       collabSessions: collabState.collabSessions,
       activeCollabInspection: collabState.activeCollabInspection,
       allCollabChildRunIds: collabState.allCollabChildRunIds,
-      lastSyncedAtMs: Date.now(),
     });
     const [restBundles, missionsByTeamId] = await Promise.all([
       Promise.all(selectedRuns.slice(1).map((r) => inspectSingleRunBundle(client, scope.workspaceId, r, signal))),
@@ -230,7 +215,6 @@ async function runTwoPhaseHydration(params: {
       collabSessions: collabState.collabSessions,
       activeCollabInspection: collabState.activeCollabInspection,
       allCollabChildRunIds: collabState.allCollabChildRunIds,
-      lastSyncedAtMs: Date.now(),
     });
     return;
   }
@@ -247,7 +231,6 @@ async function runTwoPhaseHydration(params: {
     collabSessions: collabState.collabSessions,
     activeCollabInspection: collabState.activeCollabInspection,
     allCollabChildRunIds: collabState.allCollabChildRunIds,
-    lastSyncedAtMs: Date.now(),
   });
 }
 
@@ -274,15 +257,12 @@ function useLiveActivityFetcher(params: {
   readonly combinedTick: string;
 }): {
   readonly activeSnapshot: LiveActivitySnapshot | null;
-  readonly loading: boolean;
-  readonly hasLiveRun: boolean;
   readonly refresh: () => void;
 } {
   const { scope, client, missionsAccess, selectedRunId, combinedTick } = params;
   const [snapshot, setSnapshot] = useState<LiveActivitySnapshot | null>(() =>
     scope !== null ? (SNAPSHOT_CACHE.get(scope.scopeKey) ?? null) : null,
   );
-  const [failedScopeKey, setFailedScopeKey] = useState<string | null>(null);
   const [manualTick, setManualTick] = useState(0);
   const clientRef = useRef(client);
   const missionsRef = useRef(missionsAccess);
@@ -324,14 +304,11 @@ function useLiveActivityFetcher(params: {
       isColdLoad: currentScopeSnapshot === undefined,
       signal: controller.signal,
       onSnapshot: (next) => {
-        putBoundedMap(SNAPSHOT_CACHE, scope.scopeKey, next, MAX_CACHED_SCOPES);
+        putBounded(SNAPSHOT_CACHE, scope.scopeKey, next, MAX_CACHED_SCOPES);
         setSnapshot(next);
-        setFailedScopeKey(null);
       },
     })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailedScopeKey(scope.scopeKey);
-      })
+      .catch(() => undefined)
       .finally(() => {
         if (inFlightRef.current === controller) inFlightRef.current = null;
       });
@@ -364,8 +341,7 @@ function useLiveActivityFetcher(params: {
     };
   }, [scope, hasLiveRun]);
 
-  const loading = scope !== null && activeSnapshot === null && failedScopeKey !== scope.scopeKey;
-  return { activeSnapshot, loading, hasLiveRun, refresh };
+  return { activeSnapshot, refresh };
 }
 
 function resolveAutoLatestRunId(
@@ -406,7 +382,7 @@ export function useOrganizationLiveActivity(
     () => resolveStableScope(hasClient, parsedWorkspaceId, ledger, online),
     [hasClient, parsedWorkspaceId, ledger, online],
   );
-  const { activeSnapshot, loading, hasLiveRun, refresh } = useLiveActivityFetcher({
+  const { activeSnapshot, refresh } = useLiveActivityFetcher({
     scope,
     client,
     missionsAccess,
@@ -436,12 +412,8 @@ export function useOrganizationLiveActivity(
   }, [ledger, profiles, activeSnapshot, selectedRunId, defaultToLatestRun]);
 
   return {
-    projection,
     teamsById: projection.teamsById,
     collaborationGraph: projection.collaborationGraph,
-    hasLiveRun,
-    loading,
-    lastSyncedAtMs: activeSnapshot !== null ? activeSnapshot.lastSyncedAtMs : null,
     refresh,
   };
 }

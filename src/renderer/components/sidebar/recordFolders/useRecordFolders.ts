@@ -11,6 +11,7 @@ import {
   type RecordFolderSnapshot,
   type RecordKind,
 } from './recordFolderClient';
+import { describeError } from '../../../api/gatewayErrors';
 
 const POLL_INTERVAL_MS = 15_000;
 
@@ -27,10 +28,6 @@ export interface RecordFoldersController {
   readonly moveItems: (itemIds: readonly string[], folderId: string | null) => Promise<void>;
   readonly deleteItems: (itemIds: readonly string[]) => Promise<void>;
   readonly stopItem: (itemId: string) => Promise<void>;
-}
-
-function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function withAssignments(
@@ -80,15 +77,18 @@ export function useRecordFolders(params: {
   }>({ scope, ids: EMPTY_REMOVED_IDS });
   const [error, setError] = useState<string | null>(null);
   const scopeRef = useRef(scope);
+  const latestReadRef = useRef(0);
   const snapshot = state.scope === scope ? state.snapshot : EMPTY_RECORD_FOLDER_SNAPSHOT;
   const removedIds = removedState.scope === scope ? removedState.ids : EMPTY_REMOVED_IDS;
   const options = { gatewayUrl };
 
   const refresh = useCallback(async (): Promise<void> => {
     const requested = `${kind}:${workspaceId ?? ''}`;
+    const readId = ++latestReadRef.current;
     try {
       const next = await fetchRecordFolders(kind, workspaceId, { gatewayUrl });
-      if (scopeRef.current === requested) {
+      // A poll that began before a folder change must not undo it.
+      if (scopeRef.current === requested && readId === latestReadRef.current) {
         setState({ scope: requested, snapshot: next });
         setError(null);
       }

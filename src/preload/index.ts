@@ -1,9 +1,4 @@
-/**
- * Sandboxed Electron preload bridge.
- *
- * Exposes only a narrow, explicitly typed `window.heterarchyDesktop` surface via
- * `contextBridge`, never raw `ipcRenderer` or Node.js primitives.
- */
+/** Exposes a typed `window.heterarchyDesktop`, never `ipcRenderer` or Node APIs. */
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { LOCAL_MODULE_CHANNELS, decodeLocalModuleId, decodeLocalModuleRestartResult, decodeLocalModuleStatuses } from '../shared/localModules';

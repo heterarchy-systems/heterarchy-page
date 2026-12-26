@@ -87,7 +87,6 @@ describe('GatewayClient governance routes', () => {
     const seen: { method: string; path: string; body: unknown }[] = [];
     const client = new GatewayClient({
       baseUrl: 'https://gateway.test',
-      getAuth: () => ({ orchestrationToken: 'orch-token' }),
       fetchImpl: (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
         const method = init?.method ?? 'GET';
@@ -134,7 +133,6 @@ describe('GatewayClient governance routes', () => {
     ]) {
       const client = new GatewayClient({
         baseUrl: 'https://gateway.test',
-        getAuth: () => ({ orchestrationToken: 'orch-token' }),
         fetchImpl: () => Promise.resolve(json(answer)),
       });
       await expect(client.advanceOrganizationGovernance(ORG_ID, TEAM_ID, { requestId: RID })).rejects.toThrow(WireDecodeError);

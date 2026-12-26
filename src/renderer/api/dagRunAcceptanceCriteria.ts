@@ -1,10 +1,10 @@
 import {
-  decodeArray,
-  expectEnum,
-  expectNullable,
+  enumOf,
   expectRecord,
   expectString,
-  requireField,
+  field,
+  listOf,
+  nullableField,
 } from '../../shared/decode';
 import { i18n } from '../i18n';
 import type {
@@ -93,10 +93,8 @@ export function buildAcceptanceLaunchFields(
 }
 
 /**
- * Re-launch carry-forward: a re-run of an existing DagRun keeps that run's criteria so it cannot be
- * delivered without the checks the user asked for. Baseline capture is deliberately not carried: the
- * workspace already holds the prior attempt's changes, so a fresh baseline would record failures the
- * earlier attempt introduced as pre-existing.
+ * A rerun keeps the criteria of its run, so it cannot be delivered without the checks the user asked for. The
+ * baseline is not carried: a fresh one would record failures of the earlier attempt as pre-existing.
  */
 export function carryForwardLaunchAcceptance(
   criteria: readonly DagRunAcceptanceCriterion[] | undefined,
@@ -113,14 +111,10 @@ export function carryForwardLaunchAcceptance(
 function decodeDagRunAcceptanceCriterion(value: unknown, path: string): DagRunAcceptanceCriterion {
   const rec = expectRecord(value, path);
   return {
-    id: expectString(requireField(rec, 'id', path), `${path}.id`),
-    text: expectString(requireField(rec, 'text', path), `${path}.text`),
-    status: expectEnum(
-      requireField(rec, 'status', path),
-      `${path}.status`,
-      ACCEPTANCE_CRITERION_STATUSES,
-    ),
-    evidence: expectNullable(requireField(rec, 'evidence', path), `${path}.evidence`, expectString),
+    id: field(rec, 'id', path, expectString),
+    text: field(rec, 'text', path, expectString),
+    status: field(rec, 'status', path, enumOf(ACCEPTANCE_CRITERION_STATUSES)),
+    evidence: nullableField(rec, 'evidence', path, expectString),
   };
 }
 
@@ -129,9 +123,5 @@ export function decodeDagRunAcceptanceCriteria(
   rec: Record<string, unknown>,
   path: string,
 ): readonly DagRunAcceptanceCriterion[] {
-  return decodeArray(
-    requireField(rec, 'acceptanceCriteria', path),
-    `${path}.acceptanceCriteria`,
-    decodeDagRunAcceptanceCriterion,
-  );
+  return field(rec, 'acceptanceCriteria', path, listOf(decodeDagRunAcceptanceCriterion));
 }

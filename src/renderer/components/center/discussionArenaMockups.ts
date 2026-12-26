@@ -39,7 +39,6 @@ export function collectDiscussionArenaMockups(input: {
     for (const mockup of mockups) {
       entries.push({
         id: `arena-mockup-${String(meta.turnSeq)}-${String(mockup.index)}`,
-        turnSeq: meta.turnSeq,
         roundIndex: meta.roundIndex,
         speakerName: meta.speakerName,
         speakerKey,

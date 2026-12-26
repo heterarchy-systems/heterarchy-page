@@ -22,12 +22,10 @@ export interface DagEdgeInput {
 export interface PositionedDagNode {
   readonly node: DagNodeView;
   readonly stageIdx: number;
-  readonly rowIdx: number;
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly cardHeight: number;
-  readonly totalHeight: number;
   readonly portCenterY: number;
   readonly showInlineRetry: boolean;
 }
@@ -36,14 +34,7 @@ export type DagEdgeVisualState = 'verified' | 'flowing' | 'failed' | 'pending';
 
 export interface PositionedDagEdge {
   readonly key: string;
-  readonly upstreamId: string;
-  readonly downstreamId: string;
   readonly upstreamStageIdx: number;
-  readonly downstreamStageIdx: number;
-  readonly sourceX: number;
-  readonly sourceY: number;
-  readonly targetX: number;
-  readonly targetY: number;
   readonly pathD: string;
   readonly visualState: DagEdgeVisualState;
   readonly isPrimaryRunningForStage: boolean;
@@ -235,14 +226,7 @@ function buildPositionedEdges(params: {
 
     positionedEdges.push({
       key: `${pair.upstream}->${pair.downstream}`,
-      upstreamId: pair.upstream,
-      downstreamId: pair.downstream,
       upstreamStageIdx: up.stageIdx,
-      downstreamStageIdx: down.stageIdx,
-      sourceX,
-      sourceY,
-      targetX,
-      targetY,
       pathD: buildHorizontalBezierPath(sourceX, sourceY, targetX, targetY),
       visualState,
       isPrimaryRunningForStage,
@@ -521,7 +505,7 @@ export function computeDagStageGraphLayout(params: {
             : 'pending',
     });
 
-    stageNodes.forEach((node, rowIdx) => {
+    stageNodes.forEach((node) => {
       const st = statusOf(node);
       const showInlineRetry = canRetryNode(node, st);
       const totalCardH =
@@ -529,12 +513,10 @@ export function computeDagStageGraphLayout(params: {
       const positioned: PositionedDagNode = {
         node,
         stageIdx,
-        rowIdx,
         x: colX,
         y: cursorY,
         width: STAGE_COL_WIDTH_PX,
         cardHeight: NODE_CARD_HEIGHT_PX,
-        totalHeight: totalCardH,
         portCenterY: cursorY + NODE_CARD_HEIGHT_PX / 2,
         showInlineRetry,
       };

@@ -292,14 +292,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     let emitSse: ((event: ConsoleNotificationPubSubEvent) => void) | null = null;
 
     const transport: NotificationPubSubTransport = {
-      listConsoleNotifications: vi.fn(() =>
-        Promise.resolve({
-          redisConnected: true,
-          channel: 'heterarchy:notifications:pubsub',
-          retentionDays: 3,
-          items: [],
-        }),
-      ),
       publishConsoleNotification: vi.fn(
         (req: PublishConsoleNotificationRequest): Promise<ConsoleNotificationItem> => {
           const serverItem: ConsoleNotificationItem = {
@@ -332,9 +324,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
         Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 }),
       ),
       deleteConsoleNotification: vi.fn(() =>
-        Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 }),
-      ),
-      clearConsoleNotifications: vi.fn(() =>
         Promise.resolve({ ok: true, redisConnected: true, unreadCount: 0 }),
       ),
       triageConsoleNotifications: vi.fn(() =>
@@ -385,8 +374,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
       expect(store.getSnapshot().items[0]?.id).toBe('notif-redis-server-1');
     });
     expect(store.getSnapshot().activeToasts).toHaveLength(1);
-
-    const prevBurst = store.getSnapshot().ringBurstKey;
     act(() => {
       emitSse?.({
         kind: 'created',
@@ -412,7 +399,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
     expect(store.getSnapshot().items).toHaveLength(2);
     expect(store.getSnapshot().items[0]?.id).toBe('notif-redis-external-2');
     expect(store.getSnapshot().activeToasts).toHaveLength(2);
-    expect(store.getSnapshot().ringBurstKey).toBeGreaterThan(prevBurst);
 
     act(() => {
       emitSse?.({
@@ -448,7 +434,6 @@ describe('SettingsView 2-column Persona Management (.toml) & desktop notificatio
       epochNumber: 2,
       targetTurnSeq: 18,
       dedupeKey: 'disc-epoch:ui-test:2',
-      toastDurationMs: 0,
     });
     if (item === null) {
       throw new Error('in-window notification should be retained');

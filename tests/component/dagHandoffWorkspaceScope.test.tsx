@@ -1,3 +1,4 @@
+import { installDesktopBridge } from '../helpers/desktopBridgeStub';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,8 +13,6 @@ import type {
   DiscussionPlanHandoffStreamFrame,
   DiscussionSessionResponse,
 } from '../../src/renderer/api/types';
-import { RealtimeSyncStore } from '../../src/renderer/stores/realtimeSyncStore';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import {
   IdentityParseError,
   parseActivityId,
@@ -918,12 +917,10 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
     });
 
     rememberSelectedProject(PROJECT_ID);
+    installDesktopBridge(makeStubBridge());
     render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
         initialCenterView="discussion"
       />,
     );
@@ -1042,12 +1039,10 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
     });
 
     rememberSelectedProject(PROJECT_ID);
+    installDesktopBridge(makeStubBridge());
     render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
         initialCenterView="empty"
       />,
     );
@@ -1175,12 +1170,10 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
     });
 
     rememberSelectedProject(PROJECT_ID);
+    installDesktopBridge(makeStubBridge());
     render(
       <App
         client={client}
-        streamStore={new StreamBufferStore()}
-        realtimeStore={new RealtimeSyncStore()}
-        desktopBridge={makeStubBridge()}
         initialCenterView="discussion"
       />,
     );

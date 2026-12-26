@@ -115,7 +115,6 @@ function mapInspectedMember(
     rosterName: member.rosterName,
     roleKind: member.roleKind,
     workspaceMode: member.workspaceMode,
-    worktreePath: member.worktreePath,
     memberState: member.memberState,
     profileId: member.identity.profileId,
     ...(cliEngine !== undefined ? { cliEngine } : {}),
@@ -204,7 +203,6 @@ export function mapInspectionToDagRunView(params: {
     members,
     events,
     verdicts: inspection.verdicts.map((v) => ({
-      verdictId: v.verdictId,
       verifierMemberId: v.verifierMemberId,
       outcome: v.outcome,
       rationale: v.rationale,
@@ -336,13 +334,8 @@ function buildFoundStudioResult(params: {
 }): ExecutionsStudioData {
   const { run, nodes, edges, linkedDagRun, convergenceProjection } = params;
   const goalId = parseGoalId(run.dagRunId);
-  const historyState =
-    run.state === 'SETTLED' ? 'COMPLETED' : run.state === 'ABORTED' ? 'ABORTED' : 'ACTIVE';
   return {
-    dagState: { kind: 'found', goalId, dagRevision: 1, headRevision: 1, nodes, edges, lineage: [] },
-    dagProgress: null,
-    dagHistory: [{ dagRunId: run.dagRunId, goalId, title: run.title, dagRevision: 1, state: historyState, updatedAtLabel: 'live', timestampMs: run.createdAtMs, nodes, edges, lineage: [] }],
-    activeDagRunId: run.dagRunId,
+    dagState: { kind: 'found', goalId, dagRevision: 1, nodes, edges, lineage: [] },
     linkedDagRun,
     convergenceProjection,
   };
@@ -380,9 +373,6 @@ export function buildExecutionsRunStudioData(params: {
   }
   return {
     dagState: { kind: 'none' },
-    dagProgress: null,
-    dagHistory: [],
-    activeDagRunId: run.dagRunId,
     linkedDagRun,
     convergenceProjection,
   };

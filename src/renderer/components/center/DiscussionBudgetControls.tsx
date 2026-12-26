@@ -6,10 +6,7 @@ import type {
   DiscussionRound1Mode,
 } from '../../api/types';
 import { AlertIcon } from '../icons/MonolineIcons';
-import {
-  resolveDiscussionBudgetSpec,
-  type DiscussionCallAndSkillSummary,
-} from './discussionBudgetEstimator';
+import type { DiscussionCallAndSkillSummary } from './discussionBudgetEstimator';
 
 export interface DiscussionContextPresetControlProps {
   readonly contextPreset: DiscussionContextPreset;
@@ -33,6 +30,11 @@ const CONTEXT_PRESET_ITEMS = [
   },
 ] as const;
 
+/** Budgets come with the harness, so they are unknown until it has loaded. */
+function formatTokensK(tokens: number | undefined): string {
+  return tokens === undefined ? '—' : String(tokens / 1_000);
+}
+
 export function DiscussionContextPresetControl({
   contextPreset,
   contextBudgets,
@@ -40,18 +42,10 @@ export function DiscussionContextPresetControl({
   summary,
 }: DiscussionContextPresetControlProps): ReactElement {
   const { t } = useTranslation();
-  const activeBudgetSpec =
-    contextBudgets !== undefined && contextBudgets !== null
-      ? resolveDiscussionBudgetSpec(contextPreset, contextBudgets)
-      : null;
-  const promptBudgetK =
-    activeBudgetSpec !== null ? activeBudgetSpec.promptTokens / 1_000 : summary.promptBudgetK;
-  const seatSkillCapK =
-    activeBudgetSpec !== null ? activeBudgetSpec.perSeatSkillTokens / 1_000 : summary.seatSkillCapK;
-  const sessionSkillCapK =
-    activeBudgetSpec !== null
-      ? activeBudgetSpec.sessionUniqueSkillTokens / 1_000
-      : summary.sessionSkillCapK;
+  const budget = contextBudgets?.[contextPreset];
+  const promptBudgetK = formatTokensK(budget?.promptTokens);
+  const seatSkillCapK = formatTokensK(budget?.perSeatSkillTokens);
+  const sessionSkillCapK = formatTokensK(budget?.sessionUniqueSkillTokens);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -91,16 +85,16 @@ export function DiscussionContextPresetControl({
         title={t('discussionSetup.setup.callEstimateTitle', {
           minCalls: String(summary.minCalls),
           maxCalls: String(summary.maxCalls),
-          promptBudgetK: String(promptBudgetK),
-          seatSkillCapK: String(seatSkillCapK),
-          sessionSkillCapK: String(sessionSkillCapK),
+          promptBudgetK,
+          seatSkillCapK,
+          sessionSkillCapK,
         })}
         className="inline-flex items-center gap-1.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] tabular-nums"
       >
         {t('discussionSetup.setup.callEstimateBadge', {
           minCalls: String(summary.minCalls),
           maxCalls: String(summary.maxCalls),
-          seatSkillCap: String(seatSkillCapK),
+          seatSkillCap: seatSkillCapK,
         })}
       </span>
     </div>
