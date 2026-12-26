@@ -94,10 +94,11 @@ export function useSnapshotConsoleStream({
   filter,
   enabled = true,
 }: UseSnapshotConsoleStreamParams): SnapshotConsoleStreamView {
-  const snapshot = useSyncExternalStore(
-    defaultExecutionStreamBufferStore.subscribe,
-    defaultExecutionStreamBufferStore.getSnapshot,
-    defaultExecutionStreamBufferStore.getSnapshot,
+  // Select one entry, so another snapshot's stream does not re-render this console.
+  const entry = useSyncExternalStore(defaultExecutionStreamBufferStore.subscribe, () =>
+    snapshotId !== null
+      ? defaultExecutionStreamBufferStore.getSnapshot().entries.get(snapshotId)
+      : undefined,
   );
 
   useEffect(() => {
@@ -113,6 +114,5 @@ export function useSnapshotConsoleStream({
     return defaultExecutionStreamBufferStore.ensureStream({ client, workspaceId, snapshotId, filter });
   }, [client, workspaceId, snapshotId, filter, enabled]);
 
-  const entry = snapshotId !== null ? snapshot.entries.get(snapshotId) : undefined;
   return resolveConsoleStreamView(entry, snapshotId);
 }

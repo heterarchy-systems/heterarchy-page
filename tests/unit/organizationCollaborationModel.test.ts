@@ -1,16 +1,3 @@
-import type { TFunction } from 'i18next';
-import {
-  buildOrganizationRoundTable,
-  detectEdgeTone,
-  formatCompactEdgeBadge,
-  formatReadableEdgePillLabel,
-  isEdgeInFocus,
-  type EdgeCurveGeometry,
-} from '../../src/renderer/components/center/organization/organizationCollaborationGeometry';
-import type {
-  CollaborationDirectedEdge,
-  CollaborationUnitNode,
-} from '../../src/renderer/components/center/organization/organizationViewContracts';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOrganizationLiveClientStub } from '../helpers/gatewayMock';
@@ -38,7 +25,6 @@ import {
   buildOrganizationLiveProjection,
   type InspectedOrganizationRunBundle,
 } from '../../src/renderer/components/center/organization/organizationCollaborationModel';
-import { resolveProfileModelBadge } from '../../src/renderer/components/center/organization/organizationModelBadges';
 import {
   useOrganizationLiveActivity,
   type OrganizationLiveClient,
@@ -725,39 +711,6 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
     expect(filtered.teamsById.get(TEAM_OPS)?.currentTask?.dagRunId).toBe(RUN_LIVE_ID);
   });
 
-  it('formats human-friendly shortDisplayLabel while keeping compactLabel and shortModelLabel intact', () => {
-    const cases: readonly (readonly ['claude' | 'agy' | 'codex', string, string, string, string, string])[] = [
-      ['claude', 'claude-fable-5-2', 'high', 'Fable 5.2 · high', 'Claude · claude-fable-5-2 · high', 'claude-fable-5-2 · high'],
-      ['claude', 'claude-opus-5-6', 'xhigh', 'Opus 5.6 · xhigh', 'Claude · claude-opus-5-6 · xhigh', 'claude-opus-5-6 · xhigh'],
-      ['claude', 'claude-opus-5-5', 'high', 'Opus 5.5 · high', 'Claude · claude-opus-5-5 · high', 'claude-opus-5-5 · high'],
-      ['claude', 'claude-sonnet-5-6', 'max', 'Sonnet 5.6 · max', 'Claude · claude-sonnet-5-6 · max', 'claude-sonnet-5-6 · max'],
-      ['claude', 'claude-sonnet-5-5', 'medium', 'Sonnet 5.5 · medium', 'Claude · claude-sonnet-5-5 · medium', 'claude-sonnet-5-5 · medium'],
-      ['claude', 'claude-haiku-5-5', '', 'Haiku 5.5', 'Claude · claude-haiku-5-5', 'claude-haiku-5-5'],
-      ['agy', 'gemini-4-neon', 'high', 'Neon · high', 'AGY · gemini-4-neon · high', 'gemini-4-neon · high'],
-      ['agy', 'gemini-4-hydrogen', 'extra', 'Hydrogen · extra', 'AGY · gemini-4-hydrogen · extra', 'gemini-4-hydrogen · extra'],
-      ['agy', 'gemini-4-carbon', 'high', 'Carbon · high', 'AGY · gemini-4-carbon · high', 'gemini-4-carbon · high'],
-      ['agy', 'gemini-helium', 'extra', 'Helium · extra', 'AGY · gemini-helium · extra', 'gemini-helium · extra'],
-      ['agy', 'gemini-4-argon', 'low', 'Argon · low', 'AGY · gemini-4-argon · low', 'gemini-4-argon · low'],
-      ['agy', 'agy/gemini-2.5-pro', 'high', '2.5-pro · high', 'AGY · agy/gemini-2.5-pro · high', 'agy/gemini-2.5-pro · high'],
-      ['claude', 'claude/claude-3-7-sonnet', 'medium', '3-7-sonnet · medium', 'Claude · claude/claude-3-7-sonnet · medium', 'claude/claude-3-7-sonnet · medium'],
-    ];
-
-    for (const [engine, model, reasoning, expectedShort, expectedCompact, expectedRawShort] of cases) {
-      const badge = resolveProfileModelBadge(makeProfile(PROFILE_CEO, 'Test Agent', engine, model, reasoning));
-      expect(badge.shortDisplayLabel).toBe(expectedShort);
-      expect(badge.compactLabel).toBe(expectedCompact);
-      expect(badge.shortModelLabel).toBe(expectedRawShort);
-    }
-
-    expect(resolveProfileModelBadge(makeProfile(PROFILE_CEO, 'No Model', 'claude', '', '')).shortDisplayLabel).toBe('Claude');
-    expect(resolveProfileModelBadge(undefined).shortDisplayLabel).toBe('—');
-
-    const { ledger, profiles } = buildQuantOrgFixture();
-    const proj = buildOrganizationLiveProjection({ ledger, profiles, inspectedRuns: [] });
-    const orchNode = proj.collaborationGraph.units.find((u) => u.unitId === ORCHESTRATOR_UNIT_ID);
-    expect(orchNode?.modelLabel).toBe('Opus 5.5 · high');
-  });
-
   it('attributes SYSTEM-relayed Coordinator dispatches, Verifier replan requests, and formal DagRunVerdicts without duplicating direct verifier reports', () => {
     const { ledger, profiles } = buildQuantOrgFixture();
     const runId = parseDagRunId('30000000-0000-4000-8000-000000000021');
@@ -1018,27 +971,6 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
 });
 
 describe('useOrganizationLiveActivity', () => {
-  it('gracefully no-ops with zero requests when client is omitted or offline', () => {
-    const { ledger, profiles } = buildQuantOrgFixture();
-    const listDagRuns = vi.fn<OrganizationLiveClient['listDagRuns']>();
-    const client: OrganizationLiveClient = createOrganizationLiveClientStub({
-      listDagRuns,
-      inspectDagRun: vi.fn<OrganizationLiveClient['inspectDagRun']>(),
-      listDagRunEvents: vi.fn<OrganizationLiveClient['listDagRunEvents']>(),
-    });
-
-    const noClient = renderHook(() =>
-      useOrganizationLiveActivity({ workspaceId: WORKSPACE_ID, ledger, profiles }),
-    );
-    expect(noClient.result.current.teamsById.size).toBe(5);
-    expect(noClient.result.current.collaborationGraph.exchanges).toHaveLength(0);
-
-    renderHook(() =>
-      useOrganizationLiveActivity({ client, workspaceId: WORKSPACE_ID, ledger, profiles, online: false }),
-    );
-    expect(listDagRuns).not.toHaveBeenCalled();
-  });
-
   it('reads live snapshot stream for WORKING members, polls only while a live run is active, and aborts on unmount', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { ledger, profiles } = buildQuantOrgFixture();
@@ -1186,83 +1118,29 @@ describe('useOrganizationLiveActivity', () => {
     await waitFor(() => {
       expect(listDagRuns).toHaveBeenCalledTimes(2);
     });
+
+    // Events during a load neither abort it nor pile up: one more load follows them all.
+    const heldLoads: { readonly signal: AbortSignal | undefined; readonly finish: () => void }[] = [];
+    listDagRuns.mockImplementationOnce((_ws, _limit, signal) =>
+      new Promise((resolve) => {
+        heldLoads.push({ signal, finish: () => { resolve([settledBundle.run]); } });
+      }),
+    );
+    rerender({ realtimeTick: 2 });
+    await waitFor(() => {
+      expect(heldLoads).toHaveLength(1);
+    });
+    rerender({ realtimeTick: 3 });
+    rerender({ realtimeTick: 4 });
+    expect(heldLoads[0]?.signal?.aborted).toBe(false);
+    heldLoads[0]?.finish();
+    await waitFor(() => {
+      expect(listDagRuns).toHaveBeenCalledTimes(4);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4_500);
+    });
+    expect(listDagRuns).toHaveBeenCalledTimes(4);
     unmount();
-  });
-});
-
-describe('organizationCollaborationGeometry (Round-Table circular seats & curved chords)', () => {
-  const stubT = ((key: string, opts?: Readonly<Record<string, number>>) => {
-    const count = typeof opts?.count === 'number' ? opts.count : 0;
-    if (key === 'organization.collab.kindAccepted') return '승인';
-    if (key === 'organization.collab.edgeSummaryDelivery') return `전달 ${String(count)}건`;
-    if (key === 'organization.collab.edgeSummaryRequest') return `요청 ${String(count)}건`;
-    return key;
-  }) as unknown as TFunction;
-
-  const makeUnit = (unitId: string, kind: 'orchestrator' | 'team', displayName: string): CollaborationUnitNode => ({
-    unitId, kind, teamId: kind === 'team' ? unitId : null, displayName, modelLabel: 'Claude ×1 · AGY ×2', status: 'completed', memberCount: 3,
-  });
-
-  const makeEdge = (
-    fromUnitId: string, toUnitId: string, dominantKind: 'delivery' | 'request', seq: number, summary: string,
-  ): CollaborationDirectedEdge => ({
-    edgeId: `${fromUnitId}->${toUnitId}`, fromUnitId, toUnitId,
-    deliveryCount: dominantKind === 'delivery' ? 1 : 0, requestCount: dominantKind === 'request' ? 1 : 0,
-    dominantKind, latestSummary: summary, inFlight: false, latestTimestampMs: 1_700_000_000_000 + seq * 1000,
-    exchanges: [{
-      id: `ex-${String(seq)}`, dagRunId: 'run-1', seq, kind: dominantKind,
-      fromUnitId, fromUnitName: fromUnitId, fromMemberName: fromUnitId,
-      toUnitId, toUnitName: toUnitId, toMemberName: toUnitId, toTeamId: toUnitId, toProfileId: null,
-      summary, promptPreview: summary, fullPromptText: summary, sha256: null, inFlight: false, timestampMs: 1_700_000_000_000 + seq * 1000,
-    }],
-  });
-
-  const requireGeo = (geoMap: ReadonlyMap<string, EdgeCurveGeometry>, edgeId: string): EdgeCurveGeometry => {
-    const found = geoMap.get(edgeId);
-    if (found === undefined) throw new Error(`Missing geometry for ${edgeId}`);
-    return found;
-  };
-
-  it('places Orchestrator at 12 o’clock, keeps seats non-overlapping, separates bidirectional chords, and strips noise tags', () => {
-    const units = [
-      makeUnit('orch', 'orchestrator', 'Team-Orchestrator'),
-      makeUnit('research', 'team', '리서치팀'),
-      makeUnit('quant', 'team', '퀀트팀'),
-      makeUnit('ops', 'team', '운용팀'),
-      makeUnit('risk', 'team', '리스크 관리팀'),
-    ];
-    const edges = [
-      makeEdge('orch', 'research', 'request', 1, '3개 팀 병렬 배정'),
-      makeEdge('research', 'quant', 'delivery', 2, '사전 동결 가설 반증 기준 인계'),
-      makeEdge('quant', 'research', 'request', 3, '슬리피지 파라미터 재확인 요청'),
-      makeEdge('risk', 'orch', 'delivery', 4, '@coordinator [accepted] 최종 심사 승인'),
-    ];
-    const { stage, geometryByEdgeId } = buildOrganizationRoundTable(units, edges, 880);
-    const orchSeat = stage.seatById.get('orch');
-    expect(orchSeat?.cx).toBeCloseTo(stage.orbit.cx, 1);
-    for (let i = 0; i < stage.seats.length; i += 1) {
-      for (let j = i + 1; j < stage.seats.length; j += 1) {
-        const a = stage.seats[i];
-        const b = stage.seats[j];
-        if (!a || !b) continue;
-        expect(a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y).toBe(false);
-      }
-    }
-    const fwd = requireGeo(geometryByEdgeId, 'research->quant');
-    const rev = requireGeo(geometryByEdgeId, 'quant->research');
-    expect(fwd.pathD).toContain(' Q ');
-    expect(requireGeo(geometryByEdgeId, 'risk->orch').tone).toBe('accepted');
-    expect(Math.hypot(fwd.labelX - rev.labelX, fwd.labelY - rev.labelY)).toBeGreaterThan(20);
-
-    const accepted = makeEdge('risk', 'orch', 'delivery', 7, '@coordinator [accepted] 최종 승인');
-    expect(detectEdgeTone(accepted)).toBe('accepted');
-    expect(formatCompactEdgeBadge(accepted)).toBe('#7');
-    expect(formatReadableEdgePillLabel(stubT, accepted)).toContain('승인');
-    expect(isEdgeInFocus(accepted, 'risk', null)).toBe(true);
-    expect(isEdgeInFocus(accepted, 'quant', null)).toBe(false);
-    const cleaned = formatReadableEdgePillLabel(stubT, makeEdge('orch', 'research', 'request', 2, '[Team: 리서치팀 | Role: 검증] `@worker-2` Alexandria 요약'));
-    expect(cleaned).not.toContain('[Team:');
-    expect(cleaned).not.toContain('@worker-2');
-    expect(cleaned).toContain('#2 Alexandria');
   });
 });

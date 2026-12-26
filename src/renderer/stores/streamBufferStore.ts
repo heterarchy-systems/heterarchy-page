@@ -69,6 +69,9 @@ export interface SeedCompletedSnapshotParams {
 
 const MAX_BUFFER_ENTRIES = 128;
 
+/** Each notification re-renders the app from the whole text, so a burst of deltas shares one. */
+const DELTA_NOTIFY_INTERVAL_MS = 50;
+
 /**
  * Keeps the newest text once an entry outgrows the size limit of one stream frame. Cutting to half
  * the limit keeps later deltas from copying the whole text; `offset` still counts every received byte.
@@ -93,6 +96,7 @@ export class StreamBufferStore {
   };
   private readonly listeners = new Set<() => void>();
   private readonly activeControllers = new Map<SnapshotId, AbortController>();
+  private pendingNotify: ReturnType<typeof globalThis.setTimeout> | null = null;
 
   public getSnapshot = (): StreamStoreSnapshot => {
     return this.snapshot;
@@ -299,7 +303,7 @@ export class StreamBufferStore {
         streamPhase: 'streaming',
         errorMessage: null,
       };
-      this.putEntry(updated);
+      this.putEntry(updated, undefined, true);
       return updated;
     }
 
@@ -431,7 +435,7 @@ export class StreamBufferStore {
     }
   }
 
-  private putEntry(entry: StreamBufferEntry, nodeId?: NodeId): void {
+  private putEntry(entry: StreamBufferEntry, nodeId?: NodeId, coalesceNotify = false): void {
     const nextEntries = new Map(this.entries);
     // Re-insert so Map iteration order tracks recency for bounded non-active eviction.
     nextEntries.delete(entry.snapshotId);
@@ -448,7 +452,7 @@ export class StreamBufferStore {
       this.nodeBindings = nextBindings;
     }
 
-    this.emitSnapshot();
+    this.emitSnapshot(coalesceNotify);
   }
 
   private evictExcessInactiveEntries(
@@ -485,16 +489,28 @@ export class StreamBufferStore {
     }
   }
 
-  private emitSnapshot(): void {
+  private emitSnapshot(coalesceNotify = false): void {
     this.snapshot = {
       entries: this.entries,
       nodeBindings: this.nodeBindings,
       version: this.snapshot.version + 1,
     };
+    if (coalesceNotify) {
+      this.pendingNotify ??= globalThis.setTimeout(this.notifyListeners, DELTA_NOTIFY_INTERVAL_MS);
+      return;
+    }
+    this.notifyListeners();
+  }
+
+  private readonly notifyListeners = (): void => {
+    if (this.pendingNotify !== null) {
+      globalThis.clearTimeout(this.pendingNotify);
+      this.pendingNotify = null;
+    }
     for (const listener of this.listeners) {
       listener();
     }
-  }
+  };
 }
 
 export const defaultExecutionStreamBufferStore = new StreamBufferStore();

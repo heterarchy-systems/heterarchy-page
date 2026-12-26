@@ -254,12 +254,13 @@ function useLiveActivityFetcher(params: {
   readonly client: OrganizationLiveClient | undefined;
   readonly missionsAccess: OrganizationLiveMissionsAccess | undefined;
   readonly selectedRunId: string | null;
-  readonly combinedTick: string;
+  readonly refreshTick: number;
+  readonly realtimeTick: number;
 }): {
   readonly activeSnapshot: LiveActivitySnapshot | null;
   readonly refresh: () => void;
 } {
-  const { scope, client, missionsAccess, selectedRunId, combinedTick } = params;
+  const { scope, client, missionsAccess, selectedRunId, refreshTick, realtimeTick } = params;
   const [snapshot, setSnapshot] = useState<LiveActivitySnapshot | null>(() =>
     scope !== null ? (SNAPSHOT_CACHE.get(scope.scopeKey) ?? null) : null,
   );
@@ -268,6 +269,8 @@ function useLiveActivityFetcher(params: {
   const missionsRef = useRef(missionsAccess);
   const snapshotRef = useRef(snapshot);
   const inFlightRef = useRef<AbortController | null>(null);
+  const rerunRef = useRef(false);
+  const seenRealtimeTickRef = useRef(realtimeTick);
 
   useEffect(() => {
     clientRef.current = client;
@@ -281,6 +284,7 @@ function useLiveActivityFetcher(params: {
 
   useEffect(() => {
     const activeClient = clientRef.current;
+    rerunRef.current = false;
     if (scope === null || activeClient === undefined) {
       inFlightRef.current?.abort();
       inFlightRef.current = null;
@@ -310,14 +314,25 @@ function useLiveActivityFetcher(params: {
     })
       .catch(() => undefined)
       .finally(() => {
-        if (inFlightRef.current === controller) inFlightRef.current = null;
+        if (inFlightRef.current !== controller) return;
+        inFlightRef.current = null;
+        if (rerunRef.current) setManualTick((prev) => prev + 1);
       });
 
     return () => {
       controller.abort();
       if (inFlightRef.current === controller) inFlightRef.current = null;
     };
-  }, [scope, selectedRunId, combinedTick, manualTick]);
+  }, [scope, selectedRunId, refreshTick, manualTick]);
+
+  // Realtime events can arrive faster than one load takes, so an event waits for the load in flight.
+  // Aborting it instead would keep the view from ever updating during a busy run.
+  useEffect(() => {
+    if (seenRealtimeTickRef.current === realtimeTick) return;
+    seenRealtimeTickRef.current = realtimeTick;
+    if (inFlightRef.current === null) setManualTick((prev) => prev + 1);
+    else rerunRef.current = true;
+  }, [realtimeTick]);
 
   const activeSnapshot =
     scope !== null
@@ -334,7 +349,9 @@ function useLiveActivityFetcher(params: {
   useEffect(() => {
     if (scope === null || !hasLiveRun) return undefined;
     const timer = globalThis.setInterval(() => {
-      if (inFlightRef.current === null) setManualTick((prev) => prev + 1);
+      if (inFlightRef.current === null && document.visibilityState === 'visible') {
+        setManualTick((prev) => prev + 1);
+      }
     }, LIVE_POLL_INTERVAL_MS);
     return () => {
       globalThis.clearInterval(timer);
@@ -387,7 +404,8 @@ export function useOrganizationLiveActivity(
     client,
     missionsAccess,
     selectedRunId,
-    combinedTick: `${String(refreshTick)}:${String(realtimeTick)}`,
+    refreshTick,
+    realtimeTick,
   });
   const projection = useMemo<OrganizationLiveProjection>(() => {
     if (ledger === null) return createEmptyOrganizationLiveProjection(selectedRunId);

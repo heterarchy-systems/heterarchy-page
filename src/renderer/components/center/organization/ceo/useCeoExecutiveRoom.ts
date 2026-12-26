@@ -57,6 +57,7 @@ export function useCeoExecutiveRoom({
   useEffect(() => {
     store.pollRoom({ organizationId, gatewayUrl });
     const timer = globalThis.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
       if (store.isBusy(scopeKey) || store.hasActivePoll(scopeKey)) return;
       store.pollRoom({ organizationId, gatewayUrl });
     }, CEO_ROOM_POLL_INTERVAL_MS);

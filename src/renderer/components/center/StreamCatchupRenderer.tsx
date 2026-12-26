@@ -307,6 +307,11 @@ function NonThinkingTimelineItem({
   );
 }
 
+// Every tick parses the whole visible text again, so the tail grows in few, larger steps (2,000 characters/s).
+// Growing text restarts the tick, so it must stay well below the store's 50 ms between delta updates.
+const REVEAL_TICK_MS = 32;
+const REVEAL_CHARS_PER_TICK = 64;
+
 function StreamCatchupRendererInner({
   text,
   offset,
@@ -332,8 +337,8 @@ function StreamCatchupRendererInner({
     }
     const targetLength = text.length;
     const timerId = window.setInterval(() => {
-      setRevealedCount((current) => Math.min(targetLength, current + 32));
-    }, 16);
+      setRevealedCount((current) => Math.min(targetLength, current + REVEAL_CHARS_PER_TICK));
+    }, REVEAL_TICK_MS);
     return () => {
       window.clearInterval(timerId);
     };
