@@ -515,9 +515,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
               locationRevision: 1,
               workspaceRevision: 3,
               locator: `hf1:${LOCATION_ID}:1:c2t5LWJhY2tjcmFmdA`,
-              scopeRevision: 2,
-              generation: 1,
-              active: true,
             }),
           );
         }

@@ -16,7 +16,6 @@ import {
   parseProfileId,
   parseProfileRevision,
   parseRequestId,
-  parseScopeRevision,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
@@ -208,7 +207,6 @@ function makeBaseGatewayFallback(url: string, method: string): Response {
   if (url.endsWith('/forges/locations/list')) {
     return jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } });
   }
-  if (url.endsWith('/orchestrations/workspaces/scopes')) return jsonResponse([]);
   if (url.endsWith('/diagnostics/console/item-metadata')) return jsonResponse({ items: [] });
   if (url.endsWith('/orchestrations/profiles?limit=64')) return jsonResponse([]);
   if (url.endsWith('/diagnostics/console/cli')) return jsonResponse(makeCliSettingsWire());
@@ -324,9 +322,6 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
           locationRevision: parseWorkspaceRevision(1),
           workspaceRevision: parseWorkspaceRevision(1),
           locator: FORGE_LOCATOR,
-          scopeRevision: parseScopeRevision(1),
-          generation: 1,
-          active: true,
         }));
       }
       if (url.endsWith('/diagnostics/console/item-metadata') && method === 'POST') {
@@ -513,20 +508,6 @@ describe('Discussion -> Child Execution Tree Linkage, Persistence & Click Naviga
       const method = init?.method ?? 'GET';
       const rawBody = typeof init?.body === 'string' ? init.body : '';
 
-      if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(jsonResponse([{
-          workspaceId: PROJECT_ID,
-          locationId: LOCATION_ID,
-          locationRevision: 1,
-          workspaceRevision: 1,
-          locator: FORGE_LOCATOR,
-          active: true,
-          revision: 1,
-          generation: 1,
-          updatedAtMs: 1_795_000_000_000,
-          replayed: false,
-        }]));
-      }
       if (url.endsWith('/diagnostics/console/item-metadata') && method === 'GET') {
         return Promise.resolve(jsonResponse({ items: metadataItems }));
       }

@@ -1,5 +1,5 @@
 import { decodeArray, decodeStringList, enumOf, expectArray, expectBoolean, expectNonEmptyString, expectNumber, expectOptionalField, expectRecord, expectString, field, listOf, nonNegativeInt, nullableField, optionalNullableField, parseJsonText, positiveInt, WireDecodeError } from '../../../shared/decode';
-import { parseLocationId, parseLocationRevision, parseScopeRevision, parseWorkspaceId, parseWorkspaceRevision } from '../../../shared/ids';
+import { parseLocationId, parseLocationRevision, parseWorkspaceId, parseWorkspaceRevision } from '../../../shared/ids';
 import type { WorkspaceId } from '../../../shared/ids';
 import type { RawSseFrame } from '../sseParser';
 import {
@@ -249,8 +249,5 @@ export function decodeEnsureConsoleProjectScopeResponse(value: unknown): EnsureC
     locationRevision: field(rec, 'locationRevision', path, parseLocationRevision),
     workspaceRevision: field(rec, 'workspaceRevision', path, parseWorkspaceRevision),
     locator: field(rec, 'locator', path, expectNonEmptyString),
-    scopeRevision: field(rec, 'scopeRevision', path, parseScopeRevision),
-    generation: field(rec, 'generation', path, nonNegativeInt),
-    active: field(rec, 'active', path, expectBoolean),
   };
 }

@@ -546,7 +546,6 @@ describe('Per-role cited sources toggle & Discussion Compaction right sidebar', 
     vi.spyOn(client, 'getDiscussionHarnessTemplate').mockResolvedValue(makeHarness());
     vi.spyOn(client, 'listDiscussionPersonas').mockResolvedValue({ personas: [] });
     vi.spyOn(client, 'listForgeLocations').mockResolvedValue([]);
-    vi.spyOn(client, 'listWorkspaceScopes').mockResolvedValue([]);
     vi.spyOn(client, 'fetchConsoleProjects').mockResolvedValue({ projects: [] });
     vi.spyOn(client, 'fetchConsoleItemMetadata').mockResolvedValue({ items: [] });
     vi.spyOn(client, 'listDiscussions').mockResolvedValue({

@@ -2,11 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   parseLocationId,
   parseLocationRevision,
-  parseScopeRevision,
   parseWorkspaceId,
   parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import { findProjectRecord } from '../../src/renderer/app/projectSelection';
+import { decodeForgeLocatorRelativeRoot } from '../../src/renderer/api/dagRunScopeRecovery';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayClient';
 import { isCliAvailabilityError, type WorkspaceRecord } from '../../src/renderer/app/appContracts';
 import {
@@ -22,7 +22,6 @@ import {
 import { deleteDagRunAction } from '../../src/renderer/app/threadMetadataActions';
 import {
   buildWorkspaceRecords,
-  decodeForgeLocatorRelativeRoot,
   discussionBelongsToWorkspace,
 } from '../../src/renderer/app/workspaceRecordMappers';
 import type { DiscussionSessionSnapshot } from '../../src/renderer/components/center/DiscussionRoom';
@@ -88,21 +87,12 @@ describe('extracted app controller & mapper boundaries', () => {
           display_name: 'Primary',
         },
       ],
-      new Map(),
-      [
-        {
-          workspaceId: wsId,
-          locationId: locId,
-          locationRevision: parseLocationRevision(1),
-          workspaceRevision: parseWorkspaceRevision(2),
-          locator,
-          active: true,
-          revision: parseScopeRevision(3),
-          generation: 1,
-          updatedAtMs: 1_700_000_000_000,
-          replayed: false,
-        },
-      ],
+      new Map([
+        [
+          locId,
+          [{ workspace_id: wsId, display_name: 'project-alpha', workspace_revision: parseWorkspaceRevision(2), locator }],
+        ],
+      ]),
       [
         {
           workspaceId: wsId,
@@ -111,7 +101,6 @@ describe('extracted app controller & mapper boundaries', () => {
           locator: '/Users/dev/project-alpha',
           hostPath: '/Users/dev/project-alpha',
           scope: null,
-          registeredScope: null,
           isLocalDraft: true,
         },
       ],
@@ -120,7 +109,7 @@ describe('extracted app controller & mapper boundaries', () => {
     expect(merged).toHaveLength(1);
     expect(merged[0]?.isLocalDraft).toBe(false);
     expect(merged[0]?.hostPath).toBe('/Users/dev/project-alpha');
-    expect(merged[0]?.registeredScope?.active).toBe(true);
+    expect(merged[0]?.scope?.workspace_id).toBe(wsId);
     expect(merged[0]?.projectId).toBe(projectId);
     const sibling = { workspaceId: wsId, projectId: wsId, displayName: 'sibling', hostPath: '/Users/dev/sibling', createdAtMs: 1, updatedAtMs: 1 };
     expect(findProjectRecord(merged, sibling)).toMatchObject({ projectId: wsId, hostPath: sibling.hostPath, isLocalDraft: false });
@@ -134,7 +123,6 @@ describe('extracted app controller & mapper boundaries', () => {
       locator: '/Users/dev/alpha',
       hostPath: '/Users/dev/alpha/',
       scope: null,
-      registeredScope: null,
       isLocalDraft: true,
     };
     const listed = new Set<string>([ws.workspaceId]);
@@ -165,7 +153,6 @@ describe('extracted app controller & mapper boundaries', () => {
         locator: '/Users/dev/proj',
         hostPath: '/Users/dev/proj',
         scope: null,
-        registeredScope: null,
         isLocalDraft: false,
       },
     ];

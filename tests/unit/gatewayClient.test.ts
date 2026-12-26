@@ -8,11 +8,9 @@ import {
   parseLocationId,
   parseLocationRevision,
   parseNodeId,
-  parseScopeRevision,
   parseSnapshotId,
   parseDagRunId,
   parseWorkspaceId,
-  parseWorkspaceRevision,
 } from '../../src/shared/ids';
 import { decodeDagRun } from '../../src/renderer/api/decoders';
 import {
@@ -22,9 +20,6 @@ import {
   resolveBrowserGatewayClientOptions,
   resolveDesktopGatewayClientSwap,
 } from '../../src/renderer/api/gatewayClient';
-import {
-  synthesizeRegisteredForgeScope,
-} from '../../src/renderer/api/dagRunScopeRecovery';
 import {
   IncrementalSseParser,
   MAX_SSE_BUFFER_BYTES,
@@ -482,10 +477,9 @@ describe('GatewayClient route contracts and error classification', () => {
     expect(abortedRun.state).toBe('ABORTED');
   });
 
-  it('discovers Forge workspaces via workspace.scope_snapshot, fails closed when it errors, and filters ghost Orchestration scopes', async () => {
+  it('discovers Forge workspaces via workspace.scope_snapshot and fails closed when it errors', async () => {
     const locId = parseLocationId('77777777-7777-4777-8777-777777777777');
     const locRev = parseLocationRevision(2);
-    const ghostWsId = parseWorkspaceId('99999999-9999-4999-8999-999999999999');
     const liveEntry = {
       workspace_id: WS_ID,
       display_name: 'repo-root',
@@ -541,30 +535,6 @@ describe('GatewayClient route contracts and error classification', () => {
       code: 'NOT_FOUND',
     });
     expect(failClosedPaths).toEqual(['/forges/workspaces/scope-snapshot']);
-
-    // 3. Ghost Orchestration scope filtering: drop synthesized scope when absent from enabled location snapshot.
-    const enabledLocations = [
-      { location_id: locId, display_name: 'root', revision: locRev, state: 'enabled' as const },
-    ];
-    const ghostScope = {
-      workspaceId: ghostWsId,
-      revision: parseScopeRevision(1),
-      locationId: locId,
-      locationRevision: locRev,
-      workspaceRevision: parseWorkspaceRevision(1),
-      locator: `hf1:${locId}:2:Z2hvc3Q`,
-      generation: 1,
-      active: true,
-      updatedAtMs: 1_000,
-      replayed: false,
-    };
-    const liveScope = { ...ghostScope, workspaceId: WS_ID, locator: liveEntry.locator };
-    const snapshotMap = new Map<string, typeof liveList>([[locId, liveList]]);
-
-    expect(synthesizeRegisteredForgeScope(ghostScope, enabledLocations, snapshotMap)).toBeNull();
-    expect(synthesizeRegisteredForgeScope(liveScope, enabledLocations, snapshotMap)).not.toBeNull();
-    expect(synthesizeRegisteredForgeScope(ghostScope, [], snapshotMap)).not.toBeNull();
-    expect(synthesizeRegisteredForgeScope(ghostScope, enabledLocations, new Map())).not.toBeNull();
   });
 
   it('decodes optional DagRun executionPlan and staffingPolicy with backward, null, and fail-closed enum compatibility', () => {

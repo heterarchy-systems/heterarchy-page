@@ -10,7 +10,6 @@ import {
   parseLocationId,
   parseLocationRevision,
   parseProfileId,
-  parseScopeRevision,
   parseSnapshotId,
   parseWorkspaceId,
   parseWorkspaceRevision,
@@ -22,7 +21,6 @@ import type {
   DagRunMember,
   DiscussionPlanHandoffResponse,
   ForgeWorkspaceScope,
-  RegisteredWorkspaceScope,
 } from '../../src/renderer/api/types';
 import {
   DiscussionHandoffPanel,
@@ -64,18 +62,7 @@ const SCOPE: ForgeWorkspaceScope = {
   },
 };
 
-const REGISTERED_SCOPE: RegisteredWorkspaceScope = {
-  workspaceId: WORKSPACE_ID,
-  revision: parseScopeRevision(1),
-  locationId: LOCATION_ID,
-  locationRevision: parseLocationRevision(1),
-  workspaceRevision: parseWorkspaceRevision(1),
-  locator: `v1:${LOCATION_ID}:1:/tmp/heterarchy-autonomous-dag-test`,
-  generation: 1,
-  active: true,
-  updatedAtMs: 1_000,
-  replayed: false,
-};
+const LOCATOR = `v1:${LOCATION_ID}:1:/tmp/heterarchy-autonomous-dag-test`;
 
 const EIGHT_OF_TWELVE_EXCLUSIONS = [
   'gemini-4-hydrogen',
@@ -214,7 +201,7 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
                   locationId: LOCATION_ID,
                   locationRevision: 1,
                   workspaceRevision: 1,
-                  locator: REGISTERED_SCOPE.locator,
+                  locator: LOCATOR,
                 },
               },
               201,

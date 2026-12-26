@@ -445,13 +445,9 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
       locationRevision: 1,
       workspaceRevision: 2,
       locator: FORGE_LOCATOR,
-      scopeRevision: 3,
-      generation: 1,
-      active: true,
     });
     expect(valid.workspaceId).toBe(PROJECT_ID);
     expect(valid.hostPath).toBe(HOST_PATH);
-    expect(valid.active).toBe(true);
 
     expect(() =>
       decodeEnsureConsoleProjectScopeResponse({
@@ -463,9 +459,6 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
         locationRevision: 1,
         workspaceRevision: 1,
         locator: FORGE_LOCATOR,
-        scopeRevision: 1,
-        generation: 1,
-        active: true,
       }),
     ).toThrow(IdentityParseError);
   });
@@ -524,17 +517,11 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
             locationRevision: 1,
             workspaceRevision: 1,
             locator: FORGE_LOCATOR,
-            scopeRevision: 1,
-            generation: 1,
-            active: true,
           }),
         );
       }
       if (url.endsWith('/forges/locations/list')) {
         return Promise.resolve(jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } }));
-      }
-      if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(jsonResponse([]));
       }
       if (url.endsWith('/diagnostics/console/item-metadata')) {
         return Promise.resolve(jsonResponse({ items: [] }));
@@ -1000,9 +987,6 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
         if (url.endsWith('/forges/locations/list')) {
           return Promise.resolve(jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } }));
         }
-        if (url.endsWith('/orchestrations/workspaces/scopes')) {
-          return Promise.resolve(jsonResponse([]));
-        }
         if (url.endsWith('/orchestrations/profiles?limit=64')) {
           return Promise.resolve(jsonResponse([]));
         }
@@ -1082,9 +1066,6 @@ describe('Moderator Plan Handoff SSE + Console Project Scope Auto-Provisioning',
           return Promise.resolve(
             jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } }),
           );
-        }
-        if (url.endsWith('/orchestrations/workspaces/scopes')) {
-          return Promise.resolve(jsonResponse([]));
         }
         if (url.endsWith('/orchestrations/profiles?limit=64')) {
           return Promise.resolve(jsonResponse([]));

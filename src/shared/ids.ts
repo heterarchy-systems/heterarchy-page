@@ -203,14 +203,12 @@ declare const LocationRevisionBrand: unique symbol;
 declare const WorkspaceRevisionBrand: unique symbol;
 declare const ProfileRevisionBrand: unique symbol;
 declare const DagRunRevisionBrand: unique symbol;
-declare const ScopeRevisionBrand: unique symbol;
 
 export type DagRevision = number & { readonly [DagRevisionBrand]: true };
 export type LocationRevision = number & { readonly [LocationRevisionBrand]: true };
 export type WorkspaceRevision = number & { readonly [WorkspaceRevisionBrand]: true };
 export type ProfileRevision = number & { readonly [ProfileRevisionBrand]: true };
 export type DagRunRevision = number & { readonly [DagRunRevisionBrand]: true };
-export type ScopeRevision = number & { readonly [ScopeRevisionBrand]: true };
 
 export function parseDagRevision(value: unknown, field = 'DagRevision'): DagRevision {
   return assertNonNegativeSafeInt(value, field, 1) as DagRevision;
@@ -233,10 +231,6 @@ export function parseProfileRevision(value: unknown, field = 'ProfileRevision'):
 
 export function parseDagRunRevision(value: unknown, field = 'DagRunRevision'): DagRunRevision {
   return assertNonNegativeSafeInt(value, field, 1) as DagRunRevision;
-}
-
-export function parseScopeRevision(value: unknown, field = 'ScopeRevision'): ScopeRevision {
-  return assertNonNegativeSafeInt(value, field, 0) as ScopeRevision;
 }
 
 /** UUIDs compare case-insensitively. */

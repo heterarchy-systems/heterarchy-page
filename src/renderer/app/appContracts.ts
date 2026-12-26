@@ -8,7 +8,6 @@ import type {
   DagRun,
   DagRunLaunchAcceptance,
   ForgeWorkspaceScope,
-  RegisteredWorkspaceScope,
 } from '../api/types';
 import type { ComposerSubmitMeta } from '../components/center/composerDocumentAttachments';
 import type { RailDestination } from '../components/rail/LeftIconRail';
@@ -23,7 +22,6 @@ export interface WorkspaceRecord {
   readonly locator: string;
   readonly hostPath?: string | null | undefined;
   readonly scope: ForgeWorkspaceScope | null;
-  readonly registeredScope: RegisteredWorkspaceScope | null;
   readonly isLocalDraft: boolean;
 }
 

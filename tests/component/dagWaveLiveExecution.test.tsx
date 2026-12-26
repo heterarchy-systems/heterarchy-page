@@ -270,7 +270,6 @@ function makeBaseGatewayFallback(
   url: string,
   method: string,
   options: {
-    readonly registeredScope?: boolean;
     readonly discussions?: readonly Record<string, unknown>[];
     readonly itemMetadata?: readonly Record<string, unknown>[];
     readonly profiles?: readonly unknown[];
@@ -301,33 +300,10 @@ function makeBaseGatewayFallback(
       locationRevision: 1,
       workspaceRevision: 1,
       locator: FORGE_LOCATOR,
-      scopeRevision: 1,
-      generation: 1,
-      active: true,
     });
   }
   if (url.endsWith('/forges/locations/list')) {
     return jsonResponse({ forge_api: 1, request_id: REQUEST_ID, ok: true, result: { entries: [] } });
-  }
-  if (url.endsWith('/orchestrations/workspaces/scopes')) {
-    return jsonResponse(
-      options.registeredScope === true
-        ? [
-            {
-              workspaceId: PROJECT_ID,
-              locationId: LOCATION_ID,
-              locationRevision: 1,
-              workspaceRevision: 1,
-              locator: FORGE_LOCATOR,
-              active: true,
-              revision: 1,
-              generation: 1,
-              updatedAtMs: 1_795_000_000_000,
-              replayed: false,
-            },
-          ]
-        : [],
-    );
   }
   if (url.endsWith('/diagnostics/console/cli')) return jsonResponse(makeCliSettingsWire());
   if (url.endsWith('/diagnostics/console/discussion/personas')) return jsonResponse({ personas: [] });
@@ -771,7 +747,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       }
       return Promise.resolve(
         makeBaseGatewayFallback(url, method, {
-          registeredScope: true,
           discussions: [makeDiscussionSessionWire(DISCUSSION_ID, '3-Wave DAG 검증', true)],
           itemMetadata: [
             {
@@ -954,7 +929,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       }
       return Promise.resolve(
         makeBaseGatewayFallback(url, method, {
-          registeredScope: true,
           discussions: [discussionWire],
           itemMetadata: [
             {
@@ -1132,7 +1106,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
         }
         return Promise.resolve(
           makeBaseGatewayFallback(url, method, {
-            registeredScope: true,
             discussions: [discussionWire],
             itemMetadata: [
               {
@@ -1275,7 +1248,6 @@ describe('3-Wave DAG live execution, absolute worktree path, and Studio projecti
       }
       return Promise.resolve(
         makeBaseGatewayFallback(url, method, {
-          registeredScope: true,
           discussions: [makeDiscussionSessionWire('disc-fail-closed', 'Unresolved Profile Fail-Closed Test')],
           itemMetadata: [
             {

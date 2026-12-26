@@ -1,12 +1,9 @@
 import type { GatewayClient } from '../api/gatewayClient';
-import {
-  synthesizeRegisteredForgeScope,
-} from '../api/dagRunScopeRecovery';
+import { decodeForgeLocatorRelativeRoot } from '../api/dagRunScopeRecovery';
 import type {
   ConsoleProjectItem,
   ForgeLocationEntry,
   ForgeWorkspaceEntry,
-  RegisteredWorkspaceScope,
 } from '../api/types';
 import type { DiscussionSessionSnapshot } from '../components/center/DiscussionRoom';
 import {
@@ -15,32 +12,6 @@ import {
   normalizeProjectPath,
 } from '../components/sidebar/projectUniqueness';
 import type { WorkspaceRecord } from './appContracts';
-
-export function decodeForgeLocatorRelativeRoot(locator: string): string {
-  if (locator.startsWith('hf1:')) {
-    const parts = locator.split(':');
-    const encodedRoot = parts[3];
-    if (encodedRoot !== undefined && encodedRoot.length > 0 && typeof globalThis.atob === 'function') {
-      try {
-        const base64 = encodedRoot.replace(/-/g, '+').replace(/_/g, '/');
-        const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
-        const bytes = Uint8Array.from(globalThis.atob(padded), (character) => character.charCodeAt(0));
-        const decoded = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-        if (decoded.length > 0) {
-          return decoded;
-        }
-      } catch {
-        // Fall through to raw locator below
-      }
-    }
-  }
-  return locator;
-}
-
-export function decodeForgeLocatorDisplayName(locator: string): string {
-  const relativeRoot = decodeForgeLocatorRelativeRoot(locator);
-  return relativeRoot.split('/').at(-1) ?? relativeRoot;
-}
 
 export function isAbsoluteHostPath(candidate: string): boolean {
   return candidate.startsWith('/') || /^[A-Za-z]:[\\/]/.test(candidate);
@@ -85,7 +56,6 @@ export function consoleProjectToWorkspaceRecord(item: ConsoleProjectItem): Works
     locator: item.hostPath,
     hostPath: item.hostPath,
     scope: null,
-    registeredScope: null,
     isLocalDraft: true,
   };
 }
@@ -147,7 +117,7 @@ export async function loadEnabledLocationWorkspaces(
           await activeClient.listForgeWorkspaceScopeSnapshot(loc.location_id, loc.revision, signal),
         );
       } catch {
-        // Omit failed location so transient RPC errors are not misclassified as ghost scopes.
+        // Omit failed location so transient RPC errors are not read as an empty location.
       }
     }),
   );
@@ -176,26 +146,13 @@ function mergeDraftWorkspacesIntoMap(
 export function buildWorkspaceRecords(
   locations: readonly ForgeLocationEntry[],
   workspacesByLocation: ReadonlyMap<string, readonly ForgeWorkspaceEntry[]>,
-  scopes: readonly RegisteredWorkspaceScope[],
   localDrafts: readonly WorkspaceRecord[],
 ): readonly WorkspaceRecord[] {
   const byId = new Map<string, WorkspaceRecord>();
 
-  for (const scope of scopes) {
-    byId.set(scope.workspaceId, {
-      workspaceId: scope.workspaceId,
-      displayName: decodeForgeLocatorDisplayName(scope.locator),
-      locator: scope.locator,
-      scope: synthesizeRegisteredForgeScope(scope, locations, workspacesByLocation),
-      registeredScope: scope,
-      isLocalDraft: false,
-    });
-  }
-
   for (const location of locations) {
     const entries = workspacesByLocation.get(location.location_id) ?? [];
     for (const entry of entries) {
-      const existing = byId.get(entry.workspace_id);
       byId.set(entry.workspace_id, {
         workspaceId: entry.workspace_id,
         displayName: entry.display_name,
@@ -209,7 +166,6 @@ export function buildWorkspaceRecords(
             relative_root: decodeForgeLocatorRelativeRoot(entry.locator),
           },
         },
-        registeredScope: existing?.registeredScope ?? null,
         isLocalDraft: false,
       });
     }

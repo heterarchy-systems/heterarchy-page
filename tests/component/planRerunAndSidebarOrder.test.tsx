@@ -495,7 +495,6 @@ describe('Plan execution status deduplication, rerun confirmation, and sidebar o
     });
     vi.spyOn(client, 'fetchConsoleItemMetadata').mockResolvedValue({ items: [] });
     vi.spyOn(client, 'listForgeLocations').mockResolvedValue([]);
-    vi.spyOn(client, 'listWorkspaceScopes').mockResolvedValue([]);
     vi.spyOn(client, 'listProfiles').mockResolvedValue([]);
     vi.spyOn(client, 'listDiscussions').mockResolvedValue({
       sessions: [toDiscussionSummary(topSession), toDiscussionSummary(midSession), toDiscussionSummary(botSession)],

@@ -1,33 +1,10 @@
-import { decodeArray, decodeStringList, enumOf, expectBoolean, expectInteger, expectNonEmptyString, expectOptionalField, expectRecord, expectString, field, listOf, nonNegativeInt, nullableField, nullableOf, optionalNullableField, positiveInt, requireField } from '../../../shared/decode';
+import { decodeStringList, enumOf, expectBoolean, expectInteger, expectNonEmptyString, expectOptionalField, expectRecord, expectString, field, listOf, nonNegativeInt, nullableField, nullableOf, optionalNullableField, positiveInt, requireField } from '../../../shared/decode';
 import { decodeOptionalDagRunExecutionContractFields } from '../../../shared/executionContracts';
-import { parseDagRunEventId, parseDagRunEventSeq, parseDagRunId, parseDagRunMemberId, parseDagRunPanelId, parseDagRunRevision, parseDagRunVerdictId, parseLocationId, parseLocationRevision, parseProfileId, parseRequestId, parseScopeRevision, parseSnapshotId, parseWorkspaceId, parseWorkspaceRevision } from '../../../shared/ids';
+import { parseDagRunEventId, parseDagRunEventSeq, parseDagRunId, parseDagRunMemberId, parseDagRunPanelId, parseDagRunRevision, parseDagRunVerdictId, parseProfileId, parseRequestId, parseSnapshotId, parseWorkspaceId } from '../../../shared/ids';
 import { decodeOptionalUsageReceipt } from '../dagConvergenceDecoders';
 import { decodeExecutionPreference } from '../profileDecoders';
 import { DAG_RUN_DRIVER_STATUSES, DAG_RUN_EVENT_AUTHOR_KINDS, DAG_RUN_MEMBER_STATES, DAG_RUN_PANEL_SEAT_KINDS, DAG_RUN_ROLE_KINDS, DAG_RUN_STATES, DAG_RUN_TERMINAL_DISPOSITIONS, DAG_RUN_VERDICT_OUTCOMES, DAG_RUN_WORKSPACE_MODES, FORGE_PRINCIPAL_KINDS } from './enumVocab';
-import type { DagRun, DagRunConvergenceGate, DagRunDriverStatus, DagRunEvent, DagRunMember, DagRunTerminalDisposition, DagRunVerdict, DagRunVerificationPanel, RegisteredWorkspaceScope } from '../types';
-
-export function decodeRegisteredWorkspaceScope(
-  value: unknown,
-  path: string,
-): RegisteredWorkspaceScope {
-  const rec = expectRecord(value, path);
-  return {
-    workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
-    locationId: field(rec, 'locationId', path, parseLocationId),
-    locationRevision: field(rec, 'locationRevision', path, parseLocationRevision),
-    workspaceRevision: field(rec, 'workspaceRevision', path, parseWorkspaceRevision),
-    locator: field(rec, 'locator', path, expectString),
-    active: field(rec, 'active', path, expectBoolean),
-    revision: field(rec, 'revision', path, parseScopeRevision),
-    generation: field(rec, 'generation', path, nonNegativeInt),
-    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
-    replayed: field(rec, 'replayed', path, expectBoolean),
-  };
-}
-
-export function decodeWorkspaceScopeList(value: unknown): readonly RegisteredWorkspaceScope[] {
-  return decodeArray(value, 'orchestration.scopes', decodeRegisteredWorkspaceScope);
-}
+import type { DagRun, DagRunConvergenceGate, DagRunDriverStatus, DagRunEvent, DagRunMember, DagRunTerminalDisposition, DagRunVerdict, DagRunVerificationPanel } from '../types';
 
 export function decodeDagRun(value: unknown, path: string): DagRun {
   const rec = expectRecord(value, path);

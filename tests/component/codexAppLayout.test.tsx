@@ -198,26 +198,6 @@ function makeProjectWire(
   };
 }
 
-function makeScopeWire(
-  workspaceId: string,
-  locationId: string,
-  workspaceRevision: number,
-  locatorSuffix: string,
-): Record<string, unknown> {
-  return {
-    workspaceId,
-    locationId,
-    locationRevision: 1,
-    workspaceRevision,
-    locator: `hf1:${locationId}:${String(workspaceRevision)}:${locatorSuffix}`,
-    active: true,
-    revision: 1,
-    generation: 1,
-    updatedAtMs: 1_763_000_000_000 + workspaceRevision,
-    replayed: false,
-  };
-}
-
 describe('Codex Desktop 4-column App integration', () => {
   beforeEach(() => {
     if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -1425,10 +1405,11 @@ describe('Codex Desktop 4-column App integration', () => {
     const locId = '44444444-4444-4444-8444-444444444444';
 
     const batchPayloads: string[][] = [];
-    const serverScopes = [
-      makeScopeWire('11111111-1111-4111-8111-111111111111', locId, 1, 'ZGFnLWFiLXdvcmtzcGFjZQ'),
-      makeScopeWire('22222222-2222-4222-8222-222222222222', locId, 2, 'ZGFnLWFiLXdvcmtzcGFjZQ'),
-      makeScopeWire(preHiddenId, locId, 3, 'b2xkLWRlbGV0ZWQtc2NvcGU'),
+    const forgeEntries = (entries: readonly unknown[]): Response =>
+      jsonRes({ forge_api: 1, request_id: 'req-forge', ok: true, result: { entries } });
+    const forgeWorkspaces = [
+      { workspace_id: '11111111-1111-4111-8111-111111111111', display_name: 'dag-ab-workspace', workspace_revision: 1, locator: `hf1:${locId}:1:ZGFnLWFiLXdvcmtzcGFjZQ` },
+      { workspace_id: preHiddenId, display_name: 'old-deleted-scope', workspace_revision: 3, locator: `hf1:${locId}:1:b2xkLWRlbGV0ZWQtc2NvcGU` },
     ];
     const consoleProjects = [
       makeProjectWire(keepProjectId, 'herterarchy', '/Users/dev/herterarchy', 1_763_000_000_000, 1_763_000_000_010),
@@ -1441,9 +1422,10 @@ describe('Codex Desktop 4-column App integration', () => {
       if (url.endsWith('/diagnostics/console/projects') && method === 'GET') {
         return Promise.resolve(jsonRes({ projects: consoleProjects }));
       }
-      if (url.endsWith('/orchestrations/workspaces/scopes') && method === 'GET') {
-        return Promise.resolve(jsonRes(serverScopes));
+      if (url.endsWith('/forges/locations/list')) {
+        return Promise.resolve(forgeEntries([{ location_id: locId, display_name: 'root', revision: 1, state: 'enabled' }]));
       }
+      if (url.endsWith('/forges/workspaces/scope-snapshot')) return Promise.resolve(forgeEntries(forgeWorkspaces));
       if (url.endsWith('/diagnostics/console/item-metadata') && method === 'GET') {
         return Promise.resolve(jsonRes({ items: [] }));
       }
@@ -1499,7 +1481,6 @@ describe('Codex Desktop 4-column App integration', () => {
   it('falls back to unscoped global skills without error banner when active workspace is absent from Forge inventory', async () => {
     const user = userEvent.setup();
     const orphanWorkspaceId = '99999999-9999-4999-8999-999999999999';
-    const locId = '88888888-8888-4888-8888-888888888888';
     const skillRequests: string[] = [];
 
     const gatewayFetch: typeof fetch = vi.fn((input: RequestInfo | URL) => {
@@ -1507,9 +1488,6 @@ describe('Codex Desktop 4-column App integration', () => {
       if (url.endsWith('/healthz')) return Promise.resolve(jsonRes({ status: 'alive', request_id: 'req-health' }));
       if (url.endsWith('/diagnostics/console/projects')) {
         return Promise.resolve(jsonRes({ projects: [makeProjectWire(orphanWorkspaceId, 'orphan', '/Users/dev/orphan', 1)] }));
-      }
-      if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(jsonRes([makeScopeWire(orphanWorkspaceId, locId, 1, 'ZGFnLWFiLXdvcmtzcGFjZQ')]));
       }
       if (url.includes('/mixed/workspace-skills')) {
         skillRequests.push(url);

@@ -1015,7 +1015,6 @@ describe('Discussion Arena v2 workflows and invariants', () => {
     vi.spyOn(appClient, 'listDiscussions').mockResolvedValue({ sessions: [] });
     vi.spyOn(appClient, 'listDiscussionPersonas').mockResolvedValue({ personas: SAMPLE_PERSONAS });
     vi.spyOn(appClient, 'listForgeLocations').mockResolvedValue([]);
-    vi.spyOn(appClient, 'listWorkspaceScopes').mockResolvedValue([]);
     vi.spyOn(appClient, 'fetchConsoleProjects').mockResolvedValue({ projects: [] });
     vi.spyOn(appClient, 'fetchConsoleItemMetadata').mockResolvedValue({ items: [] });
     vi.spyOn(appClient, 'createDiscussion').mockImplementation((req) =>

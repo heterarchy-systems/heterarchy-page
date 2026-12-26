@@ -578,7 +578,6 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
   it('immediately enables header & quick resume when restoring a stopped DiscussionSessionSummary from the sidebar before getDiscussion resolves', async () => {
     const user = userEvent.setup();
     const projectId = '00000000-0000-4000-8000-000000000701';
-    const locationId = '00000000-0000-4000-8000-000000000702';
     const sessionId = 'disc-sidebar-stopped-1';
     const models = requireLoadedModelCatalog().models;
     const modelA = models[0];
@@ -698,24 +697,6 @@ describe('Discussion mid-run stop & one-click resume UX', () => {
       if (url.endsWith('/forges/locations/list')) {
         return Promise.resolve(
           jsonResponse({ forge_api: 1, request_id: 'req-loc', ok: true, result: { entries: [] } }),
-        );
-      }
-      if (url.endsWith('/orchestrations/workspaces/scopes')) {
-        return Promise.resolve(
-          jsonResponse([
-            {
-              workspaceId: projectId,
-              locationId,
-              locationRevision: 1,
-              workspaceRevision: 1,
-              locator: { type: 'local', path: '/Users/dev/herterarchy' },
-              active: true,
-              revision: 1,
-              generation: 1,
-              updatedAtMs: 1_795_000_000_000,
-              replayed: false,
-            },
-          ]),
         );
       }
       if (url.endsWith('/diagnostics/console/item-metadata')) {

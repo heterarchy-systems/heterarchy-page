@@ -1,36 +1,11 @@
 // Domain API types (orchestration) — split from src/renderer/api/types.ts.
 
 
-import type { DagRunEventId, DagRunEventSeq, DagRunId, DagRunMemberId, DagRunPanelId, DagRunVerdictId, LocationId, LocationRevision, RequestId, ScopeRevision, SseEpoch, SseSequence, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
+import type { DagRunEventId, DagRunEventSeq, DagRunId, DagRunMemberId, DagRunPanelId, DagRunVerdictId, RequestId, SseEpoch, SseSequence, WorkspaceId } from '../../../shared/ids';
 import type { ConvergenceLoopSpec, ConvergenceRoundRecord, EdgeDispatchedPromptReceipt } from '../dagConvergenceTypes';
 import type { DagRunAcceptanceCriterion, DagRunDriverStatus, DagRunEscalation, DagRunTerminalDisposition, DagSettlementMode, SettlementQualityKind, SettlementQualityReason } from '../dagRunDriverTypes';
 import type { DagRunMember } from './dagRunEntities';
 import type { DagRun, DagRunEventAuthorKind, DagRunPanelSeatKind, DagRunVerdictOutcome, RealtimeEventKind, RealtimeResyncReason } from './primitives';
-
-export interface RegisteredWorkspaceScope {
-  readonly workspaceId: WorkspaceId;
-  readonly locationId: LocationId;
-  readonly locationRevision: LocationRevision;
-  readonly workspaceRevision: WorkspaceRevision;
-  readonly locator: string;
-  readonly active: boolean;
-  readonly revision: ScopeRevision;
-  readonly generation: number;
-  readonly updatedAtMs: number;
-  readonly replayed: boolean;
-}
-
-export interface RegisterWorkspaceScopeRequest {
-  readonly requestId: RequestId;
-  readonly expectedRevision: ScopeRevision;
-  readonly scope: {
-    readonly workspaceId: WorkspaceId;
-    readonly locationId: LocationId;
-    readonly locationRevision: LocationRevision;
-    readonly workspaceRevision: WorkspaceRevision;
-    readonly locator: string;
-  };
-}
 
 export type DagRunRoleKindInput = 'coordinator' | 'researcher' | 'worker' | 'reviewer' | 'verifier' | 'synthesizer' | 'helper' | 'monitor';
 

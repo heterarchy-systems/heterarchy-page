@@ -5,14 +5,14 @@ import { decodeConsoleLaunchDagRunResponse } from '../consoleDagRunLaunchDecoder
 import { fetchDagRunConvergence, fetchEdgeDispatchedPromptReceipt } from '../dagConvergenceClient';
 import { scopedEvents, scopedInspection, scopedRunList } from '../dagRunScope';
 import { decodeDagRunUsage } from '../dagRunUsage';
-import { decodeAgentProfileById, decodeAgentProfileList, decodeConvergeDagRunResponse, decodeDagRun, decodeDagRunDriverControlResponse, decodeDagRunEventsPage, decodeDagRunInspection, decodeDagRunList, decodeDeleteDagRunResponse, decodeOrchestrationSseFrame, decodeOutputStreamFrame, decodePostDagRunEventResponse, decodeRegisteredWorkspaceScope, decodeWorkspaceScopeList, decodeWorkspaceSkillsResponse } from '../decoders';
+import { decodeAgentProfileById, decodeAgentProfileList, decodeConvergeDagRunResponse, decodeDagRun, decodeDagRunDriverControlResponse, decodeDagRunEventsPage, decodeDagRunInspection, decodeDagRunList, decodeDeleteDagRunResponse, decodeOrchestrationSseFrame, decodeOutputStreamFrame, decodePostDagRunEventResponse, decodeWorkspaceSkillsResponse } from '../decoders';
 import { GatewayHttpError, extractGatewayError } from '../gatewayErrors';
 import { decodePurgeExecutionSnapshotsResponse } from '../snapshotOutputHelpers';
 import { readSseFrames } from '../sseParser';
 import type { DagRunId, ProfileId, SnapshotId, WorkspaceId } from '../../../shared/ids';
 import type { DagRunUsage } from '../dagRunUsage';
 import type { PurgeExecutionSnapshotsRequest, PurgeExecutionSnapshotsResponse } from '../snapshotOutputHelpers';
-import type { AgentProfile, ConsoleDagRunConvergenceResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConvergeDagRunResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, EdgeDispatchedPromptReceipt, ExecutionSnapshotFilterParams, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PostDagRunEventRequest, PostDagRunEventResponse, RegisterWorkspaceScopeRequest, RegisteredWorkspaceScope, ResumeDagRunRequest, WorkspaceSkillsResponse } from '../types';
+import type { AgentProfile, ConsoleDagRunConvergenceResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConvergeDagRunResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, EdgeDispatchedPromptReceipt, ExecutionSnapshotFilterParams, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PostDagRunEventRequest, PostDagRunEventResponse, ResumeDagRunRequest, WorkspaceSkillsResponse } from '../types';
 import type { GatewayClientContext } from './clientContext';
 
 export async function listProfiles(ctx: GatewayClientContext, limit?: number, signal?: AbortSignal): Promise<readonly AgentProfile[]> {
@@ -34,26 +34,6 @@ export async function getProfile(ctx: GatewayClientContext, profileId: ProfileId
       signal,
     );
     return decodeAgentProfileById(raw, profileId);
-  }
-
-export async function listWorkspaceScopes(ctx: GatewayClientContext, signal?: AbortSignal): Promise<readonly RegisteredWorkspaceScope[]> {
-    const raw = await ctx.requestJson(
-      'GET',
-      '/orchestrations/workspaces/scopes',
-      undefined,
-      signal,
-    );
-    return decodeWorkspaceScopeList(raw);
-  }
-
-export async function registerWorkspaceScope(ctx: GatewayClientContext, request: RegisterWorkspaceScopeRequest, signal?: AbortSignal): Promise<RegisteredWorkspaceScope> {
-    const raw = await ctx.requestJson(
-      'POST',
-      '/orchestrations/workspaces/scopes',
-      request,
-      signal,
-    );
-    return decodeRegisteredWorkspaceScope(raw, 'orchestration.registerScope');
   }
 
 export async function launchConsoleDagRun(ctx: GatewayClientContext, workspaceId: WorkspaceId, request: ConsoleLaunchDagRunRequest, signal?: AbortSignal): Promise<ConsoleLaunchDagRunResponse> {

@@ -7,71 +7,9 @@ import {
 } from '../../shared/ids';
 import type { GatewayClient } from './gatewayClient';
 import { GatewayHttpError } from './gatewayErrors';
-import type {
-  ForgeLocationEntry,
-  ForgeWorkspaceEntry,
-  ForgeWorkspaceScope,
-  RegisteredWorkspaceScope,
-} from './types';
+import type { ForgeWorkspaceScope } from './types';
 
-export function canTrustRegisteredWorkspaceScope(
-  scope: RegisteredWorkspaceScope,
-  locations: readonly ForgeLocationEntry[],
-  workspacesByLocation: ReadonlyMap<string, readonly ForgeWorkspaceEntry[]>,
-): boolean {
-  if (locations.length === 0) {
-    return true;
-  }
-  const enabledLocation = locations.find(
-    (loc) => loc.location_id === scope.locationId && loc.state === 'enabled',
-  );
-  if (enabledLocation === undefined) {
-    return true;
-  }
-  const liveEntries = workspacesByLocation.get(scope.locationId);
-  if (liveEntries === undefined) {
-    return true;
-  }
-  return liveEntries.some((entry) => entry.workspace_id === scope.workspaceId);
-}
-
-export function synthesizeRegisteredForgeScope(
-  scope: RegisteredWorkspaceScope,
-  locations: readonly ForgeLocationEntry[],
-  workspacesByLocation: ReadonlyMap<string, readonly ForgeWorkspaceEntry[]>,
-): ForgeWorkspaceScope | null {
-  if (!canTrustRegisteredWorkspaceScope(scope, locations, workspacesByLocation)) {
-    return null;
-  }
-  return {
-    workspace_id: scope.workspaceId,
-    workspace_revision: scope.workspaceRevision,
-    locator: {
-      location_id: scope.locationId,
-      expected_revision: scope.locationRevision,
-      relative_root: decodeRelativeRootFromLocator(scope.locator),
-    },
-  };
-}
-
-export function isRegisteredScopeMatching(
-  scope: ForgeWorkspaceScope | null,
-  registeredScope: RegisteredWorkspaceScope | null,
-  expectedLocator: string,
-): boolean {
-  return (
-    scope !== null &&
-    registeredScope !== null &&
-    registeredScope.active &&
-    registeredScope.workspaceId === scope.workspace_id &&
-    registeredScope.locationId === scope.locator.location_id &&
-    registeredScope.locationRevision === scope.locator.expected_revision &&
-    registeredScope.workspaceRevision === scope.workspace_revision &&
-    registeredScope.locator === expectedLocator
-  );
-}
-
-function decodeRelativeRootFromLocator(locator: string): string {
+export function decodeForgeLocatorRelativeRoot(locator: string): string {
   if (locator.startsWith('hf1:')) {
     const encoded = locator.split(':')[3];
     if (encoded !== undefined && encoded.length > 0 && typeof globalThis.atob === 'function') {
@@ -156,7 +94,7 @@ export async function refreshLaunchScopeOnce(params: {
       locator: {
         location_id: locId,
         expected_revision: locRev,
-        relative_root: decodeRelativeRootFromLocator(provisioned.locator),
+        relative_root: decodeForgeLocatorRelativeRoot(provisioned.locator),
       },
     },
   };

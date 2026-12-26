@@ -1,14 +1,12 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 import {
-  createRequestId,
-  parseScopeRevision,
   parseWorkspaceId,
   type SnapshotId,
   type WorkspaceId,
 } from '../../shared/ids';
 import { GatewayHttpError, GatewayOfflineError, type GatewayClient } from '../api/gatewayClient';
-import { isRegisteredScopeMatching } from '../api/dagRunScopeRecovery';
+import { decodeForgeLocatorRelativeRoot } from '../api/dagRunScopeRecovery';
 import type {
   ConsoleProjectItem,
   EnsureConsoleProjectScopeResponse,
@@ -24,10 +22,9 @@ import type {
   DagRunView,
   ThreadSummary,
 } from '../components/types/uiModels';
-import { currentTimeMs, isAborted, type WorkspaceRecord } from './appContracts';
+import { isAborted, type WorkspaceRecord } from './appContracts';
 import {
   consoleProjectToWorkspaceRecord,
-  decodeForgeLocatorRelativeRoot,
   mergeAndDeduplicateWorkspaces,
 } from './workspaceRecordMappers';
 import { describeError } from '../api/gatewayErrors';
@@ -109,18 +106,6 @@ function buildProvisionedWorkspaceRecord(
         relative_root: decodeForgeLocatorRelativeRoot(provisioned.locator),
       },
     },
-    registeredScope: {
-      workspaceId: provisioned.workspaceId,
-      locationId: provisioned.locationId,
-      locationRevision: provisioned.locationRevision,
-      workspaceRevision: provisioned.workspaceRevision,
-      locator: provisioned.locator,
-      active: provisioned.active,
-      revision: provisioned.scopeRevision,
-      generation: provisioned.generation,
-      updatedAtMs: currentTimeMs(),
-      replayed: false,
-    },
     isLocalDraft: false,
   };
 }
@@ -162,35 +147,6 @@ async function provisionConsoleProjectScope(params: {
   return isAborted(signal) ? null : buildProvisionedWorkspaceRecord(provisioned);
 }
 
-async function registerUnmatchedWorkspaceScope(
-  target: WorkspaceRecord,
-  activeClient: GatewayClient,
-  signal: AbortSignal | undefined,
-): Promise<WorkspaceRecord | null> {
-  if (
-    target.scope === null ||
-    isRegisteredScopeMatching(target.scope, target.registeredScope, target.locator)
-  ) {
-    return target;
-  }
-  const registered = await activeClient.registerWorkspaceScope(
-    {
-      requestId: createRequestId(),
-      expectedRevision: target.registeredScope?.revision ?? parseScopeRevision(0),
-      scope: {
-        workspaceId: target.scope.workspace_id,
-        locationId: target.scope.locator.location_id,
-        locationRevision: target.scope.locator.expected_revision,
-        workspaceRevision: target.scope.workspace_revision,
-        locator: target.locator,
-      },
-    },
-    signal,
-  );
-  if (isAborted(signal)) return null;
-  return { ...target, registeredScope: registered, isLocalDraft: false };
-}
-
 export async function ensureWorkspaceScopeReadyAction(params: {
   readonly target: WorkspaceRecord | null;
   readonly signal?: AbortSignal | undefined;
@@ -208,30 +164,20 @@ export async function ensureWorkspaceScopeReadyAction(params: {
   ) => void;
 }): Promise<WorkspaceRecord | null> {
   const { target, signal, activeClient, options } = params;
-  if (target === null) return null;
-  if (isRegisteredScopeMatching(target.scope, target.registeredScope, target.locator)) {
-    return target;
-  }
+  if (target === null || target.scope !== null) return target;
   if (options?.assumeOnline !== true && params.gatewayHealth !== 'online') {
     return target;
   }
 
   try {
-    if (target.isLocalDraft || target.hostPath !== undefined) {
-      const upgraded = await provisionConsoleProjectScope({
-        target,
-        activeClient,
-        signal,
-        swallowErrors: options?.swallowErrors,
-      });
-      if (upgraded === null) return null;
-      params.applyUpgradedWorkspaceRecord(target.workspaceId, upgraded);
-      return upgraded;
-    }
-
-    const upgraded = await registerUnmatchedWorkspaceScope(target, activeClient, signal);
+    const upgraded = await provisionConsoleProjectScope({
+      target,
+      activeClient,
+      signal,
+      swallowErrors: options?.swallowErrors,
+    });
     if (upgraded === null) return null;
-    if (upgraded !== target) params.applyUpgradedWorkspaceRecord(target.workspaceId, upgraded);
+    params.applyUpgradedWorkspaceRecord(target.workspaceId, upgraded);
     return upgraded;
   } catch (error: unknown) {
     if (isAborted(signal)) return null;

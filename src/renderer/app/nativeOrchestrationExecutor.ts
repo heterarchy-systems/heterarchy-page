@@ -329,12 +329,7 @@ async function validateAndPrepareNativeWorkspace(params: {
   syncUpgradedDraftWorkspace(deps, ctx, readyWorkspace);
 
   const scope = readyWorkspace?.scope ?? null;
-  if (
-    deps.gatewayHealth !== 'online' ||
-    readyWorkspace === null ||
-    scope === null ||
-    readyWorkspace.registeredScope?.active !== true
-  ) {
+  if (deps.gatewayHealth !== 'online' || readyWorkspace === null || scope === null) {
     throw new Error(deps.t('errors.selectRegisteredWorkspace'));
   }
   const provider = ctx.selection.provider;

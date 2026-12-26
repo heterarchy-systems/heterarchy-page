@@ -33,7 +33,7 @@ export {
 } from './wave2ConsoleDecoders';
 export { ForgeEnvelopeFailure, decodeForgeErrorDetails, decodeForgeEnvelope, decodeHealthzResponse } from './decoders/envelopeHelpers';
 export { decodeForgeLocationList, decodeForgeWorkspaceList } from './decoders/forgeCoreDecoders';
-export { decodeRegisteredWorkspaceScope, decodeWorkspaceScopeList, decodeDagRun, decodeDagRunList, decodeDagRunEvent, decodeDagRunVerdict } from './decoders/dagRunCoreDecoders';
+export { decodeDagRun, decodeDagRunList, decodeDagRunEvent, decodeDagRunVerdict } from './decoders/dagRunCoreDecoders';
 export { decodeLaunchDagRunResponse, decodeDagRunDriverControlResponse, decodeDagRunInspection, decodeDagRunEventsPage, decodePostDagRunEventResponse, decodeConvergeDagRunResponse, decodeDeleteDagRunResponse } from './decoders/dagRunControlDecoders';
 export { decodeOrchestrationRealtimeEvent, decodeOrchestrationResyncNotice, decodeOrchestrationSseFrame, decodeOutputStreamFrame } from './decoders/mixedAndSseDecoders';
 export { decodeWorkspaceSkillsResponse, decodeDaemonLogsResponse, decodeSkillPackagesResponse, decodeCreateProfileResponse, decodeRetireProfileResponse } from './decoders/consoleAuxDecoders';

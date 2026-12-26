@@ -1,7 +1,7 @@
 // Domain API types (consoleChat) — split from src/renderer/api/types.ts.
 
 
-import type { AssignmentId, DagRevision, GoalId, LocationId, LocationRevision, NodeId, ScopeRevision, SnapshotId, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
+import type { AssignmentId, DagRevision, GoalId, LocationId, LocationRevision, NodeId, SnapshotId, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
 import type { McpLiveCallEntry, MountedMcpReceiptItem, RunMcpExecutionReceipt } from './mcpReceipt';
 import type { AllowedImageMediaType, ConsoleChatApprovalMode, LaunchLedgerStatus, WorkspaceSkillScope } from './primitives';
 
@@ -314,7 +314,4 @@ export interface EnsureConsoleProjectScopeResponse {
   readonly locationRevision: LocationRevision;
   readonly workspaceRevision: WorkspaceRevision;
   readonly locator: string;
-  readonly scopeRevision: ScopeRevision;
-  readonly generation: number;
-  readonly active: boolean;
 }

@@ -7,7 +7,6 @@ import type {
   ConsoleItemMeta,
   ConsoleProjectItem,
   ForgeLocationEntry,
-  RegisteredWorkspaceScope,
 } from '../api/types';
 import type { GatewayHealthTone } from '../components/rail/LeftIconRail';
 import type { AgentProfileView } from '../components/types/uiModels';
@@ -36,7 +35,6 @@ async function fetchBootstrapInventory(params: {
   const { activeClient, signal } = params;
   return Promise.all([
     activeClient.listForgeLocations(signal).catch((): readonly ForgeLocationEntry[] => []),
-    activeClient.listWorkspaceScopes(signal).catch((): readonly RegisteredWorkspaceScope[] => []),
     params.refreshProfiles(signal, activeClient),
     // Null means the project list could not be read: the switcher says so instead of showing none.
     activeClient
@@ -80,9 +78,7 @@ function scheduleUnscopedPersistedProvisioning(params: {
   ) => Promise<void>;
 }): void {
   const unscopedPersisted = params.merged.filter(
-    (w) =>
-      params.persistedProjectIdSet.has(w.workspaceId) &&
-      (w.scope === null || w.registeredScope?.active !== true),
+    (w) => params.persistedProjectIdSet.has(w.workspaceId) && w.scope === null,
   );
   if (unscopedPersisted.length === 0) {
     return;
@@ -176,7 +172,7 @@ export async function bootstrapGatewayAction(params: {
     void params.refreshCliSettings(signal, activeClient);
     params.refreshQuotaUsage();
 
-    const [locations, scopes, loadedProfiles, consoleProjects, itemMetadataItems] =
+    const [locations, loadedProfiles, consoleProjects, itemMetadataItems] =
       await fetchBootstrapInventory({
         activeClient,
         signal,
@@ -204,12 +200,7 @@ export async function bootstrapGatewayAction(params: {
     const workspacesByLocation = await loadEnabledLocationWorkspaces(activeClient, locations, signal);
     if (isAborted(signal)) return;
 
-    const merged = buildWorkspaceRecords(
-      locations,
-      workspacesByLocation,
-      scopes,
-      mergedLocalProjects,
-    );
+    const merged = buildWorkspaceRecords(locations, workspacesByLocation, mergedLocalProjects);
     params.setWorkspaces(merged);
 
     const selectedProject = params.applyProjectList(consoleProjects);
