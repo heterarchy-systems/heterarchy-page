@@ -426,6 +426,8 @@ describe('Model catalog unification & reactive hydration contracts', () => {
       expect(action.request.models.a.modelId).toBe('gpt-6.2-sol');
       expect(action.request.models.moderator.modelId).toBe('gpt-6.2-astra');
       expect(action.request.models.b.modelId).toBe('gpt-6.1-terra');
+      // 'inquiry' is a moderator protocol; as a harness preset Orchestration refuses the create.
+      expect(action.request).toMatchObject({ presetId: null, moderatorSystemPromptId: 'inquiry' });
     }
 
     resetModelCatalog();

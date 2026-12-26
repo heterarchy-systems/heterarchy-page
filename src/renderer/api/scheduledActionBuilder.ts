@@ -6,6 +6,7 @@ import {
   type ModelCatalogSnapshot,
 } from '../config/modelCatalog';
 import { i18n } from '../i18n';
+import { defaultDiscussionPersonaAssignmentsStore } from '../stores/discussionPersonaAssignmentsStore';
 import type {
   ComposerAgentSlotSpec,
   ComposerApprovalMode,
@@ -163,7 +164,11 @@ function buildDiscussionRequest(
   return {
     requestId: createRequestId(),
     goal: input.prompt,
-    presetId: 'inquiry',
+    // Neither schedule form offers a harness preset; null runs the harness default.
+    presetId: null,
+    // Same choice a manual start sends: without it the run gets no moderator protocol text.
+    moderatorSystemPromptId:
+      defaultDiscussionPersonaAssignmentsStore.getSnapshot().moderatorSystemPromptId ?? 'inquiry',
     maxRounds,
     models: {
       a: seat(models.a),
