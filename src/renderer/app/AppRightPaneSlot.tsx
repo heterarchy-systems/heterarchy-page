@@ -33,7 +33,6 @@ export function AppRightPaneSlot({
       activeDagRunId={derived.effectiveActiveDagRunId}
       dagRun={domain.dagRun}
       mutationsLocked={gateway.realtimeState.mutationsLocked}
-      isConverging={domain.isConverging}
       isSettling={domain.isSettling}
       gateError={domain.gateError}
       footerMeta={derived.rightPaneFooterMeta}
@@ -43,7 +42,6 @@ export function AppRightPaneSlot({
       onToggleFavoriteDagRun={threadDag.handleToggleFavoriteDagRun}
       onRenameDagRun={threadDag.handleRenameDagRun}
       onDeleteDagRun={threadDag.handleDeleteDagRun}
-      onConvergeCandidate={chatStudio.handleConvergeCandidate}
       onForgeSettle={chatStudio.handleForgeSettle}
     />
   );

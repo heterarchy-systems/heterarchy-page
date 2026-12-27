@@ -39,13 +39,11 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
         dagState={{ kind: 'none' }}
         dagRun={dagRun}
         mutationsLocked={false}
-        isConverging={false}
         isSettling={false}
         gateError={null}
         footerMeta={{ governanceRevision: 3, sseEpoch: 2, sseSequence: 48 }}
         onClose={() => undefined}
         onSelectTab={() => undefined}
-        onConvergeCandidate={vi.fn(() => Promise.resolve())}
         onForgeSettle={settleSpy}
       />,
     );

@@ -7,10 +7,8 @@ import type { DagRunView } from '../types/uiModels';
 export interface CodeChangesTabProps {
   readonly dagRun: DagRunView | null;
   readonly mutationsLocked: boolean;
-  readonly isConverging: boolean;
   readonly isSettling: boolean;
   readonly gateError: string | null;
-  readonly onConvergeCandidate: () => Promise<void>;
   readonly onForgeSettle: () => Promise<void>;
 }
 
@@ -18,16 +16,13 @@ interface SettlementGateState {
   readonly acceptedCount: number;
   readonly requiredQuorum: number;
   readonly quorumMet: boolean;
-  readonly isCandidateReady: boolean;
   readonly isSettled: boolean;
-  readonly canConverge: boolean;
   readonly canSettle: boolean;
 }
 
 function computeSettlementGateState(
   dagRun: DagRunView | null,
   mutationsLocked: boolean,
-  isConverging: boolean,
   isSettling: boolean,
 ): SettlementGateState {
   const acceptedCount = dagRun?.verdicts.filter((v) => v.outcome === 'ACCEPTED').length ?? 0;
@@ -35,15 +30,12 @@ function computeSettlementGateState(
   const quorumMet = dagRun !== null && acceptedCount >= requiredQuorum;
   const isCandidateReady = dagRun?.state === 'CANDIDATE_READY';
   const isSettled = dagRun?.state === 'SETTLED';
-  const isActiveRun = dagRun !== null && (dagRun.state === 'ACTIVE' || dagRun.state === 'CONVERGING');
 
   return {
     acceptedCount,
     requiredQuorum,
     quorumMet,
-    isCandidateReady,
     isSettled,
-    canConverge: isActiveRun && !mutationsLocked && !isConverging,
     canSettle: dagRun !== null && !mutationsLocked && !isSettling && isCandidateReady && quorumMet,
   };
 }
@@ -81,27 +73,18 @@ function SettlementGateStages({ dagRun }: { readonly dagRun: DagRunView | null }
 function SettlementGateCard({
   dagRun,
   mutationsLocked,
-  isConverging,
   isSettling,
   gateError,
-  onConvergeCandidate,
   onForgeSettle,
 }: {
   readonly dagRun: DagRunView | null;
   readonly mutationsLocked: boolean;
-  readonly isConverging: boolean;
   readonly isSettling: boolean;
   readonly gateError: string | null;
-  readonly onConvergeCandidate: () => Promise<void>;
   readonly onForgeSettle: () => Promise<void>;
 }): ReactElement {
   const { t } = useTranslation();
-  const gate = computeSettlementGateState(dagRun, mutationsLocked, isConverging, isSettling);
-  const convergeLabel = isConverging
-    ? t('codeChanges.converging')
-    : gate.isCandidateReady || gate.isSettled
-      ? '1. CANDIDATE_READY'
-      : t('codeChanges.converge');
+  const gate = computeSettlementGateState(dagRun, mutationsLocked, isSettling);
   const settleLabel = isSettling
     ? t('codeChanges.settling')
     : gate.isSettled
@@ -125,27 +108,16 @@ function SettlementGateCard({
 
       <SettlementGateStages dagRun={dagRun} />
 
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          disabled={!gate.canConverge}
-          title={t('codeChanges.stage1Title')}
-          onClick={() => void onConvergeCandidate()}
-          className="px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium text-[var(--foreground)] disabled:opacity-45 transition-colors duration-150"
-        >
-          {convergeLabel}
-        </button>
-        <button
-          type="button"
-          disabled={!gate.canSettle}
-          title={t('codeChanges.stage2Title')}
-          onClick={() => void onForgeSettle()}
-          className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-40 hover:opacity-90 transition-opacity duration-150"
-        >
-          {gate.isSettled ? <CheckIcon className="w-3.5 h-3.5" /> : null}
-          <span>{settleLabel}</span>
-        </button>
-      </div>
+      <button
+        type="button"
+        disabled={!gate.canSettle}
+        title={t('codeChanges.stage2Title')}
+        onClick={() => void onForgeSettle()}
+        className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-40 hover:opacity-90 transition-opacity duration-150"
+      >
+        {gate.isSettled ? <CheckIcon className="w-3.5 h-3.5" /> : null}
+        <span>{settleLabel}</span>
+      </button>
 
       {gateError !== null ? (
         <div
@@ -159,14 +131,12 @@ function SettlementGateCard({
   );
 }
 
-/** Tab 2: explicit 2-step Converge Candidate -> Settle gate. */
+/** Tab 2: the settle gate. The backend driver stages the candidate itself. */
 export function CodeChangesTab({
   dagRun,
   mutationsLocked,
-  isConverging,
   isSettling,
   gateError,
-  onConvergeCandidate,
   onForgeSettle,
 }: CodeChangesTabProps): ReactElement {
   return (
@@ -174,10 +144,8 @@ export function CodeChangesTab({
       <SettlementGateCard
         dagRun={dagRun}
         mutationsLocked={mutationsLocked}
-        isConverging={isConverging}
         isSettling={isSettling}
         gateError={gateError}
-        onConvergeCandidate={onConvergeCandidate}
         onForgeSettle={onForgeSettle}
       />
     </div>

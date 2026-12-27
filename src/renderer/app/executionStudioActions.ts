@@ -418,56 +418,6 @@ export async function postDagRunEventAction(params: {
   await params.loadWorkspaceDetail(params.activeWorkspace, params.profiles);
 }
 
-export async function convergeCandidateAction(params: {
-  readonly dagRun: DagRunView | null;
-  readonly activeWorkspace: WorkspaceRecord | null;
-  readonly profiles: readonly AgentProfileView[];
-  readonly realtimeStore: RealtimeSyncStore;
-  readonly client: GatewayClient;
-  readonly setGateError: Dispatch<SetStateAction<string | null>>;
-  readonly setIsConverging: Dispatch<SetStateAction<boolean>>;
-  readonly loadWorkspaceDetail: (
-    workspace: WorkspaceRecord,
-    knownProfiles: readonly AgentProfileView[],
-  ) => Promise<void>;
-  readonly t: TFunction;
-}): Promise<void> {
-  if (params.dagRun === null || params.activeWorkspace === null) {
-    params.setGateError(params.t('errors.converge'));
-    return;
-  }
-  params.realtimeStore.assertMutationsUnlocked();
-  params.setGateError(null);
-  params.setIsConverging(true);
-  try {
-    if (
-      params.dagRun.convergedCommitOid === null ||
-      params.dagRun.convergedTreeBlake3Hex === null ||
-      params.dagRun.convergedDiffDigestHex === null
-    ) {
-      params.setGateError(params.t('errors.convergeMissingDigests'));
-      return;
-    }
-    await params.client.convergeDagRun(
-      params.activeWorkspace.workspaceId,
-      parseDagRunId(params.dagRun.dagRunId),
-      {
-        requestId: createRequestId(),
-        convergedCommitOid: params.dagRun.convergedCommitOid,
-        convergedTreeBlake3Hex: params.dagRun.convergedTreeBlake3Hex,
-        convergedDiffDigestHex: params.dagRun.convergedDiffDigestHex,
-        targetState: 'CANDIDATE_READY',
-        stageCandidateOnly: true,
-      },
-    );
-    await params.loadWorkspaceDetail(params.activeWorkspace, params.profiles);
-  } catch (error: unknown) {
-    params.setGateError(describeError(error, params.t('errors.converge')));
-  } finally {
-    params.setIsConverging(false);
-  }
-}
-
 export async function forgeSettleAction(params: {
   readonly dagRun: DagRunView | null;
   readonly activeWorkspace: WorkspaceRecord | null;

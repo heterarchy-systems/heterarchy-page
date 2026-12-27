@@ -151,23 +151,6 @@ export async function postDagRunEvent(ctx: GatewayClientContext, workspaceId: Wo
     return decodePostDagRunEventResponse(raw);
   }
 
-export async function convergeDagRun(ctx: GatewayClientContext, workspaceId: WorkspaceId, dagRunId: DagRunId, request: {
-      readonly requestId: string;
-      readonly convergedCommitOid: string;
-      readonly convergedTreeBlake3Hex: string;
-      readonly convergedDiffDigestHex: string;
-      readonly targetState: 'CANDIDATE_READY' | 'SETTLED' | null;
-      readonly stageCandidateOnly: boolean;
-    }, signal?: AbortSignal): Promise<ConvergeDagRunResponse> {
-    const raw = await ctx.requestJson(
-      'POST',
-      `/orchestrations/workspaces/${workspaceId}/dag-runs/${dagRunId}/converge`,
-      request,
-      signal,
-    );
-    return decodeConvergeDagRunResponse(raw);
-  }
-
 export async function settleDagRun(ctx: GatewayClientContext, workspaceId: WorkspaceId, dagRunId: DagRunId, requestId: string, signal?: AbortSignal): Promise<ConvergeDagRunResponse> {
     const raw = await ctx.requestJson(
       'POST',

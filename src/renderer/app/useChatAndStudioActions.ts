@@ -19,7 +19,6 @@ import {
   resetPriorPlanExecutionsAction,
 } from './discussionHandoffActions';
 import {
-  convergeCandidateAction,
   forgeSettleAction,
   pauseStudioRunAction,
   postDagRunEventAction,
@@ -171,19 +170,6 @@ function useStudioGateActions(
       loadWorkspaceDetail: gateway.loadWorkspaceDetail,
     });
 
-  const handleConvergeCandidate = async (): Promise<void> =>
-    convergeCandidateAction({
-      dagRun: domain.dagRun,
-      activeWorkspace: gateway.activeWorkspace,
-      profiles: gateway.settingsCtrl.profiles,
-      realtimeStore: gateway.realtimeStore,
-      client: gateway.client,
-      setGateError: domain.setGateError,
-      setIsConverging: domain.setIsConverging,
-      loadWorkspaceDetail: gateway.loadWorkspaceDetail,
-      t,
-    });
-
   const handleForgeSettle = async (): Promise<void> =>
     forgeSettleAction({
       dagRun: domain.dagRun,
@@ -248,7 +234,6 @@ function useStudioGateActions(
   };
 
   return {
-    handleConvergeCandidate,
     handleForgeSettle,
     handlePauseDagRun,
     handleSubmitDagUserDecision,

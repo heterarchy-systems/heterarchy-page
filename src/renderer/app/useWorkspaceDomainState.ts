@@ -66,7 +66,6 @@ export function useWorkspaceDomainState(seed: WorkspaceDomainSeed) {
 
   const [dagRun, setDagRun] = useState<DagRunView | null>(null);
   const [dagRunHistory, setDagRunHistory] = useState<readonly DagRunView[]>([]);
-  const [isConverging, setIsConverging] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [pausedRunIds, setPausedRunIds] = useState<readonly string[]>([]);
@@ -92,7 +91,7 @@ export function useWorkspaceDomainState(seed: WorkspaceDomainSeed) {
     governanceRevision, setGovernanceRevision,
     selectedNodeId, setSelectedNodeId, selectedSnapshotId, setSelectedSnapshotId,
     dagRun, setDagRun, dagRunHistory, setDagRunHistory,
-    isConverging, setIsConverging, isSettling, setIsSettling, gateError, setGateError,
+    isSettling, setIsSettling, gateError, setGateError,
     pausedRunIds, setPausedRunIds,
     activeDagRunId, setActiveDagRunId, selectedDagMemberId, setSelectedDagMemberId,
     consoleItemMetaByKeyRef, openGovernanceProjectRef, registerOpenGovernanceProject,

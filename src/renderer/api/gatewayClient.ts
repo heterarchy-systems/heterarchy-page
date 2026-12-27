@@ -257,14 +257,6 @@ export class GatewayClient {
   public getEdgeDispatchedPromptReceipt(workspaceId: WorkspaceId, dagRunId: DagRunId, eventSeq: number, signal?: AbortSignal): Promise<EdgeDispatchedPromptReceipt> { return dagRunClient.getEdgeDispatchedPromptReceipt(this.ctx, workspaceId, dagRunId, eventSeq, signal); }
   public listDagRunEvents(workspaceId: WorkspaceId, dagRunId: DagRunId, params: { readonly afterSeq?: number; readonly limit?: number } = {}, signal?: AbortSignal): Promise<DagRunEventsPage> { return dagRunClient.listDagRunEvents(this.ctx, workspaceId, dagRunId, params, signal); }
   public postDagRunEvent(workspaceId: WorkspaceId, dagRunId: DagRunId, request: PostDagRunEventRequest, signal?: AbortSignal): Promise<PostDagRunEventResponse> { return dagRunClient.postDagRunEvent(this.ctx, workspaceId, dagRunId, request, signal); }
-  public convergeDagRun(workspaceId: WorkspaceId, dagRunId: DagRunId, request: {
-      readonly requestId: string;
-      readonly convergedCommitOid: string;
-      readonly convergedTreeBlake3Hex: string;
-      readonly convergedDiffDigestHex: string;
-      readonly targetState: 'CANDIDATE_READY' | 'SETTLED' | null;
-      readonly stageCandidateOnly: boolean;
-    }, signal?: AbortSignal): Promise<ConvergeDagRunResponse> { return dagRunClient.convergeDagRun(this.ctx, workspaceId, dagRunId, request, signal); }
   public settleDagRun(workspaceId: WorkspaceId, dagRunId: DagRunId, requestId: string, signal?: AbortSignal): Promise<ConvergeDagRunResponse> { return dagRunClient.settleDagRun(this.ctx, workspaceId, dagRunId, requestId, signal); }
   public abortDagRun(workspaceId: WorkspaceId, dagRunId: DagRunId, signal?: AbortSignal): Promise<DagRun> { return dagRunClient.abortDagRun(this.ctx, workspaceId, dagRunId, signal); }
   public deleteDagRun(workspaceId: WorkspaceId, dagRunId: DagRunId, signal?: AbortSignal): Promise<DeleteDagRunResponse> { return dagRunClient.deleteDagRun(this.ctx, workspaceId, dagRunId, signal); }

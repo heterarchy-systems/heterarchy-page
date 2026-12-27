@@ -25,7 +25,6 @@ export interface RightWorkspacePaneProps {
   readonly activeDagRunId?: string | null | undefined;
   readonly dagRun: DagRunView | null;
   readonly mutationsLocked: boolean;
-  readonly isConverging: boolean;
   readonly isSettling: boolean;
   readonly gateError: string | null;
   readonly footerMeta: TechnicalFooterMeta;
@@ -35,7 +34,6 @@ export interface RightWorkspacePaneProps {
   readonly onToggleFavoriteDagRun?: ((dagRunId: string) => void) | undefined;
   readonly onRenameDagRun?: ((dagRunId: string, newTitle: string) => void) | undefined;
   readonly onDeleteDagRun?: ((dagRunId: string) => void) | undefined;
-  readonly onConvergeCandidate: () => Promise<void>;
   readonly onForgeSettle: () => Promise<void>;
 }
 
@@ -53,7 +51,6 @@ function RightWorkspacePaneImpl({
   activeDagRunId,
   dagRun,
   mutationsLocked,
-  isConverging,
   isSettling,
   gateError,
   footerMeta,
@@ -63,7 +60,6 @@ function RightWorkspacePaneImpl({
   onToggleFavoriteDagRun,
   onRenameDagRun,
   onDeleteDagRun,
-  onConvergeCandidate,
   onForgeSettle,
 }: RightWorkspacePaneProps): ReactElement | null {
   const { t } = useTranslation();
@@ -210,10 +206,8 @@ function RightWorkspacePaneImpl({
             <CodeChangesTab
               dagRun={dagRun}
               mutationsLocked={mutationsLocked}
-              isConverging={isConverging}
               isSettling={isSettling}
               gateError={gateError}
-              onConvergeCandidate={onConvergeCandidate}
               onForgeSettle={onForgeSettle}
             />
           ) : null}
