@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { parse as parseToml } from 'smol-toml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WireDecodeError } from '../../src/shared/decode';
+// Transforms the App before the tests start, so a fresh import does not use up a test's 5 s limit.
+import '../../src/renderer/App';
 import { syncModelCatalogSafely } from '../../src/renderer/api/modelCatalogBootstrap';
 import {
   buildScheduledAction,
