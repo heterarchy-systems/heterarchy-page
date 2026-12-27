@@ -23,19 +23,12 @@ export async function listProfiles(ctx: GatewayClientContext, signal?: AbortSign
     const all: AgentProfile[] = [];
     let cursor = '';
     for (let page = 0; page < MAX_PROFILE_PAGES; page += 1) {
-      let rows: readonly AgentProfile[];
-      try {
-        rows = decodeAgentProfileList(await ctx.requestJson(
-          'GET',
-          `/orchestrations/profiles?limit=${String(PROFILE_PAGE_SIZE)}${cursor}`,
-          undefined,
-          signal,
-        ));
-      } catch (error: unknown) {
-        // shortcut: a Gateway from before `after` rejects the second page with 422, so the first page is kept. Remove once the Gateway that pages is deployed.
-        if (page > 0 && error instanceof GatewayHttpError && error.status === 422) return all;
-        throw error;
-      }
+      const rows = decodeAgentProfileList(await ctx.requestJson(
+        'GET',
+        `/orchestrations/profiles?limit=${String(PROFILE_PAGE_SIZE)}${cursor}`,
+        undefined,
+        signal,
+      ));
       all.push(...rows);
       const last = rows.at(-1);
       if (rows.length < PROFILE_PAGE_SIZE || last === undefined) return all;
