@@ -52,7 +52,6 @@ function makeDagRun(overrides: Partial<DagRunView> = {}): DagRunView {
     committedSeenWatermark: 2,
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
     members: [
       {
         memberId: 'm-coord',

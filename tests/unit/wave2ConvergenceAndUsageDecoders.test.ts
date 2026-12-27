@@ -270,7 +270,6 @@ describe('Wave 2A G4 convergence, #seq receipts & R4 usage contracts', () => {
       verdicts: [],
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
     };
 
     const projected = projectOrchestrationWaveToDagState({

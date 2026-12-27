@@ -358,7 +358,6 @@ export interface DagRunView {
   readonly verdicts: readonly DagRunVerdictView[];
   readonly convergedCommitOid: string | null;
   readonly convergedTreeBlake3Hex: string | null;
-  readonly convergedDiffDigestHex: string | null;
   /** Epoch milliseconds when this DAG run was submitted / started. */
   readonly timestampMs?: number | undefined;
   /** Epoch milliseconds when this DAG run settled or was shut down. */

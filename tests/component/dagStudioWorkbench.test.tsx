@@ -30,7 +30,6 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
       verdicts: [{ verifierMemberId: 'm-coord', outcome: 'ACCEPTED', rationale: 'ok', reviewedDiffDigestHex: 'a'.repeat(64) }],
       convergedCommitOid: 'b'.repeat(40),
       convergedTreeBlake3Hex: 'c'.repeat(64),
-      convergedDiffDigestHex: 'a'.repeat(64),
     };
     const { container } = render(
       <RightWorkspacePane

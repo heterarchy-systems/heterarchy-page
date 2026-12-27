@@ -206,7 +206,6 @@ function makeDagRunView(
     verdicts: [],
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
   };
 }
 

@@ -248,7 +248,6 @@ function buildLinkedDagRun(nodes: readonly DagNodeView[]): DagRunView {
     verdicts: [],
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
   };
 }
 

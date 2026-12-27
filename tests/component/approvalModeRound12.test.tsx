@@ -254,7 +254,6 @@ describe('Round 12 Full access & Approve for me end-to-end contracts', () => {
       verdicts: [],
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
       timestampMs: 1_000,
     };
     const retryPlan = buildDagRetryLaunchPlan({

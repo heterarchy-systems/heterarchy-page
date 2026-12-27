@@ -200,7 +200,6 @@ export function mapInspectionToDagRunView(params: {
     })),
     convergedCommitOid: run.convergedCommitOid,
     convergedTreeBlake3Hex: run.convergedTreeBlake3Hex,
-    convergedDiffDigestHex: run.convergedDiffDigestHex,
     timestampMs: run.createdAtMs,
     endedAtMs: run.updatedAtMs,
   };
@@ -302,7 +301,6 @@ function resolveEnrichedDagRun(params: {
     verdicts: [],
     convergedCommitOid: run.convergedCommitOid,
     convergedTreeBlake3Hex: run.convergedTreeBlake3Hex,
-    convergedDiffDigestHex: run.convergedDiffDigestHex,
     timestampMs: run.createdAtMs,
     endedAtMs: run.updatedAtMs,
     convergenceLoop: convergenceProjection.convergenceLoop,

@@ -337,7 +337,6 @@ describe('Multi-thread submission isolation, Shutdown cleanup, and SSE lifecycle
         verdicts: [],
         convergedCommitOid: null,
         convergedTreeBlake3Hex: null,
-        convergedDiffDigestHex: null,
       }),
       setDraftThreads: (updater) => {
         drafts = updater(drafts);

@@ -267,7 +267,6 @@ function makeThreeWaveDagRunFixture(params: {
     verdicts: [],
     convergedCommitOid: null,
     convergedTreeBlake3Hex: null,
-    convergedDiffDigestHex: null,
   };
 }
 

@@ -166,7 +166,6 @@ export function mapDagRunInspection(
     })),
     convergedCommitOid: inspection.run.convergedCommitOid,
     convergedTreeBlake3Hex: inspection.run.convergedTreeBlake3Hex,
-    convergedDiffDigestHex: inspection.run.convergedDiffDigestHex,
     timestampMs: inspection.run.createdAtMs,
     endedAtMs: !isDagRunInProgressState(inspection.run.state) ? inspection.run.updatedAtMs : undefined,
   };

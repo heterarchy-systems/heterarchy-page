@@ -275,7 +275,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       committedSeenWatermark: 1,
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
       timestampMs: 1_795_000_000_000,
       members: [
         {
@@ -528,7 +527,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       committedSeenWatermark: 1,
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
       members: [
         {
           memberId: coordId,

@@ -431,7 +431,6 @@ describe('Gateway unknown boundary decoders', () => {
       verdicts: [],
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
     };
 
     const projected = projectOrchestrationWaveToDagState({

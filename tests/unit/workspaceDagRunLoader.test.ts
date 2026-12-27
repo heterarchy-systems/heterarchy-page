@@ -524,7 +524,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       verdicts: [],
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
     };
 
     const withEvents: DagRunView = {
@@ -770,7 +769,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       verdicts: [],
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
     };
 
     const singleCoordSlot = [

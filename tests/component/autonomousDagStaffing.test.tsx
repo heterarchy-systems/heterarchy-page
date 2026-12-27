@@ -91,7 +91,6 @@ describe('Autonomous 3-Wave DAG specialist staffing & DiscussionHandoffPanel def
       verdicts: [],
       convergedCommitOid: null,
       convergedTreeBlake3Hex: null,
-      convergedDiffDigestHex: null,
       timestampMs: 1_000,
     };
 

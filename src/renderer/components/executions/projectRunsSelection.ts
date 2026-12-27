@@ -31,7 +31,7 @@ function synthesizeRunFromCachedView(cached: DagRunView): DagRun | undefined {
       baselineTreeBlake3Hex: '',
       convergedCommitOid: cached.convergedCommitOid,
       convergedTreeBlake3Hex: cached.convergedTreeBlake3Hex,
-      convergedDiffDigestHex: cached.convergedDiffDigestHex,
+      convergedDiffDigestHex: null,
       settlementRequestId: null,
       revision: parseDagRunRevision(1),
       createdAtMs: cached.timestampMs ?? 0,
