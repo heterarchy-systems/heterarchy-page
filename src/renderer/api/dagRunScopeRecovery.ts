@@ -73,15 +73,9 @@ export async function refreshLaunchScopeOnce(params: {
     targetProjectId =
       upserted?.projects.find((item) => item.hostPath === hostPath)?.projectId ?? targetProjectId;
   }
-  const provisioned = await params.client
-    .ensureConsoleProjectScope(targetProjectId, params.signal)
-    .catch((error: unknown) => {
-      if (isRecoverableScopeLookupError(error)) return null;
-      throw error;
-    });
-  if (provisioned === null) {
-    return null;
-  }
+  // A failed ensure is why the scope could not be refreshed: the caller must show it, not the
+  // "scope was refreshed" text of a stale launch.
+  const provisioned = await params.client.ensureConsoleProjectScope(targetProjectId, params.signal);
   const wsId = parseWorkspaceId(provisioned.workspaceId);
   const locId = parseLocationId(provisioned.locationId);
   const locRev = parseLocationRevision(provisioned.locationRevision);

@@ -475,7 +475,9 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     });
   });
 
-  it('auto-refreshes stale scope once via ensureConsoleProjectScope and retries launch when authority is unpinned', async () => {
+  it.each([false, true])(
+    'refreshes a stale scope once and retries the launch; a failed refresh is shown as itself (forge down: %s)',
+    async (forgeDown) => {
     const projectId = parseWorkspaceId('365a0baf-af8a-41cb-b6db-b47e84bb1129');
     let launchCalls = 0;
     const ensureProjectIds: string[] = [];
@@ -505,6 +507,11 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         }
         if (path === `/diagnostics/console/projects/${projectId}/ensure-scope`) {
           ensureProjectIds.push(projectId);
+          if (forgeDown) {
+            return Promise.resolve(
+              jsonResponse({ code: 'FORGE_UNAVAILABLE', message: 'registry unavailable', retryable: false }, 409),
+            );
+          }
           return Promise.resolve(
             jsonResponse({
               projectId,
@@ -557,7 +564,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     });
 
     const observedRuns: DagRun[] = [];
-    await runComposerDag({
+    const launch = runComposerDag({
       client,
       scope: SCOPE,
       count: 2,
@@ -576,12 +583,19 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         onOutcome: () => undefined,
       },
     });
+    if (forgeDown) {
+      await expect(launch).rejects.toMatchObject({ code: 'FORGE_UNAVAILABLE' });
+      expect(launchCalls).toBe(1);
+      return;
+    }
+    await launch;
 
     expect(ensureProjectIds).toEqual([projectId]);
     expect(launchCalls).toBe(2);
     expect(refreshedRevisions).toEqual([3]);
     expect(observedRuns).toHaveLength(1);
-  });
+    },
+  );
 
   it('rejects count == 2 autonomous write DAG run fail-closed before dispatch and allows read-only/solo/3+', async () => {
     let fetchCalls = 0;
