@@ -11,10 +11,8 @@ import {
   nonNegativeInt,
   nullableField,
   optionalNullableField,
-  positiveInt,
   WireDecodeError,
 } from '../../shared/decode';
-import { parseDagRunId, parseWorkspaceId } from '../../shared/ids';
 import { TASK_LANES } from './dagConvergenceDecoders';
 import type { DagRunAcceptanceCriterionInput } from './types';
 import type {
@@ -29,8 +27,6 @@ import type {
 ConsoleMcpRegistryResponse,
   ConsoleMcpServerItem,
   ConsoleSystemHealthResponse,
-  DagMemoryAdmissionReceipt,
-  DeferredMemoryDecisionItem,
   DiscoveredMcpCandidateItem,
   DoctorActionKind,
   DoctorReceiptStatus,
@@ -40,18 +36,12 @@ ConsoleMcpRegistryResponse,
   McpRegistryTransport,
   McpRoleScopeTarget,
   McpScope,
-  MemoryAdmissionDisposition,
-  MemoryDeferredResolutionStatus,
-  MemoryProvenance,
-  PendingMemoryAdmissionsResponse,
   ResolveMcpRoleMountResponse,
   SubsystemHealthEntry,
   SubsystemHealthState,
   SubsystemId,
   SubsystemTier,
 } from './wave2ConsoleTypes';
-import { decodeDiscussionAdrReceipt } from './decoders/discussionArtifactDecoders';
-import { describeError } from './gatewayErrors';
 
 const SUBSYSTEM_IDS: readonly SubsystemId[] = [
   'core_forge',
@@ -90,19 +80,6 @@ const AUTOPILOT_COVERAGE_STATUSES: readonly AutopilotCoverageStatus[] = [
   'complete',
   'needs_interview',
   'skipped_by_expert',
-];
-
-const MEMORY_DISPOSITIONS: readonly MemoryAdmissionDisposition[] = [
-  'ADMITTED_AUTO',
-  'DEFERRED_TO_DECISION_INBOX',
-  'REJECTED_EPHEMERAL',
-];
-
-const MEMORY_STATUSES: readonly MemoryDeferredResolutionStatus[] = [
-  'PENDING',
-  'PROMOTED',
-  'DEFERRED_HOLD',
-  'DISCARDED',
 ];
 
 const MCP_TRANSPORTS: readonly McpRegistryTransport[] = ['stdio', 'streamable_http'];
@@ -150,17 +127,6 @@ export const FORBIDDEN_MCP_ENV_KEYS: readonly string[] = [
 
 export const MCP_SERVER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const MCP_ENV_KEY_RE = /^[A-Z_][A-Z0-9_]{0,127}$/;
-
-function parseIdWithError<T>(parser: (raw: string) => T, raw: string, path: string): T {
-  try {
-    return parser(raw);
-  } catch (error: unknown) {
-    throw new WireDecodeError(
-      path,
-      describeError(error, 'invalid identifier'),
-    );
-  }
-}
 
 function decodeSubsystemHealthEntry(value: unknown, path: string): SubsystemHealthEntry {
   const rec = expectRecord(value, path);
@@ -255,88 +221,6 @@ export function decodeAutopilotPreflightCoverageResponse(value: unknown): Autopi
     interviewQuestions,
     compiledAcceptanceCriteria: field(rec, 'compiledAcceptanceCriteria', path, listOf(decodeCompiledCriterion)),
     taskLane: optionalNullableField(rec, 'taskLane', path, enumOf(TASK_LANES)),
-  };
-}
-
-function decodeMemoryProvenance(value: unknown, path: string): MemoryProvenance {
-  const rec = expectRecord(value, path);
-  const eventSeqStart = field(rec, 'eventSeqStart', path, positiveInt);
-  const eventSeqEnd = field(rec, 'eventSeqEnd', path, positiveInt);
-  if (eventSeqEnd < eventSeqStart) {
-    throw new WireDecodeError(`${path}.eventSeqEnd`, 'eventSeqEnd must be >= eventSeqStart');
-  }
-  return {
-    dagRunId: parseIdWithError(
-      parseDagRunId,
-      field(rec, 'dagRunId', path, expectNonEmptyString),
-      `${path}.dagRunId`,
-    ),
-    workspaceId: parseIdWithError(
-      parseWorkspaceId,
-      field(rec, 'workspaceId', path, expectNonEmptyString),
-      `${path}.workspaceId`,
-    ),
-    convergedCommitOid: field(rec, 'convergedCommitOid', path, expectNonEmptyString),
-    eventSeqStart,
-    eventSeqEnd,
-    verificationReceiptSha256: field(rec, 'verificationReceiptSha256', path, expectNonEmptyString),
-  };
-}
-
-function decodeDeferredMemoryDecisionItem(
-  value: unknown,
-  path: string,
-): DeferredMemoryDecisionItem {
-  const rec = expectRecord(value, path);
-  return {
-    decisionId: field(rec, 'decisionId', path, expectNonEmptyString),
-    dagRunId: parseIdWithError(
-      parseDagRunId,
-      field(rec, 'dagRunId', path, expectNonEmptyString),
-      `${path}.dagRunId`,
-    ),
-    workspaceId: parseIdWithError(
-      parseWorkspaceId,
-      field(rec, 'workspaceId', path, expectNonEmptyString),
-      `${path}.workspaceId`,
-    ),
-    candidateSlug: field(rec, 'candidateSlug', path, expectNonEmptyString),
-    title: field(rec, 'title', path, expectNonEmptyString),
-    targetPath: field(rec, 'targetPath', path, expectNonEmptyString),
-    tags: field(rec, 'tags', path, decodeStringList),
-    markdownBody: field(rec, 'markdownBody', path, expectNonEmptyString),
-    rationale: field(rec, 'rationale', path, expectNonEmptyString),
-    idempotencyKey: field(rec, 'idempotencyKey', path, expectNonEmptyString),
-    provenance: field(rec, 'provenance', path, decodeMemoryProvenance),
-    eventSeqRange: field(rec, 'eventSeqRange', path, expectNonEmptyString),
-    status: field(rec, 'status', path, enumOf(MEMORY_STATUSES)),
-    createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),
-    updatedAtMs: field(rec, 'updatedAtMs', path, nonNegativeInt),
-  };
-}
-
-export function decodePendingMemoryAdmissionsResponse(value: unknown): PendingMemoryAdmissionsResponse {
-  const path = 'diagnostics.pendingMemoryAdmissions';
-  const rec = expectRecord(value, path);
-  return {
-    items: field(rec, 'items', path, listOf(decodeDeferredMemoryDecisionItem)),
-  };
-}
-
-export function decodeDagMemoryAdmissionReceipt(value: unknown): DagMemoryAdmissionReceipt {
-  const path = 'diagnostics.memoryAdmissionReceipt';
-  const rec = expectRecord(value, path);
-  return {
-    candidateSlug: field(rec, 'candidateSlug', path, expectNonEmptyString),
-    disposition: field(rec, 'disposition', path, enumOf(MEMORY_DISPOSITIONS)),
-    idempotencyKey: field(rec, 'idempotencyKey', path, expectNonEmptyString),
-    rationale: field(rec, 'rationale', path, expectNonEmptyString),
-    provenance: field(rec, 'provenance', path, decodeMemoryProvenance),
-    eventSeqRange: field(rec, 'eventSeqRange', path, expectNonEmptyString),
-    alexandriaReceipt: optionalNullableField(rec, 'alexandriaReceipt', path, decodeDiscussionAdrReceipt),
-    deferredDecisionId: optionalNullableField(rec, 'deferredDecisionId', path, expectNonEmptyString),
-    deferredStatus: optionalNullableField(rec, 'deferredStatus', path, enumOf(MEMORY_STATUSES)),
-    replayed: field(rec, 'replayed', path, expectBoolean),
   };
 }
 

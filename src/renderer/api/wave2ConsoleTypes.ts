@@ -1,7 +1,5 @@
-import type { DagRunId, WorkspaceId } from '../../shared/ids';
 import type { DagRunTaskLane } from './dagConvergenceTypes';
 import type { DagRunAcceptanceCriterionInput } from './dagRunDriverTypes';
-import type { DiscussionAdrReceipt } from './types/primitives';
 
 /** S5 Core vs Auxiliary Console health classification. */
 export type SubsystemTier = 'CORE' | 'AUXILIARY';
@@ -105,72 +103,6 @@ export interface AutopilotPreflightCoverageResponse {
   readonly interviewQuestions: readonly AutopilotCoverageQuestion[];
   readonly compiledAcceptanceCriteria: readonly DagRunAcceptanceCriterionInput[];
   readonly taskLane: DagRunTaskLane | null;
-}
-
-/** DAG settlement Memory Admission & Decision Inbox promotion contracts. */
-export type MemoryAdmissionDisposition =
-  | 'ADMITTED_AUTO'
-  | 'DEFERRED_TO_DECISION_INBOX'
-  | 'REJECTED_EPHEMERAL';
-
-export type MemoryDeferredResolutionStatus =
-  | 'PENDING'
-  | 'PROMOTED'
-  | 'DEFERRED_HOLD'
-  | 'DISCARDED';
-
-export type MemoryDeferredDecisionAction = 'promote_to_alexandria' | 'hold' | 'discard';
-
-export interface MemoryProvenance {
-  readonly dagRunId: DagRunId;
-  readonly workspaceId: WorkspaceId;
-  readonly convergedCommitOid: string;
-  readonly eventSeqStart: number;
-  readonly eventSeqEnd: number;
-  readonly verificationReceiptSha256: string;
-}
-
-export interface DeferredMemoryDecisionItem {
-  readonly decisionId: string;
-  readonly dagRunId: DagRunId;
-  readonly workspaceId: WorkspaceId;
-  readonly candidateSlug: string;
-  readonly title: string;
-  readonly targetPath: string;
-  readonly tags: readonly string[];
-  readonly markdownBody: string;
-  readonly rationale: string;
-  readonly idempotencyKey: string;
-  readonly provenance: MemoryProvenance;
-  readonly eventSeqRange: string;
-  readonly status: MemoryDeferredResolutionStatus;
-  readonly createdAtMs: number;
-  readonly updatedAtMs: number;
-}
-
-export interface PendingMemoryAdmissionsResponse {
-  readonly items: readonly DeferredMemoryDecisionItem[];
-}
-
-export interface DecideDeferredMemoryRequest {
-  readonly action: MemoryDeferredDecisionAction;
-  readonly title?: string | null | undefined;
-  readonly targetPath?: string | null | undefined;
-  readonly tags?: readonly string[] | null | undefined;
-  readonly markdownBody?: string | null | undefined;
-}
-
-export interface DagMemoryAdmissionReceipt {
-  readonly candidateSlug: string;
-  readonly disposition: MemoryAdmissionDisposition;
-  readonly idempotencyKey: string;
-  readonly rationale: string;
-  readonly provenance: MemoryProvenance;
-  readonly eventSeqRange: string;
-  readonly alexandriaReceipt: DiscussionAdrReceipt | null;
-  readonly deferredDecisionId: string | null;
-  readonly deferredStatus: MemoryDeferredResolutionStatus | null;
-  readonly replayed: boolean;
 }
 
 /** Pre-registered Unified MCP Catalog & Role-Scope Mount contracts. */

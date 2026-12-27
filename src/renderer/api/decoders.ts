@@ -27,8 +27,6 @@ export {
   decodeConsoleDoctorReceiptResponse,
   decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
-  decodeDagMemoryAdmissionReceipt,
-  decodePendingMemoryAdmissionsResponse,
   decodeResolveMcpRoleMountResponse,
 } from './wave2ConsoleDecoders';
 export { ForgeEnvelopeFailure, decodeForgeErrorDetails, decodeForgeEnvelope, decodeHealthzResponse } from './decoders/envelopeHelpers';

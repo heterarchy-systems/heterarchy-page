@@ -4,12 +4,12 @@ import { createRequestId } from '../../../shared/ids';
 import { decodeBrokerSettingsResponse, decodeCliQuotasResponse, decodeCliSettingsResponse, decodeCreateProfileResponse, decodeOAuthMcpStatusResponse, decodeRetireProfileResponse, decodeTurnLimitsResponse, decodeUpdateProfileConfigResponse } from '../decoders';
 import { buildUpdateProfileConfigWireBody } from '../profileDecoders';
 import { buildUpdateRuntimeSettingsWireBody, decodeConsoleRuntimeSettingsResponse } from '../runtimeSettingsHelpers';
-import { deleteMcpRegistryServer as deleteMcpRegistryServerWire, fetchConsoleSystemHealth, fetchDiscoveredMcpCandidates, fetchMcpCliSyncStatus as fetchMcpCliSyncStatusWire, fetchMcpRegistry, fetchPendingMemoryAdmissions, postAutopilotPreflightCoverage, postConsoleDoctorRun, postDecideMemoryAdmission, postResolveMcpRoleMount, preflightMcpRegistry as preflightMcpRegistryWire, probeMcpRegistryServer as probeMcpRegistryServerWire, putMcpRegistryServer, syncMcpRegistryServerPins as syncMcpRegistryServerPinsWire, syncMcpServerCliTargets as syncMcpServerCliTargetsWire } from '../wave2ConsoleClient';
+import { deleteMcpRegistryServer as deleteMcpRegistryServerWire, fetchConsoleSystemHealth, fetchDiscoveredMcpCandidates, fetchMcpCliSyncStatus as fetchMcpCliSyncStatusWire, fetchMcpRegistry, postAutopilotPreflightCoverage, postConsoleDoctorRun, postResolveMcpRoleMount, preflightMcpRegistry as preflightMcpRegistryWire, probeMcpRegistryServer as probeMcpRegistryServerWire, putMcpRegistryServer, syncMcpRegistryServerPins as syncMcpRegistryServerPinsWire, syncMcpServerCliTargets as syncMcpServerCliTargetsWire } from '../wave2ConsoleClient';
 import type { ProfileId, ProfileRevision } from '../../../shared/ids';
 import type { ConsoleRuntimeSettingsResponse, UpdateConsoleRuntimeSettingsRequest } from '../runtimeSettingsHelpers';
 import type { BrokerSettingsRequest, BrokerSettingsResponse, CliQuotasResponse, CliSettingsResponse, CliToolKey, CreateProfileRequest, CreateProfileResponse, McpCliSyncOverviewResponse, McpRegistryPreflightResponse, OAuthMcpStatusResponse, PreflightMcpRegistryRequest, RetireProfileResponse, SyncMcpServerCliTargetsRequest, TurnLimitsResponse, UpdateProfileConfigRequest, UpdateProfileConfigResponse } from '../types';
 import type { ListMcpRegistryOptions } from '../wave2ConsoleClient';
-import type { AutopilotPreflightCoverageRequest, AutopilotPreflightCoverageResponse, ConsoleDoctorActionRequest, ConsoleDoctorReceiptResponse, ConsoleMcpRegistryProbeResponse, ConsoleMcpRegistryResponse, ConsoleSystemHealthResponse, DagMemoryAdmissionReceipt, DecideDeferredMemoryRequest, DiscoveredMcpCandidatesResponse, PendingMemoryAdmissionsResponse, ResolveMcpRoleMountRequest, ResolveMcpRoleMountResponse, UpsertMcpRegistryServerRequest } from '../wave2ConsoleTypes';
+import type { AutopilotPreflightCoverageRequest, AutopilotPreflightCoverageResponse, ConsoleDoctorActionRequest, ConsoleDoctorReceiptResponse, ConsoleMcpRegistryProbeResponse, ConsoleMcpRegistryResponse, ConsoleSystemHealthResponse, DiscoveredMcpCandidatesResponse, ResolveMcpRoleMountRequest, ResolveMcpRoleMountResponse, UpsertMcpRegistryServerRequest } from '../wave2ConsoleTypes';
 import type { GatewayClientContext } from './clientContext';
 
 export async function createProfile(ctx: GatewayClientContext, request: CreateProfileRequest, signal?: AbortSignal): Promise<CreateProfileResponse> {
@@ -179,14 +179,6 @@ export function runDoctorPlaybook(ctx: GatewayClientContext, request: ConsoleDoc
 
 export function evaluateAutopilotPreflightCoverage(ctx: GatewayClientContext, request: AutopilotPreflightCoverageRequest, signal?: AbortSignal): Promise<AutopilotPreflightCoverageResponse> {
     return postAutopilotPreflightCoverage(ctx.requestJson, request, signal);
-  }
-
-export function listPendingMemoryAdmissions(ctx: GatewayClientContext, signal?: AbortSignal): Promise<PendingMemoryAdmissionsResponse> {
-    return fetchPendingMemoryAdmissions(ctx.requestJson, signal);
-  }
-
-export function decideMemoryAdmission(ctx: GatewayClientContext, decisionId: string, request: DecideDeferredMemoryRequest, signal?: AbortSignal): Promise<DagMemoryAdmissionReceipt> {
-    return postDecideMemoryAdmission(ctx.requestJson, decisionId, request, signal);
   }
 
 export function listMcpRegistry(ctx: GatewayClientContext, optionsOrSignal?: ListMcpRegistryOptions | AbortSignal): Promise<ConsoleMcpRegistryResponse> {

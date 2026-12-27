@@ -9,8 +9,6 @@ import {
   decodeConsoleMcpRegistryProbeResponse,
 decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
-  decodeDagMemoryAdmissionReceipt,
-  decodePendingMemoryAdmissionsResponse,
   decodeResolveMcpRoleMountResponse,
 } from './wave2ConsoleDecoders';
 import type {
@@ -27,10 +25,7 @@ import type {
   ConsoleMcpRegistryProbeResponse,
   ConsoleMcpRegistryResponse,
   ConsoleSystemHealthResponse,
-  DagMemoryAdmissionReceipt,
-  DecideDeferredMemoryRequest,
   DiscoveredMcpCandidatesResponse,
-  PendingMemoryAdmissionsResponse,
   ResolveMcpRoleMountRequest,
   ResolveMcpRoleMountResponse,
   UpsertMcpRegistryServerRequest,
@@ -93,41 +88,6 @@ export async function postAutopilotPreflightCoverage(
     signal,
   );
   return decodeAutopilotPreflightCoverageResponse(raw);
-}
-
-export async function fetchPendingMemoryAdmissions(
-  requestJson: GatewayRequestJsonFn,
-  signal?: AbortSignal,
-): Promise<PendingMemoryAdmissionsResponse> {
-  const raw = await requestJson(
-    'GET',
-    '/diagnostics/console/memory-admissions/pending',
-    undefined,
-    signal,
-  );
-  return decodePendingMemoryAdmissionsResponse(raw);
-}
-
-export async function postDecideMemoryAdmission(
-  requestJson: GatewayRequestJsonFn,
-  decisionId: string,
-  request: DecideDeferredMemoryRequest,
-  signal?: AbortSignal,
-): Promise<DagMemoryAdmissionReceipt> {
-  const wireBody = {
-    action: request.action,
-    title: request.title ?? null,
-    targetPath: request.targetPath ?? null,
-    tags: request.tags ?? null,
-    markdownBody: request.markdownBody ?? null,
-  };
-  const raw = await requestJson(
-    'POST',
-    `/diagnostics/console/memory-admissions/${encodeURIComponent(decisionId)}/decide`,
-    wireBody,
-    signal,
-  );
-  return decodeDagMemoryAdmissionReceipt(raw);
 }
 
 export interface ListMcpRegistryOptions {

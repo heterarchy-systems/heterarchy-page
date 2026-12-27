@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useMemo, useRef, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   inboxItemDecisionId,
@@ -16,10 +16,6 @@ import { OwnerInboxDecisionCard, type OwnerInboxCardCallbacks } from './governan
 import { OperationalEscalationsInboxSection } from './governance/OperationalEscalationsInboxSection';
 import type { OrganizationGovernanceAccess } from './governance/useTeamGovernance';
 import { useGovernanceFocusTarget } from './governance/useGovernanceFocusTarget';
-import {
-  MemoryAdmissionInboxSection,
-  type MemoryAdmissionClient,
-} from './governance/MemoryAdmissionInboxSection';
 
 export interface DecisionInboxFocusTarget {
   readonly organizationId: string;
@@ -28,7 +24,6 @@ export interface DecisionInboxFocusTarget {
 }
 
 export interface DecisionInboxViewProps {
-  readonly client?: MemoryAdmissionClient | undefined;
   readonly inbox: OwnerDecisionInboxController;
   readonly gatewayHealth: GatewayOnlineStatus;
   readonly governance: OrganizationGovernanceAccess;
@@ -111,8 +106,6 @@ export function ResolvedReceiptCard(props: {
 export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
   const { t } = useTranslation();
   const { inbox, gatewayHealth, governance, profiles, onFocusConsumed } = props;
-  const [memoryRefreshNonce, setMemoryRefreshNonce] = useState(0);
-  const [pendingMemoryCount, setPendingMemoryCount] = useState(0);
   const nowMs = useNow();
   const { clearReceipts } = inbox;
   const handledFocusNonceRef = useRef<number | null>(null);
@@ -212,11 +205,7 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
       );
     }
     if (rows.length === 0) {
-      if (
-        pendingMemoryCount > 0 ||
-        loadedEscalations.length > 0 ||
-        loadedScheduleCircuits.length > 0
-      ) {
+      if (loadedEscalations.length > 0 || loadedScheduleCircuits.length > 0) {
         return null;
       }
       return (
@@ -275,7 +264,6 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
               type="button"
               disabled={gatewayHealth !== 'online'}
               onClick={() => {
-                setMemoryRefreshNonce((prev) => prev + 1);
                 void inbox.refresh();
               }}
               className={TW_BTN_SECONDARY}
@@ -305,15 +293,6 @@ export function DecisionInboxView(props: DecisionInboxViewProps): ReactElement {
           />
         ) : null}
         {renderBody()}
-        {gatewayHealth === 'online' ? (
-          <MemoryAdmissionInboxSection
-            client={props.client}
-            gatewayHealth={gatewayHealth}
-            refreshNonce={memoryRefreshNonce}
-            onItemsCountChange={setPendingMemoryCount}
-            onMutationSettled={inbox.notifyMutationSettled}
-          />
-        ) : null}
       </div>
     </section>
   );

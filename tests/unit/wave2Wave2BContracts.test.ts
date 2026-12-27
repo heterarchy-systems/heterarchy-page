@@ -5,8 +5,6 @@ import {
   decodeConsoleMcpRegistryProbeResponse,
   decodeConsoleMcpRegistryResponse,
   decodeConsoleSystemHealthResponse,
-  decodeDagMemoryAdmissionReceipt,
-  decodePendingMemoryAdmissionsResponse,
   decodeResolveMcpRoleMountResponse,
 } from '../../src/renderer/api/wave2ConsoleDecoders';
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
@@ -20,26 +18,13 @@ import {
 import { validateMcpFormDraft } from '../../src/renderer/components/settings/mcpCatalogValidation';
 import { i18n } from '../../src/renderer/i18n';
 import { WireDecodeError } from '../../src/shared/decode';
-import { parseDagRunId, parseWorkspaceId } from '../../src/shared/ids';
+import { parseWorkspaceId } from '../../src/shared/ids';
 import { type GatewayRequestJsonFn } from '../../src/renderer/api/clients/clientContext';
 
 const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-const DAG_RUN_ID = parseDagRunId('22222222-2222-4222-8222-222222222222');
 const SHA_256 = 'a'.repeat(64);
 
-function wireProvenance(extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    dagRunId: DAG_RUN_ID,
-    workspaceId: WORKSPACE_ID,
-    convergedCommitOid: 'deadbeef1234',
-    eventSeqStart: 10,
-    eventSeqEnd: 18,
-    verificationReceiptSha256: SHA_256,
-    ...extra,
-  };
-}
-
-describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
+describe('Wave 2B S5/G1/R2 decoder & boundary contracts', () => {
   it('decodes S5 core-vs-auxiliary health & doctor receipts and fails closed on invalid bounds', () => {
     const decoded = decodeConsoleSystemHealthResponse({
       overallStatus: 'DEGRADED',
@@ -162,52 +147,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     expect(ok.taskLane).toBe('deep_architecture');
   });
 
-  it('enforces G5 memory provenance bounds and R2 secretless envKeys', () => {
-    expect(() =>
-      decodePendingMemoryAdmissionsResponse({
-        items: [
-          {
-            decisionId: 'mem-1',
-            dagRunId: DAG_RUN_ID,
-            workspaceId: WORKSPACE_ID,
-            candidateSlug: 'adr-oauth-pkce',
-            title: 'Adopt PKCE',
-            targetPath: 'Contexts/Decisions/adr-oauth-pkce.md',
-            tags: ['auth'],
-            markdownBody: '## Decision\nUse PKCE.',
-            rationale: 'Alexandria offline during settlement',
-            idempotencyKey: 'idem-1',
-            provenance: wireProvenance({ eventSeqStart: 25, eventSeqEnd: 20 }),
-            eventSeqRange: '25..20',
-            status: 'PENDING',
-            createdAtMs: 1_000,
-            updatedAtMs: 2_000,
-          },
-        ],
-      }),
-    ).toThrow(WireDecodeError);
-
-    const receipt = decodeDagMemoryAdmissionReceipt({
-      candidateSlug: 'adr-oauth-pkce',
-      disposition: 'DEFERRED_TO_DECISION_INBOX',
-      idempotencyKey: 'idem-1',
-      rationale: 'Approved by owner',
-      provenance: wireProvenance(),
-      eventSeqRange: '10..18',
-      alexandriaReceipt: {
-        noteId: 'note-1',
-        path: 'Contexts/Decisions/adr-oauth-pkce.md',
-        contentHash: 'deadbeef',
-        wikilink: '[[adr-oauth-pkce]]',
-        savedAtMs: 3_000,
-      },
-      deferredDecisionId: 'mem-1',
-      deferredStatus: 'PROMOTED',
-      replayed: false,
-    });
-    expect(receipt.deferredStatus).toBe('PROMOTED');
-    expect(receipt.alexandriaReceipt?.wikilink).toBe('[[adr-oauth-pkce]]');
-
+  it('enforces R2 secretless envKeys', () => {
     expect(() =>
       decodeConsoleMcpRegistryResponse({
         catalogProfileHash: 'hash-1',
@@ -554,7 +494,7 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
     ).toBe(true);
   });
 
-  it('sends canonical Gateway wire paths and request payloads across S5/G1/G5/R2 methods', async () => {
+  it('sends canonical Gateway wire paths and request payloads across S5/G1/R2 methods', async () => {
     const recorded: { method: string; path: string; body: unknown }[] = [];
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const rawUrl =
@@ -617,33 +557,6 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
           ),
         );
       }
-      if (path === '/diagnostics/console/memory-admissions/pending') {
-        return Promise.resolve(
-          new Response(JSON.stringify({ items: [] }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          }),
-        );
-      }
-      if (path === '/diagnostics/console/memory-admissions/dec-1/decide') {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              candidateSlug: 'adr-1',
-              disposition: 'DEFERRED_TO_DECISION_INBOX',
-              idempotencyKey: 'k1',
-              rationale: 'Deferred',
-              provenance: wireProvenance(),
-              eventSeqRange: '10..18',
-              alexandriaReceipt: null,
-              deferredDecisionId: 'dec-1',
-              deferredStatus: 'DEFERRED_HOLD',
-              replayed: false,
-            }),
-            { status: 200, headers: { 'content-type': 'application/json' } },
-          ),
-        );
-      }
       if (path === '/diagnostics/console/mcp-registry/resolve-role-mount') {
         return Promise.resolve(
           new Response(
@@ -683,8 +596,6 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       goalPrompt: 'Update docs',
       skipInterview: true,
     });
-    await client.listPendingMemoryAdmissions();
-    await client.decideMemoryAdmission('dec-1', { action: 'hold' });
     await client.upsertMcpRegistryServer({
       serverId: 'codegraph',
       transport: 'stdio',
@@ -730,8 +641,6 @@ describe('Wave 2B S5/G1/G5/R2 decoder & boundary contracts', () => {
       'GET /diagnostics/console/system-health?projectId=proj-alpha',
       'POST /diagnostics/console/doctor/run',
       'POST /diagnostics/console/autopilot/preflight-coverage',
-      'GET /diagnostics/console/memory-admissions/pending',
-      'POST /diagnostics/console/memory-admissions/dec-1/decide',
       'PUT /diagnostics/console/mcp-registry/codegraph',
       'PUT /diagnostics/console/mcp-registry/codegraph',
       'PUT /diagnostics/console/mcp-registry/codegraph',

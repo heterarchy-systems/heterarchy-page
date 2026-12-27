@@ -111,7 +111,6 @@ export function DecisionInboxRouteSlot({
 }: WorkspaceRoutesContext): ReactElement {
   return (
     <DecisionInboxView
-      client={gateway.client}
       focusTarget={rail.inboxFocus}
       onFocusConsumed={() => rail.setInboxFocus(null)}
       inbox={gateway.ownerDecisionInbox}

@@ -1,9 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GatewayClient } from '../../src/renderer/api/gatewayClient';
-import { decodeOwnerDecisionInbox } from '../../src/renderer/api/ownerDecisionInboxDecoders';
+import type { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import type {
   AutopilotPreflightCoverageRequest,
   AutopilotPreflightCoverageResponse,
@@ -11,15 +9,11 @@ import type {
   ConsoleProjectItem,
   ConsoleSystemHealthResponse,
   DagBlueprintDraftItem,
-  DecideDeferredMemoryRequest,
-  DeferredMemoryDecisionItem,
   DiscoveredMcpCandidatesResponse,
   DiscussionPlanHandoffResponse,
   ResolveMcpRoleMountRequest,
 } from '../../src/renderer/api/types';
 import type { ComposerSubmitMeta } from '../../src/renderer/components/center/composerDocumentAttachments';
-import type { OwnerDecisionInboxController } from '../../src/renderer/app/useOwnerDecisionInbox';
-import { DecisionInboxView } from '../../src/renderer/components/center/DecisionInboxView';
 import {
   DiscussionHandoffPanel,
   type DiscussionHandoffDefaults,
@@ -31,100 +25,9 @@ import {
 import { buildAutoAgentSlots } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import { ProjectSettingsView } from '../../src/renderer/components/center/ProjectSettingsView';
 import { SettingsView } from '../../src/renderer/components/center/SettingsView';
-import { useNativeOrganizations } from '../../src/renderer/components/center/useNativeOrganizations';
 import { SystemHealthDoctorPanel } from '../../src/renderer/components/system-health/SystemHealthDoctorPanel';
 import { i18n } from '../../src/renderer/i18n';
-import { parseDagRunId, parseWorkspaceId } from '../../src/shared/ids';
-import { PROJECT_ID } from '../fixtures/nativeOrganizationWire';
-
-const WORKSPACE_ID = parseWorkspaceId('11111111-1111-4111-8111-111111111111');
-const DAG_RUN_ID = parseDagRunId('22222222-2222-4222-8222-222222222222');
-const SHA_256 = 'c'.repeat(64);
-
-const OFFLINE_STUB_CLIENT = new GatewayClient({
-  baseUrl: 'https://gateway.test',
-  fetchImpl: () => Promise.resolve(new Response('{}', { status: 404 })),
-});
-
-function createEmptyInboxController(): OwnerDecisionInboxController {
-  const inbox = decodeOwnerDecisionInbox({
-    totalCount: 0,
-    byProject: [],
-    decisions: [],
-    dagRunEscalations: [],
-    scheduleCircuits: [],
-  });
-  return {
-    loadState: { kind: 'loaded', inbox },
-    badgeState: { kind: 'loaded', totalCount: 0 },
-    switcherState: { kind: 'loaded', byProject: [] },
-    closingRefusals: new Map(),
-    retainedDriftNotes: new Map(),
-    resolvedReceipts: [],
-    governanceFocus: null,
-    refresh: vi.fn(async () => {}),
-    notifyMutationSettled: vi.fn(),
-    recordClosingRefusal: vi.fn(),
-    recordResolvedReceipt: vi.fn(),
-    dismissReceipt: vi.fn(),
-    clearReceipts: vi.fn(),
-    openGovernanceFocus: vi.fn(),
-    consumeGovernanceFocus: vi.fn(),
-  };
-}
-
-function DecisionInboxMemoryHarness(props: {
-  readonly items: DeferredMemoryDecisionItem[];
-  readonly decideMock: (decisionId: string, request: DecideDeferredMemoryRequest) => void;
-}): ReactElement {
-  const organizations = useNativeOrganizations(OFFLINE_STUB_CLIENT, PROJECT_ID, () => {});
-  const inbox = createEmptyInboxController();
-  return (
-    <DecisionInboxView
-      client={{
-        listPendingMemoryAdmissions: () => Promise.resolve({ items: [...props.items] }),
-        decideMemoryAdmission: (decisionId, request) => {
-          props.decideMock(decisionId, request);
-          const isHold = request.action === 'hold';
-          if (!isHold) {
-            props.items.splice(0, props.items.length);
-          }
-          return Promise.resolve({
-            candidateSlug: 'adr-oauth-pkce',
-            disposition: 'DEFERRED_TO_DECISION_INBOX',
-            idempotencyKey: 'idem-mem-1',
-            rationale: isHold ? 'Held for owner review' : 'Promoted cleanly by owner',
-            provenance: {
-              dagRunId: DAG_RUN_ID,
-              workspaceId: WORKSPACE_ID,
-              convergedCommitOid: 'abc123def456',
-              eventSeqStart: 10,
-              eventSeqEnd: 18,
-              verificationReceiptSha256: SHA_256,
-            },
-            eventSeqRange: '10..18',
-            alexandriaReceipt: isHold
-              ? null
-              : {
-                  noteId: 'alex-note-1',
-                  path: request.targetPath ?? 'Contexts/Decisions/adr-oauth-pkce.md',
-                  contentHash: 'h-123',
-                  wikilink: '[[adr-oauth-pkce]]',
-                  savedAtMs: 5_000,
-                },
-            deferredDecisionId: decisionId,
-            deferredStatus: isHold ? 'DEFERRED_HOLD' : 'PROMOTED',
-            replayed: false,
-          });
-        },
-      }}
-      inbox={inbox}
-      gatewayHealth="online"
-      governance={organizations.governance}
-      profiles={[]}
-    />
-  );
-}
+import { parseWorkspaceId } from '../../src/shared/ids';
 
 function makeComposerProps(overrides: Partial<FloatingComposerProps> = {}): FloatingComposerProps {
   return {
@@ -149,7 +52,7 @@ function makeComposerProps(overrides: Partial<FloatingComposerProps> = {}): Floa
   };
 }
 
-describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', () => {
+describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + R2)', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('ko');
     if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -602,69 +505,6 @@ describe('Wave 2B Control-Plane UI behavioral contracts (S5 + G1 + G5 + R2)', ()
     expect(openedBlueprints).toHaveLength(1);
     expect(openedBlueprints[0]?.id).toBe('disc-blueprint-1:plan-bp-1');
     expect(openedBlueprints[0]?.blueprint?.taskLane).toBe('security_audit');
-  });
-
-  it('G5 renders deferred memory candidates in Decision Inbox when governance rows are empty and promotes with provenance receipt', async () => {
-    const user = userEvent.setup();
-    const decideMock = vi.fn<(decisionId: string, request: DecideDeferredMemoryRequest) => void>();
-    const items: DeferredMemoryDecisionItem[] = [
-      {
-        decisionId: 'mem-1',
-        dagRunId: DAG_RUN_ID,
-        workspaceId: WORKSPACE_ID,
-        candidateSlug: 'adr-oauth-pkce',
-        title: 'Adopt OAuth PKCE',
-        targetPath: 'Contexts/Decisions/adr-oauth-pkce.md',
-        tags: ['auth'],
-        markdownBody: '## Decision\nEnforce S256 PKCE.',
-        rationale: 'Alexandria offline during settlement',
-        idempotencyKey: 'idem-mem-1',
-        provenance: {
-          dagRunId: DAG_RUN_ID,
-          workspaceId: WORKSPACE_ID,
-          convergedCommitOid: 'abc123def456',
-          eventSeqStart: 10,
-          eventSeqEnd: 18,
-          verificationReceiptSha256: SHA_256,
-        },
-        eventSeqRange: '10..18',
-        status: 'PENDING',
-        createdAtMs: 1_000,
-        updatedAtMs: 2_000,
-      },
-    ];
-
-    render(<DecisionInboxMemoryHarness items={items} decideMock={decideMock} />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('memory-admission-card-mem-1')).toBeTruthy();
-    });
-    expect(screen.queryByTestId('inbox-status-empty')).toBeNull();
-    expect(screen.getByTestId('memory-admission-card-mem-1').textContent).toContain('#10..18');
-
-    // Holding retains active controls with an inline DEFERRED_HOLD notice
-    await user.click(screen.getByTestId('memory-hold-btn-mem-1'));
-    await waitFor(() => {
-      expect(screen.getByTestId('memory-held-notice-mem-1')).toBeTruthy();
-    });
-    expect(screen.getByTestId('memory-promote-btn-mem-1')).toBeTruthy();
-    expect(screen.getByTestId('memory-discard-btn-mem-1')).toBeTruthy();
-
-    await user.click(screen.getByTestId('memory-edit-toggle-mem-1'));
-    await user.clear(screen.getByTestId('memory-title-input-mem-1'));
-    await user.type(screen.getByTestId('memory-title-input-mem-1'), 'Adopt OAuth PKCE v2');
-
-    await user.click(screen.getByTestId('memory-promote-btn-mem-1'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('memory-receipt-mem-1')).toBeTruthy();
-    });
-    expect(decideMock).toHaveBeenCalledTimes(2);
-    expect(decideMock.mock.calls[0]?.[1]?.action).toBe('hold');
-    expect(decideMock.mock.calls[1]?.[0]).toBe('mem-1');
-    expect(decideMock.mock.calls[1]?.[1]?.action).toBe('promote_to_alexandria');
-    expect(decideMock.mock.calls[1]?.[1]?.title).toBe('Adopt OAuth PKCE v2');
-    expect(screen.getByTestId('memory-receipt-mem-1').textContent).toContain('[[adr-oauth-pkce]]');
   });
 
   it('R2 lazily loads Unified MCP Catalog tab, blocks forbidden envKeys locally, persists clean specs, and previews read_only role mounts', async () => {
