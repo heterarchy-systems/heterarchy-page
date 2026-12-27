@@ -481,6 +481,9 @@ export const enAdmin = {
     savePackage: 'Save skill package',
   },
   profiles: {
+    searchPlaceholder: 'Search name, model, persona',
+    searchAria: 'Search profiles and presets',
+    searchNoMatch: 'Nothing matches the search.',
     retiredModel: 'Retired model {{model}} cannot be assigned to a new profile.',
     addAgent: 'Add agent',
     closeForm: 'Close agent form',

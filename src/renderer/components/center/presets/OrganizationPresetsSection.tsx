@@ -1,4 +1,5 @@
 import { useEffect, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useTranslation } from 'react-i18next';
 import { buildOrganizationPresetDraftFromLedger } from '../../../api/organizationPresetClient';
 import type {
   ApplyOrganizationPresetInput,
@@ -7,6 +8,7 @@ import type {
   UpsertOrganizationPresetInput,
 } from '../../../api/organizationPresetTypes';
 import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTypes';
+import { presetMemberSearchText } from '../../../api/teamPresetClient';
 import type { TeamPresetItem } from '../../../api/teamPresetTypes';
 import type { ConsoleProjectItem } from '../../../api/types';
 import {
@@ -18,10 +20,8 @@ import {
   TW_INPUT,
   TW_MODAL_BACKDROP,
   TW_MODAL_SURFACE,
-  TW_SUB_CARD,
 } from '../../../styles/twTokens';
 import {
-  ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
   EditPencilIcon,
@@ -32,170 +32,113 @@ import {
   TrashIcon,
 } from '../../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels';
-import { EngineGlyph } from '../organization/OrganizationModelPill';
+import { PresetFoldHeading, PresetMemberRow } from '../TeamPresetsSection';
 import { OrganizationPresetModal } from './OrganizationPresetModal';
 import type { OrganizationPresetsViewBindings } from './useOrganizationPresetsController';
 import { describeError } from '../../../api/gatewayErrors';
 
 function OrganizationPresetCard({
   preset,
+  searching,
   gatewayOnline,
   onApplyClick,
   onEditClick,
   onDeleteClick,
 }: {
   readonly preset: OrganizationPresetItem;
+  readonly searching: boolean;
   readonly gatewayOnline: boolean;
   readonly onApplyClick: () => void;
   readonly onEditClick: () => void;
   readonly onDeleteClick: () => void;
 }): ReactElement {
-  const [expanded, setExpanded] = useState(false);
-  const totalTeamMembers = preset.teams.reduce((sum, team) => sum + team.members.length, 0);
-  const totalAgents = 1 + totalTeamMembers;
+  // Folded until opened; a search opens its matches so the matching seat is in view.
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const open = toggled ?? searching;
+  const totalAgents = 1 + preset.teams.reduce((sum, team) => sum + team.members.length, 0);
   const summaryText = preset.organization_purpose || preset.description;
 
   return (
-    <article
-      data-testid={`org-preset-card-${preset.preset_id}`}
-      className={`${TW_CARD} p-4 flex flex-col justify-between gap-3.5`}
-    >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <OrganizationHierarchyIcon className="w-4 h-4 shrink-0 text-[var(--link)]" />
-              <h4 className="text-sm font-semibold text-[var(--foreground)] truncate">
-                {preset.display_name}
-              </h4>
-              <span className="rounded-full bg-[var(--secondary)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                {preset.teams.length}개 팀 · 총 {totalAgents}명
-              </span>
-            </div>
-            <p className="font-mono text-[11px] text-[var(--muted-foreground)]">{preset.preset_id}</p>
-          </div>
+    <article data-testid={`org-preset-card-${preset.preset_id}`} className={`${TW_CARD} px-4 py-3`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <PresetFoldHeading
+          open={open}
+          icon={<OrganizationHierarchyIcon className="w-4 h-4 shrink-0 text-[var(--link)]" />}
+          title={preset.display_name}
+          meta={`${String(preset.teams.length)}개 팀 · 총 ${String(totalAgents)}명`}
+          summary={preset.teams.map((team) => team.team_name).join(', ')}
+          onToggle={() => { setToggled(!open); }}
+        />
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              aria-label={`${preset.display_name} 조직 프리셋 편집`}
-              onClick={onEditClick}
-              className={`${TW_BTN_SECONDARY} text-xs py-1.5 px-2 cursor-pointer ${TW_FOCUS_RING}`}
-            >
-              <EditPencilIcon className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label={`${preset.display_name} 조직 프리셋 삭제`}
-              onClick={onDeleteClick}
-              className={`${TW_BTN_SECONDARY} text-xs py-1.5 px-2 cursor-pointer ${TW_FOCUS_RING}`}
-            >
-              <TrashIcon className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {summaryText.length > 0 ? (
-          <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{summaryText}</p>
-        ) : null}
-
-        <div className={`${TW_SUB_CARD} p-3 space-y-1.5`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--link)]">
-              <ShieldIcon className="w-3.5 h-3.5" />
-              <span>CEO 오케스트레이터</span>
-            </span>
-            {preset.orchestrator.personaSkillId !== null ? (
-              <span className="rounded-full bg-[var(--link-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--link)]">
-                {preset.orchestrator.personaSkillId}
-              </span>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex min-w-0 items-center gap-2">
-              <EngineGlyph engine={preset.orchestrator.cliEngine} className="w-3.5 h-3.5 shrink-0" />
-              <span className="font-semibold text-[var(--foreground)] truncate">
-                {preset.orchestrator.displayName}
-              </span>
-              <span className="rounded-lg bg-[var(--background)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)]">
-                {preset.orchestrator.roleLabel}
-              </span>
-            </div>
-            <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
-              {preset.orchestrator.modelId} · {preset.orchestrator.reasoningEffort}
-            </span>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            aria-expanded={expanded}
-            onClick={() => { setExpanded((prev) => !prev); }}
-            className={`inline-flex items-center gap-1.5 text-xs font-medium text-[var(--foreground)] hover:text-[var(--link)] cursor-pointer rounded-lg ${TW_FOCUS_RING}`}
+            data-testid={`org-preset-apply-${preset.preset_id}`}
+            disabled={!gatewayOnline}
+            onClick={onApplyClick}
+            className={`${TW_BTN_PRIMARY} text-xs py-1.5 px-2.5 cursor-pointer ${TW_FOCUS_RING}`}
           >
-            {expanded ? (
-              <ChevronDownIcon className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronRightIcon className="w-3.5 h-3.5" />
-            )}
-            <span className="tabular-nums">포함 부서/팀 ({preset.teams.length}개)</span>
+            <OrganizationHierarchyIcon className="w-3.5 h-3.5" />
+            <span>CEO 포함 조직 일괄 세팅</span>
           </button>
-
-          <ul className="divide-y divide-[var(--card-border)]/70 rounded-xl bg-[var(--secondary)]/40 px-3 py-1">
-            {preset.teams.map((team, tIdx) => (
-              <li key={`${preset.preset_id}-t-${String(tIdx)}`} className="py-2 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <FolderClosedIcon className="w-3.5 h-3.5 shrink-0 text-[var(--link)]" />
-                    <span className="font-medium text-[var(--foreground)] truncate">{team.team_name}</span>
-                  </div>
-                  <span className="rounded-full bg-[var(--background)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                    {team.members.length}명
-                  </span>
-                </div>
-                {expanded ? (
-                  <ul className="space-y-1 pl-5">
-                    {team.members.map((member, mIdx) => (
-                      <li
-                        key={`${preset.preset_id}-t-${String(tIdx)}-m-${String(mIdx)}`}
-                        className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]"
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <EngineGlyph engine={member.cliEngine} className="w-3 h-3 shrink-0" />
-                          <span className="text-[var(--foreground)] truncate">{member.displayName}</span>
-                          <span className="text-[var(--muted-foreground)]">({member.roleLabel})</span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1 font-mono text-[var(--muted-foreground)]">
-                          <span>{member.modelId} · {member.reasoningEffort}</span>
-                          {member.personaSkillId !== null ? (
-                            <span className="rounded-full bg-[var(--link-soft)] px-1.5 py-0.5 text-[var(--link)]">
-                              {member.personaSkillId}
-                            </span>
-                          ) : null}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+          <button
+            type="button"
+            aria-label={`${preset.display_name} 조직 프리셋 편집`}
+            onClick={onEditClick}
+            className={`${TW_BTN_SECONDARY} text-xs py-1.5 px-2 cursor-pointer ${TW_FOCUS_RING}`}
+          >
+            <EditPencilIcon className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label={`${preset.display_name} 조직 프리셋 삭제`}
+            onClick={onDeleteClick}
+            className={`${TW_BTN_SECONDARY} text-xs py-1.5 px-2 cursor-pointer ${TW_FOCUS_RING}`}
+          >
+            <TrashIcon className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      <div className="flex items-center justify-end pt-1">
-        <button
-          type="button"
-          data-testid={`org-preset-apply-${preset.preset_id}`}
-          disabled={!gatewayOnline}
-          onClick={onApplyClick}
-          className={`${TW_BTN_PRIMARY} w-full justify-center py-2 text-xs cursor-pointer ${TW_FOCUS_RING}`}
-        >
-          <OrganizationHierarchyIcon className="w-3.5 h-3.5" />
-          <span>CEO 포함 조직 일괄 세팅</span>
-        </button>
-      </div>
+      {open ? (
+        <div className="mt-3 space-y-2.5">
+          {summaryText.length > 0 ? (
+            <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{summaryText}</p>
+          ) : null}
+
+          <div className="divide-y divide-[var(--card-border)]/70 rounded-xl bg-[var(--secondary)]/40 px-3">
+            <div>
+              <p className="flex items-center gap-1.5 pt-2 text-xs font-medium text-[var(--foreground)]">
+                <ShieldIcon className="w-3.5 h-3.5 shrink-0 text-[var(--link)]" />
+                <span>CEO 오케스트레이터</span>
+              </p>
+              <ul className="pl-5">
+                <PresetMemberRow member={preset.orchestrator} />
+              </ul>
+            </div>
+            {preset.teams.map((team, tIdx) => (
+              <details key={`${String(tIdx)}-${team.team_name}`} open className="group">
+                <summary
+                  className={`flex items-center gap-1.5 py-2 rounded-lg text-xs cursor-pointer list-none ${TW_FOCUS_RING}`}
+                >
+                  <ChevronRightIcon className="w-3.5 h-3.5 shrink-0 text-[var(--muted-foreground)] group-open:rotate-90" />
+                  <FolderClosedIcon className="w-3.5 h-3.5 shrink-0 text-[var(--link)]" />
+                  <span className="min-w-0 truncate font-medium text-[var(--foreground)]">{team.team_name}</span>
+                  <span className="shrink-0 rounded-full bg-[var(--background)] px-2 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                    {team.members.length}명
+                  </span>
+                </summary>
+                <ul className="divide-y divide-[var(--card-border)]/70 pl-5">
+                  {team.members.map((member, mIdx) => (
+                    <PresetMemberRow key={`${String(mIdx)}-${member.displayName}`} member={member} />
+                  ))}
+                </ul>
+              </details>
+            ))}
+          </div>
+          <p className="font-mono text-[11px] text-[var(--muted-foreground)]">{preset.preset_id}</p>
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -455,6 +398,7 @@ function PresetsSectionHeader({
 
 function PresetsGridOrEmpty({
   presets,
+  searchText,
   loading,
   gatewayOnline,
   onApply,
@@ -462,12 +406,14 @@ function PresetsGridOrEmpty({
   onDelete,
 }: {
   readonly presets: readonly OrganizationPresetItem[];
+  readonly searchText: string;
   readonly loading: boolean;
   readonly gatewayOnline: boolean;
   readonly onApply: (preset: OrganizationPresetItem) => void;
   readonly onEdit: (preset: OrganizationPresetItem) => void;
   readonly onDelete: (presetId: string) => void;
 }): ReactElement {
+  const { t } = useTranslation();
   if (presets.length === 0) {
     return (
       <div className={`${TW_CARD} p-6 text-center space-y-2`}>
@@ -483,12 +429,23 @@ function PresetsGridOrEmpty({
       </div>
     );
   }
+  const shownPresets = presets.filter((preset) =>
+    `${preset.display_name} ${preset.preset_id} ${preset.organization_purpose} ${preset.description} ${presetMemberSearchText(preset.orchestrator)} ${preset.teams
+      .map((team) => `${team.team_name} ${team.members.map(presetMemberSearchText).join(' ')}`)
+      .join(' ')}`
+      .toLowerCase()
+      .includes(searchText),
+  );
+  if (shownPresets.length === 0) {
+    return <p className="py-1 text-xs text-[var(--muted-foreground)]">{t('admin.profiles.searchNoMatch')}</p>;
+  }
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-      {presets.map((preset) => (
+    <div className="space-y-2">
+      {shownPresets.map((preset) => (
         <OrganizationPresetCard
           key={preset.preset_id}
           preset={preset}
+          searching={searchText !== ''}
           gatewayOnline={gatewayOnline}
           onApplyClick={() => { onApply(preset); }}
           onEditClick={() => { onEdit(preset); }}
@@ -549,6 +506,8 @@ interface OrganizationPresetsSectionProps {
   readonly activeWorkspaceId?: string | null | undefined;
   readonly activeOrganizationName?: string | null | undefined;
   readonly gatewayOnline: boolean;
+  /** Lower-cased search text; empty shows every preset. */
+  readonly searchText?: string | undefined;
   readonly onAfterApply?: ((receipt: ApplyOrganizationPresetResponse) => void | Promise<void>) | undefined;
 }
 
@@ -614,6 +573,7 @@ export function OrganizationPresetsSection(props: OrganizationPresetsSectionProp
 
       <PresetsGridOrEmpty
         presets={bindings.presets}
+        searchText={props.searchText ?? ''}
         loading={bindings.loading === true}
         gatewayOnline={gatewayOnline}
         onApply={setApplyTarget}

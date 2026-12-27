@@ -480,6 +480,9 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     savePackage: '스킬 패키지 저장',
   },
   profiles: {
+    searchPlaceholder: '이름 · 모델 · 페르소나 검색',
+    searchAria: '프로필과 프리셋 검색',
+    searchNoMatch: '검색어와 일치하는 항목이 없습니다.',
     retiredModel: '퇴역된 모델({{model}})은 새 프로필에 지정할 수 없습니다.',
     addAgent: '에이전트 추가',
     closeForm: '에이전트 양식 닫기',

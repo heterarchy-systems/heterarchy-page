@@ -166,6 +166,37 @@ describe('Team Presets contract boundaries & authority invariants', () => {
     ).toThrow(WireDecodeError);
   });
 
+  it('folds presets to one line, and a search keeps only the presets with a matching seat and opens them', () => {
+    const riskPreset: TeamPresetItem = {
+      ...SAMPLE_PRESET,
+      presetId: 'risk-control-1',
+      displayName: '리스크 관리팀',
+      members: [
+        {
+          displayName: '전략 심사역',
+          roleLabel: '거부권',
+          cliEngine: 'claude',
+          modelId: 'claude-fable-5-2',
+          reasoningEffort: 'high',
+          personaSkillId: 'persona-risk-underwriter',
+          baseCapabilities: [],
+        },
+      ],
+    };
+    const bindings = {
+      presets: [SAMPLE_PRESET, riskPreset],
+      onUpsertPreset: vi.fn(),
+      onDeletePreset: vi.fn(),
+    };
+    const { rerender } = render(<TeamPresetsSection profiles={[]} bindings={bindings} />);
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.queryByText('persona-risk-underwriter')).toBeNull();
+
+    rerender(<TeamPresetsSection profiles={[]} bindings={bindings} searchText="underwriter" />);
+    expect(screen.queryByTestId(`team-preset-card-${SAMPLE_PRESET.presetId}`)).toBeNull();
+    expect(screen.getByText('persona-risk-underwriter')).toBeTruthy();
+  });
+
   it('blocks preset deployment when organization team capacity is full and executes deployment when capacity allows', async () => {
     const user = userEvent.setup();
     const cappedLedger = makeLedger({

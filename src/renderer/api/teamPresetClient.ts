@@ -254,3 +254,8 @@ export async function applyConsoleTeamPreset(
     request.organizationId,
   );
 }
+
+/** Lower-cased text a search is matched against for one preset seat. */
+export function presetMemberSearchText(member: TeamPresetMemberSpec): string {
+  return `${member.displayName} ${member.roleLabel} ${member.modelId} ${member.reasoningEffort} ${member.personaSkillId ?? ''}`.toLowerCase();
+}

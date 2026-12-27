@@ -14,6 +14,7 @@ import {
   OrganizationHierarchyIcon,
   PackageBoxIcon,
   ProfilesIcon,
+  SearchIcon,
 } from '../icons/MonolineIcons';
 import type { WorkspaceSkillView } from '../types/uiModels';
 import { AddAgentProfileModal } from './AddAgentProfileModal';
@@ -74,14 +75,19 @@ function ProfileSectionTabBar({
   individualCount,
   teamCount,
   organizationCount,
+  query,
+  onQueryChange,
   onSelectSection,
 }: {
   readonly activeSection: ProfileDirectorySection;
   readonly individualCount: number;
   readonly teamCount: number;
   readonly organizationCount: number;
+  readonly query: string;
+  readonly onQueryChange: (query: string) => void;
   readonly onSelectSection: (section: ProfileDirectorySection) => void;
 }): ReactElement {
+  const { t } = useTranslation();
   const segments: readonly {
     readonly id: ProfileDirectorySection;
     readonly label: string;
@@ -127,17 +133,25 @@ function ProfileSectionTabBar({
         })}
       </div>
 
-      {activeSection === 'organization' ? (
-        <span className="text-xs text-[var(--muted-foreground)]">
-          CEO 오케스트레이터와 부서 구성을 한 번에 프로비저닝합니다.
-        </span>
-      ) : null}
+      <div className="relative w-64 max-w-full">
+        <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--muted-foreground)]" />
+        <input
+          type="search"
+          data-testid="profiles-search"
+          value={query}
+          onChange={(event) => { onQueryChange(event.target.value); }}
+          placeholder={t('admin.profiles.searchPlaceholder')}
+          aria-label={t('admin.profiles.searchAria')}
+          className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] py-1.5 pr-3 pl-8 text-xs text-[var(--foreground)] placeholder-[var(--placeholder)] focus:border-[var(--link)] focus:outline-none"
+        />
+      </div>
     </div>
   );
 }
 
 function IndividualProfilesSection({
   visibleProfiles,
+  searching,
   ephemeralCount,
   showEphemeral,
   onToggleEphemeral,
@@ -152,6 +166,7 @@ function IndividualProfilesSection({
   hasRetireProfile,
 }: {
   readonly visibleProfiles: readonly AgentProfileViewItem[];
+  readonly searching: boolean;
   readonly ephemeralCount: number;
   readonly showEphemeral: boolean;
   readonly onToggleEphemeral: () => void;
@@ -167,6 +182,7 @@ function IndividualProfilesSection({
     | undefined;
   readonly hasRetireProfile: boolean;
 }): ReactElement {
+  const { t } = useTranslation();
   return (
     <div data-testid="individual-profiles-section" className="space-y-3">
       {ephemeralCount > 0 ? (
@@ -201,7 +217,9 @@ function IndividualProfilesSection({
         />
       ) : null}
 
-      {visibleProfiles.length === 0 ? (
+      {visibleProfiles.length === 0 && searching ? (
+        <p className="py-1 text-xs text-[var(--muted-foreground)]">{t('admin.profiles.searchNoMatch')}</p>
+      ) : visibleProfiles.length === 0 ? (
         <ProfileEmptyState
           isLoading={isLoading}
           gatewayOnline={gatewayOnline}
@@ -232,6 +250,7 @@ function IndividualProfilesSection({
 
 function ProfileDirectoryBody({
   activeSection,
+  searchText,
   visibleProfiles,
   ephemeralCount,
   showEphemeral,
@@ -255,6 +274,8 @@ function ProfileDirectoryBody({
   onOrganizationApplied,
 }: {
   readonly activeSection: ProfileDirectorySection;
+  /** Lower-cased search text; empty shows everything. */
+  readonly searchText: string;
   readonly visibleProfiles: readonly AgentProfileViewItem[];
   readonly ephemeralCount: number;
   readonly showEphemeral: boolean;
@@ -285,6 +306,7 @@ function ProfileDirectoryBody({
     return (
       <IndividualProfilesSection
         visibleProfiles={visibleProfiles}
+        searching={searchText !== ''}
         ephemeralCount={ephemeralCount}
         showEphemeral={showEphemeral}
         onToggleEphemeral={onToggleEphemeral}
@@ -306,6 +328,7 @@ function ProfileDirectoryBody({
         bindings={teamPresets}
         profiles={profiles}
         availableSkills={availableSkills}
+        searchText={searchText}
       />
     ) : (
       <div className={`${TW_CARD} p-6 text-center text-xs text-[var(--muted-foreground)]`}>
@@ -324,6 +347,7 @@ function ProfileDirectoryBody({
       activeWorkspaceId={activeWorkspaceId ?? activeLedger?.organization.workspaceId ?? null}
       activeOrganizationName={activeOrganizationName ?? activeLedger?.organization.displayName ?? null}
       gatewayOnline={gatewayOnline}
+      searchText={searchText}
       onAfterApply={async (receipt) => {
         onRefreshProfiles();
         await onOrganizationApplied?.(receipt);
@@ -357,6 +381,8 @@ export function AgentProfilesView({
   const [activeSection, setActiveSection] = useState<ProfileDirectorySection>('individual');
   const [showEphemeral, setShowEphemeral] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const searchText = query.trim().toLowerCase();
 
   const orgCtrl = useOrganizationPresetsController({
     gatewayUrl,
@@ -381,8 +407,13 @@ export function AgentProfilesView({
     [activeProfiles],
   );
   const visibleProfiles = useMemo(
-    () => (showEphemeral ? activeProfiles : userProfiles),
-    [activeProfiles, showEphemeral, userProfiles],
+    () =>
+      (showEphemeral ? activeProfiles : userProfiles).filter((profile) =>
+        `${profile.displayName} ${profile.stableName} ${profile.preferredModel ?? ''} ${profile.preferredReasoning ?? ''} ${profile.personaSkillId ?? ''} ${profile.baseCapabilities.join(' ')}`
+          .toLowerCase()
+          .includes(searchText),
+      ),
+    [activeProfiles, searchText, showEphemeral, userProfiles],
   );
 
   const selection = useProfileDirectorySelection({
@@ -437,6 +468,8 @@ export function AgentProfilesView({
           individualCount={userProfiles.length}
           teamCount={teamPresets?.presets.length ?? 0}
           organizationCount={orgCtrl.bindings.presets.length}
+          query={query}
+          onQueryChange={setQuery}
           onSelectSection={handleSelectSection}
         />
 
@@ -450,6 +483,7 @@ export function AgentProfilesView({
 
         <ProfileDirectoryBody
           activeSection={activeSection}
+          searchText={searchText}
           visibleProfiles={visibleProfiles}
           ephemeralCount={ephemeralProfiles.length}
           showEphemeral={showEphemeral}
