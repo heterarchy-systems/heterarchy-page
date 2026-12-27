@@ -274,7 +274,6 @@ export async function resumeStudioDagRunAction(params: {
   readonly activeWorkspace: WorkspaceRecord | null;
   readonly draftThreads: readonly DraftThreadTurn[];
   readonly approvalMode: ApprovalMode;
-  readonly dagExcludedModelIds: readonly string[];
   readonly client: GatewayClient;
   readonly streamStore: StreamBufferStore;
   readonly submissionRegistry: ThreadSubmissionRegistry;
@@ -302,7 +301,6 @@ export async function resumeStudioDagRunAction(params: {
     scope: ws?.scope,
     workspaceHostPath: ws === null ? null : resolveWorkspaceHostPath(ws),
     approvalMode: resolveRunApprovalMode(runId, params.approvalMode),
-    excludedModelIds: params.dagExcludedModelIds,
     acquireController: (parsedId) =>
       params.submissionRegistry.replaceForRun({
         threadId: resumeThreadId,

@@ -27,7 +27,6 @@ export interface ResumeComposerDagParams {
   readonly scope: ForgeWorkspaceScope;
   readonly dagRunId: DagRunId;
   readonly approvalMode: ComposerApprovalMode;
-  readonly excludedModelIds?: readonly string[] | undefined;
   readonly workspaceHostPath?: string | null | undefined;
   readonly observer: ComposerDagRunObserver;
   readonly signal: AbortSignal;
@@ -43,16 +42,12 @@ async function resumeComposerDagRun(params: ResumeComposerDagParams): Promise<vo
     scope,
     dagRunId,
     approvalMode,
-    excludedModelIds,
     workspaceHostPath,
     observer,
     signal,
   } = params;
   const workspaceId = scope.workspace_id;
   const wireApprovalMode = mapApprovalModeToWire(approvalMode);
-  const normalizedExcluded = (excludedModelIds ?? [])
-    .map((id) => id.trim())
-    .filter((id) => id.length > 0);
 
   let resumed;
   try {
@@ -64,7 +59,6 @@ async function resumeComposerDagRun(params: ResumeComposerDagParams): Promise<vo
         defaultWorktreePath: resolveDefaultWorktreePath(workspaceHostPath, scope),
         approvalMode: wireApprovalMode,
         permissions: resolveDagRunExecutionPermissions(approvalMode),
-        ...(normalizedExcluded.length > 0 ? { excludedModels: normalizedExcluded } : {}),
       },
       signal,
     );
@@ -97,7 +91,6 @@ export interface ExecuteStudioDagResumeOptions {
   readonly scope: ForgeWorkspaceScope | null | undefined;
   readonly workspaceHostPath: string | null | undefined;
   readonly approvalMode: ComposerApprovalMode | undefined;
-  readonly excludedModelIds: readonly string[] | undefined;
   readonly acquireController: (runId: DagRunId) => AbortController;
   readonly releaseController: (controller: AbortController) => void;
   readonly clearPausedRunId: (runId: string) => void;
@@ -134,7 +127,6 @@ export async function executeStudioDagResume(
       dagRunId: parsedRunId,
       // Fail closed to read-only when caller did not carry an explicit approval mode.
       approvalMode: options.approvalMode ?? 'ask_for_approval',
-      excludedModelIds: options.excludedModelIds,
       workspaceHostPath: options.workspaceHostPath,
       signal: controller.signal,
       observer: {

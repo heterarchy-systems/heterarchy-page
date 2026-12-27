@@ -100,7 +100,6 @@ export interface ResumeDagRunRequest {
   readonly defaultWorktreePath: string;
   readonly approvalMode?: ConsoleChatApprovalMode | undefined;
   readonly permissions?: DagRunExecutionPermissions | undefined;
-  readonly excludedModels?: readonly string[] | undefined;
 }
 
 export interface DagRunDriverControlResponse {

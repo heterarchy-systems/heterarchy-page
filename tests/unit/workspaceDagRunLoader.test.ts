@@ -890,7 +890,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       },
       workspaceHostPath: '/tmp/wt',
       approvalMode: 'approve_for_me',
-      excludedModelIds: [],
       acquireController: () => new AbortController(),
       releaseController: () => undefined,
       clearPausedRunId: () => undefined,

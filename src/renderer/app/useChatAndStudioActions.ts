@@ -206,7 +206,6 @@ function useStudioGateActions(
       activeWorkspace: gateway.activeWorkspace,
       draftThreads: domain.draftThreads,
       approvalMode: composer.approvalMode,
-      dagExcludedModelIds: composer.dagExcludedModelIds,
       client: gateway.client,
       streamStore: gateway.streamStore,
       submissionRegistry: gateway.submissionRegistry,
