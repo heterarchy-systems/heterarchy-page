@@ -275,7 +275,6 @@ export const koOrganizationGovernance: LocaleShape<typeof enOrganizationGovernan
       NO_EXECUTION_PREFERENCE: '에이전트에 엔진과 모델이 정해지지 않았습니다.',
       PROVIDER_DISABLED: '에이전트의 제공자가 꺼져 있습니다.',
       MODEL_RETIRED: '에이전트의 모델이 은퇴했습니다.',
-      MODEL_EXCLUDED: '에이전트의 모델이 사용에서 제외되어 있습니다.',
       MODEL_ENGINE_MISMATCH: '에이전트의 모델이 그 엔진에서 실행되지 않습니다.',
       RUNNER_BUSY: '러너가 가득 차 있었습니다. 작업은 기다렸다가 다시 시작합니다.',
       RUNNER_UNREACHABLE: '러너에 연결할 수 없었습니다. 작업은 기다렸다가 다시 시작합니다.',

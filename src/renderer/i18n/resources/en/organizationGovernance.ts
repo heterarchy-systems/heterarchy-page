@@ -274,7 +274,6 @@ export const enOrganizationGovernance = {
       NO_EXECUTION_PREFERENCE: 'The agent has no engine and model set.',
       PROVIDER_DISABLED: 'The agent’s provider is turned off.',
       MODEL_RETIRED: 'The agent’s model is retired.',
-      MODEL_EXCLUDED: 'The agent’s model is excluded from use.',
       MODEL_ENGINE_MISMATCH: 'The agent’s model does not run on its engine.',
       RUNNER_BUSY: 'The runner was full; the task waits and starts again.',
       RUNNER_UNREACHABLE: 'The runner could not be reached; the task waits and starts again.',

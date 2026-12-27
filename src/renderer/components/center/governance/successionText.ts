@@ -136,7 +136,6 @@ const RUN_CODE_KEYS = {
   NO_EXECUTION_PREFERENCE: 'organizationGovernance.turns.code.NO_EXECUTION_PREFERENCE',
   PROVIDER_DISABLED: 'organizationGovernance.turns.code.PROVIDER_DISABLED',
   MODEL_RETIRED: 'organizationGovernance.turns.code.MODEL_RETIRED',
-  MODEL_EXCLUDED: 'organizationGovernance.turns.code.MODEL_EXCLUDED',
   MODEL_ENGINE_MISMATCH: 'organizationGovernance.turns.code.MODEL_ENGINE_MISMATCH',
   RUNNER_BUSY: 'organizationGovernance.turns.code.RUNNER_BUSY',
   RUNNER_UNREACHABLE: 'organizationGovernance.turns.code.RUNNER_UNREACHABLE',
