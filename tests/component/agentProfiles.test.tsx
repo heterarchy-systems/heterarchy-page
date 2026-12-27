@@ -6,9 +6,6 @@ import {
   type AgentProfileViewItem,
   type AgentProfilesViewProps,
 } from '../../src/renderer/components/center/AgentProfilesView';
-import {
-  resetModelCatalog,
-} from '../../src/renderer/config/modelCatalog';
 import type { AgentProfileView } from '../../src/renderer/components/types/uiModels';
 
 const PROFILES: readonly AgentProfileView[] = [
@@ -36,7 +33,7 @@ const PROFILES: readonly AgentProfileView[] = [
   },
 ];
 
-function renderView(overrides: Partial<AgentProfilesViewProps> = {}): AgentProfilesViewProps {
+function renderView(overrides: Partial<AgentProfilesViewProps> = {}, View = AgentProfilesView): AgentProfilesViewProps {
   const props: AgentProfilesViewProps = {
     profiles: PROFILES,
     selectedProfileId: null,
@@ -47,7 +44,7 @@ function renderView(overrides: Partial<AgentProfilesViewProps> = {}): AgentProfi
     onRefreshProfiles: vi.fn(),
     ...overrides,
   };
-  render(<AgentProfilesView {...props} />);
+  render(<View {...props} />);
   return props;
 }
 
@@ -56,11 +53,12 @@ describe('AgentProfilesView', () => {
     cleanup();
   });
 
-  it('creates a profile with an auto slug that stays editable', async () => {
-    resetModelCatalog();
+  it('creates a profile with an auto slug that stays editable while no model catalog is loaded', async () => {
+    vi.resetModules();
+    const unloaded = await import('../../src/renderer/components/center/AgentProfilesView');
     const user = userEvent.setup();
     const onCreateProfile = vi.fn();
-    renderView({ onCreateProfile });
+    renderView({ onCreateProfile }, unloaded.AgentProfilesView);
     await user.click(screen.getByRole('button', { name: /\+ 에이전트 추가/ }));
     const dialog = screen.getByRole('dialog', { name: '에이전트 추가' });
     await user.type(within(dialog).getByLabelText(/표시 이름/), 'Luna Builder 2');

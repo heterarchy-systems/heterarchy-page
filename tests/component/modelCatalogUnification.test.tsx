@@ -5,15 +5,11 @@ import userEvent from '@testing-library/user-event';
 import { parse as parseToml } from 'smol-toml';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WireDecodeError } from '../../src/shared/decode';
-import App from '../../src/renderer/App';
-import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { syncModelCatalogSafely } from '../../src/renderer/api/modelCatalogBootstrap';
 import {
   buildScheduledAction,
   getScheduleDiscussionModelIds,
 } from '../../src/renderer/api/scheduledActionBuilder';
-import { DiscussionHandoffPanel } from '../../src/renderer/components/center/DiscussionHandoffPanel';
-import { DiscussionRoom } from '../../src/renderer/components/center/DiscussionRoom';
 import { FloatingComposer } from '../../src/renderer/components/center/FloatingComposer';
 import { validatePersonaTomlDraft } from '../../src/renderer/components/center/personaTomlValidator';
 import {
@@ -22,13 +18,10 @@ import {
   formatNativeEffectTitle,
   getModelCatalogSnapshot,
   hydrateModelCatalog,
-  resetModelCatalog,
   subscribeModelCatalog,
   type BenchmarkModelSpec,
   type ModelCatalogConfig,
 } from '../../src/renderer/config/modelCatalog';
-import { enDiscussionSetup } from '../../src/renderer/i18n/resources/en/discussionSetup';
-import { koDiscussionSetup } from '../../src/renderer/i18n/resources/ko/discussionSetup';
 import {
   getCanonicalModelCatalogConfig,
   loadCanonicalModelCatalogWirePayload,
@@ -83,6 +76,20 @@ function buildMinimalModel(overrides: Partial<Record<string, unknown>> = {}): Re
   };
 }
 
+/** Imports from a fresh module graph, whose catalog the shared setup has not hydrated. */
+async function importUnloaded<T>(load: () => Promise<T>) {
+  vi.resetModules();
+  const [subject, catalog] = await Promise.all([load(), import('../../src/renderer/config/modelCatalog')]);
+  return { ...catalog, ...subject };
+}
+
+async function importUnloadedApp() {
+  return importUnloaded(async () => ({
+    App: (await import('../../src/renderer/App')).default,
+    GatewayClient: (await import('../../src/renderer/api/gatewayClient')).GatewayClient,
+  }));
+}
+
 describe('Model catalog unification & reactive hydration contracts', () => {
   beforeEach(() => {
     if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -113,7 +120,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
 
   it('keeps FloatingComposer submit disabled while unloaded and reactively renders every catalog model once App bootstrap hydrates GET /diagnostics/console/model-catalog', async () => {
     const user = userEvent.setup();
-    resetModelCatalog();
+    const { App, GatewayClient, getModelCatalogSnapshot } = await importUnloadedApp();
 
     const unloaded = getModelCatalogSnapshot();
     expect(unloaded.loaded).toBe(false);
@@ -240,23 +247,19 @@ describe('Model catalog unification & reactive hydration contracts', () => {
       expect(listener).toHaveBeenCalledTimes(0);
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
-      resetModelCatalog();
-      expect(getModelCatalogSnapshot().loaded).toBe(false);
-      expect(listener).toHaveBeenCalledTimes(1);
-
       const controller = new AbortController();
       const abortedResult = await syncModelCatalogSafely(
         {
           getModelCatalog: () => {
             controller.abort();
-            return Promise.resolve(clonedConfig);
+            return Promise.resolve(decodeModelCatalogResponse(cloneCatalogAsWire({ catalogVersion: 'aborted' })));
           },
         },
         controller.signal,
       );
       expect(abortedResult).toBeNull();
-      expect(getModelCatalogSnapshot().loaded).toBe(false);
-      expect(listener).toHaveBeenCalledTimes(1);
+      expect(getModelCatalogSnapshot()).toBe(before);
+      expect(listener).toHaveBeenCalledTimes(0);
     } finally {
       unsubscribe();
     }
@@ -398,7 +401,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     ).toThrow(WireDecodeError);
   });
 
-  it('resolves scheduled discussion seats from catalog discussionSeatDefaults and fails closed when unloaded', () => {
+  it('resolves scheduled discussion seats from catalog discussionSeatDefaults and fails closed when unloaded', async () => {
     expect(getScheduleDiscussionModelIds()).toEqual([
       'gpt-6.2-sol',
       'gpt-6.2-astra',
@@ -430,9 +433,9 @@ describe('Model catalog unification & reactive hydration contracts', () => {
       expect(action.request).toMatchObject({ presetId: null, moderatorSystemPromptId: 'inquiry' });
     }
 
-    resetModelCatalog();
+    const unloaded = await importUnloaded(() => import('../../src/renderer/api/scheduledActionBuilder'));
     expect(() =>
-      buildScheduledAction({
+      unloaded.buildScheduledAction({
         kind: 'discussion',
         prompt: 'Weekly review',
         workspaceId: null,
@@ -453,7 +456,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
   });
 
   it('automatically retries after an initial 503 when Gateway is online, surfaces the retry banner, and clears it once hydrated', async () => {
-    resetModelCatalog();
+    const { App, GatewayClient, getModelCatalogSnapshot } = await importUnloadedApp();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     let catalogAttempts = 0;
@@ -516,7 +519,9 @@ describe('Model catalog unification & reactive hydration contracts', () => {
 
   it('renders loading placeholders in DiscussionRoom and DiscussionHandoffPanel while unloaded and preserves user drafts across subsequent catalog refreshes', async () => {
     const user = userEvent.setup();
-    resetModelCatalog();
+    const { DiscussionRoom, hydrateModelCatalog: hydrateRoom } = await importUnloaded(
+      () => import('../../src/renderer/components/center/DiscussionRoom'),
+    );
 
     const { unmount, rerender } = render(<DiscussionRoom active={false} />);
     expect(screen.queryByTestId('discussion-room-catalog-loading')).toBeNull();
@@ -525,7 +530,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     expect(document.getElementById('discussion-goal')).toBeNull();
 
     act(() => {
-      hydrateModelCatalog(getCanonicalModelCatalogConfig());
+      hydrateRoom(getCanonicalModelCatalogConfig());
     });
 
     const goalTextarea = await waitFor(() => {
@@ -541,14 +546,16 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     expect(goalTextarea).toHaveValue('Keep this draft across catalog refresh');
 
     act(() => {
-      hydrateModelCatalog(
+      hydrateRoom(
         decodeModelCatalogResponse(cloneCatalogAsWire({ catalogVersion: '2026.12.2' })),
       );
     });
     expect(goalTextarea).toHaveValue('Keep this draft across catalog refresh');
     unmount();
 
-    resetModelCatalog();
+    const { DiscussionHandoffPanel, hydrateModelCatalog: hydratePanel } = await importUnloaded(
+      () => import('../../src/renderer/components/center/DiscussionHandoffPanel'),
+    );
     render(
       <DiscussionHandoffPanel
         sessionId="disc-unification-1"
@@ -585,7 +592,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     expect(screen.queryByTestId('discussion-handoff-panel')).toBeNull();
 
     act(() => {
-      hydrateModelCatalog(getCanonicalModelCatalogConfig());
+      hydratePanel(getCanonicalModelCatalogConfig());
     });
 
     await waitFor(() => {
@@ -599,7 +606,7 @@ describe('Model catalog unification & reactive hydration contracts', () => {
     expect(execTextarea).toHaveValue('Initial plan prompt + user edit');
 
     act(() => {
-      hydrateModelCatalog(
+      hydratePanel(
         decodeModelCatalogResponse(cloneCatalogAsWire({ catalogVersion: '2026.12.3' })),
       );
     });
@@ -798,12 +805,12 @@ verifier = "deep"
     }
   });
 
-  it('fails closed with bindingCatalogUnavailable in personaTomlValidator when catalog is unloaded', () => {
-    resetModelCatalog();
+  it('fails closed with bindingCatalogUnavailable in personaTomlValidator when catalog is unloaded', async () => {
+    const { getModelCatalogSnapshot, validatePersonaTomlDraft } = await importUnloaded(
+      () => import('../../src/renderer/components/center/personaTomlValidator'),
+    );
     expect(getModelCatalogSnapshot().loaded).toBe(false);
     expect(getModelCatalogSnapshot().effectRunnerEfforts).toEqual({});
-    expect(enDiscussionSetup.toml.bindingCatalogUnavailable.length).toBeGreaterThan(0);
-    expect(koDiscussionSetup.toml.bindingCatalogUnavailable.length).toBeGreaterThan(0);
 
     const unloadedSingle = validatePersonaTomlDraft(
       [

@@ -297,18 +297,6 @@ export function hydrateModelCatalog(config: ModelCatalogConfig): LoadedModelCata
 }
 
 /**
- * Test-isolation helper: resets the module-level catalog singleton back to unloaded state.
- */
-export function resetModelCatalog(): void {
-  if (currentConfig === null && currentSnapshot === UNLOADED_SNAPSHOT) {
-    return;
-  }
-  currentConfig = null;
-  currentSnapshot = UNLOADED_SNAPSHOT;
-  emitChange();
-}
-
-/**
  * Maps persisted model ids that carry an effort or provider prefix to their catalog id, so `--model` never
  * conflicts with `--effort`. With `providerHint` `agy`, Claude ids resolve to the `agy/` namespace.
  */

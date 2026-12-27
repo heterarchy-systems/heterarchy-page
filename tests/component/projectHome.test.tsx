@@ -194,8 +194,6 @@ describe('ProjectHomeView boundary contracts', () => {
         if (path === '/healthz') return Promise.resolve(json({ status: 'alive', request_id: 'req-hz' }));
         if (path === '/diagnostics/console/projects') return Promise.resolve(json({ projects: [ADOPTED_PROJECT] }));
         if (path === '/diagnostics/console/schedules') return Promise.resolve(json({ schedules: [] }));
-        if (path === '/diagnostics/console/profiles') return Promise.resolve(json({ profiles: [] }));
-        if (path === '/diagnostics/console/settings') return Promise.resolve(json({ cli_settings: {} }));
         if (path === '/diagnostics/console/item-metadata') {
           return Promise.resolve(
             json({
@@ -214,9 +212,6 @@ describe('ProjectHomeView boundary contracts', () => {
             }),
           );
         }
-        if (path === '/diagnostics/console/workspaces') return Promise.resolve(json({ workspaces: [] }));
-        if (path === '/diagnostics/console/locations') return Promise.resolve(json({ locations: [] }));
-        if (path === '/diagnostics/console/scopes') return Promise.resolve(json({ scopes: [] }));
         if (path === '/orchestrations/owner-decisions') {
           return Promise.resolve(
             json({
