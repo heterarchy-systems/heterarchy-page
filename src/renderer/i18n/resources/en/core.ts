@@ -649,7 +649,7 @@ export const enCore = {
     stage2Title: '2. Settle Run',
     stage2Body: 'Checks the verifier quorum and acceptance criteria, then marks the run as SETTLED.',
     settling: 'Settling...',
-    settle: '2. Settle Run',
+    settle: 'Settle Run',
   },
   chat: {
     loadedSkill: 'Loaded skill',

@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe('DAG Studio workbench, run list, and settle gate contracts', () => {
-  it('settles from step 2 of the changes tab once the candidate is ready', async () => {
+  it('settles from the changes tab once the candidate is ready', async () => {
     const user = userEvent.setup();
     const settleSpy = vi.fn(() => Promise.resolve());
     const dagRun: DagRunView = {
@@ -46,7 +46,7 @@ describe('DAG Studio workbench, run list, and settle gate contracts', () => {
         onForgeSettle={settleSpy}
       />,
     );
-    await user.click(screen.getByRole('button', { name: '2. 실행 정산' }));
+    await user.click(screen.getByRole('button', { name: '실행 정산' }));
     expect(settleSpy).toHaveBeenCalledTimes(1);
     expect(EMOJI_PATTERN.test(container.textContent)).toBe(false);
   });

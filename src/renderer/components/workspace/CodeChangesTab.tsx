@@ -88,7 +88,7 @@ function SettlementGateCard({
   const settleLabel = isSettling
     ? t('codeChanges.settling')
     : gate.isSettled
-      ? '2. SETTLED'
+      ? 'SETTLED'
       : t('codeChanges.settle');
 
   return (
@@ -111,7 +111,7 @@ function SettlementGateCard({
       <button
         type="button"
         disabled={!gate.canSettle}
-        title={t('codeChanges.stage2Title')}
+        title={t('codeChanges.settle')}
         onClick={() => void onForgeSettle()}
         className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--foreground)] text-[var(--background)] text-xs font-medium disabled:opacity-40 hover:opacity-90 transition-opacity duration-150"
       >

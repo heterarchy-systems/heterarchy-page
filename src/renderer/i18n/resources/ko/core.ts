@@ -651,7 +651,7 @@ export const koCore: LocaleShape<typeof enCore> = {
     stage2Title: '2. 실행 정산',
     stage2Body: '검증자 정족수와 완료 조건을 확인한 뒤 실행을 정산 완료(SETTLED)로 표시합니다.',
     settling: '정산 중...',
-    settle: '2. 실행 정산',
+    settle: '실행 정산',
   },
   chat: {
     loadedSkill: '스킬 불러옴',
