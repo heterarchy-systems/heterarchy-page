@@ -321,6 +321,49 @@ describe('GatewayClient route contracts and error classification', () => {
     });
   });
 
+  it('reads the Profile list page by page and keeps the first page when an older Gateway rejects the cursor', async () => {
+    const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const fullPage = Array.from({ length: 64 }, (_, n) => ({
+      profileId: id(n),
+      requestId: id(1000 + n),
+      stableName: `profile-${String(n)}`,
+      displayName: `Profile ${String(n)}`,
+      providerFamily: 'unbound',
+      preferredModel: null,
+      preferredReasoning: null,
+      baseCapabilities: [],
+      lifecycleState: 'active',
+      creationOrigin: 'user_manual',
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      lastUsedAtMs: null,
+      revision: 1,
+      executionPreference: null,
+    }));
+    const lastPage = [{ ...fullPage[0], profileId: id(64), requestId: id(1064) }];
+    const urls: string[] = [];
+    const clientAnswering = (secondPage: () => Response): GatewayClient =>
+      new GatewayClient({
+        fetchImpl: (input) => {
+          const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+          urls.push(url);
+          return Promise.resolve(
+            url.includes('after=') ? secondPage() : new Response(JSON.stringify(fullPage), { status: 200 }),
+          );
+        },
+      });
+
+    const all = await clientAnswering(() => new Response(JSON.stringify(lastPage), { status: 200 })).listProfiles();
+    expect(all).toHaveLength(65);
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toContain(`/orchestrations/profiles?limit=64&after=${id(63)}`);
+
+    const fromOlderGateway = await clientAnswering(
+      () => new Response(JSON.stringify({ code: 'INVALID_QUERY', message: 'unknown key', retryable: false }), { status: 422 }),
+    ).listProfiles();
+    expect(fromOlderGateway).toHaveLength(64);
+  });
+
   it('resumes workspace events SSE from Last-Event-ID', async () => {
     const seenUrls: string[] = [];
     const seenHeaders: Headers[] = [];

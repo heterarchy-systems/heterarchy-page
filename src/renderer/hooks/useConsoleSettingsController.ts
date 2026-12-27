@@ -229,7 +229,7 @@ function useProfilesController(params: {
     setProfilesLoading(true);
     setProfilesError(null);
     try {
-      const rawProfiles = await activeClient.listProfiles(64, signal);
+      const rawProfiles = await activeClient.listProfiles(signal);
       if (isAborted(signal)) return [];
       const mapped = rawProfiles
         .filter((p) => p.lifecycleState.toLowerCase() !== 'retired')

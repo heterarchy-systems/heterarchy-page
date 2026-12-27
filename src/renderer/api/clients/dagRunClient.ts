@@ -15,15 +15,33 @@ import type { PurgeExecutionSnapshotsRequest, PurgeExecutionSnapshotsResponse } 
 import type { AgentProfile, ConsoleDagRunConvergenceResponse, ConsoleLaunchDagRunRequest, ConsoleLaunchDagRunResponse, ConvergeDagRunResponse, DagRun, DagRunDriverControlResponse, DagRunEventsPage, DagRunInspection, DeleteDagRunResponse, EdgeDispatchedPromptReceipt, ExecutionSnapshotFilterParams, OrchestrationSseMessage, OutputStreamFrame, PauseDagRunRequest, PostDagRunEventRequest, PostDagRunEventResponse, ResumeDagRunRequest, WorkspaceSkillsResponse } from '../types';
 import type { GatewayClientContext } from './clientContext';
 
-export async function listProfiles(ctx: GatewayClientContext, limit?: number, signal?: AbortSignal): Promise<readonly AgentProfile[]> {
-    const query = limit !== undefined ? `?limit=${String(limit)}` : '';
-    const raw = await ctx.requestJson(
-      'GET',
-      `/orchestrations/profiles${query}`,
-      undefined,
-      signal,
-    );
-    return decodeAgentProfileList(raw);
+const PROFILE_PAGE_SIZE = 64;
+const MAX_PROFILE_PAGES = 256;
+
+/** Reads the whole Profile catalogue; the Gateway answers at most one page of it per call, newest first. */
+export async function listProfiles(ctx: GatewayClientContext, signal?: AbortSignal): Promise<readonly AgentProfile[]> {
+    const all: AgentProfile[] = [];
+    let cursor = '';
+    for (let page = 0; page < MAX_PROFILE_PAGES; page += 1) {
+      let rows: readonly AgentProfile[];
+      try {
+        rows = decodeAgentProfileList(await ctx.requestJson(
+          'GET',
+          `/orchestrations/profiles?limit=${String(PROFILE_PAGE_SIZE)}${cursor}`,
+          undefined,
+          signal,
+        ));
+      } catch (error: unknown) {
+        // shortcut: a Gateway from before `after` rejects the second page with 422, so the first page is kept. Remove once the Gateway that pages is deployed.
+        if (page > 0 && error instanceof GatewayHttpError && error.status === 422) return all;
+        throw error;
+      }
+      all.push(...rows);
+      const last = rows.at(-1);
+      if (rows.length < PROFILE_PAGE_SIZE || last === undefined) return all;
+      cursor = `&after=${last.profileId}`;
+    }
+    throw new WireDecodeError('profiles', 'the Profile list did not end within the page bound');
   }
 
 export async function getProfile(ctx: GatewayClientContext, profileId: ProfileId, signal?: AbortSignal): Promise<AgentProfile> {

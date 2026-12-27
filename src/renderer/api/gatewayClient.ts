@@ -230,7 +230,7 @@ export class GatewayClient {
   public streamConsoleNotifications(onEvent: (event: ConsoleNotificationPubSubEvent) => void, signal?: AbortSignal): Promise<void> { return consoleChatClient.streamConsoleNotifications(this.ctx, onEvent, signal); }
   public listForgeLocations(signal?: AbortSignal): Promise<readonly ForgeLocationEntry[]> { return forgeClient.listForgeLocations(this.ctx, signal); }
   public listForgeWorkspaceScopeSnapshot(locationId: LocationId, expectedRevision: LocationRevision, signal?: AbortSignal): Promise<readonly ForgeWorkspaceEntry[]> { return forgeClient.listForgeWorkspaceScopeSnapshot(this.ctx, locationId, expectedRevision, signal); }
-  public listProfiles(limit?: number, signal?: AbortSignal): Promise<readonly AgentProfile[]> { return dagRunClient.listProfiles(this.ctx, limit, signal); }
+  public listProfiles(signal?: AbortSignal): Promise<readonly AgentProfile[]> { return dagRunClient.listProfiles(this.ctx, signal); }
   public getProfile(profileId: ProfileId, signal?: AbortSignal): Promise<AgentProfile> { return dagRunClient.getProfile(this.ctx, profileId, signal); }
   public launchConsoleDagRun(workspaceId: WorkspaceId, request: ConsoleLaunchDagRunRequest, signal?: AbortSignal): Promise<ConsoleLaunchDagRunResponse> { return dagRunClient.launchConsoleDagRun(this.ctx, workspaceId, request, signal); }
   public pauseDagRun(workspaceId: WorkspaceId, dagRunId: DagRunId, request: PauseDagRunRequest = {}, signal?: AbortSignal): Promise<DagRunDriverControlResponse> { return dagRunClient.pauseDagRun(this.ctx, workspaceId, dagRunId, request, signal); }
