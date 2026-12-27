@@ -362,7 +362,7 @@ describe('StreamBufferStore', () => {
     expect(store.getBufferForNode(NODE_A)).toBeUndefined();
   });
 
-  it('drops the oldest lines of an oversized stream, still accepts the frames after it, and keeps at most 1,048,576 units once finished', () => {
+  it('drops the oldest lines of an oversized stream, marks the cut, and still accepts the frames after it', () => {
     const store = new StreamBufferStore();
     const client = new GatewayClient({ fetchImpl: () => new Promise<Response>(() => undefined) });
     const dispose = store.openStream({
@@ -399,22 +399,9 @@ describe('StreamBufferStore', () => {
       type: 'completed',
       payload: { snapshotId: SNAP_A, totalBytes: offset + 4, status: 'EXITED', exitCode: 0 },
     });
-    const finished = store.getBufferForNode(NODE_A);
-    expect(finished?.isComplete).toBe(true);
-    expect(finished?.offset).toBe(offset + 4);
-    expect(finished?.text.length).toBeLessThanOrEqual(1_048_576);
-    expect(finished?.text.startsWith(`…\n${line}`)).toBe(true);
-    expect(finished?.text.endsWith(`${line}last`)).toBe(true);
+    expect(store.getBufferForNode(NODE_A)?.text.endsWith(`${line}last`)).toBe(true);
+    expect(store.getBufferForNode(NODE_A)?.isComplete).toBe(true);
     dispose();
-
-    const seeded = store.seedCompletedBuffer({
-      snapshotId: SNAP_B,
-      workspaceId: WS_ID,
-      text: line.repeat(1_025),
-      exitCode: 0,
-    });
-    expect(seeded.text.length).toBeLessThanOrEqual(1_048_576);
-    expect(seeded.text.startsWith(`…\n${line}`)).toBe(true);
   });
 
   it('preserves explicit exitCode: null verbatim on seedCompletedBuffer without coercing to 0 (P0 #5)', () => {

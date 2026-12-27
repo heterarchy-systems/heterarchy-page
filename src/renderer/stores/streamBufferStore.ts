@@ -69,27 +69,22 @@ export interface SeedCompletedSnapshotParams {
 
 const MAX_BUFFER_ENTRIES = 128;
 
-/** Finished outputs stay in memory up to the entry limit, so each keeps less than a live one. Counts UTF-16 code units. */
-const MAX_FINISHED_TEXT_UNITS = 1_048_576;
-
 /** Each notification re-renders the app from the whole text, so a burst of deltas shares one. */
 const DELTA_NOTIFY_INTERVAL_MS = 50;
 
 /**
- * Keeps the newest text once an entry outgrows `maxUnits` UTF-16 code units; a live entry borrows the
- * number of `MAX_SSE_BUFFER_BYTES`, which the SSE parser itself counts in bytes. Cutting to half the
- * limit keeps later deltas from copying the whole text; `offset` still counts every received byte.
+ * Keeps the newest text once an entry outgrows `MAX_SSE_BUFFER_BYTES`, counted here in UTF-16 code
+ * units (the SSE parser counts it in bytes). Cutting to half the limit keeps later deltas from copying
+ * the whole text; `offset` still counts every received byte.
  */
-function capStreamText(text: string, maxUnits: number): string {
-  if (text.length <= maxUnits) {
+function capStreamText(text: string): string {
+  if (text.length <= MAX_SSE_BUFFER_BYTES) {
     return text;
   }
-  const tail = text.slice(-maxUnits / 2);
+  const tail = text.slice(-MAX_SSE_BUFFER_BYTES / 2);
   const lineEnd = tail.indexOf('\n');
   // Start on a whole line so the stream parsers never see half a tag.
-  const cut = `…\n${lineEnd >= 0 && lineEnd < tail.length - 1 ? tail.slice(lineEnd + 1) : tail}`;
-  // V8 slices point into the text they came from; the copy lets that text be freed.
-  return new TextDecoder().decode(new TextEncoder().encode(cut));
+  return `…\n${lineEnd >= 0 && lineEnd < tail.length - 1 ? tail.slice(lineEnd + 1) : tail}`;
 }
 
 export class StreamBufferStore {
@@ -138,7 +133,7 @@ export class StreamBufferStore {
       snapshotId: params.snapshotId,
       workspaceId: params.workspaceId,
       nodeId: params.nodeId ?? null,
-      text: capStreamText(params.text, MAX_FINISHED_TEXT_UNITS),
+      text: capStreamText(params.text),
       offset: utf8ByteLength(params.text),
       status: 'EXITED',
       isComplete: true,
@@ -255,10 +250,7 @@ export class StreamBufferStore {
         throw new Error('Snapshot output prefix did not match the requested byte range');
       }
 
-      const nextText = capStreamText(
-        fullPrefix ? prefix.text : existing.text + prefix.text,
-        existing.isComplete ? MAX_FINISHED_TEXT_UNITS : MAX_SSE_BUFFER_BYTES,
-      );
+      const nextText = capStreamText(fullPrefix ? prefix.text : existing.text + prefix.text);
       const updated: StreamBufferEntry = existing.isComplete
         ? {
             ...existing,
@@ -304,7 +296,7 @@ export class StreamBufferStore {
         snapshotId: existing.snapshotId,
         workspaceId: existing.workspaceId,
         nodeId: existing.nodeId,
-        text: capStreamText(existing.text + chunk, MAX_SSE_BUFFER_BYTES),
+        text: capStreamText(existing.text + chunk),
         offset: delta.offset,
         status: existing.status,
         isComplete: false,
@@ -325,7 +317,6 @@ export class StreamBufferStore {
     }
     const updated: StreamBufferEntry = {
       ...existing,
-      text: capStreamText(existing.text, MAX_FINISHED_TEXT_UNITS),
       status: completed.status,
       isComplete: true,
       exitCode: completed.exitCode,
