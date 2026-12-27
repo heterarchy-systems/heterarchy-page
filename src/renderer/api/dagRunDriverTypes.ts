@@ -1,4 +1,4 @@
-import type { ExecutionPlanKind, StaffingPolicyKind } from '../../shared/executionContracts';
+import type { StaffingPolicyKind } from '../../shared/executionContracts';
 import type {
   RequestId,
 } from '../../shared/ids';
@@ -130,7 +130,6 @@ export interface ConsoleLaunchDagRunRequest {
   readonly provider: CliEngine;
   readonly modelId: string;
   readonly effect: string;
-  readonly executionPlan?: ExecutionPlanKind | null | undefined;
   readonly staffingPolicy?: StaffingPolicyKind | null | undefined;
   readonly stagedDagWaves: true;
   readonly autonomousCoordinator?: boolean | undefined;

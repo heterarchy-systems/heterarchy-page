@@ -273,8 +273,6 @@ export async function resumeStudioDagRunAction(params: {
   readonly runId: string;
   readonly activeWorkspace: WorkspaceRecord | null;
   readonly draftThreads: readonly DraftThreadTurn[];
-  readonly dagRun: DagRunView | null;
-  readonly dagRunHistory: readonly DagRunView[];
   readonly approvalMode: ApprovalMode;
   readonly dagExcludedModelIds: readonly string[];
   readonly client: GatewayClient;
@@ -298,13 +296,8 @@ export async function resumeStudioDagRunAction(params: {
       : null;
   const resumeThreadId =
     params.draftThreads.find((d) => d.dagRunId === runId)?.threadId ?? `exec-${runId}`;
-  const targetRun =
-    params.dagRun?.dagRunId === runId
-      ? params.dagRun
-      : params.dagRunHistory.find((r) => r.dagRunId === runId);
   await executeStudioDagResume({
     rawDagRunId: runId,
-    executionPlan: targetRun?.executionPlan,
     client: params.client,
     scope: ws?.scope,
     workspaceHostPath: ws === null ? null : resolveWorkspaceHostPath(ws),

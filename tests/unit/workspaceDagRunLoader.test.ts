@@ -694,10 +694,9 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
     }
   });
 
-  it('prefers durable (executionPlan: GRAPH, staffingPolicy) across thread reconciliation, retry planning, and studio resume', async () => {
+  it('prefers a durable staffingPolicy across thread reconciliation, retry planning, and studio resume', async () => {
     const graphAutoRun: DagRun = {
       ...makeDagRun('77777777-7777-4777-8777-777777777701', 'ACTIVE', 5_000, 'Graph Auto Run'),
-      executionPlan: 'GRAPH',
       staffingPolicy: 'AUTO',
     };
     const legacyDagRun: DagRun = makeDagRun(
@@ -756,7 +755,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       workspaceId: WORKSPACE_ID,
       title: 'Graph DAG Run',
       state: 'ACTIVE',
-      executionPlan: 'GRAPH',
       staffingPolicy: 'MANUAL',
       maxMembers: 4,
       maxSpawnDepth: 2,
@@ -783,7 +781,7 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
     ];
     const manualRetry = buildDagRetryLaunchPlan({
       targetRunId: baseDagRunView.dagRunId,
-      authoritativeDagRun: { ...baseDagRunView, executionPlan: 'GRAPH', staffingPolicy: 'MANUAL' },
+      authoritativeDagRun: { ...baseDagRunView, staffingPolicy: 'MANUAL' },
       slots: singleCoordSlot,
       eventsPrompt: 'Manual single-slot DAG',
       existingDagMeta: undefined,
@@ -807,7 +805,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
       targetRunId: baseDagRunView.dagRunId,
       authoritativeDagRun: {
         ...baseDagRunView,
-        executionPlan: 'GRAPH',
         staffingPolicy: 'AUTO',
         maxSpawnDepth: 0,
         maxMembers: 4,
@@ -881,7 +878,6 @@ describe('workspaceDagRunLoader & post-relaunch wave continuation', () => {
 
     await executeStudioDagResume({
       rawDagRunId: graphAutoRun.dagRunId,
-      executionPlan: 'GRAPH',
       client: fakeResumeClient,
       scope: {
         workspace_id: WORKSPACE_ID,

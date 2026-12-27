@@ -1,4 +1,3 @@
-import type { ExecutionPlanKind } from '../../shared/executionContracts';
 import {
   createRequestId,
   type DagRunId,
@@ -94,7 +93,6 @@ async function resumeComposerDagRun(params: ResumeComposerDagParams): Promise<vo
 
 export interface ExecuteStudioDagResumeOptions {
   readonly rawDagRunId: string | undefined;
-  readonly executionPlan?: ExecutionPlanKind | undefined;
   readonly client: GatewayClient;
   readonly scope: ForgeWorkspaceScope | null | undefined;
   readonly workspaceHostPath: string | null | undefined;

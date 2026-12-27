@@ -335,7 +335,6 @@ export interface DagRunView {
   readonly organizationId?: string | null | undefined;
   readonly title: string;
   readonly state: DagRunStateValue;
-  readonly executionPlan?: ExecutionPlanKind | undefined;
   readonly staffingPolicy?: StaffingPolicyKind | undefined;
   readonly driverStatus?: DagRunDriverStatus | undefined;
   readonly terminalDisposition?: DagRunTerminalDisposition | null | undefined;
@@ -371,7 +370,6 @@ export interface TechnicalFooterMeta {
   readonly sseSequence: number | null;
 }
 import type {
-  ExecutionPlanKind,
   OrchestrationRunState,
   StaffingPolicyKind,
 } from '../../../shared/executionContracts';

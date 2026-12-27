@@ -558,7 +558,7 @@ describe('GatewayClient route contracts and error classification', () => {
     expect(failClosedPaths).toEqual(['/forges/workspaces/scope-snapshot']);
   });
 
-  it('decodes optional DagRun executionPlan and staffingPolicy with backward, null, and fail-closed enum compatibility', () => {
+  it('decodes optional DagRun staffingPolicy with backward, null, and fail-closed enum compatibility', () => {
     const baseWire = {
       dagRunId: parseDagRunId('55555555-5555-4555-8555-555555555555'),
       workspaceId: WS_ID,
@@ -582,36 +582,26 @@ describe('GatewayClient route contracts and error classification', () => {
     };
 
     const legacy = decodeDagRun(baseWire, 'dagRun.run');
-    expect(legacy.executionPlan).toBeUndefined();
     expect(legacy.staffingPolicy).toBeUndefined();
 
     const nullableWire = decodeDagRun(
-      { ...baseWire, executionPlan: null, staffingPolicy: null },
+      { ...baseWire, staffingPolicy: null },
       'dagRun.run',
     );
-    expect(nullableWire.executionPlan).toBeUndefined();
     expect(nullableWire.staffingPolicy).toBeUndefined();
 
-    const graphAuto = decodeDagRun(
-      { ...baseWire, executionPlan: 'GRAPH', staffingPolicy: 'AUTO' },
+    const autoStaffed = decodeDagRun(
+      { ...baseWire, staffingPolicy: 'AUTO' },
       'dagRun.run',
     );
-    expect(graphAuto.executionPlan).toBe('GRAPH');
-    expect(graphAuto.staffingPolicy).toBe('AUTO');
+    expect(autoStaffed.staffingPolicy).toBe('AUTO');
 
-    const graphManual = decodeDagRun(
-      { ...baseWire, executionPlan: 'GRAPH', staffingPolicy: 'MANUAL' },
+    const manualStaffed = decodeDagRun(
+      { ...baseWire, staffingPolicy: 'MANUAL' },
       'dagRun.run',
     );
-    expect(graphManual.executionPlan).toBe('GRAPH');
-    expect(graphManual.staffingPolicy).toBe('MANUAL');
+    expect(manualStaffed.staffingPolicy).toBe('MANUAL');
 
-    expect(() =>
-      decodeDagRun({ ...baseWire, executionPlan: 'BOARD' }, 'dagRun.run'),
-    ).toThrow(WireDecodeError);
-    expect(() =>
-      decodeDagRun({ ...baseWire, executionPlan: 'UNKNOWN_PLAN' }, 'dagRun.run'),
-    ).toThrow(WireDecodeError);
     expect(() =>
       decodeDagRun({ ...baseWire, staffingPolicy: 'HYBRID' }, 'dagRun.run'),
     ).toThrow(WireDecodeError);

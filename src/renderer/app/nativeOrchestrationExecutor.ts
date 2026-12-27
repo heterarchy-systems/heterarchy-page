@@ -1,6 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
-import { resolveConsoleLaunchExecutionContract } from '../../shared/executionContracts';
 import type { SnapshotId } from '../../shared/ids';
 import {
   resolveEffectiveApprovalMode,
@@ -506,9 +505,6 @@ export async function runNativeOrchestrationSubmission(params: {
       excludedModelIds: ctx.runExclusions,
       approvalMode: overrides?.approvalMode ?? deps.approvalMode,
       workspaceHostPath: resolveWorkspaceHostPath(readyWorkspace),
-      ...resolveConsoleLaunchExecutionContract({
-        autonomousCoordinator: launch.autonomousCoordinator,
-      }),
       startFromWaveIndex: overrides?.startFromWaveIndex,
       priorWaveContext: overrides?.priorWaveContext,
       reusedRosterNames: overrides?.reusedRosterNames,

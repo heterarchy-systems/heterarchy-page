@@ -1,9 +1,4 @@
-import {
-  ExecutionRuntimePolicy,
-  resolveConsoleLaunchExecutionContract,
-  type ExecutionPlanKind,
-  type StaffingPolicyKind,
-} from '../../shared/executionContracts';
+import { ExecutionRuntimePolicy } from '../../shared/executionContracts';
 import {
   createRequestId,
   parseSnapshotId,
@@ -58,8 +53,6 @@ export interface ComposerDagParams {
   readonly agentSlots?: readonly ComposerAgentSlotSpec[] | undefined;
   readonly excludedModelIds?: readonly string[] | undefined;
   readonly workspaceHostPath?: string | null | undefined;
-  readonly executionPlan?: ExecutionPlanKind | undefined;
-  readonly staffingPolicy?: StaffingPolicyKind | undefined;
   readonly startFromWaveIndex?: number | undefined;
   readonly priorWaveContext?: string | undefined;
   readonly reusedRosterNames?: ReadonlySet<string> | undefined;
@@ -260,8 +253,6 @@ interface BaseConsoleLaunchPayloadInput {
   readonly provider: CliEngine;
   readonly modelId: string;
   readonly effect: string;
-  readonly executionPlan: ExecutionPlanKind;
-  readonly staffingPolicy: StaffingPolicyKind;
   readonly autonomousCoordinator: boolean;
   readonly approvalMode: ComposerApprovalMode | undefined;
   readonly launchSlots: readonly ConsoleLaunchAgentSlotInput[] | undefined;
@@ -296,8 +287,8 @@ function buildConsoleLaunchPayload(
     effect: params.effect,
     ...(trimmedTeamId.length > 0 ? { teamId: trimmedTeamId } : {}),
     ...(trimmedOrganizationId.length > 0 ? { organizationId: trimmedOrganizationId } : {}),
-    executionPlan: params.executionPlan,
-    staffingPolicy: params.staffingPolicy,
+    // Explicit, so Gateway and Orchestration never infer execution intent from prompt prose.
+    staffingPolicy: params.autonomousCoordinator ? 'AUTO' : 'MANUAL',
     stagedDagWaves: true,
     autonomousCoordinator: params.autonomousCoordinator,
     ...(params.approvalMode !== undefined ? { approvalMode: params.approvalMode } : {}),
@@ -378,8 +369,6 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     excludedModelIds,
     approvalMode,
     workspaceHostPath,
-    executionPlan: explicitExecutionPlan,
-    staffingPolicy: explicitStaffingPolicy,
     startFromWaveIndex,
     priorWaveContext,
     reusedRosterNames,
@@ -391,11 +380,6 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     pollIntervalMs,
   } = params;
   const workspaceId = scope.workspace_id;
-  const { executionPlan, staffingPolicy } = resolveConsoleLaunchExecutionContract({
-    executionPlan: explicitExecutionPlan,
-    staffingPolicy: explicitStaffingPolicy,
-    autonomousCoordinator,
-  });
 
   const { launchSlots, objectiveByRosterName } = prepareLaunchSlots({
     count,
@@ -411,8 +395,6 @@ export async function runComposerDag(params: ComposerDagParams): Promise<void> {
     provider,
     modelId,
     effect,
-    executionPlan,
-    staffingPolicy,
     autonomousCoordinator,
     approvalMode,
     launchSlots,

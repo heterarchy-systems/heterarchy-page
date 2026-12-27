@@ -236,7 +236,6 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
       effect: 'high',
       approvalMode: 'approve_for_me',
       workspaceHostPath: '/tmp/heterarchy-page-test',
-      executionPlan: 'GRAPH',
       staffingPolicy: 'MANUAL',
       autonomousCoordinator: false,
     });
@@ -701,7 +700,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     expect(fetchCalls).toBe(4);
   });
 
-  it('sends explicit (executionPlan: GRAPH, staffingPolicy) across launch combinations and localizes contract errors in ko and en', async () => {
+  it('sends an explicit staffingPolicy across launch combinations and localizes contract errors in ko and en', async () => {
     const capturedBodies: Record<string, unknown>[] = [];
     let resumeError: { readonly status: number; readonly code: string; readonly message: string } | null = null;
 
@@ -764,7 +763,7 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
         provider: 'codex',
         modelId: 'gpt-6.2-astra',
         effect: 'high',
-        prompt: `Launch GRAPH/${row.expectedPolicy}`,
+        prompt: `Launch ${row.expectedPolicy}`,
         ...(row.emptyAcceptance ? { launchAcceptance: { criteria: [], captureBaseline: true } } : {}),
         signal: new AbortController().signal,
         observer: noopObserver,
@@ -776,14 +775,13 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     }
     expect(
       capturedBodies.map((body) => ({
-        executionPlan: body['executionPlan'],
         staffingPolicy: body['staffingPolicy'],
         stagedDagWaves: body['stagedDagWaves'],
         autonomousCoordinator: body['autonomousCoordinator'],
       })),
     ).toEqual([
-      { executionPlan: 'GRAPH', staffingPolicy: 'AUTO', stagedDagWaves: true, autonomousCoordinator: true },
-      { executionPlan: 'GRAPH', staffingPolicy: 'MANUAL', stagedDagWaves: true, autonomousCoordinator: false },
+      { staffingPolicy: 'AUTO', stagedDagWaves: true, autonomousCoordinator: true },
+      { staffingPolicy: 'MANUAL', stagedDagWaves: true, autonomousCoordinator: false },
     ]);
 
     const prevLocale = i18n.language;

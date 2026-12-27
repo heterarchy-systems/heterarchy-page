@@ -1,10 +1,10 @@
 // Domain API types (primitives) — split from src/renderer/api/types.ts.
 
 
-import type { ExecutionPlanKind, OrchestrationRunState, StaffingPolicyKind } from '../../../shared/executionContracts';
+import type { OrchestrationRunState, StaffingPolicyKind } from '../../../shared/executionContracts';
 import type { DagRunId, DagRunRevision, LocationId, LocationRevision, RequestId, WorkspaceId, WorkspaceRevision } from '../../../shared/ids';
 
-export type { ExecutionPlanKind, StaffingPolicyKind } from '../../../shared/executionContracts';
+export type { StaffingPolicyKind } from '../../../shared/executionContracts';
 export type { AgentProfile, CliEngine, ExecutionPreference, ProfileCreationOrigin, ProfileLifecycleState, ProfileProviderFamily, UpdateProfileConfigRequest, UpdateProfileConfigResponse } from '../profileTypes';
 
 export type LocationState = 'enabled' | 'disabled';
@@ -132,7 +132,6 @@ export interface DagRun {
   readonly updatedAtMs: number;
   readonly replayed: boolean;
   readonly excludedModels?: readonly string[] | undefined;
-  readonly executionPlan?: ExecutionPlanKind | undefined;
   readonly staffingPolicy?: StaffingPolicyKind | undefined;
   readonly teamId?: string | null | undefined;
   readonly organizationId?: string | null | undefined;
