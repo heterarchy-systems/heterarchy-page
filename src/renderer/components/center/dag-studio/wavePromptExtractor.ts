@@ -10,7 +10,7 @@ const OBJECTIVE_LINE_RE = /^([a-z0-9_-]+):\s+(.+)$/i;
 const MENTION_PREFIX_RE = /^@(?:coordinator|all)\r?\n/;
 const STREAM_STRUCTURED_TAG_RE = /^\[(INIT|THINKING|PLAN|RESPONSE|RESULT|STDERR):/im;
 const STREAM_RESPONSE_LINE_RE = /^\[RESPONSE:[a-z0-9_-]+\]\s?(.*)$/i;
-const STREAM_NON_RESPONSE_TAG_RE = /^\[(INIT|THINKING|PLAN|RESULT|STDERR):/i;
+const STREAM_NON_RESPONSE_TAG_RE = /^\[(INIT|THINKING|PLAN|RESULT|STDERR|SUBAGENT_[A-Z]+):/i;
 
 function recordObjectiveLine(objectives: Map<string, string>, rawLine: string): void {
   const match = OBJECTIVE_LINE_RE.exec(rawLine.trim());
@@ -141,7 +141,7 @@ function stepResponseExtraction(
 
 /**
  * Extracts clean verbatim `[RESPONSE]` deliverable text from a captured CLI stream buffer,
- * stripping `[INIT]`, `[THINKING]`, `[PLAN]`, `[RESULT]`, and `[STDERR]` noise.
+ * stripping `[SUBAGENT_*]` (old stored runs), `[INIT]`, `[THINKING]`, `[PLAN]`, `[RESULT]`, and `[STDERR]` noise.
  * Returns plain unstructured text unchanged.
  */
 export function extractCleanResponseFromStreamText(rawText: string): string {

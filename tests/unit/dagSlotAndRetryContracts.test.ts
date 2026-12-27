@@ -460,6 +460,11 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     const cleaned = extractCleanResponseFromStreamText(rawStream);
     expect(cleaned).toBe(longSpecBody);
     expect(cleaned).not.toContain('Internal reasoning noise');
+    expect(
+      extractCleanResponseFromStreamText(
+        '[RESPONSE:agy] Done.\n[SUBAGENT_RESPONSE:agy:sub-9] internal\ninternal continuation\n[RESULT:agy] status=OK',
+      ),
+    ).toBe('Done.');
 
     const nodes: readonly DagNodeView[] = [
       {
