@@ -293,7 +293,7 @@ export function DiscussionArenaStage(params: ArenaStageParams): ReactElement {
         planningProgress={handoff.planningProgress} adrDraftBusy={handoff.adrDraftBusy}
         adrCommitBusy={handoff.adrCommitBusy} hasPlanDraft={handoff.planDraft !== null}
         hasAdrDraft={handoff.adrDraft !== null} handoffError={handoff.handoffError}
-        postConclusionMode={handoff.postConclusionMode} onSelectPostConclusionMode={handoff.setPostConclusionMode}
+        postConclusionMode={handoff.postConclusionMode ?? (scheduleHandoff.arenaProps.hasScheduleContent ? 'schedule' : null)} onSelectPostConclusionMode={handoff.setPostConclusionMode}
         latestCompletion={meta.latestCompletion} pendingExtension={meta.pendingExtension}
         extensionDecisionBusy={stream.extensionDecisionBusy} lastInterventionReceipt={meta.lastInterventionReceipt}
         scrollTargetRequest={resolveArenaScrollTarget(params)}

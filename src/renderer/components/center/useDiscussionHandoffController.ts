@@ -67,6 +67,17 @@ function resolvePlanHandoffRequestContext(params: {
   return { requestPayload, initialProgress };
 }
 
+interface AdrSessionRecord {
+  readonly draft: DiscussionAdrDraftResponse | null;
+  readonly edits: AdrDraftEditsSnapshot | null;
+  readonly draftBusy: boolean;
+  readonly commitBusy: boolean;
+  readonly error: string | null;
+}
+
+const EMPTY_ADR_RECORD: AdrSessionRecord = { draft: null, edits: null, draftBusy: false, commitBusy: false, error: null };
+
+/** A memory draft belongs to its session: it keeps running, and is kept, while another session is on screen. */
 function useDiscussionAdrController(params: {
   readonly state: DiscussionState;
   readonly setState: React.Dispatch<React.SetStateAction<DiscussionState>>;
@@ -79,102 +90,88 @@ function useDiscussionAdrController(params: {
   readonly setPostConclusionMode: React.Dispatch<React.SetStateAction<DiscussionPostConclusionMode | null>>;
 }) {
   const { t } = useTranslation();
-  const [adrDraft, setAdrDraft] = useState<DiscussionAdrDraftResponse | null>(null);
-  const [adrDraftEdits, setAdrDraftEdits] = useState<AdrDraftEditsSnapshot | null>(null);
-  const [adrDraftBusy, setAdrDraftBusy] = useState(false);
-  const [adrCommitBusy, setAdrCommitBusy] = useState(false);
-  const [adrError, setAdrError] = useState<string | null>(null);
-  const adrDraftAbortRef = useRef<AbortController | null>(null);
-  const adrDraftNonceRef = useRef(0);
+  const [adrRecords, setAdrRecords] = useState<ReadonlyMap<string, AdrSessionRecord>>(() => new Map());
+  const adrDraftAbortsRef = useRef(new Map<string, AbortController>());
+  const shownSessionId = params.state.kind === 'idle' ? null : params.state.sessionId;
+  const shown = (shownSessionId !== null ? adrRecords.get(shownSessionId) : undefined) ?? EMPTY_ADR_RECORD;
 
-  const resetAdrOverlays = (): void => {
-    adrDraftNonceRef.current += 1;
-    adrDraftAbortRef.current?.abort();
-    adrDraftAbortRef.current = null;
-    setAdrDraftBusy(false);
-    setAdrCommitBusy(false);
-    setAdrDraft(null);
-    setAdrDraftEdits(null);
-    setAdrError(null);
+  const patchAdr = (sessionId: string, patch: Partial<AdrSessionRecord>): void => {
+    setAdrRecords((prev) => new Map(prev).set(sessionId, { ...(prev.get(sessionId) ?? EMPTY_ADR_RECORD), ...patch }));
   };
 
   const handleCancelAdrDraft = (): void => {
-    adrDraftNonceRef.current += 1;
-    adrDraftAbortRef.current?.abort();
-    adrDraftAbortRef.current = null;
-    setAdrDraftBusy(false);
-    setAdrError(null);
+    const sessionId = params.activeSessionIdRef.current;
+    if (sessionId === null) return;
+    adrDraftAbortsRef.current.get(sessionId)?.abort();
+    adrDraftAbortsRef.current.delete(sessionId);
+    patchAdr(sessionId, { draftBusy: false, error: null });
     params.setCopyMessage('');
     const currentReceipt =
       (params.state.kind !== 'idle' ? params.state.v2?.adrReceipt : undefined) ??
       params.activeSessionMetaRef.current.adrReceipt ?? null;
-    if (adrDraft === null && currentReceipt === null) {
+    if (shown.draft === null && currentReceipt === null) {
       params.setPostConclusionMode((prev) => (prev === 'memory' ? null : prev));
     }
   };
 
   const handleRequestAdrDraft = async (): Promise<void> => {
     const sessionId = params.activeSessionIdRef.current;
-    if (sessionId === null || params.discussionClient?.createAdrDraft === undefined || adrDraftBusy) return;
-    const runNonce = adrDraftNonceRef.current + 1;
-    adrDraftNonceRef.current = runNonce;
-    adrDraftAbortRef.current?.abort();
+    if (sessionId === null || params.discussionClient?.createAdrDraft === undefined || adrDraftAbortsRef.current.has(sessionId)) return;
     const controller = new AbortController();
-    adrDraftAbortRef.current = controller;
-    const isActive = (): boolean =>
-      !controller.signal.aborted && adrDraftNonceRef.current === runNonce && params.activeSessionIdRef.current === sessionId;
+    adrDraftAbortsRef.current.set(sessionId, controller);
+    const isCurrentRun = (): boolean => adrDraftAbortsRef.current.get(sessionId) === controller;
 
     params.setPostConclusionMode('memory');
-    setAdrDraftBusy(true);
-    setAdrDraft(null);
-    setAdrDraftEdits(null);
-    setAdrError(null);
+    patchAdr(sessionId, { draft: null, edits: null, draftBusy: true, error: null });
     params.setCopyMessage('');
     try {
       const trimmedName = params.effectiveWorkspaceName?.trim() ?? '';
       const draft = await params.discussionClient.createAdrDraft(sessionId, { projectSlug: trimmedName.length > 0 ? trimmedName : null }, controller.signal);
-      if (!isActive()) return;
-      setAdrDraft(draft);
+      if (!isCurrentRun()) return;
+      patchAdr(sessionId, { draft });
       void triggerDesktopNotification(t('discussionRoom.room.adrReadyTitle'), t('discussionRoom.room.adrReadyBody', { title: draft.title }), { category: 'adr', tone: 'info', targetSessionId: sessionId });
     } catch (error: unknown) {
-      if (!isActive()) return;
+      if (!isCurrentRun()) return;
       const message = describeError(error, t('discussionRoom.errors.adrDraftFailed'));
-      setAdrError(message);
-      params.setCopyMessage(message);
+      patchAdr(sessionId, { error: message });
+      if (params.activeSessionIdRef.current === sessionId) params.setCopyMessage(message);
     } finally {
-      if (adrDraftAbortRef.current === controller) {
-        adrDraftAbortRef.current = null;
-        setAdrDraftBusy(false);
+      if (isCurrentRun()) {
+        adrDraftAbortsRef.current.delete(sessionId);
+        patchAdr(sessionId, { draftBusy: false });
       }
     }
   };
 
   const handleApproveAdr = async (input: { readonly title: string; readonly path: string; readonly tags: readonly string[]; readonly markdownBody: string }): Promise<void> => {
     const sessionId = params.activeSessionIdRef.current;
-    if (sessionId === null || adrDraft === null || params.discussionClient?.commitAdr === undefined || adrCommitBusy) return;
-    setAdrCommitBusy(true);
-    setAdrError(null);
+    const { draft } = shown;
+    if (sessionId === null || sessionId !== shownSessionId || draft === null || params.discussionClient?.commitAdr === undefined || shown.commitBusy) return;
+    patchAdr(sessionId, { commitBusy: true, error: null });
     try {
       const trimmedName = params.effectiveWorkspaceName?.trim() ?? '';
       const committed = await params.discussionClient.commitAdr(sessionId, {
         title: input.title, path: input.path, project: trimmedName.length > 0 ? trimmedName : null,
-        tags: input.tags, markdownBody: input.markdownBody, approvalToken: adrDraft.approvalToken, humanApproved: true,
+        tags: input.tags, markdownBody: input.markdownBody, approvalToken: draft.approvalToken, humanApproved: true,
       });
+      patchAdr(sessionId, { draft: null, edits: null });
       if (params.activeSessionIdRef.current !== sessionId) return;
       const nextReceipt: DiscussionAdrReceipt = committed.receipt;
       params.onUpdateAdrReceipt(nextReceipt);
       params.setState((prev) => prev.kind === 'idle' ? prev : { ...prev, v2: { ...prev.v2, adrReceipt: nextReceipt } });
-      setAdrDraft(null);
-      setAdrDraftEdits(null);
       params.setCopyMessage(t('discussionRoom.room.adrSaved', { path: nextReceipt.path }));
     } catch (error: unknown) {
-      setAdrError(describeError(error, t('discussionRoom.errors.adrSaveFailed')));
+      patchAdr(sessionId, { error: describeError(error, t('discussionRoom.errors.adrSaveFailed')) });
     } finally {
-      setAdrCommitBusy(false);
+      patchAdr(sessionId, { commitBusy: false });
     }
   };
 
-  return { adrDraft, adrDraftEdits, setAdrDraftEdits, adrDraftBusy, adrCommitBusy, adrError, adrDraftAbortRef, resetAdrOverlays, handleCancelAdrDraft, handleRequestAdrDraft, handleApproveAdr };
+  return {
+    adrDraft: shown.draft, adrDraftEdits: shown.edits, adrDraftBusy: shown.draftBusy, adrCommitBusy: shown.commitBusy, adrError: shown.error,
+    setAdrDraftEdits: (edits: AdrDraftEditsSnapshot): void => { if (shownSessionId !== null) patchAdr(shownSessionId, { edits }); },
+    adrDraftAbortsRef, handleCancelAdrDraft, handleRequestAdrDraft, handleApproveAdr,
+  };
 }
 
 function useDiscussionSnippetPreview(params: {
@@ -328,16 +325,15 @@ export function useDiscussionHandoffController(params: {
 
   useEffect(() => {
     const registry = planHandoffRegistryRef.current;
-    const adrAbortRef = adr.adrDraftAbortRef;
+    const adrAborts = adr.adrDraftAbortsRef.current;
     return () => {
       registry.cancelAll();
-      adrAbortRef.current?.abort();
-      adrAbortRef.current = null;
+      for (const controller of adrAborts.values()) controller.abort();
+      adrAborts.clear();
     };
-  }, [adr.adrDraftAbortRef, planHandoffRegistryRef]);
+  }, [adr.adrDraftAbortsRef, planHandoffRegistryRef]);
 
   const resetHandoffOverlays = (): void => {
-    adr.resetAdrOverlays();
     snippet.resetSnippetOverlays();
     view.reset();
   };
@@ -417,6 +413,7 @@ export function useDiscussionHandoffController(params: {
 
   return {
     ...adr, ...snippet, ...view.shared, resetHandoffOverlays, handleCancelPlanHandoff, handleRequestPlanHandoff,
+    postConclusionMode: view.shared.postConclusionMode ?? (adr.adrDraftBusy || adr.adrDraft !== null ? 'memory' : null),
     handleSelectHistoryPlan: (sessionId: string, selectedPlanId: string): void => {
       const matched = params.state.kind !== 'idle' ? params.state.v2?.planHistory?.find((item) => item.planId === selectedPlanId) : undefined;
       if (matched === undefined) return;

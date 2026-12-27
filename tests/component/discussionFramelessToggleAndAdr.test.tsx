@@ -7,6 +7,7 @@ import type {
   CreateDiscussionSessionRequest,
   DiscussionAdrDraftResponse,
   DiscussionPlanHandoffResponse,
+  DiscussionScheduleHandoffResponse,
   DiscussionSessionResponse,
 } from '../../src/renderer/api/types';
 import {
@@ -14,6 +15,7 @@ import {
   type DiscussionPlannedExecutionPayload,
   type DiscussionRoomClient,
   type DiscussionRoomHandle,
+  type DiscussionSessionSnapshot,
 } from '../../src/renderer/components/center/DiscussionRoom';
 import { makePlanningHarness } from '../helpers/discussionFixtures';
 
@@ -448,6 +450,168 @@ describe('Frameless Post-Conclusion Mode Toggle, Boxless Planning & Animated Lon
 
     const savedBadge = screen.getByTestId('discussion-adr-saved-badge');
     expect(savedBadge.textContent).toContain('Alexandria 보관됨');
+  });
+
+  it('keeps a memory draft running while another discussion is open and shows it on return', async () => {
+    let draftSignal: AbortSignal | undefined;
+    let resolveDraft: ((draft: DiscussionAdrDraftResponse) => void) | undefined;
+    const createAdrDraft = vi.fn<NonNullable<DiscussionRoomClient['createAdrDraft']>>(
+      (_sessionId, _req, signal) =>
+        new Promise<DiscussionAdrDraftResponse>((resolve) => {
+          draftSignal = signal;
+          resolveDraft = resolve;
+        }),
+    );
+    const controllerRef = createRef<DiscussionRoomHandle>();
+    const onSessionChange = vi.fn<(snapshot: DiscussionSessionSnapshot) => void>();
+    const client: DiscussionRoomClient = {
+      fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>(() =>
+        Promise.resolve(makePlanningHarness()),
+      ),
+      createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
+        Promise.resolve(makeCompletedSession(req)),
+      ),
+      streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
+      submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
+      stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
+      createAdrDraft,
+    };
+
+    render(
+      <DiscussionRoom
+        active
+        controllerRef={controllerRef}
+        onSessionChange={onSessionChange}
+        activeWorkspaceId="ws-1"
+        activeWorkspaceName="heterarchy-page"
+        discussionClient={client}
+      />,
+    );
+
+    const user = await startCompletedDiscussion('방을 옮겨도 박제 유지');
+    const snapshotA = onSessionChange.mock.calls.at(-1)?.[0];
+    expect(snapshotA?.sessionId).toBe('disc-frameless-1');
+    if (snapshotA === undefined) {
+      return;
+    }
+
+    await user.click(screen.getByTestId('discussion-adr-draft-button'));
+    await screen.findByTestId('discussion-adr-drafting-stage');
+
+    // Open another discussion: the draft of the first one keeps running, unseen.
+    act(() => {
+      controllerRef.current?.restoreSession({
+        ...snapshotA,
+        sessionId: 'disc-other-2',
+        requestId: 'req-other-2',
+      });
+    });
+    expect(draftSignal?.aborted).toBe(false);
+    expect(screen.queryByTestId('discussion-adr-drafting-stage')).toBeNull();
+
+    // It finishes while the other discussion is on screen, and is there on return.
+    act(() => {
+      resolveDraft?.(makeAdrDraft());
+    });
+    expect(screen.queryByTestId('discussion-adr-approval-modal')).toBeNull();
+    act(() => {
+      controllerRef.current?.restoreSession(snapshotA);
+    });
+    const reviewForm = await screen.findByTestId('discussion-adr-approval-modal');
+    expect(within(reviewForm).getByLabelText<HTMLInputElement>('저장 경로').value).toBe(
+      'ADR/heterarchy/adr-frameless-toggle.md',
+    );
+  });
+
+  it('keeps the schedule draft of one discussion while another discussion drafts its own', async () => {
+    interface PendingSchedule {
+      readonly sessionId: string;
+      readonly signal: AbortSignal | undefined;
+      readonly resolve: (draft: DiscussionScheduleHandoffResponse) => void;
+    }
+    const pending: PendingSchedule[] = [];
+    const createScheduleHandoff = vi.fn<NonNullable<DiscussionRoomClient['createScheduleHandoff']>>(
+      (sessionId, _req, signal) =>
+        new Promise<DiscussionScheduleHandoffResponse>((resolve) => {
+          pending.push({ sessionId, signal, resolve });
+        }),
+    );
+    const controllerRef = createRef<DiscussionRoomHandle>();
+    const onSessionChange = vi.fn<(snapshot: DiscussionSessionSnapshot) => void>();
+    const client: DiscussionRoomClient = {
+      fetchHarness: vi.fn<DiscussionRoomClient['fetchHarness']>(() =>
+        Promise.resolve(makePlanningHarness()),
+      ),
+      createSession: vi.fn<DiscussionRoomClient['createSession']>((req) =>
+        Promise.resolve(makeCompletedSession(req)),
+      ),
+      streamSession: vi.fn<DiscussionRoomClient['streamSession']>(() => Promise.resolve()),
+      submitIntervention: vi.fn<DiscussionRoomClient['submitIntervention']>(),
+      stopSession: vi.fn<DiscussionRoomClient['stopSession']>(),
+      getSession: vi.fn<DiscussionRoomClient['getSession']>(),
+      createScheduleHandoff,
+    };
+
+    render(
+      <DiscussionRoom
+        active
+        controllerRef={controllerRef}
+        onSessionChange={onSessionChange}
+        onCreateSchedule={() => Promise.resolve(undefined)}
+        activeWorkspaceId="ws-1"
+        activeWorkspaceName="heterarchy-page"
+        discussionClient={client}
+      />,
+    );
+
+    const user = await startCompletedDiscussion('방을 옮겨도 스케줄 초안 유지');
+    const snapshotA = onSessionChange.mock.calls.at(-1)?.[0];
+    if (snapshotA === undefined) {
+      expect(snapshotA).toBeDefined();
+      return;
+    }
+
+    await user.click(screen.getByTestId('discussion-schedule-handoff-button'));
+    await screen.findByTestId('discussion-schedule-handoff-loading');
+
+    act(() => {
+      controllerRef.current?.restoreSession({
+        ...snapshotA,
+        sessionId: 'disc-other-2',
+        requestId: 'req-other-2',
+      });
+    });
+    await user.click(await screen.findByTestId('discussion-schedule-handoff-button'));
+    await waitFor(() => {
+      expect(pending).toHaveLength(2);
+    });
+    expect(pending[1]?.sessionId).toBe('disc-other-2');
+    expect(pending[0]?.signal?.aborted).toBe(false);
+
+    act(() => {
+      pending[0]?.resolve({
+        sessionId: 'disc-frameless-1',
+        moderatorModel: 'gpt-6.2-sol',
+        scheduleTitle: '주간 점검 회의',
+        recommendedActionKind: 'discussion',
+        triggerKind: 'cron',
+        cronExpression: '0 9 * * 1',
+        offsetMinutes: null,
+        agendaPrompt: '지난 결론의 후속 조치를 점검합니다.',
+        discussionMaxRounds: 3,
+        dagWriteAccess: false,
+        injectPriorSummary: true,
+        requiresCeoApproval: false,
+        escalationReason: null,
+        generatedAtMs: 1_700_000_050_000,
+      });
+    });
+    act(() => {
+      controllerRef.current?.restoreSession(snapshotA);
+    });
+    const title = await screen.findByTestId<HTMLInputElement>('discussion-schedule-title-input');
+    expect(title.value).toBe('주간 점검 회의');
   });
 
   it('exposes DAG handoff Coordinator & positive allowed-model pool upfront and syncs Coordinator with Slot 1', async () => {

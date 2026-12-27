@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type ReactNode,
-  type RefObject,
-  type SetStateAction,
-} from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { ScheduledModelSelection } from '../../api/scheduledActionBuilder';
@@ -58,6 +50,8 @@ export interface DiscussionArenaScheduleHandoffProps {
   readonly scheduleSaved: boolean;
   readonly onRequestScheduleHandoff: (() => void) | undefined;
 }
+
+type PatchScheduleRecord = (sessionId: string, patch: Partial<SessionScheduleHandoffRecord>) => void;
 
 function emptySessionRecord(sessionId: string): SessionScheduleHandoffRecord {
   return {
@@ -112,27 +106,22 @@ function resolveCreatedScheduleReceipt(
   };
 }
 
+/** A schedule draft belongs to its session: another session drafting its own does not stop it. */
 async function runScheduleSynthesis(args: {
   readonly sessionId: string;
   readonly additionalInstructions: string | undefined;
   readonly createFn: NonNullable<DiscussionRoomClient['createScheduleHandoff']>;
-  readonly abortRef: RefObject<AbortController | null>;
-  readonly nonceRef: RefObject<number>;
-  readonly setRecord: Dispatch<SetStateAction<SessionScheduleHandoffRecord | null>>;
+  readonly aborts: Map<string, AbortController>;
+  readonly patchRecord: PatchScheduleRecord;
   readonly t: TFunction;
 }): Promise<void> {
-  const { sessionId, createFn, abortRef, nonceRef, setRecord, t } = args;
-  nonceRef.current += 1;
-  const runNonce = nonceRef.current;
-  abortRef.current?.abort();
+  const { sessionId, createFn, aborts, patchRecord, t } = args;
+  aborts.get(sessionId)?.abort();
   const controller = new AbortController();
-  abortRef.current = controller;
+  aborts.set(sessionId, controller);
+  const isCurrentRun = (): boolean => aborts.get(sessionId) === controller;
 
-  setRecord((prev) => ({
-    ...(prev?.sessionId === sessionId ? prev : emptySessionRecord(sessionId)),
-    draftBusy: true,
-    draftError: null,
-  }));
+  patchRecord(sessionId, { draftBusy: true, draftError: null });
 
   try {
     const response = await createFn(
@@ -142,22 +131,15 @@ async function runScheduleSynthesis(args: {
         : {},
       controller.signal,
     );
-    if (nonceRef.current !== runNonce || controller.signal.aborted) return;
-    setRecord((prev) => ({
-      ...(prev?.sessionId === sessionId ? prev : emptySessionRecord(sessionId)),
-      draft: response,
-      draftBusy: false,
-      draftError: null,
-    }));
+    if (!isCurrentRun()) return;
+    aborts.delete(sessionId);
+    patchRecord(sessionId, { draft: response, draftBusy: false, draftError: null });
   } catch (error: unknown) {
-    if (nonceRef.current !== runNonce || controller.signal.aborted) return;
+    if (!isCurrentRun()) return;
+    aborts.delete(sessionId);
     const message =
       describeError(error, t('discussionArena.scheduleHandoff.synthesizeFailed'));
-    setRecord((prev) => ({
-      ...(prev?.sessionId === sessionId ? prev : emptySessionRecord(sessionId)),
-      draftBusy: false,
-      draftError: message,
-    }));
+    patchRecord(sessionId, { draftBusy: false, draftError: message });
   }
 }
 
@@ -179,10 +161,10 @@ async function runScheduleRegistration(args: {
   readonly values: HandoffScheduleFormValues;
   readonly params: UseDiscussionScheduleHandoffParams;
   readonly moderator: ReturnType<typeof resolveModeratorMeta>;
-  readonly setRecord: Dispatch<SetStateAction<SessionScheduleHandoffRecord | null>>;
+  readonly patchRecord: PatchScheduleRecord;
   readonly t: TFunction;
 }): Promise<void> {
-  const { sessionId, values, params, moderator, setRecord, t } = args;
+  const { sessionId, values, params, moderator, patchRecord, t } = args;
   const built = buildHandoffCreateScheduleRequest({
     sessionId,
     values,
@@ -204,32 +186,20 @@ async function runScheduleRegistration(args: {
   });
 
   if (!built.ok) {
-    setRecord((prev) =>
-      prev?.sessionId === sessionId ? { ...prev, registerError: built.message } : prev,
-    );
+    patchRecord(sessionId, { registerError: built.message });
     return;
   }
 
-  setRecord((prev) =>
-    prev?.sessionId === sessionId ? { ...prev, registerBusy: true, registerError: null } : prev,
-  );
+  patchRecord(sessionId, { registerBusy: true, registerError: null });
 
   try {
     const schedulesResult = await persistCreatedSchedule(built.request, params);
     const receipt = resolveCreatedScheduleReceipt(schedulesResult, sessionId, built.request);
-    setRecord((prev) =>
-      prev?.sessionId === sessionId
-        ? { ...prev, registerBusy: false, registerError: null, receipt }
-        : prev,
-    );
+    patchRecord(sessionId, { registerBusy: false, registerError: null, receipt });
   } catch (error: unknown) {
     const message =
       describeError(error, t('discussionArena.scheduleHandoff.registerFailed'));
-    setRecord((prev) =>
-      prev?.sessionId === sessionId
-        ? { ...prev, registerBusy: false, registerError: message }
-        : prev,
-    );
+    patchRecord(sessionId, { registerBusy: false, registerError: message });
   }
 }
 
@@ -242,17 +212,22 @@ export function useDiscussionScheduleHandoff(
   params: UseDiscussionScheduleHandoffParams,
 ): { readonly arenaProps: DiscussionArenaScheduleHandoffProps } {
   const { t } = useTranslation();
-  const [record, setRecord] = useState<SessionScheduleHandoffRecord | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const nonceRef = useRef(0);
+  const [records, setRecords] = useState<ReadonlyMap<string, SessionScheduleHandoffRecord>>(() => new Map());
+  const abortsRef = useRef(new Map<string, AbortController>());
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    const aborts = abortsRef.current;
+    return () => {
+      for (const controller of aborts.values()) controller.abort();
+    };
+  }, []);
+
+  const patchRecord: PatchScheduleRecord = (sessionId, patch) => {
+    setRecords((prev) => new Map(prev).set(sessionId, { ...(prev.get(sessionId) ?? emptySessionRecord(sessionId)), ...patch }));
+  };
 
   const activeSessionId = params.sessionId;
-  const current =
-    activeSessionId !== null && record !== null && record.sessionId === activeSessionId
-      ? record
-      : null;
+  const current = (activeSessionId !== null ? records.get(activeSessionId) : undefined) ?? null;
   const createFn = params.discussionClient?.createScheduleHandoff;
   const canSynthesize = activeSessionId !== null && !params.running && createFn !== undefined;
   const canCreate =
@@ -261,14 +236,10 @@ export function useDiscussionScheduleHandoff(
   const hasScheduleContent = hasSessionScheduleContent(current);
 
   const cancelSynthesize = (): void => {
-    nonceRef.current += 1;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setRecord((prev) =>
-      activeSessionId !== null && prev !== null && prev.sessionId === activeSessionId
-        ? { ...prev, draftBusy: false }
-        : prev,
-    );
+    if (activeSessionId === null) return;
+    abortsRef.current.get(activeSessionId)?.abort();
+    abortsRef.current.delete(activeSessionId);
+    patchRecord(activeSessionId, { draftBusy: false });
   };
 
   const triggerSynthesize = (additionalInstructions?: string): void => {
@@ -277,9 +248,8 @@ export function useDiscussionScheduleHandoff(
       sessionId: activeSessionId,
       additionalInstructions,
       createFn,
-      abortRef,
-      nonceRef,
-      setRecord,
+      aborts: abortsRef.current,
+      patchRecord,
       t,
     });
   };
@@ -291,7 +261,7 @@ export function useDiscussionScheduleHandoff(
       values,
       params,
       moderator,
-      setRecord,
+      patchRecord,
       t,
     });
   };
