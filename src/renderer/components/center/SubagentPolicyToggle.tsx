@@ -9,7 +9,7 @@ import {
 export type { SubagentRoleKind };
 
 /** Crisp 1.45px stroke monoline branching-subagent icon. */
-export function SubagentBranchIcon({
+function SubagentBranchIcon({
   className = 'size-3 shrink-0',
 }: {
   readonly className?: string | undefined;

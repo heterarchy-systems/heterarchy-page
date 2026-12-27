@@ -179,9 +179,6 @@ export const koDag: LocaleShape<typeof enDag> = {
     toggleOn: '서브 ON',
     tooltipReadOnly: '읽기 전용 탐색·검증 서브에이전트만 허용 (코드 작성·위임 금지)',
     tooltipWorker: '담당 슬라이스 내 병렬 구현 서브에이전트 허용',
-    boundaryAll: 'Coordinator/Verifier: 읽기 전용 탐색·검증 전용 · Worker: 슬라이스 구현 허용',
-    boundaryReadOnly: 'Coordinator/Verifier: 읽기 전용 탐색·검증 전용',
-    boundaryWorker: 'Worker: 슬라이스 구현 허용',
   },
   preview: {
     caption: 'DAG 실행 흐름 예시',
@@ -249,29 +246,9 @@ export const koDag: LocaleShape<typeof enDag> = {
     submitted: '결정 전달됨',
   },
   stream: {
-    activeCount: '{{active}}개 활동 중',
     tabsAria: '에이전트 스트림 보기 탭',
     tabMain: '메인 작업',
     tabPrompt: '전달 프롬프트',
-    tabSubagents: '서브에이전트',
-  },
-  subagents: {
-    statusCompleted: '완료',
-    statusFailed: '실패',
-    statusRunning: '실행 중',
-    bannerActive: '{{active}}개의 서브에이전트 활동 중',
-    bannerRecorded: '기록된 서브에이전트 {{total}}개',
-    bannerNone: '아직 호출된 서브에이전트가 없습니다',
-    totalSuffix: '(전체 {{total}}개 중)',
-    steps: '{{steps}}단계',
-    emptyDisabledTitle: '서브에이전트 실행이 꺼져 있습니다',
-    emptyTitle: '아직 호출된 서브에이전트가 없습니다',
-    emptyDisabledBody:
-      '다음 턴부터 범위가 제한된 서브에이전트 위임을 허용하려면 상단 서브 토글을 켜세요.',
-    emptyBody:
-      '이 노드가 읽기 전용 탐색, 검증 또는 슬라이스 구현을 서브에이전트에 위임하면 실시간 작업 화면이 여기에 표시됩니다.',
-    listAria: '호출된 서브에이전트 목록',
-    workView: '서브에이전트 작업 화면',
   },
   completion: {
     dagTitle: '모든 DAG 단계 실행 완료',

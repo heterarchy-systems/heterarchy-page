@@ -26,6 +26,12 @@ describe('StreamCatchupRenderer & DagStudioStageGraph live UX', () => {
 
     expect(view.getByTestId('stream-tool-group-toggle')).toHaveAttribute('aria-expanded', 'true');
     expect(view.getByText('cargo test')).toBeInTheDocument();
+
+    // Stored text of an older run: an unknown tagged line stays readable outside the collapsed tool calls.
+    const oldRunText = [...lines, '[SUBAGENT_RESULT:agy:sub-1] status=completed :: 2 paths', '[PLAN:agy] run_command: cargo test'].join('\n');
+    rendered.rerender(<StreamCatchupRenderer {...props} streamKey="thread-3" text={oldRunText} offset={oldRunText.length} />);
+    expect(view.getByTestId('stream-tool-group-toggle')).toHaveAttribute('aria-expanded', 'false');
+    expect(view.getByText('[SUBAGENT_RESULT:agy:sub-1] status=completed :: 2 paths')).toBeVisible();
     rendered.unmount();
   });
 

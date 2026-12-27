@@ -6,7 +6,7 @@ import type {
   StreamDisplayState,
 } from '../types/uiModels';
 import type { ComposerAgentSlotSpec } from './orchestrationPromptBuilders';
-import { AgentStreamWithSubagentsPane } from './AgentStreamWithSubagentsPane';
+import { AgentStreamPane } from './AgentStreamPane';
 import { DagNodeExecutionDetails } from './DagNodeExecutionDetails';
 import { DagNodeStageSwitcher } from './DagNodeStageSwitcher';
 import { resolveDagNodeSubagentInfo } from './dagNodeSubagentSlots';
@@ -179,7 +179,7 @@ export function DagNodeExecutionWorkspace(
           {display.deliverableFallback !== null ? (
             <DagNodeDeliverableFallback fallback={display.deliverableFallback} />
           ) : null}
-          <AgentStreamWithSubagentsPane
+          <AgentStreamPane
             streamKey={display.paneInput.streamKey}
             text={display.paneInput.text}
             offset={display.paneInput.offset}

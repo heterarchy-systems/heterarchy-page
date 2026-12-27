@@ -50,16 +50,6 @@ export function formatSubagentPolicyTooltip(role: SubagentRoleKind): string {
   return i18n.t('dag.subagent.tooltipWorker');
 }
 
-export function formatSubagentBoundaryNote(role?: SubagentRoleKind | null): string {
-  if (role === undefined || role === null) {
-    return i18n.t('dag.subagent.boundaryAll');
-  }
-  if (isReadOnlySubagentRole(role)) {
-    return i18n.t('dag.subagent.boundaryReadOnly');
-  }
-  return i18n.t('dag.subagent.boundaryWorker');
-}
-
 const ROSTER_HANDLE_RE = /^@([a-z0-9_-]+)/i;
 
 export function extractRosterNameFromNodeTitle(title: string): string | null {

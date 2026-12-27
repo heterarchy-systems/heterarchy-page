@@ -1,21 +1,18 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TerminalIcon } from '../icons/MonolineIcons';
 import { NodeDispatchedPromptPane } from './NodeDispatchedPromptPane';
 import type { NodeDispatchedPromptView } from './nodeDispatchedPrompt';
 import { StreamCatchupRenderer } from './StreamCatchupRenderer';
-import { SubagentActivitySplitView } from './SubagentActivitySplitView';
 import {
-  SubagentBranchIcon,
   SubagentPolicyToggle,
   SubagentStatusBadge,
   type SubagentRoleKind,
 } from './SubagentPolicyToggle';
-import { parseSubagentStream } from './subagentStreamParser';
 
-type AgentStreamPaneTab = 'main' | 'prompt' | 'subagents';
+type AgentStreamPaneTab = 'main' | 'prompt';
 
-export interface AgentStreamWithSubagentsPaneProps {
+export interface AgentStreamPaneProps {
   readonly streamKey: string;
   readonly text: string;
   readonly offset: number;
@@ -29,38 +26,6 @@ export interface AgentStreamWithSubagentsPaneProps {
   readonly allowSubagents?: boolean | undefined;
   readonly toggleDisabled?: boolean | undefined;
   readonly onToggleAllowSubagents?: (() => void) | undefined;
-}
-
-function SubagentTabCountBadge({
-  activeCount,
-  totalCount,
-}: {
-  readonly activeCount: number;
-  readonly totalCount: number;
-}): ReactElement | null {
-  const { t } = useTranslation();
-  if (activeCount > 0) {
-    return (
-      <span
-        data-testid="stream-tab-subagents-live-badge"
-        className="inline-flex items-center gap-1 rounded-full bg-[var(--link-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--link)] tabular-nums"
-      >
-        <span className="size-1.5 rounded-full bg-[var(--link)]" aria-hidden="true" />
-        <span>{t('dag.stream.activeCount', { active: activeCount })}</span>
-      </span>
-    );
-  }
-  if (totalCount > 0) {
-    return (
-      <span
-        data-testid="stream-tab-subagents-count-badge"
-        className="rounded-full bg-[var(--secondary)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--muted-foreground)] tabular-nums"
-      >
-        {String(totalCount)}
-      </span>
-    );
-  }
-  return null;
 }
 
 function PromptTabBadge({
@@ -133,7 +98,7 @@ function tabButtonClass(isActive: boolean): string {
 
 function MainStreamBody({
   streamKey,
-  mainStreamText,
+  text,
   offset,
   isCompleted,
   isStreaming,
@@ -142,7 +107,7 @@ function MainStreamBody({
   emptyMainPlaceholder,
 }: {
   readonly streamKey: string;
-  readonly mainStreamText: string;
+  readonly text: string;
   readonly offset: number;
   readonly isCompleted: boolean;
   readonly isStreaming: boolean;
@@ -163,7 +128,7 @@ function MainStreamBody({
   return (
     <StreamCatchupRenderer
       streamKey={streamKey}
-      text={mainStreamText}
+      text={text}
       offset={offset}
       isCompleted={isCompleted}
       isStreaming={isStreaming}
@@ -173,7 +138,7 @@ function MainStreamBody({
   );
 }
 
-function AgentStreamWithSubagentsPaneInner({
+function AgentStreamPaneInner({
   streamKey,
   text,
   offset,
@@ -187,18 +152,13 @@ function AgentStreamWithSubagentsPaneInner({
   allowSubagents,
   toggleDisabled,
   onToggleAllowSubagents,
-}: AgentStreamWithSubagentsPaneProps): ReactElement {
+}: AgentStreamPaneProps): ReactElement {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<AgentStreamPaneTab>('main');
-  const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(null);
-  const parsed = useMemo(() => parseSubagentStream(text), [text]);
-  const effectiveTab: AgentStreamPaneTab =
-    activeTab === 'prompt' && (dispatchedPrompt === null || dispatchedPrompt === undefined)
-      ? 'main'
-      : activeTab;
+  const promptShown = activeTab === 'prompt' ? (dispatchedPrompt ?? null) : null;
 
   return (
-    <div data-testid="agent-stream-with-subagents-pane" className="space-y-3">
+    <div data-testid="agent-stream-pane" className="space-y-3">
       <div
         data-testid="stream-pane-tab-bar"
         className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/60 bg-[var(--background)]/95 py-2 backdrop-blur-xs"
@@ -212,11 +172,11 @@ function AgentStreamWithSubagentsPaneInner({
             type="button"
             role="tab"
             data-testid="stream-tab-main"
-            aria-selected={effectiveTab === 'main'}
+            aria-selected={promptShown === null}
             onClick={() => {
               setActiveTab('main');
             }}
-            className={tabButtonClass(effectiveTab === 'main')}
+            className={tabButtonClass(promptShown === null)}
           >
             <span>{t('dag.stream.tabMain')}</span>
           </button>
@@ -226,35 +186,17 @@ function AgentStreamWithSubagentsPaneInner({
               type="button"
               role="tab"
               data-testid="stream-tab-prompt"
-              aria-selected={effectiveTab === 'prompt'}
+              aria-selected={promptShown !== null}
               onClick={() => {
                 setActiveTab('prompt');
               }}
-              className={tabButtonClass(effectiveTab === 'prompt')}
+              className={tabButtonClass(promptShown !== null)}
             >
               <TerminalIcon className="size-3.5 shrink-0" />
               <span>{t('dag.stream.tabPrompt')}</span>
               <PromptTabBadge prompt={dispatchedPrompt} />
             </button>
           ) : null}
-
-          <button
-            type="button"
-            role="tab"
-            data-testid="stream-tab-subagents"
-            aria-selected={effectiveTab === 'subagents'}
-            onClick={() => {
-              setActiveTab('subagents');
-            }}
-            className={tabButtonClass(effectiveTab === 'subagents')}
-          >
-            <SubagentBranchIcon className="size-3.5 shrink-0" />
-            <span>{t('dag.stream.tabSubagents')}</span>
-            <SubagentTabCountBadge
-              activeCount={parsed.activeSubagentCount}
-              totalCount={parsed.subagents.length}
-            />
-          </button>
         </div>
 
         <PolicyControlSlot
@@ -265,10 +207,10 @@ function AgentStreamWithSubagentsPaneInner({
         />
       </div>
 
-      {effectiveTab === 'main' ? (
+      {promptShown === null ? (
         <MainStreamBody
           streamKey={streamKey}
-          mainStreamText={parsed.mainStreamText}
+          text={text}
           offset={offset}
           isCompleted={isCompleted}
           isStreaming={isStreaming}
@@ -276,31 +218,19 @@ function AgentStreamWithSubagentsPaneInner({
           errorMessage={errorMessage}
           emptyMainPlaceholder={emptyMainPlaceholder}
         />
-      ) : effectiveTab === 'prompt' && dispatchedPrompt !== null && dispatchedPrompt !== undefined ? (
-        <NodeDispatchedPromptPane prompt={dispatchedPrompt} />
       ) : (
-        <SubagentActivitySplitView
-          streamKey={streamKey}
-          subagents={parsed.subagents}
-          activeSubagentCount={parsed.activeSubagentCount}
-          selectedSubagentId={selectedSubagentId}
-          isCompleted={isCompleted}
-          isStreaming={isStreaming}
-          allowSubagents={allowSubagents}
-          nodeRole={nodeRole}
-          onSelectSubagent={setSelectedSubagentId}
-        />
+        <NodeDispatchedPromptPane prompt={promptShown} />
       )}
     </div>
   );
 }
 
 /**
- * 3-tab live agent stream viewer (`메인 작업` | `전달 프롬프트` | `서브에이전트`) keyed by `streamKey`
- * so switching DAG nodes resets tab/selection state cleanly.
+ * 2-tab live agent stream viewer (`메인 작업` | `전달 프롬프트`) keyed by `streamKey`
+ * so switching DAG nodes resets the tab cleanly.
  */
-export function AgentStreamWithSubagentsPane(
-  props: AgentStreamWithSubagentsPaneProps,
+export function AgentStreamPane(
+  props: AgentStreamPaneProps,
 ): ReactElement {
-  return <AgentStreamWithSubagentsPaneInner key={props.streamKey} {...props} />;
+  return <AgentStreamPaneInner key={props.streamKey} {...props} />;
 }

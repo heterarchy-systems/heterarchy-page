@@ -50,6 +50,9 @@ const TAG_LINE_RE =
 const RAW_TAG_START_RE =
   /^\[(INIT|THINKING|PLAN|TOOL|MCP_MOUNT|MCP_CALL|MCP_RECEIPT|RESPONSE|RESULT|STDERR):/m;
 
+/** A tag this version does not know, such as `[SUBAGENT_INIT:agy]` in the stored text of an older run. */
+const UNKNOWN_TAG_RE = /^\[[A-Z][A-Z0-9_]*:[^\]]+\]/;
+
 function mapRawTagToKind(rawTag: string): StructuredEntryKind {
   if (rawTag === 'INIT') return 'init';
   if (rawTag === 'THINKING') return 'thinking';
@@ -61,7 +64,8 @@ function mapRawTagToKind(rawTag: string): StructuredEntryKind {
 
 function appendUntaggedLine(entries: StructuredStreamEntry[], rawLine: string): void {
   const last = entries.at(-1);
-  if (last === undefined) {
+  // A tool-call row is collapsed, so an unknown tagged line after it gets its own visible text.
+  if (last === undefined || (last.kind === 'plan' && UNKNOWN_TAG_RE.test(rawLine))) {
     entries.push({ kind: 'response', engine: 'cli', body: rawLine });
     return;
   }

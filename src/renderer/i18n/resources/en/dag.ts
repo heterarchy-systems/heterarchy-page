@@ -177,9 +177,6 @@ export const enDag = {
     toggleOn: 'Sub ON',
     tooltipReadOnly: 'Only read-only explore/verify subagents allowed (no code writing or delegation)',
     tooltipWorker: 'Parallel implementation subagents allowed within the assigned slice',
-    boundaryAll: 'Coordinator/Verifier: read-only explore/verify only · Worker: slice implementation allowed',
-    boundaryReadOnly: 'Coordinator/Verifier: read-only explore/verify only',
-    boundaryWorker: 'Worker: slice implementation allowed',
   },
   preview: {
     caption: 'Example DAG execution flow',
@@ -247,29 +244,9 @@ export const enDag = {
     submitted: 'Decision sent',
   },
   stream: {
-    activeCount: '{{active}} active',
     tabsAria: 'Agent stream views',
     tabMain: 'Main output',
     tabPrompt: 'Dispatched prompt',
-    tabSubagents: 'Subagents',
-  },
-  subagents: {
-    statusCompleted: 'Done',
-    statusFailed: 'Failed',
-    statusRunning: 'Running',
-    bannerActive: '{{active}} subagents running',
-    bannerRecorded: '{{total}} subagents recorded',
-    bannerNone: 'No subagent activity yet',
-    totalSuffix: '(of {{total}} total)',
-    steps: '{{steps}} steps',
-    emptyDisabledTitle: 'Subagents are turned off for this node',
-    emptyTitle: 'No subagents invoked yet',
-    emptyDisabledBody:
-      'Turn on the Sub toggle above to allow bounded subagent delegation on future turns.',
-    emptyBody:
-      'When this node delegates read-only exploration, verification, or slice work to subagents, their live streams appear here.',
-    listAria: 'Invoked subagents',
-    workView: 'Subagent stream',
   },
   completion: {
     dagTitle: 'All DAG stages completed',

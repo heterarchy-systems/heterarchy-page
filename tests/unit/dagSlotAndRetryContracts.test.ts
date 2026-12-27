@@ -30,7 +30,6 @@ import {
   type ComposerAgentSlotSpec,
 } from '../../src/renderer/components/center/orchestrationPromptBuilders';
 import { fetchAndBuildNodeRerunContextForRetry } from '../../src/renderer/components/center/snapshotRestoreHelpers';
-import { parseSubagentStream } from '../../src/renderer/components/center/subagentStreamParser';
 import {
   extractCleanResponseFromStreamText,
   projectOrchestrationWaveToDagState,
@@ -39,108 +38,6 @@ import type {
   DagNodeView,
   DagRunView,
 } from '../../src/renderer/components/types/uiModels';
-
-describe('parseSubagentStream', () => {
-  it('strips [SUBAGENT_*] blocks including multiline continuations and reconstructs ordered subagent streams', () => {
-    const rawStream = [
-      '[INIT:agy] session=parent-1',
-      '[THINKING:agy] Parent reasoning before delegation',
-      '[SUBAGENT_INIT:agy] id=sub-1 type=explore model=gemini-4-carbon :: 코드베이스 경계 분석',
-      '[SUBAGENT_THINKING:agy:sub-1] First reasoning paragraph',
-      '',
-      'Second continuation paragraph',
-      "[SUBAGENT_PLAN:agy:sub-1] read_file: 'src/renderer/App.tsx'",
-      '[SUBAGENT_RESPONSE:agy:sub-1] Found 2 dispatch paths:',
-      '- dispatchForgeDagRunTurn',
-      '- dispatchDagRunTurn',
-      '[SUBAGENT_RESULT:agy:sub-1] status=completed :: 2 dispatch paths verified',
-      '[SUBAGENT_INIT:codex] id=sub-2 type=worker model=gpt-6-luna :: UI 슬라이스 구현',
-      "[SUBAGENT_PLAN:codex:sub-2] edit_file: 'src/renderer/components/center/AgentStreamWithSubagentsPane.tsx'",
-      '[SUBAGENT_THINKING:codex:sub-2] Verifying strict TypeScript props',
-      '[SUBAGENT_INIT:agy] id=sub-3 type=custom model=inherit :: 권한 차단 검증',
-      '[SUBAGENT_RESULT:agy:sub-3] status=failed :: write tool denied by hook',
-      '[RESPONSE:agy] Parent final synthesis after subagents.',
-    ].join('\n');
-
-    const parsed = parseSubagentStream(rawStream);
-
-    expect(parsed.mainStreamText).toBe(
-      [
-        '[INIT:agy] session=parent-1',
-        '[THINKING:agy] Parent reasoning before delegation',
-        '[RESPONSE:agy] Parent final synthesis after subagents.',
-      ].join('\n'),
-    );
-    expect(parsed.mainStreamText).not.toContain('SUBAGENT_');
-    expect(parsed.mainStreamText).not.toContain('Second continuation paragraph');
-    expect(parsed.mainStreamText).not.toContain('- dispatchForgeDagRunTurn');
-
-    expect(parsed.activeSubagentCount).toBe(1);
-    expect(parsed.subagents.map((s) => s.id)).toEqual(['sub-1', 'sub-2', 'sub-3']);
-
-    const first = parsed.subagents[0];
-    expect(first).toEqual({
-      id: 'sub-1',
-      engine: 'agy',
-      role: '코드베이스 경계 분석',
-      subagentType: 'explore',
-      model: 'gemini-4-carbon',
-      status: 'completed',
-      stepCount: 3,
-      streamText: [
-        '[THINKING:agy] First reasoning paragraph',
-        '',
-        'Second continuation paragraph',
-        "[PLAN:agy] read_file: 'src/renderer/App.tsx'",
-        '[RESPONSE:agy] Found 2 dispatch paths:',
-        '- dispatchForgeDagRunTurn',
-        '- dispatchDagRunTurn',
-        '[RESULT:agy] status=completed thinking_tokens=0 :: 2 dispatch paths verified',
-      ].join('\n'),
-    });
-
-    const second = parsed.subagents[1];
-    expect(second?.status).toBe('running');
-    expect(second?.stepCount).toBe(2);
-    expect(second?.streamText).toBe(
-      [
-        "[PLAN:codex] edit_file: 'src/renderer/components/center/AgentStreamWithSubagentsPane.tsx'",
-        '[THINKING:codex] Verifying strict TypeScript props',
-      ].join('\n'),
-    );
-
-    const third = parsed.subagents[2];
-    expect(third?.status).toBe('failed');
-    expect(third?.streamText).toBe(
-      '[RESULT:agy] status=failed thinking_tokens=0 :: write tool denied by hook',
-    );
-  });
-
-  it('handles out-of-order subagent events before INIT and result lines without summary', () => {
-    const raw = [
-      '[SUBAGENT_THINKING:agy:late-1] Early thought before init',
-      '[SUBAGENT_INIT:agy] id=late-1 type=research model=gemini-4-hydrogen :: 뒤늦게 수신된 역할',
-      '[SUBAGENT_RESULT:agy:late-1] status=OK',
-    ].join('\n');
-
-    const parsed = parseSubagentStream(raw);
-    expect(parsed.mainStreamText).toBe('');
-    expect(parsed.activeSubagentCount).toBe(0);
-    expect(parsed.subagents).toHaveLength(1);
-    expect(parsed.subagents[0]).toMatchObject({
-      id: 'late-1',
-      role: '뒤늦게 수신된 역할',
-      subagentType: 'research',
-      model: 'gemini-4-hydrogen',
-      status: 'completed',
-      stepCount: 1,
-      streamText: [
-        '[THINKING:agy] Early thought before init',
-        '[RESULT:agy] status=OK thinking_tokens=0',
-      ].join('\n'),
-    });
-  });
-});
 
 describe('subagent slot defaults, DAG retry merge, and dispatch payload contracts', () => {
   it('defaults allowSubagents to false and preserves enabled flags across reconcileAgentSlots', () => {
@@ -548,7 +445,7 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     expect(ownEntry?.text).toBe('[STDERR:codex] Worker failure');
   });
 
-  it('extracts uncut verbatim [RESPONSE] text in buildPriorContextAndOutputsForReusedNodes without 1200-char truncation or thinking/subagent noise', () => {
+  it('extracts uncut verbatim [RESPONSE] text in buildPriorContextAndOutputsForReusedNodes without 1200-char truncation or thinking noise', () => {
     const longSpecBody = `OWNED_FILES: src/a.ts, src/b.ts\n${'D1_CONTRACT_LINE: preserve every character verbatim.\n'.repeat(120)}FINAL_SENTINEL_MARKER_999`;
     expect(longSpecBody.length).toBeGreaterThan(5_000);
 
@@ -556,9 +453,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
       '[INIT:agy] session=s-1',
       '[THINKING:agy] Internal reasoning noise that must be stripped',
       "[PLAN:agy] read_file: 'src/a.ts'",
-      '[SUBAGENT_INIT:agy] id=sub-9 type=explore model=gemini-4-carbon :: 탐색',
-      '[SUBAGENT_RESPONSE:agy:sub-9] Subagent internal response that must not leak',
-      '[SUBAGENT_RESULT:agy:sub-9] status=completed :: done',
       `[RESPONSE:agy] ${longSpecBody}`,
       '[RESULT:agy] status=OK thinking_tokens=120',
     ].join('\n');
@@ -566,7 +460,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     const cleaned = extractCleanResponseFromStreamText(rawStream);
     expect(cleaned).toBe(longSpecBody);
     expect(cleaned).not.toContain('Internal reasoning noise');
-    expect(cleaned).not.toContain('Subagent internal response');
 
     const nodes: readonly DagNodeView[] = [
       {
@@ -608,7 +501,6 @@ describe('subagent slot defaults, DAG retry merge, and dispatch payload contract
     expect(context).toContain('OWNED_FILES: src/a.ts, src/b.ts');
     expect(context).toContain('FINAL_SENTINEL_MARKER_999');
     expect(context).not.toContain('Internal reasoning noise');
-    expect(context).not.toContain('Subagent internal response');
   });
 
   it('fetches persisted upstream snapshot output from offset 0 during post-restart stage retry', async () => {

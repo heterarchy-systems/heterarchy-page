@@ -1,5 +1,4 @@
 import type { ChatOrchestrationCardView, DagRunEventView } from '../../types/uiModels';
-import { parseSubagentStream } from '../subagentStreamParser';
 
 const CONTEXT_CHUNK_HEADER_RE = /\[실행 계획 컨텍스트\s+\d+\/\d+\]\r?\n?/;
 const WAKEUP_SENTINEL = 'Return your findings as your CLI response.';
@@ -142,17 +141,16 @@ function stepResponseExtraction(
 
 /**
  * Extracts clean verbatim `[RESPONSE]` deliverable text from a captured CLI stream buffer,
- * stripping `[SUBAGENT_*]`, `[INIT]`, `[THINKING]`, `[PLAN]`, `[RESULT]`, and `[STDERR]` noise.
+ * stripping `[INIT]`, `[THINKING]`, `[PLAN]`, `[RESULT]`, and `[STDERR]` noise.
  * Returns plain unstructured text unchanged.
  */
 export function extractCleanResponseFromStreamText(rawText: string): string {
-  const withoutSubagents = parseSubagentStream(rawText).mainStreamText;
-  if (!STREAM_STRUCTURED_TAG_RE.test(withoutSubagents)) {
-    return withoutSubagents.trim();
+  if (!STREAM_STRUCTURED_TAG_RE.test(rawText)) {
+    return rawText.trim();
   }
   const responseLines: string[] = [];
   let inResponse = false;
-  for (const line of withoutSubagents.split('\n')) {
+  for (const line of rawText.split('\n')) {
     inResponse = stepResponseExtraction(line, inResponse, responseLines);
   }
   return responseLines.join('\n').trim();
