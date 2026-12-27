@@ -132,7 +132,7 @@ export function memberResultText(t: TFunction, member: OrchestratorSelection['me
   }
 }
 
-type SelectionEnd = Pick<OrchestratorSelection, 'outcome' | 'notSelectedReason' | 'voidReason'>;
+type SelectionEnd = Pick<OrchestratorSelection, 'outcome' | 'notSelectedReason'>;
 
 const NOT_SELECTED_KEYS = {
   NO_STANDING_CANDIDATE: 'orchestratorGovernance.selection.outcome.NO_STANDING_CANDIDATE',
@@ -147,11 +147,7 @@ export function selectionOutcomeText(t: TFunction, selection: SelectionEnd, sele
   const { outcome } = selection;
   if (outcome === null) return null;
   if (outcome === 'SELECTED') return t('orchestratorGovernance.selection.outcome.SELECTED', { name: selectedName });
-  if (outcome === 'VOIDED') {
-    return selection.voidReason === 'ORGANIZATION_ARCHIVED'
-      ? t('orchestratorGovernance.selection.outcome.ORGANIZATION_ARCHIVED')
-      : t('orchestratorGovernance.selection.outcome.NOT_RUN');
-  }
+  if (outcome === 'VOIDED') return t('orchestratorGovernance.selection.outcome.NOT_RUN');
   // A round decided without a recorded reason says only that nobody was selected.
   return selection.notSelectedReason === null
     ? t('orchestratorGovernance.selection.outcome.NOT_SELECTED')
@@ -168,9 +164,7 @@ export function motionSummaryOutcome(t: TFunction, summary: OrchestratorMotionSu
     case 'RETAINED':
       return t('orchestratorGovernance.history.votes.outcome.RETAINED');
     case 'VOIDED':
-      return summary.voidReason === 'ORGANIZATION_ARCHIVED'
-        ? t('orchestratorGovernance.history.votes.outcome.ORGANIZATION_ARCHIVED')
-        : t('orchestratorGovernance.history.votes.outcome.NOT_RUN');
+      return t('orchestratorGovernance.history.votes.outcome.NOT_RUN');
   }
 }
 
@@ -184,9 +178,7 @@ export function selectionSummaryOutcome(t: TFunction, summary: OrchestratorSelec
     case 'NOT_SELECTED':
       return t('orchestratorGovernance.history.selections.outcome.NOT_SELECTED');
     case 'VOIDED':
-      return summary.voidReason === 'ORGANIZATION_ARCHIVED'
-        ? t('orchestratorGovernance.history.selections.outcome.ORGANIZATION_ARCHIVED')
-        : t('orchestratorGovernance.history.selections.outcome.NOT_RUN');
+      return t('orchestratorGovernance.history.selections.outcome.NOT_RUN');
   }
 }
 

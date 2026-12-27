@@ -85,7 +85,6 @@ export const koOrchestratorGovernance: LocaleShape<typeof enOrchestratorGovernan
       RETAINED: '팀장들이 {{name}}을(를) 유지하기로 했습니다.',
       notRunSignal: '실행되지 않아 무효가 되었습니다. 표결할 팀장을 실행하지 못해 정족수에 미치지 못했고, 시스템이 다시 시도합니다.',
       notRunOwner: '실행되지 않아 무효가 되었습니다. 표결할 팀장을 실행하지 못해 정족수에 미치지 못했습니다. 표결은 다시 요청할 수 있습니다.',
-      archived: '조직이 보관되어 표결이 결과 없이 끝났습니다.',
     },
   },
   selection: {
@@ -106,7 +105,6 @@ export const koOrchestratorGovernance: LocaleShape<typeof enOrchestratorGovernan
       CANDIDATES_DROPPED: '승인된 후보가 모두 취임 전에 빠졌습니다. 새 회차가 바로 열립니다.',
       REFERRED_TO_OWNER: '공정하게 판정할 팀장이 없어 사용자가 후보 가운데서 고릅니다.',
       NOT_RUN: '이 회차는 실행되지 못했습니다. 실행되지 못한 차례 때문에 후보나 검증자가 없었습니다. 실패한 회차로 세지 않으며, 시스템이 다시 시도합니다.',
-      ORGANIZATION_ARCHIVED: '조직이 보관되어 이 회차가 결과 없이 끝났습니다.',
     },
     failed: '실패한 회차로 셉니다.',
     notFailed: '실패한 회차로 세지 않습니다.',
@@ -239,7 +237,6 @@ export const koOrchestratorGovernance: LocaleShape<typeof enOrchestratorGovernan
         REPLACE: '교체',
         RETAINED: '유지',
         NOT_RUN: '무효: 실행되지 않음',
-        ORGANIZATION_ARCHIVED: '종료: 조직 보관',
       },
     },
     selections: {
@@ -250,7 +247,6 @@ export const koOrchestratorGovernance: LocaleShape<typeof enOrchestratorGovernan
         SELECTED: '선출됨',
         NOT_SELECTED: '선출 없음',
         NOT_RUN: '실행되지 않음',
-        ORGANIZATION_ARCHIVED: '종료: 조직 보관',
       },
     },
     decisions: {

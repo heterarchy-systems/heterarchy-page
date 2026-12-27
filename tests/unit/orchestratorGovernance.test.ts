@@ -105,7 +105,7 @@ describe('organization governance decoder', () => {
     ['3: exclusions not exactly the unresponsive electors', withMotion(orchestratorMotionWire({ exclusions: [] }))],
     ['3: electorateCount not the counted electors', withMotion(orchestratorMotionWire({ electorateCount: 3 }))],
     ['3: a closed vote without a tally', withMotion(closedOrchestratorMotionWire({ tally: null }))],
-    ['3: a void vote with a tally', withMotion(closedOrchestratorMotionWire({ outcome: 'VOIDED', voidReason: 'ORGANIZATION_ARCHIVED' }))],
+    ['3: a void vote with a tally', withMotion(closedOrchestratorMotionWire({ outcome: 'VOIDED', voidReason: 'NOT_RUN', proceedings: { ...(orchestratorMotionWire().proceedings as Wire), voidCause: 'NOT_RUN' } }))],
     ['3: a void reason on a vote that was not voided', withMotion(closedOrchestratorMotionWire({ voidReason: 'NOT_RUN' }))],
     ['3: NOT_RUN not matching the proceedings', withMotion(closedOrchestratorMotionWire({ outcome: 'VOIDED', voidReason: 'NOT_RUN', tally: null }))],
     [

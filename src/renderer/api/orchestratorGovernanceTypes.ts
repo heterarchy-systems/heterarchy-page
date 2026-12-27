@@ -29,8 +29,7 @@ export type OrchestratorSignalCloseReason =
   | 'COVERED_BY_OPEN_VOTE'
   | 'COVERED_BY_RETENTION'
   | 'COVERED_BY_REPLACEMENT'
-  | 'SEAT_CHANGED'
-  | 'ORGANIZATION_ARCHIVED';
+  | 'SEAT_CHANGED';
 export type ElectorStanding = 'COUNTED' | 'UNRESPONSIVE';
 export type OrchestratorStanding = 'SEATED' | 'REPLACEMENT_PENDING';
 export type RetentionSource = 'SIGNAL_VOTE' | 'OWNER_KEEP' | 'OWNER_KEEP_CURRENT';
@@ -40,7 +39,7 @@ export type LeaderDisqualifiedReason = Exclude<SuccessorDisqualifiedReason, 'EXC
 export type ReplacementState = 'PENDING' | 'SEATED' | 'KEPT';
 export type SeatBasis = 'CREATED' | 'SELECTED' | 'OWNER_APPOINTED';
 export type OrchestratorMotionOutcome = 'REPLACE' | 'RETAINED' | 'VOIDED';
-export type OrchestratorVoidReason = 'NOT_RUN' | 'ORGANIZATION_ARCHIVED';
+export type OrchestratorVoidReason = 'NOT_RUN';
 export type OrchestratorSelectionOutcome = 'SELECTED' | 'NOT_SELECTED' | 'VOIDED';
 export type OrchestratorNotSelectedReason =
   | 'NO_STANDING_CANDIDATE'

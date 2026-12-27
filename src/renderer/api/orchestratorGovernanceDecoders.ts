@@ -53,13 +53,13 @@ import { sameId } from '../../shared/ids';
 
 const SIGNAL_STATES: readonly RecallSignalState[] = ['PENDING', 'OPENED', 'ESCALATED', 'COVERED', 'DISMISSED'];
 const CLOSE_REASONS: readonly OrchestratorSignalCloseReason[] = [
-  'REPLACED', 'RETAINED', 'KEPT', 'COVERED_BY_OPEN_VOTE', 'COVERED_BY_RETENTION', 'COVERED_BY_REPLACEMENT', 'SEAT_CHANGED', 'ORGANIZATION_ARCHIVED',
+  'REPLACED', 'RETAINED', 'KEPT', 'COVERED_BY_OPEN_VOTE', 'COVERED_BY_RETENTION', 'COVERED_BY_REPLACEMENT', 'SEAT_CHANGED',
 ];
 const ELECTOR_STANDINGS: readonly ElectorStanding[] = ['COUNTED', 'UNRESPONSIVE'];
 const CANDIDATE_BLOCKS: readonly LeaderCandidateBlock[] = ['OPEN_RECALL', 'OPEN_RECALL_REVIEW', 'UNRESPONSIVE'];
 const LEADER_DISQUALIFIED: readonly LeaderDisqualifiedReason[] = ['NOT_EVALUABLE', 'BELOW_MINIMUM_WORK', 'NO_HIGH_DIFFICULTY_WORK', 'BELOW_MINIMUM_RATE'];
 const MOTION_OUTCOMES: readonly OrchestratorMotionOutcome[] = ['REPLACE', 'RETAINED', 'VOIDED'];
-const VOID_REASONS: readonly OrchestratorVoidReason[] = ['NOT_RUN', 'ORGANIZATION_ARCHIVED'];
+const VOID_REASONS: readonly OrchestratorVoidReason[] = ['NOT_RUN'];
 const SELECTION_OUTCOMES: readonly OrchestratorSelectionOutcome[] = ['SELECTED', 'NOT_SELECTED', 'VOIDED'];
 const NOT_SELECTED_REASONS: readonly OrchestratorNotSelectedReason[] = ['NO_STANDING_CANDIDATE', 'NO_ACCEPTED_CANDIDATE', 'EXACT_TIE', 'CANDIDATES_DROPPED', 'REFERRED_TO_OWNER'];
 const ELIGIBILITIES: readonly MemberEligibility[] = ['ELIGIBLE', 'OPEN_RECALL', 'OPEN_RECALL_REVIEW', 'UNRESPONSIVE'];

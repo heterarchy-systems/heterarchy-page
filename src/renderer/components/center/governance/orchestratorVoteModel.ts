@@ -33,7 +33,6 @@ function voteOutcome(t: TFunction, motion: OrchestratorMotion, name: string): Vo
     case 'RETAINED':
       return { kind: 'KEPT', detail: t('orchestratorGovernance.vote.result.RETAINED', { name }) };
     case 'VOIDED': {
-      if (motion.voidReason === 'ORGANIZATION_ARCHIVED') return { kind: 'VOID', detail: t('orchestratorGovernance.vote.result.archived') };
       // NOT_RUN: the system asks again on a ground; an owner's request is asked again by the owner.
       const key = motion.proceedings.origin === 'SIGNAL' ? 'orchestratorGovernance.vote.result.notRunSignal' : 'orchestratorGovernance.vote.result.notRunOwner';
       return { kind: 'VOID', detail: t(key) };

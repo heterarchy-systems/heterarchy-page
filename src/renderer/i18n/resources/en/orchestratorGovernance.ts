@@ -83,7 +83,6 @@ export const enOrchestratorGovernance = {
       RETAINED: 'The leaders voted to keep {{name}}.',
       notRunSignal: 'Void because it could not run: too few leaders could be run to reach the quorum. The system tries again.',
       notRunOwner: 'Void because it could not run: too few leaders could be run to reach the quorum. You can ask for the vote again.',
-      archived: 'The organization was archived, so the vote ended without a result.',
     },
   },
   selection: {
@@ -104,7 +103,6 @@ export const enOrchestratorGovernance = {
       CANDIDATES_DROPPED: 'Every accepted candidate dropped out before taking office. A new round opens at once.',
       REFERRED_TO_OWNER: 'No leader could judge the statements impartially, so you choose among the candidates.',
       NOT_RUN: 'This round could not be run: turns that never ran left it without a candidate or without a verifier. It is not a failed round; the system tries again.',
-      ORGANIZATION_ARCHIVED: 'The organization was archived, so this round ended without a result.',
     },
     failed: 'Counts as a failed round.',
     notFailed: 'Does not count as a failed round.',
@@ -237,7 +235,6 @@ export const enOrchestratorGovernance = {
         REPLACE: 'Replace',
         RETAINED: 'Kept',
         NOT_RUN: 'Void: could not run',
-        ORGANIZATION_ARCHIVED: 'Ended: organization archived',
       },
     },
     selections: {
@@ -248,7 +245,6 @@ export const enOrchestratorGovernance = {
         SELECTED: 'Selected',
         NOT_SELECTED: 'Nobody selected',
         NOT_RUN: 'Could not run',
-        ORGANIZATION_ARCHIVED: 'Ended: organization archived',
       },
     },
     decisions: {
