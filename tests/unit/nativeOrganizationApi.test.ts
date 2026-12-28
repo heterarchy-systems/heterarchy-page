@@ -147,7 +147,7 @@ describe('GatewayClient native organization routes', () => {
     );
     await client.mutateNativeTeam(ORG_ID, TEAM_ID, 'members/add', { requestId, expectedTeamRevision: 3, profileId: MEMBER_B_PROFILE_ID, role: null }, signal);
     await client.mutateNativeTeam(ORG_ID, TEAM_ID, 'members/remove', { requestId, expectedTeamRevision: 3, participationId: MEMBER_A_PARTICIPATION_ID }, signal);
-    await client.mutateNativeTeam(ORG_ID, TEAM_ID, 'retire', { requestId, expectedTeamRevision: 3 }, signal);
+    await client.mutateNativeTeam(ORG_ID, TEAM_ID, 'delete', { requestId, expectedTeamRevision: 3 }, signal);
 
     const teamBase = `/orchestrations/organizations/${ORG_ID}/teams/${TEAM_ID}`;
     expect(seen.map((r) => `${r.method} ${r.path}`)).toEqual([
@@ -157,7 +157,7 @@ describe('GatewayClient native organization routes', () => {
       `POST /orchestrations/organizations/${ORG_ID}/teams`,
       `POST ${teamBase}/members/add`,
       `POST ${teamBase}/members/remove`,
-      `POST ${teamBase}/retire`,
+      `POST ${teamBase}/delete`,
     ]);
     expect(seen[1]?.body).toEqual({
       requestId,
@@ -193,7 +193,7 @@ describe('GatewayClient native organization routes', () => {
       json({ code: 'ORG_TEAM_CAP_REACHED', message: 'team cap reached', retryable: false }, 409),
     );
     const failure: unknown = await client
-      .mutateNativeTeam(ORG_ID, TEAM_ID, 'retire', { requestId: parseRequestId('8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c'), expectedTeamRevision: 3 })
+      .mutateNativeTeam(ORG_ID, TEAM_ID, 'delete', { requestId: parseRequestId('8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c'), expectedTeamRevision: 3 })
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(GatewayHttpError);
     expect(nativeOrganizationFailureCode(failure)).toBe('ORG_TEAM_CAP_REACHED');
@@ -231,8 +231,8 @@ describe('NativeOrganizationCommands retry identity', () => {
     });
     const commands = new NativeOrganizationCommands(client);
 
-    await expect(commands.retireTeam(ORG_ID, TEAM_ID, { expectedTeamRevision: 3 })).rejects.toBeInstanceOf(GatewayHttpError);
-    await commands.retireTeam(ORG_ID, TEAM_ID, { expectedTeamRevision: 4 });
+    await expect(commands.deleteTeam(ORG_ID, TEAM_ID, { expectedTeamRevision: 3 })).rejects.toBeInstanceOf(GatewayHttpError);
+    await commands.deleteTeam(ORG_ID, TEAM_ID, { expectedTeamRevision: 4 });
 
     expect(bodyField(seen[1], 'expectedTeamRevision')).toBe(4);
     expect(bodyField(seen[1], 'requestId')).not.toBe(bodyField(seen[0], 'requestId'));

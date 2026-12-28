@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import type { ScheduledJobItem } from '../../../api/types';
-import { TW_BTN_CANCEL_PILL, TW_BTN_DANGER_CONFIRM_PILL, TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FOCUS_RING, TW_MODAL_BACKDROP, TW_MODAL_SURFACE } from '../../../styles/twTokens';
+import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FOCUS_RING } from '../../../styles/twTokens';
 import { AlertIcon, ArrowLeftIcon, ExternalLinkIcon, FolderOpenIcon, GitBranchIcon, PackageBoxIcon, PlusIcon, TrashIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels';
 import type { OrganizationTeamActions } from '../organizationTeamExecution';
@@ -111,22 +111,6 @@ function leadershipLine(t: TFunction, entry: NativeOrganizationTeam, profiles: r
   return t('organization.team.ledBy', { name: resolveProfileName(profiles, leadership.leaderProfileId, leader?.displayName ?? null) });
 }
 
-function RetireTeamDialog(props: { readonly teamName: string; readonly teamsLimit: number; readonly busy: boolean; readonly onCancel: () => void; readonly onConfirm: () => void }): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <div className={TW_MODAL_BACKDROP}>
-      <div role="alertdialog" aria-modal="true" aria-label={t('organization.team.retireTitle', { name: props.teamName })} className={TW_MODAL_SURFACE}>
-        <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('organization.team.retireTitle', { name: props.teamName })}</h3>
-        <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">{t('organization.team.retireBody', { limit: props.teamsLimit })}</p>
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" onClick={props.onCancel} className={TW_BTN_CANCEL_PILL}>{t('common.cancel')}</button>
-          <button type="button" disabled={props.busy} onClick={props.onConfirm} className={TW_BTN_DANGER_CONFIRM_PILL}>{t('organization.team.retire')}</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function FolderBreadcrumbRow(props: {
   readonly teamName: string;
   readonly onBackToOverview?: (() => void) | undefined;
@@ -189,7 +173,6 @@ function FolderHeaderActions(props: {
   readonly onStopTeam?: (() => void) | undefined;
   readonly onToggleAdd: () => void;
   readonly onSavePreset?: (() => void) | undefined;
-  readonly onRequestRetire: () => void;
   readonly onRequestDelete?: (() => void) | undefined;
 }): ReactElement | null {
   const { t } = useTranslation();
@@ -224,9 +207,6 @@ function FolderHeaderActions(props: {
               <span>{t('organization.team.savePreset')}</span>
             </button>
           ) : null}
-          <button type="button" onClick={props.onRequestRetire} className={`${TW_BTN_SECONDARY} ${TW_FOCUS_RING}`}>
-            <span>{t('organization.team.retire')}</span>
-          </button>
         </>
       ) : null}
       {props.onRequestDelete !== undefined ? (
@@ -255,7 +235,6 @@ function FolderHeaderBar(props: {
   readonly onBackToOverview?: (() => void) | undefined;
   readonly onToggleLaunch: () => void;
   readonly onToggleAdd: () => void;
-  readonly onRequestRetire: () => void;
   readonly onSavePreset?: (() => void) | undefined;
   readonly onRequestDelete?: (() => void) | undefined;
   readonly hasOpenRun: boolean;
@@ -318,7 +297,6 @@ function FolderHeaderBar(props: {
           onStopTeam={props.onStopTeam}
           onToggleAdd={props.onToggleAdd}
           onSavePreset={props.onSavePreset}
-          onRequestRetire={props.onRequestRetire}
           onRequestDelete={props.onRequestDelete}
         />
       </div>
@@ -530,56 +508,35 @@ function resolveUndoMemberTarget(
   return entry.members.some((m) => m.profileId === lastRemoved.profileId) ? null : lastRemoved;
 }
 
-function FolderDialogsHost(props: {
+function FolderRemoveMemberDialog(props: {
   readonly entry: NativeOrganizationTeam;
-  readonly teamsLimit: number;
+  readonly target: RemoveTeamMemberTarget;
   readonly busy: boolean;
-  readonly pendingRemove: RemoveTeamMemberTarget | null;
-  readonly confirmRetire: boolean;
   readonly actions: OrganizationTeamActions;
   readonly run: (action: () => Promise<void>, onDone?: () => void) => void;
-  readonly onCancelRemove: () => void;
+  readonly onClose: () => void;
   readonly onRemovedMember: (target: RemoveTeamMemberTarget) => void;
-  readonly onCloseRetire: () => void;
 }): ReactElement {
-  const { entry, actions, run } = props;
+  const { entry, target, actions, run } = props;
   return (
-    <>
-      {props.pendingRemove !== null ? (
-        <RemoveTeamMemberDialog
-          teamName={entry.team.name}
-          currentMemberCount={entry.members.length}
-          target={props.pendingRemove}
-          busy={props.busy}
-          onCancel={props.onCancelRemove}
-          onConfirm={() => {
-            const target = props.pendingRemove;
-            if (target === null) return;
-            props.onCancelRemove();
-            run(
-              () =>
-                actions.removeMember(entry.team.teamId, {
-                  expectedTeamRevision: entry.team.revision,
-                  participationId: target.participationId,
-                }),
-              () => props.onRemovedMember(target),
-            );
-          }}
-        />
-      ) : null}
-      {props.confirmRetire ? (
-        <RetireTeamDialog
-          teamName={entry.team.name}
-          teamsLimit={props.teamsLimit}
-          busy={props.busy}
-          onCancel={props.onCloseRetire}
-          onConfirm={() => {
-            props.onCloseRetire();
-            run(() => actions.retireTeam(entry.team.teamId, entry.team.revision));
-          }}
-        />
-      ) : null}
-    </>
+    <RemoveTeamMemberDialog
+      teamName={entry.team.name}
+      currentMemberCount={entry.members.length}
+      target={target}
+      busy={props.busy}
+      onCancel={props.onClose}
+      onConfirm={() => {
+        props.onClose();
+        run(
+          () =>
+            actions.removeMember(entry.team.teamId, {
+              expectedTeamRevision: entry.team.revision,
+              participationId: target.participationId,
+            }),
+          () => props.onRemovedMember(target),
+        );
+      }}
+    />
   );
 }
 
@@ -588,7 +545,6 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
   const { entry, ledger, profiles, activity, actions } = props;
   const { t } = useTranslation();
   const [panel, setPanel] = useState<FolderPanel>('none');
-  const [confirmRetire, setConfirmRetire] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<RemoveTeamMemberTarget | null>(null);
   const [lastRemoved, setLastRemoved] = useState<RemoveTeamMemberTarget | null>(null);
   const { busy, error, run } = useFolderAction();
@@ -622,7 +578,6 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
         onBackToOverview={props.onBackToOverview}
         onToggleLaunch={() => setPanel((prev) => (prev === 'launch' ? 'none' : 'launch'))}
         onToggleAdd={() => setPanel((prev) => (prev === 'add' ? 'none' : 'add'))}
-        onRequestRetire={() => setConfirmRetire(true)}
         onSavePreset={savePresetHandler !== undefined ? () => run(() => savePresetHandler(entry)) : undefined}
         onRequestDelete={deleteHandler !== undefined ? () => deleteHandler(entry) : undefined}
         hasOpenRun={hasOpenTeamRun(activity)}
@@ -677,18 +632,17 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
       ) : (
         <div className="py-2"><OrganizationTeamMemberList entry={entry} profiles={profiles} editable={editable} busy={busy} onRemove={requestRemoveMember} /></div>
       )}
-      <FolderDialogsHost
-        entry={entry}
-        teamsLimit={ledger.capacity.teamsLimit}
-        busy={busy}
-        pendingRemove={pendingRemove}
-        confirmRetire={confirmRetire}
-        actions={actions}
-        run={run}
-        onCancelRemove={() => setPendingRemove(null)}
-        onRemovedMember={setLastRemoved}
-        onCloseRetire={() => setConfirmRetire(false)}
-      />
+      {pendingRemove !== null ? (
+        <FolderRemoveMemberDialog
+          entry={entry}
+          target={pendingRemove}
+          busy={busy}
+          actions={actions}
+          run={run}
+          onClose={() => setPendingRemove(null)}
+          onRemovedMember={setLastRemoved}
+        />
+      ) : null}
     </article>
   );
 }

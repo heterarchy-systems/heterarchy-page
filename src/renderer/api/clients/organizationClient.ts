@@ -12,7 +12,7 @@ import { missionCommandRequest, organizationMissionPath, organizationMissionsPat
 import { decodeOrganizationSuccessorSelection, decodeOwnerDecisionResolve } from '../organizationSuccessionDecoders';
 import { decodeOwnerDecisionInbox } from '../ownerDecisionInboxDecoders';
 import { decodeProjectSituationBoardResponse } from '../situationBoardDecoders';
-import type { AddNativeTeamMemberRequest, CreateNativeOrganizationRequest, CreateNativeOrganizationResponse, CreateNativeTeamRequest, DeleteOrganizationResponse, NativeOrganizationLedger, NativeTeamMutationResponse, ProjectOrganization, ProjectOrganizationsResponse, RemoveNativeTeamMemberRequest, RetireNativeTeamRequest } from '../nativeOrganizationTypes';
+import type { AddNativeTeamMemberRequest, CreateNativeOrganizationRequest, CreateNativeOrganizationResponse, CreateNativeTeamRequest, DeleteOrganizationResponse, NativeOrganizationLedger, NativeTeamMutationResponse, ProjectOrganization, ProjectOrganizationsResponse, RemoveNativeTeamMemberRequest, DeleteNativeTeamRequest } from '../nativeOrganizationTypes';
 import type { NativeTeamAction } from '../nativeOrganizationWire';
 import type { OrchestratorAdvanceResponse, OrchestratorDecision, OrchestratorDecisionResolveBody, OrchestratorDecisionResolveResponse, OrchestratorGovernance, OrchestratorMotion, OrchestratorRecallOpenBody, OrchestratorRecallOpenResponse, OrchestratorSelection } from '../orchestratorGovernanceTypes';
 import type { DeleteOrganizationCollabResponse, OrganizationCollabInspection, OrganizationCollabLaunchRequest, OrganizationCollabListResponse } from '../organizationCollabTypes';
@@ -54,7 +54,7 @@ export async function createNativeTeam(ctx: GatewayClientContext, organizationId
     return decodeNativeTeamMutationResponse(raw, organizationId, request.teamId);
   }
 
-export async function mutateNativeTeam(ctx: GatewayClientContext, organizationId: string, teamId: string, action: NativeTeamAction, request: AddNativeTeamMemberRequest | RemoveNativeTeamMemberRequest | RetireNativeTeamRequest, signal?: AbortSignal): Promise<NativeTeamMutationResponse> {
+export async function mutateNativeTeam(ctx: GatewayClientContext, organizationId: string, teamId: string, action: NativeTeamAction, request: AddNativeTeamMemberRequest | RemoveNativeTeamMemberRequest | DeleteNativeTeamRequest, signal?: AbortSignal): Promise<NativeTeamMutationResponse> {
     assertExpectedTeamRevision(request.expectedTeamRevision);
     const raw = await ctx.requestJson('POST', organizationTeamActionPath(organizationId, teamId, action), buildMutateNativeTeamWireBody(action, request), signal);
     return decodeNativeTeamMutationResponse(raw, organizationId, teamId);

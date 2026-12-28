@@ -15,39 +15,42 @@ export interface TeamDeleteModalController {
 }
 
 export function useTeamDeleteModal(
+  teams: readonly NativeOrganizationTeam[],
   readOnly: boolean,
   actions: OrganizationTeamActions,
   onDeletedTeam?: (teamId: string) => void,
   onTeamCascadeDeleted?: (teamId: string) => void,
 ): TeamDeleteModalController {
   const { t } = useTranslation();
-  const [target, setTarget] = useState<NativeOrganizationTeam | null>(null);
+  const [targetId, setTargetId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const deleteFn = actions.deleteTeam;
-  const canDelete = !readOnly && deleteFn !== undefined;
+  // Read from the ledger: a retry after a stale revision must send the reloaded one.
+  const target = teams.find((entry) => entry.team.teamId === targetId) ?? null;
+  const canDelete = !readOnly;
 
   const requestDelete = (entry: NativeOrganizationTeam): void => {
     if (!canDelete) return;
     setErrorMessage(null);
-    setTarget(entry);
+    setTargetId(entry.team.teamId);
   };
 
   const cancel = (): void => {
     if (busy) return;
     setErrorMessage(null);
-    setTarget(null);
+    setTargetId(null);
   };
 
   const confirm = (): void => {
-    if (target === null || deleteFn === undefined || busy) return;
+    if (target === null || busy) return;
     const teamId = target.team.teamId;
     const expectedRev = target.team.revision;
     setBusy(true);
     setErrorMessage(null);
-    void deleteFn(teamId, expectedRev)
+    void actions
+      .deleteTeam(teamId, expectedRev)
       .then(() => {
-        setTarget(null);
+        setTargetId(null);
         onDeletedTeam?.(teamId);
         onTeamCascadeDeleted?.(teamId);
       })

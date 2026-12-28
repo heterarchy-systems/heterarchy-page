@@ -335,7 +335,6 @@ describe('DAG Runs collapsible Organization/Team folder isolation', () => {
         actions={{
           addMember: vi.fn(),
           removeMember: vi.fn(),
-          retireTeam: vi.fn(),
           deleteTeam,
           launchTeamDag: vi.fn(),
         }}

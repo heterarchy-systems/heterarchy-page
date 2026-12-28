@@ -3,7 +3,7 @@ import type {
   AddNativeTeamMemberRequest,
   CreateNativeTeamRequest,
   RemoveNativeTeamMemberRequest,
-  RetireNativeTeamRequest,
+  DeleteNativeTeamRequest,
 } from './nativeOrganizationTypes';
 
 export const NATIVE_ORGANIZATIONS_PATH = '/orchestrations/organizations';
@@ -79,7 +79,7 @@ export function organizationTeamsPath(organizationId: string): string {
   return `${NATIVE_ORGANIZATIONS_PATH}/${encodeURIComponent(organizationId)}/teams`;
 }
 
-export type NativeTeamAction = 'members/add' | 'members/remove' | 'retire' | 'delete';
+export type NativeTeamAction = 'members/add' | 'members/remove' | 'delete';
 
 export function organizationTeamActionPath(
   organizationId: string,
@@ -132,7 +132,7 @@ export function buildCreateNativeTeamWireBody(request: CreateNativeTeamRequest):
 
 export function buildMutateNativeTeamWireBody(
   action: NativeTeamAction,
-  request: AddNativeTeamMemberRequest | RemoveNativeTeamMemberRequest | RetireNativeTeamRequest,
+  request: AddNativeTeamMemberRequest | RemoveNativeTeamMemberRequest | DeleteNativeTeamRequest,
 ): Record<string, unknown> {
   if (action === 'members/add' && 'profileId' in request) {
     return {

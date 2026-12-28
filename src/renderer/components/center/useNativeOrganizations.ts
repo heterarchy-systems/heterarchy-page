@@ -57,8 +57,7 @@ export interface NativeOrganizationsController {
     teamId: string,
     input: { readonly expectedTeamRevision: number; readonly participationId: string },
   ) => Promise<void>;
-  readonly retireTeam: (teamId: string, expectedTeamRevision: number) => Promise<void>;
-  readonly deleteTeam?: ((teamId: string, expectedTeamRevision: number) => Promise<void>) | undefined;
+  readonly deleteTeam: (teamId: string, expectedTeamRevision: number) => Promise<void>;
   readonly missions: OrganizationMissionAccess;
   readonly governance: OrganizationGovernanceAccess;
 }
@@ -288,7 +287,6 @@ function useOrganizationControllerActions(params: {
   | 'createTeam'
   | 'addMember'
   | 'removeMember'
-  | 'retireTeam'
   | 'deleteTeam'
 > & {
   readonly applyTeamLeadership: (teamId: string, leadership: NativeTeamLeadership) => void;
@@ -372,9 +370,6 @@ function useOrganizationControllerActions(params: {
     },
     removeMember: async (teamId, input) => {
       await afterTeamMutation(commands.removeMember(requireOrganization(), teamId, input, signal()));
-    },
-    retireTeam: async (teamId, expectedTeamRevision) => {
-      await afterTeamMutation(commands.retireTeam(requireOrganization(), teamId, { expectedTeamRevision }, signal()));
     },
     deleteTeam: async (teamId, expectedTeamRevision) => {
       await afterTeamMutation(commands.deleteTeam(requireOrganization(), teamId, { expectedTeamRevision }, signal()));

@@ -354,6 +354,7 @@ export function OrganizationTeamsTab({
   const { blocked, blockText } = resolveBlockMessage(t, ledger, profiles, readOnly);
   const presetShelf = renderTeamPresetShelf(ledger, readOnly, teamPresets, onDeployTeamPreset);
   const deleteModal = useTeamDeleteModal(
+    ledger.teams,
     readOnly,
     actions,
     (deletedTeamId) => {

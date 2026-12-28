@@ -142,23 +142,6 @@ export class NativeOrganizationCommands {
     );
   }
 
-  public retireTeam(
-    organizationId: string,
-    teamId: string,
-    input: { readonly expectedTeamRevision: number },
-    signal?: AbortSignal,
-  ): Promise<NativeTeamMutationResponse> {
-    return this.run(`team:retire:${teamId}`, input, (ids) =>
-      this.client.mutateNativeTeam(
-        organizationId,
-        teamId,
-        'retire',
-        { requestId: ids.requestId, expectedTeamRevision: input.expectedTeamRevision },
-        signal,
-      ),
-    );
-  }
-
   public deleteTeam(
     organizationId: string,
     teamId: string,

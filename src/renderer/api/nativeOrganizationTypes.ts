@@ -193,12 +193,12 @@ export interface RemoveNativeTeamMemberRequest {
   readonly participationId: string;
 }
 
-export interface RetireNativeTeamRequest {
+export interface DeleteNativeTeamRequest {
   readonly requestId: RequestId;
   readonly expectedTeamRevision: number;
 }
 
-/** Shared response of team create / member add / member remove / retire. */
+/** Shared response of team create / member add / member remove / delete. */
 export interface NativeTeamMutationResponse {
   readonly team: NativeOrganizationTeam;
   readonly capacity: NativeOrganizationCapacity;

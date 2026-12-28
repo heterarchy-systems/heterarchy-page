@@ -282,7 +282,7 @@ function buildMockController(ledger: NativeOrganizationLedger): NativeOrganizati
     createOrganization: vi.fn(),
     deleteOrganization: vi.fn(() => Promise.resolve()),
     handleOrganizationsRemoved: vi.fn(),
-    createTeam: vi.fn(), addMember: vi.fn(), removeMember: vi.fn(), retireTeam: vi.fn(),
+    createTeam: vi.fn(), addMember: vi.fn(), removeMember: vi.fn(), deleteTeam: vi.fn(),
     governance: {
       reader: dummyGateway,
       commands: new OrganizationGovernanceCommands(dummyGateway),
@@ -585,7 +585,7 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
     const noopActions = {
       addMember: vi.fn(() => Promise.resolve()),
       removeMember: vi.fn(() => Promise.resolve()),
-      retireTeam: vi.fn(() => Promise.resolve()),
+      deleteTeam: vi.fn(() => Promise.resolve()),
       launchTeamDag: vi.fn(() => Promise.resolve()),
     };
 

@@ -147,7 +147,7 @@ describe('Organization screen on native organizations', () => {
       if (path.endsWith('/ledger')) {
         return json(ledgerWire({ teams: [organizationTeamWire({ team: { revision: serverRevision } })] }));
       }
-      if (method === 'POST' && path.endsWith('/retire')) {
+      if (method === 'POST' && path.endsWith('/delete')) {
         if (body?.expectedTeamRevision !== serverRevision) {
           return json({ code: 'STALE_TEAM_REVISION', message: 'stale', retryable: false }, 409);
         }
@@ -160,18 +160,18 @@ describe('Organization screen on native organizations', () => {
     serverRevision = 4; // someone else changed the team after it was loaded
     const ledgerLoadsBefore = seen.filter((r) => r.path.endsWith('/ledger')).length;
 
-    await user.click(screen.getByRole('button', { name: '팀 해체' }));
-    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '팀 해체' }));
+    await user.click(screen.getByRole('button', { name: '팀 삭제' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '팀 삭제' }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('작업하는 동안 이 팀이 바뀌었습니다');
     await waitFor(() => {
       expect(seen.filter((r) => r.path.endsWith('/ledger')).length).toBe(ledgerLoadsBefore + 1);
     });
 
-    await user.click(screen.getByRole('button', { name: '팀 해체' }));
-    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '팀 해체' }));
+    // The dialog stays open; its retry must send the reloaded revision.
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '팀 삭제' }));
     await waitFor(() => {
-      expect(seen.filter((r) => r.path.endsWith('/retire')).map((r) => r.body?.expectedTeamRevision)).toEqual([3, 4]);
+      expect(seen.filter((r) => r.path.endsWith('/delete')).map((r) => r.body?.expectedTeamRevision)).toEqual([3, 4]);
     });
   });
 
@@ -209,7 +209,7 @@ describe('Team formation limits', () => {
     return decodeNativeOrganizationLedger(ledgerWire({ capacity: capacityWire(capacity), teams: [] }), ORG_ID);
   }
 
-  it('disables forming a team at the team cap, counting retired teams', () => {
+  it('disables forming a team at the team cap', () => {
     const ledger = ledgerAt({ teamsUsed: 4, teamsLimit: 4 });
     render(
       <OrganizationTeamsTab
@@ -217,7 +217,7 @@ describe('Team formation limits', () => {
         profiles={PROFILES}
         {...idleTeamsProjection(ledger, PROFILES)}
         readOnly={false}
-        actions={{ addMember: vi.fn(), removeMember: vi.fn(), retireTeam: vi.fn(), launchTeamDag: vi.fn() }}
+        actions={{ addMember: vi.fn(), removeMember: vi.fn(), deleteTeam: vi.fn(), launchTeamDag: vi.fn() }}
         onOpenBuilder={vi.fn()}
       />,
     );
@@ -267,7 +267,7 @@ describe('Team formation limits', () => {
       ],
     });
     expect((await within(form).findByRole('alert')).textContent).toBe(
-      '이 조직은 이미 팀 한도에 도달했습니다. 해체한 팀도 포함됩니다.',
+      '이 조직은 이미 팀 한도에 도달했습니다.',
     );
   });
 

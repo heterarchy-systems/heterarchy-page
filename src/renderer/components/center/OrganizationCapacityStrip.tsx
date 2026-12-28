@@ -15,7 +15,7 @@ function InlineUsageMetric(props: {
   readonly label: string;
   readonly used: number;
   readonly limit: number;
-  readonly hint: string;
+  readonly hint?: string | undefined;
 }): ReactElement {
   const { t } = useTranslation();
   const reached = props.used >= props.limit;
@@ -120,7 +120,6 @@ export function OrganizationCapacityStrip({
           label={t('organization.overview.teams')}
           used={capacity.teamsUsed}
           limit={capacity.teamsLimit}
-          hint={t('organization.overview.teamsHint')}
         />
         <InlineUsageMetric
           testId="org-cap-agents"

@@ -393,7 +393,6 @@ function buildOrganizationTeamsTabProps(params: {
   const actions: OrganizationTeamActions = {
     addMember: params.controller.addMember,
     removeMember: params.controller.removeMember,
-    retireTeam: params.controller.retireTeam,
     deleteTeam: params.controller.deleteTeam,
     launchTeamDag: params.onLaunchTeamDag,
   };

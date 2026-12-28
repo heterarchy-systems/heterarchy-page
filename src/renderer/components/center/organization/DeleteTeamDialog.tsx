@@ -55,17 +55,13 @@ export function DeleteTeamDialog({
             {t('organization.team.deleteCascadeScope', {
               name: teamName,
               count: memberCount,
-              defaultValue:
-                '팀 삭제 시 "{{name}}"의 조직 슬롯·팀원({{count}}명) 배정 해제뿐 아니라 이 팀과 연결된 모든 DAG 실행 기록, 토론 세션, 예약 스케줄까지 함께 일괄 삭제됩니다.',
             })}
           </p>
           <p
             data-testid="org-delete-team-preserved-scope"
             className="text-[var(--muted-foreground)]"
           >
-            {t('organization.team.deleteCascadePreservedScope', {
-              defaultValue: '개인 에이전트 프로필과 저장된 프리셋만 보존됩니다.',
-            })}
+            {t('organization.team.deleteCascadePreservedScope')}
           </p>
         </div>
 
