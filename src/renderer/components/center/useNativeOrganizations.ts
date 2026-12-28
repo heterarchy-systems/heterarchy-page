@@ -69,6 +69,7 @@ type NativeOrganizationClient = Pick<
   | 'createProjectOrganization'
   | 'createNativeTeam'
   | 'mutateNativeTeam'
+  | 'deleteNativeTeam'
   | 'listOrganizationMissions'
   | 'getOrganizationMission'
   | 'sendOrganizationMissionCommand'

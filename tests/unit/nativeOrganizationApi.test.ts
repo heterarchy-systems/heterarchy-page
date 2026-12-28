@@ -144,7 +144,7 @@ describe('GatewayClient native organization routes', () => {
     );
     await client.mutateNativeTeam(ORG_ID, TEAM_ID, 'members/add', { requestId, expectedTeamRevision: 3, profileId: MEMBER_B_PROFILE_ID, role: null }, signal);
     await client.mutateNativeTeam(ORG_ID, TEAM_ID, 'members/remove', { requestId, expectedTeamRevision: 3, participationId: MEMBER_A_PARTICIPATION_ID }, signal);
-    await client.mutateNativeTeam(ORG_ID, TEAM_ID, 'delete', { requestId, expectedTeamRevision: 3 }, signal);
+    await client.deleteNativeTeam(ORG_ID, TEAM_ID, { requestId, expectedTeamRevision: 3 }, signal);
 
     const teamBase = `/orchestrations/organizations/${ORG_ID}/teams/${TEAM_ID}`;
     expect(seen.map((r) => `${r.method} ${r.path}`)).toEqual([
@@ -190,7 +190,7 @@ describe('GatewayClient native organization routes', () => {
       json({ code: 'ORG_TEAM_CAP_REACHED', message: 'team cap reached', retryable: false }, 409),
     );
     const failure: unknown = await client
-      .mutateNativeTeam(ORG_ID, TEAM_ID, 'delete', { requestId: parseRequestId('8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c'), expectedTeamRevision: 3 })
+      .deleteNativeTeam(ORG_ID, TEAM_ID, { requestId: parseRequestId('8c8c8c8c-8c8c-4c8c-8c8c-8c8c8c8c8c8c'), expectedTeamRevision: 3 })
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(GatewayHttpError);
     expect(nativeOrganizationFailureCode(failure)).toBe('ORG_TEAM_CAP_REACHED');
@@ -233,5 +233,15 @@ describe('NativeOrganizationCommands retry identity', () => {
 
     expect(bodyField(seen[1], 'expectedTeamRevision')).toBe(4);
     expect(bodyField(seen[1], 'requestId')).not.toBe(bodyField(seen[0], 'requestId'));
+  });
+
+  it('accepts the receipt of a repeated delete, but only for the requested team', async () => {
+    let teamId = TEAM_ID;
+    const { client } = makeRecordingClient(() => json({ organizationId: ORG_ID, teamId, deleted: true }));
+    const commands = new NativeOrganizationCommands(client);
+
+    await commands.deleteTeam(ORG_ID, TEAM_ID, { expectedTeamRevision: 3 });
+    teamId = MEMBER_A_PARTICIPATION_ID;
+    await expect(commands.deleteTeam(ORG_ID, TEAM_ID, { expectedTeamRevision: 3 })).rejects.toBeInstanceOf(WireDecodeError);
   });
 });

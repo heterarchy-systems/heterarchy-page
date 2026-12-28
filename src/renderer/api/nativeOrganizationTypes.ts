@@ -196,7 +196,7 @@ export interface DeleteNativeTeamRequest {
   readonly expectedTeamRevision: number;
 }
 
-/** Shared response of team create / member add / member remove / delete. */
+/** Shared response of team create / member add / member remove. */
 export interface NativeTeamMutationResponse {
   readonly team: NativeOrganizationTeam;
   readonly capacity: NativeOrganizationCapacity;

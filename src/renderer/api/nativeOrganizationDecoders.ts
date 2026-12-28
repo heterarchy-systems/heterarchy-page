@@ -317,6 +317,19 @@ export function decodeCreateNativeOrganizationResponse(
   return { organization, replayed };
 }
 
+/** A repeated delete answers with a receipt: the team is already gone, so there is no team record to return. */
+export function assertNativeTeamDeleted(value: unknown, organizationId: string, teamId: string): void {
+  const path = 'orchestration.organizationTeamDelete';
+  const rec = expectRecord(value, path);
+  if (rec.deleted === undefined) {
+    decodeNativeTeamMutationResponse(value, organizationId, teamId);
+    return;
+  }
+  if (rec.deleted !== true || rec.organizationId !== organizationId || rec.teamId !== teamId) {
+    throw new WireDecodeError(path, 'does not confirm the requested delete');
+  }
+}
+
 export function decodeNativeTeamMutationResponse(
   value: unknown,
   expectedOrganizationId: string,

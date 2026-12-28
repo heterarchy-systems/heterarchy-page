@@ -14,7 +14,7 @@ import { nativeOrganizationFailureCode } from './nativeOrganizationWire';
 
 export type NativeOrganizationCommandClient = Pick<
   GatewayClient,
-  'createProjectOrganization' | 'createNativeTeam' | 'mutateNativeTeam'
+  'createProjectOrganization' | 'createNativeTeam' | 'mutateNativeTeam' | 'deleteNativeTeam'
 >;
 
 interface AttemptIds {
@@ -147,12 +147,11 @@ export class NativeOrganizationCommands {
     teamId: string,
     input: { readonly expectedTeamRevision: number },
     signal?: AbortSignal,
-  ): Promise<NativeTeamMutationResponse> {
+  ): Promise<void> {
     return this.run(`team:delete:${teamId}`, input, (ids) =>
-      this.client.mutateNativeTeam(
+      this.client.deleteNativeTeam(
         organizationId,
         teamId,
-        'delete',
         { requestId: ids.requestId, expectedTeamRevision: input.expectedTeamRevision },
         signal,
       ),
