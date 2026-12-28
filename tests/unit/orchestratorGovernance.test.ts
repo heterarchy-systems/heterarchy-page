@@ -102,8 +102,9 @@ describe('organization governance decoder', () => {
       withMotion(orchestratorMotionWire({ ballotActs: [...(orchestratorMotionWire().ballotActs as Wire[]), { voter: LEADER_A, turnId: OTHER_ID, kind: 'NO', reason: 'r', invalidCode: null, recordedAtMs: ORG_OPENED_AT + 700_000 }] })),
     ],
     ['3: a ballot act from an unresponsive elector', withMotion(orchestratorMotionWire({ ballotActs: [{ voter: LEADER_C, turnId: ORG_BALLOT_A_TURN, kind: 'YES', reason: null, invalidCode: null, recordedAtMs: ORG_OPENED_AT + 700_000 }] }))],
-    ['3: exclusions not exactly the unresponsive electors', withMotion(orchestratorMotionWire({ exclusions: [] }))],
-    ['3: electorateCount not the counted electors', withMotion(orchestratorMotionWire({ electorateCount: 3 }))],
+    ['3: an unresponsive elector without an exclusion', withMotion(orchestratorMotionWire({ exclusions: [] }))],
+    ['3: a counted elector excluded', withMotion(orchestratorMotionWire({ exclusions: [LEADER_B, LEADER_C].map((member) => ({ member, reason: 'UNRESPONSIVE' })) }))],
+    ['3: electorateCount below the counted electors', withMotion(orchestratorMotionWire({ electorateCount: 1 }))],
     ['3: a closed vote without a tally', withMotion(closedOrchestratorMotionWire({ tally: null }))],
     ['3: a void vote with a tally', withMotion(closedOrchestratorMotionWire({ outcome: 'VOIDED', voidReason: 'NOT_RUN', proceedings: { ...(orchestratorMotionWire().proceedings as Wire), voidCause: 'NOT_RUN' } }))],
     ['3: a void reason on a vote that was not voided', withMotion(closedOrchestratorMotionWire({ voidReason: 'NOT_RUN' }))],
@@ -174,6 +175,24 @@ describe('organization governance decoder', () => {
     );
     expect(selection.selected?.participationId).toBe(MEMBER_A_PARTICIPATION_ID);
     expect(selection.replacementId).toBe(ORG_REPLACEMENT_ID);
+  });
+
+  it('decodes a vote and a round whose named leaders lost their rows with their deleted teams', () => {
+    const motion = closedOrchestratorMotionWire({ electorate: [electorWire(LEADER_A, TEAM_ID, 'Alpha')], opinions: [], ballotActs: [] });
+    expect(decodeOrchestratorMotionDetail({ motion }, { organizationId: ORG_ID, motionId: ORG_MOTION_ID }).electorateCount).toBe(2);
+    const selection = orchestratorSelectionWire({
+      state: 'CLOSED',
+      phase: 'VERIFICATION',
+      verifier: LEADER_C,
+      closedAtMs: ORG_OPENED_AT + 5_400_000,
+      outcome: 'SELECTED',
+      selected: LEADER_A,
+      countsAsFailedRound: false,
+      members: [orgMemberWire(LEADER_B, TEAM_2_ID, { candidacy: 'STOOD', result: 'DROPPED', rank: 1 })],
+      statements: [],
+      turns: [],
+    });
+    expect(decodeOrchestratorSelectionDetail({ selection }, { organizationId: ORG_ID, selectionId: ORG_SELECTION_ID }).members).toHaveLength(1);
   });
 
   it('refuses a detail read that is not the requested vote or round, or belongs to another organization', () => {

@@ -9,7 +9,8 @@ import type {
 
 /**
  * Invariants the wire guarantees that one object and its direct siblings decide. List order and counts across
- * history are not checked.
+ * history are not checked. A team delete removes its leader's row from a vote or round, but not the leader's name,
+ * exclusion or place in the frozen count, so rules about a named leader hold only while the row is there.
  */
 
 function unique(ids: readonly string[]): boolean {
@@ -22,14 +23,14 @@ export function checkOrchestratorMotion(motion: OrchestratorMotion, path: string
   const authors = motion.opinions.map((item) => item.author.participationId);
   const voters = motion.ballotActs.map((item) => item.voter.participationId);
   const excluded = motion.exclusions.map((item) => item.member.participationId);
-  check([...authors, ...voters, ...excluded].every((id) => electors.has(id)), path, 'names someone outside the electorate');
-  check(!electors.has(motion.subject.participationId), `${path}.electorate`, 'includes the Orchestrator under vote');
+  check([...authors, ...voters].every((id) => electors.has(id)), path, 'names someone outside the electorate');
+  check(![...electors.keys(), ...excluded].includes(motion.subject.participationId), `${path}.electorate`, 'includes the Orchestrator under vote');
   check(unique(authors), `${path}.opinions`, 'has two opinions of one elector');
   check(unique(voters), `${path}.ballotActs`, 'has two ballot acts of one elector');
   check(voters.every((id) => electors.get(id) === 'COUNTED'), `${path}.ballotActs`, 'only counted electors vote');
   const unresponsive = motion.electorate.filter((item) => item.standing === 'UNRESPONSIVE').map((item) => item.elector.participationId);
-  check(unique(excluded) && excluded.length === unresponsive.length && unresponsive.every((id) => excluded.includes(id)), `${path}.exclusions`, 'are exactly the unresponsive electors');
-  check(motion.electorateCount === motion.electorate.length - unresponsive.length, `${path}.electorateCount`, 'is the number of counted electors');
+  check(unique(excluded) && unresponsive.every((id) => excluded.includes(id)) && !excluded.some((id) => electors.get(id) === 'COUNTED'), `${path}.exclusions`, 'name every unresponsive elector once and no counted one');
+  check(motion.electorateCount >= motion.electorate.length - unresponsive.length, `${path}.electorateCount`, 'is below the number of counted electors');
   const closed = motion.state === 'CLOSED';
   check([motion.outcome, motion.closedAtMs].every((item) => (item !== null) === closed), path, 'has a result exactly when closed');
   check((motion.tally !== null) === (closed && motion.outcome !== 'VOIDED'), `${path}.tally`, 'is set exactly for a closed vote that was not void');
@@ -52,13 +53,13 @@ export function checkOrchestratorSelection(selection: OrchestratorSelection, pat
     `${path}.turns`,
     'a statement is asked only of an eligible, qualified leader without a fixed role',
   );
-  if (selection.verifier !== null) {
-    const verifier = members.get(selection.verifier.participationId);
-    check(verifier !== undefined && verifier.candidacy !== 'STOOD' && verifier.verifierPool !== null, `${path}.verifier`, 'is a pool member who did not stand');
+  const verifier = selection.verifier === null ? undefined : members.get(selection.verifier.participationId);
+  if (verifier !== undefined) {
+    check(verifier.candidacy !== 'STOOD' && verifier.verifierPool !== null, `${path}.verifier`, 'is a pool member who did not stand');
   }
-  if (selection.selected !== null) {
-    const chosen = members.get(selection.selected.participationId);
-    check(chosen !== undefined && chosen.result === 'ACCEPTED' && rankedFirstAccepted(chosen, selection.members), `${path}.selected`, 'is the best ranked accepted candidate');
+  const chosen = selection.selected === null ? undefined : members.get(selection.selected.participationId);
+  if (chosen !== undefined) {
+    check(chosen.result === 'ACCEPTED' && rankedFirstAccepted(chosen, selection.members), `${path}.selected`, 'is the best ranked accepted candidate');
   }
   checkFailedRoundFlag(selection, path);
 }
