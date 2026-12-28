@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import type { ScheduledJobItem } from '../../../api/types';
-import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FOCUS_RING } from '../../../styles/twTokens';
+import { TW_BTN_DESTRUCTIVE_PILL, TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FOCUS_RING } from '../../../styles/twTokens';
 import { AlertIcon, ArrowLeftIcon, ExternalLinkIcon, FolderOpenIcon, GitBranchIcon, PackageBoxIcon, PlusIcon, TrashIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../../types/uiModels';
 import type { OrganizationTeamActions } from '../organizationTeamExecution';
@@ -210,7 +210,7 @@ function FolderHeaderActions(props: {
           type="button"
           data-testid={`org-delete-team-${props.teamId}`}
           onClick={props.onRequestDelete}
-          className={`${TW_BTN_SECONDARY} text-[var(--error)] hover:border-[var(--error)]/40 ${TW_FOCUS_RING}`}
+          className={`${TW_BTN_DESTRUCTIVE_PILL} ${TW_FOCUS_RING}`}
         >
           <TrashIcon className="w-3.5 h-3.5" />
           <span>{t('organization.team.delete')}</span>
