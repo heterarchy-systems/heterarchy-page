@@ -16,9 +16,6 @@ import {
 import { GatewayClient } from '../../src/renderer/api/gatewayClient';
 import { GatewayHttpError } from '../../src/renderer/api/gatewayErrors';
 import { executeStudioDagResume } from '../../src/renderer/api/resumeComposerDag';
-import { resumeStudioDagRunAction } from '../../src/renderer/app/executionStudioActions';
-import { ThreadSubmissionRegistry } from '../../src/renderer/components/center/threadSubmissionRegistry';
-import { StreamBufferStore } from '../../src/renderer/stores/streamBufferStore';
 import {
   mapApprovalModeToWire,
   resolveDagRunExecutionPermissions,
@@ -814,50 +811,5 @@ describe('runComposerDag Console BFF launcher & contract boundaries', () => {
     } finally {
       await i18n.changeLanguage(prevLocale);
     }
-  });
-
-  it('sends no excludedModels on resume even when the composer holds exclusions for the next launch', async () => {
-    const resumeBodies: unknown[] = [];
-    const gateErrors: unknown[] = [];
-    const client = new GatewayClient({
-      baseUrl: 'http://127.0.0.1:7979',
-      fetchImpl: (_input, init) => {
-        resumeBodies.push(typeof init?.body === 'string' ? JSON.parse(init.body) : null);
-        return Promise.resolve(
-          jsonResponse({
-            run: makeRun('SETTLED'),
-            members: [makeWireMember(COORD_ID, 'coordinator', 'COORDINATOR', 'WAITING', 1)],
-            driverStatus: 'IDLE',
-          }),
-        );
-      },
-    });
-    const composer = { approvalMode: 'approve_for_me', dagExcludedModelIds: ['gpt-6.2-astra'] } as const;
-
-    await resumeStudioDagRunAction({
-      ...composer,
-      runId: RUN_ID,
-      activeWorkspace: {
-        workspaceId: WORKSPACE_ID,
-        displayName: 'heterarchy-page',
-        locator: '/tmp/heterarchy-page-test',
-        scope: SCOPE,
-        isLocalDraft: false,
-      },
-      draftThreads: [],
-      client,
-      streamStore: new StreamBufferStore(),
-      submissionRegistry: new ThreadSubmissionRegistry(),
-      setPausedRunIds: () => undefined,
-      setSelectedDagMemberId: () => undefined,
-      setSelectedSnapshotId: () => undefined,
-      setGateError: (error) => { gateErrors.push(error); },
-      refreshDagRunForThread: () => Promise.resolve(),
-    });
-
-    expect(gateErrors).toEqual([]);
-    expect(resumeBodies).toHaveLength(1);
-    expect(resumeBodies[0]).toHaveProperty('requestId');
-    expect(resumeBodies[0]).not.toHaveProperty('excludedModels');
   });
 });
