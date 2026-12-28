@@ -69,8 +69,8 @@ describe('Project duplicate prevention', () => {
       },
       {
         workspaceId: 'draft-unique',
-        displayName: 'heterarchy-broker',
-        locator: '/Users/dev/heterarchy/heterarchy-broker',
+        displayName: 'heterarchy-runner',
+        locator: '/Users/dev/heterarchy/heterarchy-runner',
         isLocalDraft: true,
       },
     ]);

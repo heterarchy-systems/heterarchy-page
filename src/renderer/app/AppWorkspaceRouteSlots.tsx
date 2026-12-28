@@ -295,12 +295,6 @@ export function SettingsRouteSlot({
       logsError={gateway.settingsCtrl.daemonLogsError}
       onRefreshLogs={() => { void gateway.settingsCtrl.refreshDaemonLogs(); }}
       onRetryGateway={() => { void gateway.bootstrapGateway(); }}
-      broker={gateway.settingsCtrl.broker}
-      brokerBusy={gateway.settingsCtrl.brokerBusy}
-      brokerError={gateway.settingsCtrl.brokerError}
-      onProbeBroker={gateway.settingsCtrl.handleProbeBroker}
-      onRecoverBrokerOwner={gateway.settingsCtrl.handleRecoverBrokerOwner}
-      onSaveBroker={gateway.settingsCtrl.handleSaveBroker}
       oauthMcpStatus={gateway.settingsCtrl.oauthMcpStatus}
       oauthMcpError={gateway.settingsCtrl.oauthMcpError}
       onRefreshOAuthMcpStatus={() => gateway.settingsCtrl.refreshOAuthMcpStatus()}

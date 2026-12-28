@@ -67,7 +67,6 @@ export interface AgentProfilesViewProps {
         targets: readonly { readonly profileId: string; readonly revision: number }[],
       ) => void | Promise<void>)
     | undefined;
-  readonly onRecoverBrokerOwner?: (() => void | Promise<void>) | undefined;
 }
 
 function ProfileSectionTabBar({
@@ -375,7 +374,6 @@ export function AgentProfilesView({
   onUpdateProfile,
   onRetireProfile,
   onRetireProfiles,
-  onRecoverBrokerOwner,
 }: AgentProfilesViewProps): ReactElement {
   const { t } = useTranslation();
   const [activeSection, setActiveSection] = useState<ProfileDirectorySection>('individual');
@@ -418,10 +416,8 @@ export function AgentProfilesView({
 
   const selection = useProfileDirectorySelection({
     visibleProfiles,
-    onRefreshProfiles,
     onRetireProfile,
     onRetireProfiles,
-    onRecoverBrokerOwner,
   });
   const { exitSelectMode } = selection;
 
@@ -476,9 +472,6 @@ export function AgentProfilesView({
         <ProfileErrorBanners
           errorMessage={errorMessage}
           actionError={selection.actionError}
-          canRecoverOwner={onRecoverBrokerOwner !== undefined}
-          isRecoveringOwner={selection.isRecoveringOwner}
-          onRecoverOwner={() => { void selection.handleInlineRecoverOwner(); }}
         />
 
         <ProfileDirectoryBody

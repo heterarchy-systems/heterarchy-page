@@ -125,55 +125,6 @@ describe('GatewayClient console endpoints', () => {
     });
   });
 
-  it('posts an empty body for broker probe and maps single_node + integer node_id + LEADER role on mutations', async () => {
-    const { client, calls } = makeClient({
-      mode: 'single_node',
-      broker_address: 'a',
-      operations_address: 'b',
-      tls_enabled: false,
-      quorum_size: 1,
-      fencing_epoch: 0,
-      healthy: false,
-      probed_at_ms: 0,
-      nodes: [],
-      updated_at_ms: 0,
-    });
-    await client.probeBroker();
-    expect(calls[0]?.url).toBe('https://gw.test/diagnostics/console/broker/probe');
-    expect(calls[0]?.body).toEqual({});
-
-    await client.saveBrokerSettings({
-      mode: 'single',
-      brokerAddress: '127.0.0.1:8811',
-      operationsAddress: '127.0.0.1:9811',
-      clusterNodes: [
-        {
-          nodeId: 'node-1',
-          brokerAddress: '127.0.0.1:8811',
-          operationsAddress: '127.0.0.1:9811',
-        },
-      ],
-      tlsEnabled: false,
-      quorumSize: 1,
-      fencingEpoch: 2,
-    });
-    expect(calls[1]?.body).toEqual({
-      mode: 'single_node',
-      broker_address: '127.0.0.1:8811',
-      operations_address: '127.0.0.1:9811',
-      cluster_nodes: [
-        {
-          node_id: 1,
-          broker_address: '127.0.0.1:8811',
-          operations_address: '127.0.0.1:9811',
-        },
-      ],
-      tls_enabled: false,
-      quorum_size: 1,
-      fencing_epoch: 2,
-    });
-  });
-
   it('hard-delete cutover: decodes cleaned console contracts without soft-delete fields and calls real delete endpoints', async () => {
     const batchClient = makeClient({
       projects: [

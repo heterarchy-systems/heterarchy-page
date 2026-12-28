@@ -8,8 +8,6 @@ import {
   useConsoleRuntimeSettings,
 } from '../api/runtimeSettingsHelpers';
 import type {
-  BrokerSettingsRequest,
-  BrokerSettingsResponse,
   CliSettingsResponse,
   CliToolKey,
   CreateProfileRequest,
@@ -310,71 +308,9 @@ function useProfilesController(params: {
   };
 }
 
-function useBrokerAndOAuthController(params: {
-  readonly client: GatewayClient;
-  readonly t: TFunction;
-}) {
-  const { client, t } = params;
-  const [broker, setBroker] = useState<BrokerSettingsResponse | null>(null);
-  const [brokerBusy, setBrokerBusy] = useState(false);
-  const [brokerError, setBrokerError] = useState<string | null>(null);
+function useOAuthMcpStatusController(client: GatewayClient) {
   const [oauthMcpStatus, setOauthMcpStatus] = useState<OAuthMcpStatusResponse | null>(null);
   const [oauthMcpError, setOauthMcpError] = useState<string | null>(null);
-
-  const refreshBrokerAndOAuth = async (signal?: AbortSignal): Promise<void> => {
-    const [brokerRes, oauthRes] = await Promise.allSettled([
-      client.getBrokerSettings(signal),
-      client.getOAuthMcpStatus(signal),
-    ]);
-    if (isAborted(signal)) return;
-    if (brokerRes.status === 'fulfilled') {
-      setBroker(brokerRes.value);
-      setBrokerError(null);
-    } else {
-      setBrokerError(
-        brokerRes.reason instanceof Error ? brokerRes.reason.message : t('errors.loadBroker'),
-      );
-    }
-    if (oauthRes.status === 'fulfilled') {
-      setOauthMcpStatus(oauthRes.value);
-      setOauthMcpError(null);
-    } else {
-      setOauthMcpError(
-        oauthRes.reason instanceof Error ? oauthRes.reason.message : t('errors.loadOAuthMcp'),
-      );
-    }
-  };
-
-  const runBrokerAction = async (action: () => Promise<BrokerSettingsResponse>): Promise<void> => {
-    setBrokerBusy(true);
-    setBrokerError(null);
-    try {
-      setBroker(await action());
-    } catch (error: unknown) {
-      setBrokerError(describeError(error, t('errors.brokerRequest')));
-    } finally {
-      setBrokerBusy(false);
-    }
-  };
-
-  const handleProbeBroker = (): Promise<void> => runBrokerAction(() => client.probeBroker());
-
-  const handleRecoverBrokerOwner = async (): Promise<void> => {
-    setBrokerBusy(true);
-    setBrokerError(null);
-    try {
-      setBroker(await client.recoverBrokerOwner());
-    } catch (error: unknown) {
-      const message = describeError(error, t('errors.brokerRecovery'));
-      setBrokerError(message);
-      throw error instanceof Error ? error : new Error(message);
-    } finally {
-      setBrokerBusy(false);
-    }
-  };
-
-  const handleSaveBroker = (req: BrokerSettingsRequest): Promise<void> =>
-    runBrokerAction(() => client.saveBrokerSettings(req));
 
   const refreshOAuthMcpStatus = (overrideClient?: GatewayClient): Promise<void> =>
     refreshOAuthMcpStatusSafely(
@@ -384,15 +320,8 @@ function useBrokerAndOAuthController(params: {
     );
 
   return {
-    broker,
-    brokerBusy,
-    brokerError,
     oauthMcpStatus,
     oauthMcpError,
-    refreshBrokerAndOAuth,
-    handleProbeBroker,
-    handleRecoverBrokerOwner,
-    handleSaveBroker,
     refreshOAuthMcpStatus,
   };
 }
@@ -541,10 +470,7 @@ export function useConsoleSettingsController(params: {
     gatewayErrors,
     t: params.t,
   });
-  const brokerOAuth = useBrokerAndOAuthController({
-    client: params.client,
-    t: params.t,
-  });
+  const oauthMcp = useOAuthMcpStatusController(params.client);
   const cliRuntimeLogs = useCliRuntimeAndLogsController({
     client: params.client,
     setClient: params.setClient,
@@ -553,9 +479,9 @@ export function useConsoleSettingsController(params: {
     appInfo: params.appInfo,
     setAppInfo: params.setAppInfo,
     quotaUsage: params.quotaUsage,
-    refreshOAuthMcpStatus: brokerOAuth.refreshOAuthMcpStatus,
+    refreshOAuthMcpStatus: oauthMcp.refreshOAuthMcpStatus,
     t: params.t,
   });
 
-  return { ...hub, ...profilesCtrl, ...brokerOAuth, ...cliRuntimeLogs };
+  return { ...hub, ...profilesCtrl, ...oauthMcp, ...cliRuntimeLogs };
 }

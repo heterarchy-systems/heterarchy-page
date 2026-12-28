@@ -489,7 +489,6 @@ export const enCore = {
     sectionMcp: 'Global Shared MCP',
     sectionPersonas: 'Discussion Personas & Moderation',
     sectionRuntime: 'Domain & Runtime',
-    sectionConnection: 'Broker Cluster',
     sectionSystem: 'System Health & Restart',
     sectionLogs: 'Module Logs & Traces',
     languageTitle: 'Language',
@@ -820,10 +819,6 @@ export const enCore = {
   errors: {
     loadSkills: 'Failed to load skills',
     loadProfiles: 'Failed to load profiles',
-    loadBroker: 'Failed to load broker settings',
-    loadOAuthMcp: 'Failed to load OAuth / MCP status',
-    brokerRequest: 'Broker request failed',
-    brokerRecovery: 'Broker owner recovery failed',
     detectCli: 'Failed to detect CLI tools',
     saveCliPath: 'Failed to save CLI path',
     updateCliEnabled: 'Failed to update CLI enabled state',

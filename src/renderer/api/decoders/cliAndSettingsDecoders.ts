@@ -1,50 +1,5 @@
-import { decodeStringList, enumOf, expectBoolean, expectEnum, expectInteger, expectNullable, expectNumber, expectOptionalField, expectRecord, expectString, field, listOf, nullableField, nullableOf, requireField, WireDecodeError } from '../../../shared/decode';
-import type { AntigravityQuotaWindow, AntigravityQuotas, BrokerMode, BrokerNodeStatus, BrokerSettingsResponse, ClaudeQuotaBucket, ClaudeQuotaWindow, ClaudeQuotas, CliErrorCode, CliLoginState, CliPathSource, CliQuotaIssue, CliQuotasResponse, CliRateLimitDetail, CliSettingsResponse, CliToolKey, CliToolStatus, CodexQuotaWindow, OAuthMcpStatusResponse, TurnLimitsResponse } from '../types';
-
-const WIRE_BROKER_MODES = ['single', 'single_node', 'cluster'] as const;
-
-function decodeBrokerMode(value: unknown, path: string): BrokerMode {
-  const raw = expectEnum(value, path, WIRE_BROKER_MODES);
-  return raw === 'cluster' ? 'cluster' : 'single';
-}
-
-function decodeBrokerNodeId(value: unknown, path: string): string {
-  if (typeof value === 'number') {
-    const num = expectNumber(value, path);
-    return `node-${String(num)}`;
-  }
-  return expectString(value, path);
-}
-
-function decodeBrokerNodeStatus(value: unknown, path: string): BrokerNodeStatus {
-  const rec = expectRecord(value, path);
-  return {
-    nodeId: field(rec, 'node_id', path, decodeBrokerNodeId),
-    brokerAddress: field(rec, 'broker_address', path, expectString),
-    operationsAddress: field(rec, 'operations_address', path, expectString),
-    brokerReachable: field(rec, 'broker_reachable', path, expectBoolean),
-    operationsReachable: field(rec, 'operations_reachable', path, expectBoolean),
-    healthOk: field(rec, 'health_ok', path, expectBoolean),
-  };
-}
-
-export function decodeBrokerSettingsResponse(value: unknown): BrokerSettingsResponse {
-  const path = 'diagnostics.broker';
-  const rec = expectRecord(value, path);
-  return {
-    mode: field(rec, 'mode', path, decodeBrokerMode),
-    brokerAddress: field(rec, 'broker_address', path, expectString),
-    operationsAddress: field(rec, 'operations_address', path, expectString),
-    tlsEnabled: field(rec, 'tls_enabled', path, expectBoolean),
-    quorumSize: field(rec, 'quorum_size', path, expectNumber),
-    fencingEpoch: field(rec, 'fencing_epoch', path, expectNumber),
-    healthy: field(rec, 'healthy', path, expectBoolean),
-    probedAtMs: field(rec, 'probed_at_ms', path, expectNumber),
-    nodes: field(rec, 'nodes', path, listOf(decodeBrokerNodeStatus)),
-    updatedAtMs: field(rec, 'updated_at_ms', path, expectNumber),
-    lastProbeDetail: expectOptionalField(rec, 'last_probe_detail', path, nullableOf(expectString)) ?? '',
-  };
-}
+import { decodeStringList, enumOf, expectBoolean, expectEnum, expectInteger, expectNullable, expectNumber, expectRecord, expectString, field, listOf, nullableField, requireField, WireDecodeError } from '../../../shared/decode';
+import type { AntigravityQuotaWindow, AntigravityQuotas, ClaudeQuotaBucket, ClaudeQuotaWindow, ClaudeQuotas, CliErrorCode, CliLoginState, CliPathSource, CliQuotaIssue, CliQuotasResponse, CliRateLimitDetail, CliSettingsResponse, CliToolKey, CliToolStatus, CodexQuotaWindow, OAuthMcpStatusResponse, TurnLimitsResponse } from '../types';
 
 const WIRE_CLI_TOOLS: readonly CliToolKey[] = ['codex', 'agy', 'claude'];
 

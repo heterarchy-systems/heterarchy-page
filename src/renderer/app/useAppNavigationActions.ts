@@ -122,7 +122,7 @@ function useRailViewNavigation(params: {
       isOnline: gateway.gatewayHealth === 'online',
       cliSettingsIsNull: gateway.settingsCtrl.cliSettings === null,
       refreshDaemonLogs: gateway.settingsCtrl.refreshDaemonLogs,
-      refreshBrokerAndOAuth: gateway.settingsCtrl.refreshBrokerAndOAuth,
+      refreshOAuthMcpStatus: () => gateway.settingsCtrl.refreshOAuthMcpStatus(),
       refreshCliSettings: gateway.settingsCtrl.refreshCliSettings,
       refreshRuntimeSettings: gateway.settingsCtrl.runtimeSettingsState.refresh,
       refreshDiscussionPersonas: gateway.discussionCtrl.refreshDiscussionPersonas,

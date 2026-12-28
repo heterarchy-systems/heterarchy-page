@@ -116,17 +116,16 @@ describe('AgentProfilesView', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('revision conflict');
   });
 
-  it('supports multi-select bulk profile deletion and inline Broker owner recovery on authority conflict', async () => {
+  it('supports multi-select bulk profile deletion and a retry after a failed attempt', async () => {
     const user = userEvent.setup();
     const onRetireProfiles = vi
       .fn<
         (targets: readonly { readonly profileId: string; readonly revision: number }[]) => Promise<void>
       >()
       .mockRejectedValueOnce(
-        new Error('The Broker coordination authority rejected the mutation for this owner.'),
+        new Error('revision conflict'),
       )
       .mockResolvedValue(undefined);
-    const onRecoverBrokerOwner = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
     const onRefreshProfiles = vi.fn();
 
     const multiProfiles: readonly AgentProfileViewItem[] = [
@@ -175,7 +174,6 @@ describe('AgentProfilesView', () => {
         onSelectProfile={vi.fn()}
         onRefreshProfiles={onRefreshProfiles}
         onRetireProfiles={onRetireProfiles}
-        onRecoverBrokerOwner={onRecoverBrokerOwner}
       />,
     );
 
@@ -187,17 +185,8 @@ describe('AgentProfilesView', () => {
     fireEvent.click(screen.getByTestId('select-profile-prof-3'), { shiftKey: true });
     expect(screen.getByTestId('bulk-delete-profiles-btn').textContent).toBe('선택 삭제 (3)');
 
-    // First attempt hits Broker owner conflict -> inline recovery button appears
     await user.click(screen.getByTestId('bulk-delete-profiles-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('inline-recover-broker-owner-btn')).not.toBeNull();
-    });
-
-    await user.click(screen.getByTestId('inline-recover-broker-owner-btn'));
-    await waitFor(() => {
-      expect(onRecoverBrokerOwner).toHaveBeenCalledTimes(1);
-      expect(onRefreshProfiles).toHaveBeenCalledTimes(1);
-    });
+    expect((await screen.findByRole('alert')).textContent).toBe('revision conflict');
 
     // Retry bulk deletion succeeds and exits select mode
     await user.click(screen.getByTestId('bulk-delete-profiles-btn'));

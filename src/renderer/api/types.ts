@@ -11,7 +11,7 @@ export * from './types/orchestration';
 export * from './types/consoleChat';
 export * from './types/mcpReceipt';
 export * from './types/mcpCliSync';
-export * from './types/brokerAndCli';
+export * from './types/cliAndSettings';
 export * from './types/discussion';
 export * from './types/notifications';
 export type * from './dagConvergenceTypes';

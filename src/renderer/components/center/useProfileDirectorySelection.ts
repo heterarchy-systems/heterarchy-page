@@ -59,27 +59,23 @@ export interface ProfileDirectorySelectionState {
   readonly effectiveSelectedIds: readonly string[];
   readonly allVisibleSelected: boolean;
   readonly isBulkRetiring: boolean;
-  readonly isRecoveringOwner: boolean;
   readonly actionError: string | null;
   readonly exitSelectMode: () => void;
   readonly handleToggleSelectMode: () => void;
   readonly handleToggleProfileChecked: (profileId: string, index: number, shiftKey: boolean) => void;
   readonly handleToggleSelectAll: () => void;
   readonly handleBulkRetire: () => Promise<void>;
-  readonly handleInlineRecoverOwner: () => Promise<void>;
   readonly handleRetireSingle: (profileId: string, revision: number) => void;
 }
 
 export interface UseProfileDirectorySelectionParams {
   readonly visibleProfiles: readonly AgentProfileViewItem[];
-  readonly onRefreshProfiles: () => void;
   readonly onRetireProfile?: ((profileId: string, revision: number) => void | Promise<void>) | undefined;
   readonly onRetireProfiles?:
     | ((
         targets: readonly { readonly profileId: string; readonly revision: number }[],
       ) => void | Promise<void>)
     | undefined;
-  readonly onRecoverBrokerOwner?: (() => void | Promise<void>) | undefined;
 }
 
 function selectRetireTargets(
@@ -94,16 +90,13 @@ function selectRetireTargets(
 
 export function useProfileDirectorySelection({
   visibleProfiles,
-  onRefreshProfiles,
   onRetireProfile,
   onRetireProfiles,
-  onRecoverBrokerOwner,
 }: UseProfileDirectorySelectionParams): ProfileDirectorySelectionState {
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [isBulkRetiring, setIsBulkRetiring] = useState(false);
-  const [isRecoveringOwner, setIsRecoveringOwner] = useState(false);
   const lastClickedIndexRef = useRef<number | null>(null);
 
   const visibleProfileIds = useMemo(
@@ -171,20 +164,6 @@ export function useProfileDirectorySelection({
     }
   };
 
-  const handleInlineRecoverOwner = async (): Promise<void> => {
-    if (onRecoverBrokerOwner === undefined || isRecoveringOwner) return;
-    setIsRecoveringOwner(true);
-    setActionError(null);
-    try {
-      await onRecoverBrokerOwner();
-      onRefreshProfiles();
-    } catch (error: unknown) {
-      setActionError(describeError(error));
-    } finally {
-      setIsRecoveringOwner(false);
-    }
-  };
-
   const handleRetireSingle = useCallback(
     (profileId: string, revision: number): void => {
       if (onRetireProfile === undefined) return;
@@ -202,14 +181,12 @@ export function useProfileDirectorySelection({
     effectiveSelectedIds,
     allVisibleSelected,
     isBulkRetiring,
-    isRecoveringOwner,
     actionError,
     exitSelectMode,
     handleToggleSelectMode,
     handleToggleProfileChecked,
     handleToggleSelectAll,
     handleBulkRetire,
-    handleInlineRecoverOwner,
     handleRetireSingle,
   };
 }

@@ -282,7 +282,7 @@ app.on('will-quit', () => {
 
 app.on('window-all-closed', () => {
   // Closing GUI windows exits only the Electron UI process on non-macOS;
-  // external Forge, Orchestration, Gateway, and Broker daemons remain running.
+  // external Forge, Orchestration, and Gateway daemons remain running.
   if (process.platform !== 'darwin') {
     app.quit();
   }

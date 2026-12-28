@@ -1,13 +1,13 @@
-// Domain client (brokerAndCliClient) — split from src/renderer/api/gatewayClient.ts.
+// Domain client (cliAndSettingsClient) — split from src/renderer/api/gatewayClient.ts.
 
 import { createRequestId } from '../../../shared/ids';
-import { decodeBrokerSettingsResponse, decodeCliQuotasResponse, decodeCliSettingsResponse, decodeCreateProfileResponse, decodeOAuthMcpStatusResponse, decodeRetireProfileResponse, decodeTurnLimitsResponse, decodeUpdateProfileConfigResponse } from '../decoders';
+import { decodeCliQuotasResponse, decodeCliSettingsResponse, decodeCreateProfileResponse, decodeOAuthMcpStatusResponse, decodeRetireProfileResponse, decodeTurnLimitsResponse, decodeUpdateProfileConfigResponse } from '../decoders';
 import { buildUpdateProfileConfigWireBody } from '../profileDecoders';
 import { buildUpdateRuntimeSettingsWireBody, decodeConsoleRuntimeSettingsResponse } from '../runtimeSettingsHelpers';
 import { deleteMcpRegistryServer as deleteMcpRegistryServerWire, fetchConsoleSystemHealth, fetchDiscoveredMcpCandidates, fetchMcpCliSyncStatus as fetchMcpCliSyncStatusWire, fetchMcpRegistry, postAutopilotPreflightCoverage, postConsoleDoctorRun, postResolveMcpRoleMount, preflightMcpRegistry as preflightMcpRegistryWire, probeMcpRegistryServer as probeMcpRegistryServerWire, putMcpRegistryServer, syncMcpRegistryServerPins as syncMcpRegistryServerPinsWire, syncMcpServerCliTargets as syncMcpServerCliTargetsWire } from '../wave2ConsoleClient';
 import type { ProfileId, ProfileRevision } from '../../../shared/ids';
 import type { ConsoleRuntimeSettingsResponse, UpdateConsoleRuntimeSettingsRequest } from '../runtimeSettingsHelpers';
-import type { BrokerSettingsRequest, BrokerSettingsResponse, CliQuotasResponse, CliSettingsResponse, CliToolKey, CreateProfileRequest, CreateProfileResponse, McpCliSyncOverviewResponse, McpRegistryPreflightResponse, OAuthMcpStatusResponse, PreflightMcpRegistryRequest, RetireProfileResponse, SyncMcpServerCliTargetsRequest, TurnLimitsResponse, UpdateProfileConfigRequest, UpdateProfileConfigResponse } from '../types';
+import type { CliQuotasResponse, CliSettingsResponse, CliToolKey, CreateProfileRequest, CreateProfileResponse, McpCliSyncOverviewResponse, McpRegistryPreflightResponse, OAuthMcpStatusResponse, PreflightMcpRegistryRequest, RetireProfileResponse, SyncMcpServerCliTargetsRequest, TurnLimitsResponse, UpdateProfileConfigRequest, UpdateProfileConfigResponse } from '../types';
 import type { ListMcpRegistryOptions } from '../wave2ConsoleClient';
 import type { AutopilotPreflightCoverageRequest, AutopilotPreflightCoverageResponse, ConsoleDoctorActionRequest, ConsoleDoctorReceiptResponse, ConsoleMcpRegistryProbeResponse, ConsoleMcpRegistryResponse, ConsoleSystemHealthResponse, DiscoveredMcpCandidatesResponse, ResolveMcpRoleMountRequest, ResolveMcpRoleMountResponse, UpsertMcpRegistryServerRequest } from '../wave2ConsoleTypes';
 import type { GatewayClientContext } from './clientContext';
@@ -47,56 +47,6 @@ export async function updateAgentProfile(ctx: GatewayClientContext, profileId: P
     const body = buildUpdateProfileConfigWireBody(createRequestId(), request);
     const raw = await ctx.requestJson('PUT', `/orchestrations/profiles/${profileId}/configuration`, body, signal);
     return decodeUpdateProfileConfigResponse(raw);
-  }
-
-export async function getBrokerSettings(ctx: GatewayClientContext, signal?: AbortSignal): Promise<BrokerSettingsResponse> {
-    const raw = await ctx.requestJson('GET', '/diagnostics/console/broker', undefined, signal);
-    return decodeBrokerSettingsResponse(raw);
-  }
-
-export async function probeBroker(ctx: GatewayClientContext, signal?: AbortSignal): Promise<BrokerSettingsResponse> {
-    const raw = await ctx.requestJson(
-      'POST',
-      '/diagnostics/console/broker/probe',
-      {},
-      signal,
-    );
-    return decodeBrokerSettingsResponse(raw);
-  }
-
-export async function recoverBrokerOwner(ctx: GatewayClientContext, signal?: AbortSignal): Promise<BrokerSettingsResponse> {
-    const raw = await ctx.requestJson(
-      'POST',
-      '/diagnostics/console/broker/recover-owner',
-      {},
-      signal,
-    );
-    return decodeBrokerSettingsResponse(raw);
-  }
-
-export async function saveBrokerSettings(ctx: GatewayClientContext, request: BrokerSettingsRequest, signal?: AbortSignal): Promise<BrokerSettingsResponse> {
-    const wireBody = {
-      mode: request.mode === 'single' ? 'single_node' : 'cluster',
-      broker_address: request.brokerAddress,
-      operations_address: request.operationsAddress,
-      cluster_nodes: request.clusterNodes.map((node) => {
-        const digits = node.nodeId.replace(/\D+/g, '');
-        const parsedId = digits.length > 0 ? Number.parseInt(digits, 10) : Number.NaN;
-        if (!Number.isSafeInteger(parsedId) || parsedId <= 0) {
-          throw new RangeError(`Invalid cluster nodeId "${node.nodeId}": expected positive integer identifier`);
-        }
-        return {
-          node_id: parsedId,
-          broker_address: node.brokerAddress,
-          operations_address: node.operationsAddress,
-        };
-      }),
-      tls_enabled: request.tlsEnabled,
-      quorum_size: request.quorumSize,
-      fencing_epoch: request.fencingEpoch,
-    };
-    const raw = await ctx.requestJson('POST', '/diagnostics/console/broker', wireBody, signal);
-    return decodeBrokerSettingsResponse(raw);
   }
 
 export async function getCliSettings(ctx: GatewayClientContext, signal?: AbortSignal): Promise<CliSettingsResponse> {

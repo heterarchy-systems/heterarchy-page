@@ -491,7 +491,6 @@ export const koCore: LocaleShape<typeof enCore> = {
     sectionMcp: '전역 공용 MCP',
     sectionPersonas: '토론 페르소나 · 중재',
     sectionRuntime: '도메인 · 런타임',
-    sectionConnection: 'Broker 클러스터',
     sectionSystem: '시스템 상태 · 재기동',
     sectionLogs: '모듈 로그 · 트레이스',
     languageTitle: '언어',
@@ -822,10 +821,6 @@ export const koCore: LocaleShape<typeof enCore> = {
   errors: {
     loadSkills: '스킬을 불러오지 못했습니다',
     loadProfiles: '프로필을 불러오지 못했습니다',
-    loadBroker: 'Broker 설정을 불러오지 못했습니다',
-    loadOAuthMcp: 'OAuth / MCP 상태를 불러오지 못했습니다',
-    brokerRequest: 'Broker 요청에 실패했습니다',
-    brokerRecovery: 'Broker 소유권 복구에 실패했습니다',
     detectCli: 'CLI 도구를 감지하지 못했습니다',
     saveCliPath: 'CLI 경로를 저장하지 못했습니다',
     updateCliEnabled: 'CLI 사용 여부를 변경하지 못했습니다',

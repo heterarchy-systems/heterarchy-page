@@ -111,7 +111,6 @@ export function ProfilesRouteSlot({ gateway, derived }: PrimaryViewsContext): Re
       onUpdateProfile={gateway.settingsCtrl.handleUpdateProfile}
       onRetireProfile={gateway.settingsCtrl.handleRetireProfile}
       onRetireProfiles={gateway.settingsCtrl.handleRetireProfiles}
-      onRecoverBrokerOwner={gateway.settingsCtrl.handleRecoverBrokerOwner}
     />
   );
 }

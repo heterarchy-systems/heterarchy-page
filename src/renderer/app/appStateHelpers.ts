@@ -116,7 +116,7 @@ export function triggerRailViewRefreshes(params: {
   readonly isOnline: boolean;
   readonly cliSettingsIsNull: boolean;
   readonly refreshDaemonLogs: () => Promise<void> | void;
-  readonly refreshBrokerAndOAuth: () => Promise<void> | void;
+  readonly refreshOAuthMcpStatus: () => Promise<void> | void;
   readonly refreshCliSettings: () => Promise<void> | void;
   readonly refreshRuntimeSettings: () => Promise<void> | void;
   readonly refreshDiscussionPersonas: () => Promise<void> | void;
@@ -128,7 +128,7 @@ export function triggerRailViewRefreshes(params: {
   if (params.skipInitialFetch === true) return;
   if (params.view === 'settings') {
     void params.refreshDaemonLogs();
-    void params.refreshBrokerAndOAuth();
+    void params.refreshOAuthMcpStatus();
     void params.refreshCliSettings();
     void params.refreshRuntimeSettings();
     if (params.isOnline) void params.refreshDiscussionPersonas();

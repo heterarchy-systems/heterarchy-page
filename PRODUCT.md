@@ -20,7 +20,7 @@ Unlike single-stream chat wrappers or opaque autonomous loops, Heterarchy separa
 
 ## Operating Context
 
-- Runs as a cross-platform Electron + React 19 + TypeScript + Vite console (`src/main`, `src/preload`, `src/renderer`, `src/shared`) communicating over HTTP and SSE with external `heterarchy-gateway`, `heterarchy-orchestration`, `heterarchy-forge`, `heterarchy-runner`, and `heterarchy-broker` services.
+- Runs as a cross-platform Electron + React 19 + TypeScript + Vite console (`src/main`, `src/preload`, `src/renderer`, `src/shared`) communicating over HTTP and SSE with external `heterarchy-gateway`, `heterarchy-orchestration`, `heterarchy-forge`, and `heterarchy-runner` services.
 - Defaults to local loopback (`http://127.0.0.1:7979`) with zero pre-baked personal domains; registering an HTTPS domain in Settings applies uniformly to remote Gateway connectivity and OAuth 2.0 Protected Resource / Streamable HTTP MCP endpoints (`/.well-known/*`, `/mcp`).
 - Operators author and validate `.toml` personas (up to 32 KiB, domain-categorized, non-overwriting IDs) in Settings and assign models, reasoning effort, backstage scouts, and skills per participant inside the Discussion Room.
 - Excluded external build/cache roots are configured at runtime or via environment variables (`HETERARCHY_EXCLUDED_BUILD_ROOT`) rather than hardcoded host paths.
@@ -28,7 +28,7 @@ Unlike single-stream chat wrappers or opaque autonomous loops, Heterarchy separa
 ## Capabilities and Constraints
 
 - **Cross-platform portability:** Product workflows, copy, and path handling must not assume macOS-only usage; platform-specific service helpers (such as `launchd` module restart or `.app` packaging) degrade cleanly with honest status messages on other platforms.
-- **GUI–daemon lifecycle independence:** Closing the window or quitting the console never terminates external `gateway`, `orchestration`, `forge`, `runner`, or `broker` processes or active agent runs.
+- **GUI–daemon lifecycle independence:** Closing the window or quitting the console never terminates external `gateway`, `orchestration`, `forge`, or `runner` processes or active agent runs.
 - **Sandboxed boundary & strict wire decoding:** Electron runs with `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, and strict CSP; every IPC and HTTP/SSE payload is narrowed from `unknown` through explicit runtime decoders.
 - **Language & repository hygiene:** Primary operational UI copy is Korean; technical identifiers, paths, and wire codes remain exact. Source and tests must never hardcode personal domains, usernames, or machine-specific volume paths.
 - **Architecture ratchet:** Production modules under `src/` must satisfy `scripts/verify-architecture.mjs` (`0` runtime cycles and bounded file/function/component complexity).

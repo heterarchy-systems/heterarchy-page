@@ -17,9 +17,6 @@ interface ProfileDirectoryHeaderProps {
 interface ProfileErrorBannersProps {
   readonly errorMessage: string | null;
   readonly actionError: string | null;
-  readonly canRecoverOwner: boolean;
-  readonly isRecoveringOwner: boolean;
-  readonly onRecoverOwner: () => void;
 }
 
 interface ProfileBulkSelectToolbarProps {
@@ -37,37 +34,13 @@ interface ProfileEmptyStateProps {
   readonly gatewayUrl: string;
 }
 
-function ErrorAlertRow({
-  message,
-  showRecoverButton,
-  isRecoveringOwner,
-  onRecoverOwner,
-}: {
-  readonly message: string;
-  readonly showRecoverButton: boolean;
-  readonly isRecoveringOwner: boolean;
-  readonly onRecoverOwner: () => void;
-}): ReactElement {
-  const { t } = useTranslation();
+function ErrorAlertRow({ message }: { readonly message: string }): ReactElement {
   return (
     <div
       role="alert"
-      className="px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)] flex flex-wrap items-center justify-between gap-2"
+      className="px-3.5 py-2.5 rounded-xl border border-[var(--error)]/30 bg-[var(--error-soft)] text-xs text-[var(--error)]"
     >
-      <span>{message}</span>
-      {showRecoverButton ? (
-        <button
-          type="button"
-          data-testid="inline-recover-broker-owner-btn"
-          disabled={isRecoveringOwner}
-          onClick={onRecoverOwner}
-          className={`px-2.5 py-1 rounded-lg bg-[var(--card)] border border-[var(--error)]/35 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:opacity-45 cursor-pointer ${TW_FOCUS_RING}`}
-        >
-          {isRecoveringOwner
-            ? t('admin.profiles.recoveringOwner')
-            : t('admin.profiles.recoverOwner')}
-        </button>
-      ) : null}
+      {message}
     </div>
   );
 }
@@ -130,37 +103,15 @@ export function ProfileDirectoryHeader({
   );
 }
 
-/** Renders profile load and mutation errors with inline Broker owner recovery when applicable. */
+/** Renders profile load and mutation errors. */
 export function ProfileErrorBanners({
   errorMessage,
   actionError,
-  canRecoverOwner,
-  isRecoveringOwner,
-  onRecoverOwner,
-}: ProfileErrorBannersProps): ReactElement | null {
-  const combinedError = actionError ?? errorMessage;
-  if (combinedError === null) {
-    return null;
-  }
-  const isAuthorityConflict = combinedError.includes('Broker coordination authority');
+}: ProfileErrorBannersProps): ReactElement {
   return (
     <>
-      {errorMessage !== null ? (
-        <ErrorAlertRow
-          message={errorMessage}
-          showRecoverButton={isAuthorityConflict && actionError === null && canRecoverOwner}
-          isRecoveringOwner={isRecoveringOwner}
-          onRecoverOwner={onRecoverOwner}
-        />
-      ) : null}
-      {actionError !== null ? (
-        <ErrorAlertRow
-          message={actionError}
-          showRecoverButton={isAuthorityConflict && canRecoverOwner}
-          isRecoveringOwner={isRecoveringOwner}
-          onRecoverOwner={onRecoverOwner}
-        />
-      ) : null}
+      {errorMessage !== null ? <ErrorAlertRow message={errorMessage} /> : null}
+      {actionError !== null ? <ErrorAlertRow message={actionError} /> : null}
     </>
   );
 }

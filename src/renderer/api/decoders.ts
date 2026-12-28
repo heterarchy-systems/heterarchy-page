@@ -44,7 +44,7 @@ export {
   decodeOptionalRunMcpExecutionReceipt,
   decodeRunMcpExecutionReceipt,
 } from './decoders/mcpReceiptDecoders';
-export { decodeBrokerSettingsResponse, decodeCliSettingsResponse, decodeCliQuotasResponse, decodeOAuthMcpStatusResponse, decodeTurnLimitsResponse } from './decoders/brokerAndCliDecoders';
+export { decodeCliSettingsResponse, decodeCliQuotasResponse, decodeOAuthMcpStatusResponse, decodeTurnLimitsResponse } from './decoders/cliAndSettingsDecoders';
 export { decodeDiscussionHarnessTemplate } from './decoders/discussionHarnessDecoders';
 export { decodeDiscussionAdrReceipt, decodeDiscussionPlanHandoffResponse, decodeDiscussionAdrDraftResponse, decodeCommitDiscussionAdrResponse, decodeVerifyDiscussionCitationsResponse, decodeDiscussionSourceSnippetResponse } from './decoders/discussionArtifactDecoders';
 export { decodeDiscussionSessionResponse, decodeDiscussionListResponse, decodeDiscussionDeleteResponse } from './decoders/discussionSessionDecoders';

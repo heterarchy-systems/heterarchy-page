@@ -2,8 +2,6 @@ import type { ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_GATEWAY_URL } from '../../../shared/ipc';
 import type {
-  BrokerSettingsRequest,
-  BrokerSettingsResponse,
   CliSettingsResponse,
   CliToolKey,
   ConsoleProjectItem,
@@ -34,8 +32,6 @@ import {
   type SystemHealthClient,
 } from '../system-health/SystemHealthDoctorPanel';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
-import { BrokerSettingsCard } from './BrokerSettingsCard';
-import { BrokerLogCard } from './BrokerStatusPanels';
 import { DaemonLogsSection } from './DaemonLogsSection';
 import { DesktopNotificationSettingsCard } from './DesktopNotificationSettingsCard';
 import type { McpCatalogClient } from './mcpCatalogDataOps';
@@ -49,7 +45,6 @@ export type SettingsSectionId =
   | 'mcp'
   | 'personas'
   | 'runtime'
-  | 'connection'
   | 'system'
   | 'logs';
 
@@ -62,12 +57,6 @@ export interface SettingsViewProps {
   readonly logsError: string | null;
   readonly onRefreshLogs: () => void;
   readonly onRetryGateway: () => void;
-  readonly broker?: BrokerSettingsResponse | null | undefined;
-  readonly brokerBusy?: boolean | undefined;
-  readonly brokerError?: string | null | undefined;
-  readonly onProbeBroker?: (() => void | Promise<void>) | undefined;
-  readonly onRecoverBrokerOwner?: (() => void | Promise<void>) | undefined;
-  readonly onSaveBroker?: ((request: BrokerSettingsRequest) => void | Promise<void>) | undefined;
   readonly oauthMcpStatus?: OAuthMcpStatusResponse | null | undefined;
   readonly oauthMcpError?: string | null | undefined;
   readonly onRefreshOAuthMcpStatus?: (() => void | Promise<void>) | undefined;
@@ -133,7 +122,6 @@ const SETTINGS_NAV_GROUPS = [
     groupKey: 'settings.groupRuntimeSystem',
     items: [
       { id: 'runtime', labelKey: 'settings.sectionRuntime' },
-      { id: 'connection', labelKey: 'settings.sectionConnection' },
       { id: 'system', labelKey: 'settings.sectionSystem' },
       { id: 'logs', labelKey: 'settings.sectionLogs' },
     ],
@@ -300,20 +288,6 @@ export function SettingsSectionPanel({
             error={props.oauthMcpError}
             onRefresh={props.onRefreshOAuthMcpStatus}
           />
-        </div>
-      );
-    case 'connection':
-      return (
-        <div className="space-y-5">
-          <BrokerSettingsCard
-            broker={props.broker}
-            busy={props.brokerBusy ?? false}
-            error={props.brokerError}
-            onProbe={props.onProbeBroker}
-            onRecoverOwner={props.onRecoverBrokerOwner}
-            onSave={props.onSaveBroker}
-          />
-          <BrokerLogCard broker={props.broker} daemonLogs={props.daemonLogs} />
         </div>
       );
     case 'system':

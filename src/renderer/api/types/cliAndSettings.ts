@@ -1,4 +1,4 @@
-// Domain API types (brokerAndCli) — split from src/renderer/api/types.ts.
+// Domain API types (cliAndSettings) — split from src/renderer/api/types.ts.
 
 
 import type { AgentProfile, ExecutionPreference } from '../profileTypes';
@@ -22,47 +22,6 @@ export interface CreateProfileResponse {
 
 export interface RetireProfileResponse {
   readonly profile: AgentProfile;
-}
-
-export type BrokerMode = 'single' | 'cluster';
-
-export interface BrokerClusterNodeSpec {
-  readonly nodeId: string;
-  readonly brokerAddress: string;
-  readonly operationsAddress: string;
-}
-
-export interface BrokerSettingsRequest {
-  readonly mode: BrokerMode;
-  readonly brokerAddress: string;
-  readonly operationsAddress: string;
-  readonly clusterNodes: readonly BrokerClusterNodeSpec[];
-  readonly tlsEnabled: boolean;
-  readonly quorumSize: number;
-  readonly fencingEpoch: number;
-}
-
-export interface BrokerNodeStatus {
-  readonly nodeId: string;
-  readonly brokerAddress: string;
-  readonly operationsAddress: string;
-  readonly brokerReachable: boolean;
-  readonly operationsReachable: boolean;
-  readonly healthOk: boolean;
-}
-
-export interface BrokerSettingsResponse {
-  readonly mode: BrokerMode;
-  readonly brokerAddress: string;
-  readonly operationsAddress: string;
-  readonly tlsEnabled: boolean;
-  readonly quorumSize: number;
-  readonly fencingEpoch: number;
-  readonly healthy: boolean;
-  readonly probedAtMs: number;
-  readonly nodes: readonly BrokerNodeStatus[];
-  readonly updatedAtMs: number;
-  readonly lastProbeDetail: string;
 }
 
 export type CliToolKey = 'codex' | 'agy' | 'claude';
