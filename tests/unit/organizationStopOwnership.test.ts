@@ -56,7 +56,6 @@ function ledger(): NativeOrganizationLedger {
         workspaceId: WORKSPACE_ID,
         name: 'Owner team',
         purpose: 'Owns the run',
-        state: 'active',
         revision: 1,
         createdBy: {
           key: 'owner',

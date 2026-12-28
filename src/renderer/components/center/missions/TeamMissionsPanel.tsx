@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import { AlertIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
-import { isRetiredTeam } from '../organizationLedgerUi';
 import { describeMissionError } from './missionErrors';
 import { MissionIdle } from './MissionIdle';
 import { participantNamer } from './missionPeople';
@@ -30,10 +29,9 @@ export interface TeamMissionsPanelProps {
   readonly missionFocus?: TeamMissionFocus | null | undefined;
 }
 
-function PanelNotices({ controller, readOnly, retired }: {
+function PanelNotices({ controller, readOnly }: {
   readonly controller: TeamMissionsController;
   readonly readOnly: boolean;
-  readonly retired: boolean;
 }): ReactElement {
   const { t } = useTranslation();
   const { failure, changed, loading, overview } = controller;
@@ -52,7 +50,6 @@ function PanelNotices({ controller, readOnly, retired }: {
       ) : null}
       {overview === null && loading ? <p className="text-xs text-[var(--muted-foreground)]">{t('organizationMission.view.loading')}</p> : null}
       {readOnly ? <p className="text-xs text-[var(--muted-foreground)]">{t('organizationMission.view.readOnlyArchived')}</p> : null}
-      {!readOnly && retired ? <p className="text-xs text-[var(--muted-foreground)]">{t('organizationMission.view.readOnlyRetired')}</p> : null}
     </>
   );
 }
@@ -68,8 +65,7 @@ export function TeamMissionsPanel(props: TeamMissionsPanelProps): ReactElement {
     void refresh();
   }, [refresh, refreshTick]);
   const nowMs = useNow();
-  const retired = isRetiredTeam(entry);
-  const editable = !readOnly && !retired;
+  const editable = !readOnly;
   const { mission, overview } = controller;
   const view: MissionView | null =
     mission === null
@@ -87,9 +83,9 @@ export function TeamMissionsPanel(props: TeamMissionsPanelProps): ReactElement {
         };
   return (
     <div className="space-y-4">
-      <PanelNotices controller={controller} readOnly={readOnly} retired={retired} />
+      <PanelNotices controller={controller} readOnly={readOnly} />
       {view !== null ? (
-        <MissionWorkspace view={view} teamRetired={retired && !readOnly} onBack={() => { controller.viewMission(null); }} />
+        <MissionWorkspace view={view} onBack={() => { controller.viewMission(null); }} />
       ) : null}
       {view === null && overview !== null ? (
         <MissionIdle

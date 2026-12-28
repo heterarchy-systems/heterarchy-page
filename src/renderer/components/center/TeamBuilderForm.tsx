@@ -13,7 +13,6 @@ import { TW_BTN_PRIMARY, TW_BTN_SECONDARY, TW_FIELD_LABEL, TW_INPUT } from '../.
 import { PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import {
-  countedAgentProfileIds,
   describeOrganizationError,
   eligibleMemberProfiles,
   normalizedRoleLabel,
@@ -50,7 +49,6 @@ export function TeamBuilderForm({
   const { t } = useTranslation();
   const maxSize = Math.max(TEAM_SIZE_MIN, Math.min(TEAM_SIZE_MAX, ledger.capacity.teamMembersLimit));
   const candidates = useMemo(() => eligibleMemberProfiles(ledger, profiles), [ledger, profiles]);
-  const counted = useMemo(() => countedAgentProfileIds(ledger), [ledger]);
   const skillGroups = useMemo(
     () => buildPersonaSkillOptionGroups(availableSkills),
     [availableSkills],
@@ -65,11 +63,10 @@ export function TeamBuilderForm({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const newAgentsSelected = [...selected.keys()].filter((id) => !counted.has(id)).length;
   const pickBlockFor = (profileId: string): PickBlock => {
     if (selected.has(profileId)) return null;
     if (selected.size >= size) return 'sizeReached';
-    if (!counted.has(profileId) && newAgentsSelected >= freeAgentSlots) return 'agentCapReached';
+    if (selected.size >= freeAgentSlots) return 'agentCapReached';
     return null;
   };
   const anyBlock: PickBlock =

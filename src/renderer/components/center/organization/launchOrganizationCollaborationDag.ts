@@ -8,7 +8,6 @@ import type {
   OrganizationCollabLaunchRequest,
 } from '../../../api/organizationCollabTypes';
 import type { ComposerApprovalMode, DagRunExecutionPermissions } from '../../../api/types';
-import { isRetiredTeam } from '../organizationLedgerUi';
 import type { OrganizationMultiTeamLaunchRequest } from './organizationViewContracts';
 
 export type OrganizationMultiTeamLaunchClient = Pick<
@@ -29,20 +28,20 @@ export interface OrganizationCollaborationLaunchResult {
   readonly run: { readonly dagRunId: string };
 }
 
-function activeStaffedTeams(ledger: NativeOrganizationLedger): readonly NativeOrganizationTeam[] {
-  return ledger.teams.filter((entry) => !isRetiredTeam(entry) && entry.members.length > 0);
+function staffedTeams(ledger: NativeOrganizationLedger): readonly NativeOrganizationTeam[] {
+  return ledger.teams.filter((entry) => entry.members.length > 0);
 }
 
 function resolveExplicitTeamIds(
   ledger: NativeOrganizationLedger,
   requestedTeamIds: readonly string[],
 ): readonly string[] {
-  const activeIds = new Set(activeStaffedTeams(ledger).map((entry) => entry.team.teamId));
+  const staffedIds = new Set(staffedTeams(ledger).map((entry) => entry.team.teamId));
   const deduped: string[] = [];
   const seen = new Set<string>();
   for (const rawId of requestedTeamIds) {
     const trimmed = rawId.trim();
-    if (trimmed.length === 0 || seen.has(trimmed) || !activeIds.has(trimmed)) continue;
+    if (trimmed.length === 0 || seen.has(trimmed) || !staffedIds.has(trimmed)) continue;
     seen.add(trimmed);
     deduped.push(trimmed);
   }
@@ -92,7 +91,7 @@ export function buildOrganizationCollaborationLaunchRequest(params: {
   if (trimmedPrompt.length === 0) {
     throw new Error('Collaboration prompt must not be empty');
   }
-  const staffed = activeStaffedTeams(ledger);
+  const staffed = staffedTeams(ledger);
   if (staffed.length === 0) {
     throw new Error('Organization collaboration requires at least 1 active team with members');
   }

@@ -25,7 +25,7 @@ import type {
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
 import { i18n } from '../../i18n';
 import type { AgentProfileView, ApprovalMode } from '../types/uiModels';
-import { isRetiredTeam, scheduledDiscussionDebaterCount } from './organizationLedgerUi';
+import { scheduledDiscussionDebaterCount } from './organizationLedgerUi';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
 import { describeError } from '../../api/gatewayErrors';
 
@@ -342,8 +342,8 @@ export interface ScheduleFormTeamChoice {
 }
 
 /**
- * Teams the form offers: the active teams of `organizationId` from its loaded ledger (retired teams are
- * not offered), plus the team of the schedule being edited so saving never drops its current target.
+ * Teams the form offers: the teams of `organizationId` from its loaded ledger, plus the team of the
+ * schedule being edited so saving never drops its current target.
  */
 export function resolveFormTeamChoices(
   ledger: NativeOrganizationLedger | null,
@@ -369,14 +369,12 @@ function ledgerTeamChoices(
   ) {
     return [];
   }
-  return ledger.teams
-    .filter((entry) => !isRetiredTeam(entry))
-    .map((entry) => ({
-      organizationId,
-      teamId: entry.team.teamId,
-      name: entry.team.name,
-      discussionDebaters: scheduledDiscussionDebaterCount(entry),
-    }));
+  return ledger.teams.map((entry) => ({
+    organizationId,
+    teamId: entry.team.teamId,
+    name: entry.team.name,
+    discussionDebaters: scheduledDiscussionDebaterCount(entry),
+  }));
 }
 
 /** The edited schedule's own team, listed while its organization (or no organization, if legacy) is shown. */

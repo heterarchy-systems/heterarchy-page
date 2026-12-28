@@ -17,7 +17,6 @@ const MISSION_FAILURE_KEYS = {
   IDENTITY_CONFLICT: 'organizationMission.errors.IDENTITY_CONFLICT',
   ORGANIZATION_SCOPE_CONFLICT: 'organizationMission.errors.ORGANIZATION_SCOPE_CONFLICT',
   ORGANIZATION_NOT_ACTIVE: 'organizationMission.errors.ORGANIZATION_NOT_ACTIVE',
-  TEAM_NOT_ACTIVE: 'organizationMission.errors.TEAM_NOT_ACTIVE',
   MISSION_ALREADY_OPEN: 'organizationMission.errors.MISSION_ALREADY_OPEN',
   MISSION_NOT_OPEN: 'organizationMission.errors.MISSION_NOT_OPEN',
   PLAN_CONFLICT: 'organizationMission.errors.PLAN_CONFLICT',

@@ -223,7 +223,6 @@ function loadedTeamName(
 }
 
 const BLOCKED_REASON_KEYS = {
-  blocked_team_retired: 'admin.scheduled.blockedReason.teamRetired',
   blocked_team_missing: 'admin.scheduled.blockedReason.teamMissing',
   blocked_team_empty: 'admin.scheduled.blockedReason.teamEmpty',
   blocked_team_roster_insufficient: 'admin.scheduled.blockedReason.rosterInsufficient',

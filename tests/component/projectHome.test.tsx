@@ -35,7 +35,7 @@ const ADOPTED_PROJECT = {
 };
 
 const DISMISSED_RUN_ID = '99999999-9999-4999-8999-999999999999';
-const RETIRED_TEAM_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const OTHER_WORKSPACE_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -151,7 +151,7 @@ describe('ProjectHomeView boundary contracts', () => {
     vi.restoreAllMocks();
   });
 
-  it('selects an adopted project from the launcher, submits on home with project.workspaceId + forceNewThread -> thread, renders dismissed active run, replacement, "외 3건", and active-only team counts', async () => {
+  it('selects an adopted project from the launcher, submits on home with project.workspaceId + forceNewThread -> thread, renders dismissed active run, replacement, "외 3건", and team counts', async () => {
     rememberSelectedProject(PROJECT_ID);
     const seen: { method: string; path: string; body: unknown }[] = [];
     let folderStatus = 'UNCERTAIN';
@@ -159,8 +159,8 @@ describe('ProjectHomeView boundary contracts', () => {
       summaryWire({ missionId: `00000000-0000-4000-8000-${String(idx).padStart(12, '0')}`, purpose: `Mission ${String(idx)}` }),
     );
 
-    const ledgerWithRetired = ledgerWire({
-      capacity: capacityWire({ teamsUsed: 3 }),
+    const ledgerWithTwoTeams = ledgerWire({
+      capacity: capacityWire({ teamsUsed: 2 }),
       teams: [
         organizationTeamWire({
           team: { teamId: TEAM_ID, organizationId: ORG_ID, name: 'Team Led', purpose: 'Core', state: 'active', revision: 1, createdAtMs: 1_000, updatedAtMs: 1_000 },
@@ -175,9 +175,6 @@ describe('ProjectHomeView boundary contracts', () => {
             members: [memberWire('5f5f5f5f-5f5f-4f5f-8f5f-5f5f5f5f5f5f', '7b7b7b7b-7b7b-4b7b-8b7b-7b7b7b7b7b7b', 'Luna', 'Dev')],
             leadership: { state: 'LEADERLESS', basis: 'CREATED', leaderParticipationId: null, leaderProfileId: null, revision: 1, updatedAtMs: 1_000 },
           },
-        }),
-        organizationTeamWire({
-          team: { teamId: RETIRED_TEAM_ID, organizationId: ORG_ID, name: 'Team Retired', purpose: 'Old', state: 'retired', revision: 2, createdAtMs: 1_000, updatedAtMs: 2_000 },
         }),
       ],
     });
@@ -264,7 +261,7 @@ describe('ProjectHomeView boundary contracts', () => {
             }),
           );
         }
-        if (path === `/orchestrations/organizations/${ORG_ID}/ledger`) return Promise.resolve(json(ledgerWithRetired));
+        if (path === `/orchestrations/organizations/${ORG_ID}/ledger`) return Promise.resolve(json(ledgerWithTwoTeams));
         if (path === `/orchestrations/organizations/${ORG_ID}/governance`) return Promise.resolve(json(orchestratorPendingGovWire()));
         if (path === `/orchestrations/organizations/${ORG_ID}/teams/${TEAM_ID}/missions`) {
           return Promise.resolve(json(missionListWire(thirtyTwoMissions)));
@@ -302,7 +299,7 @@ describe('ProjectHomeView boundary contracts', () => {
     expect(await within(homeView).findByTestId('home-open-gov-orchestratorReplacement')).toBeTruthy();
     expect((await within(homeView).findByTestId('home-missions-more')).textContent).toBe('외 3건');
 
-    // Organization summary shows active-only teams (2, NOT 3 from capacity) and neutral leaderless label (1).
+    // Organization summary shows the teams (2) and a neutral leaderless label (1).
     expect(within(homeView).getByTestId('home-org-summary').textContent).toContain('팀 2개');
     expect(within(homeView).getByTestId('home-org-leaderless').textContent).toContain('오케스트레이터 직접 담당 1개');
     // G6 scheduleAttentionCount > 0 with no named schedules renders clean count-only copy (no dangling "외 N건").
@@ -442,7 +439,7 @@ describe('ProjectHomeView boundary contracts', () => {
       expect(inspectionSignal?.aborted).toBe(false);
     });
     expect(screen.getByRole('heading', { name: 'Alpha run' })).toBeTruthy();
-    ui.rerender(view({ ...project, workspaceId: parseWorkspaceId(RETIRED_TEAM_ID) }));
+    ui.rerender(view({ ...project, workspaceId: parseWorkspaceId(OTHER_WORKSPACE_ID) }));
     await screen.findByRole('alert');
     await act(async () => {
       deliver(json({ events: [], nextAfterSeq: null, hasMore: false }));

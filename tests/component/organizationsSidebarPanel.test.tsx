@@ -419,7 +419,6 @@ describe('OrganizationsSidebarPanel & multi-organization lifecycle', () => {
             orchestrator_profile_id: CEO_A_PROFILE,
             created_profile_ids: [],
             reused_profile_ids: [CEO_A_PROFILE],
-            retired_team_ids: [],
             created_team_ids: [],
           }),
           { status: 200 },

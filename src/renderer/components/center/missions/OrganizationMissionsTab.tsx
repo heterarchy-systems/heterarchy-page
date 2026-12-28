@@ -4,7 +4,7 @@ import type { NativeOrganizationLedger } from '../../../api/nativeOrganizationTy
 import { TW_CARD, TW_FIELD_LABEL, TW_INPUT_COMPACT } from '../../../styles/twTokens';
 import { OrganizationHierarchyIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
-import { isRetiredTeam, defaultTeamId } from '../organizationLedgerUi';
+import { defaultTeamId } from '../organizationLedgerUi';
 import { TeamMissionsPanel } from './TeamMissionsPanel';
 import type { OrganizationMissionAccess, OrganizationMissionFocus } from './useTeamMissions';
 
@@ -69,7 +69,7 @@ export function OrganizationMissionsTab(props: OrganizationMissionsTabProps): Re
           >
             {ledger.teams.map((item) => (
               <option key={item.team.teamId} value={item.team.teamId}>
-                {isRetiredTeam(item) ? `${item.team.name} (${t('organization.team.stateRetired')})` : item.team.name}
+                {item.team.name}
               </option>
             ))}
           </select>

@@ -13,10 +13,6 @@ import {
 } from '../../api/nativeOrganizationWire';
 import type { AgentProfileView } from '../types/uiModels';
 
-export function isRetiredTeam(entry: NativeOrganizationTeam): boolean {
-  return entry.team.state === 'retired';
-}
-
 export function isActiveProfile(profile: AgentProfileView): boolean {
   return profile.lifecycleState.toUpperCase() !== 'RETIRED';
 }
@@ -60,40 +56,16 @@ export function scheduledDiscussionDebaterCount(entry: NativeOrganizationTeam): 
 /** A scheduled discussion is blocked by the gateway until it has at least this many debaters. */
 export const SCHEDULED_DISCUSSION_MIN_DEBATERS = 2;
 
-/** Profiles that already hold a home team in this organization (members of a non-retired team). */
-export function homeTeamProfileIds(ledger: NativeOrganizationLedger): ReadonlySet<string> {
-  const ids = new Set<string>();
-  for (const entry of ledger.teams) {
-    if (isRetiredTeam(entry)) continue;
-    for (const member of entry.members) {
-      if (member.profileId !== null) ids.add(member.profileId);
-    }
-  }
-  return ids;
-}
-
-/** Agents the organization already counts toward its agent limit (Orchestrator and every member). */
-export function countedAgentProfileIds(ledger: NativeOrganizationLedger): ReadonlySet<string> {
-  const ids = new Set<string>([ledger.organization.orchestrator.profileId]);
-  for (const entry of ledger.teams) {
-    for (const member of entry.members) {
-      if (member.profileId !== null) ids.add(member.profileId);
-    }
-  }
-  return ids;
-}
-
 /** Profiles that may join a team in this organization: active, not the Orchestrator, no home team. */
 export function eligibleMemberProfiles(
   ledger: NativeOrganizationLedger,
   profiles: readonly AgentProfileView[],
 ): readonly AgentProfileView[] {
-  const taken = homeTeamProfileIds(ledger);
-  const orchestratorId = ledger.organization.orchestrator.profileId;
-  return profiles.filter(
-    (profile) =>
-      isActiveProfile(profile) && profile.profileId !== orchestratorId && !taken.has(profile.profileId),
-  );
+  const taken = new Set<string | null>([ledger.organization.orchestrator.profileId]);
+  for (const entry of ledger.teams) {
+    for (const member of entry.members) taken.add(member.profileId);
+  }
+  return profiles.filter((profile) => isActiveProfile(profile) && !taken.has(profile.profileId));
 }
 
 export function remainingAgentSlots(capacity: NativeOrganizationCapacity): number {
@@ -107,13 +79,8 @@ export function teamCreateBlock(
   profiles: readonly AgentProfileView[],
 ): TeamCreateBlock | null {
   if (ledger.capacity.teamsUsed >= ledger.capacity.teamsLimit) return 'teamCap';
-  const counted = countedAgentProfileIds(ledger);
-  const eligible = eligibleMemberProfiles(ledger, profiles);
-  const freeAgents = remainingAgentSlots(ledger.capacity);
-  if (eligible.length < 2) return 'noProfiles';
-  const alreadyCounted = eligible.filter((p) => counted.has(p.profileId)).length;
-  const reachable = alreadyCounted + Math.min(freeAgents, eligible.length - alreadyCounted);
-  if (reachable < 2) return 'agentCap';
+  if (eligibleMemberProfiles(ledger, profiles).length < 2) return 'noProfiles';
+  if (remainingAgentSlots(ledger.capacity) < 2) return 'agentCap';
   return null;
 }
 
@@ -129,7 +96,6 @@ const FAILURE_MESSAGE_KEYS = {
   HOME_TEAM_CONFLICT: 'organization.errors.homeTeamConflict',
   ORCHESTRATOR_TEAM_MEMBERSHIP_FORBIDDEN: 'organization.errors.orchestratorMembership',
   STALE_TEAM_REVISION: 'organization.errors.staleTeamRevision',
-  TEAM_NOT_ACTIVE: 'organization.errors.teamNotActive',
   TEAM_BUSY: 'organization.errors.teamBusy',
   ORGANIZATION_COORDINATOR_REQUIRED: 'organization.errors.coordinatorRequired',
   ORG_STAFFING_BIND_INCOMPLETE: 'organization.errors.staffingBindIncomplete',
@@ -162,8 +128,6 @@ export function normalizedRoleLabel(role: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/** The first active team, else the first team at all. */
 export function defaultTeamId(ledger: NativeOrganizationLedger): string | null {
-  const active = ledger.teams.find((entry) => !isRetiredTeam(entry)) ?? ledger.teams[0];
-  return active?.team.teamId ?? null;
+  return ledger.teams[0]?.team.teamId ?? null;
 }

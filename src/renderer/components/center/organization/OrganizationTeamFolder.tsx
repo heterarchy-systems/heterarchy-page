@@ -11,7 +11,7 @@ import { OrganizationTeamMemberList } from '../OrganizationTeamMemberList';
 import { TeamDagLaunchForm } from '../TeamDagLaunchForm';
 import { TeamMemberAddForm } from '../TeamMemberAddForm';
 import { TeamScheduleSummary } from '../TeamScheduleSummary';
-import { countedAgentProfileIds, describeOrganizationError, eligibleMemberProfiles, isRetiredTeam, remainingAgentSlots, resolveProfileName } from '../organizationLedgerUi';
+import { describeOrganizationError, eligibleMemberProfiles, remainingAgentSlots, resolveProfileName } from '../organizationLedgerUi';
 import type { ScheduleTeamTarget } from '../scheduledFormHelpers';
 import { EngineGlyph } from './OrganizationModelPill';
 import { summarizeTeamModelMix } from './organizationModelBadges';
@@ -66,7 +66,6 @@ const FOLDER_STATUS_STYLE: Readonly<Record<TeamFolderLiveStatus, string>> = {
   working: 'bg-[var(--success-soft)] text-[var(--success)]',
   review: 'bg-[var(--warning-soft)] text-[var(--warning)]',
   completed: 'bg-[var(--link-soft)] text-[var(--link)]',
-  retired: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
   idle: 'bg-[var(--secondary)] text-[var(--muted-foreground)]',
 };
 
@@ -74,7 +73,6 @@ const FOLDER_STATUS_LABEL_KEY = {
   working: 'organization.folder.statusWorking',
   review: 'organization.folder.statusReview',
   completed: 'organization.folder.statusCompleted',
-  retired: 'organization.team.stateRetired',
   idle: 'organization.folder.statusIdle',
 } as const satisfies Record<TeamFolderLiveStatus, string>;
 
@@ -93,9 +91,7 @@ function useFolderAction() {
 function addMemberCandidates(ledger: NativeOrganizationLedger, profiles: readonly AgentProfileView[]) {
   const eligible = eligibleMemberProfiles(ledger, profiles);
   if (remainingAgentSlots(ledger.capacity) > 0) return { candidates: eligible, capBlocked: false };
-  const counted = countedAgentProfileIds(ledger);
-  const candidates = eligible.filter((p) => counted.has(p.profileId));
-  return { candidates, capBlocked: candidates.length < eligible.length };
+  return { candidates: [], capBlocked: eligible.length > 0 };
 }
 
 function addMemberBlockReason(t: TFunction, entry: NativeOrganizationTeam, ledger: NativeOrganizationLedger, candidates: { readonly candidates: readonly AgentProfileView[]; readonly capBlocked: boolean }): string | null {
@@ -549,11 +545,10 @@ export function OrganizationTeamFolder(props: OrganizationTeamFolderProps): Reac
   const [lastRemoved, setLastRemoved] = useState<RemoveTeamMemberTarget | null>(null);
   const { busy, error, run } = useFolderAction();
 
-  const retired = isRetiredTeam(entry);
-  const editable = !props.readOnly && !retired;
+  const editable = !props.readOnly;
   const addable = addMemberCandidates(ledger, profiles);
   const addBlockReason = addMemberBlockReason(t, entry, ledger, addable);
-  const status: TeamFolderLiveStatus = retired ? 'retired' : (activity?.status ?? 'idle');
+  const status: TeamFolderLiveStatus = activity?.status ?? 'idle';
   const modelMix = activity?.modelMix ?? summarizeTeamModelMix(entry.members, profiles);
   const undoTarget = resolveUndoMemberTarget(editable, entry, lastRemoved);
   const savePresetHandler = props.onSaveTeamAsPreset;

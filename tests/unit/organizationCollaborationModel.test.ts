@@ -56,7 +56,6 @@ const TEAM_RESEARCH = 'team-research';
 const TEAM_QUANT = 'team-quant';
 const TEAM_RISK = 'team-risk';
 const TEAM_OPS = 'team-ops';
-const TEAM_RETIRED = 'team-retired';
 
 const PROFILE_CEO = parseProfileId('20000000-0000-4000-8000-000000000001');
 const PROFILE_MACRO = parseProfileId('20000000-0000-4000-8000-000000000002');
@@ -64,7 +63,6 @@ const PROFILE_STRATEGY = parseProfileId('20000000-0000-4000-8000-000000000003');
 const PROFILE_BACKTEST = parseProfileId('20000000-0000-4000-8000-000000000004');
 const PROFILE_RISK = parseProfileId('20000000-0000-4000-8000-000000000005');
 const PROFILE_OPS = parseProfileId('20000000-0000-4000-8000-000000000006');
-const PROFILE_RETIRED_MEMBER = parseProfileId('20000000-0000-4000-8000-000000000007');
 const PROFILE_UNMAPPED = parseProfileId('20000000-0000-4000-8000-000000000099');
 
 const RUN_LIVE_ID = parseDagRunId('30000000-0000-4000-8000-000000000001');
@@ -99,13 +97,12 @@ function makeTeamMember(
 
 function makeTeam(
   teamId: string, name: string, purpose: string, members: readonly OrganizationTeamMemberRecord[],
-  options: { readonly state?: 'active' | 'retired'; readonly leaderParticipationId?: string | null } = {},
 ): NativeOrganizationTeam {
-  const leaderId = options.leaderParticipationId ?? members[0]?.participationId ?? null;
+  const leaderId = members[0]?.participationId ?? null;
   const leaderMember = members.find((m) => m.participationId === leaderId);
   return {
     team: {
-      teamId, workspaceId: WORKSPACE_ID, name, purpose, state: options.state ?? 'active', revision: 1,
+      teamId, workspaceId: WORKSPACE_ID, name, purpose, revision: 1,
       createdBy: { key: 'owner', displayName: 'Owner', participationId: null, profileId: null, participantId: null, sessionId: null },
       createdAtMs: 1_700_000_000_000, updatedAtMs: 1_700_000_000_000, formedAtMs: 1_700_000_000_000,
     },
@@ -128,7 +125,6 @@ function buildQuantOrgFixture(): {
     makeProfile(PROFILE_BACKTEST, '백테스트 엔지니어', 'codex', 'gpt-5-codex', 'high', 'persona-quant-backtester'),
     makeProfile(PROFILE_RISK, '리스크 심사관', 'claude', 'claude-opus-5-5', 'max', 'persona-risk-underwriter'),
     makeProfile(PROFILE_OPS, '실거래 운용자', 'codex', 'gpt-5-codex', 'medium', 'persona-live-operator'),
-    makeProfile(PROFILE_RETIRED_MEMBER, '레거시 분석가', 'agy', 'gemini-4-carbon', 'medium'),
   ];
 
   const ledger: NativeOrganizationLedger = {
@@ -148,9 +144,9 @@ function buildQuantOrgFixture(): {
       updatedAtMs: 1_700_000_000_000,
     },
     capacity: {
-      teamsUsed: 5,
+      teamsUsed: 4,
       teamsLimit: 8,
-      agentsUsed: 7,
+      agentsUsed: 6,
       agentsLimit: 16,
       teamMembersLimit: 5,
     },
@@ -168,13 +164,6 @@ function buildQuantOrgFixture(): {
       makeTeam(TEAM_OPS, '운용팀', '실거래 프리플라이트 및 주문 운용', [
         makeTeamMember(TEAM_OPS, 'part-ops', PROFILE_OPS, '실거래 운용자', '실거래 운용자'),
       ]),
-      makeTeam(
-        TEAM_RETIRED,
-        '구 리서치 TF',
-        '해체된 과거 리서치 태스크포스',
-        [makeTeamMember(TEAM_RETIRED, 'part-retired', PROFILE_RETIRED_MEMBER, '레거시 분석가', '분석가')],
-        { state: 'retired' },
-      ),
     ],
   };
 
@@ -359,8 +348,8 @@ function buildLiveFourTeamRunBundle(): InspectedOrganizationRunBundle {
   };
 }
 
-function buildSettledRetiredExchangeBundle(): InspectedOrganizationRunBundle {
-  const mRetired = parseDagRunMemberId('61000000-0000-4000-8000-000000000001');
+function buildSettledExchangeBundle(): InspectedOrganizationRunBundle {
+  const mBacktest = parseDagRunMemberId('61000000-0000-4000-8000-000000000001');
   const mMacro = parseDagRunMemberId('61000000-0000-4000-8000-000000000002');
   const run = makeDagRun(RUN_SETTLED_ID, {
     title: '과거 레거시 리서치 인계 실행',
@@ -374,7 +363,7 @@ function buildSettledRetiredExchangeBundle(): InspectedOrganizationRunBundle {
     inspection: {
       run,
       members: [
-        makeDagMember({ memberId: mRetired, dagRunId: RUN_SETTLED_ID, rosterName: 'legacy-analyst', roleKind: 'RESEARCHER', profileId: PROFILE_RETIRED_MEMBER, memberState: 'STOPPED', turnsUsed: 1 }),
+        makeDagMember({ memberId: mBacktest, dagRunId: RUN_SETTLED_ID, rosterName: 'backtester', roleKind: 'RESEARCHER', profileId: PROFILE_BACKTEST, memberState: 'STOPPED', turnsUsed: 1 }),
         makeDagMember({ memberId: mMacro, dagRunId: RUN_SETTLED_ID, rosterName: 'macro-analyst', roleKind: 'RESEARCHER', profileId: PROFILE_MACRO, memberState: 'STOPPED', turnsUsed: 1 }),
       ],
       verificationPanel: null,
@@ -382,7 +371,7 @@ function buildSettledRetiredExchangeBundle(): InspectedOrganizationRunBundle {
       acceptanceCriteria: [],
     },
     events: [
-      makeEvent(RUN_SETTLED_ID, 1, mRetired, 'legacy-analyst', '@macro-analyst [done] 과거 매크로 데이터셋 인계 완료', 1_700_000_040_000),
+      makeEvent(RUN_SETTLED_ID, 1, mBacktest, 'backtester', '@macro-analyst [done] 과거 매크로 데이터셋 인계 완료', 1_700_000_040_000),
     ],
     promptReceipts: [],
   };
@@ -404,7 +393,6 @@ describe('buildOrganizationLiveProjection', () => {
     });
 
     const { collaborationGraph } = projection;
-    // Retired team has zero exchanges in this run -> excluded from graph units
     expect(collaborationGraph.units.map((u) => u.unitId)).toEqual([
       ORCHESTRATOR_UNIT_ID,
       TEAM_RESEARCH,
@@ -640,7 +628,7 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
   it('filters collaborationGraph by selectedRunId, excludes foreign org runs, and keeps team-leader coordinator attributed to team', () => {
     const { ledger, profiles } = buildQuantOrgFixture();
     const liveBundle = buildLiveFourTeamRunBundle();
-    const settledBundle = buildSettledRetiredExchangeBundle();
+    const settledBundle = buildSettledExchangeBundle();
 
     const foreignRun = makeDagRun(RUN_FOREIGN_ID, { organizationId: OTHER_ORG_ID, title: 'Foreign org run' });
     const foreignBundle: InspectedOrganizationRunBundle = {
@@ -689,8 +677,6 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
       RUN_SETTLED_ID,
       RUN_SINGLE_TEAM_ID,
     ]);
-    // Retired team is included when it has recorded cross-unit exchanges in aggregated runs
-    expect(multiRun.collaborationGraph.units.some((u) => u.unitId === TEAM_RETIRED)).toBe(true);
     // Intra-team exchange between team leader COORDINATOR and unmapped worker in TEAM_RESEARCH must NOT become a cross-unit orchestrator edge
     expect(
       multiRun.collaborationGraph.exchanges.some((ex) => ex.dagRunId === RUN_SINGLE_TEAM_ID),
@@ -705,7 +691,7 @@ expect(researchTeam?.currentTask?.waitingReason).toBeNull();
     });
     expect(filtered.collaborationGraph.selectedRunId).toBe(RUN_SETTLED_ID);
     expect(filtered.collaborationGraph.exchanges).toHaveLength(1);
-    expect(filtered.collaborationGraph.exchanges[0]?.fromUnitId).toBe(TEAM_RETIRED);
+    expect(filtered.collaborationGraph.exchanges[0]?.fromUnitId).toBe(TEAM_QUANT);
     expect(filtered.collaborationGraph.exchanges[0]?.toUnitId).toBe(TEAM_RESEARCH);
     expect(filtered.teamsById.get(TEAM_RESEARCH)?.currentTask?.dagRunId).toBe(RUN_SETTLED_ID);
     expect(filtered.teamsById.get(TEAM_OPS)?.currentTask?.dagRunId).toBe(RUN_LIVE_ID);
@@ -1056,7 +1042,7 @@ describe('useOrganizationLiveActivity', () => {
   it('stays idle without polling when runs are terminal, refreshes on realtimeTick, and loads active team missions', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { ledger, profiles } = buildQuantOrgFixture();
-    const settledBundle = buildSettledRetiredExchangeBundle();
+    const settledBundle = buildSettledExchangeBundle();
     const settledInspection = settledBundle.inspection;
     if (settledInspection === null) throw new Error('expected settled inspection fixture');
 
@@ -1103,9 +1089,7 @@ describe('useOrganizationLiveActivity', () => {
     await waitFor(() => {
       expect(result.current.teamsById.get(TEAM_RESEARCH)?.activeMission?.purpose).toBe('거시 레짐 모니터링');
     });
-    // Only the 4 active teams are queried for missions (retired team skipped)
     expect(listOrganizationMissions).toHaveBeenCalledTimes(4);
-    expect(listOrganizationMissions.mock.calls.map((call) => call[1])).not.toContain(TEAM_RETIRED);
 
     // No automatic polling when all runs are settled
     await act(async () => {

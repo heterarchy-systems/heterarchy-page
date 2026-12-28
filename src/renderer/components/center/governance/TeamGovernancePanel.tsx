@@ -4,7 +4,7 @@ import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../
 import type { OrganizationTeamGovernance } from '../../../api/organizationGovernanceTypes';
 import { TW_CARD } from '../../../styles/twTokens';
 import type { AgentProfileView } from '../../types/uiModels';
-import { formatDateTime, isRetiredTeam } from '../organizationLedgerUi';
+import { formatDateTime } from '../organizationLedgerUi';
 import { participantNamer, type ParticipantNamer } from '../missions/missionPeople';
 import { governanceAvailability, governanceLive, governanceNextChangeMs } from './governanceRules';
 import { advanceSummary } from './governanceText';
@@ -37,15 +37,12 @@ export interface TeamGovernancePanelProps {
   readonly focusNonce?: number | undefined;
 }
 
-function PanelNotices({ controller, readOnly, retired }: {
+function PanelNotices({ controller, readOnly }: {
   readonly controller: TeamGovernanceController;
   readonly readOnly: boolean;
-  readonly retired: boolean;
 }): ReactElement {
   const { t } = useTranslation();
-  let note: string | null = null;
-  if (readOnly) note = t('organizationGovernance.view.readOnlyArchived');
-  else if (retired) note = t('organizationGovernance.view.readOnlyRetired');
+  const note = readOnly ? t('organizationGovernance.view.readOnlyArchived') : null;
   return <GovernanceNotices reads={controller} describeLoadFailure={describeGovernanceLoadFailure} changedText={t('organizationGovernance.view.changed')} note={note} />;
 }
 
@@ -65,7 +62,6 @@ interface BodyProps {
   readonly nameOf: ParticipantNamer;
   readonly nowMs: number;
   readonly readOnly: boolean;
-  readonly retired: boolean;
 }
 
 /** The recall on screen, or what can be opened for the team. */
@@ -73,7 +69,6 @@ function RecallPart(props: BodyProps): ReactElement | null {
   const { controller, state, nameOf, nowMs } = props;
   const { motion, actions } = controller;
   const { leadership } = state;
-  const editable = !props.readOnly && !props.retired;
   if (motion !== null) {
     return (
       <RecallRecord
@@ -86,7 +81,7 @@ function RecallPart(props: BodyProps): ReactElement | null {
       />
     );
   }
-  if (!editable) return null;
+  if (props.readOnly) return null;
   return (
     <GovernanceStart
       leadership={leadership}
@@ -187,7 +182,6 @@ export function TeamGovernancePanel(props: TeamGovernancePanelProps): ReactEleme
   const scope = { organizationId: ledger.organization.organizationId, teamId: entry.team.teamId };
   const controller = useTeamGovernance(access, scope);
   const nowMs = useGovernanceClock(controller, teamCadence(controller.state), props.refreshTick);
-  const retired = isRetiredTeam(entry);
   const { state } = controller;
   useGovernanceFocusTarget({
     focusDecisionId: props.focusDecisionId,
@@ -196,7 +190,7 @@ export function TeamGovernancePanel(props: TeamGovernancePanelProps): ReactEleme
   });
   return (
     <div className="space-y-4">
-      <PanelNotices controller={controller} readOnly={readOnly} retired={retired} />
+      <PanelNotices controller={controller} readOnly={readOnly} />
       {state !== null ? (
         <GovernanceBody
           controller={controller}
@@ -204,7 +198,6 @@ export function TeamGovernancePanel(props: TeamGovernancePanelProps): ReactEleme
           nameOf={participantNamer(ledger, profiles)}
           nowMs={nowMs}
           readOnly={readOnly}
-          retired={retired}
         />
       ) : null}
     </div>

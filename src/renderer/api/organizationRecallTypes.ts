@@ -19,8 +19,7 @@ export type RecallSignalCloseReason =
   | 'REPLACED'
   | 'COVERED_BY_OPEN_RECALL'
   | 'COVERED_BY_RETENTION'
-  | 'LEADERSHIP_CHANGED'
-  | 'TEAM_RETIRED';
+  | 'LEADERSHIP_CHANGED';
 export type RecallOrigin = 'SIGNAL' | 'OWNER_REQUEST';
 export type RecallPhase = 'OPINIONS' | 'BALLOTS';
 export type RecallVoidCause = 'NOT_RUN';

@@ -11,7 +11,7 @@ import {
   TrashIcon,
 } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
-import { isRetiredTeam, resolveMemberName, resolveProfileName } from '../organizationLedgerUi';
+import { resolveMemberName, resolveProfileName } from '../organizationLedgerUi';
 import { resolveMemberModelBadge, resolveProfileModelBadge } from './organizationModelBadges';
 import { TreeStopTeamButton } from './OrganizationStopControls';
 import { hasOpenTeamRun, hasOwnedOpenTeamRun } from './useOrganizationStopActions';
@@ -59,7 +59,6 @@ const TEAM_DOT_CLASS: Readonly<Record<TeamFolderLiveStatus, string>> = {
   completed: 'bg-[var(--success)]',
   review: 'bg-[var(--warning)]',
   idle: 'bg-[var(--muted-foreground)]/40',
-  retired: 'bg-[var(--border)]',
 };
 
 const MEMBER_DOT_CLASS: Readonly<Record<TeamMemberLiveActivityStatus, string>> = {
@@ -191,7 +190,7 @@ function TreeTeamBranch(props: {
   const { t } = useTranslation();
   const { entry, activity, isExpanded, isSelectedTeam, selectedMemberProfileId } = props;
   const { team, members, maxMembers } = entry;
-  const status: TeamFolderLiveStatus = isRetiredTeam(entry) ? 'retired' : (activity?.status ?? 'idle');
+  const status: TeamFolderLiveStatus = activity?.status ?? 'idle';
   const rows = resolveTreeMembers(entry, activity, props.profiles);
   const rowBg = isSelectedTeam
     ? 'bg-[var(--link-soft)] text-[var(--foreground)]'
@@ -231,7 +230,7 @@ function TreeTeamBranch(props: {
             {`${String(members.length)}/${String(maxMembers)}`}
           </span>
         </button>
-        {props.onStop !== undefined && !isRetiredTeam(entry) && hasOpenTeamRun(activity) ? (
+        {props.onStop !== undefined && hasOpenTeamRun(activity) ? (
           <TreeStopTeamButton
             teamId={team.teamId}
             teamName={team.name}

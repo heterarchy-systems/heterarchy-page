@@ -14,7 +14,6 @@ const GOVERNANCE_FAILURE_KEYS = {
   REQUEST_ID_REUSED: 'organizationGovernance.errors.REQUEST_ID_REUSED',
   IDENTITY_CONFLICT: 'organizationGovernance.errors.IDENTITY_CONFLICT',
   ORGANIZATION_NOT_ACTIVE: 'organizationGovernance.errors.ORGANIZATION_NOT_ACTIVE',
-  TEAM_NOT_ACTIVE: 'organizationGovernance.errors.TEAM_NOT_ACTIVE',
   STALE_LEADERSHIP_REVISION: 'organizationGovernance.errors.STALE_LEADERSHIP_REVISION',
   MOTION_ALREADY_OPEN: 'organizationGovernance.errors.MOTION_ALREADY_OPEN',
   RECALL_NOT_APPLICABLE: 'organizationGovernance.errors.RECALL_NOT_APPLICABLE',
@@ -61,6 +60,5 @@ export function describeOrchestratorLoadFailure(t: TFunction, error: unknown): s
 export function describeSuccessionError(t: TFunction, error: unknown): string {
   const code = organizationGovernanceFailureCode(error);
   if (code === 'ORGANIZATION_NOT_ACTIVE') return t('organizationGovernance.errors.successionOrganizationNotActive');
-  if (code === 'TEAM_NOT_ACTIVE') return t('organizationGovernance.errors.successionTeamNotActive');
   return describeGovernanceError(t, error);
 }

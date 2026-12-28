@@ -121,7 +121,7 @@ function HomeOrgSummaryText({ ledger }: { readonly ledger: NativeOrganizationLed
   const counts = organizationSummaryCounts(ledger);
   return (
     <p data-testid="home-org-summary" className="text-xs text-[var(--foreground)]">
-      {t('home.org.summary', { name: counts.orchestratorName, teams: counts.activeTeamCount })}
+      {t('home.org.summary', { name: counts.orchestratorName, teams: counts.teamCount })}
       {counts.leaderlessCount > 0 ? (
         <span data-testid="home-org-leaderless" className="ml-2 text-[var(--muted-foreground)]">
           {`· ${t('home.org.leaderlessCount', { count: counts.leaderlessCount })}`}

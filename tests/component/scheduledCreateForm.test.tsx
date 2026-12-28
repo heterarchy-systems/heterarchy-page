@@ -224,7 +224,7 @@ describe('ScheduledCreateForm', () => {
   it.each([
     {
       label: 'preserves legacy team target and updates cron interval',
-      teamId: 'team-retired',
+      teamId: 'team-legacy',
       teamName: 'Legacy Research Team',
       organizationId: null,
       hours: '4',

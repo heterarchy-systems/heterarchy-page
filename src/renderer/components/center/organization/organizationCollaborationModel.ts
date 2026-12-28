@@ -12,7 +12,7 @@ import type {
 } from '../../../api/organizationCollabTypes';
 import type { DagRunMember } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
-import { isRetiredTeam, resolveMemberName } from '../organizationLedgerUi';
+import { resolveMemberName } from '../organizationLedgerUi';
 import { resolveMemberPersonaSkillId } from '../personaSkillOptions';
 import {
   ORCHESTRATOR_UNIT_ID,
@@ -344,7 +344,7 @@ function buildTeamFolderProjection(
   const officialOutbox = buildTeamOfficialOutbox(teamId, activeCollabInspection, currentBundle, index);
   return {
     activeMission: pickActiveMission(missionsByTeamId?.get(teamId)),
-    status: resolveFolderLiveStatus(isRetiredTeam(entry), workingCount, currentTask, hasCompleted),
+    status: resolveFolderLiveStatus(workingCount, currentTask, hasCompleted),
     workingCount,
     modelMix: summarizeTeamModelMix(entry.members, profiles),
     currentTask,
@@ -439,7 +439,7 @@ function buildTeamUnitNode(
   profiles: readonly AgentProfileView[],
 ): CollaborationUnitNode {
   const mix = proj !== undefined ? proj.modelMix : [];
-  const status = proj !== undefined ? proj.status : isRetiredTeam(entry) ? 'retired' : 'idle';
+  const status = proj !== undefined ? proj.status : 'idle';
   const leader = resolveTeamLeaderDisplay(entry, proj, profiles);
   return {
     unitId: entry.team.teamId,
@@ -460,14 +460,8 @@ function buildCollaborationUnits(
   teamsById: ReadonlyMap<string, TeamFolderActivityProjection>,
   graphBundles: readonly InspectedOrganizationRunBundle[],
   commByRunId: ReadonlyMap<string, RunCommunicationResult>,
-  exchanges: readonly CollaborationExchangeRecord[],
   activeCollabInspection: OrganizationCollabInspection | null,
 ): readonly CollaborationUnitNode[] {
-  const exchangedUnits = new Set<string>();
-  for (const ex of exchanges) {
-    exchangedUnits.add(ex.fromUnitId);
-    exchangedUnits.add(ex.toUnitId);
-  }
   const orch = inspectOrchestratorState(graphBundles, commByRunId, activeCollabInspection);
   const orchBadge = resolveProfileModelBadge(
     profiles.find((p) => p.profileId === index.orchestratorProfileId),
@@ -485,7 +479,6 @@ function buildCollaborationUnits(
     },
   ];
   for (const entry of ledger.teams) {
-    if (isRetiredTeam(entry) && !exchangedUnits.has(entry.team.teamId)) continue;
     units.push(buildTeamUnitNode(entry, teamsById.get(entry.team.teamId), profiles));
   }
   return units;
@@ -551,7 +544,7 @@ export function buildOrganizationLiveProjection(
   return {
     teamsById,
     collaborationGraph: {
-      units: buildCollaborationUnits(ledger, profiles, index, teamsById, graphBundles, commByRunId, exchanges, effectiveCollab),
+      units: buildCollaborationUnits(ledger, profiles, index, teamsById, graphBundles, commByRunId, effectiveCollab),
       edges: aggregateDirectedEdges(exchanges),
       exchanges,
       availableRuns: buildAvailableGraphRunsWithCollab({

@@ -14,7 +14,7 @@ import {
   resolveMemberModelBadge,
   resolveProfileModelBadge,
 } from './organization/organizationModelBadges';
-import { formatDateTime, isRetiredTeam, resolveProfileName } from './organizationLedgerUi';
+import { formatDateTime, resolveProfileName } from './organizationLedgerUi';
 import { normalizePersonaSkillId, resolveMemberPersonaSkillId } from './personaSkillOptions';
 
 export interface OrganizationLeadershipTabProps {
@@ -89,14 +89,7 @@ function LeadershipTeamRow({
       data-testid={`org-leadership-${team.teamId}`}
       className={`${TW_SUB_CARD} px-3.5 py-3 space-y-1.5`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-[var(--foreground)]">{team.name}</span>
-        {isRetiredTeam(entry) ? (
-          <span className="text-[11px] text-[var(--muted-foreground)]">
-            {t('organization.team.stateRetired')}
-          </span>
-        ) : null}
-      </div>
+      <div className="text-xs font-semibold text-[var(--foreground)]">{team.name}</div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-[var(--foreground)]">{stateText}</span>
         {badge !== null ? <OrganizationModelPill badge={badge} /> : null}

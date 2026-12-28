@@ -11,7 +11,6 @@ import type { ParticipantNamer } from './missionPeople';
 export function missionOutcomeLine(t: TFunction, summary: OrganizationMissionSummary): string {
   if (summary.state === 'OPEN') return t('organizationMission.history.outcomeOpen');
   if (summary.closeReason === 'ABANDONED_BEFORE_START') return t('organizationMission.history.outcomeAbandoned');
-  if (summary.closeReason === 'TEAM_RETIRED') return t('organizationMission.history.outcomeTeamRetired');
   if (summary.closeReason === 'PLAN_REPLANNED') return t('organizationMission.history.outcomeReplanned');
   if (summary.meritOutcome === 'SELECTED') return t('organizationMission.history.outcomeSelected');
   if (summary.meritOutcome === 'LEADERLESS') return t('organizationMission.history.outcomeLeaderless');

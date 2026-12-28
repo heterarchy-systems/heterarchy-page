@@ -19,7 +19,7 @@ export type SelectionState = 'OPEN' | 'CLOSED';
 export type SelectionPhase = 'STATEMENTS' | 'VERIFICATION';
 export type SelectionOutcome = 'SELECTED' | 'NOT_SELECTED' | 'VOIDED';
 export type SelectionNotSelectedReason = 'NO_ACCEPTED_CANDIDATE' | 'EXACT_TIE';
-export type SelectionVoidReason = 'LEADERSHIP_CHANGED' | 'TEAM_RETIRED' | 'TEAM_TOO_SMALL';
+export type SelectionVoidReason = 'LEADERSHIP_CHANGED' | 'TEAM_TOO_SMALL';
 export type SuccessorDisqualifiedReason =
   | 'EXCLUDED_INCUMBENT'
   | 'NOT_EVALUABLE'

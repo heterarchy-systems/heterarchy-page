@@ -215,11 +215,6 @@ function CollapsibleDagFolder({
             <FolderClosedIcon className="size-3.5 shrink-0 text-[var(--muted-foreground)]" />
           )}
           <span className="truncate">{title}</span>
-          {folder.isRetiredTeam ? (
-            <span className="shrink-0 rounded-lg bg-[var(--secondary)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)]">
-              {t('sidebar.modes.executionsRetiredTeamBadge')}
-            </span>
-          ) : null}
         </span>
 
         <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-[var(--muted-foreground)] tabular-nums">

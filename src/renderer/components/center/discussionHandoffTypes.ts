@@ -119,7 +119,7 @@ export function buildDefaultHandoffSelection(catalog: LoadedModelCatalogSnapshot
 
 /**
  * Native teams the handoff may staff, and the chosen one. A remembered choice that is no longer offered
- * (another organization selected, team retired or emptied) resolves to no team.
+ * (another organization selected, team deleted or emptied) resolves to no team.
  */
 export function resolveHandoffTeams(
   teams: readonly OrganizationTeamOption[],

@@ -21,8 +21,6 @@ export interface OrganizationTeamRecord {
   readonly workspaceId: WorkspaceId;
   readonly name: string;
   readonly purpose: string;
-  /** Existing lowercase TeamWire serialization (contract v1.1). */
-  readonly state: 'active' | 'retired';
   readonly revision: number;
   readonly createdBy: OrganizationTeamCreatorRecord;
   readonly createdAtMs: number;

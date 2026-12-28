@@ -5,7 +5,7 @@ import type {
   DagRunMemberState, DagRunRoleKind, DagRunState, DagRunVerdictOutcome, EdgeDispatchedPromptReceipt,
 } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
-import { isRetiredTeam, resolveMemberName, resolveProfileName } from '../organizationLedgerUi';
+import { resolveMemberName, resolveProfileName } from '../organizationLedgerUi';
 import type {
   CollaborationExchangeKind, TeamActiveTaskSummary, TeamFolderLiveStatus, TeamMemberLiveActivityStatus,
 } from './organizationViewContracts';
@@ -135,11 +135,7 @@ export function buildOrganizationUnitIndex(
 ): OrganizationUnitIndex {
   const teamById = new Map<string, NativeOrganizationTeam>();
   const teamByProfileId = new Map<string, NativeOrganizationTeam>();
-  const ordered = [
-    ...ledger.teams.filter((entry) => isRetiredTeam(entry)),
-    ...ledger.teams.filter((entry) => !isRetiredTeam(entry)),
-  ];
-  for (const entry of ordered) {
+  for (const entry of ledger.teams) {
     teamById.set(entry.team.teamId, entry);
     for (const member of entry.members) {
       if (member.profileId !== null) teamByProfileId.set(member.profileId, entry);
@@ -294,9 +290,8 @@ function resolveTaskBasedFolderStatus(task: TeamActiveTaskSummary, hasCompletedM
 }
 
 export function resolveFolderLiveStatus(
-  retired: boolean, workingCount: number, currentTask: TeamActiveTaskSummary | null, hasCompletedMember: boolean,
+  workingCount: number, currentTask: TeamActiveTaskSummary | null, hasCompletedMember: boolean,
 ): TeamFolderLiveStatus {
-  if (retired) return 'retired';
   if (workingCount > 0) return 'working';
   if (currentTask !== null) return resolveTaskBasedFolderStatus(currentTask, hasCompletedMember);
   return hasCompletedMember ? 'completed' : 'idle';

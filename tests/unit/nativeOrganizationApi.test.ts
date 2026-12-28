@@ -32,7 +32,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 describe('native organization decoders', () => {
-  it('rejects an unknown leadership state, a missing key, and a non-v1.1 team state', () => {
+  it('rejects an unknown leadership state and a missing key', () => {
     const unknownLeadership = ledgerWire({
       teams: [
         organizationTeamWire({
@@ -59,9 +59,6 @@ describe('native organization decoders', () => {
       teams: [organizationTeamWire({ entry: { members: [memberWithoutRole] } })],
     });
     expect(() => decodeNativeOrganizationLedger(missingRole, ORG_ID)).toThrow(WireDecodeError);
-
-    const uppercaseTeamState = ledgerWire({ teams: [organizationTeamWire({ team: { state: 'ACTIVE' } })] });
-    expect(() => decodeNativeOrganizationLedger(uppercaseTeamState, ORG_ID)).toThrow(WireDecodeError);
   });
 
   it('rejects leader ids that disagree with the leadership state and cross-organization teams', () => {

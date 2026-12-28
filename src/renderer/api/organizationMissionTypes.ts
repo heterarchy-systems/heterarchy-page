@@ -4,7 +4,7 @@ import type { NativeTeamLeadership } from './nativeOrganizationTypes';
 /** Wire shapes of team missions. Times are epoch ms; weights are exact integers. */
 
 export type MissionState = 'OPEN' | 'CLOSED';
-export type MissionCloseReason = 'ABANDONED_BEFORE_START' | 'TEAM_RETIRED' | 'PLAN_DECIDED' | 'PLAN_REPLANNED';
+export type MissionCloseReason = 'ABANDONED_BEFORE_START' | 'PLAN_DECIDED' | 'PLAN_REPLANNED';
 export type MissionPlanState = 'DRAFT' | 'STARTED' | 'DECIDED' | 'REPLANNED';
 export type ObligationStatus = 'PENDING' | 'ACCEPTED' | 'CONFIRMED_UNFULFILLED';
 export type VerdictKind = 'ACCEPTED' | 'CONFIRMED_UNFULFILLED';

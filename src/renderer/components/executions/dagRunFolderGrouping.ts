@@ -5,7 +5,6 @@ export interface OrganizationDagTeamInfo {
   readonly teamName: string;
   readonly organizationId: string;
   readonly organizationName: string;
-  readonly isRetiredTeam: boolean;
 }
 
 export interface OrganizationDagMeta {
@@ -30,7 +29,6 @@ export interface DagRunFolderGroup {
   readonly teamId: string | null;
   readonly teamName: string | null;
   readonly isSharedOrgFolder: boolean;
-  readonly isRetiredTeam: boolean;
   readonly defaultExpanded: boolean;
   readonly activeCount: number;
   readonly hasReview: boolean;
@@ -71,7 +69,6 @@ function indexLedgerIntoMaps(
       teamName: entry.team.name,
       organizationId: orgId,
       organizationName: orgName,
-      isRetiredTeam: entry.team.state === 'retired',
     });
   }
 }
@@ -146,7 +143,6 @@ function buildFolderGroup(params: {
   readonly teamId: string | null;
   readonly teamName: string | null;
   readonly isSharedOrgFolder: boolean;
-  readonly isRetiredTeam: boolean;
   readonly defaultExpanded: boolean;
   readonly runs: readonly DagRun[];
 }): DagRunFolderGroup {
@@ -159,7 +155,6 @@ function buildFolderGroup(params: {
     teamId: params.teamId,
     teamName: params.teamName,
     isSharedOrgFolder: params.isSharedOrgFolder,
-    isRetiredTeam: params.isRetiredTeam,
     defaultExpanded: params.defaultExpanded || activeCount > 0,
     activeCount,
     hasReview,
@@ -204,7 +199,6 @@ function compareFolderGroups(a: DagRunFolderGroup, b: DagRunFolderGroup): number
   const aActive = a.activeCount > 0;
   const bActive = b.activeCount > 0;
   if (aActive !== bActive) return aActive ? -1 : 1;
-  if (a.isRetiredTeam !== b.isRetiredTeam) return a.isRetiredTeam ? 1 : -1;
   return b.latestUpdatedAtMs - a.latestUpdatedAtMs;
 }
 
@@ -223,7 +217,6 @@ function buildFolderForTeamEntry(
     teamId: isShared ? null : teamKey,
     teamName,
     isSharedOrgFolder: isShared,
-    isRetiredTeam: teamInfo?.isRetiredTeam ?? false,
     defaultExpanded: isCurrentOrg,
     runs: bucketRuns,
   });
@@ -261,7 +254,6 @@ function buildStandaloneSection(standaloneRuns: readonly DagRun[]): DagRunOrgani
     teamId: null,
     teamName: null,
     isSharedOrgFolder: false,
-    isRetiredTeam: false,
     defaultExpanded: true,
     runs: standaloneRuns,
   });

@@ -326,7 +326,6 @@ export const enCore = {
       executionsTeamFallback: 'Team {{id}}',
       executionsStandaloneFolder: 'Standalone runs',
       executionsCollabBadge: 'Collab',
-      executionsRetiredTeamBadge: 'Retired',
       organizationsTitle: 'Organizations',
       organizationsAction: 'New organization',
       organizationsEmpty: 'No organizations in this project yet.',

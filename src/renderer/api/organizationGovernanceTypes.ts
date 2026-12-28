@@ -29,7 +29,7 @@ export type RecallOutcome = 'RECALLED' | 'RETAINED' | 'INVALIDATED';
 export type ElectionOutcome = 'ELECTED' | 'NOT_ELECTED' | 'NO_QUORUM';
 export type MotionOutcome = RecallOutcome | ElectionOutcome | 'VOIDED';
 /** NOT_RUN: an agent-driven recall too few electors could be run for (see `RecallProceedings.voidCause`). */
-export type MotionVoidReason = 'LEADERSHIP_CHANGED' | 'NOMINEE_LEFT' | 'TEAM_RETIRED' | 'NOT_RUN';
+export type MotionVoidReason = 'LEADERSHIP_CHANGED' | 'NOMINEE_LEFT' | 'NOT_RUN';
 export type RosterPosition = 'INCUMBENT' | 'NOMINEE' | 'MEMBER';
 export type VoterEligibility = 'TENURE' | 'FINALIZED_PERFORMANCE' | 'INELIGIBLE' | 'EXCLUDED_INCUMBENT';
 export type BallotChoice = 'YES' | 'NO' | 'ABSTAIN';

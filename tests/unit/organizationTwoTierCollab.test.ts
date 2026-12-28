@@ -93,7 +93,6 @@ function makeTeam(teamId: string, name: string, memberProfiles: readonly [string
       workspaceId: wsId,
       name,
       purpose: `${name} charter`,
-      state: 'active',
       revision: 1,
       createdBy: {
         key: 'owner',

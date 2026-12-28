@@ -81,7 +81,6 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
     organizerBadge: '주최자: {{name}}',
     organizerBadgeWithRole: '주최자: {{name}} ({{role}})',
     blockedReason: {
-      teamRetired: '이 팀은 해체되었습니다. 예약을 수정해 다른 팀을 고르거나 예약을 삭제하세요.',
       teamMissing: '이 팀을 조직에서 찾을 수 없습니다. 예약을 수정해 다른 팀을 고르세요.',
       teamEmpty: '이 팀에 구성원이 없습니다. 조직 화면에서 구성원을 추가하세요.',
       rosterInsufficient:

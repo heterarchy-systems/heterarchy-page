@@ -38,7 +38,6 @@ export const SELECTION_OUTCOME_KEYS = {
   NO_ACCEPTED_CANDIDATE: 'organizationGovernance.selection.outcome.NO_ACCEPTED_CANDIDATE',
   EXACT_TIE: 'organizationGovernance.selection.outcome.EXACT_TIE',
   LEADERSHIP_CHANGED: 'organizationGovernance.selection.outcome.LEADERSHIP_CHANGED',
-  TEAM_RETIRED: 'organizationGovernance.selection.outcome.TEAM_RETIRED',
   TEAM_TOO_SMALL: 'organizationGovernance.selection.outcome.TEAM_TOO_SMALL',
 } as const satisfies Record<Exclude<SelectionResult, 'SELECTED'>, string>;
 
@@ -47,7 +46,6 @@ export const SELECTION_HISTORY_KEYS = {
   NO_ACCEPTED_CANDIDATE: 'organizationGovernance.selectionHistory.outcome.NO_ACCEPTED_CANDIDATE',
   EXACT_TIE: 'organizationGovernance.selectionHistory.outcome.EXACT_TIE',
   LEADERSHIP_CHANGED: 'organizationGovernance.selectionHistory.outcome.LEADERSHIP_CHANGED',
-  TEAM_RETIRED: 'organizationGovernance.selectionHistory.outcome.TEAM_RETIRED',
   TEAM_TOO_SMALL: 'organizationGovernance.selectionHistory.outcome.TEAM_TOO_SMALL',
 } as const satisfies Record<SelectionResult, string>;
 

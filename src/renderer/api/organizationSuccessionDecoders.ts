@@ -36,7 +36,7 @@ const SELECTION_STATES: readonly SelectionState[] = ['OPEN', 'CLOSED'];
 const PHASES: readonly SelectionPhase[] = ['STATEMENTS', 'VERIFICATION'];
 export const SELECTION_OUTCOMES: readonly SelectionOutcome[] = ['SELECTED', 'NOT_SELECTED', 'VOIDED'];
 const NOT_SELECTED_REASONS: readonly SelectionNotSelectedReason[] = ['NO_ACCEPTED_CANDIDATE', 'EXACT_TIE'];
-const VOID_REASONS: readonly SelectionVoidReason[] = ['LEADERSHIP_CHANGED', 'TEAM_RETIRED', 'TEAM_TOO_SMALL'];
+const VOID_REASONS: readonly SelectionVoidReason[] = ['LEADERSHIP_CHANGED', 'TEAM_TOO_SMALL'];
 export const DISQUALIFIED_REASONS: readonly SuccessorDisqualifiedReason[] = [
   'EXCLUDED_INCUMBENT',
   'NOT_EVALUABLE',

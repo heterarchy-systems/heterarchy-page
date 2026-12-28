@@ -6,7 +6,6 @@ import type { OrganizationMissionSummary } from '../../api/organizationMissionTy
 import type { ScheduledJobItem } from '../../api/scheduledTypes';
 import type { DagRun } from '../../api/types';
 import type { DagRunView } from '../types/uiModels';
-import { isRetiredTeam } from './organizationLedgerUi';
 import { isResolvableScheduleOccurrence } from './scheduledViewHelpers';
 
 export interface HomeMissionRow {
@@ -37,7 +36,7 @@ export interface HomeScheduleSummary {
 
 export interface HomeOrgSummary {
   readonly orchestratorName: string;
-  readonly activeTeamCount: number;
+  readonly teamCount: number;
   readonly leaderlessCount: number;
 }
 
@@ -100,7 +99,6 @@ export function selectOpenMissionsSummary(
   if (ledger === null) return { rows: [], remainingCount: expectedOpenCount };
   const rows: HomeMissionRow[] = [];
   for (const entry of ledger.teams) {
-    if (isRetiredTeam(entry)) continue;
     const teamMissions = missionsByTeam.get(entry.team.teamId) ?? [];
     for (const mission of teamMissions) {
       if (mission.state === 'OPEN') {
@@ -163,7 +161,6 @@ export function collectOpenGovernanceRows(params: {
 
   if (ledger !== null) {
     for (const entry of ledger.teams) {
-      if (isRetiredTeam(entry)) continue;
       const gov = teamGovernanceByTeam.get(entry.team.teamId);
       if (gov === undefined) continue;
       if (gov.governance.openMotion !== null) {
@@ -213,13 +210,12 @@ export function computeHomeScheduleSummary(
 }
 
 export function organizationSummaryCounts(ledger: NativeOrganizationLedger): HomeOrgSummary {
-  const activeTeams = ledger.teams.filter((entry) => !isRetiredTeam(entry));
-  const leaderlessCount = activeTeams.filter(
+  const leaderlessCount = ledger.teams.filter(
     (entry) => entry.leadership.state === 'LEADERLESS',
   ).length;
   return {
     orchestratorName: ledger.organization.orchestrator.displayName ?? ledger.organization.displayName,
-    activeTeamCount: activeTeams.length,
+    teamCount: ledger.teams.length,
     leaderlessCount,
   };
 }
@@ -296,7 +292,6 @@ function collectTeamRecentRows(params: {
   readonly rows: RecentlyFinishedRow[];
 }): void {
   for (const entry of params.ledger.teams) {
-    if (isRetiredTeam(entry)) continue;
     for (const mission of params.missionsByTeam.get(entry.team.teamId) ?? []) {
       if (mission.state !== 'CLOSED') continue;
       params.rows.push({

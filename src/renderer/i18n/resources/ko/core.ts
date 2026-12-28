@@ -328,7 +328,6 @@ export const koCore: LocaleShape<typeof enCore> = {
       executionsTeamFallback: '팀 {{id}}',
       executionsStandaloneFolder: '개인 · 단독 실행',
       executionsCollabBadge: '협업',
-      executionsRetiredTeamBadge: '해체',
       organizationsTitle: '조직',
       organizationsAction: '새 조직',
       organizationsEmpty: '이 프로젝트에 생성된 조직이 없습니다.',

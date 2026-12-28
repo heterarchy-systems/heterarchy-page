@@ -93,7 +93,7 @@ function makeTeam(
   const leader = members[0];
   return {
     team: {
-      teamId, workspaceId: WORKSPACE_ID, name, purpose, state: 'active', revision: 1,
+      teamId, workspaceId: WORKSPACE_ID, name, purpose, revision: 1,
       createdBy: { key: 'owner', displayName: 'Owner', participationId: null, profileId: null, participantId: null, sessionId: null },
       createdAtMs: 1_700_000_000_000, updatedAtMs: 1_700_000_000_000, formedAtMs: 1_700_000_000_000,
     },
@@ -574,6 +574,17 @@ describe('Organization Folder Explorer and Inter-Team Collaboration Flow', () =>
       ceoFullDelegation: true,
       teamIds: [TEAM_RESEARCH, TEAM_QUANT, TEAM_RISK],
     });
+
+    // Every chosen team was deleted meanwhile, so nothing is chosen any more.
+    rerender(
+      <OrganizationCollabLaunchModal
+        ledger={{ ...ledger, teams: ledger.teams.filter((entry) => entry.team.teamId === TEAM_OPS) }}
+        profiles={profiles}
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId<HTMLButtonElement>('org-collab-launch-submit').disabled).toBe(true);
 
     // Single active staffed team enables Organization goal launch via CEO Autonomous mode
     const firstTeam = ledger.teams[0];

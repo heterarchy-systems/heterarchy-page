@@ -139,18 +139,20 @@ describe('Organization screen on native organizations', () => {
     expect(onCreated).toHaveBeenCalledTimes(1);
   });
 
-  it('reloads the ledger and says the team changed when a mutation hits a stale revision', async () => {
+  it('reloads the ledger on a stale revision, and leaves the opened team once the retry deleted it', async () => {
     const user = userEvent.setup();
     let serverRevision = 3;
+    let deleted = false;
     const { client, seen } = fakeGateway(({ method, path, body }) => {
       if (path === PROJECT_ORGANIZATION_PATH) return json(projectOrganizationWire());
       if (path.endsWith('/ledger')) {
-        return json(ledgerWire({ teams: [organizationTeamWire({ team: { revision: serverRevision } })] }));
+        return json(ledgerWire({ teams: deleted ? [] : [organizationTeamWire({ team: { revision: serverRevision } })] }));
       }
       if (method === 'POST' && path.endsWith('/delete')) {
         if (body?.expectedTeamRevision !== serverRevision) {
           return json({ code: 'STALE_TEAM_REVISION', message: 'stale', retryable: false }, 409);
         }
+        deleted = true;
         return json(teamMutationWire(organizationTeamWire({ team: { revision: serverRevision + 1, state: 'retired' } })));
       }
       return undefined;
@@ -173,6 +175,9 @@ describe('Organization screen on native organizations', () => {
     await waitFor(() => {
       expect(seen.filter((r) => r.path.endsWith('/delete')).map((r) => r.body?.expectedTeamRevision)).toEqual([3, 4]);
     });
+    await waitFor(() => { expect(screen.queryByTestId(`org-team-leadership-${TEAM_ID}`)).toBeNull(); });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('아직 팀이 없습니다')).toBeTruthy();
   });
 
   it('launches a team DAG with organizationId and teamId, offering no project picker', async () => {

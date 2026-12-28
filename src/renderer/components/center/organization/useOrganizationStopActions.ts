@@ -8,7 +8,7 @@ import {
   stopOrganizationTeam,
 } from '../../../api/organizationControlClient';
 import type { ScheduledJobItem } from '../../../api/types';
-import { describeOrganizationError, isRetiredTeam } from '../organizationLedgerUi';
+import { describeOrganizationError } from '../organizationLedgerUi';
 import type {
   OrganizationCollaborationGraph,
   TeamActiveTaskSummary,
@@ -101,10 +101,6 @@ export function countOwnedOrganizationStopTargets(params: {
     ),
   ).length ?? 0;
   return { runs: runIds.size, schedules: scheduleCount };
-}
-
-export function hasActiveOrganizationTeams(ledger: NativeOrganizationLedger): boolean {
-  return ledger.teams.some((entry) => !isRetiredTeam(entry));
 }
 
 /** Manages team-level stop and organization-wide emergency stop actions with immediate live refresh. */

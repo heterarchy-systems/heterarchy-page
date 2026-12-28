@@ -69,8 +69,7 @@ function decodeTeamCreator(value: unknown, path: string): OrganizationTeamCreato
   };
 }
 
-// The nested TeamWire / TeamMemberWire keep their lowercase serialization (contract v1.1).
-const TEAM_STATES = ['active', 'retired'] as const;
+// The nested TeamMemberWire keeps its lowercase serialization (contract v1.1).
 const JOINED_MEMBER_STATES = ['joined'] as const;
 
 /** Decodes the Orchestration `TeamWire` (team record with creator provenance). */
@@ -81,7 +80,6 @@ export function decodeOrganizationTeamWire(value: unknown, path: string): Organi
     workspaceId: field(rec, 'workspaceId', path, parseWorkspaceId),
     name: field(rec, 'name', path, expectString),
     purpose: field(rec, 'purpose', path, expectString),
-    state: field(rec, 'state', path, enumOf(TEAM_STATES)),
     revision: field(rec, 'revision', path, nonNegativeInt),
     createdBy: field(rec, 'createdBy', path, decodeTeamCreator),
     createdAtMs: field(rec, 'createdAtMs', path, nonNegativeInt),

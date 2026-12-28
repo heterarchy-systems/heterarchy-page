@@ -6,7 +6,6 @@ import type { OrganizationTeamGovernance } from '../../api/organizationGovernanc
 import type { OrganizationMissionSummary } from '../../api/organizationMissionTypes';
 import type { GatewayOnlineStatus } from '../../app/ownerDecisionInboxState';
 import { useSkipInitialFetch } from '../../config/bootstrapPolicy';
-import { isRetiredTeam } from './organizationLedgerUi';
 import type { NativeOrganizationsController } from './useNativeOrganizations';
 
 const HOME_ORG_POLL_INTERVAL_MS = 15_000;
@@ -47,8 +46,8 @@ interface GovernanceFetchResult {
 const EMPTY_MISSIONS_MAP: ReadonlyMap<string, readonly OrganizationMissionSummary[]> = new Map();
 const EMPTY_GOV_MAP: ReadonlyMap<string, OrganizationTeamGovernance> = new Map();
 
-function activeTeamIds(ledger: NativeOrganizationLedger): readonly string[] {
-  return ledger.teams.filter((entry) => !isRetiredTeam(entry)).map((entry) => entry.team.teamId);
+function teamIds(ledger: NativeOrganizationLedger): readonly string[] {
+  return ledger.teams.map((entry) => entry.team.teamId);
 }
 
 function useHomeOrganizationPolling(
@@ -194,7 +193,7 @@ function matchedOrganization(organizations: NativeOrganizationsController): {
   }
   return {
     orgId: org.organizationId,
-    teamIdsKey: activeTeamIds(ledger).join(','),
+    teamIdsKey: teamIds(ledger).join(','),
     openMissions: activity?.openMissions ?? 0,
     openGovernance: activity?.openGovernance ?? 0,
   };

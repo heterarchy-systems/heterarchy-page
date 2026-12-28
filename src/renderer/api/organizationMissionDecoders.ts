@@ -50,7 +50,6 @@ import { sameId } from '../../shared/ids';
 const MISSION_STATES: readonly MissionState[] = ['OPEN', 'CLOSED'];
 const CLOSE_REASONS: readonly MissionCloseReason[] = [
   'ABANDONED_BEFORE_START',
-  'TEAM_RETIRED',
   'PLAN_DECIDED',
   'PLAN_REPLANNED',
 ];

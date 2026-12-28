@@ -17,7 +17,7 @@ export interface MissionView {
   readonly nameOf: ParticipantNamer;
   readonly nowMs: number;
   readonly phase: MissionPhase;
-  /** False when the organization is archived or the team retired. */
+  /** False when the organization is archived. */
   readonly editable: boolean;
   readonly actions: TeamMissionActions;
 }

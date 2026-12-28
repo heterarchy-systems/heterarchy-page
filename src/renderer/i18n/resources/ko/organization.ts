@@ -74,7 +74,6 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
   },
   team: {
     aria: '{{name}} 팀',
-    stateRetired: '해체됨',
     members: '구성원 ({{count}}/{{max}})',
     noMembers: '구성원이 없습니다.',
     leaderless: '아직 리더가 없습니다 — 오케스트레이터가 조율하고 있습니다',
@@ -323,7 +322,6 @@ export const koOrganization: LocaleShape<typeof enOrganization> = {
     orchestratorMembership: '오케스트레이터는 팀 구성원이 될 수 없습니다. 다른 에이전트를 고르세요.',
     staleTeamRevision:
       '작업하는 동안 이 팀이 바뀌었습니다. 최신 상태를 불러왔으니 확인한 뒤 다시 시도하세요.',
-    teamNotActive: '해체된 팀이라 더 이상 바꿀 수 없습니다.',
     teamBusy: '이 팀에 아직 진행 중인 작업이 있어 삭제할 수 없습니다. 작업이 끝난 뒤 다시 시도하세요.',
     coordinatorRequired: '이 실행에는 조율자가 필요합니다. 조직에 오케스트레이터가 있는지 확인하세요.',
     staffingBindIncomplete: '팀을 이 실행에 모두 배정하지 못했습니다. 다시 시도하세요.',

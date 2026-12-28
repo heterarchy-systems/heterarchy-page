@@ -11,8 +11,8 @@ import { PHASE_KEYS, STANDING_KEYS } from './successionText';
 import type { TeamGovernanceActions } from './useTeamGovernance';
 
 /**
- * The standing to describe: an open selection wins. The section only shows NOT_APPLICABLE while a retired
- * team still has a selection open, so that reads as the open selection too.
+ * The standing to describe: an open selection wins. The section only shows NOT_APPLICABLE while a
+ * selection is still open, so that reads as the open selection too.
  */
 function shownStanding(governance: OrganizationTeamGovernanceState): Exclude<SuccessorStanding, 'NOT_APPLICABLE'> {
   const standing = governance.successorStanding;

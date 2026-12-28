@@ -11,7 +11,6 @@ import type {
 import { tryParseWorkspaceId } from '../../../api/snapshotOutputHelpers';
 import type { DagRun, EdgeDispatchedPromptReceipt } from '../../../api/types';
 import type { AgentProfileView } from '../../types/uiModels';
-import { isRetiredTeam } from '../organizationLedgerUi';
 import type { OrganizationMissionAccess } from '../missions/useTeamMissions';
 import {
   buildOrganizationUnitIndex,
@@ -94,7 +93,7 @@ interface LiveActivitySnapshot {
 interface StableFetchScope {
   readonly workspaceId: WorkspaceId;
   readonly organizationId: string;
-  readonly activeTeamIdsKey: string;
+  readonly teamIdsKey: string;
   readonly scopeKey: string;
 }
 
@@ -145,12 +144,12 @@ async function inspectSingleRunBundle(
 async function loadTeamMissionsMap(
   missionsAccess: OrganizationLiveMissionsAccess | undefined,
   organizationId: string,
-  activeTeamIds: readonly string[],
+  teamIds: readonly string[],
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, readonly OrganizationMissionSummary[]>> {
-  if (missionsAccess === undefined || activeTeamIds.length === 0) return new Map();
+  if (missionsAccess === undefined || teamIds.length === 0) return new Map();
   const results = await Promise.all(
-    activeTeamIds.map(async (teamId) => {
+    teamIds.map(async (teamId) => {
       const list = await missionsAccess.reader.listOrganizationMissions(organizationId, teamId, signal).catch(() => null);
       return list !== null ? ([teamId, list.missions] as const) : null;
     }),
@@ -177,8 +176,8 @@ async function runTwoPhaseHydration(params: {
   readonly onSnapshot: (next: LiveActivitySnapshot) => void;
 }): Promise<void> {
   const { scope, client, missionsAccess, selectedRunId, existingMissions, isColdLoad, signal, onSnapshot } = params;
-  const activeTeamIds = scope.activeTeamIdsKey.length > 0 ? scope.activeTeamIdsKey.split(',') : [];
-  const missionsPromise = loadTeamMissionsMap(missionsAccess, scope.organizationId, activeTeamIds, signal);
+  const teamIds = scope.teamIdsKey.length > 0 ? scope.teamIdsKey.split(',') : [];
+  const missionsPromise = loadTeamMissionsMap(missionsAccess, scope.organizationId, teamIds, signal);
   const [runs, collabState] = await Promise.all([
     client.listDagRuns(scope.workspaceId, DAG_RUN_LIST_LIMIT, signal),
     loadOrganizationCollabState(client, scope.organizationId, selectedRunId, signal),
@@ -242,11 +241,8 @@ function resolveStableScope(
 ): StableFetchScope | null {
   if (!online || !hasClient || workspaceId === null || ledger === null) return null;
   const organizationId = ledger.organization.organizationId;
-  const activeTeamIdsKey = ledger.teams
-    .filter((entry) => !isRetiredTeam(entry))
-    .map((entry) => entry.team.teamId)
-    .join(',');
-  return { workspaceId, organizationId, activeTeamIdsKey, scopeKey: `${workspaceId}:${organizationId}` };
+  const teamIdsKey = ledger.teams.map((entry) => entry.team.teamId).join(',');
+  return { workspaceId, organizationId, teamIdsKey, scopeKey: `${workspaceId}:${organizationId}` };
 }
 
 function useLiveActivityFetcher(params: {

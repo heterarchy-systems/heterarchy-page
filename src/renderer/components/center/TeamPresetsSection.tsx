@@ -21,7 +21,6 @@ import {
 } from '../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
 import { EngineGlyph } from './organization/OrganizationModelPill';
-import { isRetiredTeam } from './organizationLedgerUi';
 import { TeamPresetModal } from './TeamPresetModal';
 import { describeError } from '../../api/gatewayErrors';
 
@@ -215,7 +214,7 @@ export function TeamPresetsSection({
   const ledger = bindings.activeLedger ?? null;
   const activeOrgTeams =
     ledger !== null && ledger.organization.state === 'ACTIVE'
-      ? ledger.teams.filter((entry) => !isRetiredTeam(entry) && entry.members.length >= 2)
+      ? ledger.teams.filter((entry) => entry.members.length >= 2)
       : [];
 
   const deployDisabledReason =

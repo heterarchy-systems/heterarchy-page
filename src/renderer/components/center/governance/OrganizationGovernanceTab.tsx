@@ -6,7 +6,7 @@ import { TW_CARD, TW_FIELD_LABEL, TW_INPUT_COMPACT } from '../../../styles/twTok
 import { OrganizationHierarchyIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
 import { participantNamer } from '../missions/missionPeople';
-import { isRetiredTeam, defaultTeamId } from '../organizationLedgerUi';
+import { defaultTeamId } from '../organizationLedgerUi';
 import { OrchestratorGovernancePanel } from './OrchestratorGovernancePanel';
 import { TeamGovernancePanel } from './TeamGovernancePanel';
 import type { OrganizationGovernanceAccess } from './useTeamGovernance';
@@ -80,7 +80,7 @@ function TeamGovernanceSection(props: OrganizationGovernanceTabProps): ReactElem
           >
             {ledger.teams.map((item) => (
               <option key={item.team.teamId} value={item.team.teamId}>
-                {isRetiredTeam(item) ? `${item.team.name} (${t('organization.team.stateRetired')})` : item.team.name}
+                {item.team.name}
               </option>
             ))}
           </select>

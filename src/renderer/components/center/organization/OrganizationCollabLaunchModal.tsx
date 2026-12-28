@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement, type SubmitEvent } from 'react';
+import { useEffect, useState, type ReactElement, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { NativeOrganizationLedger, NativeOrganizationTeam } from '../../../api/nativeOrganizationTypes';
 import type { ComposerApprovalMode } from '../../../api/types';
@@ -12,7 +12,7 @@ import {
 } from '../../../styles/twTokens';
 import { AlertIcon, CloseIcon, GitBranchIcon, ShieldIcon } from '../../icons/MonolineIcons';
 import type { AgentProfileView } from '../../types/uiModels';
-import { describeOrganizationError, isRetiredTeam } from '../organizationLedgerUi';
+import { describeOrganizationError } from '../organizationLedgerUi';
 import { EngineGlyph } from './OrganizationModelPill';
 import { summarizeTeamModelMix } from './organizationModelBadges';
 import type {
@@ -31,7 +31,7 @@ export interface OrganizationCollabLaunchModalProps {
 
 function defaultSelectedTeamIds(teams: readonly NativeOrganizationTeam[]): ReadonlySet<string> {
   return new Set(
-    teams.filter((entry) => !isRetiredTeam(entry) && entry.members.length > 0).map((e) => e.team.teamId),
+    teams.filter((entry) => entry.members.length > 0).map((e) => e.team.teamId),
   );
 }
 
@@ -96,8 +96,8 @@ function CollabTeamRow({
 
 function TeamSelectionSection({
   selectionMode,
-  activeTeams,
-  activeTeamsWithMembersCount,
+  teams,
+  launchableCount,
   profiles,
   selectedIds,
   busy,
@@ -105,8 +105,8 @@ function TeamSelectionSection({
   onToggleTeam,
 }: {
   readonly selectionMode: OrganizationCollabSelectionMode;
-  readonly activeTeams: readonly NativeOrganizationTeam[];
-  readonly activeTeamsWithMembersCount: number;
+  readonly teams: readonly NativeOrganizationTeam[];
+  readonly launchableCount: number;
   readonly profiles: readonly AgentProfileView[];
   readonly selectedIds: ReadonlySet<string>;
   readonly busy: boolean;
@@ -155,19 +155,19 @@ function TeamSelectionSection({
         <p
           data-testid="org-collab-autonomous-hint"
           className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
-            activeTeamsWithMembersCount > 0
+            launchableCount > 0
               ? 'bg-[var(--secondary)]/35 text-[var(--muted-foreground)]'
               : 'bg-[var(--warning-soft)] text-[var(--warning)]'
           }`}
         >
-          {activeTeamsWithMembersCount > 0
-            ? t('organization.collab.modeAutonomousHint', { count: activeTeamsWithMembersCount })
+          {launchableCount > 0
+            ? t('organization.collab.modeAutonomousHint', { count: launchableCount })
             : t('organization.collab.modeAutonomousNoTeams')}
         </p>
       ) : (
         <div data-testid="org-collab-explicit-checklist" className="space-y-2">
           <div className="space-y-1.5 max-h-44 overflow-y-auto codex-scroll">
-            {activeTeams.map((entry) => (
+            {teams.map((entry) => (
               <CollabTeamRow
                 key={entry.team.teamId}
                 entry={entry}
@@ -301,13 +301,9 @@ function CollabLaunchFormBody({
   readonly onClose: () => void;
 }): ReactElement {
   const { t } = useTranslation();
-  const activeTeams = useMemo(() => ledger.teams.filter((e) => !isRetiredTeam(e)), [ledger.teams]);
-  const launchableCount = useMemo(
-    () => activeTeams.filter((entry) => entry.members.length > 0).length,
-    [activeTeams],
-  );
+  const launchableCount = ledger.teams.filter((entry) => entry.members.length > 0).length;
   const [selectionMode, setSelectionMode] = useState<OrganizationCollabSelectionMode>('CEO_AUTONOMOUS');
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultSelectedTeamIds(activeTeams));
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultSelectedTeamIds(ledger.teams));
   const [ceoFullDelegation, setCeoFullDelegation] = useState(false);
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
@@ -316,11 +312,12 @@ function CollabLaunchFormBody({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const trimmedPrompt = prompt.trim();
-  const hasTeams = selectionMode === 'CEO_AUTONOMOUS' ? launchableCount >= 1 : selectedIds.size >= 1;
   const selectedTeamIds =
     selectionMode === 'CEO_AUTONOMOUS'
       ? []
-      : activeTeams.filter((entry) => selectedIds.has(entry.team.teamId)).map((entry) => entry.team.teamId);
+      : ledger.teams.filter((entry) => selectedIds.has(entry.team.teamId)).map((entry) => entry.team.teamId);
+  // Counted from the ledger: a team deleted while the dialog is open no longer counts as chosen.
+  const hasTeams = selectionMode === 'CEO_AUTONOMOUS' ? launchableCount >= 1 : selectedTeamIds.length >= 1;
   const canSubmit = !submitting && hasTeams && trimmedPrompt.length > 0;
 
   const toggleTeam = (teamId: string): void => {
@@ -391,8 +388,8 @@ function CollabLaunchFormBody({
 
       <TeamSelectionSection
         selectionMode={selectionMode}
-        activeTeams={activeTeams}
-        activeTeamsWithMembersCount={launchableCount}
+        teams={ledger.teams}
+        launchableCount={launchableCount}
         profiles={profiles}
         selectedIds={selectedIds}
         busy={submitting}

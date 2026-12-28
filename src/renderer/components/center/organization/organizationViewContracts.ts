@@ -105,8 +105,7 @@ export type TeamFolderLiveStatus =
   | 'working'
   | 'review'
   | 'completed'
-  | 'idle'
-  | 'retired';
+  | 'idle';
 
 export interface TeamInternalFlowNode {
   readonly nodeId: string;

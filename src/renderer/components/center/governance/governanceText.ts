@@ -37,7 +37,6 @@ const OUTCOME_SHORT_KEYS = {
 export const VOID_KEYS = {
   LEADERSHIP_CHANGED: 'organizationGovernance.result.voidLeadershipChanged',
   NOMINEE_LEFT: 'organizationGovernance.result.voidNomineeLeft',
-  TEAM_RETIRED: 'organizationGovernance.result.voidTeamRetired',
   NOT_RUN: 'organizationGovernance.result.voidNotRun',
 } as const satisfies Record<MotionVoidReason, string>;
 

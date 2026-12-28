@@ -9,7 +9,7 @@ import type { SnapshotStreamClient } from '../../stores/streamBufferStore';
 import { TW_BTN_PRIMARY, TW_CARD } from '../../styles/twTokens';
 import { OrganizationHierarchyIcon, PlusIcon } from '../icons/MonolineIcons';
 import type { AgentProfileView, WorkspaceSkillView } from '../types/uiModels';
-import { isRetiredTeam, teamCreateBlock, type TeamCreateBlock } from './organizationLedgerUi';
+import { defaultTeamId, teamCreateBlock, type TeamCreateBlock } from './organizationLedgerUi';
 import type { OrganizationTeamActions } from './organizationTeamExecution';
 import { OrganizationCollaborationMap } from './organization/OrganizationCollaborationMap';
 import { OrganizationDirectoryTree } from './organization/OrganizationDirectoryTree';
@@ -23,7 +23,6 @@ import {
   OrganizationStopFeedbackBanner,
 } from './organization/OrganizationStopControls';
 import {
-  hasActiveOrganizationTeams,
   countOwnedOrganizationStopTargets,
   useOrganizationStopActions,
   type OrganizationStopController,
@@ -67,11 +66,6 @@ const BLOCK_MESSAGE_KEYS = {
   noProfiles: 'organization.teams.blockNoProfiles',
 } as const satisfies Record<TeamCreateBlock, string>;
 
-function resolveFirstActiveTeamId(teams: readonly NativeOrganizationTeam[]): string | null {
-  const firstActive = teams.find((entry) => !isRetiredTeam(entry));
-  return firstActive?.team.teamId ?? teams[0]?.team.teamId ?? null;
-}
-
 function resolveBlockMessage(
   t: TFunction,
   ledger: NativeOrganizationLedger,
@@ -90,19 +84,19 @@ function computeCanLaunchMultiTeam(
   onOpenMultiTeamLaunch: (() => void) | undefined,
 ): boolean {
   if (readOnly || onOpenMultiTeamLaunch === undefined) return false;
-  return ledger.teams.filter((entry) => !isRetiredTeam(entry) && entry.members.length > 0).length >= 1;
+  return ledger.teams.some((entry) => entry.members.length > 0);
 }
 
 function isFolderExpanded(
   teamId: string,
   activity: TeamFolderActivityProjection | undefined,
-  firstActiveTeamId: string | null,
+  firstTeamId: string | null,
   teamCount: number,
   overrides: Readonly<Record<string, boolean>>,
 ): boolean {
   const explicit = overrides[teamId];
   if (explicit !== undefined) return explicit;
-  return teamCount === 1 || teamId === firstActiveTeamId || activity?.status === 'working';
+  return teamCount === 1 || teamId === firstTeamId || activity?.status === 'working';
 }
 
 function FormTeamButton({
@@ -386,15 +380,14 @@ const stopTargets = countOwnedOrganizationStopTargets({
   schedules,
 });
 const hasOwnedWork = stopTargets.runs > 0 || stopTargets.schedules > 0;
-const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger);
-  const stopAllAction = showStopAll ? (
+  const stopAllAction = !readOnly ? (
     <OrganizationStopAllButton
       highlighted={hasOwnedWork}
       busy={stopCtrl.stopAllBusy}
       onClick={stopCtrl.openStopAll}
     />
   ) : null;
-  const firstActiveTeamId = resolveFirstActiveTeamId(ledger.teams);
+  const firstTeamId = defaultTeamId(ledger);
   const openedTeamEntry = resolveOpenedTeamEntry(ledger, pageSelection);
   const launchEnabled = computeCanLaunchMultiTeam(
     ledger,
@@ -405,7 +398,7 @@ const showStopAll = !readOnly && hasActiveOrganizationTeams(ledger);
     isFolderExpanded(
       entry.team.teamId,
       live.teamsById.get(entry.team.teamId),
-      firstActiveTeamId,
+      firstTeamId,
       ledger.teams.length,
       expandedOverrides,
     ),

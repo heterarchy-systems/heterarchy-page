@@ -1,6 +1,5 @@
 import type { DagRunLaunchAcceptance } from '../../api/types';
 import type { NativeOrganizationLedger } from '../../api/nativeOrganizationTypes';
-import { isRetiredTeam } from './organizationLedgerUi';
 
 /** One team that can staff a DAG run, as offered by the composer team picker. */
 export interface OrganizationTeamOption {
@@ -46,15 +45,13 @@ export function extractNativeTeamOptions(
   if (ledger === null || ledger.organization.state !== 'ACTIVE') {
     return [];
   }
-  return ledger.teams
-    .filter((entry) => !isRetiredTeam(entry))
-    .map((entry) => ({
-      organizationId: ledger.organization.organizationId,
-      teamId: entry.team.teamId,
-      name: entry.team.name,
-      activeMemberCount: entry.members.length,
-      launchable: entry.members.length > 0,
-    }));
+  return ledger.teams.map((entry) => ({
+    organizationId: ledger.organization.organizationId,
+    teamId: entry.team.teamId,
+    name: entry.team.name,
+    activeMemberCount: entry.members.length,
+    launchable: entry.members.length > 0,
+  }));
 }
 
 /** Teams a discussion handoff may target: only teams that can staff a run right now. */

@@ -47,7 +47,6 @@ const NODE_DOT_CLASS: Readonly<Record<TeamFolderLiveStatus, string>> = {
   review: 'bg-[var(--warning)]',
   completed: 'bg-[var(--success)]',
   idle: 'bg-[var(--muted-foreground)]/40',
-  retired: 'bg-[var(--border)]',
 };
 
 const PACKET_CHIP_TONE: Readonly<Record<OfficialExternalPacketKind, string>> = {

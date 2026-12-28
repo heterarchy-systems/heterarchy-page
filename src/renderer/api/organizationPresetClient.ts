@@ -119,9 +119,7 @@ export function buildOrganizationPresetDraftFromLedger(
     'high',
     'persona-quant-ceo',
   );
-  const activeTeams = ledger.teams
-    .filter((entry) => entry.team.state.toLowerCase() !== 'retired')
-    .map((entry) => mapLedgerTeamToPresetTeam(entry, profileById));
+  const teams = ledger.teams.map((entry) => mapLedgerTeamToPresetTeam(entry, profileById));
 
   return {
     preset_id: deriveOrganizationPresetId(
@@ -132,7 +130,7 @@ export function buildOrganizationPresetDraftFromLedger(
     description: ledger.organization.purpose,
     organization_purpose: ledger.organization.purpose,
     orchestrator,
-    teams: activeTeams,
+    teams,
   };
 }
 

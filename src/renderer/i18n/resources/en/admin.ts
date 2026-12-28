@@ -68,7 +68,6 @@ export const enAdmin = {
     organizerBadge: 'Organizer: {{name}}',
     organizerBadgeWithRole: 'Organizer: {{name}} ({{role}})',
     blockedReason: {
-      teamRetired: 'This team was retired. Edit the schedule to pick another team, or delete it.',
       teamMissing: 'This team is no longer in its organization. Edit the schedule to pick another team.',
       teamEmpty: 'This team has no members. Add members on the Organization screen.',
       rosterInsufficient:

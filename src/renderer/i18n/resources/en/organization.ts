@@ -72,7 +72,6 @@ export const enOrganization = {
   },
   team: {
     aria: 'Team {{name}}',
-    stateRetired: 'Retired',
     members: 'Members ({{count}} of {{max}})',
     noMembers: 'This team has no members.',
     leaderless: 'No leader yet — the Orchestrator is coordinating',
@@ -321,7 +320,6 @@ export const enOrganization = {
     orchestratorMembership: 'The Orchestrator cannot be a team member. Pick a different agent.',
     staleTeamRevision:
       'This team changed while you were working. The latest version is shown; review it and try again.',
-    teamNotActive: 'This team is retired and can no longer change.',
     teamBusy: 'This team still has work in progress, so it cannot be deleted. Try again when the work has finished.',
     coordinatorRequired: 'This run needs a coordinator. Check that the organization has an Orchestrator.',
     staffingBindIncomplete: 'The team could not be fully assigned to this run. Try again.',

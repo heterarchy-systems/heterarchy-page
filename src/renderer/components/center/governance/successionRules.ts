@@ -113,7 +113,7 @@ export function selectionToShow(
   return selections.some((summary) => summary.selectionId === viewing) ? viewing : null;
 }
 
-/** Whether the team has anything to show about its successor (a retired team may still close an open selection). */
+/** Whether the team has anything to show about its successor (an open selection shows even when none is wanted any more). */
 export function successionVisible(governance: OrganizationTeamGovernanceState): boolean {
   return governance.successorStanding !== 'NOT_APPLICABLE' || governance.openSelection !== null;
 }
