@@ -256,5 +256,5 @@ export function describeOccurrenceError(error: string, t: TFunction): string {
   if (code === undefined || !isBlockedReasonCode(code)) return error;
   const description = t(BLOCKED_REASON_KEYS[code]);
   const detail = match[2]?.trim();
-  return detail ? `${description}: ${detail}` : description;
+  return detail ? `${description} (${detail})` : description;
 }
