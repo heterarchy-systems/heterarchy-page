@@ -85,6 +85,8 @@ export const enAdmin = {
         'The CLI provider for the schedule organizer is disabled (execution blocked without model substitution).',
       organizerModelRetired:
         'The model configured on the schedule organizer profile is retired.',
+      callBudget:
+        'This schedule reached its 24-hour AI call limit, so this run was skipped. It runs again by itself when usage falls.',
     },
     historyToggle: 'Run history ({{n}})',
     historyNeedsCheck: 'Needs status check',

@@ -233,6 +233,7 @@ const BLOCKED_REASON_KEYS = {
   blocked_organizer_profile_unresolved: 'admin.scheduled.blockedReason.organizerProfileUnresolved',
   blocked_organizer_cli_disabled: 'admin.scheduled.blockedReason.organizerCliDisabled',
   blocked_organizer_model_retired: 'admin.scheduled.blockedReason.organizerModelRetired',
+  blocked_call_budget: 'admin.scheduled.blockedReason.callBudget',
 } as const;
 
 type BlockedReasonCode = keyof typeof BLOCKED_REASON_KEYS;

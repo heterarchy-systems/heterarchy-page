@@ -98,6 +98,8 @@ export const koAdmin: LocaleShape<typeof enAdmin> = {
         '예약 주최자 모델의 CLI 공급자가 비활성화되어 있습니다. 다른 모델로 임의 대체하지 않고 실행을 차단했습니다.',
       organizerModelRetired:
         '예약 주최자에 설정된 모델이 은퇴(retired) 상태입니다. 에이전트 프로필에서 활성 모델로 변경하세요.',
+      callBudget:
+        '이 예약이 24시간 동안 쓸 수 있는 AI 호출 한도에 닿아 이번 차례를 건너뛰었습니다. 사용량이 줄면 자동으로 다시 실행됩니다.',
     },
     status: {
       waiting: '백엔드 실행 대기',
